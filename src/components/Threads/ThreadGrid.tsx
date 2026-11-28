@@ -7,8 +7,7 @@ import { useThreadStore } from '../../store/thread.store'
 import { Splitter } from '../../ui'
 import { ThreadView } from './ThreadView'
 import { SPLIT_RATIO_DEFAULT, SPLIT_RATIO_MAX, SPLIT_RATIO_MIN } from './threadGridLayout'
-// The first switch to OxeChat warms the render worker through this chunk, which the view loads anyway (OXE-510).
-export { warmThreadRenderWorker } from './threadRenderClient'
+import { warmThreadRenderWorker } from './threadRenderClient'
 
 /** One arrow key moves the side-by-side divider by this many percent. */
 const SPLIT_RATIO_STEP = 5
@@ -22,6 +21,9 @@ function projectView(thread: ConversationThread | undefined, name: string | unde
 
 export function ThreadGrid({ onNewThread, onAccounts, onDelegations }: { onNewThread?: (draft?: string) => void; onAccounts?: () => void; onDelegations?: () => void }) {
   const { t } = useTranslation('thread')
+  // OXE-510: before the first conversation's answers render (the same commit), the render worker starts warming: they
+  // are parsed at their first render and the worker boots at idle. Once per session; a no-op after.
+  warmThreadRenderWorker()
   const selectedId = useThreadStore(state => state.selectedId)
   // The conversation on screen: while the next one loads (F7.2) it is still the previous one, which keeps its view
   // mounted (its scroll position, review state and project) until the next one replaces it.

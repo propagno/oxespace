@@ -16,6 +16,11 @@ import {
 } from '../../src/components/Threads/threadRenderClient'
 import { parseThreadMarkdown } from '../../src/components/Threads/threadRenderCore'
 import { installStubWorker, renderWorker, StubWorker } from '../oxe160/oxe125/render-worker-stub'
+import { ThreadGrid } from '../../src/components/Threads/ThreadGrid'
+import { useThreadStore } from '../../src/store/thread.store'
+
+// The grid's conversations are not under test here: ThreadView stands in as an empty cell.
+vi.mock('../../src/components/Threads/ThreadView', () => ({ ThreadView: () => <div data-testid="thread-view" /> }))
 
 /** A settled answer with a table, highlighted code and a diff (no formula: KaTeX loads lazily on the sync path). */
 const answer = (index: number): string => [
@@ -181,14 +186,14 @@ describe('OXE-510 · the first conversation does not wait for the render worker 
     expect(renderWorker()!.posted.map(request => request.text)).toEqual([big])
   })
 
-  it('the first switch to OxeChat (warmThreadView) starts the render worker when the window is idle', { timeout: 30_000 }, async () => {
+  it('the OxeChat grid warms the render worker at its first render; the worker itself starts when the window is idle', () => {
     installStubWorker()
-    const { warmThreadView } = await import('../../src/store/thread.store')
-    warmThreadView()
-    // warmThreadView reaches the render client through the view's chunk (ThreadGrid): its first import can be slow.
-    await vi.waitFor(() => expect(idles.length, 'the worker start waits for idle').toBe(1), { timeout: 20_000 })
+    useThreadStore.setState({ selectedId: null, snapshot: null, secondaryId: null, activeCell: 'primary' } as never)
+    render(<ThreadGrid />)
+    expect(idles, 'the worker start waits for idle').toHaveLength(1)
     expect(renderWorker()).toBeUndefined()
     idle()
     expect(renderWorker(), 'the render worker is booting').toBeDefined()
+    expect(renderWorker()!.posted).toEqual([{ id: 0, text: '' }])
   })
 })
