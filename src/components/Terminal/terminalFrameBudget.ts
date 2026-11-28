@@ -9,10 +9,11 @@
  *  - throughput: a pane that is one of at most `maxContinuingWriters` with output waiting may hand xterm another slice
  *    from the previous slice's callback, in the same frame, while the frame is younger than `continueMs` and no input
  *    is pending. xterm parses it in the same task (its WriteBuffer runs queued chunks for up to 12 ms);
- *  - input first: for `interactiveMs` after a trusted key or pointer press, a pane without focus that has output
- *    waiting gets one slice of at most `interactiveSliceChars` every `interactiveTrickleMs`, and no continuation. Its
- *    output waits in its scheduler (flow control holds the PTY: no parse, no ACK) instead of being parsed and drawn
- *    in the frames where the echo, the palette or the focused pane must paint. The focused pane is never held.
+ *  - input first: when more than `maxContinuingWriters` panes have output waiting, for `interactiveMs` after a trusted
+ *    key or pointer press, a pane without focus gets one slice of at most `interactiveSliceChars` every
+ *    `interactiveTrickleMs`. Its output waits in its scheduler (flow control holds the PTY: no parse, no ACK) instead
+ *    of being parsed and drawn in the frames where the echo, the palette or the focused pane must paint. The focused
+ *    pane is never held, and one or two busy panes are not held either: they leave the frame room as they are.
  * Without the budget (lever F off, or a scheduler created without one) the scheduler is exactly what it was.
  */
 import { terminalFrameBudgetOn } from '../../../shared/terminal-levers'
@@ -119,7 +120,7 @@ export function createTerminalFrameBudget(options: TerminalFrameBudgetOptions = 
       },
       sliceChars: (maxChars) => {
         const at = now()
-        if (!interactive() || isFocused()) {
+        if (waiting.size <= maxContinuingWriters || !interactive() || isFocused()) {
           lastSliceAt = at
           return maxChars
         }
@@ -130,7 +131,6 @@ export function createTerminalFrameBudget(options: TerminalFrameBudgetOptions = 
       mayContinue: () => !disposed
         && waiting.size <= maxContinuingWriters
         && now() - frameStart < continueMs
-        && !interactive()
         && !inputPending(),
       setWaiting: (isWaiting) => {
         if (disposed) return

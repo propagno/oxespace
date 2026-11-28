@@ -51,7 +51,7 @@ const output = (size: number, tag: string): string[] => {
 }
 
 describe('OXE-499 · one frame budget for every terminal', () => {
-  test('one terminal alone writes more than 64 KiB in a frame when the parse is fast', () => {
+  test('um terminal sozinho escreve mais de 64 KiB por quadro quando o parse é rápido', () => {
     const h = harness()
     const alone = h.addPane(true)
     const before = h.addPane(false)
@@ -67,20 +67,20 @@ describe('OXE-499 · one frame budget for every terminal', () => {
     expect(alone.written.join('')).toBe(output(1024 * KIB, 'a').join(''))
   })
 
-  test('eight terminals each write one slice per frame, none is left without one', () => {
+  test('oito terminais dividem um orçamento por quadro', () => {
     const h = harness()
     const panes = Array.from({ length: 8 }, () => h.addPane(true))
     panes.forEach((pane, i) => { for (const chunk of output(512 * KIB, String.fromCharCode(97 + i))) pane.scheduler.enqueue(chunk) })
     expect(h.budget.waitingCount()).toBe(8)
     h.runFrame()
-    // The frame holds 8 slices of at most 64 KiB, not 8 runs of continuation.
+    // Eight terminals each write one slice of at most 64 KiB in the frame, none continues and none is left without one.
     for (const pane of panes) expect(pane.slicesByFrame[1]).toBe(MAX_BYTES_PER_FRAME)
     while (panes.some(pane => pane.scheduler.pendingLength() > 0)) h.runFrame()
     panes.forEach((pane, i) => expect(pane.written.join('')).toBe(output(512 * KIB, String.fromCharCode(97 + i)).join('')))
     expect(h.budget.waitingCount()).toBe(0)
   })
 
-  test('pending input stops the continuation in the frame', () => {
+  test('entrada pendente interrompe a continuação no quadro', () => {
     let pendingInput = false
     const h = harness({ inputPending: () => pendingInput })
     const pane = h.addPane(true)
@@ -93,36 +93,50 @@ describe('OXE-499 · one frame budget for every terminal', () => {
     expect(pane.slicesByFrame[2]).toBeGreaterThan(MAX_BYTES_PER_FRAME)
   })
 
-  test('while the user types, a pane without focus waits and the focused pane does not', () => {
+  test('while the user types, panes without focus wait when more than two are busy, the focused pane does not', () => {
     const h = harness()
     const focused = h.addPane(true, true)
-    const busy = h.addPane(true)
+    const busy = [h.addPane(true), h.addPane(true)]
     for (const chunk of output(1024 * KIB, 'f')) focused.scheduler.enqueue(chunk)
-    for (const chunk of output(1024 * KIB, 'u')) busy.scheduler.enqueue(chunk)
+    busy.forEach((pane, i) => { for (const chunk of output(1024 * KIB, String(i))) pane.scheduler.enqueue(chunk) })
     h.budget.noteInput()
     h.runFrame()
-    // Focused: a full slice; no continuation for anyone while the input is fresh.
+    // Focused: a full slice (three waiting: no continuation for anyone).
     expect(focused.slicesByFrame[1]).toBe(MAX_BYTES_PER_FRAME)
     // Without focus: at most 8 KiB, then nothing until 100 ms have passed.
-    expect(busy.slicesByFrame[1]).toBe(8 * KIB)
+    for (const pane of busy) expect(pane.slicesByFrame[1]).toBe(8 * KIB)
     h.budget.noteInput()
     h.runFrame()
     h.budget.noteInput()
     h.runFrame()
-    expect(busy.slicesByFrame[2] ?? 0).toBe(0)
-    expect(busy.slicesByFrame[3] ?? 0).toBe(0)
+    for (const pane of busy) {
+      expect(pane.slicesByFrame[2] ?? 0).toBe(0)
+      expect(pane.slicesByFrame[3] ?? 0).toBe(0)
+    }
     expect(focused.slicesByFrame[2]).toBe(MAX_BYTES_PER_FRAME)
-    // 150 ms after the last key, both are back to the normal frame (two waiting: continuation allowed again).
+    // 150 ms after the last key, every pane is back to its full slice.
     h.advance(200)
     h.runFrame()
     expect(h.budget.interactive()).toBe(false)
-    expect(busy.slicesByFrame[h.frameIndex()]).toBeGreaterThan(0)
-    while (busy.scheduler.pendingLength() > 0 || focused.scheduler.pendingLength() > 0) h.runFrame()
-    expect(busy.written.join('')).toBe(output(1024 * KIB, 'u').join(''))
+    for (const pane of busy) expect(pane.slicesByFrame[h.frameIndex()]).toBe(MAX_BYTES_PER_FRAME)
+    while ([focused, ...busy].some(pane => pane.scheduler.pendingLength() > 0)) h.runFrame()
+    busy.forEach((pane, i) => expect(pane.written.join('')).toBe(output(1024 * KIB, String(i)).join('')))
     expect(focused.written.join('')).toBe(output(1024 * KIB, 'f').join(''))
   })
 
-  test('with the budget, xterm gets exactly the same characters, so the ACKs count all of them', () => {
+  test('one busy pane without focus is not held while the user types elsewhere', () => {
+    const h = harness()
+    const typing = h.addPane(true, true)
+    const busy = h.addPane(true)
+    for (const chunk of output(1024 * KIB, 'b')) busy.scheduler.enqueue(chunk)
+    h.budget.noteInput()
+    h.runFrame()
+    // Alone with output waiting: it keeps the throughput path, continuation included.
+    expect(busy.slicesByFrame[1]).toBeGreaterThan(MAX_BYTES_PER_FRAME)
+    expect(typing.written).toEqual([])
+  })
+
+  test('o orçamento escreve exatamente a mesma saída', () => {
     const inputs = ['tiny', ...output(300 * KIB, 'x'), '\x1b[31mred\x1b[0m', ...output(70 * KIB, 'y')]
     const run = (withBudget: boolean): string[] => {
       const h = harness()
