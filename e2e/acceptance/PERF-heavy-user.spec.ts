@@ -338,6 +338,55 @@ test.describe.serial('PERF heavy user (probe)', () => {
           await installObservers(page)
           let mark = await sliceObservers(page, 'boot (buffered)', 0)
           const hasLoop = await startLoop(app)
+
+          // v5: first-key discriminator, before any other phase. Key 1 into a never-typed pane right after interactive,
+          // key 2 into the same pane ~2 min later, key 3 into a second never-typed pane. Each with the main loop max and
+          // the renderer long tasks in a ±1 s window around the key.
+          await attempt('first-key discriminator', 'keys', async () => {
+            const panes = await page.locator('.workspace-host:not(.workspace-host-hidden) [data-testid="terminal-pane"]').evaluateAll(nodes => nodes.map(n => n.getAttribute('data-pane-id') ?? '').filter(Boolean))
+            const [paneA, paneB] = [panes[2], panes[3]]
+            if (!paneA || !paneB) throw new Error(`the active workspace has ${panes.length} panes`)
+            const running = async (id: string): Promise<boolean> => page.evaluate(async (id) => { try { return (await window.oxe.terminal.status(id)).running } catch { return false } }, id)
+            const ready = Date.now() + 60_000
+            while (Date.now() < ready && !((await running(paneA)) && (await running(paneB)))) await page.waitForTimeout(100)
+            await page.waitForTimeout(3_000) // prompts drawn
+            const key = async (label: string, pane: string): Promise<number> => {
+              await app.evaluate((_e, resolution) => {
+                const hooks = (process as unknown as { getBuiltinModule?: (id: string) => unknown }).getBuiltinModule?.('node:perf_hooks') as typeof import('node:perf_hooks') | undefined
+                if (!hooks) return
+                const scope = globalThis as unknown as { __fkLoop?: ReturnType<typeof hooks.monitorEventLoopDelay> }
+                scope.__fkLoop ??= hooks.monitorEventLoopDelay({ resolution })
+                scope.__fkLoop.reset(); scope.__fkLoop.enable()
+              }, LOOP_RESOLUTION_MS)
+              const r0 = await page.evaluate(() => performance.now())
+              await page.waitForTimeout(1_000)
+              const at = Date.now() - start
+              const v = await keyEcho(page, pane)
+              await page.waitForTimeout(1_000)
+              const r1 = await page.evaluate(() => performance.now())
+              const raw = await app.evaluate(() => {
+                const loop = (globalThis as unknown as { __fkLoop?: { percentile: (p: number) => number; max: number; disable: () => void } }).__fkLoop
+                if (!loop) return null
+                loop.disable()
+                return { p50: loop.percentile(50), p95: loop.percentile(95), max: loop.max }
+              })
+              const long = await page.evaluate(({ r0, r1 }) => {
+                const store = (window as unknown as { __heavy: { long: Array<{ t: number; d: number }> } }).__heavy
+                return store.long.filter(e => e.t >= r0 && e.t < r1).map(e => e.d)
+              }, { r0, r1 })
+              add('first-key discriminator', `${label}: key echo`, 'ms', v)
+              if (raw) add('first-key discriminator', `${label}: main loop max ±1 s`, 'ms', loopReadingMs(raw as LoopRawNs).max)
+              add('first-key discriminator', `${label}: renderer long tasks ±1 s (total)`, 'ms', long.reduce((a, b) => a + b, 0))
+              note(`first-key discriminator: ${label} at launch+${(at / 1000).toFixed(1)} s → echo ${v.toFixed(1)} ms, loop max ${raw ? loopReadingMs(raw as LoopRawNs).max.toFixed(1) : 'n/a'} ms, long tasks ${JSON.stringify(long.map(d => Math.round(d)))}`)
+              return Date.now()
+            }
+            const t1 = await key('key 1, fresh pane right after interactive', paneA)
+            await page.waitForTimeout(Math.max(0, t1 + 120_000 - Date.now()))
+            await key('key 2, same pane ~2 min later', paneA)
+            await key('key 3, second never-typed pane', paneB)
+          })
+          mark = await sliceObservers(page, 'first-key discriminator (v5)', mark)
+
           const ws = await page.evaluate(async (name) => (await window.oxe.workspace.list()).find(w => w.rootPath.replace(/\\/g, '/').endsWith(name)), WORKSPACES[0].name)
           const rootPath = ws?.rootPath ?? bigRepo
           const threadId = 'memory-footprint-thread-0'
