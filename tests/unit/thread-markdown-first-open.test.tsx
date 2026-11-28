@@ -149,7 +149,7 @@ describe('OXE-510 · the first conversation does not wait for the render worker 
     expect(getCachedThreadTree(answer(7))).toBeUndefined()
   })
 
-  it('after the first switch to OxeChat, the opening conversation is drawn at its first render and the worker starts at idle', () => {
+  it('while the worker warms, the opening conversation is plain at first paint, drawn from the main thread a frame later, and the worker starts at idle', () => {
     const reference = render(<Conversation count={3} />).container.innerHTML
     cleanup()
     resetThreadRenderClientForTest()
@@ -158,9 +158,11 @@ describe('OXE-510 · the first conversation does not wait for the render worker 
     warmThreadRenderWorker()
     warmThreadRenderWorker()
     const { container } = render(<Conversation count={3} />)
-    // Drawn at once, as v1.6.2 drew it: no plain frame, nothing waits for a worker that is still booting.
-    expect(container.innerHTML).toBe(reference)
+    // As v1.6.2 drew it: plain at first paint, then every answer from the main thread in one frame; no worker yet.
+    expect(container.querySelector('table')).toBeNull()
     expect(StubWorker.all, 'the worker boots at idle, not during the opening').toHaveLength(0)
+    nextFrame()
+    expect(container.innerHTML).toBe(reference)
 
     idle()
     expect(StubWorker.all).toHaveLength(1)
@@ -177,13 +179,33 @@ describe('OXE-510 · the first conversation does not wait for the render worker 
     expect(next.container.querySelector('table')).not.toBeNull()
   })
 
-  it('while warming, an answer past BOOT_SYNC_BUDGET goes to the worker at once', () => {
+  it('while warming, an answer past BOOT_SYNC_BUDGET starts the worker and goes to it at once', () => {
     installStubWorker()
     warmThreadRenderWorker()
     const big = 'word '.repeat(Math.ceil(BOOT_SYNC_BUDGET / 5) + 10)
     const { container } = render(<ThreadMarkdown text={big} />)
     expect(container.querySelector('.thread-markdown-pending')).not.toBeNull()
     expect(renderWorker()!.posted.map(request => request.text)).toEqual([big])
+  })
+
+  it('an answer still waiting when the worker starts at idle is posted to it; one whose row unmounted is dropped', () => {
+    installStubWorker()
+    warmThreadRenderWorker()
+    const kept = vi.fn()
+    const big = 'word '.repeat(Math.floor(BOOT_SYNC_BUDGET / 5) - 2).trimEnd()
+    requestThreadTree(big, () => undefined)
+    requestThreadTree('**left over** past the budget', kept)
+    const cancel = requestThreadTree('**gone** before the worker', () => undefined)
+    cancel()
+    nextFrame()
+    expect(kept, 'over the budget left after the first one').not.toHaveBeenCalled()
+    idle()
+    const worker = renderWorker()!
+    expect(worker.posted.map(request => request.text)).toEqual(['**left over** past the budget', ''])
+    const request = worker.posted[0]
+    const tree = parseThreadMarkdown(request.text)
+    worker.reply({ id: request.id, tree })
+    expect(kept).toHaveBeenCalledWith(tree)
   })
 
   it('the OxeChat grid warms the render worker at its first render; the worker itself starts when the window is idle', () => {

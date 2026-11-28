@@ -13,6 +13,8 @@ type Listener = (tree: ThreadHastRoot) => void
 interface PendingEntry {
   text: string
   listeners: Set<Listener>
+  /** False for an answer asked for while the worker warms, before it exists (it is posted when the worker starts). */
+  posted: boolean
 }
 
 interface WorkerConstructorWithRegistry {
@@ -191,6 +193,23 @@ export function requestThreadTree(text: string, onResult: Listener): () => void 
     return () => undefined
   }
 
+  // While the worker warms and does not exist yet (warmThreadRenderWorker), the answer waits one frame and is drawn
+  // from the main thread with the others (the boot flush); the worker is not started for it.
+  if (warming && !worker && !workerHasReplied && text.length <= bootBudget) {
+    const waiting = inflightIdByText.get(text)
+    const existing = waiting === undefined ? undefined : pendingById.get(waiting)
+    if (existing) {
+      existing.listeners.add(onResult)
+      return () => { existing.listeners.delete(onResult) }
+    }
+    const id = nextRequestId++
+    const entry: PendingEntry = { text, listeners: new Set([onResult]), posted: false }
+    pendingById.set(id, entry)
+    inflightIdByText.set(text, id)
+    scheduleBootFlush()
+    return () => { entry.listeners.delete(onResult) }
+  }
+
   const activeWorker = ensureWorker()
   if (!activeWorker) {
     const syncTree = parseThreadMarkdownSync(text)
@@ -209,7 +228,7 @@ export function requestThreadTree(text: string, onResult: Listener): () => void 
   }
 
   const id = nextRequestId++
-  const entry: PendingEntry = { text, listeners: new Set([onResult]) }
+  const entry: PendingEntry = { text, listeners: new Set([onResult]), posted: true }
   pendingById.set(id, entry)
   inflightIdByText.set(text, id)
   activeWorker.postMessage({ id, text })
@@ -222,11 +241,12 @@ export function requestThreadTree(text: string, onResult: Listener): () => void 
 }
 
 /**
- * The first switch to OxeChat (src/store/thread.store.ts warmThreadView) warms the worker, OXE-510: until it has
- * answered once, the answers the opening conversation asks for are parsed at their first render, within
- * BOOT_SYNC_BUDGET (v1.6.2 drew that conversation the same way: no plain frame, no reformat one reply at a time), and
- * the worker itself starts when the window is next idle, with a ping, so its boot (110–125 ms of a 430 kB module on
- * CI) stays out of the opening. From its first reply on, every answer goes to it.
+ * OxeChat's grid warms the worker at its first render (ThreadGrid, OXE-510). The answers the opening conversation asks
+ * for before the worker exists show plainly at first paint and are drawn from the main thread one frame later, all
+ * in one commit, within BOOT_SYNC_BUDGET: what v1.6.2 did (its worker failed at once and every answer fell back to
+ * the main thread), with no reformat one reply at a time. The worker itself starts when the window is next idle, with
+ * a ping, so its boot (110–125 ms of a 430 kB module on CI) stays out of the opening; the answers still waiting then
+ * are posted to it. From its first reply on, every answer goes to it.
  */
 let warming = false
 let cancelWarm: (() => void) | null = null
@@ -235,8 +255,18 @@ const WARM_IDLE_TIMEOUT_MS = 1_500
 function startWarmedWorker(): void {
   cancelWarm = null
   const instance = ensureWorker()
-  if (!instance || workerHasReplied) return
-  instance.postMessage({ id: 0, text: '' })
+  if (!instance) { clearPendingWithSyncFallback(); return }
+  for (const [id, entry] of Array.from(pendingById)) {
+    if (entry.posted) continue
+    if (!entry.listeners.size) {
+      pendingById.delete(id)
+      if (inflightIdByText.get(entry.text) === id) inflightIdByText.delete(entry.text)
+      continue
+    }
+    entry.posted = true
+    instance.postMessage({ id, text: entry.text })
+  }
+  if (!workerHasReplied) instance.postMessage({ id: 0, text: '' })
 }
 
 export function warmThreadRenderWorker(): void {
@@ -250,18 +280,6 @@ export function warmThreadRenderWorker(): void {
     const timer = setTimeout(startWarmedWorker, 300)
     cancelWarm = () => clearTimeout(timer)
   }
-}
-
-/**
- * While the worker warms (see warmThreadRenderWorker), the tree of `text` parsed here and cached, so its first render
- * draws it; undefined otherwise (the worker parses it). Called while rendering: a second call hits the cache.
- */
-export function parseWhileWarming(text: string): ThreadHastRoot | undefined {
-  if (!warming || workerHasReplied || !hasRenderWorker() || text.length > bootBudget) return undefined
-  bootBudget -= text.length
-  const tree = parseThreadMarkdownSync(text)
-  cacheSet(text, tree)
-  return tree
 }
 
 /** Resets worker handle, pending requests and LRU cache (for unit tests). */

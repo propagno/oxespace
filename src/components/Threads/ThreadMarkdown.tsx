@@ -15,7 +15,7 @@ import { mathOf } from './mathSource'
 import { useThreadStore } from '../../store/thread.store'
 import type { CodeToken } from './codeHighlight'
 import { sanitizeThreadHast, type ThreadHastElement, type ThreadHastRoot, type ThreadNodeData } from './threadMarkdownParse'
-import { getCachedThreadTree, hasRenderWorker, parseThreadMarkdownSync, parseWhileWarming, requestThreadTree } from './threadRenderClient'
+import { getCachedThreadTree, hasRenderWorker, parseThreadMarkdownSync, requestThreadTree } from './threadRenderClient'
 import { splitStreamingMarkdownBlocks } from './streamingMarkdownBlocks'
 import { chunk, lazyFrom } from '../../lib/chunk'
 import {
@@ -356,8 +356,7 @@ function renderHastTree(tree: ThreadHastRoot, components: Components): ReactNode
 
 function SettledMarkdownContent({ text, components }: { text: string; components: Components }): ReactElement {
   const useWorker = hasRenderWorker()
-  // While the worker warms (the first conversation opened in a session, OXE-510), parsed at this first render.
-  const cachedTree = useWorker ? (getCachedThreadTree(text) ?? parseWhileWarming(text)) : undefined
+  const cachedTree = useWorker ? getCachedThreadTree(text) : undefined
   const [workerResult, setWorkerResult] = useState<{ text: string; tree: ThreadHastRoot } | null>(null)
   const syncTree = useMemo(() => (useWorker ? null : parseThreadMarkdownSync(text)), [useWorker, text])
 

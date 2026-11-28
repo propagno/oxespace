@@ -21,8 +21,8 @@ function projectView(thread: ConversationThread | undefined, name: string | unde
 
 export function ThreadGrid({ onNewThread, onAccounts, onDelegations }: { onNewThread?: (draft?: string) => void; onAccounts?: () => void; onDelegations?: () => void }) {
   const { t } = useTranslation('thread')
-  // OXE-510: before the first conversation's answers render (the same commit), the render worker starts warming: they
-  // are parsed at their first render and the worker boots at idle. Once per session; a no-op after.
+  // OXE-510: before the first conversation's answers render (the same commit), the render worker starts warming: their
+  // Markdown is drawn from the main thread a frame later and the worker boots at idle. Once per session; a no-op after.
   warmThreadRenderWorker()
   const selectedId = useThreadStore(state => state.selectedId)
   // The conversation on screen: while the next one loads (F7.2) it is still the previous one, which keeps its view
