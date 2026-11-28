@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { isCodeViewShown } from '../../src/components/Terminal/terminalVisibility'
-import { createWarmWebglPool } from '../../src/components/Terminal/webglPool'
+import { createWarmWebglPool, scheduleReleaseOutsideCode } from '../../src/components/Terminal/webglPool'
 
 /**
  * OXE-494 · The warm WebGL pool (OXE-451) covers switches inside OxeCode only. Leaving OxeCode releases every hidden
@@ -32,6 +32,32 @@ describe('OXE-494 · leaving OxeCode gives the warm WebGL contexts back', () => 
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  test('the release after leaving OxeCode waits for idle, runs once, and is skipped if the user came back', () => {
+    const idle: Array<() => void> = []
+    const requestIdle = (fn: () => void) => { idle.push(fn); return () => undefined }
+    const evicted: string[] = []
+    const pool = createWarmWebglPool({ maxWarm: 8, idleMs: 60_000 })
+    for (const id of ['a', 'b']) { pool.touchVisible(id, () => evicted.push(id)); pool.markHidden(id, () => evicted.push(id)) }
+
+    let codeShown = false
+    scheduleReleaseOutsideCode(pool, () => codeShown, { requestIdle })
+    scheduleReleaseOutsideCode(pool, () => codeShown, { requestIdle })
+    // Nothing is released inside the switch itself, and one switch schedules one release.
+    expect(evicted).toEqual([])
+    expect(idle).toHaveLength(1)
+    idle.shift()!()
+    expect(evicted).toEqual(['a', 'b'])
+
+    // Back in OxeCode before the renderer went idle: the warm panes stay warm.
+    pool.touchVisible('c', () => evicted.push('c'))
+    pool.markHidden('c', () => evicted.push('c'))
+    scheduleReleaseOutsideCode(pool, () => codeShown, { requestIdle })
+    codeShown = true
+    idle.shift()!()
+    expect(evicted).toEqual(['a', 'b'])
+    expect(pool.has('c')).toBe(true)
   })
 
   test('isCodeViewShown is true while a workspace host is shown and false when every host is hidden', () => {
