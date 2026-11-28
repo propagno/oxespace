@@ -233,32 +233,50 @@ async function registerIpcHandlers(): Promise<() => void> {
   const { internalMcp, runDataExport } = await bootstrapInternalMcpAndAudit({ core, workspace, delegationService, previousDbVersion })
   let memoryShutdownComplete = false
   let memoryShutdownStarted = false
+  // OXE-500: one budget for the whole quit, and a trace that names a slow step (quit-shutdown.ts, loaded on demand so
+  // the main entry keeps its size budget). Without it, only the backstop below bounds the quit.
+  const runQuit = (q: typeof import('./quit-shutdown') | null, detachOnQuit: boolean, terminalsDrained: Promise<unknown>): void => {
+    const shutdown = q ? new q.QuitShutdown() : null
+    const step = (name: string, work: unknown): Promise<unknown> => shutdown && q ? shutdown.step(name, work, q.quitStepDetail) : Promise.resolve(work)
+    // Quitting can still stall after the drain, for example on a native handle a terminal left
+    // open on Windows; the window is gone by then, so end the process instead of lingering.
+    const quit = (): void => {
+      if (shutdown && q) {
+        const trace = shutdown.done()
+        const line = q.formatQuitTrace(trace)
+        log.info(line)
+        if (q.slowQuit(trace)) console.warn(line)
+      }
+      // The PTY host ends with the drain already; again here for a quit the backstop ended first.
+      if (!detachOnQuit) core.utilityPty?.dispose()
+      app.quit()
+      setTimeout(() => app.exit(0), q?.QUIT_EXIT_FALLBACK_MS ?? 500).unref()
+    }
+    // An optional service or a long-running MCP request must not trap app shutdown: each step is bounded by the
+    // budget, and this backstop covers the chain itself.
+    const shutdownDeadline = setTimeout(() => {
+      memoryShutdownComplete = true
+      quit()
+    }, (q?.QUIT_BUDGET_MS ?? 1200) + 300)
+    void Promise.allSettled([step('terminals', terminalsDrained), step('storage', flushStorage(session.defaultSession)), step('threads', workspace.threadManager.stop()), step('delegation', delegationService?.stop()), step('android', core.androidDevices.stopOwned())]).then(() => step('mcp', internalMcp.stop())).catch(() => {}).finally(() => {
+      clearTimeout(shutdownDeadline)
+      if (memoryShutdownComplete) return
+      memoryShutdownComplete = true
+      quit()
+    })
+  }
   app.on('before-quit', (event) => {
     if (memoryShutdownComplete) return
     event.preventDefault()
     if (memoryShutdownStarted) return
     memoryShutdownStarted = true
     const detachOnQuit = Boolean(core.ptyDaemon) && core.terminalManager.quitBehavior() === 'detach'
+    // At once, before the other before-quit listeners: OXE-392/OXE-447 detach daemon PTYs, or stop every terminal and
+    // drain its exit before teardown; OXE-500: the drain then ends the PTY host, so no terminal outlives the app.
     const terminalsDrained = detachOnQuit
       ? core.terminalManager.detachForQuit()
-      : core.terminalManager.stopAllAndDrain() // OXE-392/OXE-447: detach daemon PTYs or drain all exits before teardown
-    // Quitting can still stall after the drain, for example on a native handle a terminal left
-    // open on Windows; the window is gone by then, so end the process instead of lingering.
-    const quit = (): void => {
-      app.quit()
-      setTimeout(() => app.exit(0), 5000).unref()
-    }
-    // An optional service or a long-running MCP request must not trap app shutdown.
-    const shutdownDeadline = setTimeout(() => {
-      memoryShutdownComplete = true
-      quit()
-    }, 10000)
-    void Promise.allSettled([terminalsDrained, flushStorage(session.defaultSession), workspace.threadManager.stop(), delegationService?.stop(), core.androidDevices.stopOwned()]).then(() => internalMcp.stop()).catch(() => {}).finally(() => {
-      clearTimeout(shutdownDeadline)
-      if (memoryShutdownComplete) return
-      memoryShutdownComplete = true
-      quit()
-    })
+      : core.terminalManager.stopAllAndDrain()
+    void import('./quit-shutdown').then(q => runQuit(q, detachOnQuit, terminalsDrained), () => runQuit(null, detachOnQuit, terminalsDrained))
   })
   app.once('before-quit', () => {
     for (const filePath of clipboardImageTempFiles) void cleanupTempFile(filePath)

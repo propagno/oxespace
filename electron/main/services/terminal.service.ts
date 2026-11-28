@@ -51,6 +51,8 @@ interface TerminalManagerOptions extends SessionStartOptions {
   pty?: PtyModule
   /** OXE-447 · Optional detached PTY daemon client module for restart survival and explicit shutdown. */
   daemon?: DaemonPtyModule
+  /** OXE-500 · The PTY host utility process, ended once the quit's drain is over so no terminal outlives the app. */
+  utilityPty?: { dispose(): void }
   env?: NodeJS.ProcessEnv
   platform?: NodeJS.Platform
   userDataPath?: string
@@ -94,6 +96,7 @@ export class TerminalManager {
   private readonly onLaunchExit?: TerminalManagerOptions['onLaunchExit']
   private readonly isManagedPane?: TerminalManagerOptions['isManagedPane']
   private readonly daemon?: DaemonPtyModule
+  private readonly utilityPty?: { dispose(): void }
   private readonly observer?: TerminalObserver
   private readonly resumeSession?: TerminalManagerOptions['resumeSession']
   private readonly clearSession?: TerminalManagerOptions['clearSession']
@@ -139,6 +142,7 @@ export class TerminalManager {
     this.onLaunchExit = options.onLaunchExit
     this.isManagedPane = options.isManagedPane
     this.daemon = options.daemon
+    this.utilityPty = options.utilityPty
     this.observer = options.observer
     this.resumeSession = options.resumeSession
     this.clearSession = options.clearSession
@@ -697,15 +701,22 @@ export class TerminalManager {
   /**
    * OXE-392, on quit: no new start, every launch aborted and every terminal stopped, then each exit awaited while JS
    * still runs (see quit-drain.ts). A terminal that exits on its signal at once is drained in milliseconds.
+   * OXE-500: then the PTY host ends, whatever the drain did. A host still holding a terminal whose exit never came
+   * back outlived the app on 1.6.3, with the app's stdio, and kept that terminal open. Its end reports every terminal
+   * it still held as exited (utility-pty.ts).
    */
   async stopAllAndDrain(options: Partial<QuitDrainOptions<StartedProcess['ptyProcess']>> = {}): Promise<QuitDrainResult> {
     this.quitting = true
-    this.stopAll()
-    const drained = await this.exitDrain.drain({ ...options, forceKill: options.forceKill ?? (pty => this.forceKill(pty)) })
-    if (this.daemon) {
-      await this.daemon.shutdown().catch(() => undefined)
+    try {
+      this.stopAll()
+      const drained = await this.exitDrain.drain({ ...options, forceKill: options.forceKill ?? (pty => this.forceKill(pty)) })
+      if (this.daemon) {
+        await this.daemon.shutdown().catch(() => undefined)
+      }
+      return drained
+    } finally {
+      try { this.utilityPty?.dispose() } catch { /* already gone */ }
     }
-    return drained
   }
 
   private forceKill(pty: StartedProcess['ptyProcess']): void {
