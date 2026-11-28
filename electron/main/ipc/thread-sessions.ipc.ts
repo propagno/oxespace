@@ -3,7 +3,7 @@ import { IPC_CHANNELS } from '../../../shared/types/ipc'
 import type { ThreadProvider, ThreadSnapshot } from '../../../shared/types/thread'
 import type { SessionView } from '../../../shared/types/thread-session'
 import type { ThreadManager } from '../services/conversation/thread-manager'
-import { createChat, type SessionHost } from '../services/conversation/thread-sessions'
+import { createChat, warmSessionChanges, type SessionHost } from '../services/conversation/thread-sessions'
 import { MainRefusal } from '../services/main-refusal'
 
 interface Deps {
@@ -11,6 +11,9 @@ interface Deps {
 }
 
 const PROVIDERS: readonly ThreadProvider[] = ['claude', 'codex', 'antigravity']
+/** OXE-502: the stored +N −N sums are filled after start-up, one conversation per step, off the boot path. */
+const WARM_DELAY_MS = 3_000
+const WARM_STEP_MS = 5
 
 function sessionId(value: unknown): string {
   if (typeof value !== 'string' || !value || value.length > 200) throw new MainRefusal('thread.invalidInput', {})
@@ -30,6 +33,10 @@ function chatInput(value: unknown): { provider: ThreadProvider } {
  * never touches the checkout: the chat runs in the session's own folder or worktree and starts no process.
  */
 export function registerThreadSessionsIpc({ manager }: Deps): void {
+  void manager.then(service => {
+    const host = (service as unknown as { sessionHost?: () => SessionHost }).sessionHost?.()
+    if (host) warmSessionChanges(host, { delayMs: WARM_DELAY_MS, stepMs: WARM_STEP_MS })
+  }).catch(() => undefined)
   ipcMain.handle(IPC_CHANNELS.thread.sessions, async (): Promise<SessionView[]> => (await manager).listSessions())
   ipcMain.handle(IPC_CHANNELS.thread.session, async (_event, id: unknown): Promise<SessionView> => {
     const value = sessionId(id)

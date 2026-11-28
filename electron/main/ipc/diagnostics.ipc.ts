@@ -30,6 +30,8 @@ let loader: (() => Promise<DiagnosticsRuntime>) | null = null
 /** The diagnostics behind the channels and `oxespace_diagnostics`, loaded on first use; null off the native path. */
 export function diagnosticsRuntime(): Promise<DiagnosticsRuntime> | null { return loader?.() ?? null }
 
+const INTEGRITY_WARM_DELAY_MS = 10_000
+
 export function registerDiagnosticsIpc(
   db: AppDatabase,
   internalMcp: InternalMcpHandle,
@@ -67,6 +69,8 @@ export function registerDiagnosticsIpc(
     .catch(() => null)
   app.once('will-quit', () => { flushIncidents(); void runtime?.then(value => value.dispose()); void perf.then(module => module?.stopPerfJournal()) })
 
+  // OXE-502: the integrity check is done once off the start-up path, so the first snapshot does not wait for it.
+  service.warmIntegrityCheck?.(INTEGRITY_WARM_DELAY_MS)
   ipcMain.handle(IPC_CHANNELS.diagnostics.getSnapshot, (event) => service.getSnapshot())
   ipcMain.handle(IPC_CHANNELS.diagnostics.exportReport, async (event) => {
     const path = await savePath(event, `oxespace-diagnostics-${new Date().toISOString().slice(0, 10)}.md`, 'Export OXESpace diagnostics', { name: 'Markdown', extensions: ['md'] })
