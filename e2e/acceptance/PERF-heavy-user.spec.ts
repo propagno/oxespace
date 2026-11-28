@@ -278,13 +278,33 @@ test.describe.serial('PERF heavy user (probe)', () => {
           await page.locator('.workspace-host:not(.workspace-host-hidden) [data-testid="terminal-pane"]').first().waitFor({ state: 'visible', timeout: 60_000 })
           add(section, 'launch→active workspace grid visible', 'ms', Date.now() - start)
         })
+        // Shell state from the PTY itself (terminal.status IPC), not the status label: on Windows the label never
+        // read "running" in the first probe run (46156003793) while Linux did.
         await attempt(section, 'shells', async () => {
           const host = page.locator('.workspace-host:not(.workspace-host-hidden)')
-          await expect(host.getByTestId('terminal-status-label').filter({ hasText: 'running' }).first()).toBeVisible({ timeout: 60_000 })
-          add(section, 'launch→first shell running (active workspace)', 'ms', Date.now() - start)
-          const count = await host.getByTestId('terminal-pane').count()
-          await expect(host.getByTestId('terminal-status-label').filter({ hasText: 'running' })).toHaveCount(count, { timeout: 90_000 })
-          add(section, 'launch→all shells of active workspace running', 'ms', Date.now() - start)
+          const active = await host.getByTestId('terminal-pane').evaluateAll(nodes => nodes.map(n => n.getAttribute('data-pane-id') ?? '').filter(Boolean))
+          const all = await page.evaluate(async () => (await window.oxe.workspace.list()).flatMap(w => w.panes.map(p => p.id)))
+          const running = async (ids: string[]): Promise<number> => page.evaluate(async (ids) => {
+            let n = 0
+            for (const id of ids) { try { if ((await window.oxe.terminal.status(id)).running) n++ } catch { /* not started */ } }
+            return n
+          }, ids)
+          const deadline = Date.now() + 90_000
+          let firstAt = 0, activeAt = 0, allAt = 0
+          while (Date.now() < deadline && !(activeAt && allAt)) {
+            const [a1, a2] = [await running(active), await running(all)]
+            const now = Date.now() - start
+            if (!firstAt && a1 > 0) firstAt = now
+            if (!activeAt && a1 === active.length) activeAt = now
+            if (!allAt && a2 === all.length) allAt = now
+            if (!(activeAt && allAt)) await page.waitForTimeout(25)
+          }
+          if (firstAt) add(section, 'launch→first shell running (active workspace)', 'ms', firstAt)
+          if (activeAt) add(section, 'launch→all shells of active workspace running', 'ms', activeAt)
+          if (allAt) add(section, `launch→all ${all.length} restored shells running (all workspaces)`, 'ms', allAt)
+          const label = await host.getByTestId('terminal-status-label').allTextContents().catch(() => [] as string[])
+          note(`${section}: status labels on the active workspace read ${JSON.stringify(label.slice(0, 4))}; PTY running active=${await running(active)}/${active.length} all=${await running(all)}/${all.length}`)
+          if (!activeAt) throw new Error(`the active workspace's shells did not all report running within 90 s (${await running(active)}/${active.length})`)
         })
         await attempt(section, 'settled memory', async () => {
           await page.waitForTimeout(5_000)
@@ -341,7 +361,7 @@ test.describe.serial('PERF heavy user (probe)', () => {
           }
           const { togglePanel } = await import('../helpers/panels')
           await panel('Changes → first changed file listed', () => togglePanel(page, 'Changes'), [{ selector: '[data-testid="workspace-review-panel"]', text: 'heavyfile' }], () => togglePanel(page, 'Changes'))
-          await panel('Files → tree listed', () => togglePanel(page, 'Files'), [{ selector: '[data-testid="workspace-editor-panel"]', text: 'dir-0' }], () => togglePanel(page, 'Files'))
+          await panel('Files → tree listed', () => togglePanel(page, 'Files'), [{ selector: '[data-testid="workspace-editor-panel"]', text: 'README.md' }, { selector: '[data-testid="workspace-editor-panel"]', text: 'untracked' }], () => togglePanel(page, 'Files'))
           await panel('Commit & pull request → changes listed', () => togglePanel(page, 'Commit & pull request'), [{ selector: '[data-testid="workspace-github-panel"]', text: 'heavyfile' }], () => togglePanel(page, 'Commit & pull request'))
           await attempt('Code panels on 5k-file repo', 'Find in files', async () => {
             await togglePanel(page, 'Find in files')
