@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { isCodeViewShown } from '../../src/components/Terminal/terminalVisibility'
 import { createWarmWebglPool } from '../../src/components/Terminal/webglPool'
