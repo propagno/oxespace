@@ -13,7 +13,7 @@ import { TerminalManager } from '../../electron/main/services/terminal.service'
 import { HOST_GONE_EXIT_CODE, type PtyHostEvent, type PtyHostRequest } from '../../electron/main/services/terminal/pty-host-protocol'
 import { utilityPtyModule, type PtyHostProcess } from '../../electron/main/services/terminal/utility-pty'
 import { QUIT_DRAIN_DEADLINE_MS, QUIT_DRAIN_GRACE_MS } from '../../electron/main/services/terminal/quit-drain'
-import { formatQuitTrace, QUIT_BUDGET_MS, QuitShutdown, quitStepDetail, slowQuit } from '../../electron/main/quit-shutdown'
+import { formatQuitTrace, QUIT_BUDGET_MS, QUIT_EXIT_FALLBACK_MS, QuitShutdown, quitStepDetail, runQuitSequence, slowQuit } from '../../electron/main/quit-shutdown'
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
@@ -61,6 +61,48 @@ describe('OXE-500 · the quit budget', () => {
     expect(trace.steps.find(step => step.name === 'android')).toMatchObject({ ms: 0, detail: 'failed: adb gone' })
     expect(slowQuit(trace)).toBe(true)
     expect(formatQuitTrace(trace)).toBe(`[quit] ${QUIT_BUDGET_MS} ms | terminals 0 (16 exited, 0 pending) | threads pending | android 0 (failed: adb gone) | mcp pending | pending: threads, mcp`)
+  })
+
+  test('the quit sequence runs its steps at once, the MCP after them, then quits once and backs app.quit up with exit', async () => {
+    vi.useFakeTimers()
+    const calls: string[] = []
+    const logged: string[] = []
+    runQuitSequence({
+      terminalsDrained: new Promise(resolve => setTimeout(() => resolve({ exited: 3, pending: 0 }), 100)),
+      steps: [['storage', new Promise(resolve => setTimeout(resolve, 50))], ['threads', undefined]],
+      last: ['mcp', () => { calls.push('mcp'); return Promise.resolve() }],
+      disposePtyHost: () => calls.push('dispose'),
+      quitApp: () => calls.push('quit'),
+      exitApp: code => calls.push(`exit ${code}`),
+      log: line => logged.push(line),
+      warn: () => calls.push('warn'),
+      onComplete: () => calls.push('complete')
+    })
+    await vi.advanceTimersByTimeAsync(99)
+    expect(calls, 'the MCP waits for the parallel steps').toEqual([])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(calls).toEqual(['mcp', 'complete', 'quit'])
+    expect(logged[0]).toMatch(/^\[quit\] 100 ms \| terminals 100 \(3 exited, 0 pending\) \| storage 50 \| threads 0 \| mcp 100 \| pending: none$/)
+    await vi.advanceTimersByTimeAsync(QUIT_EXIT_FALLBACK_MS)
+    expect(calls).toEqual(['mcp', 'complete', 'quit', 'exit 0'])
+  })
+
+  test('a quit sequence whose terminals never drain ends the PTY host and quits on the budget', async () => {
+    vi.useFakeTimers()
+    const calls: string[] = []
+    runQuitSequence({
+      terminalsDrained: new Promise(() => undefined),
+      steps: [],
+      last: ['mcp', () => undefined],
+      disposePtyHost: () => calls.push('dispose'),
+      quitApp: () => calls.push('quit'),
+      exitApp: () => calls.push('exit'),
+      log: () => undefined,
+      warn: () => calls.push('warn'),
+      onComplete: () => calls.push('complete')
+    })
+    await vi.advanceTimersByTimeAsync(QUIT_BUDGET_MS)
+    expect(calls).toEqual(['complete', 'warn', 'dispose', 'quit'])
   })
 
   test('a quit whose steps all settle in time is not slow and leaves no timer behind', async () => {

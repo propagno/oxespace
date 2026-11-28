@@ -84,6 +84,55 @@ export function slowQuit(trace: QuitTrace): boolean {
   return trace.ms >= QUIT_SLOW_MS || trace.pending.length > 0
 }
 
+/** The whole quit, handed in by electron/main/index.ts so this module stays out of the main entry and free of Electron. */
+export interface QuitSequence {
+  /** The terminals' detach or stop-and-drain, already started (it must start before the other before-quit listeners). */
+  terminalsDrained: Promise<unknown>
+  /** Services stopped at once, alongside the terminals: name and the promise of their stop. */
+  steps: ReadonlyArray<readonly [string, unknown]>
+  /** Started once those settled: the internal MCP. */
+  last: readonly [string, () => unknown]
+  /** Ends the PTY host when the budget ran out before the terminals drained (absent when terminals are detached). */
+  disposePtyHost?: () => void
+  quitApp: () => void
+  exitApp: (code: number) => void
+  log: (line: string) => void
+  warn: (line: string) => void
+  /** Called once, right before the app quits, in time or by the backstop. */
+  onComplete: () => void
+}
+
+/**
+ * Runs every quit step under one budget, then quits: the trace goes to the log (and to the console when slow), the PTY
+ * host is ended if a terminal is still draining, and app.exit(0) backs app.quit() up. A backstop covers the chain.
+ */
+export function runQuitSequence(sequence: QuitSequence, clock: Clock = {}): void {
+  const setTimer = clock.setTimer ?? ((fn: () => void, ms: number) => { const id = setTimeout(fn, ms); (id as { unref?: () => void }).unref?.(); return id })
+  const clearTimer = clock.clearTimer ?? ((id: unknown) => clearTimeout(id as ReturnType<typeof setTimeout>))
+  const shutdown = new QuitShutdown(QUIT_BUDGET_MS, clock)
+  let terminalsSettled = false
+  void sequence.terminalsDrained.then(() => { terminalsSettled = true }, () => { terminalsSettled = true })
+  let finished = false
+  const quit = (): void => {
+    if (finished) return
+    finished = true
+    sequence.onComplete()
+    const trace = shutdown.done()
+    const line = formatQuitTrace(trace)
+    sequence.log(line)
+    if (slowQuit(trace)) sequence.warn(line)
+    if (!terminalsSettled) sequence.disposePtyHost?.()
+    sequence.quitApp()
+    setTimer(() => sequence.exitApp(0), QUIT_EXIT_FALLBACK_MS)
+  }
+  const backstop = setTimer(quit, QUIT_BUDGET_MS + 300)
+  const parallel = [shutdown.step('terminals', sequence.terminalsDrained, quitStepDetail), ...sequence.steps.map(([name, work]) => shutdown.step(name, work, quitStepDetail))]
+  void Promise.allSettled(parallel)
+    .then(() => shutdown.step(sequence.last[0], sequence.last[1](), quitStepDetail))
+    .catch(() => undefined)
+    .finally(() => { clearTimer(backstop); quit() })
+}
+
 /** A step's detail for the trace: the terminal drain's counts (quit-drain.ts); nothing for the other steps. */
 export function quitStepDetail(value: unknown): string | undefined {
   const drained = value as { exited?: unknown; pending?: unknown } | null | undefined

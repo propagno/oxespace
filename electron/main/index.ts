@@ -233,38 +233,27 @@ async function registerIpcHandlers(): Promise<() => void> {
   const { internalMcp, runDataExport } = await bootstrapInternalMcpAndAudit({ core, workspace, delegationService, previousDbVersion })
   let memoryShutdownComplete = false
   let memoryShutdownStarted = false
-  // OXE-500: one budget for the whole quit, and a trace that names a slow step (quit-shutdown.ts, loaded on demand so
-  // the main entry keeps its size budget). Without it, only the backstop below bounds the quit.
+  // OXE-500: one budget for the whole quit, and a trace that names a slow step. The sequence lives in quit-shutdown.ts,
+  // loaded on demand, so the main entry keeps its size budget; if that chunk cannot load, a bare bounded quit runs.
   const runQuit = (q: typeof import('./quit-shutdown') | null, detachOnQuit: boolean, terminalsDrained: Promise<unknown>): void => {
-    const shutdown = q ? new q.QuitShutdown() : null
-    let terminalsSettled = false
-    void terminalsDrained.then(() => { terminalsSettled = true }, () => { terminalsSettled = true })
-    const step = (name: string, work: unknown): Promise<unknown> => shutdown && q ? shutdown.step(name, work, q.quitStepDetail) : Promise.resolve(work)
-    // Quitting can still stall after the drain, for example on a native handle a terminal left
-    // open on Windows; the window is gone by then, so end the process instead of lingering.
-    const quit = (): void => {
-      if (shutdown && q) {
-        const trace = shutdown.done()
-        const line = q.formatQuitTrace(trace)
-        log.info(line)
-        if (q.slowQuit(trace)) console.warn(line)
-      }
-      // The drain ends the PTY host when a terminal did not exit; here when the budget ran out before the drain did.
-      if (!detachOnQuit && !terminalsSettled) core.utilityPty?.dispose()
-      app.quit()
-      setTimeout(() => app.exit(0), q?.QUIT_EXIT_FALLBACK_MS ?? 500).unref()
+    const storage = flushStorage(session.defaultSession)
+    if (!q) {
+      const go = (): void => { if (memoryShutdownComplete) return; memoryShutdownComplete = true; app.quit(); setTimeout(() => app.exit(0), 500).unref() }
+      setTimeout(go, 1500).unref()
+      void Promise.allSettled([terminalsDrained, storage]).finally(go)
+      return
     }
-    // An optional service or a long-running MCP request must not trap app shutdown: each step is bounded by the
-    // budget, and this backstop covers the chain itself.
-    const shutdownDeadline = setTimeout(() => {
-      memoryShutdownComplete = true
-      quit()
-    }, (q?.QUIT_BUDGET_MS ?? 1200) + 300)
-    void Promise.allSettled([step('terminals', terminalsDrained), step('storage', flushStorage(session.defaultSession)), step('threads', workspace.threadManager.stop()), step('delegation', delegationService?.stop()), step('android', core.androidDevices.stopOwned())]).then(() => step('mcp', internalMcp.stop())).catch(() => {}).finally(() => {
-      clearTimeout(shutdownDeadline)
-      if (memoryShutdownComplete) return
-      memoryShutdownComplete = true
-      quit()
+    q.runQuitSequence({
+      terminalsDrained,
+      steps: [['storage', storage], ['threads', workspace.threadManager.stop()], ['delegation', delegationService?.stop()], ['android', core.androidDevices.stopOwned()]],
+      last: ['mcp', () => internalMcp.stop()],
+      // The drain ends the PTY host when a terminal did not exit; here when the budget ran out before the drain did.
+      disposePtyHost: detachOnQuit ? undefined : () => core.utilityPty?.dispose(),
+      quitApp: () => app.quit(),
+      exitApp: code => app.exit(code),
+      log: line => log.info(line),
+      warn: line => console.warn(line),
+      onComplete: () => { memoryShutdownComplete = true }
     })
   }
   app.on('before-quit', (event) => {
