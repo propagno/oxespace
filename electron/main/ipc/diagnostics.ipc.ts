@@ -3,7 +3,6 @@ import { IPC_SENDER_REFUSED, measureIpcWith } from './ipc-sender-guard'
 import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { existsSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
-import { Worker } from 'node:worker_threads'
 import { join } from 'node:path'
 import { resolveAppDatabasePath, type AppDatabase } from '../db'
 import type { InternalMcpHandle } from '../mcp-internal/bootstrap'
@@ -33,27 +32,6 @@ let loader: (() => Promise<DiagnosticsRuntime>) | null = null
 export function diagnosticsRuntime(): Promise<DiagnosticsRuntime> | null { return loader?.() ?? null }
 
 const INTEGRITY_WARM_DELAY_MS = 10_000
-const INTEGRITY_WORKER_TIMEOUT_MS = 120_000
-
-/** One `quick_check` in out/main/integrity-worker.js, with its own read-only connection; the worker ends after it. */
-function integrityInWorker(script: string, databaseFile: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let worker: Worker
-    try { worker = new Worker(script, { workerData: { path: databaseFile }, resourceLimits: { maxOldGenerationSizeMb: 64 } }) }
-    catch (error) { reject(error instanceof Error ? error : Error(String(error))); return }
-    const timer = setTimeout(() => { void worker.terminate(); reject(Error('The integrity check timed out')) }, INTEGRITY_WORKER_TIMEOUT_MS)
-    timer.unref?.()
-    worker.unref()
-    worker.once('message', (message: { result?: unknown; error?: unknown }) => {
-      clearTimeout(timer)
-      void worker.terminate()
-      if (typeof message?.result === 'string') resolve(message.result)
-      else reject(Error(typeof message?.error === 'string' ? message.error : 'The integrity check failed'))
-    })
-    worker.once('error', (error) => { clearTimeout(timer); reject(error) })
-  })
-}
-
 export function registerDiagnosticsIpc(
   db: AppDatabase,
   internalMcp: InternalMcpHandle,
@@ -96,7 +74,7 @@ export function registerDiagnosticsIpc(
   try {
     const worker = join(app.getAppPath(), 'out', 'main', 'integrity-worker.js')
     if (typeof service.useOffThreadCheck === 'function' && existsSync(worker) && existsSync(dependencies.databaseFile)) {
-      service.useOffThreadCheck(() => integrityInWorker(worker, dependencies.databaseFile))
+      service.useOffThreadCheck(async () => (await import('../services/diagnostics/integrity-check')).integrityInWorker(worker, dependencies.databaseFile))
     }
   } catch { /* no app path (tests): the check stays on the synchronous path */ }
   service.warmIntegrityCheck?.(INTEGRITY_WARM_DELAY_MS)

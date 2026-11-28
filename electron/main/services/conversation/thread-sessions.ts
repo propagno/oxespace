@@ -27,7 +27,7 @@ export interface SessionHost {
   create(context: SessionChatContext): ThreadSnapshot
 }
 
-interface ThreadRow { id: string; data_json: string; events_json: string; history_version: number; epoch?: string | null; revision?: number }
+export interface ThreadRow { id: string; data_json: string; events_json: string; history_version: number; epoch?: string | null; revision?: number }
 const SELECT_ROWS = 'SELECT id, data_json, events_json, history_version, epoch, revision FROM conversation_threads'
 
 const threadOf = (host: SessionHost, row: ThreadRow): ConversationThread => host.cached(row.id)?.thread ?? parseThreadRow<ConversationThread>(row.data_json)
@@ -133,31 +133,9 @@ export function listSessions(host: SessionHost): SessionView[] {
   return rows.filter(row => row.parent === null).map(row => viewOf(host, row, (children.get(threadOf(host, row).id) ?? []).sort(byChatOrder)))
 }
 
-/**
- * Fills the stored sums one conversation per turn of the event loop, so the first sessions read after start-up
- * answers from them too (OXE-502). Each step is one conversation's sum (a few ms on a 1,000-event conversation); a
- * conversation written meanwhile is summed again on its next read, by its stamp. Returns a stop function.
- */
-export function warmSessionChanges(host: SessionHost, options: { delayMs: number; stepMs: number }): () => void {
-  let timer: NodeJS.Timeout | null = null
-  let stopped = false
-  let pending: ThreadRow[] | null = null
-  const step = (): void => {
-    timer = null
-    if (stopped) return
-    try {
-      pending ??= host.db.prepare(`${SELECT_ROWS} WHERE history_version > 0`).all() as ThreadRow[]
-      const row = pending.shift()
-      if (!row) return
-      if (!host.cached(row.id)) storedChanges(host, row)
-    } catch { return }
-    timer = setTimeout(step, options.stepMs)
-    timer.unref?.()
-  }
-  timer = setTimeout(step, options.delayMs)
-  timer.unref?.()
-  return () => { stopped = true; if (timer) clearTimeout(timer) }
-}
+/** OXE-502: the conversations the warm-up sums (thread-sessions-warm.ts), and one step of it. */
+export function storedSumRows(host: SessionHost): ThreadRow[] { return host.db.prepare(`${SELECT_ROWS} WHERE history_version > 0`).all() as ThreadRow[] }
+export function warmStoredSum(host: SessionHost, row: ThreadRow): void { if (!host.cached(row.id)) storedChanges(host, row) }
 
 /** The ids of a session's parallel chats, in order; none for a parallel chat or an unknown id. */
 export function sessionChatIds(host: SessionHost, sessionId: string): string[] { return chatsOf(host, sessionId).map(chat => chat.thread.id) }

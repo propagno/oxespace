@@ -3,7 +3,8 @@
 import { tmpdir } from 'node:os'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { openInMemoryDatabase, type AppDatabase } from '../../electron/main/db'
-import { listSessions, readSession, warmSessionChanges, type SessionHost } from '../../electron/main/services/conversation/thread-sessions'
+import { listSessions, readSession, type SessionHost } from '../../electron/main/services/conversation/thread-sessions'
+import { warmSessionChanges } from '../../electron/main/services/conversation/thread-sessions-warm'
 import { DiagnosticsService, INTEGRITY_FRESH_MS } from '../../electron/main/services/diagnostics.service'
 
 vi.mock('electron', () => ({ app: { getVersion: () => '0.0.0', getPath: () => tmpdir() } }))

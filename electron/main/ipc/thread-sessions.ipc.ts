@@ -3,7 +3,7 @@ import { IPC_CHANNELS } from '../../../shared/types/ipc'
 import type { ThreadProvider, ThreadSnapshot } from '../../../shared/types/thread'
 import type { SessionView } from '../../../shared/types/thread-session'
 import type { ThreadManager } from '../services/conversation/thread-manager'
-import { createChat, warmSessionChanges, type SessionHost } from '../services/conversation/thread-sessions'
+import { createChat, type SessionHost } from '../services/conversation/thread-sessions'
 import { MainRefusal } from '../services/main-refusal'
 
 interface Deps {
@@ -33,9 +33,9 @@ function chatInput(value: unknown): { provider: ThreadProvider } {
  * never touches the checkout: the chat runs in the session's own folder or worktree and starts no process.
  */
 export function registerThreadSessionsIpc({ manager }: Deps): void {
-  void manager.then(service => {
+  void manager.then(async service => {
     const host = (service as unknown as { sessionHost?: () => SessionHost }).sessionHost?.()
-    if (host) warmSessionChanges(host, { delayMs: WARM_DELAY_MS, stepMs: WARM_STEP_MS })
+    if (host) (await import('../services/conversation/thread-sessions-warm')).warmSessionChanges(host, { delayMs: WARM_DELAY_MS, stepMs: WARM_STEP_MS })
   }).catch(() => undefined)
   ipcMain.handle(IPC_CHANNELS.thread.sessions, async (): Promise<SessionView[]> => (await manager).listSessions())
   ipcMain.handle(IPC_CHANNELS.thread.session, async (_event, id: unknown): Promise<SessionView> => {
