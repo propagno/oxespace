@@ -63,7 +63,9 @@ process.on('SIGINT', () => { out.write('\\x1b[?1049l\\x1b[?25h'); process.exit(0
 `
 
 const lines: string[] = []
-const log = (line: string): void => { lines.push(line); console.log(line) }
+const T0 = Date.now()
+const stamp = (): string => `t=+${((Date.now() - T0) / 1000).toFixed(2)}s`
+const log = (line: string): void => { const out = `${line} ${stamp()}`; lines.push(out); console.log(out) }
 
 function cleanEnv(root: string): Record<string, string> {
   const env: Record<string, string> = {}
@@ -228,6 +230,18 @@ test('TUI pane shows its whole frame again on reveal', async () => {
   const tui = join(root, 'tui.cjs')
   writeFileSync(tui, TUI)
   const app = await launchForPerf(env)
+  // [DIAG-RESIZE] lines from main and the utility pty-host (diag/oxe-496-resize-trace), timestamped next to each step.
+  let diagCount = 0
+  for (const stream of [app.process().stdout, app.process().stderr]) {
+    let pending = ''
+    stream?.on('data', (chunk: Buffer) => {
+      pending += chunk.toString('utf8')
+      const parts = pending.split(/?
+/)
+      pending = parts.pop() ?? ''
+      for (const part of parts) if (part.includes('[DIAG-RESIZE]') && diagCount++ < 400) log(`[TUI-DIAG] ${part.trim().slice(0, 220)}`)
+    })
+  }
   try {
     const page = await app.firstWindow()
     await createWorkspace(page, join(root, 'bravo-tui'))
