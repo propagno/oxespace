@@ -9,11 +9,85 @@ import type { DiagnosticCheck, DiagnosticsSnapshot } from '../../../shared/types
 import { redactSecrets } from '../../../shared/secrets'
 import { APP_VERSION } from './app-info'
 
+/** How long an integrity check answers the snapshot before it is redone (OXE-502). */
+export const INTEGRITY_FRESH_MS = 10 * 60_000
+/** A stale check is redone this long after the snapshot that found it stale, never inside a reply. */
+const INTEGRITY_REDO_DELAY_MS = 2_000
+/** The largest database the start-up warm-up checks (about 100 ms of quick_check on a Windows runner). */
+const WARM_MAX_BYTES = 128 * 1024 * 1024
+
 export class DiagnosticsService {
+  private integrity: { result: string; at: number } | null = null
+  private integrityRedo: NodeJS.Timeout | null = null
+  /** The check in a worker thread (integrity-worker), when the app wired one: then no check blocks the main process. */
+  private offThread: (() => Promise<string>) | null = null
+  private offThreadRun: Promise<void> | null = null
+
   constructor(
     private readonly db: AppDatabase,
-    private readonly getMcpStatus: () => InternalMcpStatus
+    private readonly getMcpStatus: () => InternalMcpStatus,
+    private readonly now: () => number = Date.now
   ) {}
+
+  /**
+   * `PRAGMA quick_check` reads the whole database, synchronously on the main process: on a heavy profile that was
+   * ~100 ms of every snapshot (OXE-502). The first snapshot runs it; later ones reuse it, and one older than
+   * INTEGRITY_FRESH_MS is shown while it is redone in the background, outside the reply.
+   */
+  private integrityCheck(): string {
+    if (!this.integrity) return this.runIntegrityCheck()
+    if (this.now() - this.integrity.at > INTEGRITY_FRESH_MS) this.scheduleIntegrityCheck(INTEGRITY_REDO_DELAY_MS)
+    return this.integrity.result
+  }
+
+  private runIntegrityCheck(): string {
+    const result = this.db.pragma('quick_check', { simple: true }) as string
+    this.integrity = { result, at: this.now() }
+    return result
+  }
+
+  /** OXE-502: run the integrity check off the main thread from now on (warm-up, stale refresh, first IPC snapshot). */
+  useOffThreadCheck(check: () => Promise<string>): void { this.offThread = check }
+
+  /** One off-thread check at a time; a failure leaves no result, so the next snapshot checks on its own. */
+  private checkOffThread(): Promise<void> {
+    if (!this.offThread) return Promise.resolve()
+    this.offThreadRun ??= this.offThread()
+      .then(result => { this.integrity = { result, at: this.now() } })
+      .catch(() => { /* the worker could not check: the synchronous path stays */ })
+      .finally(() => { this.offThreadRun = null })
+    return this.offThreadRun
+  }
+
+  /** The snapshot for the window: with an off-thread check and no result yet, waits for the worker instead of the main thread. */
+  async getSnapshotAsync(): Promise<DiagnosticsSnapshot> {
+    if (!this.integrity && this.offThread) await this.checkOffThread()
+    return this.getSnapshot()
+  }
+
+  /**
+   * The start-up warm-up: one check `delayMs` after start, so the first snapshot answers from it too, only for a
+   * database of at most WARM_MAX_BYTES (the check blocks the main process for as long as it reads; a larger one is
+   * checked when a snapshot first asks, as before).
+   */
+  warmIntegrityCheck(delayMs: number): void {
+    if (this.offThread) { this.scheduleIntegrityCheck(delayMs); return }
+    try {
+      const pages = Number(this.db.pragma('page_count', { simple: true })), size = Number(this.db.pragma('page_size', { simple: true }))
+      if (pages * size <= WARM_MAX_BYTES) this.scheduleIntegrityCheck(delayMs)
+    } catch { /* no warm-up: the first snapshot checks */ }
+  }
+
+  /** Runs the integrity check `delayMs` from now, once, so the next snapshot answers from it. */
+  scheduleIntegrityCheck(delayMs: number): void {
+    if (this.integrityRedo) return
+    this.integrityRedo = setTimeout(() => {
+      this.integrityRedo = null
+      if (this.offThread) { void this.checkOffThread(); return }
+      try { this.runIntegrityCheck() } catch { this.integrity = null }
+    }, delayMs)
+    this.integrityRedo.unref?.()
+  }
 
   getSnapshot(): DiagnosticsSnapshot {
     const checks: DiagnosticCheck[] = []
@@ -24,7 +98,7 @@ export class DiagnosticsService {
       checks.push({ id: 'disk', label: 'Available disk space', tone: freeMiB < 512 ? 'warning' : 'ok', detail: `${freeMiB} MiB` })
     } catch { checks.push({ id: 'disk', label: 'Available disk space', tone: 'warning', detail: 'Unavailable' }) }
     try {
-      const result = this.db.pragma('quick_check', { simple: true }) as string
+      const result = this.integrityCheck()
       checks.push({ id: 'database', label: 'SQLite', tone: result === 'ok' ? 'ok' : 'error', detail: result })
     } catch (error) {
       checks.push({ id: 'database', label: 'SQLite', tone: 'error', detail: message(error) })
