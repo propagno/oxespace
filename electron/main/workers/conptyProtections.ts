@@ -1,7 +1,10 @@
 /**
  * OXE-484 · Windows ConPTY stability protections (inspired by VS Code TerminalProcess).
  *
- * 1. `windowsConptyForkOptions`: enables `useConptyDll` and `conptyInheritCursor` on win32.
+ * 1. `windowsConptyForkOptions`: enables `useConptyDll` on win32 (as since B13: its kill never forks a helper).
+ *    OXE-496 dropped `conptyInheritCursor`: with it, the bundled ConPTY applied no resize after the first one, so a
+ *    full-screen TUI never heard a size change (CI trace: node-pty reported every resize applied, the console inside
+ *    kept its first size). The blank first lines it was meant to avoid are handled by CONPTY_START_SCREEN.
  * 2. `ConptyKillSpawnThrottle`: enforces a 250 ms cooldown after a ConPTY kill before
  *    spawning a replacement process on win32 to prevent `conhost`/handle exhaustion hangs.
  * 3. `createDataFlushGuard` & `drainWithTimeout`: bounds exit/shutdown data draining to
@@ -16,10 +19,7 @@ export function windowsConptyForkOptions(
   platform: NodeJS.Platform
 ): Partial<IWindowsPtyForkOptions> {
   if (platform !== 'win32') return {}
-  return {
-    useConptyDll: true,
-    conptyInheritCursor: true
-  }
+  return { useConptyDll: true }
 }
 
 export interface ConptyKillSpawnThrottleOptions {
