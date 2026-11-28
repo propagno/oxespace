@@ -239,7 +239,7 @@ test('TUI pane shows its whole frame again on reveal', async () => {
       const parts = pending.split(/?
 /)
       pending = parts.pop() ?? ''
-      for (const part of parts) if (part.includes('[DIAG-RESIZE]') && diagCount++ < 400) log(`[TUI-DIAG] ${part.trim().slice(0, 220)}`)
+      for (const part of parts) if (part.includes('[DIAG-RESIZE]') && diagCount++ < 3000) log(`[TUI-DIAG] ${part.trim().slice(0, 220)}`)
     })
   }
   try {
