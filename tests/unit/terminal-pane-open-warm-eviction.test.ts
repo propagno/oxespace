@@ -3,31 +3,37 @@
  * OXE-507 · Opening a workspace of 8 panes over a hidden 8-pane workspace evicted one hidden warm pane per new pane
  * (WARM_WEBGL_POOL_SIZE). Each eviction gave the WebGL context back and xterm fell back to its DOM renderer, which
  * rendered every row and measured glyphs inside the hidden workspace (content-visibility: hidden): a forced layout of
- * the whole hidden workspace per read, 1.5 s of the open on the Windows CI (run 46168647679). The hidden terminal is
- * now collapsed (display: none) before its WebGL goes, and gets its display back before it loads WebGL again.
+ * the whole hidden workspace per read, 1.1-1.5 s of the open on the Windows CI (runs 46168647679, 46183185926). The hidden
+ * terminal is now collapsed (display: none) and its renderer paused before its WebGL goes, so the fallback renders
+ * nothing; it gets its display back before it loads WebGL again, and its renderer resumes once WebGL is in place.
  * The eviction itself stays synchronous and LRU (tests/acceptance/oxe451/a3-webgl-lru-eviction-budget.test.ts).
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Terminal } from '@xterm/xterm'
-import { collapseHiddenTerminal, createTerminalWebglController, createWarmWebglPool, getActiveWebglContextCount, WARM_WEBGL_POOL_SIZE } from '../../src/components/Terminal/webglPool'
+import { collapseHiddenTerminal, createTerminalWebglController, setTerminalRendererPaused, createWarmWebglPool, getActiveWebglContextCount, WARM_WEBGL_POOL_SIZE } from '../../src/components/Terminal/webglPool'
 import { MAX_WEBGL_CONTEXTS } from '../../src/components/Terminal/webglBudget'
 import { isTerminalHostHidden } from '../../src/components/Terminal/terminalVisibility'
 
-interface FakeAddonRecord { paneId: string; displayAtLoad: string; displayAtDispose: string | null }
-const { records } = vi.hoisted(() => ({ records: [] as Array<{ paneId: string; displayAtLoad: string; displayAtDispose: string | null }> }))
+interface FakeAddonRecord { paneId: string; displayAtLoad: string; pausedAtLoad: boolean; displayAtDispose: string | null; pausedAtDispose: boolean | null }
+const { records } = vi.hoisted(() => ({ records: [] as Array<{ paneId: string; displayAtLoad: string; pausedAtLoad: boolean; displayAtDispose: string | null; pausedAtDispose: boolean | null }> }))
+type FakeTerm = { element?: HTMLElement; paneId: string; _core: { _renderService: { paused: boolean } } }
 
 vi.mock('../../src/components/Terminal/webglAddonLoader', () => {
   class FakeWebglAddon {
     record: FakeAddonRecord | null = null
     onContextLoss(): { dispose: () => void } { return { dispose: () => undefined } }
-    activate(terminal: { element?: HTMLElement; paneId: string }): void {
-      this.record = { paneId: terminal.paneId, displayAtLoad: terminal.element?.style.display ?? '', displayAtDispose: null }
+    activate(terminal: FakeTerm): void {
+      this.record = { paneId: terminal.paneId, displayAtLoad: terminal.element?.style.display ?? '', pausedAtLoad: terminal._core._renderService.paused, displayAtDispose: null, pausedAtDispose: null }
       records.push(this.record)
       this.terminal = terminal
     }
-    terminal: { element?: HTMLElement } | null = null
-    // xterm swaps to its DOM renderer here and renders/measures at once: what matters is whether the element is laid out.
-    dispose(): void { if (this.record) this.record.displayAtDispose = this.terminal?.element?.style.display ?? '' }
+    terminal: FakeTerm | null = null
+    // xterm swaps to its DOM renderer here and renders/measures at once unless its RenderService is paused.
+    dispose(): void {
+      if (!this.record || !this.terminal) return
+      this.record.displayAtDispose = this.terminal.element?.style.display ?? ''
+      this.record.pausedAtDispose = this.terminal._core._renderService.paused
+    }
   }
   return {
     loadedWebglAddon: () => FakeWebglAddon,
@@ -40,6 +46,7 @@ interface FakePane {
   id: string
   host: HTMLElement
   element: HTMLElement
+  paused: () => boolean
   controller: ReturnType<typeof createTerminalWebglController>
 }
 
@@ -53,14 +60,16 @@ function workspace(name: string, panes: number, pool: ReturnType<typeof createWa
     const element = host.appendChild(document.createElement('div'))
     element.className = 'xterm'
     const id = `${name}-${i}`
-    const terminal = { element, paneId: id, rows: 24, loadAddon(addon: { activate: (t: unknown) => void }) { addon.activate(terminal) }, refresh: vi.fn(), options: {} }
+    // xterm's RenderService: its IntersectionObserver handler is what pauses and resumes rendering.
+    const renderService = { paused: false, _handleIntersectionChange(entry: { isIntersecting: boolean }) { this.paused = !entry.isIntersecting } }
+    const terminal = { element, paneId: id, rows: 24, _core: { _renderService: renderService }, loadAddon(addon: { activate: (t: unknown) => void }) { addon.activate(terminal) }, refresh: vi.fn(), options: {} }
     const controller = createTerminalWebglController({
       terminal: terminal as unknown as Terminal,
       isDisposed: () => false,
       isHidden: () => isTerminalHostHidden(host),
       warmPool: pool
     })
-    list.push({ id, host, element, controller })
+    list.push({ id, host, element, paused: () => renderService.paused, controller })
   }
   return { root, panes: list }
 }
@@ -99,11 +108,12 @@ describe('OXE-507 · opening panes over a hidden warm workspace', () => {
     }
     const released = records.filter(r => r.paneId.startsWith('a-'))
     expect(released).toHaveLength(8)
-    // Every hidden pane's DOM fallback ran against a collapsed terminal, never a laid-out one.
+    // Every hidden pane's DOM fallback ran against a collapsed terminal with a paused renderer: it rendered nothing.
     expect(released.map(r => r.displayAtDispose)).toEqual(Array(8).fill('none'))
-    expect(a.panes.every(p => p.element.style.display === 'none' && p.controller.isCollapsed())).toBe(true)
+    expect(released.map(r => r.pausedAtDispose)).toEqual(Array(8).fill(true))
+    expect(a.panes.every(p => p.element.style.display === 'none' && p.controller.isCollapsed() && p.paused() && p.controller.isRendererPaused())).toBe(true)
     // The panes being opened are never collapsed.
-    expect(b.panes.every(p => p.element.style.display === '' && !p.controller.isCollapsed() && p.controller.hasAddon())).toBe(true)
+    expect(b.panes.every(p => p.element.style.display === '' && !p.controller.isCollapsed() && !p.paused() && p.controller.hasAddon())).toBe(true)
     expect(getActiveWebglContextCount() - before).toBe(8)
 
     // Back to A: B goes to the background, and each A pane gets its display back before WebGL loads again.
@@ -114,7 +124,9 @@ describe('OXE-507 · opening panes over a hidden warm workspace', () => {
     const reloaded = records.filter(r => r.paneId.startsWith('a-')).slice(8)
     expect(reloaded).toHaveLength(8)
     expect(reloaded.map(r => r.displayAtLoad)).toEqual(Array(8).fill(''))
-    expect(a.panes.every(p => p.element.style.display === '' && !p.controller.isCollapsed() && p.controller.hasAddon())).toBe(true)
+    // WebGL went in while the renderer was still paused; it resumes after, so that render is the only one.
+    expect(reloaded.map(r => r.pausedAtLoad)).toEqual(Array(8).fill(true))
+    expect(a.panes.every(p => p.element.style.display === '' && !p.controller.isCollapsed() && !p.paused() && p.controller.hasAddon())).toBe(true)
 
     for (const pane of [...a.panes, ...b.panes]) { pool.remove(pane.id); pane.controller.release() }
     expect(getActiveWebglContextCount()).toBe(before)
@@ -131,20 +143,29 @@ describe('OXE-507 · opening panes over a hidden warm workspace', () => {
     visible.controller.release()
     expect(visible.element.style.display).toBe('')
     expect(visible.controller.isCollapsed()).toBe(false)
+    expect(visible.paused()).toBe(false)
 
     // A hidden pane is collapsed on release; a load while still hidden keeps it collapsed.
     ws.root.classList.add('workspace-host-hidden')
     other.controller.release()
     expect(other.element.style.display).toBe('none')
+    expect(other.paused()).toBe(true)
     other.controller.load()
     expect(other.element.style.display).toBe('none')
+    expect(other.paused()).toBe(true)
     ws.root.classList.remove('workspace-host-hidden')
     other.controller.load()
     expect(other.element.style.display).toBe('')
+    expect(other.paused()).toBe(false)
     expect(other.controller.hasAddon()).toBe(true)
 
     for (const pane of ws.panes) { pool.remove(pane.id); pane.controller.release() }
     pool.dispose()
+  })
+
+  test('setTerminalRendererPaused is a no-op without the xterm RenderService', () => {
+    expect(setTerminalRendererPaused({} as unknown as Terminal, true)).toBe(false)
+    expect(setTerminalRendererPaused({ _core: { _renderService: {} } } as unknown as Terminal, true)).toBe(false)
   })
 
   test('collapseHiddenTerminal keeps the element\'s own display and does nothing without an element or twice', () => {

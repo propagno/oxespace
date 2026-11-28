@@ -211,15 +211,30 @@ export interface TerminalWebglController {
   hasAddon(): boolean
   /** OXE-507 · Whether the terminal element is collapsed (display: none) while its pane is hidden without WebGL. */
   isCollapsed(): boolean
+  /** OXE-507 · Whether this controller paused the terminal's renderer while it is collapsed. */
+  isRendererPaused(): boolean
 }
 
 /**
  * OXE-507 · A hidden pane that gives its WebGL context back falls back to xterm's DOM renderer, which at once renders
- * every row and measures each glyph with offsetWidth. Inside a hidden workspace (`content-visibility: hidden`) each
- * of those reads forces a layout of that whole workspace: opening 8 panes over a hidden 8-pane workspace spent 1.5 s
- * there (CI profile, run 46168647679). Collapsing the hidden terminal first (display: none) makes those reads free;
- * the pane gets its display back before it loads WebGL again, when it is shown.
+ * every row and measures each glyph with offsetWidth: about 220 reads per pane, each a forced style/layout update.
+ * Opening 8 panes over a hidden 8-pane workspace spent 1.1–1.5 s there (CI profiles 46168647679 and 46183185926), and
+ * collapsing the element alone still left 1,744 reads (0.4–1.1 s). So the hidden terminal is collapsed (display: none)
+ * and its renderer paused, as xterm's own IntersectionObserver would pause it, before its WebGL goes: the fallback then
+ * renders nothing. When the pane is shown it gets its display back, loads WebGL, and its renderer resumes.
  */
+export function setTerminalRendererPaused(terminal: Terminal, paused: boolean): boolean {
+  try {
+    const renderService = (terminal as unknown as { _core?: { _renderService?: { _handleIntersectionChange?: (entry: Partial<IntersectionObserverEntry>) => void } } })._core?._renderService
+    const handle = renderService?._handleIntersectionChange
+    if (typeof handle !== 'function') return false
+    handle.call(renderService, { isIntersecting: !paused, intersectionRatio: paused ? 0 : 1 })
+    return true
+  } catch {
+    return false
+  }
+}
+
 export function collapseHiddenTerminal(terminal: Terminal): (() => void) | null {
   const element = terminal.element
   if (!element || element.style.display === 'none') return null
@@ -238,10 +253,12 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
   let webglAddon: WebglAddon | null = null
   let webglContextCounted = false
   let expand: (() => void) | null = null
+  let rendererPaused = false
 
   const collapseIfHidden = (): void => {
     if (expand || !options.isHidden()) return
     expand = collapseHiddenTerminal(options.terminal)
+    if (expand) rendererPaused = setTerminalRendererPaused(options.terminal, true)
   }
 
   const release = (): void => {
@@ -257,7 +274,15 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
   }
 
   const load = (): void => {
-    if (expand && !options.isHidden()) { const restore = expand; expand = null; restore() }
+    const shown = expand !== null && !options.isHidden()
+    if (shown) { const restore = expand!; expand = null; restore() }
+    try { loadNow() } finally {
+      // After the WebGL renderer is in place (or the DOM one stays), so the resumed render is the only one.
+      if (shown && rendererPaused) { rendererPaused = false; setTerminalRendererPaused(options.terminal, false) }
+    }
+  }
+
+  const loadNow = (): void => {
     if (webglAddon) return
     while (activeWebglContexts >= MAX_WEBGL_CONTEXTS && options.warmPool?.evictOldestHidden()) {
       // Reclaim a GPU context slot from the oldest hidden warm pane before degrading to DOM.
@@ -327,6 +352,7 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
     load,
     release,
     hasAddon: () => webglAddon !== null,
-    isCollapsed: () => expand !== null
+    isCollapsed: () => expand !== null,
+    isRendererPaused: () => rendererPaused
   }
 }
