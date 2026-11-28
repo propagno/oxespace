@@ -99,7 +99,7 @@ test('lane D: startup trace of the main and renderer threads', async () => {
   try {
     for (let launch = 0; launch < 3; launch++) {
       const file = join(OUT, `trace-${launch}.json`)
-      const args = launch === 0 ? [] : [`--trace-startup=toplevel,v8,disabled-by-default-v8.cpu_profiler`, `--trace-startup-file=${file}`, '--trace-startup-duration=4']
+      const args = launch === 0 ? [] : [`--trace-startup=toplevel,v8,disabled-by-default-v8.cpu_profiler`, `--trace-startup-file=${file}`, '--trace-startup-duration=4', '--trace-startup-format=json']
       const app = await electron.launch({ args: [...args, join(process.cwd(), 'e2e', 'electron-main.cjs')], env })
       const page = await app.firstWindow()
       await page.waitForTimeout(launch === 0 ? 4_000 : 7_000)
