@@ -8,6 +8,7 @@ import { deriveStatusTone } from '../../utils/paneDisplay'
 import { Badge, Dialog, IconButton, Notice, SidebarRow, SidebarSection, StatusSignal, type SignalState } from '../../ui'
 import { RemoteHostDialog } from './RemoteHostDialog'
 import styles from './RemoteHosts.module.css'
+import { scheduleIdle } from '../../lib/preloadSchedule'
 
 export interface RemoteHostsSectionProps {
   activeWorkspaceId: string | null
@@ -60,8 +61,11 @@ export function RemoteHostsSection({ activeWorkspaceId, onActivatePane }: Remote
 
   useEffect(() => {
     if (!api) return
-    void refresh()
-    return api.onChanged(() => { void refresh() })
+    // OXE-505: the first list waits for the window to be idle. Asked during the first render, it made main load the
+    // remote-hosts controller and its keychain cipher while the window was still starting.
+    const cancel = scheduleIdle(() => { void refresh() }, 1_500)
+    const off = api.onChanged(() => { void refresh() })
+    return () => { cancel(); off() }
   }, [api, refresh])
 
   if (!api) return null
