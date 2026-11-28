@@ -28,9 +28,6 @@ interface HostedSession {
   paneId?: string
   directRoute: boolean
   frameSeq: number
-  /** OXE-512 · DIAGNOSTIC ONLY: a write is waiting for its first output byte / that byte's flush. */
-  traceOut?: boolean
-  traceFlush?: boolean
 }
 
 export interface PtyHostRuntime {
@@ -41,9 +38,6 @@ export interface PtyHostRuntime {
 }
 
 const PROCESS_POLL_MS = 500
-/** OXE-512 · DIAGNOSTIC ONLY: marks a key's path inside the host (write in, first byte out, flush) when set. */
-const INPUT_TRACE = process.env.OXESPACE_INPUT_TRACE === '1'
-const traceNow = (): number => performance.timeOrigin + performance.now()
 
 export function createPtyHostRuntime(
   send: (event: PtyHostEvent) => void,
@@ -127,7 +121,6 @@ export function createPtyHostRuntime(
       flushMs: options.batchMs,
       maxBytes: options.batchMaxBytes,
       onFlush: (data) => {
-        if (INPUT_TRACE && session.traceFlush) { session.traceFlush = false; send({ t: 'trace', id: request.id, ev: { k: 'h-flush', t: traceNow(), len: data.length, direct: session.directRoute, ports: directPorts.hasPorts(), paused: flowControl.isPaused, unacked: flowControl.unacknowledgedChars } }) }
         flowControl.onData(data.length)
         if (session.paneId) {
           const seq = ++session.frameSeq
@@ -153,7 +146,6 @@ export function createPtyHostRuntime(
     send({ t: 'spawned', id: request.id, pid: pty.pid, process: name })
     pty.onData(data => {
       try {
-        if (INPUT_TRACE && session.traceOut) { session.traceOut = false; session.traceFlush = true; send({ t: 'trace', id: request.id, ev: { k: 'h-out', t: traceNow(), len: data.length, s: data.slice(0, 32), pending: batcher.pendingLength() } }) }
         batcher.push(data)
         if (exitFlush.isExiting()) exitFlush.notifyData()
       } catch { /* never into node-pty's callback */ }
@@ -210,15 +202,8 @@ export function createPtyHostRuntime(
     const session = sessions.get(request.id)
     if (!session) return
     try {
-      if (request.t === 'write') {
-        const t0 = INPUT_TRACE ? traceNow() : 0
-        session.pty.write(request.data)
-        if (INPUT_TRACE) { session.traceOut = true; send({ t: 'trace', id: request.id, ev: { k: 'h-write', t: t0, t1: traceNow(), d: request.data.slice(0, 16), paused: session.flowControl.isPaused } }) }
-      }
-      else if (request.t === 'resize') {
-        session.batcher.flush(); session.pty.resize(request.cols, request.rows)
-        if (INPUT_TRACE) send({ t: 'trace', id: request.id, ev: { k: 'h-resize', t: traceNow(), cols: request.cols, rows: request.rows } })
-      }
+      if (request.t === 'write') session.pty.write(request.data)
+      else if (request.t === 'resize') { session.batcher.flush(); session.pty.resize(request.cols, request.rows) }
       else if (request.t === 'kill') {
         killSpawnThrottle.recordKill()
         session.batcher.flush()
@@ -234,7 +219,6 @@ export function createPtyHostRuntime(
         directPorts.bindPane(request.id, request.paneId)
       }
       else if (request.t === 'direct-route') {
-        if (INPUT_TRACE) send({ t: 'trace', id: request.id, ev: { k: 'h-route', t: traceNow(), enabled: request.enabled, seq: session.frameSeq } })
         session.paneId = request.paneId
         directPorts.bindPane(request.id, request.paneId)
         session.directRoute = request.enabled

@@ -407,8 +407,6 @@ export function TerminalPane({ autoStart, pane, workspaceId, workspaceRootPath }
             onInput={(data) => {
               if (!isRunning) return
               identifyAgentFromInput(data)
-              // OXE-512 · DIAGNOSTIC ONLY: a probe that sets window.__oxeInputTrace sees when xterm handed the key over.
-              ;(window as { __oxeInputTrace?: Array<Record<string, unknown>> }).__oxeInputTrace?.push({ k: 'r-input', pane: pane.id, d: data.slice(0, 16), at: performance.timeOrigin + performance.now() })
               void window.oxe.terminal.write({ paneId: pane.id, data })
             }}
             onResize={(cols, rows) => {
