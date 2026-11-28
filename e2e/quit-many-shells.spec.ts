@@ -67,7 +67,7 @@ async function shells(page: Page): Promise<{ ids: string[]; running: number; pid
 const wait = <T>(ms: number, value: T): Promise<T> => new Promise(resolve => setTimeout(() => resolve(value), ms))
 const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM' } }
 
-interface QuitResult { exitMs: number | null; code: number | null; signal: string | null; pipesMs: number | null; left: number[] }
+interface QuitResult { exitMs: number | null; code: number | null; signal: string | null; pipesMs: number | null; closeMs: number | null; left: number[] }
 
 /** app.quit() as a person's Quit does it; times the exit and the release of every stdio pipe, then looks for survivors. */
 async function quitTimed({ app, page, child }: Launched, pids: number[]): Promise<QuitResult> {
@@ -80,12 +80,14 @@ async function quitTimed({ app, page, child }: Launched, pids: number[]): Promis
   // If the app asks before quitting (F26 close guard), the person goes ahead. Plain shells never ask.
   void page.getByTestId('running-turns-proceed').or(page.getByTestId('unsaved-work-discard')).click({ timeout: 3_000 }).catch(() => undefined)
   const exit = await Promise.race([exited, wait(15_000, null)])
-  if (!exit) return { exitMs: null, code: null, signal: null, pipesMs: null, left: pids.filter(alive) }
+  if (!exit) return { exitMs: null, code: null, signal: null, pipesMs: null, closeMs: null, left: pids.filter(alive) }
   const closedAt = await Promise.race([closed, wait(PIPES_AFTER_EXIT_MS + 500, 0)])
+  // Playwright's close, what the heavy-user probe times: it also waits for the app's CDP and inspector sockets.
+  const closeDone = await Promise.race([app.close().then(() => Date.now(), () => Date.now()), wait(5_000, 0)])
   // A process gone with its parent can take a moment to be reaped: up to a second.
   let left = pids.filter(alive)
   for (let tries = 0; left.length && tries < 10; tries++) { await wait(100, undefined); left = left.filter(alive) }
-  return { exitMs: exit.at - started, code: exit.code, signal: exit.signal, pipesMs: closedAt ? closedAt - exit.at : null, left }
+  return { exitMs: exit.at - started, code: exit.code, signal: exit.signal, pipesMs: closedAt ? closedAt - exit.at : null, closeMs: closeDone ? closeDone - exit.at : null, left }
 }
 
 function expectQuick(result: QuitResult, what: string): void {
@@ -98,6 +100,8 @@ function expectQuick(result: QuitResult, what: string): void {
   expect(result.left, `${said} (PTY host and shells still alive)`).toEqual([])
   expect(result.pipesMs, `${said} (a child kept the app's stdio after it exited)`).not.toBeNull()
   expect(result.pipesMs!, said).toBeLessThanOrEqual(PIPES_AFTER_EXIT_MS)
+  expect(result.closeMs, `${said} (Playwright's close() still waiting after the exit)`).not.toBeNull()
+  expect(result.closeMs!, said).toBeLessThanOrEqual(PIPES_AFTER_EXIT_MS)
 }
 
 test.describe.configure({ mode: 'serial' })
