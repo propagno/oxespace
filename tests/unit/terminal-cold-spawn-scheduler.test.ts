@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createColdSpawnScheduler, type ColdSpawnRank } from '../../src/components/Panes/coldSpawnScheduler'
 
-interface Pane { id: string; ws: string; rank: ColdSpawnRank; output?: () => void }
+interface Pane { id: string; ws: string; rank: ColdSpawnRank; output?: (data?: string) => void }
 
 function harness(options: { concurrency?: number; active?: string } = {}) {
   let active = options.active ?? 'ws-a'
@@ -41,7 +41,7 @@ afterEach(() => { vi.useRealTimers() })
 describe('OXE-513 · cold-spawn scheduler', () => {
   test('at most N shells of other workspaces start at once; the rest wait for one to settle', async () => {
     const h = harness({ concurrency: 2, active: 'ws-home' })
-    for (const [id, ws] of [['b1', 'ws-b'], ['b2', 'ws-b'], ['c1', 'ws-c'], ['c2', 'ws-c'], ['d1', 'ws-d']] as const) h.request(id, ws, 3)
+    for (const [id, ws] of [['b1', 'ws-b'], ['b2', 'ws-b'], ['c1', 'ws-c'], ['c2', 'ws-c'], ['d1', 'ws-d']] as const) h.request(id, ws, 1)
     await vi.advanceTimersByTimeAsync(0)
     expect(h.started).toEqual(['b1', 'b2'])
     expect(h.scheduler.settlingCount()).toBe(2)
@@ -83,14 +83,18 @@ describe('OXE-513 · cold-spawn scheduler', () => {
     expect(h.started).toEqual(['h1', 'h2', 'h3', 'h4'])
     expect(h.scheduler.settlingCount()).toBe(4)
 
-    // A hidden workspace's pane waits for the cap, even while the home shells settle.
+    // A hidden workspace's pane waits until nothing else is coming up, even while the home shells settle.
     h.request('x1', 'ws-x', 3)
     await vi.advanceTimersByTimeAsync(0)
     expect(h.started).not.toContain('x1')
-    for (const id of ['h1', 'h2', 'h3']) h.panes.get(id)!.output!()
+    for (const id of ['h1', 'h2', 'h3']) h.panes.get(id)!.output!('PS C:\\repo> ')
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(h.scheduler.settlingCount()).toBe(1)
+    expect(h.started).not.toContain('x1')
+    h.panes.get('h4')!.output!('PS C:\\repo> ')
     await vi.advanceTimersByTimeAsync(1_000)
     expect(h.started).toContain('x1')
-    expect(h.scheduler.settlingCount()).toBe(2) // h4 and x1
+    expect(h.scheduler.settlingCount()).toBe(1)
 
     // Once a shell of another workspace is settling, a newly active workspace waits for a free slot instead.
     const g = harness({ concurrency: 2, active: 'ws-b' })
@@ -139,6 +143,28 @@ describe('OXE-513 · cold-spawn scheduler', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(g.started).toEqual(['a1', 'a2'])
     expect(g.started).not.toContain('b1')
+  })
+
+  test("a hidden workspace's shell starts only when nothing else is coming up; ConPTY's escape-only output does not settle a shell", async () => {
+    const h = harness({ concurrency: 2, active: 'ws-home' })
+    h.request('v1', 'ws-v', 1)
+    h.request('bg1', 'ws-x', 3)
+    h.request('bg2', 'ws-y', 3)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.started).toEqual(['v1'])
+    // ConPTY's opening clear, mode switches and an OSC title are not the shell's prompt: the slot stays held.
+    h.panes.get('v1')!.output!('\x1b[2J\x1b[m\x1b[H\x1b[?25l\x1b]0;C:\\Windows\\powershell.exe\x07\x1b[?25h\r\n')
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(h.started).toEqual(['v1'])
+    // The prompt is: quiet 1 s after it (before the 5 s ceiling), the slot frees and one background shell comes up, not two.
+    h.panes.get('v1')!.output!('\x1b[?25lPS C:\\repo> \x1b[?25h')
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(h.started).toEqual(['v1', 'bg1'])
+    // A visible pane still finds the second slot while the background shell comes up.
+    h.request('v2', 'ws-w', 1)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.started).toEqual(['v1', 'bg1', 'v2'])
+    expect(h.scheduler.pendingCount()).toBe(1)
   })
 
   test('a cancelled request never starts and a failed start frees its slot', async () => {

@@ -3,8 +3,10 @@
  *
  * A workspace starts its shells the first time it is shown, so walking through several new workspaces used to start a
  * dozen PowerShells at once; on a 4-vCPU Windows machine the active pane then waited for CPU and its echo reached
- * ~1 s. Here at most `concurrency` new shells come up together; the others wait until one has settled (it printed,
- * then went quiet, or `maxHoldMs` passed).
+ * ~1 s. Here at most `concurrency` new shells come up together, and a shell of a hidden workspace only when nothing
+ * else is coming up (`backgroundConcurrency`), so a pane the person goes to finds a free slot. The others wait until
+ * one has settled: it printed text (its prompt; ConPTY's opening escape sequences do not count), then went quiet, or
+ * `maxHoldMs` passed.
  *
  * - The active workspace's own shells never wait for each other: a request from the active workspace starts at once
  *   whenever every shell still settling belongs to that same workspace (the boot, or a new workspace being created).
@@ -16,6 +18,8 @@
 import { isTerminalHostHidden } from '../Terminal/terminalVisibility'
 
 export const COLD_SPAWN_CONCURRENCY = 2
+/** Shells of hidden workspaces (rank 3) start only while fewer than this are coming up. */
+export const COLD_SPAWN_BACKGROUND_CONCURRENCY = 1
 /** A started shell holds its slot at least this long, and until it has been quiet for `quietMs` after its output. */
 export const COLD_SPAWN_MIN_HOLD_MS = 800
 export const COLD_SPAWN_QUIET_MS = 1_000
@@ -44,14 +48,18 @@ export interface ColdSpawnTicket<T> {
 
 export interface ColdSpawnSchedulerOptions {
   concurrency?: number
+  backgroundConcurrency?: number
   minHoldMs?: number
   quietMs?: number
   maxHoldMs?: number
   now?: () => number
   setTimer?: (fn: () => void, ms: number) => unknown
   clearTimer?: (id: unknown) => void
-  /** Output (data or activity) of a pane, so a started shell can be seen settling. Returns the unsubscribe. */
-  subscribeOutput?: (paneId: string, onOutput: () => void) => () => void
+  /**
+   * Output of a pane, so a started shell can be seen settling: its data, or undefined when only activity is known
+   * (a detached session). Returns the unsubscribe.
+   */
+  subscribeOutput?: (paneId: string, onOutput: (data?: string) => void) => () => void
 }
 
 export interface ColdSpawnScheduler {
@@ -77,6 +85,7 @@ interface Settling {
 
 export function createColdSpawnScheduler(options: ColdSpawnSchedulerOptions = {}): ColdSpawnScheduler {
   const concurrency = Math.max(1, options.concurrency ?? COLD_SPAWN_CONCURRENCY)
+  const backgroundConcurrency = Math.max(1, Math.min(concurrency, options.backgroundConcurrency ?? COLD_SPAWN_BACKGROUND_CONCURRENCY))
   const minHoldMs = options.minHoldMs ?? COLD_SPAWN_MIN_HOLD_MS
   const quietMs = options.quietMs ?? COLD_SPAWN_QUIET_MS
   const maxHoldMs = options.maxHoldMs ?? COLD_SPAWN_MAX_HOLD_MS
@@ -91,8 +100,8 @@ export function createColdSpawnScheduler(options: ColdSpawnSchedulerOptions = {}
   const cancels = new Map<Entry, () => void>()
   let nextSeq = 0
 
-  const mayStart = (entry: Entry): boolean => {
-    if (settling.size < concurrency) return true
+  const mayStart = (entry: Entry, rank: number): boolean => {
+    if (settling.size < (rank >= 3 ? backgroundConcurrency : concurrency)) return true
     if (!entry.request.inActiveWorkspace()) return false
     for (const s of settling) if (s.workspaceId !== entry.request.workspaceId) return false
     return true
@@ -120,8 +129,8 @@ export function createColdSpawnScheduler(options: ColdSpawnSchedulerOptions = {}
       }
     }
     settling.add(slot)
-    const armQuiet = (): void => {
-      if (released) return
+    const armQuiet = (data?: string): void => {
+      if (released || (data !== undefined && !hasText(data))) return
       if (quietTimer !== null) clearTimer(quietTimer)
       const at = Math.max(now() + quietMs, startedAt + minHoldMs)
       quietTimer = setTimer(slot.release, at - now())
@@ -142,8 +151,8 @@ export function createColdSpawnScheduler(options: ColdSpawnSchedulerOptions = {}
     const ordered = pending
       .map(entry => ({ entry, rank: safeRank(entry) }))
       .sort((a, b) => a.rank - b.rank || a.entry.seq - b.entry.seq)
-    for (const { entry } of ordered) {
-      if (!mayStart(entry)) continue
+    for (const { entry, rank } of ordered) {
+      if (!mayStart(entry, rank)) continue
       pending.splice(pending.indexOf(entry), 1)
       start(entry)
     }
@@ -180,6 +189,12 @@ export function createColdSpawnScheduler(options: ColdSpawnSchedulerOptions = {}
   }
 }
 
+/** Whether output holds text, not only escape sequences (ConPTY's opening clear, cursor and mode switches). */
+export function hasText(data: string): boolean {
+  // eslint-disable-next-line no-control-regex
+  return /\S/.test(data.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[@-_]|[\x00-\x1f\x7f]/g, ''))
+}
+
 /** A pane's rank from its element: focused, visible, in the active workspace but hidden, or in a hidden workspace. */
 export function coldSpawnRank(element: HTMLElement | null, inActiveWorkspace: boolean): ColdSpawnRank {
   const visible = element !== null && element.isConnected && !isTerminalHostHidden(element)
@@ -196,7 +211,7 @@ export function sharedColdSpawnScheduler(): ColdSpawnScheduler {
   const scheduler = createColdSpawnScheduler({
     subscribeOutput: (paneId, onOutput) => {
       const terminal = window.oxe?.terminal
-      const offData = terminal?.onData?.(paneId, () => onOutput())
+      const offData = terminal?.onData?.(paneId, event => onOutput(event.data))
       const offActivity = terminal?.onActivity?.(paneId, () => onOutput())
       return () => { offData?.(); offActivity?.() }
     }
