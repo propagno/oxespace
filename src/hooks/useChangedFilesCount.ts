@@ -28,7 +28,8 @@ function notify(rootPath: string): void {
 }
 
 function scheduleTrailing(rootPath: string, entry: CountEntry): void {
-  if (entry.trailing) return
+  // Always counted from the latest answer: an earlier timer could fire before main's refresh of this one had landed.
+  if (entry.trailing) clearTimeout(entry.trailing)
   entry.trailing = setTimeout(() => {
     entry.trailing = null
     if ((listeners.get(rootPath)?.size ?? 0) > 0) refresh(rootPath, true, true)

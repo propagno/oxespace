@@ -5,8 +5,11 @@ import { createChangedFilesCounter } from '../services/git/changed-files-count'
 import { parseGitBranchInput, parseGitDiffInput, parseGitFileAtRefInput, parseGitFileOriginalInput } from './validation'
 
 const CHANGED_COUNT_DEBOUNCE_MS = 500
-/** How old a kept git status may be to answer an explicit count at once (OXE-501). */
-export const CHANGED_COUNT_FRESH_MS = 5_000
+/**
+ * How old a kept git status may be to answer an explicit count at once (OXE-501). Short, so the window's one trailing
+ * read (useChangedFilesCount, 1.2 s later) finds the background refresh done, or reads git itself.
+ */
+export const CHANGED_COUNT_FRESH_MS = 1_000
 
 export function parseChangedCountInput(value: unknown): { rootPath: string } {
   const rootPath = value && typeof value === 'object' ? (value as { rootPath?: unknown }).rootPath : undefined
