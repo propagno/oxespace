@@ -25,6 +25,8 @@ const MonacoDiff = lazyFrom(chunk(() => import('./MonacoDiff')), m => m.default)
 
 type Scope = ReviewScopeKind
 const POLL_MS = 10_000
+/** The branch and worktree lists wait for the first summary (OXE-509); past this they load anyway (hidden panel, slow git). */
+const LISTS_AFTER_MS = 1_500
 
 function StatusIcon({ file }: { file: GitDiffSummaryFile }): ReactElement {
   const Icon = file.status === 'A' ? FilePlus2 : file.status === 'D' ? FileMinus2 : file.status === 'R' ? FileSymlink : FileDiff
@@ -135,6 +137,8 @@ export function ChangesPanel({ workspaceId, rootPath, threadId, currentProvider,
   const request = useRef(0)
   // The default comparison's summary asked for at mount, under the predicted base (OXE-501).
   const early = useRef<{ key: string; summary: Promise<GitDiffSummary> } | null>(null)
+  // Lets the branch and worktree lists start once the first summary has settled (OXE-509).
+  const listsGate = useRef<(() => void) | null>(null)
   const panelRef = useRef<HTMLElement>(null)
   const visible = useElementVisibility(panelRef)
   const lastLoadRef = useRef<(() => Promise<void>) | null>(null)
@@ -185,35 +189,53 @@ export function ChangesPanel({ workspaceId, rootPath, threadId, currentProvider,
     return next
   })
 
-  // Current branch, branch list and the default base are resolved once per root.
+  // Current branch, branch list and the default base are resolved once per root. OXE-509: the files are the first thing
+  // on screen, so the comparison starts from what is already known (the saved pair, the remembered base, or the
+  // worktree base alone) and the branch and worktree lists, which only fill the pickers, start after the first summary
+  // instead of competing with its git processes. When the lists settle the base is chosen as before; a different
+  // answer reloads the summary.
   useEffect(() => {
     let active = true
     const input = { workspaceId, rootPath }
+    const saved = readSavedComparison(rootPath)
     const guess = predictedBase(rootPath)
     early.current = guess && window.oxe.git.getDiffSummary
       ? { key: `${rootPath} ${guess}`, summary: window.oxe.git.getDiffSummary({ workspaceId, rootPath, base: guess, includeUncommitted: true, mode: 'merge-base' }) }
       : null
     early.current?.summary.catch(() => undefined)
+    let release: () => void = () => undefined
+    const gate = new Promise<void>(resolve => { release = resolve })
+    listsGate.current = release
+    const fallback = window.setTimeout(release, LISTS_AFTER_MS)
+    // A saved pair is used as it is, except a worktree side, which is restored only while that worktree exists (lists).
+    const known = saved && saved.head?.kind !== 'worktree' ? saved : null
+    if (known) { setBase(known.base); setMode(known.mode); setHeadChoice(known.head) } else if (!saved && guess) setBase(guess)
+    // Another panel's request (a pull request's branches) needs the lists at once, as does a saved worktree side.
+    if ((saved && !known) || useChangesRequestStore.getState().byWorkspace[workspaceId]) release()
     void window.oxe.git.getBranch(input).then(value => { if (active) setCurrent(value.branch ?? (value.shortSha ? `detached@${value.shortSha}` : null)) }, () => undefined)
-    const listed = window.oxe.github.listBranches(input).then(list => (list ?? []).flatMap(branch => {
+    const coldStart = !saved && !guess
+    const resolved = (coldStart ? Promise.resolve() : gate).then(() => window.oxe.github.resolveWorktreeBase(input)).then(value => value?.baseRef ?? null, () => null)
+    // First open of this checkout: the worktree base alone starts the comparison; without one, the lists decide.
+    if (coldStart) void resolved.then(baseRef => { if (!active) return; if (baseRef && isValidRef(baseRef)) setBase(baseRef); else release() })
+    const listed = gate.then(() => window.oxe.github.listBranches(input)).then(list => (list ?? []).flatMap(branch => {
       const name = normalizeBranchName(branch.name)
       return name ? [{ name, remote: branch.remote }] : []
     }), () => [] as RefPickerBranch[])
-    const resolved = window.oxe.github.resolveWorktreeBase(input).then(value => value?.baseRef ?? null, () => null)
-    const trees = window.oxe.github.listWorktrees(input).then(list => list ?? [], () => [] as GitHubWorktree[])
+    const trees = gate.then(() => window.oxe.github.listWorktrees(input)).then(list => list ?? [], () => [] as GitHubWorktree[])
     void Promise.all([listed, resolved, trees]).then(([list, baseRef, treeList]) => {
       if (!active) return
       const unique = [...new Map(list.map(branch => [branch.name, branch])).values()]
       setBranches(unique)
       setWorktrees(treeList)
-      const saved = readSavedComparison(rootPath)
-      setBase(saved?.base ?? chooseBase(baseRef, unique.map(branch => branch.name)))
-      setMode(saved?.mode ?? 'merge-base')
+      // Read again: a pair chosen while the lists were loading wins.
+      const latest = readSavedComparison(rootPath)
+      setBase(latest?.base ?? chooseBase(baseRef, unique.map(branch => branch.name)))
+      setMode(latest?.mode ?? 'merge-base')
       // A saved worktree side is restored only while that worktree still exists.
-      setHeadChoice(saved?.head?.kind === 'worktree' ? (treeList.some(tree => samePath(tree.path, (saved.head as { path: string }).path)) ? saved.head : null) : saved?.head ?? null)
+      setHeadChoice(latest?.head?.kind === 'worktree' ? (treeList.some(tree => samePath(tree.path, (latest.head as { path: string }).path)) ? latest.head : null) : latest?.head ?? null)
       setReady(true)
     })
-    return () => { active = false; setReady(false) }
+    return () => { active = false; window.clearTimeout(fallback); listsGate.current = null; setReady(false) }
   }, [workspaceId, rootPath])
 
   // A comparison another panel asked for (a pull request's branches, one file from the editor). Applied
@@ -255,7 +277,7 @@ export function ChangesPanel({ workspaceId, rootPath, threadId, currentProvider,
         setSummary(result.summary); setError('')
       } catch (cause) {
         if (id === request.current) setError(humanizeError(cause))
-      } finally { if (id === request.current) setLoading(false) }
+      } finally { if (id === request.current) setLoading(false); listsGate.current?.() }
       return
     }
     if (!effectiveBase) return
@@ -273,7 +295,7 @@ export function ChangesPanel({ workspaceId, rootPath, threadId, currentProvider,
       setSummary(value); setError(value.error ?? '')
     } catch (cause) {
       if (id === request.current) setError(humanizeError(cause))
-    } finally { if (id === request.current) setLoading(false) }
+    } finally { if (id === request.current) setLoading(false); listsGate.current?.() }
   }, [scope, workspaceId, rootPath, threadId, diffRoot, effectiveBase, headRef, requestMode])
 
   useEffect(() => {

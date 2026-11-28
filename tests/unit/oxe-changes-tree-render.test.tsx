@@ -200,3 +200,84 @@ describe('OXE-509 · the changed-files tree on a large change set', () => {
     await waitFor(() => expect(screen.getByRole('treeitem', { name: /heavyfile-0400\.ts/ })).toHaveAttribute('aria-selected', 'true'))
   })
 })
+
+// OXE-509 · the files come first: the branch and worktree lists only fill the pickers, so they start after the first
+// summary instead of competing with its git processes, on the first open of a checkout too.
+describe('OXE-509 · the Changes panel asks for the summary before the branch lists', () => {
+  const workspace = { id: 'ws-1', name: 'demo', rootPath: '/repo', defaultShellProfileId: null, panes: [] } as unknown as Workspace
+  const order = (invoked: Array<[string, unknown[]]>, key: string): number => invoked.findIndex(([name]) => name === key)
+
+  test('first open: the worktree base starts the summary, the files show while the branch lists are still pending', async () => {
+    const files = heavyFiles()
+    const ipc = preloadOxe({
+      'git.getBranch': () => ({ branch: 'feat/x', shortSha: null }),
+      'git.getDiffSummary': () => ({ files, additions: 400, deletions: 0, compiledAt: 1 }),
+      'git.getFileOriginal': () => ({ content: '', truncated: false }),
+      'fs.readFile': () => ({ content: '' }),
+      'github.listBranches': () => new Promise(() => undefined),
+      'github.listWorktrees': () => new Promise(() => undefined),
+      'github.resolveWorktreeBase': () => ({ baseRef: 'main' })
+    })
+    useWorkspaceStore.setState({ workspaces: [workspace], activeWorkspaceId: 'ws-1', shellProfiles: [] })
+    const { ChangesPanel } = await import('../../src/components/Changes/ChangesPanel')
+    render(<ChangesPanel workspaceId="ws-1" rootPath="/cold-repo" />)
+    await waitFor(() => expect(screen.getByRole('treeitem', { name: /heavyfile-0000\.ts/ })).toHaveAttribute('aria-selected', 'true'))
+    const summary = order(ipc.invoked, 'git.getDiffSummary')
+    expect(ipc.invoked[summary][1][0]).toMatchObject({ rootPath: '/cold-repo', base: 'main', mode: 'merge-base' })
+    expect(order(ipc.invoked, 'github.resolveWorktreeBase')).toBeLessThan(summary)
+    // The lists start only after the summary has settled.
+    await waitFor(() => expect(order(ipc.invoked, 'github.listBranches')).toBeGreaterThan(summary))
+    expect(order(ipc.invoked, 'github.listWorktrees')).toBeGreaterThan(summary)
+  })
+
+  test('a later open asks for the remembered base at once, before any list', async () => {
+    const files = smallFiles()
+    const ipc = preloadOxe({
+      'git.getBranch': () => ({ branch: 'feat/x', shortSha: null }),
+      'git.getDiffSummary': () => ({ files, additions: 20, deletions: 20, compiledAt: 1 }),
+      'git.getFileOriginal': () => ({ content: '', truncated: false }),
+      'fs.readFile': () => ({ content: '' }),
+      'github.listBranches': () => [{ name: 'main', remote: false }],
+      'github.listWorktrees': () => [],
+      'github.resolveWorktreeBase': () => ({ baseRef: 'main' })
+    })
+    useWorkspaceStore.setState({ workspaces: [workspace], activeWorkspaceId: 'ws-1', shellProfiles: [] })
+    const { ChangesPanel } = await import('../../src/components/Changes/ChangesPanel')
+    const first = render(<ChangesPanel workspaceId="ws-1" rootPath="/warm-repo" />)
+    await screen.findByRole('treeitem', { name: /file-0\.ts/ }, { timeout: 10_000 })
+    await waitFor(() => expect(order(ipc.invoked, 'github.listBranches')).toBeGreaterThan(-1))
+    first.unmount()
+    ipc.invoked.length = 0
+    render(<ChangesPanel workspaceId="ws-1" rootPath="/warm-repo" />)
+    await screen.findByRole('treeitem', { name: /file-0\.ts/ }, { timeout: 10_000 })
+    const summary = order(ipc.invoked, 'git.getDiffSummary')
+    expect(summary).toBeGreaterThan(-1)
+    expect(ipc.invoked[summary][1][0]).toMatchObject({ base: 'main' })
+    await waitFor(() => expect(order(ipc.invoked, 'github.listBranches')).toBeGreaterThan(summary))
+    expect(order(ipc.invoked, 'github.resolveWorktreeBase')).toBeGreaterThan(summary)
+    // The lists agree with the remembered base: one summary, no reload.
+    await waitFor(() => expect(order(ipc.invoked, 'github.listWorktrees')).toBeGreaterThan(summary))
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+    expect(ipc.invoked.filter(([name]) => name === 'git.getDiffSummary')).toHaveLength(1)
+  })
+
+  test('when the lists choose another base, the summary is read again for it', async () => {
+    const ipc = preloadOxe({
+      'git.getBranch': () => ({ branch: 'feat/x', shortSha: null }),
+      'git.getDiffSummary': (input: unknown) => ({ files: [{ path: `src/${(input as { base: string }).base}.ts`, status: 'M', additions: 1, deletions: 0, binary: false }], additions: 1, deletions: 0, compiledAt: 1 }),
+      'git.getFileOriginal': () => ({ content: '', truncated: false }),
+      'fs.readFile': () => ({ content: '' }),
+      // The worktree base is not a branch the lists know: chooseBase falls back to main, as before.
+      'github.listBranches': () => [{ name: 'main', remote: false }],
+      'github.listWorktrees': () => [],
+      'github.resolveWorktreeBase': () => ({ baseRef: 'gone-base' })
+    })
+    useWorkspaceStore.setState({ workspaces: [workspace], activeWorkspaceId: 'ws-1', shellProfiles: [] })
+    const { ChangesPanel } = await import('../../src/components/Changes/ChangesPanel')
+    render(<ChangesPanel workspaceId="ws-1" rootPath="/moved-repo" />)
+    await screen.findByRole('treeitem', { name: /main\.ts/ }, { timeout: 10_000 })
+    const bases = ipc.invoked.filter(([name]) => name === 'git.getDiffSummary').map(([, args]) => (args[0] as { base: string }).base)
+    expect(bases).toEqual(['gone-base', 'main'])
+    expect(screen.queryByRole('treeitem', { name: /gone-base\.ts/ })).toBeNull()
+  })
+})
