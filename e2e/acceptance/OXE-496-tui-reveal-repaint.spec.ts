@@ -173,6 +173,7 @@ async function selectWorkspace(page: Page, name: string): Promise<void> {
 }
 
 const summary: Record<string, { pass: number; fail: number; ms: number[] }> = {}
+const firstScreen: number[] = []
 
 async function record(app: ElectronApplication, page: Page, paneId: string, kase: string, round: number, result: { ms: number | null; last: string[] }): Promise<void> {
   const s = (summary[kase] ??= { pass: 0, fail: 0, ms: [] })
@@ -251,6 +252,19 @@ test('TUI pane shows its whole frame again on reveal', async () => {
       const paneId = await createWorkspace(page, join(root, name))
       expect(paneId).not.toBe('')
       await installReader(page)
+      // First screen of a fresh shell (why OXE-484 turned conptyInheritCursor on): the prompt belongs on row 1.
+      {
+        const deadline = Date.now() + 15_000
+        let firstRow = -1, text = ''
+        while (Date.now() < deadline) {
+          const read = await page.evaluate((id) => (window as unknown as { __tuiRows: (id: string) => { rows: string[] } }).__tuiRows(id), paneId)
+          firstRow = read.rows.findIndex(r => r.trim().length > 0)
+          if (firstRow >= 0) { text = read.rows[firstRow].trim().slice(0, 60); await page.waitForTimeout(500); const again = await page.evaluate((id) => (window as unknown as { __tuiRows: (id: string) => { rows: string[] } }).__tuiRows(id), paneId); firstRow = again.rows.findIndex(r => r.trim().length > 0); text = (again.rows[firstRow] ?? '').trim().slice(0, 60); break }
+          await page.waitForTimeout(200)
+        }
+        firstScreen.push(firstRow)
+        log(`[TUI] first-screen ${name}: first non-empty row=${firstRow + 1} text=${JSON.stringify(text)}`)
+      }
       await page.evaluate(({ paneId, command }) => window.oxe.terminal.write({ paneId, data: command }), { paneId, command: `node "${tui}"\r` })
       await expect.poll(async () => hasFrame((await page.evaluate((id) => (window as unknown as { __tuiRows: (id: string) => { rows: string[] } }).__tuiRows(id), paneId)).rows), { timeout: 30_000, message: `the TUI in ${name} draws its first full frame` }).toBe(true)
       if (!logged) {
@@ -301,6 +315,7 @@ test('TUI pane shows its whole frame again on reveal', async () => {
       }
     }
   } finally {
+    log(`[TUI-SUMMARY] first-screen prompt rows (1 = top): ${JSON.stringify(firstScreen.map(r => r + 1))} on row 1: ${firstScreen.filter(r => r === 0).length}/${firstScreen.length} (${process.platform})`)
     for (const [kase, s] of Object.entries(summary)) {
       const sorted = [...s.ms].sort((a, b) => a - b)
       log(`[TUI-SUMMARY] ${kase} pass=${s.pass} fail=${s.fail}${sorted.length ? ` median=${sorted[Math.floor(sorted.length / 2)].toFixed(1)} max=${sorted[sorted.length - 1].toFixed(1)} ms` : ''} (${process.platform})`)
