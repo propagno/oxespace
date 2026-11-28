@@ -85,8 +85,8 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
   }, [snapshot])
   useEffect(() => {
     const node = content.current
-    if (!node || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() => {
+    if (!node) return
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
       const el = timeline.current
       if (!el?.clientHeight) return
       el.closest<HTMLElement>('.thread-view')?.style.setProperty('--thread-scrollbar-width', `${el.offsetWidth - el.clientWidth}px`)
@@ -96,8 +96,8 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
         el.scrollTop = restoreTop.current
       } else if (following.current) el.scrollTop = el.scrollHeight
     })
-    observer.observe(node)
-    if (timeline.current) observer.observe(timeline.current)
+    observer?.observe(node)
+    if (timeline.current) observer?.observe(timeline.current)
     // OXE-494: content a row swaps in after it mounted (the markdown worker's result replacing the plain first render)
     // commits between frames, and the ResizeObserver above only pins it in the next frame: one frame showed the
     // conversation 2 px off the bottom (e2e/thread-jitter.spec.ts). A MutationObserver runs right after that commit,
@@ -108,7 +108,7 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
       if (el.scrollHeight - el.scrollTop - el.clientHeight > 0) el.scrollTop = el.scrollHeight
     })
     mutations?.observe(node, { childList: true, subtree: true, characterData: true })
-    return () => { observer.disconnect(); mutations?.disconnect() }
+    return () => { observer?.disconnect(); mutations?.disconnect() }
   }, [])
 
   /** Handlers for the scrolling timeline element. */
