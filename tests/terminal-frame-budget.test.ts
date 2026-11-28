@@ -125,6 +125,25 @@ describe('OXE-499 · one frame budget for every terminal', () => {
     expect(focused.written.join('')).toBe(output(1024 * KIB, 'f').join(''))
   })
 
+  test('panes that printed a moment ago still count as busy, so the one with output waiting is held while the user types', () => {
+    const h = harness()
+    const [a, b, c] = [h.addPane(true), h.addPane(true), h.addPane(true)]
+    for (const pane of [a, b, c]) pane.scheduler.enqueue('p'.repeat(8 * KIB))
+    h.runFrame()
+    // Everything written: nothing is waiting, but all three printed in this frame.
+    expect(h.budget.waitingCount()).toBe(0)
+    expect(h.budget.busyCount()).toBe(3)
+    h.budget.noteInput()
+    a.scheduler.enqueue('q'.repeat(64 * KIB))
+    h.runFrame()
+    expect(a.slicesByFrame[2] ?? 0).toBe(0)
+    // 250 ms later the other two are idle: the pane is alone again and writes in full.
+    h.advance(300)
+    expect(h.budget.busyCount()).toBe(1)
+    h.runFrame()
+    expect(a.written.join('')).toBe('p'.repeat(8 * KIB) + 'q'.repeat(64 * KIB))
+  })
+
   test('one busy pane without focus is not held while the user types elsewhere', () => {
     const h = harness()
     const typing = h.addPane(true, true)

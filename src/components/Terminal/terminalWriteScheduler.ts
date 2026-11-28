@@ -262,6 +262,7 @@ export function createTerminalWriteScheduler(options: TerminalWriteSchedulerOpti
 
   const enqueue = (data: string): void => {
     if (disposed || !data) return
+    budget?.noteOutput()
     if (!paused && !inFlight && frameId === null && pendingBytes === 0 && !truncated && data.length <= immediateBytes) {
       inFlight = true
       options.write(data, () => {
