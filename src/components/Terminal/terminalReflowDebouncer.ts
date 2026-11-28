@@ -6,6 +6,9 @@
  *   buffer has at least `COLS_REFLOW_MIN_BUFFER_LINES` (200) lines, continuous horizontal
  *   drags are debounced by `COLS_REFLOW_DEBOUNCE_MS` (100 ms) while preserving exact final
  *   dimensions on drag end. Small buffers (< 200 lines) apply immediately.
+ * - OXE-508 · A cols resize that arrives after `COLS_REFLOW_DEBOUNCE_MS` without any resize (a maximize, a restore, a
+ *   one-shot window resize, the first event of a drag) reflows at once: only the events that follow it within the
+ *   window are debounced, so a lone resize no longer waits 100 ms and a drag still reflows once more, at its end.
  */
 import type { FitAddon } from '@xterm/addon-fit'
 import type { Terminal } from '@xterm/xterm'
@@ -20,6 +23,7 @@ export type TerminalReflowOutcome =
   | 'immediate-rows'
   | 'immediate-full'
   | 'debounced-cols'
+  | 'leading-cols'
 
 export interface TerminalReflowDebouncerOptions {
   delayMs?: number
@@ -29,6 +33,9 @@ export interface TerminalReflowDebouncerOptions {
   applyRows: (rows: number, options?: { deferPty?: boolean }) => void
   applyColsAndRows: (cols: number, rows: number, wasDebounced: boolean) => void
   onColsDeferred?: () => void
+  /** OXE-508 · Quiet time (ms) after which a cols resize reflows at once; defaults to `delayMs`, 0 turns it off. */
+  leadingQuietMs?: number
+  now?: () => number
   setTimer?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>
   clearTimer?: (id: ReturnType<typeof setTimeout>) => void
 }
@@ -49,8 +56,11 @@ export function createTerminalReflowDebouncer(
   const minBufferLines = options.minBufferLines ?? COLS_REFLOW_MIN_BUFFER_LINES
   const setTimer = options.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms))
   const clearTimer = options.clearTimer ?? ((id: ReturnType<typeof setTimeout>) => clearTimeout(id))
+  const leadingQuietMs = Math.max(0, options.leadingQuietMs ?? delayMs)
+  const now = options.now ?? (() => Date.now())
 
   let pending: HeldGrid | null = null
+  let lastResizeAt = Number.NEGATIVE_INFINITY
   let timer: ReturnType<typeof setTimeout> | null = null
   let disposed = false
 
@@ -89,6 +99,11 @@ export function createTerminalReflowDebouncer(
       return 'unchanged'
     }
 
+    // Every resize request counts, the same-size ones included: they are part of the drag that sent them.
+    const at = now()
+    const quiet = leadingQuietMs > 0 && pending === null && at - lastResizeAt >= leadingQuietMs
+    lastResizeAt = at
+
     const current = options.getCurrentSize()
     if (cols === current.cols && rows === current.rows) {
       cancel()
@@ -106,6 +121,14 @@ export function createTerminalReflowDebouncer(
       cancel()
       options.applyRows(rows, { deferPty: false })
       return 'immediate-rows'
+    }
+
+    // OXE-508 · Nothing resized during the last window: this is a lone resize or the first event of a drag. Reflow now;
+    // whatever follows within the window is debounced below.
+    if (quiet) {
+      cancel()
+      options.applyColsAndRows(cols, rows, false)
+      return 'leading-cols'
     }
 
     // Horizontal resize on a populated buffer: apply any vertical delta immediately

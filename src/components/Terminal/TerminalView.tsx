@@ -669,7 +669,8 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
       isHidden,
       warmPool,
       onContextLost: () => warmPool?.remove(paneId),
-      onWebglStateChange: (active) => smoothScroll.setWebglActive(active)
+      onWebglStateChange: (active) => smoothScroll.setWebglActive(active),
+      onShownAgain: () => { if (!disposed && !isHidden()) fitTerminal(true) }
     })
     const evictFromWarmPool = (): void => {
       if (disposed || !isHidden()) return
@@ -689,7 +690,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         warmRevealFrame = null
       }
     }
-    const revealScheduler = createRevealScheduler(() => { if (!disposed && !isHidden()) { if (!webgl.hasAddon()) webgl.load(returnedToCodeWithin()); fitTerminal(true) } }) // OXE-504: back from another view, WebGL waits for idle
+    const revealScheduler = createRevealScheduler(() => { if (!disposed && !isHidden()) { if (!webgl.hasAddon()) webgl.load(returnedToCodeWithin() && useTerminalStore.getState().activePaneId !== paneId); fitTerminal(true) } }) // OXE-504: back from another view, only the active pane gets WebGL at once; the others wait, collapsed, for idle
     const stopObservingVisibility = observeTerminalVisibility(hostRef.current, (hidden) => {
       if (disposed) return
       if (hidden) {

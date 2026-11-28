@@ -84,17 +84,16 @@ describe('OXE-504 · one WebGL context per task', () => {
     expect(a.controller.hasAddon()).toBe(true)
   })
 
-  test('de volta ao OxeCode, nenhum contexto nasce antes da troca pintar e cada um nasce num momento ocioso próprio', () => {
+  test('de volta ao OxeCode, os panes adiados ganham o contexto cada um num momento ocioso próprio', () => {
     const idle: Array<() => void> = []
     vi.stubGlobal('requestIdleCallback', (cb: () => void) => { idle.push(cb); return idle.length })
     try {
       const [a, b, c] = [pane('a'), pane('b'), pane('c')]
       vi.runAllTimers()
       a.controller.load(true); b.controller.load(true); c.controller.load(true)
-      // The switch paints with xterm's DOM renderer: no context yet, not even an idle request for its first frames.
+      // No context in the task that showed them: each waits for an idle moment of its own (the active pane is not
+      // deferred by TerminalView, OXE-504).
       expect([a, b, c].map(p => p.controller.hasAddon())).toEqual([false, false, false])
-      expect(idle).toHaveLength(0)
-      vi.advanceTimersByTime(250)
       expect(idle).toHaveLength(1)
       idle.shift()!()
       expect([a, b, c].map(p => p.controller.hasAddon())).toEqual([true, false, false])
@@ -121,6 +120,41 @@ describe('OXE-504 · one WebGL context per task', () => {
       expect(returnedToCodeWithin(1_500)).toBe(false)
     } finally {
       now.mockRestore()
+    }
+  })
+
+  test('um pane adiado fica recolhido e pausado, com o fundo do pane, até o WebGL chegar; então volta e se ajusta', () => {
+    const idle: Array<() => void> = []
+    vi.stubGlobal('requestIdleCallback', (cb: () => void) => { idle.push(cb); return idle.length })
+    try {
+      const element = { style: { display: '' } }
+      const renderService = { paused: false, _handleIntersectionChange(entry: { isIntersecting: boolean }) { this.paused = !entry.isIntersecting } }
+      const state = { hidden: false }
+      const shownAgain = vi.fn()
+      const controller = createTerminalWebglController({
+        terminal: { element, rows: 24, options: {}, refresh: () => undefined, loadAddon: () => undefined, _core: { _renderService: renderService } } as never,
+        isDisposed: () => false,
+        isHidden: () => state.hidden,
+        onShownAgain: shownAgain
+      })
+      vi.runAllTimers()
+      controller.load()
+      expect(controller.hasAddon()).toBe(true)
+      // Leaving OxeCode: the hidden pane gives its context back, collapsed with its renderer paused (OXE-507).
+      state.hidden = true
+      controller.release()
+      expect([element.style.display, renderService.paused]).toEqual(['none', true])
+      // Back in OxeCode, not the active pane: it waits for idle, still collapsed and paused, so nothing renders.
+      state.hidden = false
+      vi.runAllTimers()
+      controller.load(true)
+      expect([element.style.display, renderService.paused, controller.hasAddon()]).toEqual(['none', true, false])
+      idle.shift()!()
+      expect([element.style.display, renderService.paused, controller.hasAddon()]).toEqual(['', false, true])
+      expect(shownAgain).toHaveBeenCalledTimes(1)
+      controller.release()
+    } finally {
+      vi.unstubAllGlobals()
     }
   })
 })
