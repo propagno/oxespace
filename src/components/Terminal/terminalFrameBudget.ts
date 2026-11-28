@@ -16,7 +16,9 @@
  *    pane is never held, and one or two busy panes are not held either: they leave the frame room as they are.
  * Without the budget (lever F off, or a scheduler created without one) the scheduler is exactly what it was.
  */
-import { terminalFrameBudgetOn } from '../../../shared/terminal-levers'
+import { terminalAckAheadOn, terminalFrameBudgetOn } from '../../../shared/terminal-levers'
+import { ACK_AHEAD_CHARS, createTerminalAckAhead, type TerminalAckAhead } from './terminalAckAhead'
+import type { TerminalAckBatcher } from './terminalFlowControlAck'
 
 export const CONTINUE_MS = 12
 export const MAX_CONTINUING_WRITERS = 2
@@ -159,4 +161,9 @@ export const sharedTerminalFrameBudget = createTerminalFrameBudget()
  */
 export function frameBudgetWriter(levers: string | undefined | null, focused: () => boolean, budget: TerminalFrameBudget = sharedTerminalFrameBudget): TerminalFrameWriter | undefined {
   return terminalFrameBudgetOn(levers) ? budget.register({ focused }) : undefined
+}
+
+/** A TerminalView's ACKs: on arrival up to ACK_AHEAD_CHARS with lever A (terminalAckAhead.ts), else exactly on parse. */
+export function frameBudgetAckAhead(levers: string | undefined | null, batcher: Pick<TerminalAckBatcher, 'record'>): TerminalAckAhead {
+  return createTerminalAckAhead(batcher, terminalAckAheadOn(levers) ? ACK_AHEAD_CHARS : 0)
 }

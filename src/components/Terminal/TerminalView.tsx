@@ -27,7 +27,7 @@ import { wheelToTuiScrollKeys } from '../../utils/terminalWheel'
 import { personActedElsewhereSince, runWithTerminalAutoFocus, terminalKeyRoute, watchPersonInput } from '../../keyboard/terminalFocus'
 import { TabFocusBadge } from './TabFocusBadge'
 import { createTerminalWriteScheduler } from './terminalWriteScheduler'
-import { frameBudgetWriter } from './terminalFrameBudget'
+import { frameBudgetAckAhead, frameBudgetWriter } from './terminalFrameBudget'
 import { createTerminalAckBatcher } from './terminalFlowControlAck'
 import { createRevealScheduler, isCodeViewShown, isTerminalHostHidden, observeTerminalVisibility } from './terminalVisibility'
 import { buildTerminalTheme, decodeOsc52ClipboardWrite, readAgentPreview, resolveInactiveCursorStyle, searchDecorations } from './terminalViewHelpers'
@@ -139,6 +139,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
     let disposed = false
     const bridge = transport ?? window.oxe.terminal
     const ackBatcher = createTerminalAckBatcher({ paneId, sendAck: bridge.ack })
+    const ackAhead = frameBudgetAckAhead(window.oxe?.app?.termLevers, ackBatcher)
     const levers = terminalLevers(window.oxe?.app?.termLevers)
     // OXE-496 · Set once the resize debouncer exists (below): asks the program for a whole frame after this view had to
     // clear its screen. A full-screen TUI only sends the cells that change, so a cleared screen stays blank or half
@@ -177,7 +178,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
             terminal.scrollToBottom()
           }
         }
-        ackBatcher.record(chunk.length)
+        ackAhead.written(chunk.length)
         // A hidden pane's capped buffer kept only its tail and the screen was cleared for it (OXE-496).
         if (meta.truncated) requestTuiRepaint()
         done()
@@ -191,7 +192,6 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         if (preview) useTerminalStore.getState().updatePreview(paneId, preview)
       }, 300)
     }
-    // OXE-499 lever F: one frame budget for every pane; the pane holding the keyboard is never made to wait.
     const frameWriter = frameBudgetWriter(window.oxe?.app?.termLevers, () => !!hostRef.current?.contains(document.activeElement))
     const writeScheduler = createTerminalWriteScheduler({
       paused: isHidden(),
@@ -748,7 +748,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
       if (writeScheduler.isPaused()) {
         if (!transport) useTerminalStore.getState().updateActivity(paneId, event.data)
         ackBatcher.record(event.data.length)
-      }
+      } else ackAhead.queued(event.data.length)
       writeScheduler.enqueue(event.data)
     })
     const unsubscribeExit = bridge.onExit(paneId, (event) => {

@@ -41,3 +41,13 @@ export function terminalFrameBudgetOn(value: string | undefined | null): boolean
   if (value === undefined || value === null || value.trim() === '') return true
   return value.split(',').some(part => part.trim().toUpperCase() === 'F')
 }
+
+/**
+ * OXE-499 · Lever A (off unless named, e.g. OXESPACE_TERM_LEVERS=H,Q,F,A): a visible pane acknowledges output when it
+ * enters its write scheduler, up to 512 KiB ahead of xterm (src/components/Terminal/terminalAckAhead.ts), instead of
+ * only after xterm parsed it (the OXE-483 contract, which stays the default).
+ */
+export function terminalAckAheadOn(value: string | undefined | null): boolean {
+  if (value === undefined || value === null) return false
+  return value.split(',').some(part => part.trim().toUpperCase() === 'A')
+}

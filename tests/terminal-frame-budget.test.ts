@@ -3,7 +3,8 @@
 import { describe, expect, test } from 'vitest'
 import { createTerminalFrameBudget, frameBudgetWriter, type TerminalFrameBudget } from '../src/components/Terminal/terminalFrameBudget'
 import { createTerminalWriteScheduler, MAX_BYTES_PER_FRAME } from '../src/components/Terminal/terminalWriteScheduler'
-import { terminalFrameBudgetOn, terminalLevers } from '../shared/terminal-levers'
+import { terminalAckAheadOn, terminalFrameBudgetOn, terminalLevers } from '../shared/terminal-levers'
+import { createTerminalAckAhead } from '../src/components/Terminal/terminalAckAhead'
 
 const KIB = 1024
 /** A fake xterm parsing 64 KiB per millisecond on a fake clock: its callback runs in the task that parsed the slice. */
@@ -149,6 +150,49 @@ describe('OXE-499 · one frame budget for every terminal', () => {
     const withBudget = run(true)
     expect(withBudget.join('')).toBe(run(false).join(''))
     expect(withBudget.reduce((sum, chunk) => sum + chunk.length, 0)).toBe(inputs.join('').length)
+  })
+
+  test('saída que chega com o quadro aberto é escrita no mesmo quadro', () => {
+    const h = harness()
+    const pane = h.addPane(true)
+    pane.scheduler.enqueue('x'.repeat(64 * KIB))
+    h.runFrame()
+    expect(pane.scheduler.pendingLength()).toBe(0)
+    // The PTY answered the ACK within the frame: written now, not one frame later.
+    pane.scheduler.enqueue('y'.repeat(64 * KIB))
+    expect(pane.slicesByFrame[1]).toBe(128 * KIB)
+    // Once the frame is past 12 ms, output waits for the next frame as before.
+    h.advance(20)
+    pane.scheduler.enqueue('z'.repeat(64 * KIB))
+    expect(pane.slicesByFrame[1]).toBe(128 * KIB)
+    h.runFrame()
+    expect(pane.slicesByFrame[2]).toBe(64 * KIB)
+    expect(pane.written.join('')).toBe('x'.repeat(64 * KIB) + 'y'.repeat(64 * KIB) + 'z'.repeat(64 * KIB))
+  })
+
+  test('lever A acknowledges output on arrival up to its window and the rest after parse, never less than parsed', () => {
+    const acks: number[] = []
+    const ahead = createTerminalAckAhead({ record: (chars) => acks.push(chars) }, 100)
+    ahead.queued(60)
+    ahead.queued(80)
+    // 100 on arrival, 40 waiting for xterm.
+    expect(acks.reduce((a, b) => a + b, 0)).toBe(100)
+    ahead.written(70)
+    // The oldest 70 were among the 100 acknowledged: the window moves on to the 40 still waiting.
+    expect(acks.reduce((a, b) => a + b, 0)).toBe(140)
+    ahead.written(70)
+    expect(acks.reduce((a, b) => a + b, 0)).toBe(140)
+    expect(ahead.ahead()).toBe(0)
+    // Window 0 (lever A off): exactly the ACK on parse.
+    const onParse: number[] = []
+    const off = createTerminalAckAhead({ record: (chars) => onParse.push(chars) }, 0)
+    off.queued(500)
+    expect(onParse).toEqual([])
+    off.written(500)
+    expect(onParse).toEqual([500])
+    expect(terminalAckAheadOn(undefined)).toBe(false)
+    expect(terminalAckAheadOn('H,Q,F')).toBe(false)
+    expect(terminalAckAheadOn('H,Q,F,A')).toBe(true)
   })
 
   test('lever F is on by default and off when OXESPACE_TERM_LEVERS names a list without it', () => {

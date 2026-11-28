@@ -275,7 +275,12 @@ export function createTerminalWriteScheduler(options: TerminalWriteSchedulerOpti
     pendingBytes += data.length
     trimToCap()
     syncWaiting()
-    if (!paused) scheduleFlush()
+    if (paused) return
+    // OXE-499: output that arrives while the frame still has room is written now, not at the next frame. With flow
+    // control (OXE-483) the PTY resumes only once the previous batch was parsed, so waiting for the next frame here
+    // capped one pane at about one batch per frame.
+    if (!inFlight && budget?.mayContinue()) flushNext()
+    else scheduleFlush()
   }
 
   const setPaused = (nextPaused: boolean): void => {
