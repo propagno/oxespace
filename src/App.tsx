@@ -51,7 +51,8 @@ const NewConversationScreen = lazyFrom(chunk(() => import('./components/Threads/
 const AddThreadProjectDialog = lazyFrom(chunk(() => import('./components/Threads/ThreadDialogs')), m => m.AddThreadProjectDialog)
 const SlashOverlay = lazyFrom(chunk(() => import('./components/SlashOverlay/SlashOverlay')), m => m.SlashOverlay)
 // The palette waits for the command lists (T52), so its first opening never shows an empty or partial list.
-const CommandMenu = lazyFrom(chunk(() => Promise.all([import('./components/CommandMenu/CommandMenu'), loadCommandContributors()])), ([m]) => m.CommandMenu)
+const COMMAND_MENU_CHUNK = chunk(() => Promise.all([import('./components/CommandMenu/CommandMenu'), loadCommandContributors()]))
+const CommandMenu = lazyFrom(COMMAND_MENU_CHUNK, ([m]) => m.CommandMenu)
 const UsageModal = lazyFrom(chunk(() => import('./components/Usage/UsageModal')), m => m.UsageModal)
 const CommandBarHost = lazyFrom(chunk(() => import('./components/CommandBar/CommandBarHost')), m => m.CommandBarHost)
 const ContainersPanel = lazyFrom(chunk(() => import('./components/Containers/ContainersPanel')), (m) => m.ContainersPanel)
@@ -326,10 +327,10 @@ export function App(): ReactElement {
     return () => window.clearTimeout(timer)
   }, [activeWorkspaceId, markPaneDetached, visitedWorkspaceIds.length, visitedWorkspacesCap])
 
-  // The MCP servers dialog (its host, then its own chunk) warms after first paint, so its first open renders at once
-  // (OXE-39). Loading is remembered (src/lib/chunk.ts): a second run of this effect only finds it there.
+  // The MCP servers dialog (its host, then its own chunk) and the Ctrl K palette (OXE-499: its first open under terminal
+  // load paid the chunk) warm after first paint, so their first open renders at once (OXE-39). Loading is remembered.
   useEffect(() => {
-    requestAnimationFrame(() => requestAnimationFrame(() => { MCP_HOST_CHUNK.load().then(m => m.preloadMcpPanel(), () => undefined) }))
+    requestAnimationFrame(() => requestAnimationFrame(() => { MCP_HOST_CHUNK.load().then(m => m.preloadMcpPanel(), () => undefined); COMMAND_MENU_CHUNK.load().catch(() => undefined) }))
   }, [])
 
   const notePaneActivity = useTerminalStore((state) => state.noteBackgroundActivity)

@@ -13,6 +13,8 @@
  * - Hidden/inactive terminals pause xterm writes and retain only a bounded tail
  *   buffer (`maxBufferedBytes`), preventing DOM/canvas churn and unbounded RAM
  *   growth; when visible again, buffered output flushes in coalesced frames.
+ * - OXE-499 lever F (on by default): with a `budget` (terminalFrameBudget.ts), one pane alone may write more than
+ *   one slice per frame, and panes without focus wait while the user types. Without one, nothing above changes.
  */
 export interface TerminalWriteMeta {
   /** True when head bytes were evicted due to `maxBufferedBytes` overflow before this slice. */
@@ -35,6 +37,8 @@ export interface TerminalWriteSchedulerOptions {
    * every frame (`OXESPACE_TERM_LEVERS=none` sets this to `false`).
    */
   queue?: boolean
+  /** OXE-499 · This scheduler's handle on the window's frame budget; without it, one slice per frame as before. */
+  budget?: TerminalFrameWriter
   /** Flush callback: must invoke `done()` once xterm finishes parsing `chunk`. */
   write: (chunk: string, done: () => void, meta: TerminalWriteMeta) => void
   /** Optional custom frame scheduler (injectable for deterministic tests). */
@@ -58,6 +62,7 @@ export interface TerminalWriteScheduler {
 }
 
 import { scanVtState, skipPartialVtSequence, trimStringToSafeVtTail, type VtTailState } from '../../../shared/vt-trim'
+import type { TerminalFrameWriter } from './terminalFrameBudget'
 
 export const IMMEDIATE_CHUNK_BYTES = 512
 export const MAX_BYTES_PER_FRAME = 64 * 1024
@@ -70,6 +75,7 @@ export function createTerminalWriteScheduler(options: TerminalWriteSchedulerOpti
   const activeMaxBufferedBytes = Math.max(maxBufferedBytes, options.activeMaxBufferedBytes ?? maxBufferedBytes)
   const currentMaxBufferedBytes = (): number => (paused ? maxBufferedBytes : activeMaxBufferedBytes)
   const useQueue = options.queue !== false
+  const budget = options.budget
   const scheduleFrame = options.scheduleFrame
     ?? (typeof requestAnimationFrame === 'function'
       ? (cb: () => void) => requestAnimationFrame(cb)
@@ -205,25 +211,53 @@ export function createTerminalWriteScheduler(options: TerminalWriteSchedulerOpti
     compact()
   }
 
+  const syncWaiting = (): void => {
+    budget?.setWaiting(!disposed && !paused && pendingBytes > 0)
+  }
+
   const scheduleFlush = (): void => {
     if (disposed || paused || inFlight || frameId !== null || pendingBytes === 0) return
-    frameId = scheduleFrame(() => {
+    frameId = scheduleFrame((timestamp?: number) => {
       frameId = null
+      budget?.onFrame(typeof timestamp === 'number' ? timestamp : undefined)
       flushNext()
     })
   }
 
+  /** After a slice: the next one now, in the same frame (budget allows), or in the next frame. */
+  const continueOrSchedule = (): boolean => {
+    if (disposed || paused || pendingBytes === 0) return false
+    if (budget?.mayContinue()) return true
+    scheduleFlush()
+    return false
+  }
+
   const flushNext = (): void => {
-    if (disposed || paused || inFlight || pendingBytes === 0) return
-    const chunk = useQueue ? takeQueued(maxBytesPerFrame) : takePendingString(maxBytesPerFrame)
-    if (!chunk) return
-    const sliceTruncated = truncated
-    truncated = false
-    inFlight = true
-    options.write(chunk, () => {
-      inFlight = false
-      if (!disposed && !paused && pendingBytes > 0) scheduleFlush()
-    }, { truncated: sliceTruncated })
+    // A loop, not recursion: a write callback that runs synchronously continues here.
+    for (;;) {
+      if (disposed || paused || inFlight || pendingBytes === 0) return
+      const limit = budget ? budget.sliceChars(maxBytesPerFrame) : maxBytesPerFrame
+      if (limit <= 0) {
+        // Held for this frame (the user is typing in another pane): try again in the next one.
+        scheduleFlush()
+        return
+      }
+      const chunk = useQueue ? takeQueued(limit) : takePendingString(limit)
+      syncWaiting()
+      if (!chunk) return
+      const sliceTruncated = truncated
+      truncated = false
+      inFlight = true
+      let writing = true
+      let doneWhileWriting = false
+      options.write(chunk, () => {
+        inFlight = false
+        if (writing) { doneWhileWriting = true; return }
+        if (continueOrSchedule()) flushNext()
+      }, { truncated: sliceTruncated })
+      writing = false
+      if (!doneWhileWriting || !continueOrSchedule()) return
+    }
   }
 
   const enqueue = (data: string): void => {
@@ -240,12 +274,14 @@ export function createTerminalWriteScheduler(options: TerminalWriteSchedulerOpti
     else pending += data
     pendingBytes += data.length
     trimToCap()
+    syncWaiting()
     if (!paused) scheduleFlush()
   }
 
   const setPaused = (nextPaused: boolean): void => {
     if (disposed || paused === nextPaused) return
     paused = nextPaused
+    syncWaiting()
     if (paused) {
       if (frameId !== null) {
         cancelFrame(frameId)
@@ -283,11 +319,13 @@ export function createTerminalWriteScheduler(options: TerminalWriteSchedulerOpti
       pending = ''
     }
     pendingBytes = 0
+    syncWaiting()
     return { data, truncated: wasTrunc }
   }
 
   const dispose = (): void => {
     disposed = true
+    budget?.setWaiting(false)
     parts.length = 0
     first = 0
     head = 0

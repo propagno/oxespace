@@ -10,6 +10,9 @@
  *  - I: main batches PTY output to the window in 50 ms or 256 KiB instead of 16 ms or 32 KiB.
  *  - Q: the renderer's write scheduler keeps pending output as a queue of chunks instead of one string it re-copies on
  *    every frame (src/components/Terminal/terminalWriteScheduler.ts).
+ *  - F (OXE-499, on by default since 1.6.3): one frame budget shared by the panes' schedulers
+ *    (src/components/Terminal/terminalFrameBudget.ts). It is read by `terminalFrameBudgetOn`, not `terminalLevers`: on
+ *    when the variable is unset, and otherwise only when the list names it (`none` and `H,Q` turn it off).
  */
 export type TerminalLever = 'H' | 'M' | 'I' | 'Q'
 
@@ -31,4 +34,10 @@ export function terminalLevers(value: string | undefined | null): ReadonlySet<Te
     if (lever === 'H' || lever === 'M' || lever === 'I' || lever === 'Q') levers.add(lever)
   }
   return levers
+}
+
+/** OXE-499 · Lever F: on by default; a list in OXESPACE_TERM_LEVERS keeps it only when it names F. */
+export function terminalFrameBudgetOn(value: string | undefined | null): boolean {
+  if (value === undefined || value === null || value.trim() === '') return true
+  return value.split(',').some(part => part.trim().toUpperCase() === 'F')
 }

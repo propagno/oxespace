@@ -27,6 +27,7 @@ import { wheelToTuiScrollKeys } from '../../utils/terminalWheel'
 import { personActedElsewhereSince, runWithTerminalAutoFocus, terminalKeyRoute, watchPersonInput } from '../../keyboard/terminalFocus'
 import { TabFocusBadge } from './TabFocusBadge'
 import { createTerminalWriteScheduler } from './terminalWriteScheduler'
+import { frameBudgetWriter } from './terminalFrameBudget'
 import { createTerminalAckBatcher } from './terminalFlowControlAck'
 import { createRevealScheduler, isCodeViewShown, isTerminalHostHidden, observeTerminalVisibility } from './terminalVisibility'
 import { buildTerminalTheme, decodeOsc52ClipboardWrite, readAgentPreview, resolveInactiveCursorStyle, searchDecorations } from './terminalViewHelpers'
@@ -190,9 +191,12 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         if (preview) useTerminalStore.getState().updatePreview(paneId, preview)
       }, 300)
     }
+    // OXE-499 lever F: one frame budget for every pane; the pane holding the keyboard is never made to wait.
+    const frameWriter = frameBudgetWriter(window.oxe?.app?.termLevers, () => !!hostRef.current?.contains(document.activeElement))
     const writeScheduler = createTerminalWriteScheduler({
       paused: isHidden(),
       queue: levers.has('Q'),
+      budget: frameWriter,
       activeMaxBufferedBytes: 2 * 1024 * 1024,
       write: (chunk, done, meta) => writeToTerminal(chunk, done, meta)
     })
@@ -772,7 +776,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
       settleFitTimersRef.current = []
       if (previewTimer) clearTimeout(previewTimer)
       unsubscribeData()
-      writeScheduler.dispose()
+      writeScheduler.dispose(); frameWriter?.dispose()
       unsubscribeExit()
       resizeObserver.disconnect()
       stopObservingVisibility()
