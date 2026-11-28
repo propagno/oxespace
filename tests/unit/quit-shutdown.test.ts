@@ -84,7 +84,7 @@ describe('OXE-500 · the quit budget', () => {
 
 describe('OXE-500 · the PTY host ends with the quit', () => {
   test('o host de PTY é encerrado depois da drenagem, mesmo quando ela falha', async () => {
-    // Every terminal exits: the host ends once, after the drain.
+    // Every terminal exits: nothing is left in the host, which ends with the app as before (not cut mid-close).
     const ptys: Array<ReturnType<typeof fakePty>> = []
     const host = { dispose: vi.fn() }
     const ok = await managerWith(2, { pty: { spawn: vi.fn(() => { const pty = fakePty(); ptys.push(pty); return pty }) }, utilityPty: host })
@@ -94,8 +94,21 @@ describe('OXE-500 · the PTY host ends with the quit', () => {
       expect(host.dispose, 'not while the terminals are still exiting').not.toHaveBeenCalled()
       for (const pty of ptys) pty.emitExit()
       expect(await drained).toMatchObject({ exited: 2, pending: 0 })
-      expect(host.dispose).toHaveBeenCalledTimes(1)
+      expect(host.dispose).not.toHaveBeenCalled()
     } finally { ok.db.close() }
+
+    // A terminal is still running at the deadline: the host ends once, after the drain.
+    const lateHost = { dispose: vi.fn() }
+    const late = await managerWith(2, { pty: { spawn: vi.fn(() => fakePty()) }, utilityPty: lateHost })
+    vi.useFakeTimers()
+    try {
+      const drained = late.manager.stopAllAndDrain({ forceKill: vi.fn(), warn: vi.fn() })
+      await vi.advanceTimersByTimeAsync(QUIT_DRAIN_DEADLINE_MS - 1)
+      expect(lateHost.dispose, 'not before the deadline').not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(await drained).toMatchObject({ exited: 0, pending: 2 })
+      expect(lateHost.dispose).toHaveBeenCalledTimes(1)
+    } finally { late.db.close(); vi.useRealTimers() }
 
     // A terminal never exits and the drain itself fails: the host still ends, once.
     const stuckHost = { dispose: vi.fn() }

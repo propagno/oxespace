@@ -237,6 +237,8 @@ async function registerIpcHandlers(): Promise<() => void> {
   // the main entry keeps its size budget). Without it, only the backstop below bounds the quit.
   const runQuit = (q: typeof import('./quit-shutdown') | null, detachOnQuit: boolean, terminalsDrained: Promise<unknown>): void => {
     const shutdown = q ? new q.QuitShutdown() : null
+    let terminalsSettled = false
+    void terminalsDrained.then(() => { terminalsSettled = true }, () => { terminalsSettled = true })
     const step = (name: string, work: unknown): Promise<unknown> => shutdown && q ? shutdown.step(name, work, q.quitStepDetail) : Promise.resolve(work)
     // Quitting can still stall after the drain, for example on a native handle a terminal left
     // open on Windows; the window is gone by then, so end the process instead of lingering.
@@ -247,8 +249,8 @@ async function registerIpcHandlers(): Promise<() => void> {
         log.info(line)
         if (q.slowQuit(trace)) console.warn(line)
       }
-      // The PTY host ends with the drain already; again here for a quit the backstop ended first.
-      if (!detachOnQuit) core.utilityPty?.dispose()
+      // The drain ends the PTY host when a terminal did not exit; here when the budget ran out before the drain did.
+      if (!detachOnQuit && !terminalsSettled) core.utilityPty?.dispose()
       app.quit()
       setTimeout(() => app.exit(0), q?.QUIT_EXIT_FALLBACK_MS ?? 500).unref()
     }

@@ -701,21 +701,24 @@ export class TerminalManager {
   /**
    * OXE-392, on quit: no new start, every launch aborted and every terminal stopped, then each exit awaited while JS
    * still runs (see quit-drain.ts). A terminal that exits on its signal at once is drained in milliseconds.
-   * OXE-500: then the PTY host ends, whatever the drain did. A host still holding a terminal whose exit never came
-   * back outlived the app on 1.6.3, with the app's stdio, and kept that terminal open. Its end reports every terminal
-   * it still held as exited (utility-pty.ts).
+   * OXE-500: a terminal whose exit has not come back by the deadline (or a drain that failed) ends the PTY host, so
+   * the host cannot outlive the app holding it; its end reports every terminal it still held as exited
+   * (utility-pty.ts). A clean drain leaves the host to end with the app, as before: ending it then only cut ConPTY
+   * sessions that were already closing (about 300 ms more on Windows in the heavy-user probe).
    */
   async stopAllAndDrain(options: Partial<QuitDrainOptions<StartedProcess['ptyProcess']>> = {}): Promise<QuitDrainResult> {
     this.quitting = true
+    let clean = false
     try {
       this.stopAll()
       const drained = await this.exitDrain.drain({ ...options, forceKill: options.forceKill ?? (pty => this.forceKill(pty)) })
+      clean = drained.pending === 0
       if (this.daemon) {
         await this.daemon.shutdown().catch(() => undefined)
       }
       return drained
     } finally {
-      try { this.utilityPty?.dispose() } catch { /* already gone */ }
+      if (!clean) { try { this.utilityPty?.dispose() } catch { /* already gone */ } }
     }
   }
 
