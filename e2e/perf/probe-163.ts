@@ -530,10 +530,10 @@ async function installProbeThreads(app: ElectronApplication, root: string, specs
       const steps: Array<[number, () => void]> = []
       let at = 150
       for (let k = 0; k < 6; k++) {
-        steps.push([at, () => { push(id, { type: 'tool', id: `probe-tool-${n}-${k}`, name: 'commandExecution', state: 'completed', detail: `npm test -- probe-tool-${k}`, output: Array.from({ length: 20 }, (_, i) => `line ${i} of tool ${k}`).join('\n'), exitCode: 0 }); timeline[`tool${k}`] = epoch(); changed(id) }])
+        steps.push([at, () => { push(id, { type: 'tool', id: `probe-tool-${n}-${k}`, name: 'commandExecution', state: 'completed', detail: `npm test -- probe-tool-${n}-${k}`, output: Array.from({ length: 20 }, (_, i) => `line ${i} of tool ${k}`).join('\n'), exitCode: 0 }); timeline[`tool${k}`] = epoch(); changed(id) }])
         at += 120
       }
-      const request = { id: `probe-approval-${n}`, nativeId: `pa${n}`, nativeMethod: 'item/commandExecution/requestApproval', kind: 'approval', title: 'Probe approval', detail: 'npm run typecheck', command: 'npm run typecheck', cwd: rootPath, reason: 'Verify the change compiles', generation: 1, createdAt: Date.now(), state: 'pending', availableDecisions: ['accept', 'decline'] }
+      const request = { id: `probe-approval-${n}`, nativeId: `pa${n}`, nativeMethod: 'item/commandExecution/requestApproval', kind: 'approval', title: `Probe approval ${n}`, detail: 'npm run typecheck', command: 'npm run typecheck', cwd: rootPath, reason: 'Verify the change compiles', generation: 1, createdAt: Date.now(), state: 'pending', availableDecisions: ['accept', 'decline'] }
       steps.push([at, () => { push(id, { type: 'request', id: request.id, request }); timeline.approval = epoch(); changed(id) }])
       at += 700
       steps.push([at, () => { push(id, { type: 'request-resolved', id: request.id, state: 'resolved', resolution: 'approved', resolvedAt: Date.now() }); timeline.approvalResolved = epoch(); changed(id) }])
@@ -541,13 +541,15 @@ async function installProbeThreads(app: ElectronApplication, root: string, specs
       const parts = answer as string[]
       let seq = -1
       let textSoFar = ''
-      parts.forEach((part, index) => {
+      // Markers carry the turn number, so a later turn never finds an earlier turn's text.
+      parts.forEach((rawPart, index) => {
+        const part = rawPart.replace(/PROBESTART|PROBEEND|mk(\d)/g, m => `${m}t${n}`)
         steps.push([at, () => {
           textSoFar += part
           const event = { type: 'message', id: `probe-a-live-${n}`, role: 'assistant', text: textSoFar }
           if (seq < 0) seq = push(id, event); else patch(id, seq, event)
           if (index === 0) timeline.firstChunk = epoch()
-          const mark = /mk(\d)/.exec(part)
+          const mark = /mk(\d)t/.exec(part)
           if (mark) timeline[`mk${mark[1]}`] = epoch()
           if (index === parts.length - 1) timeline.lastChunk = epoch()
           changed(id)
@@ -892,7 +894,7 @@ export function registerProbe163(): void {
           await composer.fill(`Probe question ${turn} about the retries`)
           // Every frame from Enter to the end of the turn: when each step shows up, the distance from the bottom, and
           // on a frame that left the bottom what changed size since the frame before.
-          await page.evaluate((text) => {
+          await page.evaluate(({ text, turnIndex }) => {
             const w = window as any
             const rec: any = { enter: 0, enterEpoch: 0, seen: {} as Record<string, number>, away: [] as any[], frames: 0, textLengths: 0, lastText: -1, mutations: 0, lastMutation: 0, stop: false }
             w.__probeTurn = rec
@@ -902,7 +904,8 @@ export function registerProbe163(): void {
             window.addEventListener('keydown', (event) => { if (event.key === 'Enter' && !rec.enter) { rec.enter = event.timeStamp; rec.enterEpoch = performance.timeOrigin + event.timeStamp } }, { capture: true, once: true })
             const observer = new MutationObserver(list => { rec.mutations += list.length; rec.lastMutation = performance.now() })
             observer.observe(timeline, { subtree: true, childList: true, characterData: true, attributes: true })
-            const marks: Array<[string, string]> = [['tool0', 'probe-tool-0'], ['tool5', 'probe-tool-5'], ['approval', 'Probe approval'], ['firstChunk', 'PROBESTART'], ['mk0', 'mk0'], ['mk2', 'mk2'], ['mk4', 'mk4'], ['mk5', 'mk5'], ['lastChunk', 'PROBEEND']]
+            const n = turnIndex
+            const marks: Array<[string, string]> = [['tool0', `probe-tool-${n}-0`], ['tool5', `probe-tool-${n}-5`], ['approval', `Probe approval ${n}`], ['firstChunk', `PROBESTARTt${n}`], ['mk0', `mk0t${n}`], ['mk2', `mk2t${n}`], ['mk4', `mk4t${n}`], ['mk5', `mk5t${n}`], ['lastChunk', `PROBEENDt${n}`]]
             const sizes = (): Record<string, number> => {
               const out: Record<string, number> = { sh: timeline.scrollHeight, ch: timeline.clientHeight }
               const composerEl = document.querySelector('[data-ui="composer"]') as HTMLElement | null
@@ -932,7 +935,7 @@ export function registerProbe163(): void {
               requestAnimationFrame(tick)
             }
             requestAnimationFrame(tick)
-          }, `Probe question ${turn} about the retries`)
+          }, { text: `Probe question ${turn} about the retries`, turnIndex: turn })
           await startFrames(page)
           const profile = await startProfile(page)
           await composer.press('Enter')
