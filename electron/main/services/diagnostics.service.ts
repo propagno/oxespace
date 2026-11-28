@@ -19,6 +19,9 @@ const WARM_MAX_BYTES = 128 * 1024 * 1024
 export class DiagnosticsService {
   private integrity: { result: string; at: number } | null = null
   private integrityRedo: NodeJS.Timeout | null = null
+  /** The check in a worker thread (integrity-worker), when the app wired one: then no check blocks the main process. */
+  private offThread: (() => Promise<string>) | null = null
+  private offThreadRun: Promise<void> | null = null
 
   constructor(
     private readonly db: AppDatabase,
@@ -43,12 +46,32 @@ export class DiagnosticsService {
     return result
   }
 
+  /** OXE-502: run the integrity check off the main thread from now on (warm-up, stale refresh, first IPC snapshot). */
+  useOffThreadCheck(check: () => Promise<string>): void { this.offThread = check }
+
+  /** One off-thread check at a time; a failure leaves no result, so the next snapshot checks on its own. */
+  private checkOffThread(): Promise<void> {
+    if (!this.offThread) return Promise.resolve()
+    this.offThreadRun ??= this.offThread()
+      .then(result => { this.integrity = { result, at: this.now() } })
+      .catch(() => { /* the worker could not check: the synchronous path stays */ })
+      .finally(() => { this.offThreadRun = null })
+    return this.offThreadRun
+  }
+
+  /** The snapshot for the window: with an off-thread check and no result yet, waits for the worker instead of the main thread. */
+  async getSnapshotAsync(): Promise<DiagnosticsSnapshot> {
+    if (!this.integrity && this.offThread) await this.checkOffThread()
+    return this.getSnapshot()
+  }
+
   /**
    * The start-up warm-up: one check `delayMs` after start, so the first snapshot answers from it too, only for a
    * database of at most WARM_MAX_BYTES (the check blocks the main process for as long as it reads; a larger one is
    * checked when a snapshot first asks, as before).
    */
   warmIntegrityCheck(delayMs: number): void {
+    if (this.offThread) { this.scheduleIntegrityCheck(delayMs); return }
     try {
       const pages = Number(this.db.pragma('page_count', { simple: true })), size = Number(this.db.pragma('page_size', { simple: true }))
       if (pages * size <= WARM_MAX_BYTES) this.scheduleIntegrityCheck(delayMs)
@@ -60,6 +83,7 @@ export class DiagnosticsService {
     if (this.integrityRedo) return
     this.integrityRedo = setTimeout(() => {
       this.integrityRedo = null
+      if (this.offThread) { void this.checkOffThread(); return }
       try { this.runIntegrityCheck() } catch { this.integrity = null }
     }, delayMs)
     this.integrityRedo.unref?.()

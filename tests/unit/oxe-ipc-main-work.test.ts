@@ -108,6 +108,38 @@ describe('OXE-502 diagnostics snapshot', () => {
     expect(quickChecks()).toBe(2)
   })
 
+  it('with a worker, no integrity check runs on the main thread', async () => {
+    vi.useFakeTimers()
+    const db = database()
+    let clock = now
+    const service = new DiagnosticsService(db, mcp, () => clock)
+    const quickChecks = checks(db)
+    const worker = vi.fn(async () => 'ok')
+    service.useOffThreadCheck(worker)
+    // The window's first snapshot waits for the worker, not for a pragma on this thread.
+    expect((await service.getSnapshotAsync()).checks.find(check => check.id === 'database')).toMatchObject({ tone: 'ok', detail: 'ok' })
+    expect(worker).toHaveBeenCalledTimes(1)
+    await service.getSnapshotAsync()
+    expect(worker).toHaveBeenCalledTimes(1)
+    // Stale: answered from the kept result, redone in the worker after the reply.
+    clock += INTEGRITY_FRESH_MS + 1
+    service.getSnapshot()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(worker).toHaveBeenCalledTimes(2)
+    // The warm-up uses the worker too, whatever the database size.
+    const fresh = new DiagnosticsService(db, mcp)
+    const warm = vi.fn(async () => 'ok')
+    fresh.useOffThreadCheck(warm)
+    fresh.warmIntegrityCheck(50)
+    await vi.advanceTimersByTimeAsync(50)
+    expect(warm).toHaveBeenCalledTimes(1)
+    // A failing worker leaves no result: the next snapshot checks on its own, as before.
+    const failing = new DiagnosticsService(db, mcp)
+    failing.useOffThreadCheck(async () => { throw new Error('no worker') })
+    expect((await failing.getSnapshotAsync()).checks.find(check => check.id === 'database')).toMatchObject({ tone: 'ok' })
+    expect(quickChecks()).toBe(1)
+  })
+
   it('the warm-up fills the caches in small slices', () => {
     vi.useFakeTimers()
     const db = database()
