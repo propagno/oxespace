@@ -12,7 +12,7 @@ import { createTerminalFitController } from './terminalReflowDebouncer'
 import { captureViewportAnchor, createResizeRedrawGuard } from './resizeRedrawGuard'
 import { createLazySearchAddon, type LazySearchAddonController } from './terminalSearchAddon'
 import { createAdaptiveSmoothScrollController, safeClearTextureAtlas } from './terminalSmoothScroll'
-import { createTerminalWebglController, type WarmWebglPool } from './webglPool'
+import { createTerminalWebglController, scheduleReleaseOutsideCode, type WarmWebglPool } from './webglPool'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { ArrowDown, ArrowUp, X } from 'lucide-react'
@@ -28,7 +28,7 @@ import { personActedElsewhereSince, runWithTerminalAutoFocus, terminalKeyRoute, 
 import { TabFocusBadge } from './TabFocusBadge'
 import { createTerminalWriteScheduler } from './terminalWriteScheduler'
 import { createTerminalAckBatcher } from './terminalFlowControlAck'
-import { createRevealScheduler, isTerminalHostHidden, observeTerminalVisibility } from './terminalVisibility'
+import { createRevealScheduler, isCodeViewShown, isTerminalHostHidden, observeTerminalVisibility } from './terminalVisibility'
 import { buildTerminalTheme, decodeOsc52ClipboardWrite, readAgentPreview, resolveInactiveCursorStyle, searchDecorations } from './terminalViewHelpers'
 import { resolveWindowsPty } from '../../../shared/windows-pty'
 import { UI_SCALE_EVENT } from '../../../shared/uiScale'
@@ -645,7 +645,9 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
     const evictFromWarmPool = (): void => {
       if (disposed || !isHidden()) return
       webgl.release()
-      void park()
+      // OXE-494: outside OxeCode only the GPU context goes; the session stays attached with its writes paused, so
+      // coming back is a WebGL reload, not a reattach of every pane (parking them all made Chat → Code 0.5–0.65 s).
+      if (isCodeViewShown()) void park()
     }
     if (!isHidden()) {
       warmPool?.touchVisible(paneId, evictFromWarmPool)
@@ -669,7 +671,11 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         if (previewTimer) { clearTimeout(previewTimer); previewTimer = null }
         if (fitFrameRef.current !== null) { window.cancelAnimationFrame(fitFrameRef.current); fitFrameRef.current = null }
         fitController.cancel(); resizeDebouncer.cancel(); syncNotifiedGrid(notified, resizeDebouncer)
+        // OXE-494: the warm pool covers switches inside OxeCode only. Leaving OxeCode hides every terminal, and each one
+        // gives its WebGL context back once the renderer is idle, the warm ones of other workspaces included
+        // (memory-footprint contract), without slowing the first paint of the view the user went to.
         const keptWarm = warmPool ? warmPool.markHidden(paneId, evictFromWarmPool) : false
+        if (warmPool && !isCodeViewShown()) scheduleReleaseOutsideCode(warmPool, isCodeViewShown)
         if (!keptWarm) {
           webgl.release()
           void park()

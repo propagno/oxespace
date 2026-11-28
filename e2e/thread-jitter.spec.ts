@@ -47,7 +47,8 @@ async function startSampling(page: Page): Promise<void> {
 
 async function stopSampling(page: Page): Promise<number[]> {
   const { samples, detail } = await page.evaluate(() => { const w = window as unknown as { __jitter: { samples: number[]; stop: boolean; detail?: string[] } }; w.__jitter.stop = true; return { samples: w.__jitter.samples, detail: w.__jitter.detail ?? [] } })
-  if (process.env.JITTER_DEBUG) console.log(detail.join(' '))
+  // Every frame's geometry is printed when one frame left the bottom (OXE-494), so a CI failure carries its own diagnosis.
+  if (process.env.JITTER_DEBUG || samples.some(distance => distance > 1)) console.log('jitter-detail', detail.join(' '))
   return samples
 }
 

@@ -91,6 +91,16 @@ export function useThreadVirtualizer(keys: string[], scrollRef: RefObject<HTMLEl
     return () => { scroll.removeEventListener('scroll', updateViewport); unobserve() }
   }, [scrollRef, updateViewport, keys.length])
   useLayoutEffect(() => {
+    // OXE-494: a re-measured row, or the window moving after a scroll, commits between frames. Rows leaving the window
+    // become padding of whole pixels (sizes are rounded up), so the scroll range grows a pixel or two. Following the
+    // bottom, pin it in that same commit, as ThreadView does for a new snapshot; leaving it to the next frame's
+    // ResizeObserver showed the conversation off the bottom for one frame (e2e/thread-jitter.spec.ts).
+    if (!followingRef.current) return
+    const scroll = scrollRef.current
+    if (!scroll?.clientHeight) return
+    if (scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight > 0) scroll.scrollTop = scroll.scrollHeight
+  }, [measurementVersion, range.start, range.end, followingRef, scrollRef])
+  useLayoutEffect(() => {
     // ThreadView restores scrollTop after this child mounts. A later content
     // measurement can also change the scroll range without firing scroll.
     const frame = requestAnimationFrame(updateViewport)
