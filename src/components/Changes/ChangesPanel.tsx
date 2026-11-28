@@ -5,10 +5,10 @@ import type { GitHubWorktree } from '../../../shared/types/github'
 import type { ThreadProvider } from '../../../shared/types/thread'
 import { threadProductName } from '../../../shared/threadProviders'
 import { formatDiffComments } from '../../../shared/types/diff-comments'
-import { useTreeKeyboard } from '../../hooks/useTreeKeyboard'
 import { isElementVisible, useElementVisibility } from '../../hooks/useElementVisibility'
 import { useDiffCommentsStore } from '../../store/diff-comments.store'
 import { buildChangeTree, chooseBase, comparisonKey, filterChangedFiles, formatCount, headLabel, isLargeDiff, isValidRef, languageFor, normalizeBranchName, orderedFiles, splitPath, swapSides, type ChangeTreeNode, type CompareHead, type CompareMode } from './changesModel'
+import { ChangesTree, type RowPlace } from './ChangesTree'
 import { loadLastTurnDiff } from './lastTurnDiff'
 import { ReviewWithAgentDialog } from './ReviewWithAgentDialog'
 import { scopeTranslationKey, type ReviewScopeKind } from './reviewWithAgent'
@@ -89,21 +89,19 @@ function Counts({ additions, deletions }: { additions: number; deletions: number
   return <span className="changes-counts">{additions > 0 && <span className="is-add">+{formatCount(additions)}</span>}{deletions > 0 && <span className="is-del">−{formatCount(deletions)}</span>}</span>
 }
 
-function TreeNode({ node, depth, selected, collapsed, viewed, onToggle, onSelect }: {
-  node: ChangeTreeNode; depth: number; selected: string | null; collapsed: Set<string>; viewed: Set<string>; onToggle(path: string): void; onSelect(path: string): void
+/** One row of the files tree; `place` is set when the tree is windowed (ChangesTree), since siblings may not be mounted. */
+function TreeRow({ node, depth, open, selected, viewed, onToggle, onSelect, place }: {
+  node: ChangeTreeNode; depth: number; open: boolean; selected: string | null; viewed: Set<string>; onToggle(path: string): void; onSelect(path: string): void; place?: RowPlace
 }): ReactElement {
+  const placed = place ? { 'data-row-index': place.index, 'aria-posinset': place.posinset, 'aria-setsize': place.setsize } : {}
   if (node.kind === 'file') {
-    return <li role="none"><button type="button" role="treeitem" aria-level={depth + 1} aria-selected={selected === node.path} className={`changes-tree-row is-${node.file!.status}${viewed.has(signature(node.file!)) ? ' is-viewed' : ''}`} aria-current={selected === node.path ? 'true' : undefined} style={{ paddingLeft: 8 + depth * 14 }} onClick={() => onSelect(node.path)} title={node.path}>
+    return <button type="button" role="treeitem" aria-level={depth + 1} aria-selected={selected === node.path} className={`changes-tree-row is-${node.file!.status}${viewed.has(signature(node.file!)) ? ' is-viewed' : ''}`} aria-current={selected === node.path ? 'true' : undefined} style={{ paddingLeft: 8 + depth * 14 }} onClick={() => onSelect(node.path)} title={node.path} {...placed}>
       <KindBadge path={node.path} /><span className="changes-tree-name">{node.name}</span><Counts additions={node.additions} deletions={node.deletions} />
-    </button></li>
-  }
-  const open = !collapsed.has(node.path)
-  return <li role="none">
-    <button type="button" role="treeitem" aria-level={depth + 1} className="changes-tree-row is-dir" aria-expanded={open} style={{ paddingLeft: 8 + depth * 14 }} onClick={() => onToggle(node.path)} title={node.path}>
-      {open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}<span className="changes-tree-name">{node.name}</span>
     </button>
-    {open && <ul role="none">{node.children.map(child => <TreeNode key={`${child.kind}:${child.path}`} node={child} depth={depth + 1} selected={selected} collapsed={collapsed} viewed={viewed} onToggle={onToggle} onSelect={onSelect} />)}</ul>}
-  </li>
+  }
+  return <button type="button" role="treeitem" aria-level={depth + 1} className="changes-tree-row is-dir" aria-expanded={open} style={{ paddingLeft: 8 + depth * 14 }} onClick={() => onToggle(node.path)} title={node.path} {...placed}>
+    {open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}<span className="changes-tree-name">{node.name}</span>
+  </button>
 }
 
 /**
@@ -131,7 +129,6 @@ export function ChangesPanel({ workspaceId, rootPath, threadId, currentProvider,
   const [error, setError] = useState('')
   const [selectedPath, setSelectedPath] = useState<string | null>(null)
   const [query, setQuery] = useState('')
-  const treeNav = useTreeKeyboard<HTMLUListElement>()
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [content, setContent] = useState<{ path: string; original: GitFileOriginal; modified: string } | null>(null)
   const [contentError, setContentError] = useState('')
@@ -451,7 +448,8 @@ export function ChangesPanel({ workspaceId, rootPath, threadId, currentProvider,
       {((summary?.files.length ?? 0) > 0 || query.trim().length > 0) && (
         <aside className="changes-files" aria-label={t('changes.files')}>
           <label className="changes-filter"><Search size={14} aria-hidden="true" /><TextField aria-label={t('changes.filter')} placeholder={t('changes.filterPlaceholder')} value={query} onChange={event => setQuery(event.target.value)} /></label>
-          <ul className="changes-tree" role="tree" aria-label={t('changes.files')} ref={treeNav.ref} onKeyDown={treeNav.onKeyDown}>{tree.map(node => <TreeNode key={`${node.kind}:${node.path}`} node={node} depth={0} selected={selected?.path ?? null} collapsed={collapsed} viewed={viewed} onToggle={toggleDir} onSelect={setSelectedPath} />)}</ul>
+          <ChangesTree tree={tree} collapsed={collapsed} label={t('changes.files')} selected={selected?.path ?? null}
+            renderRow={(node, depth, open, place) => <TreeRow node={node} depth={depth} open={open} selected={selected?.path ?? null} viewed={viewed} onToggle={toggleDir} onSelect={setSelectedPath} place={place} />} />
           {!!summary?.files.length && <footer className="changes-files-footer">{t('changes.viewedCount', { viewed: viewedCount, total: summary.files.length })}</footer>}
         </aside>
       )}
