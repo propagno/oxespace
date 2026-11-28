@@ -209,6 +209,23 @@ export interface TerminalWebglController {
   load(): void
   release(): void
   hasAddon(): boolean
+  /** OXE-507 · Whether the terminal element is collapsed (display: none) while its pane is hidden without WebGL. */
+  isCollapsed(): boolean
+}
+
+/**
+ * OXE-507 · A hidden pane that gives its WebGL context back falls back to xterm's DOM renderer, which at once renders
+ * every row and measures each glyph with offsetWidth. Inside a hidden workspace (`content-visibility: hidden`) each
+ * of those reads forces a layout of that whole workspace: opening 8 panes over a hidden 8-pane workspace spent 1.5 s
+ * there (CI profile, run 46168647679). Collapsing the hidden terminal first (display: none) makes those reads free;
+ * the pane gets its display back before it loads WebGL again, when it is shown.
+ */
+export function collapseHiddenTerminal(terminal: Terminal): (() => void) | null {
+  const element = terminal.element
+  if (!element || element.style.display === 'none') return null
+  const previous = element.style.display
+  element.style.display = 'none'
+  return () => { element.style.display = previous }
 }
 
 /**
@@ -220,10 +237,17 @@ export interface TerminalWebglController {
 export function createTerminalWebglController(options: TerminalWebglControllerOptions): TerminalWebglController {
   let webglAddon: WebglAddon | null = null
   let webglContextCounted = false
+  let expand: (() => void) | null = null
+
+  const collapseIfHidden = (): void => {
+    if (expand || !options.isHidden()) return
+    expand = collapseHiddenTerminal(options.terminal)
+  }
 
   const release = (): void => {
     const addon = webglAddon
     webglAddon = null
+    if (addon) collapseIfHidden()
     try { addon?.dispose() } catch { /* already torn down */ }
     if (webglContextCounted) {
       activeWebglContexts--
@@ -233,6 +257,7 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
   }
 
   const load = (): void => {
+    if (expand && !options.isHidden()) { const restore = expand; expand = null; restore() }
     if (webglAddon) return
     while (activeWebglContexts >= MAX_WEBGL_CONTEXTS && options.warmPool?.evictOldestHidden()) {
       // Reclaim a GPU context slot from the oldest hidden warm pane before degrading to DOM.
@@ -264,6 +289,7 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
       const WebglAddonClass = loadedWebglAddon()!
       const addon = new WebglAddonClass()
       addon.onContextLoss(() => {
+        if (webglAddon === addon) collapseIfHidden()
         try { addon.dispose() } catch { /* already torn down */ }
         if (webglAddon === addon) {
           webglAddon = null
@@ -300,6 +326,7 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
   return {
     load,
     release,
-    hasAddon: () => webglAddon !== null
+    hasAddon: () => webglAddon !== null,
+    isCollapsed: () => expand !== null
   }
 }
