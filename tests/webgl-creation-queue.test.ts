@@ -12,6 +12,7 @@ vi.mock('../src/components/Terminal/webglAddonLoader', () => {
 })
 
 const { createTerminalWebglController, getActiveWebglContextCount } = await import('../src/components/Terminal/webglPool')
+const { returnedToCodeWithin, setShownView } = await import('../src/app/shownView')
 
 interface Pane { name: string; hidden: boolean; disposed: boolean; controller: ReturnType<typeof createTerminalWebglController> }
 const panes: Pane[] = []
@@ -81,5 +82,43 @@ describe('OXE-504 · one WebGL context per task', () => {
     vi.runAllTimers()
     load(a)
     expect(a.controller.hasAddon()).toBe(true)
+  })
+
+  test('de volta ao OxeCode, nenhum contexto nasce antes da troca pintar e cada um nasce num momento ocioso próprio', () => {
+    const idle: Array<() => void> = []
+    vi.stubGlobal('requestIdleCallback', (cb: () => void) => { idle.push(cb); return idle.length })
+    try {
+      const [a, b, c] = [pane('a'), pane('b'), pane('c')]
+      vi.runAllTimers()
+      a.controller.load(true); b.controller.load(true); c.controller.load(true)
+      // The switch paints with xterm's DOM renderer: no context yet.
+      expect([a, b, c].map(p => p.controller.hasAddon())).toEqual([false, false, false])
+      expect(idle).toHaveLength(1)
+      idle.shift()!()
+      expect([a, b, c].map(p => p.controller.hasAddon())).toEqual([true, false, false])
+      idle.shift()!()
+      expect([a, b, c].map(p => p.controller.hasAddon())).toEqual([true, true, false])
+      // A pane hidden again before its turn creates nothing.
+      c.hidden = true
+      idle.shift()!()
+      expect(c.controller.hasAddon()).toBe(false)
+      expect(idle).toHaveLength(0)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  test('returnedToCodeWithin is true only shortly after OxeCode comes back from another view', () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(10_000)
+    try {
+      setShownView('thread')
+      expect(returnedToCodeWithin(1_500)).toBe(false)
+      setShownView('code')
+      expect(returnedToCodeWithin(1_500)).toBe(true)
+      now.mockReturnValue(12_000)
+      expect(returnedToCodeWithin(1_500)).toBe(false)
+    } finally {
+      now.mockRestore()
+    }
   })
 })

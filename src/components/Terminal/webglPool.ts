@@ -186,6 +186,34 @@ export function runWebglCreation(create: () => void): void {
 }
 
 /**
+ * OXE-504 · Contexts asked for when OxeCode comes back from another view: the panes show xterm's DOM renderer at once,
+ * and each one upgrades to WebGL at an idle moment of its own (requestIdleCallback, 500 ms at the latest), so the switch
+ * paints first and no frame carries more than one context.
+ */
+const idleCreationQueue: Array<() => void> = []
+let idleDrainScheduled = false
+
+function drainIdleCreation(): void {
+  idleDrainScheduled = false
+  const next = idleCreationQueue.shift()
+  if (next) next()
+  if (idleCreationQueue.length > 0) scheduleIdleCreation()
+}
+
+function scheduleIdleCreation(): void {
+  if (idleDrainScheduled) return
+  idleDrainScheduled = true
+  const idle = (globalThis as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback
+  if (idle) idle(drainIdleCreation, { timeout: 500 })
+  else setTimeout(drainIdleCreation, 16)
+}
+
+export function runWebglCreationAtIdle(create: () => void): void {
+  idleCreationQueue.push(create)
+  scheduleIdleCreation()
+}
+
+/**
  * OXE-494 · Leaving OxeCode releases the hidden panes' WebGL contexts, but not inside the switch itself: disposing
  * four contexts and parking their sessions in the visibility callback competed with the first paint of OxeChat
  * (perceived-perf "OxeChat warm first content" rose from ~21 to 56–59 ms against a 50 ms limit). The release runs once
@@ -233,7 +261,8 @@ export interface TerminalWebglControllerOptions {
 }
 
 export interface TerminalWebglController {
-  load(): void
+  /** `afterPaint`: the context waits for the window to be idle, one per idle moment (OXE-504, back in OxeCode). */
+  load(afterPaint?: boolean): void
   release(): void
   hasAddon(): boolean
 }
@@ -310,7 +339,7 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
     }
   }
 
-  const load = (): void => {
+  const load = (afterPaint = false): void => {
     if (webglAddon || queued) return
     while (activeWebglContexts >= MAX_WEBGL_CONTEXTS && options.warmPool?.evictOldestHidden()) {
       // Reclaim a GPU context slot from the oldest hidden warm pane before degrading to DOM.
@@ -339,7 +368,8 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
       return
     }
     queued = true
-    runWebglCreation(create)
+    if (afterPaint) runWebglCreationAtIdle(create)
+    else runWebglCreation(create)
   }
 
   return {
