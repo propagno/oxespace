@@ -185,6 +185,40 @@ export function runWebglCreation(create: () => void): void {
   create()
 }
 
+/**
+ * OXE-494 · Leaving OxeCode releases the hidden panes' WebGL contexts, but not inside the switch itself: disposing
+ * four contexts and parking their sessions in the visibility callback competed with the first paint of OxeChat
+ * (perceived-perf "OxeChat warm first content" rose from ~21 to 56–59 ms against a 50 ms limit). The release runs once
+ * the renderer is idle (or after LEAVE_CODE_RELEASE_MAX_MS), and only if the user is still outside OxeCode.
+ */
+export const LEAVE_CODE_RELEASE_MAX_MS = 1_500
+
+const pendingLeaveRelease = new WeakMap<WarmWebglPool, () => void>()
+
+export interface LeaveCodeReleaseOptions {
+  requestIdle?: (fn: () => void, timeoutMs: number) => () => void
+}
+
+function defaultRequestIdle(fn: () => void, timeoutMs: number): () => void {
+  const idle = globalThis as { requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void }
+  if (typeof idle.requestIdleCallback === 'function') {
+    const id = idle.requestIdleCallback(() => fn(), { timeout: timeoutMs })
+    return () => idle.cancelIdleCallback?.(id)
+  }
+  const id = setTimeout(fn, Math.min(timeoutMs, 300))
+  return () => clearTimeout(id)
+}
+
+export function scheduleReleaseOutsideCode(pool: WarmWebglPool, isCodeShown: () => boolean, options: LeaveCodeReleaseOptions = {}): void {
+  if (pendingLeaveRelease.has(pool)) return
+  const requestIdle = options.requestIdle ?? defaultRequestIdle
+  const cancel = requestIdle(() => {
+    pendingLeaveRelease.delete(pool)
+    if (!isCodeShown()) pool.evictAllHidden()
+  }, LEAVE_CODE_RELEASE_MAX_MS)
+  pendingLeaveRelease.set(pool, cancel)
+}
+
 /** Shared application-wide warm WebGL2 LRU pool used by production TerminalPane hosts. */
 export const sharedWarmWebglPool = createWarmWebglPool()
 
