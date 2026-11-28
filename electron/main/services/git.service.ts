@@ -390,6 +390,8 @@ export class GitService {
   private readonly spawnGit: SpawnGitFn
   private readonly watchers = new Map<string, WatchEntry>()
   private readonly lastStatus = new Map<string, { status: GitControlStatus; startedAt: number }>()
+  /** Line counts of untracked files by root, valid while the file keeps its size and mtime. */
+  private readonly untrackedCounts = new Map<string, Map<string, { size: number; mtimeMs: number; additions: number; binary: boolean }>>()
   /** The absolute git dir of a root whose HEAD named a branch (getBranch's fast path). */
   private readonly gitDirs = new Map<string, string>()
 
@@ -489,15 +491,21 @@ export class GitService {
     // Run the two diff spawns and the mtime log in parallel — they're independent and the
     // committed one in particular can be slow on big histories.
     const log = mtimeLog(rootPath)
+    const sameSides = includeUncommitted && range.length === 1 && range[0] === 'HEAD...HEAD'
     const [committedRaw, uncommittedRaw] = await Promise.all([
-      this.spawnGit(['diff', ...range, '--unified=3', '--', '.'], rootPath),
+      // `HEAD...HEAD` (the Changes view's default with uncommitted work) is empty by definition: no process for it; the
+      // work-tree diff below still fails on a repository without HEAD.
+      sameSides
+        ? Promise.resolve<SpawnGitResult>({ stdout: '', stderr: '', status: 0 })
+        : this.spawnGit(['diff', ...range, '--unified=3', '--', '.'], rootPath),
       includeUncommitted
         ? this.spawnGit(['diff', 'HEAD', '--unified=3', '--', '.'], rootPath)
         : Promise.resolve<SpawnGitResult>({ stdout: '', stderr: '', status: 0 })
     ])
 
     // An unknown ref used to come back as an empty diff, which reads as "no changes".
-    if (committedRaw.status !== 0) { await log; throw new Error(committedRaw.stderr.trim() || `Git could not compare ${range.join(' ')}.`) }
+    const failed = committedRaw.status !== 0 ? committedRaw : sameSides && uncommittedRaw.status !== 0 ? uncommittedRaw : null
+    if (failed) { await log; throw new Error(failed.stderr.trim() || `Git could not compare ${range.join(' ')}.`) }
     const committedFiles = parseDiffOutput(committedRaw.stdout)
     const uncommittedFiles = includeUncommitted ? parseDiffOutput(uncommittedRaw.stdout) : []
     let files = includeUncommitted ? mergeFiles(committedFiles, uncommittedFiles) : committedFiles
@@ -536,10 +544,13 @@ export class GitService {
     if (mode === 'staged') return this.getStagedSummary(rootPath, base)
     if (head || mode === 'direct') return this.getComparisonSummary(rootPath, base, includeUncommitted, head, mode)
     const empty = { files: [], additions: 0, deletions: 0, base, mergeBase: null as string | null, includeUncommitted, compiledAt: Date.now() }
-    // The untracked list does not depend on the base: it is read beside the merge base.
-    const [mergeBase, untracked] = await Promise.all([
+    // One round (OXE-501): the merge base (for the answer), the untracked list and the diff itself, which finds the same
+    // merge base on its own (`--merge-base`, git 2.30+). An unknown base, or a git without `--merge-base`, takes the
+    // two-step path below.
+    const [mergeBase, untracked, together] = await Promise.all([
       this.spawnGit(['merge-base', base, 'HEAD'], rootPath),
-      includeUncommitted ? this.untrackedPaths(rootPath) : Promise.resolve([])
+      includeUncommitted ? this.untrackedPaths(rootPath) : Promise.resolve([]),
+      this.spawnGit([...SUMMARY_DIFF, '--merge-base', base, ...(includeUncommitted ? [] : ['HEAD']), '--'], rootPath)
     ])
     const from = mergeBase.status === 0 && mergeBase.stdout.trim() ? mergeBase.stdout.trim() : null
     if (!from) {
@@ -548,7 +559,7 @@ export class GitService {
       if (head.status !== 0) return { ...empty, error: `Base “${base}” could not be resolved and the repository has no commits.`, messageCode: { code: 'git.base.unresolved', params: { base } } }
     }
     const range = [from ?? 'HEAD', ...(includeUncommitted ? [] : ['HEAD'])]
-    const changes = await this.spawnGit([...SUMMARY_DIFF, ...range, '--'], rootPath)
+    const changes = from && together.status === 0 ? together : await this.spawnGit([...SUMMARY_DIFF, ...range, '--'], rootPath)
     if (changes.status !== 0) return { ...empty, mergeBase: from, error: changes.stderr || 'Git diff is unavailable.' }
     const files = buildDiffSummaryFilesFromRaw(changes.stdout)
     if (includeUncommitted) {
@@ -641,17 +652,28 @@ export class GitService {
    * the other, a hundred new files cost a file-system round trip each on the main process's critical path.
    */
   private async untrackedSummary(rootPath: string, paths: string[]): Promise<GitDiffSummaryFile[]> {
+    // A file whose size and mtime did not move keeps its count: the panel's poll stats it and reads nothing.
+    const before = this.untrackedCounts.get(rootPath)
+    const after = new Map<string, { size: number; mtimeMs: number; additions: number; binary: boolean }>()
     const counted = await mapBounded(paths.slice(0, MAX_UNTRACKED_FILES), UNTRACKED_READS_AT_ONCE, async (path): Promise<GitDiffSummaryFile | null> => {
       try {
         const absolute = resolvePath(rootPath, path)
         const stat = await fsp.stat(absolute)
         if (!stat.isFile()) return null
         if (stat.size > MAX_UNTRACKED_COUNT_BYTES) return { path, status: 'A', additions: 0, deletions: 0, binary: true }
+        const kept = before?.get(path)
+        if (kept && kept.size === stat.size && kept.mtimeMs === stat.mtimeMs) {
+          after.set(path, kept)
+          return { path, status: 'A', additions: kept.additions, deletions: 0, binary: kept.binary }
+        }
         const content = await fsp.readFile(absolute)
         const binary = content.subarray(0, 8000).includes(0)
-        return { path, status: 'A', additions: binary ? 0 : countTextLines(content), deletions: 0, binary }
+        const additions = binary ? 0 : countTextLines(content)
+        after.set(path, { size: stat.size, mtimeMs: stat.mtimeMs, additions, binary })
+        return { path, status: 'A', additions, deletions: 0, binary }
       } catch { return null }
     })
+    this.untrackedCounts.set(rootPath, after)
     return counted.filter((file): file is GitDiffSummaryFile => file !== null)
   }
 

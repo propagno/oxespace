@@ -116,7 +116,8 @@ describe('OXE-501 git reads start fewer processes', () => {
     writeFileSync(join(root, 'blob.bin'), Buffer.from([0, 9, 9, 3]))
     writeFileSync(join(root, 'fresh.ts'), 'a\nb')
     const { calls, spawnGit } = countingSpawner()
-    const summary = await new GitService({ spawnGit }).getDiffSummary(root, 'main', true)
+    const service = new GitService({ spawnGit })
+    const summary = await service.getDiffSummary(root, 'main', true)
     expect(summary.error).toBeUndefined()
     const head = git(root, 'rev-parse', 'HEAD').trim()
     const common = ['-c', 'core.quotePath=false', 'diff', '-M', '-z']
@@ -126,9 +127,19 @@ describe('OXE-501 git reads start fewer processes', () => {
     expect(tracked.map(file => file.status).sort()).toEqual(['D', 'M', 'M', 'R'])
     expect(summary.files.find(file => file.status === 'R')).toMatchObject({ path: 'nové jméno.txt', oldPath: 'old name.txt' })
     expect(summary.files.find(file => file.path === 'blob.bin')).toMatchObject({ binary: true })
-    // merge-base and ls-files in one round, then one diff.
+    // merge-base, ls-files and the one diff, in one round.
     expect(calls.filter(args => args.includes('diff'))).toHaveLength(1)
     expect(calls.map(args => args.find(arg => ['merge-base', 'ls-files', 'diff'].includes(arg)))).toEqual(['merge-base', 'ls-files', 'diff'])
+    // A new file that grows is counted again; one that did not move keeps its count.
+    expect((await service.getDiffSummary(root, 'main', true)).files.find(file => file.path === 'fresh.ts')).toMatchObject({ additions: 2 })
+    writeFileSync(join(root, 'fresh.ts'), 'a
+b
+c
+d
+')
+    expect((await service.getDiffSummary(root, 'main', true)).files.find(file => file.path === 'fresh.ts')).toMatchObject({ additions: 4 })
+    // An unknown base still falls back to the work tree against HEAD.
+    expect((await service.getDiffSummary(root, 'no-such-base', true)).files.map(file => file.path)).toContain('fresh.ts')
   })
 
   it('reads the combined raw and numstat records, renames and binaries included', () => {
