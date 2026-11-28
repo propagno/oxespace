@@ -27,7 +27,7 @@ import { wheelToTuiScrollKeys } from '../../utils/terminalWheel'
 import { personActedElsewhereSince, runWithTerminalAutoFocus, terminalKeyRoute, watchPersonInput } from '../../keyboard/terminalFocus'
 import { TabFocusBadge } from './TabFocusBadge'
 import { createTerminalWriteScheduler } from './terminalWriteScheduler'
-import { frameBudgetAckAhead, frameBudgetWriter } from './terminalFrameBudget'
+import { terminalViewFrameLevers } from './terminalFrameBudget'
 import { createTerminalAckBatcher } from './terminalFlowControlAck'
 import { createRevealScheduler, isCodeViewShown, isTerminalHostHidden, observeTerminalVisibility } from './terminalVisibility'
 import { buildTerminalTheme, decodeOsc52ClipboardWrite, readAgentPreview, resolveInactiveCursorStyle, searchDecorations } from './terminalViewHelpers'
@@ -139,7 +139,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
     let disposed = false
     const bridge = transport ?? window.oxe.terminal
     const ackBatcher = createTerminalAckBatcher({ paneId, sendAck: bridge.ack })
-    const ackAhead = frameBudgetAckAhead(window.oxe?.app?.termLevers, ackBatcher)
+    const { ackAhead, frameWriter } = terminalViewFrameLevers(window.oxe?.app?.termLevers, ackBatcher, () => !!hostRef.current?.contains(document.activeElement))
     const levers = terminalLevers(window.oxe?.app?.termLevers)
     // OXE-496 · Set once the resize debouncer exists (below): asks the program for a whole frame after this view had to
     // clear its screen. A full-screen TUI only sends the cells that change, so a cleared screen stays blank or half
@@ -192,11 +192,9 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         if (preview) useTerminalStore.getState().updatePreview(paneId, preview)
       }, 300)
     }
-    const frameWriter = frameBudgetWriter(window.oxe?.app?.termLevers, () => !!hostRef.current?.contains(document.activeElement))
     const writeScheduler = createTerminalWriteScheduler({
       paused: isHidden(),
-      queue: levers.has('Q'),
-      budget: frameWriter,
+      queue: levers.has('Q'), budget: frameWriter,
       activeMaxBufferedBytes: 2 * 1024 * 1024,
       write: (chunk, done, meta) => writeToTerminal(chunk, done, meta)
     })
@@ -677,7 +675,9 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
     const evictFromWarmPool = (): void => {
       if (disposed || !isHidden()) return
       webgl.release()
-      void park()
+      // OXE-494: outside OxeCode only the GPU context goes; the session stays attached with its writes paused, so
+      // coming back is a WebGL reload, not a reattach of every pane (parking them all made Chat → Code 0.5–0.65 s).
+      if (isCodeViewShown()) void park()
     }
     if (!isHidden()) {
       warmPool?.touchVisible(paneId, evictFromWarmPool)

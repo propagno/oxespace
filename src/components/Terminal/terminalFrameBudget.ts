@@ -167,3 +167,8 @@ export function frameBudgetWriter(levers: string | undefined | null, focused: ()
 export function frameBudgetAckAhead(levers: string | undefined | null, batcher: Pick<TerminalAckBatcher, 'record'>): TerminalAckAhead {
   return createTerminalAckAhead(batcher, terminalAckAheadOn(levers) ? ACK_AHEAD_CHARS : 0)
 }
+
+/** Lever F's writer and lever A's ACKs for one TerminalView, from the renderer's copy of OXESPACE_TERM_LEVERS. */
+export function terminalViewFrameLevers(levers: string | undefined | null, batcher: Pick<TerminalAckBatcher, 'record'>, focused: () => boolean): { ackAhead: TerminalAckAhead; frameWriter: TerminalFrameWriter | undefined } {
+  return { ackAhead: frameBudgetAckAhead(levers, batcher), frameWriter: frameBudgetWriter(levers, focused) }
+}
