@@ -736,10 +736,12 @@ jobs:
             node scripts/check-fuses.mjs --app "$exe" --test-copy-of "$src/$(basename "$exe")"
             rm -rf dist
             printf "EXE_%s='%s'\n" "$side" "$exe" >> "$GITHUB_WORKSPACE/sides.env"
-            for f in perf-benchmark.spec.ts perceived-perf.spec.ts memory-footprint.spec.ts perf-resume.spec.ts helpers/input-timer.ts helpers/memory-budget.ts helpers/perf-launch.ts helpers/modes.ts helpers/panels.ts helpers/thread-fixtures.ts; do
+            for f in perf-benchmark.spec.ts perceived-perf.spec.ts memory-footprint.spec.ts perf-resume.spec.ts helpers/input-timer.ts helpers/memory-budget.ts helpers/perf-launch.ts helpers/modes.ts helpers/panels.ts helpers/thread-fixtures.ts perf/probe-163.ts; do
               mkdir -p "e2e/$(dirname "$f")"; cp "$GITHUB_WORKSPACE/harness/e2e/$f" "e2e/$f"
             done
             cp "$GITHUB_WORKSPACE/harness/perf-gate/boot-probe.spec.ts" e2e/perf-gate-boot.spec.ts
+            # PERF-163 probes (e2e/perf/probe-163.ts), measured on B and C only.
+            cp "$GITHUB_WORKSPACE/harness/perf-gate/probe-163.spec.ts" e2e/perf-gate-probe.spec.ts
             git status --short | tee "$GITHUB_WORKSPACE/results/$side-overlay.txt"
             heads+="$( [ "$side" = A ] || echo ,){\"side\":\"$side\",\"ref\":\"$ref\",\"sha\":\"$(git rev-parse HEAD)\"}"
             cd "$GITHUB_WORKSPACE"
@@ -762,14 +764,16 @@ jobs:
             else npx playwright test --config playwright.tools.config.ts "$@" --reporter=line; fi
           }
           sample() {
-            local side=$1 round=$2 exe_var="EXE_$1" start boot_log bench_log
+            local side=$1 round=$2 exe_var="EXE_$1" start boot_log bench_log probe_log
             start=$(date +%s)
             boot_log="$GITHUB_WORKSPACE/results/rounds/$side-r$round-boot.log"
             bench_log="$GITHUB_WORKSPACE/results/rounds/$side-r$round-bench.log"
+            probe_log="$GITHUB_WORKSPACE/results/rounds/$side-r$round-probe.log"
             ( cd "$side" && export OXESPACE_PACKAGED_EXECUTABLE="${!exe_var}" GATE_SIDE="$side" GATE_ROUND="$round"
               if (( round <= BOOT_ROUNDS )); then run perf-gate-boot.spec.ts > "$boot_log" 2>&1; fi
-              if (( round <= ROUNDS )); then run perf-benchmark.spec.ts memory-footprint.spec.ts perceived-perf.spec.ts perf-resume.spec.ts --grep-invert "$skip" > "$bench_log" 2>&1; fi )
-            echo "round $round $side: $(grep -acs '\[GATE-BOOT\].*warmup=0' "$boot_log") boots, $(grep -acs '\[RESULT\]' "$bench_log") results, $(( $(date +%s) - start )) s" | tee -a results/samples.txt
+              if (( round <= ROUNDS )); then run perf-benchmark.spec.ts memory-footprint.spec.ts perceived-perf.spec.ts perf-resume.spec.ts --grep-invert "$skip" > "$bench_log" 2>&1; fi
+              if (( round <= ROUNDS )) && [[ "$side" != A ]]; then run perf-gate-probe.spec.ts > "$probe_log" 2>&1; fi )
+            echo "round $round $side: $(grep -acs '\[GATE-BOOT\].*warmup=0' "$boot_log") boots, $(grep -acs '\[RESULT\]' "$bench_log") results, $(grep -acs '\[PROBE\]' "$probe_log") probes, $(( $(date +%s) - start )) s" | tee -a results/samples.txt
           }
           total=$(( ROUNDS > BOOT_ROUNDS ? ROUNDS : BOOT_ROUNDS ))
           for r in $(seq 1 "$total"); do
@@ -785,6 +789,13 @@ jobs:
           set -euo pipefail
           node harness/perf-gate/summarize.mjs results "${{ matrix.label }}" --json results/perf-gate.json | tee results/perf-gate.md
           cat results/perf-gate.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: PERF-163 probe table
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          node harness/perf-gate/probe-163-summary.mjs results "${{ matrix.label }}" --json results/probe-163.json | tee results/probe-163.md
+          cat results/probe-163.md >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
@@ -823,6 +834,7 @@ jobs:
             for os in windows-x64 linux-x64; do
               if [ -f "perf-results/perf-gate-$os/perf-gate.md" ]; then cat "perf-results/perf-gate-$os/perf-gate.md"; else echo "### $os"; echo; echo "(no results)"; fi
               echo
+              if [ -f "perf-results/perf-gate-$os/probe-163.md" ]; then cat "perf-results/perf-gate-$os/probe-163.md"; echo; fi
             done
           } > perf-gate-table/perf-gate.md
           cat perf-gate-table/perf-gate.md >> "$GITHUB_STEP_SUMMARY"
