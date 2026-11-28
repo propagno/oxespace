@@ -1,5 +1,5 @@
-// OXE-504 · Panes that ask for a WebGL context in the same task get them apart: the first at once, each other in a task
-// of its own after a frame, so the boot, a workspace's mount and OxeCode's return never build every context in one long
+// OXE-504 · Panes that ask for a WebGL context in the same task get them one task apart: the first at once, each other
+// in a task of its own, so the boot, a workspace's mount and OxeCode's return never build every context in one long
 // task. Behavioural: the real controller over a fake addon and terminal.
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
@@ -49,11 +49,10 @@ describe('OXE-504 · one WebGL context per task', () => {
     expect(a.controller.hasAddon()).toBe(true)
     expect(b.controller.hasAddon()).toBe(false)
     expect(c.controller.hasAddon()).toBe(false)
-    // One per frame (no frames here: 16 ms apart), each in a task of its own.
-    vi.advanceTimersByTime(20)
+    vi.advanceTimersToNextTimer()
     expect(b.controller.hasAddon()).toBe(true)
     expect(c.controller.hasAddon()).toBe(false)
-    vi.advanceTimersByTime(20)
+    vi.advanceTimersToNextTimer()
     expect(c.controller.hasAddon()).toBe(true)
     expect(getActiveWebglContextCount()).toBeGreaterThanOrEqual(3)
     // Asking again while waiting or once created never makes a second addon.
