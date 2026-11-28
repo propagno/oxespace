@@ -55,7 +55,8 @@ out.on('resize', draw)
 setInterval(() => { const [c, r] = size(); if (c + 'x' + r !== lastSize) draw() }, 50)
 setInterval(() => {
   let s = ''
-  for (let i = 0; i < 25; i++) { tick++; s += '\\x1b[2;1H' + spin[tick % 4] + ' tick ' + String(tick).padStart(9, '0') + '\\x1b[K' }
+  const [c, r] = size()
+  for (let i = 0; i < 25; i++) { tick++; s += '\\x1b[2;1H' + spin[tick % 4] + ' tick ' + String(tick).padStart(9, '0') + ' sz=' + c + 'x' + r + ' f=' + frame + '\\x1b[K' }
   out.write(s)
 }, 10)
 process.on('SIGINT', () => { out.write('\\x1b[?1049l\\x1b[?25h'); process.exit(0) })
@@ -94,7 +95,7 @@ async function createWorkspace(page: Page, dir: string): Promise<string> {
 /** Installs window.__tuiRows(paneId): the visible rows of that pane's xterm buffer, via the TerminalView's useRef. */
 async function installReader(page: Page): Promise<void> {
   await page.evaluate(() => {
-    type Term = { rows: number; buffer: { active: { viewportY: number; getLine: (y: number) => { translateToString: (trim?: boolean) => string } | undefined; type?: string } } }
+    type Term = { rows: number; cols: number; buffer: { active: { viewportY: number; getLine: (y: number) => { translateToString: (trim?: boolean) => string } | undefined; type?: string } } }
     const isTerm = (o: unknown): o is Term => {
       const t = o as Term | null
       return !!t && typeof t === 'object' && typeof t.rows === 'number' && !!t.buffer?.active && typeof t.buffer.active.getLine === 'function'
@@ -126,7 +127,7 @@ async function installReader(page: Page): Promise<void> {
       const active = term.buffer.active
       const rows: string[] = []
       for (let y = 0; y < term.rows; y++) rows.push(active.getLine(active.viewportY + y)?.translateToString(true) ?? '')
-      return { found: true, rows, buffer: active.type ?? '' }
+      return { found: true, rows, buffer: active.type ?? '', cols: term.cols, termRows: term.rows }
     }
   })
 }
@@ -176,24 +177,45 @@ async function record(app: ElectronApplication, page: Page, paneId: string, kase
   if (result.ms !== null) { s.pass++; s.ms.push(result.ms); log(`[TUI] ${kase} round=${round} pass reveal→full-frame=${result.ms.toFixed(1)} ms; head=${JSON.stringify((result.last.find(r => r.includes('HEAD')) ?? '').trim())}`); return }
   s.fail++
   const nonEmpty = result.last.filter(r => r.trim()).length
-  log(`[TUI] ${kase} round=${round} FAIL no full frame within ${REVEAL_LIMIT_MS} ms; visible rows non-empty=${nonEmpty}/${result.last.length}; head=${JSON.stringify(result.last.find(r => r.includes('HEAD')) ?? null)} foot=${JSON.stringify(result.last.find(r => r.includes('FOOT')) ?? null)} row1=${JSON.stringify((result.last[0] ?? '').slice(0, 60))} row2=${JSON.stringify((result.last[1] ?? '').slice(0, 40))}`)
+  log(`[TUI] ${kase} round=${round} FAIL no full frame within ${REVEAL_LIMIT_MS} ms; visible rows non-empty=${nonEmpty}/${result.last.length}; head=${JSON.stringify(result.last.find(r => r.includes('HEAD')) ?? null)} foot=${JSON.stringify(result.last.find(r => r.includes('FOOT')) ?? null)} row1=${JSON.stringify((result.last[0] ?? '').slice(0, 60))} row2=${JSON.stringify((result.last[1] ?? '').trim().slice(0, 70))}`)
   await page.screenshot({ path: join(dirname(RESULTS), `${kase}-r${round}.png`) }).catch(() => undefined)
-  // Does a real resize bring the frame back (the bug report says only that cures it)?
-  const cured = await (async () => {
-    try {
-      await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; const [x, y] = w.getSize(); w.setSize(x - 40, y) })
-      await page.waitForTimeout(1_500)
-      await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; const [x, y] = w.getSize(); w.setSize(x + 40, y) })
-      const deadline = Date.now() + 4_000
-      while (Date.now() < deadline) {
-        const read = await page.evaluate((id) => (window as unknown as { __tuiRows: (id: string) => { rows: string[] } }).__tuiRows(id), paneId)
-        if (hasFrame(read.rows)) return (read.rows.find(r => r.includes('HEAD')) ?? '').trim()
-        await page.waitForTimeout(200)
-      }
-      return null
-    } catch { return null }
-  })()
-  log(`[TUI] ${kase} round=${round} after a real window resize: ${cured ? `full frame back (${cured})` : 'still missing'}`)
+  type Read = { rows: string[]; cols?: number; termRows?: number }
+  const readRows = (): Promise<Read> => page.evaluate((id) => (window as unknown as { __tuiRows: (id: string) => Read }).__tuiRows(id), paneId)
+  const status = async (): Promise<string> => JSON.stringify(await page.evaluate(async (id) => { try { const s = await window.oxe.terminal.status(id); return { running: s.running, seq: s.seq, altScreen: s.altScreen } } catch (e) { return { error: String(e) } } }, paneId))
+  const waitFrame = async (ms: number): Promise<string | null> => {
+    const deadline = Date.now() + ms
+    while (Date.now() < deadline) {
+      const read = await readRows()
+      if (hasFrame(read.rows)) return (read.rows.find(r => r.includes('HEAD')) ?? '').trim()
+      await page.waitForTimeout(200)
+    }
+    return null
+  }
+  const describe = async (): Promise<string> => { const r = await readRows(); return `xterm=${r.cols}x${r.termRows} row2=${JSON.stringify((r.rows[1] ?? '').trim().slice(0, 70))}` }
+  log(`[TUI] ${kase} round=${round} diag at failure: ${await describe()} pty=${await status()}`)
+  // A: a real window resize (the bug report says only that cures it), waiting up to 10 s (the user's video: 3.4 s).
+  let cured: string | null = null
+  try {
+    await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; const [x, y] = w.getSize(); w.setSize(x - 40, y) })
+    await page.waitForTimeout(1_500)
+    log(`[TUI] ${kase} round=${round} diag window −40 px: ${await describe()}`)
+    await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; const [x, y] = w.getSize(); w.setSize(x + 40, y) })
+    cured = await waitFrame(10_000)
+  } catch { /* measured as not cured */ }
+  log(`[TUI] ${kase} round=${round} after a real window resize: ${cured ? `full frame back (${cured})` : 'still missing'}; ${await describe()}`)
+  if (cured) return
+  // B: resize the PTY directly through the app's IPC. If the stand-in's sz= changes now, the PTY path works and the
+  // window resize was not forwarded; if it does not, the size never reaches the process under the pseudoconsole.
+  try {
+    const now = await readRows()
+    const cols = now.cols ?? 80, rows = now.termRows ?? 24
+    await page.evaluate(({ paneId, cols, rows }) => window.oxe.terminal.resize({ paneId, cols, rows }), { paneId, cols: cols - 3, rows })
+    await page.waitForTimeout(2_000)
+    log(`[TUI] ${kase} round=${round} diag direct terminal.resize to ${cols - 3}x${rows}: ${await describe()}`)
+    await page.evaluate(({ paneId, cols, rows }) => window.oxe.terminal.resize({ paneId, cols, rows }), { paneId, cols, rows })
+    const direct = await waitFrame(6_000)
+    log(`[TUI] ${kase} round=${round} after a direct terminal.resize: ${direct ? `full frame back (${direct})` : 'still missing'}; ${await describe()}`)
+  } catch (error) { log(`[TUI] ${kase} round=${round} direct terminal.resize failed: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`) }
 }
 
 test('TUI pane shows its whole frame again on reveal', async () => {
