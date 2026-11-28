@@ -19,7 +19,8 @@ import { resolveWorkspaceSurfaceVisibility } from './components/Terminal/termina
 import type { ToolId } from './components/Workspace/toolCatalog'
 import { type WorkbenchPanelItem } from './components/Workbench/WorkbenchPanelMenu'
 import { Button, cx, Toaster, TitleTooltips, TooltipProvider } from './ui'
-import { reportSplitRefused, reportSplitTooSmall } from './components/Grid/splitRefusal'
+/** The refused-split toasts, loaded when a split is refused (OXE-498 keeps the entry under its budget). */
+const splitRefusal = () => import('./components/Grid/splitRefusal')
 import { layoutPaneSize, paneSize, splitGridSize, splitHalf, splitHasRoom } from './components/Grid/splitRoom'
 import titleBar from './components/Navigation/TitleBar.module.css'
 import { ModeSwitch } from './components/Navigation/ModeSwitch'
@@ -528,12 +529,12 @@ export function App(): ReactElement {
 
   const splitWorkspacePane = useCallback((workspaceId: string, paneId: string, direction: 'vertical' | 'horizontal'): void => {
     if (!useUIStore.getState().splitLayoutEnabled) {
-      void splitPane(paneId, direction).catch(reportSplitRefused)
+      void splitPane(paneId, direction).catch(cause => { void splitRefusal().then(m => m.reportSplitRefused(cause)) })
       return
     }
     const size = layoutPaneSize(usePaneLayoutStore.getState().trees[workspaceId] ?? null, paneId, splitGridSize()) ?? paneSize(paneId)
     if (size && !splitHasRoom(size, direction)) {
-      reportSplitTooSmall(splitHalf(size, direction))
+      void splitRefusal().then(m => m.reportSplitTooSmall(splitHalf(size, direction)))
       return
     }
 
