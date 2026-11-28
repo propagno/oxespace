@@ -270,25 +270,35 @@ export class GitHubRepositoryService {
    * must not silently inherit whatever the main worktree left checked out.
    */
   async resolveWorktreeBase(input: GitHubWorkspaceInput): Promise<GitHubWorktreeBase> {
-    const remotes = (await this.gh.tryGit(['remote'], input.rootPath))
+    // One round of two processes (OXE-501): the remotes, and every ref the order below may pick, with the symbolic
+    // target of each remote's HEAD. One process per candidate, in turn, cost ~30 ms each on Windows before the Changes
+    // panel could ask for its summary.
+    const [remoteList, refList] = await Promise.all([
+      this.gh.tryGit(['remote'], input.rootPath),
+      this.gh.tryGit(['for-each-ref', '--format=%(refname)%00%(symref:short)', 'refs/remotes/', 'refs/heads/main', 'refs/heads/master'], input.rootPath)
+    ])
+    const remotes = remoteList
       .split('\n')
       .map((line) => line.trim())
       .filter(Boolean)
     const remoteName = remotes.includes('origin') ? 'origin' : remotes[0] ?? null
+    const refs = new Map<string, string>()
+    for (const line of refList.split('\n')) {
+      const [name, target = ''] = line.trim().split('\0')
+      if (name) refs.set(name, target)
+    }
 
     if (remoteName) {
-      const head = (await this.gh.tryGit(['symbolic-ref', '--short', `refs/remotes/${remoteName}/HEAD`], input.rootPath)).trim()
+      const head = refs.get(`refs/remotes/${remoteName}/HEAD`)?.trim()
       if (head) return { baseRef: head, remoteName, isRemote: true }
 
       for (const candidate of ['main', 'master', 'develop']) {
-        const found = await this.refExists(input.rootPath, `refs/remotes/${remoteName}/${candidate}`)
-        if (found) return { baseRef: `${remoteName}/${candidate}`, remoteName, isRemote: true }
+        if (refs.has(`refs/remotes/${remoteName}/${candidate}`)) return { baseRef: `${remoteName}/${candidate}`, remoteName, isRemote: true }
       }
     }
 
     for (const candidate of ['main', 'master']) {
-      const found = await this.refExists(input.rootPath, `refs/heads/${candidate}`)
-      if (found) return { baseRef: candidate, remoteName, isRemote: false }
+      if (refs.has(`refs/heads/${candidate}`)) return { baseRef: candidate, remoteName, isRemote: false }
     }
 
     return { baseRef: 'HEAD', remoteName, isRemote: false }
@@ -543,11 +553,6 @@ export class GitHubRepositoryService {
     const first = fields.slice(0, Math.max(0, fields.indexOf('')))
     const path = first.find(field => field.startsWith('worktree '))?.slice('worktree '.length)
     return path && !first.includes('bare') ? path : null
-  }
-
-  private async refExists(rootPath: string, ref: string): Promise<boolean> {
-    const sha = await this.gh.tryGit(['rev-parse', '--verify', '--quiet', ref], rootPath)
-    return sha.trim().length > 0
   }
 
   async removeWorktree(input: GitHubRemoveWorktreeInput): Promise<GitHubMessageResult> {
