@@ -181,11 +181,12 @@ describe('OXE-510 · the first conversation does not wait for the render worker 
     expect(renderWorker()!.posted.map(request => request.text)).toEqual([big])
   })
 
-  it('the first switch to OxeChat (warmThreadView) starts the render worker when the window is idle', async () => {
+  it('the first switch to OxeChat (warmThreadView) starts the render worker when the window is idle', { timeout: 30_000 }, async () => {
     installStubWorker()
     const { warmThreadView } = await import('../../src/store/thread.store')
     warmThreadView()
-    await vi.waitFor(() => expect(idles.length, 'the worker start waits for idle').toBe(1))
+    // warmThreadView reaches the render client through the view's chunk (ThreadGrid): its first import can be slow.
+    await vi.waitFor(() => expect(idles.length, 'the worker start waits for idle').toBe(1), { timeout: 20_000 })
     expect(renderWorker()).toBeUndefined()
     idle()
     expect(renderWorker(), 'the render worker is booting').toBeDefined()

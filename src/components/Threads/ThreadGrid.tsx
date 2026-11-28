@@ -7,6 +7,8 @@ import { useThreadStore } from '../../store/thread.store'
 import { Splitter } from '../../ui'
 import { ThreadView } from './ThreadView'
 import { SPLIT_RATIO_DEFAULT, SPLIT_RATIO_MAX, SPLIT_RATIO_MIN } from './threadGridLayout'
+// The first switch to OxeChat warms the render worker through this chunk, which the view loads anyway (OXE-510).
+export { warmThreadRenderWorker } from './threadRenderClient'
 
 /** One arrow key moves the side-by-side divider by this many percent. */
 const SPLIT_RATIO_STEP = 5
