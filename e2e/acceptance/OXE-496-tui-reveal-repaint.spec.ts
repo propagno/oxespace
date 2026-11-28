@@ -279,6 +279,29 @@ test('TUI pane shows its whole frame again on reveal', async () => {
       return paneId
     }
 
+    // Control: can the stand-in see a resize at all on this OS/build? A fresh pane, never hidden: window −40 px, then +40,
+    // and a direct terminal.resize; each step should bump the frame number (f=) and change sz=.
+    {
+      const ctrl = await freshTui('tui-control')
+      const show = async (): Promise<string> => {
+        const r = await page.evaluate((id) => (window as unknown as { __tuiRows: (id: string) => { rows: string[]; cols?: number; termRows?: number } }).__tuiRows(id), ctrl)
+        return `xterm=${r.cols}x${r.termRows} head=${JSON.stringify((r.rows.find(x => x.includes('HEAD')) ?? '').trim())} row2=${JSON.stringify((r.rows[1] ?? '').trim().slice(0, 60))}`
+      }
+      log(`[TUI] control start: ${await show()}`)
+      await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; const [x, y] = w.getSize(); w.setSize(x - 40, y) })
+      await page.waitForTimeout(2_500)
+      log(`[TUI] control after window −40 px: ${await show()}`)
+      await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; const [x, y] = w.getSize(); w.setSize(x + 40, y) })
+      await page.waitForTimeout(2_500)
+      log(`[TUI] control after window +40 px: ${await show()}`)
+      const r = await page.evaluate((id) => (window as unknown as { __tuiRows: (id: string) => { cols?: number; termRows?: number } }).__tuiRows(id), ctrl)
+      await page.evaluate(({ paneId, cols, rows }) => window.oxe.terminal.resize({ paneId, cols, rows }), { paneId: ctrl, cols: (r.cols ?? 80) - 5, rows: r.termRows ?? 24 })
+      await page.waitForTimeout(2_500)
+      log(`[TUI] control after direct terminal.resize to ${(r.cols ?? 80) - 5}: ${await show()}`)
+      await page.evaluate(({ paneId, cols, rows }) => window.oxe.terminal.resize({ paneId, cols, rows }), { paneId: ctrl, cols: r.cols ?? 80, rows: r.termRows ?? 24 })
+      await page.waitForTimeout(1_500)
+    }
+
     // The first run (46157729931…) passed every FIRST hide of a pane and failed from the second on, so each round is a
     // fresh pane hidden and revealed several times in a row; the summary is kept per cycle (cycle1 = first hide).
     const switchCycle = async (name: string, paneId: string, kase: string, round: number, cycle: number, awayMs: number): Promise<void> => {
