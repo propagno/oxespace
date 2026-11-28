@@ -101,6 +101,7 @@ export class HostedPty implements IPty {
 
   /** OXE-488 · Toggles direct ptyHost -> Renderer MessagePort routing for an attached pane. */
   setDirectRoute(paneId: string, enabled: boolean, prologue?: string): void {
+    traceInput({ k: enabled ? 'm-attach' : 'm-detach', id: this.id, pane: paneId })
     this.post({ t: 'direct-route', id: this.id, paneId, enabled, ...(prologue ? { prologue } : {}) })
   }
 
@@ -111,13 +112,14 @@ export class HostedPty implements IPty {
   }
 
   resize(columns: number, rows: number): void {
+    traceInput({ k: 'm-resize', id: this.id, cols: columns, rows })
     this.cols = columns
     this.rows = rows
     this.post({ t: 'resize', id: this.id, cols: columns, rows })
   }
 
   clear(): void { this.post({ t: 'clear', id: this.id }) }
-  write(data: string | Buffer): void { this.post({ t: 'write', id: this.id, data: typeof data === 'string' ? data : data.toString('utf8') }) }
+  write(data: string | Buffer): void { traceInput({ k: 'm-write', id: this.id, d: String(data).slice(0, 16) }); this.post({ t: 'write', id: this.id, data: typeof data === 'string' ? data : data.toString('utf8') }) }
   kill(signal?: string): void { this.post({ t: 'kill', id: this.id, ...(signal ? { signal } : {}) }) }
   pause(): void { this.post({ t: 'pause', id: this.id }) }
   resume(): void { this.post({ t: 'resume', id: this.id }) }

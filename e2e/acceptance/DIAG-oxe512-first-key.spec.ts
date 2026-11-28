@@ -150,7 +150,7 @@ async function tracedKey(app: ElectronApplication, page: Page, label: string, pa
   const id = ids[ids.length - 1]
   const down = r.down?.ts ?? null
   const rInput = (r.input as Entry[]).find(e => e.k === 'r-input' && e.pane === paneId && String(e.d).includes('q'))?.at as number | undefined
-  const mWrite = main.slice.find(e => e.k === 'm-write' && e.pane === paneId && String(e.d).includes('q'))?.at
+  const mWrite = main.slice.find(e => e.k === 'm-write' && e.id === id && String(e.d).includes('q'))?.at as number | undefined
   const after = (k: string, from: number | undefined): Entry | undefined => from === undefined ? undefined : main.slice.find(e => e.k === k && e.id === id && ((e.t as number) ?? (e.at as number)) >= from - 5)
   const hWrite = after('h-write', mWrite)
   const hOut = after('h-out', hWrite?.t as number | undefined)
@@ -166,7 +166,7 @@ async function tracedKey(app: ElectronApplication, page: Page, label: string, pa
     flushDirect: hFlush?.direct ?? null, hostPaused: hWrite?.paused ?? null, maxFrameGap: r1(r.maxFrameGap), longTasks: r.long, slowEvents: r.ev
   }
   console.log(`[DIAG] ${label}: echo ${echo} ms | input delay ${summary.inputDelay} · keydown→onData ${summary.keydownToOnData} · →main ${summary.toMain} · main→host ${summary.mainToHost} · host write ${summary.hostWrite} · ConPTY+shell echo ${summary.ptyEcho} · batch ${summary.batch} · host→renderer ${summary.hostToRenderer} (direct ${summary.flushDirect}) | max frame gap ${summary.maxFrameGap} · long tasks ${JSON.stringify(r.long)} · slow events ${JSON.stringify(r.ev.map(e => [e.name, Math.round(e.d as number), Math.round((e.ps as number) - (e.t as number))]))}`)
-  const relevant = main.slice.filter(e => e.id === id || e.pane === paneId || e.k === 'm-attach' || e.k === 'm-detach' || e.k === 'm-resize' || e.k === 'h-resize' || e.k === 'h-route')
+  const relevant = main.slice.filter(e => e.id === id || e.k === 'm-attach' || e.k === 'm-detach' || e.k === 'm-resize' || e.k === 'h-resize' || e.k === 'h-route')
     .filter(e => e.k !== 'm-data' || e.id === id).slice(0, 400)
   console.log(`[DIAG-RAW] ${JSON.stringify({ summary, down: r.down, done: r.done, input: r.input, data: r.data.slice(0, 40), main: relevant, statsBefore: w0.stats, statsAfter: r.stats })}`)
   return echo ?? NaN
