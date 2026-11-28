@@ -10,6 +10,7 @@ import { useTerminalStore } from '../../store/terminal.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
 import { useResolvedTerminalPrefs, useTerminalPrefsStore } from '../../store/terminal-prefs.store'
 import { TerminalView } from '../Terminal/TerminalView'
+import { queueViewMount } from '../Terminal/viewMountQueue'
 import { sharedWarmWebglPool } from '../Terminal/webglPool'
 import { estimateTerminalGrid } from '../Terminal/terminalViewHelpers'
 // The pane's usage chips read quotas and context after the terminal is up; they load on their own.
@@ -50,6 +51,9 @@ export function TerminalPane({ autoStart, pane, workspaceId, workspaceRootPath }
   const isRunning = state.status === 'running' || state.status === 'starting'
   // OXE-355 · A failed process leaves its output on screen, read only. Only a non-zero exit records an error.
   const exitedWithFailure = state.status === 'exited' && Boolean(state.error)
+  // OXE-503 · Back from the visited workspaces' eviction with its shell running: the view mounts after the switch paints, one per task.
+  const [mountDeferred, setMountDeferred] = useState(() => state.detached && isRunning)
+  useEffect(() => (mountDeferred ? queueViewMount(() => setMountDeferred(false)) : undefined), [mountDeferred])
   // Starting again mounts a new view and runs its attach handshake, as starting from the idle screen does.
   const [viewRun, setViewRun] = useState({ id: 0, failed: exitedWithFailure })
   if (viewRun.failed !== exitedWithFailure) {
@@ -395,7 +399,7 @@ export function TerminalPane({ autoStart, pane, workspaceId, workspaceRootPath }
       {isRunning || exitedWithFailure ? (
         <div className="terminal-content">
           <ErrorBoundary id="terminal" label={tc('terminalPane.boundary')}>
-          <TerminalView
+          {mountDeferred ? null : <TerminalView
             key={viewRun.id}
             paneId={pane.id}
             workspaceId={workspaceId}
@@ -420,7 +424,7 @@ export function TerminalPane({ autoStart, pane, workspaceId, workspaceRootPath }
               // checks `entry.error` first). exitCode 0 is falsy → undefined.
               setStatus(pane.id, 'exited', exitCode ? tc('terminalPane.exitedWith', { code: exitCode }) : undefined)
             }}
-          />
+          />}
           </ErrorBoundary>
         </div>
       ) : (
