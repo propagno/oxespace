@@ -29,6 +29,8 @@ export type PtyHostEvent =
   /** The terminal's foreground process name, when it changed (node-pty's `process`). */
   | { t: 'process'; id: number; process: string }
   | { t: 'exit'; id: number; exitCode: number; signal?: number }
+  /** OXE-512 · DIAGNOSTIC ONLY (OXESPACE_INPUT_TRACE=1): a timestamped mark on a key's path inside the host. */
+  | { t: 'trace'; id: number; ev: Record<string, unknown> }
 
 /** OXE-488 · Direct MessagePort frames from pty-host utility process to Renderer preload (1 hop). */
 export type PtyDirectToRendererMessage =

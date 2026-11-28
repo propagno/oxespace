@@ -16,6 +16,7 @@ import type { PtyModule } from './session-start'
 import type { DaemonPtyModule } from './daemon-pty'
 import { HOST_GONE_EXIT_CODE, ptyHostMode, type PtyHostEvent, type PtyHostRequest } from './pty-host-protocol'
 import { TERMINAL_PTY_PORT_CHANNEL } from '../../../../shared/types/ipc/terminal'
+import { traceInput } from './input-trace'
 
 /** What this module needs of the host process: Electron's UtilityProcess in the app, a fake in tests. */
 export interface PtyHostProcess {
@@ -94,6 +95,7 @@ export class HostedPty implements IPty {
 
   /** OXE-488 · Associates this hosted PTY session with its paneId so pty-host can route frames directly. */
   bindPane(paneId: string): void {
+    traceInput({ k: 'm-bind', id: this.id, pane: paneId })
     this.post({ t: 'bind-pane', id: this.id, paneId })
   }
 
@@ -169,6 +171,8 @@ export function utilityPtyModule(forkHost: () => PtyHostProcess, onHostExit?: (c
     host = current
     current.onMessage(event => {
       if (event.t === 'ready') { pid = event.pid; return }
+      if (event.t === 'trace') { traceInput({ ...event.ev, id: event.id }); return }
+      if (event.t === 'data') traceInput({ k: 'm-data', id: event.id, len: event.data.length, s: event.data.slice(0, 32), direct: event.direct === true, seq: event.seq ?? null })
       const term = terms.get(event.id)
       if (!term) return
       if (event.t === 'exit' || event.t === 'spawn-failed') terms.delete(event.id)
