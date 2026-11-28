@@ -323,9 +323,11 @@ export class TerminalManager {
 
   resize(input: TerminalResizeInput): void {
     const session = this.sessions.get(input.paneId)
-    if (!session) return
+    if (!session) { console.warn(`[DIAG-RESIZE] main resize ${input.paneId} ${input.cols}x${input.rows} no-session`); return }
     // While a phone holds the size, the desktop's own fit is remembered for when the phone lets go, not applied.
-    if (!this.sizes.rememberDesktop(input.paneId, input.cols, input.rows)) this.applySize(session, input.cols, input.rows)
+    const held = this.sizes.rememberDesktop(input.paneId, input.cols, input.rows)
+    console.warn(`[DIAG-RESIZE] main resize ${input.paneId} ${input.cols}x${input.rows} session=${session.cols}x${session.rows} leaseHeld=${held}`)
+    if (!held) this.applySize(session, input.cols, input.rows)
   }
 
   private clearNudgeTimer(session: TerminalSession): void {
@@ -347,6 +349,7 @@ export class TerminalManager {
     if (unchanged && session.attached && needsPendingNudge) {
       this.nudgeRedraw(session, session.modes.altScreen ? 'rows' : 'cols')
     } else {
+      console.warn(`[DIAG-RESIZE] main pty.resize ${session.paneId} ${cols}x${rows} unchanged=${unchanged}`)
       session.pty.resize(cols, rows)
     }
   }

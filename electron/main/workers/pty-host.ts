@@ -203,7 +203,11 @@ export function createPtyHostRuntime(
     if (!session) return
     try {
       if (request.t === 'write') session.pty.write(request.data)
-      else if (request.t === 'resize') { session.batcher.flush(); session.pty.resize(request.cols, request.rows) }
+      else if (request.t === 'resize') {
+        session.batcher.flush()
+        const before = `${session.pty.cols}x${session.pty.rows}`
+        try { session.pty.resize(request.cols, request.rows); console.warn(`[DIAG-RESIZE] host pty.resize ${request.id} ${request.cols}x${request.rows} before=${before} after=${session.pty.cols}x${session.pty.rows}`) } catch (error) { console.warn(`[DIAG-RESIZE] host pty.resize ${request.id} threw ${String(error)}`); throw error }
+      }
       else if (request.t === 'kill') {
         killSpawnThrottle.recordKill()
         session.batcher.flush()
