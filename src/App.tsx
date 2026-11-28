@@ -39,8 +39,7 @@ import { ErrorBoundary } from './components/common/ErrorBoundary'
 import { ThemeProvider } from './components/Theme/ThemeProvider'
 import { humanizeError } from './utils/humanizeError'
 // Modals/overlays are user-triggered and infrequent — lazy-load them so they're not in the first-paint bundle.
-/** The palette's and menu bar's command lists, loaded after the first frame (T52). */
-const loadCommandContributors = () => import('./commands/CommandContributors')
+import { CommandBarHost, CommandMenu, loadCommandContributors, UsageModal } from './app/overlayChunks'
 /** The activity center's producers, loaded after the first frame. */
 const loadActivitySources = () => import('./app/ActivitySources')
 const AgentConfigModal = lazyFrom(chunk(() => import('./components/Agents/AgentConfigModal')), (m) => m.AgentConfigModal)
@@ -50,10 +49,6 @@ const ProviderAccountsPanel = lazyFrom(chunk(() => import('./components/Threads/
 const NewConversationScreen = lazyFrom(chunk(() => import('./components/Threads/NewConversationScreen')), m => m.NewConversationScreen)
 const AddThreadProjectDialog = lazyFrom(chunk(() => import('./components/Threads/ThreadDialogs')), m => m.AddThreadProjectDialog)
 const SlashOverlay = lazyFrom(chunk(() => import('./components/SlashOverlay/SlashOverlay')), m => m.SlashOverlay)
-// The palette waits for the command lists (T52), so its first opening never shows an empty or partial list.
-const CommandMenu = lazyFrom(chunk(() => Promise.all([import('./components/CommandMenu/CommandMenu'), loadCommandContributors()])), ([m]) => m.CommandMenu)
-const UsageModal = lazyFrom(chunk(() => import('./components/Usage/UsageModal')), m => m.UsageModal)
-const CommandBarHost = lazyFrom(chunk(() => import('./components/CommandBar/CommandBarHost')), m => m.CommandBarHost)
 const ContainersPanel = lazyFrom(chunk(() => import('./components/Containers/ContainersPanel')), (m) => m.ContainersPanel)
 import { useBackgroundStore } from './store/background.store'
 import { useMcpStore } from './store/mcp.store'
