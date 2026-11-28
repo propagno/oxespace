@@ -65,7 +65,7 @@ const run = (file: string, args: string[]): string => {
 /** Linux: every process holding one of `links` (e.g. 'pipe:[123]') as an open fd, or carrying `marker` in its environment. */
 function linuxHolders(links: string[], marker: string | undefined): string[] {
   const found: string[] = []
-  let pids: string[] = []
+  let pids: string[]
   try { pids = readdirSync('/proc').filter(name => /^\d+$/.test(name) && Number(name) !== process.pid) } catch { return found }
   for (const pid of pids) {
     let why = ''
