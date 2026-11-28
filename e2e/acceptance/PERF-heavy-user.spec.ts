@@ -107,12 +107,27 @@ async function readMainMeasures(app: ElectronApplication): Promise<Record<string
 /** Long tasks and slow input events seen by the renderer since the observer started (buffered: boot is included). */
 async function installObservers(page: Page): Promise<void> {
   await page.evaluate(() => {
-    const scope = window as unknown as { __heavy?: { long: Array<{ t: number; d: number }>; events: Array<{ t: number; d: number; name: string }> } }
+    type Ev = { t: number; d: number; name: string; ps: number; pe: number; iid: number; target: string }
+    const scope = window as unknown as { __heavy?: { long: Array<{ t: number; d: number }>; events: Ev[] } }
     if (scope.__heavy) return
-    const store = { long: [] as Array<{ t: number; d: number }>, events: [] as Array<{ t: number; d: number; name: string }> }
+    const store = { long: [] as Array<{ t: number; d: number }>, events: [] as Ev[] }
     scope.__heavy = store
+    // v6: the Event Timing phases (processingStart/End) and the target, for the boot worst-event split.
+    const describe = (n: Node | null | undefined): string => {
+      const el = n instanceof Element ? n : null
+      if (!el) return n ? n.nodeName : 'none'
+      const id = el.closest('[data-testid]')?.getAttribute('data-testid')
+      const cls = typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\s+/).slice(0, 2).join('.') : ''
+      return `${el.tagName.toLowerCase()}${cls}${id ? ` in [${id}]` : ''}`
+    }
     try { new PerformanceObserver(list => { for (const e of list.getEntries()) store.long.push({ t: e.startTime, d: e.duration }) }).observe({ type: 'longtask', buffered: true }) } catch { /* unsupported */ }
-    try { new PerformanceObserver(list => { for (const e of list.getEntries()) store.events.push({ t: e.startTime, d: e.duration, name: e.name }) }).observe({ type: 'event', buffered: true, durationThreshold: 16 } as PerformanceObserverInit) } catch { /* unsupported */ }
+    try {
+      new PerformanceObserver(list => {
+        for (const e of list.getEntries() as unknown as Array<PerformanceEntry & { processingStart: number; processingEnd: number; interactionId?: number; target?: Node | null }>) {
+          store.events.push({ t: e.startTime, d: e.duration, name: e.name, ps: e.processingStart, pe: e.processingEnd, iid: e.interactionId ?? 0, target: describe(e.target) })
+        }
+      }).observe({ type: 'event', buffered: true, durationThreshold: 16 } as PerformanceObserverInit)
+    } catch { /* unsupported */ }
   })
 }
 async function sliceObservers(page: Page, section: string, from: number): Promise<number> {
@@ -236,6 +251,42 @@ async function keyEcho(page: Page, paneId: string): Promise<number> {
   return ms
 }
 
+/**
+ * One key echo with the main loop max (its own histogram) and the renderer long tasks around it. By default the
+ * window is 1 s before the key to 1 s after; `before` replaces the 1 s lead (v6: the switch back, then the key at once).
+ */
+async function measuredKey(app: ElectronApplication, page: Page, start: number, section: string, label: string, pane: string,
+  before?: () => Promise<void>, windowName = '±1 s'): Promise<number> {
+  await app.evaluate((_e, resolution) => {
+    const hooks = (process as unknown as { getBuiltinModule?: (id: string) => unknown }).getBuiltinModule?.('node:perf_hooks') as typeof import('node:perf_hooks') | undefined
+    if (!hooks) return
+    const scope = globalThis as unknown as { __fkLoop?: ReturnType<typeof hooks.monitorEventLoopDelay> }
+    scope.__fkLoop ??= hooks.monitorEventLoopDelay({ resolution })
+    scope.__fkLoop.reset(); scope.__fkLoop.enable()
+  }, LOOP_RESOLUTION_MS)
+  const r0 = await page.evaluate(() => performance.now())
+  if (before) await before(); else await page.waitForTimeout(1_000)
+  const at = Date.now() - start
+  const v = await keyEcho(page, pane)
+  await page.waitForTimeout(1_000)
+  const r1 = await page.evaluate(() => performance.now())
+  const raw = await app.evaluate(() => {
+    const loop = (globalThis as unknown as { __fkLoop?: { percentile: (p: number) => number; max: number; disable: () => void } }).__fkLoop
+    if (!loop) return null
+    loop.disable()
+    return { p50: loop.percentile(50), p95: loop.percentile(95), max: loop.max }
+  })
+  const long = await page.evaluate(({ r0, r1 }) => {
+    const store = (window as unknown as { __heavy: { long: Array<{ t: number; d: number }> } }).__heavy
+    return store.long.filter(e => e.t >= r0 && e.t < r1).map(e => e.d)
+  }, { r0, r1 })
+  add(section, `${label}: key echo`, 'ms', v)
+  if (raw) add(section, `${label}: main loop max ${windowName}`, 'ms', loopReadingMs(raw as LoopRawNs).max)
+  add(section, `${label}: renderer long tasks ${windowName} (total)`, 'ms', long.reduce((x, y) => x + y, 0))
+  note(`${section}: ${label} at launch+${(at / 1000).toFixed(1)} s → echo ${v.toFixed(1)} ms, loop max ${raw ? loopReadingMs(raw as LoopRawNs).max.toFixed(1) : 'n/a'} ms, long tasks ${JSON.stringify(long.map(d => Math.round(d)))}`)
+  return v
+}
+
 test.describe.serial('PERF heavy user (probe)', () => {
   test('heavy user from startup to sustained use', async () => {
     test.setTimeout(32 * 60_000)
@@ -311,13 +362,16 @@ test.describe.serial('PERF heavy user (probe)', () => {
           }, ids)
           const deadline = Date.now() + 90_000
           let firstAt = 0, activeAt = 0, allAt = 0
-          while (Date.now() < deadline && !(activeAt && allAt)) {
+          // v6: only the active workspace's shells start on boot (the others start on first reveal), so waiting for all
+          // of them always ran out the 90 s. Stop 2 s after the active ones run.
+          const done = (now: number): boolean => activeAt > 0 && (allAt > 0 || now - activeAt >= 2_000)
+          while (Date.now() < deadline && !done(Date.now() - start)) {
             const [a1, a2] = [await running(active), await running(all)]
             const now = Date.now() - start
             if (!firstAt && a1 > 0) firstAt = now
             if (!activeAt && a1 === active.length) activeAt = now
             if (!allAt && a2 === all.length) allAt = now
-            if (!(activeAt && allAt)) await page.waitForTimeout(25)
+            if (!done(now)) await page.waitForTimeout(25)
           }
           if (firstAt) add(section, 'launch→first shell running (active workspace)', 'ms', firstAt)
           if (activeAt) add(section, 'launch→all shells of active workspace running', 'ms', activeAt)
@@ -339,6 +393,41 @@ test.describe.serial('PERF heavy user (probe)', () => {
           let mark = await sliceObservers(page, 'boot (buffered)', 0)
           const hasLoop = await startLoop(app)
 
+          // v6: the boot's worst input event, split. Event Timing phases: input delay (start→processingStart),
+          // handlers (processingStart→processingEnd), presentation (processingEnd→next frame). And the part of the
+          // event that lies before the renderer's first paint, against the part after it.
+          await attempt('boot worst input event (v6)', 'split', async () => {
+            const r = await page.evaluate((until) => {
+              const store = (window as unknown as { __heavy: { long: Array<{ t: number; d: number }>; events: Array<{ t: number; d: number; name: string; ps: number; pe: number; iid: number; target: string }> } }).__heavy
+              const evs = store.events.filter(e => e.t < until)
+              if (!evs.length) return null
+              const w = evs.reduce((a, b) => (b.d > a.d ? b : a))
+              const paints = Object.fromEntries(performance.getEntriesByType('paint').map(p => [p.name, p.startTime]))
+              const marks = performance.getEntriesByType('mark').filter(m => m.name.startsWith('oxe')).map(m => [m.name, Math.round(m.startTime)] as [string, number])
+              const long = store.long.filter(l => l.t < w.t + w.d && l.t + l.d > w.t).map(l => ({ t: l.t, d: l.d, overlap: Math.min(l.t + l.d, w.t + w.d) - Math.max(l.t, w.t) }))
+              const top = [...evs].sort((a, b) => b.d - a.d).slice(0, 5).map(e => `${e.name}@${Math.round(e.t)}+${Math.round(e.d)}`)
+              return { w, paints, marks, long, top, n: evs.length }
+            }, mark)
+            if (!r) throw new Error('no buffered input event before the session started')
+            const s = 'boot worst input event (v6)'
+            const { w } = r
+            const fp = r.paints['first-paint'] ?? r.paints['first-contentful-paint']
+            const interactive = r.marks.find(([n]) => n === 'oxe:interactive')?.[1]
+            add(s, 'duration', 'ms', w.d)
+            add(s, 'input delay (start→processingStart)', 'ms', w.ps - w.t)
+            add(s, 'handlers (processingStart→processingEnd)', 'ms', w.pe - w.ps)
+            add(s, 'presentation (processingEnd→next frame)', 'ms', w.t + w.d - w.pe)
+            if (fp !== undefined) {
+              const before = Math.min(Math.max(fp - w.t, 0), w.d)
+              add(s, 'part before the first paint', 'ms', before)
+              add(s, 'part after the first paint', 'ms', w.d - before)
+              add(s, 'start relative to the first paint (negative = before it)', 'ms', w.t - fp)
+            }
+            if (interactive !== undefined) add(s, 'start relative to renderer oxe:interactive (negative = before it)', 'ms', w.t - interactive)
+            add(s, 'long tasks overlapping it (total overlap)', 'ms', r.long.reduce((a, l) => a + l.overlap, 0))
+            note(`boot worst input event: ${w.name} on ${w.target} (interactionId ${w.iid}) start=${Math.round(w.t)} duration=${Math.round(w.d)} processingStart=${Math.round(w.ps)} processingEnd=${Math.round(w.pe)} · paints ${JSON.stringify(Object.fromEntries(Object.entries(r.paints).map(([k, v]) => [k, Math.round(v)])))} · marks ${JSON.stringify(r.marks)} · overlapping long tasks ${JSON.stringify(r.long.map(l => [Math.round(l.t), Math.round(l.d)]))} · top boot events ${JSON.stringify(r.top)} of ${r.n}`)
+          })
+
           // v5: first-key discriminator, before any other phase. Key 1 into a never-typed pane right after interactive,
           // key 2 into the same pane ~2 min later, key 3 into a second never-typed pane. Each with the main loop max and
           // the renderer long tasks in a ±1 s window around the key.
@@ -350,42 +439,47 @@ test.describe.serial('PERF heavy user (probe)', () => {
             const ready = Date.now() + 60_000
             while (Date.now() < ready && !((await running(paneA)) && (await running(paneB)))) await page.waitForTimeout(100)
             await page.waitForTimeout(3_000) // prompts drawn
-            const key = async (label: string, pane: string): Promise<number> => {
-              await app.evaluate((_e, resolution) => {
-                const hooks = (process as unknown as { getBuiltinModule?: (id: string) => unknown }).getBuiltinModule?.('node:perf_hooks') as typeof import('node:perf_hooks') | undefined
-                if (!hooks) return
-                const scope = globalThis as unknown as { __fkLoop?: ReturnType<typeof hooks.monitorEventLoopDelay> }
-                scope.__fkLoop ??= hooks.monitorEventLoopDelay({ resolution })
-                scope.__fkLoop.reset(); scope.__fkLoop.enable()
-              }, LOOP_RESOLUTION_MS)
-              const r0 = await page.evaluate(() => performance.now())
-              await page.waitForTimeout(1_000)
-              const at = Date.now() - start
-              const v = await keyEcho(page, pane)
-              await page.waitForTimeout(1_000)
-              const r1 = await page.evaluate(() => performance.now())
-              const raw = await app.evaluate(() => {
-                const loop = (globalThis as unknown as { __fkLoop?: { percentile: (p: number) => number; max: number; disable: () => void } }).__fkLoop
-                if (!loop) return null
-                loop.disable()
-                return { p50: loop.percentile(50), p95: loop.percentile(95), max: loop.max }
-              })
-              const long = await page.evaluate(({ r0, r1 }) => {
-                const store = (window as unknown as { __heavy: { long: Array<{ t: number; d: number }> } }).__heavy
-                return store.long.filter(e => e.t >= r0 && e.t < r1).map(e => e.d)
-              }, { r0, r1 })
-              add('first-key discriminator', `${label}: key echo`, 'ms', v)
-              if (raw) add('first-key discriminator', `${label}: main loop max ±1 s`, 'ms', loopReadingMs(raw as LoopRawNs).max)
-              add('first-key discriminator', `${label}: renderer long tasks ±1 s (total)`, 'ms', long.reduce((a, b) => a + b, 0))
-              note(`first-key discriminator: ${label} at launch+${(at / 1000).toFixed(1)} s → echo ${v.toFixed(1)} ms, loop max ${raw ? loopReadingMs(raw as LoopRawNs).max.toFixed(1) : 'n/a'} ms, long tasks ${JSON.stringify(long.map(d => Math.round(d)))}`)
-              return Date.now()
-            }
+            const key = async (label: string, pane: string): Promise<number> => { await measuredKey(app, page, start, 'first-key discriminator', label, pane); return Date.now() }
             const t1 = await key('key 1, fresh pane right after interactive', paneA)
             await page.waitForTimeout(Math.max(0, t1 + 120_000 - Date.now()))
             await key('key 2, same pane ~2 min later', paneA)
             await key('key 3, second never-typed pane', paneB)
           })
           mark = await sliceObservers(page, 'first-key discriminator (v5)', mark)
+
+          // v6: first key after a reveal. Pane R: key → switch to another workspace → 3 s away → back → key at once, ×3.
+          // Then the control, pane C of the same workspace (never hidden before this step, never typed): key → the same
+          // wait as a reveal round, without switching → key, ×3.
+          await attempt('first key after reveal (v6)', 'keys', async () => {
+            const s = 'first key after reveal (v6)'
+            const panes = await page.locator('.workspace-host:not(.workspace-host-hidden) [data-testid="terminal-pane"]').evaluateAll(nodes => nodes.map(n => n.getAttribute('data-pane-id') ?? '').filter(Boolean))
+            const [paneR, paneC] = [panes[0], panes[1]]
+            if (!paneR || !paneC) throw new Error(`the active workspace has ${panes.length} panes`)
+            const activeText = (await page.locator('[data-testid="sidebar-workspace-item"][data-active]').first().textContent({ timeout: 5_000 })) ?? ''
+            const home = WORKSPACES.find(w => activeText.includes(w.name))
+            if (!home) throw new Error(`active workspace not found in the sidebar ("${activeText.slice(0, 60)}")`)
+            const away = WORKSPACES.find(w => w.name !== home.name)!
+            const roundTrips: number[] = []
+            for (let i = 1; i <= 3; i++) {
+              await measuredKey(app, page, start, s, `reveal round ${i}: key before switching away`, paneR)
+              const t0 = Date.now()
+              add(s, `round ${i}: switch away (click→grid active)`, 'ms', await switchWorkspace(page, away.name))
+              await page.waitForTimeout(3_000)
+              let back = 0
+              await measuredKey(app, page, start, s, `reveal round ${i}: first key after switching back`, paneR, async () => {
+                back = await switchWorkspace(page, home.name)
+              }, 'switch back + key + 1 s')
+              add(s, `round ${i}: switch back (click→grid active)`, 'ms', back)
+              roundTrips.push(Date.now() - t0)
+            }
+            const wait = Math.round(roundTrips.reduce((x, y) => x + y, 0) / roundTrips.length)
+            note(`first key after reveal: home ${home.name}, away ${away.name}, round trips ${JSON.stringify(roundTrips)} ms; control waits ${wait} ms`)
+            for (let i = 1; i <= 3; i++) {
+              await measuredKey(app, page, start, s, `control round ${i}: key, pane not hidden in this step`, paneC)
+              await measuredKey(app, page, start, s, `control round ${i}: key after the same wait, no switch`, paneC, async () => { await page.waitForTimeout(wait) }, 'wait + key + 1 s')
+            }
+          })
+          mark = await sliceObservers(page, 'first key after reveal (v6)', mark)
 
           const ws = await page.evaluate(async (name) => (await window.oxe.workspace.list()).find(w => w.rootPath.replace(/\\/g, '/').endsWith(name)), WORKSPACES[0].name)
           const rootPath = ws?.rootPath ?? bigRepo
