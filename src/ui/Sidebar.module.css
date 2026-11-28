@@ -54,4 +54,7 @@
 
 @media (forced-colors: active) {
   .item.selected::before { background: HighlightText; }
+  /* OXE-497: system colours switch at once. Fading a row to Highlight showed an in-between colour that is neither the
+     user's palette nor readable, and e2e/polish/pb-01-3.spec.ts read the row mid-fade. */
+  .row, .lead, .filter { transition: none; }
 }
