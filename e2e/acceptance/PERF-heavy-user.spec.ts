@@ -140,10 +140,10 @@ async function memory(app: ElectronApplication, page: Page, gc: boolean): Promis
       v8.setFlagsFromString('--expose_gc')
       ;(process.getBuiltinModule('node:vm').runInNewContext('gc') as () => void)()
     }
-    return { metrics: electronApp.getAppMetrics().map(m => ({ type: m.type, ws: m.memory.workingSetSize / 1024 })), heap: process.memoryUsage().heapUsed / 1048576 }
+    return { metrics: electronApp.getAppMetrics().map(m => ({ type: m.type, name: m.name ?? '', ws: m.memory.workingSetSize / 1024 })), heap: process.memoryUsage().heapUsed / 1048576 }
   }, gc)
   const byType: Record<string, number> = {}
-  for (const m of main.metrics) byType[m.type] = Math.round(((byType[m.type] ?? 0) + m.ws) * 10) / 10
+  for (const m of main.metrics) { const k = m.type === 'Utility' && m.name ? `Utility:${m.name}` : m.type; byType[k] = Math.round(((byType[k] ?? 0) + m.ws) * 10) / 10 }
   return { total: Object.values(byType).reduce((a, b) => a + b, 0), byType, mainHeap: main.heap, rendererHeap, processes: main.metrics.length }
 }
 
@@ -214,6 +214,26 @@ async function scrollFrames(page: Page, selector: string, steps: number): Promis
     }
     return frames
   }, { selector, steps })
+}
+
+/** A key typed in a pane, from its keydown to its echo arriving from the PTY (v2: shared by the load phase). */
+async function keyEcho(page: Page, paneId: string): Promise<number> {
+  await page.locator(`[data-testid="terminal-pane"][data-pane-id="${paneId}"]`).click({ timeout: 5_000 })
+  await page.evaluate((id) => {
+    const scope = window as unknown as { __echo2?: { start: number | null; done: number | null; off: () => void } }
+    scope.__echo2?.off()
+    const e = { start: null as number | null, done: null as number | null, off: () => undefined as void }
+    const onKey = (ev: KeyboardEvent): void => { if (e.start === null && ev.key === 'q') e.start = ev.timeStamp }
+    const off = window.oxe.terminal.onData(id, d => { if (e.start !== null && e.done === null && d.data.includes('q')) e.done = performance.now() })
+    window.addEventListener('keydown', onKey, true)
+    e.off = () => { off(); window.removeEventListener('keydown', onKey, true) }
+    scope.__echo2 = e
+  }, paneId)
+  await page.keyboard.press('q')
+  await page.waitForFunction(() => (window as unknown as { __echo2: { done: number | null } }).__echo2.done !== null, undefined, { timeout: 10_000 })
+  const ms = await page.evaluate(() => { const e = (window as unknown as { __echo2: { start: number; done: number; off: () => void } }).__echo2; e.off(); return e.done - e.start })
+  await page.keyboard.press('Backspace')
+  return ms
 }
 
 test.describe.serial('PERF heavy user (probe)', () => {
@@ -410,7 +430,11 @@ test.describe.serial('PERF heavy user (probe)', () => {
               await page.keyboard.press('Backspace')
               return ms
             }
-            for (let i = 0; i < 8; i++) add('terminal (real PTY)', 'key echo, idle', 'ms', await echo(quiet))
+            for (let i = 0; i < 8; i++) {
+              const v = await echo(quiet)
+              add('terminal (real PTY)', 'key echo, idle', 'ms', v)
+              add('terminal (real PTY)', i === 0 ? 'key echo, idle (first sample)' : 'key echo, idle (warm)', 'ms', v)
+            }
             const total = 30 * 1024 * 1024
             await page.evaluate((id) => {
               const s = { bytes: 0, first: 0, last: 0, off: () => undefined as void }
@@ -500,7 +524,9 @@ test.describe.serial('PERF heavy user (probe)', () => {
               await page.keyboard.press('Control+K')
               await page.locator('[role="dialog"] [role="combobox"]').waitFor({ state: 'visible', timeout: 3_000 })
               await page.keyboard.type('h')
-              add('shell (heavy profile)', 'Ctrl K → first result (types "h")', 'ms', await readInputTimer(page, 5_000))
+              const v = await readInputTimer(page, 5_000)
+              add('shell (heavy profile)', 'Ctrl K → first result (types "h")', 'ms', v)
+              add('shell (heavy profile)', i === 0 ? 'Ctrl K → first result (first of session)' : 'Ctrl K → first result (warm)', 'ms', v)
             })
             await page.keyboard.press('Escape'); await page.waitForTimeout(250)
           }
@@ -521,11 +547,40 @@ test.describe.serial('PERF heavy user (probe)', () => {
             await modeButton(page, 'code').click().catch(() => undefined)
             await page.waitForTimeout(500)
             const ids = (await page.evaluate(async () => (await window.oxe.workspace.list()).flatMap(w => w.panes.map(p => p.id)))) as string[]
-            const loaders = ids.slice(0, 6)
+            // v2: the loaders include the visible panes of the active workspace (the renderer sees the load) except one
+            // idle pane, where keys are echoed during the load; the rest come from hidden workspaces.
+            const visible = await host.getByTestId('terminal-pane').evaluateAll(nodes => nodes.map(n => n.getAttribute('data-pane-id') ?? '').filter(Boolean))
+            const idle = visible[visible.length - 1]
+            const loaders = [...visible.filter(id => id !== idle), ...ids.filter(id => !visible.includes(id))].slice(0, 6)
             const cmd = `node -e "const l='\\x1b[32m'+'load '.repeat(20)+'\\x1b[0m\\r\\n';const end=Date.now()+20000;const t=setInterval(()=>{let c='';for(let i=0;i<400;i++)c+=l;process.stdout.write(c);if(Date.now()>end){clearInterval(t)}},50)"\r`
             if (hasLoop) await startLoop(app)
+            const loadStart = Date.now()
             for (const id of loaders) await page.evaluate(({ id, cmd }) => window.oxe.terminal.write({ paneId: id, data: cmd }), { id, cmd })
+            const loaded = (): boolean => Date.now() - loadStart < 19_000
             await page.waitForTimeout(2_000)
+            // v2: key echo in the idle pane and Ctrl K while the 6 panes print, first sample split from the warm ones.
+            if (idle) {
+              await attempt('IPC under load', 'echo', async () => {
+                for (let i = 0; i < 6 && loaded(); i++) {
+                  const v = await keyEcho(page, idle)
+                  add('terminal (real PTY)', i === 0 ? 'key echo under 6-pane load (first sample)' : 'key echo under 6-pane load (warm)', 'ms', v)
+                }
+              })
+            }
+            for (let i = 0; i < 3 && loaded(); i++) {
+              await attempt('IPC under load', 'palette', async () => {
+                try {
+                  await armInputTimerUntil(page, [{ selector: '[cmdk-item], [role="dialog"] [role="option"]' }])
+                  await page.keyboard.press('Control+K')
+                  await page.locator('[role="dialog"] [role="combobox"]').waitFor({ state: 'visible', timeout: 3_000 })
+                  await page.keyboard.type('h')
+                  add('shell (heavy profile)', i === 0 ? 'Ctrl K under 6-pane load (first sample)' : 'Ctrl K under 6-pane load (warm)', 'ms', await readInputTimer(page, 5_000))
+                } finally {
+                  await page.keyboard.press('Escape')
+                  await page.waitForTimeout(250)
+                }
+              })
+            }
             const la = { ...a }
             await ipc(page, 'UNDER LOAD workspace.list', 'oxe.workspace.list()', la, 15)
             await ipc(page, 'UNDER LOAD thread.list', 'oxe.thread.list()', la, 15)
@@ -534,9 +589,16 @@ test.describe.serial('PERF heavy user (probe)', () => {
             await ipc(page, 'UNDER LOAD thread.history page (50)', `oxe.thread.history('${threadId}', undefined, 50)`, la, 8)
             const mem = await memory(app, page, false)
             add('memory', 'working set under 6-pane load (no GC)', 'MB', mem.total)
-            await page.waitForTimeout(Math.max(0, 16_000))
+            await page.waitForTimeout(Math.max(0, loadStart + 18_000 - Date.now()))
             if (hasLoop) await readLoop(app, 'during 6-pane load')
-            void host
+            // v2: working set by process type 10 s and 30 s after the load ends (no GC, as perf-load reads it).
+            const loadEnd = loadStart + 21_000
+            for (const after of [10, 30]) {
+              await page.waitForTimeout(Math.max(0, loadEnd + after * 1000 - Date.now()))
+              const m = await memory(app, page, false)
+              add('memory', `working set ${after} s after 6-pane load (no GC)`, 'MB', m.total)
+              for (const [type, mb] of Object.entries(m.byType)) add('memory', `${after} s after 6-pane load: ${type}`, 'MB', mb)
+            }
           })
           mark = await sliceObservers(page, 'IPC under load', mark)
 
