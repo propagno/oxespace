@@ -1,6 +1,6 @@
 import { recordRuntime } from './runtime-diagnostics'
 import { managedAgentProcessRegistry } from './diagnostics/agent-process-registry'
-import { externalProviderForName } from './diagnostics/agent-processes'
+import { externalProviderForName } from './diagnostics/agent-executables'
 import { spawn } from 'node-pty'
 import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
@@ -12,7 +12,17 @@ import { PtyOutputBatcher } from './pty-output-batcher'
 import { PtyRingBuffer } from './pty-ring-buffer'
 import { isResumableAgent, resumeCommand, type PaneSessionSource, type ResumableAgent } from './agent-state/pane-sessions'
 import { agentFromCommand } from './agent-state/agents'
-import { discoverPaneProviderSession, TerminalTypedCommandTracker } from './agent-state/pane-session-resolver'
+import { TerminalTypedCommandTracker } from './agent-state/pane-command-line'
+
+/**
+ * OXE-505 · The on-disk session discovery (Claude, Codex and Antigravity readers) loads on first use, not with the main
+ * entry: a pane started with an agent waits for it; a status read before it has arrived finds no discovered session yet.
+ */
+let paneDiscovery: typeof import('./agent-state/pane-session-resolver') | null = null
+let paneDiscoveryLoading: Promise<unknown> | null = null
+export function loadPaneDiscovery(): Promise<unknown> {
+  return paneDiscoveryLoading ??= import('./agent-state/pane-session-resolver').then(m => { paneDiscovery = m }, () => { paneDiscoveryLoading = null })
+}
 import type { NativeSessionRoots } from './agent-state/native-session-files'
 import { mainMessage } from '../../../shared/messages'
 import { resumeBypassAllowed, setResumeBypassAllowed } from './agent-state/resume-bypass-setting'
@@ -199,7 +209,10 @@ export class TerminalManager {
     if (pending) return pending
     const controller = new AbortController()
     this.launchControllers.set(input.paneId, controller)
-    const task = this.starter.start(input, controller.signal).finally(() => {
+    // OXE-505: a pane started with an agent has the session discovery ready before its first status read.
+    const run = (): Promise<void> => this.starter.start(input, controller.signal)
+    const started = (input.agentCommand || input.resumeAgent) && !paneDiscovery ? loadPaneDiscovery().catch(() => undefined).then(run) : run()
+    const task = started.finally(() => {
       this.starting.delete(input.paneId)
       this.launchControllers.delete(input.paneId)
     })
@@ -464,7 +477,8 @@ export class TerminalManager {
     }
     if (session && detectedAgent) {
       const cwd = this.shellCwd(paneId) ?? session.launchDirectory
-      const discovered = discoverPaneProviderSession({
+      if (!paneDiscovery) void loadPaneDiscovery()
+      const discovered = paneDiscovery?.discoverPaneProviderSession({
         paneId,
         agent: detectedAgent,
         cwd,

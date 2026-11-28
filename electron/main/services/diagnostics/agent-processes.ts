@@ -8,6 +8,7 @@ import type {
   ManagedAgentProcessTree
 } from '../../../../shared/types/diagnostics'
 import type { ManagedAgentProcessRegistry } from './agent-process-registry'
+import { externalProviderForName, normalizeExecutableName } from './agent-executables'
 
 export interface OsProcessSample {
   pid: number
@@ -19,7 +20,9 @@ export interface OsProcessSample {
 
 export type OsProcessSampler = () => Promise<OsProcessSample[]>
 
-export const EXTERNAL_AGENT_EXECUTABLES = ['agy', 'claude', 'codex', 'copilot', 'cursor'] as const
+// OXE-505: the executable-name helpers live in a small module of their own, which the terminal service imports at boot.
+export { EXTERNAL_AGENT_EXECUTABLES, externalProviderForName, normalizeExecutableName } from './agent-executables'
+
 export const ANTIVIRUS_HIGH_CPU_THRESHOLD = 15
 
 const MAX_WALK_PIDS = 4096
@@ -49,26 +52,6 @@ const WIN32_SAMPLE_SCRIPT = [
 const round1 = (value: number): number => Math.round(finiteNonNegative(value) * 10) / 10
 const finiteNonNegative = (value: unknown): number =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
-
-export function normalizeExecutableName(raw: string): string {
-  return raw
-    .replace(/\\/g, '/')
-    .split('/')
-    .pop()
-    ?.replace(/\.(exe|cmd|bat|ps1|sh)$/i, '')
-    .trim()
-    .toLowerCase() ?? ''
-}
-
-export function externalProviderForName(rawName: string): string | null {
-  const norm = normalizeExecutableName(rawName)
-  if (!norm) return null
-  if (norm === 'antigravity') return 'antigravity'
-  for (const exe of EXTERNAL_AGENT_EXECUTABLES) {
-    if (norm === exe) return exe === 'agy' ? 'agy' : exe
-  }
-  return null
-}
 
 /** BFS walk of all live descendant PIDs under `rootPid` with cycle guard and bounded cap. */
 export function walkDescendants(samples: readonly OsProcessSample[], rootPid: number): number[] {

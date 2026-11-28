@@ -7,7 +7,7 @@ import type {
 } from '../../../../shared/types/diagnostics'
 import { killProcessTree } from '../../utils/process-tree'
 import type { ManagedAgentProcessRecord, ManagedAgentProcessRegistry } from './agent-process-registry'
-import { walkDescendants, type OsProcessSampler } from './agent-processes'
+import type { OsProcessSampler } from './agent-processes'
 
 /**
  * Optional OS-specific containment seam (Windows Job Object `KILL_ON_JOB_CLOSE` / EcoQoS or Linux cgroups v2).
@@ -99,7 +99,7 @@ export class AgentProcessController {
     }
 
     const samples = await this.deps.sampler().catch(() => [])
-    const descendants = walkDescendants(samples, pid)
+    const descendants = (await import('./agent-processes')).walkDescendants(samples, pid)
     const targets = [pid, ...descendants].filter(candidate => this.isSafeTargetPid(candidate))
     const osValue = priorityToOsValue(priority)
 
@@ -198,7 +198,7 @@ export class AgentProcessController {
     }
 
     const samples = await this.deps.sampler().catch(() => [])
-    const descendants = walkDescendants(samples, pid)
+    const descendants = (await import('./agent-processes')).walkDescendants(samples, pid)
     const terminatedPids = [pid, ...descendants].filter(candidate => this.isSafeTargetPid(candidate))
 
     try {

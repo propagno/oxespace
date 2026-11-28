@@ -38,7 +38,7 @@ import { APP_SETTINGS_TOOLS } from './app-settings-tools'
 import { gated } from './domain-tool'
 import { AGENT_CHANGE_TOOLS, AGENT_READ_TOOLS } from './agent-tools'
 import { ANDROID_LIFECYCLE_TOOLS } from './android-lifecycle-tools'
-import { createToolsSearchEntry } from './tool-search'
+import { TOOLS_SEARCH_DESCRIPTOR } from './tool-search-descriptor'
 
 export interface ToolContext {
   captureRoot?: string
@@ -188,7 +188,7 @@ export function discoveryTools(catalogue: () => ToolEntry[]): ToolEntry[] {
         launchCwd: execution.cwd, currentShellCwd: 'unknown', agentProfileId: pane?.agentProfileId ?? null,
         originPaneId: pane?.originPaneId ?? null, git })
     }
-  })), toolsEnable, createToolsSearchEntry(catalogue)]
+  })), toolsEnable, lazyToolsSearchEntry(catalogue)]
 }
 
 /**
@@ -487,3 +487,16 @@ export function errorResult(message: string): InternalMcpToolCallResult {
 }
 
 export { INTERNAL_MCP_ERROR_CODES }
+
+/** OXE-505 · `oxespace_tools_search` as listed; its search (and the tool policy it applies) loads on the first call. */
+function lazyToolsSearchEntry(catalogue: () => ToolEntry[]): ToolEntry {
+  let entry: ToolEntry | null = null
+  return {
+    descriptor: TOOLS_SEARCH_DESCRIPTOR,
+    requiresWorkspace: false,
+    handler: async (args, ctx) => {
+      entry ??= (await import('./tool-search')).createToolsSearchEntry(catalogue)
+      return entry.handler(args, ctx)
+    }
+  }
+}
