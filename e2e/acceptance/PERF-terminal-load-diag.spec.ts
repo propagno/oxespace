@@ -1,82 +1,77 @@
 /**
- * OXE-499 · Where the renderer's time goes with 8 terminals printing on screen, and the shared frame budget against
- * the scheduler without it. CI only, through manual-ops.yml `acceptance` with this file as `spec` (it is skipped
- * otherwise, so the nightly acceptance suite never runs it). Report only: the numbers are printed, never asserted; what
- * fails is a launch that measured nothing.
+ * OXE-499 · Scratch diagnosis, removed before the card closes. CI only, through manual-ops.yml `acceptance` with this
+ * file as `spec` (skipped otherwise, so the nightly acceptance suite never runs it). Report only: numbers are printed.
  *
- * Arms (OXESPACE_TERM_LEVERS, shared/terminal-levers.ts): `base` = H,Q (the 1.6.3 default), `budget` = the default of
- * this branch. Arms alternate every round on the same runner. Each launch opens a quiet workspace (1 pane) and a load
- * workspace (10 panes, 8 printing ~1 MB/s of ANSI text) and records, while the load runs:
- *  - which renderer each visible pane uses (WebGL canvas or DOM rows);
- *  - the renderer main thread for 4 s from a DevTools trace: self time by event (script, style, layout, paint, GC);
- *  - a 4 s CPU profile of the renderer: top functions by self time;
- *  - animation frame intervals and long tasks;
- *  - key echo in the idle pane and Ctrl K → first item, each sample in order (the first Ctrl K is the cold one);
- *  - the working set by process type before, at the peak, 10 s and 30 s after the load, and the renderer's JS heap.
- * Then one pane prints 30 MB alone (throughput). Lines: `[DIAG] …` and test-results/terminal-load-diag/results.json.
+ * Arms (OXESPACE_TERM_LEVERS): base = H,Q (1.6.3), F = the branch default (H,Q,F), FA = H,Q,F,A (ACK on arrival),
+ * noH = Q,F (panes never park). Per launch, in a 4-pane workspace next to a 1-pane one:
+ *  - flood: one pane prints 16 MiB as fast as the PTY takes it: MiB/s reaching the window, frame interval p95 and the
+ *    longest frame meanwhile, time from the last byte until 5 calm frames; then key echo in another pane under 24 MiB;
+ *  - round trips: OxeCode → OxeChat → OxeCode → other workspace → back, 25 times; every process's working set and
+ *    private bytes (main and renderer collected first) at round trip 5 and 25.
+ * Lines: `[DIAG2] …` and test-results/terminal-load-diag/results.json.
  */
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { armInputTimerUntil, readInputTimer } from '../helpers/input-timer'
 import { launchForPerf } from '../helpers/perf-launch'
 import { armEnv, forceKill } from '../helpers/pty-host'
+import { modeButton } from '../helpers/modes'
 
-/** Only when manual-ops.yml runs this very file (its job sets SPEC); the nightly acceptance suite skips it. */
 const ENABLED = (process.env.SPEC ?? '').endsWith('PERF-terminal-load-diag.spec.ts')
 const ROUNDS = 2
-const ARMS = [{ name: 'base', levers: 'H,Q' }, { name: 'budget', levers: '' }]
+const ARMS = [{ name: 'base', levers: 'H,Q' }, { name: 'F', levers: '' }, { name: 'FA', levers: 'H,Q,F,A' }, { name: 'noH', levers: 'Q,F' }]
 const OUT = join(process.cwd(), 'test-results', 'terminal-load-diag')
-const LOADERS = 8
-const LOAD_SECONDS = 36
-const LOAD_RATE = 1024 * 1024
-const LOADER = `
-const total = ${LOAD_RATE * LOAD_SECONDS}, seconds = ${LOAD_SECONDS}
-const line = (n) => '\\x1b[3' + (n % 7 + 1) + 'm' + String(n).padStart(8, '0') + ' ' + 'load '.repeat(16) + '\\x1b[0m\\r\\n'
+const HOST = '.workspace-host:not(.workspace-host-hidden)'
+const FLOOD = `
+const total = Number(process.argv[2] || 16) * 1024 * 1024
+const line = n => '\\x1b[3' + (n % 7 + 1) + 'm' + String(n).padStart(8, '0') + ' ' + 'flood '.repeat(14) + '\\x1b[0m\\r\\n'
 let sent = 0, n = 0
-const start = Date.now()
-const tick = () => {
-  const due = Math.min(total, Math.round(total * (Date.now() - start) / (seconds * 1000)))
-  let chunk = ''
-  while (sent + chunk.length < due) chunk += line(n++)
-  if (sent + chunk.length > total) chunk = chunk.slice(0, total - sent)
-  sent += chunk.length
-  process.stdout.write(chunk)
-  if (sent >= total) { clearInterval(timer); setTimeout(() => process.exit(0), 200) }
+const pump = () => {
+  let ok = true
+  while (sent < total && ok) {
+    let chunk = ''
+    while (chunk.length < 65536) chunk += line(n++)
+    sent += chunk.length
+    ok = process.stdout.write(chunk)
+  }
+  if (sent < total) process.stdout.once('drain', pump)
+  else process.stdout.write('\\r\\n__FLOOD_' + 'DONE__\\r\\n', () => setTimeout(() => process.exit(0), 100))
 }
-const timer = setInterval(tick, 50)
+pump()
 `
 
-type Mb = Record<string, number>
+type Procs = Record<string, { ws: number; priv: number }>
 interface Launch {
   arm: string
   round: number
-  renderers: { canvas: number; dom: number }
-  trace: Array<{ name: string; selfMs: number }>
-  traceWindowMs: number
-  profile: Array<{ fn: string; selfMs: number }>
-  frames: { n: number; p50: number; p95: number; max: number }
-  longTasks: { n: number; totalMs: number; max: number }
-  echoMs: number[]
-  ctrlKMs: number[]
-  loadMiBps: number
-  singleMiBps: number | null
-  mb: { before: Mb; peak: Mb; after10: Mb; after30: Mb }
-  heapMb: { after10: number; after30gc: number }
+  flood: { mibps: number; frameP95: number; longest: number; settleMs: number } | null
+  echoUnderFlood: number[]
+  rt: { rt5: Procs; rt25: Procs; perRtWs: Record<string, number>; perRtPriv: Record<string, number>; mainHeap5: number; mainHeap25: number } | null
   errors: string[]
 }
 const launches: Launch[] = []
+const q = (xs: number[], p: number): number => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.max(0, Math.ceil(p * s.length) - 1))] : NaN }
 
-async function memory(app: ElectronApplication): Promise<Mb> {
-  const metrics = await app.evaluate(({ app: electronApp }) => electronApp.getAppMetrics().map(m => ({ type: m.type, name: m.name ?? '', kb: m.memory.workingSetSize })))
-  const out: Mb = { total: 0 }
-  for (const m of metrics) {
-    const key = m.type === 'Utility' ? `Utility:${m.name}` : m.type
-    out[key] = (out[key] ?? 0) + m.kb / 1024
-    out.total += m.kb / 1024
+async function processes(app: ElectronApplication, page: Page): Promise<{ procs: Procs; mainHeap: number }> {
+  try { const cdp = await page.context().newCDPSession(page); await cdp.send('HeapProfiler.collectGarbage'); await cdp.detach() } catch { /* no CDP */ }
+  const out = await app.evaluate(({ app: electronApp }) => {
+    try {
+      const host = process as unknown as { getBuiltinModule: (id: string) => unknown }
+      const builtin = (id: string): unknown => host.getBuiltinModule(id)
+      ;(builtin('node:v8') as { setFlagsFromString: (flags: string) => void }).setFlagsFromString('--expose_gc')
+      ;((builtin('node:vm') as { runInNewContext: (code: string) => () => void }).runInNewContext('gc'))()
+    } catch { /* no gc */ }
+    return { heap: process.memoryUsage().heapUsed / 1048576, metrics: electronApp.getAppMetrics().map(m => ({ key: m.type === 'Utility' ? `Utility:${m.name ?? ''}` : m.type, ws: m.memory.workingSetSize / 1024, priv: (m.memory.privateBytes ?? 0) / 1024 })) }
+  })
+  const procs: Procs = {}
+  for (const m of out.metrics) {
+    const entry = procs[m.key] ?? { ws: 0, priv: 0 }
+    entry.ws = Math.round((entry.ws + m.ws) * 10) / 10
+    entry.priv = Math.round((entry.priv + m.priv) * 10) / 10
+    procs[m.key] = entry
   }
-  return out
+  return { procs, mainHeap: Math.round(out.heap * 10) / 10 }
 }
 
 async function createWorkspace(page: Page, root: string, panes: number): Promise<string[]> {
@@ -85,187 +80,122 @@ async function createWorkspace(page: Page, root: string, panes: number): Promise
   await page.getByTestId('wizard-dir-input').fill(root)
   await page.getByTestId(`wizard-layout-card-${panes}`).click()
   await page.getByTestId('wizard-launch-btn').click()
-  const host = page.locator('.workspace-host:not(.workspace-host-hidden)')
+  const host = page.locator(HOST)
   await expect(host.getByTestId('terminal-pane')).toHaveCount(panes, { timeout: 60_000 })
   await expect(host.getByTestId('terminal-status-label').filter({ hasText: 'running' })).toHaveCount(panes, { timeout: 90_000 })
   return (await host.getByTestId('terminal-pane').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-pane-id') ?? ''))).filter(Boolean)
 }
 
-/** Self time per trace event on the renderer main thread over `ms`. */
-async function traceMainThread(page: Page, ms: number): Promise<Array<{ name: string; selfMs: number }>> {
-  const cdp = await page.context().newCDPSession(page)
-  const events: Array<{ name: string; ph: string; ts: number; dur?: number; pid: number; tid: number; args?: { name?: string } }> = []
-  cdp.on('Tracing.dataCollected', ({ value }) => { events.push(...(value as typeof events)) })
-  const done = new Promise<void>(resolve => cdp.once('Tracing.tracingComplete', () => resolve()))
-  await cdp.send('Tracing.start', { categories: 'devtools.timeline,v8,blink,disabled-by-default-devtools.timeline', transferMode: 'ReportEvents' } as never)
-  await page.waitForTimeout(ms)
-  await cdp.send('Tracing.end')
-  await done
-  await cdp.detach().catch(() => undefined)
-  const main = events.filter(e => e.ph === 'M' && e.name === 'thread_name' && e.args?.name === 'CrRendererMain')
-  const keys = new Set(main.map(e => `${e.pid}:${e.tid}`))
-  const spans = events.filter(e => e.ph === 'X' && typeof e.dur === 'number' && keys.has(`${e.pid}:${e.tid}`)).sort((a, b) => a.ts - b.ts || (b.dur ?? 0) - (a.dur ?? 0))
-  const self = new Map<string, number>()
-  const stack: Array<{ name: string; end: number; child: number; dur: number }> = []
-  const close = (until: number): void => {
-    while (stack.length && stack[stack.length - 1].end <= until) {
-      const top = stack.pop()!
-      self.set(top.name, (self.get(top.name) ?? 0) + Math.max(0, top.dur - top.child) / 1000)
-      if (stack.length) stack[stack.length - 1].child += top.dur
-    }
-  }
-  for (const span of spans) {
-    close(span.ts)
-    stack.push({ name: span.name, end: span.ts + (span.dur ?? 0), child: 0, dur: span.dur ?? 0 })
-  }
-  close(Number.POSITIVE_INFINITY)
-  return [...self.entries()].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([name, selfMs]) => ({ name, selfMs: Math.round(selfMs) }))
-}
-
-async function profileRenderer(page: Page, ms: number): Promise<Array<{ fn: string; selfMs: number }>> {
-  const cdp = await page.context().newCDPSession(page)
-  await cdp.send('Profiler.enable')
-  await cdp.send('Profiler.setSamplingInterval', { interval: 1000 })
-  await cdp.send('Profiler.start')
-  await page.waitForTimeout(ms)
-  const { profile } = await cdp.send('Profiler.stop') as { profile: { nodes: Array<{ id: number; callFrame: { functionName: string; url: string; lineNumber: number } }>; samples: number[]; timeDeltas: number[] } }
-  await cdp.detach().catch(() => undefined)
-  const byNode = new Map(profile.nodes.map(node => [node.id, node]))
-  const self = new Map<string, number>()
-  profile.samples.forEach((id, index) => {
-    const frame = byNode.get(id)?.callFrame
-    if (!frame) return
-    const key = `${frame.functionName || '(anonymous)'} ${frame.url.split('/').pop() ?? ''}:${frame.lineNumber + 1}`
-    self.set(key, (self.get(key) ?? 0) + (profile.timeDeltas[index] ?? 0) / 1000)
-  })
-  return [...self.entries()].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([fn, selfMs]) => ({ fn, selfMs: Math.round(selfMs) }))
-}
-
 async function keyEcho(page: Page, paneId: string): Promise<number> {
   await page.evaluate((id) => {
-    const scope = window as unknown as { __diagEcho?: { start: number | null; done: number | null; off: () => void } }
-    scope.__diagEcho?.off()
+    const scope = window as unknown as { __d2Echo?: { start: number | null; done: number | null; off: () => void } }
+    scope.__d2Echo?.off()
     const echo = { start: null as number | null, done: null as number | null, off: () => undefined as void }
     const onKey = (event: KeyboardEvent): void => { if (echo.start === null && event.key === 'a') echo.start = event.timeStamp }
     const offData = window.oxe.terminal.onData(id, event => { if (echo.start !== null && echo.done === null && event.data.includes('a')) echo.done = performance.now() })
     window.addEventListener('keydown', onKey, true)
     echo.off = () => { offData(); window.removeEventListener('keydown', onKey, true) }
-    scope.__diagEcho = echo
+    scope.__d2Echo = echo
   }, paneId)
   await page.keyboard.press('a')
-  await page.waitForFunction(() => (window as unknown as { __diagEcho: { done: number | null } }).__diagEcho.done !== null, undefined, { timeout: 10_000 })
-  const ms = await page.evaluate(() => { const echo = (window as unknown as { __diagEcho: { start: number; done: number; off: () => void } }).__diagEcho; echo.off(); return echo.done - echo.start })
-  await page.keyboard.press('Backspace')
-  return ms
-}
-
-async function ctrlK(page: Page): Promise<number> {
   try {
-    await armInputTimerUntil(page, [{ selector: '[cmdk-item], [role="dialog"] [role="option"]' }])
-    await page.keyboard.press('Control+K')
-    await page.locator('[role="dialog"] [role="combobox"]').waitFor({ state: 'visible', timeout: 3_000 })
-    await page.keyboard.type('a')
-    return await readInputTimer(page, 3_000)
-  } finally {
-    await page.keyboard.press('Escape')
-    await page.locator('[role="dialog"] [role="combobox"]').waitFor({ state: 'hidden', timeout: 3_000 }).catch(() => page.keyboard.press('Escape'))
-  }
+    await page.waitForFunction(() => (window as unknown as { __d2Echo: { done: number | null } }).__d2Echo.done !== null, undefined, { timeout: 10_000 })
+    return await page.evaluate(() => { const e = (window as unknown as { __d2Echo: { start: number; done: number; off: () => void } }).__d2Echo; e.off(); return e.done - e.start })
+  } finally { await page.keyboard.press('Backspace') }
 }
 
-const q = (values: number[], p: number): number => { const s = [...values].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.max(0, Math.ceil(p * s.length) - 1))] : NaN }
+/** Starts counting a pane's bytes and the window's frames; returns a reader. */
+async function watch(page: Page, paneId: string): Promise<void> {
+  await page.evaluate((id) => {
+    const w = window as unknown as { __d2?: { bytes: number; first: number; done: number; tail: string; frames: number[]; last: number; on: boolean; off: () => void } }
+    w.__d2?.off()
+    const s = { bytes: 0, first: 0, done: 0, tail: '', frames: [] as number[], last: 0, on: true, off: () => undefined as void }
+    const offData = window.oxe.terminal.onData(id, event => {
+      if (!s.first) s.first = performance.now()
+      s.bytes += event.data.length
+      if (!s.done) { const text = s.tail + event.data; if (text.includes('__FLOOD_DONE__')) s.done = performance.now(); s.tail = text.slice(-32) }
+    })
+    const tick = (t: number): void => { if (!s.on) return; if (s.last) s.frames.push(t - s.last); s.last = t; requestAnimationFrame(tick) }
+    requestAnimationFrame(tick)
+    s.off = () => { s.on = false; offData() }
+    w.__d2 = s
+  }, paneId)
+}
 
 async function runArm(arm: { name: string; levers: string }, round: number): Promise<Launch> {
   const link = join(process.cwd(), 'e2e', 'out')
   if (!existsSync(link)) { try { symlinkSync(join(process.cwd(), 'out'), link, 'junction') } catch { /* exists */ } }
-  const root = mkdtempSync(join(tmpdir(), `oxe-diag-${arm.name}-`))
-  const loaderFile = join(root, 'load.cjs')
-  writeFileSync(loaderFile, LOADER)
+  const root = mkdtempSync(join(tmpdir(), `oxe-d2-${arm.name}-`))
+  const flood = join(root, 'flood.cjs')
+  writeFileSync(flood, FLOOD)
   const env = { ...armEnv('B', root), ...(arm.levers ? { OXESPACE_TERM_LEVERS: arm.levers } : {}) }
   const app = await launchForPerf(env)
   const child = app.process()
-  const errors: string[] = []
-  const launch: Launch = {
-    arm: arm.name, round, renderers: { canvas: 0, dom: 0 }, trace: [], traceWindowMs: 4000, profile: [], frames: { n: 0, p50: NaN, p95: NaN, max: NaN },
-    longTasks: { n: 0, totalMs: 0, max: 0 }, echoMs: [], ctrlKMs: [], loadMiBps: 0, singleMiBps: null,
-    mb: { before: {}, peak: {}, after10: {}, after30: {} }, heapMb: { after10: NaN, after30gc: NaN }, errors
-  }
-  const attempt = async (label: string, run: () => Promise<void>): Promise<void> => { try { await run() } catch (error) { errors.push(`${label}: ${String(error).split('\n')[0].slice(0, 200)}`) } }
+  const launch: Launch = { arm: arm.name, round, flood: null, echoUnderFlood: [], rt: null, errors: [] }
+  const attempt = async (label: string, run: () => Promise<void>): Promise<void> => { try { await run() } catch (error) { launch.errors.push(`${label}: ${String(error).split('\n')[0].slice(0, 200)}`) } }
   try {
     const page = await app.firstWindow()
-    await createWorkspace(page, join(root, 'quiet-repo'), 1)
-    const load = await createWorkspace(page, join(root, 'load-repo'), 10)
-    const loaders = load.slice(0, LOADERS)
-    const idle = load[LOADERS]
-    await page.waitForTimeout(3_000)
-    launch.renderers = await page.evaluate(() => {
-      const panes = Array.from(document.querySelectorAll('.workspace-host:not(.workspace-host-hidden) [data-testid="terminal-pane"]'))
-      let canvas = 0, dom = 0
-      for (const pane of panes) { if (pane.querySelector('.xterm-screen canvas')) canvas++; else dom++ }
-      return { canvas, dom }
+    await createWorkspace(page, join(root, 'beta-repo'), 1)
+    const alpha = await createWorkspace(page, join(root, 'alpha-repo'), 4)
+    const [busy, idle] = alpha
+    await page.waitForTimeout(4_000)
+    await attempt('flood', async () => {
+      await watch(page, busy)
+      await page.evaluate(({ id, cmd }) => { void window.oxe.terminal.write({ paneId: id, data: cmd }) }, { id: busy, cmd: `node "${flood}" 16\r` })
+      await page.waitForFunction(() => (window as unknown as { __d2: { done: number } }).__d2.done > 0, undefined, { timeout: 120_000, polling: 200 })
+      const doneAt = await page.evaluate(() => (window as unknown as { __d2: { done: number } }).__d2.done)
+      const settled = await page.evaluate(async () => await new Promise<number>(resolve => { let quiet = 0, last = performance.now(); const tick = (t: number): void => { quiet = t - last < 25 ? quiet + 1 : 0; last = t; if (quiet >= 5) resolve(t); else requestAnimationFrame(tick) }; requestAnimationFrame(tick) }))
+      const s = await page.evaluate(() => { const d = (window as unknown as { __d2: { bytes: number; first: number; done: number; frames: number[]; off: () => void } }).__d2; d.off(); return { bytes: d.bytes, first: d.first, done: d.done, frames: d.frames.slice() } })
+      launch.flood = { mibps: Math.round(s.bytes / 1048576 / ((s.done - s.first) / 1000) * 100) / 100, frameP95: Math.round(q(s.frames, 0.95) * 10) / 10, longest: Math.round(Math.max(0, ...s.frames)), settleMs: Math.round(settled - doneAt) }
     })
-    launch.mb.before = await memory(app)
-    await page.evaluate((ids) => {
-      const scope = window as unknown as { __diag?: { bytes: number; frames: number[]; long: number[] } }
-      const diag = { bytes: 0, frames: [] as number[], long: [] as number[] }
-      scope.__diag = diag
-      for (const id of ids) window.oxe.terminal.onData(id, event => { diag.bytes += event.data.length })
-      try { new PerformanceObserver(list => { for (const e of list.getEntries()) diag.long.push(e.duration) }).observe({ type: 'longtask' }) } catch { /* unsupported */ }
-      let last = 0
-      const tick = (t: number): void => { if (last) diag.frames.push(t - last); last = t; requestAnimationFrame(tick) }
-      requestAnimationFrame(tick)
-    }, loaders)
-    for (const paneId of loaders) await page.evaluate(({ paneId, command }) => window.oxe.terminal.write({ paneId, data: command }), { paneId, command: `node "${loaderFile}"\r` })
-    const startedAt = Date.now()
-    const peak: Mb = {}
-    const sampler = setInterval(() => { void memory(app).then(now => { for (const [k, v] of Object.entries(now)) peak[k] = Math.max(peak[k] ?? 0, v) }).catch(() => undefined) }, 1000)
-    await page.waitForTimeout(2_500)
-    const bytes0 = await page.evaluate(() => (window as unknown as { __diag: { bytes: number } }).__diag.bytes)
-    const t0 = Date.now()
-    await attempt('trace', async () => { launch.trace = await traceMainThread(page, 4_000) })
-    await attempt('profile', async () => { launch.profile = await profileRenderer(page, 4_000) })
-    await page.locator(`[data-testid="terminal-pane"][data-pane-id="${idle}"]`).click({ timeout: 5_000 })
-    for (let i = 0; i < 8; i++) await attempt(`echo ${i}`, async () => { launch.echoMs.push(Math.round(await keyEcho(page, idle))) })
-    for (let i = 0; i < 4; i++) await attempt(`ctrl k ${i}`, async () => { launch.ctrlKMs.push(Math.round(await ctrlK(page))) })
-    const bytes1 = await page.evaluate(() => (window as unknown as { __diag: { bytes: number } }).__diag.bytes)
-    launch.loadMiBps = (bytes1 - bytes0) / 2 ** 20 / ((Date.now() - t0) / 1000)
-    const stats = await page.evaluate(() => { const d = (window as unknown as { __diag: { frames: number[]; long: number[] } }).__diag; return { frames: d.frames.slice(), long: d.long.slice() } })
-    launch.frames = { n: stats.frames.length, p50: Math.round(q(stats.frames, 0.5)), p95: Math.round(q(stats.frames, 0.95)), max: Math.round(Math.max(...stats.frames)) }
-    launch.longTasks = { n: stats.long.length, totalMs: Math.round(stats.long.reduce((a, b) => a + b, 0)), max: Math.round(Math.max(0, ...stats.long)) }
-    while (Date.now() - startedAt < (LOAD_SECONDS + 4) * 1000) await page.waitForTimeout(1000)
-    let last = -1, now = await page.evaluate(() => (window as unknown as { __diag: { bytes: number } }).__diag.bytes)
-    while (Date.now() - startedAt < (LOAD_SECONDS + 40) * 1000 && now !== last) { await page.waitForTimeout(1000); last = now; now = await page.evaluate(() => (window as unknown as { __diag: { bytes: number } }).__diag.bytes) }
-    clearInterval(sampler)
-    launch.mb.peak = peak
-    await page.waitForTimeout(10_000)
-    launch.mb.after10 = await memory(app)
-    await attempt('heap', async () => {
-      const cdp = await page.context().newCDPSession(page)
-      launch.heapMb.after10 = Math.round((await cdp.send('Runtime.getHeapUsage')).usedSize / 2 ** 20)
-      await page.waitForTimeout(20_000)
-      launch.mb.after30 = await memory(app)
-      await cdp.send('HeapProfiler.collectGarbage')
-      launch.heapMb.after30gc = Math.round((await cdp.send('Runtime.getHeapUsage')).usedSize / 2 ** 20)
-      await cdp.detach()
-    })
-    await attempt('single pane', async () => {
-      const total = 30 * 1024 * 1024
-      await page.evaluate((id) => {
-        const s = { bytes: 0, last: 0 }
-        window.oxe.terminal.onData(id, d => { s.bytes += d.data.length; s.last = performance.now() })
-        ;(window as unknown as { __tp: typeof s }).__tp = s
-      }, loaders[0])
-      const cmd = `node -e "const l='x'.repeat(118)+'\\r\\n';let s=0;const t=${total};const w=()=>{let ok=true;while(s<t&&ok){ok=process.stdout.write(l.repeat(512));s+=l.length*512}if(s<t)process.stdout.once('drain',w)};w()"\r`
-      const start = await page.evaluate(({ id, cmd }) => { window.oxe.terminal.write({ paneId: id, data: cmd }); return performance.now() }, { id: loaders[0], cmd })
-      const deadline = Date.now() + 90_000
-      let prev = -1
-      while (Date.now() < deadline) {
-        const b = await page.evaluate(() => (window as unknown as { __tp: { bytes: number } }).__tp.bytes)
-        if (b >= total * 0.98 || (b === prev && b > total * 0.5)) break
-        prev = b
-        await page.waitForTimeout(1000)
+    await attempt('echo under flood', async () => {
+      await page.locator(`[data-testid="terminal-pane"][data-pane-id="${idle}"]`).click()
+      await watch(page, busy)
+      await page.evaluate(({ id, cmd }) => { void window.oxe.terminal.write({ paneId: id, data: cmd }) }, { id: busy, cmd: `node "${flood}" 24\r` })
+      for (let i = 0; i < 12; i++) {
+        const done = await page.evaluate(() => (window as unknown as { __d2: { done: number } }).__d2.done > 0)
+        if (done) break
+        launch.echoUnderFlood.push(Math.round(await keyEcho(page, idle)))
+        await page.waitForTimeout(150)
       }
-      const tp = await page.evaluate(() => (window as unknown as { __tp: { bytes: number; last: number } }).__tp)
-      launch.singleMiBps = (tp.bytes / 2 ** 20) / ((tp.last - start) / 1000)
+      await page.waitForFunction(() => (window as unknown as { __d2: { done: number } }).__d2.done > 0, undefined, { timeout: 120_000, polling: 200 })
+      await page.evaluate(() => (window as unknown as { __d2: { off: () => void } }).__d2.off())
+    })
+    await attempt('round trips', async () => {
+      for (const id of alpha) await page.evaluate(({ id, cmd }) => { void window.oxe.terminal.write({ paneId: id, data: cmd }) }, { id, cmd: 'node -e "for(let i=0;i<4000;i++)console.log(\'line \'+i+\' \'+\'x\'.repeat(80))"\r' })
+      await page.waitForTimeout(4_000)
+      const select = async (label: string): Promise<void> => {
+        await page.getByTestId('sidebar-workspace-item').filter({ hasText: label }).getByTestId('sidebar-workspace-select').click({ timeout: 5_000 })
+        await page.locator('[data-testid="sidebar-workspace-item"][data-active]').filter({ hasText: label }).waitFor({ timeout: 10_000 })
+      }
+      let rt5: Awaited<ReturnType<typeof processes>> | null = null
+      let rt25: Awaited<ReturnType<typeof processes>> | null = null
+      for (let rt = 1; rt <= 25; rt++) {
+        try {
+          await modeButton(page, 'thread').click({ timeout: 5_000 })
+          await page.waitForTimeout(400)
+          await modeButton(page, 'code').click({ timeout: 5_000 })
+          await page.locator(`${HOST} .xterm-screen`).first().waitFor({ state: 'visible', timeout: 10_000 })
+          await page.waitForTimeout(300)
+          await select('beta-repo')
+          await page.waitForTimeout(200)
+          await select('alpha-repo')
+          await page.waitForTimeout(300)
+        } catch (error) { launch.errors.push(`rt${rt}: ${String(error).split('\n')[0].slice(0, 160)}`); await modeButton(page, 'code').click().catch(() => undefined) }
+        if (rt === 5) rt5 = await processes(app, page)
+        if (rt === 25) rt25 = await processes(app, page)
+      }
+      if (rt5 && rt25) {
+        const perRtWs: Record<string, number> = {}, perRtPriv: Record<string, number> = {}
+        for (const key of Object.keys(rt25.procs)) {
+          perRtWs[key] = Math.round(((rt25.procs[key].ws - (rt5.procs[key]?.ws ?? 0)) / 20) * 100) / 100
+          perRtPriv[key] = Math.round(((rt25.procs[key].priv - (rt5.procs[key]?.priv ?? 0)) / 20) * 100) / 100
+        }
+        const total = (p: Procs, k: 'ws' | 'priv'): number => Object.values(p).reduce((a, x) => a + x[k], 0)
+        perRtWs.total = Math.round(((total(rt25.procs, 'ws') - total(rt5.procs, 'ws')) / 20) * 100) / 100
+        perRtPriv.total = Math.round(((total(rt25.procs, 'priv') - total(rt5.procs, 'priv')) / 20) * 100) / 100
+        launch.rt = { rt5: rt5.procs, rt25: rt25.procs, perRtWs, perRtPriv, mainHeap5: rt5.mainHeap, mainHeap25: rt25.mainHeap }
+      }
     })
     return launch
   } finally {
@@ -274,10 +204,10 @@ async function runArm(arm: { name: string; levers: string }, round: number): Pro
   }
 }
 
-test.describe.serial('OXE-499 terminal load diagnosis', () => {
+test.describe.serial('OXE-499 terminal diagnosis, round 2', () => {
   test.skip(!ENABLED, 'diagnosis only: manual-ops.yml acceptance with spec=e2e/acceptance/PERF-terminal-load-diag.spec.ts')
 
-  test('OXE-499 renderer time and the frame budget under the perf-load scenario', async () => {
+  test('OXE-499 flood throughput and round-trip memory by lever', async () => {
     test.setTimeout(ROUNDS * ARMS.length * 6 * 60_000)
     mkdirSync(OUT, { recursive: true })
     for (let round = 1; round <= ROUNDS; round++) {
@@ -285,15 +215,10 @@ test.describe.serial('OXE-499 terminal load diagnosis', () => {
       for (const arm of order) {
         const launch = await runArm(arm, round)
         launches.push(launch)
-        console.log(`[DIAG] ${JSON.stringify(launch)}`)
+        console.log(`[DIAG2] ${JSON.stringify(launch)}`)
         writeFileSync(join(OUT, 'results.json'), JSON.stringify(launches, null, 2))
       }
     }
-    for (const arm of ARMS) {
-      const rows = launches.filter(launch => launch.arm === arm.name)
-      const echo = rows.flatMap(row => row.echoMs), ctrl = rows.flatMap(row => row.ctrlKMs)
-      console.log(`[DIAG] ${arm.name}: echo p50/p95 ${q(echo, 0.5)}/${q(echo, 0.95)} ms; Ctrl K p50/p95 ${q(ctrl, 0.5)}/${q(ctrl, 0.95)} ms; frames p50 ${rows.map(r => r.frames.p50).join('/')} ms; load ${rows.map(r => r.loadMiBps.toFixed(1)).join('/')} MiB/s; single ${rows.map(r => r.singleMiBps?.toFixed(1)).join('/')} MiB/s`)
-      expect(echo.length, `${arm.name}: key echo measured`).toBeGreaterThan(0)
-    }
+    expect(launches.some(launch => launch.flood !== null), 'a flood was measured').toBe(true)
   })
 })
