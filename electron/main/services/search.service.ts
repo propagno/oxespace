@@ -1,6 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { availableParallelism } from 'node:os'
 import { rgPath as BUNDLED_RG_PATH } from '@vscode/ripgrep'
 import type {
   SearchInput,
@@ -23,9 +22,6 @@ const SPAWN_TIMEOUT_MS = 20_000
 const RESOLVE_TIMEOUT_MS = 5_000
 const MAX_CONTEXT_LINES = 5
 const MAX_FILE_LIST = 10_000
-// OXE-502: a literal search of a large tree waits mostly on opening files (several times slower on Windows than on
-// Linux), not on the CPU, so ripgrep gets more threads than cores; it uses one per core by default.
-const RG_THREADS = Math.min(16, Math.max(4, availableParallelism() * 2))
 
 // Cache the resolved ripgrep command the same way GitService caches git: positive
 // resolutions are memoized forever (the binary doesn't move at runtime), a null
@@ -85,7 +81,7 @@ export function __resetRgCommandCacheForTests(): void {
 }
 
 function buildArgs(input: SearchInput): string[] {
-  const args = ['--json', '-j', String(RG_THREADS)]
+  const args = ['--json']
   args.push(input.caseSensitive ? '-s' : '-i') // never smart case: the Match case toggle alone decides
   if (!input.isRegex) args.push('-F') // fixed-string unless regex requested
   if (input.includeIgnored) args.push('--no-ignore', '--hidden')
