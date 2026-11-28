@@ -15,11 +15,9 @@ export const CONPTY_DATA_FLUSH_TIMEOUT_MS = 250
 export function windowsConptyForkOptions(
   platform: NodeJS.Platform
 ): Partial<IWindowsPtyForkOptions> {
-  if (platform !== 'win32') return {}
-  return {
-    useConptyDll: true,
-    conptyInheritCursor: true
-  }
+  // DIAG-496 (diagnostic branch only, never merged): system ConPTY, no inherited cursor.
+  void platform
+  return {}
 }
 
 export interface ConptyKillSpawnThrottleOptions {
