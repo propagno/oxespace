@@ -233,6 +233,32 @@ async function startProfile(page: Page): Promise<ProfileHandle> {
   }
 }
 
+/** Times every offsetWidth read in the renderer, bucketed by where the element is (hidden workspace, collapsed xterm). */
+async function installLayoutReadProbe(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as any
+    if (w.__laneFReads) return
+    const reads: Record<string, { n: number; ms: number; max: number }> = {}
+    w.__laneFReads = reads
+    const desc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')
+    if (!desc?.get) return
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+      configurable: true,
+      get(this: HTMLElement) {
+        const t = performance.now()
+        const value = desc.get!.call(this)
+        const ms = performance.now() - t
+        const hidden = Boolean(this.closest('.workspace-host-hidden'))
+        const xterm = this.closest('.xterm') as HTMLElement | null
+        const key = `${hidden ? 'hidden-ws' : 'active'}${xterm ? (xterm.style.display === 'none' ? ':xterm-collapsed' : ':xterm') : ':other'}`
+        const b = reads[key] ??= { n: 0, ms: 0, max: 0 }
+        b.n++; b.ms += ms; b.max = Math.max(b.max, ms)
+        return value
+      }
+    })
+  })
+}
+
 /* ---------------------------------------------------------------------------------------------------------------- */
 /* Scenario                                                                                                          */
 /* ---------------------------------------------------------------------------------------------------------------- */
@@ -259,7 +285,15 @@ async function createWorkspace(page: Page, root: string, panes: number): Promise
 
 test('profile: workspace open with many panes (OXE-507)', async () => {
   test.setTimeout(12 * 60_000)
-  for (const launchNo of [1, 2]) {
+  // Variants: the app as built; hidden workspaces' terminals out of layout; hidden workspace hosts out of layout.
+  const variants: Record<string, string> = {
+    base: '',
+    'hide-xterm': '.workspace-host-hidden .xterm { display: none !important; }',
+    'hide-host': '.workspace-host.workspace-host-hidden { display: none !important; }'
+  }
+  let launchNo = 0
+  for (const [variant, css] of Object.entries(variants)) {
+    launchNo++
     const root = mkdtempSync(join(tmpdir(), 'oxe-lane-f-'))
     ensureOutJunction()
     const app = await launchForPerf(cleanEnv(join(root, 'oxespace.sqlite3')))
@@ -271,8 +305,11 @@ test('profile: workspace open with many panes (OXE-507)', async () => {
       const wrapped = await instrumentMain(app).catch(error => `failed: ${String(error).slice(0, 120)}`)
       await createWorkspace(page, join(root, 'base-repo'), 1)
       await installRendererProbe(page)
+      await installLayoutReadProbe(page)
+      if (css) await page.addStyleTag({ content: css })
       for (const sample of ['first', 'second']) {
         consoleLines.length = 0
+        await page.evaluate(() => { const r = (window as any).__laneFReads; for (const k of Object.keys(r ?? {})) delete r[k] })
         await page.evaluate((n) => { (window as any).__laneFExpect = n }, PANES)
         mkdirSync(join(root, `ws-${sample}`), { recursive: true })
         await page.getByTestId('btn-new-workspace').first().click()
@@ -303,7 +340,7 @@ test('profile: workspace open with many panes (OXE-507)', async () => {
         const ipcByChannel: Record<string, { n: number; totalMs: number; maxMs: number }> = {}
         for (const x of ipc) { const c = ipcByChannel[x.ch] ??= { n: 0, totalMs: 0, maxMs: 0 }; c.n++; c.totalMs += x.ms; c.maxMs = Math.max(c.maxMs, x.ms) }
         emit({
-          launch: launchNo, sample, panesExpected: PANES, wrapped,
+          launch: launchNo, variant, sample, panesExpected: PANES, wrapped,
           longTasks: { count: tasks.length, totalMs: tasks.reduce((a: number, x: number[]) => a + x[1], 0), maxMs: tasks.reduce((a: number, x: number[]) => Math.max(a, x[1]), 0), list: tasks },
           activeCanvases: timeline?.activeCanvases, hiddenCanvases: timeline?.hiddenCanvases,
           panes, ipcByChannel, ipc: ipc.filter(x => /start|attach|detach|resize|status/.test(x.ch)),
@@ -312,6 +349,8 @@ test('profile: workspace open with many panes (OXE-507)', async () => {
         })
         emit({ launch: launchNo, sample, profile: { busyMs: prof.busyMs, segments: prof.segments } })
         emit({ launch: launchNo, sample, profileWhole: prof.whole })
+        const reads = await page.evaluate(() => (window as any).__laneFReads)
+        emit({ launch: launchNo, variant, sample, offsetWidthReads: Object.fromEntries(Object.entries(reads ?? {}).map(([k, v]: [string, any]) => [k, { n: v.n, ms: Math.round(v.ms), max: Math.round(v.max) }])) })
         await page.waitForTimeout(1_000)
       }
     } finally {
