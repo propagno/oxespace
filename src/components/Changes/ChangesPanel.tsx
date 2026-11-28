@@ -66,6 +66,20 @@ function readSavedComparison(rootPath: string): SavedComparison | null {
   } catch { return null }
 }
 
+/**
+ * OXE-501: the base the default comparison of a checkout last used. Opening the panel again asks git for that summary
+ * at once, beside the branch and worktree lists, instead of after them; the answer is used only when the base the
+ * lists resolve to is the same one (otherwise the panel asks again, as before).
+ */
+const rememberedBase = new Map<string, string>()
+
+/** The base this panel will most likely compare the work tree against, before the branch lists are read. */
+function predictedBase(rootPath: string): string | null {
+  const saved = readSavedComparison(rootPath)
+  if (saved) return saved.head == null && saved.mode === 'merge-base' ? saved.base : null
+  return rememberedBase.get(rootPath) ?? null
+}
+
 function saveComparison(rootPath: string, value: SavedComparison): void {
   try { localStorage.setItem(comparisonStorageKey(rootPath), JSON.stringify(value)) } catch { /* private mode */ }
 }
@@ -122,6 +136,8 @@ export function ChangesPanel({ workspaceId, rootPath, threadId, currentProvider,
   const [content, setContent] = useState<{ path: string; original: GitFileOriginal; modified: string } | null>(null)
   const [contentError, setContentError] = useState('')
   const request = useRef(0)
+  // The default comparison's summary asked for at mount, under the predicted base (OXE-501).
+  const early = useRef<{ key: string; summary: Promise<GitDiffSummary> } | null>(null)
   const panelRef = useRef<HTMLElement>(null)
   const visible = useElementVisibility(panelRef)
   const lastLoadRef = useRef<(() => Promise<void>) | null>(null)
@@ -176,6 +192,11 @@ export function ChangesPanel({ workspaceId, rootPath, threadId, currentProvider,
   useEffect(() => {
     let active = true
     const input = { workspaceId, rootPath }
+    const guess = predictedBase(rootPath)
+    early.current = guess && window.oxe.git.getDiffSummary
+      ? { key: `${rootPath} ${guess}`, summary: window.oxe.git.getDiffSummary({ workspaceId, rootPath, base: guess, includeUncommitted: true, mode: 'merge-base' }) }
+      : null
+    early.current?.summary.catch(() => undefined)
     void window.oxe.git.getBranch(input).then(value => { if (active) setCurrent(value.branch ?? (value.shortSha ? `detached@${value.shortSha}` : null)) }, () => undefined)
     const listed = window.oxe.github.listBranches(input).then(list => (list ?? []).flatMap(branch => {
       const name = normalizeBranchName(branch.name)
@@ -243,9 +264,15 @@ export function ChangesPanel({ workspaceId, rootPath, threadId, currentProvider,
     if (!effectiveBase) return
     const id = ++request.current
     if (!quiet) setLoading(true)
+    const defaultComparison = scope === 'branch' && !headRef && requestMode === 'merge-base' && diffRoot === rootPath
+    const asked = early.current
+    early.current = null
     try {
-      const value = await window.oxe.git.getDiffSummary({ workspaceId, rootPath: diffRoot, base: effectiveBase, includeUncommitted: requestMode !== 'staged', head: headRef, mode: requestMode })
+      const value = defaultComparison && asked?.key === `${rootPath} ${effectiveBase}`
+        ? await asked.summary
+        : await window.oxe.git.getDiffSummary({ workspaceId, rootPath: diffRoot, base: effectiveBase, includeUncommitted: requestMode !== 'staged', head: headRef, mode: requestMode })
       if (id !== request.current) return
+      if (defaultComparison && !value.error) rememberedBase.set(rootPath, effectiveBase)
       setSummary(value); setError(value.error ?? '')
     } catch (cause) {
       if (id === request.current) setError(humanizeError(cause))
