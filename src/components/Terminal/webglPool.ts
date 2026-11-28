@@ -195,6 +195,30 @@ export function scheduleReleaseOutsideCode(pool: WarmWebglPool, isCodeShown: () 
 /** Shared application-wide warm WebGL2 LRU pool used by production TerminalPane hosts. */
 export const sharedWarmWebglPool = createWarmWebglPool()
 
+/** The canvases inside a terminal's screen: the WebGL renderer's own one and its 2D layers. */
+function screenCanvases(terminal: Terminal): HTMLCanvasElement[] {
+  try { return Array.from(terminal.element?.querySelectorAll<HTMLCanvasElement>('.xterm-screen canvas') ?? []) } catch { return [] }
+}
+
+/**
+ * OXE-499 · @xterm/addon-webgl removes its canvas on dispose but leaves the WebGL context to the garbage collector, so
+ * every release (leaving OxeCode, LRU eviction) kept a context and its textures until a collection: memory that grew
+ * per Code↔Chat round trip. Releasing them here frees them at once. A canvas with a 2D context answers null to
+ * getContext('webgl2'), so only WebGL contexts are touched.
+ */
+export function loseWebglContexts(canvases: readonly HTMLCanvasElement[]): number {
+  let lost = 0
+  for (const canvas of canvases) {
+    try {
+      const gl = canvas.getContext('webgl2')
+      if (!gl || gl.isContextLost()) continue
+      gl.getExtension('WEBGL_lose_context')?.loseContext()
+      lost++
+    } catch { /* torn down */ }
+  }
+  return lost
+}
+
 export interface TerminalWebglControllerOptions {
   terminal: Terminal
   isDisposed: () => boolean
@@ -224,7 +248,9 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
   const release = (): void => {
     const addon = webglAddon
     webglAddon = null
+    const canvases = addon ? screenCanvases(options.terminal) : []
     try { addon?.dispose() } catch { /* already torn down */ }
+    loseWebglContexts(canvases)
     if (webglContextCounted) {
       activeWebglContexts--
       webglContextCounted = false
