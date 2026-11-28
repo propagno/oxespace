@@ -200,13 +200,15 @@ export function createPtyHostRuntime(
       }
     }
     const session = sessions.get(request.id)
+    const diag = (text: string): void => { try { send({ t: 'diag', text } as unknown as Parameters<typeof send>[0]) } catch { /* diagnostic only */ } }
+    if (request.t === 'resize') diag(`host resize id=${request.id} ${request.cols}x${request.rows} found=${Boolean(session)} pending=${pendingSpawns.has(request.id)} sessions=${[...sessions.keys()].join(',')}`)
     if (!session) return
     try {
       if (request.t === 'write') session.pty.write(request.data)
       else if (request.t === 'resize') {
         session.batcher.flush()
         const before = `${session.pty.cols}x${session.pty.rows}`
-        try { session.pty.resize(request.cols, request.rows); console.warn(`[DIAG-RESIZE] host pty.resize ${request.id} ${request.cols}x${request.rows} before=${before} after=${session.pty.cols}x${session.pty.rows}`) } catch (error) { console.warn(`[DIAG-RESIZE] host pty.resize ${request.id} threw ${String(error)}`); throw error }
+        try { session.pty.resize(request.cols, request.rows); diag(`host pty.resize id=${request.id} ${request.cols}x${request.rows} before=${before} after=${session.pty.cols}x${session.pty.rows}`) } catch (error) { diag(`host pty.resize id=${request.id} threw ${String(error)}`); throw error }
       }
       else if (request.t === 'kill') {
         killSpawnThrottle.recordKill()
@@ -261,5 +263,6 @@ if (process.parentPort) {
     try { port.postMessage(event) } catch { /* the main process is gone; this process ends with it */ }
   })
   port.on('message', ({ data, ports }) => runtime.handle(data as PtyHostRequest, ports as unknown as DirectPortLike[]))
+  console.warn(`[DIAG-RESIZE] host up pid=${process.pid}`)
   runtime.ready()
 }

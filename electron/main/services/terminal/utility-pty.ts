@@ -168,7 +168,9 @@ export function utilityPtyModule(forkHost: () => PtyHostProcess, onHostExit?: (c
     const current = forkHost()
     host = current
     current.onMessage(event => {
-      if (event.t === 'ready') { pid = event.pid; return }
+      const diag = event as unknown as { t: string; text?: string }
+      if (diag.t === 'diag') { console.warn(`[DIAG-RESIZE] ${diag.text}`); return }
+      if (event.t === 'ready') { pid = event.pid; console.warn(`[DIAG-RESIZE] host ready pid=${event.pid}`); return }
       const term = terms.get(event.id)
       if (!term) return
       if (event.t === 'exit' || event.t === 'spawn-failed') terms.delete(event.id)
