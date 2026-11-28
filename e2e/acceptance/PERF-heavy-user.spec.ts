@@ -541,6 +541,39 @@ test.describe.serial('PERF heavy user (probe)', () => {
           mark = await sliceObservers(page, 'palette and modes', mark)
           if (hasLoop) await readLoop(app, 'whole interactive session')
 
+          // v3: first-key control. In hotel-repo (two shells nothing has typed into yet): pane 1 runs a raw-stdin node
+          // echo (no shell line editor in the path), pane 2 is the shell itself (pwsh/bash). First sample split from warm.
+          await attempt('first-key control', 'raw echo vs shell', async () => {
+            await switchWorkspace(page, WORKSPACES[WORKSPACES.length - 1].name).catch(() => 0)
+            const host = page.locator('.workspace-host:not(.workspace-host-hidden)')
+            const [rawPane, shellPane] = await host.getByTestId('terminal-pane').evaluateAll(nodes => nodes.map(n => n.getAttribute('data-pane-id') ?? '').filter(Boolean))
+            const running = async (id: string): Promise<boolean> => page.evaluate(async (id) => { try { return (await window.oxe.terminal.status(id)).running } catch { return false } }, id)
+            const deadline = Date.now() + 60_000
+            while (Date.now() < deadline && !((await running(rawPane)) && (await running(shellPane)))) await page.waitForTimeout(200)
+            await page.waitForTimeout(3_000) // both prompts drawn
+            const rawCmd = `node -e "process.stdin.setRawMode(true);process.stdin.on('data',d=>{if(d[0]===3)process.exit(0);process.stdout.write(d)})"\r`
+            await page.evaluate(({ id, cmd }) => window.oxe.terminal.write({ paneId: id, data: cmd }), { id: rawPane, cmd: rawCmd })
+            await page.waitForTimeout(2_500) // node started, stdin in raw mode
+            const rawSamples: number[] = []
+            for (let i = 0; i < 8; i++) {
+              const v = await keyEcho(page, rawPane)
+              rawSamples.push(v)
+              add('first-key control', i === 0 ? 'raw echo, node in the pane, no shell (first sample)' : 'raw echo, node in the pane, no shell (warm)', 'ms', v)
+            }
+            await page.evaluate((id) => window.oxe.terminal.write({ paneId: id, data: '\x03' }), rawPane)
+            const shellSamples: number[] = []
+            for (let i = 0; i < 8; i++) {
+              const v = await keyEcho(page, shellPane)
+              shellSamples.push(v)
+              add('first-key control', i === 0 ? 'fresh shell, nothing typed before (first sample)' : 'fresh shell, nothing typed before (warm)', 'ms', v)
+            }
+            note(`first-key control: raw echo ${JSON.stringify(rawSamples.map(v => Math.round(v)))} · fresh shell ${JSON.stringify(shellSamples.map(v => Math.round(v)))}`)
+            await switchWorkspace(page, WORKSPACES[0].name).catch(() => 0)
+            await page.waitForTimeout(1_000)
+          })
+          // Its own long-task slice, so the v2 "IPC under load" slice keeps measuring only the load.
+          mark = await sliceObservers(page, 'first-key control', mark)
+
           // IPC under load: 6 panes printing while the same calls are repeated.
           await attempt('IPC under load', 'load', async () => {
             const host = page.locator('.workspace-host:not(.workspace-host-hidden)')
