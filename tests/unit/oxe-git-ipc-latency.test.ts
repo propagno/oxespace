@@ -132,11 +132,7 @@ describe('OXE-501 git reads start fewer processes', () => {
     expect(calls.map(args => args.find(arg => ['merge-base', 'ls-files', 'diff'].includes(arg)))).toEqual(['merge-base', 'ls-files', 'diff'])
     // A new file that grows is counted again; one that did not move keeps its count.
     expect((await service.getDiffSummary(root, 'main', true)).files.find(file => file.path === 'fresh.ts')).toMatchObject({ additions: 2 })
-    writeFileSync(join(root, 'fresh.ts'), 'a
-b
-c
-d
-')
+    writeFileSync(join(root, 'fresh.ts'), ['a', 'b', 'c', 'd', ''].join('\n'))
     expect((await service.getDiffSummary(root, 'main', true)).files.find(file => file.path === 'fresh.ts')).toMatchObject({ additions: 4 })
     // An unknown base still falls back to the work tree against HEAD.
     expect((await service.getDiffSummary(root, 'no-such-base', true)).files.map(file => file.path)).toContain('fresh.ts')
