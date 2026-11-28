@@ -222,17 +222,55 @@ export function requestThreadTree(text: string, onResult: Listener): () => void 
 }
 
 /**
- * Starts the render worker before any answer asks for it: on the first switch to OxeChat (src/store/thread.store.ts
- * warmThreadView), so its boot overlaps the view's own loading and the first conversation's answers find it ready.
+ * The first switch to OxeChat (src/store/thread.store.ts warmThreadView) warms the worker, OXE-510: until it has
+ * answered once, the answers the opening conversation asks for are parsed at their first render, within
+ * BOOT_SYNC_BUDGET (v1.6.2 drew that conversation the same way: no plain frame, no reformat one reply at a time), and
+ * the worker itself starts when the window is next idle, with a ping, so its boot (110–125 ms of a 430 kB module on
+ * CI) stays out of the opening. From its first reply on, every answer goes to it.
  */
+let warming = false
+let cancelWarm: (() => void) | null = null
+const WARM_IDLE_TIMEOUT_MS = 1_500
+
+function startWarmedWorker(): void {
+  cancelWarm = null
+  const instance = ensureWorker()
+  if (!instance || workerHasReplied) return
+  instance.postMessage({ id: 0, text: '' })
+}
+
 export function warmThreadRenderWorker(): void {
-  ensureWorker()
+  if (warming || workerHasReplied || !hasRenderWorker()) return
+  warming = true
+  const idle = globalThis as { requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number; cancelIdleCallback?: (handle: number) => void }
+  if (typeof idle.requestIdleCallback === 'function') {
+    const handle = idle.requestIdleCallback(startWarmedWorker, { timeout: WARM_IDLE_TIMEOUT_MS })
+    cancelWarm = () => idle.cancelIdleCallback?.(handle)
+  } else {
+    const timer = setTimeout(startWarmedWorker, 300)
+    cancelWarm = () => clearTimeout(timer)
+  }
+}
+
+/**
+ * While the worker warms (see warmThreadRenderWorker), the tree of `text` parsed here and cached, so its first render
+ * draws it; undefined otherwise (the worker parses it). Called while rendering: a second call hits the cache.
+ */
+export function parseWhileWarming(text: string): ThreadHastRoot | undefined {
+  if (!warming || workerHasReplied || !hasRenderWorker() || text.length > bootBudget) return undefined
+  bootBudget -= text.length
+  const tree = parseThreadMarkdownSync(text)
+  cacheSet(text, tree)
+  return tree
 }
 
 /** Resets worker handle, pending requests and LRU cache (for unit tests). */
 export function resetThreadRenderClientForTest(): void {
   cancelBootFlush?.()
   cancelBootFlush = null
+  cancelWarm?.()
+  cancelWarm = null
+  warming = false
   bootBudget = BOOT_SYNC_BUDGET
   if (worker) {
     try { worker.terminate() } catch { /* ignore */ }
