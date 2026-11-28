@@ -236,8 +236,7 @@ test('TUI pane shows its whole frame again on reveal', async () => {
     let pending = ''
     stream?.on('data', (chunk: Buffer) => {
       pending += chunk.toString('utf8')
-      const parts = pending.split(/?
-/)
+      const parts = pending.split(/\r?\n/)
       pending = parts.pop() ?? ''
       for (const part of parts) if (part.includes('[DIAG-RESIZE]') && diagCount++ < 3000) log(`[TUI-DIAG] ${part.trim().slice(0, 220)}`)
     })
