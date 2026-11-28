@@ -1,0 +1,155 @@
+// OXE-510: the first conversation opened in a session must not wait for the render worker to boot. Before the fix its
+// answers stayed plain until the worker's module had loaded (110–125 ms on CI) and then reformatted one reply at a
+// time, while the person was already reading and clicking (/resume, open the resumed conversation: 74 → 140 ms on
+// Windows against v1.6.2). The worker is a stub here (tests/oxe160/oxe125/render-worker-stub.ts) and the frames are
+// run by hand, so "one frame later" is exact.
+import { act, cleanup, render } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import '../../src/i18n'
+import { ThreadMarkdown } from '../../src/components/Threads/ThreadMarkdown'
+import {
+  BOOT_SYNC_BUDGET,
+  getCachedThreadTree,
+  requestThreadTree,
+  resetThreadRenderClientForTest,
+  warmThreadRenderWorker
+} from '../../src/components/Threads/threadRenderClient'
+import { parseThreadMarkdown } from '../../src/components/Threads/threadRenderCore'
+import { installStubWorker, renderWorker, StubWorker } from '../oxe160/oxe125/render-worker-stub'
+
+/** A settled answer with a table, highlighted code and a diff (no formula: KaTeX loads lazily on the sync path). */
+const answer = (index: number): string => [
+  '| Area | Status |',
+  '| --- | --- |',
+  `| Parser ${index} | **done** |`,
+  '',
+  '```ts',
+  `const total: number = ${index}`,
+  '```',
+  '',
+  '```diff',
+  '- old line',
+  '+ new line',
+  '```'
+].join('\n')
+
+let frames: FrameRequestCallback[] = []
+/** Runs the frames requested so far, as the browser does at the next paint. */
+function nextFrame(): void {
+  act(() => {
+    const due = frames
+    frames = []
+    for (const callback of due) callback(performance.now())
+  })
+}
+
+function Conversation({ count }: { count: number }) {
+  return <>{Array.from({ length: count }, (_, index) => <section key={index} data-answer={index}><ThreadMarkdown text={answer(index)} /></section>)}</>
+}
+
+beforeEach(() => {
+  frames = []
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback))
+  vi.stubGlobal('cancelAnimationFrame', (handle: number) => { frames[handle - 1] = () => undefined })
+})
+
+afterEach(() => {
+  cleanup()
+  resetThreadRenderClientForTest()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe('OXE-510 · the first conversation does not wait for the render worker to boot', () => {
+  it('while the worker boots, the answers still waiting one frame later are drawn from the main thread, all in that frame', () => {
+    // The reference: the synchronous path, the DOM a reader sees when there is no Worker at all.
+    const reference = render(<Conversation count={3} />).container.innerHTML
+    cleanup()
+    resetThreadRenderClientForTest()
+
+    installStubWorker()
+    const { container } = render(<Conversation count={3} />)
+    const worker = renderWorker()!
+    expect(worker.posted.map(request => request.text)).toEqual([answer(0), answer(1), answer(2)])
+    // At first paint the answers are plain text, as the OXE-125 contract asks (no half-parsed answer).
+    expect(container.querySelector('table')).toBeNull()
+    expect(container.textContent).toContain('const total: number = 2')
+
+    nextFrame()
+    expect(container.querySelectorAll('table')).toHaveLength(3)
+    expect(container.querySelectorAll('code .tk-added')).toHaveLength(3)
+    expect(container.innerHTML).toBe(reference)
+
+    // The worker's late replies change nothing: those answers are drawn already.
+    for (const request of worker.posted) worker.reply({ id: request.id, tree: { type: 'root', children: [{ type: 'text', value: 'late reply' }] } })
+    expect(container.innerHTML).toBe(reference)
+    expect(container.textContent).not.toContain('late reply')
+  })
+
+  it('once the worker has answered, an answer waits for the worker and the main thread does not parse it', () => {
+    installStubWorker()
+    const first = render(<ThreadMarkdown text={answer(0)} />)
+    const worker = renderWorker()!
+    worker.reply({ id: worker.posted[0].id, tree: parseThreadMarkdown(answer(0)) })
+    expect(first.container.querySelector('table')).not.toBeNull()
+    cleanup()
+
+    const { container } = render(<ThreadMarkdown text={answer(1)} />)
+    expect(worker.posted.at(-1)?.text).toBe(answer(1))
+    nextFrame()
+    nextFrame()
+    expect(container.querySelector('table'), 'still plain: the booted worker parses it').toBeNull()
+    expect(getCachedThreadTree(answer(1))).toBeUndefined()
+
+    worker.reply({ id: worker.posted.at(-1)!.id, tree: parseThreadMarkdown(answer(1)) })
+    expect(container.querySelector('table')).not.toBeNull()
+  })
+
+  it('the main thread parses at most BOOT_SYNC_BUDGET characters per boot; the rest waits for the worker', () => {
+    installStubWorker()
+    const big = `${'word '.repeat(Math.floor((BOOT_SYNC_BUDGET - 10) / 5))}`.trimEnd()
+    const small = `**over the budget** ${'x'.repeat(40)}`
+    const gotBig = vi.fn()
+    const gotSmall = vi.fn()
+    requestThreadTree(big, gotBig)
+    requestThreadTree(small, gotSmall)
+    nextFrame()
+    expect(gotBig).toHaveBeenCalledTimes(1)
+    expect(gotSmall, 'past the budget: left to the worker').not.toHaveBeenCalled()
+
+    const worker = renderWorker()!
+    const request = worker.posted.find(posted => posted.text === small)!
+    const tree = parseThreadMarkdown(small)
+    worker.reply({ id: request.id, tree })
+    expect(gotSmall).toHaveBeenCalledWith(tree)
+  })
+
+  it('an answer whose row unmounted before the frame is not parsed on the main thread', () => {
+    installStubWorker()
+    const view = render(<ThreadMarkdown text={answer(7)} />)
+    view.unmount()
+    nextFrame()
+    expect(getCachedThreadTree(answer(7))).toBeUndefined()
+  })
+
+  it('warmThreadRenderWorker starts the one render worker before any answer asks for it', () => {
+    installStubWorker()
+    warmThreadRenderWorker()
+    warmThreadRenderWorker()
+    expect(StubWorker.all).toHaveLength(1)
+    const worker = renderWorker()!
+    expect(worker.posted).toHaveLength(0)
+
+    requestThreadTree('**hello**', () => undefined)
+    expect(StubWorker.all).toHaveLength(1)
+    expect(worker.posted).toHaveLength(1)
+  })
+
+  it('the first switch to OxeChat (warmThreadView) starts the render worker', async () => {
+    installStubWorker()
+    const { warmThreadView } = await import('../../src/store/thread.store')
+    warmThreadView()
+    await vi.waitFor(() => expect(renderWorker(), 'the render worker is booting').toBeDefined())
+    expect(renderWorker()!.posted).toHaveLength(0)
+  })
+})

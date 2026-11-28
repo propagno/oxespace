@@ -29,6 +29,45 @@ let nextRequestId = 1
 const pendingById = new Map<number, PendingEntry>()
 const inflightIdByText = new Map<string, number>()
 
+/**
+ * OXE-510: the worker's first answer waits for it to boot (its module is about 430 kB; 110–125 ms on CI). The first
+ * conversation opened in a session asked for its answers inside that window, showed them plain and reformatted them
+ * one reply at a time while the person read and clicked (`/resume`, open the resumed conversation: 74 → 140 ms on
+ * Windows, 57 → 120 ms on Linux against v1.6.2, whose worker never started). So, only while the worker has not
+ * answered yet: the answers still waiting one frame after they were asked for are parsed here, together (one React
+ * commit), up to BOOT_SYNC_BUDGET characters per boot; the worker keeps booting and serves the rest and every answer
+ * after its first reply. Its late replies for answers already drawn are dropped (same tree: the same parser).
+ */
+export const BOOT_SYNC_BUDGET = 32_000
+let bootBudget = BOOT_SYNC_BUDGET
+let cancelBootFlush: (() => void) | null = null
+
+function flushBooting(): void {
+  cancelBootFlush = null
+  if (workerHasReplied) return
+  for (const [id, entry] of Array.from(pendingById)) {
+    // An answer no row waits for any more (it unmounted) is left to the worker.
+    if (!entry.listeners.size || entry.text.length > bootBudget) continue
+    bootBudget -= entry.text.length
+    pendingById.delete(id)
+    if (inflightIdByText.get(entry.text) === id) inflightIdByText.delete(entry.text)
+    const tree = parseThreadMarkdownSync(entry.text)
+    cacheSet(entry.text, tree)
+    for (const listener of entry.listeners) listener(tree)
+  }
+}
+
+function scheduleBootFlush(): void {
+  if (cancelBootFlush || workerHasReplied || bootBudget <= 0) return
+  if (typeof requestAnimationFrame === 'function') {
+    const frame = requestAnimationFrame(flushBooting)
+    cancelBootFlush = () => cancelAnimationFrame(frame)
+  } else {
+    const timer = setTimeout(flushBooting, 16)
+    cancelBootFlush = () => clearTimeout(timer)
+  }
+}
+
 function cacheSet(text: string, tree: ThreadHastRoot): void {
   if (cache.has(text)) cache.delete(text)
   cache.set(text, tree)
@@ -116,6 +155,7 @@ function ensureWorker(): Worker | null {
     // worker bundling transform (calling through a local variable inlines raw `.ts` as `data:video/mp2t`).
     const instance = new Worker(new URL('../../workers/threadRender.worker.ts', import.meta.url), { type: 'module' })
     workerHasReplied = false
+    bootBudget = BOOT_SYNC_BUDGET
     instance.onmessage = handleMessage
     instance.addEventListener?.('error', () => {
       if (worker !== instance) return
@@ -173,14 +213,27 @@ export function requestThreadTree(text: string, onResult: Listener): () => void 
   pendingById.set(id, entry)
   inflightIdByText.set(text, id)
   activeWorker.postMessage({ id, text })
+  // A worker that failed on this post already answered from the main thread (clearPendingWithSyncFallback).
+  if (worker === activeWorker && !workerHasReplied) scheduleBootFlush()
 
   return () => {
     entry.listeners.delete(onResult)
   }
 }
 
+/**
+ * Starts the render worker before any answer asks for it: on the first switch to OxeChat (src/store/thread.store.ts
+ * warmThreadView), so its boot overlaps the view's own loading and the first conversation's answers find it ready.
+ */
+export function warmThreadRenderWorker(): void {
+  ensureWorker()
+}
+
 /** Resets worker handle, pending requests and LRU cache (for unit tests). */
 export function resetThreadRenderClientForTest(): void {
+  cancelBootFlush?.()
+  cancelBootFlush = null
+  bootBudget = BOOT_SYNC_BUDGET
   if (worker) {
     try { worker.terminate() } catch { /* ignore */ }
   }
