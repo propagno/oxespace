@@ -547,8 +547,9 @@ describe('OXE-484 · 4. ConPTY Protections & Adaptive smoothScrollDuration / cle
     vi.restoreAllMocks()
   })
 
-  test('windowsConptyForkOptions enables useConptyDll + conptyInheritCursor on win32 only, and TerminalManager passes them', async () => {
-    expect(windowsConptyForkOptions('win32')).toEqual({ useConptyDll: true, conptyInheritCursor: true })
+  // OXE-496 amends OXE-484: conptyInheritCursor made the bundled ConPTY ignore every resize after the first one.
+  test('windowsConptyForkOptions enables useConptyDll on win32 only, without conptyInheritCursor, and TerminalManager passes it', async () => {
+    expect(windowsConptyForkOptions('win32')).toEqual({ useConptyDll: true })
     expect(windowsConptyForkOptions('linux')).toEqual({})
     expect(windowsConptyForkOptions('darwin')).toEqual({})
 
@@ -559,7 +560,8 @@ describe('OXE-484 · 4. ConPTY Protections & Adaptive smoothScrollDuration / cle
     const manager = new TerminalManager(db, { pty: { spawn }, platform: 'win32' })
     try {
       await manager.start({ workspaceId: workspace.id, paneId: workspace.panes[0].id, agentCommand: 'codex' })
-      expect(spawn.mock.calls[0][2]).toMatchObject({ useConptyDll: true, conptyInheritCursor: true })
+      expect(spawn.mock.calls[0][2]).toMatchObject({ useConptyDll: true })
+      expect(spawn.mock.calls[0][2]).not.toHaveProperty('conptyInheritCursor')
     } finally {
       manager.stopAll()
       db.close()
