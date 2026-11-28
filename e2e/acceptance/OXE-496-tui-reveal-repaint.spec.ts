@@ -10,9 +10,9 @@
  * Cases, each timed from the input event of the reveal to the first frame whose VISIBLE xterm rows hold both the
  * header and the footer (read from the xterm buffer, found through the React fiber of the pane's TerminalView).
  * Every round gets a fresh workspace, pane and TUI, so one broken pane never carries into the next round:
- *  1. warm: switch workspace A → B, wait 5 s, back to A (3 rounds);
- *  2. evicted: away for 65 s (past the 60 s warm TTL), back to A;
- *  3. mode: OxeCode → OxeChat, wait 5 s, back to OxeCode (3 rounds).
+ *  1. warm: switch workspace A → B, wait 5 s, back to A (2 fresh panes × 3 hides);
+ *  2. evicted: a fresh pane hidden 5 s, then 65 s (past the 60 s warm TTL);
+ *  3. mode: OxeCode → OxeChat, wait 5 s, back to OxeCode (2 fresh panes × 3 cycles).
  * A case fails when the full frame does not come back within REVEAL_LIMIT_MS. On failure the probe records what the
  * visible rows held and whether a real window resize brings the frame back.
  * Output: `[TUI] <case> round=<k> pass|FAIL reveal→full-frame=<ms>` and a summary; results in test-results/perf-tui/.
@@ -230,37 +230,40 @@ test('TUI pane shows its whole frame again on reveal', async () => {
       return paneId
     }
 
-    // Case 1: warm workspace switch.
-    for (let round = 1; round <= 3; round++) {
-      const name = `tui-c1-r${round}`
-      const paneId = await freshTui(name)
+    // The first run (46157729931…) passed every FIRST hide of a pane and failed from the second on, so each round is a
+    // fresh pane hidden and revealed several times in a row; the summary is kept per cycle (cycle1 = first hide).
+    const switchCycle = async (name: string, paneId: string, kase: string, round: number, cycle: number, awayMs: number): Promise<void> => {
       await selectWorkspace(page, 'bravo-tui')
-      await page.waitForTimeout(WARM_WAIT_MS)
+      await page.waitForTimeout(awayMs)
       await armReveal(page, paneId, REVEAL_LIMIT_MS)
       await selectWorkspace(page, name)
-      await record(app, page, paneId, 'case1-warm-switch-5s', round, await readReveal(page, REVEAL_LIMIT_MS))
+      await record(app, page, paneId, `${kase}-cycle${cycle}`, round, await readReveal(page, REVEAL_LIMIT_MS))
       await page.waitForTimeout(1_000)
     }
-    // Case 2: away past the warm TTL.
+    // Case 1: warm workspace switch, 2 fresh panes × 3 hides of 5 s.
+    for (let round = 1; round <= 2; round++) {
+      const name = `tui-c1-r${round}`
+      const paneId = await freshTui(name)
+      for (let cycle = 1; cycle <= 3; cycle++) await switchCycle(name, paneId, 'case1-warm-5s', round, cycle, WARM_WAIT_MS)
+    }
+    // Case 2: a fresh pane hidden 5 s (cycle1), then 65 s, past the warm TTL (cycle2).
     {
       const name = 'tui-c2-r1'
       const paneId = await freshTui(name)
-      await selectWorkspace(page, 'bravo-tui')
-      await page.waitForTimeout(EVICT_WAIT_MS)
-      await armReveal(page, paneId, REVEAL_LIMIT_MS)
-      await selectWorkspace(page, name)
-      await record(app, page, paneId, 'case2-evicted-switch-65s', 1, await readReveal(page, REVEAL_LIMIT_MS))
-      await page.waitForTimeout(1_000)
+      await switchCycle(name, paneId, 'case2-evicted', 1, 1, WARM_WAIT_MS)
+      await switchCycle(name, paneId, 'case2-evicted', 1, 2, EVICT_WAIT_MS)
     }
-    // Case 3: OxeCode → OxeChat → OxeCode.
-    for (let round = 1; round <= 3; round++) {
+    // Case 3: OxeCode → OxeChat → OxeCode, 2 fresh panes × 3 cycles of 5 s.
+    for (let round = 1; round <= 2; round++) {
       const paneId = await freshTui(`tui-c3-r${round}`)
-      await modeButton(page, 'thread').click()
-      await page.waitForTimeout(WARM_WAIT_MS)
-      await armReveal(page, paneId, REVEAL_LIMIT_MS)
-      await modeButton(page, 'code').click()
-      await record(app, page, paneId, 'case3-code-chat-code-5s', round, await readReveal(page, REVEAL_LIMIT_MS))
-      await page.waitForTimeout(1_000)
+      for (let cycle = 1; cycle <= 3; cycle++) {
+        await modeButton(page, 'thread').click()
+        await page.waitForTimeout(WARM_WAIT_MS)
+        await armReveal(page, paneId, REVEAL_LIMIT_MS)
+        await modeButton(page, 'code').click()
+        await record(app, page, paneId, `case3-code-chat-code-cycle${cycle}`, round, await readReveal(page, REVEAL_LIMIT_MS))
+        await page.waitForTimeout(1_000)
+      }
     }
   } finally {
     for (const [kase, s] of Object.entries(summary)) {
