@@ -1,0 +1,85 @@
+// OXE-504 · Panes that ask for a WebGL context in the same task get them one task apart: the first at once, each other
+// in a task of its own, so the boot, a workspace's mount and OxeCode's return never build every context in one long
+// task. Behavioural: the real controller over a fake addon and terminal.
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+
+vi.mock('../src/components/Terminal/webglAddonLoader', () => {
+  class FakeWebglAddon {
+    onContextLoss(): void { /* never lost here */ }
+    dispose(): void { /* nothing to free */ }
+  }
+  return { loadedWebglAddon: () => FakeWebglAddon, loadWebglAddon: () => Promise.resolve(), supportsWebgl2: () => true }
+})
+
+const { createTerminalWebglController, getActiveWebglContextCount } = await import('../src/components/Terminal/webglPool')
+
+interface Pane { name: string; hidden: boolean; disposed: boolean; controller: ReturnType<typeof createTerminalWebglController> }
+const panes: Pane[] = []
+
+function pane(name: string): Pane {
+  const state = { name, hidden: false, disposed: false } as Pane
+  const terminal = { rows: 24, options: {}, refresh: () => undefined, loadAddon: () => undefined }
+  state.controller = createTerminalWebglController({
+    terminal: terminal as never,
+    isDisposed: () => state.disposed,
+    isHidden: () => state.hidden
+  })
+  panes.push(state)
+  return state
+}
+
+const load = (p: Pane): void => p.controller.load()
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+})
+
+afterEach(() => {
+  vi.runAllTimers()
+  for (const p of panes.splice(0)) p.controller.release()
+  vi.useRealTimers()
+})
+
+describe('OXE-504 · one WebGL context per task', () => {
+  test('os contextos pedidos na mesma tarefa são criados um por tarefa', () => {
+    const [a, b, c] = [pane('a'), pane('b'), pane('c')]
+    vi.runAllTimers()
+    // Three panes shown together ask in the same task.
+    load(a); load(b); load(c)
+    expect(a.controller.hasAddon()).toBe(true)
+    expect(b.controller.hasAddon()).toBe(false)
+    expect(c.controller.hasAddon()).toBe(false)
+    vi.advanceTimersToNextTimer()
+    expect(b.controller.hasAddon()).toBe(true)
+    expect(c.controller.hasAddon()).toBe(false)
+    vi.advanceTimersToNextTimer()
+    expect(c.controller.hasAddon()).toBe(true)
+    expect(getActiveWebglContextCount()).toBeGreaterThanOrEqual(3)
+    // Asking again while waiting or once created never makes a second addon.
+    load(a)
+    expect(a.controller.hasAddon()).toBe(true)
+  })
+
+  test('um pane escondido ou fechado antes da vez não cria contexto', () => {
+    const [a, b, c] = [pane('a'), pane('b'), pane('c')]
+    vi.runAllTimers()
+    load(a); load(b); load(c)
+    b.hidden = true
+    c.disposed = true
+    vi.runAllTimers()
+    expect(a.controller.hasAddon()).toBe(true)
+    expect(b.controller.hasAddon()).toBe(false)
+    expect(c.controller.hasAddon()).toBe(false)
+    // Shown again, the hidden pane gets its context.
+    b.hidden = false
+    load(b)
+    expect(b.controller.hasAddon()).toBe(true)
+  })
+
+  test('um pedido sozinho cria o contexto na hora', () => {
+    const a = pane('a')
+    vi.runAllTimers()
+    load(a)
+    expect(a.controller.hasAddon()).toBe(true)
+  })
+})

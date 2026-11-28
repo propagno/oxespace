@@ -158,6 +158,33 @@ export function createWarmWebglPool(options: WarmWebglPoolOptions = {}): WarmWeb
   }
 }
 
+/**
+ * OXE-504 · One WebGL context is created per task. A context costs getContext, the shaders and the glyph atlas: tens of
+ * ms each on a software GL (CI). The panes that ask together (a workspace's panes when the addon's chunk arrives at
+ * boot, when they mount, or when OxeCode shows them again) used to create every context in one task: 136–197 ms long
+ * tasks. The first request of a task runs at once; each other one runs in a task of its own after it, so input and
+ * frames go between them. A slot left taken by a timer that never ran (a test's fake clock) frees itself after 1 s.
+ */
+const creationQueue: Array<() => void> = []
+let slotTakenAt: number | null = null
+const SLOT_STALE_MS = 1_000
+
+function releaseCreationSlot(): void {
+  slotTakenAt = null
+  const next = creationQueue.shift()
+  if (next) runWebglCreation(next)
+}
+
+export function runWebglCreation(create: () => void): void {
+  if (slotTakenAt !== null && performance.now() - slotTakenAt < SLOT_STALE_MS) {
+    creationQueue.push(create)
+    return
+  }
+  slotTakenAt = performance.now()
+  setTimeout(releaseCreationSlot, 0)
+  create()
+}
+
 /** Shared application-wide warm WebGL2 LRU pool used by production TerminalPane hosts. */
 export const sharedWarmWebglPool = createWarmWebglPool()
 
@@ -186,6 +213,8 @@ export interface TerminalWebglController {
 export function createTerminalWebglController(options: TerminalWebglControllerOptions): TerminalWebglController {
   let webglAddon: WebglAddon | null = null
   let webglContextCounted = false
+  /** A creation is waiting for its task (runWebglCreation). */
+  let queued = false
 
   const release = (): void => {
     const addon = webglAddon
@@ -198,31 +227,15 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
     if (addon) options.onWebglStateChange?.(false)
   }
 
-  const load = (): void => {
-    if (webglAddon) return
+  /** Creates the addon now; its context counts against MAX_WEBGL_CONTEXTS from here. */
+  const create = (): void => {
+    queued = false
+    if (webglAddon || options.isDisposed() || options.isHidden()) return
     while (activeWebglContexts >= MAX_WEBGL_CONTEXTS && options.warmPool?.evictOldestHidden()) {
       // Reclaim a GPU context slot from the oldest hidden warm pane before degrading to DOM.
     }
     if (activeWebglContexts >= MAX_WEBGL_CONTEXTS) {
       console.warn(`[OXESpace] WebGL context limit reached (${MAX_WEBGL_CONTEXTS}), using DOM renderer`)
-      options.onWebglStateChange?.(false)
-      return
-    }
-    if (supportsWebgl2() && !loadedWebglAddon()) {
-      loadWebglAddon()
-        .then(() => {
-          if (options.isDisposed() || options.isHidden() || webglAddon) return
-          load()
-          try { options.terminal.refresh(0, options.terminal.rows - 1) } catch { /* disposed */ }
-        })
-        .catch((err: unknown) => {
-          console.warn('[OXESpace] WebGL renderer did not load, using DOM renderer', err)
-          options.onWebglStateChange?.(false)
-        })
-      return
-    }
-    if (!supportsWebgl2()) {
-      console.warn('[OXESpace] WebGL2 not available, using DOM renderer')
       options.onWebglStateChange?.(false)
       return
     }
@@ -261,6 +274,38 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
       webglAddon = null
       options.onWebglStateChange?.(false)
     }
+  }
+
+  const load = (): void => {
+    if (webglAddon || queued) return
+    while (activeWebglContexts >= MAX_WEBGL_CONTEXTS && options.warmPool?.evictOldestHidden()) {
+      // Reclaim a GPU context slot from the oldest hidden warm pane before degrading to DOM.
+    }
+    if (activeWebglContexts >= MAX_WEBGL_CONTEXTS) {
+      console.warn(`[OXESpace] WebGL context limit reached (${MAX_WEBGL_CONTEXTS}), using DOM renderer`)
+      options.onWebglStateChange?.(false)
+      return
+    }
+    if (supportsWebgl2() && !loadedWebglAddon()) {
+      loadWebglAddon()
+        .then(() => {
+          if (options.isDisposed() || options.isHidden() || webglAddon) return
+          load()
+          try { options.terminal.refresh(0, options.terminal.rows - 1) } catch { /* disposed */ }
+        })
+        .catch((err: unknown) => {
+          console.warn('[OXESpace] WebGL renderer did not load, using DOM renderer', err)
+          options.onWebglStateChange?.(false)
+        })
+      return
+    }
+    if (!supportsWebgl2()) {
+      console.warn('[OXESpace] WebGL2 not available, using DOM renderer')
+      options.onWebglStateChange?.(false)
+      return
+    }
+    queued = true
+    runWebglCreation(create)
   }
 
   return {
