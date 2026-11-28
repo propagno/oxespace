@@ -27,6 +27,9 @@ const SPAWN_TIMEOUT_MS = 30_000
 // added to the summary, bounded: how many are read for a line count and how large.
 const MAX_UNTRACKED_FILES = 500
 const MAX_UNTRACKED_COUNT_BYTES = 1024 * 1024
+const UNTRACKED_READS_AT_ONCE = 16
+/** The summary's one diff process: names, statuses and line counts together (`buildDiffSummaryFilesFromRaw`). */
+const SUMMARY_DIFF = ['-c', 'core.quotePath=false', 'diff', '-M', '-z', '--raw', '--numstat']
 const RESOLVE_TIMEOUT_MS = 5_000
 // Cache strategy: cache POSITIVE resolutions forever (git path doesn't move
 // at runtime). Negative results (git not found) cache only for the duration
@@ -43,6 +46,7 @@ function spawnCommandAsync(command: string, args: string[], cwd: string, timeout
     const child = spawn(command, args, opts)
     let stdout = ''
     let stderr = ''
+    let bytes = 0
     let settled = false
     const timer = setTimeout(() => {
       if (settled) return
@@ -55,7 +59,8 @@ function spawnCommandAsync(command: string, args: string[], cwd: string, timeout
     child.stderr?.setEncoding('utf8')
     child.stdout?.on('data', (chunk: string) => {
       if (settled) return
-      if (Buffer.byteLength(stdout) + Buffer.byteLength(chunk) > maxOutputBytes) {
+      // A running count: measuring the whole output again on every chunk was quadratic on a large diff.
+      if (maxOutputBytes !== Infinity && (bytes += Buffer.byteLength(chunk)) > maxOutputBytes) {
         settled = true
         clearTimeout(timer)
         try { child.kill() } catch { /* already exited */ }
@@ -134,10 +139,11 @@ async function spawnGitAsync(args: string[], cwd: string): Promise<SpawnGitResul
   if (!git) {
     return { stdout: '', stderr: 'Git executable not found', status: null }
   }
-  // A porcelain status must not take the index lock an agent's own git may be waiting on.
+  // Every read here is read-only: none may take the index lock an agent's own git may be waiting on (a diff of the
+  // work tree would otherwise refresh and rewrite the index).
   const porcelain = args.includes('--porcelain=v2')
   let prepared
-  try { prepared = await prepareGit(cwd, porcelain ? ['--no-optional-locks', ...args] : args, { git }) }
+  try { prepared = await prepareGit(cwd, ['--no-optional-locks', ...args], { git }) }
   catch (error) { return { stdout: '', stderr: error instanceof Error ? error.message : String(error), status: null } }
   return spawnCommandAsync(prepared.command, prepared.args, cwd, SPAWN_TIMEOUT_MS, porcelain ? 4 * 1024 * 1024 : Infinity, prepared.env)
 }
@@ -261,12 +267,16 @@ function mergeFiles(a: GitDiffFile[], b: GitDiffFile[]): GitDiffFile[] {
  * seen yet gets the current commit's timestamp; older commits don't
  * overwrite. Stops as soon as every path has been matched.
  */
-async function batchMtime(rootPath: string, paths: string[]): Promise<Map<string, number>> {
+function mtimeLog(rootPath: string): Promise<SpawnGitResult> {
+  // Cap commits walked so a 1M-commit repo doesn't drag this on forever.
+  return spawnGitAsync(['log', '--name-only', '--format=__GIT_LOG__%ct', '--max-count=2000'], rootPath)
+}
+
+/** The log does not depend on the diff, so it runs beside the diff processes (one round instead of two). */
+function batchMtime(res: SpawnGitResult, paths: string[]): Map<string, number> {
   const out = new Map<string, number>()
   if (paths.length === 0) return out
   const wanted = new Set(paths)
-  // Cap commits walked so a 1M-commit repo doesn't drag this on forever.
-  const res = await spawnGitAsync(['log', '--name-only', '--format=__GIT_LOG__%ct', '--max-count=2000'], rootPath)
   if (res.status !== 0) return out
   let currentMtime: number | null = null
   for (const line of res.stdout.split('\n')) {
@@ -332,29 +342,118 @@ export function buildDiffSummaryFiles(nameStatus: string, numstat: string): GitD
   })
 }
 
+/**
+ * `git diff --raw --numstat -z`: one process gives what `--name-status` and `--numstat` gave in two (each of them
+ * compared the whole work tree). The raw records (`:<modes> <shas> <status>`, then the path, or the old and new paths
+ * of a rename or copy) come first, the numstat records after them; both are read by the parsers above.
+ */
+export function buildDiffSummaryFilesFromRaw(raw: string): GitDiffSummaryFile[] {
+  const names: string[] = [], numbers: string[] = []
+  const records = raw.split('\0')
+  for (let index = 0; index < records.length; index++) {
+    const record = records[index]
+    if (!record) continue
+    if (record.startsWith(':')) {
+      const status = record.slice(record.lastIndexOf(' ') + 1)
+      const paths = status[0] === 'R' || status[0] === 'C' ? 2 : 1
+      names.push(status, ...records.slice(index + 1, index + 1 + paths))
+      index += paths
+      continue
+    }
+    const match = /^(-|\d+)\t(-|\d+)\t([\s\S]*)$/.exec(record)
+    if (!match) continue
+    if (match[3]) { numbers.push(record); continue }
+    numbers.push(record, ...records.slice(index + 1, index + 3))
+    index += 2
+  }
+  return buildDiffSummaryFiles(`${names.join('\0')}\0`, `${numbers.join('\0')}\0`)
+}
+
+/** Lines of a text file as the summary counts them: newlines, plus a last line without one. */
+export function countTextLines(content: Buffer): number {
+  let lines = 0
+  for (let at = content.indexOf(10); at !== -1; at = content.indexOf(10, at + 1)) lines++
+  if (content.length > 0 && content[content.length - 1] !== 10) lines++
+  return lines
+}
+
+/** Runs `work` over `items` with at most `limit` at a time; the results keep the items' order. */
+async function mapBounded<T, R>(items: readonly T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length)
+  let next = 0
+  const lane = async (): Promise<void> => { while (next < items.length) { const at = next++; out[at] = await work(items[at]) } }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane))
+  return out
+}
+
 export class GitService {
   private readonly spawnGit: SpawnGitFn
   private readonly watchers = new Map<string, WatchEntry>()
+  private readonly lastStatus = new Map<string, { status: GitControlStatus; startedAt: number }>()
+  /** The absolute git dir of a root whose HEAD named a branch (getBranch's fast path). */
+  private readonly gitDirs = new Map<string, string>()
 
   constructor(options?: { spawnGit?: SpawnGitFn }) {
     this.spawnGit = options?.spawnGit ?? spawnGitAsync
   }
 
+  /** A fresh status of `rootPath`, every call (one git process); the last good one is kept for `cachedStatus`. */
   async getStatus(rootPath: string): Promise<GitControlStatus> {
+    const startedAt = Date.now()
     const result = await this.spawnGit(['-c', 'core.quotePath=false', 'status', '--porcelain=v2', '--branch', '-z', '--untracked-files=normal'], rootPath)
-    if (result.status !== 0) return { branch: null, ahead: 0, behind: 0, files: [], checkedAt: Date.now(), error: result.stderr || 'Git status is unavailable.' }
-    return parseGitControlStatus(result.stdout)
+    if (result.status !== 0) {
+      this.lastStatus.delete(rootPath)
+      return { branch: null, ahead: 0, behind: 0, files: [], checkedAt: Date.now(), error: result.stderr || 'Git status is unavailable.' }
+    }
+    const status = parseGitControlStatus(result.stdout)
+    // Two reads that overlap: the one that started later describes the newer tree.
+    if ((this.lastStatus.get(rootPath)?.startedAt ?? -1) <= startedAt) this.lastStatus.set(rootPath, { status, startedAt })
+    return status
+  }
+
+  /**
+   * The last good status `getStatus` read for `rootPath`, when that read started at most `maxAgeMs` ago; null
+   * otherwise. Starts no process: other consumers of the same status (the changed-files count) answer from it.
+   */
+  cachedStatus(rootPath: string, maxAgeMs: number): GitControlStatus | null {
+    const kept = this.lastStatus.get(rootPath)
+    return kept && Date.now() - kept.startedAt <= maxAgeMs ? kept.status : null
+  }
+
+  /**
+   * The branch HEAD names, read from the git dir's HEAD file: no process. Null when it cannot say (detached HEAD, a
+   * reftable repository whose HEAD file is a stub, an unreadable file, a folder that is gone): git is asked then.
+   */
+  private async branchFromHead(rootPath: string, gitDir: string): Promise<GitBranchStatus | null> {
+    try {
+      const [head] = await Promise.all([fsp.readFile(join(gitDir, 'HEAD'), 'utf8'), fsp.access(rootPath)])
+      const match = /^ref: refs\/heads\/(.+)$/.exec(head.trim())
+      if (!match || match[1] === '.invalid') return null
+      return { branch: match[1], detached: false, shortSha: null, error: null }
+    } catch { return null }
   }
 
   async getBranch(rootPath: string): Promise<GitBranchStatus> {
-    const inside = await this.spawnGit(['rev-parse', '--is-inside-work-tree'], rootPath)
-    if (inside.status !== 0 || inside.stdout.trim() !== 'true') {
+    // A git dir found before: the branch comes from its HEAD file, with no process (the bar polls every root).
+    const knownDir = this.gitDirs.get(rootPath)
+    if (knownDir) {
+      const fast = await this.branchFromHead(rootPath, knownDir)
+      if (fast) return fast
+      this.gitDirs.delete(rootPath)
+    }
+    const inside = await this.spawnGit(['rev-parse', '--is-inside-work-tree', '--absolute-git-dir'], rootPath)
+    const [insideFlag = '', gitDir = ''] = inside.stdout.split(/\r?\n/).map(line => line.trim())
+    if (inside.status !== 0 || insideFlag !== 'true') {
       return {
         branch: null,
         detached: false,
         shortSha: null,
         error: inside.stderr || 'Not inside a Git work tree'
       }
+    }
+    if (gitDir) {
+      const fast = await this.branchFromHead(rootPath, gitDir)
+      if (fast) { this.gitDirs.set(rootPath, gitDir); return fast }
     }
 
     const branchCommands = [
@@ -387,8 +486,9 @@ export class GitService {
     const target = head ?? 'HEAD'
     // Staged: the index against HEAD, whatever the base.
     const range = mode === 'staged' ? ['--cached'] : mode === 'direct' ? [base, target] : [`${base}...${target}`]
-    // Run the two diff spawns in parallel — they're independent and the
+    // Run the two diff spawns and the mtime log in parallel — they're independent and the
     // committed one in particular can be slow on big histories.
+    const log = mtimeLog(rootPath)
     const [committedRaw, uncommittedRaw] = await Promise.all([
       this.spawnGit(['diff', ...range, '--unified=3', '--', '.'], rootPath),
       includeUncommitted
@@ -397,7 +497,7 @@ export class GitService {
     ])
 
     // An unknown ref used to come back as an empty diff, which reads as "no changes".
-    if (committedRaw.status !== 0) throw new Error(committedRaw.stderr.trim() || `Git could not compare ${range.join(' ')}.`)
+    if (committedRaw.status !== 0) { await log; throw new Error(committedRaw.stderr.trim() || `Git could not compare ${range.join(' ')}.`) }
     const committedFiles = parseDiffOutput(committedRaw.stdout)
     const uncommittedFiles = includeUncommitted ? parseDiffOutput(uncommittedRaw.stdout) : []
     let files = includeUncommitted ? mergeFiles(committedFiles, uncommittedFiles) : committedFiles
@@ -419,7 +519,7 @@ export class GitService {
     }
 
     // Batch mtime resolution (single git log instead of N).
-    const mtimes = await batchMtime(rootPath, files.map((f) => f.path).filter((p) => !p.startsWith('__truncated__/')))
+    const mtimes = batchMtime(await log, files.map((f) => f.path).filter((p) => !p.startsWith('__truncated__/')))
     for (const file of files) {
       file.mtime = mtimes.get(file.path) ?? null
     }
@@ -436,7 +536,11 @@ export class GitService {
     if (mode === 'staged') return this.getStagedSummary(rootPath, base)
     if (head || mode === 'direct') return this.getComparisonSummary(rootPath, base, includeUncommitted, head, mode)
     const empty = { files: [], additions: 0, deletions: 0, base, mergeBase: null as string | null, includeUncommitted, compiledAt: Date.now() }
-    const mergeBase = await this.spawnGit(['merge-base', base, 'HEAD'], rootPath)
+    // The untracked list does not depend on the base: it is read beside the merge base.
+    const [mergeBase, untracked] = await Promise.all([
+      this.spawnGit(['merge-base', base, 'HEAD'], rootPath),
+      includeUncommitted ? this.untrackedPaths(rootPath) : Promise.resolve([])
+    ])
     const from = mergeBase.status === 0 && mergeBase.stdout.trim() ? mergeBase.stdout.trim() : null
     if (!from) {
       // Unknown base: fall back to the work tree against HEAD.
@@ -444,16 +548,12 @@ export class GitService {
       if (head.status !== 0) return { ...empty, error: `Base “${base}” could not be resolved and the repository has no commits.`, messageCode: { code: 'git.base.unresolved', params: { base } } }
     }
     const range = [from ?? 'HEAD', ...(includeUncommitted ? [] : ['HEAD'])]
-    const common = ['-c', 'core.quotePath=false', 'diff', '-M', '-z']
-    const [names, numbers] = await Promise.all([
-      this.spawnGit([...common, '--name-status', ...range, '--'], rootPath),
-      this.spawnGit([...common, '--numstat', ...range, '--'], rootPath)
-    ])
-    if (names.status !== 0) return { ...empty, mergeBase: from, error: names.stderr || 'Git diff is unavailable.' }
-    const files = buildDiffSummaryFiles(names.stdout, numbers.stdout)
+    const changes = await this.spawnGit([...SUMMARY_DIFF, ...range, '--'], rootPath)
+    if (changes.status !== 0) return { ...empty, mergeBase: from, error: changes.stderr || 'Git diff is unavailable.' }
+    const files = buildDiffSummaryFilesFromRaw(changes.stdout)
     if (includeUncommitted) {
       const known = new Set(files.map(file => file.path))
-      for (const added of await this.untrackedSummary(rootPath)) if (!known.has(added.path)) files.push(added)
+      for (const added of await this.untrackedSummary(rootPath, untracked)) if (!known.has(added.path)) files.push(added)
     }
     return {
       files,
@@ -475,16 +575,16 @@ export class GitService {
     const from = await this.compareFrom(rootPath, base, head ?? 'HEAD', mode)
     if (!from) return { ...empty, error: mode === 'direct' ? `“${base}” could not be resolved.` : `“${base}” and “${head ?? 'HEAD'}” have no common ancestor, or one of them could not be resolved.` }
     const range = head ? [from, head] : [from, ...(includeUncommitted ? [] : ['HEAD'])]
-    const common = ['-c', 'core.quotePath=false', 'diff', '-M', '-z']
-    const [names, numbers] = await Promise.all([
-      this.spawnGit([...common, '--name-status', ...range, '--'], rootPath),
-      this.spawnGit([...common, '--numstat', ...range, '--'], rootPath)
+    const withUntracked = worktreeSide && includeUncommitted
+    const [changes, untracked] = await Promise.all([
+      this.spawnGit([...SUMMARY_DIFF, ...range, '--'], rootPath),
+      withUntracked ? this.untrackedPaths(rootPath) : Promise.resolve([])
     ])
-    if (names.status !== 0) return { ...empty, mergeBase: from, error: names.stderr || 'Git diff is unavailable.' }
-    const files = buildDiffSummaryFiles(names.stdout, numbers.stdout)
-    if (worktreeSide && includeUncommitted) {
+    if (changes.status !== 0) return { ...empty, mergeBase: from, error: changes.stderr || 'Git diff is unavailable.' }
+    const files = buildDiffSummaryFilesFromRaw(changes.stdout)
+    if (withUntracked) {
       const known = new Set(files.map(file => file.path))
-      for (const added of await this.untrackedSummary(rootPath)) if (!known.has(added.path)) files.push(added)
+      for (const added of await this.untrackedSummary(rootPath, untracked)) if (!known.has(added.path)) files.push(added)
     }
     return {
       ...empty,
@@ -501,6 +601,8 @@ export class GitService {
    */
   private async getStagedSummary(rootPath: string, base: string): Promise<GitDiffSummary> {
     const empty = { files: [], additions: 0, deletions: 0, base, mergeBase: null as string | null, includeUncommitted: false, mode: 'staged' as const, compiledAt: Date.now() }
+    // Two processes, as the staged scope's frozen test (OXE-323) pins `--name-status` and `--numstat`; the index
+    // against HEAD reads no work tree, so the second process costs little.
     const common = ['-c', 'core.quotePath=false', 'diff', '--cached', '-M', '-z']
     const [names, numbers] = await Promise.all([
       this.spawnGit([...common, '--name-status', '--'], rootPath),
@@ -528,32 +630,29 @@ export class GitService {
     return resolved.status === 0 && resolved.stdout.trim() ? resolved.stdout.trim() : null
   }
 
-  /** Untracked, non-ignored files as added files, with a line count when they are small text files. */
-  private async untrackedSummary(rootPath: string): Promise<GitDiffSummaryFile[]> {
+  /** Untracked, non-ignored files (`ls-files --others`), as git lists them. */
+  private async untrackedPaths(rootPath: string): Promise<string[]> {
     const listed = await this.spawnGit(['-c', 'core.quotePath=false', 'ls-files', '--others', '--exclude-standard', '-z'], rootPath)
-    if (listed.status !== 0) return []
-    const paths = listed.stdout.split('\0').filter(Boolean)
-    const out: GitDiffSummaryFile[] = []
-    for (const path of paths.slice(0, MAX_UNTRACKED_FILES)) {
-      let additions = 0
-      let binary: boolean
+    return listed.status === 0 ? listed.stdout.split('\0').filter(Boolean) : []
+  }
+
+  /**
+   * Untracked files as added files, with a line count when they are small text files. Read a few at a time: one after
+   * the other, a hundred new files cost a file-system round trip each on the main process's critical path.
+   */
+  private async untrackedSummary(rootPath: string, paths: string[]): Promise<GitDiffSummaryFile[]> {
+    const counted = await mapBounded(paths.slice(0, MAX_UNTRACKED_FILES), UNTRACKED_READS_AT_ONCE, async (path): Promise<GitDiffSummaryFile | null> => {
       try {
         const absolute = resolvePath(rootPath, path)
         const stat = await fsp.stat(absolute)
-        if (!stat.isFile()) continue
-        if (stat.size > MAX_UNTRACKED_COUNT_BYTES) binary = true
-        else {
-          const content = await fsp.readFile(absolute)
-          binary = content.subarray(0, 8000).includes(0)
-          if (!binary && content.length > 0) {
-            for (const byte of content) if (byte === 10) additions++
-            if (content[content.length - 1] !== 10) additions++
-          }
-        }
-      } catch { continue }
-      out.push({ path, status: 'A', additions, deletions: 0, binary })
-    }
-    return out
+        if (!stat.isFile()) return null
+        if (stat.size > MAX_UNTRACKED_COUNT_BYTES) return { path, status: 'A', additions: 0, deletions: 0, binary: true }
+        const content = await fsp.readFile(absolute)
+        const binary = content.subarray(0, 8000).includes(0)
+        return { path, status: 'A', additions: binary ? 0 : countTextLines(content), deletions: 0, binary }
+      } catch { return null }
+    })
+    return counted.filter((file): file is GitDiffSummaryFile => file !== null)
   }
 
   /** Base-side content for one file (`git show <mergeBase>:<path>`). */

@@ -5,6 +5,8 @@ import { createChangedFilesCounter } from '../services/git/changed-files-count'
 import { parseGitBranchInput, parseGitDiffInput, parseGitFileAtRefInput, parseGitFileOriginalInput } from './validation'
 
 const CHANGED_COUNT_DEBOUNCE_MS = 500
+/** How old a kept git status may be to answer an explicit count at once (OXE-501). */
+export const CHANGED_COUNT_FRESH_MS = 5_000
 
 export function parseChangedCountInput(value: unknown): { rootPath: string } {
   const rootPath = value && typeof value === 'object' ? (value as { rootPath?: unknown }).rootPath : undefined
@@ -24,6 +26,27 @@ export function changedFilesCounterFor(service: Pick<GitService, 'getStatus'>) {
       return status
     }
   })
+}
+
+/**
+ * OXE-501: the count an explicit read gets, with no fixed wait. A status git read for the root in the last
+ * CHANGED_COUNT_FRESH_MS (the Commit panel's, a previous count's) answers at once, and the debounced counter (OXE-185)
+ * refreshes it in the background, so a burst of reads still costs one git process. With nothing that recent, the read
+ * asks git directly. A status that reports an error is a failed read (null), never 0.
+ */
+export function changedCountFor(service: Pick<GitService, 'getStatus' | 'cachedStatus'>): (rootPath: string) => Promise<number | null> {
+  const background = changedFilesCounterFor(service)
+  return async (rootPath) => {
+    const kept = service.cachedStatus(rootPath, CHANGED_COUNT_FRESH_MS)
+    if (kept) {
+      void background.count(rootPath)
+      return kept.files.length
+    }
+    try {
+      const status = await service.getStatus(rootPath)
+      return status.error ? null : status.files.length
+    } catch { return null }
+  }
 }
 
 export function registerGitIpc(service = new GitService()): GitService {
@@ -68,10 +91,10 @@ export function registerGitIpc(service = new GitService()): GitService {
     return service.getFileAtRef(parsed.rootPath, parsed.ref, parsed.path)
   })
 
-  const changedFiles = changedFilesCounterFor(service)
+  const changedFiles = changedCountFor(service)
   ipcMain.handle(IPC_CHANNELS.git.changedCount, (_event, input: unknown) => {
     const parsed = parseChangedCountInput(input)
-    return changedFiles.count(parsed.rootPath)
+    return changedFiles(parsed.rootPath)
   })
   return service
 }
