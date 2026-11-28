@@ -23,7 +23,7 @@ const SMALL_MB = Number(process.env.GATE_RESUME_SMALL_MB ?? 10)
 const MODEL = 'claude-sonnet-4-5'
 const TITLE = 'Big perf transcript'
 const MARKER = 'Final answer of the big perf transcript'
-const VARIANTS = (process.env.PROF_VARIANTS ?? 'worker,noworker,worker,noworker,worker').split(',')
+const VARIANTS = (process.env.PROF_VARIANTS ?? 'worker,noworker,worker,noworker,worker,noworker').split(',')
 
 function writeTranscript(file: string, sessionId: string, cwd: string, megabytes: number, title?: string): void {
   writeFileSync(file, '')
@@ -127,11 +127,6 @@ async function openOnce(variant: string, round: number, fixture: { home: string;
       return outcome.threadId ?? null
     }, { projectId: context.projectId, rootPath: context.rootPath, id: big })
     log(`${label} resumed`, resumedId)
-    await page.locator('button[data-app-mode="thread"]').click()
-    const entry = page.getByText(TITLE).first()
-    await entry.waitFor({ state: 'visible', timeout: 30_000 })
-    await page.waitForTimeout(1_500)
-    log(`${label} before`, await page.evaluate(() => ({ rows: document.querySelectorAll('.thread-virtual-row').length, markdown: document.querySelectorAll('.thread-markdown').length, pending: document.querySelectorAll('.thread-markdown-pending').length, url: location.href.slice(0, 40) })))
 
     // Main: time every thread:* invoke handler.
     await app.evaluate(({ ipcMain }) => {
@@ -168,8 +163,16 @@ async function openOnce(variant: string, round: number, fixture: { home: string;
       const observer = new MutationObserver(() => { check(); events.push(['mut', Date.now(), document.querySelectorAll('.thread-virtual-row').length]) })
       observer.observe(document.body, { childList: true, subtree: true, characterData: true })
       ;(w.__prof as Record<string, unknown>).observer = observer
-      let frames = 0
-      const frame = () => { events.push(['raf', Date.now()]); if (++frames < 120) requestAnimationFrame(frame) }
+      let frames = 0, lastRect = ''
+      const frame = () => {
+        events.push(['raf', Date.now()])
+        const title = Array.from(document.querySelectorAll('aside.thread-navigation [data-ui="row-title"]')).find(el => el.textContent?.includes('Big perf transcript'))
+        const r = title?.getBoundingClientRect()
+        const rect = r ? `${Math.round(r.x)},${Math.round(r.y)},${Math.round(r.width)},${Math.round(r.height)}` : 'none'
+        if (rect !== lastRect) { events.push(['entry-rect', Date.now(), rect]); lastRect = rect }
+        if (++frames < 400) requestAnimationFrame(frame)
+      }
+      for (const type of ['pointerdown', 'click']) document.addEventListener(type, () => events.push([type, Date.now()]), { capture: true })
       requestAnimationFrame(frame)
       try {
         new PerformanceObserver(list => { for (const e of list.getEntries()) ((w.__prof as Record<string, unknown[]>).long).push([Math.round(performance.timeOrigin + e.startTime), Math.round(e.duration)]) }).observe({ type: 'longtask' })
@@ -210,8 +213,15 @@ async function openOnce(variant: string, round: number, fixture: { home: string;
       await cdp.send('Profiler.start')
     } catch (error) { log(`${label} cdp-failed`, String(error)); cdp = null }
 
+    const switched = Date.now()
+    await page.locator('button[data-app-mode="thread"]').click()
+    const entry = page.getByText(TITLE).first()
+    await entry.waitFor({ state: 'visible', timeout: 30_000 })
     const clicked = Date.now()
+    log(`${label} entry visible after mode click`, clicked - switched)
+    log(`${label} at click`, await page.evaluate(() => ({ rows: document.querySelectorAll('.thread-virtual-row').length, markdown: document.querySelectorAll('.thread-markdown').length, pending: document.querySelectorAll('.thread-markdown-pending').length })))
     await entry.click()
+    log(`${label} click returned`, Date.now() - clicked)
     await page.locator('.thread-virtual-space').getByText(MARKER).first().waitFor({ state: 'visible', timeout: 60_000 })
     const ms = Date.now() - clicked
     console.log(`[RESULT] /resume: open resumed thread (${variant}) n=1 median=${ms.toFixed(1)} first=${ms.toFixed(1)}`)
@@ -233,17 +243,19 @@ async function openOnce(variant: string, round: number, fixture: { home: string;
     log(`${label} total`, ms)
     log(`${label} marks`, Object.fromEntries(Object.entries(prof.marks).map(([k, v]) => [k, rel(v)])))
     log(`${label} dom`, { rows: prof.rows, markdown: prof.markdown, pending: prof.pending })
+    log(`${label} input+entry`, prof.events.filter(e => ['pointerdown', 'click', 'entry-rect'].includes(e[0])).map(e => [e[0], rel(e[1]), e[2]]).slice(0, 40))
+    log(`${label} mode switch at`, rel(switched))
     const worker = prof.events.filter(e => e[0].startsWith('worker')).map(e => [e[0], rel(e[1]), e[2]])
     log(`${label} worker`, worker.slice(0, 40))
     const rafs = prof.events.filter(e => e[0] === 'raf').map(e => rel(e[1]))
     const gaps = rafs.slice(1).map((t, i) => [rafs[i], t - rafs[i]]).filter(([, gap]) => gap > 20)
     log(`${label} frame gaps >20ms [at, gap]`, gaps)
     const muts = prof.events.filter(e => e[0] === 'mut').map(e => [rel(e[1]), e[2]])
-    log(`${label} mutations [at, rows]`, muts.filter(([at]) => (at as number) < ms + 400).slice(0, 60))
+    log(`${label} mutations [at, rows]`, muts.filter(([at]) => (at as number) < ms + 400).slice(0, 120))
     log(`${label} longtasks [at, dur]`, (prof.long as Array<[number, number]>).map(([at, dur]) => [rel(at), dur]))
     for (const frame of prof.loaf as Array<{ at: number }>) log(`${label} loaf`, { ...frame, at: rel(frame.at) })
     const ipc = await app.evaluate(() => (globalThis as unknown as { __profIpc?: Array<[string, number, number]> }).__profIpc ?? []).catch(() => [])
-    log(`${label} ipc [channel, start, ms]`, ipc.filter(([, start]) => start - clicked < ms + 1500).map(([ch, start, end]) => [ch, rel(start), end - start]))
+    log(`${label} ipc [channel, start, ms]`, ipc.filter(([, start]) => start - switched > -50 && start - clicked < ms + 1500).map(([ch, start, end]) => [ch, rel(start), end - start]))
   } finally {
     await stop(app)
   }
