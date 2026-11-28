@@ -73,6 +73,12 @@ describe('OXE-496 · a cleared full-screen TUI is asked to repaint when its pane
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(((type: string) =>
       type === 'webgl2' ? ({ getExtension: () => null } as unknown as WebGL2RenderingContext) : null
     ) as unknown as typeof HTMLCanvasElement.prototype.getContext)
+    global.ResizeObserver = class {
+      observe(): void {}
+      disconnect(): void {}
+      unobserve(): void {}
+      takeRecords(): ResizeObserverEntry[] { return [] }
+    }
     window.oxe = {
       app: { version: '1.6.3', platform: 'win32' },
       workspace: {} as typeof window.oxe.workspace,
