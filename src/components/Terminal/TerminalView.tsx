@@ -40,6 +40,8 @@ import { UI_SCALE_EVENT } from '../../../shared/uiScale'
 // selection briefly so the copy still lands instead of silently turning into a
 // SIGINT. Reset whenever the user actually types into the PTY.
 const RECENT_SELECTION_MS = 2000
+/** OXE-496 · How long the PTY stays one row shorter when a cleared full-screen TUI is asked to repaint (main: NUDGE_REDRAW_DELAY_MS). */
+const TUI_REPAINT_BOUNCE_MS = 65
 
 interface TerminalViewProps {
   /** Thread's native CLI uses its own transport and never subscribes to Code panes. */
@@ -137,6 +139,10 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
     const bridge = transport ?? window.oxe.terminal
     const ackBatcher = createTerminalAckBatcher({ paneId, sendAck: bridge.ack })
     const levers = terminalLevers(window.oxe?.app?.termLevers)
+    // OXE-496 · Set once the resize debouncer exists (below): asks the program for a whole frame after this view had to
+    // clear its screen. A full-screen TUI only sends the cells that change, so a cleared screen stays blank or half
+    // drawn until it repaints; main turns the same-size resize into a real size bounce (terminal.service applySize).
+    let requestTuiRepaint: () => void = () => undefined
     const writeToTerminal = (
       chunk: string,
       done: () => void,
@@ -171,6 +177,8 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
           }
         }
         ackBatcher.record(chunk.length)
+        // A hidden pane's capped buffer kept only its tail and the screen was cleared for it (OXE-496).
+        if (meta.truncated) requestTuiRepaint()
         done()
       })
       if (transport) return
@@ -489,6 +497,24 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
 
     const notified: HeldGrid = { cols: 0, rows: 0 }
     const resizeDebouncer = createPtyResizeDebouncer({ onEmit: (cols, rows) => { notified.cols = cols; notified.rows = rows; resizeRedrawGuard.notifyPtyResize(cols, rows, captureViewportAnchor(terminal)); onResizeRef.current(cols, rows) } })
+    let repaintPending = false
+    requestTuiRepaint = () => {
+      if (repaintPending) return
+      repaintPending = true
+      window.requestAnimationFrame(() => {
+        // A shell on the normal screen keeps its scrollback and needs no nudge; only a full-screen TUI is asked.
+        if (disposed || isHidden() || terminal.buffer.active.type !== 'alternate' || resizeDebouncer.lastEmitted() === null) { repaintPending = false; return }
+        const { cols, rows } = terminal
+        if (!isValidPtyGrid(cols, rows) || rows < 2) { repaintPending = false; return }
+        // A real size change, one row shorter and back, as main's own nudge does (NUDGE_REDRAW_DELAY_MS): a same-size
+        // resize is no change to ConPTY and the TUI never hears it. The PTY ends at the view's size.
+        onResizeRef.current(cols, rows - 1)
+        setTimeout(() => {
+          repaintPending = false
+          if (!disposed) onResizeRef.current(terminal.cols, terminal.rows)
+        }, TUI_REPAINT_BOUNCE_MS)
+      })
+    }
     const reportResize = (cols: number, rows: number): void => { if (resizeDebouncer.report(cols, rows) === 'ignored') syncNotifiedGrid(notified, resizeDebouncer) }
     const fitController = createTerminalFitController({
       terminal,
@@ -574,6 +600,8 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         if (prePark.data) terminal.write(prePark.data)
         if (attached?.replay) { if (restorePin) terminal.write(attached.replay, restorePin); else terminal.write(attached.replay) }
         else if (restorePin && prePark.data) terminal.write('', restorePin)
+        // OXE-496: the bytes held while parked overflowed and the screen was cleared; the TUI must draw it again.
+        if (prePark.truncated) terminal.write('', () => requestTuiRepaint())
       } else if (reattach && !attached?.running && !attached?.exit) {
         // Main could not answer the reattach: keep what the view shows and go on live.
       } else if (attached?.running || attached?.exit) {
