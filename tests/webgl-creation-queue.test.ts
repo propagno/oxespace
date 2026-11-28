@@ -91,8 +91,10 @@ describe('OXE-504 · one WebGL context per task', () => {
       const [a, b, c] = [pane('a'), pane('b'), pane('c')]
       vi.runAllTimers()
       a.controller.load(true); b.controller.load(true); c.controller.load(true)
-      // The switch paints with xterm's DOM renderer: no context yet.
+      // The switch paints with xterm's DOM renderer: no context yet, not even an idle request for its first frames.
       expect([a, b, c].map(p => p.controller.hasAddon())).toEqual([false, false, false])
+      expect(idle).toHaveLength(0)
+      vi.advanceTimersByTime(250)
       expect(idle).toHaveLength(1)
       idle.shift()!()
       expect([a, b, c].map(p => p.controller.hasAddon())).toEqual([true, false, false])

@@ -200,17 +200,19 @@ function drainIdleCreation(): void {
   if (idleCreationQueue.length > 0) scheduleIdleCreation()
 }
 
-function scheduleIdleCreation(): void {
+function scheduleIdleCreation(first = false): void {
   if (idleDrainScheduled) return
   idleDrainScheduled = true
   const idle = (globalThis as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback
-  if (idle) idle(drainIdleCreation, { timeout: 500 })
-  else setTimeout(drainIdleCreation, 16)
+  const ask = (): void => { if (idle) idle(drainIdleCreation, { timeout: 500 }); else setTimeout(drainIdleCreation, 16) }
+  // The first one also lets the switch paint its first frames (an idle period can come between them).
+  if (first) setTimeout(ask, SWITCH_SETTLE_MS)
+  else ask()
 }
 
 export function runWebglCreationAtIdle(create: () => void): void {
   idleCreationQueue.push(create)
-  scheduleIdleCreation()
+  scheduleIdleCreation(idleCreationQueue.length === 1)
 }
 
 /**
@@ -227,11 +229,15 @@ export interface LeaveCodeReleaseOptions {
   requestIdle?: (fn: () => void, timeoutMs: number) => () => void
 }
 
+/** OXE-504 · The release, like the return's contexts, waits until the switch has painted its first frames. */
+const SWITCH_SETTLE_MS = 250
+
 function defaultRequestIdle(fn: () => void, timeoutMs: number): () => void {
   const idle = globalThis as { requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void }
   if (typeof idle.requestIdleCallback === 'function') {
-    const id = idle.requestIdleCallback(() => fn(), { timeout: timeoutMs })
-    return () => idle.cancelIdleCallback?.(id)
+    let id: number | null = null
+    const settle = setTimeout(() => { id = idle.requestIdleCallback!(() => fn(), { timeout: Math.max(0, timeoutMs - SWITCH_SETTLE_MS) }) }, SWITCH_SETTLE_MS)
+    return () => { clearTimeout(settle); if (id !== null) idle.cancelIdleCallback?.(id) }
   }
   const id = setTimeout(fn, Math.min(timeoutMs, 300))
   return () => clearTimeout(id)
