@@ -163,6 +163,10 @@ describe('OXE-510 · the first conversation does not wait for the render worker 
     expect(StubWorker.all, 'the worker boots at idle, not during the opening').toHaveLength(0)
     nextFrame()
     expect(container.innerHTML).toBe(reference)
+    // Rows the timeline adds after that first frame, while still warming, are drawn rich at their first render.
+    const later = render(<ThreadMarkdown text={answer(5)} />)
+    expect(later.container.querySelector('table')).not.toBeNull()
+    later.unmount()
 
     idle()
     expect(StubWorker.all).toHaveLength(1)

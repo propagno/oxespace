@@ -47,6 +47,7 @@ let cancelBootFlush: (() => void) | null = null
 function flushBooting(): void {
   cancelBootFlush = null
   if (workerHasReplied) return
+  if (warming) warmFlushed = true
   for (const [id, entry] of Array.from(pendingById)) {
     // An answer no row waits for any more (it unmounted) is left to the worker.
     if (!entry.listeners.size || entry.text.length > bootBudget) continue
@@ -249,6 +250,8 @@ export function requestThreadTree(text: string, onResult: Listener): () => void 
  * are posted to it. From its first reply on, every answer goes to it.
  */
 let warming = false
+/** The opening's first frame is past: answers asked for after it, while still warming, are parsed at their render. */
+let warmFlushed = false
 let cancelWarm: (() => void) | null = null
 const WARM_IDLE_TIMEOUT_MS = 1_500
 
@@ -282,6 +285,21 @@ export function warmThreadRenderWorker(): void {
   }
 }
 
+/**
+ * While the worker warms and after the opening's first frame (its first boot flush), the tree of `text`, parsed here
+ * and cached, for its first render: the rows the timeline adds as it measures itself (the window grows in two or three
+ * commits) are drawn rich at once instead of costing one more commit each a frame later. Undefined otherwise (first
+ * paint stays plain, so the first content does not wait for the parser). Called while rendering: a second call hits
+ * the cache.
+ */
+export function parseWhileWarming(text: string): ThreadHastRoot | undefined {
+  if (!warming || !warmFlushed || worker || workerHasReplied || !hasRenderWorker() || text.length > bootBudget) return undefined
+  bootBudget -= text.length
+  const tree = parseThreadMarkdownSync(text)
+  cacheSet(text, tree)
+  return tree
+}
+
 /** Resets worker handle, pending requests and LRU cache (for unit tests). */
 export function resetThreadRenderClientForTest(): void {
   cancelBootFlush?.()
@@ -289,6 +307,7 @@ export function resetThreadRenderClientForTest(): void {
   cancelWarm?.()
   cancelWarm = null
   warming = false
+  warmFlushed = false
   bootBudget = BOOT_SYNC_BUDGET
   if (worker) {
     try { worker.terminate() } catch { /* ignore */ }
