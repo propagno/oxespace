@@ -162,26 +162,43 @@ export function createWarmWebglPool(options: WarmWebglPoolOptions = {}): WarmWeb
  * OXE-504 · One WebGL context is created per task. A context costs getContext, the shaders and the glyph atlas: tens of
  * ms each on a software GL (CI). The panes that ask together (a workspace's panes when the addon's chunk arrives at
  * boot, when they mount, or when OxeCode shows them again) used to create every context in one task: 136–197 ms long
- * tasks. The first request of a task runs at once; each other one runs in a task of its own after it, so input and
- * frames go between them. A slot left taken by a timer that never ran (a test's fake clock) frees itself after 1 s.
+ * tasks. The first request of a task runs at once; each other one waits for a frame to be drawn and runs in a task of
+ * its own, one per frame, so the window keeps painting and answering input between them (re-entering OxeCode recreates
+ * every visible pane's context, OXE-494). A slot left taken by a timer that never ran (a test's fake clock) frees itself
+ * after 1 s.
  */
 const creationQueue: Array<() => void> = []
 let slotTakenAt: number | null = null
+let drainScheduled = false
 const SLOT_STALE_MS = 1_000
 
-function releaseCreationSlot(): void {
-  slotTakenAt = null
+/** After the next frame (a frame, then a task); 16 ms where there are no frames (tests, a window that is not painting). */
+function afterNextFrame(run: () => void): void {
+  let done = false
+  const once = (): void => { if (!done) { done = true; run() } }
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { setTimeout(once, 0) })
+  setTimeout(once, typeof requestAnimationFrame === 'function' ? 100 : 16)
+}
+
+function drainCreation(): void {
+  drainScheduled = false
   const next = creationQueue.shift()
-  if (next) runWebglCreation(next)
+  if (!next) return
+  slotTakenAt = performance.now()
+  setTimeout(() => { slotTakenAt = null }, 0)
+  next()
+  if (creationQueue.length > 0) { drainScheduled = true; afterNextFrame(drainCreation) }
 }
 
 export function runWebglCreation(create: () => void): void {
-  if (slotTakenAt !== null && performance.now() - slotTakenAt < SLOT_STALE_MS) {
+  const busy = slotTakenAt !== null && performance.now() - slotTakenAt < SLOT_STALE_MS
+  if (busy || creationQueue.length > 0) {
     creationQueue.push(create)
+    if (!drainScheduled) { drainScheduled = true; afterNextFrame(drainCreation) }
     return
   }
   slotTakenAt = performance.now()
-  setTimeout(releaseCreationSlot, 0)
+  setTimeout(() => { slotTakenAt = null }, 0)
   create()
 }
 
