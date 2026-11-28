@@ -29,6 +29,15 @@ export function isTerminalHostHidden(host: HTMLElement | null): boolean {
   return false
 }
 
+/**
+ * OXE-494 · Whether OxeCode is on screen: some workspace host is shown. Outside OxeCode (OxeChat, OxeQuery, …) every
+ * workspace host carries `workspace-host-hidden` (resolveWorkspaceSurfaceVisibility), so a terminal hidden there is not
+ * a workspace or pane switch away and must not keep a warm WebGL context.
+ */
+export function isCodeViewShown(root: ParentNode = document): boolean {
+  return root.querySelector('.workspace-host:not(.workspace-host-hidden)') !== null
+}
+
 export function observeTerminalVisibility(
   host: HTMLElement,
   onChange: (hidden: boolean) => void

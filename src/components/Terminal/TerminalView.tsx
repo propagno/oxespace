@@ -28,7 +28,7 @@ import { personActedElsewhereSince, runWithTerminalAutoFocus, terminalKeyRoute, 
 import { TabFocusBadge } from './TabFocusBadge'
 import { createTerminalWriteScheduler } from './terminalWriteScheduler'
 import { createTerminalAckBatcher } from './terminalFlowControlAck'
-import { createRevealScheduler, isTerminalHostHidden, observeTerminalVisibility } from './terminalVisibility'
+import { createRevealScheduler, isCodeViewShown, isTerminalHostHidden, observeTerminalVisibility } from './terminalVisibility'
 import { buildTerminalTheme, decodeOsc52ClipboardWrite, readAgentPreview, resolveInactiveCursorStyle, searchDecorations } from './terminalViewHelpers'
 import { resolveWindowsPty } from '../../../shared/windows-pty'
 import { UI_SCALE_EVENT } from '../../../shared/uiScale'
@@ -669,7 +669,11 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         if (previewTimer) { clearTimeout(previewTimer); previewTimer = null }
         if (fitFrameRef.current !== null) { window.cancelAnimationFrame(fitFrameRef.current); fitFrameRef.current = null }
         fitController.cancel(); resizeDebouncer.cancel(); syncNotifiedGrid(notified, resizeDebouncer)
-        const keptWarm = warmPool ? warmPool.markHidden(paneId, evictFromWarmPool) : false
+        // OXE-494: the warm pool covers switches inside OxeCode only. Leaving OxeCode hides every terminal, and each one
+        // gives its WebGL context back, the warm ones of other workspaces included (memory-footprint contract).
+        const insideCode = isCodeViewShown()
+        if (warmPool && !insideCode) { warmPool.remove(paneId); warmPool.evictAllHidden() }
+        const keptWarm = warmPool && insideCode ? warmPool.markHidden(paneId, evictFromWarmPool) : false
         if (!keptWarm) {
           webgl.release()
           void park()

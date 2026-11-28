@@ -36,6 +36,8 @@ export interface WarmWebglPool {
   touchVisible(paneId: string, onEvict: () => void): void
   markHidden(paneId: string, onEvict: () => void): boolean
   evictOldestHidden(): boolean
+  /** OXE-494 · Releases every hidden warm pane (leaving OxeCode); visible panes stay. Returns how many were evicted. */
+  evictAllHidden(): number
   remove(paneId: string): void
   has(paneId: string): boolean
   size(): number
@@ -81,6 +83,13 @@ export function createWarmWebglPool(options: WarmWebglPoolOptions = {}): WarmWeb
       }
     }
     return false
+  }
+
+  const evictAllHidden = (): number => {
+    const hidden = [...entries.values()].filter(entry => !entry.visible).map(entry => entry.paneId)
+    let evicted = 0
+    for (const paneId of hidden) if (evictEntry(paneId)) evicted++
+    return evicted
   }
 
   const evictToBudget = (): void => {
@@ -141,6 +150,7 @@ export function createWarmWebglPool(options: WarmWebglPoolOptions = {}): WarmWeb
     touchVisible,
     markHidden,
     evictOldestHidden,
+    evictAllHidden,
     remove,
     has: (paneId: string) => entries.has(paneId),
     size: () => entries.size,
