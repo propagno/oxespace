@@ -398,6 +398,30 @@ test.describe.serial('PERF heavy user (probe)', () => {
             await togglePanel(page, 'Find in files').catch(() => undefined)
           })
           mark = await sliceObservers(page, 'Code panels on big repo', mark)
+          // v4: panels opened through the Panels menu, split in two. The v2 keys above time from the menu TRIGGER's
+          // pointerdown, so they include the menu's 120 ms entrance and Playwright's waits on the item.
+          const menuSplit = async (label: 'Files' | 'Commit & pull request', testId: string, checks: Parameters<typeof armInputTimerUntil>[1]): Promise<void> => {
+            const item = page.getByRole('menuitemcheckbox', { name: label, exact: true })
+            const trigger = page.locator('[data-testid="btn-open-tools"]:visible, [data-ui="panel-group"] button[aria-label="More panels"]:visible').first()
+            for (let i = 0; i < 3; i++) {
+              await attempt('Code panels on 5k-file repo', `${label} split`, async () => {
+                await armInputTimerUntil(page, [{ selector: '[role="menuitemcheckbox"]', visible: true }])
+                await trigger.click()
+                add('Code panels on 5k-file repo (real git/fs)', `Panels menu: trigger pointerdown → items visible (before ${label})`, 'ms', await readInputTimer(page, 5_000))
+                await item.waitFor({ state: 'visible', timeout: 3_000 })
+                await armInputTimerUntil(page, checks)
+                await item.click()
+                add('Code panels on 5k-file repo (real git/fs)', `${label}: menu item pointerdown → content painted`, 'ms', await readInputTimer(page, 20_000))
+              })
+              await page.waitForTimeout(300)
+              if (await page.getByTestId(testId).isVisible().catch(() => false)) await togglePanel(page, label).catch(() => undefined)
+              await page.keyboard.press('Escape').catch(() => undefined)
+              await page.waitForTimeout(400)
+            }
+          }
+          await menuSplit('Files', 'workspace-editor-panel', [{ selector: '[data-testid="workspace-editor-panel"]', text: 'README.md' }, { selector: '[data-testid="workspace-editor-panel"]', text: 'untracked' }])
+          await menuSplit('Commit & pull request', 'workspace-github-panel', [{ selector: '[data-testid="workspace-github-panel"]', text: 'heavyfile' }])
+          mark = await sliceObservers(page, 'Panels menu split (v4)', mark)
 
           // Workspace switching across the 8 workspaces (18 real PTYs).
           for (let round = 0; round < 2; round++) {
