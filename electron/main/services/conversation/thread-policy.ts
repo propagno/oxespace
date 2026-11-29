@@ -9,6 +9,7 @@ import { activeHostDecision } from '../approvals/agent-permissions'
 import { requestImpact } from '../approvals/request-impact'
 import { alwaysAllowOffer } from '../approvals/always-allow'
 import { parseHttpCalls } from '../http-audit/parse'
+import { ThreadSessionGrants } from './thread-session-grants'
 
 const BRIDGE_PREFIX = `mcp__${OXESPACE_BRIDGE_KEY}__`
 
@@ -26,6 +27,8 @@ export function requestSubject(request: ThreadRequest): string {
  * one conversation: rules and records are scoped by the project the conversation works in.
  */
 export class ThreadPolicy {
+  /** OXE-531: what each conversation allowed for its session, in memory only (thread-session-grants.ts). */
+  private readonly sessionGrants = new ThreadSessionGrants()
   constructor(
     private readonly permissions: ThreadPermissionStore,
     /** The project root of a conversation; throws for one that does not exist. */
@@ -34,8 +37,8 @@ export class ThreadPolicy {
     private readonly hostDecisionFor: (rootPath: string, host: string) => AgentHostDecision = activeHostDecision
   ) {}
 
-  /** The rules' answer to a request, combined with the conversation's access level. */
-  evaluate(rootPath: string, request: ThreadRequest, access?: ThreadConfiguration['access']) {
+  /** The rules' answer to a request, combined with the conversation's access level and what `threadId` allowed for its session. */
+  evaluate(rootPath: string, request: ThreadRequest, access?: ThreadConfiguration['access'], threadId?: string) {
     if (request.kind === 'approval' && !request.impact) {
       request.impact = requestImpact(request, { root: rootPath })
     }
@@ -76,8 +79,29 @@ export class ThreadPolicy {
         reasons: [`HTTP host ${hostMustAsk} requires approval first.`, ...(combined?.reasons ?? [])]
       }
     }
+    // OXE-531: a command this conversation allowed for its session is answered again, unless a rule, the organization or
+    // the agent-steering guard says otherwise; the grant itself refuses what "Always allow" refuses.
+    if (combined?.decision !== 'allow' && !combined?.guarded && combined?.level !== 'red' && !combined?.risk && this.sessionGrants.allows(threadId, request)) {
+      return { decision: 'allow' as const, reasons: ['Allowed for the session of this conversation in OXESpace.'] }
+    }
     return combined
   }
+
+  /**
+   * OXE-531: checks that `request` may be allowed for this conversation's session and returns the function that records
+   * it, to run once the agent has the answer; throws, recording nothing, when it may not.
+   */
+  sessionGrant(id: string, request: ThreadRequest, response: ThreadRequestResponse): () => void {
+    if (response.decision !== undefined && response.decision !== 'accept') throw Error('Only an approval is given for the session')
+    new ThreadSessionGrants().grant(id, request, Boolean(response.updatedInput))
+    return () => { this.sessionGrants.grant(id, request) }
+  }
+
+  /** The session ends (archive, delete, quit): what it allowed is forgotten. */
+  endSession(id: string): void { this.sessionGrants.end(id) }
+
+  /** The rules this conversation allowed for its session. */
+  sessionRules(id: string): string[] { return this.sessionGrants.list(id) }
 
   /** Answers a request the permission rules decided; on any failure the person still sees the prompt. */
   async apply(id: string, request: ThreadRequest): Promise<void> {

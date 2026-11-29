@@ -8,6 +8,8 @@
  * so none of it is in the boot bundle. The chunks it loads are the ones the views render from (src/lib/chunk.ts), so
  * a preloaded view opens without suspending.
  */
+import { readThreadListCache } from '../store/threadListCache'
+
 export type PreloadTarget = 'thread' | 'data' | 'settings'
 export type ViewSkip = 'no-recent-view' | 'device-memory-unknown' | 'low-device-memory' | 'high-memory-use' | 'on-battery' | 'code-session'
 
@@ -75,9 +77,18 @@ export async function viewSkipReason(env: PreloadEnvironment): Promise<Exclude<V
   return null
 }
 
+/**
+ * OXE-551: someone who keeps conversations opens OxeChat from OxeCode, often first thing after the app opens. With OxeCode
+ * the most recent view, nothing warmed OxeChat, and that first switch loaded and compiled its chunks in the click. The
+ * paint-only list copy (src/store/threadListCache.ts) says whether there are conversations without asking main.
+ */
+export function keepsConversations(storage?: Storage | null): boolean {
+  return (readThreadListCache(storage)?.threads.length ?? 0) > 0
+}
+
 /** What to preload: Settings, and the most recent view first when this machine allows it. */
-export async function preloadTargets(recent: string | null, env: PreloadEnvironment): Promise<{ targets: PreloadTarget[]; viewSkipped: ViewSkip | null }> {
-  const view = lazyView(recent)
+export async function preloadTargets(recent: string | null, env: PreloadEnvironment, storage?: Storage | null): Promise<{ targets: PreloadTarget[]; viewSkipped: ViewSkip | null }> {
+  const view = lazyView(recent) ?? (recent === 'code' && keepsConversations(storage) ? 'thread' : null)
   const viewSkipped = view ? await viewSkipReason(env) : 'no-recent-view'
   return { targets: view && !viewSkipped ? [view, 'settings'] : ['settings'], viewSkipped }
 }
@@ -116,10 +127,19 @@ export async function runIdlePreload(cancelled: () => boolean, options: {
   return loaded
 }
 
+const WORKSPACES_WAIT_MS = 5_000
+
 /** OXE-572: whether a workspace with panes is open (OxeCode in use), read lazily so the boot path carries no store. */
 async function hasOpenWorkspace(): Promise<boolean> {
   try {
     const { useWorkspaceStore } = await import('../store/workspace.store')
+    // The saved workspaces may still be on their way at idle: wait for them (bounded) rather than guess from none.
+    if (useWorkspaceStore.getState().isLoading) {
+      await new Promise<void>(resolve => {
+        const timer = setTimeout(() => { stop(); resolve() }, WORKSPACES_WAIT_MS)
+        const stop = useWorkspaceStore.subscribe(state => { if (!state.isLoading) { clearTimeout(timer); stop(); resolve() } })
+      })
+    }
     return useWorkspaceStore.getState().workspaces.some(workspace => workspace.panes.length > 0)
   } catch {
     return false
