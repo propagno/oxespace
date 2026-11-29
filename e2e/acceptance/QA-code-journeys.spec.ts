@@ -424,17 +424,40 @@ class Session {
   out(name: string): string { return test.info().outputPath(name) }
 
   async launch(label: string): Promise<void> {
-    this.app = await electron.launch({ args: [join(process.cwd(), 'e2e', 'electron-main.cjs')], env: this.env, recordVideo: { dir: this.out(`video-${label}`), size: this.size } })
+    // Playwright's recordVideo never let the Electron page finish initialising (addInitScript / waitForLoadState hung,
+    // runs 46290183538 and 46295058116): the video is a CDP screencast started once the page has loaded (startFrames).
+    this.app = await electron.launch({ args: [join(process.cwd(), 'e2e', 'electron-main.cjs')], env: this.env })
     this.page = await this.app.firstWindow()
     // No action may wait out the whole test: a missing control fails its step in 20 s and the journey reports it.
     this.page.setDefaultTimeout(20_000)
     this.page.on('console', m => { if (m.type() === 'error' || /task queue exceeded|WebGL|context lost/i.test(m.text())) { const t = `${m.type()}: ${m.text().slice(0, 200)}`; this.consoleErrors.push(t); if (this.consoleErrors.length <= 40) this.log(`console ${t}`) } })
     this.page.on('pageerror', e => { const t = `pageerror: ${e.message.slice(0, 200)}`; this.consoleErrors.push(t); this.log(t) })
-    await this.page.waitForLoadState('load')
+    await this.page.waitForLoadState('load', { timeout: 30_000 }).catch(e => this.log(`load state not reached: ${String(e).slice(0, 120)}`))
     await this.app.evaluate(({ BrowserWindow }, s) => { const w = BrowserWindow.getAllWindows()[0]; w.setSize(s.width, s.height); w.center() }, this.size)
     await this.page.getByTestId('btn-new-workspace').first().waitFor({ timeout: 60_000 })
     await this.page.evaluate(qaProbe)
+    await this.startFrames(label).catch(e => this.log(`screencast not started: ${String(e).slice(0, 160)}`))
   }
+
+  burstUntil = 0
+  frames = 0
+  /** The journey's video: every composited frame during a burst (transitions), else at most 2 per second. */
+  async startFrames(label: string): Promise<void> {
+    const dir = this.out(`frames-${label}`)
+    mkdirSync(dir, { recursive: true })
+    const cdp = await this.page.context().newCDPSession(this.page)
+    let seq = 0, last = 0
+    cdp.on('Page.screencastFrame', (f: { data: string; sessionId: number }) => {
+      cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => undefined)
+      const now = Date.now()
+      if (this.frames >= 2_500 || (now >= this.burstUntil && now - last < 500)) return
+      last = now; this.frames++
+      try { writeFileSync(join(dir, `${String(now - T0).padStart(8, '0')}-${String(++seq).padStart(5, '0')}.jpg`), Buffer.from(f.data, 'base64')) } catch { /* disk */ }
+    })
+    await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 55, maxWidth: 1280, maxHeight: 900, everyNthFrame: 1 })
+    this.log(`screencast ${label} on: ${dir}`)
+  }
+  burst(ms = 1_800): void { this.burstUntil = Math.max(this.burstUntil, Date.now() + ms) }
 
   async setAppearance(mode: 'light' | 'dark'): Promise<void> {
     await this.page.evaluate((mode) => {
@@ -443,7 +466,7 @@ class Session {
       localStorage.setItem('oxe-settings', JSON.stringify({ state: { ...(saved.state ?? {}), appearance: mode }, version: saved.version ?? 11 }))
     }, mode)
     await this.page.reload()
-    await this.page.waitForLoadState('load')
+    await this.page.waitForLoadState('load', { timeout: 60_000 })
     await this.page.getByTestId('btn-new-workspace').first().waitFor({ timeout: 60_000 })
     await this.page.evaluate(qaProbe)
     this.log(`appearance=${mode} data-mode=${await this.page.evaluate(() => document.documentElement.dataset.mode)}`)
@@ -580,6 +603,7 @@ class Session {
     await this.probe()
     const before = await this.page.evaluate(() => (window as unknown as { __qa: { hostKey: () => string } }).__qa.hostKey())
     await this.page.evaluate((ms) => (window as unknown as { __qa: { arm: (ms: number) => void } }).__qa.arm(ms), windowMs)
+    this.burst(windowMs + 300)
     await action()
     await this.page.waitForTimeout(windowMs + 100)
     const rec = await this.page.evaluate(() => (window as unknown as { __qa: { report: () => { frames: Array<{ t: number; hosts: number; key: string; panes: number; blank: number; skeleton: boolean }> } } }).__qa.report())
@@ -730,6 +754,7 @@ for (const variant of [
         await s.measured(J('J2'), `switch-${i + 1}-${how}-${name}`, () => s.select(name, how), 1_200)
         await s.check(J('J2'), `switch-${i + 1}-${how}-${name}`)
       }
+      s.burst(3_500)
       for (const name of ['qa-alfa', 'qa-delta', 'qa-bravo', 'qa-charlie', 'qa-alfa', 'qa-bravo', 'qa-delta', 'qa-alfa']) { await s.select(name); await s.page.waitForTimeout(150) }
       await s.check(J('J2'), 'burst-end-qa-alfa', { settleMs: 1_200 })
       for (const ws of LAYOUT) { await s.select(ws.name); await s.check(J('J2'), `after-burst-${ws.name}`, { settleMs: 900 }) }
@@ -739,6 +764,7 @@ for (const variant of [
         const name = LAYOUT[trip % LAYOUT.length].name
         await s.select(name)
         await s.page.waitForTimeout(500)
+        s.burst(1_200)
         if (trip % 2) await s.page.locator('button[data-app-mode="thread"]').first().click()
         else { await s.page.locator('button[data-app-mode="code"]').first().focus(); await s.page.keyboard.press('Control+2') }
         await s.page.waitForTimeout(trip % 3 === 0 ? 2_600 : 900)
@@ -756,6 +782,7 @@ for (const variant of [
       const agentPane = (await s.panes()).find(p => /CLAUDE-STANDIN|Claude Code stand-in/.test(p.rows.join('\n')))?.id ?? (await s.panes())[0].id
       const step = async (name: string, action: () => Promise<void>): Promise<void> => {
         const t = Date.now()
+        s.burst(2_500)
         await action()
         const ms = await s.widthSettles()
         s.log(`${J('J4')} ${name} tui-width-correct=${ms < 0 ? '>10000' : ms}ms (from the action, ${Date.now() - t}ms total)`)
