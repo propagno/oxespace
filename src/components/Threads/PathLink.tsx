@@ -4,6 +4,7 @@ import { AnchoredMenu, Button, type MenuEntry } from '../../ui'
 import type { ThreadPathResolution, ThreadPathStep, ThreadPlace } from '../../../shared/types/thread-places'
 import { useThreadStore } from '../../store/thread.store'
 import { useThreadWorkbenchStore } from '../../store/thread-workbench.store'
+import { withPathBreaks } from '../PathMenu/pathBreaks'
 import { openPlaceFile } from './openPlaceFile'
 import { placeApi, relativeToPlace } from './OutsideFileTab'
 
@@ -104,7 +105,7 @@ export function PathLink({ threadId, raw, turnId }: { threadId: string; raw: str
     <a ref={link} href="#" className="path-link"
       onClick={event => { event.preventDefault(); void activate() }}
       onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void activate() } }}>
-      <code>{raw}</code>
+      <code>{withPathBreaks(raw)}</code>
     </a>
     {choices && <AnchoredMenu open onOpenChange={open => { if (!open) setChoices(null) }} label={t('pathLink.which')} items={items} returnFocus={() => link.current} />}
     {missing && <span className="thread-path-missing" role="status">
