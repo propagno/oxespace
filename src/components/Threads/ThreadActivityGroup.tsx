@@ -17,6 +17,8 @@ import { ToolOutputCutBanner, stepOutputTail } from './toolOutputCut'
 import { ThreadInlineEvidence } from './ThreadFileActivity'
 import { PathLink } from './PathLink'
 import { extractRawToolTarget, summarizeShellCommand } from './toolStepFormat'
+import { exploreSummaryText } from './foldSummaryText'
+import { formatLiveDuration, useLiveNow } from './liveClock'
 type Tool = Extract<ThreadEvent, { type: 'tool' }>
 const NAMED = new Set(['commandExecution', 'fileChange', 'mcpToolCall', 'contextCompaction', 'Read', 'Glob', 'Grep', 'Bash', 'Edit', 'Write', 'Tool result'])
 /** What an action did, in words; a tool the app does not know keeps the provider's own name. */
@@ -90,12 +92,6 @@ function ThreadToolDiagnostic({ event, onResolve }: { event: Tool; onResolve?: R
 const EXPLORE_NAMES = new Set(['Read', 'LS', 'Grep', 'Glob', 'read_file', 'list_dir', 'grep_files'])
 const SEARCH_NAMES = new Set(['Grep', 'Glob', 'grep_files'])
 
-/** "1.8 s" / "1,8 s": one decimal, the span from the first start to the last end. */
-function formatExploreSpan(ms: number, language: string): string {
-  const seconds = (Math.max(0, ms) / 1000).toFixed(1)
-  return `${language.toLowerCase().startsWith('pt') ? seconds.replace('.', ',') : seconds} s`
-}
-
 function toolInput(detail: string): Record<string, unknown> | undefined {
   const text = detail.trim()
   if (!text.startsWith('{')) return undefined
@@ -156,12 +152,13 @@ function ExploreStep({ event, root, threadId }: { event: Tool; root: string; thr
 
 /** A run of reads and searches, closed into one line until the person opens it. */
 function ExploreGroup({ events, root, threadId }: { events: Tool[]; root: string; threadId?: string }) {
-  const { t, i18n: bundle } = useTranslation('thread')
+  // The catalog's language: the line follows a language switch, like the rest of the conversation.
+  const { i18n: bundle } = useTranslation('thread')
   const [open, setOpen] = useState(false)
   const searches = events.filter(event => SEARCH_NAMES.has(event.name)).length
   const start = Math.min(...events.map(event => event.startedAt ?? event.completedAt ?? 0))
   const end = Math.max(...events.map(event => event.completedAt ?? event.startedAt ?? start))
-  const label = t('explore.summary', { files: events.length - searches, searches, duration: formatExploreSpan(end - start, bundle.language) })
+  const label = exploreSummaryText({ files: events.length - searches, searches, ms: end - start }, bundle.language)
   return <div data-ui="explore-group">
     <Button variant="ghost" size="sm" className="thread-explore-toggle" aria-expanded={open} onClick={() => setOpen(value => !value)}>
       <ChevronRight size={12} aria-hidden="true" className="thread-explore-chevron" />
@@ -169,6 +166,18 @@ function ExploreGroup({ events, root, threadId }: { events: Tool[]; root: string
     </Button>
     {open && <div data-ui="explore-steps">{events.map(event => <ExploreStep key={event.id} event={event} root={root} threadId={threadId} />)}</div>}
   </div>
+}
+
+/** A command's clock shows once it has run this long (OXE-532). */
+export const RUNNING_CLOCK_AFTER_MS = 10_000
+
+/** How long a running action has run, from its start, on the conversation's shared tick (liveClock); from 10 s. */
+function RunningFor({ startedAt }: { startedAt: number }) {
+  const { t } = useTranslation('thread')
+  const now = useLiveNow()
+  if (now - startedAt < RUNNING_CLOCK_AFTER_MS) return null
+  const time = formatLiveDuration(now - startedAt)
+  return <time className="thread-step-elapsed" data-ui="step-elapsed" title={t('live.runningFor', { time })}>{time}</time>
 }
 
 /** One tool that is not part of an exploration: its state signal, and the detail it keeps closed. */
@@ -245,6 +254,7 @@ function ToolStep({ event, root, threadId, onDraft }: { event: Tool; root: strin
           <span className="thread-step-label">{headline}</span>
         </Button>
       )}
+      {state === 'running' && event.startedAt !== undefined && <RunningFor startedAt={event.startedAt} />}
       {(row.meta.additions || row.meta.deletions) ? <span className="thread-step-stats">+{row.meta.additions ?? 0} −{row.meta.deletions ?? 0}</span> : null}
     </div>
     {showFullCommand && <pre data-ui="step-command">{fullTarget}</pre>}
@@ -290,7 +300,7 @@ export function ThreadActivityGroup({ events, mode = 'verbose', rootPath = '', t
     const event = events[0]
     return <details className={`thread-activity-single${event.state === 'failed' ? ' has-failure' : ''}`}>
       <summary>{event.state === 'running' ? <Spinner size="sm" decorative /> : event.state === 'failed' ? <CircleAlert size={14} /> : event.state === 'unknown' ? <CircleHelp size={14} /> : <TerminalSquare size={14} />}
-        <span>{mode === 'verbose' ? toolName(event.name) : summarizeActivity([event])}{mode === 'verbose' && <small>{toolSummary(event)}</small>}</span><ChevronDown size={14} /></summary>
+        <span>{mode === 'verbose' ? toolName(event.name) : summarizeActivity([event])}{mode === 'verbose' && <small>{toolSummary(event)}</small>}</span>{event.state === 'running' && event.startedAt !== undefined && <RunningFor startedAt={event.startedAt} />}<ChevronDown size={14} /></summary>
       <ThreadToolDiagnostic event={event} onResolve={onResolveInterrupted} />
     </details>
   }

@@ -1033,6 +1033,9 @@
     "turn": "Turno · {{time}}",
     "stopping": "Parando…",
     "stopWaiting": "Parar de esperar",
+    "stopTurn": "Parar",
+    "keepWaiting": "Continuar esperando",
+    "runningFor": "Rodando há {{time}}",
     "mayBeActive": "A execução ainda pode estar ativa.",
     "checking": "Verificando o estado do provedor…",
     "confirmsActiveFull": "O provedor confirma que a execução está ativa.",
@@ -1364,7 +1367,15 @@
     "seconds": "{{seconds}} s"
   },
   "explore": {
-    "summary": "Explorou {{files}} arquivos e {{searches}} buscas · {{duration}}",
+    "summaryBoth": "Explorou {{files}} e {{searches}}",
+    "summaryFiles": "Leu {{files}}",
+    "summarySearches": "Fez {{searches}}",
+    "files_one": "{{count}} arquivo",
+    "files_many": "{{count}} arquivos",
+    "files_other": "{{count}} arquivos",
+    "searches_one": "{{count}} busca",
+    "searches_many": "{{count}} buscas",
+    "searches_other": "{{count}} buscas",
     "read": "Leu",
     "searched": "Buscou",
     "lines": "L{{from}}–{{to}}",
@@ -1855,6 +1866,9 @@
     "usageUnavailable": "Uso indisponível",
     "interrupted": "Interrompido",
     "contextCompacted": "Contexto compactado",
+    "stoppedByYou": "Parado por você",
+    "continue": "Continuar",
+    "continueTitle": "Enviar \"continue\" ao agente nesta conversa",
     "noPublicMessages": "Nenhuma mensagem pública neste trecho. Continue carregando as mensagens anteriores, se houver."
   },
   "turnReview": {

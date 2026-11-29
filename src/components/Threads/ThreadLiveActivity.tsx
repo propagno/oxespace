@@ -1,5 +1,5 @@
 import { AlertCircle } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '../../i18n'
 import { Button, Spinner } from '../../ui'
@@ -7,14 +7,12 @@ import type { ThreadEvent, ThreadSnapshot } from '../../../shared/types/thread'
 import { useThreadStateCheck } from './useThreadStateCheck'
 import { threadToolSummary } from '../../../shared/threadToolSummary'
 import { useThreadViewModeStore } from '../../store/thread-view-mode.store'
+import { formatLiveDuration, useLiveNow } from './liveClock'
 
 type Tool = Extract<ThreadEvent, { type: 'tool' }>
 type ActivityEvent = Extract<ThreadEvent, { type: 'activity' }>
 
-function duration(milliseconds: number): string {
-  const seconds = Math.max(0, Math.floor(milliseconds / 1_000))
-  return seconds < 60 ? i18n.t('thread:live.seconds', { seconds }) : i18n.t('thread:live.minutes', { minutes: Math.floor(seconds / 60), seconds: String(seconds % 60).padStart(2, '0') })
-}
+const duration = formatLiveDuration
 
 function runningToolLabel(tool: Tool, verbose = true): string {
   const t = i18n.t.bind(i18n)
@@ -115,17 +113,19 @@ export function deriveThreadLiveActivity(snapshot: ThreadSnapshot, now: number, 
   }
 }
 
-export function ThreadLiveActivity({ snapshot }: { snapshot: ThreadSnapshot }) {
+/**
+ * The running turn's card. Its clock is the conversation's shared tick (liveClock). A turn silent for a minute offers
+ * Stop and Keep waiting on the card itself (OXE-532); Keep waiting quiets the doubt for another silent minute.
+ */
+export function ThreadLiveActivity({ snapshot, onStop }: { snapshot: ThreadSnapshot; onStop?: () => void }) {
   const { t } = useTranslation('thread')
-  const [now, setNow] = useState(Date.now())
+  const now = useLiveNow()
   const [stopping, setStopping] = useState(false)
-  useEffect(() => {
-    setNow(Date.now())
-    const timer = window.setInterval(() => setNow(Date.now()), 1_000)
-    return () => window.clearInterval(timer)
-  }, [snapshot.thread.id])
+  const [waitingSince, setWaitingSince] = useState<{ threadId: string; at: number } | null>(null)
   const viewMode = useThreadViewModeStore(state => state.mode)
-  const activity = deriveThreadLiveActivity(snapshot, now, viewMode === 'verbose')
+  const derived = deriveThreadLiveActivity(snapshot, now, viewMode === 'verbose')
+  const keptWaiting = waitingSince?.threadId === snapshot.thread.id && now - waitingSince.at < 60_000
+  const activity = derived && keptWaiting && derived.stale ? { ...derived, stale: false } : derived
   const check = useThreadStateCheck(snapshot, activity?.awaitingInput ?? false)
   const terminalObserved = check.observation && ['completed', 'failed', 'interrupted'].includes(check.observation.state)
   const isVerbose = viewMode === 'verbose'
@@ -149,7 +149,7 @@ export function ThreadLiveActivity({ snapshot }: { snapshot: ThreadSnapshot }) {
     <div className="thread-live-activity-main">
       {activity.stale || activity.awaitingInput ? <AlertCircle size={14} aria-hidden="true" /> : <Spinner size="sm" decorative />}
       <span role="status"><strong title={primaryLabel}>{primaryLabel}</strong>
-        {activity.toolElapsed && !activity.stale && <span className="thread-live-activity-tool"> · {activity.toolElapsed}</span>}
+        {activity.toolElapsed && <span className="thread-live-activity-tool"> · {activity.toolElapsed}</span>}
         {activity.slowTool && !activity.stale && <span className="thread-live-activity-slow" title={t('live.slowTitle')}>{t('live.slow')}</span>}</span>{isVerbose && <time title={t('live.turnTitle')} aria-label={t('live.turnElapsed', { time: activity.elapsed })}>{t('live.turn', { time: activity.elapsed })}</time>}
     </div>
     {!activity.turnRunning && activity.taskIds.length > 0 && <Button variant="secondary" size="sm" className="thread-live-activity-stop" disabled={stopping} onClick={() => {
@@ -157,6 +157,10 @@ export function ThreadLiveActivity({ snapshot }: { snapshot: ThreadSnapshot }) {
       void Promise.allSettled(activity.taskIds.map(taskId => window.oxe.thread?.stopTask?.(snapshot.thread.id, taskId))).finally(() => setStopping(false))
     }}>{stopping ? t('live.stopping') : t('live.stopWaiting')}</Button>}
     {(isVerbose || (activity.stale && !terminalObserved)) && <div className="thread-live-activity-meta">{isVerbose && <span>{activity.signalAge}</span>}{activity.stale && !terminalObserved && <span>{t('live.mayBeActive')}</span>}</div>}
+    {activity.stale && activity.turnRunning && !terminalObserved && <div className="thread-live-activity-meta thread-live-activity-actions" data-ui="live-activity-actions">
+      {onStop && <Button variant="secondary" size="sm" onClick={onStop}>{t('live.stopTurn')}</Button>}
+      <Button variant="ghost" size="sm" onClick={() => setWaitingSince({ threadId: snapshot.thread.id, at: now })}>{t('live.keepWaiting')}</Button>
+    </div>}
     {activity.stale && <div className="thread-live-activity-meta" role="status">
       {check.checking ? <span>{t('live.checking')}</span> : check.observation && <span>{check.observation.state === 'running' ? t('live.confirmsActiveFull') : check.observation.state === 'awaiting-input' ? t('live.waitingInputFull') : check.observation.state === 'completed' || check.observation.state === 'failed' || check.observation.state === 'interrupted' ? t('live.reportsState', { state: t(`live.state.${check.observation.state}`) }) : t('live.notConfirmed')}</span>}
     </div>}

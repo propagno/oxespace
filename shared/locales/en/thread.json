@@ -1001,6 +1001,9 @@
     "turn": "Turn · {{time}}",
     "stopping": "Stopping…",
     "stopWaiting": "Stop waiting",
+    "stopTurn": "Stop",
+    "keepWaiting": "Keep waiting",
+    "runningFor": "Running for {{time}}",
     "mayBeActive": "Execution may still be active.",
     "checking": "Checking provider state…",
     "confirmsActiveFull": "Provider confirms execution is active.",
@@ -1330,7 +1333,13 @@
     "seconds": "{{seconds}}s"
   },
   "explore": {
-    "summary": "Explored {{files}} files and {{searches}} searches · {{duration}}",
+    "summaryBoth": "Explored {{files}} and {{searches}}",
+    "summaryFiles": "Read {{files}}",
+    "summarySearches": "Ran {{searches}}",
+    "files_one": "{{count}} file",
+    "files_other": "{{count}} files",
+    "searches_one": "{{count}} search",
+    "searches_other": "{{count}} searches",
     "read": "Read",
     "searched": "Searched",
     "lines": "L{{from}}–{{to}}",
@@ -1801,6 +1810,9 @@
     "usageUnavailable": "Usage unavailable",
     "interrupted": "Interrupted",
     "contextCompacted": "Context compacted",
+    "stoppedByYou": "Stopped by you",
+    "continue": "Continue",
+    "continueTitle": "Send \"continue\" to the agent in this conversation",
     "noPublicMessages": "No public messages in this section. Continue loading earlier messages if available."
   },
   "turnReview": {

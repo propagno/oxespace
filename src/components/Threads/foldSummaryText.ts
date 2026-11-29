@@ -41,3 +41,22 @@ export function foldSummaryText(summary: FoldSummary): string {
   }
   return base
 }
+
+/** A span under this is noise ("0.0 s"): the explore line leaves it out (OXE-532). */
+const EXPLORE_SPAN_MIN_MS = 100
+
+/**
+ * The line of a run of reads and searches: "Explored 5 files and 2 searches · 1.8 s", "Read 1 file", "Ran 2 searches"
+ * (OXE-532). No zero count, the plurals from the catalog (_one/_other, pt-BR _many), and the span from the first start
+ * to the last end only from 0.1 s, with the language's decimal mark.
+ */
+export function exploreSummaryText({ files, searches, ms }: { files: number; searches: number; ms: number }, language: string = i18n.language): string {
+  const filesText = i18n.t('thread:explore.files', { count: files })
+  const searchesText = i18n.t('thread:explore.searches', { count: searches })
+  const head = files > 0 && searches > 0 ? i18n.t('thread:explore.summaryBoth', { files: filesText, searches: searchesText })
+    : searches > 0 ? i18n.t('thread:explore.summarySearches', { searches: searchesText })
+      : i18n.t('thread:explore.summaryFiles', { files: filesText })
+  if (!(ms >= EXPLORE_SPAN_MIN_MS)) return head
+  const seconds = (ms / 1000).toFixed(1)
+  return `${head} · ${language.toLowerCase().startsWith('pt') ? seconds.replace('.', ',') : seconds} s`
+}
