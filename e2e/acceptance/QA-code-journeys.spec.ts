@@ -426,9 +426,10 @@ class Session {
   async launch(label: string): Promise<void> {
     this.app = await electron.launch({ args: [join(process.cwd(), 'e2e', 'electron-main.cjs')], env: this.env, recordVideo: { dir: this.out(`video-${label}`), size: this.size } })
     this.page = await this.app.firstWindow()
+    // No action may wait out the whole test: a missing control fails its step in 20 s and the journey reports it.
+    this.page.setDefaultTimeout(20_000)
     this.page.on('console', m => { if (m.type() === 'error' || /task queue exceeded|WebGL|context lost/i.test(m.text())) { const t = `${m.type()}: ${m.text().slice(0, 200)}`; this.consoleErrors.push(t); if (this.consoleErrors.length <= 40) this.log(`console ${t}`) } })
     this.page.on('pageerror', e => { const t = `pageerror: ${e.message.slice(0, 200)}`; this.consoleErrors.push(t); this.log(t) })
-    await this.page.addInitScript(qaProbe)
     await this.page.waitForLoadState('load')
     await this.app.evaluate(({ BrowserWindow }, s) => { const w = BrowserWindow.getAllWindows()[0]; w.setSize(s.width, s.height); w.center() }, this.size)
     await this.page.getByTestId('btn-new-workspace').first().waitFor({ timeout: 60_000 })
@@ -501,7 +502,9 @@ class Session {
     await this.page.waitForTimeout(2_000)
   }
 
-  async panes(): Promise<PaneInfo[]> { return await this.page.evaluate(() => (window as unknown as { __qa: { panes: () => PaneInfo[] } }).__qa.panes()) }
+  /** The probe lives on the page: installed again after any reload (idempotent). */
+  async probe(): Promise<void> { await this.page.evaluate(qaProbe) }
+  async panes(): Promise<PaneInfo[]> { await this.probe(); return await this.page.evaluate(() => (window as unknown as { __qa: { panes: () => PaneInfo[] } }).__qa.panes()) }
 
   async select(name: string, how: 'click' | 'keyboard' = 'click'): Promise<void> {
     const item = this.page.getByTestId('sidebar-workspace-item').filter({ hasText: name }).getByTestId('sidebar-workspace-select')
@@ -574,6 +577,7 @@ class Session {
 
   /** A switch with the frame recorder on: how long until the new host is drawn, and frames that showed nothing. */
   async measured(journey: string, step: string, action: () => Promise<void>, windowMs = 1_500): Promise<void> {
+    await this.probe()
     const before = await this.page.evaluate(() => (window as unknown as { __qa: { hostKey: () => string } }).__qa.hostKey())
     await this.page.evaluate((ms) => (window as unknown as { __qa: { arm: (ms: number) => void } }).__qa.arm(ms), windowMs)
     await action()
@@ -701,11 +705,12 @@ const LAYOUT: Array<{ name: string; panes: number; agents: { claude?: number; co
 // ---------------------------------------------------------------------------------------------------------------------
 
 for (const variant of [
-  { name: 'dark-wide', mode: 'dark' as const, size: { width: 1600, height: 900 } },
-  { name: 'light-narrow', mode: 'light' as const, size: { width: 1180, height: 780 } }
+  { name: 'dark-wide', mode: 'dark' as const, size: { width: 1600, height: 900 }, full: true },
+  { name: 'light-narrow', mode: 'light' as const, size: { width: 1180, height: 780 }, full: false }
 ]) {
   test(`QA-code J1-J5 ${variant.name}`, async () => {
-    test.setTimeout(14 * 60_000)
+    // The job has 45 min for setup, build and all four tests: the light/narrow pass is a shorter round.
+    test.setTimeout((variant.full ? 12 : 9) * 60_000)
     const { root, env } = setupProfile(variant.name)
     const s = new Session(variant.name, root, env, variant.size)
     const J = (n: string) => `${variant.name}/${n}`
@@ -720,7 +725,7 @@ for (const variant of [
 
       // J2 · 20 switches: click and keyboard, with a check after each; then a burst of rapid switches.
       const order = ['qa-bravo', 'qa-alfa', 'qa-delta', 'qa-charlie', 'qa-alfa', 'qa-bravo', 'qa-delta', 'qa-alfa', 'qa-charlie', 'qa-bravo', 'qa-delta', 'qa-charlie']
-      for (const [i, name] of order.entries()) {
+      for (const [i, name] of order.slice(0, variant.full ? order.length : 6).entries()) {
         const how = i % 2 === 0 ? 'click' as const : 'keyboard' as const
         await s.measured(J('J2'), `switch-${i + 1}-${how}-${name}`, () => s.select(name, how), 1_200)
         await s.check(J('J2'), `switch-${i + 1}-${how}-${name}`)
@@ -730,7 +735,7 @@ for (const variant of [
       for (const ws of LAYOUT) { await s.select(ws.name); await s.check(J('J2'), `after-burst-${ws.name}`, { settleMs: 900 }) }
 
       // J3 · 10 OxeCode ↔ OxeChat round trips (mode buttons and Ctrl+1/Ctrl+2), dwell 0.9 s or 2.6 s.
-      for (let trip = 1; trip <= 10; trip++) {
+      for (let trip = 1; trip <= (variant.full ? 10 : 5); trip++) {
         const name = LAYOUT[trip % LAYOUT.length].name
         await s.select(name)
         await s.page.waitForTimeout(500)
@@ -757,6 +762,7 @@ for (const variant of [
         if (ms < 0 || ms > 2_000) s.find(J('J4'), name, 'slow-tui-redraw', agentPane.slice(0, 8), `agent TUI showed its new width ${ms < 0 ? 'never (10 s)' : `after ${ms} ms`}`)
         await s.check(J('J4'), name, { settleMs: 400 })
       }
+      if (variant.full) {
       await step('split-right', () => s.paneMenu(agentPane, 'Split pane right'))
       await s.fillShells()
       const third = (await s.panes()).map(p => p.id).filter(id => id !== agentPane).at(-1) ?? ''
@@ -776,12 +782,13 @@ for (const variant of [
           })
         }
       } else s.log(`${J('J4')} no vertical splitter visible`)
+      }
       for (const fn of ['narrow', 'wide', 'maximize', 'unmaximize', 'base'] as const) await step(`window-${fn}`, () => s.resizeWin(fn, variant.size))
 
       // J5 · Eight panes in one workspace (20 in all, past the 14 WebGL contexts), then hide and show them.
       await s.createWorkspace('qa-echo8', 8, { claude: 2, codex: 1 })
       await s.check(J('J5'), 'echo8-open', { settleMs: 1_500 })
-      for (const [i, name] of ['qa-alfa', 'qa-echo8', 'qa-delta', 'qa-echo8', 'qa-bravo', 'qa-echo8'].entries()) {
+      for (const [i, name] of ['qa-alfa', 'qa-echo8', 'qa-delta', 'qa-echo8', 'qa-bravo', 'qa-echo8'].slice(0, variant.full ? 6 : 4).entries()) {
         await s.measured(J('J5'), `hide-show-${i + 1}-${name}`, () => s.select(name), 1_500)
         await s.check(J('J5'), `hide-show-${i + 1}-${name}`)
       }
@@ -807,7 +814,7 @@ for (const variant of [
 // ---------------------------------------------------------------------------------------------------------------------
 
 test('QA-code J6 restart', async () => {
-  test.setTimeout(8 * 60_000)
+  test.setTimeout(6 * 60_000)
   const { root, env } = setupProfile('restart')
   const s = new Session('restart', root, env, { width: 1500, height: 900 })
   try {
@@ -868,7 +875,7 @@ test('QA-code J6 restart', async () => {
 // ---------------------------------------------------------------------------------------------------------------------
 
 test('QA-code J7-J8 surfaces and keyboard', async () => {
-  test.setTimeout(10 * 60_000)
+  test.setTimeout(8 * 60_000)
   const { root, env } = setupProfile('surfaces')
   const s = new Session('surfaces', root, env, { width: 1500, height: 900 })
   const J7 = 'surfaces/J7', J8 = 'surfaces/J8'
