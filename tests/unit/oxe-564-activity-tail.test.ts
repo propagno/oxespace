@@ -15,12 +15,15 @@ describe('OXE-564 · the pane activity never gets half an escape sequence', () =
     }
   })
 
-  test('escape sequences end where xterm ends them; OSC by BEL or ST; unterminated ones run to the end', () => {
+  test('escape sequences end where xterm ends them; OSC by BEL or ST; unterminated ones are -1', () => {
     expect(escapeSequenceEnd('\x1b[12;1Hx', 0)).toBe(7)
     expect(escapeSequenceEnd('\x1b]0;title\x07x', 0)).toBe(10)
     expect(escapeSequenceEnd('\x1b]8;;https://a\x1b\\x', 0)).toBe(16)
     expect(escapeSequenceEnd('\x1b(Bx', 0)).toBe(3)
-    expect(escapeSequenceEnd('\x1b[12;', 0)).toBe(5)
+    expect(escapeSequenceEnd('\x1b[12;', 0)).toBe(-1)
+    expect(escapeSequenceEnd('\x1b]0;title', 0)).toBe(-1)
+    expect(escapeSequenceEnd('\x1b[0m', 0)).toBe(4)
+    expect(splitTrailingEscape('abc\x1b[0m')).toEqual(['abc\x1b[0m', ''])
     expect(splitTrailingEscape('abc\x1b[12;')).toEqual(['abc', '\x1b[12;'])
     expect(splitTrailingEscape('abc\x1b[12;1H')).toEqual(['abc\x1b[12;1H', ''])
   })

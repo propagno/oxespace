@@ -11,10 +11,10 @@ export const ACTIVITY_TAIL_CHARS = 512 // terminal.store.ts slices at the same s
 /** A sequence longer than this (a huge OSC) is dropped rather than carried. */
 const MAX_ESCAPE_CHARS = 4_096
 
-/** Index right after the escape sequence starting at `i` (an ESC), or `s.length` when it is not terminated yet. */
+/** Index right after the escape sequence starting at `i` (an ESC), or -1 when it is not terminated yet. */
 export function escapeSequenceEnd(s: string, i: number): number {
   const kind = s.charCodeAt(i + 1)
-  if (Number.isNaN(kind)) return s.length
+  if (Number.isNaN(kind)) return -1
   if (kind === 0x5b) { // CSI: ESC [ params intermediates final
     let j = i + 2
     while (j < s.length) {
@@ -23,17 +23,17 @@ export function escapeSequenceEnd(s: string, i: number): number {
       if (c < 0x20 || c > 0x3f) return j // malformed: stop before it
       j++
     }
-    return s.length
+    return -1
   }
   if (kind === 0x5d || kind === 0x50 || kind === 0x58 || kind === 0x5e || kind === 0x5f) { // OSC, DCS, SOS, PM, APC
     for (let j = i + 2; j < s.length; j++) {
       const c = s.charCodeAt(j)
       if (c === 0x07) return j + 1
-      if (c === 0x1b) return s.charCodeAt(j + 1) === 0x5c ? j + 2 : (j + 1 < s.length ? j : s.length)
+      if (c === 0x1b) return s.charCodeAt(j + 1) === 0x5c ? j + 2 : (j + 1 < s.length ? j : -1)
     }
-    return s.length
+    return -1
   }
-  if (kind >= 0x20 && kind <= 0x2f) return Math.min(s.length, i + 3) // ESC ( B and other charset designations
+  if (kind >= 0x20 && kind <= 0x2f) return i + 3 <= s.length ? i + 3 : -1 // ESC ( B and other charset designations
   return i + 2
 }
 
@@ -42,7 +42,10 @@ export function safeTerminalTail(raw: string, max = ACTIVITY_TAIL_CHARS): string
   if (raw.length <= max) return raw
   let start = raw.length - max
   const esc = raw.lastIndexOf('\x1b', start - 1)
-  if (esc >= 0 && start - esc <= MAX_ESCAPE_CHARS) start = Math.max(start, escapeSequenceEnd(raw, esc))
+  if (esc >= 0 && start - esc <= MAX_ESCAPE_CHARS) {
+    const end = escapeSequenceEnd(raw, esc)
+    start = Math.max(start, end < 0 ? raw.length : end)
+  }
   const code = raw.charCodeAt(start)
   if (code >= 0xdc00 && code <= 0xdfff) start++
   return raw.slice(start)
@@ -51,7 +54,7 @@ export function safeTerminalTail(raw: string, max = ACTIVITY_TAIL_CHARS): string
 /** Splits off an escape sequence the chunk ends inside: [complete part, unterminated rest]. */
 export function splitTrailingEscape(data: string): [string, string] {
   const esc = data.lastIndexOf('\x1b')
-  if (esc < 0 || escapeSequenceEnd(data, esc) < data.length) return [data, '']
+  if (esc < 0 || escapeSequenceEnd(data, esc) >= 0) return [data, '']
   const rest = data.slice(esc)
   return [data.slice(0, esc), rest.length <= MAX_ESCAPE_CHARS ? rest : '']
 }
