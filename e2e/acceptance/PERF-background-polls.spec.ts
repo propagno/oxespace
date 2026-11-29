@@ -267,8 +267,26 @@ async function pressure(page: Page, roots: string[], ms: number): Promise<Record
   }, { roots, ms })
 }
 
-async function setWindowShown(app: ElectronApplication, shown: boolean): Promise<void> {
-  await app.evaluate(({ BrowserWindow }, shown) => { for (const win of BrowserWindow.getAllWindows()) { if (shown) win.show(); else win.hide() } }, shown)
+/**
+ * Minimizes (or restores) the window. A CI desktop may not tell the page it is hidden (run 46207699960 read
+ * `visible` after hide()), so when it does not, the page's visibility is set the way Chromium sets it: the same
+ * properties and the same `visibilitychange` event the app's polls read. Returns what the page reports.
+ */
+async function setWindowShown(app: ElectronApplication, page: Page, shown: boolean): Promise<string> {
+  await app.evaluate(({ BrowserWindow }, shown) => { for (const win of BrowserWindow.getAllWindows()) { if (shown) { win.restore(); win.show() } else win.minimize() } }, shown)
+  await page.waitForTimeout(800)
+  return await page.evaluate((shown) => {
+    const doc = document as unknown as Record<string, unknown>
+    if (shown) {
+      if (Object.prototype.hasOwnProperty.call(doc, 'visibilityState')) { delete doc.visibilityState; delete doc.hidden; document.dispatchEvent(new Event('visibilitychange')) }
+      return document.visibilityState
+    }
+    if (document.visibilityState === 'hidden') return 'hidden (window minimized)'
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+    document.dispatchEvent(new Event('visibilitychange'))
+    return 'hidden (set on the page: the minimized window still read visible)'
+  }, shown)
 }
 
 test.describe.serial('PERF background polls (probe)', () => {
@@ -314,8 +332,9 @@ test.describe.serial('PERF background polls (probe)', () => {
         const app = await launchForPerf(env)
         const page = await app.firstWindow()
         try {
-          await page.locator('[data-testid="terminal-pane"]').first().waitFor({ state: 'visible', timeout: 90_000 })
-          out(`round ${round} · boot`, 'launch → grid visible', Date.now() - start, 'ms')
+          // A later round opens on the conversation view the last one left.
+          await modeButton(page, 'thread').waitFor({ state: 'visible', timeout: 90_000 })
+          out(`round ${round} · boot`, 'launch → mode switch visible', Date.now() - start, 'ms')
           if (!await installIpcProbe(app)) { out(`round ${round}`, 'IPC probe', 'not measured: no ipcMain._invokeHandlers'); }
           // The conversation of the first repository, so its pull request bar polls.
           await modeButton(page, 'thread').click()
@@ -338,15 +357,14 @@ test.describe.serial('PERF background polls (probe)', () => {
           }
           raw[`round ${round} · pressure round trips`] = times
           await phase(app, page, log, round, `idle (no input; counted after ${PHASE.idleCountFrom / 1000} s)`, PHASE.idle, undefined, PHASE.idleCountFrom)
-          await setWindowShown(app, false)
-          await page.waitForTimeout(500)
-          out(`round ${round} · hidden`, 'document.visibilityState', await page.evaluate(() => document.visibilityState))
+          out(`round ${round} · hidden`, 'document.visibilityState', await setWindowShown(app, page, false))
           await phase(app, page, log, round, 'hidden (window hidden)', PHASE.hidden)
           await readIpc(app)
-          await setWindowShown(app, true)
-          await page.waitForTimeout(3_000)
+          out(`round ${round} · shown again`, 'document.visibilityState', await setWindowShown(app, page, true))
+          await page.waitForTimeout(11_000)
           const back = await readIpc(app)
-          out(`round ${round} · shown again`, 'git:get-branch calls in the first 3 s', back['git:get-branch']?.n ?? 0, 'count')
+          out(`round ${round} · shown again`, 'git:get-branch calls in the first 11 s', back['git:get-branch']?.n ?? 0, 'count')
+          out(`round ${round} · shown again`, 'github:get-pull-request-status calls in the first 11 s', back['github:get-pull-request-status']?.n ?? 0, 'count')
         } finally {
           await killApp(app)
         }

@@ -31,14 +31,14 @@ const listeners = new Map<string, Set<() => void>>()
 // setInterval — so with N panes in a worktree, N git processes spawned every
 // 10s. Now the first subscriber for a rootPath starts the poller; the last
 // to leave stops it. Cost: O(unique rootPaths) instead of O(panes).
-const pollers = new Map<string, { intervalId: number; subscribers: number; workspaceId: string; onFocus: () => void; onVisible: () => void }>()
+const pollers = new Map<string, { intervalId: number; subscribers: number; workspaceId: string; onFocus: () => void }>()
 const REFRESH_INTERVAL_MS = 10_000
 /**
  * OXE-516: with nobody at the window for a minute, a root is read this often; with the window hidden or minimized,
- * never (each read is an IPC; the bar reads every root). Input, focus or the window shown again reads at once.
+ * never (each read is an IPC; the bar reads every root). Focus reads at once; a window shown again, at the next tick.
  */
 export const IDLE_REFRESH_INTERVAL_MS = 120_000
-const sinceFetched = (rootPath: string): number => Date.now() - (cache.get(rootPath)?.lastFetchedMs ?? 0)
+const failed = (error: string): GitBranchStatus => ({ branch: null, detached: false, shortSha: null, error })
 
 function notify(rootPath: string): void {
   const set = listeners.get(rootPath)
@@ -55,22 +55,12 @@ async function fetchBranch(workspaceId: string, rootPath: string): Promise<GitBr
   // the brief gap on app startup before preload finishes. Resolves to a
   // structured error instead of throwing so the cache still advances and
   // listeners see "we tried, got nothing".
-  const gitApi = (typeof window !== 'undefined' && window.oxe && window.oxe.git) ?? null
+  const gitApi = window.oxe?.git ?? null
   const promise: Promise<GitBranchStatus> = gitApi
-    ? gitApi.getBranch({ workspaceId, rootPath }).catch((err) => ({
-        branch: null,
-        detached: false,
-        shortSha: null,
-        // Surface the actual error so the UI can show "Git not found" etc.
-        // instead of the generic "branch unavailable" fallback.
-        error: humanizeError(err)
-      } satisfies GitBranchStatus))
-    : Promise.resolve({
-        branch: null,
-        detached: false,
-        shortSha: null,
-        error: 'Git IPC not available'
-      } satisfies GitBranchStatus)
+    // Surface the actual error so the UI can show "Git not found" etc.
+    // instead of the generic "branch unavailable" fallback.
+    ? gitApi.getBranch({ workspaceId, rootPath }).catch((err) => failed(humanizeError(err)))
+    : Promise.resolve(failed('Git IPC not available'))
 
   entry = entry ?? { status: null, lastFetchedMs: 0, inFlight: null }
   entry.inFlight = promise
@@ -82,14 +72,7 @@ async function fetchBranch(workspaceId: string, rootPath: string): Promise<GitBr
     // with null even though the compile-time contract says GitBranchStatus.
     // Keep the poller healthy and expose a useful status instead of creating
     // an unhandled rejection in every branch badge consumer.
-    const next: GitBranchStatus = resolved && typeof resolved === 'object'
-      ? resolved
-      : {
-          branch: null,
-          detached: false,
-          shortSha: null,
-          error: 'Git branch status unavailable'
-        }
+    const next: GitBranchStatus = resolved && typeof resolved === 'object' ? resolved : failed('Git branch status unavailable')
     const stored = cache.get(rootPath) ?? entry
     stored.status = next
     stored.lastFetchedMs = Date.now()
@@ -171,15 +154,11 @@ export function useGitBranch(workspaceId: string, rootPath: string | null, activ
     } else {
       const intervalId = window.setInterval(() => {
         const poller = pollers.get(rootPath)
-        if (!poller || !isDocumentShown()) return
-        if (isUserIdle() && sinceFetched(rootPath) < IDLE_REFRESH_INTERVAL_MS) return
-        void fetchBranch(poller.workspaceId, rootPath)
+        if (poller && isDocumentShown() && !(isUserIdle() && Date.now() - (cache.get(rootPath)?.lastFetchedMs ?? 0) < IDLE_REFRESH_INTERVAL_MS)) void fetchBranch(poller.workspaceId, rootPath)
       }, REFRESH_INTERVAL_MS)
       const onFocus = () => { void fetchBranch(workspaceId, rootPath) }
-      const onVisible = () => { if (isDocumentShown() && sinceFetched(rootPath) >= REFRESH_INTERVAL_MS) void fetchBranch(workspaceId, rootPath) }
       window.addEventListener('focus', onFocus)
-      document.addEventListener('visibilitychange', onVisible)
-      pollers.set(rootPath, { intervalId, subscribers: 1, workspaceId, onFocus, onVisible })
+      pollers.set(rootPath, { intervalId, subscribers: 1, workspaceId, onFocus })
     }
 
     return () => {
@@ -192,7 +171,6 @@ export function useGitBranch(workspaceId: string, rootPath: string | null, activ
         if (poller.subscribers <= 0) {
           window.clearInterval(poller.intervalId)
           window.removeEventListener('focus', poller.onFocus)
-          document.removeEventListener('visibilitychange', poller.onVisible)
           pollers.delete(rootPath)
         }
       }
@@ -223,7 +201,6 @@ export function __resetGitBranchCacheForTests(): void {
   for (const poller of pollers.values()) {
     window.clearInterval(poller.intervalId)
     window.removeEventListener('focus', poller.onFocus)
-    document.removeEventListener('visibilitychange', poller.onVisible)
   }
   pollers.clear()
 }

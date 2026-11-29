@@ -51,22 +51,23 @@ describe('OXE-516 · renderer polls', () => {
     setDocumentHidden(true)
     await advance(60_000)
     expect(getBranch).toHaveBeenCalledTimes(2)
-    // Shown again: one read at once, then every 10 s while the person is there.
+    // Shown again: read at the next tick, then every 10 s while the person is there.
     await act(async () => { setDocumentHidden(false); await Promise.resolve() })
+    await advance(10_000)
     expect(getBranch).toHaveBeenCalledTimes(3)
-    await advance(60_000)
-    expect(getBranch).toHaveBeenCalledTimes(8)
+    await advance(50_000)
+    expect(getBranch).toHaveBeenCalledTimes(7)
 
     // Idle (no input for a minute): one read per IDLE_REFRESH_INTERVAL_MS.
     expect(IDLE_REFRESH_INTERVAL_MS).toBe(120_000)
     await advance(100_000)
-    expect(getBranch).toHaveBeenCalledTimes(8)
+    expect(getBranch).toHaveBeenCalledTimes(7)
     await advance(10_000)
-    expect(getBranch).toHaveBeenCalledTimes(9)
+    expect(getBranch).toHaveBeenCalledTimes(8)
     // A key brings the 10 s cadence back.
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }))
     await advance(10_000)
-    expect(getBranch).toHaveBeenCalledTimes(10)
+    expect(getBranch).toHaveBeenCalledTimes(9)
   })
 
   it('integrations chip asks every minute, never while hidden, and MCP does not wait for gh', async () => {
