@@ -717,7 +717,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
       warmPool?.touchVisible(paneId, evictFromWarmPool)
       if (parked) unpark()
       else if (!attachPending && !parking) writeScheduler.setPaused(false)
-      if (warmPool && webgl.hasAddon()) {
+      if (warmPool && webgl.resumeOnReveal()) { // OXE-P2: repaint in the reveal's first frame, not after xterm's observer
         cancelWarmReveal()
         warmRevealFrame = window.requestAnimationFrame(() => {
           warmRevealFrame = null
