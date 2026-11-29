@@ -60,7 +60,7 @@
 .worktree-panel-active-label {
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
-  font-weight: 700;
+  font-weight: var(--weight-bold);
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
@@ -68,7 +68,7 @@
 .worktree-panel-active-row strong {
   color: var(--tx-primary);
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -81,7 +81,7 @@
   color: var(--accent);
   font-family: var(--font-mono);
   font-size: var(--fs-2xs);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -93,7 +93,7 @@
   color: var(--tx-muted);
   font-style: normal;
   font-size: var(--fs-2xs);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 
 .worktree-panel-active-hint {
@@ -103,45 +103,6 @@
 }
 
 .worktree-panel-refresh { flex-shrink: 0; }
-
-/* Error banner inside the panel — same hue as the original modal so users
-   recognise it, plus a dismiss button so a transient git failure doesn't
-   block the panel until the user reloads. */
-.worktree-menu-error {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--intent-danger-border);
-  border-radius: var(--radius-sm);
-  background: var(--intent-danger-bg);
-  color: var(--intent-danger-fg);
-  font-size: var(--fs-2xs);
-  line-height: 1.4;
-}
-
-.worktree-menu-error > span { min-width: 0; flex: 1; }
-
-.worktree-menu-error-dismiss {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--intent-danger-fg);
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background var(--transition-base), color var(--transition-base);
-}
-
-.worktree-menu-error-dismiss:hover {
-  background: var(--intent-danger-bg);
-  color: var(--intent-danger-fg);
-}
 
 /* Helpful note when only `master` exists — points to "+ New worktree". */
 .worktree-panel-solo-hint {
@@ -166,21 +127,6 @@
   flex-direction: column;
   gap: 4px;
 }
-
-.worktree-menu-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 24px 16px;
-  text-align: center;
-  color: var(--tx-muted);
-}
-
-.worktree-menu-empty svg { opacity: 0.45; margin-bottom: 4px; }
-.worktree-menu-empty strong { color: var(--tx-primary); font-size: var(--fs-sm); }
-.worktree-menu-empty span { font-size: var(--fs-2xs); line-height: 1.5; max-width: 320px; }
 
 .worktree-menu-item {
   display: flex;
@@ -221,7 +167,7 @@
 .worktree-menu-item-row strong {
   color: var(--tx-primary);
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   font-family: var(--font-mono);
 }
 
@@ -232,7 +178,7 @@
   padding: 1px 7px;
   border-radius: var(--radius-xs);
   font-size: var(--fs-2xs);
-  font-weight: 700;
+  font-weight: var(--weight-bold);
   letter-spacing: 0.3px;
   text-transform: uppercase;
 }
@@ -279,7 +225,7 @@
   background: transparent;
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   cursor: pointer;
   transition: border-color var(--transition-base), color var(--transition-base), background var(--transition-base);
 }
@@ -305,7 +251,7 @@
 .worktree-menu-create-field label {
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
-  font-weight: 700;
+  font-weight: var(--weight-bold);
   letter-spacing: 0.5px;
   text-transform: uppercase;
 }
@@ -347,7 +293,7 @@
   background: var(--ov-1);
   color: var(--tx-secondary);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   cursor: pointer;
   flex-shrink: 0;
   transition: background var(--transition-base), border-color var(--transition-base), color var(--transition-base);
@@ -368,7 +314,7 @@
   margin-top: 2px;
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
-  line-height: 1.4;
+  line-height: var(--leading-snug);
   font-style: italic;
 }
 
@@ -398,7 +344,7 @@
 
 .worktree-menu-create-preview-label {
   font-size: var(--fs-2xs);
-  font-weight: 700;
+  font-weight: var(--weight-bold);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--tx-muted);
@@ -429,7 +375,7 @@
   background: transparent;
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   cursor: pointer;
   transition: background var(--transition-base), color var(--transition-base);
 }
@@ -474,50 +420,10 @@
 
 .worktree-menu-create-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
-/* ─── Ambient signal #1: "wt" pill inside the branch chip ─────────────── */
-
-/* ─── Ambient signal #2: "Nwt" badge on the sidebar workspace row ─────── */
-/* Worktree indicator — minimum footprint. Single icon when N=1, icon +
-   tiny number when N>1. The previous "wt" suffix was redundant once the
-   icon carries the meaning, and ate ~20px of horizontal space the user
-   needs for long workspace names. */
-.ws-group-worktree-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  height: 18px;
-  padding: 0 5px;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: var(--fs-2xs);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background var(--transition-base), color var(--transition-base);
-}
-
-.ws-group-worktree-count:hover {
-  background: var(--accent-soft);
-  color: var(--accent-hover);
-}
-
-.ws-group-worktree-count svg { flex-shrink: 0; }
-
 /* ─── Removal confirmation ────────────────────────────────────────────────
    Sits directly under the row it refers to, so "remove what?" is never a
    question. Two visual states: a plain confirm for a clean worktree, and a
    red one when confirming would discard uncommitted work. */
-
-
-
-
-
-
-
 
 .worktree-menu-item.pending-removal {
   border-color: var(--intent-danger-border);
@@ -544,7 +450,7 @@
   background: transparent;
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   font-family: var(--font-mono);
   cursor: pointer;
   transition: background var(--transition-base), border-color var(--transition-base), color var(--transition-base);

@@ -1,7 +1,5 @@
 /* Activity dots and the workspace status summary. Split out of the former features.css; imported in order from styles.css. */
 
-/* ─── Activity dots (3-tier: thinking / awaiting / idle) ─────────────────── */
-
 /* Shared base for the activity dot used in sidebar rows and pane header.
    Three states are expressed with the same shape — only colour and animation
    vary, so the user sees a consistent visual vocabulary across surfaces. */
@@ -103,8 +101,7 @@
 }
 
 /* The sidebar row's state line, in the attention amber (--attn-fg). */
-.pane-row-preview.is-decision { color: var(--attn-fg); font-weight: 600; }
-
+.pane-row-preview.is-decision { color: var(--attn-fg); font-weight: var(--weight-semibold); }
 
 /* Consolidated integration control. Five equal-looking topbar chips competed
    with agent activity; the trigger keeps the aggregate glanceable and moves
@@ -150,19 +147,6 @@
 .workspace-integrations-health.tone-attention { background: var(--intent-warning-solid); }
 .workspace-integrations-health.tone-idle { background: var(--tx-muted); opacity: 0.55; }
 
-.workspace-integrations-count {
-  color: var(--tx-muted);
-  font-family: var(--font-mono);
-  font-size: var(--fs-2xs);
-}
-
-.workspace-integrations-chevron {
-  color: var(--tx-muted);
-  transition: transform var(--transition-fast);
-}
-
-.workspace-integrations-trigger[aria-expanded='true'] .workspace-integrations-chevron { transform: rotate(180deg); }
-
 .workspace-integrations-menu {
   position: absolute;
   top: calc(100% + var(--space-1-5));
@@ -187,7 +171,7 @@
   font-size: var(--fs-2xs);
 }
 
-.workspace-integrations-menu-header span { color: var(--tx-muted); font-size: var(--fs-2xs); font-weight: 500; }
+.workspace-integrations-menu-header span { color: var(--tx-muted); font-size: var(--fs-2xs); font-weight: var(--weight-medium); }
 
 .workspace-integrations-row {
   display: grid;
@@ -227,7 +211,6 @@
 
 @container terminal-pane (max-width: 560px) {
   .pane-header { padding-inline: 8px; gap: 5px; }
-  .pane-header-left { gap: 5px; }
   .pane-agent-chip { max-width: 11ch; }
   .pane-intent { font-size: var(--fs-xs); }
   .pane-actions { border-color: transparent; background: transparent; padding-inline: 1px; }
@@ -241,8 +224,7 @@
 
 @container terminal-pane (max-width: 380px) {
   .pane-agent-chip { width: 24px; padding: 0 4px; justify-content: center; }
-  .pane-agent-chip-label,
-  .pane-header-divider { display: none; }
+  .pane-agent-chip-label { display: none; }
   .pane-search-btn { display: none; }
   .terminal-statusbar .statusbar-text { display: none; }
   .terminal-view .xterm { padding-inline: 9px; }

@@ -398,7 +398,9 @@ describe('the window', () => {
       const w = await windowRuntime()
       const spy = vi.spyOn(ThreadManager.prototype, method).mockResolvedValue(undefined)
       await w.call(IPC_CHANNELS.thread[method], w.id, '/plan', [], TYPED)
-      expect(spy).toHaveBeenCalledWith(w.id, '/plan', [], 'window')
+      expect(spy.mock.calls[0].slice(0, 4)).toEqual([w.id, '/plan', [], 'window'])
+      // OXE-515: the window's send answers once its prompt is saved; steer keeps its call.
+      if (method === 'send') expect((spy.mock.calls[0] as unknown[])[4]).toBe(true)
     })
 
     it(`${method} with no option is refused a desktop command, for real`, async () => {

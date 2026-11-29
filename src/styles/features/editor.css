@@ -28,7 +28,7 @@
   padding: 12px 14px;
   color: var(--tx-muted);
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 
 .editor-browser {
@@ -145,7 +145,7 @@
   padding: 2px 8px;
   color: var(--tx-muted);
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   transition: all var(--transition-base);
 }
 
@@ -174,50 +174,4 @@
 .editor-monaco-host > .monaco-editor {
   min-width: 0;
   min-height: 0;
-}
-
-.editor-conflict {
-  border-bottom: 1px solid var(--intent-warning-solid);
-  background: var(--surface-sunken);
-}
-
-.editor-conflict-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  color: var(--intent-warning-fg);
-  font-size: var(--fs-xs);
-}
-
-.editor-conflict-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1px;
-  max-height: 180px;
-  overflow: auto;
-}
-
-.editor-conflict figure {
-  margin: 0;
-  min-width: 0;
-}
-
-.editor-conflict figcaption {
-  padding: 4px 10px 0;
-  background: var(--surface-sunken);
-  color: var(--tx-muted);
-  font-size: var(--fs-2xs);
-}
-
-.editor-conflict pre {
-  margin: 0;
-  padding: 8px 10px;
-  overflow: auto;
-  background: var(--surface-sunken);
-  color: var(--tx-secondary);
-  font-family: var(--font-mono);
-  font-size: var(--fs-2xs);
-  white-space: pre-wrap;
 }

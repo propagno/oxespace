@@ -111,7 +111,7 @@
 
 .search-file-name {
   color: var(--tx-primary);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   white-space: nowrap;
 }
 
