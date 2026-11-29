@@ -274,6 +274,17 @@ for (const appearance of ['dark', 'light'] as const) {
   })
 }
 
+/** Opens the folded actions of the latest turn (the "N ações" row) and every folded group inside it. */
+async function openFold(page: Page, _label: string): Promise<void> {
+  const turn = page.locator('[data-ui="turn"]').last()
+  for (let round = 0; round < 3; round++) {
+    const closed = turn.locator('button[aria-expanded="false"]')
+    const count = Math.min(await closed.count(), 8)
+    for (let index = 0; index < count; index++) await closed.first().click({ timeout: 1_500 }).catch(() => undefined)
+    await page.waitForTimeout(250)
+  }
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // J2 · A long agentic turn with background agents and background commands (Claude Code background tasks).
 // ---------------------------------------------------------------------------------------------------------------------
@@ -403,6 +414,13 @@ for (const appearance of ['dark', 'light'] as const) {
         notes.stopWaitingStyle = await page.locator('.thread-live-activity-stop').evaluate(el => { const cs = getComputedStyle(el); return { font: cs.fontFamily.slice(0, 40), size: cs.fontSize, radius: cs.borderRadius, border: cs.border, bg: cs.backgroundColor, color: cs.color, h: Math.round(el.getBoundingClientRect().height) } }).catch(() => null)
         await page.waitForTimeout(3_000)
         await shot('10-waiting-after-3s')
+        await openFold(page, 'waiting')
+        await shot('10b-waiting-fold-open')
+        await page.locator('.thread-timeline').hover()
+        await page.mouse.wheel(0, -700)
+        await page.waitForTimeout(400)
+        await shot('10c-waiting-fold-open-up')
+        notes.waitingFoldText = await page.locator('[data-ui="turn"]').last().evaluate(el => (el as HTMLElement).innerText.slice(0, 2500)).catch(() => null)
         await shot('11-sidebar-while-background', page.locator('aside').first())
         notes.contrastWaiting = await contrast(page, { liveLabel: '[data-ui="live-activity"] strong', liveMeta: '.thread-live-activity-meta span', stopWaiting: '.thread-live-activity-stop', subagentState: '.thread-subagent-state', subagentId: '[data-ui="subagent-activity"] code', subagentInstructions: '[data-ui="subagent-activity"] details summary', rowMeta: '[data-ui="row-meta"]' })
       })
@@ -411,7 +429,7 @@ for (const appearance of ['dark', 'light'] as const) {
         await header.getByRole('button', { name: /^(Mais painéis|More panels)$/ }).click({ timeout: 3_000 })
         await page.waitForTimeout(300)
         await shot('12-panels-menu')
-        await page.getByRole('menuitem', { name: /Atividade em segundo plano|Background activity/ }).first().click({ timeout: 3_000 })
+        await page.locator('[role^="menuitem"]').filter({ hasText: /Atividade em segundo plano|Background activity/ }).first().click({ timeout: 3_000 })
         await page.waitForTimeout(1_200)
         await shot('13-background-panel')
         await shot('14-background-panel-element', page.locator('[data-ui="aux-pane"]'))
@@ -442,6 +460,9 @@ for (const appearance of ['dark', 'light'] as const) {
         notes.stopCalls = await app.evaluate(() => (globalThis as Record<string, unknown>).qaStops)
         await apply(app, agentic(T, 'stopped'))
         await shot('19-stopped')
+        await openFold(page, 'stopped')
+        await shot('19b-stopped-fold-open')
+        notes.stoppedFoldText = await page.locator('[data-ui="turn"]').last().evaluate(el => (el as HTMLElement).innerText.slice(0, 2500)).catch(() => null)
       })
       await step('per-card-stop', async () => {
         await apply(app, agentic(T, 'waiting'))
@@ -462,6 +483,13 @@ for (const appearance of ['dark', 'light'] as const) {
         await timeline.evaluate(el => { el.scrollTop = el.scrollHeight * 0.45 })
         await page.waitForTimeout(300)
         await shot('22-finished-mid')
+        await openFold(page, 'finished')
+        await shot('22b-finished-fold-open')
+        await page.locator('.thread-timeline').hover()
+        await page.mouse.wheel(0, -700)
+        await page.waitForTimeout(400)
+        await shot('22c-finished-fold-open-up')
+        notes.finishedFoldText = await page.locator('[data-ui="turn"]').evaluateAll(list => list.map(el => (el as HTMLElement).innerText.slice(0, 2500)))
         notes.finishedCards = await page.locator('[data-ui="subagent-activity"]').evaluateAll(list => list.map(el => (el as HTMLElement).innerText.replace(/\s+/g, ' ').slice(0, 300)))
         const card = page.locator('[data-ui="subagent-activity"]').first()
         await card.scrollIntoViewIfNeeded().catch(() => undefined)
@@ -565,7 +593,9 @@ test('QA3 approvals, plan review, question, Ask mode and handoffs (light)', asyn
       await allow.click({ timeout: 3_000 })
       await page.waitForTimeout(300)
       await shot('05-after-allow-click')
-      await apply(app, { status: 'approval', events: [user('u1', 'Cheque e faça o push.'), approval('m-1', 'Aprovar comando', 'npm run typecheck', 'low', true, T), { type: 'request-resolved', id: 'm-1', state: 'accepted', resolution: 'accept', resolvedAt: Date.now() }, { type: 'tool', id: 'tc', name: 'Bash', state: 'completed', detail: 'npm run typecheck', output: 'ok', exitCode: 0 }, approval('m-2', 'Aprovar comando', 'npm test -- auth --reporter=verbose --coverage --runInBand', 'low', true, T), approval('m-3', 'Aprovar comando', 'git push --force-with-lease origin feat/session-hardening-with-a-very-long-branch-name', 'high', false, T)] })
+      const accepted = approval('m-1', 'Aprovar comando', 'npm run typecheck', 'low', true, T) as { request: Record<string, unknown> }
+      accepted.request.state = 'accepted'; accepted.request.resolution = 'accept'; accepted.request.resolvedAt = Date.now()
+      await apply(app, { status: 'approval', events: [user('u1', 'Cheque e faça o push.'), accepted, { type: 'request-resolved', id: 'm-1', state: 'accepted', resolution: 'accept', resolvedAt: Date.now() }, { type: 'tool', id: 'tc', name: 'Bash', state: 'completed', detail: 'npm run typecheck', output: 'ok', exitCode: 0 }, approval('m-2', 'Aprovar comando', 'npm test -- auth --reporter=verbose --coverage --runInBand', 'low', true, T), approval('m-3', 'Aprovar comando', 'git push --force-with-lease origin feat/session-hardening-with-a-very-long-branch-name', 'high', false, T)] })
       await shot('06-one-resolved')
       notes.responds = await app.evaluate(() => (globalThis as Record<string, unknown>).qaResponds)
     })
@@ -757,13 +787,17 @@ for (const appearance of ['light', 'dark'] as const) {
           await apply(app, { status: 'idle', title: 'Relatório de desempenho', events: [user('u1', 'Escreva o relatório de desempenho com tabelas, código, diagramas e fórmulas.'), answer('md', MARKDOWN), done] }, 1_500)
           await page.mouse.move(5, 5)
           const timeline = page.locator('.thread-timeline')
-          const height = await timeline.evaluate(el => el.scrollHeight)
-          const client = await timeline.evaluate(el => el.clientHeight)
-          let index = 0
-          for (let top = 0; top < height && index < 14; top += Math.max(200, client - 80)) {
-            await timeline.evaluate((el, y) => { el.scrollTop = y }, top)
-            await page.waitForTimeout(350)
+          await timeline.hover()
+          for (let i = 0; i < 12; i++) { await page.mouse.wheel(0, -4000); await page.waitForTimeout(80) }
+          await page.waitForTimeout(400)
+          let index = 0, last = -1
+          for (let i = 0; i < 16; i++) {
             await shot(`${s}-page-${String(++index).padStart(2, '0')}`)
+            const top = await timeline.evaluate(el => Math.round(el.scrollTop))
+            if (top === last) break
+            last = top
+            await page.mouse.wheel(0, size.h - 260)
+            await page.waitForTimeout(450)
           }
           const tables = page.locator('.thread-markdown table')
           for (let t = 0; t < await tables.count(); t++) await shot(`${s}-table-${t}`, tables.nth(t))
@@ -881,12 +915,20 @@ test('QA5 long conversation and the conversation list (dark)', async () => {
       await page.keyboard.press('Enter')
       await page.waitForTimeout(500)
       await shot('06-find-match')
+      notes.findHighlight = await page.evaluate(() => {
+        const registry = (CSS as unknown as { highlights?: Map<string, Set<Range>> }).highlights
+        const set = registry?.get('thread-find')
+        return set ? [...set].map(range => ({ text: range.toString(), connected: range.startContainer.isConnected, rects: range.getClientRects().length })) : registry ? 'none-registered' : 'no-api'
+      })
+      notes.findScrollTop = await page.locator('.thread-timeline').evaluate(el => Math.round(el.scrollTop))
       await page.keyboard.press('Enter')
       await page.waitForTimeout(300)
       await shot('07-find-next')
+      notes.findScrollTopNext = await page.locator('.thread-timeline').evaluate(el => Math.round(el.scrollTop))
       await page.keyboard.press('Control+a'); await page.keyboard.type('xyzzy')
       await page.waitForTimeout(400)
       await shot('08-find-none')
+      notes.findScrollTopNone = await page.locator('.thread-timeline').evaluate(el => Math.round(el.scrollTop))
       await page.keyboard.press('Escape')
     })
     await step('side-chat', async () => {
@@ -1007,14 +1049,14 @@ for (const appearance of ['light', 'dark'] as const) {
         await menuButton.click({ timeout: 3_000 })
         await page.waitForTimeout(300)
         await shot('20-panels-menu')
-        const items = await page.getByRole('menuitem').evaluateAll(list => list.map(el => (el.textContent ?? '').trim()))
+        const items = await page.locator('[role^="menuitem"]').evaluateAll(list => list.map(el => (el.textContent ?? '').trim()))
         notes.menuPanels = items
         await page.keyboard.press('Escape')
         for (let index = 0; index < items.length; index++) {
           await step(`menu-${index}`, async () => {
             await menuButton.click({ timeout: 3_000 })
             await page.waitForTimeout(250)
-            await page.getByRole('menuitem').nth(index).click({ timeout: 2_000 })
+            await page.locator('[role^="menuitem"]').nth(index).click({ timeout: 2_000 })
             await page.waitForTimeout(1_200)
             await page.mouse.move(5, 5)
             await shot(`21-menu-${index}-${items[index].replace(/[^\p{L}\d]+/gu, '_').slice(0, 24)}`)
@@ -1607,6 +1649,7 @@ test('QA2-live (Linux): stand-in claude with background agents and a background 
       await page.waitForTimeout(600)
       await page.locator('.thread-timeline').evaluate(el => { el.scrollTop = el.scrollHeight }).catch(() => undefined)
       await shot(`05-after-approval-${String(frame).padStart(2, '0')}`)
+      if (frame === 6) notes.timelineBeforeFollowup = await page.locator('.thread-timeline').evaluate(el => (el as HTMLElement).innerText.slice(0, 3000)).catch(() => null)
       if (frame === 8) notes.cardsWhileWaiting = await page.locator('[data-ui="subagent-activity"]').evaluateAll(list => list.map(el => (el as HTMLElement).innerText.replace(/\s+/g, ' ').slice(0, 200)))
       if (frame === 8) notes.liveWhileWaiting = await page.locator('[data-ui="live-activity"]').evaluate(el => (el as HTMLElement).innerText).catch(() => null)
     }
@@ -1627,6 +1670,14 @@ test('QA2-live (Linux): stand-in claude with background agents and a background 
       await shot('09-final-mid')
       notes.finalCards = await page.locator('[data-ui="subagent-activity"]').evaluateAll(list => list.map(el => (el as HTMLElement).innerText.replace(/\s+/g, ' ').slice(0, 300)))
       notes.timelineText = await page.locator('.thread-timeline').evaluate(el => (el as HTMLElement).innerText.slice(0, 3000))
+      await openFold(page, 'live-final')
+      await page.waitForTimeout(400)
+      await shot('09b-final-fold-open')
+      await page.locator('.thread-timeline').hover()
+      await page.mouse.wheel(0, -900)
+      await page.waitForTimeout(400)
+      await shot('09c-final-fold-open-up')
+      notes.timelineAfterFold = await page.locator('.thread-timeline').evaluate(el => (el as HTMLElement).innerText.slice(0, 4000))
     })
     await step('second-turn-stop', async () => {
       await composer.fill('Explique a rotação em detalhes.')
