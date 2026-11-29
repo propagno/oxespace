@@ -39,8 +39,11 @@ describe('OXE-530 · the plan review shows the rendered plan first and the exact
     expect(screen.getByText(JSON.stringify({ plan: PLAN }))).not.toBeVisible()
     // The plan comes before the folded exact text.
     expect(Boolean(heading.compareDocumentPosition(exact) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true)
-    // Nothing is read as raw Markdown marks or escaped line breaks.
-    expect(document.body.textContent).not.toContain('\\n\\n##')
+    // Outside the folded exact text, nothing is read as raw Markdown marks or escaped line breaks.
+    const shown = document.querySelector('[data-ui="plan-review"]')?.textContent ?? ''
+    expect(shown).toContain('Verify state first')
+    expect(shown).not.toContain('\\n')
+    expect(shown).not.toContain('## ')
   })
 })
 
@@ -112,7 +115,7 @@ describe('OXE-530 · plan comments ride along with the chosen action', () => {
     expect(response.updatedInput.plan).toContain('Plan review feedback:')
     expect(response.updatedInput.plan).toContain('Verify the state with a constant-time compare')
     rerender(<ThreadRequestCard request={{ ...request, state: 'resolved', resolution: 'approved' }} agent="Claude" conversationId="conv-530" disabled={false} onRespond={onRespond} />)
-    expect(document.querySelector('[data-ui="request-decided"]')?.textContent).toBe('Plan approved · Followed with 1 comment')
+    expect(document.querySelector('[data-ui="request-decided"] > span:last-child')?.textContent).toBe('Plan approved · Followed with 1 comment')
   })
 
   it('keep planning sends the comments as the reason and stays in Plan', async () => {
