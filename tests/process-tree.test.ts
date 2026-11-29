@@ -1,5 +1,6 @@
 import { win32 } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
+import { NODE_EXECUTABLE } from './helpers/node-child'
 import { MAX_PLAN_PIDS, descendantsFromPs, endRunningHelpers, killProcessTree, planPosixKill, runHelper, terminatePty, type ProcessTreeDeps } from '../electron/main/utils/process-tree'
 
 /** A fake process table: `alive` holds pids and `-pgid` groups; signals remove them per the rules given. */
@@ -90,7 +91,7 @@ describe('process tree cleanup (BE-M-08)', () => {
 
   test('a helper still running when the app exits is ended, so it cannot hold the stdio of the app after the exit', async () => {
     // A real child, as taskkill is on quit: it would run 20 s; ending the helpers releases it at once.
-    const running = runHelper(process.execPath, ['-e', 'setTimeout(() => undefined, 20000)'], 30_000)
+    const running = runHelper(NODE_EXECUTABLE, ['-e', 'setTimeout(() => undefined, 20000)'], 30_000)
     await new Promise(resolve => setTimeout(resolve, 200))
     const started = Date.now()
     expect(endRunningHelpers()).toBe(1)
@@ -98,7 +99,7 @@ describe('process tree cleanup (BE-M-08)', () => {
     expect(Date.now() - started).toBeLessThan(5_000)
     // Nothing is left to end, and a helper that finished by itself is no longer tracked.
     expect(endRunningHelpers()).toBe(0)
-    await expect(runHelper(process.execPath, ['-e', 'process.stdout.write("done")'], 30_000)).resolves.toBe('done')
+    await expect(runHelper(NODE_EXECUTABLE, ['-e', 'process.stdout.write("done")'], 30_000)).resolves.toBe('done')
     expect(endRunningHelpers()).toBe(0)
   }, 15_000)
 
