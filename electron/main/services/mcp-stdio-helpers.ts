@@ -1,4 +1,4 @@
-import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { execFile, spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import path from 'node:path'
 import type { McpServerConfig, McpTransport } from '../../../shared/types/mcp'
 import { inheritedEnvironment } from './policy'
@@ -102,6 +102,33 @@ export function resolveExecutable(command: string, env: NodeJS.ProcessEnv): stri
   return findWindowsExecutable(trimmed, env) ?? trimmed
 }
 
+/** Whether resolving `command` needs a `where.exe` lookup (a bare name on Windows). */
+export function needsExecutableLookup(command: string, platform: NodeJS.Platform = process.platform): boolean {
+  const trimmed = command.trim()
+  return platform === 'win32' && Boolean(trimmed) && !path.isAbsolute(trimmed) && !trimmed.includes('\\') && !trimmed.includes('/')
+}
+
+const LOOKUP_TTL_MS = 60_000
+const lookups = new Map<string, { at: number; found: string | null }>()
+
+/**
+ * OXE-548 · resolveExecutable without holding the main loop: `where.exe` runs as a child the loop does not wait on (a
+ * spawnSync of it took 100 to 300 ms on Windows, per MCP server start), and its answer is kept a minute per name and PATH.
+ */
+export async function resolveExecutableAsync(command: string, env: NodeJS.ProcessEnv, now = Date.now): Promise<string> {
+  const trimmed = command.trim()
+  if (!needsExecutableLookup(trimmed)) return resolveExecutable(trimmed, env)
+  const key = `${trimmed}\u0000${env.PATH ?? env.Path ?? ''}`
+  const kept = lookups.get(key)
+  if (kept && now() - kept.at < LOOKUP_TTL_MS) return kept.found ?? trimmed
+  const stdout = await new Promise<string | null>(resolve => {
+    execFile('where.exe', [trimmed], { env, windowsHide: true, encoding: 'utf8', timeout: 10_000 }, (error, out) => resolve(error ? null : String(out)))
+  })
+  const found = stdout === null ? null : pickWindowsExecutable(trimmed, stdout)
+  lookups.set(key, { at: now(), found })
+  return found ?? trimmed
+}
+
 function findWindowsExecutable(command: string, env: NodeJS.ProcessEnv): string | null {
   const result = spawnSync('where.exe', [command], {
     env,
@@ -109,7 +136,13 @@ function findWindowsExecutable(command: string, env: NodeJS.ProcessEnv): string 
     encoding: 'utf8'
   })
   if (result.status !== 0 || !result.stdout.trim()) return null
-  const matches = result.stdout
+  return pickWindowsExecutable(command, result.stdout)
+}
+
+/** The match `where.exe` printed that is a runnable file: one with an executable extension first. */
+function pickWindowsExecutable(command: string, stdout: string): string | null {
+  if (!stdout.trim()) return null
+  const matches = stdout
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean)

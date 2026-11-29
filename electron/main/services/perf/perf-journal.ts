@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import * as fs from 'node:fs'
 import { monitorEventLoopDelay, type IntervalHistogram } from 'node:perf_hooks'
 import { LOOP_RESOLUTION_MS, loopDelayMs } from '../../../../shared/perfLoop'
+import { JsonlRing } from '../diagnostics/jsonl-ring'
 
 /**
  * The performance journal (1.5.1): how long the app made the person wait, measured on this computer while they work,
@@ -74,16 +74,18 @@ export class PerfJournal {
   private stats = new Map<string, PerfStat>()
   private windowStart: number
   private readonly run = randomUUID().slice(0, 8)
-  private disabled = false
+  private readonly ring: JsonlRing
 
-  constructor(private readonly directory: string, private readonly now = Date.now, private readonly fileBytes = FILE_BYTES,
+  constructor(directory: string, private readonly now = Date.now, fileBytes = FILE_BYTES,
     /** The main process's event-loop delay since the last window, read when a window is written. */
-    private readonly loop: () => PerfStat | null = () => null) {
+    private readonly loop: () => PerfStat | null = () => null,
+    /** `async` (the app): the window's line is queued and written off the main loop (OXE-548); `sync`: at once. */
+    mode: 'async' | 'sync' = 'sync') {
     this.windowStart = now()
-    try { mkdirSync(directory, { recursive: true, mode: 0o700 }); this.prune() } catch { this.disabled = true }
+    this.ring = new JsonlRing({ directory, prefix: 'performance', fileBytes, retentionMs: RETENTION_MS, now, fs, mode })
   }
 
-  private path(index: number): string { return join(this.directory, `performance.${index}.jsonl`) }
+  private get disabled(): boolean { return this.ring.disabled }
 
   add(key: string, ms: number): void {
     if (this.disabled) return
@@ -123,7 +125,7 @@ export class PerfJournal {
     return kept
   }
 
-  flush(): void {
+  flush(prune = true): void {
     const loop = (() => { try { return this.loop() } catch { return null } })()
     if (loop) this.stats.set('main:loop', loop)
     const stats: Record<string, PerfStat> = {}
@@ -135,40 +137,25 @@ export class PerfJournal {
     this.stats.clear(); this.windowStart = this.now()
     if (!Object.keys(stats).length) return
     this.write({ at: this.now(), run: this.run, from, stats })
-    try { this.prune() } catch { this.disabled = true }
-  }
-
-  private prune(): void {
-    for (let i = 0; i < 3; i++) if (existsSync(this.path(i))) {
-      const stat = statSync(this.path(i))
-      if (stat.size > this.fileBytes || this.now() - stat.mtimeMs > RETENTION_MS) { rmSync(this.path(i)); continue }
-      const original = readFileSync(this.path(i), 'utf8')
-      const retained = original.split('\n').filter(line => {
-        try { return Number(JSON.parse(line).at) >= this.now() - RETENTION_MS } catch { return false }
-      }).join('\n')
-      if (!retained) rmSync(this.path(i))
-      else if (retained + '\n' !== original) writeFileSync(this.path(i), retained + '\n', { mode: 0o600 })
-    }
+    if (prune) this.ring.maintain()
   }
 
   private write(value: Line): void {
     if (this.disabled) return
-    try {
-      const line = JSON.stringify(value) + '\n'
-      if ((existsSync(this.path(0)) ? statSync(this.path(0)).size : 0) + Buffer.byteLength(line) > this.fileBytes) {
-        rmSync(this.path(2), { force: true })
-        if (existsSync(this.path(1))) renameSync(this.path(1), this.path(2))
-        if (existsSync(this.path(0))) renameSync(this.path(0), this.path(1))
-      }
-      appendFileSync(this.path(0), line, { mode: 0o600 })
-    } catch { this.disabled = true } // a full disk must never fail the request being measured
+    this.ring.append(JSON.stringify(value) + '\n') // a full disk never fails the request being measured (the ring disables itself)
   }
 
   /** Every written line, oldest first, after writing the current window. */
   export(): string {
     this.flush()
-    try { return [2, 1, 0].filter(i => existsSync(this.path(i))).map(i => readFileSync(this.path(i), 'utf8')).join('') } catch { return '' }
+    return this.ring.read() ?? ''
   }
+
+  /** On quit: the current window, written now with whatever is still queued. */
+  close(): void { this.flush(false); this.ring.close() }
+
+  /** Resolves when every queued line is on disk. */
+  idle(): Promise<void> { return this.ring.idle() }
 
   /** The whole journal as a table, slowest first: what the person waited on most. */
   summary(): string { return summarize(this.export(), this.now()) }
@@ -252,14 +239,14 @@ export function startPerfJournal(directory: string, onIpc?: (measure: ((channel:
     const stat = loopStat(histogram)
     histogram.reset()
     return stat
-  })
+  }, 'async')
   const current = journal
   onIpc?.((channel, ms) => current.ipc(channel, ms))
   return journal
 }
 
 export function stopPerfJournal(): void {
-  journal?.flush()
+  journal?.close()
   loop?.disable(); loop = undefined
 }
 
