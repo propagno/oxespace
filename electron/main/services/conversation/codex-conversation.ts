@@ -9,6 +9,7 @@ import { THREAD_PROMPT_MAX_CHARS } from '../../../../shared/threadLimits'
 import { normalizeCodexTokenUsage } from './thread-context'
 import { readCodexRequestTokens, type TurnCost } from './thread-cost'
 import { ReasoningStream } from './reasoning-stream'
+import { fallbackModel, modelFallbackNotice, readCodexCatalog, refusedForModel, type CodexCatalogModel } from './codex-model-fallback'
 
 // Codex can send a completed command or compaction item as one JSON-RPC frame.
 // Long native sessions have produced frames above 10 MiB; keep a finite ceiling
@@ -75,6 +76,8 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
   private busy = false
   private disposed = false
   private model = ''
+  /** The catalog check of the configured model, which the first turn waits for (OXE-519). */
+  private modelCheck?: Promise<void>
   private effort = ''
   private rootPath = ''
   private access: ThreadConfiguration['access'] = 'read-only'
@@ -176,6 +179,13 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
       this.model = context.model || text(response.model)
       this.effort = context.reasoningEffort || text(response.reasoningEffort)
       if (!this.threadId) throw new Error('Agent did not return a conversation identifier')
+      // OXE-519: a model the account's catalog does not list is replaced before the first turn; the start does not wait.
+      if (this.model) this.modelCheck = readCodexCatalog(rpc).then(catalog => {
+        const fallback = fallbackModel(this.model, catalog)
+        if (!fallback || this.disposed) return
+        this.useModel(fallback)
+        this.emit({ type: 'configuration', model: this.model, reasoningEffort: this.effort || undefined })
+      })
       if (this.access === 'workspace-write' && this.networkAccess) await rpc.request('thread/settings/update', { threadId: this.threadId, sandboxPolicy: { type: 'workspaceWrite', writableRoots: [this.rootPath], networkAccess: true, excludeTmpdirEnvVar: false, excludeSlashTmp: false } })
       emit({ type: 'session', nativeSessionId: this.threadId })
       emit({ type: 'configuration', model: this.model || undefined, reasoningEffort: this.effort || undefined, access: this.access, networkAccess: this.networkAccess, approvalPolicy: this.approvalPolicy, confirmed: true })
@@ -300,10 +310,22 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
         await this.rpc.request('thread/compact/start', { threadId: this.threadId })
         return
       }
-      const result = record(await this.rpc.request('turn/start', {
+      const rpc = this.rpc
+      const check = this.modelCheck
+      this.modelCheck = undefined
+      if (check) await check
+      const turnStart = (): Promise<unknown> => rpc.request('turn/start', {
         threadId: this.threadId, input: this.input(input, skill, attachments),
         ...(this.model ? { model: this.model } : {}), ...(this.effort ? { effort: this.effort } : {}),
         ...(this.mode === 'plan' ? { collaborationMode: { mode: 'plan', settings: { model: this.model, reasoning_effort: this.effort || null, developer_instructions: null } } } : {})
+      })
+      // OXE-519: a turn refused for its model was not accepted, so it is sent once more on a model the account lists.
+      const result = record(await turnStart().catch(async error => {
+        const fallback = refusedForModel(error) ? fallbackModel(this.model, await readCodexCatalog(rpc), true) : null
+        if (!fallback || this.disposed || !this.busy) throw error
+        this.useModel(fallback)
+        this.emit({ type: 'configuration', model: this.model, reasoningEffort: this.effort || undefined })
+        return turnStart()
       }))
       if (this.busy) {
         this.turnId = text(record(result.turn).id)
@@ -314,6 +336,14 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
       this.fail(failure)
       throw new ThreadAgentError(failure)
     }
+  }
+
+  /** Moves the session to a model of the account's catalog and says so once in the conversation (OXE-519). */
+  private useModel(model: CodexCatalogModel): void {
+    const from = this.model
+    this.model = model.id
+    if (this.effort && model.efforts.length && !model.efforts.includes(this.effort)) this.effort = model.defaultEffort ?? ''
+    this.emit(modelFallbackNotice(from, model.id))
   }
 
   /** Read-only observation. Never starts/resumes a session or retries an input. */
