@@ -22,9 +22,9 @@ const ENABLED = (process.env.SPEC ?? '').endsWith('PERF-a2-memory-diag.spec.ts')
 const OUT = join(process.cwd(), 'test-results', 'a2-memory-diag')
 const TERMINALS = 4
 const ARMS: Array<{ name: string; env: Record<string, string> }> = [
-  { name: 'probe', env: { OXESPACE_DIAG_OFF: '' } },
-  { name: 'probe', env: { OXESPACE_DIAG_OFF: '' } },
-  { name: 'probe', env: { OXESPACE_DIAG_OFF: '' } }
+  { name: 'probe', env: { OXESPACE_DIAG_OFF: 'probe' } },
+  { name: 'probe', env: { OXESPACE_DIAG_OFF: 'probe' } },
+  { name: 'probe', env: { OXESPACE_DIAG_OFF: 'probe' } }
 ]
 
 /** Main's private bytes before and after `PRAGMA shrink_memory` on the app's connection: what its page cache holds. */
