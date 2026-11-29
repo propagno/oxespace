@@ -1,19 +1,23 @@
 import { expect, test, type ElectronApplication } from '@playwright/test'
-import { launchApp, layoutAtWidth, openDemoWorkspace } from './helpers/launch'
+import { FIXED_NOW, launchApp, layoutAtWidth, openDemoWorkspace } from './helpers/launch'
 import { installThreadFixtures, openThreadWithState, registerThreadProject } from './helpers/thread-fixtures'
 
 /**
  * OXE-532: a long command says how long it has run, a silent turn offers Stop and Keep waiting on its card, and a
- * stopped turn has one status line with a way back. Fixture conversations only (OXESPACE_E2E_MOCK_NATIVE); the clock
- * is real here, since a running clock is what is checked.
+ * stopped turn has one status line with a way back. Fixture conversations only (OXESPACE_E2E_MOCK_NATIVE). The window's
+ * clock is the fixtures' fixed time (FIXED_NOW); the spec moves it with page.clock to see the row's clock follow.
  */
 async function apply(app: ElectronApplication, state: Record<string, unknown>): Promise<void> {
   await app.evaluate((_context, payload) => { (globalThis as unknown as { applyThreadState: (s: unknown) => void }).applyThreadState(payload) }, { title: 'Harden the session cookie', provider: 'claude', ...state })
 }
 
 async function open(): Promise<Awaited<ReturnType<typeof launchApp>>> {
-  const launched = await launchApp({ appearance: 'light', realClock: true })
+  const launched = await launchApp({ appearance: 'light' })
   const { app, page, workspaceRoot } = launched
+  // The transcript view is a stored preference another spec may have left on Verbose or Summary: this one reads Normal.
+  await page.evaluate(() => localStorage.setItem('oxe.thread.viewMode', 'normal'))
+  await page.reload()
+  await page.waitForLoadState('load')
   await layoutAtWidth(app, page, 1440, 900)
   await installThreadFixtures(app, workspaceRoot)
   await openDemoWorkspace(page, workspaceRoot)
@@ -26,7 +30,7 @@ test('a long command shows elapsed time and actions after a silent minute', asyn
   test.setTimeout(150_000)
   const { app, page } = await open()
   try {
-    const now = Date.now()
+    const now = FIXED_NOW
     await apply(app, {
       status: 'running',
       events: [{ type: 'message', id: 'u1', role: 'user', text: 'Run the full test suite.' }, { type: 'tool', id: 'long', name: 'Bash', state: 'running', detail: 'npm test', startedAt: now - 134_000 }],
@@ -36,9 +40,9 @@ test('a long command shows elapsed time and actions after a silent minute', asyn
     })
     // The command's own row carries its clock, and the clock moves (one shared tick, no timer per row).
     const clock = page.locator('[data-ui="step"][data-state="running"] [data-ui="step-elapsed"]')
-    await expect(clock).toHaveText(/^2m 1\ds$/)
-    const first = await clock.textContent()
-    await expect.poll(() => clock.textContent(), { timeout: 5_000 }).not.toBe(first)
+    await expect(clock).toHaveText('2m 14s')
+    await page.clock.setFixedTime(new Date(FIXED_NOW + 3_000))
+    await expect(clock).toHaveText('2m 17s')
     // The silent card says what it can do: Stop the turn, or Keep waiting.
     const card = page.locator('[data-ui="live-activity"]')
     await expect(card).toHaveClass(/is-stale/)
