@@ -121,14 +121,6 @@ function deltaEnabled(): boolean {
 export const CONVERSATION_SKELETON_AFTER_MS = 300
 let generation = 0, catalogGeneration = 0, projectGeneration = 0, prefetchedList: Promise<ConversationThread[]> | null = null
 export function warmThreadList(): void { if (!prefetchedList && catalogGeneration === 0 && !useThreadStore.getState().listLoaded && window.oxe?.thread?.list) prefetchedList = window.oxe.thread.list().catch(err => { prefetchedList = null; throw err }) }
-/**
- * The first switch to OxeChat: the conversation list and the Markdown render worker start before the view needs them,
- * so the first conversation's answers do not wait for the worker to boot (OXE-510). The render client loads lazily.
- */
-export function warmThreadView(): void {
-  warmThreadList()
-  void import('../components/Threads/threadRenderClient').then(module => module.warmThreadRenderWorker()).catch(() => undefined)
-}
 export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
   threads: [], projects: [], projectsState: 'pending', unavailableProjects: [], selectedId: null, snapshot: null, secondaryId: null, activeCell: 'primary', splitRatio: SPLIT_RATIO_DEFAULT, snapshotCache: {}, snapshotCacheOrder: [], drafts: storedDrafts.drafts, attachments: {}, previewElements: {}, contextItems: {}, scrollPositions: {}, expanded: {}, errors: {}, loading: false, listLoaded: false, hiddenProjects: [], unreadIds: [], syncedCodeRootPath: null, pendingCodeRootPath: null, syncedProjectId: null,
   syncActiveCodeWorkspace: async (rootPath, platformOverride) => {
