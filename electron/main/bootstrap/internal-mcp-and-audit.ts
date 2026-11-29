@@ -11,6 +11,7 @@ import { mainMessage } from '../../../shared/messages'
 import { IPC_CHANNELS } from '../../../shared/types/ipc'
 import type { CoreServicesContext } from './core-services'
 import type { WorkspaceServicesContext } from './workspace-services'
+import { onceBeforeQuit } from '../before-quit'
 
 export interface InternalMcpAndAuditOptions {
   core: CoreServicesContext
@@ -175,7 +176,7 @@ export async function bootstrapInternalMcpAndAudit({ core, workspace, delegation
   registerHttpAuditIpc(httpAuditLog)
   httpAuditLog.prune()
   const pruneHttpInterval = setInterval(() => httpAuditLog.prune(), 24 * 60 * 60 * 1000)
-  app.once('before-quit', () => clearInterval(pruneHttpInterval))
+  onceBeforeQuit(() => clearInterval(pruneHttpInterval))
 
   const agentActivity = new AgentActivity(db, {
     isProductionHost: productionHostsFor({ db, policy: policyStore() ?? undefined }),
