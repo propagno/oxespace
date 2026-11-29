@@ -493,6 +493,14 @@ export class TerminalManager {
     return {}
   }
 
+  /**
+   * The folder a running pane's shell started in, without the agent-session look `status` does: that look scans the
+   * agent's session folders synchronously, and a conversation listing every pane's folder needs none of it (OXE-548).
+   */
+  launchDirectoryOf(paneId: string): string | undefined {
+    return this.sessions.get(paneId)?.launchDirectory
+  }
+
   private rememberPaneSession(paneId: string, agent: ResumableAgent, sessionId: string, source: Exclude<PaneSessionSource, 'recorded'>): void {
     if (this.recordSession) {
       this.recordSession(paneId, agent, sessionId, source)
