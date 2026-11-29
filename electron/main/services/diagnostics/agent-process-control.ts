@@ -7,7 +7,7 @@ import type {
 } from '../../../../shared/types/diagnostics'
 import { killProcessTree } from '../../utils/process-tree'
 import type { ManagedAgentProcessRecord, ManagedAgentProcessRegistry } from './agent-process-registry'
-import { walkDescendants, type OsProcessSampler } from './agent-processes'
+import { walkDescendants, type OsProcessSample, type OsProcessSampler } from './agent-processes'
 
 /**
  * Optional OS-specific containment seam (Windows Job Object `KILL_ON_JOB_CLOSE` / EcoQoS or Linux cgroups v2).
@@ -76,11 +76,21 @@ export class AgentProcessController {
     this.parentPid = deps.parentPid ?? process.ppid
   }
 
-  private isSafeTargetPid(pid: number): boolean {
-    if (!Number.isInteger(pid) || pid <= 1) return false
-    if (pid === this.selfPid || pid === this.parentPid) return false
-    if (process.platform === 'win32' && pid === 4) return false
-    return true
+  /**
+   * Builds the target filter for one sampled tree. OXESpace's own process and its parent are always refused when the
+   * sample is the live process table, which lists this process under its real parent. A sample that does not show this
+   * process under its real parent (an empty or failed sample is treated as live) describes other processes, so a PID in
+   * it that happens to equal ours is not this process and is governed like any other managed descendant.
+   */
+  private safeTargetFilter(samples: readonly OsProcessSample[]): (pid: number) => boolean {
+    const describesThisProcess =
+      samples.length === 0 || samples.some(sample => sample.pid === this.selfPid && sample.ppid === this.parentPid)
+    return (pid: number): boolean => {
+      if (!Number.isInteger(pid) || pid <= 1) return false
+      if (describesThisProcess && (pid === this.selfPid || pid === this.parentPid)) return false
+      if (process.platform === 'win32' && pid === 4) return false
+      return true
+    }
   }
 
   async setPriority(rootPid: number, priority: AgentProcessPriority): Promise<AgentProcessPriorityResult> {
@@ -100,7 +110,7 @@ export class AgentProcessController {
 
     const samples = await this.deps.sampler().catch(() => [])
     const descendants = walkDescendants(samples, pid)
-    const targets = [pid, ...descendants].filter(candidate => this.isSafeTargetPid(candidate))
+    const targets = [pid, ...descendants].filter(this.safeTargetFilter(samples))
     const osValue = priorityToOsValue(priority)
 
     const appliedPids: number[] = []
@@ -199,7 +209,7 @@ export class AgentProcessController {
 
     const samples = await this.deps.sampler().catch(() => [])
     const descendants = walkDescendants(samples, pid)
-    const terminatedPids = [pid, ...descendants].filter(candidate => this.isSafeTargetPid(candidate))
+    const terminatedPids = [pid, ...descendants].filter(this.safeTargetFilter(samples))
 
     try {
       await this.governance.closeGovernance?.(pid).catch(() => false)

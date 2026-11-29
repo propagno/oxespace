@@ -141,8 +141,10 @@
 /* OXE-532: a running command's clock in its row, and the stopped turn's way back. */
 .thread-step-elapsed { flex: 0 0 auto; color: var(--tx-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .thread-turn-stopped-actions { display: inline-flex; flex-wrap: wrap; gap: var(--space-2); margin-left: var(--space-2); }
-/* OXE-529: a failed action's exit code, under the end of its output. */
-.thread-step-exit { margin: 0; color: var(--intent-danger-fg); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+/* OXE-529: a failed action's exit code: quiet, in the action's own row (the row's signal already says it failed); in the
+   diagnostic of Verbose and Summary, a caption under the output with the same space as the output above it. */
+.thread-step-exit { flex: 0 0 auto; color: var(--tx-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.thread-tool-diagnostic .thread-step-exit { display: block; margin: 0 0 var(--space-2); }
 .thread-nav-search { padding: 0 var(--space-2) var(--space-2); }
 .thread-message-outgoing { opacity: 0.88; }
 .thread-compaction-divider {

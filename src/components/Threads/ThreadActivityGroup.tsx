@@ -271,6 +271,8 @@ function ToolStep({ event, root, threadId, onDraft }: { event: Tool; root: strin
         </Button>
       )}
       {state === 'running' && event.startedAt !== undefined && <RunningFor startedAt={event.startedAt} />}
+      {/* OXE-529: a failed command says its exit code in its own row, quiet, not as a red line under the output. */}
+      {state === 'failed' && typeof event.exitCode === 'number' && <span className="thread-step-exit" data-ui="step-exit">{t('activity.exitCode', { code: event.exitCode })}</span>}
       {(row.meta.additions || row.meta.deletions) ? <span className="thread-step-stats">+{row.meta.additions ?? 0} −{row.meta.deletions ?? 0}</span> : null}
     </div>
     {showFullCommand && <pre data-ui="step-command">{fullTarget}</pre>}
@@ -279,7 +281,6 @@ function ToolStep({ event, root, threadId, onDraft }: { event: Tool; root: strin
       <pre data-ui="step-output">{shown}</pre>
       {hidden > 0 && <Button variant="ghost" size="sm" className="thread-step-more" onClick={() => setAllLines(true)}>{t('steps.showMoreLines', { count: hidden })}</Button>}
     </>}
-    {open && state === 'failed' && typeof event.exitCode === 'number' && <p className="thread-step-exit" data-ui="step-exit">{t('activity.exitCode', { code: event.exitCode })}</p>}
     {open && row.kind === 'query' && table && <table>
       <thead><tr>{table.columns.map(column => <th key={column}>{column}</th>)}</tr></thead>
       <tbody>{table.rows.map((cells, index) => <tr key={index}>{cells.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>)}</tbody>
