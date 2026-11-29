@@ -36,7 +36,9 @@ import {
   formatSpawnError,
   isMethodNotFoundError,
   killProcessTree,
+  needsExecutableLookup,
   resolveExecutable,
+  resolveExecutableAsync,
   shouldUseWindowsCommandShell,
   timeout,
   validateConfig
@@ -345,7 +347,7 @@ export class McpManager {
     const config = server.config as McpStdioConfig
     if (!/^(?:node|npx|npm|pnpm|pnpx)(?:\.(?:exe|cmd))?$/i.test(path.basename(config.command.trim()))) return null
     const env = buildProcessEnv(config.env)
-    const node = resolveExecutable('node', env)
+    const node = await resolveExecutableAsync('node', env)
     const run = shellSafeInvocation(node, ['--version'], shouldUseWindowsCommandShell(node))
     return new Promise(resolve => {
       execFile(run.file, run.args, { env, timeout: 5000, windowsHide: true, shell: run.shell }, (error, stdout) => {
@@ -574,7 +576,8 @@ export class McpManager {
     const interactiveAuth = usesOAuthBridge(config)
 
     const env = buildProcessEnv(config.env)
-    const command = resolveExecutable(config.command, env)
+    // A bare name on Windows is looked up with where.exe off the main loop (OXE-548); anything else as before.
+    const command = needsExecutableLookup(config.command) ? await resolveExecutableAsync(config.command, env) : resolveExecutable(config.command, env)
     const cwd = this.resolveServerCwd(server)
     let child: ChildProcessWithoutNullStreams
     try {

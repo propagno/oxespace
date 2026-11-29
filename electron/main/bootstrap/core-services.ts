@@ -20,6 +20,7 @@ import { resolveSessionLocation } from '../services/git-common-dir'
 import { TerminalManager } from '../services/terminal.service'
 import { IPC_CHANNELS } from '../../../shared/types/ipc'
 import { onceBeforeQuit } from '../before-quit'
+import { SessionDiscoveryClient } from '../services/agent-state/session-discovery-client'
 
 export type MainDatabase = ReturnType<typeof openDatabase>
 
@@ -174,6 +175,8 @@ export async function bootstrapCoreServices({ db, rootExists, delegationRef }: C
     remoteSshPane: (paneId, geometry) => remoteSshPanes.resolve?.(paneId, geometry),
     grantProxy: origin => hostsProxy.grant(origin),
     observer: agentState,
+    // OXE-548: an agent pane's session look on disk runs in a worker thread, never on the main loop.
+    discoverSessions: new SessionDiscoveryClient(join(app.getAppPath(), 'out', 'main', 'session-discovery-worker.js')).discover,
     resumeSession: (paneId, wanted, again) => paneAgentSessions.take(paneId, wanted, again),
     assignSession: (paneId, agent, sessionId) => paneAgentSessions.record(paneId, agent, sessionId, 'launch'),
     recordSession: (paneId, agent, sessionId, source) => paneAgentSessions.record(paneId, agent, sessionId, source),
