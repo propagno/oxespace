@@ -2,13 +2,14 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerE
 import { useTranslation } from 'react-i18next'
 import type { AgentProfile } from '../../../shared/types/agent'
 import type { Workspace } from '../../../shared/types/workspace'
-import { computeLayout, isValidPaneTree, type LeafRect, type PaneNode, type ResizeHandle, type SplitDirection, type SplitMinimum } from '../../../shared/types/pane-tree'
+import { computeLayout, isValidPaneTree, type LeafRect, type PaneNode, type ResizeHandle, type SplitDirection } from '../../../shared/types/pane-tree'
 import { PaneContainer } from './PaneContainer'
 import { ErrorBoundary } from '../common/ErrorBoundary'
 import { AnchoredMenu } from '../../ui'
 import { i18n } from '../../i18n'
 import { usePaneLayoutStore } from '../../store/pane-layout.store'
-import { MIN_PANE_HEIGHT_PX, MIN_PANE_WIDTH_PX, moveHasRoom } from './splitRoom'
+import { moveHasRoom } from './splitRoom'
+import { clampDividerDelta, splitMinimum } from './dividerMinimum'
 
 type DropZone = 'left' | 'right' | 'top' | 'bottom'
 
@@ -20,17 +21,6 @@ type DropZone = 'left' | 'right' | 'top' | 'bottom'
 const PANE_OUTER_GUTTER = 'var(--space-2)'
 const PANE_HALF_GAP = 'calc(var(--space-2) / 2)'
 const EDGE_EPSILON = 0.001
-/** The most a pane's slot loses to its gutters (outer gutter + half gap, --space-2 = 8 px), added to the minimum. */
-const PANE_GUTTER_PX = 12
-
-/** OXE-566 · A divider never squeezes a pane under the split minimum (240 × 120), by drag, keys or its menu. */
-function dividerMinimum(container: HTMLElement | null, handle: ResizeHandle): SplitMinimum | undefined {
-  const box = container?.getBoundingClientRect()
-  if (!box) return undefined
-  const horizontal = handle.direction === 'horizontal'
-  const splitPx = ((horizontal ? box.width : box.height) * handle.extent) / 100
-  return { splitPx, minPanePx: (horizontal ? MIN_PANE_WIDTH_PX : MIN_PANE_HEIGHT_PX) + PANE_GUTTER_PX }
-}
 
 interface DragState {
   paneId: string
@@ -47,7 +37,7 @@ interface WorkspaceSplitGridProps {
   onToggleMaximize: (paneId: string) => void
   onSplitPane?: (paneId: string, direction: 'vertical' | 'horizontal') => void
   onActivatePane?: (paneId: string) => void
-  onResize: (path: number[], index: number, deltaPct: number, minimum?: SplitMinimum) => void
+  onResize: (path: number[], index: number, deltaPct: number) => void
   /** Drag-to-split drop: relocate `paneId` beside `targetPaneId`. */
   onMovePane: (paneId: string, targetPaneId: string, direction: SplitDirection, after: boolean) => void
 }
@@ -114,6 +104,17 @@ export function WorkspaceSplitGrid({
   const isMaximized = Boolean(maximizedPaneId)
   const [dividerMenu, setDividerMenu] = useState<string | null>(null)
 
+  // OXE-566 · Every divider move (drag, arrow keys, its menu) stops each side at the split minimum (240 × 120 px). The
+  // tree is read at each move: a drag's closure would otherwise hold the sizes from its first frame.
+  const treeRef = useRef(tree)
+  treeRef.current = tree
+  const resizeWithinMinimum = (handle: ResizeHandle, deltaPct: number): void => {
+    const box = containerRef.current?.getBoundingClientRect()
+    const along = handle.direction === 'horizontal' ? box?.width : box?.height
+    const delta = along ? clampDividerDelta(treeRef.current, handle.path, handle.index, deltaPct, splitMinimum(handle.direction, along, handle.extent)) : deltaPct
+    if (delta !== 0) onResize(handle.path, handle.index, delta)
+  }
+
   // Window-level listeners during a drag: a 6px handle can't keep the pointer, so
   // capturing moves globally is more reliable than setPointerCapture.
   const beginDrag = (handle: ResizeHandle) => (e: ReactPointerEvent<HTMLDivElement>): void => {
@@ -133,7 +134,7 @@ export function WorkspaceSplitGrid({
       moved = true
       const axisPx = current - last
       if (containerPx <= 0 || axisPx === 0) return
-      onResize(handle.path, handle.index, (axisPx * 10_000) / (containerPx * handle.extent), dividerMinimum(containerRef.current, handle))
+      resizeWithinMinimum(handle, (axisPx * 10_000) / (containerPx * handle.extent))
       last = current
     }
     const stop = (): void => {
@@ -311,7 +312,7 @@ export function WorkspaceSplitGrid({
                 const increase = horizontal ? 'ArrowRight' : 'ArrowDown'
                 if (event.key === decrease || event.key === increase) {
                   event.preventDefault()
-                  onResize(h.path, h.index, event.key === decrease ? -2 : 2, dividerMinimum(containerRef.current, h))
+                  resizeWithinMinimum(h, event.key === decrease ? -2 : 2)
                 }
                 // The same menu as a click, like the other dividers: Enter, Space or the context-menu keys.
                 if (event.key === 'Enter' || event.key === ' ' || event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
@@ -333,8 +334,8 @@ export function WorkspaceSplitGrid({
                 returnFocus={() => document.querySelector<HTMLElement>(`[data-divider="${handleKey(h)}"]`)}
                 // A choice closes the menu and focus goes back to the divider, whose arrow keys keep resizing.
                 items={[
-                  { label: i18n.t(horizontal ? 'ui.divider.left' : 'ui.divider.up'), onSelect: () => onResize(h.path, h.index, -5, dividerMinimum(containerRef.current, h)) },
-                  { label: i18n.t(horizontal ? 'ui.divider.right' : 'ui.divider.down'), onSelect: () => onResize(h.path, h.index, 5, dividerMinimum(containerRef.current, h)) }
+                  { label: i18n.t(horizontal ? 'ui.divider.left' : 'ui.divider.up'), onSelect: () => resizeWithinMinimum(h, -5) },
+                  { label: i18n.t(horizontal ? 'ui.divider.right' : 'ui.divider.down'), onSelect: () => resizeWithinMinimum(h, 5) }
                 ]} />
             </div>
           )
