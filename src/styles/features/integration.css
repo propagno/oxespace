@@ -59,7 +59,7 @@
 
 .integration-create-grid {
   display: grid;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .integration-create-grid {
@@ -76,7 +76,7 @@
   border-radius: var(--radius-sm);
   background: var(--surface-canvas);
   color: var(--tx-primary);
-  padding: 8px 10px;
+  padding: var(--space-2) 10px;
   font: inherit;
   font-size: var(--fs-xs);
 }
@@ -90,7 +90,7 @@
 .integration-notice {
   border: 1px solid var(--intent-danger-border);
   border-radius: var(--radius-sm);
-  padding: 8px 10px;
+  padding: var(--space-2) 10px;
   color: var(--intent-danger-fg);
   background: var(--intent-danger-bg);
   font-size: var(--fs-xs);
@@ -104,9 +104,9 @@
 
 .integration-group-tabs {
   display: flex;
-  gap: 6px;
+  gap: var(--space-1-5);
   overflow-x: auto;
-  padding-bottom: 2px;
+  padding-bottom: var(--space-0-5);
 }
 
 .integration-group-tabs button,
@@ -186,7 +186,7 @@
 .integration-member-editor-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   min-width: 0;
 }
 
@@ -202,7 +202,7 @@
 .integration-member-editor-field select,
 .integration-member-editor-field textarea {
   width: 100%;
-  padding: 6px 9px;
+  padding: var(--space-1-5) 9px;
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-sm);
   background: var(--surface-canvas);
@@ -234,9 +234,9 @@
 .integration-member-remove-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   margin-right: auto;
-  padding: 5px 8px;
+  padding: 5px var(--space-2);
   border: 1px solid var(--intent-danger-border);
   border-radius: var(--radius-sm);
   background: transparent;
@@ -263,7 +263,7 @@
 .integration-status-filter {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-0-5);
   padding: 3px;
   background: var(--ov-1);
   border: 1px solid var(--bd-subtle);
@@ -303,8 +303,8 @@
 /* Group tab status pill — a lowercase chip next to the group name so the
    tab list reads "Feature X · active". */
 .integration-group-tab-status {
-  margin-left: 6px;
-  padding: 1px 6px;
+  margin-left: var(--space-1-5);
+  padding: 1px var(--space-1-5);
   border-radius: var(--radius-full);
   background: var(--ov-1);
   color: var(--tx-muted);
@@ -345,7 +345,7 @@
 .integration-handoff-composer-header span,
 .integration-handoff-composer-hint {
   display: block;
-  margin: 2px 0 0;
+  margin: var(--space-0-5) 0 0;
   color: var(--tx-muted);
   font-size: var(--fs-xs);
   line-height: var(--leading-normal);
@@ -391,7 +391,7 @@
   padding: var(--space-3);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 
 .integration-handoff-row.status-sent {
@@ -412,13 +412,13 @@
 .integration-handoff-header {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   flex-wrap: wrap;
   font-size: var(--fs-2xs);
 }
 
 .integration-handoff-pill {
-  padding: 1px 8px;
+  padding: 1px var(--space-2);
   border-radius: var(--radius-full);
   background: var(--fill-pressed);
   border: 1px solid transparent;
@@ -508,7 +508,7 @@
 
 .integration-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
   align-items: center;
   justify-content: flex-end;
 }
@@ -546,7 +546,7 @@
 .integration-member-status {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   color: var(--tx-muted);
   min-width: 0;
   font-size: var(--fs-2xs);
@@ -582,7 +582,7 @@
   align-items: center;
   gap: 5px;
   height: 28px;
-  padding: 0 12px;
+  padding: 0 var(--space-3);
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-full);
   background: var(--ov-1);
@@ -635,21 +635,21 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-2);
-  padding: 10px 12px;
+  padding: 10px var(--space-3);
   border-bottom: 1px solid var(--bd-subtle);
 }
 
 .integration-active-meta {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-0-5);
   min-width: 0;
 }
 
 .integration-active-title-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   min-width: 0;
 }
 
@@ -681,7 +681,7 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   flex-shrink: 0;
 }
 
@@ -719,8 +719,8 @@
   min-width: 220px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 6px;
+  gap: var(--space-0-5);
+  padding: var(--space-1-5);
   border: 1px solid var(--bd-default);
   border-radius: var(--radius-md);
   background: var(--surface-canvas);
@@ -730,10 +730,10 @@
 .integration-active-menu-section {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 6px 6px 8px;
+  gap: var(--space-1);
+  padding: var(--space-1-5) var(--space-1-5) var(--space-2);
   border-bottom: 1px solid var(--bd-subtle);
-  margin-bottom: 2px;
+  margin-bottom: var(--space-0-5);
 }
 
 .integration-active-menu-label {
@@ -746,8 +746,8 @@
 
 .integration-status-segments {
   display: flex;
-  gap: 2px;
-  padding: 2px;
+  gap: var(--space-0-5);
+  padding: var(--space-0-5);
   background: var(--ov-1);
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-full);
@@ -790,7 +790,7 @@
 .integration-active-menu-item {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   padding: 7px 10px;
   border: 0;
   border-radius: var(--radius-sm);
@@ -859,8 +859,8 @@
      untouched. */
   grid-template-columns: auto minmax(0, 1.6fr) minmax(70px, 1fr) minmax(80px, auto);
   align-items: center;
-  gap: 12px;
-  padding: 9px 36px 9px 12px;
+  gap: var(--space-3);
+  padding: 9px 36px 9px var(--space-3);
   border: 0;
   background: transparent;
   color: inherit;
@@ -871,7 +871,7 @@
 
 .integration-member-role {
   min-width: 38px;
-  padding: 2px 7px;
+  padding: var(--space-0-5) 7px;
   border-radius: var(--radius-full);
   background: var(--accent-soft);
   color: var(--accent);
@@ -895,7 +895,7 @@
 .integration-member-branch {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
   font-family: var(--font-mono);
@@ -914,9 +914,9 @@
 .integration-member-blockers-strip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  margin: 0 12px 8px;
-  padding: 4px 8px;
+  gap: var(--space-1-5);
+  margin: 0 var(--space-3) var(--space-2);
+  padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
   background: var(--intent-warning-bg);
   color: var(--intent-warning-solid);
@@ -942,8 +942,8 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1.4fr) minmax(132px, 1fr) minmax(150px, 1fr) auto;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
   border-top: 1px dashed var(--bd-subtle);
   background: transparent;
 }
@@ -958,7 +958,7 @@
      ignores explicit height in odd ways when font-size doesn't match the
      control's internal padding — letting it auto-size avoids that. */
   min-height: 30px;
-  padding: 4px 8px;
+  padding: var(--space-1) var(--space-2);
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-sm);
   background: var(--surface-canvas);
@@ -981,9 +981,9 @@
 .integration-add-action {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   min-height: 30px;
-  padding: 4px 12px;
+  padding: var(--space-1) var(--space-3);
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-sm);
   background: var(--ov-1);
@@ -1009,9 +1009,9 @@
 .integration-disclosure-header {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   width: 100%;
-  padding: 9px 12px;
+  padding: 9px var(--space-3);
   border: 0;
   background: transparent;
   color: var(--tx-secondary);
@@ -1033,7 +1033,7 @@
 
 .integration-disclosure-badge {
   margin-left: auto;
-  padding: 1px 8px;
+  padding: 1px var(--space-2);
   border-radius: var(--radius-full);
   background: var(--accent-soft);
   color: var(--accent-hover);
@@ -1042,7 +1042,7 @@
 }
 
 .integration-disclosure-body {
-  padding: 12px;
+  padding: var(--space-3);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
