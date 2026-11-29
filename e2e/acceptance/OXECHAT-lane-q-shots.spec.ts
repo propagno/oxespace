@@ -196,6 +196,25 @@ test('Lane Q shots: background rows, waiting line, folds, table, composer and th
       await shot('30-panel-window')
       await shot('31-panel', page.locator('section[aria-label]').filter({ has: page.locator('[data-ui="subagent-activity"]') }).first())
     })
+
+    // QA-Chat residuals (OXE-556/558/559): a failed task and one still running after a finished turn, the provider's
+    // <task-notification>, a plan and a pending request on the side panel's tabs, and a wide table of tokens.
+    await step('residuals', async () => {
+      const failed = { ...task('bfail01', 'Background agent', 'Analyze OXESpace repo', 'completed', NOW - 88_000), state: 'failed', agents: [{ threadId: 'bfail01', status: 'failed', message: 'EADDRINUSE: port 5173' }] }
+      const notice = user('n1', ['<task-notification>', '<task-id>a42b54b6b3f5c5c90</task-id>', '<status>completed</status>', '<summary>Agent "Analyze T3 Code repo" completed</summary>', '</task-notification>'].join('\n'))
+      const tokens = ['| Quando | Região | Locale | Δ |', '|---|---|---|---:|', '| 2026-10-01T12:00:00Z | sa-east-1 | en-US | −451 |', '| 2026-10-02T08:30:00Z | us-east-2 | pt-BR | 1.842 |'].join('\n')
+      const plan = { type: 'plan', id: 'plan-q', steps: [{ label: 'Levantar T3 Code', status: 'completed' }, { label: 'Levantar OXESpace', status: 'completed' }, { label: 'Tabela', status: 'completed' }, { label: 'Avaliação', status: 'inProgress' }] }
+      await apply(app, { status: 'idle', events: [...runningTurn().filter(event => (event as { id?: string }).id !== 'b5' && (event as { id?: string }).id !== 'claude-task:native:a3bfb7a0958fbd021'), failed, plan, answer('a3', tokens), { type: 'completed', status: 'completed' }, notice, answer('a4', 'O levantamento do T3 Code terminou.')], turns: DONE_TURNS, extra: CONNECTED })
+      await page.mouse.move(5, 5)
+      await bottom()
+      await shot('40-residuals-window')
+      await shot('41-side-panel-tabs', page.locator('.thread-review-heading').first())
+      await shot('42-token-table', page.locator('.thread-table-scroll').last())
+      await shot('43-task-notice', page.locator('[role="note"]').last())
+      await timeline.evaluate(el => { el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight - 600) })
+      await page.waitForTimeout(400)
+      await shot('44-residuals-turn')
+    })
   } finally {
     save()
     await app.close()
