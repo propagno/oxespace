@@ -157,7 +157,7 @@ export function ThreadLiveActivity({ snapshot, onStop }: { snapshot: ThreadSnaps
       void Promise.allSettled(activity.taskIds.map(taskId => window.oxe.thread?.stopTask?.(snapshot.thread.id, taskId))).finally(() => setStopping(false))
     }}>{stopping ? t('live.stopping') : t('live.stopWaiting')}</Button>}
     {(isVerbose || (activity.stale && !terminalObserved)) && <div className="thread-live-activity-meta">{isVerbose && <span>{activity.signalAge}</span>}{activity.stale && !terminalObserved && <span>{t('live.mayBeActive')}</span>}</div>}
-    {activity.stale && activity.turnRunning && !terminalObserved && <div className="thread-live-activity-meta thread-live-activity-actions" data-ui="live-activity-actions">
+    {activity.stale && activity.turnRunning && !terminalObserved && <div className="thread-live-activity-meta" data-ui="live-activity-actions">
       {onStop && <Button variant="secondary" size="sm" onClick={onStop}>{t('live.stopTurn')}</Button>}
       <Button variant="ghost" size="sm" onClick={() => setWaitingSince({ threadId: snapshot.thread.id, at: now })}>{t('live.keepWaiting')}</Button>
     </div>}
