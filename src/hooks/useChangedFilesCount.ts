@@ -10,9 +10,16 @@ interface CountEntry {
   fetchedAt: number
   inFlight: Promise<void> | null
   stale?: boolean
+  trailing?: ReturnType<typeof setTimeout> | null
 }
 
 const FRESH_MS = 2_000
+/**
+ * OXE-501: main answers a count from the status it last read and refreshes it behind (its OXE-185 debounce, then one git
+ * status). One quiet read this long after each answer picks up that refresh, so a change on disk shows without waiting
+ * for the next focus.
+ */
+const TRAILING_MS = 1_200
 const entries = new Map<string, CountEntry>()
 const listeners = new Map<string, Set<() => void>>()
 
@@ -20,7 +27,16 @@ function notify(rootPath: string): void {
   for (const listener of listeners.get(rootPath) ?? []) listener()
 }
 
-function refresh(rootPath: string, force = false): void {
+function scheduleTrailing(rootPath: string, entry: CountEntry): void {
+  // Always counted from the latest answer: an earlier timer could fire before main's refresh of this one had landed.
+  if (entry.trailing) clearTimeout(entry.trailing)
+  entry.trailing = setTimeout(() => {
+    entry.trailing = null
+    if ((listeners.get(rootPath)?.size ?? 0) > 0) refresh(rootPath, true, true)
+  }, TRAILING_MS)
+}
+
+function refresh(rootPath: string, force = false, trailing = false): void {
   const entry = entries.get(rootPath) ?? { value: null, fetchedAt: 0, inFlight: null }
   entries.set(rootPath, entry)
   if (entry.inFlight) {
@@ -38,6 +54,7 @@ function refresh(rootPath: string, force = false): void {
       entry.inFlight = null
       entry.fetchedAt = Date.now()
       notify(rootPath)
+      if (!trailing) scheduleTrailing(rootPath, entry)
       if (entry.stale) {
         entry.stale = false
         if ((listeners.get(rootPath)?.size ?? 0) > 0) refresh(rootPath, true)
