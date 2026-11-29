@@ -736,7 +736,7 @@ jobs:
             node scripts/check-fuses.mjs --app "$exe" --test-copy-of "$src/$(basename "$exe")"
             rm -rf dist
             printf "EXE_%s='%s'\n" "$side" "$exe" >> "$GITHUB_WORKSPACE/sides.env"
-            for f in perf-benchmark.spec.ts perceived-perf.spec.ts memory-footprint.spec.ts perf-resume.spec.ts helpers/input-timer.ts helpers/memory-budget.ts helpers/perf-launch.ts helpers/modes.ts helpers/panels.ts helpers/thread-fixtures.ts; do
+            for f in perf-benchmark.spec.ts perceived-perf.spec.ts memory-footprint.spec.ts perf-resume.spec.ts helpers/input-timer.ts helpers/memory-budget.ts helpers/perf-launch.ts helpers/leave-first-run.cjs helpers/modes.ts helpers/panels.ts helpers/thread-fixtures.ts; do
               mkdir -p "e2e/$(dirname "$f")"; cp "$GITHUB_WORKSPACE/harness/e2e/$f" "e2e/$f"
             done
             cp "$GITHUB_WORKSPACE/harness/perf-gate/boot-probe.spec.ts" e2e/perf-gate-boot.spec.ts
@@ -756,7 +756,9 @@ jobs:
         run: |
           set +e -uo pipefail
           source sides.env
-          skip='boot \+ workspace create|workspace transition:|repository: Files|boot: window interactive|memory: main process|idle memory cost|windows baselines'
+          # 'boot + workspace create' runs: it is the only test that prints workspace: launch→grid (in-window), a row of the
+          # table (OXE-304); boot itself comes from the boot probe above (OXE-506).
+          skip='workspace transition:|repository: Files|boot: window interactive|memory: main process|idle memory cost|windows baselines'
           run() {
             if [[ "$RUNNER_OS" == Linux ]]; then bash scripts/run-with-xvfb.sh npx playwright test --config playwright.tools.config.ts "$@" --reporter=line
             else npx playwright test --config playwright.tools.config.ts "$@" --reporter=line; fi
