@@ -45,8 +45,10 @@ describe('OXE-464 · OxeChat unified composer, numbered cards, silent sidebar & 
     const openingCss = readCss('src/components/Threads/NewConversationScreen.module.css')
 
     const composerRule = composerCss.match(/\.thread-composer\[data-ui='composer'\]\s*\{([^}]+)\}/)?.[1] ?? ''
-    expect(composerRule).toMatch(/border:\s*1px solid var\(--bd-default\)/)
-    expect(composerRule).toMatch(/border-radius:\s*var\(--radius-lg\)/)
+    // Lane Q (PO 29/11): a rounded, softly lifted shell instead of the square boxed one.
+    expect(composerRule).toMatch(/border:\s*1px solid var\(--bd-subtle\)/)
+    expect(composerRule).toMatch(/border-radius:\s*var\(--radius-xl\)/)
+    expect(composerRule).toMatch(/box-shadow:\s*var\(--elevation-2\)/)
     expect(composerRule).toMatch(/background:\s*var\(--surface-raised\)/)
 
     const composerFocus = composerCss.match(/\.thread-composer\[data-ui='composer'\]:focus-within\s*\{([^}]+)\}/)?.[1] ?? ''

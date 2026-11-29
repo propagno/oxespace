@@ -657,7 +657,8 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await expect(page.getByRole('button', { name: 'Stop turn', exact: true })).toBeVisible()
     const liveActivity = page.locator('.thread-live-activity')
     await expect(liveActivity.getByRole('status')).toHaveText('Analyzing request')
-    await expect(liveActivity).toContainText('Last provider signal')
+    // Lane Q: the last provider signal is the turn clock's tooltip until the turn has been silent for a minute.
+    await expect(liveActivity.locator('time')).toHaveAttribute('title', /Last provider signal|No provider signal yet/)
     await app.evaluate(() => (globalThis as unknown as Record<string, (enabled: boolean) => void>).longThreadCommandFixture(true))
     await expect(liveActivity).toContainText('Running command')
     await expect(liveActivity.locator('time')).toContainText('Turn ·')
@@ -678,9 +679,9 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     expect(runningActions.gap).toBeGreaterThanOrEqual(0)
     expect(runningActions.gap).toBeLessThanOrEqual(12)
     expect(runningActions.rightInset).toBeLessThanOrEqual(12)
-    // T57: Stop is a labelled pill, wider than the round Send, and its word is on screen.
-    expect(runningActions.stopWidth).toBeGreaterThan(28)
-    await expect(page.locator('.thread-stop')).toContainText('Stop')
+    // Lane Q (PO 29/11, after T57): Stop is round like Send, in the danger color; its word is its name.
+    expect(runningActions.stopWidth).toBe(28)
+    await expect(page.locator('.thread-stop')).toHaveAttribute('aria-label', 'Stop turn')
     expect(runningActions.sendWidth).toBe(28)
     await expectReadingAnchor()
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Unsent draft')
