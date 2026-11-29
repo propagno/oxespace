@@ -690,7 +690,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         warmRevealFrame = null
       }
     }
-    const revealScheduler = createRevealScheduler(() => { if (!disposed && !isHidden()) { if (!webgl.hasAddon()) webgl.load(returnedToCodeWithin() && useTerminalStore.getState().activePaneId !== paneId); fitTerminal(true) } }) // OXE-504: back from another view, only the active pane gets WebGL at once; the others wait, collapsed, for idle
+    const revealScheduler = createRevealScheduler(() => { if (!disposed && !isHidden()) { if (!webgl.hasAddon()) webgl.load(returnedToCodeWithin() && useTerminalStore.getState().activePaneId !== paneId); fitTerminal(true) } }) // OXE-504: back from another view, a pane still drawn in DOM waits for idle; a paused or collapsed one gets WebGL at once (webglPool)
     const stopObservingVisibility = observeTerminalVisibility(hostRef.current, (hidden) => {
       if (disposed) return
       if (hidden) {

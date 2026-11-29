@@ -123,7 +123,7 @@ describe('OXE-504 · one WebGL context per task', () => {
     }
   })
 
-  test('um pane adiado fica recolhido e pausado, com o fundo do pane, até o WebGL chegar; então volta e se ajusta', () => {
+  test('um pane recolhido pelo LRU, mostrado de novo, ganha o WebGL e volta na mesma tarefa, nunca vazio à espera do ocioso', () => {
     const idle: Array<() => void> = []
     vi.stubGlobal('requestIdleCallback', (cb: () => void) => { idle.push(cb); return idle.length })
     try {
@@ -144,13 +144,13 @@ describe('OXE-504 · one WebGL context per task', () => {
       state.hidden = true
       controller.release({ collapse: true })
       expect([element.style.display, renderService.paused]).toEqual(['none', true])
-      // Shown again and not the active pane: it waits for idle, still collapsed and paused, so nothing renders.
+      // Shown again, even as a non-active pane back from another view: a collapsed pane has nothing on screen, so it
+      // does not wait for idle (QA-Code blank frames); it is expanded, gets WebGL and resumes in the same call.
       state.hidden = false
       vi.runAllTimers()
       controller.load(true)
-      expect([element.style.display, renderService.paused, controller.hasAddon()]).toEqual(['none', true, false])
-      idle.shift()!()
       expect([element.style.display, renderService.paused, controller.hasAddon()]).toEqual(['', false, true])
+      expect(idle).toHaveLength(0)
       expect(shownAgain).toHaveBeenCalledTimes(1)
       controller.release()
     } finally {
@@ -158,7 +158,7 @@ describe('OXE-504 · one WebGL context per task', () => {
     }
   })
 
-  test('saindo do OxeCode o pane escondido pausa o renderer sem recolher; na volta retoma só depois do WebGL, e mostrado antes do ocioso nunca desenha no DOM', () => {
+  test('saindo do OxeCode o pane escondido pausa o renderer sem recolher; na volta ganha o WebGL na mesma tarefa e só então retoma', () => {
     const idle: Array<() => void> = []
     vi.stubGlobal('requestIdleCallback', (cb: () => void) => { idle.push(cb); return idle.length })
     try {
@@ -178,12 +178,11 @@ describe('OXE-504 · one WebGL context per task', () => {
       controller.release({ pause: true })
       expect([element.style.display, renderService.paused, controller.isCollapsed(), controller.isRendererPaused()]).toEqual(['', true, false, true])
 
-      // Shown again, waiting for its idle turn: still paused, so the DOM fallback draws nothing.
+      // Shown again as a non-active pane: paused, it has nothing on screen, so it does not wait for idle.
       state.hidden = false
       vi.runAllTimers()
       controller.load(true)
-      expect([renderService.paused, controller.hasAddon()]).toEqual([true, false])
-      idle.shift()!()
+      expect(idle).toHaveLength(0)
       // WebGL went in while still paused; the renderer resumed after it, once.
       expect(pausedAtLoad.at(-1)).toBe(true)
       expect([renderService.paused, controller.hasAddon(), controller.isRendererPaused()]).toEqual([false, true, false])

@@ -475,7 +475,11 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
       return
     }
     queued = true
-    if (afterPaint) runWebglCreationAtIdle(create)
+    // A pane with no drawn surface (collapsed by the LRU, or its renderer paused on leaving OxeCode) gets WebGL in the
+    // task that shows it: waiting for a later task or for idle showed it empty for 2–6 frames (QA-Code, run
+    // 46297690232). Only a pane that still shows its DOM rows waits for its turn.
+    if (expand !== null || rendererPaused) create()
+    else if (afterPaint) runWebglCreationAtIdle(create)
     else runWebglCreation(create)
   }
 
