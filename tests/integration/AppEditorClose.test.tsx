@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Workspace } from '../../shared/types/workspace'
 import { App } from '../../src/App'
 import { useEditorStore } from '../../src/store/editor.store'
@@ -39,6 +39,11 @@ vi.mock('../../src/components/Agents/AgentConfigModal', () => ({
 }))
 
 describe('App editor close guard', () => {
+  // App loads the usage chip right after the first paint: it arrives before the environment goes, so no import
+  // outlives the file (an EnvironmentTeardownError otherwise; train run 46281993575).
+  afterEach(async () => {
+    await import('../../src/components/Workspace/usageChunk').then(module => module.USAGE_CHUNK.load()).catch(() => undefined)
+  })
   beforeEach(() => {
     vi.restoreAllMocks()
     window.oxe = {
