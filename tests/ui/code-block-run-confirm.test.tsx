@@ -63,7 +63,8 @@ describe('OXE-539 · run in terminal', () => {
     const source = readFileSync(join(process.cwd(), 'src/components/Threads/ThreadView.tsx'), 'utf8')
     const handler = source.slice(source.indexOf('onRunInTerminal:'), source.indexOf('onOpenInEditor:'))
     expect(handler).toContain('setRunRequest(')
-    expect(handler).not.toMatch(/terminal\??\.write|runInThreadShell|terminal\??\.start\(/)
+    // It may check that the terminal bridge exists; it never calls it.
+    expect(handler).not.toMatch(/terminal\??\.write\(|runInThreadShell|terminal\??\.start\(/)
   })
 
   it('confirming sends the command once to the chosen terminal', async () => {
