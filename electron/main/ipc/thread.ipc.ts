@@ -194,6 +194,8 @@ export function registerThreadIpc(
   }))
   const manager: Promise<ThreadManager> = import('../services/conversation/thread-runtime').then(async module => {
     const service = module.createThreadManager(db, await accounts, mcp)
+    // OXE-520: streamed text reaches the window within a frame, ahead of the batched thread:changed.
+    service.configureStream((threadId, chunks) => { for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send(IPC_CHANNELS.thread.onStream, { threadId, chunks }) })
     if (sideTerminal) service.configureTerminal(sideTerminal)
     return service
   })
