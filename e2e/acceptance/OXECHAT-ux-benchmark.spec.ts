@@ -1227,3 +1227,44 @@ test('UXB2 reading at native zoom: the long answer from its top, at the window t
     }
   }
 })
+
+// Round 3 (UXB3): each attach outcome on a fresh app, so one crash cannot hide the next. Run with grep "UXB3".
+for (const outcome of ['rejects', 'succeeds', 'resolves-null'] as const) {
+  test(`UXB3 attach ${outcome}: a pasted image`, async () => {
+    test.setTimeout(180_000)
+    const { app, page, workspaceRoot, consoleErrors } = await launchApp({ appearance: 'light' })
+    const { shot, step, notes, save } = kit(page, `a3-${outcome}`)
+    try {
+      await layoutAtWidth(app, page, WIDE.w, WIDE.h)
+      await openFixtureThread(app, page, workspaceRoot)
+      await apply(app, { status: 'idle', events: [user('u1', 'What is in this screenshot?'), answer('a1', 'Send it and I will look.'), done] })
+      await app.evaluate(({ ipcMain }, mode) => {
+        ipcMain.removeHandler('thread:attach')
+        ipcMain.handle('thread:attach', (_event, _id, input: { name: string; mimeType: string }) => {
+          if (mode === 'rejects') throw new Error('The image is larger than 5 MB.')
+          if (mode === 'resolves-null') return null
+          return { id: 'att-1', name: input.name, mimeType: input.mimeType, bytes: 48_213 }
+        })
+      }, outcome)
+      const before = consoleErrors.length
+      await step('paste', async () => {
+        await sendImage(page, 'paste')
+        await shot('01-after-paste')
+        await shot('02-composer', page.locator('[data-ui="composer"]'))
+      })
+      notes.crashed = await page.getByText('Something went wrong while showing the conversations').count()
+      notes.attachmentChips = await page.locator('.thread-attachments > div').count()
+      notes.errorText = (await page.locator('[role="alert"]').allInnerTexts().catch(() => [])).slice(0, 5)
+      if (notes.crashed) {
+        await page.getByRole('button', { name: 'Try again' }).click().catch(() => undefined)
+        await page.waitForTimeout(1_500)
+        notes.crashedAfterTryAgain = await page.getByText('Something went wrong while showing the conversations').count()
+        await shot('03-after-try-again')
+      }
+      notes.consoleErrors = consoleErrors.slice(before)
+    } finally {
+      save()
+      await app.close()
+    }
+  })
+}
