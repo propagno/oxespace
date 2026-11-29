@@ -43,20 +43,6 @@ const ANSWER_DRAWING_PACKAGES = [
   'd3', 'd3-array', 'd3-axis', 'd3-brush', 'd3-chord', 'd3-contour', 'd3-delaunay', 'd3-dsv', 'd3-fetch', 'd3-force', 'd3-format', 'd3-geo', 'd3-hierarchy', 'd3-path', 'd3-polygon', 'd3-quadtree',
   'd3-random', 'd3-sankey', 'd3-scale', 'd3-scale-chromatic', 'd3-shape', 'd3-time', 'd3-time-format'
 ].map(name => `/node_modules/${name}/`)
-/**
- * OXE-546 · OxeCode's sidebar (src/app/codeSidebar.tsx) and the app modules that left the entry with it, as ONE chunk.
- * A window that opens on OxeCode loads it before its first render: split by Rollup into a dozen small chunks, their
- * module tasks pushed the boot's first paint back on Linux. None of these is used by the entry, so the entry never
- * imports this chunk statically (the boot path stays index + vendor).
- */
-const CODE_SIDEBAR_MODULES = [
-  'src/components/Sidebar/Sidebar.tsx', 'src/components/Sidebar/WorkspaceGroup.tsx', 'src/components/Sidebar/PaneSessionRow.tsx',
-  'src/components/Sidebar/ProviderMarks.tsx', 'src/components/Sidebar/AgentProviderIcon.tsx', 'src/components/Sidebar/RemoteHostsSection.tsx',
-  'src/components/Sidebar/RemoteHostDialog.tsx', 'src/components/Sidebar/SidebarIntegrationRow.tsx', 'src/components/Sidebar/CodeRail.tsx',
-  'src/components/Sidebar/SidebarCollapseButton.tsx', 'src/components/Navigation/NavigationChrome.tsx', 'src/components/Navigation/useNavigationSearch.ts',
-  'src/hooks/useListKeyboard.ts', 'src/hooks/useWorkspaceActivity.ts', 'src/utils/formatTime.ts', 'src/design/useColorMode.ts', 'src/i18n/RichText.tsx',
-  'src/ui/Splitter.tsx', 'src/ui/ConfirmDialog.tsx', 'src/ui/clipboard.ts', 'shared/workspace-color.ts'
-].map(path => `/${path}`)
 const MARKDOWN_CHUNK_PARTS = [
   'react-markdown',
   'remark-',
@@ -306,7 +292,6 @@ export default defineConfig({
             // the first chunk that uses it (monaco), and the entry then preloads all of
             // Monaco at boot to reach it.
             if (id.includes('vite/preload-helper') || id.includes('commonjsHelpers')) return 'vendor'
-            if (CODE_SIDEBAR_MODULES.some((path) => id.replace(/\\/g, '/').endsWith(path))) return 'code-sidebar'
             if (!id.includes('node_modules')) return undefined
             if (id.includes('monaco-editor')) return 'monaco'
             // The WebGL addon loads on first use (Terminal/TerminalView.tsx), so it stays out of the boot chunk.
