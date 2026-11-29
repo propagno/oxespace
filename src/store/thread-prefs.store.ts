@@ -41,6 +41,20 @@ export function clampThreadFontSize(value: unknown): number {
     : THREAD_FONT_DEFAULT
 }
 
+/** The persisted shape's version. 1 (OXE-528): the reading size default went from 14 to 15 px. */
+export const THREAD_PREFS_VERSION = 1
+
+/**
+ * Brings a saved `oxe.thread-appearance` up to THREAD_PREFS_VERSION. Before version 1 the store saved the reading size
+ * even when the person never chose it, so a saved 14 is the old default and becomes 15, once; any other saved size is a
+ * choice and is kept (a person who wants 14 back sets it again).
+ */
+export function migrateThreadPrefs(persisted: unknown, version: number): unknown {
+  if (version >= THREAD_PREFS_VERSION || !persisted || typeof persisted !== 'object') return persisted
+  const saved = persisted as { fontSize?: unknown }
+  return saved.fontSize === 14 ? { ...saved, fontSize: THREAD_FONT_DEFAULT } : saved
+}
+
 export function clampPasteAsAttachmentThreshold(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return PASTE_AS_ATTACHMENT_DEFAULT
   if (value <= 0) return 0
@@ -91,6 +105,8 @@ export const useThreadPrefs = create<ThreadPrefs>()(persist(
   }),
   {
     name: 'oxe.thread-appearance',
+    version: THREAD_PREFS_VERSION,
+    migrate: (persisted, version) => migrateThreadPrefs(persisted, version) as ThreadPrefs,
     partialize: state => ({
       fontSize: state.fontSize,
       sendKey: state.sendKey,
