@@ -19,7 +19,7 @@ import { modeButton } from '../helpers/modes'
 const ENABLED = (process.env.SPEC ?? '').endsWith('PERF-a3-renderer-diag.spec.ts')
 const OUT = join(process.cwd(), 'test-results', 'a3-renderer-diag')
 const TERMINALS = 4
-const ARMS = ['default', 'no-worker', 'default', 'no-worker']
+const ARMS = ['default', 'no-worker', 'default']
 type Json = Record<string, unknown>
 const results: Json[] = []
 
@@ -119,8 +119,10 @@ async function runArm(arm: string, index: number): Promise<Json> {
     await page.waitForTimeout(5_000)
     out.threadScrolled = await sample(app, page)
     await modeButton(page, 'code').click()
-    await page.waitForTimeout(15_000)
-    out.backInCode = await sample(app, page)
+    await page.waitForTimeout(10_000)
+    out.backInCode10 = await sample(app, page)
+    await page.waitForTimeout(20_000)
+    out.backInCode30 = await sample(app, page)
   } catch (error) { (out.errors as string[]).push(String(error).split('\n')[0].slice(0, 200)) } finally { await stop(app, pid) }
   return out
 }
