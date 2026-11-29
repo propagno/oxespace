@@ -197,6 +197,10 @@ export function registerThreadIpc(
     if (sideTerminal) service.configureTerminal(sideTerminal)
     return service
   })
+  // OXE-517: shortly after opening, each agent's latest conversation reads its account, models and commands into the caches.
+  void manager.then(service => import('../services/conversation/thread-catalog-warm').then(({ scheduleCatalogWarm }) => scheduleCatalogWarm({
+    list: () => service.list(), account: async context => (await accounts).read(context), models: id => service.models(id), commands: id => service.commands(id)
+  }))).catch(() => undefined)
   const accountContext = (value: unknown): AgentAccountContext => {
     if (!value || typeof value !== 'object') throw Error('Invalid account context')
     const input = value as Record<string, unknown>
