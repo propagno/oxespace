@@ -4,6 +4,13 @@ import { ErrorBoundary } from '../components/common/ErrorBoundary'
 import { chunk, lazyFrom } from '../lib/chunk'
 import { useNavigationPrefs } from '../store/navigation-prefs.store'
 import { startAppView } from './startView'
+// The sidebar's stylesheets stay in the base stylesheet, in the cascade's place they always had (App imports this
+// file where it imported the sidebar): NavigationChrome.css and SidebarNavigation.css also style the app shell, the
+// other views' sidebars and Settings on the first screen. Only the sidebar's code is lazy.
+import '../components/Navigation/NavigationChrome.css'
+import '../components/Navigation/NavigationRail.module.css'
+import '../components/Sidebar/RemoteHosts.module.css'
+import '../components/Sidebar/SidebarNavigation.css'
 
 type SidebarProps = ComponentProps<typeof import('../components/Sidebar/Sidebar').Sidebar>
 
