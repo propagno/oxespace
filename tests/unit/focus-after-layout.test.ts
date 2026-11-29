@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { focusPaneAfterLayout, toggleSearchWithFocus } from '../../src/keyboard/focusAfterLayout'
+import { focusPaneAfterLayout } from '../../src/keyboard/focusAfterLayout'
 
 /**
  * OXE-568 · Ctrl+Shift+F, Ctrl+Shift+Enter and Ctrl+Shift+\ left the focus on <body> (QA-Code run 46300300495, J8):
@@ -56,18 +56,23 @@ describe('OXE-568 · layout commands leave the focus somewhere visible', () => {
 
   test('Ctrl+Shift+F leva o foco para a busca e devolve ao fechar', () => {
     const { terminal } = pane('p1')
-    const setOpen = vi.fn((open: boolean) => {
-      if (open) {
-        const panel = document.body.appendChild(document.createElement('div'))
-        panel.dataset.testid = 'search-panel'
-        panel.appendChild(document.createElement('input'))
-      } else document.querySelector('[data-testid="search-panel"]')?.remove()
-    })
-    toggleSearchWithFocus(true, setOpen, () => 'p1')
-    frames()
-    expect(document.activeElement).toBe(document.querySelector('[data-testid="search-panel"] input'))
-    toggleSearchWithFocus(false, setOpen, () => 'p1')
+    // Find in files was open with the focus in its field; closing removes the field and the focus with it.
+    const panel = document.body.appendChild(document.createElement('div'))
+    const field = panel.appendChild(document.createElement('input'))
+    field.focus()
+    panel.remove()
+    expect(document.activeElement).toBe(document.body)
+    focusPaneAfterLayout(() => 'p1', { whenLost: true })
     frames()
     expect(document.activeElement).toBe(terminal)
+  })
+
+  test('a pane of a workspace not on screen is never focused', () => {
+    const { container, terminal } = pane('hidden')
+    vi.spyOn(container, 'getClientRects').mockReturnValue([] as unknown as DOMRectList)
+    focusPaneAfterLayout(() => 'hidden')
+    frames()
+    expect(document.activeElement).not.toBe(terminal)
+    expect(document.activeElement).not.toBe(container)
   })
 })

@@ -13,6 +13,7 @@ import { WorkspaceGrid } from '../Grid/WorkspaceGrid'
 import { WorkspaceSplitGrid } from '../Grid/WorkspaceSplitGrid'
 import { usePaneLayoutStore } from '../../store/pane-layout.store'
 import { useUIStore } from '../../store/ui.store'
+import { useLayoutFocusGuard } from '../../keyboard/focusAfterLayout'
 import { useTerminalStore } from '../../store/terminal.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
 import { resolveWorkspaceScope } from '../../utils/workspaceScope'
@@ -209,6 +210,9 @@ function WorkspaceSurfaceComponent({
   // one counter (the same N the panel reads), without opening the panel. OxeChat's count is its own (OXC-4).
   const changedFiles = useChangedFilesCount(panelScope.rootPath)
   const sideChatPane = workspace.panes.find(pane => pane.id === activePaneId) ?? workspace.panes[0] ?? null
+  // OXE-568: a maximize or restore, Find in files closing, or a split that took the focus away gives it to the active pane.
+  const isSearchPanelOpen = useUIStore((s) => s.isSearchPanelOpen)
+  useLayoutFocusGuard(sideChatPane?.id ?? null, `${maximizedPaneId ?? ''}|${isSearchPanelOpen}|${workspace.panes.length}`)
   const [openSideChats, setOpenSideChats] = useState<Record<string, true>>({})
   const codeSideChatOpen = Boolean(sideChatPane && openSideChats[sideChatPane.id])
   useKeybindings({
@@ -496,7 +500,7 @@ function WorkspaceSurfaceComponent({
       onToggleMaximize={onToggleMaximize}
       onSplitPane={onSplitPane}
       onActivatePane={onActivatePane}
-      onResize={(path, index, deltaPct, minimum) => resizeTree(workspace.id, path, index, deltaPct, minimum)}
+      onResize={(path, index, deltaPct) => resizeTree(workspace.id, path, index, deltaPct)}
       onMovePane={(paneId, targetPaneId, direction, after) => moveTree(workspace.id, paneId, targetPaneId, direction, after)}
     />
   ) : (

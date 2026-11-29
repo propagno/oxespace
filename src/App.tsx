@@ -63,7 +63,7 @@ import { useAccountStore } from './store/account.store'
 import { useThreadStore, warmThreadList } from './store/thread.store'
 import { openAgentPreview, type AgentPreviewApp } from './app/agentPreview'
 import { useNavigationPrefs } from './store/navigation-prefs.store'
-import { Sidebar } from './components/Sidebar/Sidebar'
+import { CODE_SIDEBAR_CHUNK, Sidebar } from './app/codeSidebar'
 import type { WizardLaunchInput } from './components/Workspace/NewWorkspaceModal'
 const NewWorkspaceModal = lazyFrom(chunk(() => import('./components/Workspace/NewWorkspaceModal')), (m) => m.NewWorkspaceModal)
 
@@ -107,7 +107,6 @@ import { activateNotification, startNotificationPreferenceSync } from './app/des
 import { useThreadShortcuts } from './hooks/useThreadShortcuts'
 import { onThreadOpenInCode } from './components/Threads/threadMoreActions'
 import { setKeyboardView, useKeybindings, type AppView } from './keyboard/keybindings'
-import { focusPaneAfterLayout, toggleSearchWithFocus } from './keyboard/focusAfterLayout'
 import { useTerminalPrefsStore, TERMINAL_PREFS_DEFAULTS, FONT_SIZE_MIN, FONT_SIZE_MAX } from './store/terminal-prefs.store'
 import { RemotePairingHost } from './components/Remote/RemotePairingHost'
 /** macOS keeps its native application menu; Windows/Linux draw it in the title bar. */
@@ -165,7 +164,7 @@ export function App(): ReactElement {
   const { activeWorkspaceId, bootstrap, closePane, closeWorkspace, createWorkspace, error, isLoading, loadShellProfiles, setActiveWorkspace, shellProfiles, splitPane, updateGitHubState, updateReviewState, updateEditorState, updateBackgroundState, updateWorktreeState, updateSettings, workspaces } = useWorkspaceStore(useShallow((state) => ({
     activeWorkspaceId: state.activeWorkspaceId, bootstrap: state.bootstrap, closePane: state.closePane, closeWorkspace: state.closeWorkspace, createWorkspace: state.createWorkspace, error: state.error, isLoading: state.isLoading, loadShellProfiles: state.loadShellProfiles, setActiveWorkspace: state.setActiveWorkspace, shellProfiles: state.shellProfiles, splitPane: state.splitPane, updateGitHubState: state.updateGitHubState, updateReviewState: state.updateReviewState, updateEditorState: state.updateEditorState, updateBackgroundState: state.updateBackgroundState, updateWorktreeState: state.updateWorktreeState, updateSettings: state.updateSettings, workspaces: state.workspaces
   })))
-  useEffect(() => { void EDITOR_STORE_CHUNK.load().catch(() => undefined) }, [])
+  useEffect(() => { void EDITOR_STORE_CHUNK.load().catch(() => undefined); void CODE_SIDEBAR_CHUNK.load().catch(() => undefined) }, [])
   const getTerminalStatus = useTerminalStore((state) => state.getStatus)
   const setPendingCommand = useTerminalStore((state) => state.setPendingCommand)
   const setActiveTerminalPaneId = useTerminalStore((state) => state.setActivePaneId)
@@ -561,7 +560,6 @@ export function App(): ReactElement {
     splitWorkspacePane(activeWorkspace.id, activePane.id, direction)
   }, [activePane, activeWorkspace, splitWorkspacePane])
 
-  const focusedPaneId = (): string | null => useUIStore.getState().activePaneId ?? activePane?.id ?? null
   const toggleActivePaneMaximize = (): void => {
     if (!activePane) return
     setMaximizedPane(maximizedPaneId === activePane.id ? null : activePane.id)
@@ -653,11 +651,8 @@ export function App(): ReactElement {
     'commandBar.open': () => setCommandBarOpen(true), 'palette.open': openCommandMenu, 'palette.search': openCommandMenu, 'settings.open': () => { if (!isSettingsOpen) toggleSettings() }, 'sidebar.toggle': () => { if (isDataView(applicationView)) toggleOxeQuerySidebar(); else toggleSidebar(applicationView === 'thread' ? 'thread' : 'code') },
     'code.changes': toggleReviewPanel, 'code.browser': toggleWebPreviewPanel, 'code.files': toggleEditor,
     'code.splitLayout': () => useUIStore.getState().toggleSplitLayout(),
-    // OXE-568: each of these leaves the focus on what it opened or on the active pane, never on <body>.
-    'code.search': () => { const ui = useUIStore.getState(); toggleSearchWithFocus(!ui.isSearchPanelOpen, open => open ? ui.openSearchPanel() : ui.closeSearchPanel(), focusedPaneId) },
-    'pane.splitRight': () => { splitActivePane('vertical'); focusPaneAfterLayout(focusedPaneId, { whenLost: true }) },
-    'pane.splitDown': () => { splitActivePane('horizontal'); focusPaneAfterLayout(focusedPaneId, { whenLost: true }) },
-    'pane.maximize': () => { toggleActivePaneMaximize(); focusPaneAfterLayout(focusedPaneId) },
+    'code.search': () => { const ui = useUIStore.getState(); if (ui.isSearchPanelOpen) ui.closeSearchPanel(); else ui.openSearchPanel() },
+    'pane.splitRight': () => splitActivePane('vertical'), 'pane.splitDown': () => splitActivePane('horizontal'), 'pane.maximize': toggleActivePaneMaximize,
     'terminal.restart': () => terminalPane ? void window.oxe.terminal.restart({ paneId: terminalPane.id }) : false,
     'terminal.slash': () => terminalPane ? openSlashOverlay(terminalPane.id) : false,
     'terminal.zoomIn': () => terminalPane ? zoomTerminal(1) : false, 'terminal.zoomOut': () => terminalPane ? zoomTerminal(-1) : false,
