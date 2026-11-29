@@ -136,8 +136,9 @@ export function registerGitHubIpc(db: AppDatabase, service = new GitHubService(d
   ipcMain.handle(IPC_CHANNELS.github.listPullRequests, (_event, input: unknown) =>
     service.listPullRequests(parseGitHubPullRequestListInput(input))
   )
+  // The status bar polls this (OXE-516): a kept reading answers at once while gh reads again.
   ipcMain.handle(IPC_CHANNELS.github.getPullRequestStatus, (_event, input: unknown) =>
-    service.getPullRequestStatus(parseGitHubWorkspaceInput(input))
+    service.getPullRequestStatus(parseGitHubWorkspaceInput(input), 'poll')
   )
   ipcMain.handle(IPC_CHANNELS.github.setPullRequestAutoMerge, (_event, input: unknown) =>
     service.setPullRequestAutoMerge(parseGitHubPrAutoMergeInput(input))

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { GitBranchStatus } from '../../shared/types/git'
 import { humanizeError } from '../utils/humanizeError'
+import { isDocumentShown, isUserIdle } from '../lib/userActivity'
 
 /**
  * Shared module-level cache for `git.getBranch` results, keyed by rootPath.
@@ -30,8 +31,14 @@ const listeners = new Map<string, Set<() => void>>()
 // setInterval — so with N panes in a worktree, N git processes spawned every
 // 10s. Now the first subscriber for a rootPath starts the poller; the last
 // to leave stops it. Cost: O(unique rootPaths) instead of O(panes).
-const pollers = new Map<string, { intervalId: number; subscribers: number; workspaceId: string; onFocus: () => void }>()
+const pollers = new Map<string, { intervalId: number; subscribers: number; workspaceId: string; onFocus: () => void; onVisible: () => void }>()
 const REFRESH_INTERVAL_MS = 10_000
+/**
+ * OXE-516: with nobody at the window for a minute, a root is read this often; with the window hidden or minimized,
+ * never (each read is an IPC; the bar reads every root). Input, focus or the window shown again reads at once.
+ */
+export const IDLE_REFRESH_INTERVAL_MS = 120_000
+const sinceFetched = (rootPath: string): number => Date.now() - (cache.get(rootPath)?.lastFetchedMs ?? 0)
 
 function notify(rootPath: string): void {
   const set = listeners.get(rootPath)
@@ -115,8 +122,8 @@ async function fetchBranch(workspaceId: string, rootPath: string): Promise<GitBr
 const loggedFailures = new Set<string>()
 
 /**
- * Subscribes to the branch status for `rootPath`. Polls every 10s; the cache
- * is shared so N concurrent subscribers cost 1 fetch per interval.
+ * Subscribes to the branch status for `rootPath`. Polls every 10s while the window is shown and used (every 2 min
+ * while idle, never while hidden); the cache is shared so N concurrent subscribers cost 1 fetch per interval.
  *
  * Returns `null` until the first fetch resolves. After that, returns the
  * latest `GitBranchStatus` — which may have `branch === null` AND an `error`
@@ -164,11 +171,15 @@ export function useGitBranch(workspaceId: string, rootPath: string | null, activ
     } else {
       const intervalId = window.setInterval(() => {
         const poller = pollers.get(rootPath)
-        if (poller) void fetchBranch(poller.workspaceId, rootPath)
+        if (!poller || !isDocumentShown()) return
+        if (isUserIdle() && sinceFetched(rootPath) < IDLE_REFRESH_INTERVAL_MS) return
+        void fetchBranch(poller.workspaceId, rootPath)
       }, REFRESH_INTERVAL_MS)
       const onFocus = () => { void fetchBranch(workspaceId, rootPath) }
+      const onVisible = () => { if (isDocumentShown() && sinceFetched(rootPath) >= REFRESH_INTERVAL_MS) void fetchBranch(workspaceId, rootPath) }
       window.addEventListener('focus', onFocus)
-      pollers.set(rootPath, { intervalId, subscribers: 1, workspaceId, onFocus })
+      document.addEventListener('visibilitychange', onVisible)
+      pollers.set(rootPath, { intervalId, subscribers: 1, workspaceId, onFocus, onVisible })
     }
 
     return () => {
@@ -181,6 +192,7 @@ export function useGitBranch(workspaceId: string, rootPath: string | null, activ
         if (poller.subscribers <= 0) {
           window.clearInterval(poller.intervalId)
           window.removeEventListener('focus', poller.onFocus)
+          document.removeEventListener('visibilitychange', poller.onVisible)
           pollers.delete(rootPath)
         }
       }
@@ -211,6 +223,7 @@ export function __resetGitBranchCacheForTests(): void {
   for (const poller of pollers.values()) {
     window.clearInterval(poller.intervalId)
     window.removeEventListener('focus', poller.onFocus)
+    document.removeEventListener('visibilitychange', poller.onVisible)
   }
   pollers.clear()
 }

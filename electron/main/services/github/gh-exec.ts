@@ -26,6 +26,7 @@ import {
 } from './parsers'
 import { ghEnv, layeredEnv, neutralizeRepositoryCommands, prepareGit, readCommandKeys, verifyAfter, type ConfigReader, type PreparedGit } from '../../utils/safe-git'
 import { PersonGitRefused, preparePersonGit, refusedKeys, type PersonGit } from '../../utils/safe-git-person'
+import { BackgroundRead, type BackgroundReadMode } from '../../utils/background-read'
 
 export interface SpawnResult {
   stdout: string
@@ -130,13 +131,18 @@ export class GhExec {
   private readonly spawnCommand: SpawnAsyncFn
   readonly now: () => number
 
-  // detectCli runs gh --version + gh auth status + gh api user (3 spawns each time).
-  // Cache it per-cwd with a 30s TTL so tab switches don't re-run these checks.
-  private readonly cliCache = new Map<string, { status: GitHubCliStatus; expiresAt: number }>()
-
-  // In-flight promise dedupe — if two callers ask for detectCli concurrently, share the same Promise
-  // instead of spawning two parallel `gh` invocations.
-  private readonly cliInFlight = new Map<string, Promise<GitHubCliStatus>>()
+  // detectCli runs gh --version + gh auth status + gh api user (3 spawns, one of them over the network). OXE-516: the
+  // answer is the CLI's, not a folder's, so one reading serves every workspace; signed in it is kept 5 minutes and,
+  // once older, answers at once while one new read runs (a poll never waits on gh); a status that is not signed in is
+  // kept 30 s and never served stale, so a `gh auth login` shows on the next check. Concurrent asks share one read.
+  private readonly cli = new BackgroundRead<GitHubCliStatus>({
+    freshMs: status => status.available && status.authenticated ? GhExec.CLI_SIGNED_IN_TTL : GhExec.CLI_TTL,
+    staleMs: 30 * 60_000,
+    serveStale: status => status.available && status.authenticated,
+    backoffMs: 30_000,
+    maxBackoffMs: 5 * 60_000,
+    now: () => this.now()
+  })
 
   // getRepositorySummary runs gh repo view (network call, 1-3s).
   // Cache with a 60s TTL — repo name/URL never changes mid-session.
@@ -144,7 +150,10 @@ export class GhExec {
   private readonly repoInFlight = new Map<string, Promise<GitHubRepositorySummary>>()
 
   private static readonly CLI_TTL = 30_000
+  private static readonly CLI_SIGNED_IN_TTL = 5 * 60_000
   private static readonly REPO_TTL = 60_000
+  /** OXE-516: every gh process of the status probe ends by this; the probe never holds a poll for a minute. */
+  private static readonly PROBE_TIMEOUT = 15_000
 
   constructor(options: { spawnCommand?: SpawnAsyncFn; now?: () => number } = {}) {
     this.spawnCommand = options.spawnCommand ?? defaultSpawnAsync
@@ -155,24 +164,8 @@ export class GhExec {
     this.repoCache.delete(cwd)
   }
 
-  detectCli(cwd: string): Promise<GitHubCliStatus> {
-    const ts = this.now()
-    const cached = this.cliCache.get(cwd)
-    if (cached && ts < cached.expiresAt) return Promise.resolve(cached.status)
-
-    const inFlight = this.cliInFlight.get(cwd)
-    if (inFlight) return inFlight
-
-    const promise = this.detectCliUncached(cwd).then((status) => {
-      this.cliCache.set(cwd, { status, expiresAt: this.now() + GhExec.CLI_TTL })
-      this.cliInFlight.delete(cwd)
-      return status
-    }, (err) => {
-      this.cliInFlight.delete(cwd)
-      throw err
-    })
-    this.cliInFlight.set(cwd, promise)
-    return promise
+  detectCli(cwd: string, mode: BackgroundReadMode = 'poll'): Promise<GitHubCliStatus> {
+    return this.cli.get('cli', () => this.detectCliUncached(cwd), mode)
   }
 
   async detectCliUncached(cwd: string): Promise<GitHubCliStatus> {
@@ -181,8 +174,8 @@ export class GhExec {
 
     // gh --version is implicit in resolveGhExecutable; check auth + user in parallel
     const [auth, user] = await Promise.all([
-      this.spawn(gh, ['auth', 'status'], cwd, undefined, 30_000),
-      this.spawn(gh, ['api', 'user', '--jq', '.login'], cwd, undefined, 30_000)
+      this.spawn(gh, ['auth', 'status'], cwd, undefined, GhExec.PROBE_TIMEOUT),
+      this.spawn(gh, ['api', 'user', '--jq', '.login'], cwd, undefined, GhExec.PROBE_TIMEOUT)
     ])
     if (auth.status !== 0) {
       return {
@@ -323,7 +316,7 @@ export class GhExec {
    * refuse a person's network git refuses gh too, and the drivers it set are emptied for gh's git through
    * `GIT_CONFIG_*` (SECURITY #387 M2).
    */
-  async runGh(args: string[], cwd: string): Promise<string> {
+  async runGh(args: string[], cwd: string, timeout = 60_000): Promise<string> {
     const status = await this.detectCli(cwd)
     if (!status.available || !status.authenticated) throw new Error(status.message ?? 'GitHub CLI unavailable.')
     const base = ghEnv()
@@ -332,7 +325,7 @@ export class GhExec {
     if (refused.length) throw new PersonGitRefused(refused, 'github-panel:gh')
     const command = status.path ?? 'gh'
     const result = await this.spawnCommand(command, args, {
-      cwd, shell: isCommandScript(command), timeout: 60_000, windowsHide: true, env: ghEnv(process.env, neutralizeRepositoryCommands(entries, cwd))
+      cwd, shell: isCommandScript(command), timeout, windowsHide: true, env: ghEnv(process.env, neutralizeRepositoryCommands(entries, cwd))
     })
     if (result.status !== 0 || result.error) throw new Error(sanitizeError(result.stderr || result.stdout || result.error?.message || 'Could not run gh.'))
     return result.stdout ?? ''
@@ -370,10 +363,10 @@ export class GhExec {
   }
 
   async resolveGhExecutable(cwd: string): Promise<string | null> {
-    const direct = await this.spawn('gh', ['--version'], cwd)
+    const direct = await this.spawn('gh', ['--version'], cwd, undefined, 10_000)
     if (!direct.error && direct.status === 0) return 'gh'
 
-    const where = await this.spawn('where.exe', ['gh'], cwd)
+    const where = await this.spawn('where.exe', ['gh'], cwd, undefined, 10_000)
     const wherePath = where.status === 0 ? where.stdout.split(/\r?\n/).map((line) => line.trim()).find(Boolean) : null
     if (wherePath && existsSync(wherePath)) return wherePath
 
