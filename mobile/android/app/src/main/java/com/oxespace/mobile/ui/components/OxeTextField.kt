@@ -15,7 +15,7 @@ import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeType
 
 /**
- * Standardized Mandacaru text field built on Material 3 [OutlinedTextField] using [Oxe.colors], [OxeRadius],
+ * Standardized Obsidian Minimal text field built on Material 3 [OutlinedTextField] using [Oxe.colors], [OxeRadius],
  * and [OxeType], with focus styling via `borderFocus` and error styling via `intentDangerSolid`/`intentDangerFg`.
  */
 @Composable
