@@ -96,6 +96,14 @@ describe('switching views from the title bar (OXE-103)', () => {
     useUIStore.setState({ activePaneId: 'pane-1', splitLayoutEnabled: true })
   })
   afterEach(() => { cleanup() })
+  // App loads the usage chip and OxeCode's sidebar right after the first paint (OXE-546): they arrive before the
+  // environment goes, so no import outlives the file (an EnvironmentTeardownError otherwise).
+  afterEach(async () => {
+    await Promise.all([
+      import('../../src/components/Workspace/usageChunk').then(module => module.USAGE_CHUNK.load()),
+      import('../../src/app/codeSidebar').then(module => module.CODE_SIDEBAR_CHUNK.load())
+    ]).catch(() => undefined)
+  })
 
   test('OxeChat then OxeCode while OxeChat loads: the latest choice wins and OxeCode stays', async () => {
     render(<App />)
