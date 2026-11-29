@@ -13,7 +13,6 @@
   overflow: hidden;
   color: var(--tx-primary);
   background: var(--surface-canvas);
-  --gh-card-bg: var(--surface-raised);
   --gh-card-border: var(--bd-subtle);
   --gh-card-hover: var(--fill-hover);
   --gh-row-bg: var(--surface-raised);
@@ -56,7 +55,7 @@
   background: transparent;
   color: var(--gh-muted);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   letter-spacing: 0.01em;
   transition: color var(--duration-fast), background var(--duration-fast), border-color var(--duration-fast);
 }
@@ -80,7 +79,7 @@
   padding: 2px 8px;
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   letter-spacing: 0.04em;
   text-transform: uppercase;
   opacity: 0.85;
@@ -132,8 +131,6 @@
   animation: oxe-shimmer var(--duration-shimmer) var(--ease-linear) infinite;
 }
 
-
-.github-alert,
 .github-message {
   display: flex;
   align-items: center;
@@ -248,17 +245,6 @@
   opacity: 1;
 }
 
-.github-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 120px;
-  border: 1px dashed var(--bd-default);
-  border-radius: var(--radius-md);
-  color: var(--tx-muted);
-  font-size: var(--fs-xs);
-}
-
 .github-change-summary {
   display: flex;
   flex-wrap: wrap;
@@ -307,7 +293,7 @@
 .github-check-row label {
   flex-direction: row;
   align-items: center;
-  font-weight: 700;
+  font-weight: var(--weight-bold);
 }
 
 .github-check-row input {
@@ -343,41 +329,4 @@
   font-size: var(--fs-2xs);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.ghost-btn,
-.primary-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 32px;
-  padding: 0 12px;
-  border: 1px solid var(--bd-default);
-  border-radius: var(--radius-sm);
-  background: var(--surface-canvas);
-  color: var(--tx-primary);
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  gap: 6px;
-}
-
-.ghost-btn:hover {
-  border-color: var(--bd-default);
-  background: var(--surface-base);
-}
-
-.primary-btn {
-  border-color: var(--accent-border);
-  background: var(--accent);
-  color: var(--tx-on-accent);
-}
-
-.primary-btn:hover {
-  background: var(--accent-hover);
-}
-
-.ghost-btn:disabled,
-.primary-btn:disabled {
-  opacity: 0.58;
-  cursor: default;
 }

@@ -1,4 +1,4 @@
-import type { ThreadEvent } from '../../../../shared/types/thread'
+import type { ConversationThread, ThreadEvent } from '../../../../shared/types/thread'
 
 /** Repair older histories whose provider ended a turn without a matching tool result. */
 export function settleCompletedHistoryTools(events: ThreadEvent[]): number {
@@ -50,5 +50,21 @@ export class LaunchStops {
   /** Between two steps of the launch: throws when a Stop is waiting, so the next step does not start. */
   check(id: string): void {
     if (this.requested.has(id)) throw Error('Stopped before the agent started')
+  }
+}
+
+/** A native session is driven by one conversation at a time; another live adapter on it refuses the launch. */
+export function assertNativeSessionFree(liveIds: Iterable<string>, readThread: (id: string) => Pick<ConversationThread, 'provider' | 'nativeSessionId'>,
+  id: string, provider: ConversationThread['provider'], nativeSessionId: string | null): void {
+  if (!nativeSessionId) return
+  for (const otherId of liveIds) {
+    if (otherId === id) continue
+    try {
+      const other = readThread(otherId)
+      if (other.provider === provider && other.nativeSessionId === nativeSessionId) throw Error('This native session is already open in another OxeChat conversation')
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('already open')) throw error
+      // Deleted local owners are ignored and cleaned up by their lifecycle.
+    }
   }
 }
