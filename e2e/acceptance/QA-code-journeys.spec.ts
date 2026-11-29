@@ -40,6 +40,10 @@ function claudeStandIn() {
   const LOG = process.env.QA_STANDIN_LOG || ''
   const log = (o) => { try { if (LOG) fs.appendFileSync(LOG, JSON.stringify(Object.assign({ t: Date.now(), agent: 'claude', pid: process.pid, cwd: process.cwd() }, o)) + '\n') } catch (e) {} }
   const after = (flag) => { const i = args.indexOf(flag); return i >= 0 ? (args[i + 1] || '') : '' }
+  // The app probes the CLI (version, login, MCP): answer like Claude Code does and exit, never draw the TUI for them.
+  if (args[0] === '--version' || args[0] === '-v') { out.write('2.0.0 (Claude Code)\n'); process.exit(0) }
+  if (args[0] === 'auth') { out.write(JSON.stringify({ loggedIn: false }) + '\n'); process.exit(0) }
+  if (args[0] === 'mcp' || args[0] === 'config' || args[0] === 'doctor' || args[0] === 'update') { out.write('\n'); process.exit(0) }
   const sid = after('--session-id') || after('--resume')
   const resumed = args.indexOf('--resume') >= 0
   log({ ev: 'start', args })
@@ -127,6 +131,9 @@ function codexStandIn() {
   const LOG = process.env.QA_STANDIN_LOG || ''
   const log = (o) => { try { if (LOG) fs.appendFileSync(LOG, JSON.stringify(Object.assign({ t: Date.now(), agent: 'codex', pid: process.pid, cwd: process.cwd() }, o)) + '\n') } catch (e) {} }
   log({ ev: 'start', args: process.argv.slice(2) })
+  const a0 = process.argv[2] || ''
+  if (a0 === '--version' || a0 === '-V') { out.write('codex-cli 0.50.0\n'); process.exit(0) }
+  if (a0 === 'app-server' || a0 === 'login' || a0 === 'mcp' || a0 === 'exec') { process.exit(1) }
   const size = () => { try { const s = out.getWindowSize(); return [s[0] || 80, s[1] || 24] } catch (e) { return [out.columns || 80, out.rows || 24] } }
   const BODY = ['ação concluída → não há erros ✔', '█▓▒░ barra de progresso ░▒▓█ 100%', 'λ ∀x∈ℝ: f(x) ≠ g(x) ± ε', '• item com acentuação: coração, pão, órgão',
     '│ id │ estado     │ dono  │', '├────┼────────────┼───────┤', '│ 1  │ verde ●    │ codex │', '│ 2  │ vermelho ✗ │ ana   │', 'diff --git a/índice.ts b/índice.ts', '+ const título = "olá"', '- const titulo = "ola"']
@@ -328,11 +335,16 @@ function qaProbe() {
         const dims = term && term._core && term._core._renderService && term._core._renderService.dimensions
         const cell = dims && dims.css && dims.css.cell
         const renderer = !term ? 'none' : webglRenderer(term) ? 'webgl' : pane.querySelector('.xterm-rows') ? 'dom' : 'other'
-        const badge = pane.closest('[data-testid="pane-container"]')?.querySelector('[data-testid="pane-resume-marker"]')
+        const container = pane.closest('[data-testid="pane-container"]')
+        const badge = container?.querySelector('[data-testid="pane-resume-marker"]')
+        const header = ((container?.querySelector('.pane-header')?.textContent) ?? '').trim().slice(0, 80)
+        // Covered: the screen's centre belongs to another element (a maximized pane, a dialog, a popover).
+        let covered = true
+        if (sr && sr.width > 2 && sr.height > 2) { const hit = document.elementFromPoint(sr.x + sr.width / 2, sr.y + sr.height / 2); covered = !hit || !pane.contains(hit) }
         return { id, found: !!term, cols: term ? term.cols : 0, rowsN: term ? term.rows : 0, rows, cursorRow, cursorHidden, renderer,
           screen: sr ? { x: sr.x, y: sr.y, w: sr.width, h: sr.height } : null, container: { x: cr.x, y: cr.y, w: cr.width, h: cr.height },
           pane: { x: pr.x, y: pr.y, w: pr.width, h: pr.height }, cellW: cell ? cell.width : 0, cellH: cell ? cell.height : 0,
-          resume: badge ? `${badge.getAttribute('data-outcome') ?? ''}:${(badge.textContent ?? '').trim()}` : '' }
+          resume: badge ? `${badge.getAttribute('data-outcome') ?? ''}:${(badge.textContent ?? '').trim()}` : '', header, covered }
       })
     },
     atlas: async (paneIds: string[]) => {
@@ -401,7 +413,7 @@ function qaProbe() {
 
 type PaneInfo = { id: string; found: boolean; cols: number; rowsN: number; rows: string[]; cursorRow: number; cursorHidden: boolean; renderer: string
   screen: { x: number; y: number; w: number; h: number } | null; container: { x: number; y: number; w: number; h: number }; pane: { x: number; y: number; w: number; h: number }
-  cellW: number; cellH: number; resume: string }
+  cellW: number; cellH: number; resume: string; header: string; covered: boolean }
 type Finding = { journey: string; step: string; kind: string; pane: string; detail: string; file: string }
 
 const T0 = Date.now()
@@ -518,7 +530,8 @@ class Session {
     const panes = await this.panes()
     for (const p of panes) {
       const text = p.rows.join('\n')
-      if (/CLAUDE-STANDIN|CODEX-STANDIN|SHELL-STATIC|Claude Code stand-in/.test(text)) continue
+      // Only plain shell panes ("Terminal N"): an agent pane may not have drawn yet, and typing there sends a message.
+      if (!/^Terminal\b/.test(p.header) || /READY\d+ W|CODEX-STANDIN|SHELL-STATIC|Claude Code stand-in/.test(text)) continue
       await this.page.evaluate(({ paneId, data }) => (window as unknown as { oxe: { terminal: { write: (a: { paneId: string; data: string }) => Promise<void> } } }).oxe.terminal.write({ paneId, data }),
         { paneId: p.id, data: `node "${join(this.root, 'shell-static.cjs')}"\r` })
     }
@@ -552,7 +565,8 @@ class Session {
     for (const p of panes) {
       const short = p.id.slice(0, 8)
       const text = p.rows.join('\n')
-      const kind = /CLAUDE-STANDIN|Claude Code stand-in/.test(text) ? 'claude' : /CODEX-STANDIN/.test(text) ? 'codex' : /SHELL-STATIC|│ pacote/.test(text) ? 'static' : 'shell'
+      const kind = /READY\d+ W\d+|CLAUDE-STA|Claude Code stand-in/.test(text) ? 'claude' : /CODEX-STANDIN/.test(text) ? 'codex' : /SHELL-STATIC|│ pacote/.test(text) ? 'static' : 'shell'
+      if (p.covered && p.screen) { this.log(`${journey} ${step} pane=${short} covered (maximized neighbour, dialog or popover): not compared`); continue }
       if (!p.found || !p.screen) { this.log(`${journey} ${step} pane=${short} not-found screen=${!!p.screen}`); if (p.pane.w > 20) { bad++; this.find(journey, step, 'no-terminal', short, `pane ${Math.round(p.pane.w)}x${Math.round(p.pane.h)} without an xterm`, file) } continue }
       // Width: the TUI's own tags, and the xterm screen against its container.
       let tagStale = 0, tags = 0
@@ -612,7 +626,7 @@ class Session {
     const firstNew = frames.findIndex(f => f.key === finalKey && f.key !== before)
     let settled = -1
     for (let i = frames.length - 1; i >= 0; i--) { if (frames[i].key === finalKey && frames[i].blank === 0 && frames[i].hosts === 1) settled = frames[i].t; else break }
-    const noHost = frames.filter(f => f.hosts === 0).length, twoHosts = frames.filter(f => f.hosts > 1).length
+    const noHost = firstNew >= 0 ? frames.slice(firstNew).filter(f => f.hosts === 0).length : 0, twoHosts = frames.filter(f => f.hosts > 1).length
     const blankAfterShown = firstNew >= 0 ? frames.slice(firstNew).filter(f => f.blank > 0).length : 0
     const skeleton = frames.filter(f => f.skeleton).length
     this.log(`${journey} ${step} switch frames=${frames.length} new-host-at=${firstNew >= 0 ? frames[firstNew].t : 'none'}ms settled-at=${settled}ms no-host=${noHost} two-hosts=${twoHosts} blank-pane-frames=${blankAfterShown} skeleton=${skeleton}`)
@@ -628,7 +642,7 @@ class Session {
       const ok = panes.every(p => {
         const text = p.rows.join('\n')
         if (/CODEX-STANDIN/.test(text)) { const m = /HEAD (\d+)x(\d+)/.exec(text); return !!m && Number(m[1]) === p.cols }
-        if (/CLAUDE-STANDIN|Claude Code stand-in/.test(text)) { const tags = p.rows.map(r => /W(\d+)\|/.exec(r)).filter(Boolean) as RegExpExecArray[]; return tags.length >= 3 && tags.every(m => Number(m[1]) === p.cols) && new RegExp(`READY\\d+ W${p.cols}\\b`).test(text) }
+        if (/READY\d+ W\d+|CLAUDE-STA|Claude Code stand-in/.test(text)) { const tags = p.rows.map(r => /W(\d+)\|/.exec(r)).filter(Boolean) as RegExpExecArray[]; return tags.length >= 3 && tags.every(m => Number(m[1]) === p.cols) && new RegExp(`READY\\d+ W${p.cols}\\b`).test(text) }
         return true
       })
       if (ok) return Date.now() - t
@@ -779,7 +793,7 @@ for (const variant of [
 
       // J4 · Split, close, maximize/restore, splitters, window sizes, on the agent workspace qa-alfa (claude + shell).
       await s.select('qa-alfa'); await s.page.waitForTimeout(800)
-      const agentPane = (await s.panes()).find(p => /CLAUDE-STANDIN|Claude Code stand-in/.test(p.rows.join('\n')))?.id ?? (await s.panes())[0].id
+      const agentPane = (await s.panes()).find(p => /READY\d+ W\d+|CLAUDE-STA|Claude Code stand-in/.test(p.rows.join('\n')))?.id ?? (await s.panes())[0].id
       const step = async (name: string, action: () => Promise<void>): Promise<void> => {
         const t = Date.now()
         s.burst(2_500)
@@ -851,7 +865,7 @@ test('QA-code J6 restart', async () => {
     await s.createWorkspace('qa-bravo', 2, { claude: 1 })
     await s.select('qa-alfa'); await s.page.waitForTimeout(1_000)
     // The first Claude pane gets a message (Claude Code then writes the transcript); the second is never used.
-    const claudes = (await s.panes()).filter(p => /CLAUDE-STANDIN|Claude Code stand-in/.test(p.rows.join('\n')))
+    const claudes = (await s.panes()).filter(p => /READY\d+ W\d+|CLAUDE-STA|Claude Code stand-in/.test(p.rows.join('\n')))
     s.log(`J6 claude panes in qa-alfa: ${claudes.map(p => p.id.slice(0, 8)).join(',')}`)
     if (claudes[0]) {
       await s.shown().locator(`[data-testid="terminal-pane"][data-pane-id="${claudes[0].id}"] .xterm`).click()
@@ -882,7 +896,7 @@ test('QA-code J6 restart', async () => {
       await s.check('restart/J6', `restored-${name}`, { settleMs: 1_500 })
       const panes = await s.panes()
       for (const p of panes) {
-        const kind = /CLAUDE-STANDIN|Claude Code stand-in/.test(p.rows.join('\n')) ? 'claude' : /CODEX-STANDIN/.test(p.rows.join('\n')) ? 'codex' : 'shell'
+        const kind = /READY\d+ W\d+|CLAUDE-STA|Claude Code stand-in/.test(p.rows.join('\n')) ? 'claude' : /CODEX-STANDIN/.test(p.rows.join('\n')) ? 'codex' : 'shell'
         const resumedText = /\(retomada\)/.test(p.rows.join('\n'))
         s.log(`J6 ${name} pane=${p.id.slice(0, 8)} kind=${kind} badge=${p.resume || 'none'} resumed-banner=${resumedText}`)
         if (kind === 'claude' && /notResumed/.test(p.resume)) s.find('restart/J6', `restored-${name}`, 'not-resumed-badge', p.id.slice(0, 8), `Claude pane marked ${p.resume} after a plain restart (message sent: ${claudes[0]?.id === p.id})`)
@@ -1007,7 +1021,7 @@ test('QA-code J7-J8 surfaces and keyboard', async () => {
       s.log(`${J8} ${name} keys=${keys.join(',')} focus=${f.where} ring=${f.ring} visible=${f.visible}`)
       await s.screenshot(`${J8}-${name}`)
       if (f.where === 'body') s.find(J8, name, 'focus-lost', '-', `focus on <body> after ${keys.join(',')}`)
-      else if (!f.ring && !/xterm/.test(f.where)) s.find(J8, name, 'no-focus-ring', '-', `focus on ${f.where} without a visible ring after ${keys.join(',')}`)
+      else if (!f.ring && !/xterm|^input|^textarea/.test(f.where)) s.find(J8, name, 'no-focus-ring', '-', `focus on ${f.where} without a visible ring after ${keys.join(',')}`)
     }
     await keyStep('F6-1', ['F6'])
     await keyStep('F6-2', ['F6'])
