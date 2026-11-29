@@ -1,10 +1,15 @@
 /* The OxeChat sidebar (BRD-02, OXE-166) on the src/ui sidebar anatomy, OxeCode's mould. This file only places what the
    primitives leave to the caller: a conversation row's two lines, its mini card, its hover actions and the groups. */
 /* ── State selector under the filter (OXE-133, OXE-433): content-proportional so labels and counts never clip at 110% ── */
-.stateFilter { display: flex; margin: 0 var(--space-2) var(--space-2); }
+/* OXE-552: a quiet segmented control, no box: the chosen option is the list's selected fill, and only a waiting count
+   (Needs you above zero) takes the attention colour. */
+.stateFilter { display: flex; margin: 0 var(--space-2) var(--space-2); padding: 0; border: 0; background: transparent; }
+.stateFilter [role="radio"][aria-checked='true'] { background: var(--fill-selected); box-shadow: none; }
+.stateFilter [role="radio"][aria-checked='true']:not(:focus-visible) { outline: none; }
 .stateFilter [role="radio"] { flex: 1 1 auto; justify-content: center; min-width: 0; padding: 0 var(--space-1-5); gap: var(--space-1); font-size: var(--fs-2xs); white-space: nowrap; }
 .stateLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .stateCount { flex-shrink: 0; color: var(--tx-muted); font-variant-numeric: tabular-nums; }
+.stateCount[data-attention='true'] { color: var(--attn-fg); font-weight: var(--weight-medium); }
 
 /* ── State chips under the filter (OXE-187): one row, shown on focus or while a chip is on ── */
 .stateChips { display: flex; align-items: center; gap: var(--space-1); height: var(--row-1); padding: 0 var(--space-2); overflow-x: auto; scrollbar-width: none; }
@@ -31,17 +36,15 @@
    --bd-default guide that turns toward the row with a --radius-sm elbow. */
 .child > .item { padding-inline-start: var(--space-5); }
 .child::before { content: ''; position: absolute; inset-inline-start: var(--space-3); inset-block-start: 0; width: var(--space-2); height: 50%; border-inline-start: 1px solid var(--bd-default); border-block-end: 1px solid var(--bd-default); border-end-start-radius: var(--radius-sm); pointer-events: none; }
-.indicator { display: inline-flex; align-items: center; justify-content: center; width: var(--space-3); height: var(--space-3); color: var(--tx-muted); }
-.indicator svg { display: block; flex-shrink: 0; color: currentColor; }
-.indicator[data-status='running'] { color: var(--intent-success-solid); }
-.indicator[data-status='running']::before { content: ''; display: block; width: var(--space-2); height: var(--space-2); border-radius: 50%; background: var(--intent-success-solid); }
-.indicator[data-status='ready'] { color: var(--intent-info-solid); }
-.indicator[data-status='completed'] { color: color-mix(in srgb, var(--intent-success-fg) 65%, var(--tx-muted)); }
-.indicator[data-status='attention'] { color: var(--intent-warning-solid); }
-.indicator[data-status='failed'] { color: var(--intent-danger-solid); }
-:global([data-motion='full']) .indicator[data-status='running']::before { --pulse-opacity: 0.4; animation: global(oxe-pulse) var(--duration-pulse) var(--ease-in-out) infinite; }
-
-.item :global(.agent-provider-icon) { border-radius: var(--radius-xs); vertical-align: -2px; margin-inline-end: var(--space-1-5); }
+/* OXE-552 (CR-S1): each variant has one fixed height, so a virtualized list can count on it: calm and child rows one
+   line (--row-1), work, signal and detail rows two (--row-2, the primitive's two-line rule). */
+.item[data-variant='calm'], .item[data-variant='child'] { height: var(--row-1); }
+/* The lead is the provider's icon (14), in a box one step wider than the primitive's 12. */
+.item > :first-child { width: var(--space-4); }
+/* One glyph per state that asks for something, in the age's place: needs you, failed, working (StatusSignal shapes). */
+.glyph { display: inline-flex; align-items: center; vertical-align: middle; }
+.glyph svg { display: block; flex-shrink: 0; }
+.item :global(.agent-provider-icon) { border-radius: var(--radius-xs); }
 .title { color: var(--tx-secondary); font-size: var(--fs-sm); font-weight: var(--weight-medium); transition: color var(--duration-fast) var(--ease-standard); }
 .row:hover .title, .row:focus-within .title, .item[aria-current='page'] .title, .item[aria-current='true'] .title, .unread .title { color: var(--tx-primary); }
 .unread .title { font-weight: var(--weight-bold); }
@@ -49,12 +52,10 @@
 .meta { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tx-muted); font-size: var(--fs-xs); }
 .branch { font-family: var(--font-mono); }
 .changes { font-variant-numeric: tabular-nums; }
-.added { color: var(--intent-success-fg); }
-.deleted { color: var(--intent-danger-fg); }
-.state[data-status='running'] { color: var(--intent-success-fg); }
 .state[data-status='attention'] { color: var(--attn-fg); font-weight: var(--weight-medium); }
 .state[data-status='failed'] { color: var(--intent-danger-fg); }
-.time { color: var(--tx-muted); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; }
+/* The age in the UI face with tabular figures: a quiet number, not code. */
+.time { display: inline-flex; align-items: center; color: var(--tx-muted); font-family: var(--font-ui); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; }
 
 /* Row actions sit over the row's right edge, on hover and focus; on touch they are always there. The age gives way. */
 .actions { position: absolute; z-index: calc(var(--layer-raised) + 2); inset-block-start: var(--space-1); inset-inline-end: var(--space-1-5); display: flex; align-items: center; gap: var(--space-0-5); opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard); }

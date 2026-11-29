@@ -66,7 +66,7 @@ const relativeTime = (timestamp: number): string => relativeAge(timestamp)
  * The OxeChat sidebar (BRD-02, OXE-166, OXC-1) on OxeCode's mould: a src/ui SidebarHeader (Conversations, New
  * conversation, Schedules, collapse), a SidebarFilter, Pinned, the Projects label, one SidebarGroup per project with its
  * sections and then No section, Archived last and collapsed, and a SidebarFooter of IconButtons. Each conversation is a
- * two-line SidebarRow; one that waits shows its needs-you mini card, read from pendingRequestsAll(). A session's parallel
+ * SidebarRow of its variant (calm one line, work and signal two: threadRowVariant.ts, OXE-552); one that waits shows its needs-you mini card, read from pendingRequestsAll(). A session's parallel
  * chats (OXC-5, OXE-170) are one-line rows right under their parent, in the session's order; a parent row offers
  * "New parallel conversation" as its + and in its ⋯ menu, with no shortcut.
  */
@@ -437,7 +437,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
         onKeyDown={event => { if (event.key === 'Escape' && !query && navStateFilter !== 'all') { event.preventDefault(); event.stopPropagation(); setNavStateFilter('thread', 'all') } }}
         onFocus={() => setFilterFocused(true)} onBlur={event => { if (!chipsRef.current?.contains(event.relatedTarget as Node | null)) setFilterFocused(false) }} />
       <SegmentedControl className={cx('sidebar-state-filter', styles.stateFilter)} label={t('sidebar.stateFilter.label')} value={navStateFilter} onChange={value => setNavStateFilter('thread', value)}
-        options={NAV_STATE_FILTERS.map(value => ({ value, label: <><span className={styles.stateLabel}>{t(`sidebar.stateFilter.${NAV_STATE_KEYS[value]}`)}</span>{' '}<span className={cx('sidebar-state-count', styles.stateCount)}>{stateCounts[value]}</span></> }))} />
+        options={NAV_STATE_FILTERS.map(value => ({ value, label: <><span className={styles.stateLabel}>{t(`sidebar.stateFilter.${NAV_STATE_KEYS[value]}`)}</span>{' '}<span className={cx('sidebar-state-count', styles.stateCount)} data-attention={value === 'needs-you' && stateCounts[value] > 0 ? 'true' : undefined}>{stateCounts[value]}</span></> }))} />
       {(filterFocused || stateFilter) && <div ref={chipsRef} role="group" aria-label={t('sidebar.filterByState')} data-ui="thread-state-chips" className={styles.stateChips}
         onBlur={event => { const next = event.relatedTarget as Node | null; if (next !== search.current && !event.currentTarget.contains(next)) setFilterFocused(false) }}>
         {STATE_CHIPS.map(chip => <Button key={chip.filter} size="sm" variant={stateFilter === chip.filter ? 'secondary' : 'ghost'} aria-pressed={stateFilter === chip.filter}
@@ -468,7 +468,11 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
           const signal = open ? null : dominantGroupSignal(group.threads, unreadIds)
           const signalLabel = signal ? t(`status.${GROUP_SIGNAL_WORD[signal]}`) : ''
           const summary = signal ? t('sidebar.groupSummary', { name: group.name, conversations: t('sidebar.conversationCount', { count: group.threads.length }), state: signalLabel }) : undefined
-          return <section key={group.id} {...workspaceColorAttrs({ id: group.id, color: typeof matchedColor === 'string' ? null : matchedColor })} className={cx('thread-project-group', styles.group, selected?.projectId === group.id && 'is-active')}>
+          return <section key={group.id} {...workspaceColorAttrs({ id: group.id, color: typeof matchedColor === 'string' ? null : matchedColor })} className={cx('thread-project-group', styles.group, selected?.projectId === group.id && 'is-active')}
+            // OXE-552: on a project's header, Left folds an open project and Right opens a folded one (Right on an open one
+            // still goes to its actions, the list's rule).
+            onKeyDown={event => { if (!(event.target as HTMLElement).matches('[data-ui="sidebar-group"]') || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return
+              if (!query && !hasStateFilter && ((event.key === 'ArrowLeft' && open) || (event.key === 'ArrowRight' && !open))) { event.preventDefault(); toggle(group.id) } }}>
             <SidebarGroup className={cx('thread-project-toggle', styles.groupRow)} data-list-item aria-expanded={open} aria-label={summary} onSelect={() => toggle(group.id)}
               meta={signal ? <StatusSignal state={signal} label={signalLabel} size={12} /> : undefined}
               lead={<ChevronDown size={12} className={styles.chevron} aria-hidden="true" />}
@@ -506,7 +510,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
           <SidebarGroup className={cx('thread-project-toggle', styles.groupRow)} data-list-item aria-expanded={query ? true : showArchived} aria-label={`${t('sidebar.archived')} ${archived.length}`}
             lead={<ChevronDown size={12} className={styles.chevron} aria-hidden="true" />} title={t('sidebar.archived')} meta={<span className={styles.count}>{archived.length}</span>} onSelect={() => setShowArchived(value => !value)} />
           {(query || showArchived) && <div className={styles.rows}>{archived.map(thread => <div key={thread.id} className={cx('thread-navigation-row thread-archived-row', styles.row, styles.archivedRow)}>
-            <SidebarRow className={cx('thread-navigation-item', styles.item)} data-list-item title={<>{thread.provider && <AgentProviderIcon provider={thread.provider} size={14} />}{displayThreadTitle(thread.title)}</>} meta={relativeTime(thread.updatedAt)} onSelect={restoringId !== null ? undefined : () => void restoreArchived(thread)}
+            <SidebarRow className={cx('thread-navigation-item', styles.item)} data-list-item lead={thread.provider ? <AgentProviderIcon provider={thread.provider} size={14} /> : <span aria-hidden="true" />} title={displayThreadTitle(thread.title)} meta={relativeTime(thread.updatedAt)} onSelect={restoringId !== null ? undefined : () => void restoreArchived(thread)}
               actions={<IconButton size="sm" data-list-action data-testid="thread-row-action" label={t('sidebar.restoreNamed', { name: displayThreadTitle(thread.title) })} title={t('sidebar.restoreConversation')} disabled={restoringId !== null}
                 icon={restoringId === thread.id ? <Spinner size="sm" decorative /> : <ArchiveRestore size={14} aria-hidden="true" />} onClick={() => void restoreArchived(thread)} />} />
           </div>)}</div>}
