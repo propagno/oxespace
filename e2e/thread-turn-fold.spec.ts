@@ -25,6 +25,10 @@ const events = [
 
 async function open(): Promise<{ app: ElectronApplication; page: Page }> {
   const { app, page, workspaceRoot } = await launchApp({ appearance: 'light' })
+  // The transcript view is a stored preference another spec may have left on Verbose or Summary: these start on Normal.
+  await page.evaluate(() => localStorage.setItem('oxe.thread.viewMode', 'normal'))
+  await page.reload()
+  await page.waitForLoadState('load')
   await layoutAtWidth(app, page, 1440, 900)
   await installThreadFixtures(app, workspaceRoot)
   await openDemoWorkspace(page, workspaceRoot)
@@ -84,6 +88,9 @@ test('a failed command is shown expanded with its output', async () => {
       await expect(exit, `${view}: the exit code is on screen`).toBeVisible()
       await expect(timeline.locator('[data-ui="step-output"]').filter({ hasText: FAIL_TAIL }).first(), `${view}: the end of the output`).toBeVisible()
     }
+    // Back to Normal (Summary → Normal), so the stored view is left as found.
+    await timeline.focus()
+    await page.keyboard.press('Control+o')
   } finally {
     await app.close()
   }
