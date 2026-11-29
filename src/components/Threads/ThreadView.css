@@ -452,6 +452,8 @@
 .thread-view .thread-plan[data-ui="plan-card"] .thread-plan-bar > span { display: block; height: 100%; background: var(--accent); }
 .thread-view .thread-plan[data-ui="plan-card"] ol { list-style: decimal; padding-inline-start: 1.25em; }
 .thread-view .thread-plan[data-ui="plan-card"] li { display: list-item; }
+/* OXE-561: in the numbered card the signal is inline: it sat on the middle of the x-height, below the label, and touched it. */
+.thread-view .thread-plan[data-ui="plan-card"] li > [data-ui="status-signal"] { margin-inline-end: var(--space-2); vertical-align: text-bottom; }
 .thread-plan-run { margin: var(--space-2) 0; }
 .thread-prompt-origin { margin: var(--space-1) 0 0; color: var(--tx-muted); font-size: var(--fs-2xs); }
 .thread-activity-group summary { display: flex; align-items: center; gap: 8px; min-height: 36px; cursor: pointer; list-style: none; border-radius: var(--radius-sm); }
