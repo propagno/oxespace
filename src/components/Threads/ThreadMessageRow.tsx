@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { threadAgentName } from '../../../shared/threadProviders'
-import { Check, Clock3, Copy, FileText, Image as ImageIcon, Paperclip, Pencil, Quote } from 'lucide-react'
+import { Check, Clock3, Copy, FileText, Folder, GitCompareArrows, Image as ImageIcon, MessageSquareText, Paperclip, Pencil, Quote, TerminalSquare } from 'lucide-react'
 import { Button, Checkbox, IconButton, TextArea } from '../../ui'
 import { editablePrompt } from '../../../shared/threadPromptEdit'
 import { useTranslation } from 'react-i18next'
@@ -8,7 +8,6 @@ import { i18n } from '../../i18n'
 import { formatNumber } from '../../utils/formatTime'
 import type { ThreadEvent, ThreadSnapshot } from '../../../shared/types/thread'
 import { formatNativeUserText, taskNotification } from '../../../shared/native-session-text'
-import { useThreadStore } from '../../store/thread.store'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
 import { ThreadMarkdown } from './ThreadMarkdown'
 import { ThreadDeliveryNote } from './ThreadDeliveryNote'
@@ -35,7 +34,7 @@ export function ThreadMessageBody({ text, role, streaming = false }: { text: str
   if (!longPrompt) return <ThreadMarkdown text={text} streaming={streaming} />
   return <div className="thread-long-prompt">
     {expanded ? <ThreadMarkdown text={text} streaming={streaming} /> : <p className="thread-long-prompt-preview">{text.replace(/\s+/g, ' ').slice(0, 240).trimEnd()}…</p>}
-    <button type="button" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? t('message.showLess') : t('message.showFull')}</button>
+    <Button variant="ghost" size="sm" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? t('message.showLess') : t('message.showFull')}</Button>
   </div>
 }
 
@@ -64,11 +63,26 @@ function PromptCardTools({ event, turnId, turnEvents, snapshot, running, copied,
   const changedFiles = turnEvents.some(value => value.type === 'tool' && Boolean(value.files?.length))
   if (editing !== null && snapshot && canEdit) {
     const send = (): void => {
+      if (!editing.trim()) return
       const value = editing
       void action(() => api!.editPrompt!(snapshot.thread.id, turnId, value, { restoreFiles })).then(() => setEditing(null))
     }
     return <div className="thread-prompt-editor">
-      <TextArea label={t('message.editPrompt')} value={editing} rows={3} onChange={changed => setEditing(changed.target.value)} />
+      <TextArea
+        label={t('message.editPrompt')}
+        value={editing}
+        rows={3}
+        onChange={changed => setEditing(changed.target.value)}
+        onKeyDown={keyEvent => {
+          if (keyEvent.key === 'Escape') {
+            keyEvent.preventDefault()
+            setEditing(null)
+          } else if (keyEvent.key === 'Enter' && (keyEvent.ctrlKey || keyEvent.metaKey)) {
+            keyEvent.preventDefault()
+            if (editing.trim()) send()
+          }
+        }}
+      />
       {changedFiles && <Checkbox label={t('message.undoTurnChanges')} checked={restoreFiles} onChange={changed => setRestoreFiles(changed.target.checked)} />}
       <div className="thread-prompt-editor-actions">
         <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>{t('common.cancel')}</Button>
@@ -118,7 +132,7 @@ export function ThreadMessageRow({ event, turnId, turnEvents, snapshot, running,
     {showAvatar && (
       <div className="thread-agent-label">
         <span className="thread-agent-avatar" aria-hidden="true">
-          <AgentProviderIcon provider={provider} size={18} />
+          <AgentProviderIcon provider={provider} size={15} />
         </span>
         <span className="thread-agent-name">{threadAgentName(provider)}</span>
       </div>
@@ -126,16 +140,19 @@ export function ThreadMessageRow({ event, turnId, turnEvents, snapshot, running,
     {event.role === 'user' && event.attachments?.length ? <ul className="thread-sent-attachments" aria-label={t('message.attachments')}>{event.attachments.map(attachment => <li key={attachment.id} title={attachment.name}><ImageIcon size={14} aria-hidden="true" /><span>{attachment.name}</span><small>{kilobytes(attachment.bytes)}</small></li>)}</ul> : null}
     <ThreadMessageBody text={displayText} role={event.role} streaming={answerStreaming(event, turnEvents, running)} />
     {event.role === 'user' && event.origin === 'execute-plan' && <p className="thread-prompt-origin">{t('plan.run')}</p>}
-    {event.role === 'user' && event.context?.length ? <ul className="thread-sent-context" aria-label={t('message.context')}>{event.context.map(file => <li key={file.path} title={t(file.truncated ? 'message.bytesTruncated' : 'message.bytes', { bytes: formatNumber(file.bytes) })}><FileText size={12} aria-hidden="true" /><span>{file.path}</span>{file.truncated && <small>{t('message.truncated')}</small>}</li>)}</ul> : null}
+    {event.role === 'user' && event.context?.length ? <ul className="thread-sent-context" aria-label={t('message.context')}>{event.context.map(file => {
+      const ContextIcon = file.path === '@changes' ? GitCompareArrows : file.path.startsWith('@terminal') ? TerminalSquare : file.path.startsWith('@folder:') ? Folder : file.path.startsWith('@thread:') ? MessageSquareText : FileText
+      return <li key={file.path} title={t(file.truncated ? 'message.bytesTruncated' : 'message.bytes', { bytes: formatNumber(file.bytes) })}><ContextIcon size={12} aria-hidden="true" /><span>{file.path}</span>{file.truncated && <small>{t('message.truncated')}</small>}</li>
+    })}</ul> : null}
     {event.role === 'user' && event.brief ? <details className="thread-sent-brief"><summary>{t('message.brief')}</summary><pre>{event.brief}</pre></details> : null}
     {event.role === 'user' && snapshot?.deliveries?.[event.id] && snapshot.deliveries[event.id].state !== 'delivered' ? <ThreadDeliveryNote delivery={snapshot.deliveries[event.id]} disabled={pending} onResend={() => void action(() => api!.send(snapshot.thread.id, event.text, event.attachments?.map(attachment => attachment.id) ?? []))} /> : null}
     {event.historicalQuestions?.length ? <ThreadHistoricalQuestions questions={event.historicalQuestions} /> : null}
-    {event.role === 'assistant' && quickReplies.length > 0 && <div className="thread-quick-replies" aria-label={t('message.suggested')}><small>{t('message.suggestedHint')}</small><div>{quickReplies.map(option => <button type="button" key={option.value} onClick={() => onQuickReply(option.value)}>{option.label}</button>)}</div></div>}
+    {event.role === 'assistant' && quickReplies.length > 0 && <div className="thread-quick-replies" aria-label={t('message.suggested')}><small>{t('message.suggestedHint')}</small><div>{quickReplies.map(option => <Button variant="secondary" size="sm" key={option.value} onClick={() => onQuickReply(option.value)}>{option.label}</Button>)}</div></div>}
     {event.role !== 'user' && event.attachments?.length ? <div className="thread-message-attachments" aria-label={t('message.attachments')}>{event.attachments.map(attachment => <span key={attachment.id}><Paperclip size={12} />{attachment.name}<small>{kilobytes(attachment.bytes)}</small></span>)}</div> : null}
     {event.role === 'user' && <PromptCardTools event={event} turnId={turnId ?? event.id} turnEvents={turnEvents} snapshot={snapshot} running={running} copied={copied} text={displayText} action={action} onCopy={onCopy} />}
     {event.role === 'assistant' && <div className="thread-message-actions">
-      <button type="button" aria-label={t('message.quote')} title={t('message.quote')} onClick={() => onQuote(copyText)}><Quote size={14} /></button>
-      <button type="button" aria-label={copied ? t('message.copiedLabel') : final ? t('message.copyFinal') : t('message.copyResponse')} title={copied ? t('message.copied') : final ? t('message.copyFinal') : t('message.copyResponse')} onClick={() => onCopy(event.id, copyText)}>{copied ? <Check size={14} className="oxe-confirm" /> : <Copy size={14} />}</button>
+      <IconButton size="sm" label={t('message.quote')} title={t('message.quote')} onClick={() => onQuote(copyText)} icon={<Quote size={14} aria-hidden="true" />} />
+      <IconButton size="sm" label={copied ? t('message.copiedLabel') : final ? t('message.copyFinal') : t('message.copyResponse')} title={copied ? t('message.copied') : final ? t('message.copyFinal') : t('message.copyResponse')} onClick={() => onCopy(event.id, copyText)} icon={copied ? <Check size={14} className="oxe-confirm" aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />} />
     </div>}
   </article>
 }

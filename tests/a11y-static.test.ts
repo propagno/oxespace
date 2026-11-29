@@ -38,14 +38,13 @@ const OUTLINE_NONE_ALLOWED: Record<string, number> = {
   'src/components/Navigation/NavigationChrome.css': 1,
   'src/components/OxeQuery/OxeQuery.css': 2,
   'src/components/Settings/SettingsCenter.css': 2,
+  // The new-conversation composer textarea: .composer:focus-within draws the focus ring (plus @media (forced-colors: active)).
+  'src/components/Threads/NewConversationScreen.module.css': 1,
   'src/components/Threads/ThreadView.css': 1,
   'src/components/Threads/ThreadWorkbench.css': 1,
-  'src/styles/components.css': 1,
   'src/styles/controls.css': 1,
   'src/styles/features/terminal.css': 1,
   'src/styles/mcp.css': 1,
-  'src/styles/scripts-webpreview.css': 1,
-  'src/styles/skills.css': 1,
   'src/ui/CommandPalette.module.css': 3,
   'src/ui/Overlay.module.css': 2,
   // The sidebar filter's input: its box draws the focus ring with :focus-within (OXE-48).

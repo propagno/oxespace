@@ -258,13 +258,14 @@ export function registerE2eMockIpcHandlers(): void {
     workspace.worktreePanelWidthPercent = input.worktreePanelWidthPercent ?? workspace.worktreePanelWidthPercent
     return workspace
   })
-  ipcMain.handle(IPC_CHANNELS.workspace.updateSettings, (_event: IpcMainInvokeEvent, input: { workspaceId: string; name?: string; themeId?: Workspace['themeId']; uiDensity?: Workspace['uiDensity']; defaultShellProfileId?: string; layoutPreset?: WorkspaceLayoutPreset; color?: number | null }) => {
+  ipcMain.handle(IPC_CHANNELS.workspace.updateSettings, (_event: IpcMainInvokeEvent, input: { workspaceId: string; name?: string; themeId?: Workspace['themeId']; uiDensity?: Workspace['uiDensity']; defaultShellProfileId?: string; layoutPreset?: WorkspaceLayoutPreset; color?: number | null; accessCeiling?: Workspace['accessCeiling'] }) => {
     const workspace = workspaces.find((item) => item.id === input.workspaceId)
     if (!workspace) throw new Error(`Workspace ${input.workspaceId} not found`)
     // Same rules as WorkspaceService.updateSettings: an empty name keeps the old one; `color` null clears it (A8). Without
     // these the store's reconcile put the old values back in E2E (FL-19: a picked workspace color never stuck).
     if (input.name !== undefined) workspace.name = input.name.trim() || workspace.name
     if (input.color !== undefined) workspace.color = input.color
+    if (input.accessCeiling !== undefined) workspace.accessCeiling = input.accessCeiling
     workspace.themeId = input.themeId ?? workspace.themeId
     workspace.uiDensity = input.uiDensity ?? workspace.uiDensity
     workspace.defaultShellProfileId = input.defaultShellProfileId ?? workspace.defaultShellProfileId
@@ -334,6 +335,16 @@ export function registerE2eMockIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.terminal.status, (_event: IpcMainInvokeEvent, paneId: unknown) => {
     const seeded = (globalThis as { __oxeAgentResume?: Record<string, PaneAgentResume> }).__oxeAgentResume?.[String(paneId)]
     return { running: false, seq: 0, altScreen: false, ...(seeded ? { agentResume: seeded } : {}) }
+  })
+  let mockQuitBehavior: 'detach' | 'kill' = 'kill'
+  ipcMain.handle(IPC_CHANNELS.terminal.quitBehavior, () => mockQuitBehavior)
+  ipcMain.handle(IPC_CHANNELS.terminal.setQuitBehavior, (_event: IpcMainInvokeEvent, mode: 'detach' | 'kill') => {
+    mockQuitBehavior = mode === 'detach' ? 'detach' : 'kill'
+    return mockQuitBehavior
+  })
+  ipcMain.handle(IPC_CHANNELS.remoteHosts.call, (_event: IpcMainInvokeEvent, req: { op?: string }) => {
+    if (req?.op === 'hosts.list' || req?.op === 'hosts.panes') return { ok: true, data: [] }
+    return { ok: true, data: null }
   })
   ipcMain.handle(IPC_CHANNELS.notifications.notify, () => false)
   // Offline is opted into per run, so a spec can check the offline state without unplugging the runner.
@@ -594,17 +605,24 @@ export function registerE2eMockIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.android.status, () => ({ adb: 'missing', devices: [], avds: [] }))
   ipcMain.handle(IPC_CHANNELS.android.connect, () => ({ ok: true }))
   ipcMain.handle(IPC_CHANNELS.android.screenshot, () => ({ path: '/tmp/screenshot.png', name: 'screenshot.png' }))
-  ipcMain.handle(IPC_CHANNELS.schedules.state, () => ({ paused: false, schedules: [] }))
+  ipcMain.handle(IPC_CHANNELS.schedules.state, () => ({ paused: false, maxConcurrent: 2, reviewPendingCount: 0, schedules: [] }))
   ipcMain.handle(IPC_CHANNELS.schedules.runs, () => [])
   ipcMain.handle(IPC_CHANNELS.schedules.save, () => ({ ok: false, refusal: 'project' }))
   ipcMain.handle(IPC_CHANNELS.schedules.remove, () => undefined)
   ipcMain.handle(IPC_CHANNELS.schedules.setEnabled, () => ({ ok: false, refusal: 'unknown' }))
   ipcMain.handle(IPC_CHANNELS.schedules.setPaused, () => undefined)
+  ipcMain.handle(IPC_CHANNELS.schedules.setMaxConcurrent, (_event, value: number) => ({ ok: true, value: value || 2 }))
   ipcMain.handle(IPC_CHANNELS.schedules.runNow, () => ({ ok: false, refusal: 'unknown' }))
+  ipcMain.handle(IPC_CHANNELS.schedules.reviewQueue, () => ({ count: 0, items: [] }))
+  ipcMain.handle(IPC_CHANNELS.schedules.reviewDiff, () => ({ ok: false, refusal: 'unknown' }))
+  ipcMain.handle(IPC_CHANNELS.schedules.createPrFromRun, () => ({ ok: false, refusal: 'unknown' }))
+  ipcMain.handle(IPC_CHANNELS.schedules.applyRunToCheckout, () => ({ ok: false, refusal: 'unknown' }))
+  ipcMain.handle(IPC_CHANNELS.schedules.discardRun, () => ({ ok: false, refusal: 'unknown' }))
   ipcMain.handle(IPC_CHANNELS.androidActions.pickApk, () => null)
   ipcMain.handle(IPC_CHANNELS.androidActions.installApk, () => ({ ok: false, reason: 'no device' }))
   ipcMain.handle(IPC_CHANNELS.androidActions.openLink, () => ({ ok: false, reason: 'no device' }))
   ipcMain.handle(IPC_CHANNELS.androidActions.pair, () => ({ ok: false, reason: 'no device' }))
+  ipcMain.handle(IPC_CHANNELS.androidActions.stopEmulator, () => ({ ok: false, reason: 'android.avd.notOwned' }))
   ipcMain.handle(IPC_CHANNELS.paneConversation.has, () => false)
   ipcMain.handle(IPC_CHANNELS.paneConversation.page, () => ({ error: 'no-conversation' }))
   ipcMain.handle(IPC_CHANNELS.paneConversation.watch, () => undefined)

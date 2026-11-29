@@ -3,7 +3,7 @@ import { i18n } from '../../i18n'
 import { Suspense, useEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ModalRoot, ModalSurface, ModalTitle } from '../../ui/Modal'
-import { EmptyState, SegmentedControl, SettingRow, SettingsSection as SettingsGroup, Skeleton, TextField } from '../../ui'
+import { EmptyState, IconButton, SegmentedControl, SettingRow, SettingsSection as SettingsGroup, Skeleton, TextField } from '../../ui'
 import { SettingsPageTitle } from '../../ui/Settings'
 import type { SettingsModalProps, SettingsSection } from './SettingsModal'
 import { SETTINGS_PAGES } from '../Workspace/workspaceSettingsPages'
@@ -58,8 +58,8 @@ function appPage(id: AppPage, icon: LucideIcon, defaultLabel: string, defaultHin
 /** Every application page, in order. The navigation groups them in the nine sections below (BRD-23). */
 export const APPLICATION_SETTINGS_PAGES = [
   appPage('general', Settings2, 'General', 'Navigation, workspace caches and default external editor.', ['editor', 'vscode', 'cursor', 'sites', 'cache']),
-  appPage('appearance', Palette, 'Appearance', 'Theme, font sizing and layout density.', ['theme', 'dark', 'light', 'font', 'density', 'language', 'locale']),
-  appPage('providers', Bot, 'Agents', 'Default model, fallback chain and provider API keys.', ['claude', 'codex', 'model', 'agent', 'cli', 'idle']),
+  appPage('appearance', Palette, 'Appearance', 'Theme, font sizing and layout density.', ['theme', 'dark', 'light', 'surface', 'oled', 'black', 'white', 'font', 'density', 'language', 'locale']),
+  appPage('providers', Bot, 'Agents', 'Default model, fallback chain and provider API keys.', ['claude', 'codex', 'model', 'agent', 'cli', 'idle', 'thinking', 'steer', 'queue', 'paste', 'fold', 'conversation']),
   appPage('policy', ShieldCheck, 'Approvals and safety', 'Safety boundaries, read-only paths and write permissions.', ['approvals', 'safety', 'sandbox', 'rules', 'yaml']),
   appPage('agent-permissions', KeyRound, 'What agents can do', 'Always allowed commands, databases, HTTP hosts and policy rules.', ['permissions', 'commands', 'databases', 'hosts', 'http', 'allowed', 'revoke']),
   appPage('notifications', Bell, 'Notifications', 'Desktop alerts', ['alerts', 'bell', 'desktop']),
@@ -67,14 +67,14 @@ export const APPLICATION_SETTINGS_PAGES = [
   appPage('terminal', SquareTerminal, 'Terminal', 'Default shell, scrollback buffer and font overrides.', ['shell', 'scrollback', 'cursor', 'powershell', 'bash', 'zsh']),
   appPage('mcp', Wrench, 'MCP servers and skills', 'Connected MCP servers, custom tools and agent skills.', ['mcp', 'tools', 'skills', 'servers', 'oxe.yaml']),
   appPage('devices', Smartphone, 'Phone and devices', 'Linked mobile devices and companion app connections.', ['phone', 'mobile', 'android', 'mirror', 'qr', 'network', 'pairing']),
-  appPage('github', GitBranch, 'GitHub', 'GitHub CLI authentication and pull request integration.', ['github', 'gh', 'auth', 'login', 'git', 'pr', 'pull request']),
+  appPage('github', GitBranch, 'GitHub', 'GitHub CLI authentication and pull request integration.', ['github', 'gh', 'azure', 'azure devops', 'az', 'auth', 'login', 'git', 'pr', 'pull request']),
   appPage('privacy', Lock, 'Data and privacy', 'Usage count and data export', ['export', 'privacy', 'usage', 'count']),
   appPage('activity', History, 'Agent activity', 'What agents changed through OXESpace, and what you decided.', ['audit', 'outgoing', 'proxy', 'hosts', 'network', 'changes', 'containers']),
   appPage('diagnostics', Activity, 'Diagnostics', 'System health, runtime logs and active background tasks.', ['health', 'logs', 'doctor', 'troubleshooting', 'support']),
   appPage('about', ArrowUpCircle, 'About', 'Version details, release notes and open-source licenses.', ['version', 'updates', 'release', 'changelog', 'licenses'])
 ] as const
 
-export type AppSectionId = 'general' | 'appearance' | 'agents' | 'notifications' | 'keyboard' | 'terminal' | 'integrations' | 'data' | 'about'
+export type AppSectionId = 'general' | 'appearance' | 'agents' | 'notifications' | 'keyboard' | 'terminal' | 'mcp' | 'devices' | 'git' | 'data' | 'about'
 
 function appSection(id: AppSectionId, icon: LucideIcon, pages: readonly AppPage[]) {
   return {
@@ -87,8 +87,8 @@ function appSection(id: AppSectionId, icon: LucideIcon, pages: readonly AppPage[
 }
 
 /**
- * BRD-23 (OXE-100): the nine sections of the application's settings, in order. A section of several pages shows them
- * as a choice above the page; every page keeps its id, so deep links and saved destinations still land.
+ * Application settings sections, in order (BRD-23 + OXE-431). A section of several pages shows them as a choice above
+ * the page; every page keeps its id, so deep links and saved destinations still land.
  */
 export const APPLICATION_SETTINGS_SECTIONS = [
   appSection('general', Settings2, ['general']),
@@ -97,7 +97,9 @@ export const APPLICATION_SETTINGS_SECTIONS = [
   appSection('notifications', Bell, ['notifications']),
   appSection('keyboard', Keyboard, ['keyboard']),
   appSection('terminal', SquareTerminal, ['terminal']),
-  appSection('integrations', Wrench, ['mcp', 'devices', 'github']),
+  appSection('mcp', Wrench, ['mcp']),
+  appSection('devices', Smartphone, ['devices']),
+  appSection('git', GitBranch, ['github']),
   appSection('data', Activity, ['privacy', 'activity', 'diagnostics']),
   appSection('about', ArrowUpCircle, ['about'])
 ] as const
@@ -131,6 +133,8 @@ export function searchSettingsPages(query: string): Page[] {
  * The application page a deep link or a saved destination opens. A page that no longer exists lands on Settings' first page.
  */
 export function resolveAppPage(page: string): AppPage {
+  if (page === 'git') return 'github'
+  if (page === 'skills') return 'mcp'
   return (APPLICATION_SETTINGS_PAGES.find(p => p.id === page)?.id as AppPage) ?? 'general'
 }
 
@@ -221,6 +225,7 @@ export function SettingsCenter(props: SettingsModalProps & {
     try { localStorage.setItem('oxe.settings.destination', JSON.stringify(next)) } catch { /* Preferences are optional. */ }
   }
   const close = (): void => props.onClose()
+  const isMcpPanelOpen = useUIStore(state => state.isMcpPanelOpen)
   const mcpCount = useMcpStore(selectMcpServers(scopeWorkspace?.id ?? activeWorkspaceId)).length
   const activityCount = useActivityStore(state => state.items.length)
   const readyAgentsCount = (props.agentReadiness ?? []).filter(r => r.status === 'ready' || r.status === 'partial').length
@@ -265,8 +270,23 @@ export function SettingsCenter(props: SettingsModalProps & {
     </button>
   )
 
-  return <ModalRoot open onOpenChange={open => { if (!open) close() }}>
+  const hasChildDialogOpen = (): boolean => {
+    if (useUIStore.getState().isMcpPanelOpen) return true
+    const surface = document.querySelector<HTMLElement>('.settings-center[role="dialog"]')
+    const dialogs = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]'))
+    return surface
+      ? dialogs.some(d => d !== surface && (surface.contains(d) || Boolean(surface.compareDocumentPosition(d) & Node.DOCUMENT_POSITION_FOLLOWING)))
+      : dialogs.length > 1
+  }
+
+  return <ModalRoot open modal={!isMcpPanelOpen} onOpenChange={open => { if (!open && !hasChildDialogOpen()) close() }}>
     <ModalSurface className="settings-center" style={{ '--settings-navigation-width': `${navigationWidth}px` } as CSSProperties} scrimClassName="settings-center-overlay" toasts aria-describedby={undefined}
+      onEscapeKeyDown={event => {
+        if (hasChildDialogOpen()) {
+          event.preventDefault()
+          ;(event as KeyboardEvent & { __oxeDeferredToChild?: boolean }).__oxeDeferredToChild = true
+        }
+      }}
       onCloseAutoFocus={event => {
         // Opened from a control (the gear, a menu): back to it. Opened from the keyboard inside a terminal: back to the pane.
         if (opener && !opener.closest('[data-testid="pane-container"]')) { event.preventDefault(); requestAnimationFrame(() => { if (opener.isConnected) opener.focus({ preventScroll: true }) }) }
@@ -299,7 +319,7 @@ export function SettingsCenter(props: SettingsModalProps & {
       </aside>
       <main className="settings-center-main">
         <header className="settings-center-toolbar">
-          <button type="button" aria-label={t('center.close')} title={t('center.closeTitle')} onClick={close}><X size={16} aria-hidden="true" /></button>
+          <IconButton variant="ghost" className="settings-center-close" label={t('center.close')} title={t('center.closeTitle')} icon={<X size={16} aria-hidden="true" />} onClick={close} />
         </header>
         <div ref={content} role="region" aria-label={t('center.title')} tabIndex={0} className={`settings-center-content${destination.scope === 'workspace' ? ' is-workspace' : ''}`}><ErrorBoundary id="settings-page" component="SettingsCenter" compact label={t('center.title')} onReset={retryPages}><Suspense fallback={<Skeleton lines={6} label={t('center.title')} />}>
           {destination.scope === 'workspace' ? workspace ? <WorkspaceSettingsModal key={workspace.id} embedded workspace={workspace} selectedPageId={destination.page}

@@ -22,7 +22,7 @@ export type McpCapability =
   | Base & { forbidden: string }
 
 /** The user's standing rule: these never become MCP tools. Each must be a `forbidden` capability. */
-export const FORBIDDEN_CAPABILITIES = ['thread.approvals', 'thread.access', 'accounts.sign_in', 'mcp_internal.token', 'oxequery.secrets', 'mcp.server_trust', 'delegation.authorize', 'web_preview.access', 'android.controls', 'git.repo_hook_approval', 'remote.gateway_admin', 'approvals.admin', 'mcp_internal.tool_groups_admin', 'app.open_external', 'mcp.tool_rules_admin', 'policy.accept_change', 'app.open_in', 'code.resume_bypass', 'containers.panel', 'settings.feature_usage', 'settings.hosts_proxy'] as const
+export const FORBIDDEN_CAPABILITIES = ['thread.approvals', 'thread.access', 'accounts.sign_in', 'mcp_internal.token', 'oxequery.secrets', 'mcp.server_trust', 'delegation.authorize', 'web_preview.access', 'android.controls', 'git.repo_hook_approval', 'remote.gateway_admin', 'approvals.admin', 'mcp_internal.tool_groups_admin', 'app.open_external', 'mcp.tool_rules_admin', 'policy.accept_change', 'app.open_in', 'code.resume_bypass', 'containers.panel', 'settings.feature_usage', 'settings.hosts_proxy', 'remote_hosts.admin', 'schedules.admin', 'diagnostics.agent_processes'] as const
 
 /** No tool name or domain action may look like one of these. */
 export const FORBIDDEN_NAME = /approv|permission|access|sign_?in|log_?in|log_?out|token|secret|credential|password|api_?key|trust|host_?key/i
@@ -37,7 +37,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
   // ---- context ----------------------------------------------------------------
   'context.discovery': {
     label: 'Discover tools, the caller\'s execution and the project context',
-    tools: { oxespace_capabilities: 'read', oxespace_tools_enable: 'read', oxespace_execution_context: 'read', oxespace_project_context: 'read' },
+    tools: { oxespace_capabilities: 'read', oxespace_tools_enable: 'read', oxespace_tools_search: 'read', oxespace_execution_context: 'read', oxespace_project_context: 'read' },
     ipc: ['oxeContext.buildPaneManifest']
   },
 
@@ -59,8 +59,12 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
     ipc: ['workspace.createPane', 'workspace.closePane', 'workspace.setPaneAgent']
   },
   'code.agents': {
-    label: 'Agents running in panes: state, output, prompt, stop a turn',
-    tools: { ...each('oxespace_agents', 'read', ['list', 'read', 'explain', 'wait']), ...each('oxespace_agents_change', 'confirm', ['prompt', 'interrupt']) },
+    label: 'Agents running in panes: state, output, prompt, stop a turn, pane-bus',
+    tools: {
+      ...each('oxespace_agents', 'read', ['list', 'read', 'explain', 'wait', 'bus_inbox', 'bus_wait']),
+      ...each('oxespace_agents_change', 'write', ['bus_ack']),
+      ...each('oxespace_agents_change', 'confirm', ['prompt', 'interrupt', 'transfer_attachments', 'bus_send'])
+    },
     ipc: ['agentState.list', 'agentState.explain']
   },
   'code.activity': {
@@ -73,7 +77,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
   'code.terminal_input': {
     label: 'Start, type into, resize or stop a terminal',
     excluded: 'Free key input into another terminal. Agents prompt agents with oxespace_agents_change prompt, which refuses one waiting for an approval.',
-    ipc: ['terminal.start', 'terminal.write', 'terminal.resize', 'terminal.stop', 'terminal.restart', 'terminal.attach', 'terminal.detach', 'terminal.sizeLease', 'terminal.sizeLeaseChanged']
+    ipc: ['terminal.start', 'terminal.write', 'terminal.resize', 'terminal.stop', 'terminal.restart', 'terminal.attach', 'terminal.detach', 'terminal.ack', 'terminal.sizeLease', 'terminal.sizeLeaseChanged', 'terminal.quitBehavior', 'terminal.setQuitBehavior']
   },
   'code.pane_branch': {
     label: 'A pane\'s branch and the branch it started on (switched from)',
@@ -111,6 +115,11 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
     label: 'Bulk worktree cleanup',
     excluded: 'Deletes many worktrees at once. Agents remove one at a time, approved by a person.',
     ipc: ['github.scanWorktreeCleanup', 'github.removeWorktreeCleanup']
+  },
+  'code.worktree_template': {
+    label: 'Read, edit and dry-run preview declarative worktree templates (oxe.yaml / .worktreeinclude)',
+    excluded: 'The person\'s repository worktree template editor and dry-run preview; editing oxe.yaml or .worktreeinclude stays with the person.',
+    ipc: ['repository.getWorktreeTemplate', 'repository.saveWorktreeTemplate', 'repository.previewWorktreeTemplate']
   },
   'code.tasks': {
     label: 'Task board',
@@ -153,12 +162,21 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
     // written plainly) skips the question and runs as write. Any other host asks first; other schemes, file: included, are refused.
     tools: { oxespace_open_web_preview: 'confirm', oxespace_preview_interact: 'write', oxespace_capture_web_preview: 'read' },
     ipc: ['browserPreview.session', 'browserPreview.mount', 'browserPreview.bounds', 'browserPreview.designMode', 'browserPreview.setZoom', 'browserPreview.reload',
-      'browserPreview.back', 'browserPreview.forward', 'browserPreview.captureElement', 'browserPreview.captureElementFile', 'browserPreview.close', 'browserPreview.setDevice']
+      'browserPreview.back', 'browserPreview.forward', 'browserPreview.captureElement', 'browserPreview.captureElementFile', 'browserPreview.captureSessionArtifact', 'browserPreview.close', 'browserPreview.setDevice']
   },
   'web_preview.access': { label: 'Let the preview reach external sites or end an agent browser grant', forbidden: 'Raises or revokes person-controlled access.', ipc: ['browserPreview.setAccess', 'browserPreview.revokeGrant'] },
   'android.screenshot': {
     label: 'Capture a screenshot of an Android device when Agents can see is on',
     tools: { oxespace_device_screenshot: 'read' }
+  },
+  'android.lifecycle': {
+    label: 'Android device lifecycle with explicit consent: start AVD, install workspace APK, launch app, tail logcat',
+    tools: {
+      oxespace_android_avd_start: 'confirm',
+      oxespace_android_apk_install: 'confirm',
+      oxespace_android_app_launch: 'confirm',
+      oxespace_android_logcat_tail: 'read'
+    }
   },
   'android.controls': {
     label: 'Android mirror window controls, input and the Agents can see switch',
@@ -193,7 +211,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
       'github.createBranch', 'github.checkoutBranch', 'github.createCheckpoint', 'github.restoreCheckpoint', 'github.deleteCheckpoint']
   },
   'git.commit_message': { label: 'Generate a commit message', excluded: 'Asks an AI provider on the person\'s behalf; an agent writes its own message.', ipc: ['github.generateCommitMessage'] },
-  'git.repo_hook_approval': { label: 'Approve a repository hook', forbidden: 'An approval: it lets the repository\'s commands run.', ipc: ['github.getRepoConfig', 'github.approveRepoHook'] },
+  'git.repo_hook_approval': { label: 'Approve a repository hook or sensitive worktree copy', forbidden: 'An approval: it lets the repository\'s commands run or copies sensitive files.', ipc: ['github.getRepoConfig', 'github.approveRepoHook', 'repository.trustWorktreeSensitiveCopy'] },
 
   // ---- GitHub ---------------------------------------------------------------------
   'github.read': {
@@ -237,7 +255,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
     label: 'List and read Threads, their usage, and CLI sessions of the folder',
     tools: { ...each('oxespace_threads', 'read', ['list', 'read', 'usage', 'native_sessions']), oxespace_thread_read: 'read' },
     ipc: ['thread.list', 'thread.read', 'thread.history', 'thread.readSince', 'thread.usageSummary', 'thread.contextUsage', 'thread.projects', 'thread.turnFiles',
-      'thread.turnFileHunks', 'thread.artifact', 'thread.models', 'thread.commands', 'session.list']
+      'thread.turnFileHunks', 'thread.artifact', 'thread.models', 'thread.commands', 'thread.listCustomAgents', 'session.list']
   },
   'thread.sessions': {
     label: 'Sessions and their parallel chats: list, read, create a chat, open a chat (OXE-170)',
@@ -291,7 +309,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
   'thread.places': {
     label: 'A conversation\'s places, their diffs, path links, panes, collisions and agent summary (F4)',
     excluded: 'The person\'s window: read models of where a conversation worked. Agents read their own checkout with oxespace_git.',
-    ipc: ['thread.places', 'thread.placeDiff', 'thread.resolvePath', 'thread.panes', 'thread.collisions', 'thread.agentSummary', 'thread.placesChanged']
+    ipc: ['thread.places', 'thread.placeDiff', 'thread.resolvePath', 'thread.panes', 'thread.collisions', 'thread.activeWriters', 'thread.agentSummary', 'thread.placesChanged']
   },
   'thread.cockpit': {
     label: 'A conversation\'s tool tabs and background shells (F6)',
@@ -380,10 +398,10 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
   },
   'mcp.server_trust': {
     label: 'Add, edit, import, trust (also again after a quarantine) or sign in to MCP servers',
-    forbidden: 'MCP server trust, including trusting a quarantined server again; commands, environment and headers carry secrets. An agent can only read that a server is quarantined (oxespace_mcp_servers#list).',
-    ipc: ['mcp.create', 'mcp.update', 'mcp.delete', 'mcp.discover', 'mcp.importDiscovered', 'mcp.openSignIn']
+    forbidden: 'MCP server trust, including trusting a quarantined server again and OAuth keychain sign-in; commands, environment, headers and OAuth tokens carry secrets. An agent can only read that a server is quarantined (oxespace_mcp_servers#list).',
+    ipc: ['mcp.create', 'mcp.update', 'mcp.delete', 'mcp.discover', 'mcp.importDiscovered', 'mcp.openSignIn', 'mcp.connectOAuth', 'mcp.disconnectOAuth', 'mcp.oauthStatus']
   },
-  'mcp.call_tool': { label: 'Call another server\'s tool from the app', excluded: 'Agents reach those servers through their own MCP client, as the person trusted them.', ipc: ['mcp.callTool'] },
+  'mcp.call_tool': { label: 'Call another server\'s tool or read its resources from the app', excluded: 'Agents reach those servers through their own MCP client, as the person trusted them.', ipc: ['mcp.callTool', 'mcp.listResources', 'mcp.readResource'] },
 
   // ---- usage, settings, accounts ---------------------------------------------------------
   'usage.read': {
@@ -435,9 +453,9 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
   },
   'remote.devices_read': { label: 'Remote gateway status and paired phones', excluded: 'The person\'s devices, shown in Settings › Devices; agents have no use for them.', ipc: ['remote.status', 'remote.devices'] },
   'remote.gateway_admin': {
-    label: 'Turn the remote gateway on or off, pair, answer, revoke or rename a phone, name the desktop, let a phone type into a pane, keep a pane off the phone',
+    label: 'Turn the remote gateway on or off, pair, answer, revoke or rename a phone, name the desktop, let a phone type into a pane, keep a pane off the phone, allow private VPN addresses',
     forbidden: 'Opens a network surface and grants device access.',
-    ipc: ['remote.setEnabled', 'remote.startPairing', 'remote.cancelPairing', 'remote.answerPairing', 'remote.revoke', 'remote.rename', 'remote.setDesktopName', 'remote.setPhoneWrite', 'remote.setPhoneHidden', 'remote.firewallStatus', 'remote.firewallRepair', 'remote.firewallUndo']
+    ipc: ['remote.setEnabled', 'remote.startPairing', 'remote.cancelPairing', 'remote.answerPairing', 'remote.revoke', 'remote.rename', 'remote.setDesktopName', 'remote.setPhoneWrite', 'remote.setPhoneHidden', 'remote.setAllowVpn', 'remote.firewallStatus', 'remote.firewallRepair', 'remote.firewallUndo']
   },
   'mcp.tool_rules_admin': { label: 'Choose, per MCP tool, to run it without asking, ask, or block it', forbidden: 'Approvals and access stay with the person.', ipc: ['mcpInternal.setToolRule'] },
   'settings.data_export': {
@@ -476,6 +494,16 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
     label: 'Loopback outgoing-hosts proxy: switch, clear and retry (A68)',
     forbidden: 'Person-only network inspection control; agents must not turn off or clear their own host log.',
     ipc: ['hostsProxy.state', 'hostsProxy.setEnabled', 'hostsProxy.clear', 'hostsProxy.retry']
+  },
+  'remote_hosts.admin': {
+    label: 'Remote SSH hosts CRUD, ~/.ssh/config import, SHA-256 host key pinning, and remote SSH pane management (OXE-447)',
+    forbidden: 'SSH credentials, host key trust decisions and remote host administration stay with the person; agents never manage SSH hosts or trust host keys.',
+    ipc: ['remoteHosts.call']
+  },
+  'diagnostics.agent_processes': {
+    label: 'Agent and subagent process monitor, Eco priority, Idle Reaper and killTree controls (OXE-450)',
+    forbidden: 'OS process priority, idle reaping, tree termination and governance policies stay strictly with the person; agents never inspect raw process lists or terminate sibling agents.',
+    ipc: ['diagnostics.agentProcesses']
   },
 
   // ---- push events from main to the window ----------------------------------------------

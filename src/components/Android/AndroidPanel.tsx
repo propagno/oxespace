@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactElement } from 'react'
-import { ArrowLeft, Camera, Circle, Link2, PackagePlus, QrCode, RotateCw, Smartphone, Square, Usb, WifiOff } from 'lucide-react'
+import { ArrowLeft, Camera, Circle, Link2, PackagePlus, Power, QrCode, RotateCw, Smartphone, Square, Usb, WifiOff } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { deviceLinkRefusal } from '../../../shared/android-actions'
 import type { AndroidActionOutcome, AndroidApkPick, AndroidMirrorDevice, AndroidMirrorFrame, AndroidMirrorStatus } from '../../../shared/types/ipc'
 import { useUIStore } from '../../store/ui.store'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import { Button, IconButton } from '../../ui/Button'
-import { EmptyState, Spinner, StatusDot } from '../../ui/Display'
+import { EmptyState, Notice, Spinner, StatusDot } from '../../ui/Display'
 import { Switch, TextField } from '../../ui/Field'
 import { Dialog, Menu } from '../../ui/Overlay'
 import { toast } from '../../ui/Toast'
@@ -45,6 +45,16 @@ export function AndroidPanel(): ReactElement {
   const [apk, setApk] = useState<{ pick: AndroidApkPick; serial: string; device: string } | null>(null)
   const [link, setLink] = useState<{ serial: string; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [lightweightEmulator, setLightweightEmulator] = useState(true)
+  const [lowMemoryConfirm, setLowMemoryConfirm] = useState<{
+    avd: string
+    freeMb: number
+    requiredMb: number
+    lightweight: boolean
+  } | null>(null)
+  const [stoppingSerial, setStoppingSerial] = useState<string | null>(null)
+  const [dismissedDisconnectAt, setDismissedDisconnectAt] = useState<number | null>(null)
+  const lastToastedDisconnectAtRef = useRef<number | null>(null)
 
   const refresh = useCallback(async (): Promise<void> => {
     const api = window.oxe?.android
@@ -111,6 +121,18 @@ export function AndroidPanel(): ReactElement {
     }
   }, [refresh])
 
+  const disconnectedDevice = status?.disconnectedDevice ?? null
+  useEffect(() => {
+    if (!disconnectedDevice) return
+    if (lastToastedDisconnectAtRef.current === disconnectedDevice.at) return
+    lastToastedDisconnectAtRef.current = disconnectedDevice.at
+    toast({
+      intent: 'warning',
+      title: t('android.disconnectedToast', { name: disconnectedDevice.name }),
+      description: t('android.disconnectedAgentNotified')
+    })
+  }, [disconnectedDevice, t])
+
   const devices = status?.devices ?? []
   const activeSerial =
     selectedSerial && devices.some(device => device.serial === selectedSerial)
@@ -166,10 +188,40 @@ export function AndroidPanel(): ReactElement {
 
   /** What an action's failure reads as: ours for a refusal, the device's own words otherwise. */
   const failureText = (outcome: Extract<AndroidActionOutcome, { ok: false }>): string => {
+    if (outcome.reason === 'android.avd.notOwned') return t('android.failure.not-owned')
     const [code, detail] = outcome.reason.split(':', 2)
     if (code === 'refused') return t(`android.linkRefused.${detail ?? 'malformed'}`, { defaultValue: t('android.linkRefused.malformed') })
     if (code === 'pick-expired' || code === 'file-changed' || code === 'not-debug-build' || code === 'pairing-unavailable') return t(`android.failure.${code}`)
     return outcome.reason
+  }
+
+  const handleStopEmulator = async (device: AndroidMirrorDevice): Promise<void> => {
+    if (!device.owned || busy || stoppingSerial) return
+    setBusy(true)
+    setStoppingSerial(device.serial)
+    try {
+      const outcome = await window.oxe?.android?.stopEmulator?.({ serial: device.serial })
+      if (outcome?.ok) {
+        setLastConnected(prev => (prev?.serial === device.serial ? null : prev))
+        toast({ title: t('android.emulatorStopped', { name: device.name }) })
+        await refresh()
+      } else {
+        toast({
+          intent: 'danger',
+          title: t('android.stopEmulatorFailed', { name: device.name }),
+          description: outcome ? failureText(outcome) : undefined
+        })
+      }
+    } catch (cause) {
+      toast({
+        intent: 'danger',
+        title: t('android.stopEmulatorFailed', { name: device.name }),
+        description: cause instanceof Error ? cause.message : undefined
+      })
+    } finally {
+      setStoppingSerial(null)
+      setBusy(false)
+    }
   }
 
   const handlePickApk = async (): Promise<void> => {
@@ -229,6 +281,27 @@ export function AndroidPanel(): ReactElement {
   const handleAgentsCanSee = async (serial: string, value: boolean): Promise<void> => {
     await window.oxe?.android?.setAgentsCanSee({ serial, value })
     await refresh()
+  }
+
+  const handleStartEmulator = async (avd: string): Promise<void> => {
+    const api = window.oxe?.android
+    if (!api) return
+    const requiredMb = lightweightEmulator ? 2048 : 4096
+    const fresh = await api.status().catch(() => status)
+    if (fresh) setStatus(fresh)
+    const freeMb = fresh?.freeMemoryMb ?? status?.freeMemoryMb
+    if (typeof freeMb === 'number' && freeMb < requiredMb) {
+      setLowMemoryConfirm({ avd, freeMb, requiredMb, lightweight: lightweightEmulator })
+      return
+    }
+    await api.startEmulator(avd, { lightweight: lightweightEmulator })
+  }
+
+  const handleConfirmLowMemoryStart = async (): Promise<void> => {
+    if (!lowMemoryConfirm) return
+    const { avd, lightweight } = lowMemoryConfirm
+    setLowMemoryConfirm(null)
+    await window.oxe?.android?.startEmulator(avd, { lightweight })
   }
 
   const frameSize = (selectedDevice ? frames[selectedDevice.serial] : undefined) ?? {
@@ -306,18 +379,19 @@ export function AndroidPanel(): ReactElement {
     )
   }
 
-  if (devices.length === 0 && lastConnected) {
+  const lostDevice = lastConnected ?? (disconnectedDevice ? { serial: disconnectedDevice.serial, name: disconnectedDevice.name } : null)
+  if (devices.length === 0 && lostDevice) {
     return (
       <div className="android-panel">
         <div className="android-stage">
           <EmptyState
             icon={<WifiOff size={20} />}
-            title={t('android.lostTitle', { name: lastConnected.name })}
+            title={t('android.lostTitle', { name: lostDevice.name })}
             actions={
               <Button
                 variant="primary"
                 size="sm"
-                onClick={() => void handleReconnect(lastConnected.serial)}
+                onClick={() => void handleReconnect(lostDevice.serial)}
               >
                 {t('android.reconnect')}
               </Button>
@@ -325,6 +399,11 @@ export function AndroidPanel(): ReactElement {
           >
             {t('android.lostDetail')}
           </EmptyState>
+          {disconnectedDevice ? (
+            <p className="android-disconnect-agent-note" role="status">
+              {t('android.disconnectedAgentNotified')}
+            </p>
+          ) : null}
         </div>
       </div>
     )
@@ -332,6 +411,8 @@ export function AndroidPanel(): ReactElement {
 
   if (devices.length === 0 || !selectedDevice) {
     const firstAvd = status.avds[0]
+    const requiredMb = lightweightEmulator ? 2048 : 4096
+    const isLowMemory = typeof status.freeMemoryMb === 'number' && status.freeMemoryMb < requiredMb
     return (
       <div className="android-panel">
         <div className="android-stage">
@@ -343,7 +424,7 @@ export function AndroidPanel(): ReactElement {
                 <Button
                   variant="primary"
                   size="sm"
-                  onClick={() => void window.oxe?.android?.startEmulator(firstAvd)}
+                  onClick={() => void handleStartEmulator(firstAvd)}
                 >
                   {t('android.startEmulatorNamed', { name: friendlyAvdName(firstAvd) })}
                 </Button>
@@ -352,7 +433,36 @@ export function AndroidPanel(): ReactElement {
           >
             {t('android.noDeviceDetail')}
           </EmptyState>
+          {firstAvd ? (
+            <div className="android-emulator-options">
+              <Switch
+                checked={lightweightEmulator}
+                onChange={setLightweightEmulator}
+                label={t('android.lightweightProfile')}
+                description={t('android.lightweightProfileHint')}
+              />
+              {isLowMemory ? (
+                <Notice intent="warning" title={t('android.lowMemoryNoticeTitle')}>
+                  {t('android.lowMemoryNoticeDetail', { freeMb: status.freeMemoryMb, requiredMb })}
+                </Notice>
+              ) : null}
+            </div>
+          ) : null}
         </div>
+        {lowMemoryConfirm ? (
+          <ConfirmDialog
+            testId="android-low-memory-confirm"
+            title={t('android.lowMemoryConfirmTitle')}
+            description={t('android.lowMemoryConfirmDetail', {
+              name: friendlyAvdName(lowMemoryConfirm.avd),
+              freeMb: lowMemoryConfirm.freeMb,
+              requiredMb: lowMemoryConfirm.requiredMb
+            })}
+            confirmLabel={t('android.startAnyway')}
+            onConfirm={() => void handleConfirmLowMemoryStart()}
+            onCancel={() => setLowMemoryConfirm(null)}
+          />
+        ) : null}
       </div>
     )
   }
@@ -456,10 +566,27 @@ export function AndroidPanel(): ReactElement {
           </span>
         ) : null}
 
+        {selectedDevice.kind === 'emulator' ? (
+          <span className="android-origin-badge" data-testid="android-emulator-origin">
+            {selectedDevice.owned ? t('android.startedByOxespace') : t('android.externalEmulator')}
+          </span>
+        ) : null}
+
         <span className="android-toolbar-spacer" />
 
         {selectedDevice.state === 'device' ? (
           <>
+            {selectedDevice.kind === 'emulator' && selectedDevice.owned ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busy || stoppingSerial === selectedDevice.serial}
+                onClick={() => void handleStopEmulator(selectedDevice)}
+              >
+                <Power size={14} aria-hidden="true" />
+                <span>{stoppingSerial === selectedDevice.serial ? t('android.stoppingEmulator') : t('android.stopEmulator')}</span>
+              </Button>
+            ) : null}
             <IconButton
               label={t('android.installApk')}
               icon={<PackagePlus size={14} />}
@@ -498,6 +625,22 @@ export function AndroidPanel(): ReactElement {
           </>
         ) : null}
       </header>
+
+      {disconnectedDevice && dismissedDisconnectAt !== disconnectedDevice.at ? (
+        <div className="android-disconnect-banner" role="status" data-testid="android-disconnect-notice">
+          <span className="android-disconnect-banner-text">
+            <WifiOff size={14} aria-hidden="true" />
+            <span>{t('android.disconnectedNotice', { name: disconnectedDevice.name })}</span>
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setDismissedDisconnectAt(disconnectedDevice.at)}
+          >
+            {t('android.dismissNotice')}
+          </Button>
+        </div>
+      ) : null}
 
       {apk ? (
         <ConfirmDialog

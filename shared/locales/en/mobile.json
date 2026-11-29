@@ -279,12 +279,18 @@
     "redacted_one": "{{count}} secret value hidden by your computer.",
     "redacted_other": "{{count}} secret values hidden by your computer.",
     "empty": "No output yet.",
+    "copy": "Copy",
+    "copied": "Copied",
+    "copyScreen": "Copy screen",
+    "copyLine": "Copy line",
     "paste": "Paste",
     "key": {
       "up": "Up arrow",
       "down": "Down arrow",
       "left": "Left arrow",
-      "right": "Right arrow"
+      "right": "Right arrow",
+      "ctrl": "Control modifier",
+      "ctrlActive": "Control active"
     },
     "textSize": "Text size",
     "size": {
@@ -473,7 +479,9 @@
       "criticalBody": "Allow unlocks after {{seconds, number}} s."
     },
     "cantConnect": {
-      "title": "Can't connect?"
+      "title": "Can't connect?",
+      "vpnTitle": "Connect over a VPN",
+      "vpnBody": "Allow Tailscale or WireGuard (100.64.0.0/10) when a VPN is active on this phone. Off by default."
     },
     "typing": {
       "title": "Typing in terminals"

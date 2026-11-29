@@ -1,3 +1,4 @@
+import { classifyOxespaceToolKind, oxespaceToolTarget } from './oxespace-mcp-tools'
 import { redactSecrets } from './secrets'
 import type { ThreadEvent } from './types/thread'
 import { isCaseInsensitiveFs, normalizeRootPath } from './utils/path'
@@ -54,15 +55,28 @@ function cutSafe(text: string, limit: number): string {
   return text.slice(0, end)
 }
 
+function normalizeFsPath(rawPath: string): string {
+  if (!rawPath) return ''
+  let value = rawPath
+  if (/^file:\/\//i.test(value)) {
+    value = value.replace(/^file:\/\/(?:localhost)?/i, '')
+    try { value = decodeURIComponent(value) } catch { /* keep raw URI text when percent-encoding is malformed */ }
+  }
+  return value
+    .replace(/\\/g, '/')
+    .replace(/^\/\/\?\/(?=[A-Za-z]:(?:\/|$))/, '')
+    .replace(/^\/+(?=[A-Za-z]:(?:\/|$))/, '')
+}
+
 function caseInsensitiveFor(base: string): boolean {
   return /^[A-Za-z]:/.test(base) || (typeof process !== 'undefined' && isCaseInsensitiveFs(process.platform))
 }
 
 function relativizePath(rawPath: string, root: string): string {
   if (!rawPath) return ''
-  const norm = rawPath.replace(/\\/g, '/')
+  const norm = normalizeFsPath(rawPath)
   if (!root) return norm.replace(/^\.\//, '')
-  const base = normalizeRootPath(root)
+  const base = normalizeRootPath(normalizeFsPath(root))
   if (base === '/') return norm
   const ci = caseInsensitiveFor(base)
   const key = ci ? norm.toLowerCase() : norm
@@ -77,14 +91,17 @@ function relativizePath(rawPath: string, root: string): string {
 
 function relativizeInText(text: string, root: string): string {
   if (!text || !root) return text
-  const base = normalizeRootPath(root)
+  const base = normalizeRootPath(normalizeFsPath(root))
   if (!base || base === '/') return text
   const ci = caseInsensitiveFor(base)
   const escaped = base
     .split('/')
     .map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
     .join('[\\\\/]+')
-  const re = new RegExp(`${escaped}(?:[\\\\/]+([^\\s"'\`<>|\\u0000-\\u001f]+)|(?=$|[\\s"'\`<>|.,;:!?)\\]}]))`, ci ? 'gi' : 'g')
+  const lead = /^[A-Za-z]:/.test(base)
+    ? '(?:file:\\/\\/(?:localhost)?[\\\\/]+|(?:(?<=^|[\\s"\'`=(;,])[\\\\/]+))?'
+    : '(?:file:\\/\\/(?:localhost)?)?'
+  const re = new RegExp(`${lead}${escaped}(?:[\\\\/]+([^\\s"'\`<>|\\u0000-\\u001f]+)|(?=$|[\\s"'\`<>|.,;:!?)\\]}]))`, ci ? 'gi' : 'g')
   return text.replace(re, (_match, rest: string | undefined) => {
     if (!rest) return '.'
     const trail = TRAILING_PUNCT.exec(rest)?.[0] ?? ''
@@ -110,9 +127,9 @@ export function classifyToolRowKind(rawName: string): ToolRowKind {
   if (READ_NAMES.has(name)) return 'read'
   if (EDIT_NAMES.has(name)) return 'edit'
   if (RUN_NAMES.has(name)) return 'run'
-  if (/^oxespace_(?:db|mongo)_/.test(name)) return 'query'
   if (HTTP_NAMES.has(name)) return 'http'
-  if (/^oxespace_container/.test(name)) return 'container'
+  const oxespaceKind = classifyOxespaceToolKind(rawName)
+  if (oxespaceKind) return oxespaceKind
   return 'other'
 }
 
@@ -140,6 +157,10 @@ function jsonTarget(rawDetail: string, kind: ToolRowKind): string | null {
 function targetFor(event: Extract<ThreadEvent, { type: 'tool' }>, kind: ToolRowKind, root: string): string {
   if (kind === 'edit' && event.files?.length && event.files[0].path) {
     return cutSafe(relativizeInText(redactSecrets(relativizePath(event.files[0].path, root)), root), TARGET_LIMIT)
+  }
+  const oxespaceTarget = oxespaceToolTarget(event.name, event.detail ?? '')
+  if (oxespaceTarget !== null) {
+    return cutSafe(relativizeInText(redactSecrets(oxespaceTarget), root).trim(), TARGET_LIMIT)
   }
   const named = jsonTarget(event.detail ?? '', kind)
   const firstLine = named ?? (event.detail ?? '').split(/\r?\n/, 1)[0] ?? ''

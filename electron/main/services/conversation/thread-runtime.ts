@@ -21,6 +21,7 @@ import { ThreadPermissionStore } from './thread-permissions'
 import { readManagedMcp } from './thread-managed-mcp'
 import { ThreadAttachmentStore } from './thread-attachments'
 import { notifyAgentsChanged } from '../agents/agents-notifier'
+import { managedAgentProcessRegistry } from '../diagnostics/agent-process-registry'
 import { acceptedConfig, assertProviderAllowed, mcpServerAllowed, policyDeniedMcpNames, policyDeniedToolNames, policyStore } from '../policy'
 
 /** The agent profile a conversation runs with; a child profile runs its parent's executable. */
@@ -61,23 +62,39 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
       const env = { ...managed.env, ...prepared, ...toolSearchEnvironment(thread.provider), ...extraEnv }
       // Deny rules for MCP tools take effect when the session starts.
       // Policy denials by name too, so a server configured directly in the CLI is excluded as well.
-      const denied = [...deniedMcpTools(new ThreadPermissionStore(db).rules(thread.rootPath)), ...policyDeniedMcpNames(thread.rootPath).map(server => ({ server, tool: '*' }))]
+      const permissionStore = new ThreadPermissionStore(db)
+      const threadDisabled = (thread.disabledMcpTools ?? []).map(pattern => {
+        const [server, tool] = pattern.split('/')
+        return { server, tool }
+      }).filter(rule => rule.server && rule.tool)
+      const denied = [
+        ...deniedMcpTools(permissionStore.rules(thread.rootPath)),
+        ...policyDeniedMcpNames(thread.rootPath).map(server => ({ server, tool: '*' })),
+        ...threadDisabled
+      ]
       // So do tool groups: the role's, and each group by the project's mode; on demand ones load as needed (B7.2).
       // The accepted modes (B7.4); a launch is a review point, so a change whose request ended unanswered is asked again.
       const modes = effectiveToolModes(thread.rootPath)
       acceptedConfig()?.reviewPoint([toolConfigSubject(thread.rootPath), ...(policyStore()?.subjects(thread.rootPath) ?? [])].filter(subject => subject !== null))
-      const { tools, enableable } = sessionToolPlan(usesToolSearch(thread.provider, { ...process.env, ...env }), threadToolRoles(db, thread.id), modes)
+      const { tools, enableable } = sessionToolPlan(usesToolSearch(thread.provider, { ...process.env, ...env }), threadToolRoles(db, thread.id), modes, { provider: thread.provider })
       const transport = (args: string[], cwd: string) => new AgentProcessTransport(profile.command, threadMcpArguments(thread.provider, args, mcp.bridge, managed, denied, tools, policyDeniedToolNames(thread.rootPath), enableable), cwd, env, { thread: thread.id, generation: thread.generation })
       const deniedTools = policyDeniedToolNames(thread.rootPath)
       const adapter = thread.provider === 'claude' ? new ClaudeConversationAdapter(transport)
         // Antigravity is started once per access level, and takes its MCP servers when the session opens.
-        : thread.provider === 'antigravity' ? new AntigravityConversationAdapter(transport, { mcpServers: access => antigravityMcpServers(mcp.bridge, env, access, managed, denied, tools, deniedTools, enableable) })
+        : thread.provider === 'antigravity' ? new AntigravityConversationAdapter(transport, { mcpServers: access => antigravityMcpServers(mcp.bridge, env, access, managed, denied, tools, deniedTools, enableable), permissions: permissionStore })
           : new CodexConversationAdapter(transport(['app-server', '--listen', 'stdio://'], thread.rootPath))
       return bindThreadMcp(adapter, () => mcp.end(thread.id, executionId))
     } catch (error) { if (executionId) mcp.end(thread.id, executionId); throw error }
   }, threadId => {
     const row = db.prepare('SELECT data_json FROM conversation_threads WHERE id = ?').get(threadId) as { data_json: string } | undefined
-    if (row) mcp.observed?.(JSON.parse(row.data_json))
+    if (row) {
+      const parsed = JSON.parse(row.data_json) as import('../../../../shared/types/thread').ConversationThread
+      mcp.observed?.(parsed)
+      const isBusy = parsed.status === 'running' || parsed.status === 'approval'
+      managedAgentProcessRegistry.markContextState(`thread:${threadId}`, isBusy ? 'active' : 'idle', Date.now(), {
+        nativeSessionId: parsed.nativeSessionId ?? null
+      })
+    }
     for (const window of BrowserWindow.getAllWindows()) window.webContents.send(IPC_CHANNELS.thread.changed, { threadId })
     notifyAgentsChanged()
   }, thread => accounts.requireSubscription({ provider: thread.provider, workspaceId: thread.workspaceId, threadId: thread.id }), commands, cli, new ThreadModelService(executable), new ThreadAttachmentStore(join(app.getPath('userData'), 'thread-attachments')), new CodexStateReader(executable), (snapshot, event) => mcp.memoryEvent?.(snapshot, event))

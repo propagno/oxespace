@@ -26,7 +26,6 @@ vi.mock('../../../src/components/Containers/ContainersPanel', () => ({ Container
 vi.mock('../../../src/components/Threads/ThreadMath', () => ({ MathView: ({ tex }: { tex: string }) => <span data-testid="mock-math-view">{tex}</span> }))
 vi.mock('../../../src/components/Threads/ThreadMermaid', () => ({ MermaidDiagram: ({ code }: { code: string }) => <div data-testid="mock-mermaid-view">{code}</div> }))
 vi.mock('../../../src/components/Workspace/UsagePopover', () => ({ UsagePopover: stub('mock-usage-popover') }))
-vi.mock('../../../src/components/Grid/ProviderSessionFinder', () => ({ ProviderSessionFinder: stub('mock-provider-session-finder') }))
 vi.mock('../../../src/components/Panes/PaneContent', () => ({ PaneContent: stub('mock-pane-content') }))
 vi.mock('../../../src/components/Workspace/WorkspaceHttpCallsPanel', () => ({ WorkspaceHttpCallsPanel: stub('mock-ws-http-calls-panel') }))
 vi.mock('../../../src/components/Workspace/WorkspaceAndroidPanel', () => ({ WorkspaceAndroidPanel: stub('mock-ws-android-panel') }))
@@ -353,7 +352,7 @@ describe('OXE-57 · lazyFrom shared chunks audit (OxeCode & OxeChat)', () => {
     }
   })
 
-  test('warms UsagePopover and ProviderSessionFinder only on pointer or focus intent, never on mount', async () => {
+  test('warms UsagePopover only on pointer or focus intent, never on mount', async () => {
     const { USAGE_POPOVER_CHUNK, UsageStatus } = await import('../../../src/components/Workspace/UsageStatus')
     const usageSpy = vi.spyOn(USAGE_POPOVER_CHUNK, 'load')
     useAgentCreditsStore.setState({ byProvider: { claude: makeUsageSnapshot() }, loading: {} })
@@ -367,30 +366,6 @@ describe('OXE-57 · lazyFrom shared chunks audit (OxeCode & OxeChat)', () => {
     fireEvent.focus(trigger)
     expect(usageSpy).toHaveBeenCalledTimes(2)
     cleanup()
-
-    const { PROVIDER_SESSION_FINDER_CHUNK, PaneContainer } = await import('../../../src/components/Grid/PaneContainer')
-    const finderSpy = vi.spyOn(PROVIDER_SESSION_FINDER_CHUNK, 'load')
-    const workspace = makeWorkspace()
-    render(
-      <PaneContainer
-        pane={workspace.panes[0]}
-        workspace={workspace}
-        agentProfile={null}
-        autoStart={false}
-        isMaximized={false}
-        onToggleMaximize={() => undefined}
-      />
-    )
-    expect(finderSpy).not.toHaveBeenCalled()
-
-    fireEvent.click(screen.getByRole('button', { name: /More|Mais/i }))
-    fireEvent.click(screen.getByRole('menuitem', { name: /Details|Detalhes/i }))
-    const findBtn = await screen.findByRole('button', { name: /Find|Procurar|Buscar|sess/i })
-    expect(finderSpy).not.toHaveBeenCalled()
-    fireEvent.mouseEnter(findBtn)
-    expect(finderSpy).toHaveBeenCalledTimes(1)
-    fireEvent.focus(findBtn)
-    expect(finderSpy).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -429,5 +404,30 @@ describe('OXE-309 · a loaded dock wrapper warms its shared panel chunk', () => 
     // Still one registry and only dynamic imports in it.
     const source = readFileSync(resolve(process.cwd(), 'src/lib/panelChunks.ts'), 'utf8')
     expect([...source.matchAll(/^\s*import\s+.+?\s+from\s+['"]([^'"]+)['"]/gm)].map(m => m[1])).toEqual(['./chunk'])
+  })
+})
+
+// OXE-308: the remaining frequent OxeCode surfaces render their lazy parts through lazyFrom(chunk), which resolves at
+// once when the chunk has arrived and can be retried after a failed load (RetryableLazy.retry), instead of a plain
+// React.lazy that holds the Suspense fallback ~300 ms every first time. One file per line, so each later part only adds.
+describe('OXE-308 · remaining OxeCode surfaces on lazyFrom', () => {
+  test('remaining interactive OxeCode surfaces use lazyFrom with retry support', () => {
+    const migrated = [
+      'src/components/Changes/ChangesPanel.tsx',
+      'src/components/Editor/EditorPane.tsx',
+      'src/components/Panes/PaneContent.tsx',
+      'src/components/AgentSessions/PaneResume.tsx',
+      'src/components/Panes/TerminalPane.tsx',
+      'src/App.tsx',
+    ]
+    for (const rel of migrated) {
+      const src = readFileSync(resolve(process.cwd(), rel), 'utf8')
+      expect(src, `${rel} should not call plain lazy()`).not.toMatch(/\blazy\s*\(/)
+      expect(src, `${rel} should use lazyFrom()`).toMatch(/\blazyFrom\s*\(/)
+      expect(src, `${rel} should load through chunk() or a shared panel chunk`).toMatch(/\bchunk\s*\(|SHARED_PANEL_CHUNKS\./)
+    }
+    // lazyFrom is what gives each of them RetryableLazy.retry() (covered by the OXE-57 retry case above).
+    // PaneContent's editor is the same chunk OxeCode's dock and OxeChat use, not a second one.
+    expect(readFileSync(resolve(process.cwd(), 'src/components/Panes/PaneContent.tsx'), 'utf8')).toMatch(/SHARED_PANEL_CHUNKS\.files/)
   })
 })

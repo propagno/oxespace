@@ -1,17 +1,21 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { connect } from 'node:net'
+import { freemem, homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import {
   OXESPACE_PHONE_ACTIVITY, OXESPACE_PHONE_PACKAGE, PAIR_LINK_EXTRA, deviceLinkRefusal, installFailure, isPairLink, phoneAppBuild, quotedForDeviceShell, startFailure,
   type PhoneAppBuild
 } from '../../../../shared/android-actions'
+import type { AndroidEmulatorLaunchOptions, AndroidEmulatorMemoryCheck } from '../../../../shared/types/android'
 
 export interface AdbResult {
   status: number | null
   stdout: string | Buffer
   stderr: string
   missing?: boolean
+  /** OXE-112: a detached spawn (the emulator) reports its process id, so OXESpace can stop what it started. */
+  pid?: number
 }
 
 export type AdbRunner = (args: string[], opts?: { shell?: boolean; timeoutMs?: number }) => Promise<AdbResult>
@@ -78,6 +82,48 @@ const KNOWN_STATES = new Set<AndroidDeviceState>([
   'sideload',
   'authorizing'
 ])
+
+export const EMULATOR_LIGHTWEIGHT_MEMORY_MB = 2048
+export const EMULATOR_MEMORY_THRESHOLD_MB = {
+  lightweight: 2048,
+  standard: 4096
+} as const
+
+/** Builds the argument list for launching an Android emulator AVD. Defaults to standard args when lightweight is omitted. */
+export function buildEmulatorArgs(avd: string, options: AndroidEmulatorLaunchOptions = {}): string[] {
+  if (!avd || avd.startsWith('-') || !AVD_NAME_RE.test(avd)) {
+    throw new Error('Invalid AVD name')
+  }
+  const lightweight = options.lightweight === true
+  if (lightweight) {
+    return [
+      '-avd',
+      avd,
+      '-no-boot-anim',
+      '-no-audio',
+      '-memory',
+      String(EMULATOR_LIGHTWEIGHT_MEMORY_MB),
+      '-no-snapshot-save'
+    ]
+  }
+  return ['-avd', avd]
+}
+
+/** Checks whether free host memory meets the recommended threshold for the chosen emulator profile. */
+export function checkEmulatorMemory(
+  options: AndroidEmulatorLaunchOptions & { freeBytes?: number } = {}
+): AndroidEmulatorMemoryCheck {
+  const lightweight = options.lightweight !== false
+  const rawBytes = options.freeBytes ?? freemem()
+  const freeMb = Number.isFinite(rawBytes) && rawBytes > 0 ? Math.floor(rawBytes / (1024 * 1024)) : 0
+  const requiredMb = lightweight ? EMULATOR_MEMORY_THRESHOLD_MB.lightweight : EMULATOR_MEMORY_THRESHOLD_MB.standard
+  return {
+    ok: freeMb >= requiredMb,
+    freeMb,
+    requiredMb,
+    lightweight
+  }
+}
 
 export function assertValidSerial(serial: string): void {
   if (!serial || serial.startsWith('-') || !SERIAL_RE.test(serial)) {
@@ -172,7 +218,7 @@ function spawnBinary(binary: string, args: string[], timeoutMs = 15_000, detache
         if (settled) return
         settled = true
         child.unref()
-        resolve({ status: 0, stdout: '', stderr: '' })
+        resolve({ status: 0, stdout: '', stderr: '', ...(child.pid !== undefined ? { pid: child.pid } : {}) })
       })
       return
     }
@@ -271,14 +317,71 @@ export function screencapFailure(res: AdbResult): AndroidCaptureFailure {
 }
 
 const START_SERVER_TIMEOUT_MS = 15_000
+/** OXE-112: how long an owned emulator gets to leave after adb emu kill before SIGTERM, and how often that is checked. */
+const STOP_GRACE_MS = 5_000
+const STOP_POLL_MS = 500
+const EMU_COMMAND_TIMEOUT_MS = 5_000
+/** OXE-112: a device that leaves adb is reported within this interval (CA-2: within 5 s). */
+const WATCH_INTERVAL_MS = 2_500
+const ADB_SERVER_PORT = 5037
+const ADB_SERVER_PROBE_MS = 300
+
+/**
+ * OXE-500 · Whether an adb server already listens on this computer (ANDROID_ADB_SERVER_PORT, else 5037). Only connects:
+ * nothing is sent and nothing is started. With ADB_SERVER_SOCKET set (a server elsewhere) the answer is yes, as before.
+ */
+export function adbServerListening(env: NodeJS.ProcessEnv = process.env, timeoutMs = ADB_SERVER_PROBE_MS): Promise<boolean> {
+  if (env.ADB_SERVER_SOCKET?.trim()) return Promise.resolve(true)
+  const named = Number.parseInt(env.ANDROID_ADB_SERVER_PORT ?? '', 10)
+  const port = Number.isInteger(named) && named > 0 && named < 65_536 ? named : ADB_SERVER_PORT
+  return new Promise(resolve => {
+    let done = false
+    const finish = (up: boolean): void => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      socket.destroy()
+      resolve(up)
+    }
+    const socket = connect({ host: '127.0.0.1', port })
+    const timer = setTimeout(() => finish(false), timeoutMs)
+    socket.once('connect', () => finish(true))
+    socket.once('error', () => finish(false))
+  })
+}
+
+/** An emulator OXESpace started: its AVD, the process it spawned, and its adb serial once it has booted. */
+interface OwnedEmulator { avd: string; pid?: number; serial?: string }
 
 export class AndroidDevices {
   private readonly run: AdbRunner
   private readonly runEmulator: EmulatorRunner
+  private readonly killProcess: (pid: number, signal: NodeJS.Signals) => void
+  private readonly sleep: (ms: number) => Promise<void>
+  private readonly stopGraceMs: number
+  private readonly serverListening: () => Promise<boolean>
+  /** OXE-112: only these are OXESpace's to stop; an emulator started elsewhere, or a phone, never is. */
+  private readonly owned: OwnedEmulator[] = []
 
-  constructor(options: { run?: AdbRunner; runEmulator?: EmulatorRunner } = {}) {
+  constructor(options: {
+    run?: AdbRunner
+    runEmulator?: EmulatorRunner
+    killProcess?: (pid: number, signal: NodeJS.Signals) => void
+    sleep?: (ms: number) => Promise<void>
+    stopGraceMs?: number
+    /** OXE-500: whether an adb server already runs; an injected adb runner (a test's fake adb) always has one. */
+    serverListening?: () => Promise<boolean>
+  } = {}) {
     this.run = options.run ?? defaultAdbRunner
+    this.serverListening = options.serverListening ?? (options.run ? async () => true : () => adbServerListening())
     this.runEmulator = options.runEmulator ?? defaultEmulatorRunner
+    this.killProcess = options.killProcess ?? ((pid, signal) => { process.kill(pid, signal) })
+    this.sleep = options.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)))
+    this.stopGraceMs = options.stopGraceMs ?? STOP_GRACE_MS
+  }
+
+  get runner(): AdbRunner {
+    return this.run
   }
 
   async adb(args: readonly string[], timeoutMs?: number): Promise<AdbResult> {
@@ -428,18 +531,108 @@ export class AndroidDevices {
       .filter(line => Boolean(line) && !line.startsWith('-') && AVD_NAME_RE.test(line))
   }
 
-  async startAvd(avd: string): Promise<void> {
-    if (!avd || avd.startsWith('-') || !AVD_NAME_RE.test(avd)) {
-      throw new Error('Invalid AVD name')
-    }
+  async startAvd(avd: string, options: AndroidEmulatorLaunchOptions = {}): Promise<void> {
+    const args = buildEmulatorArgs(avd, options)
     const available = await this.listAvds()
     if (!available.includes(avd)) {
       throw new Error('Unknown AVD name')
     }
-    const res = await this.runEmulator(['-avd', avd], { detached: true })
+    const res = await this.runEmulator(args, { detached: true })
     if (res.missing || res.status !== 0) {
       throw new Error('Failed to start Android emulator')
     }
+    this.owned.push({ avd, ...(res.pid !== undefined ? { pid: res.pid } : {}) })
+  }
+
+  /**
+   * OXE-112: one of the two emulator console commands OXESpace sends, built here from a checked serial and never
+   * reachable through the public adb allowlist: the running AVD's name, or kill (only for an owned emulator).
+   */
+  private async emu(serial: string, command: 'avd-name' | 'kill'): Promise<AdbResult> {
+    assertValidSerial(serial)
+    const args = command === 'kill' ? ['-s', serial, 'emu', 'kill'] : ['-s', serial, 'emu', 'avd', 'name']
+    return this.run(args, { shell: false, timeoutMs: EMU_COMMAND_TIMEOUT_MS })
+  }
+
+  /** The serials of the emulators OXESpace started, learning the serial of each that has booted since. */
+  async ownedSerials(): Promise<string[]> {
+    if (this.owned.some(entry => !entry.serial)) {
+      const listed = await this.list()
+      const taken = new Set(this.owned.map(entry => entry.serial).filter(Boolean))
+      for (const device of listed.devices) {
+        if (device.kind !== 'emulator' || device.state !== 'device' || taken.has(device.serial)) continue
+        const waiting = this.owned.filter(entry => !entry.serial)
+        if (!waiting.length) break
+        const res = await this.emu(device.serial, 'avd-name')
+        if (res.missing || res.status !== 0) continue
+        const name = stdoutText(res.stdout).split('\n')[0]?.trim()
+        const entry = waiting.find(candidate => candidate.avd === name)
+        if (entry) { entry.serial = device.serial; taken.add(device.serial) }
+      }
+    }
+    return this.owned.map(entry => entry.serial).filter((serial): serial is string => Boolean(serial))
+  }
+
+  /** Whether OXESpace started the emulator behind this serial (as far as it has learned the serial). */
+  ownsSerial(serial: string): boolean {
+    return this.owned.some(entry => entry.serial === serial)
+  }
+
+  /**
+   * Stops an emulator OXESpace started: adb emu kill, then SIGTERM on the process it spawned if the emulator is still
+   * listed after the grace. Anything it did not start (an emulator started elsewhere, a phone) is refused.
+   */
+  async stopAvd(serial: string): Promise<AndroidActionResult> {
+    assertValidSerial(serial)
+    await this.ownedSerials()
+    const entry = this.owned.find(candidate => candidate.serial === serial)
+    if (!entry) return { ok: false, reason: 'android.avd.notOwned' }
+    await this.emu(serial, 'kill')
+    const step = Math.max(1, Math.min(STOP_POLL_MS, this.stopGraceMs))
+    let gone = false
+    for (let waited = 0; waited < this.stopGraceMs; waited += step) {
+      const listed = await this.list()
+      if (!listed.devices.some(device => device.serial === serial)) { gone = true; break }
+      await this.sleep(step)
+    }
+    if (!gone && entry.pid !== undefined) {
+      try { this.killProcess(entry.pid, 'SIGTERM') } catch { /* the process may have ended meanwhile */ }
+    }
+    this.owned.splice(this.owned.indexOf(entry), 1)
+    return { ok: true }
+  }
+
+  /** Stops every emulator OXESpace started (the app quitting); never one it did not start. */
+  async stopOwned(): Promise<void> {
+    for (const serial of await this.ownedSerials()) await this.stopAvd(serial)
+  }
+
+  /**
+   * Watches adb's device list and reports each serial that was ready and then left (a crash, a cable, an emulator
+   * closed elsewhere), within one interval. Returns the function that stops watching.
+   *
+   * OXE-500: the watch never starts the adb server. It runs from the app's start, and `adb devices` with no server
+   * forks one: a daemon that outlived the app with every handle it inherited from it (on CI, the test's sockets to the
+   * app, so Playwright's close waited 15 s on the first launch of each runner). With no server there is no device adb
+   * could list; what was known is reported as gone. Opening the Android panel or acting on a device starts it, as before.
+   */
+  watchDevices(options: { onDisconnected: (serial: string) => void; intervalMs?: number }): () => void {
+    let known: Set<string> | null = null
+    let busy = false
+    const tick = async () => {
+      if (busy) return
+      busy = true
+      try {
+        const listed: AndroidListResult = await this.serverListening() ? await this.list() : { adb: 'ok', devices: [] }
+        const ready = new Set(listed.devices.filter(device => device.state === 'device').map(device => device.serial))
+        if (known) for (const serial of known) if (!ready.has(serial)) options.onDisconnected(serial)
+        known = ready
+      } finally { busy = false }
+    }
+    void tick()
+    const timer = setInterval(() => { void tick() }, options.intervalMs ?? WATCH_INTERVAL_MS)
+    timer.unref?.()
+    return () => clearInterval(timer)
   }
 }
 
@@ -463,8 +656,10 @@ export class AndroidAgentAccess {
   private readonly devices: AndroidDevices
   private readonly audit?: AndroidAuditSink
   private readonly onChanged?: (serial: string, allowed: boolean) => void
+  private readonly onDeviceDisconnected?: (info: { serial: string; sessionKeys: string[] }) => void
   private readonly allowed = new Set<string>()
   private readonly sessionGrants = new Set<string>()
+  private readonly disconnectedAt = new Map<string, number>()
 
   constructor(options: {
     devices: AndroidDevices
@@ -472,10 +667,12 @@ export class AndroidAgentAccess {
     audit?: AndroidAuditSink
     initialAllowed?: Iterable<string>
     onChanged?: (serial: string, allowed: boolean) => void
+    onDeviceDisconnected?: (info: { serial: string; sessionKeys: string[] }) => void
   }) {
     this.devices = options.devices
     this.audit = options.audit
     this.onChanged = options.onChanged
+    this.onDeviceDisconnected = options.onDeviceDisconnected
     if (options.initialAllowed) {
       for (const serial of options.initialAllowed) {
         if (serial && !serial.startsWith('-') && SERIAL_RE.test(serial)) this.allowed.add(serial)
@@ -509,6 +706,34 @@ export class AndroidAgentAccess {
     for (const key of this.sessionGrants) {
       if (key.startsWith(prefix)) this.sessionGrants.delete(key)
     }
+  }
+
+  /** OXE-112: sessions that currently hold a screenshot grant for this device. */
+  activeSessionsFor(serial: string): string[] {
+    const suffix = `\0${serial}`
+    const sessions: string[] = []
+    for (const key of this.sessionGrants) {
+      if (key.endsWith(suffix)) sessions.push(key.slice(0, -suffix.length))
+    }
+    return sessions
+  }
+
+  /** OXE-112: records that a device left adb, clears stale session grants for it, and notifies registered listeners. */
+  notifyDeviceDisconnected(serial: string): string[] {
+    assertValidSerial(serial)
+    const sessionKeys = this.activeSessionsFor(serial)
+    const suffix = `\0${serial}`
+    for (const key of this.sessionGrants) {
+      if (key.endsWith(suffix)) this.sessionGrants.delete(key)
+    }
+    this.disconnectedAt.set(serial, Date.now())
+    this.onDeviceDisconnected?.({ serial, sessionKeys })
+    return sessionKeys
+  }
+
+  /** OXE-112: timestamp when this serial last left adb unexpectedly, or null if not recorded. */
+  lastDisconnectedAt(serial: string): number | null {
+    return this.disconnectedAt.get(serial) ?? null
   }
 
   /** Starts the local adb server (only that), for a capture that found it stopped. */

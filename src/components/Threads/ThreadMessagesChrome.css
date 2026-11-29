@@ -1,50 +1,76 @@
-/* OxeChat conversation (AG-10 §2.1, OXE-167):
-   - The prompt is a card on the same left axis as the answer, the column's width: no bubble pushed right.
-   - Its actions (Copy prompt, Edit prompt) wait for the pointer or the focus.
+/* OxeChat conversation (OXE-167, OXE-441):
+   - User messages sit as right-aligned chat bubbles inside the reading column, clearly separated from left-aligned assistant answers (explicit user decision superseding AG-10 §2.1 left-axis prompt card).
+   - Their actions (Copy prompt, Edit prompt) sit just below the bubble's right edge so short messages ("ok", "sim") are never covered, and wait for the pointer or focus.
    - Assistant answers display the provider avatar mark on the left and clean prose typography. */
 .thread-view .thread-message-user {
   position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  width: 100%;
-  max-width: none;
-  margin-left: 0;
+  min-width: 0;
+  width: fit-content;
+  max-width: min(78%, 640px);
+  margin-left: auto;
   margin-right: 0;
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-lg);
   background: var(--surface-raised);
+  box-shadow: none;
+}
+.thread-view .thread-message-user:has(.thread-prompt-editor) {
+  width: 100%;
+  max-width: min(85%, 680px);
 }
 .thread-view .thread-prompt-actions {
   position: absolute;
-  top: var(--space-2);
-  right: var(--space-2);
+  top: calc(100% + var(--space-1));
+  right: 0;
+  z-index: var(--layer-raised);
   display: flex;
   justify-content: flex-end;
   gap: var(--space-1);
   border-radius: var(--radius-sm);
-  background: var(--surface-raised);
+  background: var(--surface-canvas);
   opacity: 0;
+  pointer-events: none;
   transition: opacity var(--duration-fast) var(--ease-standard);
 }
+.thread-view .thread-prompt-actions::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: var(--space-1);
+}
 .thread-view .thread-message-user:hover .thread-prompt-actions,
-.thread-view .thread-message-user:focus-within .thread-prompt-actions { opacity: 1; }
-@media (hover: none) { .thread-view .thread-prompt-actions { opacity: 1; } }
+.thread-view .thread-message-user:focus-within .thread-prompt-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: none) {
+  .thread-view .thread-prompt-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
 .thread-view .thread-prompt-edited { margin: 0; color: var(--tx-muted); font-size: var(--fs-xs); }
 .thread-view .thread-prompt-editor { display: flex; flex-direction: column; gap: var(--space-2); }
 .thread-view .thread-prompt-editor-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .thread-opening-mark { color: var(--tx-accent); flex: none; }
 .thread-view .thread-message-user > :is(.thread-markdown, .thread-long-prompt) {
   color: var(--tx-primary);
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-regular);
+  line-height: 1.55;
 }
 
 .thread-agent-label {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
+  gap: var(--space-1-5);
+  max-width: min(100%, var(--thread-editorial-max, var(--measure-prose)));
+  margin-bottom: var(--space-1-5);
 }
 
 .thread-agent-avatar {
@@ -55,9 +81,9 @@
 }
 
 .thread-agent-name {
-  color: var(--tx-primary);
+  color: var(--tx-secondary);
   font-size: var(--fs-xs);
-  font-weight: var(--weight-semibold);
+  font-weight: var(--weight-medium);
 }
 
 .thread-view .thread-final-label {
@@ -68,6 +94,13 @@
   color: var(--tx-accent);
   font-size: var(--fs-2xs);
   font-weight: var(--weight-semibold);
+}
+
+.thread-message-assistant {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .thread-message-assistant > .thread-markdown {
@@ -81,7 +114,8 @@
 .collision-chips-more { font-size: var(--fs-2xs); color: var(--tx-muted); }
 .thread-outside-file { display: flex; flex-direction: column; flex: 1; min-height: 0; background: var(--surface-base); }
 .thread-outside-file-content { flex: 1; min-height: 0; margin: 0; padding: var(--space-3); overflow: auto; font-family: var(--font-mono); font-size: var(--fs-xs); }
-.thread-path-link { display: inline; padding: 0; border: 0; background: transparent; color: var(--tx-accent); font-family: var(--font-mono); font-size: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.thread-path-link { display: inline; padding: 0; border: 0; background: transparent; color: var(--tx-accent); font-family: var(--font-mono); font-size: inherit; text-decoration: none; cursor: pointer; }
+.thread-path-link:hover { text-decoration: underline; text-underline-offset: 2px; }
 /* The project path link (F33) is a button. In a conversation the generic button rule gave it a button's box: 34 px tall
    in an 18 px line, 10 px of padding on each side of a path in a sentence, and a smaller font than the code beside it.
    It is text in the line. */
@@ -93,7 +127,9 @@
 .places-del { color: var(--intent-danger-fg); font-variant-numeric: tabular-nums; }
 .place-hunk { display: flex; flex-direction: column; border: 1px solid var(--bd-subtle); border-radius: var(--radius-md); overflow: hidden; }
 .place-hunk-header { padding: var(--space-1) var(--space-2); background: var(--surface-sunken); color: var(--tx-muted); font-family: var(--font-mono); font-size: var(--fs-2xs); }
-.thread-tool-cut-note { color: var(--tx-muted); font-size: var(--fs-xs); }
+.thread-tool-cut-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); }
+.thread-tool-cut-note { margin: 0; color: var(--tx-muted); font-size: var(--fs-xs); }
+.thread-tool-full-output { margin: 0; max-height: 65vh; overflow: auto; padding: var(--space-3); border-radius: var(--radius-md); background: var(--term-bg); color: var(--term-fg); font-family: var(--font-mono); font-size: var(--fs-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
 .thread-tool-diagnostic-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
 .thread-terminal-surface { display: flex; flex-direction: column; flex: 1; min-height: 0; background: var(--term-bg); color: var(--term-fg); }
 .thread-resume-native { display: flex; flex-direction: column; gap: var(--space-2); }

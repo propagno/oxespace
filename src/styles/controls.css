@@ -4,49 +4,27 @@
    Contextual rules with two or more classes keep winning, as before. New
    buttons use `Button` and `IconButton` from src/ui instead of these. */
 
-/* Text buttons: 28 px, secondary look. */
-.ghost-btn,
-.secondary-action,
+/* Text buttons: 28 px, Minimal hairline secondary look aligned with src/ui Button[data-variant='secondary']. */
 .settings-btn {
   min-height: var(--control-md);
   height: auto;
   padding: 0 var(--space-3);
-  border: 1px solid var(--bd-strong);
+  border: 1px solid var(--bd-control);
   border-radius: var(--radius-sm);
-  background: var(--surface-raised);
+  background: transparent;
   color: var(--tx-primary);
   font-size: var(--fs-sm);
   font-weight: var(--weight-medium);
   line-height: 1.2;
 }
-.ghost-btn:hover:not(:disabled),
-.secondary-action:hover:not(:disabled),
 .settings-btn:hover:not(:disabled) {
-  border-color: var(--bd-strong);
+  border-color: var(--tx-muted);
   background: var(--fill-hover);
   color: var(--tx-primary);
 }
 
-/* Primary buttons: 28 px, accent. */
-.primary-btn,
-.primary-action {
-  min-height: var(--control-md);
-  height: auto;
-  padding: 0 var(--space-3);
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: var(--accent);
-  color: var(--tx-on-accent);
-  font-size: var(--fs-sm);
-  font-weight: var(--weight-medium);
-  line-height: 1.2;
-}
-.primary-btn:hover:not(:disabled),
-.primary-action:hover:not(:disabled) { background: var(--accent-hover); }
-
 /* Icon buttons: square, 28 px (24 px for the dense panel and tile variants), hit area never below 24 px. */
 .icon-button,
-.gh-icon-btn,
 .tile-btn {
   position: relative;
   display: inline-grid;
@@ -58,24 +36,16 @@
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--tx-secondary);
+  color: var(--tx-muted);
 }
-.gh-icon-btn,
 .tile-btn { width: var(--control-sm); height: var(--control-sm); }
 .icon-button:hover:not(:disabled),
-.gh-icon-btn:hover:not(:disabled),
 .tile-btn:hover:not(:disabled) { background: var(--fill-hover); color: var(--tx-primary); }
 /* A larger invisible target around the dense variants, so a 24 px glyph box is still easy to hit. */
-.gh-icon-btn::after,
 .tile-btn::after { content: ""; position: absolute; inset: -2px; }
 
-.ghost-btn:disabled,
-.primary-btn:disabled,
-.primary-action:disabled,
-.secondary-action:disabled,
 .settings-btn:disabled,
 .icon-button:disabled,
-.gh-icon-btn:disabled,
 .tile-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
 /* One focus ring for every control. */
@@ -86,7 +56,6 @@
 
 /* Small controls keep a 24 px target even when their glyph is smaller. */
 .new-workspace-agent-chip-step { min-width: var(--control-sm); min-height: var(--control-sm); }
-.semantic-activity-chip { min-height: var(--control-sm); }
 /* The close button is the one after the tab's own. Named by its English label, it lost this size in Portuguese. */
 .web-preview-tab > button + button { min-width: var(--control-sm); min-height: var(--control-sm); display: inline-grid; place-items: center; }
 
@@ -106,7 +75,7 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 }
 
 /* Plain buttons inside a grid-laid settings section keep their natural width instead of stretching across the card. */
-.ws-settings-section > button, .memory-settings > button, .memory-feedback > button { justify-self: start; align-self: flex-start; width: auto; }
+.ws-settings-section > button, .memory-settings > button { justify-self: start; align-self: flex-start; width: auto; }
 
 /* Sliders and search fields keep a comfortable 24 px+ hit area. */
 input[type="range"] { min-height: var(--control-sm); }

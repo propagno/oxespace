@@ -8,43 +8,30 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  /* BRD-09: the status bar is the small bar, 24 px in both densities. */
+  /* BRD-09 + kepano/obsidian-minimal status-bar.scss: 24 px bar, hairline divider, quiet muted ink brightening on hover. */
   height: var(--bar-sm);
   padding: 0 var(--space-3);
   border-top: 1px solid var(--bd-subtle);
-  background: var(--surface-sunken);
+  background: var(--surface-chrome);
   color: var(--tx-muted);
   font-family: var(--font-ui);
   font-size: var(--fs-2xs);
+  transition: color var(--duration-base) var(--ease-linear);
 }
+.bar:hover,
+.bar:focus-within { color: var(--tx-secondary); }
 
 .group { display: flex; align-items: center; gap: var(--space-3); min-width: 0; overflow: hidden; }
 
-.item { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.strong { min-width: 0; color: var(--tx-primary); }
-.branchName { font-family: var(--font-mono); font-weight: var(--weight-semibold); color: var(--tx-primary); }
+.item { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color var(--duration-base) var(--ease-linear); }
+.strong { min-width: 0; color: var(--tx-muted); }
+.bar:hover .strong,
+.bar:focus-within .strong { color: var(--tx-primary); }
+.branchName { font-family: var(--font-mono); font-weight: var(--weight-semibold); color: inherit; }
 .workspaceName { overflow: hidden; max-width: 24ch; font-weight: var(--weight-medium); text-overflow: ellipsis; white-space: nowrap; }
 .path { overflow: hidden; max-width: 36ch; font-family: var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
-.connected { color: var(--intent-success-fg); }
 /* No network: says so where every view looks last, and stays until the connection is back. */
 .offline { color: var(--intent-warning-fg); font-family: var(--font-ui); }
-
-.wsChip {
-  padding: 1px var(--space-1-5, 6px);
-  border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--ws, var(--accent)) 12%, transparent);
-  /* The workspace colour is the tint and the dot. Its text colour on this tint measured 4.42:1 at 11 px (axe, light). */
-  color: var(--tx-primary);
-  font-weight: var(--weight-medium);
-}
-
-.wsDot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--ws, var(--accent));
-  flex-shrink: 0;
-}
 
 /* Shells kept alive for workspaces that are not open: normal, but worth noticing. */
 .action {
@@ -61,8 +48,6 @@
 .action:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 @media (max-width: 760px) {
-  .hideNarrow,
-  .wsChip { display: none; }
   .group { gap: var(--space-2); }
 }
 
@@ -78,14 +63,16 @@
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--tx-secondary);
+  color: var(--tx-muted);
   font: inherit;
   font-variant-numeric: tabular-nums;
   min-height: var(--target-min);
   cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
 }
 .usage:hover { background: var(--fill-hover); color: var(--tx-primary); }
 .usage:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.usage :global(.agent-provider-icon) { border-radius: var(--radius-xs); }
 .usageWarning { color: var(--intent-warning-fg); }
 .usageCritical { color: var(--intent-danger-fg); }
 .usageBar {
@@ -102,4 +89,17 @@
   height: 100%;
   border-radius: var(--radius-full);
   background: currentColor;
+}
+.usageCount {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 14px;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-full);
+  background: var(--fill-hover);
+  color: var(--tx-muted);
+  font-size: var(--fs-2xs);
+  line-height: 1.25;
+  flex-shrink: 0;
 }

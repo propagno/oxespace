@@ -43,9 +43,12 @@ const { spawn } = require('node:child_process')
 const { writeFileSync } = require('node:fs')
 const out = process.env.B13_FAKE_CLAUDE_OUT
 const argv = process.argv.slice(2)
-// The app also asks the CLI for its version (agent detection, the status-hook installer), and that call can come
-// before the launch. Answer it like Claude Code and leave the result alone: only the launch is under test.
-if (argv[0] === '--version' || argv[0] === '-v') { process.stdout.write('2.1.0 (Claude Code)\n'); process.exit(0) }
+// The app also probes the CLI (--version, auth status, mcp, doctor …) during boot/detection, and those calls can
+// arrive before the pane launch. Answer them like Claude Code and leave the result alone: only the launch is under test.
+if (['--version', '-v', '--help', '-h', 'mcp', 'doctor', 'login', 'logout', 'auth'].includes(argv[0])) {
+  process.stdout.write(argv[0] === 'auth' && argv[1] === 'status' ? JSON.stringify({ loggedIn: false }) + '\n' : '2.1.0 (Claude Code)\n')
+  process.exit(0)
+}
 const result = { argv, env: { ELECTRON_RUN_AS_NODE: process.env.ELECTRON_RUN_AS_NODE ?? null }, answers: {} }
 const save = () => writeFileSync(out, JSON.stringify(result))
 const at = argv.indexOf('--mcp-config')
@@ -157,17 +160,25 @@ function mainProcessCount(executablePath: string): number {
 async function launch(root: string, extraEnv: Record<string, string> = {}): Promise<{ app: ElectronApplication; page: Page }> {
   const executablePath = process.env.OXESPACE_PACKAGED_EXECUTABLE!
   // A packaged build ignores OXESPACE_DB_PATH (T50): the data lives in this launch's own --user-data-dir.
-  const app = await electron.launch({ executablePath, args: [`--user-data-dir=${join(root, 'user-data')}`], env: { ...process.env, ...extraEnv } })
+  const app = await electron.launch({ executablePath, args: [`--user-data-dir=${join(root, 'user-data')}`], env: { ...process.env, ...extraEnv } as Record<string, string> })
   const page = await app.firstWindow()
   await page.getByTestId('btn-new-workspace').waitFor({ state: 'visible', timeout: 30_000 })
   return { app, page }
+}
+
+async function launchWizardToWorkspace(page: Page): Promise<void> {
+  await page.getByTestId('wizard-launch-btn').click()
+  // OXE-331: a workspace made from the first run leaves it on screen; its footer OxeCode opens the workspace.
+  await page.getByTestId('wizard-launch-btn').waitFor({ state: 'hidden', timeout: 30_000 })
+  const firstRun = page.getByTestId('first-run')
+  if (await firstRun.isVisible()) await firstRun.getByRole('button', { name: /^OxeCode\b/ }).click({ timeout: 5_000 }).catch(() => undefined)
 }
 
 async function openTerminal(page: Page, workspace: string): Promise<string> {
   await page.getByTestId('btn-new-workspace').click()
   await page.getByTestId('wizard-dir-input').fill(workspace)
   await page.getByTestId('wizard-layout-card-1').click()
-  await page.getByTestId('wizard-launch-btn').click()
+  await launchWizardToWorkspace(page)
   await expect(page.getByTestId('terminal-status-label').filter({ hasText: 'running' }).first()).toBeVisible({ timeout: 15_000 })
   const paneId = await page.getByTestId('terminal-pane').first().getAttribute('data-pane-id')
   expect(paneId, 'the terminal exposes its pane id').toBeTruthy()
@@ -199,7 +210,7 @@ async function openClaudePane(page: Page, workspace: string): Promise<void> {
   await page.getByTestId('wizard-layout-card-1').click()
   await page.getByTestId('agent-inc-builtin-agent-claude').click()
   await expect(page.getByTestId('agent-count-builtin-agent-claude')).toHaveText('1')
-  await page.getByTestId('wizard-launch-btn').click()
+  await launchWizardToWorkspace(page)
 }
 
 /** Whether text names the packaged executable, raw or JSON-escaped; Windows paths compare without case. */

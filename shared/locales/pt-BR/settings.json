@@ -20,7 +20,9 @@
       "notifications": { "label": "Notificações", "hint": "Alertas e sons na área de trabalho" },
       "keyboard": { "label": "Teclado", "hint": "Atalhos e combinações de teclas" },
       "terminal": { "label": "Terminal", "hint": "Fonte, cursor, rolagem e comportamento" },
-      "integrations": { "label": "Integrações", "hint": "Servidores MCP, skills e dispositivos pareados" },
+      "mcp": { "label": "MCP e Skills", "hint": "Servidores MCP, regras de ferramentas e skills" },
+      "devices": { "label": "Celular e dispositivos", "hint": "Celulares e dispositivos pareados" },
+      "git": { "label": "Git", "hint": "Autenticação de CLIs do GitHub e Azure DevOps e pull requests" },
       "data": { "label": "Dados e diagnóstico", "hint": "Uso, atividade dos agentes e diagnóstico" },
       "about": { "label": "Sobre", "hint": "Versão, atualizações e licenças" }
     },
@@ -154,11 +156,36 @@
       },
       "light": {
         "label": "Claro",
-        "hint": "Superfícies claras com detalhes em verde"
+        "hint": "Superfícies claras silenciosas no padrão Obsidian Minimal"
       },
       "dark": {
         "label": "Escuro",
-        "hint": "Superfícies escuras com detalhes em verde caatinga"
+        "hint": "Superfícies escuras silenciosas no padrão Obsidian Minimal"
+      }
+    },
+    "scheme": {
+      "title": "Esquema de cores",
+      "hint": "Esquemas de cores oficiais do Obsidian Minimal para os modos claro e escuro.",
+      "options": {
+        "default": "Minimal",
+        "obsidian": "Obsidian",
+        "flexoki": "Flexoki",
+        "nord": "Nord",
+        "catppuccin": "Catppuccin",
+        "dracula": "Dracula",
+        "gruvbox": "Gruvbox",
+        "solarized": "Solarized"
+      }
+    },
+    "surface": {
+      "title": "Superfície",
+      "default": {
+        "label": "Padrão",
+        "hint": "Grafite suave no modo escuro e contraste sutil nas barras no modo claro."
+      },
+      "pure": {
+        "label": "Preto puro / Branco puro",
+        "hint": "Superfícies em preto absoluto no modo escuro e branco puro no modo claro."
       }
     },
     "language": {
@@ -219,7 +246,86 @@
     "healthy": "saudável",
     "platform": "Plataforma",
     "workspaces": "Workspaces",
-    "export": "Exportar relatório"
+    "export": "Exportar relatório",
+    "agentProcesses": {
+      "title": "Processos de agentes",
+      "description": "Uso em tempo real de CPU, memória, prioridade e ciclo de vida dos agentes e subagentes gerenciados pelo OXESpace. Coletado apenas com esta tela aberta.",
+      "loading": "Medindo processos de agentes…",
+      "loadFailed": "Não foi possível medir os processos de agentes.",
+      "actionFailed": "Não foi possível atualizar a política de governança.",
+      "priorityFailed": "Não foi possível alterar a prioridade do processo.",
+      "hibernateFailed": "Não foi possível hibernar este processo de agente.",
+      "stopFailed": "Não foi possível encerrar esta árvore de processos.",
+      "antivirusHint": "A verificação do antivírus (MsMpEng.exe) está usando {{percent}}% de CPU. Excluir pastas de cache de build na Segurança do Windows pode reduzir a lentidão.",
+      "managedTitle": "Gerenciados pelo OXESpace",
+      "managedEmpty": "Nenhum processo de agente gerenciado pelo OXESpace está em execução agora.",
+      "externalTitle": "Processos de agentes externos",
+      "externalReadOnly": "Somente leitura · iniciados fora do OXESpace",
+      "externalEmpty": "Nenhum processo de agente externo detectado nesta máquina.",
+      "externalBadge": "Externo",
+      "childrenCount_one": "+{{count}} filho",
+      "childrenCount_many": "+{{count}} filhos",
+      "childrenCount_other": "+{{count}} filhos",
+      "summary": {
+        "managedCpu": "CPU gerenciada",
+        "managedRam": "RAM gerenciada",
+        "activeIdle": "Ativos / Ociosos",
+        "activeIdleValue": "{{active}} ativos · {{idle}} ociosos",
+        "externalCount": "Agentes externos"
+      },
+      "units": {
+        "percent": "{{value}}%",
+        "mb": "{{value}} MB",
+        "gb": "{{value}} GB"
+      },
+      "policy": {
+        "autoEcoLabel": "Prioridade Eco para agentes em segundo plano",
+        "autoEcoHint": "Executa automaticamente árvores de delegações e execuções agendadas em prioridade Abaixo do Normal para não travar o trabalho interativo.",
+        "idleTtlLabel": "Encerramento de processos ociosos",
+        "idleTtlHint": "Encerra graciosamente processos gerenciados ociosos após inatividade, mantendo a sessão nativa para retomada transparente.",
+        "disabled": "Desativado",
+        "minutes_one": "{{count}} minuto",
+        "minutes_many": "{{count}} minutos",
+        "minutes_other": "{{count}} minutos"
+      },
+      "columns": {
+        "agent": "Agente",
+        "pid": "PID",
+        "cpu": "CPU",
+        "ram": "RAM",
+        "priority": "Prioridade",
+        "state": "Estado",
+        "actions": "Ações",
+        "ownership": "Origem"
+      },
+      "kinds": {
+        "chat": "OxeChat",
+        "terminal": "OxeCode",
+        "delegation": "Delegação",
+        "automation": "Agendado"
+      },
+      "priorities": {
+        "normal": "Normal",
+        "belowNormal": "Eco",
+        "low": "Baixa"
+      },
+      "states": {
+        "active": "Ativo",
+        "idle": "Ocioso"
+      },
+      "actions": {
+        "ecoPriority": "Eco",
+        "normalPriority": "Normal",
+        "hibernate": "Hibernar",
+        "stop": "Parar"
+      },
+      "confirmStop": {
+        "title": "Encerrar árvore de processos de {{provider}}?",
+        "description": "Encerra o PID raiz {{pid}} e {{children}} processo(s) filho(s). O trabalho ativo neste agente será interrompido.",
+        "cancel": "Cancelar",
+        "confirm": "Encerrar árvore"
+      }
+    }
   },
   "checked": {
     "justNow": "Verificado agora mesmo",
@@ -338,6 +444,50 @@
     "hint": "Cada conversa aberta do OxeChat mantém um processo de agente e os servidores MCP dele rodando. Encerrar as ociosas libera memória; sua próxima mensagem retoma a mesma sessão. Uma conversa com turno em andamento, pergunta, mensagens na fila, tarefa em segundo plano ou permissão liberada para a sessão continua aberta.",
     "saveFailed": "Não foi possível salvar esta configuração"
   },
+  "conversation": {
+    "title": "Conversas",
+    "description": "Padrões enxutos para como o OxeChat mostra raciocínio, comandos e turnos em andamento.",
+    "thinkingStyle": {
+      "label": "Estilo de raciocínio",
+      "hint": "Escolha como o raciocínio do agente aparece durante a resposta e após terminar.",
+      "options": {
+        "preview": "Prévia automática",
+        "collapsed": "Recolhido",
+        "expanded": "Expandido"
+      }
+    },
+    "foldCompleted": {
+      "label": "Trabalho intermediário concluído",
+      "hint": "Mantém turnos concluídos limpos recolhendo os passos intermediários em uma linha.",
+      "fold": "Recolher turnos concluídos",
+      "expand": "Manter expandido"
+    },
+    "autoExpandFailures": {
+      "label": "Expandir comandos que falharem",
+      "hint": "Abre automaticamente a saída de comandos com falha para destacar o erro."
+    },
+    "activeTurnAction": {
+      "label": "Ação enquanto o agente trabalha",
+      "hint": "{{key}} executa a ação padrão; {{altKey}} executa a oposta.",
+      "options": {
+        "queue": "Pôr na fila",
+        "steer": "Orientar"
+      }
+    },
+    "pasteThreshold": {
+      "label": "Limite para colar como anexo",
+      "hint": "Textos colados acima deste limite viram um chip compacto removível.",
+      "tenK": "10.000 caracteres",
+      "twentyFiveK": "25.000 caracteres",
+      "off": "Desligado"
+    }
+  },
+  "utilityModel": {
+    "title": "Tarefas auxiliares",
+    "label": "Modelo utilitário",
+    "hint": "Modelo rápido opcional para side chats e ajudantes rápidos. Deixe em branco para Automático (volta ao modelo principal se indisponível), ou digite \"primary\" para manter sempre o modelo principal.",
+    "placeholder": "Automático (padrão rápido)"
+  },
   "sendKey": {
     "title": "Mensagens",
     "label": "Enviar mensagem com",
@@ -375,7 +525,13 @@
     "agentsFullAccessHint": "Claude Code, Codex e Antigravity iniciados pelo OXESpace em um terminal rodam comandos e editam arquivos sem perguntar. Desligado: cada agente pergunta do jeito do próprio CLI. Um comando que já escolhe o modo fica com o dele.",
     "resumeBypass": "Retomar do mesmo jeito as sessões que ignoravam os pedidos de permissão",
     "resumeBypassOn": "Sessões retomadas agora pulam os pedidos de permissão quando já pulavam antes",
-    "resumeBypassHint": "Uma sessão do Claude Code iniciada ignorando os pedidos de permissão é retomada do mesmo jeito depois de reiniciar ou de Restaurar sessão. Desligado: ela é retomada pedindo permissão."
+    "resumeBypassHint": "Uma sessão do Claude Code iniciada ignorando os pedidos de permissão é retomada do mesmo jeito depois de reiniciar ou de Restaurar sessão. Desligado: ela é retomada pedindo permissão.",
+    "quitBehavior": "Ao encerrar o OXESpace",
+    "quitBehaviorHint": "Desconectar mantém os terminais do daemon PTY rodando entre reinicializações. Encerrar e parar terminais finaliza todos os processos de terminal.",
+    "quitBehaviorOptions": {
+      "detach": "Desconectar ao sair (manter terminais rodando)",
+      "kill": "Encerrar e parar terminais"
+    }
   },
   "hooks": {
     "title": "Hooks de status dos agentes",
@@ -396,6 +552,19 @@
     "onlyUnwatched": "Só para os terminais que você <strong>não está olhando</strong>.",
     "sendTest": "Enviar notificação de teste",
     "testBody": "Notificação de teste",
+    "modes": {
+      "title": "Quando notificar",
+      "description": "Escolha separadamente quando aprovações e turnos concluídos geram alertas na área de trabalho.",
+      "approvalLabel": "Aprovação necessária",
+      "approvalHint": "Quando um agente pausa para pedir permissão ou uma resposta sua.",
+      "completionLabel": "Turno concluído",
+      "completionHint": "Quando um agente termina um turno e aguarda sua resposta.",
+      "options": {
+        "off": "Desligado",
+        "unfocused": "Fora de foco",
+        "always": "Sempre"
+      }
+    },
     "sound": {
       "title": "Som",
       "label": "Tocar um som quando um agente terminar",
@@ -447,8 +616,7 @@
       "title": "Ferramentas embutidas",
       "subtitle": "Atualizadas a cada versão do aplicativo",
       "included": "incluído",
-      "caveman": "Prompt e fluxo de agente dentro do app",
-      "codegraph": "Inteligência de código embutida"
+      "caveman": "Prompt e fluxo de agente dentro do app"
     },
     "preferences": {
       "label": "Como o OXESpace se atualiza",
@@ -581,9 +749,9 @@
     "command": "Comando"
   },
   "github": {
-    "title": "GitHub",
-    "intro": "Entre com a CLI do GitHub para criar pull requests, acompanhar workflows e sincronizar repositórios.",
-    "section": "Conexão",
+    "title": "Git",
+    "intro": "Configure as CLIs de provedores Git para pull requests, verificações, workflows e status dos repositórios.",
+    "section": "GitHub (CLI gh)",
     "statusLabel": "Status da CLI do GitHub",
     "checking": "Verificando a CLI do GitHub…",
     "connected": "Conectado como @{{user}}",
@@ -591,7 +759,18 @@
     "noCli": "A CLI do GitHub (gh) não foi encontrada neste computador.",
     "disconnectedBadge": "Não conectado",
     "authLabel": "Autenticar no terminal",
-    "authHint": "Copie e rode este comando no terminal para conectar sua conta do GitHub."
+    "authHint": "Copie e rode este comando no terminal para conectar sua conta do GitHub.",
+    "azure": {
+      "section": "Azure DevOps (CLI az)",
+      "description": "O OXESpace detecta automaticamente remotos dev.azure.com e *.visualstudio.com pela Azure CLI.",
+      "detectionLabel": "Detecção de remoto",
+      "detectionHint": "Pull requests, revisores, políticas de branch e status de merge usam a Azure CLI (az) local automaticamente.",
+      "cliBadge": "Azure CLI (az)",
+      "authLabel": "Entrar no Azure",
+      "authHint": "Copie e rode este comando no terminal para entrar na sua conta do Azure.",
+      "extensionLabel": "Instalar a extensão Azure DevOps",
+      "extensionHint": "Necessária uma única vez para que az repos leia pull requests e políticas."
+    }
   },
   "devices": {
     "title": "Celular e dispositivos",
@@ -605,7 +784,10 @@
       "listening": "Escutando em {{addresses}}, porta {{port}}",
       "off": "Desligada. Nenhuma porta aberta.",
       "failed": "Não foi possível mudar a conexão com o celular: {{error}}",
-      "on": "Celulares agora podem se conectar a este computador"
+      "on": "Celulares agora podem se conectar a este computador",
+      "vpnLabel": "Também alcançar este computador por uma VPN (Tailscale, WireGuard)",
+      "vpnHint": "Desligada por padrão. Ligada, o OXESpace também escuta em endereços privados de VPN (100.64/10) para que celulares pareados se conectem pela sua própria VPN. Mudar isso reinicia a conexão com o celular.",
+      "vpnFailed": "Não foi possível mudar a opção de VPN: {{error}}"
     },
     "network": {
       "publicTitle": "O Windows considera “{{network}}” uma rede Pública, então os celulares não alcançam este computador",
@@ -766,6 +948,11 @@
     }
   },
   "tools": {
+    "tabs": {
+      "label": "Seções de MCP e Skills",
+      "mcp": "MCP",
+      "skills": "Skills"
+    },
     "whereToAdd": "Para adicionar ou remover um servidor MCP, use Ferramentas › Gerenciar servidores MCP.",
     "manageMcp": "Gerenciar servidores MCP…",
     "skillsList": {
@@ -833,6 +1020,10 @@
       "preview": {
         "name": "Prévia",
         "description": "Prévia web e dispositivos Android: abrir, capturar e conduzir uma prévia, e capturar a tela de um dispositivo. Ligado desde o início."
+      },
+      "android": {
+        "name": "Android",
+        "description": "Emuladores e apps Android: iniciar um emulador, instalar um APK, abrir um app e ler o logcat. Iniciar, instalar e abrir perguntam a você antes."
       },
       "app": {
         "name": "App",

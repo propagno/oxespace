@@ -1,7 +1,15 @@
 import type { Monaco } from '@monaco-editor/react'
-import { currentMode, onModeChange } from '../design/mode'
+import {
+  currentColorScheme,
+  currentMode,
+  currentSurfaceStyle,
+  onColorSchemeChange,
+  onModeChange,
+  onSurfaceStyleChange
+} from '../design/mode'
+import { schemeColorRoles } from '../design/tokens/schemes'
 
-/** The one Monaco theme OXESpace uses; it is redefined from the tokens whenever the mode changes. */
+/** The one Monaco theme OXESpace uses; it is redefined from the tokens whenever mode, surface, or scheme changes. */
 export const MONACO_THEME = 'oxe'
 
 function token(name: string, fallback: string): string {
@@ -9,10 +17,14 @@ function token(name: string, fallback: string): string {
   return /^#[0-9a-f]{6}$/i.test(value) ? value : fallback
 }
 
-/** Defines the theme for the current mode from the design tokens. */
+/** Defines the theme for the current mode, surface preset, and Minimal color scheme from the design tokens. */
 export function defineMonacoTheme(monaco: Monaco): void {
-  const dark = currentMode() === 'dark'
-  const canvas = token('--surface-base', dark ? '#141615' : '#fcfdfc')
+  const mode = currentMode()
+  const surface = currentSurfaceStyle()
+  const scheme = currentColorScheme()
+  const dark = mode === 'dark'
+  const roles = schemeColorRoles(scheme, mode, surface)
+  const canvas = token('--surface-base', roles['surface-base'])
   monaco.editor.defineTheme(MONACO_THEME, {
     base: dark ? 'vs-dark' : 'vs',
     inherit: true,
@@ -20,35 +32,38 @@ export function defineMonacoTheme(monaco: Monaco): void {
     colors: {
       'editor.background': canvas,
       'editorGutter.background': canvas,
-      'editor.foreground': token('--tx-primary', dark ? '#e8f1eb' : '#1b211d'),
+      'editor.foreground': token('--tx-primary', roles['text-primary']),
       'editor.lineHighlightBackground': '#00000000',
-      'editor.lineHighlightBorder': token('--bd-subtle', dark ? '#2b302d' : '#dce1de'),
-      'editor.selectionBackground': `${token('--fill-selected-strong', dark ? '#4a3a1c' : '#c8e9d5')}`,
-      'editorCursor.foreground': token('--accent', dark ? '#f5a939' : '#006d42'),
-      'editorLineNumber.foreground': token('--tx-muted', dark ? '#9fa7a1' : '#5e6560'),
-      'editorLineNumber.activeForeground': token('--tx-primary', dark ? '#e8f1eb' : '#1b211d'),
-      'editorWidget.background': token('--surface-overlay', dark ? '#232624' : '#ffffff'),
-      'editorWidget.border': token('--bd-default', dark ? '#373c38' : '#d1d6d2'),
-      'focusBorder': token('--bd-focus', dark ? '#f5a939' : '#006d42'),
-      'diffEditor.insertedLineBackground': token('--diff-add-bg', dark ? '#12301c' : '#e1f5e6'),
-      'diffEditor.removedLineBackground': token('--diff-del-bg', dark ? '#3a1714' : '#fde8e5'),
-      'diffEditor.insertedTextBackground': token('--diff-add-strong', dark ? '#1d4a2b' : '#bfe8cb'),
-      'diffEditor.removedTextBackground': token('--diff-del-strong', dark ? '#5a221d' : '#f8c9c2'),
-      'diffEditorGutter.insertedLineBackground': token('--diff-add-strong', dark ? '#1d4a2b' : '#bfe8cb'),
-      'diffEditorGutter.removedLineBackground': token('--diff-del-strong', dark ? '#5a221d' : '#f8c9c2'),
-      'diffEditor.unchangedRegionBackground': token('--surface-chrome', dark ? '#141615' : '#eef1ef'),
-      'diffEditor.unchangedRegionForeground': token('--tx-secondary', dark ? '#c4cdc7' : '#404742'),
-      'diffEditor.border': token('--bd-default', dark ? '#373c38' : '#d1d6d2')
+      'editor.lineHighlightBorder': token('--bd-subtle', roles['border-subtle']),
+      'editor.selectionBackground': `${token('--fill-selected-strong', roles['fill-selected-strong'])}`,
+      'editorCursor.foreground': token('--accent', roles.accent),
+      'editorLineNumber.foreground': token('--tx-muted', roles['text-muted']),
+      'editorLineNumber.activeForeground': token('--tx-primary', roles['text-primary']),
+      'editorWidget.background': token('--surface-overlay', roles['surface-overlay']),
+      'editorWidget.border': token('--bd-default', roles['border-default']),
+      'focusBorder': token('--bd-focus', roles['border-focus']),
+      'diffEditor.insertedLineBackground': token('--diff-add-bg', roles['diff-add-bg']),
+      'diffEditor.removedLineBackground': token('--diff-del-bg', roles['diff-del-bg']),
+      'diffEditor.insertedTextBackground': token('--diff-add-strong', roles['diff-add-strong']),
+      'diffEditor.removedTextBackground': token('--diff-del-strong', roles['diff-del-strong']),
+      'diffEditorGutter.insertedLineBackground': token('--diff-add-strong', roles['diff-add-strong']),
+      'diffEditorGutter.removedLineBackground': token('--diff-del-strong', roles['diff-del-strong']),
+      'diffEditor.unchangedRegionBackground': token('--surface-chrome', roles['surface-chrome']),
+      'diffEditor.unchangedRegionForeground': token('--tx-secondary', roles['text-secondary']),
+      'diffEditor.border': token('--bd-subtle', roles['border-subtle'])
     }
   })
 }
 
 /**
  * For `beforeMount` / `onMount` of a Monaco editor: defines the theme now and
- * follows later mode switches. Returns the cleanup for unmount.
+ * follows later mode, surface preset, and color scheme switches. Returns the cleanup for unmount.
  */
 export function followMonacoTheme(monaco: Monaco): () => void {
-  defineMonacoTheme(monaco)
-  monaco.editor.setTheme(MONACO_THEME)
-  return onModeChange(() => { defineMonacoTheme(monaco); monaco.editor.setTheme(MONACO_THEME) })
+  const apply = (): void => { defineMonacoTheme(monaco); monaco.editor.setTheme(MONACO_THEME) }
+  apply()
+  const stopMode = onModeChange(apply)
+  const stopSurface = onSurfaceStyleChange(apply)
+  const stopScheme = onColorSchemeChange(apply)
+  return () => { stopMode(); stopSurface(); stopScheme() }
 }

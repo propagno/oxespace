@@ -40,6 +40,27 @@ export interface TerminalStopInput {
 export interface TerminalDataEvent {
   paneId: string
   data: string
+  /** OXE-488 · Utility PTY host session id (present when originating from pty-host). */
+  ptyId?: number
+  /** OXE-488 · Monotonic per-ptyId frame sequence for deduplication and cross-transport ordering. */
+  seq?: number
+}
+
+/** OXE-488 · Internal Main -> Preload channel used to transfer the direct pty-host MessagePort. */
+export const TERMINAL_PTY_PORT_CHANNEL = 'terminal:pty-port'
+
+/** OXE-488 · Live transport diagnostics reported by the preload direct MessagePort bridge. */
+export interface TerminalTransportStats {
+  transport: 'message-port' | 'ipc-fallback'
+  portConnected: boolean
+  directFrames: number
+  directBytes: number
+  directAcks: number
+  fallbackFrames: number
+  fallbackBytes: number
+  fallbackAcks: number
+  dedupedFrames: number
+  reorderedFrames: number
 }
 
 export interface TerminalExitEvent {
@@ -68,6 +89,24 @@ export interface TerminalActivityEvent {
   command?: ShellCommandState
 }
 
+/**
+ * terminal:detach. `parked` (OXE-411): the view is still mounted, its workspace is hidden, and it will attach again with
+ * the returned `seq`; the session is then neither counted as running without a view nor reclaimed when idle.
+ */
+export interface TerminalDetachInput {
+  paneId: string
+  parked?: boolean
+}
+
+export interface TerminalDetachResult {
+  /** The ring's cursor at the detach: attaching with it as `sinceSeq` returns only what came after. */
+  seq: number
+  /** OXE-488 · Utility PTY host session id at detach time, when backed by pty-host. */
+  ptyId?: number
+  /** OXE-488 · Highest pty-host frame sequence already captured in the ring at detach time. */
+  frameSeq?: number
+}
+
 export interface TerminalAttachInput {
   paneId: string
   /** Cursor from a previous attach; omit to receive the whole retained buffer. */
@@ -78,6 +117,10 @@ export interface TerminalAttachResult {
   running: boolean
   /** Cursor to hand back on the next attach. */
   seq: number
+  /** OXE-488 · Utility PTY host session id, when backed by pty-host. */
+  ptyId?: number
+  /** OXE-488 · Highest pty-host frame sequence already captured in the replay/ring at attach time. */
+  frameSeq?: number
   /** Mode-restoring sequences to write before anything else. */
   prologue: string
   /** Retained output to replay. Empty when `altScreen` is true. */
@@ -116,25 +159,31 @@ export interface TerminalStatusResult {
   agentSession?: PaneAgentSession
 }
 
+/** Providers whose native sessions OXESpace tracks and resumes in OxeCode panes. */
+export type PaneSessionAgent = 'claude' | 'codex' | 'antigravity'
+
 /**
- * B17 · Where the pane's agent session came from:
- * - `launch`: main started the provider on it (`--session-id`, or a resume);
+ * B17 / OXE-467 · Where the pane's agent session came from:
+ * - `launch`: main started the provider on it (`--session-id`, `--resume`, `--conversation`, or a B17 resume);
  * - `hook`: the agent's status hook reported it;
+ * - `discovered`: matched automatically from the provider's native session storage in this directory;
  * - `recorded`: remembered from an earlier app run.
  */
+export type PaneAgentSessionSource = 'launch' | 'hook' | 'discovered' | 'recorded'
+
 export type PaneAgentSession =
-  | { agent: 'claude' | 'codex'; sessionId: string; source: 'launch' | 'hook' | 'recorded'; resumeCommand: string }
+  | { agent: PaneSessionAgent; sessionId: string; source: PaneAgentSessionSource; resumeCommand: string }
   | { source: 'notFound'; message: MainMessage }
 
 /**
- * B17 · The native session (Claude Code, Codex) a pane's first start after the app opened went back to:
+ * B17 · The native session (Claude Code, Codex, Antigravity) a pane's first start after the app opened went back to:
  * `resumed` (main started the provider on it), `notResumed` (one was recorded for the pane, and `message` says why it
  * was not used, C3 `agents.resume.*`), or `nothingRecorded`.
  */
 export type PaneAgentResume =
   /** `note` (T54): resumed, but without skipping permissions as the session had, since the setting is off. */
-  | { outcome: 'resumed'; agent: 'claude' | 'codex'; sessionId: string; note?: MainMessage }
-  | { outcome: 'notResumed'; agent: 'claude' | 'codex'; sessionId: string; message: MainMessage }
+  | { outcome: 'resumed'; agent: PaneSessionAgent; sessionId: string; note?: MainMessage }
+  | { outcome: 'notResumed'; agent: PaneSessionAgent; sessionId: string; message: MainMessage }
   | { outcome: 'nothingRecorded' }
 
 export interface SplitPaneInput {
@@ -162,3 +211,6 @@ export interface UpdatePaneNameInput {
   paneId: string
   displayName: string | null
 }
+
+/** OXE-447 · Whether quitting OXESpace detaches from daemon PTY sessions or stops all terminals. */
+export type TerminalQuitBehavior = 'detach' | 'kill'

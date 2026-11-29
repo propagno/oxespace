@@ -1,19 +1,20 @@
-import { Check, ChevronDown, ChevronRight, CircleHelp, History, Info, Keyboard, LayoutGrid, Maximize2, Minimize2, MoreHorizontal, PanelBottom, PanelRight, Pencil, RotateCcw, Search, SquareTerminal, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, CircleHelp, Copy, History, Info, Keyboard, LayoutGrid, Maximize2, Minimize2, MoreHorizontal, PanelBottom, PanelRight, Pencil, RotateCcw, Search, SquareTerminal, X } from 'lucide-react'
 import { Suspense, useEffect, useId, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
-import type { AgentProfile } from '../../../shared/types/agent'
+import type { AgentProfile, AgentProvider } from '../../../shared/types/agent'
 import type { TerminalStatusResult } from '../../../shared/types/ipc'
 import type { Workspace, WorkspacePane } from '../../../shared/types/workspace'
 import { useTerminalStore } from '../../store/terminal.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
 import { workspaceColorAttrs } from '../../../shared/workspace-color'
 import { derivePaneDisplayState, resolvePaneIdentity } from '../../utils/paneDisplay'
-import { AgentSessionDetails, EnableResumeMenuItem, PaneHooksNotice, PaneResumeMarker, StartFreshMenuItem, usePaneResume } from '../AgentSessions/PaneResume'
+import { EnableResumeMenuItem, PaneHooksNotice, PaneResumeMarker, StartFreshMenuItem, usePaneResume } from '../AgentSessions/PaneResume'
 import { PaneContent } from '../Panes/PaneContent'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
 import { PaneBranchBadge } from '../Panes/PaneBranchBadge'
 import { Button, Dialog, PaneHeader, StatusSignal } from '../../ui'
+import { copyText } from '../../ui/clipboard'
 import paneMenu from './PaneMenu.module.css'
-import { paneMenuAtPointer, paneMenuPlacement, statusBarFloor, type PaneMenuPlacement } from './paneMenuPlacement'
+import { fitPaneMenuPlacement, paneMenuAtPointer, paneMenuPlacement, statusBarFloor, type PaneMenuPlacement } from './paneMenuPlacement'
 import { DetailList } from '../Navigation/DetailList'
 import { formatDateTime } from '../../utils/formatTime'
 import { i18n } from '../../i18n'
@@ -23,12 +24,10 @@ import { isAutoFocusingTerminal } from '../../keyboard/terminalFocus'
 import { chunk, lazyFrom } from '../../lib/chunk'
 
 const tc = i18n.getFixedT(null, 'code')
-const detailRows = (items: string[][]): Array<{ label: string; detail: string }> => items.map(([label, detail]) => ({ label, detail }))
-// Opened on request only, so they stay out of the startup bundle; ProviderSessionFinder warms on pointer/focus intent.
-export const PROVIDER_SESSION_FINDER_CHUNK = chunk(() => import('./ProviderSessionFinder'))
+const detailRows = (items: Array<[string, ReactNode]>): Array<{ label: string; detail: ReactNode }> => items.map(([label, detail]) => ({ label, detail }))
+// Opened on request only, so they stay out of the startup bundle.
 export const STATUS_EXPLAIN_DIALOG_CHUNK = chunk(() => import('./StatusExplainDialog'))
 export const TERMINAL_FOCUS_MENU_ITEMS_CHUNK = chunk(() => import('./TerminalFocusMenuItems'))
-const ProviderSessionFinder = lazyFrom(PROVIDER_SESSION_FINDER_CHUNK, module => module.ProviderSessionFinder)
 const StatusExplainDialog = lazyFrom(STATUS_EXPLAIN_DIALOG_CHUNK, module => module.StatusExplainDialog)
 const TerminalFocusMenuItems = lazyFrom(TERMINAL_FOCUS_MENU_ITEMS_CHUNK, module => module.TerminalFocusMenuItems)
 
@@ -70,12 +69,6 @@ function elapsedLabel(ms: number): string {
   return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`
 }
 
-function statusClass(status: WorkspacePane['status']): string {
-  if (status === 'running') return 'running'
-  if (status === 'exited') return 'exited'
-  return ''
-}
-
 /**
  * A named group of the ⋯ menu (BRD-16): its trigger is one item; the group opens under it as its own role=menu, so the
  * menu keeps at most 8 items of its own. Never a "More" bucket: each group is named for what it holds.
@@ -86,7 +79,7 @@ function PaneSubmenu({ id, label, icon, open, onToggle, children }: { id: string
     <Button variant="ghost" role="menuitem" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? listId : undefined} className={paneMenu.item} data-testid={`pane-menu-group-${id}`}
       onClick={event => { event.stopPropagation(); onToggle(id) }}
       onKeyDown={event => { if ((event.key === 'ArrowRight' && !open) || (event.key === 'ArrowLeft' && open)) { event.preventDefault(); onToggle(id) } }}>
-      {icon}{label}{open ? <ChevronDown size={14} className={paneMenu.chevron} aria-hidden="true" /> : <ChevronRight size={14} className={paneMenu.chevron} aria-hidden="true" />}
+      {icon}<span className={paneMenu.label}>{label}</span>{open ? <ChevronDown size={14} className={paneMenu.chevron} aria-hidden="true" /> : <ChevronRight size={14} className={paneMenu.chevron} aria-hidden="true" />}
     </Button>
     {open ? <div id={listId} role="menu" aria-label={label} className={paneMenu.submenu}>{children}</div> : null}
   </>
@@ -117,26 +110,9 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
   // BRD-14: the focused pane's header is the primitive's `focused`; the grid says which, else the terminal store.
   const storeActive = useTerminalStore((s) => s.activePaneId === pane.id)
   const focused = isActive ?? storeActive
-  // CA-4: an agent pane shows how long its agent has been in its state (main's PaneAgentState.since); a shell uses OSC 633/133 (OXE-272).
+  // OXE-272: plain shell panes track command duration & exit outcome via OSC 633/133; agent panes omit header elapsed timers (OXE-428).
   const hasAgent = Boolean(pane.agentProfileId || agentProfile)
   const setShellCommand = useTerminalStore((s) => s.setShellCommand)
-  const [agentSince, setAgentSince] = useState<number | null>(null)
-  useEffect(() => {
-    setAgentSince(null)
-    const api = window.oxe?.agentState
-    if (!hasAgent || !api) return
-    let live = true
-    void Promise.resolve(api.list(workspace.id)).then(list => {
-      if (!live || !Array.isArray(list)) return
-      const own = list.find(entry => entry.paneId === pane.id)
-      setAgentSince(own ? own.since : null)
-    }).catch(() => undefined)
-    const off = api.onChanged?.(event => {
-      if (!live || event.paneId !== pane.id) return
-      setAgentSince('cleared' in event ? null : event.since)
-    })
-    return () => { live = false; off?.() }
-  }, [hasAgent, pane.id, workspace.id])
   useEffect(() => {
     if (!isTerminalPane || hasAgent) return
     let live = true
@@ -154,12 +130,13 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
   const shellCommandRunning = Boolean(shellCommand?.running)
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
-    if (agentSince === null && !shellCommandRunning) return
-    setNow(Date.now())
-    const timer = setInterval(() => setNow(Date.now()), shellCommandRunning ? 1_000 : 15_000)
-    return () => clearInterval(timer)
-  }, [agentSince, shellCommandRunning])
-  const runningTime = hasAgent && agentSince !== null ? elapsedLabel(now - agentSince) : null
+    if (!shellCommandRunning) return
+    // The first tick right away, from a timer (OXE-310: no state set synchronously in the effect).
+    const tick = (): void => setNow(Date.now())
+    const first = setTimeout(tick, 0)
+    const timer = setInterval(tick, 1_000)
+    return () => { clearTimeout(first); clearInterval(timer) }
+  }, [shellCommandRunning])
   const shellDuration = shellCommand
     ? elapsedLabel((shellCommand.running ? now : (shellCommand.finishedAt ?? shellCommand.startedAt)) - shellCommand.startedAt)
     : null
@@ -181,24 +158,22 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
         : shellOutcome === 'failure'
           ? tc('pane.commandFailed', { code: shellCommand!.exitCode, duration: shellDuration })
           : tc('pane.commandFinished', { duration: shellDuration })
-  const headerMeta = runningTime
-    ? <span data-ui="pane-running-time">{runningTime}</span>
-    : shellCommand && shellOutcome && shellDuration
-      ? (
-        <span
-          className="pane-command-meta"
-          data-ui="pane-running-time"
-          data-testid="pane-command-status"
-          data-state={shellOutcome}
-          data-exit-code={typeof shellCommand.exitCode === 'number' ? String(shellCommand.exitCode) : undefined}
-          title={shellLabel}
-          aria-label={shellLabel}
-        >
-          {shellOutcome === 'success' ? <Check size={12} aria-hidden="true" /> : shellOutcome === 'failure' ? <X size={12} aria-hidden="true" /> : null}
-          {shellDuration}
-        </span>
-      )
-      : null
+  const headerMeta = shellCommand && shellOutcome && shellDuration
+    ? (
+      <span
+        className="pane-command-meta"
+        data-ui="pane-running-time"
+        data-testid="pane-command-status"
+        data-state={shellOutcome}
+        data-exit-code={typeof shellCommand.exitCode === 'number' ? String(shellCommand.exitCode) : undefined}
+        title={shellLabel}
+        aria-label={shellLabel}
+      >
+        {shellOutcome === 'success' ? <Check size={12} aria-hidden="true" /> : shellOutcome === 'failure' ? <X size={12} aria-hidden="true" /> : null}
+        {shellDuration}
+      </span>
+    )
+    : null
   const terminalCanRestart = terminalState.status !== 'starting'
 
 
@@ -215,8 +190,9 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
   // only Search + Expand stay visible; clear/session/split/close live here.
   const [menuOpen, setMenuOpen] = useState(false)
   const [detailsOpen, setDetailsOpen] = useState(false)
-  const [providerSessionsOpen, setProviderSessionsOpen] = useState(false)
   const [explainOpen, setExplainOpen] = useState(false)
+  const [copiedSessionId, setCopiedSessionId] = useState<string | null>(null)
+  const copyResetRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const needsDecision = display.statusTone === 'needs-decision'
   // OXE-128 CA-5: the header wears the attention ring while the pane waits, until the first key pressed in the pane;
   // leaving the state and entering it again starts a new wait, with the ring back.
@@ -230,19 +206,48 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
   // The status in words, with where it comes from (UX-07): the dot's tooltip and the header's screen-reader text.
   const statusText = display.originLabel ? `${display.statusLabel} · ${display.originLabel}` : display.statusLabel
   const [sessionDetails, setSessionDetails] = useState<TerminalStatusResult | null>(null)
-  const [sessionDetailsError, setSessionDetailsError] = useState('')
+  const [readError, setReadError] = useState('')
+  // Each opening of the details (and a terminal that changed state while open) reads again from nothing: reset while
+  // rendering (OXE-310), not in the effect that reads.
+  const detailsKey = detailsOpen ? `${pane.id} ${terminalState.status}` : null
+  const [shownDetailsKey, setShownDetailsKey] = useState(detailsKey)
+  if (shownDetailsKey !== detailsKey) {
+    setShownDetailsKey(detailsKey)
+    if (detailsKey !== null) { setSessionDetails(null); setReadError('') }
+    setCopiedSessionId(null)
+  }
+  const sessionDetailsError = detailsOpen && !window.oxe?.terminal?.status ? tc('paneMenu.detailsUnavailable') : readError
+  const isAiAgentPane = Boolean(agentProfile || display.providerKey !== 'shell')
+  const capturedAgentSession = sessionDetails?.agentSession && sessionDetails.agentSession.source !== 'notFound' ? sessionDetails.agentSession : null
+  const shouldRefreshSessionId = detailsOpen && terminalState.status === 'running' && isAiAgentPane && !capturedAgentSession && !sessionDetailsError
   useEffect(() => {
-    if (!detailsOpen) return
+    if (!detailsOpen || !window.oxe?.terminal?.status) return
     let active = true
-    setSessionDetails(null); setSessionDetailsError('')
-    if (!window.oxe?.terminal?.status) { setSessionDetailsError(tc('paneMenu.detailsUnavailable')); return }
-    void window.oxe.terminal.status(pane.id).then(value => { if (active) setSessionDetails(value) }).catch(() => { if (active) setSessionDetailsError(tc('paneMenu.detailsFailed')) })
+    void window.oxe.terminal.status(pane.id).then(value => { if (active) setSessionDetails(value) }).catch(() => { if (active) setReadError(tc('paneMenu.detailsFailed')) })
     return () => { active = false }
   }, [detailsOpen, pane.id, terminalState.status])
+  useEffect(() => {
+    if (!shouldRefreshSessionId || !window.oxe?.terminal?.status) return
+    let active = true
+    const timer = setInterval(() => {
+      void window.oxe.terminal.status(pane.id).then(value => { if (active) setSessionDetails(value) }).catch(() => undefined)
+    }, 2500)
+    return () => { active = false; clearInterval(timer) }
+  }, [pane.id, shouldRefreshSessionId])
+  useEffect(() => () => { if (copyResetRef.current) clearTimeout(copyResetRef.current) }, [])
+  async function copyProviderSessionId(sessionId: string): Promise<void> {
+    const ok = await copyText(sessionId, tc('paneMenu.providerSessionId'), tc('paneMenu.sessionIdCopiedToast'))
+    if (!ok) return
+    setCopiedSessionId(sessionId)
+    if (copyResetRef.current) clearTimeout(copyResetRef.current)
+    copyResetRef.current = setTimeout(() => setCopiedSessionId(null), 1800)
+  }
   // Fixed placement so the menu is not clipped by the pane it belongs to, and kept above the status bar.
-  const [menuPlacement, setMenuPlacement] = useState<PaneMenuPlacement>({ top: 0, right: 0, maxHeight: 320 })
+  const [menuPlacement, setMenuPlacement] = useState<PaneMenuPlacement>({ top: 0, right: 0, maxHeight: 440 })
   const menuRef = useRef<HTMLDivElement | null>(null)
+  const popoverRef = useRef<HTMLDivElement | null>(null)
   const menuButtonRef = useRef<HTMLButtonElement | null>(null)
+  const menuAnchorRef = useRef<{ kind: 'button' } | { kind: 'pointer'; x: number; y: number }>({ kind: 'button' })
 
   // CODE-8: a right click (or Shift+F10, the context-menu key) on the header opens the ⋯ actions at the pointer.
   // The rename field keeps its own menu (cut, copy, paste).
@@ -254,8 +259,13 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
     const viewport = { width: window.innerWidth, height: window.innerHeight }
     const fromKeyboard = event.clientX === 0 && event.clientY === 0
     const button = menuButtonRef.current
-    if (fromKeyboard && button) setMenuPlacement(paneMenuPlacement(button.getBoundingClientRect(), viewport, statusBarFloor()))
-    else setMenuPlacement(paneMenuAtPointer({ x: event.clientX, y: event.clientY }, viewport, statusBarFloor()))
+    if (fromKeyboard && button) {
+      menuAnchorRef.current = { kind: 'button' }
+      setMenuPlacement(paneMenuPlacement(button.getBoundingClientRect(), viewport, statusBarFloor()))
+    } else {
+      menuAnchorRef.current = { kind: 'pointer', x: event.clientX, y: event.clientY }
+      setMenuPlacement(paneMenuAtPointer({ x: event.clientX, y: event.clientY }, viewport, statusBarFloor()))
+    }
     setMenuOpen(true)
   }
 
@@ -341,11 +351,51 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
 
   // BRD-16: one named group open at a time; the menu opens with all of them closed.
   const [submenu, setSubmenu] = useState<string | null>(null)
-  useEffect(() => { if (!menuOpen) setSubmenu(null) }, [menuOpen])
+  // A closed menu forgets its open group, adjusted while rendering (OXE-310).
+  if (!menuOpen && submenu !== null) setSubmenu(null)
   const toggleSubmenu = (id: string): void => setSubmenu(current => current === id ? null : id)
+  // OXE-427: recompute placement when a submenu expands/collapses or lazy items load so "Close pane" is never clipped.
+  useEffect(() => {
+    if (!menuOpen) return
+    const adjust = (): void => {
+      const popover = popoverRef.current
+      if (!popover) return
+      const viewport = { width: window.innerWidth, height: window.innerHeight }
+      const floor = statusBarFloor()
+      const anchor = menuAnchorRef.current
+      const base = anchor.kind === 'pointer'
+        ? paneMenuAtPointer(anchor, viewport, floor)
+        : menuButtonRef.current
+          ? paneMenuPlacement(menuButtonRef.current.getBoundingClientRect(), viewport, floor)
+          : null
+      if (!base) return
+      const next = fitPaneMenuPlacement(base, popover.scrollHeight, viewport.height, floor)
+      setMenuPlacement(current =>
+        current.top === next.top &&
+        current.bottom === next.bottom &&
+        current.right === next.right &&
+        current.left === next.left &&
+        current.maxHeight === next.maxHeight
+          ? current
+          : next
+      )
+    }
+    const frame = requestAnimationFrame(adjust)
+    const observer = typeof ResizeObserver === 'function' && popoverRef.current ? new ResizeObserver(adjust) : null
+    if (observer && popoverRef.current) observer.observe(popoverRef.current)
+    return () => {
+      cancelAnimationFrame(frame)
+      observer?.disconnect()
+    }
+  }, [menuOpen, submenu])
   // At most 8 items (BRD-16): where the Arrange group takes the last place, Rename is that group's first item.
   const renameItem = <Button variant="ghost" role="menuitem" className={paneMenu.item} onClick={event => { event.stopPropagation(); runMenuAction(() => startRename()) }}><Pencil size={14} aria-hidden="true" />{tc('paneMenu.rename')}</Button>
   const newSessionItem = <Button variant="ghost" role="menuitem" className={paneMenu.item} onClick={event => { event.stopPropagation(); runMenuAction(() => { window.dispatchEvent(new CustomEvent('oxe:terminal-new-session', { detail: { paneId: pane.id } })) }) }}><RotateCcw size={14} aria-hidden="true" />{tc('paneMenu.newSession')}</Button>
+
+  const providerIconKey: AgentProvider | null = agentProfile?.provider
+    ?? (display.providerKey !== 'shell' && display.providerKey !== 'local'
+      ? (display.providerKey as AgentProvider)
+      : null)
 
   return (
     <section className={`pane-container${isActive ? ' active' : ''}`} data-testid="pane-container" data-pane-id={pane.id} data-tone={display.statusTone} tabIndex={-1} onFocus={() => { if (!isAutoFocusingTerminal()) onActivate?.(pane.id) }} onPointerDown={() => onActivate?.(pane.id)} onKeyDown={() => { if (showAttentionRing) setRingDismissed(true) }}>
@@ -356,23 +406,21 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
         data-attention={showAttentionRing ? 'true' : undefined}
         onContextMenu={openMenuFromContext}
         status={<>
-          <span className={`pane-status-dot ${statusClass(pane.status)} activity-${display.statusTone}${display.statusEstimated ? ' is-estimated' : ''}`} aria-hidden="true" title={statusText} data-testid="pane-status-dot" data-origin={display.statusOrigin ?? undefined} />
+          <span
+            className={`pane-provider-mark provider-${display.providerKey}`}
+            title={display.subtitle || display.providerLabel}
+            data-testid="pane-provider-chip"
+            data-provider={display.providerKey}
+          >
+            {providerIconKey ? (
+              <AgentProviderIcon provider={providerIconKey} size={14} />
+            ) : <SquareTerminal size={14} aria-hidden="true" />}
+          </span>
           <span className="sr-only" data-testid="pane-status-text">{statusText}</span>
           {/* Polite and once: the text appears when the pane enters the state and stays while it holds. */}
           <span className="sr-only" role="status" data-testid="pane-decision-live">{needsDecision ? tc('pane.decisionAnnounce', { agent: display.providerLabel, reason: display.attentionReason ?? display.statusLabel }) : ''}</span>
         </>}
         provider={<>
-          <span
-            className={`pane-agent-chip provider-${display.providerKey}`}
-            title={display.subtitle}
-            data-testid="pane-provider-chip"
-            data-provider={display.providerKey}
-          >
-            {agentProfile ? (
-              <AgentProviderIcon provider={agentProfile.provider} />
-            ) : <SquareTerminal size={14} aria-hidden="true" />}
-            <span className="pane-agent-chip-label">{display.providerLabel}</span>
-          </span>
           {needsDecision && (
             <span className="pane-decision-chip" title={display.attentionReason ? `${display.attentionReason} · ${statusText}` : statusText} data-testid="pane-decision-chip" aria-hidden="true">
               <StatusSignal state="needs-you" label="" size={12} />
@@ -458,6 +506,7 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
               onClick={(e) => {
                 e.stopPropagation()
                 const trigger = e.currentTarget.getBoundingClientRect()
+                menuAnchorRef.current = { kind: 'button' }
                 setMenuPlacement(paneMenuPlacement(trigger, { width: window.innerWidth, height: window.innerHeight }, statusBarFloor()))
                 setMenuOpen((open) => !open)
               }}
@@ -465,15 +514,15 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
               <MoreHorizontal size={12} aria-hidden="true" />
             </button>
             {menuOpen ? (
-              <div className="pane-actions-popover" role="menu" data-testid="pane-actions-menu" data-placement={menuPlacement.bottom === undefined ? 'below' : 'above'} style={{ position: 'fixed', top: menuPlacement.top ?? 'auto', bottom: menuPlacement.bottom ?? 'auto', right: menuPlacement.right ?? 'auto', left: menuPlacement.left ?? 'auto', maxHeight: menuPlacement.maxHeight, overflowY: 'auto', width: 'min(260px, 75vw)', maxWidth: 'calc(100vw - 32px)' }}>
+              <div ref={popoverRef} className="pane-actions-popover" role="menu" data-testid="pane-actions-menu" data-placement={menuPlacement.bottom === undefined ? 'below' : 'above'} style={{ position: 'fixed', top: menuPlacement.top ?? 'auto', bottom: menuPlacement.bottom ?? 'auto', right: menuPlacement.right ?? 'auto', left: menuPlacement.left ?? 'auto', maxHeight: menuPlacement.maxHeight, overflowY: 'auto', width: 'min(292px, 80vw)', maxWidth: 'calc(100vw - 32px)' }}>
                 {isTerminalPane ? <>
                   <Button variant="ghost" role="menuitem" className={paneMenu.item} onClick={event => { event.stopPropagation(); runMenuAction(() => setDetailsOpen(true)) }}><Info size={14} aria-hidden="true" />{tc('paneMenu.details')}</Button>
                   <Button variant="ghost" role="menuitem" className={paneMenu.item} data-testid="pane-why-status" onClick={event => { event.stopPropagation(); runMenuAction(() => setExplainOpen(true)) }}><CircleHelp size={14} aria-hidden="true" />{tc('paneMenu.whyStatus')}</Button>
                   <div role="separator" className="pane-actions-popover-sep" />
                   {/* BRD-16: what is unavailable is hidden, never shown disabled. Clear terminal is in the terminal's own right-click menu. */}
-                  {resumeAgent ? <PaneSubmenu id="session" label={tc('paneMenu.sessionGroup')} icon={<History size={14} aria-hidden="true" />} open={submenu === 'session'} onToggle={toggleSubmenu}>
+                  {(resumeAgent || resume?.outcome === 'resumed') ? <PaneSubmenu id="session" label={tc('paneMenu.sessionGroup')} icon={<History size={14} aria-hidden="true" />} open={submenu === 'session'} onToggle={toggleSubmenu}>
                     {terminalCanRestart ? newSessionItem : null}
-                    <EnableResumeMenuItem agent={resumeAgent} onDone={runMenuAction} />
+                    {resumeAgent && <EnableResumeMenuItem agent={resumeAgent} onDone={runMenuAction} />}
                     {resume?.outcome === 'resumed' && <StartFreshMenuItem paneId={pane.id} agent={resume.agent} onDone={runMenuAction} />}
                   </PaneSubmenu> : terminalCanRestart ? newSessionItem : null}
                   <PaneSubmenu id="keys" label={tc('paneMenu.keysGroup')} icon={<Keyboard size={14} aria-hidden="true" />} open={submenu === 'keys'} onToggle={toggleSubmenu}>
@@ -506,32 +555,54 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
         <PaneContent pane={pane} workspaceId={workspace.id} workspaceRootPath={workspace.rootPath} autoStart={autoStart} />
       </div>
       {detailsOpen && <Dialog size="md" title={tc('paneMenu.detailsTitle')} description={tc('paneMenu.detailsDescription')} onClose={() => setDetailsOpen(false)}>
-        {/* F32: the native session main resumed or recorded; the note on finding it only when there is none. */}
-        {sessionDetails?.agentSession && <AgentSessionDetails session={sessionDetails.agentSession} resume={sessionDetails.agentResume} />}
-        {(!sessionDetails?.agentSession || sessionDetails.agentSession.source === 'notFound') && <p className="terminal-session-identity-note">{tc('paneMenu.identityNote')}</p>}
         <DetailList rows={detailRows([
           [tc('panels.terminal'), display.title],
           [tc('paneMenu.status'), tc(`paneMenu.state.${terminalState.status}`)],
           [tc('paneMenu.activity'), terminalState.status === 'running' ? terminalState.isWorking ? tc('paneMenu.working') : tc('paneMenu.noActivity') : '—'],
-          [tc('paneMenu.agent'), agentProfile?.name ?? '—'],
+          [tc('paneMenu.agent'), agentProfile?.name ?? (capturedAgentSession?.agent === 'antigravity' ? 'Antigravity' : capturedAgentSession?.agent === 'codex' ? 'Codex' : capturedAgentSession?.agent === 'claude' ? 'Claude' : display.providerKey !== 'shell' ? display.providerLabel : '—')],
+          ...((isAiAgentPane || Boolean(sessionDetails?.agentSession)) ? [[tc('paneMenu.providerSessionId'), capturedAgentSession ? (
+            <div className="terminal-provider-session-cell" data-testid="terminal-provider-session">
+              <div className="terminal-provider-session-value">
+                <code className="terminal-provider-session-id" data-testid="terminal-provider-session-id" title={capturedAgentSession.sessionId}>
+                  {capturedAgentSession.sessionId}
+                </code>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="terminal-provider-session-copy"
+                  data-testid="terminal-provider-session-copy"
+                  aria-label={tc('paneMenu.copySessionIdAria')}
+                  onClick={() => void copyProviderSessionId(capturedAgentSession.sessionId)}
+                >
+                  {copiedSessionId === capturedAgentSession.sessionId ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+                  {copiedSessionId === capturedAgentSession.sessionId ? tc('paneMenu.copied') : tc('paneMenu.copy')}
+                </Button>
+              </div>
+              <span className="terminal-provider-session-meta" data-testid="terminal-provider-session-source">
+                {tc(`agentResume.details.sources.${capturedAgentSession.source}`)}
+              </span>
+            </div>
+          ) : (
+            <span className="terminal-provider-session-status" data-testid="terminal-provider-session-status">
+              {sessionDetails === null && !sessionDetailsError ? tc('paneMenu.detectingSession') : tc('paneMenu.sessionNotReported')}
+            </span>
+          )] as [string, ReactNode]] : []),
           [tc('paneMenu.shell'), shellProfileName ?? tc('paneMenu.workspaceDefault')],
           [tc('workspace.shell.directory'), pane.rootPath ?? workspace.rootPath],
-          ...(terminalState.error ? [[tc('paneMenu.error'), terminalState.error]] : [])
+          ...(terminalState.error ? [[tc('paneMenu.error'), terminalState.error] as [string, ReactNode]] : [])
         ])} />
-        <Button size="sm" className="terminal-provider-session-action" onMouseEnter={() => { void PROVIDER_SESSION_FINDER_CHUNK.load().catch(() => undefined) }} onFocus={() => { void PROVIDER_SESSION_FINDER_CHUNK.load().catch(() => undefined) }} onClick={() => { setDetailsOpen(false); setProviderSessionsOpen(true) }}>{tc('paneMenu.findSessions')}</Button>
         <details className="terminal-technical-details"><summary>{tc('paneMenu.internal')}</summary><DetailList rows={detailRows([
           [tc('paneMenu.ptyId'), sessionDetails?.sessionId ?? (sessionDetailsError || (sessionDetails ? tc('paneMenu.noSession') : tc('paneMenu.reading')))],
           [tc('paneMenu.paneId'), pane.id],
           [tc('paneMenu.workspaceId'), workspace.id],
-          ...(sessionDetails?.launchDirectory ? [[tc('paneMenu.startDirectory'), sessionDetails.launchDirectory]] : []),
-          ...(pane.rootPath !== workspace.rootPath ? [[tc('paneMenu.workspacePath'), workspace.rootPath]] : []),
-          ...(sessionDetails?.executable ? [[tc('workspace.shell.executable'), sessionDetails.executable]] : []),
-          ...(sessionDetails?.pid ? [[tc('paneMenu.pid'), String(sessionDetails.pid)]] : []),
-          ...(sessionDetails?.startedAt ? [[tc('paneMenu.startedAt'), formatDateTime(sessionDetails.startedAt)]] : [])
+          ...(sessionDetails?.launchDirectory ? [[tc('paneMenu.startDirectory'), sessionDetails.launchDirectory] as [string, ReactNode]] : []),
+          ...(pane.rootPath !== workspace.rootPath ? [[tc('paneMenu.workspacePath'), workspace.rootPath] as [string, ReactNode]] : []),
+          ...(sessionDetails?.executable ? [[tc('workspace.shell.executable'), sessionDetails.executable] as [string, ReactNode]] : []),
+          ...(sessionDetails?.pid ? [[tc('paneMenu.pid'), String(sessionDetails.pid)] as [string, ReactNode]] : []),
+          ...(sessionDetails?.startedAt ? [[tc('paneMenu.startedAt'), formatDateTime(sessionDetails.startedAt)] as [string, ReactNode]] : [])
         ])} /></details>
       </Dialog>}
       {explainOpen && <Suspense fallback={null}><StatusExplainDialog paneId={pane.id} display={display} onClose={() => setExplainOpen(false)} /></Suspense>}
-      {providerSessionsOpen && <Suspense fallback={null}><ProviderSessionFinder workspaceId={workspace.id} rootPath={pane.rootPath ?? workspace.rootPath} onClose={() => setProviderSessionsOpen(false)} /></Suspense>}
     </section>
   )
 }

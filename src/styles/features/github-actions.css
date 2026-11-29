@@ -11,15 +11,15 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--bd-subtle);
-  background: var(--surface-raised);
+  background: var(--surface-chrome);
 }
 .github-actions-v2-title {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   font-size: var(--fs-sm);
 }
 .github-actions-v2-filters {
@@ -38,9 +38,9 @@
 }
 .github-actions-v2-filter:hover { color: var(--tx-primary); }
 .github-actions-v2-filter.active {
-  color: var(--accent);
-  border-color: var(--bd-default);
-  background: var(--bg-pane-active-header);
+  color: var(--tx-primary);
+  border-color: var(--bd-subtle);
+  background: var(--fill-selected);
 }
 
 .github-actions-v2-runform {
@@ -81,8 +81,8 @@
 .github-actions-v2-tree {
   overflow-y: auto;
   border-right: 1px solid var(--bd-subtle);
-  background: var(--surface-raised);
-  padding: 6px 0;
+  background: var(--surface-chrome);
+  padding: var(--space-1-5) 0;
 }
 .github-actions-v2-detail {
   overflow-y: auto;
@@ -107,7 +107,7 @@
   text-align: left;
 }
 .github-actions-v2-workflow-row:hover { background: var(--fill-hover); }
-.github-actions-v2-workflow-name { flex: 1; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.github-actions-v2-workflow-name { flex: 1; font-weight: var(--weight-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .github-actions-v2-workflow-meta { font-size: var(--fs-2xs); color: var(--tx-muted); font-family: var(--font-mono); }
 
 .github-actions-v2-run-row {
@@ -138,13 +138,6 @@
   color: var(--tx-muted);
 }
 .github-actions-v2-run-time { font-size: var(--fs-2xs); color: var(--tx-muted); }
-
-.github-actions-v2-empty {
-  font-size: var(--fs-xs);
-  color: var(--tx-muted);
-  padding: 4px 28px;
-  font-style: italic;
-}
 
 .github-actions-v2-detail-body {
   display: flex;
@@ -179,7 +172,7 @@
 .github-actions-runtime {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--bd-default);
+  border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-md);
   overflow: hidden;
   background: var(--surface-raised);
@@ -193,21 +186,11 @@
   border-bottom: 1px solid var(--bd-subtle);
   color: var(--tx-primary);
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .github-actions-runtime-heading small {
   color: var(--tx-muted);
-  font-weight: 400;
-}
-.github-actions-runtime-empty {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px dashed var(--bd-default);
-  border-radius: var(--radius-md);
-  color: var(--tx-muted);
-  font-size: var(--fs-xs);
+  font-weight: var(--weight-regular);
 }
 .github-actions-job {
   border-bottom: 1px solid var(--bd-subtle);
@@ -266,19 +249,19 @@
   flex-direction: column;
   min-height: 0;
   flex: 1 1 0;
-  border: 1px solid var(--bd-default);
-  border-radius: var(--radius-sm);
-  background: var(--surface-raised);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-base);
   overflow: hidden;
 }
 .github-actions-v2-logs-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--bd-default);
-  background: var(--surface-raised);
+  gap: var(--space-2);
+  padding: var(--space-1-5) var(--space-2);
+  border-bottom: 1px solid var(--bd-subtle);
+  background: var(--surface-chrome);
   font-size: var(--fs-xs);
   color: var(--tx-muted);
   text-transform: uppercase;
@@ -309,14 +292,6 @@
   white-space: pre;
   max-height: 480px;
   min-height: 200px;
-}
-.github-actions-v2-logs-error {
-  padding: 8px 10px;
-  border: 1px solid var(--intent-danger-solid);
-  border-radius: var(--radius-xs);
-  background: var(--surface-raised);
-  color: var(--intent-danger-solid);
-  font-size: var(--fs-xs);
 }
 .github-actions-v2-logs-progress {
   padding: 8px 10px;

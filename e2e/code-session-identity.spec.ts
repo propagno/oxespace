@@ -13,10 +13,6 @@ test('Code distinguishes terminal IDs from native sessions and exposes resume ID
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1024, height: 720 })
     await app.evaluate(({ ipcMain }) => {
-      ipcMain.removeHandler('session:list')
-      ipcMain.handle('session:list', (_event, input: { provider: string }) => input.provider === 'codex' ? [{
-        provider: 'codex', sessionId: '019f677a-bde3-7f52-94a4-28ad76da8faa', firstMessagePreview: 'Review the authentication flow', modelId: 'gpt-test', requestCount: 8, lastUpdatedMs: Date.now(), sessionStartedAtMs: Date.now() - 3600000
-      }] : [])
       ipcMain.removeHandler('clipboard:write-text')
       ipcMain.handle('clipboard:write-text', (_event, value: string) => {
         ;(globalThis as typeof globalThis & { __copiedSessionText?: string }).__copiedSessionText = value
@@ -27,6 +23,15 @@ test('Code distinguishes terminal IDs from native sessions and exposes resume ID
     await page.getByTestId('wizard-dir-input').fill(repo)
     await page.getByTestId('wizard-layout-card-1').click()
     await page.getByTestId('wizard-launch-btn').click()
+    // OXE-467: Terminal details shows the provider session id main captured on its own (no manual search any more).
+    // Main reports it through terminal:status; here it reports a Codex session found in the pane's directory.
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('terminal:status')
+      ipcMain.handle('terminal:status', () => ({
+        running: true, seq: 0, altScreen: false, sessionId: 'pty-e2e-session-identity', startedAt: Date.now(),
+        agentSession: { agent: 'codex', sessionId: '019f677a-bde3-7f52-94a4-28ad76da8faa', source: 'discovered', resumeCommand: 'codex resume 019f677a-bde3-7f52-94a4-28ad76da8faa' }
+      }))
+    })
     await page.getByRole('button', { name: 'More pane actions' }).first().click()
     await page.getByRole('menuitem', { name: 'Details' }).click()
     const details = page.getByRole('dialog', { name: 'Terminal details' })
@@ -36,20 +41,15 @@ test('Code distinguishes terminal IDs from native sessions and exposes resume ID
     await details.screenshot({ path: test.info().outputPath('terminal-details.png') })
     await details.getByText('Internal IDs and terminal process').click()
     await expect(details.getByText('PTY session ID (terminal)')).toBeVisible()
-    await details.getByRole('button', { name: 'Find Codex or Claude sessions' }).click()
-    const finder = page.getByRole('dialog', { name: 'Codex and Claude sessions' })
-    await expect(finder.getByText('Review the authentication flow')).toBeVisible()
-    await expect(finder.getByText('019f677a-bde3-7f52-94a4-28ad76da8faa')).toBeVisible()
-    await finder.screenshot({ path: test.info().outputPath('provider-sessions.png') })
-    await finder.getByRole('searchbox', { name: 'Search native sessions' }).fill('missing')
-    await expect(finder.getByText('No session matches the search.')).toBeVisible()
-    await finder.getByRole('searchbox', { name: 'Search native sessions' }).fill('authentication')
-    await expect(finder.getByText('Review the authentication flow')).toBeVisible()
-    await finder.getByRole('button', { name: 'Copy session ID codex 019f677a-bde3-7f52-94a4-28ad76da8faa' }).click()
-    await expect(finder.getByRole('button', { name: 'Copy session ID codex 019f677a-bde3-7f52-94a4-28ad76da8faa' })).toContainText('Copied')
+    // The terminal's own PTY id and the provider's native session id are separate rows, and the button is gone.
+    await expect(details.getByText('pty-e2e-session-identity')).toBeVisible()
+    await expect(details.getByRole('button', { name: 'Find Codex or Claude sessions' })).toHaveCount(0)
+    await expect(details.getByText('Provider session ID')).toBeVisible()
+    await expect(details.getByTestId('terminal-provider-session-id')).toHaveText('019f677a-bde3-7f52-94a4-28ad76da8faa')
+    await expect(details.getByTestId('terminal-provider-session-source')).toHaveText('Detected automatically from local sessions')
+    await details.screenshot({ path: test.info().outputPath('provider-session.png') })
+    await details.getByRole('button', { name: 'Copy provider session ID' }).click()
+    await expect(details.getByRole('button', { name: 'Copy provider session ID' })).toContainText('Copied')
     expect(await app.evaluate(() => (globalThis as typeof globalThis & { __copiedSessionText?: string }).__copiedSessionText)).toBe('019f677a-bde3-7f52-94a4-28ad76da8faa')
-    await finder.getByRole('button', { name: 'Copy command to resume codex 019f677a-bde3-7f52-94a4-28ad76da8faa' }).click()
-    await expect(finder.getByRole('button', { name: 'Copy command to resume codex 019f677a-bde3-7f52-94a4-28ad76da8faa' })).toContainText('Copied')
-    expect(await app.evaluate(() => (globalThis as typeof globalThis & { __copiedSessionText?: string }).__copiedSessionText)).toBe('codex resume 019f677a-bde3-7f52-94a4-28ad76da8faa')
   } finally { await app.close() }
 })

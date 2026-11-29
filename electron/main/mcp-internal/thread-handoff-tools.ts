@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import type { ToolContext, ToolEntry } from './tool-registry'
 import { ThreadProjectService } from '../services/conversation/thread-projects'
 import { turnVerdict } from '../../../shared/threadTurnVerdict'
-import type { ThreadSnapshot } from '../../../shared/types/thread'
+import type { ThreadProvider, ThreadSnapshot } from '../../../shared/types/thread'
 
 function input(args: unknown): Record<string, unknown> {
   if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('Arguments must be an object')
@@ -18,6 +18,41 @@ function origin(ctx: ToolContext): string {
   const execution = ctx.executions?.authenticate(ctx.executionId, ctx.executionToken, ctx.workspaceId)
   if (!execution || execution.owner.kind !== 'thread') throw new Error('Open this tool from a live OXESpace Thread execution')
   return execution.owner.id
+}
+
+type Db = NonNullable<ToolContext['db']>
+
+/** The model a Thread last reported (its latest configuration event), or null when it never said. */
+function threadModel(snapshot: ThreadSnapshot): string | null {
+  for (let i = snapshot.events.length - 1; i >= 0; i--) {
+    const event = snapshot.events[i]
+    if (event.type === 'configuration' && typeof event.model === 'string' && event.model) return event.model
+  }
+  return null
+}
+
+/** OXE-298 (CA-4): one append-only trail row per handoff step: who authored it, with which provider and model, when. */
+function recordTrail(db: Db, destinationThreadId: string, step: 'create' | 'send', author: ThreadSnapshot, state: string | null): void {
+  db.prepare('INSERT INTO mcp_thread_handoff_trail (destination_thread_id, step, author_thread_id, author_native_session_id, provider, model, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(destinationThreadId, step, author.thread.id, author.thread.nativeSessionId ?? null, author.thread.provider, threadModel(author), state, Date.now())
+}
+
+interface TrailRow { step: string; author_thread_id: string; author_native_session_id: string | null; provider: string; model: string | null; state: string | null; created_at: number; destination_thread_id: string }
+
+/** The trail of one destination, oldest first, with each timestamp in UTC (ISO-8601). */
+export function handoffTrail(db: Db, destinationThreadId: string) {
+  const rows = db.prepare('SELECT step, author_thread_id, author_native_session_id, provider, model, state, created_at, destination_thread_id FROM mcp_thread_handoff_trail WHERE destination_thread_id = ? ORDER BY id')
+    .all(destinationThreadId) as TrailRow[]
+  return rows.map(row => ({
+    step: row.step,
+    authorSessionId: row.author_thread_id,
+    authorNativeSessionId: row.author_native_session_id,
+    provider: row.provider,
+    model: row.model,
+    ...(row.state ? { state: row.state } : {}),
+    destinationThreadId: row.destination_thread_id,
+    timestampUtc: new Date(row.created_at).toISOString()
+  }))
 }
 
 function result(value: unknown, isError = false) {
@@ -66,28 +101,59 @@ const requestKey = { type: 'string', minLength: 8, maxLength: 100, description: 
 
 export const THREAD_HANDOFF_TOOLS: ToolEntry[] = [
   {
-    descriptor: { name: 'oxespace_thread_create', description: 'Create a new normal Thread in the same project and provider as this live Thread. Requires a stable key; retrying the key returns the same destination.', inputSchema: {
-      type: 'object', properties: { key: requestKey }, required: ['key'], additionalProperties: false
+    descriptor: { name: 'oxespace_thread_create', description: 'Create a new OxeChat conversation in this project (same provider by default, or pass provider: claude, codex, or antigravity). Requires a stable key; retrying the key returns the same destination.', inputSchema: {
+      type: 'object',
+      properties: {
+        key: requestKey,
+        provider: { type: 'string', enum: ['claude', 'codex', 'antigravity'], description: 'Optional provider (defaults to this conversation\'s provider).' },
+        worktree: { type: 'string', maxLength: 500, description: 'Optional existing Git worktree path.' },
+        gitRef: { type: 'string', maxLength: 200, description: 'Optional Git branch, tag, or commit ref.' }
+      },
+      required: ['key'],
+      additionalProperties: false
     } },
     requiresWorkspace: true,
     handler: async (args, ctx) => {
-      const originId = origin(ctx), requestKey = key(input(args).key)
+      const values = input(args)
+      const originId = origin(ctx), requestKey = key(values.key)
       if (!ctx.db || !ctx.threads) throw new Error('Thread service is unavailable')
       const manager = await ctx.threads
-      const source = manager.read(originId).thread
+      const author = manager.read(originId)
+      const source = author.thread
+      let targetProvider: ThreadProvider = source.provider
+      if (values.provider !== undefined) {
+        if (values.provider !== 'claude' && values.provider !== 'codex' && values.provider !== 'antigravity') {
+          throw new Error('provider must be claude, codex, or antigravity')
+        }
+        targetProvider = values.provider
+      }
       const project = new ThreadProjectService(ctx.db).context(source.projectId, source.rootPath)
       const existing = ctx.db.prepare('SELECT destination_thread_id FROM mcp_thread_handoffs WHERE origin_thread_id = ? AND request_key = ?')
         .get(originId, requestKey) as { destination_thread_id: string } | undefined
       if (existing) return result({ threadId: existing.destination_thread_id, created: false, projectId: project.projectId })
+      const worktreeArg = typeof values.worktree === 'string' && values.worktree.trim() ? values.worktree.trim() : undefined
+      const gitRefArg = typeof values.gitRef === 'string' && values.gitRef.trim() ? values.gitRef.trim() : undefined
+      const target = worktreeArg || gitRefArg
+        ? await (await import('../services/handoff/worktree-ref')).resolveHandoffWorktreeRef(project.rootPath, { worktree: worktreeArg, gitRef: gitRefArg })
+        : { worktreePath: project.rootPath, branch: null, gitRef: null, commit: null, isDefault: true }
       const count = ctx.db.prepare('SELECT COUNT(*) AS value FROM mcp_thread_handoffs WHERE origin_thread_id = ?').get(originId) as { value: number }
       if (count.value >= 5) throw new Error('This origin Thread has reached the limit of 5 MCP-created destinations')
       const created = ctx.db.transaction(() => {
-        const snapshot = manager.create({ workspaceId: `thread:${project.projectId}`, projectId: project.projectId, rootPath: project.rootPath, provider: source.provider })
+        const snapshot = manager.create({ workspaceId: `thread:${project.projectId}`, projectId: project.projectId, rootPath: target.worktreePath, provider: targetProvider })
         ctx.db!.prepare('INSERT INTO mcp_thread_handoffs (origin_thread_id, request_key, destination_thread_id, created_at) VALUES (?, ?, ?, ?)')
           .run(originId, requestKey, snapshot.thread.id, Date.now())
+        recordTrail(ctx.db!, snapshot.thread.id, 'create', author, null)
         return snapshot.thread.id
       })()
-      return result({ threadId: created, created: true, projectId: project.projectId, next: 'Use oxespace_thread_send with this threadId and a new idempotency key.' })
+      const worktreeMeta = worktreeArg || gitRefArg
+        ? {
+          worktree: target.worktreePath,
+          ...(target.branch ? { branch: target.branch } : {}),
+          ...(target.gitRef ? { gitRef: target.gitRef } : {}),
+          ...(target.commit ? { commit: target.commit } : {})
+        }
+        : {}
+      return result({ threadId: created, created: true, projectId: project.projectId, provider: targetProvider, ...worktreeMeta, next: 'Use oxespace_thread_send with this threadId and a new idempotency key.' })
     }
   },
   {
@@ -114,14 +180,18 @@ export const THREAD_HANDOFF_TOOLS: ToolEntry[] = [
       if (count.value >= 20) throw new Error('This destination Thread has reached the limit of 20 MCP messages')
       ctx.db.prepare('INSERT INTO mcp_thread_handoff_sends (destination_thread_id, request_key, text_sha256, state, updated_at) VALUES (?, ?, ?, ?, ?)')
         .run(threadId, requestKey, hash, 'started', Date.now())
+      const manager = await ctx.threads
+      const author = manager.read(originId)
       try {
-        await (await ctx.threads).send(threadId, message)
+        await manager.send(threadId, message)
         ctx.db.prepare("UPDATE mcp_thread_handoff_sends SET state = 'submitted', updated_at = ? WHERE destination_thread_id = ? AND request_key = ?")
           .run(Date.now(), threadId, requestKey)
+        recordTrail(ctx.db, threadId, 'send', author, 'submitted')
         return result({ threadId, state: 'submitted', delivery: 'accepted-by-thread', note: 'The agent turn may still be running.' })
       } catch (error) {
         ctx.db.prepare("UPDATE mcp_thread_handoff_sends SET state = 'unknown', updated_at = ? WHERE destination_thread_id = ? AND request_key = ?")
           .run(Date.now(), threadId, requestKey)
+        recordTrail(ctx.db, threadId, 'send', author, 'unknown')
         return result({ threadId, state: 'unknown', delivery: 'unknown', error: error instanceof Error ? error.message : 'Thread submission failed', next: 'Inspect the destination Thread before deciding whether to send a new message.' }, true)
       }
     }
@@ -146,7 +216,7 @@ export const THREAD_HANDOFF_TOOLS: ToolEntry[] = [
       if (!owned) throw new Error('Destination Thread was not created by this origin execution')
       const limit = typeof values.limit === 'number' && Number.isInteger(values.limit) ? Math.min(50, Math.max(1, values.limit)) : 20
       const cursor = typeof values.cursor === 'number' && Number.isInteger(values.cursor) && values.cursor >= 0 ? values.cursor : undefined
-      return result({ threadId, ...threadReadout((await ctx.threads).read(threadId), cursor, limit) })
+      return result({ threadId, ...threadReadout((await ctx.threads).read(threadId), cursor, limit), trail: handoffTrail(ctx.db, threadId) })
     }
   }
 ]

@@ -1,6 +1,8 @@
 import { BrowserWindow, dialog, ipcMain } from 'electron'
 import { openExternalOrRecord } from '../utils/external-open'
+import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import type { NativeAccountService, NativeAuthScope } from '../services/conversation/native-account.service'
 import type { ThreadManager } from '../services/conversation/thread-manager'
 import type { AppDatabase } from '../db'
@@ -19,7 +21,7 @@ import { registerThreadSectionsIpc } from './thread-sections.ipc'
 import { registerThreadPlacesIpc } from './thread-places.ipc'
 import { registerThreadSessionsIpc } from './thread-sessions.ipc'
 import { forwardPlacesChanged } from './thread-places-changed'
-import type { ThreadRequestResponse } from '../../../shared/types/thread'
+import type { ConversationThread, ThreadRequestResponse } from '../../../shared/types/thread'
 import { THREAD_MESSAGE_MAX_CHARS } from '../../../shared/threadLimits'
 import { MainRefusal } from '../services/main-refusal'
 import { threadToolTabs } from '../services/conversation/thread-tool-tabs'
@@ -50,7 +52,7 @@ function stringList(value: unknown, maximum: number): string[] {
 function requestResponse(value: unknown): ThreadRequestResponse {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('Invalid request response')
   const input = value as Record<string, unknown>
-  if (Object.keys(input).some(key => !['decision', 'answers', 'content', 'permissions', 'scope'].includes(key))) throw Error('Unknown request response field')
+  if (Object.keys(input).some(key => !['decision', 'answers', 'content', 'permissions', 'scope', 'reason', 'updatedInput'].includes(key))) throw Error('Unknown request response field')
   const result: ThreadRequestResponse = {}
   if (input.decision !== undefined) {
     if (!['accept', 'acceptForSession', 'decline', 'cancel'].includes(String(input.decision))) throw Error('Invalid request decision')
@@ -71,8 +73,53 @@ function requestResponse(value: unknown): ThreadRequestResponse {
     if (!input[key] || typeof input[key] !== 'object' || Array.isArray(input[key]) || Buffer.byteLength(JSON.stringify(input[key])) > 64 * 1024) throw Error(`Invalid ${key}`)
     result[key] = input[key] as never
   }
+  if (input.reason !== undefined) {
+    if (typeof input.reason !== 'string' || input.reason.length > 8000 || input.reason.includes('\0')) throw Error('Invalid request reason')
+    const trimmedReason = input.reason.trim()
+    if (trimmedReason) result.reason = trimmedReason
+  }
+  if (input.updatedInput !== undefined) {
+    if (!input.updatedInput || typeof input.updatedInput !== 'object' || Array.isArray(input.updatedInput) || Buffer.byteLength(JSON.stringify(input.updatedInput)) > 64 * 1024) throw Error('Invalid updatedInput')
+    const updated = input.updatedInput as Record<string, unknown>
+    if (updated.command !== undefined && (typeof updated.command !== 'string' || !updated.command.trim() || updated.command.length > 12000 || updated.command.includes('\0'))) throw Error('Invalid updatedInput command')
+    for (const val of Object.values(updated)) {
+      if (typeof val === 'string' && val.includes('\0')) throw Error('Invalid updatedInput')
+    }
+    result.updatedInput = updated
+  }
   if (!Object.keys(result).length) throw Error('Empty request response')
   return result
+}
+
+function parseSideOpenOptions(value: unknown): import('../../../shared/types/thread').ThreadSideOpenOptions | undefined {
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== 'object' || Array.isArray(value)) throw new MainRefusal('thread.side.invalidInput', {})
+  const input = value as Record<string, unknown>
+  const allowed = new Set(['provider', 'model', 'utilityModel', 'source', 'paneId', 'workspaceId', 'rootPath'])
+  if (Object.keys(input).some(key => !allowed.has(key))) throw new MainRefusal('thread.side.invalidInput', {})
+  const out: import('../../../shared/types/thread').ThreadSideOpenOptions = {}
+  if (input.provider !== undefined) {
+    if (input.provider !== 'claude' && input.provider !== 'codex' && input.provider !== 'antigravity') throw new MainRefusal('thread.side.invalidInput', {})
+    out.provider = input.provider
+  }
+  if (input.model !== undefined) {
+    if (typeof input.model !== 'string' || !/^[a-z0-9][a-z0-9._:/\[\]-]{0,199}$/i.test(input.model)) throw new MainRefusal('thread.side.invalidInput', {})
+    out.model = input.model
+  }
+  if (input.utilityModel !== undefined) {
+    if (typeof input.utilityModel !== 'string' || input.utilityModel.length > 120 || (input.utilityModel.trim() !== '' && !/^[a-z0-9][a-z0-9._:/\[\]-]{0,119}$/i.test(input.utilityModel.trim()))) {
+      throw new MainRefusal('thread.side.invalidInput', {})
+    }
+    out.utilityModel = input.utilityModel.trim()
+  }
+  if (input.source !== undefined) {
+    if (input.source !== 'thread' && input.source !== 'terminal') throw new MainRefusal('thread.side.invalidInput', {})
+    out.source = input.source
+  }
+  if (input.paneId !== undefined) out.paneId = string(input.paneId)
+  if (input.workspaceId !== undefined) out.workspaceId = string(input.workspaceId)
+  if (input.rootPath !== undefined) out.rootPath = string(input.rootPath)
+  return Object.keys(out).length ? out : undefined
 }
 
 export function registerThreadIpc(
@@ -80,7 +127,8 @@ export function registerThreadIpc(
   mcp: ThreadMcpBindings,
   worktrees?: ThreadWorktreeHost,
   activity?: () => import('../services/agent-activity/read-model').AgentActivity | undefined,
-  background?: ThreadBackgroundHost
+  background?: ThreadBackgroundHost,
+  sideTerminal?: import('../services/conversation/side-chat-context').ThreadSideTerminalHost
 ): { stop(): Promise<void>; manager: Promise<ThreadManager>; projects: ThreadProjectService } {
   // The folder an account scope runs in: the pane's own root when it has one, else the workspace's.
   const workspaceCwd = (workspaceId: string, paneId?: string | null): string => {
@@ -92,18 +140,44 @@ export function registerThreadIpc(
     return pane.root_path ?? ws.root_path
   }
   const threadProjects = new ThreadProjectService(db)
+  const existingDirectory = (path: string | null | undefined): string | null => (path && existsSync(path) ? path : null)
+  const fallbackAccountRoot = (): string => {
+    for (const project of threadProjects.catalog().projects) {
+      if (project.hidden) continue
+      const found = project.contexts.find(ctx => existsSync(ctx.rootPath))
+      if (found) return found.rootPath
+    }
+    return homedir()
+  }
+  const resolveAccountRoot = (context: AgentAccountContext, thread: ConversationThread | null): string => {
+    const threadRoot = existingDirectory(thread?.rootPath)
+    if (threadRoot) return threadRoot
+    try {
+      const primary = context.workspaceId.startsWith('thread:')
+        ? threadProjects.context(context.workspaceId.slice('thread:'.length)).rootPath
+        : workspaceCwd(context.workspaceId, context.paneId)
+      const primaryRoot = existingDirectory(primary)
+      if (primaryRoot) return primaryRoot
+    } catch {
+      // Native accounts are user-global: fall back cleanly when a project is hidden/removed,
+      // an OxeCode workspace was closed, or first-run passes 'thread:first-run'.
+    }
+    return fallbackAccountRoot()
+  }
   // Keep account/project implementation out of the startup entry bundle.
   const accounts: Promise<NativeAccountService> = import('../services/conversation/native-account.service').then(({ NativeAccountService, authScopeId }) => new NativeAccountService({
     resolve: async (context: AgentAccountContext): Promise<NativeAuthScope> => {
-      const thread = context.threadId ? (await manager).readThread(context.threadId) : null
-      if (thread && (thread.workspaceId !== context.workspaceId || thread.provider !== context.provider)) throw Error('Invalid account context')
+      let thread: ConversationThread | null = null
+      if (context.threadId) {
+        try { thread = (await manager).readThread(context.threadId) } catch { thread = null }
+      }
+      const sameWorkspace = !thread || thread.workspaceId === context.workspaceId || (Boolean(thread.projectId) && context.workspaceId === `thread:${thread.projectId}`)
+      if (thread && (!sameWorkspace || thread.provider !== context.provider)) throw Error('Invalid account context')
       const profiles = new AgentService(db).list()
       const selected = thread?.agentProfileId ? profiles.find(p => p.agentProfileId === thread.agentProfileId) : undefined
       const profile = selected && !selected.parentProvider ? selected : profiles.find(p => p.provider === context.provider && !p.parentProvider)
       if (!profile || (profile.parentProvider ?? profile.provider) !== context.provider) throw Error('Configure the provider in Agent Settings')
-      const root = thread ? thread.rootPath : context.workspaceId.startsWith('thread:')
-        ? threadProjects.context(context.workspaceId.slice('thread:'.length)).rootPath
-        : workspaceCwd(context.workspaceId, context.paneId)
+      const root = resolveAccountRoot(context, thread)
       return { id: authScopeId(context.provider, profile.command, root), provider: context.provider, command: profile.command, cwd: root }
     },
     // A failed system open is the login's failure: the account shows it instead of waiting for a browser.
@@ -118,7 +192,11 @@ export function registerThreadIpc(
     },
     connected: async provider => { await (await manager).refreshAccounts(provider) }
   }))
-  const manager: Promise<ThreadManager> = import('../services/conversation/thread-runtime').then(async module => module.createThreadManager(db, await accounts, mcp))
+  const manager: Promise<ThreadManager> = import('../services/conversation/thread-runtime').then(async module => {
+    const service = module.createThreadManager(db, await accounts, mcp)
+    if (sideTerminal) service.configureTerminal(sideTerminal)
+    return service
+  })
   const accountContext = (value: unknown): AgentAccountContext => {
     if (!value || typeof value !== 'object') throw Error('Invalid account context')
     const input = value as Record<string, unknown>
@@ -141,12 +219,12 @@ export function registerThreadIpc(
   ipcMain.handle(IPC_CHANNELS.thread.list, event => manager.then(service => service.list()))
   // Read-only summary for the window (activity center, the sidebar's mini card): with the command and the policy verdict.
   ipcMain.handle(IPC_CHANNELS.thread.pendingRequestsAll, event => manager.then(() => import('../services/conversation/thread-history')).then(module => new module.ThreadHistory(db).pendingRequestsForWindow()))
-  // Side chats (B1.2) load on the first open. Their events go only to the window that opened them, which takes them along when it closes.
+  // Side chats (B1.2, OXE-466) load on the first open. Their events go only to the window that opened them, which takes them along when it closes.
   let sideChats: Promise<import('../services/conversation/thread-side-chat').ThreadSideChats> | null = null
-  const sides = () => sideChats ??= manager.then(async service => (await import('../services/conversation/thread-side-runtime')).createThreadSideChats(db, mcp.bridge, service))
-  ipcMain.handle(IPC_CHANNELS.thread.sideOpen, async (event, id: unknown) => {
-    const threadId = string(id), contents = event.sender, chats = await sides()
-    const result = await chats.open(threadId, side => { if (!contents.isDestroyed()) contents.send(IPC_CHANNELS.thread.onSideEvent, side) })
+  const sides = () => sideChats ??= manager.then(async service => (await import('../services/conversation/thread-side-runtime')).createThreadSideChats(db, mcp.bridge, service, process.platform, sideTerminal))
+  ipcMain.handle(IPC_CHANNELS.thread.sideOpen, async (event, id: unknown, rawOptions?: unknown) => {
+    const threadId = string(id), options = parseSideOpenOptions(rawOptions), contents = event.sender, chats = await sides()
+    const result = await chats.open(threadId, side => { if (!contents.isDestroyed()) contents.send(IPC_CHANNELS.thread.onSideEvent, side) }, options)
     if (result.ok) contents.once('destroyed', () => { void chats.close(result.side.sideId) })
     return result
   })
@@ -206,19 +284,29 @@ export function registerThreadIpc(
   ipcMain.handle(IPC_CHANNELS.thread.configure, (event, id: unknown, input: unknown, revision: unknown) => {
     if (!input || typeof input !== 'object' || !Number.isSafeInteger(revision) || Number(revision) < 0) throw Error('Invalid configuration')
     const value = input as Record<string, unknown>
-    if (Object.keys(value).some(key => !['model', 'reasoningEffort', 'access', 'networkAccess', 'approvalPolicy', 'mode', 'hooksEnabled'].includes(key))) throw Error('Unknown configuration field')
+    if (Object.keys(value).some(key => !['model', 'reasoningEffort', 'access', 'networkAccess', 'approvalPolicy', 'mode', 'customAgentId', 'hooksEnabled', 'disabledMcpTools'].includes(key))) throw Error('Unknown configuration field')
     if (value.model !== undefined && (typeof value.model !== 'string' || !/^[a-z0-9][a-z0-9._:/\[\]-]{0,199}$/i.test(value.model))) throw Error('Invalid model')
     if (value.reasoningEffort !== undefined && (typeof value.reasoningEffort !== 'string' || !/^[a-z0-9_-]{1,30}$/i.test(value.reasoningEffort))) throw Error('Invalid effort')
     if (value.access !== undefined && !['read-only', 'workspace-write', 'full-access'].includes(String(value.access))) throw Error('Invalid access mode')
     if (value.networkAccess !== undefined && typeof value.networkAccess !== 'boolean') throw Error('Invalid network access')
     if (value.approvalPolicy !== undefined && !['untrusted', 'on-request', 'never'].includes(String(value.approvalPolicy))) throw Error('Invalid approval policy')
-    if (value.mode !== undefined && !['default', 'plan', 'acceptEdits'].includes(String(value.mode))) throw Error('Invalid collaboration mode')
+    if (value.mode !== undefined && !['default', 'plan', 'acceptEdits', 'ask'].includes(String(value.mode))) throw Error('Invalid collaboration mode')
+    if (value.customAgentId !== undefined && value.customAgentId !== null && value.customAgentId !== '' && (typeof value.customAgentId !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,79}$/i.test(value.customAgentId))) throw Error('Invalid custom agent')
     if (value.hooksEnabled !== undefined && typeof value.hooksEnabled !== 'boolean') throw Error('Invalid hooks setting')
+    if (value.disabledMcpTools !== undefined) {
+      if (!Array.isArray(value.disabledMcpTools) || value.disabledMcpTools.length > 500 || value.disabledMcpTools.some(item => typeof item !== 'string' || !/^[A-Za-z0-9_.-]{1,100}\/(\*|[A-Za-z0-9_.-]{1,200})$/.test(item))) {
+        throw Error('Invalid disabled MCP tools')
+      }
+    }
     return manager.then(service => service.configure(string(id), value, Number(revision)))
   })
   ipcMain.handle(IPC_CHANNELS.thread.commands, (event, id: unknown, forceRefresh: unknown) => {
     if (forceRefresh !== undefined && typeof forceRefresh !== 'boolean') throw Error('Invalid command refresh input')
     return manager.then(service => service.commands(string(id), forceRefresh === true))
+  })
+  ipcMain.handle(IPC_CHANNELS.thread.listCustomAgents, (_event, rootPath: unknown) => {
+    const folder = string(rootPath)
+    return import('../services/conversation/custom-agents.service').then(module => module.discoverCustomAgents(folder))
   })
   const dimension = (value: unknown): number => {
     if (!Number.isInteger(value) || Number(value) < 2 || Number(value) > 500) throw Error('Invalid terminal dimensions')
@@ -251,7 +339,15 @@ export function registerThreadIpc(
     try {
       threadProjects.addContext(context.projectId, created.rootPath)
       // What creating it reported goes with the conversation: the dialog closes as soon as it opens.
-      const ownedWorktree = { path: created.rootPath, branch: created.branch, projectRoot: context.rootPath, baseSha: created.baseSha, createdAt: Date.now(), ...(created.notices ? { notices: created.notices.slice(0, 20) } : {}) }
+      const ownedWorktree = {
+        path: created.rootPath,
+        branch: created.branch,
+        projectRoot: context.rootPath,
+        baseSha: created.baseSha,
+        createdAt: Date.now(),
+        ...(created.notices ? { notices: created.notices.slice(0, 20) } : {}),
+        ...(created.report ? { report: created.report } : {})
+      }
       return await service.create({ workspaceId: `thread:${context.projectId}`, projectId: context.projectId, rootPath: created.rootPath, provider: value.provider, ownedWorktree, access })
     } catch (error) {
       threadProjects.removeContext(context.projectId, created.rootPath)
@@ -365,8 +461,8 @@ export function registerThreadIpc(
       const extraFailedSources: string[] = []
       let files: number | null = null
       try {
-        const { places } = await service.places(threadId)
-        files = places.reduce((sum, place) => sum + place.files.length, 0)
+        // OXE-413: counted from the bookkeeping; places() would read every place's HEAD with git.
+        files = service.placeFileCount(threadId)
       } catch {
         extraFailedSources.push('files')
       }
@@ -420,10 +516,12 @@ function registerThreadCockpitIpc(manager: Promise<ThreadManager>, background?: 
       else if (kind === 'container') counts.containers += 1
     }
     // 1.5.2: the Terminal and Pull request tabs left, so neither the panes nor the PR (a gh call) are read for the tabs.
-    const places = await service.places(id).catch(() => null)
+    // OXE-413: the files are counted from the bookkeeping. This runs on every change (250 ms apart while a turn streams);
+    // places() read each place's HEAD and branch with git, ~30 git processes a second.
+    const files = ((): number | null => { try { return service.placeFileCount(id) } catch { return null } })()
     return threadToolTabs({
       summary: { databases: counts.queries, http: counts.http, containers: counts.containers },
-      files: places ? places.places.reduce((sum, entry) => sum + entry.files.length, 0) : null,
+      files,
       panes: null,
       pullRequest: null
     })

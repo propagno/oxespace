@@ -54,7 +54,7 @@
 .integration-field > span {
   color: var(--tx-secondary);
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 
 .integration-create-grid {
@@ -65,10 +65,6 @@
 .integration-create-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: end;
-}
-
-.integration-create-grid .primary-btn {
-  justify-content: center;
 }
 
 .integration-panel input,
@@ -196,7 +192,7 @@
 
 .integration-member-editor-field > span {
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--tx-muted);
@@ -284,7 +280,7 @@
   background: transparent;
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   cursor: pointer;
   transition: background var(--transition-base), color var(--transition-base);
 }
@@ -313,7 +309,7 @@
   background: var(--ov-1);
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
@@ -334,9 +330,10 @@
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-3);
-  border: 1px solid var(--accent-border);
+  border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-md);
-  background: var(--accent-soft);
+  background: var(--surface-raised);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .integration-handoff-composer-header strong {
@@ -398,8 +395,9 @@
 }
 
 .integration-handoff-row.status-sent {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
+  border-color: var(--bd-subtle);
+  background: var(--surface-raised);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .integration-handoff-row.status-saved {
@@ -426,7 +424,7 @@
   border: 1px solid transparent;
   color: var(--tx-primary);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   font-family: var(--font-mono);
   cursor: pointer;
   transition: background var(--transition-base);
@@ -448,7 +446,7 @@
   background: var(--ov-1);
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
@@ -468,7 +466,7 @@
 .integration-handoff-title {
   color: var(--tx-primary);
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 
 .integration-handoff-body {
@@ -590,7 +588,7 @@
   background: var(--ov-1);
   color: var(--tx-secondary);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   cursor: pointer;
   transition: background var(--transition-base), color var(--transition-base), border-color var(--transition-base);
 }
@@ -658,7 +656,7 @@
 .integration-active-title-row strong {
   color: var(--tx-primary);
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -673,7 +671,7 @@
 .integration-active-goal {
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
-  line-height: 1.4;
+  line-height: var(--leading-snug);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -740,7 +738,7 @@
 
 .integration-active-menu-label {
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--tx-muted);
@@ -763,7 +761,7 @@
   background: transparent;
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   letter-spacing: 0.04em;
   text-transform: uppercase;
   cursor: pointer;
@@ -878,7 +876,7 @@
   background: var(--accent-soft);
   color: var(--accent);
   font-size: var(--fs-2xs);
-  font-weight: 700;
+  font-weight: var(--weight-bold);
   letter-spacing: 0.04em;
   text-transform: uppercase;
   text-align: center;
@@ -887,7 +885,7 @@
 .integration-member-name {
   color: var(--tx-primary);
   font-size: var(--fs-xs);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -923,7 +921,7 @@
   background: var(--intent-warning-bg);
   color: var(--intent-warning-solid);
   font-size: var(--fs-2xs);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -977,7 +975,7 @@
 }
 
 .integration-add-select.compact {
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 
 .integration-add-action {
@@ -991,7 +989,7 @@
   background: var(--ov-1);
   color: var(--tx-primary);
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   cursor: pointer;
   transition: background var(--transition-base), border-color var(--transition-base);
 }
@@ -1018,7 +1016,7 @@
   background: transparent;
   color: var(--tx-secondary);
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   cursor: pointer;
   text-align: left;
   transition: background var(--transition-base), color var(--transition-base);
@@ -1040,7 +1038,7 @@
   background: var(--accent-soft);
   color: var(--accent-hover);
   font-size: var(--fs-2xs);
-  font-weight: 700;
+  font-weight: var(--weight-bold);
 }
 
 .integration-disclosure-body {

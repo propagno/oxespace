@@ -20,9 +20,11 @@ import { executePlan, type PlanExecuteHost } from './thread-plan-execute'
 import { mainLanguage } from '../../i18n'
 import { deleteQueued, drainQueue, reorderQueued, resumeQueue, sendQueuedNow, steerQueued, updateQueued, type QueueHost } from './thread-queue'
 import { addTurnCost } from './thread-cost'
+import { updateThreadPromptCacheOnConfig, updateThreadPromptCacheOnCost } from './thread-prompt-cache'
 import { repairLegacyCost } from '../../../../shared/threadCostRepair'
-import { deriveThreadTitle, isUnnamedThreadTitle, parseThreadRow } from './thread-title'
+import { deriveThreadTitle, isUnnamedThreadTitle } from './thread-title'
 import { resolveMentionContext } from './thread-context-resolver'
+import { buildModeAndAgentPromptBlock, effectiveAdapterConfiguration } from './custom-agents.service'
 import { briefBlock, previewNoteFor, projectBrief } from './project-brief'
 import { reduceThreadEvent, type KernelEffect } from './kernel/event-reducer'
 import { mergeTurnConfiguration, turnConfiguration } from './kernel/turn-configuration'
@@ -99,6 +101,7 @@ export class ThreadOrchestrator {
   protected readonly placeObserver: ThreadPlaceObserver
   private readonly placeActions = new ThreadPlaceActions(() => this.db, id => this.places(id))
   private paneSource: () => ThreadPaneSource[] = () => []
+  private terminalHost?: import('./side-chat-context').ThreadSideTerminalHost
   private hostsProxy?: { grant(origin: { conversationId: string }): { env: Record<string, string>; revoke(): void } }
   private readonly busy = new Set<string>()
   private readonly nativePageLoads = new Map<string, Promise<void>>()
@@ -190,6 +193,7 @@ export class ThreadOrchestrator {
   resolvePath(id: string, raw: string, at: { turnId?: string } = {}): Promise<ThreadPathResolution> { return this.placeObserver.resolvePath(id, raw, at) }
   /** The app's panes, for the places a pane works in; set once the pane registry is up. */
   configurePanes(source: () => ThreadPaneSource[]): void { this.paneSource = source }
+  configureTerminal(host: import('./side-chat-context').ThreadSideTerminalHost): void { this.terminalHost = host }
   configureHostsProxy(proxy: { grant(origin: { conversationId: string }): { env: Record<string, string>; revoke(): void } }): void { this.hostsProxy = proxy }
   paneSources(): ThreadPaneSource[] { try { return this.paneSource() } catch { return [] } }
   /** A18 · the task's Terminal tab: panes whose newest known cwd is in one of its places; computed, never stored. */
@@ -226,17 +230,7 @@ export class ThreadOrchestrator {
     }
   }
   list(): ConversationThread[] {
-    return (this.db.prepare(`SELECT data_json,
-      (SELECT json_extract(turn.data_json, '$.status') FROM conversation_turns turn
-       WHERE turn.thread_id = conversation_threads.id
-       ORDER BY CAST(json_extract(turn.data_json, '$.sequence') AS INTEGER) DESC LIMIT 1) AS last_turn_status
-      FROM conversation_threads`).all() as { data_json: string; last_turn_status: ConversationThread['lastTurnStatus'] | null }[])
-      .map(row => {
-        const thread = parseThreadRow<ConversationThread>(row.data_json)
-        if (!thread.lastTurnStatus && row.last_turn_status) thread.lastTurnStatus = row.last_turn_status
-        return thread
-      })
-      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt)
+    return this.history.listThreads()
   }
   create(context: Pick<ConversationThread, 'workspaceId' | 'projectId' | 'rootPath' | 'provider' | 'agentProfileId' | 'ownedWorktree' | 'access' | 'parentThreadId' | 'childOrder'>): ThreadSnapshot {
     const now = Date.now()
@@ -555,10 +549,10 @@ export class ThreadOrchestrator {
       if (snapshot.thread.cliNotice && blocksThreadInput(snapshot.thread)) throw Error(snapshot.thread.cliNotice)
       assertThreadMessage(input.text, THREAD_PROMPT_MAX_CHARS)
       await this.preflight?.(snapshot.thread)
-      // `@file` mentions become attached content; the stored message keeps the text as typed.
+      // `@file` and `@changes`/`@terminal`/`@folder`/`@thread` mentions become attached content; the stored message keeps the text as typed.
       if (origin !== 'execute-plan' && !text.trim().startsWith('/')) { // Run plan (OXE-167) sends exactly the card's text: nothing is appended
-        mentioned = await resolveMentionContext(snapshot.thread.rootPath, text).catch(() => mentioned)
-        input = { ...input, text: input.text + (mentioned.block || '') + previewNoteFor(id) } // + what a visible preview asks the agent to check (Auto-verify)
+        mentioned = await resolveMentionContext(workingRootOf(snapshot.thread), text, this.contextOptions(id)).catch(() => mentioned)
+        input = { ...input, text: input.text + (mentioned.block || '') + previewNoteFor(id) + buildModeAndAgentPromptBlock(snapshot.thread).block } // + Auto-verify note + Ask/custom agent instructions
         // The first message of a conversation carries a short orientation to the project.
         if (!snapshot.turns?.length && !snapshot.thread.nativeSessionId) {
           brief = await projectBrief(snapshot.thread.rootPath, snapshot.thread.provider).catch(() => '')
@@ -701,8 +695,10 @@ export class ThreadOrchestrator {
     this.lastActivity.set(id, Date.now())
     if (response.decision === 'acceptForSession') this.sessionGrants.add(id)
     if (request && (request.kind === 'approval' || request.kind === 'permissions')) {
+      const editedCommand = typeof response.updatedInput?.command === 'string' ? response.updatedInput.command : undefined
       const verb = response.decision === 'acceptForSession' ? 'Allowed for the session' : response.decision === 'accept' || response.permissions ? 'Allowed' : 'Declined'
-      this.audit(id, { action: 'approval', actor: 'user', summary: `${verb} ${requestSubject(request)}` })
+      const subject = editedCommand ? `command (edited): ${editedCommand.slice(0, 500)}` : requestSubject(request)
+      this.audit(id, { action: 'approval', actor: 'user', summary: `${verb} ${subject}` })
     }
     return request
   }
@@ -712,11 +708,12 @@ export class ThreadOrchestrator {
     const snapshot = this.read(id), adapter = this.adapters.get(id)
     if (!this.busy.has(id) || !adapter?.steer) throw Error('This provider cannot steer the current turn')
     const attachments = await this.resolveAttachments(id, attachmentIds)
-    await adapter.steer(text, attachments)
+    const mentioned = text.trim().startsWith('/') ? { block: '', files: [] } : await resolveMentionContext(workingRootOf(snapshot.thread), text, this.contextOptions(id)).catch(() => ({ block: '', files: [] }))
+    await adapter.steer(text + (mentioned.block || ''), attachments)
     const turn = snapshot.turns?.at(-1)
     if (turn && attachmentIds.length) turn.attachmentIds = [...new Set([...(turn.attachmentIds ?? []), ...attachmentIds])]
     const eventsFrom = snapshot.events.length
-    snapshot.events.push({ type: 'message', id: randomUUID(), role: 'user', text, ...(attachments.length ? { attachments: attachments.map(({ path: _path, ...attachment }) => attachment) } : {}) })
+    snapshot.events.push({ type: 'message', id: randomUUID(), role: 'user', text, ...(attachments.length ? { attachments: attachments.map(({ path: _path, ...attachment }) => attachment) } : {}), ...(mentioned.files.length ? { context: mentioned.files } : {}) })
     this.save(snapshot, { eventsFrom, ...(turn?.operationId ? { operationId: turn.operationId } : {}) })
   }
 
@@ -735,6 +732,10 @@ export class ThreadOrchestrator {
 
   /** Edits the latest prompt: the text goes as the next turn and the edited turn is marked (OXE-167, see thread-retry). */
   editPrompt(id: string, turnId: string, text: string, options: { restoreFiles?: boolean } = {}): Promise<{ restoredFiles: number }> { return editPrompt(this.retryHost(), id, turnId, text, options) }
+
+  private contextOptions(id: string) {
+    return { threadId: id, db: this.db, terminal: this.terminalHost, listThreadPanes: () => this.panes(id).catch(() => []), isAllowedPane: (paneId: string) => Boolean(this.db.prepare('SELECT 1 FROM panes WHERE id = ?').get(paneId)) }
+  }
 
   private retryHost(): RetryHost {
     return {
@@ -830,16 +831,17 @@ export class ThreadOrchestrator {
       if (this.busy.has(id)) snapshot.thread.pendingConfiguration = configuration
       else {
         const adapter = this.adapters.get(id)
-        // An idle process that cannot change its configuration in place is closed; the next turn resumes it with the new one.
-        if (adapter && !adapter.configure) { this.adapters.delete(id); await adapter.dispose().catch(() => {}) }
-        else await adapter?.configure?.(configuration)
+        const mcpChanged = JSON.stringify(before.disabledMcpTools ?? []) !== JSON.stringify(configuration.disabledMcpTools ?? [])
+        if (adapter && (!adapter.configure || mcpChanged)) { this.adapters.delete(id); await adapter.dispose().catch(() => {}) }
+        else await adapter?.configure?.(effectiveAdapterConfiguration(snapshot.thread, configuration))
         snapshot = this.read(id)
+        updateThreadPromptCacheOnConfig(snapshot.thread, before, configuration, Date.now())
         Object.assign(snapshot.thread, configuration)
-        delete snapshot.thread.pendingConfiguration
+        if (!configuration.disabledMcpTools) delete snapshot.thread.disabledMcpTools; delete snapshot.thread.pendingConfiguration
       }
       snapshot.thread.configurationRevision = revision + 1
       this.save(snapshot, { eventsFrom: snapshot.events.length })
-      const changed = (['access', 'mode', 'approvalPolicy', 'networkAccess', 'hooksEnabled'] as const).filter(key => before[key] !== configuration[key])
+      const changed = (['access', 'mode', 'customAgentId', 'approvalPolicy', 'networkAccess', 'hooksEnabled'] as const).filter(key => before[key] !== configuration[key])
       if (changed.length) this.audit(id, { action: 'configuration', actor: 'user', summary: `Changed ${changed.map(key => `${key} to ${String(configuration[key] ?? 'default')}`).join(', ')}${this.busy.has(id) ? ' (from the next turn)' : ''}` })
       return snapshot
     } finally { this.configuring.delete(id) }
@@ -961,10 +963,9 @@ export class ThreadOrchestrator {
 
   private storeCost(id: string, turn: Extract<ThreadEvent, { type: 'turn-cost' }>): void {
     try {
-      const snapshot = this.read(id)
-      const { type: _type, ...cost } = turn
-      const now = Date.now()
+      const snapshot = this.read(id), { type: _type, ...cost } = turn, now = Date.now()
       snapshot.thread.costReport = addTurnCost(repairLegacyCost(snapshot.thread.costReport), cost, now, snapshot.thread.provider === 'codex' ? 'codex-token-usage' : snapshot.thread.provider === 'antigravity' ? 'antigravity-usage' : 'claude-result-step')
+      updateThreadPromptCacheOnCost(snapshot.thread, cost, now)
       this.save(snapshot, { eventsFrom: snapshot.events.length })
       const model = snapshot.thread.model ?? snapshot.thread.contextReport?.model
       try { this.usage.record({ ...cost, ...turnSteps(snapshot), threadId: id, projectRoot: snapshot.thread.rootPath, provider: snapshot.thread.provider, ...(model ? { model } : {}), at: now }) } catch { /* The ledger is best effort; the conversation keeps its own total. */ }
@@ -1033,7 +1034,7 @@ export class ThreadOrchestrator {
     if (event.type === 'request') {
       const adapter = this.adapters.get(id)
       event.request.generation = snapshot.thread.generation ?? 1
-      const policy = this.evaluatePolicy(snapshot.thread.rootPath, event.request, snapshot.thread.access)
+      const policy = this.evaluatePolicy(snapshot.thread.rootPath, event.request, effectiveAdapterConfiguration(snapshot.thread, { access: snapshot.thread.access, mode: snapshot.thread.mode, customAgentId: snapshot.thread.customAgentId }).access)
       if (policy) attachPolicy(event.request, policy)
       if (adapter?.respondRequest) this.requests.register(id, event.request, response => adapter.respondRequest!(event.id, response), expired => {
         try { this.event(id, { type: 'request-resolved', id: expired.id, state: 'expired', resolution: 'unknown', resolvedAt: expired.resolvedAt }, expired.generation) }
@@ -1200,7 +1201,7 @@ export class ThreadOrchestrator {
       latest.thread.capabilities = threadCapabilityManifest(latest.thread.provider, adapter.capabilities, false, adapter.evidence, latest.thread)
       this.save(latest, { eventsFrom: latest.events.length })
       const owned = adapter, generation = latest.thread.generation ?? 1
-      await adapter.start({ rootPath: latest.thread.rootPath, nativeSessionId: latest.thread.nativeSessionId, model: latest.thread.model, reasoningEffort: latest.thread.reasoningEffort, access: latest.thread.access, networkAccess: latest.thread.networkAccess ?? false, approvalPolicy: latest.thread.approvalPolicy ?? 'on-request', mode: latest.thread.mode, hooksEnabled: latest.thread.hooksEnabled ?? false }, event => { if (this.adapters.get(id) === owned) this.event(id, event, generation) })
+      await adapter.start({ rootPath: latest.thread.rootPath, nativeSessionId: latest.thread.nativeSessionId, ...effectiveAdapterConfiguration(latest.thread, { model: latest.thread.model, reasoningEffort: latest.thread.reasoningEffort, access: latest.thread.access, networkAccess: latest.thread.networkAccess ?? false, approvalPolicy: latest.thread.approvalPolicy ?? 'on-request', mode: latest.thread.mode, hooksEnabled: latest.thread.hooksEnabled ?? false }) }, event => { if (this.adapters.get(id) === owned) this.event(id, event, generation) })
       const connected = this.read(id)
       connected.thread.capabilities = threadCapabilityManifest(connected.thread.provider, adapter.capabilities, true, adapter.evidence, connected.thread)
       connected.thread.connection = this.sessions.connected(id)

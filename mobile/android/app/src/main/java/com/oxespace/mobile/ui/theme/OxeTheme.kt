@@ -32,7 +32,7 @@ object Oxe {
         @Composable @ReadOnlyComposable get() = LocalOxeMotion.current
 }
 
-/** Material 3 slots filled from the Mandacaru roles, so stock components already look like the desktop. */
+/** Material 3 slots filled from the Obsidian Minimal roles, so stock components already look like the desktop. */
 fun oxeColorScheme(colors: OxeColors, dark: Boolean): ColorScheme {
     val base = if (dark) darkColorScheme() else lightColorScheme()
     return base.copy(
@@ -76,19 +76,20 @@ fun oxeColorScheme(colors: OxeColors, dark: Boolean): ColorScheme {
 }
 
 /**
- * The desktop's families (`--font-ui`, `--font-display`, `--font-mono`), bundled in res/font (SIL OFL; licences in
- * assets/licenses). Instrument Sans is one variable file (weight 400–700, width 75–100%, latin and latin-ext) for the
- * interface and, condensed, for display, as on the desktop (docs/design/brand.md › Type). Spec: docs/design/mobile-conversation.md §1.
+ * The desktop's Obsidian Minimal families (`--font-ui` and `--font-display`, one family since OXE-468, and
+ * `--font-mono`), bundled in res/font (SIL OFL; licences in assets/licenses). Inter is one variable file (weight
+ * 400–700, optical size fixed at 14 as in the desktop's bundle, latin and latin-ext) at normal width
+ * (docs/design/brand.md › Type). Spec: docs/design/mobile-conversation.md §1.
  */
 object OxeFonts {
-    private fun instrument(weight: Int, width: Float = 100f) = Font(
-        R.font.instrument_sans,
+    private fun inter(weight: Int) = Font(
+        R.font.inter,
         FontWeight(weight),
-        variationSettings = FontVariation.Settings(FontVariation.weight(weight), FontVariation.width(width)),
+        variationSettings = FontVariation.Settings(FontVariation.weight(weight)),
     )
 
-    /** Instrument Sans at normal width: the interface and every body text. */
-    val ui = FontFamily(instrument(400), instrument(500), instrument(600), instrument(700))
+    /** Inter: the interface and every body text. */
+    val ui = FontFamily(inter(400), inter(500), inter(600), inter(700))
 
     /** IBM Plex Mono: commands, paths, code and the terminal. */
     val mono = FontFamily(
@@ -96,8 +97,8 @@ object OxeFonts {
         Font(R.font.ibm_plex_mono_medium, FontWeight(500)),
     )
 
-    /** Instrument Sans condensed (the desktop's --stretch-title 80% and --stretch-display 78%): screen titles and the request title only. */
-    val display = FontFamily(instrument(600, 80f), instrument(700, 78f))
+    /** Screen titles and the request title: the interface family at normal width, as the desktop's --font-display (OXE-526). */
+    val display = ui
 }
 
 private fun style(size: TextUnit, leading: Float, weight: FontWeight, family: FontFamily = OxeFonts.ui) =

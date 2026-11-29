@@ -7,7 +7,7 @@ import type { Workspace, WorkspacePane } from '../../../shared/types/workspace'
 import { useTerminalStore } from '../../store/terminal.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
 import { formatActivityTime } from '../../utils/formatTime'
-import { compactPreview, derivePaneDisplayState, sanitizeTerminalPreview } from '../../utils/paneDisplay'
+import { compactPreview, derivePaneDisplayState, sanitizeTerminalIntent, sanitizeTerminalPreview } from '../../utils/paneDisplay'
 import { AgentProviderIcon } from './AgentProviderIcon'
 
 interface PaneSessionRowProps {
@@ -60,16 +60,18 @@ export function PaneSessionRow({ pane, paneIndex, workspace, isActive, agentProf
   const hasBoundOrRuntimeAgent = Boolean(
     agentProfile || pane.agentName?.trim() || terminalState.agentName?.trim()
   )
+  const sanitizedIntent = sanitizeTerminalIntent(terminalState.lastIntent)
+  const sanitizedOutput = terminalState.lastOutput?.trim() ? sanitizeTerminalPreview(terminalState.lastOutput) : null
   const hasActiveLauncherAgent =
     display.providerKey !== 'shell' &&
     (Boolean(terminalState.agentState) ||
       Boolean(terminalState.hookState) ||
       terminalState.isWorking ||
-      Boolean(terminalState.lastIntent?.trim()) ||
+      Boolean(sanitizedIntent) ||
       Boolean(terminalState.lastOutput?.trim()))
   const hasAgent = hasBoundOrRuntimeAgent || hasActiveLauncherAgent
   const taskSummary = hasAgent
-    ? (terminalState.lastIntent?.trim() ? compactPreview(terminalState.lastIntent) : terminalState.lastOutput?.trim() ? sanitizeTerminalPreview(terminalState.lastOutput) : null)
+    ? (sanitizedIntent ? compactPreview(sanitizedIntent) : sanitizedOutput)
     : null
   const fallbackTypeLabel = pane.type === 'terminal' ? t('panels.terminal') : pane.type
   const baseLabel = hasAgent
@@ -184,7 +186,7 @@ export function PaneSessionRow({ pane, paneIndex, workspace, isActive, agentProf
   return (
     <>
       <SidebarRow
-        lead={<StatusSignal state={SIGNAL[display.statusTone] ?? 'unconfirmed'} label={toneLabel} size={12} />}
+        lead={<StatusSignal state={SIGNAL[display.statusTone] ?? 'unconfirmed'} label={toneLabel} size={12} data-testid={needsDecision ? 'pane-row-decision-mark' : undefined} />}
         title={editing ? (
           <input
             ref={inputRef}
@@ -201,8 +203,6 @@ export function PaneSessionRow({ pane, paneIndex, workspace, isActive, agentProf
           {providerIconKey ? <AgentProviderIcon provider={providerIconKey} size={14} /> : null}
           {pane.originPaneId && <span title={t('sidebar.session.delegated')} role="img" aria-label={t('sidebar.session.delegated')}><GitBranch size={12} aria-hidden="true" /></span>}
           <span title={label} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} onDoubleClick={handleDoubleClick}>{label}</span>
-          {/* Shape, not color: a decision is marked beside the name too (PC-04·2, StatusSignal instead of Hand). */}
-          {needsDecision && <span className="pane-row-decision-mark" aria-hidden="true" data-testid="pane-row-decision-mark"><StatusSignal state="needs-you" label="" size={12} /></span>}
           {/* The row is named by what it shows; its state is added for screen readers (an aria-label that left out the
               visible text failed axe's label-content-name-mismatch). */}
           <span className="sr-only">, {toneLabel}{display.originLabel ? `, ${display.originLabel}` : ''}{pane.originPaneId ? `, ${t('sidebar.session.delegated')}` : ''}</span>

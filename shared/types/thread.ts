@@ -1,4 +1,6 @@
 import type { LineHunk } from '../lineDiff'
+import type { CustomAgentDefinition } from './custom-agents'
+export type { CustomAgentDefinition, CustomAgentHandoff, CustomAgentMode, CustomAgentSource } from './custom-agents'
 /** Conversation identity is distinct from native session, memory run and pane IDs. */
 export type ThreadProvider = 'claude' | 'codex' | 'antigravity'
 export type ThreadStatus = 'idle' | 'running' | 'approval' | 'interrupted' | 'failed'
@@ -64,10 +66,14 @@ export interface ThreadConfiguration {
   access?: 'read-only' | 'workspace-write' | 'full-access'
   networkAccess?: boolean
   approvalPolicy?: 'untrusted' | 'on-request' | 'never'
-  /** `acceptEdits` (Claude): file edits in the project are approved without asking. */
-  mode?: 'default' | 'plan' | 'acceptEdits'
+  /** `acceptEdits` (Claude): file edits in the project are approved without asking. `ask`: read-only Q&A mode. */
+  mode?: 'default' | 'plan' | 'acceptEdits' | 'ask'
+  /** Active custom agent id from `.oxe/agents` or `.github/agents`; `null` clears it in `configure`. */
+  customAgentId?: string | null
   /** Native provider hooks. Disabled by default and never allowed in read-only. */
   hooksEnabled?: boolean
+  /** Per-conversation MCP tool denials (`<serverKey>/*` or `<serverKey>/<toolName>`), merged with project rules at launch. */
+  disabledMcpTools?: string[]
 }
 /** `defaultKnown: false` means project or user settings may choose another model, so no default is named. */
 export interface ThreadModelCatalog { models: ThreadModel[]; defaultModel?: string; defaultEffort?: string; defaultKnown?: boolean }
@@ -327,6 +333,8 @@ export interface ThreadRequestResponse {
   scope?: 'turn' | 'session'
   /** Told to the agent when the request is declined, where the provider supports it. */
   reason?: string
+  /** Edited tool input (e.g. `{ command }` after inline editing) merged by providers that support updatedInput. */
+  updatedInput?: Record<string, unknown>
 }
 
 export interface ThreadQueuedInput {
@@ -370,6 +378,24 @@ export interface ThreadContextReport {
   categories: ThreadContextCategory[]
   capturedAt: number
   source: 'claude-control' | 'codex-token-usage' | 'antigravity-usage'
+}
+
+export type PromptCacheBreakReason =
+  | 'model-changed'
+  | 'mcp-tools-changed'
+  | 'configuration-changed'
+  | 'prefix-drop'
+
+/** Per-thread prompt cache liveness & prefix-invalidation telemetry (OXE-487). */
+export interface ThreadPromptCacheState {
+  fingerprint: string
+  lastCachedAt: number
+  ttlMs: number
+  lastCacheReadTokens: number
+  lastCacheCreationTokens?: number
+  baselineCacheReadTokens: number
+  breakReason?: PromptCacheBreakReason
+  brokenAt?: number
 }
 
 export interface ThreadQueuePause {
@@ -417,6 +443,8 @@ export interface OwnedThreadWorktree {
    * worktree.copyFiles.*, worktree.setup.*). Kept with the conversation, since the dialog closes as it opens.
    */
   notices?: import('../messages').MainMessage[]
+  /** OXE-444: structured provisioning report returned when creating the conversation worktree. */
+  report?: import('./repo-config').WorktreeProvisionReport
 }
 
 /** What the new-conversation dialog may ask for when the conversation gets its own worktree. */
@@ -457,6 +485,8 @@ export interface ConversationThread {
   status: ThreadStatus
   /** Last finished turn, used to distinguish a new idle thread from completed work in navigation. */
   lastTurnStatus?: ThreadTurn['status']
+  /** Failure code of the last failed turn, so the sidebar row can name why it failed (OXE-166). */
+  lastFailureCode?: ThreadFailure['code']
   /**
    * Background tasks (shells, agents) the provider reported as started and not yet finished, so lists that
    * do not read the events still know the conversation is busy after its turn ended.
@@ -472,9 +502,12 @@ export interface ConversationThread {
   access?: ThreadConfiguration['access']
   networkAccess?: boolean
   approvalPolicy?: ThreadConfiguration['approvalPolicy']
-  /** `acceptEdits` (Claude): file edits in the project are approved without asking. */
-  mode?: 'default' | 'plan' | 'acceptEdits'
+  /** `acceptEdits` (Claude): file edits in the project are approved without asking. `ask`: read-only Q&A mode. */
+  mode?: 'default' | 'plan' | 'acceptEdits' | 'ask'
+  /** Active custom agent id from `.oxe/agents` or `.github/agents`. */
+  customAgentId?: string
   hooksEnabled?: boolean
+  disabledMcpTools?: string[]
   configurationRevision?: number
   pendingConfiguration?: ThreadConfiguration
   archived?: boolean
@@ -494,6 +527,8 @@ export interface ConversationThread {
   contextReport?: ThreadContextReport
   /** Running cost estimate; never part of the timeline. */
   costReport?: ThreadCostReport
+  /** Prompt-cache TTL & prefix-break telemetry; never part of the timeline (OXE-487). */
+  promptCache?: ThreadPromptCacheState
   /** MCP servers the provider reported when its session started. */
   mcpServers?: { servers: ThreadMcpServerStatus[]; checkedAt: number }
   capabilities?: ThreadCapabilityManifest
@@ -575,6 +610,8 @@ export interface AgentConversationAdapter {
   readonly capabilities: ConversationCapabilities
   readonly evidence: ConversationProtocolEvidence
   readonly closed?: boolean
+  /** True while the adapter awaits a reactive wakeup (scheduled timer or async subagent) and must not be idle-suspended. */
+  hasPendingBackground?(now?: number): boolean
   start(context: { rootPath: string; nativeSessionId: string | null } & ThreadConfiguration, emit: (event: ThreadEvent) => void): Promise<void>
   configure?(configuration: ThreadConfiguration): Promise<void>
   command?(name: string, argument: string): Promise<ThreadCommandResult>
@@ -672,16 +709,39 @@ export type ThreadPendingResponseResult =
   | { ok: true; threadId: string; requestId: string; resolution: ThreadRequestResolution }
   | { ok: false; refusal: ThreadPendingRefusal; message: import('../messages').MainMessage }
 
+/** How a side chat attaches to context: native session fork/copy, ephemeral conversation brief, or OxeCode terminal screen. */
+export type ThreadSideMode = 'native-fork' | 'ephemeral-context' | 'terminal-context'
+
+/** Optional parameters when opening a side chat (OXE-466): cross-provider override or OxeCode terminal ScreenMirror source. */
+export interface ThreadSideOpenOptions {
+  provider?: ThreadProvider
+  model?: string
+  /** Optional utility model preference (`''`/`'auto'` = fast default, `'primary'` = primary model, or explicit model id; OXE-487). */
+  utilityModel?: string
+  source?: 'thread' | 'terminal'
+  paneId?: string
+  workspaceId?: string
+  rootPath?: string
+}
+
 /**
- * A side chat (B1.2): an ephemeral read-only copy of a conversation's native session, to ask about it without changing it.
- * It never writes to the main conversation, is not saved, and is thrown away when closed, when the main conversation
- * closes, and when the app quits.
+ * A side chat (B1.2, OXE-466): an ephemeral read-only copy or context-briefed session to ask about a conversation or
+ * active terminal without changing it. It never writes to the main conversation, PTY or database, and is thrown away
+ * when closed, when the main conversation closes, and when the app quits.
  */
 export interface ThreadSideChat {
   sideId: string
   threadId: string
   provider: ThreadProvider
   readOnly: true
+  mode?: ThreadSideMode
+  source?: 'thread' | 'terminal'
+  sourceProvider?: ThreadProvider
+  paneId?: string
+  /** Effective model started for this side chat, when explicitly routed (OXE-487). */
+  model?: string
+  /** True when the utility model failed and side chat gracefully fell back to the primary model (OXE-487). */
+  utilityModelFallback?: boolean
 }
 
 /** What a side chat sends to the window: the same events a conversation shows, usage included so its cost is visible. */
@@ -701,6 +761,8 @@ export interface ThreadApi {
   recover?(id: string): Promise<void>
   observe?(id: string): Promise<ThreadProviderObservation>
   commands(id: string, forceRefresh?: boolean): Promise<ThreadCommandCatalog>
+  /** Read-only discovery of custom agents in `.oxe/agents`, `.github/agents`, `.claude/agents`, and `~/.oxe/agents`. */
+  listCustomAgents?(rootPath: string): Promise<CustomAgentDefinition[]>
   projects(): Promise<ThreadProjectCatalog>
   addProject(rootPath: string): Promise<ThreadProjectSummary>
   relinkProject(projectId: string, rootPath: string): Promise<ThreadProjectSummary>
@@ -708,8 +770,8 @@ export interface ThreadApi {
   list(): Promise<ConversationThread[]>
   /** Requests still pending in every conversation that waits for approval. Read-only. */
   pendingRequestsAll?(): Promise<ThreadPendingRequestSummary[]>
-  /** Side chat (B1.2): open a read-only copy, send to it, close it. Nothing reaches the main conversation. */
-  sideOpen?(id: string): Promise<ThreadSideOpenResult>
+  /** Side chat (B1.2, OXE-466): open a read-only copy or ephemeral session, send to it, close it. Nothing reaches the main conversation. */
+  sideOpen?(id: string, options?: ThreadSideOpenOptions): Promise<ThreadSideOpenResult>
   sideSend?(sideId: string, text: string): Promise<void>
   sideClose?(sideId: string): Promise<void>
   onSideEvent?(listener: (event: ThreadSideEvent) => void): () => void
@@ -807,6 +869,8 @@ export interface ThreadApi {
   panes?(id: string): Promise<import('./thread-places').ThreadPane[]>
   /** A54: files this conversation and another one both wrote and left dirty in the same checkout. */
   collisions?(id: string): Promise<import('./thread-places').ThreadCollision[]>
+  /** AG-07 (OXE-189): running conversations and Code panes with write access in `rootPath`. */
+  activeWriters?(rootPath: string): Promise<import('./thread-places').ThreadActiveWriter[]>
   /** FE-P9: the Pull request tab's summary of what the agent did. */
   agentSummary?(id: string): Promise<import('./thread-places').ThreadAgentSummary | null>
   /** Main pushes thread:places-changed when a conversation's places, drift or writes change. */

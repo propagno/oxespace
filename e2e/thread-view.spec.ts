@@ -143,7 +143,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
       ipcMain.handle('agent-account:browser', () => {})
       ipcMain.handle('thread:list', () => snapshot ? [snapshot.thread, ...(manyThreads ? [...Array.from({ length: 70 }, (_, index) => ({ ...(snapshot!.thread as object), id: `history-${index}`, title: `History conversation ${index}`, status: 'idle', updatedAt: Date.now() - (index + 1) * 60000 })), { ...(snapshot!.thread as object), id: 'archived-fixture', title: 'Archived agent work', status: 'idle', archived: !archivedRestored }] : [])] : [])
       ipcMain.handle('thread:read', (_event, id) => id !== 'e2e-thread' && snapshot ? ({
-        thread: { ...snapshot.thread, id, title: id.startsWith('history-') ? `History conversation ${id.slice('history-'.length)}` : id === 'archived-fixture' ? 'Archived agent work' : String(id), status: 'idle', ...(id === 'archived-fixture' ? { archived: !archivedRestored } : {}) },
+        thread: { ...(snapshot.thread as object), id, title: id.startsWith('history-') ? `History conversation ${id.slice('history-'.length)}` : id === 'archived-fixture' ? 'Archived agent work' : String(id), status: 'idle', ...(id === 'archived-fixture' ? { archived: !archivedRestored } : {}) },
         events: [{ type: 'message', id: `${id}-answer`, role: 'assistant', text: `Independent conversation ${id}` }, { type: 'completed', status: 'completed' }]
       }) : snapshot)
       ipcMain.handle('thread:create', (_event, input) => {
@@ -153,6 +153,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
       })
       ipcMain.handle('thread:send', (_event, _id, text) => {
         const thread = snapshot!.thread as Record<string, unknown>
+        if (text === 'Start') return
         if (text === 'Long command fixture') {
           thread.status = 'idle'
           snapshot!.events = [{ type: 'message', id: 'long-command-user', role: 'user', text },
@@ -334,10 +335,10 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     }
     await page.mouse.move(800, 400)
     await page.screenshot({ path: 'test-results/code-sidebar-mode.png' })
-    const codeFooter = await page.locator('.nav-rail-footer').evaluate(el => Array.from(el.querySelectorAll('button')).map(button => { const r = button.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height } }))
+    const codeFooter = await codeSidebar.locator('.nav-rail-footer').evaluate(el => Array.from(el.querySelectorAll('button')).map(button => { const r = button.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height } }))
     await modeButton(page, 'thread').click()
     await expect(page.locator('.thread-navigation')).toHaveCSS('width', '280px')
-    const threadFooter = await page.locator('.nav-rail-footer').evaluate(el => Array.from(el.querySelectorAll('button')).map(button => { const r = button.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height } }))
+    const threadFooter = await page.locator('.thread-navigation .nav-rail-footer').evaluate(el => Array.from(el.querySelectorAll('button')).map(button => { const r = button.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height } }))
     // OxeCode's footer dropped the duplicate Panels and collapse triggers (OXE-254 + OXE-255) and stays aligned on src/ui IconButton heights.
     expect(codeFooter.length).toBeGreaterThanOrEqual(2)
     expect(threadFooter.length).toBeGreaterThanOrEqual(2)
@@ -349,12 +350,16 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await expect(page.getByRole('navigation', { name: 'Workspaces', exact: true })).toHaveCount(0)
     await expect(page.locator('.thread-navigation [data-ui="sidebar-section"]').getByRole('button', { name: 'Add project' })).toHaveCount(1)
     await expect(page.locator('.thread-navigation [data-ui="sidebar-header"]').getByRole('button', { name: 'New conversation', exact: true })).toHaveCount(1)
-    await page.getByRole('button', { name: 'New conversation in repo' }).click()
-    await expect(page.getByRole('dialog', { name: 'New conversation' })).toBeVisible()
-    await page.screenshot({ path: 'test-results/thread-new-dialog.png' })
-    await page.getByRole('radio', { name: /Codex/ }).check()
-    await expect(page.getByRole('radio', { name: /Codex/ })).toBeChecked()
-    await page.getByRole('button', { name: 'Create conversation', exact: true }).click()
+    const start = page.getByTestId('new-conversation')
+    const openDraft = async (provider: string, text: string, screenshot?: string, submit: 'enter' | 'send' = 'send') => {
+      await page.getByRole('button', { name: 'New conversation in repo' }).click(); await expect(start).toBeVisible()
+      if (screenshot) await page.screenshot({ path: screenshot })
+      await start.getByRole('button', { name: /^(Claude|Codex|Antigravity)$/ }).click(); await page.getByRole('menuitem', { name: provider, exact: true }).click()
+      await expect(start.getByRole('button', { name: provider, exact: true })).toBeVisible()
+      const opener = start.locator('[data-ui="composer"] textarea'); await opener.fill(text)
+      await (submit === 'enter' ? opener.press('Enter') : start.getByRole('button', { name: 'Send', exact: true }).click())
+    }
+    await openDraft('Codex', 'Start', 'test-results/thread-new-dialog.png', 'enter'); await expect(start).toBeHidden()
     const projectTree = page.locator('.thread-project-group').filter({ has: page.getByRole('button', { name: 'New conversation in repo' }) })
     await expect(projectTree.locator('.thread-project-name')).toHaveText('repo')
     await expect(projectTree.locator('.thread-project-count')).toHaveCount(0)
@@ -503,11 +508,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await expect(failureCard).not.toHaveAttribute('open')
     await expect(native).toHaveCount(0)
     await page.setViewportSize({ width: 1440, height: 900 })
-    await page.getByRole('button', { name: 'New conversation in repo' }).click()
-    await page.getByRole('radio', { name: /Claude Code/ }).check()
-    await page.getByRole('button', { name: 'Create conversation', exact: true }).click()
-    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Investigate authentication')
-    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    await openDraft('Claude', 'Investigate authentication')
     const authCard = page.locator('[data-ui="failure-card"]')
     await expect(authCard.getByText('Reconnect your native agent account to continue.', { exact: true })).toBeVisible()
     await page.screenshot({ path: 'test-results/thread-auth-recovery.png' })
@@ -525,9 +526,9 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await expect(page.getByText('Verified fixture response', { exact: true })).toBeVisible()
     await expect(page.locator('.thread-navigation-row').filter({ has: page.locator('.thread-session-title', { hasText: 'Authentication flow' }) }).locator('.thread-session-state')).toHaveText('Finished')
     const completedIcon = await page.locator('.thread-session-indicator[data-status="completed"]').first().evaluate(el => ({ icon: el.querySelector('svg')?.getAttribute('class'), color: getComputedStyle(el).color }))
-    expect(completedIcon.icon).toContain('circle-check')
-    // Since the 1.5 sidebar a finished conversation is a green check; the blue dot is one that has not started.
-    expect(completedIcon.color).toBe(await page.evaluate(() => { const el = document.createElement('span'); el.style.color = 'var(--intent-success-solid)'; document.body.append(el); const color = getComputedStyle(el).color; el.remove(); return color }))
+    expect(completedIcon.icon).toContain('lucide-check')
+    // Since OXE-448 a finished conversation uses a minimal 12px check in muted semantic green; the blue dot is one that has not started.
+    expect(completedIcon.color).toBe(await page.evaluate(() => { const el = document.createElement('span'); el.style.color = 'color-mix(in srgb, var(--intent-success-fg) 65%, var(--tx-muted))'; document.body.append(el); const color = getComputedStyle(el).color; el.remove(); return color }))
     expect(completedIcon.color).not.toBe(readyIcon.color)
     expect(completedIcon.color).not.toBe(failedColor)
     await expect(page.locator('.thread-activity-single')).toHaveCount(1)
@@ -657,11 +658,11 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     const liveActivity = page.locator('.thread-live-activity')
     await expect(liveActivity.getByRole('status')).toHaveText('Analyzing request')
     await expect(liveActivity).toContainText('Last provider signal')
-    await app.evaluate(() => (globalThis as Record<string, (enabled: boolean) => void>).longThreadCommandFixture(true))
+    await app.evaluate(() => (globalThis as unknown as Record<string, (enabled: boolean) => void>).longThreadCommandFixture(true))
     await expect(liveActivity).toContainText('Running command')
     await expect(liveActivity.locator('time')).toContainText('Turn ·')
     expect(await liveActivity.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
-    await app.evaluate(() => (globalThis as Record<string, (enabled: boolean) => void>).longThreadCommandFixture(false))
+    await app.evaluate(() => (globalThis as unknown as Record<string, (enabled: boolean) => void>).longThreadCommandFixture(false))
     const runningDot = page.locator('.thread-session-indicator[data-status="running"]').first()
     await expect(runningDot).toBeVisible()
     const runningColors = await runningDot.evaluate(el => ({ label: getComputedStyle(el).color, dot: getComputedStyle(el, '::before').backgroundColor, green: (() => { const token = document.createElement('span'); token.style.color = 'var(--intent-success-solid)'; document.body.append(token); const color = getComputedStyle(token).color; token.remove(); return color })() }))
@@ -694,7 +695,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     // The provider's summary is a reasoning block in the conversation, not repeated in the live status.
     await expect(liveActivity.locator('details')).toHaveCount(0)
     await page.screenshot({ path: 'test-results/thread-reading.png' })
-    await app.evaluate(() => (globalThis as Record<string, () => void>).silenceThreadFixture())
+    await app.evaluate(() => (globalThis as unknown as Record<string, () => void>).silenceThreadFixture())
     await expect(liveActivity).toContainText('Execution outcome is not confirmed. Your message was not resent.')
     await expect(liveActivity.getByRole('status').first()).toHaveText('Waiting for a confirmed provider update')
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Unsent draft')
@@ -808,8 +809,8 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     })).toBe(true)
     expect(await inlineDiff.locator('.thread-review-diff').evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true)
     await page.getByRole('button', { name: 'Expand file diff src/App.tsx' }).click()
-    await page.getByRole('button', { name: /^\+?\s*Tool$/ }).click()
-    await page.getByRole('menuitemcheckbox', { name: 'Files', exact: true }).click()
+    await page.locator('[data-ui="chat-header"]').getByRole('button', { name: 'More panels' }).click()
+    await page.getByRole('menu', { name: 'Panels' }).getByRole('menuitemcheckbox', { name: 'Files', exact: true }).click()
     await expect(page.getByRole('complementary', { name: 'OxeChat workbench' })).toBeVisible()
     await expect(page.locator('.thread-workbench')).not.toHaveClass(/is-drawer/)
     // The side panel is as wide as it is dragged, but the conversation keeps 360 px; it can take the whole workbench.
@@ -881,11 +882,11 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await page.locator('.thread-timeline').evaluate(el => { el.scrollTop = 260 })
     await expect(sticky).toContainText('Show the files updated in this conversation')
     // The conversation's provider usage, live in the bottom bar, which sits below the composer instead of over it.
-    // One chip per provider in the status bar (OXE-72): this conversation's is Claude's.
-    const usage = page.getByTestId('usage-status').and(page.getByRole('button', { name: /^Claude / }))
-    // The chip shows the agent and its highest window; the windows themselves are in its accessible name.
-    await expect(usage).toContainText('40%')
-    await expect(usage).toHaveAccessibleName(/5h 40% · wk 30%/)
+    // Unified Usage control in the status bar (OXE-423 / OXE-470): surfaces the active provider while summarizing all connected providers.
+    const usage = page.getByTestId('usage-status')
+    // The chip shows the active provider's reading; the accessible name summarizes each provider and the popover shows every window.
+    await expect(usage).toContainText('Codex 40%')
+    await expect(usage).toHaveAccessibleName(/Codex 40%:.*Claude 40%/)
     // Clicking the reading opens its detail above the bar, inside the window.
     await usage.click()
     const usageDetail = page.getByTestId('usage-popover')
@@ -1043,9 +1044,9 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await expect(savedApproval.locator('button, input')).toHaveCount(0)
     expect(await savedApproval.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
     await page.screenshot({ path: 'test-results/thread-lost-approval.png' })
-    await app.evaluate(() => (globalThis as Record<string, (missing: boolean) => void>).missingInputFixture(true))
+    await app.evaluate(() => (globalThis as unknown as Record<string, (missing: boolean) => void>).missingInputFixture(true))
     await expect(page.getByRole('button', { name: 'Refresh request', exact: true })).toBeVisible()
-    await app.evaluate(() => (globalThis as Record<string, (missing: boolean) => void>).missingInputFixture(false))
+    await app.evaluate(() => (globalThis as unknown as Record<string, (missing: boolean) => void>).missingInputFixture(false))
     const requestDock = page.getByRole('region', { name: 'Pending agent requests' })
     await expect(requestDock.getByText('Allow this memory update?')).toBeVisible()
     await timeline.evaluate(element => { element.scrollTop = 0 })

@@ -10,11 +10,13 @@ import type {
   UpdatePaneNameInput,
   TerminalResizeInput,
   TerminalAttachInput,
+  TerminalDetachInput,
   TerminalStartInput,
   TerminalStopInput,
   TerminalWriteInput
 } from '../../../shared/types/ipc'
 import { isWorkspaceColor } from '../../../shared/workspace-color'
+import { isWorkspaceAccessLevel, type WorkspaceAccessLevel } from '../../../shared/access-ceiling'
 import type { GitCompareMode, GitDiffInput, GitFileAtRefInput, GitFileOriginalInput } from '../../../shared/types/git'
 import type { LinearIssueScope, LinearListIssuesInput, LinearWorktreeFromIssueInput } from '../../../shared/types/linear'
 import type {
@@ -177,6 +179,20 @@ export function parseTerminalStopInput(value: unknown): TerminalStopInput {
   }
 }
 
+/** terminal:detach · `parked` is true or absent (OXE-411). */
+export function parseTerminalDetachInput(value: unknown): TerminalDetachInput {
+  const input = expectRecord(value, 'terminal:detach input')
+  return { paneId: expectNonEmptyString(input.paneId, 'paneId'), ...(input.parked === true ? { parked: true } : {}) }
+}
+
+/** terminal:ack · flow-control character count acknowledgement from renderer xterm (OXE-483). */
+export function parseTerminalAckInput(paneId: unknown, chars: unknown): { paneId: string; chars: number } {
+  return {
+    paneId: expectNonEmptyString(paneId, 'paneId'),
+    chars: expectPositiveInteger(chars, 'chars')
+  }
+}
+
 /** terminal:restart · `resume` is absent or the literal `false` (start fresh); anything else is refused. */
 export function parseTerminalRestartInput(value: unknown): TerminalStopInput {
   const input = expectRecord(value, 'terminal:restart input')
@@ -295,8 +311,17 @@ export function parseUpdateWorkspaceSettingsInput(value: unknown): UpdateWorkspa
     defaultShellProfileId: input.defaultShellProfileId === undefined ? undefined : expectNonEmptyString(input.defaultShellProfileId, 'defaultShellProfileId'),
     layoutPreset: input.layoutPreset === undefined ? undefined : expectLayoutPreset(input.layoutPreset),
     applyShellToIdlePanes: input.applyShellToIdlePanes === undefined ? undefined : expectBoolean(input.applyShellToIdlePanes, 'applyShellToIdlePanes'),
-    color: input.color === undefined ? undefined : expectWorkspaceColor(input.color)
+    color: input.color === undefined ? undefined : expectWorkspaceColor(input.color),
+    accessCeiling: input.accessCeiling === undefined ? undefined : expectWorkspaceAccessCeiling(input.accessCeiling)
   }
+}
+
+/** A workspace access ceiling caps effective agent access as min(workspaceCeiling, sessionAccess). */
+function expectWorkspaceAccessCeiling(value: unknown): WorkspaceAccessLevel {
+  if (!isWorkspaceAccessLevel(value)) {
+    throw new Error("accessCeiling must be 'read-only', 'workspace-write', or 'full-access'")
+  }
+  return value
 }
 
 /** A workspace color is a slot 1–8 (shared/workspace-color.ts) or null to clear it. */
@@ -870,6 +895,33 @@ export function parseApproveRepoHookInput(value: unknown): {
     rootPath: expectNonEmptyString(input.rootPath, 'rootPath'),
     kind: input.kind,
     contentHash: expectNonEmptyString(input.contentHash, 'contentHash')
+  }
+}
+
+function expectBoundedStringArray(value: unknown, field: string, maxItems = 100): string[] {
+  if (!Array.isArray(value) || value.length > maxItems) throw new Error(`${field} must be an array of at most ${maxItems} strings`)
+  return value.map((item) => expectString(item, field))
+}
+
+export function parseSaveWorktreeTemplateInput(value: unknown): { rootPath: string } & import('../../../shared/types/repo-config').WorktreeTemplateSaveInput {
+  const input = expectRecord(value, 'repository:saveWorktreeTemplate input')
+  return {
+    rootPath: expectNonEmptyString(input.rootPath, 'rootPath'),
+    sharedDirectories: expectBoundedStringArray(input.sharedDirectories ?? [], 'sharedDirectories'),
+    copyFiles: expectBoundedStringArray(input.copyFiles ?? [], 'copyFiles'),
+    worktreeInclude: expectBoundedStringArray(input.worktreeInclude ?? [], 'worktreeInclude'),
+    ...(input.setupScript === undefined ? {} : { setupScript: expectString(input.setupScript, 'setupScript') }),
+    ...(input.archiveScript === undefined ? {} : { archiveScript: expectString(input.archiveScript, 'archiveScript') })
+  }
+}
+
+export function parseTrustWorktreeSensitiveCopyInput(value: unknown): { rootPath: string; contentHash: string; trusted: boolean } {
+  const input = expectRecord(value, 'repository:trustWorktreeSensitiveCopy input')
+  if (typeof input.trusted !== 'boolean') throw new Error('trusted must be a boolean')
+  return {
+    rootPath: expectNonEmptyString(input.rootPath, 'rootPath'),
+    contentHash: expectString(input.contentHash ?? '', 'contentHash'),
+    trusted: input.trusted
   }
 }
 

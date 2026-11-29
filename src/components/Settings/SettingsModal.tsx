@@ -3,7 +3,7 @@ import { AgentsFullAccessSetting, NewConversationAccessSetting } from './AccessS
 import { useTranslation } from 'react-i18next'
 import { RichText } from '../../i18n/RichText'; import { ExternalAnchor } from '../ExternalLinks/ExternalAnchor'
 import { AppearanceSettings } from './AppearanceSettings'
-import { FinishSoundSetting } from './NotificationSettings'
+import { FinishSoundSetting, NotificationModesSetting } from './NotificationSettings'
 import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import type { AgentProfile, AgentProvider, AgentReadiness } from '../../../shared/types/agent'
 import type { AgentHookAgent, AgentHooksStatus } from '../../../shared/types/agent-hooks'
@@ -18,7 +18,7 @@ import { APP_VERSION } from '../../lib/appVersion'
 import { applyWithUndo, Button, EmptyState, Meter, SegmentedControl, SettingRow, Slider, Switch, Select } from '../../ui'
 import { UpdatePreferences } from './UpdatePreferences'; import { SettingsPageTitle, SettingsSection as SettingsCard } from '../../ui/Settings'
 import { humanizeError } from '../../utils/humanizeError'
-import { ToolsSettings } from './ToolsSettings'; import { DataSettings } from './DataSettings'
+import { ToolsSettings } from './ToolsSettings'; import { DataSettings } from './DataSettings'; import { AgentProcessesSection } from './AgentProcessesSection'
 export interface SettingsModalProps {
   agentProfiles: AgentProfile[]
   agentReadiness: AgentReadiness[]
@@ -131,7 +131,7 @@ function DiagnosticsSettingsSection(): ReactElement {
         titleId="settings-diagnostics-title"
         description={t('diagnostics.description')}
         actions={
-          <Button variant="ghost" onClick={refresh} title={t('diagnostics.refreshTitle')}>
+          <Button variant="secondary" size="sm" onClick={refresh} title={t('diagnostics.refreshTitle')}>
             <RefreshCw size={14} aria-hidden="true" />
             <span>{t('diagnostics.refresh')}</span>
           </Button>
@@ -179,6 +179,8 @@ function DiagnosticsSettingsSection(): ReactElement {
             <Download size={14} aria-hidden="true" /> {t('diagnostics.export')}
           </Button>
         </div>
+
+        <AgentProcessesSection />
       </div>
     </section>
   )
@@ -375,7 +377,8 @@ function ProvidersSettingsSection({
             ) : null}
             {status === 'missing' && install ? (
               <Button
-                variant="ghost"
+                variant="secondary"
+                size="sm"
                 aria-label={installDocLabel(install)}
                 title={install.url}
                 onClick={() => openInstallDocs(install.url)}
@@ -386,7 +389,8 @@ function ProvidersSettingsSection({
               </Button>
             ) : null}
             <Button
-              variant="ghost"
+              variant="secondary"
+              size="sm"
               aria-label={t('providers.card.configureLabel', { name: profile.name })}
               title={t('providers.card.configureTitle')}
               onClick={() => onConfigureAgent(profile)}
@@ -545,7 +549,7 @@ function TerminalPreview({ prefs }: { prefs: TerminalPrefs }): ReactElement {
         <em>{t('terminal.preview')}</em>
       </div>
       <div
-        className="settings-term-preview-body"
+        className="settings-term-preview-body" data-mode="dark"
         style={{
           fontFamily: prefs.fontFamily,
           fontSize: sampleSize,
@@ -882,6 +886,8 @@ function NotificationsSettingsSection(): ReactElement {
           />
         </SettingsCard>
 
+        <NotificationModesSetting />
+
         <AgentHooksSetting />
 
         <FinishSoundSetting />
@@ -1010,7 +1016,7 @@ function UpdatesSettingsSection(): ReactElement {
                 </Button>
               ) : null}
               <Button
-                variant="ghost"
+                variant="secondary"
                 disabled={app.status === 'checking' || app.status === 'downloading'}
                 onClick={() => void checkAppUpdates()}
                 data-testid="btn-check-app-updates"
@@ -1053,10 +1059,6 @@ function UpdatesSettingsSection(): ReactElement {
             <li>
               <strong>Caveman</strong>
               <span>{t('updates.bundled.caveman')}</span>
-            </li>
-            <li>
-              <strong>CodeGraph</strong>
-              <span>{t('updates.bundled.codegraph')}</span>
             </li>
           </ul>
         </article>

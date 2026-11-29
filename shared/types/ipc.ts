@@ -61,8 +61,8 @@ export type { GitBranchInput, GitBranchStatus, GitDiff, GitDiffFile, GitDiffHunk
 export type { GitHubBranch, GitHubCheckpoint, GitHubCliStatus, GitHubCommit, GitHubCommitDetails, GitHubConnectedRepository, GitHubMessageResult, GitHubPanelTab, GitHubPullRequest, GitHubRelease, GitHubRepositorySummary, GitHubWorkflow, GitHubWorkflowRun, GitHubWorkflowRunDetails, GitHubWorkspaceStatus } from './github'
 export type { IntegrationGroup, IntegrationMember, IntegrationHandoff, IntegrationRole, IntegrationSession, IntegrationStatus } from './integration'
 export type { FileSystemApi, FileSystemFileChangedEvent, FileSystemListTreeInput, FileSystemReadBinaryInput, FileSystemReadBinaryResult, FileSystemReadFileInput, FileSystemReadFileResult, FileSystemUnwatchFileInput, FileSystemWatchFileInput, FileSystemWatchFileResult, FileSystemWriteFileInput, FileSystemWriteFileResult, FileTreeNode, FileTreeNodeType } from './filesystem'
-import type { TerminalStartInput, TerminalWriteInput, TerminalResizeInput, TerminalStopInput, TerminalDataEvent, TerminalExitEvent, TerminalActivityEvent, TerminalAttachInput, TerminalAttachResult, TerminalStatusResult, TerminalSizeLease, TerminalSizeLeaseEvent, SplitPaneInput, UpdatePaneTypeInput, UpdatePaneNameInput } from './ipc/terminal'
-export type { TerminalSizeLease, TerminalSizeLeaseEvent, TerminalStartInput, TerminalWriteInput, TerminalResizeInput, TerminalStopInput, TerminalDataEvent, TerminalExitEvent, TerminalActivityEvent, TerminalAttachInput, TerminalAttachResult, TerminalStatusResult, PaneAgentResume, PaneAgentSession, SplitPaneInput, UpdatePaneTypeInput, UpdatePaneNameInput } from './ipc/terminal'
+import type { TerminalStartInput, TerminalWriteInput, TerminalResizeInput, TerminalStopInput, TerminalDataEvent, TerminalExitEvent, TerminalActivityEvent, TerminalAttachInput, TerminalAttachResult, TerminalDetachInput, TerminalDetachResult, TerminalStatusResult, TerminalSizeLease, TerminalSizeLeaseEvent, SplitPaneInput, UpdatePaneTypeInput, UpdatePaneNameInput } from './ipc/terminal'
+export type { TerminalSizeLease, TerminalSizeLeaseEvent, TerminalStartInput, TerminalWriteInput, TerminalResizeInput, TerminalStopInput, TerminalDataEvent, TerminalExitEvent, TerminalActivityEvent, TerminalAttachInput, TerminalAttachResult, TerminalDetachInput, TerminalDetachResult, TerminalStatusResult, TerminalQuitBehavior, PaneAgentResume, PaneAgentSession, SplitPaneInput, UpdatePaneTypeInput, UpdatePaneNameInput } from './ipc/terminal'
 
 import { AGENTS_CHANNELS } from './ipc/agents'
 export type { AgentsApi } from './ipc/agents'
@@ -70,7 +70,7 @@ export type { AgentsApi } from './ipc/agents'
 export const IPC_CHANNELS = {
   agents: AGENTS_CHANNELS,
   agentAccount: { read: 'agent-account:read', login: 'agent-account:login', logout: 'agent-account:logout', cancel: 'agent-account:cancel', code: 'agent-account:code', browser: 'agent-account:browser', changed: 'agent-account:changed' },
-  thread: { projectDiff: 'thread:project-diff', artifact: 'thread:artifact', exportPortable: 'thread:export-portable', importPortable: 'thread:import-portable', models: 'thread:models', configure: 'thread:configure', command: 'thread:command', recover: 'thread:recover', observe: 'thread:observe', commands: 'thread:commands', projects: 'thread:projects', addProject: 'thread:project-add', relinkProject: 'thread:project-relink', setProjectHidden: 'thread:project-hidden', list: 'thread:list', pendingRequestsAll: 'thread:pending-requests-all', sideOpen: 'thread:side-open', sideSend: 'thread:side-send', sideClose: 'thread:side-close', onSideEvent: 'thread:side-event', respondPending: 'thread:respond-pending', create: 'thread:create', read: 'thread:read', history: 'thread:history', attach: 'thread:attach', removeAttachment: 'thread:remove-attachment', send: 'thread:send', steer: 'thread:steer', stopTask: 'thread:stop-task', turnFiles: 'thread:turn-files', undoTurnFile: 'thread:undo-turn-file', turnFileHunks: 'thread:turn-file-hunks', undoTurnHunk: 'thread:undo-turn-hunk', sections: 'thread:sections', saveSections: 'thread:sections-save', sessions: 'thread:sessions', session: 'thread:session', createChat: 'thread:chat-create', openChat: 'thread:chat-open', permissionRules: 'thread:permission-rules', addPermissionRule: 'thread:permission-rule-add', removePermissionRule: 'thread:permission-rule-remove', auditLog: 'thread:audit-log', debugEvents: 'thread:debug-events', autoApproveReads: 'thread:auto-approve-reads', setAutoApproveReads: 'thread:set-auto-approve-reads', idleSuspendMinutes: 'thread:idle-suspend-minutes', setIdleSuspendMinutes: 'thread:set-idle-suspend-minutes', newConversationAccess: 'thread:new-conversation-access', setNewConversationAccess: 'thread:set-new-conversation-access', shellCheck: 'thread:shell-check', usageSummary: 'thread:usage-summary', workRuns: 'thread:work-runs', cancelWork: 'thread:work-cancel', updateQueued: 'thread:queue-update', deleteQueued: 'thread:queue-delete', reorderQueued: 'thread:queue-reorder', readSince: 'thread:read-since', retryTurn: 'thread:retry-turn', editPrompt: 'thread:edit-prompt', executePlan: 'thread:execute-plan', contextUsage: 'thread:context-usage', resumeQueue: 'thread:queue-resume', sendQueuedNow: 'thread:queue-send-now', interrupt: 'thread:interrupt', approve: 'thread:approve', respond: 'thread:respond', pin: 'thread:pin', keepAfterPr: 'thread:keep-after-pr', changed: 'thread:changed', worktreeInspect: 'thread:worktree-inspect', worktreeFinish: 'thread:worktree-finish', places: 'thread:places', placeDiff: 'thread:place-diff', placeRead: 'thread:place-read', resolvePath: 'thread:resolve-path', placeDriftAnswer: 'thread:place-drift-answer', placeUndo: 'thread:place-undo', placeRestore: 'thread:place-restore', placeDiscard: 'thread:place-discard', panes: 'thread:panes', collisions: 'thread:collisions', agentSummary: 'thread:agent-summary', placesChanged: 'thread:places-changed', steerQueued: 'thread:queue-steer', toolTabs: 'thread:tool-tabs', toolTabsChanged: 'thread:tool-tabs-changed', background: 'thread:background', backgroundChanged: 'thread:background-changed' },
+  thread: { projectDiff: 'thread:project-diff', artifact: 'thread:artifact', exportPortable: 'thread:export-portable', importPortable: 'thread:import-portable', models: 'thread:models', configure: 'thread:configure', command: 'thread:command', recover: 'thread:recover', observe: 'thread:observe', commands: 'thread:commands', listCustomAgents: 'thread:list-custom-agents', projects: 'thread:projects', addProject: 'thread:project-add', relinkProject: 'thread:project-relink', setProjectHidden: 'thread:project-hidden', list: 'thread:list', pendingRequestsAll: 'thread:pending-requests-all', sideOpen: 'thread:side-open', sideSend: 'thread:side-send', sideClose: 'thread:side-close', onSideEvent: 'thread:side-event', respondPending: 'thread:respond-pending', create: 'thread:create', read: 'thread:read', history: 'thread:history', attach: 'thread:attach', removeAttachment: 'thread:remove-attachment', send: 'thread:send', steer: 'thread:steer', stopTask: 'thread:stop-task', turnFiles: 'thread:turn-files', undoTurnFile: 'thread:undo-turn-file', turnFileHunks: 'thread:turn-file-hunks', undoTurnHunk: 'thread:undo-turn-hunk', sections: 'thread:sections', saveSections: 'thread:sections-save', sessions: 'thread:sessions', session: 'thread:session', createChat: 'thread:chat-create', openChat: 'thread:chat-open', permissionRules: 'thread:permission-rules', addPermissionRule: 'thread:permission-rule-add', removePermissionRule: 'thread:permission-rule-remove', auditLog: 'thread:audit-log', debugEvents: 'thread:debug-events', autoApproveReads: 'thread:auto-approve-reads', setAutoApproveReads: 'thread:set-auto-approve-reads', idleSuspendMinutes: 'thread:idle-suspend-minutes', setIdleSuspendMinutes: 'thread:set-idle-suspend-minutes', newConversationAccess: 'thread:new-conversation-access', setNewConversationAccess: 'thread:set-new-conversation-access', shellCheck: 'thread:shell-check', usageSummary: 'thread:usage-summary', workRuns: 'thread:work-runs', cancelWork: 'thread:work-cancel', updateQueued: 'thread:queue-update', deleteQueued: 'thread:queue-delete', reorderQueued: 'thread:queue-reorder', readSince: 'thread:read-since', retryTurn: 'thread:retry-turn', editPrompt: 'thread:edit-prompt', executePlan: 'thread:execute-plan', contextUsage: 'thread:context-usage', resumeQueue: 'thread:queue-resume', sendQueuedNow: 'thread:queue-send-now', interrupt: 'thread:interrupt', approve: 'thread:approve', respond: 'thread:respond', pin: 'thread:pin', keepAfterPr: 'thread:keep-after-pr', changed: 'thread:changed', worktreeInspect: 'thread:worktree-inspect', worktreeFinish: 'thread:worktree-finish', places: 'thread:places', placeDiff: 'thread:place-diff', placeRead: 'thread:place-read', resolvePath: 'thread:resolve-path', placeDriftAnswer: 'thread:place-drift-answer', placeUndo: 'thread:place-undo', placeRestore: 'thread:place-restore', placeDiscard: 'thread:place-discard', panes: 'thread:panes', collisions: 'thread:collisions', activeWriters: 'thread:active-writers', agentSummary: 'thread:agent-summary', placesChanged: 'thread:places-changed', steerQueued: 'thread:queue-steer', toolTabs: 'thread:tool-tabs', toolTabsChanged: 'thread:tool-tabs-changed', background: 'thread:background', backgroundChanged: 'thread:background-changed' },
   delegation: { create: 'delegation:create', status: 'delegation:status', preview: 'delegation:preview', configure: 'delegation:configure', control: 'delegation:control', changed: 'delegation:changed', configureTarget: 'delegation:configure-target', adopt: 'delegation:adopt' },
   app: {
     getUpdateState: 'app:get-update-state',
@@ -132,13 +132,14 @@ export const IPC_CHANNELS = {
     // owned by the main process. Unmounting a pane no longer kills its shell,
     // so returning to a workspace does not pay a respawn.
     attach: 'terminal:attach',
-    detach: 'terminal:detach',
+    detach: 'terminal:detach', ack: 'terminal:ack',
     status: 'terminal:status',
     // T54 · Settings › Terminal: a session that skipped permissions resumes that way only with this on.
     resumeBypass: 'terminal:resume-bypass',
     setResumeBypass: 'terminal:set-resume-bypass',
     agentsFullAccess: 'terminal:agents-full-access',
     setAgentsFullAccess: 'terminal:set-agents-full-access',
+    quitBehavior: 'terminal:quit-behavior', setQuitBehavior: 'terminal:set-quit-behavior',
     // A18 (T73) · The pane's branch and where it started, for the pane header; read, then pushed on change.
     branch: 'terminal:branch',
     branchChanged: 'terminal:branch-changed',
@@ -209,7 +210,7 @@ export const IPC_CHANNELS = {
   remote: {
     status: 'remote:status', devices: 'remote:devices', changed: 'remote:changed', setEnabled: 'remote:set-enabled', startPairing: 'remote:start-pairing',
     cancelPairing: 'remote:cancel-pairing', answerPairing: 'remote:answer-pairing', revoke: 'remote:revoke', rename: 'remote:rename',
-    setDesktopName: 'remote:set-desktop-name', setPhoneWrite: 'remote:set-phone-write', setPhoneHidden: 'remote:set-phone-hidden', pairingFailed: 'remote:pairing-failed',
+    setDesktopName: 'remote:set-desktop-name', setPhoneWrite: 'remote:set-phone-write', setPhoneHidden: 'remote:set-phone-hidden', setAllowVpn: 'remote:set-allow-vpn', pairingFailed: 'remote:pairing-failed',
     firewallStatus: 'remote:firewall-status', firewallRepair: 'remote:firewall-repair', firewallUndo: 'remote:firewall-undo'
   },
   agentHooks: {
@@ -310,6 +311,11 @@ export const IPC_CHANNELS = {
     discover: 'mcp:discover',
     importDiscovered: 'mcp:import-discovered',
     callTool: 'mcp:call-tool',
+    listResources: 'mcp:list-resources',
+    readResource: 'mcp:read-resource',
+    connectOAuth: 'mcp:oauth-connect',
+    disconnectOAuth: 'mcp:oauth-disconnect',
+    oauthStatus: 'mcp:oauth-status',
     onHealth: 'mcp:on-health'
   },
   github: {
@@ -361,6 +367,7 @@ export const IPC_CHANNELS = {
   pullRequest: { state: 'pull-request:state' },
   /** A63 / N9: the Worktrees panel (list with owner, merged, changed, disk, activity; a guarded Remove). */
   worktreesPanel: { list: 'worktrees-panel:list', remove: 'worktrees-panel:remove' },
+  repository: { getWorktreeTemplate: 'repository:getWorktreeTemplate', saveWorktreeTemplate: 'repository:saveWorktreeTemplate', previewWorktreeTemplate: 'repository:previewWorktreeTemplate', trustWorktreeSensitiveCopy: 'repository:trustWorktreeSensitiveCopy' },
   integration: {
     listGroups: 'integration:list-groups',
     createGroup: 'integration:create-group',
@@ -411,6 +418,7 @@ export const IPC_CHANNELS = {
     captureElement: 'browser-preview:capture-element',
     captureElementFile: 'browser-preview:capture-element-file',
     captureClipboard: 'browser-preview:capture-clipboard',
+    captureSessionArtifact: 'browser-preview:capture-session-artifact',
     close: 'browser-preview:close',
     revokeGrant: 'browser-preview:revoke-grant',
     setDevice: 'browser-preview:set-device',
@@ -434,8 +442,8 @@ export const IPC_CHANNELS = {
   },
   /** The person's own actions on a device from the Android panel; apart from the mirror's channels, which F5 fixed. */
   /** The person's schedules: requests to an agent sent at a set time. Never reachable by an agent. */
-  schedules: { state: 'schedules:state', runs: 'schedules:runs', save: 'schedules:save', remove: 'schedules:remove', setEnabled: 'schedules:set-enabled', setPaused: 'schedules:set-paused', runNow: 'schedules:run-now', changed: 'schedules:changed' },
-  androidActions: { pickApk: 'android-actions:pick-apk', installApk: 'android-actions:install-apk', openLink: 'android-actions:open-link', pair: 'android-actions:pair' },
+  schedules: { state: 'schedules:state', runs: 'schedules:runs', save: 'schedules:save', remove: 'schedules:remove', setEnabled: 'schedules:set-enabled', setPaused: 'schedules:set-paused', setMaxConcurrent: 'schedules:set-max-concurrent', runNow: 'schedules:run-now', reviewQueue: 'schedules:review-queue', reviewDiff: 'schedules:review-diff', createPrFromRun: 'schedules:create-pr-from-run', applyRunToCheckout: 'schedules:apply-run-to-checkout', discardRun: 'schedules:discard-run', changed: 'schedules:changed' },
+  androidActions: { pickApk: 'android-actions:pick-apk', installApk: 'android-actions:install-apk', openLink: 'android-actions:open-link', pair: 'android-actions:pair', stopEmulator: 'android-actions:stop-emulator' },
   oxeContext: {
     buildPaneManifest: 'oxe-context:build-pane-manifest'
   },
@@ -448,7 +456,7 @@ export const IPC_CHANNELS = {
     watch: 'diagnostics:watch', unwatch: 'diagnostics:unwatch', onMetrics: 'diagnostics:metrics', incidents: 'diagnostics:incidents',
     clearIncidents: 'diagnostics:clear-incidents', onIncidentsChanged: 'diagnostics:incidents-changed', previewBundle: 'diagnostics:preview-bundle',
     exportBundle: 'diagnostics:export-bundle', analysisSummary: 'diagnostics:analysis-summary', reportPerf: 'diagnostics:report-perf',
-    reportRendererError: 'diagnostics:report-renderer-error'
+    reportRendererError: 'diagnostics:report-renderer-error', agentProcesses: 'diagnostics:agent-processes'
   },
   policy: {
     get: 'policy:get',
@@ -482,12 +490,10 @@ export const IPC_CHANNELS = {
     changed: 'feature-usage:changed'
   },
   hostsProxy: {
-    state: 'hosts-proxy:state',
-    setEnabled: 'hosts-proxy:set-enabled',
-    clear: 'hosts-proxy:clear',
-    retry: 'hosts-proxy:retry',
-    changed: 'hosts-proxy:changed'
+    state: 'hosts-proxy:state', setEnabled: 'hosts-proxy:set-enabled',
+    clear: 'hosts-proxy:clear', retry: 'hosts-proxy:retry', changed: 'hosts-proxy:changed'
   },
+  remoteHosts: { call: 'remote-hosts:call', changed: 'remote-hosts:changed' },
 } as const
 
 export interface WorkspaceApi {
@@ -544,12 +550,13 @@ export interface TerminalApi {
   /** Settings > Terminal: agents started in a pane skip their permission prompts (on by default). */
   agentsFullAccess?(): Promise<boolean>
   setAgentsFullAccess?(enabled: boolean): Promise<boolean>
+  quitBehavior?(): Promise<import('./ipc/terminal').TerminalQuitBehavior>; setQuitBehavior?(mode: import('./ipc/terminal').TerminalQuitBehavior): Promise<import('./ipc/terminal').TerminalQuitBehavior>
   write(input: TerminalWriteInput): Promise<void>
   resize(input: TerminalResizeInput): Promise<void>
   stop(input: TerminalStopInput): Promise<void>
   restart(input: TerminalStopInput): Promise<void>
   attach(input: TerminalAttachInput): Promise<TerminalAttachResult>
-  detach(input: TerminalStopInput): Promise<void>
+  detach(input: TerminalDetachInput): Promise<TerminalDetachResult | void>; ack?(paneId: string, chars: number): Promise<void> | void; getTransportStats?(): import('./ipc/terminal').TerminalTransportStats
   status(paneId: string): Promise<TerminalStatusResult>
   onData(paneId: string, listener: (event: TerminalDataEvent) => void): () => void
   onExit(paneId: string, listener: (event: TerminalExitEvent) => void): () => void
@@ -773,8 +780,12 @@ export interface OxeApi {
     version: string
     /** Host OS, so renderer code can build platform-correct shell commands. */
     platform: NodeJS.Platform
+    /** Windows OS build number (e.g. 26200 on Win 11 24H2) for xterm ConPTY compatibility; undefined off Windows. */
+    windowsBuildNumber?: number
     /** The operating system's locale (Electron's app.getLocale()), which picks the default interface language. */
     locale: string
+    /** OXE-411 · OXESPACE_TERM_LEVERS when set, a comma list (shared/terminal-levers.ts); absent, the default levers. */
+    termLevers?: string
   } & AppUpdateApi & import('./app').AppInfoApi
   workspace: WorkspaceApi
   terminal: TerminalApi
@@ -822,6 +833,8 @@ export interface OxeApi {
   paneConversation?: PaneConversationApi
   featureUsage: FeatureUsageApi
   hostsProxy: HostsProxyApi
+  repository?: import('./repo-config').RepositoryWorktreeTemplateApi
+  remoteHosts?: import('./remote-hosts').RemoteHostsApi
 }
 
 export type PaneConversationPageResult =
@@ -928,26 +941,8 @@ export interface SkillApi {
   onChange(listener: () => void): () => void
 }
 
-export interface McpApi {
-  list(workspaceId: string | null): Promise<import('./mcp').McpServer[]>
-  create(input: import('./mcp').CreateMcpServerInput): Promise<import('./mcp').McpServer>
-  update(input: import('./mcp').UpdateMcpServerInput): Promise<import('./mcp').McpServer>
-  delete(id: string): Promise<void>
-  start(id: string): Promise<import('./mcp').McpToolDescriptor[]>
-  stop(id: string): Promise<void>
-  /** Reopens the browser sign-in page of a server that is waiting to authenticate. */
-  /** Handshake and tool list, then the server is let go; the outcome is on the returned server. */
-  test(id: string): Promise<import('./mcp').McpServer>
-  /** A test plus the Node.js version the server would run on, to explain why it failed. */
-  diagnose?(id: string): Promise<import('./mcp').McpDiagnosis>
-  openSignIn(id: string): Promise<boolean>
-  callTool(input: import('./mcp').McpCallToolInput): Promise<import('./mcp').McpCallToolResult>
-  /** Servers Claude Desktop, Cursor and Windsurf already have, without their secret values. */
-  discover?(workspaceId: string | null): Promise<import('./mcp').McpDiscoverySource[]>
-  /** Creates the named servers of one source, untrusted, in the global or workspace scope. */
-  importDiscovered?(input: { workspaceId: string | null; source: import('./mcp').McpDiscoverySource['id']; names: string[] }): Promise<import('./mcp').McpImportResult>
-  onHealth(listener: (event: import('./mcp').McpServerHealthEvent) => void): () => void
-}
+export type { McpApi } from './mcp'
+import type { McpApi } from './mcp'
 
 export type { SchedulesApi } from './schedules-api'
 import type { SchedulesApi } from './schedules-api'

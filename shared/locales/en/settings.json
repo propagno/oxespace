@@ -20,7 +20,9 @@
       "notifications": { "label": "Notifications", "hint": "Desktop alerts and sounds" },
       "keyboard": { "label": "Keyboard", "hint": "Shortcuts and key bindings" },
       "terminal": { "label": "Terminal", "hint": "Font, cursor, scrolling and behavior" },
-      "integrations": { "label": "Integrations", "hint": "MCP servers, skills and paired devices" },
+      "mcp": { "label": "MCP and Skills", "hint": "MCP servers, tool rules and agent skills" },
+      "devices": { "label": "Phone and devices", "hint": "Phones and paired devices" },
+      "git": { "label": "Git", "hint": "GitHub and Azure DevOps CLI authentication and pull requests" },
       "data": { "label": "Data & diagnostics", "hint": "Usage, agent activity and diagnostics" },
       "about": { "label": "About", "hint": "Version, updates and licenses" }
     },
@@ -152,11 +154,36 @@
       },
       "light": {
         "label": "Light",
-        "hint": "Light surfaces with green accents"
+        "hint": "Quiet light surfaces in the Obsidian Minimal palette"
       },
       "dark": {
         "label": "Dark",
-        "hint": "Dark surfaces with caatinga green accents"
+        "hint": "Quiet dark surfaces in the Obsidian Minimal palette"
+      }
+    },
+    "scheme": {
+      "title": "Color scheme",
+      "hint": "Official Obsidian Minimal color schemes for light and dark mode.",
+      "options": {
+        "default": "Minimal",
+        "obsidian": "Obsidian",
+        "flexoki": "Flexoki",
+        "nord": "Nord",
+        "catppuccin": "Catppuccin",
+        "dracula": "Dracula",
+        "gruvbox": "Gruvbox",
+        "solarized": "Solarized"
+      }
+    },
+    "surface": {
+      "title": "Surface",
+      "default": {
+        "label": "Default",
+        "hint": "Soft graphite in dark mode and subtle chrome contrast in light mode."
+      },
+      "pure": {
+        "label": "True Black / Pure White",
+        "hint": "True black surfaces in dark mode and pure white surfaces in light mode."
       }
     },
     "language": {
@@ -205,13 +232,92 @@
     "exportCancelled": "Export cancelled.",
     "checking": "Checking…",
     "failing": "{{count}} failing",
-    "warning": "{{count}} warning",
-    "allPassing": "All {{count}} checks passing",
+    "warning_one": "{{count}} warning",
+    "warning_other": "{{count}} warnings",
+    "allPassing_one": "{{count}} check passing",
+    "allPassing_other": "All {{count}} checks passing",
     "collected": "Collected locally · exports redact paths and secrets",
     "healthy": "healthy",
     "platform": "Platform",
     "workspaces": "Workspaces",
-    "export": "Export report"
+    "export": "Export report",
+    "agentProcesses": {
+      "title": "Agent processes",
+      "description": "Live CPU, memory, priority and lifecycle controls for OXESpace-managed agents and subagents. Collected only while this screen is open.",
+      "loading": "Measuring agent processes…",
+      "loadFailed": "Could not measure agent processes.",
+      "actionFailed": "Could not update process governance settings.",
+      "priorityFailed": "Could not change process priority.",
+      "hibernateFailed": "Could not hibernate this agent process.",
+      "stopFailed": "Could not stop this agent process tree.",
+      "antivirusHint": "Antivirus scanning (MsMpEng.exe) is using {{percent}}% CPU. Excluding your project build caches in Windows Security may reduce latency.",
+      "managedTitle": "Managed by OXESpace",
+      "managedEmpty": "No OXESpace-managed agent processes are running right now.",
+      "externalTitle": "External agent processes",
+      "externalReadOnly": "Read only · started outside OXESpace",
+      "externalEmpty": "No external agent processes detected on this machine.",
+      "externalBadge": "External",
+      "childrenCount_one": "+{{count}} child",
+      "childrenCount_other": "+{{count}} children",
+      "summary": {
+        "managedCpu": "Managed CPU",
+        "managedRam": "Managed RAM",
+        "activeIdle": "Active / Idle",
+        "activeIdleValue": "{{active}} active · {{idle}} idle",
+        "externalCount": "External agents"
+      },
+      "units": {
+        "percent": "{{value}}%",
+        "mb": "{{value}} MB",
+        "gb": "{{value}} GB"
+      },
+      "policy": {
+        "autoEcoLabel": "Eco priority for background agents",
+        "autoEcoHint": "Automatically run delegated and scheduled agent trees at Below Normal priority so they do not starve interactive work.",
+        "idleTtlLabel": "Idle process reaper",
+        "idleTtlHint": "Gracefully close idle managed agent processes after inactivity while preserving the native session for seamless resume.",
+        "disabled": "Disabled",
+        "minutes_one": "{{count}} minute",
+        "minutes_other": "{{count}} minutes"
+      },
+      "columns": {
+        "agent": "Agent",
+        "pid": "PID",
+        "cpu": "CPU",
+        "ram": "RAM",
+        "priority": "Priority",
+        "state": "State",
+        "actions": "Actions",
+        "ownership": "Scope"
+      },
+      "kinds": {
+        "chat": "OxeChat",
+        "terminal": "OxeCode",
+        "delegation": "Delegation",
+        "automation": "Scheduled"
+      },
+      "priorities": {
+        "normal": "Normal",
+        "belowNormal": "Eco",
+        "low": "Low"
+      },
+      "states": {
+        "active": "Active",
+        "idle": "Idle"
+      },
+      "actions": {
+        "ecoPriority": "Eco",
+        "normalPriority": "Normal",
+        "hibernate": "Hibernate",
+        "stop": "Stop"
+      },
+      "confirmStop": {
+        "title": "Stop {{provider}} process tree?",
+        "description": "Terminates root PID {{pid}} and {{children}} child process(es). Active work in this agent will be interrupted.",
+        "cancel": "Cancel",
+        "confirm": "Stop tree"
+      }
+    }
   },
   "checked": {
     "justNow": "Checked just now",
@@ -313,6 +419,50 @@
     "hint": "Each open OxeChat conversation keeps an agent process and its MCP servers running. Closing idle ones frees memory; your next message resumes the same session. A conversation with a running turn, a question, queued messages, a background task or a permission allowed for the session stays open.",
     "saveFailed": "Could not save this setting"
   },
+  "conversation": {
+    "title": "Conversations",
+    "description": "Lean defaults for how OxeChat displays reasoning, tool output, and active turns.",
+    "thinkingStyle": {
+      "label": "Thinking style",
+      "hint": "Choose how agent reasoning appears while streaming and after it finishes.",
+      "options": {
+        "preview": "Auto-scroll preview",
+        "collapsed": "Collapsed",
+        "expanded": "Expanded"
+      }
+    },
+    "foldCompleted": {
+      "label": "Completed intermediate work",
+      "hint": "Keep finished turns quiet by folding intermediate steps behind one summary line.",
+      "fold": "Fold completed turns",
+      "expand": "Keep expanded"
+    },
+    "autoExpandFailures": {
+      "label": "Auto-expand failed commands",
+      "hint": "Open failed shell command output right away so errors are immediately visible."
+    },
+    "activeTurnAction": {
+      "label": "Action while agent is working",
+      "hint": "{{key}} runs the default action; {{altKey}} runs the opposite.",
+      "options": {
+        "queue": "Add to queue",
+        "steer": "Steer"
+      }
+    },
+    "pasteThreshold": {
+      "label": "Paste-as-attachment threshold",
+      "hint": "Long pasted text above this limit turns into a compact removable chip.",
+      "tenK": "10,000 chars",
+      "twentyFiveK": "25,000 chars",
+      "off": "Off"
+    }
+  },
+  "utilityModel": {
+    "title": "Auxiliary tasks",
+    "label": "Utility model",
+    "hint": "Optional fast model for side chats and quick helpers. Leave blank for Auto (falls back to the main model if unavailable), or enter \"primary\" to always keep the main model.",
+    "placeholder": "Auto (fast default)"
+  },
   "sendKey": {
     "title": "Messages",
     "label": "Send message with",
@@ -350,7 +500,13 @@
     "agentsFullAccessHint": "Claude Code, Codex and Antigravity started by OXESpace in a terminal run commands and edit files without asking. Off: each agent asks the way its own CLI does. A command that already chooses its mode keeps it.",
     "resumeBypass": "Resume sessions that skipped permission prompts the same way",
     "resumeBypassOn": "Resumed sessions now skip permission prompts when they did before",
-    "resumeBypassHint": "A Claude Code session started with its permission prompts skipped resumes the same way after a restart or Restore session. Off: it resumes asking for permission."
+    "resumeBypassHint": "A Claude Code session started with its permission prompts skipped resumes the same way after a restart or Restore session. Off: it resumes asking for permission.",
+    "quitBehavior": "When quitting OXESpace",
+    "quitBehaviorHint": "Detach leaves PTY daemon terminals running across app restarts. Quit & stop terminals ends every running terminal process.",
+    "quitBehaviorOptions": {
+      "detach": "Detach on quit (keep terminals running)",
+      "kill": "Quit & stop terminals"
+    }
   },
   "hooks": {
     "title": "Agent status hooks",
@@ -371,6 +527,19 @@
     "onlyUnwatched": "Only for terminals you are <strong>not watching</strong>.",
     "sendTest": "Send test notification",
     "testBody": "Test notification",
+    "modes": {
+      "title": "When to notify",
+      "description": "Choose separately when approvals and completed turns raise desktop alerts.",
+      "approvalLabel": "Approval needed",
+      "approvalHint": "When an agent pauses to ask for permission or your input.",
+      "completionLabel": "Turn completed",
+      "completionHint": "When an agent finishes a turn and waits for your reply.",
+      "options": {
+        "off": "Off",
+        "unfocused": "When unfocused",
+        "always": "Always"
+      }
+    },
     "sound": {
       "title": "Sound",
       "label": "Play a sound when an agent finishes",
@@ -422,8 +591,7 @@
       "title": "Built-in tools",
       "subtitle": "Updated with each application release",
       "included": "included",
-      "caveman": "In-app prompt / agent workflow",
-      "codegraph": "Vendored code intelligence"
+      "caveman": "In-app prompt / agent workflow"
     },
     "preferences": {
       "label": "How OXESpace updates",
@@ -556,9 +724,9 @@
     "command": "Command"
   },
   "github": {
-    "title": "GitHub",
-    "intro": "Sign in with the GitHub CLI to create pull requests, check workflow runs and sync repositories.",
-    "section": "Connection",
+    "title": "Git",
+    "intro": "Configure Git provider CLIs for pull requests, checks, workflow runs and repository status.",
+    "section": "GitHub (gh CLI)",
     "statusLabel": "GitHub CLI status",
     "checking": "Checking GitHub CLI…",
     "connected": "Signed in as @{{user}}",
@@ -566,7 +734,18 @@
     "noCli": "GitHub CLI (gh) was not found on this machine.",
     "disconnectedBadge": "Not connected",
     "authLabel": "Authenticate in a terminal",
-    "authHint": "Copy and run this command in your terminal to link your GitHub account."
+    "authHint": "Copy and run this command in your terminal to link your GitHub account.",
+    "azure": {
+      "section": "Azure DevOps (az CLI)",
+      "description": "OXESpace automatically detects dev.azure.com and *.visualstudio.com remotes via Azure CLI.",
+      "detectionLabel": "Remote detection",
+      "detectionHint": "Pull requests, reviewers, branch policies and merge status use the local Azure CLI (az) automatically.",
+      "cliBadge": "Azure CLI (az)",
+      "authLabel": "Sign in to Azure",
+      "authHint": "Copy and run this command in your terminal to sign in with your Azure account.",
+      "extensionLabel": "Install the Azure DevOps extension",
+      "extensionHint": "Required once so az repos can read pull requests and policies."
+    }
   },
   "devices": {
     "title": "Phone and devices",
@@ -580,7 +759,10 @@
       "listening": "Listening on {{addresses}}, port {{port}}",
       "off": "Off. No port is open.",
       "failed": "Could not change the phone connection: {{error}}",
-      "on": "Phones can now connect to this computer"
+      "on": "Phones can now connect to this computer",
+      "vpnLabel": "Also reach this computer over a VPN (Tailscale, WireGuard)",
+      "vpnHint": "Off by default. When on, OXESpace also listens on private VPN addresses (100.64/10) so paired phones can connect over your own VPN. Changing this restarts the phone connection.",
+      "vpnFailed": "Could not change the VPN setting: {{error}}"
     },
     "network": {
       "publicTitle": "Windows calls “{{network}}” a Public network, so phones can’t reach this computer",
@@ -741,6 +923,11 @@
     }
   },
   "tools": {
+    "tabs": {
+      "label": "MCP and Skills sections",
+      "mcp": "MCP",
+      "skills": "Skills"
+    },
     "whereToAdd": "To add or remove an MCP server, use Tools › Manage MCP servers.",
     "manageMcp": "Manage MCP servers…",
     "skillsList": {
@@ -808,6 +995,10 @@
       "preview": {
         "name": "Preview",
         "description": "Web Preview and Android devices: open, capture and drive a preview, and take a device screenshot. On from the start."
+      },
+      "android": {
+        "name": "Android",
+        "description": "Android emulators and apps: start an emulator, install an APK, launch an app and read logcat. Starting, installing and launching ask you first."
       },
       "app": {
         "name": "App",

@@ -290,12 +290,18 @@
     "redacted_other": "{{count}} valores secretos escondidos pelo seu computador.",
     "redacted_many": "{{count}} valores secretos escondidos pelo seu computador.",
     "empty": "Ainda sem saída.",
+    "copy": "Copiar",
+    "copied": "Copiado",
+    "copyScreen": "Copiar tela",
+    "copyLine": "Copiar linha",
     "paste": "Colar",
     "key": {
       "up": "Seta para cima",
       "down": "Seta para baixo",
       "left": "Seta para a esquerda",
-      "right": "Seta para a direita"
+      "right": "Seta para a direita",
+      "ctrl": "Tecla Control",
+      "ctrlActive": "Control ativo"
     },
     "textSize": "Tamanho do texto",
     "size": {
@@ -486,7 +492,9 @@
       "criticalBody": "Permitir libera depois de {{seconds, number}} s."
     },
     "cantConnect": {
-      "title": "Não consegue conectar?"
+      "title": "Não consegue conectar?",
+      "vpnTitle": "Conectar por VPN",
+      "vpnBody": "Permite Tailscale ou WireGuard (100.64.0.0/10) quando uma VPN estiver ativa neste celular. Desligado por padrão."
     },
     "typing": {
       "title": "Digitação nos terminais"

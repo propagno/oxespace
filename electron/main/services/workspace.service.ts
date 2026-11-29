@@ -4,8 +4,10 @@ import type { AppDatabase } from '../db/index'
 import { defaultSplitShellProfileId } from './shell-profile.defaults'
 import { isSameRootPath } from '../../../shared/utils/path'
 import {
+  DEFAULT_WORKSPACE_ACCESS_CEILING,
   PANE_TYPES,
   type CreateWorkspaceInput,
+  type WorkspaceAccessLevel,
   PaneAgentBinding,
   PaneStatus,
   PaneType,
@@ -53,6 +55,7 @@ interface WorkspaceRow {
   worktree_panel_width_percent: number
   sort_order: number | null
   color: number | null
+  access_ceiling: WorkspaceAccessLevel | null
 }
 
 interface PaneRow {
@@ -188,7 +191,7 @@ export class WorkspaceService {
           github_panel_visible, github_panel_expanded, github_panel_width_percent, github_active_tab,
           background_panel_visible, background_panel_expanded, background_panel_width_percent,
           worktree_panel_visible, worktree_panel_expanded, worktree_panel_width_percent,
-          sort_order, color
+          sort_order, color, access_ceiling
          FROM workspaces
          /* sort_order is the user-managed drag order (nulls go last); we
             tie-break on created_at so newly added workspaces still appear
@@ -209,7 +212,7 @@ export class WorkspaceService {
           github_panel_visible, github_panel_expanded, github_panel_width_percent, github_active_tab,
           background_panel_visible, background_panel_expanded, background_panel_width_percent,
           worktree_panel_visible, worktree_panel_expanded, worktree_panel_width_percent,
-          sort_order, color
+          sort_order, color, access_ceiling
          FROM workspaces
          WHERE id = ?`
       )
@@ -476,10 +479,28 @@ export class WorkspaceService {
     const nextPositions = getPanePositions(nextLayout)
     const nextPositionKeys = new Set(nextPositions.map(positionKey))
     const layoutChanged = input.layoutPreset !== undefined && input.layoutPreset !== current.layoutPreset
-    const panesToRemove = layoutChanged ? current.panes.filter((pane) => pane.rowIndex >= 0 && !nextPositionKeys.has(positionKey(pane))) : []
-    const lockedPane = panesToRemove.find((pane) => pane.status !== 'idle' && pane.status !== 'exited')
+    const inGridPanes = current.panes.filter((pane) => pane.rowIndex >= 0)
+    const keptInPlace = layoutChanged ? inGridPanes.filter((pane) => nextPositionKeys.has(positionKey(pane))) : inGridPanes
+    const keptInPlaceKeys = new Set(keptInPlace.map(positionKey))
+    const freePositions = layoutChanged ? nextPositions.filter((pos) => !keptInPlaceKeys.has(positionKey(pos))) : []
+    const outOfBoundsPanes = layoutChanged ? inGridPanes.filter((pane) => !nextPositionKeys.has(positionKey(pane))) : []
+    // OXE-406: when switching grid presets (e.g. 1x3 -> 2x2), relocate out-of-bounds panes into unoccupied target
+    // slots (running panes first) instead of deleting or rejecting them when the target layout has room.
+    const isBusy = (pane: WorkspacePane): boolean => pane.status !== 'idle' && pane.status !== 'exited'
+    const orderedOutOfBounds = [
+      ...outOfBoundsPanes.filter(isBusy),
+      ...outOfBoundsPanes.filter((pane) => !isBusy(pane))
+    ]
+    const relocations: Array<{ pane: WorkspacePane; position: { rowIndex: number; columnIndex: number } }> = []
+    const panesToRemove: WorkspacePane[] = []
+    for (const pane of orderedOutOfBounds) {
+      const target = freePositions.shift()
+      if (target) relocations.push({ pane, position: target })
+      else panesToRemove.push(pane)
+    }
+    const lockedPane = panesToRemove.find(isBusy)
     if (lockedPane) {
-      const runningCount = panesToRemove.filter((pane) => pane.status !== 'idle' && pane.status !== 'exited').length
+      const runningCount = panesToRemove.filter(isBusy).length
       throw new Error(`Cannot switch to ${nextPreset} pane${nextPreset === 1 ? '' : 's'} while ${runningCount} terminal${runningCount === 1 ? ' is' : 's are'} running in positions that would be removed. Stop or close those terminals, then save again.`)
     }
 
@@ -499,6 +520,7 @@ export class WorkspaceService {
                layout = @layout,
                layout_preset = @layoutPreset,
                color = @color,
+               access_ceiling = @accessCeiling,
                updated_at = datetime('now')
            WHERE id = @workspaceId`
         )
@@ -510,14 +532,27 @@ export class WorkspaceService {
           defaultShellProfileId: nextShellProfileId,
           layout: nextLayout,
           layoutPreset: nextPreset,
-          color: input.color === undefined ? current.color : input.color
+          color: input.color === undefined ? current.color : input.color,
+          accessCeiling: input.accessCeiling ?? current.accessCeiling ?? DEFAULT_WORKSPACE_ACCESS_CEILING
         })
 
       for (const pane of panesToRemove) {
         this.db.prepare('DELETE FROM panes WHERE id = ?').run(pane.id)
       }
 
-      const existingKeys = new Set(current.panes.filter((pane) => nextPositionKeys.has(positionKey(pane))).map(positionKey))
+      if (relocations.length > 0) {
+        const movePane = this.db.prepare(
+          "UPDATE panes SET row_index = ?, column_index = ?, updated_at = datetime('now') WHERE id = ?"
+        )
+        for (const { pane, position } of relocations) {
+          movePane.run(position.rowIndex, position.columnIndex, pane.id)
+        }
+      }
+
+      const existingKeys = new Set([
+        ...keptInPlaceKeys,
+        ...relocations.map(({ position }) => positionKey(position))
+      ])
       const insertPane = this.db.prepare(
         `INSERT INTO panes (id, workspace_id, type, row_index, column_index, shell_profile_id, status)
          VALUES (@id, @workspaceId, 'terminal', @rowIndex, @columnIndex, @shellProfileId, 'idle')`
@@ -636,6 +671,7 @@ export class WorkspaceService {
       autoStart: row.auto_start === 1,
       isActive: row.is_active === 1,
       color: row.color ?? null,
+      accessCeiling: row.access_ceiling ?? DEFAULT_WORKSPACE_ACCESS_CEILING,
       editorVisible: row.editor_visible === 1,
       editorExpanded: row.editor_expanded === 1,
       editorWidthPercent: row.editor_width_percent || 40,

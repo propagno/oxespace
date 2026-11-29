@@ -175,7 +175,13 @@ export default defineConfig({
         input: {
           index: resolve(__dirname, 'electron/main/index.ts'),
           'native-history-worker': resolve(__dirname, 'electron/main/workers/native-history-worker.ts'),
-          'oxequery-worker': resolve(__dirname, 'electron/main/workers/oxequery-worker.ts')
+          'oxequery-worker': resolve(__dirname, 'electron/main/workers/oxequery-worker.ts'),
+          // OXE-502 · the SQLite integrity check (quick_check) off the main thread.
+          'integrity-worker': resolve(__dirname, 'electron/main/workers/integrity-worker.ts'),
+          // OXE-400 · node-pty in a utility process, started only when OXESPACE_PTY_HOST=utility.
+          'pty-host': resolve(__dirname, 'electron/main/workers/pty-host.ts'),
+          // OXE-447 · Detached local-only PTY daemon for restart survival (OXESPACE_PTY_HOST=daemon).
+          'pty-daemon': resolve(__dirname, 'electron/main/workers/pty-daemon.ts')
         }
       }
     }
@@ -203,6 +209,24 @@ export default defineConfig({
     // The installed version, for Settings › About (OXE-213); never a literal.
     define: { __APP_VERSION__: JSON.stringify(PACKAGE.version) },
     root: '.',
+    worker: {
+      format: 'es',
+      plugins: () => [
+        {
+          // decode-named-character-reference defaults to its `browser` export (`index.dom.js`), which executes
+          // `document.createElement('i')` at module top level and crashes Web Workers (`document is not defined`).
+          // Force its pure-JS `index.js` entry inside worker bundles only, keeping the renderer entry untouched.
+          name: 'worker-dom-free-resolve',
+          enforce: 'pre',
+          resolveId(source) {
+            if (source === 'decode-named-character-reference') {
+              return resolve(__dirname, 'node_modules/decode-named-character-reference/index.js')
+            }
+            return null
+          }
+        }
+      ]
+    },
     plugins: [
       react(),
       {
@@ -236,6 +260,8 @@ export default defineConfig({
       }
     ],
     resolve: {
+      // Mermaid brings a nested katex copy; dedupe forces a single shared katex chunk (~262 kB saved).
+      dedupe: ['katex'],
       alias: {
         '@': resolve(__dirname, 'src'),
         '@renderer': resolve(__dirname, 'src'),

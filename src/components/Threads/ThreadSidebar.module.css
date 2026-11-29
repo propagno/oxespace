@@ -1,5 +1,11 @@
 /* The OxeChat sidebar (BRD-02, OXE-166) on the src/ui sidebar anatomy, OxeCode's mould. This file only places what the
    primitives leave to the caller: a conversation row's two lines, its mini card, its hover actions and the groups. */
+/* ── State selector under the filter (OXE-133, OXE-433): content-proportional so labels and counts never clip at 110% ── */
+.stateFilter { display: flex; margin: 0 var(--space-2) var(--space-2); }
+.stateFilter [role="radio"] { flex: 1 1 auto; justify-content: center; min-width: 0; padding: 0 var(--space-1-5); gap: var(--space-1); font-size: var(--fs-2xs); white-space: nowrap; }
+.stateLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.stateCount { flex-shrink: 0; color: var(--tx-muted); font-variant-numeric: tabular-nums; }
+
 /* ── State chips under the filter (OXE-187): one row, shown on focus or while a chip is on ── */
 .stateChips { display: flex; align-items: center; gap: var(--space-1); height: var(--row-1); padding: 0 var(--space-2); overflow-x: auto; scrollbar-width: none; }
 
@@ -7,7 +13,8 @@
 
 /* ── Project group ── */
 .group { margin: 0; }
-.groupRow { color: var(--tx-primary); }
+.groupRow { color: var(--tx-secondary); }
+.groupRow:hover { color: var(--tx-primary); }
 .chevron { flex: none; color: var(--tx-muted); transition: transform var(--duration-fast) var(--ease-standard); }
 .groupRow[aria-expanded='false'] .chevron { transform: rotate(-90deg); }
 .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -17,20 +24,26 @@
 .children { display: grid; }
 .rows { display: grid; gap: var(--space-0-5); }
 
-/* ── Conversation row: a SidebarRow of two lines, then its mini card and its hover actions ── */
+/* ── Conversation row: whisper-quiet Obsidian Minimal row on --surface-chrome, calm --fill-selected + accent cue ── */
 .row { position: relative; min-width: 0; }
 .row > .item { border-radius: var(--radius-md); }
+/* OXC-5 (OXE-170): a parallel chat is a one-line row under its parent, its text at 40 px (padding, lead and gap), on a
+   --bd-default guide that turns toward the row with a --radius-sm elbow. */
+.child > .item { padding-inline-start: var(--space-5); }
+.child::before { content: ''; position: absolute; inset-inline-start: var(--space-3); inset-block-start: 0; width: var(--space-2); height: 50%; border-inline-start: 1px solid var(--bd-default); border-block-end: 1px solid var(--bd-default); border-end-start-radius: var(--radius-sm); pointer-events: none; }
 .indicator { display: inline-flex; align-items: center; justify-content: center; width: var(--space-3); height: var(--space-3); color: var(--tx-muted); }
-.indicator svg { flex-shrink: 0; color: currentColor; }
+.indicator svg { display: block; flex-shrink: 0; color: currentColor; }
 .indicator[data-status='running'] { color: var(--intent-success-solid); }
 .indicator[data-status='running']::before { content: ''; display: block; width: var(--space-2); height: var(--space-2); border-radius: 50%; background: var(--intent-success-solid); }
 .indicator[data-status='ready'] { color: var(--intent-info-solid); }
-.indicator[data-status='completed'] { color: var(--intent-success-solid); }
+.indicator[data-status='completed'] { color: color-mix(in srgb, var(--intent-success-fg) 65%, var(--tx-muted)); }
 .indicator[data-status='attention'] { color: var(--intent-warning-solid); }
 .indicator[data-status='failed'] { color: var(--intent-danger-solid); }
 :global([data-motion='full']) .indicator[data-status='running']::before { --pulse-opacity: 0.4; animation: global(oxe-pulse) var(--duration-pulse) var(--ease-in-out) infinite; }
 
-.title { color: var(--tx-primary); font-size: var(--fs-sm); font-weight: var(--weight-medium); }
+.item :global(.agent-provider-icon) { border-radius: var(--radius-xs); vertical-align: -2px; margin-inline-end: var(--space-1-5); }
+.title { color: var(--tx-secondary); font-size: var(--fs-sm); font-weight: var(--weight-medium); transition: color var(--duration-fast) var(--ease-standard); }
+.row:hover .title, .row:focus-within .title, .item[aria-current='page'] .title, .item[aria-current='true'] .title, .unread .title { color: var(--tx-primary); }
 .unread .title { font-weight: var(--weight-bold); }
 .unreadMark { position: absolute; inset-inline-start: 0; inset-block: var(--space-2); width: 3px; border-radius: var(--radius-sm); background: var(--accent); }
 .meta { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tx-muted); font-size: var(--fs-xs); }
@@ -39,18 +52,19 @@
 .added { color: var(--intent-success-fg); }
 .deleted { color: var(--intent-danger-fg); }
 .state[data-status='running'] { color: var(--intent-success-fg); }
-.state[data-status='attention'] { color: var(--intent-warning-fg); font-weight: var(--weight-medium); }
+.state[data-status='attention'] { color: var(--attn-fg); font-weight: var(--weight-medium); }
 .state[data-status='failed'] { color: var(--intent-danger-fg); }
-.time { color: var(--tx-muted); font-size: var(--fs-2xs); }
+.time { color: var(--tx-muted); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; }
 
 /* Row actions sit over the row's right edge, on hover and focus; on touch they are always there. The age gives way. */
-.actions { position: absolute; inset-block-start: var(--space-1); inset-inline-end: var(--space-1-5); display: flex; align-items: center; gap: var(--space-0-5); opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard); }
+.actions { position: absolute; z-index: calc(var(--layer-raised) + 2); inset-block-start: var(--space-1); inset-inline-end: var(--space-1-5); display: flex; align-items: center; gap: var(--space-0-5); opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard); }
 .row:hover > .actions, .row:focus-within > .actions { opacity: 1; }
 .row:hover .time, .row:focus-within .time { visibility: hidden; }
+.branch, .childGroup { display: grid; gap: var(--space-0-5); }
 @media (hover: none) { .actions { opacity: 1; } }
 
-/* ── Needs you: the mini card under the waiting conversation ── */
-.attention { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-0-5) 0 var(--space-1) var(--space-5); padding: var(--space-1-5) var(--space-2); border: 1px solid var(--intent-warning-border, var(--bd-subtle)); border-radius: var(--radius-md); background: var(--intent-warning-bg); color: var(--tx-secondary); font-size: var(--fs-xs); }
+/* ── Needs you: calm Obsidian Minimal mini card with subtle amber accent edge ── */
+.attention { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-0-5) 0 var(--space-1) var(--space-5); padding: var(--space-1-5) var(--space-2); border: 1px solid var(--bd-subtle); border-inline-start: 2px solid var(--attn); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--tx-secondary); font-size: var(--fs-xs); }
 .attentionText { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attentionCommand { font-family: var(--font-mono); color: var(--tx-primary); }
 .attentionRisk { color: var(--intent-danger-fg); font-weight: var(--weight-medium); }
@@ -64,6 +78,10 @@
 /* ── Archived and removed projects ── */
 .archivedSection { margin-top: var(--space-3); }
 .archivedRow > .item { color: var(--tx-secondary); }
+.removedSection { margin-top: var(--space-3); }
+.archivedSection + .removedSection { margin-top: var(--space-1); }
+.removedGroup { color: var(--tx-secondary); font-weight: var(--weight-medium); }
+.removedGroup:hover { color: var(--tx-primary); }
 .restore { justify-content: flex-start; width: 100%; color: var(--tx-secondary); }
 .restore small { margin-inline-start: auto; color: var(--tx-muted); }
 

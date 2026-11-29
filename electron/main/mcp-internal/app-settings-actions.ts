@@ -1,3 +1,4 @@
+import { accessSatisfies, actionRequiredAccess } from '../../../shared/access-ceiling'
 import type { ToolContext } from './tool-registry'
 import type { InternalMcpToolCallResult } from '../../../shared/types/mcp-internal'
 import { codeWorkspace, int, resolveScope, service, str, type ActionScope, type Approval, type Args, type Gate } from './domain-tool'
@@ -54,10 +55,18 @@ export const ACTIONS: Record<string, Run> = {
   },
   async native_sessions(args, scope, ctx) {
     if (!ctx.db) throw new ActionRefused('Sessions are unavailable right now.', 'unavailable')
-    const provider = str(args, 'provider', 10) === 'codex' ? 'codex' : 'claude'
-    const sessions = (await new SessionService(ctx.db).listSessions(scope.workspaceId ?? 'mcp', scope.rootPath, provider)).sort((a, b) => b.lastUpdatedMs - a.lastUpdatedMs)
-    const limit = int(args, 'limit', 30, 1, 100)
-    return { items: sessions.slice(0, limit).map(({ filePath: _path, ...session }) => session), total: sessions.length, ...(sessions.length > limit ? { truncated: true } : {}) }
+    const rawProvider = str(args, 'provider', 20)
+    const provider = rawProvider === 'codex' || rawProvider === 'antigravity' ? rawProvider : 'claude'
+    try {
+      const sessions = (await new SessionService(ctx.db).listSessions(scope.workspaceId ?? 'mcp', scope.rootPath, provider)).sort((a, b) => b.lastUpdatedMs - a.lastUpdatedMs)
+      const limit = int(args, 'limit', 30, 1, 100)
+      return { items: sessions.slice(0, limit).map(({ filePath: _path, ...session }) => session), total: sessions.length, ...(sessions.length > limit ? { truncated: true } : {}) }
+    } catch {
+      if (provider === 'antigravity') {
+        return { items: [], total: 0, note: 'No Antigravity native session log was found for this folder.' }
+      }
+      throw new ActionRefused('Sessions are unavailable right now.', 'unavailable')
+    }
   },
   async checkpoints(_args, scope, ctx) {
     return service(ctx, 'github').listCheckpoints(workspaceInput(scope))
@@ -81,8 +90,16 @@ export async function runGated(gate: Gate, raw: unknown, ctx: ToolContext, onAsk
   try {
     const scope = await resolveScope(ctx)
     const approval = gate.level === 'confirm' ? await gate.confirm?.(args, scope) : undefined
+    const requiredAccess = actionRequiredAccess(gate.level, { risk: approval?.risk, brokerRisk: approval?.brokerRisk })
+    if (!accessSatisfies(scope.effectiveAccess, requiredAccess)) {
+      throw new ActionRefused(
+        `Action "${gate.tool}" requires "${requiredAccess}" access, but effective access is "${scope.effectiveAccess}" (workspace ceiling: "${scope.workspaceCeiling}", session: "${scope.sessionAccess}").`,
+        'access-ceiling'
+      )
+    }
     return await (ctx.agentActions ?? fallbackActions).run(scope.actor, {
-      tool: gate.tool, action: 'call', level: gate.level, target: scope.rootPath, summary: approval?.summary, text: approval?.text, notes: approval?.notes, onAsked
+      tool: gate.tool, action: 'call', level: gate.level, target: scope.rootPath, summary: approval?.summary, text: approval?.text, notes: approval?.notes, onAsked,
+      workspaceCeiling: scope.workspaceCeiling, sessionAccess: scope.sessionAccess, requiredAccess
     }, () => gate.handler(raw, ctx))
   } catch (error) {
     if (!(error instanceof ActionRefused)) throw error

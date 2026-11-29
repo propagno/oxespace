@@ -1,10 +1,35 @@
 import type { IPty } from 'node-pty'
-import type { TerminalActivityEvent, TerminalAttachInput, TerminalAttachResult, TerminalDataEvent, TerminalStopInput } from '../../../../shared/types/ipc'
+import type { TerminalActivityEvent, TerminalAttachInput, TerminalAttachResult, TerminalDataEvent, TerminalDetachInput, TerminalDetachResult } from '../../../../shared/types/ipc'
+import type { ResumableAgent } from '../agent-state/pane-sessions'
 import type { PtyInputQueue } from '../pty-input-queue'
 import type { PtyOutputBatcher } from '../pty-output-batcher'
 import type { PtyRingBuffer } from '../pty-ring-buffer'
 import type { PtyModeTracker } from '../pty-mode-tracker'
 import { DA1_CARRY_MS, DA1_REPLY, stripDa1, type Da1Filter } from '../pty-da1'
+import { PtyFlowControl } from '../../workers/ptyFlowControl'
+
+interface FlowControlHostedPty extends IPty {
+  ackData(chars: number): void
+}
+
+interface DirectHostedPty extends FlowControlHostedPty {
+  readonly hostSessionId: number
+  readonly lastDataMeta: { seq?: number; direct?: boolean } | null
+  bindPane(paneId: string): void
+  setDirectRoute(paneId: string, enabled: boolean, prologue?: string): void
+}
+
+function isFlowControlHostedPty(pty: IPty): pty is FlowControlHostedPty {
+  return typeof (pty as Partial<FlowControlHostedPty>).ackData === 'function'
+}
+
+export function isDirectHostedPty(pty: IPty): pty is DirectHostedPty {
+  const candidate = pty as Partial<DirectHostedPty>
+  return typeof candidate.ackData === 'function'
+    && typeof candidate.bindPane === 'function'
+    && typeof candidate.setDirectRoute === 'function'
+    && typeof candidate.hostSessionId === 'number'
+}
 
 /** What the system ConPTY wrote first: clear, reset attributes, home. The bundled one writes none of it (B13). */
 export const CONPTY_START_SCREEN = '\x1b[2J\x1b[m\x1b[H'
@@ -23,7 +48,9 @@ export interface TerminalSession {
   /** Whether the start that made this process wanted the agent's session back (a restart asks the same). */
   resumeAgent?: boolean
   /** B17 · The native session this process was started to resume, if any. */
-  resumed?: { agent: 'claude' | 'codex'; sessionId: string }
+  resumed?: { agent: ResumableAgent; sessionId: string }
+  /** OXE-467 · Resumable AI CLI started interactively inside a shell pane (e.g. typing `agy`, `claude`, `codex`). */
+  detectedAgent?: ResumableAgent
   revokeProxy?: () => void
   inputQueue: PtyInputQueue
   outputBatcher: PtyOutputBatcher
@@ -38,8 +65,28 @@ export interface TerminalSession {
    * back, but a pane started with no view never attaches; then main answers DA1 itself (see pty-da1.ts).
    */
   viewAttached: boolean
+  /**
+   * OXE-411 · Detached by a view that is still mounted (its workspace is hidden) and will attach again: not a session
+   * without a view (the status bar count) and never reclaimed as idle.
+   */
+  parked?: boolean
+  /**
+   * OXE-436 / OXE-443 · Set when `attach()` needs the post-attach same-size resize handshake to nudge
+   * a clean full-viewport redraw (fresh/truncated `altScreen` or truncated normal-buffer inline TUI).
+   */
+  pendingRedrawNudge?: boolean
+  /** OXE-443 · Active bounce-restore timer from `nudgeRedraw`, cancelled on new resize, detach, or stop. */
+  nudgeTimer?: ReturnType<typeof setTimeout> | null
   da1: Da1Filter
   da1Timer: ReturnType<typeof setTimeout> | null
+  /** OXE-483 · Local flow-control watermark tracker used when node-pty runs in-process (non-HostedPty). */
+  flowControl?: PtyFlowControl
+  /** OXE-488 · Utility PTY host session id for direct MessagePort routing & dedup. */
+  directHostId?: number
+  /** OXE-488 · Highest pty-host frame sequence processed into `ring` for this session. */
+  lastFrameSeq?: number
+  /** OXE-488 · Highest frame sequence queued inside `outputBatcher` for non-direct IPC fallback chunks. */
+  pendingBatchSeq?: number
   lastActivityAt: number
   /** Last size the view reported; used for the alt-screen redraw nudge. */
   cols: number
@@ -82,8 +129,30 @@ export class SessionOutput {
    *   batcher first, so the view still gets it; a view torn down before parsing it leaves ConPTY to time out, never
    *   two replies.
    */
-  receive(session: TerminalSession, chunk: string): void {
+  receive(session: TerminalSession, chunk: string, meta?: { seq?: number; direct?: boolean } | null): void {
+    if (meta?.direct === true) {
+      // Flush any earlier non-direct IPC chunks before recording this direct-port frame so ordering stays strict.
+      this.releaseDa1(session)
+      session.outputBatcher.flush()
+      this.host.scanShellCwd(session.paneId, chunk)
+      session.ring.push(stripDa1(chunk))
+      session.modes.consume(chunk)
+      session.lastActivityAt = Date.now()
+      if (typeof meta.seq === 'number') session.lastFrameSeq = meta.seq
+      for (const listener of this.outputListeners) { try { listener(session.paneId) } catch { /* a reader never breaks the pane */ } }
+      // Direct MessagePort already delivered this chunk to the renderer — never duplicate via webContents.send!
+      if (!session.attached) {
+        if (session.lastActivityAt - session.activityNotifiedAt >= ACTIVITY_THROTTLE_MS) {
+          session.activityNotifiedAt = session.lastActivityAt
+          this.host.emitActivity({ paneId: session.paneId, at: session.lastActivityAt, bytes: chunk.length })
+        }
+      }
+      return
+    }
+
     this.host.scanShellCwd(session.paneId, chunk)
+    if (!isFlowControlHostedPty(session.pty)) session.flowControl?.onData(chunk.length)
+    if (typeof meta?.seq === 'number') session.pendingBatchSeq = meta.seq
     const { data, answered } = session.da1.filter(chunk, !session.viewAttached)
     for (let i = 0; i < answered; i++) void session.inputQueue.enqueue(DA1_REPLY)
     if (data) session.outputBatcher.push(data)
@@ -102,6 +171,21 @@ export class SessionOutput {
     if (held) session.outputBatcher.push(held)
   }
 
+  /** Releases pending DA1 state and disposes any local flow-control timers on exit/stop. */
+  cleanup(session: TerminalSession): void {
+    this.releaseDa1(session)
+    session.flowControl?.dispose()
+    session.flowControl = undefined
+  }
+
+  /** Forward renderer xterm parse acknowledgement for end-to-end node-pty backpressure (OXE-483). */
+  ack(paneId: string, chars: number): void {
+    const session = this.host.sessions.get(paneId)
+    if (!session || !Number.isFinite(chars) || chars <= 0) return
+    if (isFlowControlHostedPty(session.pty)) session.pty.ackData(chars)
+    else session.flowControl?.ack(chars)
+  }
+
   /**
    * Route batched output. Everything is retained; only an attached view gets
    * the bytes over IPC. Previously every chunk was broadcast to every window
@@ -111,6 +195,10 @@ export class SessionOutput {
     const session = this.host.sessions.get(event.paneId)
     if (!session) return
 
+    const batchSeq = session.pendingBatchSeq
+    session.pendingBatchSeq = undefined
+    if (typeof batchSeq === 'number') session.lastFrameSeq = batchSeq
+
     // A replayed DA1 would be answered again by the re-mounted view and typed into the shell as `?1;2c`. Whoever was
     // going to answer it has (main or the live view), so the ring keeps none. receive() never splits a query.
     session.ring.push(stripDa1(event.data))
@@ -119,7 +207,10 @@ export class SessionOutput {
     for (const listener of this.outputListeners) { try { listener(event.paneId) } catch { /* a reader never breaks the pane */ } }
 
     if (session.attached) {
-      this.host.emitData(event)
+      const payload: TerminalDataEvent = (session.directHostId !== undefined && typeof batchSeq === 'number')
+        ? { paneId: event.paneId, data: event.data, ptyId: session.directHostId, seq: batchSeq }
+        : event
+      this.host.emitData(payload)
       return
     }
 
@@ -160,17 +251,32 @@ export class SessionOutput {
     const slice = session.ring.since(input.sinceSeq ?? 0)
     session.attached = true
     session.viewAttached = true
+    session.parked = false
+    if (isDirectHostedPty(session.pty)) {
+      session.directHostId = session.pty.hostSessionId
+      session.pty.handleFlowControl = true
+      session.pty.setDirectRoute(input.paneId, true)
+    } else if (isFlowControlHostedPty(session.pty)) {
+      session.pty.handleFlowControl = true
+    } else {
+      session.flowControl ??= new PtyFlowControl(session.pty, { attached: false })
+      session.flowControl.setAttached(true)
+    }
 
-    // On the alternate screen the retained bytes cannot be trusted: if the
-    // `\x1b[?1049h` fell off the ring head, replaying paints TUI content onto
-    // the normal buffer. Ask the app for a correct frame instead.
+    // On a fresh or overflowed alt-screen attach, retained bytes cannot be trusted because `\x1b[?1049h`
+    // may have been evicted; ask the app for a clean repaint instead. On a contiguous Lever H delta reattach
+    // (`sinceSeq` without overflow), the view is already mounted in the right screen and receives the exact delta.
     const altScreen = session.modes.altScreen
+    const hasContiguousDelta = input.sinceSeq !== undefined && !slice.truncated
+    const truncated = slice.truncated || (input.sinceSeq === undefined && session.ring.evicted)
+    session.pendingRedrawNudge = truncated || (altScreen && !hasContiguousDelta)
     return {
       running: true,
       seq: session.ring.seq,
+      ...(session.directHostId !== undefined ? { ptyId: session.directHostId, frameSeq: session.lastFrameSeq ?? 0 } : {}),
       prologue: session.modes.prologue(),
-      replay: altScreen ? '' : slice.data,
-      truncated: slice.truncated,
+      replay: altScreen && !hasContiguousDelta ? '' : slice.data,
+      truncated,
       altScreen
     }
   }
@@ -192,13 +298,34 @@ export class SessionOutput {
     return { session: session.sessionId, seq: session.ring.seq, cols: session.cols, rows: session.rows, ...session.ring.since(seq) }
   }
 
-  /** Unbind the view. The process keeps running and its output keeps accruing. */
-  detach(input: TerminalStopInput): void {
+  /**
+   * Unbind the view. The process keeps running and its output keeps accruing. Returns the ring's cursor, so a parked
+   * view (OXE-411) attaches again with `sinceSeq` and gets only what came after.
+   */
+  detach(input: TerminalDetachInput): TerminalDetachResult | undefined {
     const session = this.host.sessions.get(input.paneId)
-    if (!session) return
+    if (!session) return undefined
     session.outputBatcher.flush()
     session.attached = false
     session.viewAttached = false
+    session.parked = input.parked === true
+    if (isDirectHostedPty(session.pty)) {
+      session.pty.setDirectRoute(input.paneId, false)
+      session.pty.handleFlowControl = false
+    } else if (isFlowControlHostedPty(session.pty)) {
+      session.pty.handleFlowControl = false
+    } else {
+      session.flowControl?.setAttached(false)
+    }
+    session.pendingRedrawNudge = false
+    if (session.nudgeTimer) {
+      clearTimeout(session.nudgeTimer)
+      session.nudgeTimer = null
+    }
+    return {
+      seq: session.ring.seq,
+      ...(session.directHostId !== undefined ? { ptyId: session.directHostId, frameSeq: session.lastFrameSeq ?? 0 } : {})
+    }
   }
 
   /**

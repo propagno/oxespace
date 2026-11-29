@@ -2,16 +2,16 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  flex: 0 1 260px;
+  flex: 0 1 240px;
   height: var(--control-md);
   min-height: var(--control-md);
   min-width: 96px;
-  max-width: 260px;
+  max-width: 240px;
   padding: 0 var(--space-2-5, 10px);
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-md);
   background: var(--surface-base);
-  color: var(--tx-secondary);
+  color: var(--tx-muted);
   font-size: var(--fs-xs);
   font-weight: var(--weight-regular);
   overflow: hidden;
@@ -20,7 +20,7 @@
 }
 
 .trigger:hover {
-  background: var(--surface-raised);
+  background: var(--fill-hover);
   border-color: var(--bd-default);
   color: var(--tx-primary);
 }

@@ -47,8 +47,13 @@ export function buildAnalysisSummary(input: SummaryInput): string {
     '## Processes',
     ...[...groups].map(([kind, group]) => `- ${kind}: ${group.count} process${group.count === 1 ? '' : 'es'}, CPU ${group.cpu.toFixed(1)}%, ${size(group.memory)}`),
     `- total memory: ${size(totalMemory)}`,
-    '- the OxeQuery worker and CodeGraph run inside the main process and are counted in it',
+    '- the OxeQuery worker runs inside the main process and is counted in it',
     `- terminals running: ${metrics.terminals.running}; with an agent: ${metrics.terminals.agents}`,
+    ...(metrics.agentProcesses ? [
+      `- managed agents: ${metrics.agentProcesses.totals.managedCount} (${metrics.agentProcesses.totals.activeCount} active, ${metrics.agentProcesses.totals.idleCount} idle), CPU ${metrics.agentProcesses.totals.managedCpuPercent.toFixed(1)}%, ${size(metrics.agentProcesses.totals.managedMemoryBytes)}`,
+      `- external agents detected: ${metrics.agentProcesses.totals.externalCount}`,
+      ...(metrics.agentProcesses.antivirusHighCpu ? ['- antivirus high CPU detected: yes'] : [])
+    ] : []),
     '',
     '## Storage',
     `- free on the data volume: ${size(metrics.storage.freeBytes)}`,

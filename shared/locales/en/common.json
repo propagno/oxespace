@@ -170,7 +170,8 @@
         "designMode": "Select an element in the Browser",
         "files": "Files",
         "search": "Find in files",
-        "splitLayout": "Toggle split layout"
+        "splitLayout": "Toggle split layout",
+        "sideChat": "Side chat"
       },
       "pane": {
         "splitRight": "Split pane right",
@@ -432,6 +433,7 @@
       "notInstalled": "Not installed",
       "signIn": "Sign in to {{provider}}",
       "signInShort": "Sign in",
+      "signedOut": "Signed out",
       "waiting": "Waiting for sign-in in your browser…",
       "cancel": "Cancel",
       "readyModel": "Ready · {{model}}",
@@ -444,8 +446,10 @@
     }
   },
   "usage": {
+    "quotaAvailable": "Quota available",
     "resetUnknown": "Reset time unknown",
     "resetting": "Resetting",
+    "windowEnded": "Window ended",
     "resetsIn": "Resets in {{time}}",
     "session": "Current session",
     "week": "Current week",
@@ -456,9 +460,18 @@
       "account": "Account-wide quota"
     },
     "checked": "checked {{time}}",
+    "checkedPast": "checked {{time}} ({{age}} ago)",
     "lastKnown": "Last known reading",
     "subscription": "Subscription",
     "stale": "Could not refresh. Showing the last known reading.",
+    "staleLocal": "Showing usage from your last local Codex session.",
+    "windowsExpired": "Quota reset since your last local session.",
+    "antigravityGeminiWeeklyHint": "Gemini weekly limit is currently only reported in agy /usage.",
+    "error": {
+      "rateLimitedRetry": "Rate limit reached — retrying in ~{{minutes}}m.",
+      "rateLimited": "Rate limit reached — please try again shortly.",
+      "oauthExpired": "Session expired — run claude to sign in again."
+    },
     "notDetected": "Not detected on this machine.",
     "noQuota": "No quota reported.",
     "ghMissing": "gh CLI not detected.",

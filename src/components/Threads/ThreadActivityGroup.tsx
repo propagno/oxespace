@@ -1,24 +1,26 @@
-import { useState } from 'react'
-import { classifyToolRowKind, foldSummary, toolRow } from '../../../shared/thread-tool-rows'
+import { useEffect, useRef, useState } from 'react'
+import { isOxespaceMcpTool, oxespaceToolLabel } from '../../../shared/oxespace-mcp-tools'
+import { classifyToolRowKind, toolRow } from '../../../shared/thread-tool-rows'
 import { threadToolSummary as toolSummary } from '../../../shared/threadToolSummary'
 import { threadActionFailure } from '../../../shared/threadActionFailure'
-import { Check, ChevronDown, CircleAlert, CircleHelp, TerminalSquare } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, CircleAlert, CircleHelp, TerminalSquare } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ThreadEvent } from '../../../shared/types/thread'
 import type { ThreadViewMode } from '../../store/thread-view-mode.store'
+import { useThreadPrefs } from '../../store/thread-prefs.store'
 import { useThreadWorkbenchStore } from '../../store/thread-workbench.store'
 import { i18n } from '../../i18n'
 import { formatNumber } from '../../utils/formatTime'
 import { Button, Spinner, StatusSignal } from '../../ui'
-import { useToolOutputCuts } from '../../store/tool-output-cut.store'
-import { cutNote, stepOutputTail } from './toolOutputCut'
+import { resolveToolOutputCut, useToolOutputCuts } from '../../store/tool-output-cut.store'
+import { ToolOutputCutBanner, stepOutputTail } from './toolOutputCut'
 import { ThreadInlineEvidence } from './ThreadFileActivity'
-import { foldSummaryText } from './foldSummaryText'
 import { PathLink } from './PathLink'
+import { extractRawToolTarget, summarizeShellCommand } from './toolStepFormat'
 type Tool = Extract<ThreadEvent, { type: 'tool' }>
 const NAMED = new Set(['commandExecution', 'fileChange', 'mcpToolCall', 'contextCompaction', 'Read', 'Glob', 'Grep', 'Bash', 'Edit', 'Write', 'Tool result'])
 /** What an action did, in words; a tool the app does not know keeps the provider's own name. */
-const toolName = (name: string): string => NAMED.has(name) ? i18n.t(`thread:activity.names.${name as 'Read'}`) : name
+const toolName = (name: string): string => NAMED.has(name) ? i18n.t(`thread:activity.names.${name as 'Read'}`) : (oxespaceToolLabel(name) ?? name)
 
 const COMMANDS = new Set(['commandExecution', 'Bash', 'PowerShell'])
 const EDITS = new Set(['fileChange', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
@@ -60,11 +62,12 @@ export type ResolveInterrupted = (command: string) => void
 
 function ThreadToolDiagnostic({ event, onResolve }: { event: Tool; onResolve?: ResolveInterrupted }) {
   const { t } = useTranslation('thread')
-  const cut = useToolOutputCuts((state) => state.cuts[event.id])
+  const recordedCut = useToolOutputCuts((state) => state.cuts[event.id])
   const kind = diagnosticKind(event)
   const failureKind = event.state === 'failed' ? threadActionFailure(event.output ?? '') : undefined
   const failure = failureKind && { label: t(`actionFailure.${failureKind}.label`), guidance: t(`actionFailure.${failureKind}.guidance`) }
   const detail = event.detail.trim(), output = event.output?.trim() ?? ''
+  const cut = resolveToolOutputCut(recordedCut, output, event.outputTruncated)
   const displayOutput = cut ? output.slice(0, cut.keptBytes) : output
   const technical = cut
     ? displayOutput
@@ -77,7 +80,7 @@ function ThreadToolDiagnostic({ event, onResolve }: { event: Tool; onResolve?: R
     <div className="thread-tool-diagnostic-meta"><span className={kind.className}>{failure?.label ?? kind.label}</span>{event.startedAt && event.completedAt && <time>{t('activity.duration', { ms: formatNumber(Math.max(0, event.completedAt - event.startedAt)) })}</time>}</div>
     <p>{primary.slice(0, 320)}</p>
     {failure && <p>{failure.guidance}</p>}
-    {cut && <p className="thread-tool-cut-note">{cutNote(cut.keptBytes, cut.totalBytes)}</p>}
+    {cut && <ToolOutputCutBanner cut={cut} fullOutput={output} toolLabel={toolName(event.name)} />}
     {event.interrupted && !event.interruptedHandled && <><p>{t('activity.interruptedHint')}</p>{onResolve && <div className="thread-tool-diagnostic-actions"><Button size="sm" variant="primary" onClick={() => onResolve(`/continue-interrupted ${event.id}`)}>{t('activity.continue')}</Button><Button size="sm" onClick={() => onResolve(`/dismiss-interrupted ${event.id}`)}>{t('activity.dismiss')}</Button></div>}</>}
     {event.interruptedHandled && <p>{t(`activity.interruptedHandled.${event.interruptedHandled}`)}</p>}
     {technical && <details className="thread-tool-technical"><summary>{t('activity.technical')}</summary><pre>{technical}</pre></details>}
@@ -105,7 +108,7 @@ function stepState(event: Tool): 'running' | 'failed' | 'done' {
   return 'done'
 }
 
-const BADGED = new Set(['query', 'http', 'other'])
+const BADGED = new Set(['query', 'http', 'container', 'other'])
 
 function mcpTitle(name: string): string | undefined {
   const match = /^mcp__(.+?)__(.+)$/.exec(name)
@@ -137,15 +140,16 @@ function TargetLink({ threadId, raw, turnId }: { threadId?: string; raw: string;
 function ExploreStep({ event, root, threadId }: { event: Tool; root: string; threadId?: string }) {
   const { t } = useTranslation('thread')
   const target = toolRow(event, root).target
+  const fullTarget = extractRawToolTarget(event, 'read')
   const search = SEARCH_NAMES.has(event.name)
   const input = toolInput(event.detail)
   const from = typeof input?.offset === 'number' ? input.offset : undefined
   const limit = typeof input?.limit === 'number' ? input.limit : undefined
   const range = !search && from !== undefined && limit !== undefined ? t('explore.lines', { from, to: from + limit - 1 }) : ''
   const hits = search ? (event.output ?? '').split('\n').filter(line => line.length > 0).length : 0
-  return <div data-ui="step" data-kind={classifyToolRowKind(event.name)} data-state={stepState(event)}>
+  return <div data-ui="step" data-kind={classifyToolRowKind(event.name)} data-state={stepState(event)} title={fullTarget || target || undefined}>
     {search
-      ? <>{t('explore.searched')} "<TargetLink threadId={threadId} raw={target} turnId={event.turnId} />" · {t('explore.hits', { count: hits })}</>
+      ? <>{t('explore.searched')} &quot;<TargetLink threadId={threadId} raw={target} turnId={event.turnId} />&quot; · {t('explore.hits', { count: hits })}</>
       : <>{t('explore.read')} <TargetLink threadId={threadId} raw={target} turnId={event.turnId} />{range ? ` · ${range}` : ''}</>}
   </div>
 }
@@ -159,7 +163,10 @@ function ExploreGroup({ events, root, threadId }: { events: Tool[]; root: string
   const end = Math.max(...events.map(event => event.completedAt ?? event.startedAt ?? start))
   const label = t('explore.summary', { files: events.length - searches, searches, duration: formatExploreSpan(end - start, bundle.language) })
   return <div data-ui="explore-group">
-    <Button variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen(value => !value)}>{label}</Button>
+    <Button variant="ghost" size="sm" className="thread-explore-toggle" aria-expanded={open} onClick={() => setOpen(value => !value)}>
+      <ChevronRight size={12} aria-hidden="true" className="thread-explore-chevron" />
+      <span className="thread-step-label">{label}</span>
+    </Button>
     {open && <div data-ui="explore-steps">{events.map(event => <ExploreStep key={event.id} event={event} root={root} threadId={threadId} />)}</div>}
   </div>
 }
@@ -167,46 +174,93 @@ function ExploreGroup({ events, root, threadId }: { events: Tool[]; root: string
 /** One tool that is not part of an exploration: its state signal, and the detail it keeps closed. */
 function ToolStep({ event, root, threadId, onDraft }: { event: Tool; root: string; threadId?: string; onDraft?: (text: string) => void }) {
   const { t } = useTranslation('thread')
+  const autoExpandFailures = useThreadPrefs(store => store.autoExpandFailures)
   const row = toolRow(event, root)
   const state = stepState(event)
-  const [open, setOpen] = useState(state === 'failed' && row.kind === 'run')
+  const userToggledRef = useRef(false)
+  const [open, setOpen] = useState(() => autoExpandFailures && state === 'failed' && row.kind === 'run')
+  useEffect(() => {
+    if (!userToggledRef.current && autoExpandFailures && state === 'failed' && row.kind === 'run') {
+      setOpen(true)
+    }
+  }, [autoExpandFailures, state, row.kind])
+  const toggleOpen = (): void => {
+    userToggledRef.current = true
+    setOpen(value => !value)
+  }
   const [allLines, setAllLines] = useState(false)
-  const cut = useToolOutputCuts(store => store.cuts[event.id])
-  const output = cut ? (event.output ?? '').slice(0, cut.keptBytes) : (event.output ?? '')
+  const recordedCut = useToolOutputCuts(store => store.cuts[event.id])
+  const rawOutput = event.output ?? ''
+  const cut = resolveToolOutputCut(recordedCut, rawOutput, event.outputTruncated)
+  const output = cut ? rawOutput.slice(0, cut.keptBytes) : rawOutput
   const { shown, hidden } = stepOutputTail(output, allLines)
   const input = toolInput(event.detail)
   const status = row.kind === 'http' ? httpStatus(event.output) : ''
   const table = row.kind === 'query' ? queryTable(event.output) : undefined
   const mcp = mcpTitle(event.name)
+  const isShellRun = row.kind === 'run' && !event.name.startsWith('mcp__') && !isOxespaceMcpTool(event.name)
+  const fullTarget = extractRawToolTarget(event, row.kind)
+  const shellSummary = isShellRun ? (summarizeShellCommand(fullTarget || row.target, root) || row.target || toolName(event.name)) : ''
+  const showFullCommand = open && isShellRun && Boolean(fullTarget) && fullTarget !== shellSummary
   const sql = typeof input?.sql === 'string' ? input.sql : ''
   const headline = row.kind === 'http' ? [row.target, status].filter(Boolean).join(' ')
     : row.kind === 'other' && mcp ? mcp
-      : row.kind === 'query' ? (sql || row.target || event.name)
-        : row.target || event.name
+      : row.kind === 'query' ? (sql || row.target || toolName(event.name))
+        : row.target || toolName(event.name)
+  const isEditWithTarget = row.kind === 'edit' && Boolean(row.target)
+  const editFile = event.files?.[0]
+  const editVerbKey = editFile
+    ? (editFile.state === 'failed' || editFile.state === 'running' || editFile.state === 'unknown'
+        ? editFile.state
+        : editFile.kind === 'add' || editFile.kind === 'delete' || editFile.kind === 'rename'
+          ? editFile.kind
+          : 'update')
+    : null
+  const editLabel = editVerbKey ? t(`files.verb.${editVerbKey}`) : t('fold.kinds.edit')
   const openChanges = () => { if (threadId) useThreadWorkbenchStore.getState().setView(threadId, { panel: 'changes' }) }
   const artifactId = event.files?.find(file => file.artifactId)?.artifactId
+  const showsPlainOutput = row.kind === 'http' || row.kind === 'other' || row.kind === 'container' || row.kind === 'read' || (row.kind === 'query' && !table) || (row.kind === 'edit' && !(threadId && artifactId))
   return <div data-ui="step" data-kind={row.kind} data-state={state} data-open={open ? 'true' : 'false'}>
     <div className="thread-step-line">
-      {state === 'running' ? <Spinner size="sm" decorative /> : <StatusSignal state={state === 'failed' ? 'failed' : 'done'} label={t(`activity.state.${state === 'failed' ? 'failed' : 'completed'}`)} size={14} />}
+      <span className="thread-step-signal">
+        {state === 'running' ? <Spinner size="sm" decorative /> : <StatusSignal state={state === 'failed' ? 'failed' : 'done'} label={t(`activity.state.${state === 'failed' ? 'failed' : 'completed'}`)} size={14} />}
+      </span>
       {BADGED.has(row.kind) && <span data-ui="kind-badge" data-kind={row.kind}>{t(`fold.kinds.${row.kind}`)}</span>}
-      {row.kind === 'run' ? (
-        <button type="button" className="thread-step-toggle" aria-expanded={open} onClick={() => setOpen(value => !value)}><code>$ <span>{row.target}</span></code></button>
+      {isEditWithTarget ? (
+        <>
+          <Button variant="ghost" size="sm" className="thread-step-toggle thread-step-edit-toggle" aria-expanded={open} title={t('files.expand', { path: row.target })} onClick={toggleOpen}>
+            <ChevronRight size={12} aria-hidden="true" className="thread-step-chevron" />
+            <span>{editLabel}</span>
+          </Button>
+          <Button variant="ghost" size="sm" data-ui="file-pill" title={fullTarget || row.target} onClick={openChanges}>
+            <span className="thread-step-label">{row.target}</span>
+          </Button>
+        </>
+      ) : isShellRun ? (
+        <Button variant="ghost" size="sm" className="thread-step-toggle" aria-expanded={open} title={fullTarget || shellSummary} onClick={toggleOpen}>
+          <code>$ <span>{shellSummary}</span></code>
+        </Button>
       ) : (
-        <button type="button" className="thread-step-toggle" aria-expanded={open} onClick={() => setOpen(value => !value)}>{headline}</button>
+        <Button variant="ghost" size="sm" className="thread-step-toggle" aria-expanded={open} title={fullTarget || headline} onClick={toggleOpen}>
+          <span className="thread-step-label">{headline}</span>
+        </Button>
       )}
-      {row.kind === 'edit' && <Button variant="ghost" size="sm" data-ui="file-pill" onClick={openChanges}>{row.target}</Button>}
-      {(row.meta.additions || row.meta.deletions) ? <span>+{row.meta.additions ?? 0} −{row.meta.deletions ?? 0}</span> : null}
+      {(row.meta.additions || row.meta.deletions) ? <span className="thread-step-stats">+{row.meta.additions ?? 0} −{row.meta.deletions ?? 0}</span> : null}
     </div>
+    {showFullCommand && <pre data-ui="step-command">{fullTarget}</pre>}
     {open && row.kind === 'run' && output && <>
-      {cut && <p className="thread-tool-cut-note">{cutNote(cut.keptBytes, cut.totalBytes)}</p>}
+      {cut && <ToolOutputCutBanner cut={cut} fullOutput={rawOutput} toolLabel={headline} />}
       <pre data-ui="step-output">{shown}</pre>
-      {hidden > 0 && <button type="button" onClick={() => setAllLines(true)}>{t('steps.showMoreLines', { count: hidden })}</button>}
+      {hidden > 0 && <Button variant="ghost" size="sm" className="thread-step-more" onClick={() => setAllLines(true)}>{t('steps.showMoreLines', { count: hidden })}</Button>}
     </>}
     {open && row.kind === 'query' && table && <table>
       <thead><tr>{table.columns.map(column => <th key={column}>{column}</th>)}</tr></thead>
       <tbody>{table.rows.map((cells, index) => <tr key={index}>{cells.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>)}</tbody>
     </table>}
-    {open && (row.kind === 'http' || row.kind === 'other') && output && <pre data-ui="step-output">{output}</pre>}
+    {open && showsPlainOutput && output && <>
+      {cut && <ToolOutputCutBanner cut={cut} fullOutput={rawOutput} toolLabel={headline} />}
+      <pre data-ui="step-output">{output}</pre>
+    </>}
     {open && row.kind === 'edit' && threadId && artifactId && <ThreadInlineEvidence threadId={threadId} artifactId={artifactId} onComment={(_line, body) => onDraft?.(body)} />}
   </div>
 }

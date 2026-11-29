@@ -60,24 +60,6 @@
   opacity: 0.7;
 }
 
-.gh-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--control-sm);
-  height: var(--control-sm);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--tx-muted);
-  flex-shrink: 0;
-}
-
-.gh-icon-btn:hover {
-  background: var(--surface-base);
-  color: var(--tx-secondary);
-}
-
 /* Stats */
 .github-stats-row {
   display: grid;
@@ -86,36 +68,6 @@
 
 .github-stats-2 { grid-template-columns: 1fr 1fr; }
 .github-stats-3 { grid-template-columns: 1fr 1fr 1fr; }
-
-.github-stat-card {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 10px 12px;
-  border: 1px solid var(--bd-default);
-  border-radius: var(--radius-md);
-  background: var(--surface-raised);
-  min-width: 0;
-}
-
-.github-stat-label {
-  color: var(--tx-muted);
-  font-size: var(--fs-2xs);
-  font-weight: 600;
-}
-
-.github-stat-value {
-  color: var(--tx-primary);
-  font-size: var(--fs-md);
-  font-weight: 700;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.github-stat-blue .github-stat-value { color: var(--intent-info-fg); }
-.github-stat-green .github-stat-value { color: var(--intent-success-fg); }
-.github-stat-amber .github-stat-value { color: var(--intent-warning-fg); }
 
 .github-tab-header-actions {
   display: inline-flex;
@@ -137,24 +89,25 @@
 .github-sync-card {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  margin: 0 0 4px;
-  padding: 14px;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-1);
+  padding: var(--space-3);
   border-radius: var(--radius-lg);
-  border: 1px solid var(--bd-default);
+  border: 1px solid var(--bd-subtle);
   background: var(--surface-raised);
 }
 
 .github-sync-card.state-no-remote {
-  border-color: var(--intent-warning-border);
-  background: color-mix(in srgb, var(--surface-raised) 94%, var(--intent-warning-solid));
+  border-color: var(--bd-subtle);
+  background: var(--surface-raised);
+  box-shadow: inset 2px 0 0 var(--intent-warning-solid);
 }
 
 .github-sync-callout {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-md);
   border: 1px solid var(--intent-warning-border);
   background: var(--intent-warning-bg);
@@ -168,28 +121,32 @@
   font-size: var(--fs-2xs);
   padding: 1px 5px;
   border-radius: var(--radius-xs);
-  background: color-mix(in srgb, var(--surface-sunken) 28%, transparent);
+  background: var(--surface-sunken);
 }
 
 .github-sync-card.state-behind,
 .github-sync-card.state-dirty-behind {
-  border-color: var(--intent-warning-border);
-  background: color-mix(in srgb, var(--surface-raised) 92%, var(--intent-warning-solid));
+  border-color: var(--bd-subtle);
+  background: var(--surface-raised);
+  box-shadow: inset 2px 0 0 var(--intent-warning-solid);
 }
 
 .github-sync-card.state-ahead {
-  border-color: var(--intent-info-border);
-  background: color-mix(in srgb, var(--surface-raised) 92%, var(--intent-info-solid));
+  border-color: var(--bd-subtle);
+  background: var(--surface-raised);
+  box-shadow: inset 2px 0 0 var(--intent-info-solid);
 }
 
 .github-sync-card.state-diverged {
-  border-color: var(--intent-danger-border);
-  background: color-mix(in srgb, var(--surface-raised) 92%, var(--intent-danger-solid));
+  border-color: var(--bd-subtle);
+  background: var(--surface-raised);
+  box-shadow: inset 2px 0 0 var(--intent-danger-solid);
 }
 
 .github-sync-card.state-ok {
-  border-color: var(--intent-success-border);
-  background: color-mix(in srgb, var(--surface-raised) 94%, var(--intent-success-solid));
+  border-color: var(--bd-subtle);
+  background: var(--surface-raised);
+  box-shadow: inset 2px 0 0 var(--intent-success-solid);
 }
 
 .github-sync-card-main {
@@ -280,10 +237,10 @@
 .github-changes-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px;
+  gap: var(--space-2);
+  padding: var(--space-3);
   border-radius: var(--radius-lg);
-  border: 1px solid var(--bd-default);
+  border: 1px solid var(--bd-subtle);
   background: var(--surface-raised);
 }
 
@@ -408,13 +365,6 @@
   color: var(--accent-hover, var(--tx-accent));
 }
 
-.github-changes-empty {
-  padding: 18px 8px;
-  text-align: center;
-  color: var(--tx-muted);
-  font-size: var(--fs-2xs);
-}
-
 .github-changes-meta {
   display: flex;
   flex-wrap: wrap;
@@ -474,28 +424,6 @@
 }
 
 .github-checkpoints-footer input::placeholder { color: var(--tx-muted); }
-
-/* Empty centered state */
-.github-empty-center {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 140px;
-  margin: 8px 0;
-  padding: 20px 16px;
-  color: var(--tx-muted);
-  text-align: center;
-  border: 1px dashed var(--bd-default);
-  border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--tx-primary) 2%, transparent);
-}
-
-.github-empty-center svg { opacity: 0.28; width: 28px; height: 28px; }
-.github-empty-center strong { color: var(--tx-secondary); font-size: var(--fs-sm); font-weight: var(--weight-semibold); }
-.github-empty-center span { font-size: var(--fs-2xs); line-height: 1.4; max-width: 240px; }
 
 /* Repos tab */
 .github-repo-dir-card {
@@ -596,13 +524,6 @@
   font-weight: 700;
 }
 
-.github-empty-inline {
-  display: block;
-  color: var(--tx-muted);
-  font-size: var(--fs-2xs);
-  font-style: italic;
-}
-
 .github-connect-form {
   display: flex;
   align-items: center;
@@ -649,22 +570,23 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--bd-default);
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-md);
   background: var(--surface-raised);
   transition: background var(--duration-fast), border-color var(--duration-fast);
 }
 
 .github-branch-row:hover {
-  background: var(--fill-selected);
-  border-color: color-mix(in srgb, var(--tx-primary) 9%, transparent);
+  background: var(--fill-hover);
+  border-color: var(--bd-default);
 }
 
 .github-branch-row.current {
-  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  border-color: var(--bd-subtle);
+  background: var(--fill-selected);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .github-branch-left {
@@ -760,10 +682,10 @@
 .github-pr-row {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: var(--space-2);
   width: 100%;
-  padding: 11px 12px;
-  border: 1px solid var(--bd-default);
+  padding: var(--space-3);
+  border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-md);
   background: var(--surface-raised);
   text-align: left;
@@ -771,8 +693,8 @@
 }
 
 .github-pr-row:hover {
-  border-color: var(--bd-strong);
-  background: var(--fill-selected);
+  border-color: var(--bd-default);
+  background: var(--fill-hover);
 }
 
 .github-pr-icon { color: var(--intent-info-fg); flex-shrink: 0; margin-top: 1px; }
@@ -901,32 +823,6 @@
 .github-sha-line { overflow-wrap: anywhere; }
 
 /* Commits tab */
-.github-branch-select-row {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-
-.github-branch-select {
-  width: 100%;
-  min-height: 34px;
-  padding: 0 28px 0 10px;
-  border: 1px solid var(--bd-default);
-  border-radius: var(--radius-sm);
-  background: var(--surface-canvas);
-  color: var(--tx-secondary);
-  font: inherit;
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  appearance: none;
-}
-
-.github-select-chevron {
-  position: absolute;
-  right: 8px;
-  pointer-events: none;
-  color: var(--intent-info-fg);
-}
 
 .github-commit-item {
   display: grid;
@@ -1175,16 +1071,6 @@
   font-weight: 700;
 }
 
-.github-settings-repos-empty {
-  padding: 10px;
-  border: 1px solid var(--bd-default);
-  border-radius: var(--radius-sm);
-  background: var(--surface-canvas);
-  color: var(--tx-muted);
-  font-size: var(--fs-2xs);
-  text-align: center;
-}
-
 .github-cli-note {
   display: block;
   color: var(--tx-muted);
@@ -1304,10 +1190,6 @@
   font-weight: 600;
 }
 
-.github-terminal-header .gh-icon-btn {
-  margin-left: auto;
-}
-
 .github-terminal-body {
   flex: 1;
   min-height: 0;
@@ -1331,14 +1213,5 @@
   border-top: 1px solid var(--bd-default);
   background: var(--surface-sunken);
   color: var(--tx-muted);
-  font-size: var(--fs-2xs);
-}
-
-.github-terminal-error {
-  flex-shrink: 0;
-  padding: 10px 14px;
-  border-top: 1px solid var(--bd-default);
-  background: var(--surface-canvas);
-  color: var(--intent-danger-fg);
   font-size: var(--fs-2xs);
 }

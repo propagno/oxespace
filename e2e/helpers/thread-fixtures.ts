@@ -1,5 +1,5 @@
 import { modeButton } from './modes'
-import type { ElectronApplication, Page } from '@playwright/test'
+import { expect, type ElectronApplication, type Page } from '@playwright/test'
 
 /**
  * Named Thread states for visual tests. The events mirror the shapes already used by
@@ -293,11 +293,22 @@ export async function installThreadFixtures(app: ElectronApplication, root: stri
     ipcMain.handle('thread:turn-files', (_event, _threadId: string, turnId: string) => (g.e2eTurnFiles as Record<string, unknown[]> | undefined)?.[turnId] ?? [])
     ipcMain.handle('thread:create', (_event, input) => {
       snapshot = { thread: { id: 'e2e-thread', workspaceId: g.e2eWorkspaceId, projectId: 'e2e-project', rootPath: fixtureRoot, provider: input.provider, nativeSessionId: null, title: 'New conversation', pinned: false, status: 'idle', createdAt: now, updatedAt: now }, events: [] }
-      changed(); return snapshot
+      changed()
+      // The parallel chat is new to the window: a change for a conversation it does not list makes it read the list again.
+      for (const w of BrowserWindow.getAllWindows()) w.webContents.send('thread:changed', { threadId: 'e2e-thread-chat' })
+      return snapshot
     })
-    ipcMain.handle('thread:list', () => snapshot ? [snapshot.thread] : [])
+    // OXC-5 (OXE-170): the conversation has one parallel chat, so the sidebar draws a one-line child row under it (the
+    // brand scene measures BRD-02.row1.height on it). It shares the session's project and folder and never owns a worktree.
+    const parallelChat = () => {
+      const parent = snapshot!.thread as Record<string, unknown>
+      return { id: 'e2e-thread-chat', parentThreadId: parent.id, workspaceId: parent.workspaceId, projectId: parent.projectId, rootPath: parent.rootPath, provider: 'codex', nativeSessionId: null, title: 'Try another approach', pinned: false, status: 'idle', createdAt: now + 1, updatedAt: now + 1 }
+    }
+    ipcMain.handle('thread:list', () => snapshot ? [snapshot.thread, parallelChat()] : [])
     ipcMain.handle('thread:read', () => snapshot)
-    ipcMain.handle('thread:send', () => {})
+    const sent: string[] = []
+    g.e2eThreadSends = sent
+    ipcMain.handle('thread:send', (_event, _threadId: string, text: string) => { sent.push(text) })
     ipcMain.handle('thread:pin', () => {})
     ipcMain.handle('thread:observe', () => {})
     ipcMain.handle('thread:respond', () => {})
@@ -373,18 +384,35 @@ export async function registerThreadProject(app: ElectronApplication, page: Page
   }, { workspaceId: workspace.id, rootPath: root })
 }
 
-/** Opens Thread mode, creates the fake thread through the real dialog and applies a named state. */
+/** Opens Thread mode, starts the fake thread on the new conversation screen (OXC-3: its first message creates it) and applies a named state. */
 export async function openThreadWithState(app: ElectronApplication, page: Page, root: string, state: ExtendedThreadStateName): Promise<void> {
   await modeButton(page, 'thread').click()
   await page.getByRole('button', { name: 'New conversation in repo' }).click()
-  await page.getByRole('button', { name: 'Create conversation', exact: true }).click()
+  await sendOpeningMessage(app, page)
   await page.locator('.thread-timeline').waitFor()
   await setThreadState(app, root, state)
+}
+
+/** Creates the conversation from the open new conversation screen, by sending its first message. */
+export async function sendOpeningMessage(app: ElectronApplication, page: Page): Promise<void> {
+  // The new conversation is a screen in place (OXC-3): nothing exists until its first message is sent.
+  await page.locator('[data-ui="new-conversation-title"]').waitFor()
+  // The opening message is sent for real to the fixture's thread:send, which records it; a send that never arrives fails
+  // here. A spec that installs its own thread:send does so after this returns.
+  const recordedSends = () => app.evaluate(() => [...((globalThis as Record<string, unknown>).e2eThreadSends as string[])])
+  const sentBefore = await recordedSends()
+  const message = page.locator('[data-ui="composer"] textarea')
+  await message.fill('Start')
+  await message.press('Enter')
+  await expect.poll(recordedSends, { message: 'the opening message reaches thread:send', timeout: 10_000 }).toEqual([...sentBefore, 'Start'])
 }
 
 export async function setThreadState(app: ElectronApplication, root: string, state: ExtendedThreadStateName): Promise<void> {
   const definition = state === 'approval-sql' ? THREAD_SQL_APPROVAL_STATE : THREAD_STATES[state]
   await app.evaluate((_context, payload) => {
-    ;(globalThis as Record<string, (s: unknown) => void>).applyThreadState(payload)
+    ;(globalThis as unknown as Record<string, (s: unknown) => void>).applyThreadState(payload)
   }, { status: definition.status, title: definition.title, provider: definition.provider, extra: definition.extra, turns: definition.turns, turnFiles: definition.turnFiles, events: typeof definition.events === 'function' ? definition.events({ root }) : definition.events })
+  // thread:changed is applied on a 100 ms timer and then the snapshot is read: the opening of an empty conversation is
+  // what the brand scene chat-new-session measures (BRD-05), so this returns once it is on screen and fails if it never is.
+  if (state === 'empty') for (const window of app.windows()) await window.getByTestId('thread-empty').waitFor({ timeout: 5_000 })
 }

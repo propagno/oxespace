@@ -7,11 +7,10 @@
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
-  /* Was teal-gradient with inner glow — now a clean Claude-flavor dialog. */
-  border: 1px solid var(--bd-default);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-lg);
   background: var(--surface-overlay);
-  box-shadow: var(--elevation-4);
+  box-shadow: var(--elevation-3);
   transition: opacity var(--duration-base) var(--ease-out), translate var(--duration-base) var(--ease-out);
 }
 
@@ -31,7 +30,7 @@
   color: var(--tx-secondary);
 }
 
-.mcp-panel-title strong { color: var(--tx-primary); font-size: var(--fs-md); font-weight: 600; }
+.mcp-panel-title strong { color: var(--tx-primary); font-size: var(--fs-md); font-weight: var(--weight-semibold); }
 
 .mcp-panel-scope {
   padding: 2px 10px;
@@ -39,7 +38,7 @@
   background: var(--ov-1);
   color: var(--tx-secondary);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 
 .mcp-panel-actions { display: inline-flex; align-items: center; gap: 4px; }
@@ -74,7 +73,7 @@
   background: transparent;
   color: var(--tx-secondary);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   cursor: pointer;
   transition: background var(--transition-base), border-color var(--transition-base), color var(--transition-base);
   flex: 0 0 auto;
@@ -103,7 +102,7 @@
   align-items: stretch;
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-md);
-  background: var(--ov-1);
+  background: var(--surface-raised);
   overflow: hidden;
   transition: border-color var(--transition-base), background var(--transition-base);
   flex: 0 0 auto;
@@ -112,10 +111,10 @@
 .mcp-server-row:hover { border-color: var(--bd-default); background: var(--fill-hover); }
 /* Health states keep the semantic accent on the LEFT edge only, instead of
    colouring the entire border. Less neon, still legible. */
-.mcp-server-row.health-healthy { box-shadow: inset 3px 0 0 0 var(--intent-success-border); }
-.mcp-server-row.health-unhealthy { box-shadow: inset 3px 0 0 0 var(--intent-danger-border); }
-.mcp-server-row.health-error { box-shadow: inset 3px 0 0 0 var(--intent-danger-border); }
-.mcp-server-row.health-idle { box-shadow: inset 3px 0 0 0 var(--bd-default); }
+.mcp-server-row.health-healthy { box-shadow: inset 2px 0 0 0 var(--intent-success-border); }
+.mcp-server-row.health-unhealthy { box-shadow: inset 2px 0 0 0 var(--intent-danger-border); }
+.mcp-server-row.health-error { box-shadow: inset 2px 0 0 0 var(--intent-danger-border); }
+.mcp-server-row.health-idle { box-shadow: inset 2px 0 0 0 var(--bd-default); }
 .mcp-server-row.expanded { grid-template-columns: 1fr; }
 
 /* Built-in OXESpace server card — auto-started, can't be deleted/edited but
@@ -123,12 +122,18 @@
    row's 2-col grid because we need to stack: [main + regen] / [tools] /
    [notice], with the latter two only when expanded / when a notice exists. */
 .mcp-builtin-row {
-  display: flex;
-  flex-direction: column;
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
+  display: grid;
+  /* OXE-377: the main button and Regenerate token side by side, each in its own column, so the expand chevron at
+     the end of the main button never sits under the button (it did, absolutely placed over it). */
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  background: var(--surface-raised);
+  border-color: var(--bd-subtle);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
-.mcp-builtin-row:hover { border-color: var(--accent-border); background: var(--accent-soft); }
+.mcp-builtin-row.expanded { grid-template-columns: minmax(0, 1fr) auto; }
+.mcp-builtin-row > :not(.mcp-server-main):not(.mcp-builtin-regen) { grid-column: 1 / -1; }
+.mcp-builtin-row:hover { border-color: var(--bd-default); background: var(--fill-hover); }
 
 .mcp-builtin-row .mcp-server-main {
   border: 0;
@@ -136,12 +141,7 @@
   cursor: pointer;
 }
 
-.mcp-builtin-row .mcp-builtin-regen {
-  position: absolute;
-  top: 12px;
-  right: 16px;
-}
-.mcp-builtin-row { position: relative; }
+.mcp-builtin-row .mcp-builtin-regen { margin-right: var(--space-4); }
 
 .mcp-builtin-status {
   background: var(--accent-soft);
@@ -163,7 +163,7 @@
   background: var(--ov-1);
   color: var(--tx-secondary);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   cursor: pointer;
   flex-shrink: 0;
   transition: background var(--transition-base), color var(--transition-base), border-color var(--transition-base);
@@ -180,26 +180,26 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 6px 12px;
-  border-top: 1px solid var(--accent-border);
-  background: var(--accent-soft);
-  color: var(--accent-hover);
+  gap: var(--space-2);
+  padding: var(--space-1-5) var(--space-3);
+  border-top: 1px solid var(--bd-subtle);
+  background: var(--surface-sunken);
+  color: var(--tx-accent);
   font-size: var(--fs-2xs);
 }
 
 /* Tool catalogue — visible when the user expands the built-in card. */
 .mcp-builtin-tools {
-  padding: 8px 14px 12px;
-  border-top: 1px solid var(--accent-border);
-  background: var(--accent-soft);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border-top: 1px solid var(--bd-subtle);
+  background: var(--surface-sunken);
 }
 
 .mcp-builtin-tools-title {
   margin-bottom: 6px;
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
-  font-weight: 700;
+  font-weight: var(--weight-bold);
 }
 
 .mcp-builtin-tools ul {
@@ -233,7 +233,7 @@
 .mcp-builtin-tools li span {
   color: var(--tx-secondary);
   font-size: var(--fs-2xs);
-  line-height: 1.4;
+  line-height: var(--leading-snug);
 }
 
 .mcp-server-main {
@@ -254,7 +254,7 @@
 .mcp-server-body strong {
   color: var(--tx-primary);
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   font-family: var(--font-mono);
 }
 
@@ -273,7 +273,7 @@
   background: var(--ov-1);
   color: var(--tx-secondary);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 
 /* Scope tags share the neutral palette — distinction is in the label text
@@ -290,7 +290,7 @@
   background: var(--intent-danger-bg);
   color: var(--intent-danger-fg);
 }
-.mcp-tab-alert { margin-left: 6px; padding: 1px 6px; border-radius: var(--radius-full); font-size: var(--fs-2xs); font-weight: 600; }
+.mcp-tab-alert { margin-left: 6px; padding: 1px 6px; border-radius: var(--radius-full); font-size: var(--fs-2xs); font-weight: var(--weight-semibold); }
 
 /* Whether the agent connected: the one state that decides if the tools work. */
 .mcp-agent-state.is-connected { background: var(--intent-success-bg); color: var(--intent-success-fg); }
@@ -303,6 +303,8 @@
   font-style: italic;
 }
 
+.mcp-server-row.is-disabled { opacity: 0.6; }
+
 .mcp-server-actions {
   display: inline-flex;
   align-items: center;
@@ -311,37 +313,6 @@
   border-left: 1px solid var(--ov-1);
 }
 
-.mcp-server-actions .primary-btn,
-.mcp-server-actions .ghost-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 24px;
-  padding: 0 9px;
-  font-size: var(--fs-2xs);
-  font-weight: 600;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-
-.mcp-server-actions .ghost-btn {
-  background: transparent;
-  border: 1px solid var(--ov-3);
-  color: var(--tx-secondary);
-}
-
-.mcp-server-actions .ghost-btn:hover:not(:disabled) {
-  background: var(--ov-1);
-  color: var(--tx-primary);
-}
-
-.mcp-server-actions .primary-btn {
-  background: var(--accent);
-  border: 0;
-  color: var(--tx-on-accent);
-}
-
-.mcp-server-actions .primary-btn:hover:not(:disabled) { background: var(--accent); }
 .mcp-server-actions button:disabled { opacity: 0.4; cursor: default; }
 
 .mcp-server-detail {
@@ -380,26 +351,6 @@
   margin-right: auto;
 }
 
-.mcp-inline-confirm .ghost-btn,
-.mcp-inline-confirm .primary-btn {
-  height: 24px;
-  padding: 0 9px;
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-2xs);
-}
-
-.mcp-inline-confirm .ghost-btn {
-  border: 1px solid var(--ov-3);
-  background: transparent;
-  color: var(--tx-secondary);
-}
-
-.mcp-inline-confirm .primary-btn {
-  border: 0;
-  background: var(--accent);
-  color: var(--tx-on-accent);
-}
-
 .mcp-server-config {
   display: flex;
   flex-direction: column;
@@ -415,14 +366,14 @@
 
 .mcp-server-config code strong {
   color: var(--accent-hover);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   margin-right: 4px;
 }
 
 .mcp-server-tools-header {
   color: var(--tx-secondary);
   font-size: var(--fs-2xs);
-  font-weight: 700;
+  font-weight: var(--weight-bold);
   margin-bottom: 4px;
 }
 
@@ -440,11 +391,11 @@
 .mcp-tool-card strong {
   color: var(--tx-primary);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   font-family: var(--font-mono);
 }
 
-.mcp-tool-card span { color: var(--tx-muted); font-size: var(--fs-2xs); line-height: 1.4; }
+.mcp-tool-card span { color: var(--tx-muted); font-size: var(--fs-2xs); line-height: var(--leading-snug); }
 
 .mcp-server-no-tools {
   padding: 8px;
@@ -496,13 +447,12 @@
   gap: 4px;
   color: var(--tx-secondary);
   font-size: var(--fs-2xs);
-  font-weight: 700;
+  font-weight: var(--weight-bold);
 }
 
 .mcp-create-form input,
 .mcp-create-form select,
 .mcp-create-form textarea {
-  padding: 8px 10px;
   border: 1px solid var(--ov-3);
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--surface-sunken) 30%, transparent);
@@ -510,6 +460,21 @@
   font-size: var(--fs-xs);
   font-family: var(--font-mono);
   transition: border-color var(--duration-fast);
+}
+
+.mcp-create-form input {
+  height: var(--control-md);
+  padding: 0 var(--space-2);
+}
+
+.mcp-create-form select {
+  height: var(--control-md);
+  padding: 0 var(--space-6) 0 var(--space-2);
+  line-height: normal;
+}
+
+.mcp-create-form textarea {
+  padding: var(--space-2);
   resize: vertical;
 }
 
@@ -518,30 +483,6 @@
 .mcp-create-form textarea:focus { border-color: var(--accent-border); }
 
 .mcp-create-actions { display: flex; justify-content: flex-end; gap: 8px; }
-
-.mcp-create-actions .ghost-btn,
-.mcp-create-actions .primary-btn {
-  height: 28px;
-  padding: 0 14px;
-  font-size: var(--fs-2xs);
-  font-weight: 600;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-
-.mcp-create-actions .ghost-btn {
-  background: transparent;
-  border: 1px solid var(--ov-3);
-  color: var(--tx-secondary);
-}
-
-.mcp-create-actions .primary-btn {
-  background: var(--accent);
-  border: 0;
-  color: var(--tx-on-accent);
-}
-
-.mcp-create-actions .primary-btn:disabled { opacity: 0.4; cursor: default; }
 
 /* Onda 6: template picker hint inside the create form */
 .mcp-create-template-hint {
@@ -570,7 +511,7 @@
   background: transparent;
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   letter-spacing: 0.02em;
   cursor: pointer;
   transition: background var(--transition-base), color var(--transition-base);
@@ -595,21 +536,21 @@
   min-height: 220px;
   font-family: var(--font-mono);
   font-size: var(--fs-2xs);
-  line-height: 1.55;
+  line-height: var(--leading-normal);
   tab-size: 2;
   resize: vertical;
 }
 .mcp-panel-search {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 12px 20px 0;
-  padding: 0 10px;
-  min-height: 34px;
-  border: 1px solid var(--bd-default);
+  gap: var(--space-2);
+  margin: var(--space-3) var(--space-5) 0;
+  padding: 0 var(--space-2);
+  min-height: var(--control-lg);
+  border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-sm);
   color: var(--tx-muted);
-  background: var(--surface-raised);
+  background: var(--surface-base);
 }
 .mcp-panel-search:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .mcp-panel-search input {
@@ -622,13 +563,13 @@
   font: inherit;
 }
 
-.mcp-create-note { margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--bd-default); border-radius: var(--radius-md); background: var(--ov-1); color: var(--tx-secondary); font-size: var(--fs-xs); line-height: 1.5; }
+.mcp-create-note { margin: 0 0 var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--bd-subtle); border-radius: var(--radius-md); background: var(--surface-sunken); color: var(--tx-secondary); font-size: var(--fs-xs); line-height: 1.5; }
 
-.mcp-import { display: grid; gap: 8px; padding: 8px; border: 1px solid var(--bd-default); border-radius: 6px; }
-.mcp-import p { margin: 0; font-size: 12px; }
-.mcp-import fieldset { display: grid; gap: 4px; margin: 0; padding: 6px 8px; border: 1px solid var(--bd-default); border-radius: 6px; }
-.mcp-import-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; align-items: center; }
-.mcp-import-row code { overflow-wrap: anywhere; font-size: 12px; }
+.mcp-import { display: grid; gap: var(--space-2); padding: var(--space-2); border: 1px solid var(--bd-subtle); border-radius: var(--radius-md); }
+.mcp-import p { margin: 0; font-size: var(--fs-xs); }
+.mcp-import fieldset { display: grid; gap: var(--space-1); margin: 0; padding: var(--space-1-5) var(--space-2); border: 1px solid var(--bd-subtle); border-radius: var(--radius-md); }
+.mcp-import-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-0-5) var(--space-2); align-items: center; }
+.mcp-import-row code { overflow-wrap: anywhere; font-size: var(--fs-xs); }
 .mcp-import-row small { grid-column: 2; opacity: 0.75; }
 .mcp-import-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
@@ -647,6 +588,6 @@
 .mcp-runs-now { display: grid; gap: 4px; margin-top: 6px; }
 .mcp-runs-now dl { display: grid; gap: 4px; margin: 0; }
 .mcp-runs-now dl > div { display: grid; grid-template-columns: max-content 1fr; gap: 8px; align-items: baseline; }
-.mcp-runs-now dt { color: inherit; font-weight: 600; }
+.mcp-runs-now dt { color: inherit; font-weight: var(--weight-semibold); }
 .mcp-runs-now dd { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; min-width: 0; }
 .mcp-runs-now code { overflow-wrap: anywhere; }

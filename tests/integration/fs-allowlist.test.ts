@@ -66,6 +66,9 @@ const ALLOWED_FS_IMPORTS = new Set([
   'electron/main/services/conversation/thread-attachments.ts',
   // Antigravity's ACP takes an image as base64: the adapter reads only the attachment paths the store above issued.
   'electron/main/services/conversation/antigravity-conversation.ts',
+  // OXE-467: bounded read-only local discovery of Claude/Codex/Antigravity provider session metadata under fixed user
+  // home roots (~/.claude, ~/.codex, ~/.gemini/antigravity-cli) for automatic Terminal details session ID correlation.
+  'electron/main/services/agent-state/pane-session-resolver.ts',
   // Transactional Thread checkpoints are a dedicated filesystem boundary:
   // they canonicalize the Thread root, reject traversal/symlinks, hash every
   // postimage and restore through temp+rename without destructive Git calls.
@@ -102,6 +105,10 @@ const ALLOWED_FS_IMPORTS = new Set([
   // would load and lists .claude/rules. For a rule it reads only the first 4 KiB
   // to find the `paths:` it is limited to. Never writes.
   'electron/main/services/conversation/instruction-sources.ts',
+  // OXE-481: read-only bounded discovery of custom agent Markdown files under fixed folders
+  // (.oxe/agents/*.md, .github/agents/*.agent.md, .claude/agents/*.md, ~/.oxe/agents/*.md);
+  // enforces canonical containment via checkWorkspacePath + realpathSync, <= 64 KiB/file, <= 50 agents. Never writes.
+  'electron/main/services/conversation/custom-agents.service.ts',
   // Agent state: reads detection manifests (*.toml) from the app's own
   // userData/agent-detection override folder, never the workspace. Never writes.
   'electron/main/services/agent-state/manifest.ts',
@@ -162,12 +169,11 @@ const ALLOWED_FS_IMPORTS = new Set([
   'electron/main/services/repo-config/loader.ts',
   'electron/main/services/repo-config/shared-dirs.ts',
   'electron/main/services/github/worktree-removal.ts',
-  // B19 worktree.copyFiles: copies the files the repo's oxe.yaml lists from the
-  // main checkout into a just-created worktree. Patterns stay in the repo (no
-  // absolute, .. or .git), links are never followed on either side, real paths
-  // are checked against both roots, at most 200 files / 50 MB, and nothing
-  // existing is overwritten (COPYFILE_EXCL). Never edits a file in place.
+  // B19 / OXE-444 worktree.copyFiles and template writer: copies declared gitignored files from the
+  // main checkout into a just-created worktree (never following links, bounded), and template-writer.ts
+  // atomically writes only `<primaryRoot>/.worktreeinclude` after lstat checks confirm it is not a symlink.
   'electron/main/services/repo-config/worktree-include.ts',
+  'electron/main/services/repo-config/template-writer.ts',
   // Cleanup scan: stat-only probes of a worktree's own git metadata (HEAD,
   // reflog tail) to estimate idleness. Never reads source files.
   'electron/main/services/github/worktree-cleanup.ts',
@@ -205,6 +211,9 @@ const ALLOWED_FS_IMPORTS = new Set([
   'electron/main/services/usage/claudeProvider.ts',
   // OXE-157: /resume's list reads the same Claude transcripts asynchronously, in chunks (never a path from the renderer).
   'electron/main/services/usage/claude-transcript-scan.ts',
+  // OXE-449: read-only bounded discovery and verification of Antigravity CLI sessions under <antigravityHome>/brain/<uuid>
+  // (strict RFC 4122 UUID, safeJoin, symlink-escape rejection, sameRoot workspace check; never writes or accepts renderer paths).
+  'electron/main/services/usage/antigravity-sessions.ts',
   'electron/main/services/usage/codexProvider.ts',
   'electron/main/services/usage/copilotProvider.ts',
   // AI usage/credits chips: read account-wide quota from outside the
@@ -265,6 +274,9 @@ const ALLOWED_FS_IMPORTS = new Set([
   'electron/main/services/policy/accepted-config.ts',
   // B7.4: stat and read of <root>/oxe.yaml (256 KiB at most) for its tool modes, like repo-config/loader.ts; never writes.
   'electron/main/services/policy/tool-config.ts',
+  // B7.4 / OXE-444: gated atomic writer for `<primaryRoot>/oxe.yaml` worktree template fields (lstat symlink guard +
+  // AcceptedConfig assertAccepted/markIntent/commitIntent around temp+rename write).
+  'electron/main/services/policy/worktree-template-writer.ts',
   // B7.4: reads the first characters of a gated policy file (fixed places only) for the request's untrusted text; never writes.
   'electron/main/ipc/policy-runtime.ts',
   // OXE integration: existsSync(`<root>/.oxe`) to decide onboarding vs status —
@@ -300,7 +312,28 @@ const ALLOWED_FS_IMPORTS = new Set([
   'electron/main/services/android/android-devices.ts',
   // F11 (A65): exports the local feature-usage summary JSON only to the path chosen in Electron's native save dialog
   // (mode 0600); never reads files and never accepts a path from the renderer.
-  'electron/main/services/usage/usage-count.ts'
+  'electron/main/services/usage/usage-count.ts',
+  // OXE-298 (CA-2): pre-validates optional Git worktree paths for cross-provider handoffs (stat + realpath only,
+  // matched against `git worktree list --porcelain`). Never reads or writes file contents.
+  'electron/main/services/handoff/worktree-ref.ts',
+  // OXE-298 (CA-3): ApprovalCenter-gated cross-session attachment transfer. Validates canonical containment inside
+  // origin and destination roots, rejects traversal/symlinks/sensitive files, enforces count/byte caps, and re-checks
+  // realpath containment before copying files only after explicit user approval.
+  'electron/main/services/handoff/attachment-transfer.ts',
+  // OXE-298 (CA-1): watches the parent directory of a validated workspace-contained handoff file (for atomic rename
+  // saves) and reads bounded bytes (<= 2 MiB) after realpath containment check solely to compute a SHA-256 fingerprint
+  // for debounced/deduped passive notices. Never writes files.
+  'electron/main/services/handoff/handoff-watcher.ts',
+  // OXE-447: detached local PTY daemon manages only its own POSIX Unix Domain Socket file (unlink stale socket +
+  // chmod 0600 on listen); never touches workspace files.
+  'electron/main/workers/pty-daemon.ts',
+  // OXE-447: persists only <userData>/execution-bindings.json (atomic temp+rename, mode 0600, safeStorage-encrypted)
+  // for PTY daemon restart reconciliation; never touches workspace files.
+  'electron/main/services/execution-binding-store.ts',
+  // OXE-447: read-only bounded read of ~/.ssh/config (<= 256 KiB) for assisted SSH host import; never writes.
+  'electron/main/services/ssh/ssh-config-parser.ts',
+  // OXE-447: read-only bounded read of a user-configured SSH private key file (<= 64 KiB) during SSH auth; never writes.
+  'electron/main/services/ssh/remote-ssh-hosts.service.ts'
 ])
 
 describe('workspace fs allowlist', () => {

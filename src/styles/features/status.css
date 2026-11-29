@@ -1,7 +1,5 @@
 /* Activity dots and the workspace status summary. Split out of the former features.css; imported in order from styles.css. */
 
-/* ─── Activity dots (3-tier: thinking / awaiting / idle) ─────────────────── */
-
 /* Shared base for the activity dot used in sidebar rows and pane header.
    Three states are expressed with the same shape — only colour and animation
    vary, so the user sees a consistent visual vocabulary across surfaces. */
@@ -103,10 +101,7 @@
 }
 
 /* The sidebar row's state line, in the attention amber (--attn-fg). */
-.pane-row-preview.is-decision { color: var(--attn-fg); font-weight: 600; }
-/* Beside the row's name, visible in the compact layout too. */
-.pane-row-decision-mark { display: inline-flex; align-items: center; margin-inline-start: var(--space-1); flex-shrink: 0; color: var(--attn-fg); }
-
+.pane-row-preview.is-decision { color: var(--attn-fg); font-weight: var(--weight-semibold); }
 
 /* Consolidated integration control. Five equal-looking topbar chips competed
    with agent activity; the trigger keeps the aggregate glanceable and moves
@@ -120,22 +115,22 @@
 .workspace-integrations-trigger {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 9px;
-  border: 1px solid var(--bd-default);
+  gap: var(--space-1-5);
+  height: var(--control-md);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--surface-raised) 76%, transparent);
-  color: var(--tx-secondary);
+  background: transparent;
+  color: var(--tx-muted);
   font-size: var(--fs-2xs);
-  font-weight: 580;
+  font-weight: var(--weight-medium);
   cursor: pointer;
   transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
 }
 
 .workspace-integrations-trigger:hover,
 .workspace-integrations-trigger[aria-expanded='true'] {
-  border-color: color-mix(in srgb, var(--tx-primary) 16%, transparent);
+  border-color: var(--bd-default);
   background: var(--fill-hover);
   color: var(--tx-primary);
 }
@@ -152,46 +147,31 @@
 .workspace-integrations-health.tone-attention { background: var(--intent-warning-solid); }
 .workspace-integrations-health.tone-idle { background: var(--tx-muted); opacity: 0.55; }
 
-.workspace-integrations-count {
-  color: var(--tx-muted);
-  font-family: var(--font-mono);
-  font-size: var(--fs-2xs);
-}
-
-.workspace-integrations-chevron {
-  color: var(--tx-muted);
-  transition: transform var(--transition-fast);
-}
-
-.workspace-integrations-trigger[aria-expanded='true'] .workspace-integrations-chevron { transform: rotate(180deg); }
-
 .workspace-integrations-menu {
   position: absolute;
-  top: calc(100% + 7px);
+  top: calc(100% + var(--space-1-5));
   right: 0;
   z-index: calc(var(--layer-dropdown) + 40);
   width: 248px;
-  padding: 6px;
-  border: 1px solid color-mix(in srgb, var(--tx-primary) 12%, transparent);
+  padding: var(--space-1-5);
+  border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--surface-raised) 96%, transparent);
-  box-shadow: var(--elevation-4), inset 0 1px 0 var(--ov-1);
-  backdrop-filter: blur(20px) saturate(130%);
-  -webkit-backdrop-filter: blur(20px) saturate(130%);
+  background: var(--surface-overlay);
+  box-shadow: var(--elevation-3);
 }
 
 .workspace-integrations-menu-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 30px;
-  padding: 0 8px 5px;
-  border-bottom: 1px solid var(--bd-default);
+  height: var(--control-md);
+  padding: 0 var(--space-2) var(--space-1);
+  border-bottom: 1px solid var(--bd-subtle);
   color: var(--tx-primary);
   font-size: var(--fs-2xs);
 }
 
-.workspace-integrations-menu-header span { color: var(--tx-muted); font-size: var(--fs-2xs); font-weight: 500; }
+.workspace-integrations-menu-header span { color: var(--tx-muted); font-size: var(--fs-2xs); font-weight: var(--weight-medium); }
 
 .workspace-integrations-row {
   display: grid;
@@ -231,7 +211,6 @@
 
 @container terminal-pane (max-width: 560px) {
   .pane-header { padding-inline: 8px; gap: 5px; }
-  .pane-header-left { gap: 5px; }
   .pane-agent-chip { max-width: 11ch; }
   .pane-intent { font-size: var(--fs-xs); }
   .pane-actions { border-color: transparent; background: transparent; padding-inline: 1px; }
@@ -245,8 +224,7 @@
 
 @container terminal-pane (max-width: 380px) {
   .pane-agent-chip { width: 24px; padding: 0 4px; justify-content: center; }
-  .pane-agent-chip-label,
-  .pane-header-divider { display: none; }
+  .pane-agent-chip-label { display: none; }
   .pane-search-btn { display: none; }
   .terminal-statusbar .statusbar-text { display: none; }
   .terminal-view .xterm { padding-inline: 9px; }

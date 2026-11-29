@@ -40,7 +40,7 @@ const SELF_RESTORING = new Set(['toggle-sidebar', 'toggle-split-layout', 'maximi
 const SETTINGS_LABELS: Record<string, string> = {
   general: 'General', providers: 'Agents', appearance: 'Appearance', terminal: 'Terminal', keyboard: 'Keyboard',
   notifications: 'Notifications', about: 'About', policy: 'Approvals and safety', 'agent-permissions': 'What agents can do', devices: 'Phone and devices',
-  privacy: 'Data and privacy', mcp: 'MCP servers and skills', activity: 'Agent activity', diagnostics: 'Diagnostics'
+  privacy: 'Data and privacy', mcp: 'MCP and Skills', activity: 'Agent activity', diagnostics: 'Diagnostics'
 }
 
 /** What each palette command visibly does. Exact ids first, then id prefixes. */
@@ -273,7 +273,7 @@ test.describe('offer audit', () => {
       const received = (): Promise<string[]> => app.evaluate(() => [...((globalThis as { offerAuditCommands?: string[] }).offerAuditCommands ?? [])])
       const sent = (text: string): Check => async () => { await expect.poll(received).toContain(text) }
       const THREAD_EFFECTS: Record<string, Check> = {
-        'thread.new': both(view('thread'), dialog('New conversation')),
+        'thread.new': both(view('thread'), testId('new-conversation')),
         'thread.add-project': both(view('thread'), dialog('Add project')),
         'thread.project.offer': both(view('thread'), async p => { await expect(p.locator('.thread-navigation-item[aria-current]')).toContainText('Offer audit') }),
         'thread.resume': sent('/resume'), 'thread.rename': sent('/rename'), 'thread.spending': sent('/spending'),

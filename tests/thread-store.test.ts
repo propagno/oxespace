@@ -154,6 +154,27 @@ describe('Thread navigation store', () => {
     expect(useThreadStore.getState().secondaryId).toBe('secondary')
     expect(useThreadStore.getState().activeCell).toBe('primary')
   })
+  it('resets activeCell to primary when load() clears a missing secondaryId (OXE-372)', async () => {
+    const primary = snapshot('primary')
+    Object.defineProperty(window, 'oxe', { configurable: true, value: { thread: { list: vi.fn(async () => [primary.thread]), read: vi.fn(async () => primary) } } })
+    useThreadStore.setState({ threads: [primary.thread, snapshot('gone').thread], selectedId: 'primary', snapshot: primary, secondaryId: 'gone', activeCell: 'secondary' })
+    await useThreadStore.getState().load()
+    expect(useThreadStore.getState().secondaryId).toBeNull()
+    expect(useThreadStore.getState().activeCell).toBe('primary')
+  })
+  it('keeps activeCell on secondary when load() retains a valid secondaryId', async () => {
+    const primary = snapshot('primary'), secondary = snapshot('secondary')
+    Object.defineProperty(window, 'oxe', { configurable: true, value: { thread: { list: vi.fn(async () => [primary.thread, secondary.thread]), read: vi.fn(async () => primary) } } })
+    useThreadStore.setState({ threads: [primary.thread, secondary.thread], selectedId: 'primary', snapshot: primary, secondaryId: 'secondary', activeCell: 'secondary' })
+    await useThreadStore.getState().load()
+    expect(useThreadStore.getState().secondaryId).toBe('secondary')
+    expect(useThreadStore.getState().activeCell).toBe('secondary')
+  })
+  it('ignores setActiveCell("secondary") when no secondary conversation is open', () => {
+    useThreadStore.setState({ secondaryId: null, activeCell: 'primary' })
+    useThreadStore.getState().setActiveCell('secondary')
+    expect(useThreadStore.getState().activeCell).toBe('primary')
+  })
 })
 
 describe('Thread drafts across a restart', () => {
@@ -170,5 +191,56 @@ describe('Thread drafts across a restart', () => {
     } finally {
       localStorage.removeItem('oxe.thread-drafts')
     }
+  })
+})
+
+describe('warmThreadList prefetch race protection (OXE-166)', () => {
+  it('does not arm a stale prefetch after load() has already run, preserving an adopted conversation on reload', async () => {
+    localStorage.removeItem('oxe.thread-navigation')
+    vi.resetModules()
+    const created = snapshot('created')
+    const list = vi.fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([created.thread])
+    const read = vi.fn(async () => created)
+    Object.defineProperty(window, 'oxe', { configurable: true, value: { thread: { list, read } } })
+
+    const { useThreadStore: store, warmThreadList } = await import('../src/store/thread.store')
+    await store.getState().load()
+    expect(list).toHaveBeenCalledTimes(1)
+
+    // Delayed RAF/setTimeout warmThreadList() fires after the initial load() already ran.
+    warmThreadList()
+    expect(list).toHaveBeenCalledTimes(1)
+
+    store.getState().adopt(created)
+    await store.getState().load()
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(store.getState().threads.map(t => t.id)).toEqual(['created'])
+    expect(store.getState().selectedId).toBe('created')
+  })
+
+  it('clears a pending prefetchedList on adopt() so a subsequent load() fetches fresh instead of consuming stale []', async () => {
+    localStorage.removeItem('oxe.thread-navigation')
+    vi.resetModules()
+    const created = snapshot('adopted-after-warm')
+    const list = vi.fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([created.thread])
+    const read = vi.fn(async () => created)
+    Object.defineProperty(window, 'oxe', { configurable: true, value: { thread: { list, read } } })
+
+    const { useThreadStore: store, warmThreadList } = await import('../src/store/thread.store')
+    // warmThreadList() runs first while the catalog is still empty.
+    warmThreadList()
+    expect(list).toHaveBeenCalledTimes(1)
+
+    // User creates and adopts a conversation before load() consumes prefetchedList.
+    store.getState().adopt(created)
+    await store.getState().load()
+
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(store.getState().threads.map(t => t.id)).toEqual(['adopted-after-warm'])
+    expect(store.getState().selectedId).toBe('adopted-after-warm')
   })
 })

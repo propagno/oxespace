@@ -7,6 +7,7 @@ import type {
   AgentPermissionsPage
 } from '../../../shared/types/agent-permissions'
 import { i18n } from '../../i18n'
+import { resolvePreferredOpenInTarget } from '../../lib/openIn'
 import { Button, Select, SettingsSection, SettingRow, toast } from '../../ui'
 
 const EMPTY_PAGE: AgentPermissionsPage = {
@@ -127,11 +128,12 @@ export function AgentPermissionsSettings({ workspaceId }: { workspaceId: string 
     } catch {
       // Fall back to project policy path.
     }
+    const target = await resolvePreferredOpenInTarget()
     void window.oxe?.app?.openIn?.({
       workspaceId,
       rootPath: '',
       path: policyPath,
-      target: 'vscode'
+      target
     })
   }
 
@@ -158,7 +160,7 @@ export function AgentPermissionsSettings({ workspaceId }: { workspaceId: string 
           <li key={`${section}-${index}-${row.text}`} className="diagnostics-check">
             <code>{row.text}</code>
             <span>{t('agentPermissions.policy.fromFile')}</span>
-            <Button variant="ghost" size="sm" onClick={() => void openPolicyInEditor()}>
+            <Button variant="secondary" size="sm" onClick={() => void openPolicyInEditor()}>
               {t('agentPermissions.policy.openInEditor')}
             </Button>
           </li>
@@ -183,7 +185,7 @@ export function AgentPermissionsSettings({ workspaceId }: { workspaceId: string 
                   <code>{rule.text}</code>
                   <p>{ruleSubtitle(rule)}</p>
                 </div>
-                <Button variant="ghost" size="sm" onClick={() => void handleRevoke(rule)}>
+                <Button variant="secondary" size="sm" onClick={() => void handleRevoke(rule)}>
                   {t('agentPermissions.revoke')}
                 </Button>
               </li>

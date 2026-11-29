@@ -1,7 +1,7 @@
 import { modeButton } from './helpers/modes'
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { launchApp, openDemoWorkspace, resizeWindow } from './helpers/launch'
-import { installThreadFixtures, registerThreadProject } from './helpers/thread-fixtures'
+import { installThreadFixtures, registerThreadProject, sendOpeningMessage } from './helpers/thread-fixtures'
 
 /**
  * The conversation must stay still while the person types and when a turn
@@ -25,7 +25,7 @@ function history(turns: number): unknown[] {
 }
 
 async function apply(app: ElectronApplication, state: { status: string; events: unknown[]; extra?: Record<string, unknown> }): Promise<void> {
-  await app.evaluate((_context, payload) => { (globalThis as Record<string, (s: unknown) => void>).applyThreadState(payload) }, { title: 'Retries', provider: 'claude', ...state })
+  await app.evaluate((_context, payload) => { (globalThis as unknown as Record<string, (s: unknown) => void>).applyThreadState(payload) }, { title: 'Retries', provider: 'claude', ...state })
 }
 
 async function startSampling(page: Page): Promise<void> {
@@ -47,7 +47,8 @@ async function startSampling(page: Page): Promise<void> {
 
 async function stopSampling(page: Page): Promise<number[]> {
   const { samples, detail } = await page.evaluate(() => { const w = window as unknown as { __jitter: { samples: number[]; stop: boolean; detail?: string[] } }; w.__jitter.stop = true; return { samples: w.__jitter.samples, detail: w.__jitter.detail ?? [] } })
-  if (process.env.JITTER_DEBUG) console.log(detail.join(' '))
+  // Every frame's geometry is printed when one frame left the bottom (OXE-494), so a CI failure carries its own diagnosis.
+  if (process.env.JITTER_DEBUG || samples.some(distance => distance > 1)) console.log('jitter-detail', detail.join(' '))
   return samples
 }
 
@@ -61,7 +62,7 @@ test('the conversation stays at the bottom while typing and when a turn finishes
     await registerThreadProject(app, page, workspaceRoot)
     await modeButton(page, 'thread').click()
     await page.getByRole('button', { name: 'New conversation in repo' }).click()
-    await page.getByRole('button', { name: 'Create conversation', exact: true }).click()
+    await sendOpeningMessage(app, page)
     await page.locator('.thread-timeline').waitFor()
     const base = history(30)
     await apply(app, { status: 'idle', events: base })

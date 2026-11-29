@@ -17,17 +17,22 @@ const MAY_SAY_TYPED = [
   'src/components/Threads/ThreadView.tsx'
 ]
 const CALL_SITES = [
+  // Read-only review with another agent (OXE-323): programmatic review prompt.
+  'src/components/Changes/reviewWithAgent.ts send 2',
   // The command bar's /steer: what was typed in it.
   'src/components/CommandBar/CommandBar.tsx steerTyped 1',
   // The command bar's "agent: text": what was typed in it.
   'src/components/CommandBar/CommandBarHost.tsx send 1',
   'src/components/CommandBar/CommandBarHost.tsx sendTyped 1',
+  // The new conversation screen's opening message (OXE-168): send, right after the conversation is created.
+  'src/components/Threads/NewConversationScreen.tsx send 1',
   // Delivery note and failure card: stored text.
   'src/components/Threads/ThreadMessageRow.tsx send 1',
   'src/components/Threads/ThreadTimelineEntry.tsx send 1',
-  // send: the composer, the status line's Retry, the sign-in strip's Retry (legacy failures) and the sign-in failure
-  // card's Try again once the account is connected again (LOGIN A, OXE-388): stored text. Typed: the composer only.
-  'src/components/Threads/ThreadView.tsx send 4',
+  // send: the composer, the sign-in strip's Retry (legacy failures), the sign-in failure
+  // card's Try again once the account is connected again (LOGIN A, OXE-388), and declarative
+  // custom-agent handoff auto-send (OXE-481): programmatic send, never sendTyped. Typed: the composer only.
+  'src/components/Threads/ThreadView.tsx send 6',
   'src/components/Threads/ThreadView.tsx sendTyped 1',
   'src/components/Threads/ThreadView.tsx steer 1',
   'src/components/Threads/ThreadView.tsx steerTyped 1'

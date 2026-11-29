@@ -23,6 +23,14 @@ function restoredCollapsedSidebars(): Record<SidebarMode, boolean> {
 
 const initialCollapsedSidebars = restoredCollapsedSidebars()
 
+function restoredOxeQuerySidebarCollapsed(): boolean {
+  try {
+    return localStorage.getItem('oxe.sidebar.collapsed.data') === 'true'
+  } catch { return false }
+}
+
+const initialOxeQuerySidebarCollapsed = restoredOxeQuerySidebarCollapsed()
+
 /** localStorage key of the pinned panel scopes: JSON { [workspaceId]: path }. */
 const PANEL_SCOPE_PINS_KEY = 'oxe.panel-scope-pins'
 
@@ -57,13 +65,14 @@ function savePanelScopePins(pins: Record<string, PanelScopePin>): void {
 }
 
 /** The application Settings pages, in SettingsCenter order. */
-export type SettingsPageId = 'general' | 'appearance' | 'providers' | 'policy' | 'agent-permissions' | 'notifications' | 'keyboard' | 'terminal' | 'mcp' | 'devices' | 'privacy' | 'activity' | 'diagnostics' | 'about'
+export type SettingsPageId = 'general' | 'appearance' | 'providers' | 'policy' | 'agent-permissions' | 'notifications' | 'keyboard' | 'terminal' | 'mcp' | 'devices' | 'github' | 'privacy' | 'activity' | 'diagnostics' | 'about'
 
 interface UIState {
   isNewWorkspaceOpen: boolean
   maximizedPaneId: string | null
   isSidebarCollapsed: boolean
   collapsedSidebars: Record<SidebarMode, boolean>
+  oxequerySidebarCollapsed: boolean
   isSettingsOpen: boolean
   settingsInitialPage: SettingsPageId | undefined
   /** Opens application Settings on one page. */
@@ -81,6 +90,7 @@ interface UIState {
   isUsageOpen: boolean
   /** The Schedules dialog (requests sent to an agent at a set time), opened from OxeChat's list. */
   isSchedulesOpen: boolean
+  schedulesInitialTab: 'schedules' | 'review'
   /** F2 experimental: render the recursive split-tree layout instead of the grid. */
   splitLayoutEnabled: boolean
   /** Web Preview is workspace-owned. Keeping this keyed prevents opening or
@@ -119,7 +129,7 @@ interface UIState {
   openAndroidPanel: () => void
   closeAndroidPanel: () => void
   openUsage: () => void
-  openSchedules: () => void
+  openSchedules: (tab?: 'schedules' | 'review') => void
   closeSchedules: () => void
   closeUsage: () => void
   toggleSplitLayout: () => void
@@ -132,6 +142,7 @@ interface UIState {
   closeIntegrationPanel: () => void
   toggleSettings: () => void
   toggleSidebar: (mode?: SidebarMode) => void
+  toggleOxeQuerySidebar: () => void
 }
 
 export const useUIStore = create<UIState>((set, get) => ({
@@ -139,6 +150,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   maximizedPaneId: null,
   isSidebarCollapsed: initialCollapsedSidebars.code,
   collapsedSidebars: initialCollapsedSidebars,
+  oxequerySidebarCollapsed: initialOxeQuerySidebarCollapsed,
   isSettingsOpen: false,
   settingsInitialPage: undefined,
   openAgentSettings: () => set({ isSettingsOpen: true, isWorkspaceSettingsOpen: false, settingsInitialPage: 'providers' }),
@@ -153,6 +165,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   isAndroidPanelOpen: false,
   isUsageOpen: false,
   isSchedulesOpen: false,
+  schedulesInitialTab: 'schedules',
   splitLayoutEnabled: true,
   webPreviewOpenByWorkspace: {},
   pendingWebPreviewByWorkspace: {},
@@ -182,8 +195,8 @@ export const useUIStore = create<UIState>((set, get) => ({
   openAndroidPanel: () => set({ isAndroidPanelOpen: true }),
   closeAndroidPanel: () => set({ isAndroidPanelOpen: false }),
   openUsage: () => set({ isUsageOpen: true }),
-  openSchedules: () => set({ isSchedulesOpen: true }),
-  closeSchedules: () => set({ isSchedulesOpen: false }),
+  openSchedules: (tab = 'schedules') => set({ isSchedulesOpen: true, schedulesInitialTab: tab }),
+  closeSchedules: () => set({ isSchedulesOpen: false, schedulesInitialTab: 'schedules' }),
   closeUsage: () => set({ isUsageOpen: false }),
   toggleSplitLayout: () => set((s) => ({ splitLayoutEnabled: !s.splitLayoutEnabled })),
   openWebPreview: (workspaceId) => set((state) => ({
@@ -223,5 +236,12 @@ export const useUIStore = create<UIState>((set, get) => ({
       localStorage.setItem('oxe.sidebar.collapsed', String(isSidebarCollapsed))
     } catch { /* optional preference */ }
     return { collapsedSidebars, isSidebarCollapsed }
+  }),
+  toggleOxeQuerySidebar: () => set((s) => {
+    const oxequerySidebarCollapsed = !s.oxequerySidebarCollapsed
+    try {
+      localStorage.setItem('oxe.sidebar.collapsed.data', String(oxequerySidebarCollapsed))
+    } catch { /* optional preference */ }
+    return { oxequerySidebarCollapsed }
   })
 }))

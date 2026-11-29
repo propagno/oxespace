@@ -48,16 +48,12 @@
 /* The wrapper keeps the bar's data-ui (BRD-03 measures its buttons) without adding a layout box. */
 .workspace-topbar-host { display: contents; }
 
-/* The workspace's branch, in the mono face (BRD-13). */
-.workspace-topbar-branch {
+/* Left creation group in OxeCode topbar (OXE-470, OXE-472). */
+.workspace-topbar-create-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   min-width: 0;
-  max-width: 32ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--tx-muted);
-  font-family: var(--font-mono);
-  font-size: var(--fs-2xs);
 }
 
 /* The panel group: square md IconButtons side by side; size and pressed fill are the primitive's (BRD-13). */
@@ -75,7 +71,39 @@
 .workspace-integrations-icon { position: relative; display: inline-grid; place-items: center; }
 .workspace-integrations-icon .workspace-integrations-health { position: absolute; top: -2px; right: -3px; }
 
-.pane-agent-chip, .pane-agent-chip[class*='provider-'] { padding: 0 4px; border-color: transparent; background: transparent; color: var(--tx-primary); font-weight: var(--weight-semibold); }
+/* Leading AI provider / shell symbol and quiet Obsidian Minimal metadata tags in pane headers (OXE-472). */
+.pane-provider-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--tx-muted);
+  line-height: 1;
+}
+
+.pane-provider-mark .agent-provider-icon {
+  border-radius: var(--radius-xs);
+}
+
+.pane-header [data-testid='pane-resume-marker'] {
+  height: var(--space-5);
+  min-height: var(--space-5);
+  padding: 0 var(--space-1-5);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  border-color: var(--bd-subtle);
+  color: var(--tx-muted);
+  font-size: var(--fs-2xs);
+  font-weight: var(--weight-regular);
+  line-height: 1;
+}
+
+.pane-header [data-testid='pane-resume-marker'][data-outcome='notResumed'],
+.pane-header [data-testid='pane-resume-marker'][data-outcome='resumed-asking'] {
+  background: var(--intent-warning-bg);
+  border-color: var(--intent-warning-border);
+  color: var(--intent-warning-fg);
+}
 
 /* Slim 36px dock headers (G8): compact left-aligned title + subtle action icons, no heavy pill boxes. */
 .workspace-editor-header {
@@ -121,7 +149,7 @@
   gap: var(--space-1);
   min-height: 0;
   padding: 0 var(--space-2);
-  background: var(--surface-sunken);
+  background: var(--surface-chrome);
   border-bottom: 1px solid var(--bd-subtle);
 }
 
@@ -136,39 +164,6 @@
   flex: 1 1 auto;
   min-width: 0;
   border-bottom: 0;
-}
-
-/* Pane Terminal / Conversation toggle switch (G8 / G14). */
-.pane-conversation-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--surface-sunken);
-}
-
-.pane-conversation-switch button {
-  min-height: 22px;
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: calc(var(--radius-sm) - 2px);
-  background: transparent;
-  color: var(--tx-secondary);
-  font-size: var(--fs-2xs);
-  font-weight: var(--weight-medium);
-  cursor: pointer;
-}
-
-.pane-conversation-switch button:hover {
-  color: var(--tx-primary);
-}
-
-.pane-conversation-switch button[aria-pressed='true'] {
-  background: var(--surface-raised);
-  color: var(--tx-primary);
-  box-shadow: var(--elevation-1);
 }
 
 /* Overflow note when fixed grid hides extra panes (G8 / G14). */
@@ -216,7 +211,6 @@
 .review-diff-ln { width: 1%; white-space: nowrap; padding: 0 var(--space-2); color: var(--tx-muted); user-select: none; text-align: right; font-variant-numeric: tabular-nums; }
 .diff-sbs-row { vertical-align: top; }
 .removed-features-band { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
-.workspace-integrations-label { font-size: var(--fs-xs); color: var(--tx-secondary); }
 .worktree-remove-confirm { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--intent-danger-border); border-radius: var(--radius-md); background: var(--intent-danger-bg); }
 .worktree-remove-confirm-head { font-weight: var(--weight-semibold); color: var(--intent-danger-fg); font-size: var(--fs-sm); }
 .worktree-remove-confirm-body { color: var(--tx-primary); font-size: var(--fs-xs); }

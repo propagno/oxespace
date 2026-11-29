@@ -1,6 +1,5 @@
 /* ─── Scripts panel / Web Preview ─────────────────────────────────────── */
 
-.scripts-panel,
 .web-preview-panel {
   position: relative;
   width: min(860px, calc(100vw - 48px));
@@ -8,10 +7,10 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--bd-default);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-lg);
   background: var(--surface-overlay);
-  box-shadow: var(--elevation-4);
+  box-shadow: var(--elevation-3);
 }
 
 .web-preview-panel {
@@ -20,7 +19,6 @@
   container-name: web-preview;
 }
 
-.scripts-panel-embedded,
 .web-preview-panel-embedded {
   /* Docked narrow, the toolbar's min-content width used to push the panel wider
      than its slot and everything got clipped. Let it shrink and scroll instead. */
@@ -35,12 +33,10 @@
   transition: none;
 }
 
-.scripts-panel-embedded .scripts-panel-header,
 .web-preview-panel-embedded .web-preview-header {
   display: none;
 }
 
-.scripts-panel-header,
 .web-preview-header {
   display: flex;
   align-items: center;
@@ -49,7 +45,6 @@
   border-bottom: 1px solid var(--bd-default);
 }
 
-.scripts-panel-title,
 .web-preview-title {
   display: inline-flex;
   align-items: center;
@@ -57,14 +52,12 @@
   color: var(--tx-secondary);
 }
 
-.scripts-panel-title strong,
 .web-preview-title strong {
   color: var(--tx-primary);
   font-size: var(--fs-md);
   font-weight: 600;
 }
 
-.scripts-panel-title span,
 .web-preview-title span {
   padding: 2px 10px;
   border-radius: var(--radius-full);
@@ -76,108 +69,9 @@
   text-transform: uppercase;
 }
 
-.scripts-panel-actions,
 .web-preview-actions {
   display: inline-flex;
   gap: 4px;
-}
-
-.scripts-panel-search {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--bd-default);
-}
-
-.scripts-panel-search input {
-  flex: 1;
-  min-width: 0;
-  height: 36px;
-  padding: 0 var(--space-3);
-  border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--ov-1);
-  color: var(--tx-primary);
-  outline: none;
-  transition: background var(--transition-base), border-color var(--transition-base), box-shadow var(--transition-base);
-}
-
-.scripts-panel-search input:focus {
-  background: var(--fill-hover);
-  border-color: var(--bd-focus);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus-ring) 18%, transparent);
-}
-
-.scripts-panel-list {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 10px;
-}
-
-.scripts-panel-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px;
-  align-items: center;
-  margin-bottom: 8px;
-  padding: 11px 12px;
-  border: 1px solid var(--accent-border);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--tx-primary) 4%, transparent);
-}
-
-.scripts-panel-card-main {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.scripts-panel-card-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.scripts-panel-card-title strong {
-  color: var(--tx-primary);
-  font-size: var(--fs-sm);
-}
-
-.scripts-panel-card-title span {
-  padding: 1px 6px;
-  border-radius: var(--radius-xs);
-  background: var(--ov-2);
-  color: var(--tx-muted);
-  font-size: var(--fs-2xs);
-  font-weight: 800;
-  text-transform: uppercase;
-}
-
-.scripts-panel-card code {
-  color: var(--tx-secondary);
-  font-family: var(--font-mono);
-  font-size: var(--fs-2xs);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.scripts-panel-run {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 32px;
-  padding: 0 12px;
-  border-radius: var(--radius-md);
-  border: 0;
-  background: var(--accent);
-  color: var(--tx-on-accent);
-  font-size: var(--fs-2xs);
-  font-weight: 800;
-  cursor: pointer;
 }
 
 .web-preview-browserbar {
@@ -274,8 +168,7 @@
   width: 100%;
   height: 100%;
   border: 0;
-  background: linear-gradient(135deg, var(--intent-info-bg), transparent 42%),
-    var(--surface-sunken);
+  background: var(--surface-sunken);
 }
 
 .web-preview-placeholder {
@@ -291,20 +184,14 @@
   text-align: center;
 }
 
-.scripts-panel-run:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
 .web-preview-frame-wrap {
   flex: 1;
   min-height: 0;
   display: flex;
   justify-content: center;
   overflow: auto;
-  padding: 12px;
-  background: radial-gradient(circle at top left, var(--accent-soft), transparent 34%),
-    var(--surface-sunken);
+  padding: var(--space-3);
+  background: var(--surface-sunken);
 }
 
 .web-preview-device {
@@ -315,21 +202,21 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--ov-2);
+  border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--tx-primary) 3%, transparent);
-  box-shadow: var(--elevation-4);
+  background: var(--surface-base);
+  box-shadow: var(--elevation-2);
 }
 
 .web-preview-device-bar {
-  height: 30px;
+  height: var(--bar-md);
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
-  padding: 0 10px;
-  border-bottom: 1px solid var(--ov-2);
-  background: color-mix(in srgb, var(--tx-primary) 4%, transparent);
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+  border-bottom: 1px solid var(--bd-subtle);
+  background: var(--surface-chrome);
 }
 
 .web-preview-device-bar span {
@@ -355,8 +242,7 @@
   height: auto;
   min-height: 0;
   border: 0;
-  background: linear-gradient(135deg, var(--accent-soft), transparent 42%),
-    var(--surface-sunken);
+  background: var(--surface-sunken);
 }
 
 .web-preview-capture-notice {
@@ -381,14 +267,20 @@
   }
 }
 
+@container web-preview (max-width: 380px) {
+  .web-preview-design-toggle {
+    display: none;
+  }
+}
+
 @container web-preview (max-width: 355px) {
   .web-preview-design-toggle {
     display: none;
   }
 }
 
-/* OXE-353: a 960x720 window with the sidebar, the grid and the Browser leaves the panel about 271px. Back, Forward,
-   Reload, the address and "⋯" must fit: the address gives way first, and Go leaves (Enter in the address opens). */
+/* OXE-353 / OXE-376: a 960x720 window with the sidebar, the grid and the Browser leaves the panel 271-320px. Back,
+   Forward, Reload, the address and "⋯" must fit without Go squeezing the URL bar (Enter in the address opens). */
 @container web-preview (max-width: 340px) {
   .web-preview-address-input {
     flex: 1 1 96px;
@@ -402,6 +294,7 @@
 .web-preview-external-toggle {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   min-block-size: var(--target-min);
   gap: 5px;
   color: var(--tx-muted);
@@ -454,50 +347,51 @@
 .web-preview-tab[data-error="true"] > svg { color: var(--status-error, var(--intent-danger-fg)); }
 .web-preview-tab > svg, .web-preview-tab > [role="status"] { flex: 0 0 auto; align-self: center; margin-left: 7px; }
 
-.web-preview-tab button,
-.web-preview-new-tab {
-  border: 0;
-  color: inherit;
-  background: transparent;
-  cursor: pointer;
-}
-
-.web-preview-tab button:first-child {
+/* OXE-305: the tab, its close and the new-tab control are src/ui Button/IconButton (their height, focus and hover are the
+   primitives'); here only how they sit in the tab strip. */
+.web-preview-tab .web-preview-tab-select {
   min-width: 0;
   flex: 1;
+  justify-content: flex-start;
   overflow: hidden;
-  padding: 5px 8px;
-  text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--fs-2xs);
 }
 
-.web-preview-tab button:last-child,
-.web-preview-new-tab {
-  display: inline-grid;
-  place-items: center;
-  width: 25px;
-  min-width: 25px;
-}
-
-.web-preview-tab button:hover,
-.web-preview-new-tab:hover {
-  color: var(--tx-primary, var(--tx-primary));
-}
+.web-preview-tab .web-preview-tab-close,
+.web-preview-new-tab { flex: 0 0 auto; }
 
 .web-preview-agent-access {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-3);
+  flex-wrap: nowrap;
+  min-width: 0;
+  gap: var(--space-2);
   padding: var(--space-1) var(--space-3);
   border-bottom: 1px solid var(--bd-subtle);
   color: var(--tx-muted);
   background: var(--surface-raised);
   font-size: var(--fs-2xs);
+}
+
+.web-preview-agent-access > span {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@container web-preview (max-width: 440px) {
+  .web-preview-agent-access {
+    padding: var(--space-1) var(--space-2);
+  }
+
+  .web-preview-agent-access > span {
+    display: none;
+  }
 }
 
 /* ---------------------------------------------------------------------------
@@ -511,9 +405,9 @@
 .web-preview-design-hint {
   flex-shrink: 0;
   border-top: 1px solid var(--bd-subtle);
-  background: var(--accent-soft);
-  padding: 6px 14px;
-  color: var(--accent);
+  background: var(--surface-chrome);
+  padding: var(--space-1-5) var(--space-3);
+  color: var(--tx-accent);
   font-size: var(--fs-xs);
 }
 
@@ -528,13 +422,13 @@
   z-index: var(--layer-sticky);
   flex-direction: column;
   margin-left: auto;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-lg);
   width: auto;
   max-width: 380px;
   max-height: 70%;
-  background: var(--surface-raised);
-  box-shadow: var(--elevation-4);
+  background: var(--surface-overlay);
+  box-shadow: var(--elevation-3);
   overflow: hidden;
 }
 
@@ -652,7 +546,6 @@
 
 button.design-grab-source-file {
   text-decoration: underline;
-  text-decoration-color: var(--bd-subtle);
   text-underline-offset: 2px;
 }
 
@@ -804,31 +697,9 @@ button.design-grab-source-file:hover {
   min-width: 0;
 }
 
-.web-preview-problems-send {
-  flex-shrink: 0;
-  border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--surface-raised);
-  padding: 2px 8px;
-  color: var(--tx-primary);
-  font-size: var(--fs-2xs);
-  font-weight: 600;
-}
-
-.web-preview-problems-send:hover {
-  border-color: var(--accent);
-}
-
-.web-preview-problems-dismiss {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius-sm);
-  width: 24px;
-  height: 24px;
-  color: var(--tx-muted);
-}
+/* OXE-305: Send, dismiss and the design Review are src/ui Button/IconButton at --control-sm; they only keep their size here. */
+.web-preview-problems-send,
+.web-preview-problems-dismiss { flex-shrink: 0; }
 
 /* While more elements are picked the sheet steps aside (it would cover the page): the hint carries the way back to it. */
 .web-preview-design-hint {
@@ -838,13 +709,4 @@ button.design-grab-source-file:hover {
   gap: 12px;
 }
 
-.web-preview-design-review {
-  flex-shrink: 0;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-sm);
-  background: var(--surface-raised);
-  padding: 2px 10px;
-  color: var(--tx-primary);
-  font-size: var(--fs-2xs);
-  font-weight: 600;
-}
+.web-preview-design-review { flex-shrink: 0; }

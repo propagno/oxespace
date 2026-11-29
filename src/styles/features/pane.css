@@ -1,10 +1,8 @@
 /* Agents hub, pane tile, pane header and type switcher. Split out of the former features.css; imported in order from styles.css. */
 
-/* ─── Agents Hub Panel ────────────────────────────────────────────────────── */
-
 /* ─── Pane tile ─────────────────────────────────────────────────────────── */
-/* Terminal workbench: a pane is the single elevated object. The xterm surface
-   stays flush inside it, avoiding the old card-within-card treatment. */
+/* Terminal workbench: clean Minimal 1px hairline framing on the canvas; the xterm surface
+   stays flush inside it with focused cue delegated to PaneHeader. */
 .pane-container {
   display: flex;
   flex-direction: column;
@@ -13,19 +11,19 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border: 1px solid var(--bd-default);
-  border-radius: var(--radius-lg);
-  background: var(--surface-base);
-  box-shadow: var(--pane-shadow);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-canvas);
+  box-shadow: none;
   isolation: isolate;
-  transition: border-color var(--transition-fast), box-shadow var(--transition-base), transform var(--transition-base);
+  transition: border-color var(--transition-fast);
 }
 .pane-container:focus-within {
-  border-color: var(--bd-focus);
+  border-color: var(--bd-default);
 }
 .pane-container.active {
-  border-color: var(--bd-focus) !important;
-  box-shadow: inset 0 2px 0 var(--bd-focus) !important;
+  border-color: var(--bd-strong);
+  box-shadow: none;
 }
 /* The focused pane's header tint and border are the PaneHeader primitive's (`focused`, BRD-14). */
 .pane-container.active > .pane-header {
@@ -39,20 +37,6 @@
 .pane-header {
   flex-shrink: 0;
   transition: background var(--transition-fast), border-color var(--transition-fast);
-}
-
-.pane-header-left {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  flex: 1;
-  height: 28px;
-  max-width: 100%;
-  border: none;
-  border-radius: 0;
-  background: transparent;
-  padding: 0;
 }
 
 .pane-branch-badge {
@@ -103,7 +87,7 @@
 
 .pane-title {
   font-size: var(--fs-xs);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   color: var(--tx-primary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -113,27 +97,28 @@
 .pane-agent-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-1);
   flex-shrink: 0;
   max-width: 16ch;
   min-width: 0;
-  height: 24px;
-  padding: 0 8px 0 5px;
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--tx-primary) 5%, transparent);
-  border: 1px solid color-mix(in srgb, var(--tx-primary) 8%, transparent);
-  color: var(--tx-primary);
+  height: var(--space-5);
+  padding: 0 var(--space-1-5);
+  border-radius: var(--radius-sm);
+  background: var(--fill-hover);
+  border: 1px solid var(--bd-subtle);
+  color: var(--tx-secondary);
   font-size: var(--fs-2xs);
-  font-weight: 620;
+  font-weight: var(--weight-medium);
+  line-height: 1;
   letter-spacing: 0.01em;
   text-transform: none;
-  transition: all var(--duration-fast) var(--ease-standard);
+  transition: background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
 }
 
 .pane-agent-chip .agent-provider-icon {
-  width: 14px;
-  height: 14px;
-  border-radius: var(--radius-xs);
+  width: 13px;
+  height: 13px;
+  border-radius: 0;
   flex-shrink: 0;
 }
 
@@ -185,14 +170,6 @@
   color: var(--tx-muted);
 }
 
-.pane-header-divider {
-  color: var(--tx-muted);
-  opacity: 0.22;
-  font-size: var(--fs-2xs);
-  font-weight: 500;
-  user-select: none;
-}
-
 /* The user's last typed prompt — what this pane is currently working on.
    This is the headline of the pane: bigger than the chip, primary text colour,
    and allowed to occupy the rest of the row so vibe coders can scan 4 panes
@@ -201,16 +178,14 @@
    agent's label (its icon stays), instead of the name shrinking to "…". */
 .pane-header { container-type: inline-size; }
 @container (max-width: 360px) {
-  .pane-header .pane-branch-badge,
-  .pane-header .pane-header-divider { display: none; }
+  .pane-header .pane-branch-badge { display: none; }
 }
 @container (max-width: 260px) {
   .pane-header .pane-agent-chip-label { display: none; }
-  .pane-header .pane-agent-chip { padding: 0 5px; }
+  .pane-header .pane-agent-chip { padding: 0 var(--space-1); }
 }
 /* Narrower still, the name has less room than its eight-character floor: without the floor it ends in "…" where its
    room ends. With it, the name ran on under the pane's buttons ("Termi" with the search icon over the rest). */
-.pane-header-left { overflow: hidden; }
 @container (max-width: 240px) {
   .pane-header .pane-intent { min-width: 0; }
 }
@@ -256,7 +231,7 @@
   transition: opacity var(--transition-base);
 }
 
-.pane-header:hover .pane-intent-edit-hint,
+.pane-intent-button:hover .pane-intent-edit-hint,
 .pane-intent-button:focus-visible .pane-intent-edit-hint {
   opacity: 0.7;
 }
@@ -271,7 +246,7 @@
   background: var(--surface-canvas);
   color: var(--tx-primary);
   font-size: var(--fs-xs);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   font-family: inherit;
 }
 
@@ -283,18 +258,18 @@
    the colour and slightly bump the weight so it reads as a task, not as noise. */
 .pane-row-preview.pane-row-intent {
   color: var(--tx-primary);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 
 .pane-actions {
   display: flex;
   align-items: center;
   gap: 1px;
-  height: 28px;
-  border: 1px solid var(--ov-2);
-  border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--surface-sunken) 12%, transparent);
-  padding: 0 4px;
+  height: var(--control-md);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  padding: 0 var(--space-0-5);
   flex-shrink: 0;
   position: relative;
 }
@@ -307,27 +282,27 @@
 
 .pane-actions-popover {
   position: absolute;
-  top: calc(100% + 6px);
+  top: calc(100% + var(--space-1-5));
   right: 0;
   z-index: calc(var(--layer-dropdown) + 20);
   min-width: 176px;
-  background: var(--surface-sunken);
-  border: 1px solid var(--bd-default);
+  background: var(--surface-overlay);
+  border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-md);
   box-shadow: var(--elevation-3);
-  padding: 4px;
+  padding: var(--space-1-5);
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: var(--space-0-5);
 }
 
 .pane-actions-popover-item {
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 30px;
-  padding: 0 10px;
+  gap: var(--space-2);
+  height: var(--row-1);
+  padding: 0 var(--space-2);
   border-radius: var(--radius-sm);
   border: none;
   background: none;
@@ -340,7 +315,7 @@
 }
 
 .pane-actions-popover-item:hover:not(:disabled) {
-  background: var(--surface-canvas);
+  background: var(--fill-hover);
   color: var(--tx-primary);
 }
 
@@ -359,8 +334,9 @@
 }
 
 .pane-actions-popover-sep {
+  flex-shrink: 0;
   height: 1px;
-  margin: 3px 6px;
+  margin: var(--space-1) var(--space-1-5);
   background: var(--ov-2);
 }
 
@@ -389,17 +365,17 @@
 .tile-btn.pane-editor-button {
   width: auto;
   min-width: 70px;
-  padding: 0 9px;
-  gap: 5px;
-  color: var(--tx-primary);
-  background: var(--surface-canvas);
-  border: 1px solid var(--intent-info-solid);
+  padding: 0 var(--space-2);
+  gap: var(--space-1);
+  color: var(--tx-secondary);
+  background: transparent;
+  border: 1px solid var(--bd-subtle);
 }
 
 .tile-btn.pane-editor-button:hover {
-  color: var(--tx-on-solid);
-  background: var(--intent-info-solid);
-  border-color: var(--intent-info-solid);
+  color: var(--tx-primary);
+  background: var(--fill-hover);
+  border-color: var(--bd-default);
 }
 
 .tile-btn.pane-editor-button span {
@@ -407,16 +383,3 @@
   font-weight: 650;
   line-height: 1;
 }
-
-.pane-placeholder {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  color: var(--tx-muted);
-  text-align: center;
-}
-.pane-placeholder strong { font-size: var(--fs-xs); color: var(--tx-secondary); }
-.pane-placeholder span   { font-size: var(--fs-2xs); }

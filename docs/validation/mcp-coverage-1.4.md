@@ -24,7 +24,7 @@ policy (`tool.use` rules of the policy store) applies by tool name to every tool
 
 | Covered | Excluded | Planned | Forbidden | Total |
 |---|---|---|---|---|
-| 37 | 33 | 2 | 26 | 98 |
+| 37 | 33 | 2 | 28 | 100 |
 
 The registry has 75 tools: 52 single-purpose tools and 23 domain tools with 86 actions, so the
 manifest declares 138 tool-or-action entries.
@@ -41,7 +41,7 @@ The standing rule: approvals or raising access, sign-in and tokens, secrets, MCP
 | `web_preview.access` | `browserPreview.setAccess`, `browserPreview.revokeGrant` (external sites and ending an agent browser grant) |
 | `android.controls` | `android.*` (the person's Android mirror, input and Agents can see switch) |
 | `android.device_actions` | `androidActions.*` (install an APK, open a link, send the pairing link: the person's own actions on their device) |
-| `schedules.admin` | `schedules.*` (the person's schedules: requests sent to an agent at a set time) |
+| `schedules.admin` | `schedules.*` (the person's automations, cron/event schedules, concurrency cap, and Review Queue actions) |
 | `code.resume_bypass` | `terminal.resumeBypass`, `terminal.setResumeBypass` (T54: whether a Claude session that skipped permissions resumes that way; only the person turns it on, in Settings › Terminal), `terminal.agentsFullAccess`, `terminal.setAgentsFullAccess` (1.5.0: whether agents the person starts in a pane skip their permission prompts; on as installed, and only the person changes it, in Settings › Terminal) |
 | `git.repo_hook_approval` | `github.getRepoConfig`, `github.approveRepoHook` |
 | `accounts.sign_in` | `agentAccount.*` |
@@ -63,6 +63,8 @@ The standing rule: approvals or raising access, sign-in and tokens, secrets, MCP
 | `containers.panel` | `oxePod.containers.panel` (F9 A34: the Containers panel's window-only read model; rows carry other conversations' titles, so agents never reach it) |
 | `settings.feature_usage` | `featureUsage.*` (F11 A65: local-only feature usage switch, export, clear and counts) |
 | `settings.hosts_proxy` | `hostsProxy.*` (F11 A68: loopback outgoing-hosts proxy switch, clear and retry) |
+| `remote_hosts.admin` | `remoteHosts.call` (OXE-447: remote SSH hosts CRUD, `~/.ssh/config` import, SHA-256 TOFU host key pinning, and remote SSH panes) |
+| `diagnostics.agent_processes` | `diagnostics.agentProcesses` (OXE-450: agent and subagent process monitor, Eco priority, Idle Reaper and `killTree` controls) |
 
 ### Per-tool rules (B7.3): where each one holds
 
@@ -136,6 +138,7 @@ The window's own captures go through `browserPreview.captureClipboard`, `browser
 | `code.worktrees` | Git worktrees | **read**: `oxespace_list_worktrees`<br>**write**: `oxespace_create_worktree`<br>**confirm**: `oxespace_remove_worktree` |
 | `code.worktrees_panel` | The Worktrees panel: list with owner, merged state, disk use and activity, and guarded Remove with optional local branch delete (A63) | Excluded: The person's window and local branch delete. Agents list and remove worktrees one at a time without deleting branches (`oxespace_list_worktrees`, `oxespace_remove_worktree`). |
 | `code.worktree_cleanup` | Bulk worktree cleanup | Excluded: Deletes many worktrees at once. Agents remove one at a time, approved by a person. |
+| `code.worktree_template` | Read, edit and dry-run preview declarative worktree templates (`oxe.yaml` / `.worktreeinclude`) | Excluded: The person's repository worktree template editor and dry-run preview; editing `oxe.yaml` or `.worktreeinclude` stays with the person. |
 | `code.tasks` | Task board | **read**: `oxespace_tasks#list`, `oxespace_tasks#ready`, `oxespace_tasks#executions`<br>**write**: `oxespace_tasks_change#create`, `oxespace_tasks_change#update`, `oxespace_tasks_change#reorder`, `oxespace_tasks_change#add_dependency`, `oxespace_tasks_change#remove_dependency`<br>**confirm**: `oxespace_tasks_change#verify`, `oxespace_tasks_change#delete` |
 | `code.task_run` | Start a task in an agent's terminal | Excluded: Types the task into another agent's terminal. |
 | `code.integration` | Integration groups and their handoffs | **read**: `oxespace_integration#groups`, `oxespace_integration#handoffs` |
@@ -150,7 +153,7 @@ The window's own captures go through `browserPreview.captureClipboard`, `browser
 | `git.read` | Status, branch, diffs, files at a ref, checkpoints | **read**: `oxespace_git#status`, `oxespace_git#branch`, `oxespace_git#diff_summary`, `oxespace_git#diff`, `oxespace_git#file_at_ref`, `oxespace_git#checkpoints` |
 | `git.change` | Stage, commit, branch, fetch, pull, push, checkpoints | **write**: `oxespace_git_change#stage`, `oxespace_git_change#stage_all`, `oxespace_git_change#unstage`, `oxespace_git_change#commit`, `oxespace_git_change#create_branch`, `oxespace_git_change#fetch`, `oxespace_git_change#pull`, `oxespace_git_change#create_checkpoint`<br>**confirm**: `oxespace_git_change#checkout`, `oxespace_git_change#push`, `oxespace_git_change#restore_checkpoint`, `oxespace_git_change#delete_checkpoint` |
 | `git.commit_message` | Generate a commit message | Excluded: Asks an AI provider on the person's behalf; an agent writes its own message. |
-| `git.repo_hook_approval` | Approve a repository hook | **Forbidden**: An approval: it lets the repository's commands run. |
+| `git.repo_hook_approval` | Approve a repository hook or sensitive worktree copy (`repository.trustWorktreeSensitiveCopy`) | **Forbidden**: An approval: it lets the repository's commands run or copies sensitive files. |
 | `github.read` | Pull requests, CI runs and logs, commits, releases | **read**: `oxespace_github#status`, `oxespace_github#branches`, `oxespace_github#pull_requests`, `oxespace_github#pull_request_status`, `oxespace_github#commits`, `oxespace_github#commit`, `oxespace_github#releases`, `oxespace_github#workflows`, `oxespace_github#runs`, `oxespace_github#run`, `oxespace_github#run_logs` |
 | `github.change` | Open pull requests, auto-merge, releases, run workflows | **confirm**: `oxespace_github_change#create_pull_request`, `oxespace_github_change#set_auto_merge`, `oxespace_github_change#create_release`, `oxespace_github_change#run_workflow`, `oxespace_github_change#rerun` |
 | `github.connected_repositories` | Connect a GitHub repository to a workspace | Excluded: An account-level link the person makes and confirms in the GitHub panel. |
@@ -199,6 +202,7 @@ The window's own captures go through `browserPreview.captureClipboard`, `browser
 | `remote.devices_read` | Remote gateway status and paired phones | Excluded: The person's devices, shown in Settings › Devices; agents have no use for them. |
 | `remote.gateway_admin` | Turn the remote gateway on or off, pair, answer, revoke or rename a phone, name the desktop, let a phone type into a pane | **Forbidden**: Opens a network surface and grants device access. |
 | `android.screenshot` | Capture a screenshot of an Android device when Agents can see is on | **read**: `oxespace_device_screenshot` |
+| `android.lifecycle` | Android device lifecycle with explicit consent: start AVD, install workspace APK, launch app, tail logcat | **confirm**: `oxespace_android_avd_start`, `oxespace_android_apk_install`, `oxespace_android_app_launch`<br>**read**: `oxespace_android_logcat_tail` |
 | `android.controls` | Android mirror window controls, input and the Agents can see switch | **Forbidden**: The person's Android mirror, input and device access switch; no MCP tool may send input to a device or raise access. |
 | `android.device_actions` | Install an APK, open a link or send the pairing link to an Android device from the panel | **Forbidden**: The person's own actions on their device: no MCP tool may install an app, start an activity or pair a phone. |
 | `schedules.admin` | Create, change, pause, run or delete a schedule | **Forbidden**: A schedule sends a request to an agent with no one watching: only the person sets one up. An agent never schedules itself. |
@@ -212,5 +216,7 @@ The window's own captures go through `browserPreview.captureClipboard`, `browser
 | `accounts.sign_in` | Sign in or out of Claude, Codex and other accounts | **Forbidden**: Sign-in and tokens. |
 | `settings.feature_usage` | Local-only feature usage counter: switch, export, clear and feature counts (A65) | **Forbidden**: Person-only local usage preferences and counts; agents neither read nor change them. |
 | `settings.hosts_proxy` | Loopback outgoing-hosts proxy: switch, clear and retry (A68) | **Forbidden**: Person-only network inspection control; agents must not turn off or clear their own host log. |
+| `remote_hosts.admin` | Remote SSH hosts CRUD, `~/.ssh/config` import, SHA-256 host key pinning, and remote SSH pane management (OXE-447) | **Forbidden**: SSH credentials, host key trust decisions and remote host administration stay with the person; agents never manage SSH hosts or trust host keys. |
+| `diagnostics.agent_processes` | Agent and subagent process monitor, Eco priority, Idle Reaper and `killTree` controls (OXE-450) | **Forbidden**: OS process priority, idle reaping, tree termination and governance policies stay strictly with the person; agents never inspect raw process lists or terminate sibling agents. |
 | `app.events` | Change notifications sent to the window | Excluded: Events, not actions: agents read the state they describe with the tools above. |
 | `oxepost.all` | OxePost: collections, environments, sending | Planned (H8): OxePost (H1-H4) is the person's API client: collections, environments and sending have no tool yet; H8 adds list, read and create, and send with GET and HEAD to localhost free and the rest confirmed. Environment secrets stay in the system's secure storage and are never a tool, an argument or a result. |

@@ -1,0 +1,77 @@
+/* The new conversation in place (OXC-3, OXE-168, OXE-464; BRD-05 scene chat-new-session): calm Obsidian Minimal
+   entry canvas — clean display typography, quiet hairline composer, subtle starter chips, preserving OXE-438 & BRD-05. */
+.screen { display: flex; flex: 1; justify-content: center; min-width: 0; min-height: 0; overflow-y: auto; padding: var(--space-6) var(--space-4); background: var(--surface-canvas); }
+.column { display: flex; flex-direction: column; gap: var(--space-4); width: min(100%, 72ch); margin-block: auto; }
+.hero { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+.mark { flex: none; color: var(--tx-accent); }
+.title[data-ui='new-conversation-title'] { color: var(--tx-primary); font-family: var(--font-display); font-size: var(--fs-xl); font-weight: var(--weight-semibold); letter-spacing: -0.02em; line-height: var(--leading-tight); }
+.column .title { margin: 0; }
+
+/* Where the agent works: cohesive Minimal control bar with solid select pills, high-contrast worktree toggle, and quiet status pill. */
+.pickers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.picker[data-ui='context-picker'] { display: inline-flex; align-items: center; box-sizing: border-box; height: var(--control-md); min-height: var(--control-md); }
+.pickers .picker { gap: var(--space-1-5); padding: 0 var(--space-2); border-radius: var(--radius-full); font-size: var(--fs-xs); }
+.pickers .selectPicker { padding-inline-start: var(--space-3); padding-inline-end: var(--space-2); border-color: var(--bd-default); background: var(--surface-raised); color: var(--tx-secondary); }
+.pickers .selectPicker:hover:not(:disabled) { border-color: var(--bd-strong); background: var(--fill-hover); color: var(--tx-primary); }
+.chevron { flex: none; color: var(--tx-muted); transition: transform var(--duration-fast) var(--ease-standard); }
+.selectPicker[data-state='open'] .chevron { transform: rotate(180deg); }
+.pickers .togglePicker { padding-inline-start: var(--space-3); padding-inline-end: var(--space-2); border: 1px solid var(--bd-control); background: var(--surface-raised); color: var(--tx-secondary); }
+.pickers .togglePicker:hover:not(:disabled) { border-color: var(--bd-strong); background: var(--fill-hover); color: var(--tx-primary); }
+.pickers .togglePicker[aria-checked='true'] { border-color: var(--accent-border); background: var(--accent-soft); color: var(--tx-accent); }
+.pickers .togglePicker[aria-checked='true']:hover:not(:disabled) { background: var(--accent-soft-hover); }
+.toggleTrack { display: inline-flex; align-items: center; flex: none; width: var(--space-5); height: var(--space-3); padding: var(--space-0-5); box-sizing: border-box; border-radius: var(--radius-full); background: var(--surface-sunken); box-shadow: inset 0 0 0 1px var(--bd-strong); transition: background var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard); }
+.toggleThumb { display: block; width: var(--space-2); height: var(--space-2); border-radius: var(--radius-full); background: var(--tx-secondary); transition: transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard); }
+.togglePicker:hover:not(:disabled):not([aria-checked='true']) .toggleThumb { background: var(--tx-primary); }
+.togglePicker[aria-checked='true'] .toggleTrack { background: var(--accent); box-shadow: none; }
+.togglePicker[aria-checked='true'] .toggleThumb { transform: translateX(var(--space-2)); background: var(--tx-on-accent); }
+.pickers .statusTag { padding-inline: var(--space-3); border: 1px solid var(--bd-subtle); background: var(--surface-sunken); color: var(--tx-muted); cursor: default; user-select: none; }
+
+/* The project picker, and the way out for a folder that is no project. */
+.projects { display: grid; gap: var(--space-2); width: 40ch; max-width: 100%; }
+.options { display: flex; flex-direction: column; max-height: 40vh; overflow-y: auto; }
+.options .option { flex: none; justify-content: flex-start; height: auto; min-height: var(--control-md); padding: var(--space-1-5) var(--space-2); text-align: start; }
+.noMatch { margin: 0; padding: var(--space-2); color: var(--tx-muted); font-size: var(--fs-xs); }
+.addFooter { padding-top: var(--space-1-5); border-top: 1px solid var(--bd-subtle); }
+.addOption { justify-content: flex-start; width: 100%; color: var(--tx-accent); font-weight: var(--weight-medium); }
+.addOption:hover:not(:disabled) { background: var(--accent-soft); color: var(--tx-accent); }
+.dot { flex: none; width: var(--space-2); height: var(--space-2); border-radius: var(--radius-sm); background: var(--ws, var(--accent)); }
+.optionText { display: grid; flex: 1; min-width: 0; gap: var(--space-1); }
+.optionText code, .unregistered code { overflow: hidden; color: var(--tx-muted); font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
+.unregistered { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+
+.worktree { display: grid; gap: var(--space-2); }
+.hint { margin: 0; color: var(--tx-muted); font-size: var(--fs-xs); }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.collisionNotice { align-items: center; }
+.collisionNotice > div { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.collisionNotice > div > div:last-child { margin-top: 0; }
+
+/* The composer of the opening: the first message creates the conversation. */
+.composer { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--bd-default); border-radius: var(--radius-lg); background: var(--surface-raised); color: var(--tx-primary); box-shadow: none; transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard); }
+.composer:focus-within { border-color: var(--accent-border); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent); }
+.message { display: block; width: 100%; min-height: calc(var(--control-md) * 2 + var(--space-5)); max-height: 36vh; padding: var(--space-1) var(--space-1) 0; overflow-y: auto; resize: none; field-sizing: content; border: 0; background: transparent; color: var(--tx-primary); font: inherit; font-size: var(--fs-sm); line-height: var(--leading-normal); }
+.message::placeholder { color: var(--tx-muted); }
+.message:focus, .message:focus-visible { outline: none; box-shadow: none; }
+.actions { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding-top: var(--space-1); }
+.composerHint { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5); color: var(--tx-muted); font-size: var(--fs-xs); }
+.hintItem { display: inline-flex; align-items: center; gap: var(--space-1); }
+.hintSeparator { color: var(--bd-strong); user-select: none; }
+.composer .actions .sendButton { flex: none; border-radius: var(--radius-full); }
+.composer .actions .sendButton:disabled { background: var(--fill-pressed); color: var(--tx-muted); opacity: 1; }
+
+/* Subtle Obsidian Minimal starter chips: hairline resting surface, clean illumination on hover. */
+.starters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.starters .starter { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; height: auto; gap: var(--space-1); padding: var(--space-3) var(--space-4); border: 1px solid var(--bd-subtle); border-radius: var(--radius-md); background: var(--surface-chrome); color: var(--tx-primary); text-align: start; white-space: normal; box-shadow: none; transition: border-color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard), scale var(--duration-fast) var(--ease-out); }
+.starters .starter:hover:not(:disabled) { border-color: var(--bd-default); background: var(--surface-raised); }
+.starter strong { font-size: var(--fs-sm); font-weight: var(--weight-medium); line-height: var(--leading-snug); }
+.starter span { color: var(--tx-muted); font-size: var(--fs-xs); line-height: var(--leading-snug); }
+
+@media (forced-colors: active) {
+  .composer:focus-within { outline: 2px solid Highlight; outline-offset: 1px; }
+  .toggleTrack { forced-color-adjust: none; border: 1px solid CanvasText; background: Canvas; box-shadow: none; }
+  .toggleThumb { background: CanvasText; }
+  .togglePicker[aria-checked='true'] .toggleTrack { border-color: Highlight; background: Highlight; }
+  .togglePicker[aria-checked='true'] .toggleThumb { background: HighlightText; }
+}
+
+@media (max-width: 560px) { .fields, .starters { grid-template-columns: minmax(0, 1fr); } }

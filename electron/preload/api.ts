@@ -4,42 +4,16 @@ import {
   IPC_CHANNELS,
   type AgentProfile,
   type AgentReadiness,
-  type FileSystemFileChangedEvent,
-  type FileSystemReadFileResult,
-  type FileSystemWatchFileResult,
-  type FileSystemWriteFileResult,
-  type FileTreeNode,
-  type GitHubBranch,
-  type GitHubCheckpoint,
-  type GitHubCliStatus,
-  type GitHubCommit,
-  type GitHubCommitDetails,
-  type GitHubConnectedRepository,
-  type GitHubMessageResult,
-  type GitHubPullRequest,
-  type GitHubRelease,
-  type GitHubWorkflow,
-  type GitHubWorkflowRun,
-  type GitHubWorkflowRunDetails,
-  type GitHubWorkspaceStatus,
   type OxeApi,
-  type ShellProfile,
-  type Task,
-  type TaskExecution,
-  type TaskVerifyOutputEvent,
   type TerminalActivityEvent,
   type TerminalBranchChangedEvent,
   type TerminalSizeLease,
   type TerminalSizeLeaseEvent,
-  type TerminalPaneBranch,
-  type TerminalAttachResult,
   type TerminalDataEvent,
-  type TerminalStatusResult,
-  type TerminalExitEvent,
-  type Workspace
+  type TerminalExitEvent
 } from '../../shared/types/ipc'
-import type { GitDiff } from '../../shared/types/git'
 import { createAgentsApi } from './agents'
+import { createTerminalPortBridge } from './terminalPortBridge'
 import { THREAD_TEXT_TYPED } from '../../shared/threadTextTyped'
 
 export interface PreloadIpc {
@@ -48,21 +22,36 @@ export interface PreloadIpc {
   removeListener(channel: string, listener: (event: IpcRendererEvent, payload: unknown) => void): void
 }
 
-export function createOxeApi(ipc: PreloadIpc): OxeApi {
-  const terminalData = createPaneSubscriber<TerminalDataEvent>(ipc, IPC_CHANNELS.terminal.onData)
+export function createOxeApi(
+  ipc: PreloadIpc,
+  getPathForFile?: (file: File) => string,
+  options: { listenPortChannel?: boolean } = {}
+): OxeApi {
+  const terminalBridge = createTerminalPortBridge(ipc, options)
   const terminalExit = createPaneSubscriber<TerminalExitEvent>(ipc, IPC_CHANNELS.terminal.onExit)
   const terminalActivity = createPaneSubscriber<TerminalActivityEvent>(ipc, IPC_CHANNELS.terminal.onActivity)
   const terminalBranch = createPaneSubscriber<TerminalBranchChangedEvent>(ipc, IPC_CHANNELS.terminal.branchChanged)
   const terminalSizeLease = createPaneSubscriber<TerminalSizeLeaseEvent>(ipc, IPC_CHANNELS.terminal.sizeLeaseChanged)
+  const argvValue = (prefix: string): string | undefined =>
+    process.argv.find(arg => arg.startsWith(prefix))?.slice(prefix.length)
+  const inv = <T>(channel: string): T =>
+    ((...args: unknown[]) => ipc.invoke(channel, ...args)) as unknown as T
+  const sub = <T>(channel: string) =>
+    (listener: (payload: T) => void): (() => void) => subscribe(ipc, channel, listener)
+  const bind = <T>(channels: Record<string, string>, overrides?: Record<string, unknown>): T => {
+    const out: Record<string, unknown> = {}
+    for (const [key, ch] of Object.entries(channels)) out[key] = inv(ch)
+    return Object.assign(out, overrides) as T
+  }
 
   return {
     agentAccount: {
-      read: context => ipc.invoke(IPC_CHANNELS.agentAccount.read, context) as ReturnType<import('../../shared/types/agentAuth').AgentAccountApi['read']>,
-      login: context => ipc.invoke(IPC_CHANNELS.agentAccount.login, context) as ReturnType<import('../../shared/types/agentAuth').AgentAccountApi['login']>,
-      logout: context => ipc.invoke(IPC_CHANNELS.agentAccount.logout, context) as ReturnType<import('../../shared/types/agentAuth').AgentAccountApi['logout']>,
-      cancel: id => ipc.invoke(IPC_CHANNELS.agentAccount.cancel, id) as Promise<void>,
-      submitCode: (id, code) => ipc.invoke(IPC_CHANNELS.agentAccount.code, id, code) as Promise<void>,
-      openBrowser: id => ipc.invoke(IPC_CHANNELS.agentAccount.browser, id) as Promise<void>,
+      read: inv(IPC_CHANNELS.agentAccount.read),
+      login: inv(IPC_CHANNELS.agentAccount.login),
+      logout: inv(IPC_CHANNELS.agentAccount.logout),
+      cancel: inv(IPC_CHANNELS.agentAccount.cancel),
+      submitCode: inv(IPC_CHANNELS.agentAccount.code),
+      openBrowser: inv(IPC_CHANNELS.agentAccount.browser),
       onChanged: listener => subscribe(ipc, IPC_CHANNELS.agentAccount.changed, listener)
     },
     thread: {
@@ -76,13 +65,14 @@ export function createOxeApi(ipc: PreloadIpc): OxeApi {
       observe: id => ipc.invoke(IPC_CHANNELS.thread.observe, id) as Promise<import('../../shared/types/thread').ThreadProviderObservation>,
       recover: id => ipc.invoke(IPC_CHANNELS.thread.recover, id) as Promise<void>,
       commands: (id, forceRefresh) => ipc.invoke(IPC_CHANNELS.thread.commands, id, forceRefresh) as ReturnType<import('../../shared/types/thread').ThreadApi['commands']>,
+      listCustomAgents: rootPath => ipc.invoke(IPC_CHANNELS.thread.listCustomAgents, rootPath) as Promise<import('../../shared/types/custom-agents').CustomAgentDefinition[]>,
       projects: () => ipc.invoke(IPC_CHANNELS.thread.projects) as ReturnType<import('../../shared/types/thread').ThreadApi['projects']>,
       addProject: rootPath => ipc.invoke(IPC_CHANNELS.thread.addProject, rootPath) as ReturnType<import('../../shared/types/thread').ThreadApi['addProject']>,
       relinkProject: (projectId, rootPath) => ipc.invoke(IPC_CHANNELS.thread.relinkProject, projectId, rootPath) as ReturnType<import('../../shared/types/thread').ThreadApi['relinkProject']>,
       setProjectHidden: (projectId, hidden) => ipc.invoke(IPC_CHANNELS.thread.setProjectHidden, projectId, hidden) as ReturnType<import('../../shared/types/thread').ThreadApi['setProjectHidden']>,
       list: () => ipc.invoke(IPC_CHANNELS.thread.list) as ReturnType<import('../../shared/types/thread').ThreadApi['list']>,
       pendingRequestsAll: () => ipc.invoke(IPC_CHANNELS.thread.pendingRequestsAll) as ReturnType<NonNullable<import('../../shared/types/thread').ThreadApi['pendingRequestsAll']>>,
-      sideOpen: id => ipc.invoke(IPC_CHANNELS.thread.sideOpen, id) as ReturnType<NonNullable<import('../../shared/types/thread').ThreadApi['sideOpen']>>,
+      sideOpen: (id, options) => (options !== undefined ? ipc.invoke(IPC_CHANNELS.thread.sideOpen, id, options) : ipc.invoke(IPC_CHANNELS.thread.sideOpen, id)) as ReturnType<NonNullable<import('../../shared/types/thread').ThreadApi['sideOpen']>>,
       sideSend: (sideId, text) => ipc.invoke(IPC_CHANNELS.thread.sideSend, sideId, text) as Promise<void>,
       sideClose: sideId => ipc.invoke(IPC_CHANNELS.thread.sideClose, sideId) as Promise<void>,
       onSideEvent: listener => subscribe<import('../../shared/types/thread').ThreadSideEvent>(ipc, IPC_CHANNELS.thread.onSideEvent, listener),
@@ -149,6 +139,7 @@ export function createOxeApi(ipc: PreloadIpc): OxeApi {
       placeDiscard: (id, placeId, input) => ipc.invoke(IPC_CHANNELS.thread.placeDiscard, id, placeId, input) as Promise<import('../../shared/types/thread-places').ThreadPlaceActionResult>,
       panes: id => ipc.invoke(IPC_CHANNELS.thread.panes, id) as Promise<import('../../shared/types/thread-places').ThreadPane[]>,
       collisions: id => ipc.invoke(IPC_CHANNELS.thread.collisions, id) as Promise<import('../../shared/types/thread-places').ThreadCollision[]>,
+      activeWriters: rootPath => ipc.invoke(IPC_CHANNELS.thread.activeWriters, rootPath) as Promise<import('../../shared/types/thread-places').ThreadActiveWriter[]>,
       agentSummary: id => ipc.invoke(IPC_CHANNELS.thread.agentSummary, id) as Promise<import('../../shared/types/thread-places').ThreadAgentSummary | null>,
       onPlacesChanged: listener => subscribe<{ threadId: string }>(ipc, IPC_CHANNELS.thread.placesChanged, listener),
       steerQueued: (id, itemId) => ipc.invoke(IPC_CHANNELS.thread.steerQueued, id, itemId) as Promise<void>,
@@ -182,8 +173,11 @@ export function createOxeApi(ipc: PreloadIpc): OxeApi {
       // renderer can branch on the host OS (script commands, path separators)
       // without an IPC round-trip.
       platform: process.platform,
+      windowsBuildNumber: process.platform === 'win32' ? Number(argvValue('--oxe-win-build=')) || undefined : undefined,
       // The main process passes app.getLocale() as an argument: a sandboxed preload cannot call app APIs.
-      locale: process.argv.find(arg => arg.startsWith('--oxe-locale='))?.slice('--oxe-locale='.length) ?? '',
+      locale: argvValue('--oxe-locale=') ?? '',
+      // OXE-411 · OXESPACE_TERM_LEVERS when it is set (shared/terminal-levers.ts); absent, the renderer uses the default.
+      termLevers: argvValue('--oxe-term-levers='),
       startupFailure: () => ipc.invoke(IPC_CHANNELS.app.startupFailure) as Promise<import('../../shared/types/app').StartupFailure | null>,
       openBackupsFolder: () => ipc.invoke(IPC_CHANNELS.app.openBackupsFolder) as Promise<void>,
       quitAfterStartupFailure: () => ipc.invoke(IPC_CHANNELS.app.quitAfterStartupFailure) as Promise<void>,
@@ -205,56 +199,38 @@ export function createOxeApi(ipc: PreloadIpc): OxeApi {
       openExternal: (url: string) => ipc.invoke(IPC_CHANNELS.app.openExternal, url) as Promise<{ opened: boolean }>,
       openIn: (input) => ipc.invoke(IPC_CHANNELS.app.openIn, input) as Promise<void>,
       openInTargets: () => ipc.invoke(IPC_CHANNELS.app.openInTargets) as Promise<import('../../shared/types/open-in').OpenInTargets>,
-      setOpenInPreference: (preference) => ipc.invoke(IPC_CHANNELS.app.setOpenInPreference, preference) as Promise<import('../../shared/types/open-in').OpenInTargets>
+      setOpenInPreference: (preference) => ipc.invoke(IPC_CHANNELS.app.setOpenInPreference, preference) as Promise<import('../../shared/types/open-in').OpenInTargets>,
+      getPathForFile: (file) => getPathForFile?.(file) ?? ''
     },
-    workspace: {
-      list: () => ipc.invoke(IPC_CHANNELS.workspace.list) as Promise<Workspace[]>,
-      onChanged: (listener) => subscribe<Workspace>(ipc, IPC_CHANNELS.workspace.onChanged, listener),
-      create: (input) => ipc.invoke(IPC_CHANNELS.workspace.create, input) as Promise<Workspace | import('../../shared/types/workspace').WorkspaceCreateRefusal>,
-      setActive: (id) => ipc.invoke(IPC_CHANNELS.workspace.setActive, id) as Promise<Workspace>,
-      delete: (id) => ipc.invoke(IPC_CHANNELS.workspace.delete, id) as Promise<void>,
-      closePane: (id) => ipc.invoke(IPC_CHANNELS.workspace.closePane, id) as Promise<Workspace | null>,
-      splitPane: (input) => ipc.invoke(IPC_CHANNELS.workspace.splitPane, input) as Promise<Workspace>,
-      createPane: (input) => ipc.invoke(IPC_CHANNELS.workspace.createPane, input) as Promise<{ workspace: Workspace; paneId: string }>,
-      updatePaneType: (input) => ipc.invoke(IPC_CHANNELS.workspace.updatePaneType, input) as Promise<Workspace>,
-      updatePaneName: (input) => ipc.invoke(IPC_CHANNELS.workspace.updatePaneName, input) as Promise<Workspace>,
-      setPaneAgent: (input) => ipc.invoke(IPC_CHANNELS.workspace.setPaneAgent, input) as Promise<Workspace>,
-      setPaneRootPath: (input) => ipc.invoke(IPC_CHANNELS.workspace.setPaneRootPath, input) as Promise<Workspace>,
-      updateEditorState: (input) => ipc.invoke(IPC_CHANNELS.workspace.updateEditorState, input) as Promise<Workspace>,
-      updateReviewState: (input) => ipc.invoke(IPC_CHANNELS.workspace.updateReviewState, input) as Promise<Workspace>,
-      updateGitHubState: (input) => ipc.invoke(IPC_CHANNELS.workspace.updateGitHubState, input) as Promise<Workspace>,
-      updateBackgroundState: (input) => ipc.invoke(IPC_CHANNELS.workspace.updateBackgroundState, input) as Promise<Workspace>,
-      updateWorktreeState: (input) => ipc.invoke(IPC_CHANNELS.workspace.updateWorktreeState, input) as Promise<Workspace>,
-      reorder: (orderedIds) => ipc.invoke(IPC_CHANNELS.workspace.reorder, orderedIds) as Promise<Workspace[]>,
-      updateSettings: (input) => ipc.invoke(IPC_CHANNELS.workspace.updateSettings, input) as Promise<Workspace>,
-      pickFolder: () => ipc.invoke(IPC_CHANNELS.workspace.pickFolder) as Promise<string | null>,
-      rootStatus: (id) => ipc.invoke(IPC_CHANNELS.workspace.rootStatus, id) as Promise<{ available: boolean }>,
-      relink: (input) => ipc.invoke(IPC_CHANNELS.workspace.relink, input) as Promise<Workspace | import('../../shared/types/workspace').WorkspaceCreateRefusal>,
-      shellProfiles: () => ipc.invoke(IPC_CHANNELS.workspace.shellProfiles) as Promise<ShellProfile[]>,
-      createGitHubTerminalPane: (workspaceId) =>
-        ipc.invoke(IPC_CHANNELS.workspace.createGitHubTerminalPane, workspaceId) as Promise<{ id: string }>
-    },
-    terminal: {
-      start: (input) => ipc.invoke(IPC_CHANNELS.terminal.start, input) as Promise<void>,
-      write: (input) => ipc.invoke(IPC_CHANNELS.terminal.write, input) as Promise<void>,
-      resize: (input) => ipc.invoke(IPC_CHANNELS.terminal.resize, input) as Promise<void>,
-      stop: (input) => ipc.invoke(IPC_CHANNELS.terminal.stop, input) as Promise<void>,
-      restart: (input) => ipc.invoke(IPC_CHANNELS.terminal.restart, input) as Promise<void>,
-      attach: (input) => ipc.invoke(IPC_CHANNELS.terminal.attach, input) as Promise<TerminalAttachResult>,
-      detach: (input) => ipc.invoke(IPC_CHANNELS.terminal.detach, input) as Promise<void>,
-      status: (paneId) => ipc.invoke(IPC_CHANNELS.terminal.status, paneId) as Promise<TerminalStatusResult>,
-      resumeBypass: () => ipc.invoke(IPC_CHANNELS.terminal.resumeBypass) as Promise<boolean>,
-      setResumeBypass: (enabled) => ipc.invoke(IPC_CHANNELS.terminal.setResumeBypass, enabled) as Promise<boolean>,
-      agentsFullAccess: () => ipc.invoke(IPC_CHANNELS.terminal.agentsFullAccess) as Promise<boolean>,
-      setAgentsFullAccess: (enabled) => ipc.invoke(IPC_CHANNELS.terminal.setAgentsFullAccess, enabled) as Promise<boolean>,
-      onData: terminalData,
-      onExit: terminalExit,
-      branch: (paneId) => ipc.invoke(IPC_CHANNELS.terminal.branch, paneId) as Promise<TerminalPaneBranch | null>,
+    workspace: bind<OxeApi['workspace']>(IPC_CHANNELS.workspace, {
+      onChanged: sub(IPC_CHANNELS.workspace.onChanged)
+    }),
+    terminal: bind<OxeApi['terminal']>(IPC_CHANNELS.terminal, {
+      onData: terminalBridge.onData,
+      ack: terminalBridge.ack,
+      attach: async (input: import('../../shared/types/ipc').TerminalAttachInput) => {
+        const res = await ipc.invoke(IPC_CHANNELS.terminal.attach, input) as import('../../shared/types/ipc').TerminalAttachResult
+        if (res?.running && typeof res.ptyId === 'number' && typeof res.frameSeq === 'number') {
+          terminalBridge.syncCursor(input.paneId, res.ptyId, res.frameSeq)
+        }
+        return res
+      },
+      stop: (input: import('../../shared/types/ipc').TerminalStopInput) => {
+        terminalBridge.clearPane(input.paneId)
+        return ipc.invoke(IPC_CHANNELS.terminal.stop, input) as Promise<void>
+      },
+      restart: (input: import('../../shared/types/ipc').TerminalStopInput) => {
+        terminalBridge.clearPane(input.paneId)
+        return ipc.invoke(IPC_CHANNELS.terminal.restart, input) as Promise<void>
+      },
+      onExit: (paneId: string, listener: (event: TerminalExitEvent) => void) =>
+        terminalExit(paneId, (event) => { terminalBridge.clearPane(paneId); listener(event) }),
       onBranchChanged: terminalBranch,
-      sizeLease: (paneId, takeBack) => ipc.invoke(IPC_CHANNELS.terminal.sizeLease, paneId, takeBack === true) as Promise<TerminalSizeLease | null>,
+      sizeLease: (paneId: string, takeBack?: boolean) => ipc.invoke(IPC_CHANNELS.terminal.sizeLease, paneId, takeBack === true) as Promise<TerminalSizeLease | null>,
       onSizeLeaseChanged: terminalSizeLease,
-      onActivity: terminalActivity
-    },
+      onActivity: terminalActivity,
+      getTransportStats: terminalBridge.getStats
+    }),
     agent: {
       list: () => ipc.invoke(IPC_CHANNELS.agent.list) as Promise<AgentProfile[]>,
       create: (input) => ipc.invoke(IPC_CHANNELS.agent.create, input) as Promise<AgentProfile>,
@@ -264,38 +240,15 @@ export function createOxeApi(ipc: PreloadIpc): OxeApi {
       getReadiness: () => ipc.invoke(IPC_CHANNELS.agent.getReadiness) as Promise<AgentReadiness[]>,
       compatibility: () => ipc.invoke(IPC_CHANNELS.agent.compatibility) as Promise<import('../../shared/providerCompatibility').ProviderCompatibility | null>
     },
-    tasks: {
-      list: (workspaceId) => ipc.invoke(IPC_CHANNELS.tasks.list, workspaceId) as Promise<Task[]>,
-      create: (input) => ipc.invoke(IPC_CHANNELS.tasks.create, input) as Promise<Task>,
-      update: (id, input) => ipc.invoke(IPC_CHANNELS.tasks.update, id, input) as Promise<Task>,
-      delete: (id) => ipc.invoke(IPC_CHANNELS.tasks.delete, id) as Promise<void>,
-      reorder: (input) => ipc.invoke(IPC_CHANNELS.tasks.reorder, input) as Promise<Task[]>,
-      run: (input) => ipc.invoke(IPC_CHANNELS.tasks.run, input) as Promise<Task>,
-      verify: (input) => ipc.invoke(IPC_CHANNELS.tasks.verify, input) as Promise<Task>,
-      executions: (taskId) => ipc.invoke(IPC_CHANNELS.tasks.executions, taskId) as Promise<TaskExecution[]>,
-      onVerifyOutput: (listener) => subscribe<TaskVerifyOutputEvent>(ipc, IPC_CHANNELS.tasks.onVerifyOutput, listener),
-      addDependency: (input) => ipc.invoke(IPC_CHANNELS.tasks.addDependency, input) as Promise<Task>,
-      removeDependency: (input) => ipc.invoke(IPC_CHANNELS.tasks.removeDependency, input) as Promise<Task>,
-      getReady: (workspaceId) => ipc.invoke(IPC_CHANNELS.tasks.getReady, workspaceId) as Promise<string[]>
-    },
-    fs: {
-      listTree: (input) => ipc.invoke(IPC_CHANNELS.fs.listTree, input) as Promise<FileTreeNode[]>,
-      readFile: (input) => ipc.invoke(IPC_CHANNELS.fs.readFile, input) as Promise<FileSystemReadFileResult>,
-      readBinary: (input) => ipc.invoke(IPC_CHANNELS.fs.readBinary, input) as Promise<import('../../shared/types/filesystem').FileSystemReadBinaryResult>,
-      watchFile: (input) => ipc.invoke(IPC_CHANNELS.fs.watchFile, input) as Promise<FileSystemWatchFileResult>,
-      unwatchFile: (input) => ipc.invoke(IPC_CHANNELS.fs.unwatchFile, input) as Promise<void>,
-      onFileChanged: (listener) => subscribe<FileSystemFileChangedEvent>(ipc, IPC_CHANNELS.fs.onFileChanged, listener)
-    },
-    git: {
-      getBranch: (input) => ipc.invoke(IPC_CHANNELS.git.getBranch, input) as Promise<import('../../shared/types/git').GitBranchStatus>,
-      getStatus: (input) => ipc.invoke(IPC_CHANNELS.git.getStatus, input) as Promise<import('../../shared/types/git').GitControlStatus>,
-      getDiff: (input) => ipc.invoke(IPC_CHANNELS.git.getDiff, input) as Promise<GitDiff>,
-      getDiffSummary: (input) => ipc.invoke(IPC_CHANNELS.git.getDiffSummary, input) as Promise<import('../../shared/types/git').GitDiffSummary>,
-      getFileOriginal: (input) => ipc.invoke(IPC_CHANNELS.git.getFileOriginal, input) as Promise<import('../../shared/types/git').GitFileOriginal>,
-      getFileAtRef: (input) => ipc.invoke(IPC_CHANNELS.git.getFileAtRef, input) as Promise<import('../../shared/types/git').GitFileOriginal>,
-      changedCount: (input) => ipc.invoke(IPC_CHANNELS.git.changedCount, input) as Promise<number | null>,
-      onDiffUpdate: (listener) => subscribe<GitDiff>(ipc, IPC_CHANNELS.git.onDiffUpdate, listener)
-    },
+    tasks: bind<OxeApi['tasks']>(IPC_CHANNELS.tasks, {
+      onVerifyOutput: sub(IPC_CHANNELS.tasks.onVerifyOutput)
+    }),
+    fs: bind<OxeApi['fs']>(IPC_CHANNELS.fs, {
+      onFileChanged: sub(IPC_CHANNELS.fs.onFileChanged)
+    }),
+    git: bind<OxeApi['git']>(IPC_CHANNELS.git, {
+      onDiffUpdate: sub(IPC_CHANNELS.git.onDiffUpdate)
+    }),
     search: {
       run: (input) => ipc.invoke(IPC_CHANNELS.search.run, input) as Promise<import('../../shared/types/search').SearchResult>,
       cancel: () => ipc.invoke(IPC_CHANNELS.search.cancel) as Promise<void>,
@@ -329,6 +282,7 @@ export function createOxeApi(ipc: PreloadIpc): OxeApi {
       setDesktopName: input => ipc.invoke(IPC_CHANNELS.remote.setDesktopName, input) as Promise<import('../../shared/types/remote').RemoteGatewayStatus>,
       setPhoneWrite: input => ipc.invoke(IPC_CHANNELS.remote.setPhoneWrite, input) as Promise<import('../../shared/types/remote').RemoteGatewayStatus>,
       setPhoneHidden: input => ipc.invoke(IPC_CHANNELS.remote.setPhoneHidden, input) as Promise<import('../../shared/types/remote').RemoteGatewayStatus>,
+      setAllowVpn: input => ipc.invoke(IPC_CHANNELS.remote.setAllowVpn, input) as Promise<import('../../shared/types/remote').RemoteGatewayStatus>,
       firewallStatus: () => ipc.invoke(IPC_CHANNELS.remote.firewallStatus) as Promise<import('../../shared/types/remote').RemoteFirewallStatus>,
       firewallRepair: () => ipc.invoke(IPC_CHANNELS.remote.firewallRepair) as Promise<import('../../shared/types/remote').RemoteFirewallChange>,
       firewallUndo: () => ipc.invoke(IPC_CHANNELS.remote.firewallUndo) as Promise<import('../../shared/types/remote').RemoteFirewallChange>
@@ -394,61 +348,10 @@ export function createOxeApi(ipc: PreloadIpc): OxeApi {
     contextUsage: {
       get: (input) => ipc.invoke(IPC_CHANNELS.contextUsage.get, input) as Promise<import('../../shared/types/contextUsage').ContextUsageChip>
     },
-    github: {
-      getCliStatus: (input) => ipc.invoke(IPC_CHANNELS.github.getCliStatus, input) as Promise<GitHubCliStatus>,
-      getWorkspaceStatus: (input) => ipc.invoke(IPC_CHANNELS.github.getWorkspaceStatus, input) as Promise<GitHubWorkspaceStatus>,
-      fetch: (input) => ipc.invoke(IPC_CHANNELS.github.fetch, input) as Promise<GitHubMessageResult>,
-      pullFfOnly: (input) => ipc.invoke(IPC_CHANNELS.github.pullFfOnly, input) as Promise<GitHubMessageResult>,
-      stageAll: (input) => ipc.invoke(IPC_CHANNELS.github.stageAll, input) as Promise<GitHubMessageResult>,
-      stageFile: (input) => ipc.invoke(IPC_CHANNELS.github.stageFile, input) as Promise<GitHubMessageResult>,
-      unstageFile: (input) => ipc.invoke(IPC_CHANNELS.github.unstageFile, input) as Promise<GitHubMessageResult>,
-      commit: (input) => ipc.invoke(IPC_CHANNELS.github.commit, input) as Promise<GitHubMessageResult>,
-      generateCommitMessage: (input) => ipc.invoke(IPC_CHANNELS.github.generateCommitMessage, input) as Promise<GitHubMessageResult>,
-      push: (input) => ipc.invoke(IPC_CHANNELS.github.push, input) as Promise<GitHubMessageResult>,
-      commitAndPush: (input) => ipc.invoke(IPC_CHANNELS.github.commitAndPush, input) as Promise<GitHubMessageResult>,
-      listBranches: (input) => ipc.invoke(IPC_CHANNELS.github.listBranches, input) as Promise<GitHubBranch[]>,
-      createBranch: (input) => ipc.invoke(IPC_CHANNELS.github.createBranch, input) as Promise<GitHubMessageResult>,
-      checkoutBranch: (input) => ipc.invoke(IPC_CHANNELS.github.checkoutBranch, input) as Promise<GitHubMessageResult>,
-      listWorktrees: (input) => ipc.invoke(IPC_CHANNELS.github.listWorktrees, input) as Promise<import('../../shared/types/github').GitHubWorktree[]>,
-      createWorktree: (input) => ipc.invoke(IPC_CHANNELS.github.createWorktree, input) as Promise<GitHubMessageResult>,
-      removeWorktree: (input) => ipc.invoke(IPC_CHANNELS.github.removeWorktree, input) as Promise<GitHubMessageResult>,
-      resolveWorktreeBase: (input) =>
-        ipc.invoke(IPC_CHANNELS.github.resolveWorktreeBase, input) as Promise<import('../../shared/types/github').GitHubWorktreeBase>,
-      getWorktreeStatus: (input) =>
-        ipc.invoke(IPC_CHANNELS.github.getWorktreeStatus, input) as Promise<import('../../shared/types/github').GitHubWorktreeStatus>,
-      scanWorktreeCleanup: (input) =>
-        ipc.invoke(IPC_CHANNELS.github.scanWorktreeCleanup, input) as Promise<import('../../shared/types/worktree-cleanup').WorktreeCleanupCandidate[]>,
-      removeWorktreeCleanup: (input) =>
-        ipc.invoke(IPC_CHANNELS.github.removeWorktreeCleanup, input) as Promise<import('../../shared/types/worktree-cleanup').WorktreeCleanupRemoveResult[]>,
-      listWorktreesPanel: (input) =>
-        ipc.invoke(IPC_CHANNELS.worktreesPanel.list, input) as Promise<import('../main/services/github/worktrees-panel').WorktreesPanelRow[]>,
-      removeWorktreePanel: (input) =>
-        ipc.invoke(IPC_CHANNELS.worktreesPanel.remove, input) as Promise<import('../main/services/github/worktrees-panel').WorktreesPanelRemoveResult>,
-      getRepoConfig: (input) =>
-        ipc.invoke(IPC_CHANNELS.github.getRepoConfig, input) as Promise<import('../../shared/types/repo-config').RepoConfigSnapshot>,
-      approveRepoHook: (input) =>
-        ipc.invoke(IPC_CHANNELS.github.approveRepoHook, input) as Promise<import('../../shared/types/repo-config').RepoConfigSnapshot>,
-      listPullRequests: (input) => ipc.invoke(IPC_CHANNELS.github.listPullRequests, input) as Promise<GitHubPullRequest[]>,
-      createPullRequest: (input) => ipc.invoke(IPC_CHANNELS.github.createPullRequest, input) as Promise<GitHubMessageResult>,
-      getPullRequestStatus: (input) => ipc.invoke(IPC_CHANNELS.github.getPullRequestStatus, input) as Promise<import('../../shared/types/github').GitHubPrStatus | null>,
-      setPullRequestAutoMerge: (input) => ipc.invoke(IPC_CHANNELS.github.setPullRequestAutoMerge, input) as Promise<GitHubMessageResult>,
-      listCommits: (input) => ipc.invoke(IPC_CHANNELS.github.listCommits, input) as Promise<GitHubCommit[]>,
-      getCommitDetails: (input) => ipc.invoke(IPC_CHANNELS.github.getCommitDetails, input) as Promise<GitHubCommitDetails>,
-      listReleases: (input) => ipc.invoke(IPC_CHANNELS.github.listReleases, input) as Promise<GitHubRelease[]>,
-      createRelease: (input) => ipc.invoke(IPC_CHANNELS.github.createRelease, input) as Promise<GitHubMessageResult>,
-      listWorkflows: (input) => ipc.invoke(IPC_CHANNELS.github.listWorkflows, input) as Promise<GitHubWorkflow[]>,
-      listWorkflowRuns: (input) => ipc.invoke(IPC_CHANNELS.github.listWorkflowRuns, input) as Promise<GitHubWorkflowRun[]>,
-      getWorkflowRunDetails: (input) => ipc.invoke(IPC_CHANNELS.github.getWorkflowRunDetails, input) as Promise<GitHubWorkflowRunDetails>,
-      runWorkflow: (input) => ipc.invoke(IPC_CHANNELS.github.runWorkflow, input) as Promise<GitHubMessageResult>,
-      rerunRun: (input) => ipc.invoke(IPC_CHANNELS.github.rerunRun, input) as Promise<GitHubMessageResult>,
-      getRunLogs: (input) => ipc.invoke(IPC_CHANNELS.github.getRunLogs, input) as Promise<{ logs: string; truncated: boolean; bytes: number }>,
-      listCheckpoints: (input) => ipc.invoke(IPC_CHANNELS.github.listCheckpoints, input) as Promise<GitHubCheckpoint[]>,
-      createCheckpoint: (input) => ipc.invoke(IPC_CHANNELS.github.createCheckpoint, input) as Promise<GitHubCheckpoint>,
-      restoreCheckpoint: (input) => ipc.invoke(IPC_CHANNELS.github.restoreCheckpoint, input) as Promise<GitHubMessageResult>,
-      deleteCheckpoint: (input) => ipc.invoke(IPC_CHANNELS.github.deleteCheckpoint, input) as Promise<GitHubMessageResult>,
-      listConnectedRepositories: (input) => ipc.invoke(IPC_CHANNELS.github.listConnectedRepositories, input) as Promise<GitHubConnectedRepository[]>,
-      connectRepository: (input) => ipc.invoke(IPC_CHANNELS.github.connectRepository, input) as Promise<GitHubConnectedRepository>
-    },
+    github: bind<OxeApi['github']>(IPC_CHANNELS.github, {
+      listWorktreesPanel: inv(IPC_CHANNELS.worktreesPanel.list),
+      removeWorktreePanel: inv(IPC_CHANNELS.worktreesPanel.remove)
+    }),
     pullRequest: {
       state: (input) => ipc.invoke(IPC_CHANNELS.pullRequest.state, input) as Promise<import('../../shared/types/pull-request').PullRequestState>
     },
@@ -509,6 +412,11 @@ export function createOxeApi(ipc: PreloadIpc): OxeApi {
       discover: (workspaceId) => ipc.invoke(IPC_CHANNELS.mcp.discover, workspaceId) as Promise<import('../../shared/types/mcp').McpDiscoverySource[]>,
       importDiscovered: (input) => ipc.invoke(IPC_CHANNELS.mcp.importDiscovered, input) as Promise<import('../../shared/types/mcp').McpImportResult>,
       callTool: (input) => ipc.invoke(IPC_CHANNELS.mcp.callTool, input) as Promise<import('../../shared/types/mcp').McpCallToolResult>,
+      listResources: (serverId) => ipc.invoke(IPC_CHANNELS.mcp.listResources, serverId) as Promise<import('../../shared/types/mcp').McpResourceDescriptor[]>,
+      readResource: (input) => ipc.invoke(IPC_CHANNELS.mcp.readResource, input) as Promise<import('../../shared/types/mcp').McpReadResourceResult>,
+      connectOAuth: (serverId) => ipc.invoke(IPC_CHANNELS.mcp.connectOAuth, serverId) as Promise<import('../../shared/types/mcp').McpOAuthConnectResult>,
+      disconnectOAuth: (serverId) => ipc.invoke(IPC_CHANNELS.mcp.disconnectOAuth, serverId) as Promise<import('../../shared/types/mcp').McpOAuthStatus>,
+      oauthStatus: (serverId) => ipc.invoke(IPC_CHANNELS.mcp.oauthStatus, serverId) as Promise<import('../../shared/types/mcp').McpOAuthStatus>,
       onHealth: (listener) => subscribe<import('../../shared/types/mcp').McpServerHealthEvent>(ipc, IPC_CHANNELS.mcp.onHealth, listener)
     },
     agents: createAgentsApi(ipc),
@@ -531,31 +439,10 @@ export function createOxeApi(ipc: PreloadIpc): OxeApi {
       exportAudit: () => ipc.invoke(IPC_CHANNELS.mcpInternal.exportAudit) as Promise<string | null>
     },
     // R0b: no argument crosses: main picks the newest export file itself.
-    dataExport: {
-      state: () => ipc.invoke(IPC_CHANNELS.dataExport.state) as Promise<import('../../shared/types/ipc').DataExportState>,
-      markNoticeShown: () => ipc.invoke(IPC_CHANNELS.dataExport.markNoticeShown) as Promise<void>,
-      exportAgain: () => ipc.invoke(IPC_CHANNELS.dataExport.exportAgain) as Promise<{ file: string | null }>,
-      open: () => ipc.invoke(IPC_CHANNELS.dataExport.open) as Promise<void>,
-      reveal: () => ipc.invoke(IPC_CHANNELS.dataExport.reveal) as Promise<void>
-    },
-    browserPreview: {
-      session: (input) => ipc.invoke(IPC_CHANNELS.browserPreview.session, input) as Promise<import('../../shared/types/browser-preview').BrowserPreviewSessionState>,
-      mount: (input) => ipc.invoke(IPC_CHANNELS.browserPreview.mount, input) as Promise<import('../../shared/types/browser-preview').BrowserPreviewMountResult>,
-      bounds: (input) => ipc.invoke(IPC_CHANNELS.browserPreview.bounds, input) as Promise<void>,
-      setAccess: (input) => ipc.invoke(IPC_CHANNELS.browserPreview.setAccess, input) as Promise<{ agentAccess: boolean }>,
-      designMode: (input) => ipc.invoke(IPC_CHANNELS.browserPreview.designMode, input) as Promise<void>,
-      setZoom: (input) => ipc.invoke(IPC_CHANNELS.browserPreview.setZoom, input) as Promise<void>,
-      reload: (input) => ipc.invoke(IPC_CHANNELS.browserPreview.reload, input) as Promise<void>,
-      back: (input) => ipc.invoke(IPC_CHANNELS.browserPreview.back, input) as Promise<void>,
-      forward: (input) => ipc.invoke(IPC_CHANNELS.browserPreview.forward, input) as Promise<void>,
-      captureElement: (input) => ipc.invoke(IPC_CHANNELS.browserPreview.captureElement, input) as Promise<string | null>,
-      captureElementFile: (input) => ipc.invoke(IPC_CHANNELS.browserPreview.captureElementFile, input) as Promise<{dataUrl:string;path:string|null} | null>,
-      captureClipboard: (input) => ipc.invoke(IPC_CHANNELS.browserPreview.captureClipboard, input) as Promise<void>,
-      close: (input) => ipc.invoke(IPC_CHANNELS.browserPreview.close, input) as Promise<void>,
-      revokeGrant: (input) => ipc.invoke(IPC_CHANNELS.browserPreview.revokeGrant, input) as Promise<void>,
-      setDevice: (input) => ipc.invoke(IPC_CHANNELS.browserPreview.setDevice, input) as Promise<void>,
-      onEvent: (listener) => subscribe<import('../../shared/types/browser-preview').BrowserPreviewEvent>(ipc, IPC_CHANNELS.browserPreview.onEvent, listener)
-    },
+    dataExport: bind<OxeApi['dataExport']>(IPC_CHANNELS.dataExport),
+    browserPreview: bind<OxeApi['browserPreview']>(IPC_CHANNELS.browserPreview, {
+      onEvent: sub(IPC_CHANNELS.browserPreview.onEvent)
+    }),
     oxeContext: {
       buildPaneManifest: (input) => ipc.invoke(IPC_CHANNELS.oxeContext.buildPaneManifest, input) as Promise<string>
     },
@@ -575,7 +462,8 @@ export function createOxeApi(ipc: PreloadIpc): OxeApi {
       exportBundle: () => ipc.invoke(IPC_CHANNELS.diagnostics.exportBundle) as Promise<string | null>,
       analysisSummary: () => ipc.invoke(IPC_CHANNELS.diagnostics.analysisSummary) as Promise<string>,
       reportPerf: (batch) => ipc.invoke(IPC_CHANNELS.diagnostics.reportPerf, batch) as Promise<void>,
-      reportRendererError: (input) => ipc.invoke(IPC_CHANNELS.diagnostics.reportRendererError, input) as Promise<void>
+      reportRendererError: (input) => ipc.invoke(IPC_CHANNELS.diagnostics.reportRendererError, input) as Promise<void>,
+      agentProcesses: inv(IPC_CHANNELS.diagnostics.agentProcesses)
     },
     policy: {
       get: (workspaceId) => ipc.invoke(IPC_CHANNELS.policy.get, workspaceId ?? null) as Promise<import('../../shared/policy').PolicyView>,
@@ -596,25 +484,19 @@ export function createOxeApi(ipc: PreloadIpc): OxeApi {
       rotate: (input) => ipc.invoke(IPC_CHANNELS.android.rotate, input) as Promise<void>,
       screenshot: (input) => ipc.invoke(IPC_CHANNELS.android.screenshot, input) as Promise<{ path: string; name: string }>,
       setAgentsCanSee: (input) => ipc.invoke(IPC_CHANNELS.android.setAgentsCanSee, input) as Promise<void>,
-      startEmulator: (avd) => ipc.invoke(IPC_CHANNELS.android.startEmulator, avd) as Promise<void>,
+      startEmulator: (avd, options) => ipc.invoke(IPC_CHANNELS.android.startEmulator, avd, options) as Promise<void>,
       pickApk: (input) => ipc.invoke(IPC_CHANNELS.androidActions.pickApk, input) as Promise<import('../../shared/types/ipc').AndroidApkPick | null>,
       installApk: (input) => ipc.invoke(IPC_CHANNELS.androidActions.installApk, input) as Promise<import('../../shared/types/ipc').AndroidActionOutcome>,
       openLink: (input) => ipc.invoke(IPC_CHANNELS.androidActions.openLink, input) as Promise<import('../../shared/types/ipc').AndroidActionOutcome>,
       pair: (input) => ipc.invoke(IPC_CHANNELS.androidActions.pair, input) as Promise<import('../../shared/types/ipc').AndroidActionOutcome>,
+      stopEmulator: (input) => ipc.invoke(IPC_CHANNELS.androidActions.stopEmulator, input) as Promise<import('../../shared/types/ipc').AndroidActionOutcome>,
       onChanged: (listener) => subscribe<import('../../shared/types/ipc').AndroidMirrorStatus | undefined>(ipc, IPC_CHANNELS.android.changed, listener),
       onFrame: (listener) => subscribe<import('../../shared/types/ipc').AndroidMirrorFrame>(ipc, IPC_CHANNELS.android.frame, listener),
       onOpenPanel: (listener) => subscribe<import('../../shared/types/android').AndroidOpenPanelRequest>(ipc, IPC_CHANNELS.android.openPanel, listener)
     },
-    schedules: {
-      state: () => ipc.invoke(IPC_CHANNELS.schedules.state) as ReturnType<import('../../shared/types/schedules-api').SchedulesApi['state']>,
-      runs: (id) => ipc.invoke(IPC_CHANNELS.schedules.runs, id) as ReturnType<import('../../shared/types/schedules-api').SchedulesApi['runs']>,
-      save: (input) => ipc.invoke(IPC_CHANNELS.schedules.save, input) as ReturnType<import('../../shared/types/schedules-api').SchedulesApi['save']>,
-      remove: (id) => ipc.invoke(IPC_CHANNELS.schedules.remove, id) as Promise<void>,
-      setEnabled: (input) => ipc.invoke(IPC_CHANNELS.schedules.setEnabled, input) as ReturnType<import('../../shared/types/schedules-api').SchedulesApi['setEnabled']>,
-      setPaused: (paused) => ipc.invoke(IPC_CHANNELS.schedules.setPaused, paused) as Promise<void>,
-      runNow: (id) => ipc.invoke(IPC_CHANNELS.schedules.runNow, id) as ReturnType<import('../../shared/types/schedules-api').SchedulesApi['runNow']>,
-      onChanged: (listener) => subscribe<import('../../shared/types/schedules-api').ScheduleEvent | undefined>(ipc, IPC_CHANNELS.schedules.changed, listener)
-    },
+    schedules: bind<OxeApi['schedules']>(IPC_CHANNELS.schedules, {
+      onChanged: sub(IPC_CHANNELS.schedules.changed)
+    }),
     agentActivity: {
       list: (query) => ipc.invoke(IPC_CHANNELS.agentActivity.list, query) as Promise<import('../../shared/types/agent-activity').AgentActivityPage>,
       detail: (id) => ipc.invoke(IPC_CHANNELS.agentActivity.detail, id) as Promise<Record<string, unknown> | null>,
@@ -636,12 +518,13 @@ export function createOxeApi(ipc: PreloadIpc): OxeApi {
       record: feature => ipc.invoke(IPC_CHANNELS.featureUsage.record, feature) as Promise<void>,
       onChanged: listener => subscribe<import('../../shared/feature-usage').FeatureUsageStatus>(ipc, IPC_CHANNELS.featureUsage.changed, listener)
     },
-    hostsProxy: {
-      state: () => ipc.invoke(IPC_CHANNELS.hostsProxy.state) as Promise<import('../../shared/types/ipc').HostsProxyStatus>,
-      setEnabled: enabled => ipc.invoke(IPC_CHANNELS.hostsProxy.setEnabled, enabled) as Promise<import('../../shared/types/ipc').HostsProxyStatus>,
-      clear: () => ipc.invoke(IPC_CHANNELS.hostsProxy.clear) as Promise<import('../../shared/types/ipc').HostsProxyStatus>,
-      retry: () => ipc.invoke(IPC_CHANNELS.hostsProxy.retry) as Promise<import('../../shared/types/ipc').HostsProxyStatus>,
-      onChanged: listener => subscribe<import('../../shared/types/ipc').HostsProxyStatus>(ipc, IPC_CHANNELS.hostsProxy.changed, listener)
+    hostsProxy: bind<OxeApi['hostsProxy']>(IPC_CHANNELS.hostsProxy, {
+      onChanged: sub(IPC_CHANNELS.hostsProxy.changed)
+    }),
+    repository: bind<OxeApi['repository']>(IPC_CHANNELS.repository),
+    remoteHosts: {
+      call: (op, input) => ipc.invoke(IPC_CHANNELS.remoteHosts.call, { op, input }) as never,
+      onChanged: listener => subscribe<void>(ipc, IPC_CHANNELS.remoteHosts.changed, () => listener())
     }
   }
 }

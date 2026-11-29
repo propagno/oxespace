@@ -9,9 +9,9 @@
  */
 
 import { PLACE_MESSAGE_CODES, type PlaceMessageParams } from './messages-places'
-
+import { WORKTREE_TEMPLATE_MESSAGE_CODES, type WorktreeTemplateMessageParams } from './messages-worktree'
 /** Every code the main process may send, with the parameters each one carries. Add codes; never repurpose one. */
-export interface MessageParams extends PlaceMessageParams {
+export interface MessageParams extends PlaceMessageParams, WorktreeTemplateMessageParams {
   /** MCP quarantine: tools whose description or inputs changed after the person trusted the server. */
   'mcp.quarantine.changed': { tools: string[] }
   /** MCP quarantine: tools the server added after it was trusted. */
@@ -502,8 +502,9 @@ export interface MessageParams extends PlaceMessageParams {
   'approvals.denied.queueFull': { max: number }
   'approvals.denied.timeout': Record<string, never>
   'approvals.denied.cancelled': Record<string, never>
-  /** Denied before it was shown: the text to approve is longer than a person reviews. */
+  /** Denied before it was shown: too long to review, or effective access min(workspaceCeiling, sessionAccess) is below required. */
   'approvals.denied.tooLong': { max: number }
+  'approvals.denied.accessCeiling': { effective: string; required: string }
   'approvals.alwaysAllow.notOffered': Record<string, never>
   'approvals.alwaysAllow.invalidSettings': Record<string, never>
   'approvals.alwaysAllow.outsideProject': Record<string, never>
@@ -576,7 +577,7 @@ export interface MessageParams extends PlaceMessageParams {
 export type MessageCode = keyof MessageParams
 
 export const MESSAGE_CODES = [
-  ...PLACE_MESSAGE_CODES,
+  ...PLACE_MESSAGE_CODES, ...WORKTREE_TEMPLATE_MESSAGE_CODES,
   'mcp.quarantine.changed',
   'mcp.quarantine.added',
   'mcp.quarantine.removed',
@@ -883,6 +884,7 @@ export const MESSAGE_CODES = [
   'approvals.denied.timeout',
   'approvals.denied.cancelled',
   'approvals.denied.tooLong',
+  'approvals.denied.accessCeiling',
   'approvals.alwaysAllow.notOffered',
   'approvals.alwaysAllow.invalidSettings',
   'approvals.alwaysAllow.outsideProject',

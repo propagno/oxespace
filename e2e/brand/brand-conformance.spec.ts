@@ -190,10 +190,14 @@ async function measureScene(page: Page, scene: string, density: Density, theme: 
           const value = parseFloat(measure.prop === 'margin-block-start' ? style.marginBlockStart : style.borderLeftWidth) || 0
           measured = `${value}px`
           ok = wanted.some(target => Math.abs(parseFloat(target) - value) <= measure.tolerance)
-        } else if (measure.prop === 'inline-start-offset') {
-          // The element's left edge minus the left edge of `of` (its nearest such ancestor, else the first in the scene).
+        } else if (measure.prop === 'inline-start-offset' || measure.prop === 'inline-end-offset') {
+          // The element's inline-start (left) or inline-end (right) offset inside `of` (its nearest such ancestor, else the first in the scene).
           const from = measure.of ? (element.parentElement?.closest(measure.of) ?? root.querySelector(measure.of)) : null
-          const value = from ? element.getBoundingClientRect().left - from.getBoundingClientRect().left : NaN
+          const value = from
+            ? (measure.prop === 'inline-end-offset'
+              ? from.getBoundingClientRect().right - element.getBoundingClientRect().right
+              : element.getBoundingClientRect().left - from.getBoundingClientRect().left)
+            : NaN
           measured = from ? `${Math.round(value * 10) / 10}px` : `no ${measure.of ?? 'of'} element`
           ok = from !== null && wanted.some(target => Math.abs(parseFloat(target) - value) <= measure.tolerance)
         } else if (measure.prop === 'border-left-color' || measure.prop === 'background-color') {
@@ -245,13 +249,12 @@ test.describe.serial('brand conformance (OXE-149)', () => {
           await page.evaluate(() => document.fonts.ready.then(() => undefined))
           await measureScene(page, 'first-run', density, theme)
           await installThreadFixtures(app, workspaceRoot)
-          // OXE-286 (CA-3): code-workspace opens a real git repo on a named branch so BRD-13.branch.font-family is measured.
+          // OXE-286: code-workspace opens a real git repo on a named branch.
           seedGitRepo(workspaceRoot, { withBranchChanges: false })
           await openDemoWorkspace(page, workspaceRoot)
           await pinWorkspaceColor(page)
           await registerThreadProject(app, page, workspaceRoot)
           await openSidePanels(page)
-          await page.locator('[data-ui=workspace-header] [data-ui=workspace-branch]').first().waitFor({ timeout: 10_000 }).catch(() => console.log('[BRAND] workspace branch did not show'))
           await page.evaluate(() => document.fonts.ready.then(() => undefined))
           await seedNeedsDecision(app, page)
           await measureScene(page, 'code-workspace', density, theme)
@@ -304,6 +307,18 @@ test.describe.serial('brand conformance (OXE-149)', () => {
             if (await explore.count()) await explore.click()
             await page.locator('[data-ui=step], [data-ui=reasoning]').first().waitFor({ timeout: 5_000 }).catch(() => console.log('[BRAND] the fold showed no step'))
             await page.locator('[data-ui=working-set]').first().waitFor({ timeout: 5_000 }).catch(() => console.log('[BRAND] the working-set bar did not show'))
+            // Move the pointer away from fold/explore and let finite CSS transitions settle so BRD-25.fold.height
+            // reads final token colors instead of mid-transition hover/active alpha interpolations.
+            await page.mouse.move(0, 0)
+            await page.evaluate(async () => {
+              await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+              const finite = document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity)
+              await Promise.race([
+                Promise.all(finite.map(a => a.finished.catch(() => undefined))),
+                new Promise<void>(resolve => setTimeout(resolve, 500))
+              ])
+              await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+            })
           } catch (error) {
             console.log(`[BRAND] could not set the anatomy state: ${(error as Error).message.split('\n')[0]}`)
           }
