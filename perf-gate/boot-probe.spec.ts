@@ -48,6 +48,40 @@ test('release gate: boot probe', async () => {
       const interactive = measures['oxe:interactive']?.duration ?? NaN
       const firstPaint = renderer.origin + (renderer['first-paint'] ?? NaN) - windowAt
       console.log(`[GATE-BOOT] side=${SIDE} round=${ROUND} launch=${i} warmup=${i === 0 ? 1 : 0} interactive=${interactive.toFixed(1)} firstPaint=${firstPaint.toFixed(1)}`)
+      // OXE-546 trace probe (branch oxe-renderer-r-trace only, never merged): the renderer's timeline from navigation to
+      // first paint — resources, long animation frames with their scripts, long tasks, marks — and the start view.
+      const trace = await page.evaluate(async () => {
+        const base = (url: string): string => url.split('/').pop()?.replace(/-[\w-]{8}\.(js|css)$/, '.$1') ?? url
+        const buffered = (type: string): Promise<PerformanceEntry[]> => new Promise(resolve => {
+          try {
+            const observer = new PerformanceObserver(list => { observer.disconnect(); resolve(list.getEntries()) })
+            observer.observe({ type, buffered: true })
+            setTimeout(() => { observer.disconnect(); resolve([]) }, 500)
+          } catch { resolve([]) }
+        })
+        const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
+        const paint = Object.fromEntries(performance.getEntriesByType('paint').map(e => [e.name, Math.round(e.startTime * 10) / 10]))
+        const cut = (paint['first-paint'] ?? 0) + 400
+        const r = (n: number): number => Math.round(n * 10) / 10
+        const resources = (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter(e => e.startTime < cut)
+          .map(e => [base(e.name), e.initiatorType, r(e.startTime), r(e.responseEnd)])
+        type Loaf = PerformanceEntry & { renderStart: number; styleAndLayoutStart: number; blockingDuration: number; scripts: Array<{ sourceURL: string; sourceFunctionName: string; invoker: string; invokerType: string; startTime: number; duration: number; executionStart: number; forcedStyleAndLayoutDuration: number }> }
+        const loafs = ((await buffered('long-animation-frame')) as Loaf[]).filter(e => e.startTime < cut).map(e => ({
+          start: r(e.startTime), dur: r(e.duration), render: r(e.renderStart), style: r(e.styleAndLayoutStart), block: r(e.blockingDuration),
+          scripts: e.scripts.map(s => [base(s.sourceURL), s.invokerType, s.invoker.slice(0, 60), r(s.startTime), r(s.duration), r(s.executionStart - s.startTime), r(s.forcedStyleAndLayoutDuration)])
+        }))
+        const longtasks = (await buffered('longtask')).filter(e => e.startTime < cut).map(e => [r(e.startTime), r(e.duration)])
+        const marks = performance.getEntriesByType('mark').filter(e => e.startTime < cut + 2000).map(e => [e.name, r(e.startTime)])
+        let startView: string | null = null
+        try { startView = localStorage.getItem('oxe.start-view') } catch { /* blocked */ }
+        const button = document.querySelector('[data-testid="btn-new-workspace"]')
+        return {
+          nav: nav ? { responseEnd: r(nav.responseEnd), domInteractive: r(nav.domInteractive), dcl: r(nav.domContentLoadedEventStart), dclEnd: r(nav.domContentLoadedEventEnd), load: r(nav.loadEventStart) } : null,
+          paint, resources, loafs, longtasks, marks, startView,
+          shell: document.querySelector('main')?.className ?? null, inSidebar: Boolean(button?.closest('aside.sidebar')), firstRun: Boolean(document.querySelector('.first-run-shell'))
+        }
+      })
+      console.log(`[TRACE] side=${SIDE} round=${ROUND} launch=${i} ${JSON.stringify(trace)}`)
     } finally {
       await close(app)
     }
