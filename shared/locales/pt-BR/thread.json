@@ -1672,7 +1672,12 @@
       "working": "Trabalhando",
       "emptyNeedsYou": "Nada precisa de você agora",
       "emptyWorking": "Nada trabalhando agora",
-      "showAll": "Mostrar todos"
+      "showAll": "Mostrar todos",
+      "short": {
+        "all": "Todos",
+        "needsYou": "Para você",
+        "working": "Em curso"
+      }
     },
     "meta": {
       "unconfirmed": "Não confirmado",

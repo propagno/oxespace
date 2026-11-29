@@ -25,7 +25,7 @@ type DragRowProps = ReturnType<ReturnType<typeof useSectionDrag>['rowProps']>
  * description ([data-ui=row-state]). No provider product name. The mini card of a waiting request comes right after the
  * row (a card with buttons may not nest in the row's role=button), and the hover actions after it. A parallel or
  * delegated child (`child`, OXC-5 / OXE-346) is one line under its parent, inside a sibling role="group" outside
- * [data-thread-row]. Outside the list (/resume, `listed` false) the row is the detail variant, with every fact on line 2.
+ * [data-thread-row]. Outside the list (/resume, `listed` false) the row is the resume variant, with every fact on line 2.
  */
 export function ThreadSidebarRow({ thread, selected, unread, child = false, changes, request, time, snippet, dragProps, actions, actionCount = 0, extraMeta = [], listed = true, onSelect, onMenu, onOpenRequest, onAnswered }: {
   thread: ConversationThread
@@ -68,15 +68,15 @@ export function ThreadSidebarRow({ thread, selected, unread, child = false, chan
   const changesText = changed ? `+${changes!.additions} −${changes!.deletions}` : ''
   const description = [stateWord, failure, unconfirmed, readOnly, branch ?? '', changesText, time].filter(Boolean).join(' · ')
   const parts: ReactNode[] = []
-  if (variant === 'work' || variant === 'signal' || variant === 'detail') {
-    if (branch) parts.push(<span key="branch" className={styles.branch}>{branch}</span>)
+  if (variant === 'work' || variant === 'signal' || variant === 'resume') {
+    if (branch) parts.push(<span key="branch" className={styles.branchName}>{branch}</span>)
     if (changed) parts.push(<span key="changes" className={styles.changes}>+{changes!.additions} −{changes!.deletions}</span>)
   }
-  if (variant === 'signal' || variant === 'detail') {
+  if (variant === 'signal' || variant === 'resume') {
     parts.push(<span key="state" className={cx('thread-session-state', styles.state)} data-status={status.kind}>{stateWord}</span>)
     if (failure) parts.push(<span key="failure" className={styles.state} data-status="failed">{failure}</span>)
   }
-  if (variant === 'detail') {
+  if (variant === 'resume') {
     if (unconfirmed) parts.push(<span key="unconfirmed" data-meta-suffix="unconfirmed">{unconfirmed}</span>)
     if (readOnly) parts.push(<span key="read-only" data-meta-suffix="read-only">{readOnly}</span>)
     extraMeta.forEach((fact, index) => { if (fact) parts.push(<span key={`extra-${index}`} data-meta-suffix="extra">{fact}</span>) })
@@ -84,7 +84,7 @@ export function ThreadSidebarRow({ thread, selected, unread, child = false, chan
   const line2 = parts.flatMap((part, index) => index ? [<span key={`separator-${index}`} aria-hidden="true"> · </span>, part] : [part])
   // One glyph per state that asks for something, on the right where the age was; the age stays in the tooltip.
   const glyph = signal ? <span className={cx('thread-session-indicator', styles.glyph)} data-status={status.kind} aria-hidden="true"><StatusSignal state={signal} label={status.label} size={12} /></span> : null
-  const showAge = !glyph || variant === 'detail'
+  const showAge = !glyph || variant === 'resume'
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.defaultPrevented) return
     if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) { event.preventDefault(); onMenu() }

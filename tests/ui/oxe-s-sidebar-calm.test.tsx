@@ -98,6 +98,9 @@ describe('OXE-552 · calm conversation rows', () => {
     expect(row.querySelector('[data-ui="row-meta"]')).toHaveTextContent('fix/session-cookie · +12 −3')
     expect(row.querySelector('[data-ui="status-signal"]')).toBeNull()
     expect(SIDEBAR_CSS).not.toMatch(/\.added|\.deleted/)
+    // Only the branch name is code: the wrapper of a parent and its children (.branch) never sets the mono face on titles.
+    expect(rule(SIDEBAR_CSS, '.branchName')).toMatch(/font-family:\s*var\(--font-mono\)/)
+    expect(SIDEBAR_CSS).not.toMatch(/(^|[}\s])\.branch\s*\{[^}]*font-family/)
   })
 
   it('interrupted, unconfirmed and read-only stay in the tooltip and the accessible description', async () => {
@@ -120,7 +123,7 @@ describe('OXE-552 · calm conversation rows', () => {
   })
 
   it('every row variant has a fixed token height', () => {
-    expect(ROW_VARIANT_HEIGHT).toEqual({ calm: '--row-1', child: '--row-1', work: '--row-2', signal: '--row-2', detail: '--row-2' })
+    expect(ROW_VARIANT_HEIGHT).toEqual({ calm: '--row-1', child: '--row-1', work: '--row-2', signal: '--row-2', resume: '--row-2' })
     expect(rule(SIDEBAR_CSS, ".item[data-variant='calm'], .item[data-variant='child']")).toMatch(/^height:\s*var\(--row-1\);?$/)
     expect(rule(UI_SIDEBAR_CSS, '.twoLine')).toMatch(/(?:^|;)\s*height:\s*var\(--row-2\)/)
     const rendered: Array<[Partial<ConversationThread>, { child?: boolean }, string]> = [
@@ -194,5 +197,38 @@ describe('OXE-552 · the list around the rows', () => {
     expect(screen.queryByText('Alpha')).toBeNull()
     fireEvent.keyDown(document.querySelector<HTMLElement>('[data-ui="sidebar-group"][aria-expanded]')!, { key: 'ArrowRight' })
     await waitFor(() => expect(screen.getByText('Alpha')).toBeInTheDocument())
+  })
+
+  it('a narrow state selector shows short words and keeps the full one in the name, so no label is cut', async () => {
+    await changeLanguage('pt-BR')
+    mountSidebar([thread({ id: 'a', title: 'Alpha', status: 'approval' }), thread({ id: 'b', title: 'Beta', status: 'running' })])
+    const states = await screen.findByRole('radiogroup', { name: 'Mostrar' })
+    const expected: Array<[RegExp, string, string]> = [[/^Todos/, 'Todos', 'Todos'], [/^Precisa de você/, 'Precisa de você', 'Para você'], [/^Trabalhando/, 'Trabalhando', 'Em curso']]
+    for (const [name, long, short] of expected) {
+      const radio = within(states).getByRole('radio', { name })
+      // The name is the glossary word and the count; the short word is decorative (aria-hidden).
+      expect(radio).toHaveAccessibleName(new RegExp(`^${long} \\d+$`))
+      const shortWord = radio.querySelector('[aria-hidden="true"]')
+      expect(shortWord, long).toHaveTextContent(short)
+      expect(shortWord?.parentElement?.firstElementChild, long).toHaveTextContent(long)
+    }
+    // The swap happens in a container query on the selector's own width; the long word is clipped, never removed.
+    expect(SIDEBAR_CSS).toMatch(/\.stateFilter \{[^}]*container:\s*sidebar-state \/ inline-size/)
+    const narrow = /@container sidebar-state \(max-width: [\d.]+rem\) \{([\s\S]*?)\n\}/.exec(SIDEBAR_CSS)?.[1] ?? ''
+    expect(narrow).toMatch(/clip-path:\s*inset\(50%\)/)
+    expect(narrow).not.toMatch(/display:\s*none/)
+    expect(narrow).toMatch(/padding-inline:\s*var\(--space-1\)/)
+    // English already fits: its short words are its words.
+    await changeLanguage('en')
+    expect(within(await screen.findByRole('radiogroup', { name: 'Show' })).getByRole('radio', { name: /^Needs you/ }).querySelector('[aria-hidden="true"]')).toHaveTextContent('Needs you')
+  })
+
+  it('the sidebar splitter shows a token focus ring on keyboard focus', async () => {
+    mountSidebar([thread({ id: 'a', title: 'Alpha' })])
+    const splitter = await screen.findByRole('separator', { name: 'OxeChat sidebar width' })
+    expect(splitter).toHaveAttribute('tabindex', '0')
+    const ring = rule(css('src/ui/Splitter.module.css'), '.splitter.edge:focus-visible')
+    expect(ring).toMatch(/background:\s*var\(--focus-ring\)/)
+    expect(ring).toMatch(/box-shadow:\s*0 0 0 1px var\(--focus-ring\)/)
   })
 })

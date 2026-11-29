@@ -3,11 +3,19 @@
 /* ── State selector under the filter (OXE-133, OXE-433): content-proportional so labels and counts never clip at 110% ── */
 /* OXE-552: a quiet segmented control, no box: the chosen option is the list's selected fill, and only a waiting count
    (Needs you above zero) takes the attention colour. */
-.stateFilter { display: flex; margin: 0 var(--space-2) var(--space-2); padding: 0; border: 0; background: transparent; }
+.stateFilter { display: flex; margin: 0 var(--space-2) var(--space-2); padding: 0; border: 0; background: transparent; container: sidebar-state / inline-size; }
 .stateFilter [role="radio"][aria-checked='true'] { background: var(--fill-selected); box-shadow: none; }
-.stateFilter [role="radio"][aria-checked='true']:not(:focus-visible) { outline: none; }
+.stateFilter [role="radio"][aria-checked='true']:not(:focus-visible) { outline-color: transparent; }
 .stateFilter [role="radio"] { flex: 1 1 auto; justify-content: center; min-width: 0; padding: 0 var(--space-1-5); gap: var(--space-1); font-size: var(--fs-2xs); white-space: nowrap; }
 .stateLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* OXE-552 (QA-Chat): a narrow selector shows the short words (pt-BR "Para você", "Em curso") so no label is cut; the full
+   word stays in the radio's accessible name, clipped out of view rather than removed. */
+.stateShort { display: none; }
+@container sidebar-state (max-width: 17.5rem) {
+  .stateLong { position: absolute; clip-path: inset(50%); white-space: nowrap; }
+  .stateShort { display: inline; }
+  .stateFilter [role="radio"] { padding-inline: var(--space-1); }
+}
 .stateCount { flex-shrink: 0; color: var(--tx-muted); font-variant-numeric: tabular-nums; }
 .stateCount[data-attention='true'] { color: var(--attn-fg); font-weight: var(--weight-medium); }
 
@@ -50,7 +58,8 @@
 .unread .title { font-weight: var(--weight-bold); }
 .unreadMark { position: absolute; inset-inline-start: 0; inset-block: var(--space-2); width: 3px; border-radius: var(--radius-sm); background: var(--accent); }
 .meta { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tx-muted); font-size: var(--fs-xs); }
-.branch { font-family: var(--font-mono); }
+/* The worktree branch on line 2 is code; its own class, so the parent-and-children wrapper (.branch) keeps the UI face. */
+.branchName { font-family: var(--font-mono); }
 .changes { font-variant-numeric: tabular-nums; }
 .state[data-status='attention'] { color: var(--attn-fg); font-weight: var(--weight-medium); }
 .state[data-status='failed'] { color: var(--intent-danger-fg); }
