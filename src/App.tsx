@@ -107,6 +107,7 @@ import { activateNotification, startNotificationPreferenceSync } from './app/des
 import { useThreadShortcuts } from './hooks/useThreadShortcuts'
 import { onThreadOpenInCode } from './components/Threads/threadMoreActions'
 import { setKeyboardView, useKeybindings, type AppView } from './keyboard/keybindings'
+import { focusPaneAfterLayout, toggleSearchWithFocus } from './keyboard/focusAfterLayout'
 import { useTerminalPrefsStore, TERMINAL_PREFS_DEFAULTS, FONT_SIZE_MIN, FONT_SIZE_MAX } from './store/terminal-prefs.store'
 import { RemotePairingHost } from './components/Remote/RemotePairingHost'
 /** macOS keeps its native application menu; Windows/Linux draw it in the title bar. */
@@ -560,6 +561,7 @@ export function App(): ReactElement {
     splitWorkspacePane(activeWorkspace.id, activePane.id, direction)
   }, [activePane, activeWorkspace, splitWorkspacePane])
 
+  const focusedPaneId = (): string | null => useUIStore.getState().activePaneId ?? activePane?.id ?? null
   const toggleActivePaneMaximize = (): void => {
     if (!activePane) return
     setMaximizedPane(maximizedPaneId === activePane.id ? null : activePane.id)
@@ -651,8 +653,11 @@ export function App(): ReactElement {
     'commandBar.open': () => setCommandBarOpen(true), 'palette.open': openCommandMenu, 'palette.search': openCommandMenu, 'settings.open': () => { if (!isSettingsOpen) toggleSettings() }, 'sidebar.toggle': () => { if (isDataView(applicationView)) toggleOxeQuerySidebar(); else toggleSidebar(applicationView === 'thread' ? 'thread' : 'code') },
     'code.changes': toggleReviewPanel, 'code.browser': toggleWebPreviewPanel, 'code.files': toggleEditor,
     'code.splitLayout': () => useUIStore.getState().toggleSplitLayout(),
-    'code.search': () => { const ui = useUIStore.getState(); if (ui.isSearchPanelOpen) ui.closeSearchPanel(); else ui.openSearchPanel() },
-    'pane.splitRight': () => splitActivePane('vertical'), 'pane.splitDown': () => splitActivePane('horizontal'), 'pane.maximize': toggleActivePaneMaximize,
+    // OXE-568: each of these leaves the focus on what it opened or on the active pane, never on <body>.
+    'code.search': () => { const ui = useUIStore.getState(); toggleSearchWithFocus(!ui.isSearchPanelOpen, open => open ? ui.openSearchPanel() : ui.closeSearchPanel(), focusedPaneId) },
+    'pane.splitRight': () => { splitActivePane('vertical'); focusPaneAfterLayout(focusedPaneId, { whenLost: true }) },
+    'pane.splitDown': () => { splitActivePane('horizontal'); focusPaneAfterLayout(focusedPaneId, { whenLost: true }) },
+    'pane.maximize': () => { toggleActivePaneMaximize(); focusPaneAfterLayout(focusedPaneId) },
     'terminal.restart': () => terminalPane ? void window.oxe.terminal.restart({ paneId: terminalPane.id }) : false,
     'terminal.slash': () => terminalPane ? openSlashOverlay(terminalPane.id) : false,
     'terminal.zoomIn': () => terminalPane ? zoomTerminal(1) : false, 'terminal.zoomOut': () => terminalPane ? zoomTerminal(-1) : false,
