@@ -104,8 +104,8 @@ input[type="search"] { min-height: var(--control-md); }
 .ws-group-settings-btn, .terminal-search-btn { min-width: var(--control-sm); min-height: var(--control-sm); }
 
 /* A search box that draws its own frame shows one focus ring on the frame, not a second one on the input inside it. */
-:is(.desktop-search, .changes-filter, .changes-menu-search, .settings-search, .mcp-panel-search, .scripts-panel-search, .skills-browser-search, .desktop-provider-session-search, .path-input, .thread-find):focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-:is(.desktop-search, .changes-filter, .changes-menu-search, .settings-search, .mcp-panel-search, .scripts-panel-search, .skills-browser-search, .desktop-provider-session-search, .path-input, .thread-find) input:focus-visible { outline: none; box-shadow: none; }
+:is(.desktop-search, .changes-filter, .changes-menu-search, .settings-search, .mcp-panel-search, .desktop-provider-session-search, .thread-find):focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+:is(.desktop-search, .changes-filter, .changes-menu-search, .settings-search, .mcp-panel-search, .desktop-provider-session-search, .thread-find) input:focus-visible { outline: none; box-shadow: none; }
 
 /* Side-panel header: the title block yields to the action buttons instead of running under them. */
 .workspace-editor-title { flex: 1 1 0; overflow: hidden; }

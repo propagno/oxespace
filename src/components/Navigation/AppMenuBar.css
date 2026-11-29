@@ -1,11 +1,11 @@
 @layer oxe-legacy {
 /* Inline File · Edit · View · Tools · Help menu bar beside the logo, plus the compact Application menu trigger. */
-.app-menubar-wrap { display: inline-flex; align-items: center; gap: 2px; min-width: 0; -webkit-app-region: no-drag; }
-.app-menu-button { display: inline-grid; place-items: center; width: var(--control-sm); height: var(--control-sm); margin-left: 2px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--tx-muted); cursor: pointer; flex-shrink: 0; -webkit-app-region: no-drag; }
+.app-menubar-wrap { display: inline-flex; align-items: center; gap: var(--space-0-5); min-width: 0; -webkit-app-region: no-drag; }
+.app-menu-button { display: inline-grid; place-items: center; width: var(--control-sm); height: var(--control-sm); margin-left: var(--space-0-5); padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--tx-muted); cursor: pointer; flex-shrink: 0; -webkit-app-region: no-drag; }
 .app-menu-button:hover, .app-menu-button[data-state='open'] { background: var(--fill-hover); color: var(--tx-primary); }
 .app-menu-button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
-.app-menubar-inline { display: inline-flex; align-items: center; gap: 1px; margin-left: 2px; -webkit-app-region: no-drag; }
+.app-menubar-inline { display: inline-flex; align-items: center; gap: 1px; margin-left: var(--space-0-5); -webkit-app-region: no-drag; }
 .app-menubar-trigger { height: var(--control-sm); min-height: var(--control-sm); padding: 0 7px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--tx-muted); font-size: var(--fs-xs); font-weight: var(--weight-regular); cursor: pointer; transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
 .app-menubar-trigger:hover, .app-menubar-trigger[data-state='open'] { background: var(--fill-hover); color: var(--tx-primary); }
 @media (min-width: 1121px) {
@@ -16,14 +16,14 @@
 }
 
 .app-menu-content { z-index: var(--layer-modal); min-width: 224px; padding: var(--space-1); border: 1px solid var(--bd-subtle); border-radius: var(--radius-md); background: var(--surface-overlay); color: var(--tx-primary); box-shadow: var(--elevation-2); }
-.app-menu-item { display: flex; align-items: center; gap: 6px; height: var(--row-1); padding: 0 8px 0 4px; border-radius: var(--radius-sm); font-size: var(--fs-xs); cursor: default; outline: none; user-select: none; }
+.app-menu-item { display: flex; align-items: center; gap: var(--space-1-5); height: var(--row-1); padding: 0 var(--space-2) 0 var(--space-1); border-radius: var(--radius-sm); font-size: var(--fs-xs); cursor: default; outline: none; user-select: none; }
 .app-menu-item[data-highlighted] { background: var(--fill-hover); }
 .app-menu-item[data-disabled] { color: var(--tx-muted); pointer-events: none; }
 /* Can't run here but says why: muted, still focusable, the reason on a second line. */
-.app-menu-item-unavailable { height: auto; min-height: var(--row-1); padding-block: 4px; color: var(--tx-muted); }
-.app-menu-item-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.app-menu-item-unavailable { height: auto; min-height: var(--row-1); padding-block: var(--space-1); color: var(--tx-muted); }
+.app-menu-item-text { display: flex; flex-direction: column; gap: var(--space-0-5); min-width: 0; }
 .app-menu-item-text small { font-size: var(--fs-2xs); color: var(--tx-muted); white-space: normal; max-width: 260px; }
-.app-menu-item kbd { margin-left: auto; padding-left: 24px; color: var(--tx-muted); font: inherit; font-size: var(--fs-2xs); }
+.app-menu-item kbd { margin-left: auto; padding-left: var(--space-6); color: var(--tx-muted); font: inherit; font-size: var(--fs-2xs); }
 .app-menu-indicator { display: inline-grid; place-items: center; width: 16px; flex-shrink: 0; }
 .app-menu-chevron { margin-left: auto; color: var(--tx-muted); }
 .app-menu-separator { height: 1px; margin: var(--space-1) 0; background: var(--bd-subtle); }

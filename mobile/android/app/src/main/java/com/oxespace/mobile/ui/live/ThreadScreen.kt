@@ -120,7 +120,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * One conversation, in Mandacaru (docs/design/mobile-conversation.md): the person's prompts as sunken blocks, the
+ * One conversation, in Obsidian Minimal (docs/design/mobile-conversation.md): the person's prompts as sunken blocks, the
  * agent's prose as plain text, steps as rows, the turn's final message as its one card, the running state live, the
  * waiting request docked above a one-button composer.
  */
