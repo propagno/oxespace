@@ -11,6 +11,7 @@ import { mainMessage } from '../../../shared/messages'
 import { IPC_CHANNELS } from '../../../shared/types/ipc'
 import type { CoreServicesContext } from './core-services'
 import type { WorkspaceServicesContext } from './workspace-services'
+import { desktopWorkspacesChanged } from '../services/remote/desktop-changes'
 
 export interface InternalMcpAndAuditOptions {
   core: CoreServicesContext
@@ -92,7 +93,10 @@ export async function bootstrapInternalMcpAndAudit({ core, workspace, delegation
         setPaneAgent: (paneId, profileId, name) => internalMcpWorkspaceServ.setPaneAgent(paneId, profileId, name),
         setPaneRootPath: (paneId, rootPath) => internalMcpWorkspaceServ.setPaneRootPath(paneId, rootPath),
         closePane: paneId => internalMcpWorkspaceServ.closePane(paneId),
-        workspaceChanged: workspace => { for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send(IPC_CHANNELS.workspace.onChanged, workspace) }
+        workspaceChanged: workspace => {
+          for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send(IPC_CHANNELS.workspace.onChanged, workspace)
+          desktopWorkspacesChanged()
+        }
       }
     },
     db,
