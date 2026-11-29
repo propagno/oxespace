@@ -9,6 +9,7 @@ import { workspaceColorAttrs } from '../../../shared/workspace-color'
 import { MARK_PATH, MARK_VIEWBOX } from '../../design/brand'
 import { useThreadStore } from '../../store/thread.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
+import { useNewConversationTarget } from '../../store/new-conversation-target.store'
 import { Button, ErrorState, IconButton, Kbd, Menu, Notice, Popover, TextField, cx, toast } from '../../ui'
 import { errorText, humanizeError } from '../../utils/humanizeError'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
@@ -221,6 +222,11 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
     ? (parent?.ownedWorktree?.path || parent?.rootPath || context?.rootPath || rootPath || '')
     : (context?.rootPath ?? rootPath ?? '')
   const activeWriters = useActiveWriters(targetFolder, threads)
+  // OXE-563: the status bar shows the folder the picker shows, from this one value, while the screen is open.
+  useEffect(() => {
+    useNewConversationTarget.getState().setRootPath(targetFolder || null)
+    return () => useNewConversationTarget.getState().setRootPath(null)
+  }, [targetFolder])
   const warningKey = parallel ? `parallel:${effectiveParentId ?? ''}:${targetFolder}` : `folder:${targetFolder}`
   const showFolderWarning = !parallel && !inWorktree && activeWriters.length > 0 && dismissedWarningKey !== warningKey
   const showParallelWarning = parallel && activeWriters.length > 0 && dismissedWarningKey !== warningKey

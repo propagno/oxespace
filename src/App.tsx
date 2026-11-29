@@ -61,6 +61,7 @@ import { useSkillStore } from './store/skill.store'
 import { useSlashDispatcher } from './lib/useSlashDispatcher'
 import { useAccountStore } from './store/account.store'
 import { useThreadStore, warmThreadList } from './store/thread.store'
+import { useNewConversationTarget } from './store/new-conversation-target.store'
 import { openAgentPreview, type AgentPreviewApp } from './app/agentPreview'
 import { useNavigationPrefs } from './store/navigation-prefs.store'
 import { Sidebar } from './components/Sidebar/Sidebar'
@@ -154,7 +155,7 @@ export function App(): ReactElement {
     return () => window.removeEventListener('oxe:open-pane', open)
   }, [selectMode])
   const [isThreadProjectOpen, setThreadProjectOpen] = useState(false)
-  const appThread = useAppThread(), commandSnapshot = useCommandSnapshot()
+  const appThread = useAppThread(), commandSnapshot = useCommandSnapshot(), newConversationRoot = useNewConversationTarget(state => state.rootPath)
   const threadSelection = useThreadStore(state => state.selectedId)
   const threadDraft = useThreadDraft(selectMode)
   const codeSidebarWidth = useNavigationPrefs(state => state.width)
@@ -837,7 +838,7 @@ export function App(): ReactElement {
         ) : applicationView === 'code' ? (
           <AppStatusBar appVersion={appVersion} workspace={activeWorkspace ?? null} activePaneId={activePane?.id ?? null} />
         ) : applicationView === 'thread' ? (
-          <AppStatusBar docked appVersion={appVersion} workspace={null} activePaneId={null} rootPath={appThread?.rootPath} usageProvider={isUsageProvider(appThread?.provider) ? appThread.provider : null} />
+          <AppStatusBar docked appVersion={appVersion} workspace={null} activePaneId={null} rootPath={newConversationRoot ?? appThread?.rootPath} usageProvider={isUsageProvider(appThread?.provider) ? appThread.provider : null} />
         ) : (
           <AppStatusBar docked appVersion={appVersion} workspace={activeWorkspace ?? null} activePaneId={null} />
         )}
