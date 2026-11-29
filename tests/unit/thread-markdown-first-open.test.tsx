@@ -9,6 +9,7 @@ import '../../src/i18n'
 import { ThreadMarkdown } from '../../src/components/Threads/ThreadMarkdown'
 import {
   BOOT_SYNC_BUDGET,
+  WARM_START_DELAY_MS,
   getCachedThreadTree,
   requestThreadTree,
   resetThreadRenderClientForTest,
@@ -40,6 +41,11 @@ const answer = (index: number): string => [
 
 let frames: FrameRequestCallback[] = []
 let idles: Array<() => void> = []
+/** The opening has settled: the warm-up delay passes (fake timers), then the window is idle. */
+function afterOpening(): void {
+  act(() => { vi.advanceTimersByTime(WARM_START_DELAY_MS) })
+  idle()
+}
 /** Runs the idle callbacks requested so far. */
 function idle(): void {
   act(() => {
@@ -71,6 +77,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   cleanup()
   resetThreadRenderClientForTest()
   vi.unstubAllGlobals()
@@ -150,6 +157,7 @@ describe('OXE-510 · the first conversation does not wait for the render worker 
   })
 
   it('while the worker warms, the opening conversation is drawn rich at its first render, and the worker starts at idle', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const reference = render(<Conversation count={3} />).container.innerHTML
     cleanup()
     resetThreadRenderClientForTest()
@@ -164,7 +172,7 @@ describe('OXE-510 · the first conversation does not wait for the render worker 
     nextFrame()
     expect(container.innerHTML).toBe(reference)
 
-    idle()
+    afterOpening()
     expect(StubWorker.all).toHaveLength(1)
     const worker = renderWorker()!
     expect(worker.posted, 'a ping tells when it is ready').toEqual([{ id: 0, text: '' }])
@@ -189,6 +197,7 @@ describe('OXE-510 · the first conversation does not wait for the render worker 
   })
 
   it('an answer still waiting when the worker starts at idle is posted to it; one whose row unmounted is dropped', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     installStubWorker()
     warmThreadRenderWorker()
     const kept = vi.fn()
@@ -199,7 +208,7 @@ describe('OXE-510 · the first conversation does not wait for the render worker 
     cancel()
     nextFrame()
     expect(kept, 'over the budget left after the first one').not.toHaveBeenCalled()
-    idle()
+    afterOpening()
     const worker = renderWorker()!
     expect(worker.posted.map(request => request.text)).toEqual(['**left over** past the budget', ''])
     const request = worker.posted[0]
@@ -208,13 +217,26 @@ describe('OXE-510 · the first conversation does not wait for the render worker 
     expect(kept).toHaveBeenCalledWith(tree)
   })
 
+  it('the worker starts only after the opening has settled, at idle', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    installStubWorker()
+    warmThreadRenderWorker()
+    act(() => { vi.advanceTimersByTime(WARM_START_DELAY_MS - 1) })
+    expect(idles, 'nothing asked of the idle callback during the opening').toHaveLength(0)
+    expect(renderWorker()).toBeUndefined()
+    act(() => { vi.advanceTimersByTime(1) })
+    expect(idles).toHaveLength(1)
+    idle()
+    expect(renderWorker()!.posted).toEqual([{ id: 0, text: '' }])
+  })
+
   it('the OxeChat grid warms the render worker at its first render; the worker itself starts when the window is idle', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     installStubWorker()
     useThreadStore.setState({ selectedId: null, snapshot: null, secondaryId: null, activeCell: 'primary' } as never)
     render(<ThreadGrid />)
-    expect(idles, 'the worker start waits for idle').toHaveLength(1)
     expect(renderWorker()).toBeUndefined()
-    idle()
+    afterOpening()
     expect(renderWorker(), 'the render worker is booting').toBeDefined()
     expect(renderWorker()!.posted).toEqual([{ id: 0, text: '' }])
   })

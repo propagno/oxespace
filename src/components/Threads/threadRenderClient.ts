@@ -255,6 +255,13 @@ export function requestThreadTree(text: string, onResult: Listener): () => void 
 let warming = false
 let cancelWarm: (() => void) | null = null
 const WARM_IDLE_TIMEOUT_MS = 1_500
+/**
+ * OXE-537: the worker starts this long after the grid's first render, then at idle. Started at the first idle, its
+ * boot (a 430 kB module compiling on another thread) overlapped the first click into the conversation that had just
+ * opened (/resume, Windows: 61 → 81 ms against v1.6.2, gate 46206625875). Answers asked for meanwhile are parsed at
+ * their first render, within BOOT_SYNC_BUDGET, as before.
+ */
+export const WARM_START_DELAY_MS = 3_000
 
 function startWarmedWorker(): void {
   cancelWarm = null
@@ -277,13 +284,15 @@ export function warmThreadRenderWorker(): void {
   if (warming || workerHasReplied || !hasRenderWorker()) return
   warming = true
   const idle = globalThis as { requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number; cancelIdleCallback?: (handle: number) => void }
-  if (typeof idle.requestIdleCallback === 'function') {
-    const handle = idle.requestIdleCallback(startWarmedWorker, { timeout: WARM_IDLE_TIMEOUT_MS })
-    cancelWarm = () => idle.cancelIdleCallback?.(handle)
-  } else {
-    const timer = setTimeout(startWarmedWorker, 300)
-    cancelWarm = () => clearTimeout(timer)
-  }
+  const delay = setTimeout(() => {
+    if (typeof idle.requestIdleCallback === 'function') {
+      const handle = idle.requestIdleCallback(startWarmedWorker, { timeout: WARM_IDLE_TIMEOUT_MS })
+      cancelWarm = () => idle.cancelIdleCallback?.(handle)
+    } else {
+      startWarmedWorker()
+    }
+  }, WARM_START_DELAY_MS)
+  cancelWarm = () => clearTimeout(delay)
 }
 
 /**
