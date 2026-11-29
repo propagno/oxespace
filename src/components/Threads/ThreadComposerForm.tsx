@@ -114,7 +114,7 @@ export function ThreadComposerForm({ snapshot, pending, running, active, compose
   const draft = useThreadStore(state => threadId ? state.drafts[threadId] ?? '' : '')
   const storedAttachments = useThreadStore(state => threadId ? state.attachments[threadId] ?? NO_ATTACHMENTS : NO_ATTACHMENTS)
   // OXE-535: an entry that is not an attachment is never drawn (it threw on attachment.name and took the area down).
-  const attachments = useMemo(() => storedAttachments.every(validAttachment) ? storedAttachments : storedAttachments.filter(validAttachment), [storedAttachments])
+  const attachments = useMemo(() => storedAttachments.every(value => validAttachment(value)) ? storedAttachments : storedAttachments.filter(validAttachment), [storedAttachments])
   const previewElements = useThreadStore(state => threadId ? state.previewElements[threadId] ?? NO_PREVIEW_ELEMENTS : NO_PREVIEW_ELEMENTS)
   const contextItems = useThreadStore(state => threadId ? state.contextItems[threadId] ?? NO_CONTEXT_ITEMS : NO_CONTEXT_ITEMS)
   const mcpResources = useMcpPickerStore(state => threadId ? state.mcpResourcesByThread[threadId] ?? NO_MCP_RESOURCES : NO_MCP_RESOURCES)
