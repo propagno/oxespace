@@ -88,7 +88,9 @@ for (const appearance of ['light', 'dark'] as Appearance[]) {
       await settle(page)
       await shot('wide-needs-you', sidebar)
       await sidebar.getByRole('radio', { name: /^All/ }).click().catch(() => undefined)
-      const notes = { errors, rows: await sidebar.locator('[data-ui="sidebar-row"]').evaluateAll(nodes => nodes.map(node => ({ lines: node.getAttribute('data-lines'), variant: node.getAttribute('data-variant'), height: Math.round(node.getBoundingClientRect().height * 10) / 10, text: (node.textContent ?? '').slice(0, 60) }))) }
+      const notes = { errors, rows: await sidebar.locator('[data-ui="sidebar-row"]').evaluateAll(nodes => nodes.map(node => ({ lines: node.getAttribute('data-lines'), variant: node.getAttribute('data-variant'), height: Math.round(node.getBoundingClientRect().height * 10) / 10, text: (node.textContent ?? '').slice(0, 60),
+        // QA-Chat: the face of the title, of line 2 (the state) and of the age, as the app computes them.
+        fonts: Object.fromEntries((['[data-ui="row-title"]', '[data-ui="row-meta"]', 'small'] as const).map(selector => { const el = node.querySelector(selector); return [selector, el ? getComputedStyle(el).fontFamily.split(',')[0] : null] })) }))) }
       writeFileSync(test.info().outputPath(`${appearance}-notes.json`), JSON.stringify(notes, null, 2))
     } finally {
       await app.close().catch(() => undefined)
