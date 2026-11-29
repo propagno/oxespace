@@ -44,7 +44,7 @@ export function registerDiagnosticsIpc(
   }
   connectIncidentJournal(async () => {
     const { IncidentJournal } = await import('../services/diagnostics/incident-journal')
-    return new IncidentJournal(join(userData, 'diagnostics', 'incidents.json'), { onChanged: broadcast })
+    return IncidentJournal.open(join(userData, 'diagnostics', 'incidents.json'), { onChanged: broadcast })
   })
   const journal = async () => (await incidentRecorder()) as IncidentJournal | null
   const dependencies: DiagnosticsDependencies = {

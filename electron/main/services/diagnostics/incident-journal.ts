@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, promises as fsp, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import {
   DIAGNOSTICS_INCIDENT_CODES, DIAGNOSTICS_LIMITS, type DiagnosticsIncident, type DiagnosticsIncidentCode
@@ -29,6 +29,13 @@ export interface JournalOptions {
   maxIncidents?: number
   maxBytes?: number
   retentionMs?: number
+  /** The journal's text, already read (IncidentJournal.open); null when there is none. Skips the synchronous read. */
+  text?: string | null
+  /**
+   * OXE-548: the delayed write (a burst's one write) goes through fs.promises, off the main loop; `flush()` (quit,
+   * writeDelayMs 0) still writes at once. A write started before a newer one never lands after it.
+   */
+  asyncWrites?: boolean
 }
 
 const SUBJECT = /^[0-9a-f]{8}$/
@@ -41,6 +48,14 @@ export class IncidentJournal implements IncidentRecorder {
   private readonly now: () => number
   private readonly io: JournalIo
   private readonly limits: { max: number; bytes: number; retention: number }
+  private writing = false
+  private generation = 0
+
+  /** The app's journal: read without blocking the main loop, written the same way after each burst. */
+  static async open(file: string, options: Omit<JournalOptions, 'text' | 'asyncWrites'> = {}): Promise<IncidentJournal> {
+    const text = await fsp.readFile(file, 'utf8').catch(() => null)
+    return new IncidentJournal(file, { ...options, text, asyncWrites: true })
+  }
 
   constructor(private readonly file: string, private readonly options: JournalOptions = {}) {
     this.now = options.now ?? Date.now
@@ -65,7 +80,7 @@ export class IncidentJournal implements IncidentRecorder {
 
   /** Newest first; `since` keeps kinds seen at or after it. */
   list(input: { since?: number; limit?: number } = {}): DiagnosticsIncident[] {
-    this.prune()
+    this.prune(false)
     const since = input.since ?? 0
     const limit = Math.min(Math.max(1, input.limit ?? DIAGNOSTICS_LIMITS.maxIncidentsPage), DIAGNOSTICS_LIMITS.maxIncidentsPage)
     return this.incidents.filter(item => item.lastAt >= since).sort((a, b) => b.lastAt - a.lastAt).slice(0, limit).map(item => ({ ...item }))
@@ -84,34 +99,83 @@ export class IncidentJournal implements IncidentRecorder {
     this.timer = undefined
     if (!this.dirty) return
     this.dirty = false
-    this.prune()
+    this.prune(true)
+    this.generation++ // a write still in flight is older than this one and must not land after it
     this.write()
   }
 
   private changed(): void {
-    this.prune()
+    this.prune(false)
     this.dirty = true
     try { this.options.onChanged?.(this.incidents.length) } catch { /* a window that went away */ }
     const delay = this.options.writeDelayMs ?? 1000
     if (delay <= 0) { this.flush(); return }
-    if (!this.timer) { this.timer = setTimeout(() => this.flush(), delay); this.timer.unref?.() }
+    this.arm(delay)
+  }
+
+  private arm(delay: number): void {
+    if (this.timer) return
+    this.timer = setTimeout(() => { if (this.options.asyncWrites) void this.flushAsync(); else this.flush() }, delay)
+    this.timer.unref?.()
+  }
+
+  /** The delayed write, off the main loop: one at a time, re-armed when more changed meanwhile. */
+  private async flushAsync(): Promise<void> {
+    this.timer = undefined
+    if (!this.dirty) return
+    if (this.writing) { this.arm(this.options.writeDelayMs ?? 1000); return }
+    this.dirty = false
+    this.prune(true)
+    const text = serialize(this.incidents)
+    const generation = ++this.generation
+    const temporary = `${this.file}.${randomUUID().slice(0, 8)}.tmp`
+    this.writing = true
+    try {
+      await fsp.mkdir(dirname(this.file), { recursive: true, mode: 0o700 })
+      await fsp.writeFile(temporary, text, { encoding: 'utf8', mode: 0o600, flag: 'wx' })
+      if (generation !== this.generation) { await fsp.rm(temporary, { force: true }); return } // flush() wrote a newer one
+      await fsp.rename(temporary, this.file)
+    } catch {
+      await fsp.rm(temporary, { force: true }).catch(() => undefined)
+      this.dirty = true
+    } finally {
+      this.writing = false
+      if (this.dirty) this.arm(this.options.writeDelayMs ?? 1000)
+    }
   }
 
   private load(): void {
     let text: string
-    try { text = this.io.readFileSync(this.file, 'utf8') } catch { return } // no journal yet
+    if (this.options.text !== undefined) {
+      if (this.options.text === null) return
+      text = this.options.text
+    } else {
+      try { text = this.io.readFileSync(this.file, 'utf8') } catch { return } // no journal yet
+    }
     const parsed = parseJournal(text)
-    if (parsed) { this.incidents = parsed; this.prune(); return }
+    if (parsed) { this.incidents = parsed; this.prune(true); return }
     this.incidents = []
     this.record('incident.app.journalReset')
   }
 
-  private prune(): void {
+  /**
+   * Retention and count on every change; the byte cap (`bytes`) where it matters, before a write and on read. The cap
+   * is one serialization and a subtraction per dropped kind, not a serialization per kind (OXE-548).
+   */
+  private prune(bytes = true): void {
     const oldest = this.now() - this.limits.retention
     let kept = this.incidents.filter(item => item.lastAt >= oldest)
     if (kept.length > this.limits.max) kept = kept.sort((a, b) => b.lastAt - a.lastAt).slice(0, this.limits.max)
-    while (kept.length && Buffer.byteLength(serialize(kept)) > this.limits.bytes) {
-      kept = kept.sort((a, b) => b.lastAt - a.lastAt).slice(0, -1)
+    if (bytes && kept.length) {
+      let size = Buffer.byteLength(serialize(kept))
+      if (size > this.limits.bytes) {
+        kept = kept.sort((a, b) => b.lastAt - a.lastAt)
+        while (kept.length && size > this.limits.bytes) {
+          const dropped = kept.pop()!
+          // The kind's own JSON, and the comma between it and the one before (none when it was the only one).
+          size -= Buffer.byteLength(JSON.stringify(dropped)) + (kept.length ? 1 : 0)
+        }
+      }
     }
     this.incidents = kept
   }
