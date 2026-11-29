@@ -1109,6 +1109,12 @@
     "showFull": "Show full message",
     "taskNotice": "Background task {{status}}",
     "taskNoticeSummary": "Background task {{status}}: {{summary}}",
+    "taskState": {
+      "completed": "completed",
+      "failed": "failed",
+      "stopped": "stopped",
+      "finished": "finished"
+    },
     "recovered": "Recovered questions — answer not confirmed",
     "final": "Final response",
     "attachments": "Message attachments",

@@ -1146,6 +1146,12 @@
     "showFull": "Mostrar a mensagem inteira",
     "taskNotice": "Tarefa em segundo plano {{status}}",
     "taskNoticeSummary": "Tarefa em segundo plano {{status}}: {{summary}}",
+    "taskState": {
+      "completed": "concluída",
+      "failed": "falhou",
+      "stopped": "foi interrompida",
+      "finished": "terminou"
+    },
     "recovered": "Perguntas recuperadas — resposta não confirmada",
     "final": "Resposta final",
     "attachments": "Anexos da mensagem",
