@@ -108,10 +108,12 @@
 .thread-message-actions { display: flex; justify-content: flex-end; gap: var(--space-1); margin-top: var(--space-2); }
 .thread-view .thread-message-actions button { display: inline-flex; justify-content: center; width: var(--control-md); height: var(--control-md); padding: 0; color: var(--tx-muted); background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm); }
 .thread-view .thread-message-actions button:hover, .thread-view .thread-message-actions button:focus-visible { color: var(--tx-primary); background: var(--fill-hover); border-color: var(--bd-subtle); }
-.thread-message-assistant { position: relative; min-width: 0; max-width: 100%; padding: 0 36px 0 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+/* The right gutter fits Quote and Copy (two --control-md and their gap): with the agent label only on the first answer
+   (OXE-534), they sit beside the first line of text and must not cover it. */
+.thread-message-assistant { position: relative; min-width: 0; max-width: 100%; padding: 0 calc(2 * var(--control-md) + var(--space-1)) 0 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .thread-message-assistant .thread-message-actions { position: absolute; top: 0; right: 0; margin: 0; opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard); }
 /* The closing answer of a turn reads as clean prose on the canvas, with compact actions. */
-.thread-message-assistant.is-final-response { padding: 0 36px 0 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.thread-message-assistant.is-final-response { padding: 0 calc(2 * var(--control-md) + var(--space-1)) 0 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 /* Quote and Copy of the final answer follow the rule of every answer (above and below): shown when the pointer or the
    keyboard is on it. They used to stay at 72% all the time, as two boxes beside the text. */
 .thread-message-assistant.is-final-response .thread-message-actions { top: 0; right: 0; }
@@ -452,6 +454,8 @@
 .thread-view .thread-plan[data-ui="plan-card"] .thread-plan-bar > span { display: block; height: 100%; background: var(--accent); }
 .thread-view .thread-plan[data-ui="plan-card"] ol { list-style: decimal; padding-inline-start: 1.25em; }
 .thread-view .thread-plan[data-ui="plan-card"] li { display: list-item; }
+/* OXE-561: in the numbered card the signal is inline: it sat on the middle of the x-height, below the label, and touched it. */
+.thread-view .thread-plan[data-ui="plan-card"] li > [data-ui="status-signal"] { margin-inline-end: var(--space-2); vertical-align: text-bottom; }
 .thread-plan-run { margin: var(--space-2) 0; }
 .thread-prompt-origin { margin: var(--space-1) 0 0; color: var(--tx-muted); font-size: var(--fs-2xs); }
 .thread-activity-group summary { display: flex; align-items: center; gap: 8px; min-height: 36px; cursor: pointer; list-style: none; border-radius: var(--radius-sm); }

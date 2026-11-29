@@ -285,8 +285,10 @@
 /* The first action is the main one. */
 .root > footer button:first-child:not(.decline, .quiet), .answer { order: 2; padding: 0 var(--space-4); border-color: transparent; background: var(--accent); color: var(--tx-on-accent); font-weight: var(--weight-semibold); }
 .root > footer button:first-child:not(.decline, .quiet):hover:not(:disabled), .answer:hover:not(:disabled) { background: var(--accent-hover); }
-.allowPrimary { order: 2; padding: 0 var(--space-4); border-color: transparent; background: var(--accent); color: var(--tx-on-accent); font-weight: var(--weight-semibold); }
-.allowPrimary:hover:not(:disabled) { background: var(--accent-hover); }
+/* OXE-531: Allow once is the card's primary action. `.root > footer button` above is more specific than a lone class and
+   painted it as a secondary button with an invisible key cap; the footer prefix gives the accent back. */
+.root > footer button.allowPrimary { order: 2; padding: 0 var(--space-4); border-color: transparent; background: var(--accent); color: var(--tx-on-accent); font-weight: var(--weight-semibold); }
+.root > footer button.allowPrimary:hover:not(:disabled) { background: var(--accent-hover); }
 /* Approve above low risk (a write, a destructive command): the same weight as Decline, never the accent (P1-8). */
 .quiet { order: 2; }
 .decline { order: 1; border-color: var(--bd-default); background: var(--surface-raised); color: var(--tx-primary); }

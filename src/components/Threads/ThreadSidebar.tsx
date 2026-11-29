@@ -24,6 +24,7 @@ import { SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_RESIZE_STEP, SIDEBAR_WIDT
 import { useSettingsStore } from '../../store/settings.store'
 import { resolveDensity } from '../../design/density'
 import { threadNavigationStatus } from './threadNavigationStatus'
+import { relativeAge } from './threadAge'
 import { GROUP_SIGNAL_WORD, dominantGroupSignal, matchesStateFilter, type StateFilter } from './threadGroupSignal'
 import { StatusSignal } from '../../ui/StatusSignal'
 import { threadConfirmation } from '../../../shared/threadConfirmations'
@@ -59,11 +60,7 @@ const STATE_CHIPS: ReadonlyArray<{ filter: StateFilter; labelKey: 'status.attent
  */
 const markDraftCurrent = (wrap: HTMLDivElement | null): void => { wrap?.querySelector('[data-ui="sidebar-row"]')?.setAttribute('aria-current', 'true') }
 
-function relativeTime(timestamp: number): string {
-  const minutes = Math.max(0, Math.floor((Date.now() - timestamp) / 60000))
-  const t = i18n.t.bind(i18n)
-  return minutes < 1 ? t('thread:sidebar.age.now') : minutes < 60 ? t('thread:sidebar.age.minutes', { count: minutes }) : minutes < 1440 ? t('thread:sidebar.age.hours', { count: Math.floor(minutes / 60) }) : t('thread:sidebar.age.days', { count: Math.floor(minutes / 1440) })
-}
+const relativeTime = (timestamp: number): string => relativeAge(timestamp)
 
 /**
  * The OxeChat sidebar (BRD-02, OXE-166, OXC-1) on OxeCode's mould: a src/ui SidebarHeader (Conversations, New
@@ -340,7 +337,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
     // Found by what was said in it: the line that matched, so the person sees why it is listed.
     const found = query && thread.nativeSessionId ? contentMatches.get(thread.nativeSessionId) : undefined
     return <ThreadSidebarRow key={thread.id} thread={thread} child={child} selected={!draft && selectedId === thread.id} unread={unreadIds.includes(thread.id)} changes={child ? undefined : changes.get(thread.id)}
-      request={thread.status === 'approval' ? pending.get(thread.id) : undefined} time={relativeTime(thread.updatedAt)} dragProps={drag.rowProps(thread)}
+      request={thread.status === 'approval' ? pending.get(thread.id) : undefined} time={relativeTime(thread.updatedAt)} dragProps={drag.rowProps(thread)} actionCount={parallel ? 3 : 2}
       snippet={found && found.snippet ? <span className={cx('thread-session-snippet', styles.snippet)} data-testid="thread-content-snippet">{snippetParts(found.snippet).map((part, index) => part.match ? <mark key={index}>{part.text}</mark> : part.text)}</span> : undefined}
       onSelect={() => { onLeaveDraft?.(); void useThreadStore.getState().openInActiveCell(thread.id) }} onMenu={() => setRowMenuId(thread.id)} onOpenRequest={() => void select(thread.id)} onAnswered={refreshPending}
       actions={<>

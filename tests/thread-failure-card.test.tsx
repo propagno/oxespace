@@ -42,7 +42,8 @@ describe('Thread failure card', () => {
   it('supports old saved failures and missing reset fields without inventing information', () => {
     render(<><ThreadFailureCard event={{ type: 'completed', status: 'failed', error: 'Old failure' }} latest /><ThreadUsageDetails usage={{ checkedAt: 1790000000000, windows: [{ label: 'Primary window', usedPercent: 30 }] }} /></>)
     expect(screen.getByText('Old failure')).toBeVisible()
-    expect(screen.getByText('Usage and reset time were not recorded for this failure.')).toBeVisible()
+    // An old failure carries no code: it is not a quota failure, so it says nothing about usage (OXE-562).
+    expect(screen.queryByText('Usage and reset time were not recorded for this failure.')).not.toBeInTheDocument()
     expect(screen.getByText('Reset time not provided by the provider.')).toBeVisible()
   })
   it('offers retry only when the caller can replay the failed turn', () => {
