@@ -195,56 +195,6 @@
   color: var(--tx-secondary);
 }
 
-.path-input {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid var(--ov-2);
-  border-radius: var(--radius-lg);
-  background: var(--ov-2);
-  padding: 0 8px 0 12px;
-  transition: box-shadow var(--duration-fast), border-color var(--duration-fast);
-}
-.path-input:focus-within {
-  border-color: transparent;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus-ring) 22%, transparent);
-}
-.path-input svg { color: var(--tx-muted); flex-shrink: 0; }
-
-.path-input input {
-  flex: 1;
-  min-height: 34px;
-  border: none;
-  background: transparent;
-  color: var(--tx-primary);
-  font-size: var(--fs-sm);
-  outline: none;
-  font-family: var(--font-ui);
-}
-.path-input input::placeholder { color: var(--tx-muted); }
-
-.path-picker-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 10px;
-  background: var(--ov-1);
-  border: 1px solid var(--ov-3);
-  border-radius: var(--radius-sm);
-  color: var(--tx-secondary);
-  font-size: var(--fs-xs);
-  white-space: nowrap;
-  transition: all var(--duration-fast);
-  flex-shrink: 0;
-}
-.path-picker-button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--tx-primary) 9%, transparent);
-  border-color: color-mix(in srgb, var(--tx-primary) 18%, transparent);
-  color: var(--tx-primary);
-}
-.path-picker-button:disabled { opacity: 0.4; cursor: default; }
-
 .field select {
   height: 34px;
   appearance: none;
@@ -255,8 +205,7 @@
   cursor: pointer;
 }
 
-.modal-form select option,
-.form-group-control select option {
+.modal-form select option {
   background-color: var(--surface-canvas);
   color: var(--tx-primary);
 }
@@ -276,98 +225,7 @@
 }
 .segment:hover { border-color: color-mix(in srgb, var(--tx-primary) 16%, transparent); color: var(--tx-secondary); }
 
-.checkbox-field {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--fs-xs);
-  color: var(--tx-secondary);
-}
-.checkbox-field input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); }
-
-.form-group {
-  border-radius: var(--radius-lg);
-  background: var(--ov-1);
-  border: 1px solid var(--ov-2);
-  overflow: hidden;
-}
-.form-group-row {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 0 14px;
-  gap: 12px;
-  border-bottom: 1px solid var(--ov-1);
-}
-.form-group-row:last-child { border-bottom: none; }
-.form-group-label {
-  flex: 1;
-  font-size: var(--fs-sm);
-  color: var(--tx-primary);
-  font-weight: 400;
-  user-select: none;
-}
-.form-group-control { flex-shrink: 0; }
-.form-group-control input[type="text"],
-.form-group-control select {
-  height: 28px;
-  border: none;
-  background: var(--ov-2);
-  border-radius: var(--radius-md);
-  color: var(--tx-primary);
-  font-size: var(--fs-xs);
-  padding: 0 10px;
-  font-family: var(--font-ui);
-  transition: box-shadow var(--duration-fast);
-  min-width: 120px;
-  text-align: right;
-}
-.form-group-control input[type="text"]:focus,
-.form-group-control select:focus {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus-ring) 22%, transparent);
-}
-.form-group-control select {
-  appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%236b7280' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 8px center;
-  padding-right: 24px;
-  cursor: pointer;
-}
-
 /* ─── Buttons ────────────────────────────────────────────────────────────── */
-.primary-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  height: 36px;
-  padding: 0 18px;
-  background: var(--accent);
-  border: none;
-  border-radius: var(--radius-sm);
-  color: var(--tx-on-accent);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  transition: background var(--transition-base);
-}
-.primary-action:hover:not(:disabled) { background: var(--accent-hover); }
-.primary-action:disabled { opacity: 0.4; cursor: default; }
-
-.secondary-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 36px;
-  padding: 0 16px;
-  background: transparent;
-  border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-sm);
-  color: var(--tx-secondary);
-  font-size: var(--fs-sm);
-  transition: background var(--transition-base), border-color var(--transition-base), color var(--transition-base);
-}
-.secondary-action:hover { background: var(--fill-hover); border-color: var(--bd-default); color: var(--tx-primary); }
 
 .icon-button {
   width: 28px;
@@ -381,130 +239,14 @@
 }
 .icon-button:hover { color: var(--tx-primary); background: var(--fill-hover); }
 
-/* ─── Sidebar divider ───────────────────────────────────────────────────── */
-
-/* ─── Settings modal ───────────────────────────────────────────────────── */
-/* Agent Settings — Grok-like settings shell:
-   flat near-black surfaces, subtle borders, pill nav, 4px spacing scale. */
-.settings-modal {
-  display: grid;
-  width: min(920px, calc(100vw - 28px));
-  height: min(680px, calc(100vh - 28px));
-  grid-template-columns: 240px minmax(0, 1fr);
-  overflow: hidden;
-  border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-lg);
-  background: var(--surface-canvas);
-  box-shadow: var(--elevation-3);
-}
-
-.settings-modal-nav {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  border-right: 1px solid var(--bd-subtle);
-  background: var(--surface-chrome);
-  padding: var(--space-6) var(--space-3) var(--space-4);
-}
-
-.settings-modal-brand {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin-bottom: var(--space-4);
-  padding: var(--space-1) var(--space-2) var(--space-4);
-  border-bottom: 1px solid var(--bd-subtle);
-}
-
-.settings-modal-brand-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  flex-shrink: 0;
-  border-radius: var(--radius-sm);
-  color: var(--tx-primary);
-  background: var(--surface-raised);
-  border: 1px solid var(--bd-subtle);
-}
-
-.settings-modal-brand > div {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
 /* Only the kicker: a button's own <span> in the header's actions kept its case (S-07: "REFRESH"). */
-.settings-modal-brand span,
 .settings-content-header .settings-content-kicker {
   color: var(--tx-secondary);
   font-size: var(--fs-xs);
   font-weight: var(--weight-semibold);
 }
 
-.settings-modal-brand strong {
-  color: var(--tx-primary);
-  font-size: var(--fs-lg);
-  font-weight: 650;
-  letter-spacing: -0.01em;
-  line-height: 1.2;
-}
-
-.settings-modal-nav nav {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  flex: 1;
-  min-height: 0;
-  align-content: flex-start;
-  justify-content: flex-start;
-}
-
-.settings-modal-nav-hint {
-  margin: auto var(--space-2) 0;
-  padding-top: var(--space-4);
-  color: var(--tx-secondary);
-  font-size: var(--fs-2xs);
-}
-
-.settings-modal-nav-hint kbd {
-  font-family: var(--font-mono);
-  font-size: var(--fs-2xs);
-  padding: 2px 6px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--ov-3);
-  background: var(--ov-1);
-}
-
 /* Grok-style nav: icon + label, active = solid elevated pill */
-.settings-nav-item {
-  display: flex;
-  height: 36px;
-  flex-shrink: 0;
-  align-items: center;
-  gap: var(--space-3);
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--tx-secondary);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  padding: 0 var(--space-3);
-  cursor: pointer;
-  transition: background var(--transition-fast), color var(--transition-fast);
-}
-
-.settings-nav-item:hover {
-  background: var(--ov-1);
-  color: var(--tx-primary);
-}
-
-.settings-nav-item.active {
-  background: var(--fill-selected);
-  color: var(--tx-primary);
-  box-shadow: inset 0 0 0 1px var(--ov-2);
-}
 
 .settings-modal-content {
   display: flex;
@@ -614,9 +356,6 @@
   border-color: transparent;
   color: var(--tx-on-accent);
 }
-
-
-
 
 /* Provider discovery hero + cards — elevated surface, subtle border */
 .settings-providers-hero {
@@ -918,12 +657,6 @@
   margin: 0;
 }
 
-
-
-
-
-
-
 /* Form primitives */
 .settings-form {
   gap: 14px;
@@ -951,21 +684,6 @@
   flex-direction: column;
   gap: 6px;
   font-size: var(--fs-xs);
-  color: var(--tx-secondary);
-}
-
-.settings-field-label-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.settings-field-label-row em {
-  font-style: normal;
-  font-family: var(--font-mono);
-  font-size: var(--fs-2xs);
-  font-weight: 600;
   color: var(--tx-secondary);
 }
 
@@ -1238,7 +956,6 @@
   border-color: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
-
 .settings-update-icon.bundled {
   color: var(--tx-primary);
   background: var(--accent-soft);
@@ -1300,32 +1017,6 @@
 }
 
 @media (max-width: 640px) {
-  .settings-modal {
-    grid-template-columns: 1fr;
-    height: min(92vh, 720px);
-  }
-
-  .settings-modal-nav {
-    border-right: none;
-    border-bottom: 1px solid var(--ov-2);
-    padding: 12px;
-  }
-
-  .settings-modal-nav nav {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .settings-nav-item {
-    height: 32px;
-    padding: 0 10px;
-  }
-
-  .settings-modal-nav-hint {
-    display: none;
-  }
-
   .settings-content-header {
     align-items: flex-start;
     padding: 14px 14px;
@@ -1347,58 +1038,6 @@
   }
 }
 
-/* ─── Agent list (sidebar) ──────────────────────────────────────────────── */
-.agent-list {
-  display: flex;
-  flex-direction: column;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 4px 0 8px;
-}
-
-.agent-item {
-  display: flex;
-  align-items: center;
-  min-height: 48px;
-  padding: 0 8px 0 14px;
-  gap: 6px;
-  transition: background var(--duration-fast);
-  flex-shrink: 0;
-}
-.agent-item:hover { background: var(--fill-hover); }
-
-.agent-item-info {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  flex: 1;
-  min-width: 0;
-}
-
-.agent-item-text {
-  display: grid;
-  min-width: 0;
-  flex: 1;
-  gap: 2px;
-}
-
-.agent-item-name {
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  color: var(--tx-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.agent-item-command {
-  color: var(--tx-muted);
-  font-size: var(--fs-2xs);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* Grok-style status pill (settings + sidebar) */
 .agent-badge {
   font-size: var(--fs-2xs);
@@ -1416,26 +1055,10 @@
 .agent-badge.unknown { background: var(--ov-1); color: var(--tx-muted); border-color: var(--ov-2); }
 .agent-badge.custom  { background: var(--intent-info-bg); color: var(--intent-info-fg); border-color: var(--intent-info-border); }
 
-.agent-item-config {
-  width: 20px;
-  height: 20px;
-  border-radius: var(--radius-xs);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--tx-muted);
-  opacity: 0;
-  transition: opacity var(--duration-fast), color var(--duration-fast), background var(--duration-fast);
-  flex-shrink: 0;
-}
-.agent-item:hover .agent-item-config { opacity: 0.7; }
-.agent-item-config:hover { color: var(--tx-primary); background: var(--ov-2); opacity: 1 !important; }
-
 /* ─── Spin animation ────────────────────────────────────────────────────── */
 .spin { animation: oxe-spin var(--duration-spin) var(--ease-linear) infinite; }
 
 /* ─── Agent config modal extras ─────────────────────────────────────────── */
-.modal-wide { width: min(520px, calc(100vw - 40px)); }
 
 .field input[type="text"],
 .field select,
@@ -1494,24 +1117,6 @@
   margin-left: auto;
 }
 
-.danger-zone {
-  padding-top: 4px;
-  border-top: 1px solid var(--intent-danger-border);
-}
-.danger-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 14px;
-  border: 1px solid var(--intent-danger-border);
-  border-radius: var(--radius-sm);
-  color: var(--intent-danger-fg);
-  font-size: var(--fs-xs);
-  background: transparent;
-  transition: background var(--transition-base), border-color var(--transition-base);
-}
-.danger-action:hover { background: var(--intent-danger-bg); border-color: var(--intent-danger-border); }
 /* ─── Issues / Kanban ───────────────────────────────────────────────────── */
 
 .status-idle { background: var(--tx-disabled, var(--surface-overlay)); }
@@ -1519,64 +1124,6 @@
 .status-verifying { background: var(--intent-info-solid, var(--intent-info-solid)); }
 .status-passed { background: var(--intent-success-solid, var(--intent-success-solid)); }
 .status-failed { background: var(--intent-danger-solid, var(--intent-danger-solid)); }
-
-.task-card-actions button:hover:not(:disabled) {
-  background: var(--fill-hover);
-  color: var(--tx-primary);
-}
-
-.task-card-actions .task-card-action-danger:hover:not(:disabled) {
-  background: var(--intent-danger-bg);
-  color: var(--intent-danger-fg);
-}
-
-/* Task modal */
-
-.btn-primary:hover:not(:disabled) {
-  filter: brightness(1.06);
-}
-
-.checkbox-field span {
-  color: var(--tx-muted);
-  font-size: var(--fs-2xs);
-}
-
-.checkbox-field {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.oxe-suggested-actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.oxe-action-feedback {
-  padding: 8px 10px;
-  border: 1px solid var(--intent-success-border);
-  border-radius: var(--radius-lg);
-  background: var(--intent-success-bg);
-  color: var(--intent-success-fg);
-  font-size: var(--fs-2xs);
-  font-weight: 700;
-}
-
-.oxe-action-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  min-width: 0;
-  height: 30px;
-  border: 1px solid var(--bd-default);
-  border-radius: var(--radius-lg);
-  background: var(--surface-canvas);
-  color: var(--tx-secondary);
-  font-size: var(--fs-2xs);
-  font-weight: 700;
-}
 
 /* ─── Slash Overlay ──────────────────────────────────────────────────────── */
 
@@ -1800,8 +1347,6 @@
   font-size: var(--fs-2xs);
   letter-spacing: 0.3px;
 }
-
-/* ─── Model Selector ─────────────────────────────────────────────────────── */
 
 /* ─── Shared spin animation (reused by refresh buttons across the app) ───── */
 

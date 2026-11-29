@@ -24,15 +24,6 @@
   border-color: var(--bd-focus);
 }
 
-.wizard-browse-button:hover:not(:disabled) {
-  border-color: var(--bd-default);
-  color: var(--tx-primary);
-}
-
-.wizard-terminal-go:hover:not(:disabled) {
-  opacity: 0.85;
-}
-
 .wizard-agent-list {
   display: flex;
   flex-direction: column;
@@ -45,62 +36,6 @@
   display: flex;
   align-items: center;
   gap: 6px;
-}
-
-.wizard-counter-btn:hover:not(:disabled) {
-  border-color: var(--bd-default);
-  color: var(--tx-primary);
-}
-
-.wizard-chip {
-  padding: 4px 12px;
-  border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-xs);
-  font-size: var(--fs-2xs);
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  background: transparent;
-  color: var(--tx-secondary);
-  cursor: pointer;
-  transition: border-color var(--duration-fast), color var(--duration-fast);
-}
-
-.wizard-chip:hover {
-  border-color: var(--bd-default);
-  color: var(--tx-primary);
-}
-
-.wizard-chip.danger {
-  color: var(--intent-danger-solid);
-  border-color: var(--intent-danger-border);
-}
-
-.wizard-chip.danger:hover {
-  border-color: var(--intent-danger-solid);
-}
-
-.wizard-btn-primary {
-  background: var(--accent);
-  color: var(--tx-on-accent);
-  border: none;
-  border-radius: var(--radius-md);
-  padding: 10px 24px;
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  cursor: pointer;
-  transition: opacity var(--duration-fast);
-}
-
-.wizard-btn-primary:hover:not(:disabled) {
-  opacity: 0.88;
-}
-
-.wizard-btn-primary:disabled {
-  opacity: 0.4;
-  cursor: default;
 }
 
 /* ─── Workspace Settings v2 (Onda 3) ──────────────────────────────────────── */
@@ -155,14 +90,6 @@
   .ws-settings-body { flex-direction: column; }
   .ws-settings-aside { flex-basis: auto; width: 100%; }
 }
-/* Legacy single-column form (kept for any other consumer). */
-.ws-settings-form {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  padding: 4px 0 0;
-  overflow-y: auto;
-}
 
 /* ── Live workspace preview ───────────────────────────────────────── */
 .ws-preview {
@@ -198,7 +125,7 @@
 }
 .ws-preview-title {
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -264,7 +191,7 @@
 .ws-settings-section-header h3 {
   margin: 0;
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   letter-spacing: 0.01em;
   color: var(--tx-primary);
 }
@@ -374,7 +301,7 @@
   font-size: var(--fs-xs);
   color: var(--tx-secondary);
 }
-.layout-card.selected .layout-card-label { color: var(--accent); font-weight: 600; }
+.layout-card.selected .layout-card-label { color: var(--accent); font-weight: var(--weight-semibold); }
 
 /* ─── New Workspace Modal v2 (Onda 3) ──────────────────────────────────────── */
 .new-workspace-body {
@@ -513,7 +440,7 @@
 }
 .new-workspace-folder-prompt {
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   color: var(--tx-secondary);
 }
 .new-workspace-folder-input {
@@ -589,7 +516,7 @@
 }
 .new-workspace-layout-card.selected .new-workspace-layout-label {
   color: var(--accent);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 
 /* Agent chips — always-visible steppers */
@@ -632,7 +559,7 @@
   font-size: var(--fs-xs);
 }
 .new-workspace-agent-chip-body:disabled { opacity: 0.4; cursor: not-allowed; }
-.new-workspace-agent-chip-name { font-weight: 600; }
+.new-workspace-agent-chip-name { font-weight: var(--weight-semibold); }
 .new-workspace-agent-chip-count {
   display: inline-flex;
   align-items: center;
@@ -641,7 +568,7 @@
   background: color-mix(in srgb, var(--surface-sunken) 28%, transparent);
   border-radius: var(--radius-full);
   font-size: var(--fs-2xs);
-  font-weight: 700;
+  font-weight: var(--weight-bold);
   font-family: var(--font-mono);
   color: var(--tx-secondary);
   min-width: 64px;
@@ -668,24 +595,13 @@
   color: var(--tx-accent, var(--accent));
 }
 .new-workspace-agent-chip-step:disabled { opacity: 0.35; cursor: not-allowed; }
-.new-workspace-empty {
-  margin: 0;
-  width: 100%;
-  padding: 12px;
-  font-size: var(--fs-sm);
-  color: var(--tx-muted);
-  background: var(--ov-1);
-  border: 1px dashed var(--ov-3);
-  border-radius: var(--radius-lg);
-  text-align: center;
-}
 .new-workspace-clear {
   align-self: flex-start;
   background: transparent;
   color: var(--tx-muted);
   border: none;
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   cursor: pointer;
   padding: 0;
 }
