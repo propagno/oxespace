@@ -1,6 +1,5 @@
 /* ─── Scripts panel / Web Preview ─────────────────────────────────────── */
 
-.scripts-panel,
 .web-preview-panel {
   position: relative;
   width: min(860px, calc(100vw - 48px));
@@ -20,7 +19,6 @@
   container-name: web-preview;
 }
 
-.scripts-panel-embedded,
 .web-preview-panel-embedded {
   /* Docked narrow, the toolbar's min-content width used to push the panel wider
      than its slot and everything got clipped. Let it shrink and scroll instead. */
@@ -35,12 +33,10 @@
   transition: none;
 }
 
-.scripts-panel-embedded .scripts-panel-header,
 .web-preview-panel-embedded .web-preview-header {
   display: none;
 }
 
-.scripts-panel-header,
 .web-preview-header {
   display: flex;
   align-items: center;
@@ -49,7 +45,6 @@
   border-bottom: 1px solid var(--bd-default);
 }
 
-.scripts-panel-title,
 .web-preview-title {
   display: inline-flex;
   align-items: center;
@@ -57,14 +52,12 @@
   color: var(--tx-secondary);
 }
 
-.scripts-panel-title strong,
 .web-preview-title strong {
   color: var(--tx-primary);
   font-size: var(--fs-md);
   font-weight: 600;
 }
 
-.scripts-panel-title span,
 .web-preview-title span {
   padding: 2px 10px;
   border-radius: var(--radius-full);
@@ -76,108 +69,9 @@
   text-transform: uppercase;
 }
 
-.scripts-panel-actions,
 .web-preview-actions {
   display: inline-flex;
   gap: 4px;
-}
-
-.scripts-panel-search {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--bd-default);
-}
-
-.scripts-panel-search input {
-  flex: 1;
-  min-width: 0;
-  height: 36px;
-  padding: 0 var(--space-3);
-  border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--ov-1);
-  color: var(--tx-primary);
-  outline: none;
-  transition: background var(--transition-base), border-color var(--transition-base), box-shadow var(--transition-base);
-}
-
-.scripts-panel-search input:focus {
-  background: var(--fill-hover);
-  border-color: var(--bd-focus);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus-ring) 18%, transparent);
-}
-
-.scripts-panel-list {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 10px;
-}
-
-.scripts-panel-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-2);
-  align-items: center;
-  margin-bottom: var(--space-2);
-  padding: var(--space-3);
-  border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-raised);
-}
-
-.scripts-panel-card-main {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.scripts-panel-card-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.scripts-panel-card-title strong {
-  color: var(--tx-primary);
-  font-size: var(--fs-sm);
-}
-
-.scripts-panel-card-title span {
-  padding: 1px 6px;
-  border-radius: var(--radius-xs);
-  background: var(--ov-2);
-  color: var(--tx-muted);
-  font-size: var(--fs-2xs);
-  font-weight: 800;
-  text-transform: uppercase;
-}
-
-.scripts-panel-card code {
-  color: var(--tx-secondary);
-  font-family: var(--font-mono);
-  font-size: var(--fs-2xs);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.scripts-panel-run {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 32px;
-  padding: 0 12px;
-  border-radius: var(--radius-md);
-  border: 0;
-  background: var(--accent);
-  color: var(--tx-on-accent);
-  font-size: var(--fs-2xs);
-  font-weight: 800;
-  cursor: pointer;
 }
 
 .web-preview-browserbar {
@@ -288,11 +182,6 @@
   padding: 24px;
   color: var(--tx-muted);
   text-align: center;
-}
-
-.scripts-panel-run:disabled {
-  opacity: 0.45;
-  cursor: default;
 }
 
 .web-preview-frame-wrap {

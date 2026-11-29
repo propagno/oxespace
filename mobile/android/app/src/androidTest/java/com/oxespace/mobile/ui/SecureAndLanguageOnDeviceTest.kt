@@ -68,8 +68,9 @@ class SecureAndLanguageOnDeviceTest {
         OxeTheme {
             when (shown) {
                 Shown.HOME -> HomeScreen(DesktopStatus.Unpaired(), {}, {}, { true }, {})
-                // The threads tab lists titles only: an ordinary screen.
-                Shown.LIVE_THREADS -> LiveHome("Studio", null, LiveRepository(), {}, {}, {}, {}, {})
+                // The threads tab lists titles only: an ordinary screen. Opened by name: the home opens on the
+                // "Needs you" queue (OXE-102 CA-3), which shows commands and is secure (REQUESTS_TAB below).
+                Shown.LIVE_THREADS -> LiveHome("Studio", null, LiveRepository(), {}, {}, {}, {}, {}, initialTab = LiveTab.THREADS)
                 Shown.REQUEST -> RequestScreen(request, commands) {}
                 Shown.REQUESTS_TAB -> LiveHome("Studio", null, LiveRepository(), {}, {}, {}, {}, {}, initialTab = LiveTab.REQUESTS)
                 Shown.THREAD -> ThreadScreen("t-1", Watched(ThreadTimeline()), commands, PresenceGate { _, _ -> Presence.CONFIRMED }, connected = true) {}
