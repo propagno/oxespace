@@ -2,6 +2,8 @@ import { ipcMain } from 'electron'
 import type { AppDatabase } from '../db/index'
 import { GitHubService } from '../services/github.service'
 import { IPC_CHANNELS } from '../../../shared/types/ipc'
+import type { GitHubCliStatus, GitHubPending, GitHubPrStatus } from '../../../shared/types/github'
+import { answerWithin } from '../utils/background-read'
 import { threadsInWorktree } from '../services/conversation/thread-worktree'
 import { WorktreeRemovalError } from '../services/github/worktree-removal'
 import {
@@ -31,11 +33,20 @@ import {
   parseTrustWorktreeSensitiveCopyInput
 } from './validation'
 
+/**
+ * OXE-516: a background poll (`poll: true`) never waits on gh longer than this. A first reading still on its way
+ * answers `pending` and goes on in main; the poll's next ask gets it. Every other ask waits as before.
+ */
+export const POLL_ANSWER_MS = 300
+const isPoll = (input: unknown): boolean => Boolean(input) && typeof input === 'object' && (input as { poll?: unknown }).poll === true
+const pendingCli = (): GitHubCliStatus => ({ available: false, authenticated: false, user: null, host: null, message: null, path: null, pending: true })
+
 // The renderer's Git and Worktree panels are the person: their network calls name it (utils/safe-git-person.ts).
 export function registerGitHubIpc(db: AppDatabase, service = new GitHubService(db)): GitHubService {
-  ipcMain.handle(IPC_CHANNELS.github.getCliStatus, (_event, input: unknown) =>
-    service.getCliStatus(parseGitHubWorkspaceInput(input))
-  )
+  ipcMain.handle(IPC_CHANNELS.github.getCliStatus, (_event, input: unknown) => {
+    const read = service.getCliStatus(parseGitHubWorkspaceInput(input))
+    return isPoll(input) ? answerWithin(read, POLL_ANSWER_MS, pendingCli) : read
+  })
   ipcMain.handle(IPC_CHANNELS.github.getWorkspaceStatus, (_event, input: unknown) =>
     service.getWorkspaceStatus(parseGitHubWorkspaceInput(input))
   )
@@ -136,9 +147,12 @@ export function registerGitHubIpc(db: AppDatabase, service = new GitHubService(d
   ipcMain.handle(IPC_CHANNELS.github.listPullRequests, (_event, input: unknown) =>
     service.listPullRequests(parseGitHubPullRequestListInput(input))
   )
-  ipcMain.handle(IPC_CHANNELS.github.getPullRequestStatus, (_event, input: unknown) =>
-    service.getPullRequestStatus(parseGitHubWorkspaceInput(input))
-  )
+  // The status bar polls this (OXE-516): a kept reading answers at once while gh reads again; with `poll`, a first
+  // reading still on its way answers `{ pending: true }`.
+  ipcMain.handle(IPC_CHANNELS.github.getPullRequestStatus, (_event, input: unknown) => {
+    const read = service.getPullRequestStatus(parseGitHubWorkspaceInput(input), 'poll')
+    return isPoll(input) ? answerWithin<GitHubPrStatus | GitHubPending | null>(read, POLL_ANSWER_MS, () => ({ pending: true })) : read
+  })
   ipcMain.handle(IPC_CHANNELS.github.setPullRequestAutoMerge, (_event, input: unknown) =>
     service.setPullRequestAutoMerge(parseGitHubPrAutoMergeInput(input))
   )

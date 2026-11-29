@@ -11,7 +11,8 @@ import { parseRecord, parseToken } from './ipc-guards'
 export function registerAgentCreditsIpc(service = new AgentCreditsService()): AgentCreditsService {
   ipcMain.handle(IPC_CHANNELS.agentCredits.get, (event, value: unknown) => {
     const input = parseRecord(value, 'Usage request')
-    return service.getCredits(parseToken(input.provider, 'Provider', 40) as AgentCreditsInput['provider'], input.force === true)
+    // The renderer's chips poll this (OXE-516): an unforced ask never waits on a slow source.
+    return service.getCredits(parseToken(input.provider, 'Provider', 40) as AgentCreditsInput['provider'], input.force === true, true)
   })
   return service
 }

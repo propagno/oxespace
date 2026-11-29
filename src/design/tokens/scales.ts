@@ -44,7 +44,7 @@ export const TARGET_MIN = 24
 export const CHROME = { 'statusbar-height': '24px', 'measure-chat': '1080px', 'measure-prose': '44rem' } as const
 
 /** Named layers; nothing else sets a z-index. */
-export const LAYER = { base: 0, raised: 1, sticky: 10, dropdown: 100, overlay: 200, modal: 300, toast: 400, tooltip: 500 } as const
+export const LAYER = { raised: 1, sticky: 10, dropdown: 100, overlay: 200, modal: 300, toast: 400, tooltip: 500 } as const
 
 /**
  * Motion (docs/design/motion.md). Transitions use fast/base/slow and collapse to 0ms when motion is

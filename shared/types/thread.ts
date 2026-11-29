@@ -746,6 +746,9 @@ export interface ThreadSideChat {
 
 /** What a side chat sends to the window: the same events a conversation shows, usage included so its cost is visible. */
 export interface ThreadSideEvent { sideId: string; event: ThreadEvent }
+/** OXE-520: streamed text of an assistant message, `at` characters into it as main has it. */
+export interface ThreadStreamChunk { id: string; at: number; text: string }
+export interface ThreadStreamEvent { threadId: string; chunks: ThreadStreamChunk[] }
 
 /** Opening refused: the provider cannot fork its session, or the conversation has no native session yet. */
 export type ThreadSideOpenResult = { ok: true; side: ThreadSideChat } | { ok: false; message: import('../messages').MainMessage }
@@ -876,6 +879,8 @@ export interface ThreadApi {
   /** Main pushes thread:places-changed when a conversation's places, drift or writes change. */
   onPlacesChanged?(listener: (event: { threadId: string }) => void): () => void
   onChanged(listener: (value: { threadId: string }) => void): () => void
+  /** OXE-520: main pushes thread:stream within a frame of a provider's text, ahead of the batched thread:changed. */
+  onStream?(listener: (event: ThreadStreamEvent) => void): () => void
 }
 
 /** One file changed by a turn, against the working tree now. */

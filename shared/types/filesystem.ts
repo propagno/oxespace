@@ -9,6 +9,11 @@ export interface FileTreeNode {
 }
 
 export interface FileSystemListTreeInput { workspaceId: string; rootPath: string; relativePath?: string }
+/** What is at a path under the root: a missing path (or one that leaves the root) is an answer, never an error. */
+export type FileProbeKind = 'file' | 'directory' | 'missing'
+/** Up to FILE_PROBE_MAX_PATHS paths, relative to the root, looked at in one call (terminal and chat path links). */
+export interface FileSystemProbePathsInput { workspaceId: string; rootPath: string; relativePaths: string[] }
+export const FILE_PROBE_MAX_PATHS = 64
 export interface FileSystemReadFileInput { workspaceId: string; rootPath: string; relativePath: string }
 export interface FileSystemReadFileResult { relativePath: string; content: string; size: number; mtimeMs: number }
 export interface FileSystemWriteFileInput { workspaceId: string; rootPath: string; relativePath: string; content: string }
@@ -34,6 +39,8 @@ export interface FileSystemReadBinaryResult {
 
 export interface FileSystemApi {
   listTree(input: FileSystemListTreeInput): Promise<FileTreeNode[]>
+  /** One kind per path, in order: the cheap existence check for links (no directory listing, no thrown ENOENT). */
+  probePaths(input: FileSystemProbePathsInput): Promise<FileProbeKind[]>
   readFile(input: FileSystemReadFileInput): Promise<FileSystemReadFileResult>
   readBinary(input: FileSystemReadBinaryInput): Promise<FileSystemReadBinaryResult>
   watchFile(input: FileSystemWatchFileInput): Promise<FileSystemWatchFileResult>

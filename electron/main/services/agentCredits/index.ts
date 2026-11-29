@@ -4,6 +4,12 @@ import { AntigravityCreditsService } from './antigravityCredits.service'
 import { ClaudeCreditsService } from './claudeCredits.service'
 import { CodexCreditsService } from './codexCredits.service'
 import type { AgentCreditsProvider } from './types'
+import { answerWithin } from '../../utils/background-read'
+
+/** OXE-516: a poll with a reading in hand waits at most this for a new one, then gets the one in hand. */
+export const CREDITS_POLL_GRACE_MS = 250
+/** OXE-516: a poll with nothing in hand waits at most this, then gets `pending` (the read goes on). */
+export const CREDITS_POLL_COLD_MS = 800
 
 /**
  * Dispatches per-provider quota lookups. Mirrors `CopilotCreditsService` but for
@@ -14,6 +20,8 @@ export class AgentCreditsService {
   private readonly providers: Map<AgentProvider, AgentCreditsProvider>
   private readonly lastGood = new Map<AgentProvider, AgentCreditsSnapshot>()
   private readonly inFlight = new Map<AgentProvider, Promise<AgentCreditsSnapshot>>()
+  /** The last answer each provider's read gave, for the polls that do not wait. */
+  private readonly lastAnswer = new Map<AgentProvider, AgentCreditsSnapshot>()
 
   constructor(providers?: AgentCreditsProvider[]) {
     const defaults: AgentCreditsProvider[] = providers ?? [
@@ -24,11 +32,22 @@ export class AgentCreditsService {
     this.providers = new Map(defaults.map((p) => [p.provider, p]))
   }
 
-  async getCredits(provider: AgentProvider, force = false): Promise<AgentCreditsSnapshot> {
+  /**
+   * `force` ("Read now") and every caller but the renderer's polls wait for the source. A `poll` never waits on it
+   * (OXE-516): the sources run a network call, a CLI or PowerShell, and the status bar asks every minute; the read
+   * starts (or is joined) and the poll gets its answer if it comes within CREDITS_POLL_GRACE_MS, else the last
+   * answer, else `pending` after CREDITS_POLL_COLD_MS.
+   */
+  async getCredits(provider: AgentProvider, force = false, poll = false): Promise<AgentCreditsSnapshot> {
     const impl = this.providers.get(provider)
     if (!impl) return emptyAgentCredits(provider)
-    const pending = this.inFlight.get(provider)
-    if (pending) return pending
+    const read = this.inFlight.get(provider) ?? this.read(provider, impl, force)
+    if (force || !poll) return read
+    const last = this.lastAnswer.get(provider)
+    return answerWithin(read, last ? CREDITS_POLL_GRACE_MS : CREDITS_POLL_COLD_MS, () => last ?? { ...emptyAgentCredits(provider), pending: true })
+  }
+
+  private read(provider: AgentProvider, impl: AgentCreditsProvider, force: boolean): Promise<AgentCreditsSnapshot> {
     const read = impl.getCredits(force).then(value => {
       if (value.available) { this.lastGood.set(provider, value); return value }
       if (value.windowsExpired || (value.error && /\b(?:401|403)\b|oauth_expired/.test(value.error))) {
@@ -47,7 +66,8 @@ export class AgentCreditsService {
         }
       }
       return value
-    }).finally(() => { if (this.inFlight.get(provider) === read) this.inFlight.delete(provider) })
+    }).then(answer => { this.lastAnswer.set(provider, answer); return answer })
+      .finally(() => { if (this.inFlight.get(provider) === read) this.inFlight.delete(provider) })
     this.inFlight.set(provider, read)
     return read
   }
