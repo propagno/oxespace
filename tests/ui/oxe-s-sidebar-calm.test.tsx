@@ -176,7 +176,7 @@ describe('OXE-552 · the list around the rows', () => {
     expect(quiet).toMatch(/border:\s*0/)
     expect(quiet).toMatch(/background:\s*transparent/)
     expect(rule(SIDEBAR_CSS, ".stateFilter [role=\"radio\"][aria-checked='true']")).toMatch(/background:\s*var\(--fill-selected\)/)
-    expect(rule(SIDEBAR_CSS, ".stateFilter [role=\"radio\"][aria-checked='true']:not(:focus-visible)")).toMatch(/outline:\s*none/)
+    expect(rule(SIDEBAR_CSS, ".stateFilter [role=\"radio\"][aria-checked='true']:not(:focus-visible)")).toMatch(/outline-color:\s*transparent/)
     expect(rule(SIDEBAR_CSS, ".stateCount[data-attention='true']")).toMatch(/color:\s*var\(--attn-fg\)/)
 
     // Nothing waiting: no count takes colour.
