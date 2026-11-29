@@ -230,6 +230,28 @@ export default defineConfig({
     plugins: [
       react(),
       {
+        // TEMPORARY (OXE-546, lane R): per-module composition of every renderer chunk; removed before the final commit.
+        name: 'entry-composition-report',
+        apply: 'build',
+        generateBundle(_options, bundle) {
+          const strip = (id: string) => id.replace(/\\/g, '/').replace(__dirname.replace(/\\/g, '/'), '')
+          const chunks = Object.values(bundle).filter((item) => item.type === 'chunk').map((chunk) => ({
+            file: chunk.fileName,
+            isEntry: chunk.isEntry,
+            bytes: chunk.code.length,
+            imports: chunk.imports,
+            dynamicImports: chunk.dynamicImports,
+            modules: Object.entries(chunk.modules).map(([id, info]) => ({
+              id: strip(id),
+              rendered: info.renderedLength,
+              importers: (this.getModuleInfo(id)?.importers ?? []).map(strip),
+              dynamicImporters: (this.getModuleInfo(id)?.dynamicImporters ?? []).map(strip)
+            }))
+          }))
+          this.emitFile({ type: 'asset', fileName: 'entry-composition.json', source: JSON.stringify(chunks) })
+        }
+      },
+      {
         name: 'inject-prod-csp',
         apply: 'build',
         transformIndexHtml(html) {
