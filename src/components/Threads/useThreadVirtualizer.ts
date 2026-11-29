@@ -20,6 +20,11 @@ export const THREAD_OVERSCAN = 6
  * Kill switch for the OXE-551 opening window (localStorage `oxe.thread.window` = 'classic'): the first window starts at
  * the first screen with the full overscan, as before. Read once, when the conversation's chunk loads.
  */
+/**
+ * The OXE-551 opening window is for long conversations: one with at most this many rows opens as before (its classic
+ * first window, six rows on screen plus six of overscan, already mounts most of it).
+ */
+export const OPENING_WINDOW_MIN_ROWS = 4 * THREAD_OVERSCAN
 const CLASSIC_WINDOW = (() => { try { return globalThis.localStorage?.getItem('oxe.thread.window') === 'classic' } catch { return false } })()
 
 export function computeThreadVirtualRange(offsets: number[], sizes: number[], viewportStart: number, viewportSize: number, overscan = THREAD_OVERSCAN, maxMounted = 80): ThreadVirtualRange {
@@ -67,19 +72,20 @@ export function useThreadVirtualizer(keys: string[], scrollRef: RefObject<HTMLEl
   // Sizes live in a ref; this version invalidates their cached geometry.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keys, estimateSize, measurementVersion])
-  // OXE-551: a conversation opens at its end. Its first window used to be the first screen of rows (viewport 0): those
+  // OXE-551: a long conversation opens at its end. Its first window used to be the first screen of rows (viewport 0): those
   // rendered (and parsed their Markdown) for nothing in the opening commit, then the scroll to the end rendered the last
   // ones. Following, the first rows that arrive are windowed from the end instead; a restored position moves it later.
   const [anchored, setAnchored] = useState(CLASSIC_WINDOW)
+  const long = keys.length > OPENING_WINDOW_MIN_ROWS
   if (!anchored && keys.length > 0) {
     setAnchored(true)
-    if (followingRef.current && viewport.start === 0 && geometry.total > viewport.size) setViewport({ start: geometry.total - viewport.size, size: viewport.size })
+    if (long && followingRef.current && viewport.start === 0 && geometry.total > viewport.size) setViewport({ start: geometry.total - viewport.size, size: viewport.size })
   }
-  // OXE-551: the opening commit mounts only the rows on screen. Rows are tall (an answer is often taller than the
+  // OXE-551: a long conversation's opening commit mounts only the rows on screen. Rows are tall (an answer is often taller than the
   // window), so six overscan rows above it were most of that commit's Markdown parse and layout, all off screen; they
   // join in a transition once the opening frame has painted.
   const [opened, setOpened] = useState(CLASSIC_WINDOW)
-  const overscan = opened ? THREAD_OVERSCAN : 0
+  const overscan = opened || !long ? THREAD_OVERSCAN : 0
   const overscanRef = useRef(overscan)
   overscanRef.current = overscan
   const hasRows = keys.length > 0
