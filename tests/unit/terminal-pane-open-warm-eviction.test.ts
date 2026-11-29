@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Terminal } from '@xterm/xterm'
 import { collapseHiddenTerminal, createTerminalWebglController, setTerminalRendererPaused, createWarmWebglPool, getActiveWebglContextCount, WARM_WEBGL_POOL_SIZE } from '../../src/components/Terminal/webglPool'
 import { MAX_WEBGL_CONTEXTS } from '../../src/components/Terminal/webglBudget'
-import { isTerminalHostHidden } from '../../src/components/Terminal/terminalVisibility'
+import { isCodeViewShown, isTerminalHostHidden } from '../../src/components/Terminal/terminalVisibility'
 
 interface FakeAddonRecord { paneId: string; displayAtLoad: string; pausedAtLoad: boolean; displayAtDispose: string | null; pausedAtDispose: boolean | null }
 const { records } = vi.hoisted(() => ({ records: [] as Array<{ paneId: string; displayAtLoad: string; pausedAtLoad: boolean; displayAtDispose: string | null; pausedAtDispose: boolean | null }> }))
@@ -76,7 +76,7 @@ function workspace(name: string, panes: number, pool: ReturnType<typeof createWa
 
 /** What TerminalView does: a visible pane enters the pool and loads WebGL; an evicted hidden one releases it. */
 function show(pane: FakePane, pool: ReturnType<typeof createWarmWebglPool>): void {
-  pool.touchVisible(pane.id, () => { if (isTerminalHostHidden(pane.host)) pane.controller.release() })
+  pool.touchVisible(pane.id, () => { if (isTerminalHostHidden(pane.host)) pane.controller.release({ collapse: isCodeViewShown() }) })
   pane.controller.load()
 }
 /** OXE-504 · Panes shown together get their WebGL contexts one task apart: let the queued ones run. */
@@ -84,7 +84,7 @@ async function drainWebglQueue(): Promise<void> {
   for (let i = 0; i < 24; i++) await new Promise(resolve => setTimeout(resolve, 0))
 }
 function hide(pane: FakePane, pool: ReturnType<typeof createWarmWebglPool>): void {
-  pool.markHidden(pane.id, () => pane.controller.release())
+  pool.markHidden(pane.id, () => pane.controller.release({ collapse: isCodeViewShown() }))
 }
 
 describe('OXE-507 · opening panes over a hidden warm workspace', () => {
@@ -155,7 +155,8 @@ describe('OXE-507 · opening panes over a hidden warm workspace', () => {
 
     // A hidden pane is collapsed on release; a load while still hidden keeps it collapsed.
     ws.root.classList.add('workspace-host-hidden')
-    other.controller.release()
+    // The LRU eviction's release (inside OxeCode) collapses it.
+    other.controller.release({ collapse: true })
     expect(other.element.style.display).toBe('none')
     expect(other.paused()).toBe(true)
     other.controller.load()
@@ -168,6 +169,36 @@ describe('OXE-507 · opening panes over a hidden warm workspace', () => {
     expect(other.controller.hasAddon()).toBe(true)
 
     for (const pane of ws.panes) { pool.remove(pane.id); pane.controller.release() }
+    pool.dispose()
+  })
+
+  test('sair do OxeCode devolve só o contexto, sem recolher nem pausar; a expulsão LRU dentro do OxeCode recolhe e pausa', async () => {
+    const pool = createWarmWebglPool({ maxWarm: WARM_WEBGL_POOL_SIZE, idleMs: 0 })
+    const ws = workspace('d', 2, pool)
+    for (const pane of ws.panes) show(pane, pool)
+    await drainWebglQueue()
+    expect(ws.panes.every(p => p.controller.hasAddon())).toBe(true)
+
+    // Leaving OxeCode: every workspace host is hidden, and the idle release (OXE-494) evicts all hidden panes.
+    ws.root.classList.add('workspace-host-hidden')
+    for (const pane of ws.panes) hide(pane, pool)
+    expect(pool.evictAllHidden()).toBe(2)
+    expect(ws.panes.every(p => !p.controller.hasAddon())).toBe(true)
+    expect(ws.panes.every(p => p.element.style.display === '' && !p.controller.isCollapsed() && !p.paused() && !p.controller.isRendererPaused())).toBe(true)
+
+    // Back in OxeCode, another workspace on screen: the LRU eviction of a hidden pane collapses and pauses it.
+    ws.root.classList.remove('workspace-host-hidden')
+    for (const pane of ws.panes) show(pane, pool)
+    const shownWs = workspace('e', 1, pool)
+    show(shownWs.panes[0], pool)
+    await drainWebglQueue()
+    ws.root.classList.add('workspace-host-hidden')
+    for (const pane of ws.panes) hide(pane, pool)
+    expect(pool.evictOldestHidden()).toBe(true)
+    const evicted = ws.panes.find(p => !p.controller.hasAddon())!
+    expect([evicted.element.style.display, evicted.controller.isCollapsed(), evicted.paused()]).toEqual(['none', true, true])
+
+    for (const pane of [...ws.panes, ...shownWs.panes]) { pool.remove(pane.id); pane.controller.release() }
     pool.dispose()
   })
 

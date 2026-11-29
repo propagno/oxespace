@@ -3,6 +3,7 @@ import type { WebglAddon } from '@xterm/addon-webgl'
 import { safeClearTextureAtlas } from './terminalSmoothScroll'
 import { loadWebglAddon, loadedWebglAddon, supportsWebgl2 } from './webglAddonLoader'
 import { MAX_WEBGL_CONTEXTS } from './webglBudget'
+import { isCodeViewShown } from './terminalVisibility'
 
 /**
  * OXE-451 · Maximum number of recently used terminal panes kept warm with live
@@ -272,10 +273,20 @@ export interface TerminalWebglControllerOptions {
   onShownAgain?: () => void
 }
 
+/** OXE-507 · How a context is given back. */
+export interface WebglReleaseOptions {
+  /**
+   * Collapse the hidden terminal and pause its renderer first, so the DOM fallback renders nothing. Only the LRU
+   * eviction inside OxeCode asks for it (panes opened over a hidden warm pool); leaving OxeCode releases the GPU
+   * context alone (OXE-494), since collapsing every pane there made Code → Chat 335–407 ms on Windows.
+   */
+  collapse?: boolean
+}
+
 export interface TerminalWebglController {
   /** `afterPaint`: the context waits for the window to be idle, one per idle moment (OXE-504, back in OxeCode). */
   load(afterPaint?: boolean): void
-  release(): void
+  release(options?: WebglReleaseOptions): void
   hasAddon(): boolean
   /** OXE-507 · Whether the terminal element is collapsed (display: none) while its pane is hidden without WebGL. */
   isCollapsed(): boolean
@@ -350,10 +361,10 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
     options.onShownAgain?.()
   }
 
-  const release = (): void => {
+  const release = (releaseOptions: WebglReleaseOptions = {}): void => {
     const addon = webglAddon
     webglAddon = null
-    if (addon) collapseIfHidden()
+    if (addon && releaseOptions.collapse) collapseIfHidden()
     try { addon?.dispose() } catch { /* already torn down */ }
     if (webglContextCounted) {
       activeWebglContexts--
@@ -384,7 +395,8 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
       const WebglAddonClass = loadedWebglAddon()!
       const addon = new WebglAddonClass()
       addon.onContextLoss(() => {
-        if (webglAddon === addon) collapseIfHidden()
+        // Collapsed only when the pane is hidden inside OxeCode (the LRU case); outside OxeCode only the context goes.
+        if (webglAddon === addon && isCodeViewShown()) collapseIfHidden()
         try { addon.dispose() } catch { /* already torn down */ }
         if (webglAddon === addon) {
           webglAddon = null

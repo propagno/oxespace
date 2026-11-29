@@ -140,11 +140,11 @@ describe('OXE-504 · one WebGL context per task', () => {
       vi.runAllTimers()
       controller.load()
       expect(controller.hasAddon()).toBe(true)
-      // Leaving OxeCode: the hidden pane gives its context back, collapsed with its renderer paused (OXE-507).
+      // Evicted by the LRU inside OxeCode, the hidden pane is collapsed with its renderer paused (OXE-507).
       state.hidden = true
-      controller.release()
+      controller.release({ collapse: true })
       expect([element.style.display, renderService.paused]).toEqual(['none', true])
-      // Back in OxeCode, not the active pane: it waits for idle, still collapsed and paused, so nothing renders.
+      // Shown again and not the active pane: it waits for idle, still collapsed and paused, so nothing renders.
       state.hidden = false
       vi.runAllTimers()
       controller.load(true)
