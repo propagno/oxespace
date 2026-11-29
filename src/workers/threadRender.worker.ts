@@ -1,5 +1,4 @@
 import { parseThreadMarkdown, type ThreadHastRoot } from '../components/Threads/threadRenderCore'
-import { createIdleCollector, type CollectGarbage } from './renderWorkerIdleCollect'
 
 export interface ThreadRenderRequest {
   id: number
@@ -18,10 +17,7 @@ interface RenderWorkerScope {
 
 const workerScope = self as unknown as RenderWorkerScope
 
-const idle = createIdleCollector({ gc: (globalThis as { gc?: CollectGarbage }).gc })
-
 workerScope.onmessage = (event: MessageEvent<ThreadRenderRequest>) => {
   const { id, text } = event.data
   workerScope.postMessage({ id, tree: parseThreadMarkdown(text) })
-  idle.noteWork()
 }

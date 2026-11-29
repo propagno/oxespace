@@ -123,6 +123,29 @@ function handleMessage(event: MessageEvent<WorkerReply>): void {
   const tree = payload.tree as ThreadHastRoot
   cacheSet(entry.text, tree)
   for (const listener of entry.listeners) listener(tree)
+  afterReply()
+}
+
+/**
+ * The one place a render worker is made. The literal `new Worker(new URL(..., import.meta.url), { type: 'module' })`
+ * is required for Vite's static worker bundling transform (calling through a local variable inlines raw `.ts` as
+ * `data:video/mp2t`).
+ */
+function spawnRenderWorker(): Worker {
+  return new Worker(new URL('../../workers/threadRender.worker.ts', import.meta.url), { type: 'module' })
+}
+
+function watchWorkerErrors(instance: Worker, ctor: WorkerConstructorWithRegistry): void {
+  instance.addEventListener?.('error', () => {
+    if (worker !== instance) return
+    const failedBeforeReply = !workerHasReplied
+    worker = null
+    workerCtor = null
+    workerHasReplied = false
+    if (failedBeforeReply) workerDisabledForCtor = ctor
+    try { instance.terminate() } catch { /* ignore */ }
+    clearPendingWithSyncFallback()
+  })
 }
 
 function ensureWorker(): Worker | null {
@@ -155,24 +178,14 @@ function ensureWorker(): Worker | null {
   }
   if (worker) return worker
   try {
-    // Literal `new Worker(new URL(..., import.meta.url), { type: 'module' })` is required for Vite's static
-    // worker bundling transform (calling through a local variable inlines raw `.ts` as `data:video/mp2t`).
-    const instance = new Worker(new URL('../../workers/threadRender.worker.ts', import.meta.url), { type: 'module' })
+    const instance = spawnRenderWorker()
     workerHasReplied = false
     bootBudget = BOOT_SYNC_BUDGET
     instance.onmessage = handleMessage
-    instance.addEventListener?.('error', () => {
-      if (worker !== instance) return
-      const failedBeforeReply = !workerHasReplied
-      worker = null
-      workerCtor = null
-      workerHasReplied = false
-      if (failedBeforeReply) workerDisabledForCtor = CurrentCtor
-      try { instance.terminate() } catch { /* ignore */ }
-      clearPendingWithSyncFallback()
-    })
+    watchWorkerErrors(instance, CurrentCtor)
     worker = instance
     workerCtor = CurrentCtor
+    workParsedChars = 0
     return instance
   } catch {
     worker = null
@@ -234,6 +247,7 @@ export function requestThreadTree(text: string, onResult: Listener): () => void 
   pendingById.set(id, entry)
   inflightIdByText.set(text, id)
   activeWorker.postMessage({ id, text })
+  workParsedChars += text.length
   // A worker that failed on this post already answered from the main thread (clearPendingWithSyncFallback).
   if (worker === activeWorker && !workerHasReplied) scheduleBootFlush()
 
@@ -278,6 +292,7 @@ function startWarmedWorker(): void {
     }
     entry.posted = true
     instance.postMessage({ id, text: entry.text })
+    workParsedChars += entry.text.length
   }
   if (!workerHasReplied) instance.postMessage({ id: 0, text: '' })
 }
@@ -346,6 +361,74 @@ if (typeof window !== 'undefined' && hasRenderWorker() && typeof parserWarmScope
  * conversation that comes back draws from the cache and the main thread, never behind the worker's boot.
  */
 export const RELEASE_HIDDEN_MS = 20_000
+
+/**
+ * OXE-549 · Recycling. A burst of answers grows the worker's V8 young generation to ~13 MB that a worker never gives
+ * back (it gets no idle-time collection, and the app does not expose gc: OXE-549 measured `--expose-gc` and dropped it,
+ * a callable gc in every renderer, untrusted pages included). So RECYCLE_IDLE_MS after a burst ends a fresh worker
+ * starts in the background; when it answers its ping and the current one has nothing in flight, it takes over and the
+ * old one ends. A fresh isolate holds ~2.5 MB; the next burst finds it warm (no cold boot on a message); the trees stay
+ * cached in the window. At most once per RECYCLE_MIN_INTERVAL_MS, and only after RECYCLE_MIN_WORK_CHARS of answers
+ * since the current worker started, so a chatty conversation's small replies never make it churn.
+ */
+export const RECYCLE_IDLE_MS = 2_000
+export const RECYCLE_MIN_INTERVAL_MS = 5_000
+export const RECYCLE_MIN_WORK_CHARS = 64 * 1024
+let workParsedChars = 0
+let recycleTimer: ReturnType<typeof setTimeout> | null = null
+let lastRecycleAt = Number.NEGATIVE_INFINITY
+let nextWorker: Worker | null = null
+let nextReady = false
+
+function postedInFlight(): boolean {
+  for (const entry of pendingById.values()) if (entry.posted) return true
+  return false
+}
+
+function cancelRecycle(): void {
+  if (recycleTimer !== null) { clearTimeout(recycleTimer); recycleTimer = null }
+  if (nextWorker) { try { nextWorker.terminate() } catch { /* ended */ } }
+  nextWorker = null
+  nextReady = false
+}
+
+/** After each reply: a swap that waited for the current worker to drain happens now; otherwise the idle clock restarts. */
+function afterReply(): void {
+  if (nextWorker) { trySwapWorker(); return }
+  if (!worker || threadViewHidden || postedInFlight() || workParsedChars < RECYCLE_MIN_WORK_CHARS) return
+  if (recycleTimer !== null) clearTimeout(recycleTimer)
+  const wait = Math.max(RECYCLE_IDLE_MS, lastRecycleAt + RECYCLE_MIN_INTERVAL_MS - Date.now())
+  recycleTimer = setTimeout(startRecycle, wait)
+}
+
+function startRecycle(): void {
+  recycleTimer = null
+  if (!worker || nextWorker || threadViewHidden || postedInFlight() || !hasRenderWorker()) return
+  let fresh: Worker
+  try { fresh = spawnRenderWorker() } catch { return }
+  nextWorker = fresh
+  nextReady = false
+  fresh.onmessage = (event: MessageEvent<WorkerReply>) => {
+    if (fresh !== nextWorker) return
+    if (event.data?.id === 0) { nextReady = true; trySwapWorker() }
+  }
+  fresh.addEventListener?.('error', () => { if (fresh === nextWorker) cancelRecycle() })
+  fresh.postMessage({ id: 0, text: '' })
+}
+
+function trySwapWorker(): void {
+  if (!nextWorker || !nextReady || postedInFlight()) return
+  const old = worker
+  const fresh = nextWorker
+  nextWorker = null
+  nextReady = false
+  fresh.onmessage = handleMessage
+  watchWorkerErrors(fresh, (workerCtor ?? globalThis.Worker) as unknown as WorkerConstructorWithRegistry)
+  worker = fresh
+  workParsedChars = 0
+  lastRecycleAt = Date.now()
+  if (old) { try { old.terminate() } catch { /* ended */ } }
+}
 let releaseTimer: ReturnType<typeof setTimeout> | null = null
 
 /** OxeChat became visible (true) or hidden (false). */
@@ -362,6 +445,7 @@ export function noteThreadViewShown(shown: boolean): void {
 
 /** Ends the render worker (and a warm-up not started yet); the next OxeChat render warms it again. */
 export function releaseThreadRenderWorker(): void {
+  cancelRecycle()
   cancelWarm?.()
   cancelWarm = null
   warming = false
@@ -380,6 +464,9 @@ export function releaseThreadRenderWorker(): void {
 export function resetThreadRenderClientForTest(): void {
   if (releaseTimer !== null) { clearTimeout(releaseTimer); releaseTimer = null }
   threadViewHidden = false
+  cancelRecycle()
+  workParsedChars = 0
+  lastRecycleAt = Number.NEGATIVE_INFINITY
   cancelBootFlush?.()
   cancelBootFlush = null
   cancelWarm?.()
