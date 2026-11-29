@@ -18,7 +18,7 @@ import { launchForPerf } from '../helpers/perf-launch'
 const ENABLED = (process.env.SPEC ?? '').endsWith('PERF-a5-codeonly-diag.spec.ts')
 const OUT = join(process.cwd(), 'test-results', 'a5-codeonly-diag')
 const TERMINALS = 4
-const ARMS = ['default', 'preload-off', 'system-fonts', 'no-webgl', 'levers-none', 'default', 'preload-off', 'system-fonts', 'no-webgl', 'levers-none']
+const ARMS = ['default', 'parser-warm-off', 'preload-off', 'default', 'parser-warm-off', 'preload-off', 'default', 'parser-warm-off', 'preload-off']
 type Json = Record<string, unknown>
 const results: Json[] = []
 
@@ -90,6 +90,7 @@ async function runArm(arm: string, index: number): Promise<Json> {
     const { app, page, pid } = await launch(dbPath, env)
     try {
       if (arm === 'preload-off') await page.evaluate(() => localStorage.setItem('oxe.preload', 'off'))
+      if (arm === 'parser-warm-off') await page.evaluate(() => localStorage.setItem('oxe.diag.parserwarm', 'off'))
       await page.getByTestId('btn-new-workspace').click()
       await page.getByTestId('wizard-dir-input').fill(repo)
       await page.getByTestId(`wizard-layout-card-${TERMINALS}`).click()
