@@ -48,6 +48,9 @@ for (const appearance of ['light', 'dark'] as Appearance[]) {
       await expect(pinned).toBeVisible({ timeout: 30_000 })
       const item = pinned.locator('[data-ui="sidebar-row"]')
       const pin = pinned.locator('[data-ui="row-pin"]')
+      // At rest: no pointer over the row and the focus outside it (on hover and focus the age and pin give way to the actions).
+      await page.mouse.move(900, 450)
+      await page.locator('textarea[data-thread-composer="true"]').focus()
       const title = pinned.locator('[data-ui="row-title"]')
       await expect(pin).toBeVisible()
       // Two lines, as an unpinned row: the pin is on the title line, not on a third one.
