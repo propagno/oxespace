@@ -14,6 +14,8 @@ const POLL_MS = 30_000
  * less often, doubling up to this; a change or a running check goes back to POLL_MS. No pull request is settled too.
  */
 export const PR_SETTLED_POLL_MAX_MS = 5 * 60_000
+/** OXE-516: a first reading main is still taking (`pending`) is asked for again after this. */
+export const PR_PENDING_RETRY_MS = 1_500
 /** OXE-516: a window focus reads again only when the last read is at least this old (each focus used to read). */
 export const PR_FOCUS_MIN_GAP_MS = 10_000
 
@@ -63,14 +65,17 @@ export function PrStatusBar({ workspaceId, rootPath, onFix, onStatus }: {
   const visible = useElementVisibility(rootRef, isOpen)
   useEffect(() => { onStatusRef.current = onStatus })
 
-  const load = useCallback(async (): Promise<GitHubPrStatus | null> => {
+  const load = useCallback(async (): Promise<GitHubPrStatus | null | 'pending'> => {
     const github = window.oxe.github
     if (!github?.getPullRequestStatus) return null
     const id = ++request.current
     try {
-      const value = await github.getPullRequestStatus({ workspaceId, rootPath })
-      if (id === request.current) { setStatus(value ?? null); onStatusRef.current?.(value ?? null) }
-      return value ?? null
+      const answer = await github.getPullRequestStatus({ workspaceId, rootPath, poll: true })
+      // OXE-516: main answered before gh did; what is shown stays, and the bar asks again shortly.
+      if (answer && 'pending' in answer) return 'pending'
+      const value = answer ?? null
+      if (id === request.current) { setStatus(value); onStatusRef.current?.(value) }
+      return value
     } catch { if (id === request.current) setStatus(null); return null }
   }, [workspaceId, rootPath])
 
@@ -94,6 +99,7 @@ export function PrStatusBar({ workspaceId, rootPath, onFix, onStatus }: {
       void load().then(value => {
         reading = false
         if (cancelled) return
+        if (value === 'pending') { window.clearTimeout(timer); timer = window.setTimeout(tick, PR_PENDING_RETRY_MS); return }
         const key = JSON.stringify(value)
         const running = Boolean(value?.checks.some(check => check.state === 'pending'))
         delay = running || key !== lastKey ? POLL_MS : Math.min(PR_SETTLED_POLL_MAX_MS, delay * 2)
@@ -125,7 +131,8 @@ export function PrStatusBar({ workspaceId, rootPath, onFix, onStatus }: {
     setBusy(true); setNotice('')
     try {
       await window.oxe.github.setPullRequestAutoMerge({ workspaceId, rootPath, number: status.number, enable: !status.autoMerge })
-      await load()
+      // Auto-merge drops main's reading: ask until the new one is in.
+      for (let attempt = 0; attempt < 20 && await load() === 'pending'; attempt++) await new Promise(resolve => window.setTimeout(resolve, PR_PENDING_RETRY_MS))
     } catch (cause) {
       setNotice(humanizeError(cause, t('git.pr.autoMergeFailed')))
     } finally { setBusy(false) }

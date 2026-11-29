@@ -34,12 +34,18 @@ const pollers = new Map<string, { intervalId: number; subscribers: number; works
 const REFRESH_INTERVAL_MS = 10_000
 /**
  * OXE-516: with nobody at the window for a minute, a root is read this often; with the window hidden or minimized,
- * never (each read is an IPC; the bar reads every root). Focus reads at once; a window shown again, at the next tick.
+ * never (each read is an IPC; the bar reads every root). Focus or the window shown again reads at once.
  */
 export const IDLE_REFRESH_INTERVAL_MS = 120_000
 /** The activity tracker, loaded with the first poller (kept out of the boot bundle). */
 let activity: typeof import('../lib/userActivity') | undefined
 const failed = (error: string): GitBranchStatus => ({ branch: null, detached: false, shortSha: null, error })
+
+function stopPoller(poller: { intervalId: number; onFocus: () => void }): void {
+  window.clearInterval(poller.intervalId)
+  window.removeEventListener('focus', poller.onFocus)
+  document.removeEventListener('visibilitychange', poller.onFocus)
+}
 
 function notify(rootPath: string): void {
   const set = listeners.get(rootPath)
@@ -157,8 +163,10 @@ export function useGitBranch(workspaceId: string, rootPath: string | null, activ
         const poller = pollers.get(rootPath)
         if (poller && document.visibilityState !== 'hidden' && !(activity?.isUserIdle() && Date.now() - (cache.get(rootPath)?.lastFetchedMs ?? 0) < IDLE_REFRESH_INTERVAL_MS)) void fetchBranch(poller.workspaceId, rootPath)
       }, REFRESH_INTERVAL_MS)
-      const onFocus = () => { void fetchBranch(workspaceId, rootPath) }
+      // Focus, or the window shown again (CA-7): read at once; fetchBranch shares a read already on its way.
+      const onFocus = () => { if (document.visibilityState !== 'hidden') void fetchBranch(workspaceId, rootPath) }
       window.addEventListener('focus', onFocus)
+      document.addEventListener('visibilitychange', onFocus)
       if (!activity) void import('../lib/userActivity').then(module => { activity = module }, () => undefined)
       pollers.set(rootPath, { intervalId, subscribers: 1, workspaceId, onFocus })
     }
@@ -171,8 +179,7 @@ export function useGitBranch(workspaceId: string, rootPath: string | null, activ
       if (poller) {
         poller.subscribers -= 1
         if (poller.subscribers <= 0) {
-          window.clearInterval(poller.intervalId)
-          window.removeEventListener('focus', poller.onFocus)
+          stopPoller(poller)
           pollers.delete(rootPath)
         }
       }
@@ -200,9 +207,6 @@ export function __resetGitBranchCacheForTests(): void {
   cache.clear()
   listeners.clear()
   loggedFailures.clear()
-  for (const poller of pollers.values()) {
-    window.clearInterval(poller.intervalId)
-    window.removeEventListener('focus', poller.onFocus)
-  }
+  for (const poller of pollers.values()) stopPoller(poller)
   pollers.clear()
 }

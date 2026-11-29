@@ -608,7 +608,8 @@ export interface SearchApi {
 }
 
 export interface GitHubApi {
-  getCliStatus(input: GitHubWorkspaceInput): Promise<GitHubCliStatus>
+  /** With `poll` (OXE-516), a first reading still on its way answers at once with `pending: true`. */
+  getCliStatus(input: import('./github').GitHubPollInput): Promise<GitHubCliStatus>
   getWorkspaceStatus(input: GitHubWorkspaceInput): Promise<GitHubWorkspaceStatus>
   fetch(input: GitHubWorkspaceInput): Promise<GitHubMessageResult>
   pullFfOnly(input: GitHubWorkspaceInput): Promise<GitHubMessageResult>
@@ -638,7 +639,8 @@ export interface GitHubApi {
   approveRepoHook(input: { rootPath: string; kind: import('./repo-config').RepoHookKind; contentHash: string }): Promise<import('./repo-config').RepoConfigSnapshot>
   listPullRequests(input: GitHubPullRequestListInput): Promise<GitHubPullRequest[]>
   createPullRequest(input: GitHubCreatePullRequestInput): Promise<GitHubMessageResult>
-  getPullRequestStatus(input: GitHubWorkspaceInput): Promise<import('./github').GitHubPrStatus | null>
+  /** With `poll` (OXE-516), a first reading still on its way answers at once with `{ pending: true }`. */
+  getPullRequestStatus(input: import('./github').GitHubPollInput): Promise<import('./github').GitHubPrStatus | import('./github').GitHubPending | null>
   setPullRequestAutoMerge(input: import('./github').GitHubPrAutoMergeInput): Promise<GitHubMessageResult>
   listCommits(input: GitHubWorkspaceInput): Promise<GitHubCommit[]>
   getCommitDetails(input: GitHubCommitDetailsInput): Promise<GitHubCommitDetails>

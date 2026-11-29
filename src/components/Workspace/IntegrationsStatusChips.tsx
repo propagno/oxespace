@@ -60,9 +60,12 @@ export function IntegrationsStatusChips({ workspace, isActive = true }: Integrat
     let mounted = true
     let interval: ReturnType<typeof setInterval> | null = null
     let lastAt = 0
-    const checkGitHub = async (): Promise<void> => {
+    let retry: ReturnType<typeof setTimeout> | null = null
+    const checkGitHub = async (attempt = 0): Promise<void> => {
       try {
-        const result = await window.oxe.github.getCliStatus({ workspaceId: workspace.id, rootPath: workspace.rootPath })
+        const result = await window.oxe.github.getCliStatus({ workspaceId: workspace.id, rootPath: workspace.rootPath, poll: true })
+        // OXE-516: main answered before gh did; keep what is shown and ask again shortly.
+        if (result?.pending) { if (mounted && attempt < 20) retry = setTimeout(() => { void checkGitHub(attempt + 1) }, 1_500); return }
         if (mounted) setGithubStatus({ loggedIn: result.authenticated })
       } catch (err) {
         if (mounted) setGithubStatus({ loggedIn: false, error: humanizeError(err) })
@@ -95,6 +98,7 @@ export function IntegrationsStatusChips({ workspace, isActive = true }: Integrat
     return () => {
       mounted = false
       clearTimeout(initialTimer)
+      if (retry) clearTimeout(retry)
       if (interval) clearInterval(interval)
       document.removeEventListener('visibilitychange', onVisible)
     }

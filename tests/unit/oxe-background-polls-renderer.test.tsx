@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { __resetGitBranchCacheForTests, IDLE_REFRESH_INTERVAL_MS, useGitBranch } from '../../src/hooks/useGitBranch'
 import { __resetUserActivityForTests } from '../../src/lib/userActivity'
 import { IntegrationsStatusChips, INTEGRATIONS_POLL_MS } from '../../src/components/Workspace/IntegrationsStatusChips'
-import { PrStatusBar, PR_FOCUS_MIN_GAP_MS, PR_SETTLED_POLL_MAX_MS } from '../../src/components/GitHub/PrStatusBar'
+import { PrStatusBar, PR_FOCUS_MIN_GAP_MS, PR_PENDING_RETRY_MS, PR_SETTLED_POLL_MAX_MS } from '../../src/components/GitHub/PrStatusBar'
 import { CREDITS_PENDING_RETRY_MS, useAgentCreditsStore } from '../../src/store/agentCredits.store'
 import { emptyAgentCredits, type AgentCreditsSnapshot } from '../../shared/types/agentCredits'
 import type { GitHubPrStatus } from '../../shared/types/github'
@@ -53,23 +53,22 @@ describe('OXE-516 · renderer polls', () => {
     setDocumentHidden(true)
     await advance(60_000)
     expect(getBranch).toHaveBeenCalledTimes(2)
-    // Shown again: read at the next tick, then every 10 s while the person is there.
+    // Shown again (CA-7): one read at once, then every 10 s while the person is there.
     await act(async () => { setDocumentHidden(false); await Promise.resolve() })
-    await advance(10_000)
     expect(getBranch).toHaveBeenCalledTimes(3)
-    await advance(50_000)
-    expect(getBranch).toHaveBeenCalledTimes(7)
+    await advance(60_000)
+    expect(getBranch).toHaveBeenCalledTimes(8)
 
     // Idle (no input for a minute): one read per IDLE_REFRESH_INTERVAL_MS.
     expect(IDLE_REFRESH_INTERVAL_MS).toBe(120_000)
     await advance(100_000)
-    expect(getBranch).toHaveBeenCalledTimes(7)
-    await advance(10_000)
     expect(getBranch).toHaveBeenCalledTimes(8)
+    await advance(10_000)
+    expect(getBranch).toHaveBeenCalledTimes(9)
     // A key brings the 10 s cadence back.
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }))
     await advance(10_000)
-    expect(getBranch).toHaveBeenCalledTimes(9)
+    expect(getBranch).toHaveBeenCalledTimes(10)
   })
 
   it('integrations chip asks every minute, never while hidden, and MCP does not wait for gh', async () => {
@@ -132,6 +131,36 @@ describe('OXE-516 · renderer polls', () => {
     await advance(PR_FOCUS_MIN_GAP_MS)
     await act(async () => { window.dispatchEvent(new Event('focus')); await Promise.resolve() })
     expect(getPullRequestStatus).toHaveBeenCalledTimes(9)
+  })
+
+  it('a pending first reading of the PR bar and the GitHub chip is asked for again shortly and never shown as an answer', async () => {
+    const pr: GitHubPrStatus = { number: 42, title: 'PR', state: 'OPEN', isDraft: false, url: null, headRefName: 'feat', baseRefName: 'main', mergeable: null, reviewDecision: null, autoMerge: false, checks: [] }
+    const prAnswers: unknown[] = [{ pending: true }, { pending: true }, pr]
+    const getPullRequestStatus = vi.fn(async () => prAnswers.shift())
+    const cliAnswers: unknown[] = [{ available: false, authenticated: false, user: null, host: null, message: null, pending: true }, { available: true, authenticated: true, user: 'octocat', host: 'github.com', message: null }]
+    const getCliStatus = vi.fn(async () => cliAnswers.shift())
+    installOxe({ github: { getPullRequestStatus, getCliStatus }, mcpInternal: { getStatus: vi.fn(async () => ({ running: false })) } })
+    const view = render(<div><PrStatusBar workspaceId="ws-1" rootPath="/repo" /></div>)
+    await advance(0)
+    expect(getPullRequestStatus).toHaveBeenLastCalledWith({ workspaceId: 'ws-1', rootPath: '/repo', poll: true })
+    expect(view.queryByText(/#42/)).toBeNull()
+    expect(PR_PENDING_RETRY_MS).toBeLessThanOrEqual(1_500)
+    await advance(PR_PENDING_RETRY_MS)
+    expect(getPullRequestStatus).toHaveBeenCalledTimes(2)
+    expect(view.queryByText(/#42/)).toBeNull()
+    await advance(PR_PENDING_RETRY_MS)
+    expect(getPullRequestStatus).toHaveBeenCalledTimes(3)
+    expect(view.getByText(/#42/)).toBeTruthy()
+    view.unmount()
+
+    const workspace = { id: 'ws-1', rootPath: '/repo', name: 'Repo' } as unknown as Workspace
+    const chips = render(<IntegrationsStatusChips workspace={workspace} isActive />)
+    await advance(350)
+    expect(getCliStatus).toHaveBeenLastCalledWith({ workspaceId: 'ws-1', rootPath: '/repo', poll: true })
+    // Pending is not "signed out": the trigger still counts nothing for GitHub, and the chip asks again.
+    await advance(1_500)
+    expect(getCliStatus).toHaveBeenCalledTimes(2)
+    expect(chips.getByTestId('workspace-integrations-trigger').getAttribute('aria-label')).toMatch(/1\/3/)
   })
 
   it('a pending credits answer keeps the last reading and asks again shortly', async () => {
