@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type UIEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type UIEvent } from 'react'
 import type { ThreadSnapshot } from '../../../shared/types/thread'
 import { i18n } from '../../i18n'
 import { useThreadStore } from '../../store/thread.store'
@@ -118,7 +118,20 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
     onTouchMove: () => cancelScrollRestore(),
     onPointerDown: () => cancelScrollRestore(),
     onPointerMove: (event: { buttons: number }) => { if (event.buttons) cancelScrollRestore() },
-    onKeyDown: (event: { key: string }) => cancelScrollRestore(['Home', 'PageUp', 'ArrowUp'].includes(event.key) ? 'up' : ['End', 'PageDown', 'ArrowDown'].includes(event.key) ? 'down' : undefined),
+    onKeyDown: (event: Pick<KeyboardEvent<HTMLDivElement>, 'key' | 'target' | 'currentTarget' | 'shiftKey' | 'altKey' | 'metaKey' | 'preventDefault'>) => {
+      // Home and End on the conversation itself go to its start and its end at once. Left to the browser, they were a
+      // smooth scroll aimed at the scroll range of the moment the key was pressed: across a virtualized conversation,
+      // the rows it passes are measured on the way (estimate → real height) and move both the end and scrollTop, so the
+      // animation stopped short of the end (430 px off, e2e/thread-view.spec.ts on CI) and the view stayed there,
+      // not following. End now returns to follow mode, which keeps the end pinned while those rows settle.
+      if ((event.key === 'End' || event.key === 'Home') && event.target === event.currentTarget && !event.shiftKey && !event.altKey && !event.metaKey) {
+        event.preventDefault()
+        if (event.key === 'End') scrollEnd()
+        else if (timeline.current) { cancelScrollRestore('up'); timeline.current.scrollTop = 0 }
+        return
+      }
+      cancelScrollRestore(['Home', 'PageUp', 'ArrowUp'].includes(event.key) ? 'up' : ['End', 'PageDown', 'ArrowDown'].includes(event.key) ? 'down' : undefined)
+    },
     onScroll: (event: UIEvent<HTMLDivElement>) => {
       const el = event.currentTarget; if (!el.clientHeight || !snapshot) return
       updateTimelineViewport.current?.()
