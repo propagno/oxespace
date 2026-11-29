@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { launchApp, openDemoWorkspace, resizeWindow, type Appearance } from './helpers/launch'
 import { installThreadFixtures, openThreadWithState, registerThreadProject } from './helpers/thread-fixtures'
@@ -144,3 +146,101 @@ for (const [width, height] of [[900, 620], [1440, 900]] as const) {
     }
   })
 }
+
+// OXE-531 · the impact card of a command the provider lets be remembered for the session, and the queue of several.
+const sessionApproval = (id: string, command: string, risk = 'low', offered = true) => ({ type: 'request', id, request: {
+  id, nativeId: id, nativeMethod: 'can_use_tool:Bash', toolName: 'Bash', kind: 'approval', title: 'Approve command', detail: command, command,
+  generation: 1, createdAt: NOW, state: 'pending', availableDecisions: ['accept', 'acceptForSession', 'decline'],
+  impact: { why: 'Verify the change before finishing.', where: 'repo', whereSub: 'main', affects: { count: 1, unit: 'resources' }, reversible: risk !== 'high', undoHow: 'checkpoint', risk, kind: 'command', text: command, lang: 'shell' },
+  alwaysAllow: offered ? { offered: true, rule: { provider: 'claude', text: `Bash(${command}:*)`, scope: 'project' } } : { offered: false, reasonKind: 'push' }
+} })
+
+async function openApprovals(appearance: Appearance, events: unknown[]) {
+  const launched = await launchApp({ appearance })
+  const { app, page, workspaceRoot } = launched
+  await resizeWindow(app, 1440, 900)
+  await installThreadFixtures(app, workspaceRoot)
+  await openDemoWorkspace(page, workspaceRoot)
+  await registerThreadProject(app, page, workspaceRoot)
+  await openThreadWithState(app, page, workspaceRoot, 'conversation')
+  // Every answer the window sends is kept, as main would receive it.
+  await app.evaluate(({ ipcMain }) => {
+    const g = globalThis as unknown as { e2eResponses: unknown[] }
+    g.e2eResponses = []
+    ipcMain.removeHandler('thread:respond')
+    ipcMain.handle('thread:respond', (_event, _id: string, requestId: string, response: unknown) => { g.e2eResponses.push({ requestId, response }) })
+  })
+  await app.evaluate((_context, state) => { (globalThis as unknown as Record<string, (s: unknown) => void>).applyThreadState(state) }, { status: 'approval', title: 'Check and push', events: [{ type: 'message', id: 'u1', role: 'user', text: 'Check and push.' }, ...events] })
+  const responses = () => app.evaluate(() => (globalThis as unknown as { e2eResponses: unknown[] }).e2eResponses)
+  return { ...launched, responses }
+}
+
+test('allow for this session answers later identical requests without writing a project rule', async () => {
+  test.setTimeout(120_000)
+  const { app, page, workspaceRoot, responses, consoleErrors } = await openApprovals('light', [sessionApproval('s1', 'npm run typecheck')])
+  try {
+    const card = page.locator('[data-request-id="s1"] [data-ui="request-card"]')
+    await expect(card).toBeVisible()
+    await card.locator('[data-ui="allow-menu"]').click()
+    const item = page.getByRole('menuitem', { name: /Allow in this session/ })
+    await expect(item).toBeVisible()
+    await page.screenshot({ path: `${SHOTS}/oxe531-allow-session-menu.png` })
+    await item.click()
+    await expect.poll(responses).toEqual([{ requestId: 's1', response: { decision: 'accept', scope: 'session' } }])
+    // Main keeps the grant in memory (tests/integration/thread-session-grant.test.ts); the project gains no rule file.
+    expect(existsSync(join(workspaceRoot, '.claude', 'settings.local.json'))).toBe(false)
+    expect(consoleErrors.filter(line => line.startsWith('pageerror:'))).toEqual([])
+  } finally {
+    await app.close()
+  }
+})
+
+for (const appearance of ['light', 'dark'] as Appearance[]) {
+  test(`allow once is the primary action and deny the secondary (${appearance})`, async () => {
+    test.setTimeout(120_000)
+    const { app, page, consoleErrors } = await openApprovals(appearance, [sessionApproval('p1', 'npm run typecheck')])
+    try {
+      const card = page.locator('[data-request-id="p1"] [data-ui="request-card"]')
+      const allow = card.getByRole('button', { name: 'Allow once' })
+      const deny = card.getByRole('button', { name: 'Deny' })
+      await expect(allow).toBeVisible()
+      const accent = await page.evaluate(() => {
+        const probe = document.createElement('span'); probe.style.background = 'var(--accent)'; document.body.append(probe)
+        const value = getComputedStyle(probe).backgroundColor; probe.remove(); return value
+      })
+      expect(await allow.evaluate(node => getComputedStyle(node).backgroundColor)).toBe(accent)
+      expect(await deny.evaluate(node => getComputedStyle(node).backgroundColor)).not.toBe(accent)
+      // The focus is in the card (on Deny, where Enter never approves), not in the composer.
+      expect(await card.evaluate(node => node.contains(document.activeElement))).toBe(true)
+      await card.screenshot({ path: `${SHOTS}/oxe531-primary-${appearance}.png` })
+      expect(consoleErrors.filter(line => line.startsWith('pageerror:'))).toEqual([])
+    } finally {
+      await app.close()
+    }
+  })
+}
+
+test('several pending requests show a counter and collapse once decided', async () => {
+  test.setTimeout(120_000)
+  const three = [sessionApproval('m1', 'npm run typecheck'), sessionApproval('m2', 'npm test -- auth'), sessionApproval('m3', 'git push origin feat/session', 'high', false)]
+  const { app, page, consoleErrors } = await openApprovals('light', three)
+  try {
+    const counter = page.locator('[data-ui="request-position-counter"]')
+    await expect(counter).toHaveText(['Request 1 of 3', 'Request 2 of 3', 'Request 3 of 3'])
+    const cardOf = (id: string) => page.locator(`[data-request-id="${id}"] [data-ui="request-card"]`)
+    await cardOf('m1').focus()
+    await page.keyboard.press('Alt+ArrowDown')
+    await expect(cardOf('m2')).toBeFocused()
+    await page.screenshot({ path: `${SHOTS}/oxe531-counter.png` })
+    // m1 decided: its card becomes the one-line record and the counter counts two.
+    const decided = { ...three[0], request: { ...three[0].request, state: 'resolved', resolution: 'approved', resolvedAt: NOW } }
+    await app.evaluate((_context, events) => {
+      (globalThis as unknown as Record<string, (s: unknown) => void>).applyThreadState({ status: 'approval', title: 'Check and push', events })
+    }, [{ type: 'message', id: 'u1', role: 'user', text: 'Check and push.' }, decided, three[1], three[2]])
+    await expect(page.locator('[data-request-id="m1"] [data-ui="request-decided"]')).toBeVisible()
+    await expect(counter).toHaveText(['Request 1 of 2', 'Request 2 of 2'])
+    expect(consoleErrors.filter(line => line.startsWith('pageerror:'))).toEqual([])
+  } finally {
+    await app.close()
+  }
+})
