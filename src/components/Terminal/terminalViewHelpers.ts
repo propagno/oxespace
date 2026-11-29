@@ -2,6 +2,9 @@ import type { ITheme, Terminal } from '@xterm/xterm'
 import { currentColorScheme, currentMode, currentSurfaceStyle, type ColorScheme } from '../../design/mode'
 import type { TerminalCursorStyle, TerminalPrefs } from '../../store/terminal-prefs.store'
 
+// OXE-564 · TerminalView feeds the pane activity through it (whole escape sequences only).
+export { reportPaneActivity } from './terminalActivityTail'
+
 // Claude Code uses ⏺ (U+23FA) on Mac and ● (U+25CF) on Windows
 const AGENT_MARKERS = ['⏺', '●']
 
