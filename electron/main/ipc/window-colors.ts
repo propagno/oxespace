@@ -1,7 +1,8 @@
 /**
  * The native window's background and caption-button colors. The renderer owns the Obsidian Minimal mode, color scheme
- * and surface preset, so it reports the two roles that frame the window (--surface-canvas and --tx-secondary) once it
- * has applied them; until it does, a window shows Minimal Default for the mode the operating system resolved.
+ * and surface preset; when it applies them it calls app:set-appearance, and the main process reads the two roles that
+ * frame the window (--surface-canvas and --tx-secondary) from that window. Until then a window shows Minimal Default for
+ * the mode the operating system resolved.
  */
 export type ResolvedMode = 'light' | 'dark'
 

@@ -739,11 +739,8 @@ export interface AppUpdateApi {
   downloadUpdate?(): Promise<import('./updater').AppUpdateState>
   setUpdatePreferences?(preferences: import('./updater').AppUpdatePreferences): Promise<import('./updater').AppUpdateState>
   onUpdateState(listener: (state: import('./updater').AppUpdateState) => void): () => void
-  /**
-   * Mirrors the person's light/dark choice into the native window; resolves to the mode in effect. `colors` are the
-   * active scheme's --surface-canvas and --tx-secondary, for the window background and the caption buttons.
-   */
-  setAppearance?(mode: 'system' | 'light' | 'dark', colors?: { background: string; symbols: string }): Promise<'light' | 'dark'>
+  /** Mirrors the person's light/dark choice into the native window; resolves to the mode in effect. */
+  setAppearance?(mode: 'system' | 'light' | 'dark'): Promise<'light' | 'dark'>
   /** Tells the main process which language the interface shows, for native dialogs and notifications. */
   setLanguage?(language: import('../i18n').Language): Promise<void>
   /** Zooms the whole window (0.9–1.25) and saves it for the next start; resolves to the factor in effect. */

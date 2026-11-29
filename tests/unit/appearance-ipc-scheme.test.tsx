@@ -6,6 +6,20 @@ import { createWindowColors, DEFAULT_WINDOW_COLORS, readWindowColors } from '../
 import { ThemeProvider } from '../../src/components/Theme/ThemeProvider'
 import { useSettingsStore } from '../../src/store/settings.store'
 
+const electron = vi.hoisted(() => {
+  const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>()
+  const window = { setBackgroundColor: vi.fn(), setTitleBarOverlay: vi.fn() }
+  const nativeTheme = { themeSource: 'system', shouldUseDarkColors: true, on: vi.fn() }
+  return { handlers, window, nativeTheme }
+})
+vi.mock('electron', () => ({
+  app: { getPath: () => '' },
+  BrowserWindow: { getAllWindows: () => [electron.window] },
+  ipcMain: { handle: (channel: string, handler: (event: unknown, ...args: unknown[]) => unknown) => { electron.handlers.set(channel, handler) } },
+  nativeTheme: electron.nativeTheme
+}))
+vi.mock('../../electron/main/i18n', () => ({ setMainLanguage: vi.fn() }))
+
 function mockSystem(dark: boolean) {
   const query = { matches: dark, addEventListener: () => {}, removeEventListener: () => {} }
   vi.stubGlobal('matchMedia', vi.fn(() => query))
@@ -16,50 +30,58 @@ afterEach(() => {
   vi.unstubAllGlobals()
   act(() => { useSettingsStore.getState().setAppearance('system'); useSettingsStore.getState().setSurfaceStyle('default'); useSettingsStore.getState().setColorScheme('default') })
   delete (window as { oxe?: unknown }).oxe
-  document.documentElement.style.removeProperty('--surface-canvas')
-  document.documentElement.style.removeProperty('--tx-secondary')
   delete document.documentElement.dataset.mode
   delete document.documentElement.dataset.surface
   delete document.documentElement.dataset.scheme
 })
 
 describe('OXE-522 · the window frame follows the Minimal scheme', () => {
-  test('the window caption follows the scheme and the surface', () => {
-    const colors = createWindowColors()
-    // Before the renderer reports, Minimal Default for the resolved mode.
-    expect(colors.for('dark')).toEqual(DEFAULT_WINDOW_COLORS.dark)
-    // Nord in dark mode, then True Black (pure surface): the frame takes what the renderer resolved.
-    colors.report('dark', { background: '#2E3440', symbols: '#D8DEE9' })
-    expect(colors.for('dark')).toEqual({ background: '#2e3440', symbols: '#d8dee9' })
-    colors.report('dark', { background: '#000000', symbols: '#b5b5b5' })
-    expect(colors.for('dark')).toEqual({ background: '#000000', symbols: '#b5b5b5' })
-    // The other mode keeps its own colors until it is reported.
-    expect(colors.for('light')).toEqual(DEFAULT_WINDOW_COLORS.light)
+  test('the window caption follows the scheme and the surface', async () => {
+    const { registerAppearanceIpc } = await import('../../electron/main/ipc/appearance.ipc')
+    const { IPC_CHANNELS } = await import('../../shared/types/ipc')
+    registerAppearanceIpc()
+    const setAppearance = electron.handlers.get(IPC_CHANNELS.app.setAppearance)!
+    // Nord in dark mode: the frame takes what the asking window resolved.
+    const nord = { executeJavaScript: vi.fn(async () => ({ background: '#2E3440', symbols: '#D8DEE9' })) }
+    await expect(setAppearance({ sender: nord }, 'dark')).resolves.toBe('dark')
+    expect(electron.window.setBackgroundColor).toHaveBeenLastCalledWith('#2e3440')
+    if (process.platform !== 'darwin') expect(electron.window.setTitleBarOverlay).toHaveBeenLastCalledWith(expect.objectContaining({ symbolColor: '#d8dee9' }))
+    // True Black: the window reports pure black, and the frame follows.
+    const pure = { executeJavaScript: vi.fn(async () => ({ background: '#000000', symbols: '#b5b5b5' })) }
+    await setAppearance({ sender: pure }, 'dark')
+    expect(electron.window.setBackgroundColor).toHaveBeenLastCalledWith('#000000')
+    // A window that cannot answer keeps the last colors it reported for that mode.
+    const silent = { executeJavaScript: vi.fn(async () => { throw new Error('gone') }) }
+    await setAppearance({ sender: silent }, 'dark')
+    expect(electron.window.setBackgroundColor).toHaveBeenLastCalledWith('#000000')
   })
 
-  test('ignores anything that is not two opaque hex colors', () => {
+  test('falls back to Minimal Default and ignores anything that is not two opaque hex colors', () => {
+    const colors = createWindowColors()
+    expect(colors.for('dark')).toEqual(DEFAULT_WINDOW_COLORS.dark)
     expect(readWindowColors(undefined)).toBeNull()
     expect(readWindowColors({ background: 'red', symbols: '#ffffff' })).toBeNull()
     expect(readWindowColors({ background: '#ffffff80', symbols: '#ffffff' })).toBeNull()
     expect(readWindowColors({ background: 'url(x)', symbols: 'expression(1)' })).toBeNull()
-    const colors = createWindowColors()
     colors.report('light', { background: '#fff', symbols: '#000' })
+    expect(colors.for('light')).toEqual(DEFAULT_WINDOW_COLORS.light)
+    colors.report('dark', { background: '#2e3440', symbols: '#d8dee9' })
     expect(colors.for('light')).toEqual(DEFAULT_WINDOW_COLORS.light)
   })
 
-  test('the renderer reports the canvas and secondary text it applied, again when the scheme changes', async () => {
+  test('the renderer asks again when the scheme or the surface changes', async () => {
     mockSystem(true)
     const setAppearance = vi.fn(async () => 'dark' as const)
     ;(window as unknown as { oxe: unknown }).oxe = { app: { setAppearance } }
-    const root = document.documentElement
-    root.style.setProperty('--surface-canvas', '#262626')
-    root.style.setProperty('--tx-secondary', '#b8b8b8')
     act(() => useSettingsStore.getState().setAppearance('dark'))
     render(<ThemeProvider><div /></ThemeProvider>)
-    await waitFor(() => expect(setAppearance).toHaveBeenLastCalledWith('dark', { background: '#262626', symbols: '#b8b8b8' }))
-    root.style.setProperty('--surface-canvas', '#2e3440')
-    root.style.setProperty('--tx-secondary', '#d8dee9')
+    await waitFor(() => expect(setAppearance).toHaveBeenLastCalledWith('dark'))
+    const before = setAppearance.mock.calls.length
     act(() => useSettingsStore.getState().setColorScheme('nord'))
-    await waitFor(() => expect(setAppearance).toHaveBeenLastCalledWith('dark', { background: '#2e3440', symbols: '#d8dee9' }))
+    await waitFor(() => expect(setAppearance.mock.calls.length).toBeGreaterThan(before))
+    expect(document.documentElement.dataset.scheme).toBe('nord')
+    const afterScheme = setAppearance.mock.calls.length
+    act(() => useSettingsStore.getState().setSurfaceStyle('pure'))
+    await waitFor(() => expect(setAppearance.mock.calls.length).toBeGreaterThan(afterScheme))
   })
 })

@@ -6,16 +6,6 @@ import { applyColorScheme, applyMode, applySurfaceStyle, resolveMode } from '../
 import { applyMotion, REDUCED_MOTION_QUERY, resolveMotion } from '../../design/motion'
 import { useSettingsStore } from '../../store/settings.store'
 
-const HEX = /^#[0-9a-f]{6}$/i
-
-/** The active scheme's canvas and secondary text, for the native window background and caption buttons. */
-function windowFrameColors(): { background: string; symbols: string } | undefined {
-  const style = getComputedStyle(document.documentElement)
-  const background = style.getPropertyValue('--surface-canvas').trim()
-  const symbols = style.getPropertyValue('--tx-secondary').trim()
-  return HEX.test(background) && HEX.test(symbols) ? { background, symbols } : undefined
-}
-
 interface ThemeProviderProps {
   /** Kept for saved workspaces; color themes were replaced by light and dark mode. */
   themeId?: WorkspaceThemeId
@@ -40,14 +30,6 @@ export function ThemeProvider({ children, density }: ThemeProviderProps): ReactE
   const resolvedDensity = resolveDensity(density, appDensity)
 
   useEffect(() => {
-    const query = window.matchMedia?.('(prefers-color-scheme: dark)')
-    const update = () => applyMode(resolveMode(appearance, query?.matches ? 'dark' : 'light'))
-    update()
-    query?.addEventListener('change', update)
-    return () => query?.removeEventListener('change', update)
-  }, [appearance])
-
-  useEffect(() => {
     applySurfaceStyle(surfaceStyle)
   }, [surfaceStyle])
 
@@ -55,13 +37,17 @@ export function ThemeProvider({ children, density }: ThemeProviderProps): ReactE
     applyColorScheme(colorScheme)
   }, [colorScheme])
 
-  // After the mode, surface and scheme effects: the window frame takes the colors they resolved to.
+  // After the surface and scheme effects: the main process reads the window frame's colors from what the three resolved
+  // to, so it is asked again when any of them, or the system's light/dark, changes.
   useEffect(() => {
     const query = window.matchMedia?.('(prefers-color-scheme: dark)')
-    const report = () => { void window.oxe?.app?.setAppearance?.(appearance, windowFrameColors()).catch(() => {}) }
-    report()
-    query?.addEventListener('change', report)
-    return () => query?.removeEventListener('change', report)
+    const update = () => {
+      applyMode(resolveMode(appearance, query?.matches ? 'dark' : 'light'))
+      void window.oxe?.app?.setAppearance?.(appearance).catch(() => {})
+    }
+    update()
+    query?.addEventListener('change', update)
+    return () => query?.removeEventListener('change', update)
   }, [appearance, surfaceStyle, colorScheme])
 
   useEffect(() => {
