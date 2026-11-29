@@ -40,6 +40,9 @@ import { readConsoleMessage } from './utils/console-message'
 installIpcSenderGuard() // B12: before any channel exists (markAppReady registers one ahead of registerIpcHandlers)
 log.initialize()
 log.transports.file.maxSize = 512 * 1024
+// OXE-548: lines go to main.log through electron-log's own queue (fs.writeFile, one at a time, in order), never a
+// writeFileSync per line on the main loop. Set before the first line: the file reads it when it is opened.
+log.transports.file.sync = false
 log.hooks.push(redactLogMessage)
 log.transports.console.level = false // the file already keeps the diagnostic; not duplicated into Linux syslog
 
