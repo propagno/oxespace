@@ -942,7 +942,8 @@ test('QA-code J7-J8 surfaces and keyboard', async () => {
         const t = Date.now()
         await panelsMenu(label)
         const tab = tabs.filter({ hasText: label === 'Commit & pull request' ? /Commit/ : label === 'Find in files' ? /Find/ : new RegExp(`^${label}`) }).first()
-        await tab.waitFor({ state: 'visible', timeout: 8_000 }).catch(() => undefined)
+        const heading = s.page.locator('.workspace-host:not(.workspace-host-hidden)').getByText(label === 'Commit & pull request' ? /^Commit/ : new RegExp(`^${label}$`)).first()
+        await Promise.race([tab.waitFor({ state: 'visible', timeout: 8_000 }), heading.waitFor({ state: 'visible', timeout: 8_000 })]).catch(() => undefined)
         const tabMs = Date.now() - t
         await s.screenshot(`${J7}-${label}-first-frame`)
         let busyMs = -1
@@ -956,10 +957,10 @@ test('QA-code J7-J8 surfaces and keyboard', async () => {
           if (await readme.isVisible({ timeout: 3_000 }).catch(() => false)) {
             const t2 = Date.now()
             await readme.click()
-            await s.page.locator('.monaco-editor').first().waitFor({ state: 'visible', timeout: 10_000 }).catch(() => undefined)
+            await s.page.locator('.monaco-editor, .markdown-preview, [data-testid$="editor-panel"] h1').first().waitFor({ state: 'visible', timeout: 10_000 }).catch(() => undefined)
             s.log(`${J7} editor open README.md: ${Date.now() - t2}ms`)
             await s.screenshot(`${J7}-editor-open`)
-            const closeTab = s.page.getByRole('button', { name: /^Close tab/ }).first()
+            const closeTab = s.page.getByRole('button', { name: /^Close( tab)?\b.*README|^Close tab\b/ }).first()
             if (await closeTab.isVisible().catch(() => false)) await closeTab.click()
             else s.log(`${J7} no "Close tab" button on the editor tab`)
             await s.page.waitForTimeout(800)
@@ -1029,7 +1030,9 @@ test('QA-code J7-J8 surfaces and keyboard', async () => {
     await keyStep('shift-F6', ['Shift+F6'])
     await keyStep('tab-3', ['Tab', 'Tab', 'Tab'])
     await keyStep('palette-ctrl-k', ['Control+k'])
-    await s.page.keyboard.type('Changes', { delay: 30 }); await keyStep('palette-run-changes', ['Enter'], 1_200)
+    await s.page.keyboard.type('>Changes', { delay: 30 }); await s.screenshot(`${J8}-palette-typed`); await keyStep('palette-run-changes', ['Enter'], 1_200)
+    if (await s.page.getByPlaceholder(/Ask, run or go to/).first().isVisible().catch(() => false)) { s.log(`${J8} command bar still open after Enter on ">Changes"`); await keyStep('palette-escape', ['Escape'], 600) }
+    await s.shown().locator('[data-testid="terminal-pane"] .xterm').first().click(); await keyStep('back-in-terminal-F6', ['F6'], 400)
     await keyStep('files-ctrl-e', ['Control+e'], 1_200)
     await keyStep('search-ctrl-shift-f', ['Control+Shift+F'], 1_200)
     await keyStep('split-right-kbd', ['Control+Shift+Backslash'], 1_500)
