@@ -5,9 +5,13 @@
  * So on quit every terminal is stopped and its exit is waited for while JS still runs: then no exit is left to arrive
  * during teardown. A terminal still running after the grace is SIGKILLed; the deadline bounds the wait for one that
  * never reports, and that case is logged once per quit (a count, never the terminal's output).
+ *
+ * OXE-500: 300 ms and 800 ms (were 1.5 s and 3 s), inside the quit's 1.2 s budget (../../quit-shutdown.ts). The tree
+ * kill already SIGKILLs at 150 ms on quit, and taskkill /F on Windows is forceful, so the grace only waits for the
+ * exit to come back; past the deadline the PTY host is ended, which ends every terminal it still holds.
  */
-export const QUIT_DRAIN_GRACE_MS = 1_500
-export const QUIT_DRAIN_DEADLINE_MS = 3_000
+export const QUIT_DRAIN_GRACE_MS = 300
+export const QUIT_DRAIN_DEADLINE_MS = 800
 /**
  * On quit, the SIGTERM grace a terminal's process tree gets before SIGKILL (process-tree.ts uses 500 ms otherwise). Before
  * the drain the app exited about 100 to 230 ms after quit and the exit hook SIGKILLed whatever was left, so a tree had
