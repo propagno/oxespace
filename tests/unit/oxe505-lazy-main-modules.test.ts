@@ -16,15 +16,6 @@ describe('OXE-505 · main modules that load on first use', () => {
     expect(provider.listSessions('/repo')).toEqual([{ sessionId: 'sync-1' }])
   })
 
-  test('oxespace_tools_search is declared exactly as its search module declares it', async () => {
-    const { TOOLS_SEARCH_DESCRIPTOR, DEFAULT_TOOL_SEARCH_LIMIT, MAX_TOOL_SEARCH_LIMIT } = await import('../../electron/main/mcp-internal/tool-search-descriptor')
-    const search = await import('../../electron/main/mcp-internal/tool-search')
-    expect(search.createToolsSearchEntry(() => []).descriptor).toBe(TOOLS_SEARCH_DESCRIPTOR)
-    expect(search.DEFAULT_TOOL_SEARCH_LIMIT).toBe(DEFAULT_TOOL_SEARCH_LIMIT)
-    expect(search.MAX_TOOL_SEARCH_LIMIT).toBe(MAX_TOOL_SEARCH_LIMIT)
-    expect(TOOLS_SEARCH_DESCRIPTOR.name).toBe('oxespace_tools_search')
-  })
-
   test('agent executable names are read the same from the small module and from the process sampler', async () => {
     const small = await import('../../electron/main/services/diagnostics/agent-executables')
     const sampler = await import('../../electron/main/services/diagnostics/agent-processes')

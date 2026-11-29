@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { connect } from 'node:net'
 import { freemem, homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import {
@@ -322,6 +323,32 @@ const STOP_POLL_MS = 500
 const EMU_COMMAND_TIMEOUT_MS = 5_000
 /** OXE-112: a device that leaves adb is reported within this interval (CA-2: within 5 s). */
 const WATCH_INTERVAL_MS = 2_500
+const ADB_SERVER_PORT = 5037
+const ADB_SERVER_PROBE_MS = 300
+
+/**
+ * OXE-500 · Whether an adb server already listens on this computer (ANDROID_ADB_SERVER_PORT, else 5037). Only connects:
+ * nothing is sent and nothing is started. With ADB_SERVER_SOCKET set (a server elsewhere) the answer is yes, as before.
+ */
+export function adbServerListening(env: NodeJS.ProcessEnv = process.env, timeoutMs = ADB_SERVER_PROBE_MS): Promise<boolean> {
+  if (env.ADB_SERVER_SOCKET?.trim()) return Promise.resolve(true)
+  const named = Number.parseInt(env.ANDROID_ADB_SERVER_PORT ?? '', 10)
+  const port = Number.isInteger(named) && named > 0 && named < 65_536 ? named : ADB_SERVER_PORT
+  return new Promise(resolve => {
+    let done = false
+    const finish = (up: boolean): void => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      socket.destroy()
+      resolve(up)
+    }
+    const socket = connect({ host: '127.0.0.1', port })
+    const timer = setTimeout(() => finish(false), timeoutMs)
+    socket.once('connect', () => finish(true))
+    socket.once('error', () => finish(false))
+  })
+}
 
 /** An emulator OXESpace started: its AVD, the process it spawned, and its adb serial once it has booted. */
 interface OwnedEmulator { avd: string; pid?: number; serial?: string }
@@ -332,6 +359,7 @@ export class AndroidDevices {
   private readonly killProcess: (pid: number, signal: NodeJS.Signals) => void
   private readonly sleep: (ms: number) => Promise<void>
   private readonly stopGraceMs: number
+  private readonly serverListening: () => Promise<boolean>
   /** OXE-112: only these are OXESpace's to stop; an emulator started elsewhere, or a phone, never is. */
   private readonly owned: OwnedEmulator[] = []
 
@@ -341,8 +369,11 @@ export class AndroidDevices {
     killProcess?: (pid: number, signal: NodeJS.Signals) => void
     sleep?: (ms: number) => Promise<void>
     stopGraceMs?: number
+    /** OXE-500: whether an adb server already runs; an injected adb runner (a test's fake adb) always has one. */
+    serverListening?: () => Promise<boolean>
   } = {}) {
     this.run = options.run ?? defaultAdbRunner
+    this.serverListening = options.serverListening ?? (options.run ? async () => true : () => adbServerListening())
     this.runEmulator = options.runEmulator ?? defaultEmulatorRunner
     this.killProcess = options.killProcess ?? ((pid, signal) => { process.kill(pid, signal) })
     this.sleep = options.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)))
@@ -579,6 +610,11 @@ export class AndroidDevices {
   /**
    * Watches adb's device list and reports each serial that was ready and then left (a crash, a cable, an emulator
    * closed elsewhere), within one interval. Returns the function that stops watching.
+   *
+   * OXE-500: the watch never starts the adb server. It runs from the app's start, and `adb devices` with no server
+   * forks one: a daemon that outlived the app with every handle it inherited from it (on CI, the test's sockets to the
+   * app, so Playwright's close waited 15 s on the first launch of each runner). With no server there is no device adb
+   * could list; what was known is reported as gone. Opening the Android panel or acting on a device starts it, as before.
    */
   watchDevices(options: { onDisconnected: (serial: string) => void; intervalMs?: number }): () => void {
     let known: Set<string> | null = null
@@ -587,7 +623,7 @@ export class AndroidDevices {
       if (busy) return
       busy = true
       try {
-        const listed = await this.list()
+        const listed: AndroidListResult = await this.serverListening() ? await this.list() : { adb: 'ok', devices: [] }
         const ready = new Set(listed.devices.filter(device => device.state === 'device').map(device => device.serial))
         if (known) for (const serial of known) if (!ready.has(serial)) options.onDisconnected(serial)
         known = ready

@@ -7,8 +7,9 @@ import { createToolCallBlocker } from './tool-policy'
 import { mcpServerAllowed, policyStore } from '../services/policy'
 import { MCP_TOOL_GROUPS } from '../services/conversation/thread-mcp'
 
-import { DEFAULT_TOOL_SEARCH_LIMIT, MAX_CATEGORY_CHARS, MAX_QUERY_CHARS, MAX_TOOL_SEARCH_LIMIT, TOOLS_SEARCH_DESCRIPTOR } from './tool-search-descriptor'
-export { DEFAULT_TOOL_SEARCH_LIMIT, MAX_TOOL_SEARCH_LIMIT } from './tool-search-descriptor'
+import { DEFAULT_TOOL_SEARCH_LIMIT, MAX_CATEGORY_CHARS, MAX_QUERY_CHARS, MAX_TOOL_SEARCH_LIMIT } from './tool-search-entry'
+
+export { DEFAULT_TOOL_SEARCH_LIMIT, MAX_TOOL_SEARCH_LIMIT }
 const MAX_DESCRIPTION_CHARS = 220
 const MAX_PROP_DESC_CHARS = 120
 const MAX_SCHEMA_PROPS = 12
@@ -296,15 +297,12 @@ function resolveCallerWorkspace(ctx: ToolContext): { workspaceId: string | null;
   return { workspaceId: active?.id ?? null, rootPath: active?.rootPath }
 }
 
-/**
- * Builds the `oxespace_tools_search` internal MCP tool for multi-provider deferred tool discovery
- * (Codex, Antigravity, and Claude).
- */
-export function createToolsSearchEntry(catalogue: () => ToolEntry[]): ToolEntry {
-  return {
-    descriptor: TOOLS_SEARCH_DESCRIPTOR,
-    requiresWorkspace: false,
-    handler: async (args: unknown, ctx: ToolContext): Promise<InternalMcpToolCallResult> => {
+/** The entry the registry lists lives in tool-search-entry.ts; its handler loads this module and calls runToolsSearch. */
+export { createToolsSearchEntry } from './tool-search-entry'
+
+/** `oxespace_tools_search`: validates the arguments, then ranks internal and trusted external tools. */
+export async function runToolsSearch(catalogue: () => ToolEntry[], args: unknown, ctx: ToolContext): Promise<InternalMcpToolCallResult> {
+    {
       const reply = (body: Record<string, unknown>, isError = false): InternalMcpToolCallResult => ({
         content: [{ type: 'text', text: JSON.stringify({ schemaVersion: 1, ...body }) }],
         ...(isError ? { isError: true } : {})
@@ -375,5 +373,4 @@ export function createToolsSearchEntry(catalogue: () => ToolEntry[]): ToolEntry 
         }
       })
     }
-  }
 }
