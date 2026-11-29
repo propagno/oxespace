@@ -2,14 +2,43 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Reac
 import DOMPurify from 'dompurify'
 import { Check, Code2, Copy, Download, Maximize2, Workflow, ZoomIn, ZoomOut } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { currentMode, onModeChange, type ColorMode } from '../../design/mode'
+import { currentColorScheme, currentMode, currentSurfaceStyle, onColorSchemeChange, onModeChange, onSurfaceStyleChange } from '../../design/mode'
 import { Button, Dialog, IconButton } from '../../ui'
 import { toast } from '../../ui/Toast'
 
 type Mermaid = typeof import('mermaid').default
 let mermaid: Mermaid | null = null
 let loadingMermaid: Promise<Mermaid> | null = null
-let configuredFor: ColorMode | null = null
+let configuredFor: DiagramTheme | null = null
+
+/** What a drawing depends on (OXE-523): the mode, the Obsidian Minimal color scheme and the surface preset. */
+type DiagramTheme = string
+const themeOf = (): DiagramTheme => `${currentMode()}|${currentColorScheme()}|${currentSurfaceStyle()}`
+const HEX = /^#[0-9a-f]{6}$/i
+
+/**
+ * Mermaid's `base` theme painted with the Minimal roles the document resolved for the active mode, scheme and surface:
+ * nodes on the raised surface with a strong border, clusters and notes sunken, lines and labels in the text roles.
+ * Null when the tokens are not there (a test without the stylesheet): then Mermaid's own light or dark theme draws.
+ */
+function minimalThemeVariables(dark: boolean): Record<string, string | boolean> | null {
+  const style = getComputedStyle(document.documentElement)
+  const role = (name: string): string => style.getPropertyValue(name).trim()
+  const surface = role('--surface-base'), raised = role('--surface-raised'), sunken = role('--surface-sunken')
+  const text = role('--tx-primary'), secondary = role('--tx-secondary'), strong = role('--bd-strong'), border = role('--bd-default')
+  if (![surface, raised, sunken, text, secondary, strong, border].every(value => HEX.test(value))) return null
+  return {
+    darkMode: dark, background: surface, textColor: text, titleColor: text, lineColor: secondary,
+    primaryColor: raised, primaryTextColor: text, primaryBorderColor: strong, mainBkg: raised, nodeBorder: strong,
+    secondaryColor: sunken, secondaryTextColor: text, secondaryBorderColor: border,
+    tertiaryColor: sunken, tertiaryTextColor: text, tertiaryBorderColor: border,
+    clusterBkg: sunken, clusterBorder: border, edgeLabelBackground: surface,
+    noteBkgColor: sunken, noteTextColor: text, noteBorderColor: border,
+    actorBkg: raised, actorBorder: strong, actorTextColor: text, signalColor: secondary, signalTextColor: text,
+    labelBoxBkgColor: raised, labelBoxBorderColor: strong, labelTextColor: text, loopTextColor: text,
+    activationBkgColor: sunken, activationBorderColor: strong
+  }
+}
 let sequence = 0
 /** One drawing at a time: the library keeps one configuration and measures in the page. */
 let queue: Promise<unknown> = Promise.resolve()
@@ -18,14 +47,14 @@ let queue: Promise<unknown> = Promise.resolve()
 export const MAX_DIAGRAM_CHARS = 20_000
 const SETTLE_MS = 250
 /**
- * The last drawings, by mode and text (bounded LRU): a block that is built again (the list of messages is windowed,
+ * The last drawings, by theme (mode, scheme, surface) and text (bounded LRU): a block that is built again (the list of messages is windowed,
  * a conversation is reopened) shows its drawing at once instead of its code and then its drawing.
  */
 const drawings = new Map<string, string>()
 export const MAX_MERMAID_SVG_CACHE = 40
-const drawingKey = (code: string, mode: ColorMode): string => `${mode}\u0000${code}`
-function readDrawing(code: string, mode: ColorMode): string | undefined {
-  const key = drawingKey(code, mode)
+const drawingKey = (code: string, theme: DiagramTheme): string => `${theme}\u0000${code}`
+function readDrawing(code: string, theme: DiagramTheme): string | undefined {
+  const key = drawingKey(code, theme)
   const hit = drawings.get(key)
   if (hit === undefined) return undefined
   // Refresh LRU recency on hit so frequently scrolled-past diagrams stay hot.
@@ -33,8 +62,8 @@ function readDrawing(code: string, mode: ColorMode): string | undefined {
   drawings.set(key, hit)
   return hit
 }
-function remember(code: string, mode: ColorMode, svg: string): void {
-  const key = drawingKey(code, mode)
+function remember(code: string, theme: DiagramTheme, svg: string): void {
+  const key = drawingKey(code, theme)
   drawings.delete(key)
   drawings.set(key, svg)
   for (const oldest of drawings.keys()) { if (drawings.size <= MAX_MERMAID_SVG_CACHE) break; drawings.delete(oldest) }
@@ -49,13 +78,15 @@ export function clearMermaidSvgCacheForTest(): void {
  * the strict level turns off clicks and HTML in labels, labels are drawn as SVG text, and what Mermaid wrote is
  * sanitized again before it reaches the page.
  */
-export function drawDiagram(code: string, mode: ColorMode): Promise<string | null> {
+export function drawDiagram(code: string, theme: DiagramTheme): Promise<string | null> {
   const run = queue.then(async () => {
     loadingMermaid ??= import('mermaid').then(module => module.default)
     const lib = mermaid ??= await loadingMermaid
-    if (configuredFor !== mode) {
-      lib.initialize({ startOnLoad: false, securityLevel: 'strict', htmlLabels: false, suppressErrorRendering: true, theme: mode === 'dark' ? 'dark' : 'neutral', fontFamily: 'inherit' })
-      configuredFor = mode
+    if (configuredFor !== theme) {
+      const dark = theme.startsWith('dark')
+      const themeVariables = minimalThemeVariables(dark)
+      lib.initialize({ startOnLoad: false, securityLevel: 'strict', htmlLabels: false, suppressErrorRendering: true, fontFamily: 'inherit', ...(themeVariables ? { theme: 'base' as const, themeVariables } : { theme: dark ? 'dark' as const : 'neutral' as const }) })
+      configuredFor = theme
     }
     if (!await lib.parse(code, { suppressErrors: true })) return null
     const { svg } = await lib.render(`oxe-diagram-${++sequence}`, code)
@@ -65,10 +96,15 @@ export function drawDiagram(code: string, mode: ColorMode): Promise<string | nul
   return run
 }
 
-function useColorMode(): ColorMode {
-  const [mode, setMode] = useState<ColorMode>(currentMode)
-  useEffect(() => onModeChange(setMode), [])
-  return mode
+/** The drawing's theme, following the mode, the scheme and the surface preset as the person switches them. */
+function useDiagramTheme(): DiagramTheme {
+  const [theme, setTheme] = useState<DiagramTheme>(themeOf)
+  useEffect(() => {
+    const update = (): void => setTheme(themeOf())
+    const stops = [onModeChange(update), onColorSchemeChange(update), onSurfaceStyleChange(update)]
+    return () => { for (const stop of stops) stop() }
+  }, [])
+  return theme
 }
 
 /**
@@ -79,8 +115,8 @@ function useColorMode(): ColorMode {
  */
 export function MermaidDiagram({ code, streaming = false }: { code: string; streaming?: boolean }): ReactElement {
   const { t } = useTranslation('thread')
-  const mode = useColorMode()
-  const [drawn, setDrawn] = useState<{ code: string; mode: ColorMode; svg: string } | null>(() => { const svg = readDrawing(code, mode); return svg ? { code, mode, svg } : null })
+  const theme = useDiagramTheme()
+  const [drawn, setDrawn] = useState<{ code: string; theme: DiagramTheme; svg: string } | null>(() => { const svg = readDrawing(code, theme); return svg ? { code, theme, svg } : null })
   // The text that could not be drawn, not a flag: the verdict on one text never counts for the next.
   const [unreadable, setUnreadable] = useState<string | null>(null)
   const [showCode, setShowCode] = useState(false)
@@ -91,31 +127,31 @@ export function MermaidDiagram({ code, streaming = false }: { code: string; stre
   const labelId = useId()
   useEffect(() => {
     if (code.length > MAX_DIAGRAM_CHARS || !code.trim()) { setUnreadable(code); return }
-    const known = readDrawing(code, mode)
-    if (known) { setUnreadable(null); setDrawn(current => current?.code === code && current.mode === mode ? current : { code, mode, svg: known }); return }
+    const known = readDrawing(code, theme)
+    if (known) { setUnreadable(null); setDrawn(current => current?.code === code && current.theme === theme ? current : { code, theme, svg: known }); return }
     setUnreadable(null)
     let live = true
     // The text changes many times a second while it streams: draw once it has been still for a moment.
     const timer = setTimeout(() => {
-      void drawDiagram(code, mode).then(svg => {
+      void drawDiagram(code, theme).then(svg => {
         if (!live) return
         if (!svg) { setUnreadable(code); return }
         setUnreadable(null)
-        remember(code, mode, svg)
-        setDrawn({ code, mode, svg })
+        remember(code, theme, svg)
+        setDrawn({ code, theme, svg })
       })
     }, SETTLE_MS)
     return () => { live = false; clearTimeout(timer) }
-  }, [code, mode])
+  }, [code, theme])
   useEffect(() => {
     if (!copied) return
     const timer = setTimeout(() => setCopied(false), 2000)
     return () => clearTimeout(timer)
   }, [copied])
   // A drawing of an earlier text stays while the newer text may still become readable; once a finished text failed,
-  // only its own drawing may show. A drawing of another mode, never.
+  // only its own drawing may show. A drawing of another theme (mode, scheme or surface), never.
   const failed = !streaming && unreadable === code
-  const svg = drawn && drawn.mode === mode && (!failed || drawn.code === code) ? drawn.svg : null
+  const svg = drawn && drawn.theme === theme && (!failed || drawn.code === code) ? drawn.svg : null
   const diagram = svg !== null && !showCode
   const building = streaming && svg === null
   const cannot = failed && svg === null
