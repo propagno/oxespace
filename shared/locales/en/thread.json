@@ -1162,7 +1162,10 @@
         "label": "Suggest next steps",
         "prompt": "Suggest the three improvements most worth making here next, with where each would change."
       }
-    }
+    },
+    "modelLabel": "Model",
+    "modelDefault": "Provider default",
+    "modelNoCatalog": "The list of models appears after the first conversation with this agent."
   },
   "outcome": {
     "answered": "Answer sent to agent",

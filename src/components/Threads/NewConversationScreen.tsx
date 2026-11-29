@@ -15,6 +15,7 @@ import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
 import { consumePendingNewDraft, newProjectDraftKey, normalizePathForMatch } from '../Terminal/terminalToChat'
 import { consumeIsolatedNewConversationHandoff, type IsolatedNewConversationHandoff } from '../Terminal/threadDraftBridge'
 import { threadError } from './threadError'
+import { modelSourceThread, NewConversationModelPicker, type NewConversationModelChoice } from './NewConversationModelPicker'
 import { threadStarters } from './ThreadEmptyState'
 import { displayThreadTitle } from './threadTitle'
 import { readThreadWorktreePref, writeThreadWorktreePref } from './threadWorktreePref'
@@ -196,6 +197,12 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
   const [chosenAgent, setChosenAgent] = useState<ThreadProvider | null>(() => initialHandoff?.provider ?? null)
   const provider: ThreadProvider | undefined = chosenAgent && installed.includes(chosenAgent) ? chosenAgent : installed[0]
   const access = useNewConversationAccess()
+  // OXE-538: the model and effort the first message starts with. A choice belongs to its agent and folder: changing
+  // either brings back the provider's default.
+  const [modelChoice, setModelChoice] = useState<{ key: string; value: NewConversationModelChoice }>({ key: '', value: {} })
+  const modelKey = `${provider ?? ''}:${parallel ? effectiveParentId ?? '' : context?.rootPath ?? rootPath ?? ''}`
+  const chosenModel = modelChoice.key === modelKey ? modelChoice.value : {}
+  const modelSource = useMemo(() => modelSourceThread(threads, provider, context?.rootPath ?? rootPath), [threads, provider, context?.rootPath, rootPath])
   // Off until the person turns it on, then remembered for the project, as the dialog did.
   const [chosenWorktree, setChosenWorktree] = useState<boolean | null>(() => (initialHandoff ? true : null))
   // A parallel chat works in the session's folder or worktree and never owns one (OXE-170 RN-2).
@@ -248,7 +255,7 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
     const dropCarried = carried()
     setPending(true); setError(''); setFailure(null)
     const worktree = useWorktree ? { ...(branch.trim() ? { branch: branch.trim() } : {}), ...(baseRef.trim() ? { baseRef: baseRef.trim() } : {}), ...(allowDirtyBase ? { allowDirtyBase } : {}) } : undefined
-    let threadId: string
+    let threadId: string, revision = 0
     try {
       const snapshot = effectiveParentId
         ? await api.createChat!(effectiveParentId, { provider })
@@ -256,6 +263,7 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
       // Falling back to the project folder is a one-time answer; it does not change what is remembered.
       if (!parallel && useWorktree === inWorktree) writeThreadWorktreePref(context.projectId, inWorktree)
       threadId = snapshot.thread.id
+      revision = snapshot.thread.configurationRevision ?? 0
       useThreadStore.getState().adopt(snapshot)
       dropCarried()
       // A selection that arrived while the conversation was being created waits in its composer.
@@ -268,8 +276,15 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
       setPending(false)
       return
     }
-    // The conversation exists now; a failed send leaves the text in its composer and explains why (OXE-407).
-    try { await api.send(threadId, text) } catch (cause) {
+    // The conversation exists now; a failed send leaves the text in its composer and explains why (OXE-407). The chosen
+    // model and effort are set first (OXE-538), so the first answer already comes from them; if that fails nothing is sent.
+    try {
+      if ((chosenModel.model || chosenModel.reasoningEffort) && api.configure) {
+        const configured = await api.configure(threadId, { ...(chosenModel.model ? { model: chosenModel.model } : {}), ...(chosenModel.reasoningEffort ? { reasoningEffort: chosenModel.reasoningEffort } : {}) }, revision)
+        useThreadStore.getState().adopt(configured)
+      }
+      await api.send(threadId, text)
+    } catch (cause) {
       const waiting = useThreadStore.getState().drafts[threadId]
       useThreadStore.getState().setDraft(threadId, waiting ? `${text}\n\n${waiting}` : text)
       const reason = threadError(cause)
@@ -349,7 +364,10 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
             <span className={styles.hintSeparator} aria-hidden="true">·</span>
             <span className={styles.hintItem}><Kbd>{t('opening.keyShiftEnter')}</Kbd><span>{t('opening.hintNewLine')}</span></span>
           </span>
+          <span className={styles.trailing}>
+          <NewConversationModelPicker provider={provider} sourceId={modelSource} value={chosenModel} disabled={pending} onChange={value => setModelChoice({ key: modelKey, value })} />
           <IconButton type="submit" variant="primary" className={styles.sendButton} label={t('composer.send')} title={t('composer.sendTitle', { key: t('opening.keyEnter') })} icon={<ArrowUp size={16} aria-hidden="true" />} disabled={pending || !draft.trim() || !context || !api || !provider || (parallel && !api.createChat)} />
+          </span>
         </div>
       </form>
       <div className={styles.starters} role="group" aria-label={t('opening.starters')}>

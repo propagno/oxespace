@@ -1194,7 +1194,10 @@
         "label": "Sugerir próximos passos",
         "prompt": "Sugira as três melhorias que mais valem a pena fazer aqui agora, dizendo onde cada uma mudaria."
       }
-    }
+    },
+    "modelLabel": "Modelo",
+    "modelDefault": "Padrão do provedor",
+    "modelNoCatalog": "A lista de modelos aparece depois da primeira conversa com este agente."
   },
   "outcome": {
     "answered": "Resposta enviada ao agente",
