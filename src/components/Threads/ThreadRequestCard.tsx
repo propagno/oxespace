@@ -5,6 +5,7 @@ import { evaluateEditedShellCommand, maxApprovalRisk } from '../../../shared/she
 import { approvalCommandPreview, ThreadApprovalDetails } from './ThreadApprovalDetails'
 import { ThreadPlanReview } from './ThreadPlanReview'
 import { extractPlanText, formatPlanReviewFeedback, isPlanReviewRequest, type PlanInlineComment, type PlanSectionBlock } from './planReviewModel'
+import { PlanDecisionButtons, planImplementModes, planKey, planResponse, type PlanImplementMode } from './ThreadPlanDecision'
 import { isEditableShellApproval, threadApprovalRisk } from './threadApprovalRisk'
 import { useAllowHold } from '../Approvals/useAllowHold'
 import { useTranslation } from 'react-i18next'
@@ -45,6 +46,8 @@ function isTextEntryTarget(target: EventTarget | null): boolean {
 }
 
 const EMPTY_PLAN_COMMENTS: PlanInlineComment[] = []
+// OXE-530: how many comments followed a plan decision, so its one-line record says so (in memory, like the drafts).
+const planFollowed = new Map<string, number>()
 
 // In-memory only: preserve drafts across view remounts, never persist secrets.
 const drafts = new Map<string, Record<string, string[]>>()
@@ -164,13 +167,12 @@ export function ThreadRequestCard({ request, agent, disabled: disabledProp, turn
     () => (isPlanRequest ? formatPlanReviewFeedback(planComments, planGeneralNote) : ''),
     [isPlanRequest, planComments, planGeneralNote]
   )
-  const hasPlanFeedback = planFeedback.length > 0
-  const requestChangesLabel = planComments.length > 0
-    ? t('planReview.requestChangesCount', { count: planComments.length })
-    : t('planReview.requestChanges')
-  const submitPlanChanges = () => {
-    if (!planFeedback) return
-    void submit({ decision: 'decline', reason: planFeedback })
+  // OXE-530: keep planning, or implement in each mode the provider can run the plan in; the comments ride along.
+  const planModes = useMemo(() => planImplementModes(request), [request])
+  const planCommentTotal = planComments.length + (planGeneralNote.trim() ? 1 : 0)
+  const choosePlan = (choice: PlanImplementMode | 'keep'): void => {
+    if (planCommentTotal) planFollowed.set(draftKey, planCommentTotal)
+    void submit(planResponse(choice, planText, planFeedback))
   }
   const requestLabel = preview ? t('previewApproval.title', { agent: preview.agentName || t('previewApproval.defaultAgent') })
     : isPlanRequest ? t('request.reviewPlan')
@@ -271,8 +273,9 @@ export function ThreadRequestCard({ request, agent, disabled: disabledProp, turn
   if (request.state !== 'pending') {
     if (request.kind === 'approval' && (request.resolution === 'approved' || request.resolution === 'declined')) {
       const allowed = request.resolution === 'approved'
-      const decided = allowed ? t('request.allowedOnce') : t('request.denied')
-      return <p data-ui="request-decided" className={styles.decided}>{allowed ? <StatusSignal state="done" label={decided} size={14} /> : null}<span>{decided}</span></p>
+      const decided = isPlanRequest ? (allowed ? t('planReview.decidedImplement') : t('planReview.decidedKeepPlanning')) : allowed ? t('request.allowedOnce') : t('request.denied')
+      const followed = isPlanRequest ? planFollowed.get(draftKey) : undefined
+      return <p data-ui="request-decided" className={styles.decided}>{allowed ? <StatusSignal state="done" label={decided} size={14} /> : null}<span>{decided}{followed ? ' · ' + t('planReview.followedWith', { count: followed }) : ''}</span></p>
     }
     return <details className={cx(`thread-request-history is-${request.state}`, styles.history)}>
     <summary className={cx('thread-request is-resolved', styles.resolved)}>
@@ -347,6 +350,7 @@ export function ThreadRequestCard({ request, agent, disabled: disabledProp, turn
     const onImpactKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
       if (disabled || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return
       if (isTextEntryTarget(event.target)) return
+      if (isPlanRequest) { planKey(event, planModes, choosePlan); return }
       if (event.key === '1') {
         event.preventDefault()
         void submit({ decision: 'decline' })
@@ -420,16 +424,17 @@ export function ThreadRequestCard({ request, agent, disabled: disabledProp, turn
       {offer && !offer.offered ? <AlwaysAllowReason reasonKind={offer.reasonKind} className={styles.context} /> : null}
       {error && <ErrorState compact title={error} />}
       <footer>
+        {isPlanRequest ? <PlanDecisionButtons modes={planModes} comments={planCommentTotal} disabled={disabled} keycap={styles.keycap} keycapOnAccent={styles.keycapOnAccent} decline={styles.decline} quiet={styles.quiet} keepRef={denyButtonRef} onChoose={choosePlan} /> : <>
         <Button ref={denyButtonRef} variant="secondary" aria-keyshortcuts="1" className={cx('thread-request-decline', styles.decline)} disabled={disabled} onClick={() => void submit({ decision: 'decline' })}><kbd className={styles.keycap} data-ui="option-key" data-option-key="1" aria-hidden="true" />{t('request.deny')}</Button>
-        {isPlanRequest && hasPlanFeedback && <Button variant="secondary" data-ui="plan-request-changes" className={styles.requestChanges} disabled={disabled} onClick={submitPlanChanges}>{requestChangesLabel}</Button>}
         {oneStep ? <>
-          <Button variant={hasPlanFeedback ? 'secondary' : 'primary'} aria-keyshortcuts="2" className={hasPlanFeedback ? styles.quiet : styles.allowPrimary} disabled={disabled || editedCommandEmpty} onClick={() => void submit(withEditedCommand({ decision: 'accept' }))}><kbd className={cx(styles.keycap, !hasPlanFeedback && styles.keycapOnAccent)} data-ui="option-key" data-option-key="2" aria-hidden="true" />{t('f7.card.allowOnce')}</Button>
+          <Button variant="primary" aria-keyshortcuts="2" className={styles.allowPrimary} disabled={disabled || editedCommandEmpty} onClick={() => void submit(withEditedCommand({ decision: 'accept' }))}><kbd className={cx(styles.keycap, styles.keycapOnAccent)} data-ui="option-key" data-option-key="2" aria-hidden="true" />{t('f7.card.allowOnce')}</Button>
           <Menu label={t('request.allowMenu')} trigger={<IconButton data-ui="allow-menu" label={t('request.allowMenu')} title={t('request.allowMenu')} icon={<ChevronDown size={14} aria-hidden="true" />} />} items={[
             ...(sessionOffered ? [{ label: t('request.allowThisSession'), hint: t('request.allowThisSessionHint'), onSelect: () => void submit({ decision: 'accept', scope: 'session' }) }] : []),
             ...(offeredRule ? [{ label: alwaysAllowLabel, onSelect: () => setAlwaysAllowOpen(true) }] : []),
             { label: t('f7.card.seeImpact'), onSelect: openImpact }
           ]} />
         </> : <Button variant="secondary" aria-keyshortcuts="2" className={styles.quiet} disabled={disabled || editedCommandEmpty} title={t('f7.card.seeImpactHint')} onClick={openImpact}><kbd className={styles.keycap} data-ui="option-key" data-option-key="2" aria-hidden="true" />{t('f7.card.seeImpact')}</Button>}
+        </>}
       </footer>
       {previewOpen ? <ImpactPreview request={isCommandModified ? { ...request, command: editedCommand, impact: effectiveImpact } : request} agent={agentName} onRespond={async response => { setPreviewOpen(false); await submit(withEditedCommand(response)) }} onClose={() => setPreviewOpen(false)} /> : null}
       {alwaysAllowOpen && offer?.offered && !isCommandModified ? <AlwaysAllowConfirm rule={offer.rule} runsProjectCode={offer.runsProjectCode} definedIn={offer.definedIn} busy={savingRule} onCancel={() => setAlwaysAllowOpen(false)} onConfirm={() => void confirmAlwaysAllow()} /> : null}
@@ -440,7 +445,7 @@ export function ThreadRequestCard({ request, agent, disabled: disabledProp, turn
   // allow sits in a span so it stays a first child, which is what draws it as the main action; allows share order 2.
   const denyFirst = request.kind === 'approval' || request.kind === 'permissions' || (request.kind === 'elicitation' && !elicitation.length)
   const declineLabel = request.availableDecisions?.includes('cancel') ? t('request.cancel') : denyFirst ? t('request.deny') : t('request.decline')
-  const approvalDecisions = request.kind === 'approval' && !preview
+  const approvalDecisions = request.kind === 'approval' && !preview && !isPlanRequest
     ? (request.availableDecisions ?? ['accept', 'decline']).filter(decision => decision === 'accept' || (decision === 'acceptForSession' && risk === 'low' && !guarded && !isCommandModified))
     : []
   const rememberGroups = request.kind === 'approval' && !preview && remember
@@ -462,6 +467,7 @@ export function ThreadRequestCard({ request, agent, disabled: disabledProp, turn
       return
     }
     if (request.kind === 'approval') {
+      if (isPlanRequest && !preview) { planKey(event, planModes, choosePlan); return }
       if (preview) {
         if (index === 0) { event.preventDefault(); void submit({ decision: 'decline' }) }
         else if (index === 1) { event.preventDefault(); void submit({ decision: 'accept' }) }
@@ -563,7 +569,7 @@ export function ThreadRequestCard({ request, agent, disabled: disabledProp, turn
     <footer>
       {request.kind === 'question' && <small>{t('request.answered', { answered: request.questions?.filter(question => answers[question.id]?.some(value => value.trim())).length ?? 0, total: request.questions?.length ?? 0 })}</small>}
       {request.kind === 'question' && <Button variant="primary" className={cx('thread-request-answer', styles.answer)} disabled={disabled || !questionsAnswered} onClick={() => void submit({ answers })}>{t('request.answer')}</Button>}
-      {!preview && denyFirst && declineButton}
+      {!preview && denyFirst && !isPlanRequest && declineButton}
       {request.kind === 'elicitation' && <span className={styles.quiet}><Button variant="primary" disabled={disabled} onClick={() => {
         // Problems are shown on the fields once, when the person tries to continue.
         const { content, errors } = elicitationContent(elicitation, form)
@@ -576,9 +582,9 @@ export function ThreadRequestCard({ request, agent, disabled: disabledProp, turn
         <Button variant="primary" aria-keyshortcuts="2" disabled={disabled} onClick={() => void submit({ decision: 'accept' })}><kbd className={cx(styles.keycap, styles.keycapOnAccent)} data-ui="option-key" data-option-key="2" aria-hidden="true" />{preview.scope === 'session' ? t('previewApproval.allowSession') : t('previewApproval.allowOnce')}</Button>
       </> : <>
       {request.kind === 'approval' && critical && <small role="status" data-testid="approval-hold">{holdLeft > 0 ? t('request.holdWaiting', { seconds: Math.ceil(holdLeft / 1000) }) : t('request.holdReady')}</small>}
-      {isPlanRequest && hasPlanFeedback && <Button variant="secondary" data-ui="plan-request-changes" className={styles.requestChanges} disabled={disabled} onClick={submitPlanChanges}>{requestChangesLabel}</Button>}
+      {isPlanRequest && <PlanDecisionButtons modes={planModes} comments={planCommentTotal} disabled={disabled} keycap={styles.keycap} keycapOnAccent={styles.keycapOnAccent} decline={styles.decline} quiet={styles.quiet} onChoose={choosePlan} />}
       {approvalDecisions.map((decision, idx) => {
-        const quiet = decision === 'acceptForSession' || risk !== 'low' || guarded || hasPlanFeedback
+        const quiet = decision === 'acceptForSession' || risk !== 'low' || guarded
         const decisionLabel = decision === 'acceptForSession' ? t('request.allowSession') : t('request.approve')
         const shortcutNumber = !critical && idx + 2 <= 9 ? idx + 2 : null
         const allow = <Button key={decision} variant={quiet ? 'secondary' : 'primary'} aria-keyshortcuts={shortcutNumber ? String(shortcutNumber) : undefined} data-risk={risk} data-guarded={guarded ? 'true' : undefined} className={quiet ? styles.quiet : undefined} disabled={disabled || holdLeft > 0 || editedCommandEmpty} onKeyDown={guardEnter} onClick={() => { if (holdLeft <= 0 && !editedCommandEmpty) void submit(withEditedCommand({ decision })) }}>{shortcutNumber !== null && <kbd className={cx(styles.keycap, !quiet && styles.keycapOnAccent)} data-ui="option-key" data-option-key={String(shortcutNumber)} aria-hidden="true" />}{decisionLabel}</Button>

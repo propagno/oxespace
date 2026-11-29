@@ -158,7 +158,8 @@
     "directory": "In {{path}}",
     "exact": "Exact command or request",
     "copied": "Copied",
-    "copyExact": "Copy exact text"
+    "copyExact": "Copy exact text",
+    "exactFolded": "Exact text"
   },
   "commandDialog": {
     "surface": {
@@ -1266,7 +1267,23 @@
     "generalLabel": "General plan feedback",
     "generalPlaceholder": "Overall note or guidance for revising the plan…",
     "requestChanges": "Request changes",
-    "requestChangesCount": "Request changes ({{count}})"
+    "requestChangesCount": "Request changes ({{count}})",
+    "keepPlanning": "Keep planning",
+    "keepPlanningCount_one": "Keep planning ({{count}} comment)",
+    "keepPlanningCount_other": "Keep planning ({{count}} comments)",
+    "keepPlanningHint": "Sends your comments to the agent and stays in Plan mode",
+    "implement": "Implement",
+    "implementHint": "Approves the plan; the agent asks as the conversation's access says",
+    "implementManual": "Implement (approve each edit)",
+    "implementManualHint": "Approves the plan; each edit and command waits for your approval",
+    "implementAcceptEdits": "Implement and accept edits",
+    "implementAcceptEditsHint": "Approves the plan; file edits in the project are accepted, commands still ask",
+    "implementFullAccess": "Implement (full access)",
+    "implementFullAccessHint": "Approves the plan; with full access the agent runs without asking",
+    "decidedImplement": "Plan approved",
+    "decidedKeepPlanning": "Kept planning",
+    "followedWith_one": "Followed with {{count}} comment",
+    "followedWith_other": "Followed with {{count}} comments"
   },
   "projectSettings": {
     "saveFailed": "Could not save project settings.",

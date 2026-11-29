@@ -165,7 +165,8 @@
     "directory": "Em {{path}}",
     "exact": "Comando ou pedido exato",
     "copied": "Copiado",
-    "copyExact": "Copiar o texto exato"
+    "copyExact": "Copiar o texto exato",
+    "exactFolded": "Texto exato"
   },
   "commandDialog": {
     "surface": {
@@ -1300,7 +1301,25 @@
     "generalLabel": "Observação geral do plano",
     "generalPlaceholder": "Nota geral ou orientação para revisar o plano…",
     "requestChanges": "Pedir alterações",
-    "requestChangesCount": "Pedir alterações ({{count}})"
+    "requestChangesCount": "Pedir alterações ({{count}})",
+    "keepPlanning": "Continuar planejando",
+    "keepPlanningCount_one": "Continuar planejando ({{count}} comentário)",
+    "keepPlanningCount_many": "Continuar planejando ({{count}} comentários)",
+    "keepPlanningCount_other": "Continuar planejando ({{count}} comentários)",
+    "keepPlanningHint": "Envia seus comentários ao agente e continua no modo Plano",
+    "implement": "Implementar",
+    "implementHint": "Aprova o plano; o agente pede permissão como o acesso da conversa manda",
+    "implementManual": "Implementar (aprovar cada edição)",
+    "implementManualHint": "Aprova o plano; cada edição e comando espera a sua aprovação",
+    "implementAcceptEdits": "Implementar e aceitar edições",
+    "implementAcceptEditsHint": "Aprova o plano; edições de arquivos no projeto são aceitas, comandos continuam pedindo",
+    "implementFullAccess": "Implementar (acesso total)",
+    "implementFullAccessHint": "Aprova o plano; com acesso total o agente segue sem perguntar",
+    "decidedImplement": "Plano aprovado",
+    "decidedKeepPlanning": "Continuou planejando",
+    "followedWith_one": "Seguiu com {{count}} comentário",
+    "followedWith_many": "Seguiu com {{count}} comentários",
+    "followedWith_other": "Seguiu com {{count}} comentários"
   },
   "projectSettings": {
     "saveFailed": "Não foi possível salvar as configurações do projeto.",

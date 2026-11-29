@@ -202,6 +202,8 @@ export interface ThreadRequest {
   impact?: ThreadRequestImpact
   /** F7 A26: Always allow offer or refusal reason built in main. */
   alwaysAllow?: ThreadAlwaysAllowOffer
+  /** OXE-530: ExitPlanMode (Claude): the modes an approved plan can run in here; empty or absent, a plain approval. */
+  planModes?: ('default' | 'acceptEdits' | 'bypassPermissions')[]
 }
 export type ThreadAlwaysAllowReasonKind = 'destructive' | 'network' | 'push' | 'code' | 'elevation' | 'broad' | 'compound' | 'redirect'
 export interface ThreadAlwaysAllowRule {
@@ -335,6 +337,8 @@ export interface ThreadRequestResponse {
   reason?: string
   /** Edited tool input (e.g. `{ command }` after inline editing) merged by providers that support updatedInput. */
   updatedInput?: Record<string, unknown>
+  /** OXE-530: an approved plan runs approving each edit (`default`) or accepting them (`acceptEdits`), when offered. */
+  planMode?: 'default' | 'acceptEdits'
 }
 
 export interface ThreadQueuedInput {

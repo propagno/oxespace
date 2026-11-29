@@ -52,11 +52,15 @@ function stringList(value: unknown, maximum: number): string[] {
 function requestResponse(value: unknown): ThreadRequestResponse {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('Invalid request response')
   const input = value as Record<string, unknown>
-  if (Object.keys(input).some(key => !['decision', 'answers', 'content', 'permissions', 'scope', 'reason', 'updatedInput'].includes(key))) throw Error('Unknown request response field')
+  if (Object.keys(input).some(key => !['decision', 'answers', 'content', 'permissions', 'scope', 'reason', 'updatedInput', 'planMode'].includes(key))) throw Error('Unknown request response field')
   const result: ThreadRequestResponse = {}
   if (input.decision !== undefined) {
     if (!['accept', 'acceptForSession', 'decline', 'cancel'].includes(String(input.decision))) throw Error('Invalid request decision')
     result.decision = input.decision as ThreadRequestResponse['decision']
+  }
+  if (input.planMode !== undefined) {
+    if (input.planMode !== 'default' && input.planMode !== 'acceptEdits') throw Error('Invalid plan mode')
+    result.planMode = input.planMode
   }
   if (input.scope !== undefined) {
     if (input.scope !== 'turn' && input.scope !== 'session') throw Error('Invalid permission scope')
