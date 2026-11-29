@@ -28,9 +28,9 @@
 .markdown-preview h4,
 .markdown-preview h5,
 .markdown-preview h6 {
-  margin: 28px 0 12px;
+  margin: 28px 0 var(--space-3);
   color: var(--tx-primary);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   line-height: 1.3;
 }
 
@@ -44,7 +44,7 @@
 .markdown-preview h1,
 .markdown-preview h2 {
   border-bottom: 1px solid var(--bd-subtle);
-  padding-bottom: 8px;
+  padding-bottom: var(--space-2);
 }
 
 .markdown-preview > *:first-child {
@@ -57,21 +57,21 @@
 .markdown-preview blockquote,
 .markdown-preview table,
 .markdown-preview pre {
-  margin: 0 0 16px;
+  margin: 0 0 var(--space-4);
 }
 
 .markdown-preview ul,
 .markdown-preview ol {
-  padding-left: 24px;
+  padding-left: var(--space-6);
 }
 
 .markdown-preview li {
-  margin-bottom: 4px;
+  margin-bottom: var(--space-1);
 }
 
 .markdown-preview li > ul,
 .markdown-preview li > ol {
-  margin: 4px 0 0;
+  margin: var(--space-1) 0 0;
 }
 
 .markdown-preview a {
@@ -87,7 +87,7 @@
 .markdown-preview code {
   border-radius: var(--radius-xs);
   background: var(--surface-2, var(--ov-2));
-  padding: 2px 5px;
+  padding: var(--space-0-5) 5px;
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
 }
@@ -96,7 +96,7 @@
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-sm);
   background: var(--surface-2, var(--ov-1));
-  padding: 12px 14px;
+  padding: var(--space-3) 14px;
   overflow-x: auto;
 }
 
@@ -109,7 +109,7 @@
 
 .markdown-preview blockquote {
   border-left: 3px solid var(--bd-subtle);
-  padding: 2px 0 2px 14px;
+  padding: var(--space-0-5) 0 var(--space-0-5) 14px;
   color: var(--tx-muted);
 }
 
@@ -137,7 +137,7 @@
 .markdown-preview hr {
   border: none;
   border-top: 1px solid var(--bd-subtle);
-  margin: 24px 0;
+  margin: var(--space-6) 0;
 }
 
 .markdown-preview img {
@@ -146,7 +146,7 @@
 }
 
 .markdown-preview input[type='checkbox'] {
-  margin-right: 6px;
+  margin-right: var(--space-1-5);
 }
 
 .markdown-preview-img-skipped {
@@ -174,7 +174,7 @@
   min-height: 0;
   border: none;
   background: repeating-conic-gradient(color-mix(in srgb, var(--tx-primary) 4%, transparent) 0% 25%, transparent 0% 50%) 50% / 20px 20px;
-  padding: 20px;
+  padding: var(--space-5);
   overflow: auto;
   cursor: zoom-in;
 }
@@ -201,7 +201,7 @@
   display: flex;
   gap: 14px;
   border-top: 1px solid var(--bd-subtle);
-  padding: 6px 12px;
+  padding: var(--space-1-5) var(--space-3);
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
   font-variant-numeric: tabular-nums;

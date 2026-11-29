@@ -183,7 +183,7 @@ export function createOxeApi(
       quitAfterStartupFailure: () => ipc.invoke(IPC_CHANNELS.app.quitAfterStartupFailure) as Promise<void>,
       relaunchAfterStartupFailure: () => ipc.invoke(IPC_CHANNELS.app.relaunchAfterStartupFailure) as Promise<void>,
       getUpdateState: () => ipc.invoke(IPC_CHANNELS.app.getUpdateState) as Promise<import('../../shared/types/updater').AppUpdateState>,
-      setAppearance: (mode) => ipc.invoke(IPC_CHANNELS.app.setAppearance, mode) as Promise<'light' | 'dark'>,
+      setAppearance: (mode, colors) => ipc.invoke(IPC_CHANNELS.app.setAppearance, mode, colors) as Promise<'light' | 'dark'>,
       setLanguage: (language) => ipc.invoke(IPC_CHANNELS.app.setLanguage, language) as Promise<void>,
       setUiScale: (factor) => ipc.invoke(IPC_CHANNELS.app.setUiScale, factor) as Promise<number>,
       checkForUpdates: () => ipc.invoke(IPC_CHANNELS.app.checkForUpdates) as Promise<import('../../shared/types/updater').AppUpdateState>,
