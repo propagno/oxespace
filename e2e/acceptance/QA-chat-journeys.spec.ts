@@ -46,7 +46,26 @@ function kit(page: Page, slug: string) {
   return { shot, step, notes, save }
 }
 
-interface Launched { app: ElectronApplication; page: Page; root: string; workspaceRoot: string; consoleErrors: string[] }
+interface Launched { app: ElectronApplication; page: Page; root: string; workspaceRoot: string; consoleErrors: string[]; stopRecording: () => Promise<number> }
+
+/**
+ * The journey's video: a CDP screencast of the window, one JPEG per painted frame (frames/NNNNN-<ms>.jpg), started only
+ * once the page has loaded and never allowed to block the journey. Playwright's recordVideo stalled the first load of
+ * the Electron window (run 46290123543), so the frames are assembled into a video off CI with ffmpeg.
+ */
+async function startRecording(page: Page, dir: string): Promise<() => Promise<number>> {
+  mkdirSync(dir, { recursive: true })
+  let count = 0
+  try {
+    const cdp = await page.context().newCDPSession(page)
+    cdp.on('Page.screencastFrame', frame => {
+      if (count < 6_000) writeFileSync(join(dir, `${String(++count).padStart(5, '0')}-${Date.now()}.jpg`), Buffer.from(frame.data, 'base64'))
+      void cdp.send('Page.screencastFrameAck', { sessionId: frame.sessionId }).catch(() => undefined)
+    })
+    await Promise.race([cdp.send('Page.startScreencast', { format: 'jpeg', quality: 65, maxWidth: 1440, maxHeight: 900, everyNthFrame: 2 }), new Promise(resolve => setTimeout(resolve, 3_000))])
+    return async () => { await Promise.race([cdp.send('Page.stopScreencast').catch(() => undefined), new Promise(resolve => setTimeout(resolve, 2_000))]); await cdp.detach().catch(() => undefined); return count }
+  } catch { return async () => count }
+}
 
 /** launchApp (e2e/helpers/launch.ts) with a video of the whole journey and a real clock, in pt-BR by default. */
 async function launchQa(slug: string, options: { appearance: 'light' | 'dark'; locale?: string } = { appearance: 'dark' }): Promise<Launched> {
@@ -55,7 +74,6 @@ async function launchQa(slug: string, options: { appearance: 'light' | 'dark'; l
   mkdirSync(workspaceRoot, { recursive: true })
   const app = await electron.launch({
     args: [join(process.cwd(), 'e2e', 'electron-main.cjs')],
-    recordVideo: { dir: test.info().outputPath(`video-${slug}`), size: { width: 1440, height: 900 } },
     env: {
       ...withoutLiveApp(process.env),
       TZ: 'UTC',
@@ -77,14 +95,15 @@ async function launchQa(slug: string, options: { appearance: 'light' | 'dark'; l
   await page.evaluate(mode => localStorage.setItem('oxe-settings', JSON.stringify({ state: { appearance: mode, notificationsEnabled: true, visitedWorkspacesCap: 5 }, version: 3 })), options.appearance)
   await page.reload()
   await page.waitForLoadState('load')
-  return { app, page, root, workspaceRoot, consoleErrors }
+  const stopRecording = await startRecording(page, test.info().outputPath(`frames-${slug}`))
+  return { app, page, root, workspaceRoot, consoleErrors, stopRecording }
 }
 
 async function closeQa(launched: Launched, notes: Notes): Promise<void> {
   notes.consoleErrors = launched.consoleErrors.slice(0, 40)
-  const video = launched.page.video()
+  notes.videoFrames = await launched.stopRecording()
+  writeFileSync(test.info().outputPath('notes-final.json'), JSON.stringify(notes, null, 2))
   await Promise.race([launched.app.close().catch(() => undefined), new Promise(resolve => setTimeout(resolve, 20_000))])
-  try { notes.video = video ? await video.path() : null } catch { notes.video = 'unavailable' }
 }
 
 async function apply(app: ElectronApplication, state: { status: string; title?: string; provider?: string; events: unknown[]; extra?: Record<string, unknown>; turns?: unknown[] }, settle = 700): Promise<void> {
@@ -1537,11 +1556,12 @@ test('QA2-live (Linux): stand-in claude with background agents and a background 
   writeFileSync(join(profile.repo, 'README.md'), '# demo repo\n')
   profile.env.PATH = `${bin}${delimiter}${profile.env.PATH ?? process.env.PATH ?? ''}`
   const logFile = join(bin, 'stand-in-log.jsonl')
-  const app = await electron.launch({ args: [join(process.cwd(), 'e2e', 'electron-main.cjs')], env: profile.env, recordVideo: { dir: test.info().outputPath('video-live'), size: { width: 1440, height: 900 } } })
+  const app = await electron.launch({ args: [join(process.cwd(), 'e2e', 'electron-main.cjs')], env: profile.env })
   const page = await app.firstWindow()
   const errors: string[] = []
   page.on('pageerror', e => errors.push(e.message.slice(0, 300)))
   await page.getByTestId('btn-new-workspace').first().waitFor({ timeout: 30_000 })
+  let stopRecording: () => Promise<number> = async () => 0
   const { shot, step, notes, save } = kit(page, 'live')
   const oxe = <T>(path: string, ...args: unknown[]) => page.evaluate(([p, a]) => {
     const [group, fn] = (p as string).split('.')
@@ -1556,6 +1576,7 @@ test('QA2-live (Linux): stand-in claude with background agents and a background 
     await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].setSize(1440, 900) })
     await page.evaluate(() => localStorage.setItem('oxe-settings', JSON.stringify({ state: { appearance: 'dark', notificationsEnabled: true, visitedWorkspacesCap: 5 }, version: 3 })))
     await page.reload(); await page.waitForLoadState('load')
+    stopRecording = await startRecording(page, test.info().outputPath('frames-live'))
     const root = realpathSync.native(profile.repo)
     await oxe('thread.addProject', root)
     notes.access = await oxe('thread.setNewConversationAccess', 'workspace-write')
@@ -1618,11 +1639,8 @@ test('QA2-live (Linux): stand-in claude with background agents and a background 
     notes.pageErrors = errors
     notes.standIn = existsSync(logFile) ? readFileSync(logFile, 'utf8').split('\n').filter(Boolean).slice(-40) : []
   } finally {
+    notes.videoFrames = await stopRecording()
     save()
-    const video = page.video()
-    await Promise.race([app.close().catch(() => undefined), new Promise(resolve => setTimeout(resolve, 20_000))])
     await quitReal(app)
-    try { notes.video = video ? await video.path() : null } catch { notes.video = 'unavailable' }
-    save()
   }
 })
