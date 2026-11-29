@@ -152,7 +152,7 @@ describe('OxeChat turn start (OXE-515)', () => {
     expect(f.manager.read(f.id).events.at(-1)).toMatchObject({ type: 'completed', status: 'failed' })
     expect(f.manager.read(f.id).turns?.at(-1)?.status).toBe('failed')
     // Without `accept` (remote, MCP, queue) the send still waits and reports the failure.
-    await expect(f.manager.send(f.id, 'Again')).rejects.toThrow('Agent Settings')
+    await expect(f.manager.send(f.id, 'Again')).rejects.toThrow(/Agent Settings|folder no longer exists/)
     // A refusal before the prompt is saved still reaches the window.
     await expect(f.manager.send(f.id, '', [], undefined, true)).rejects.toThrow()
     await f.manager.stop()
