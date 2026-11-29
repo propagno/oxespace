@@ -47,9 +47,8 @@ export interface TopicOptions {
   /** Changes closer together than this go out as one. */
   debounceMs?: number
   /**
-   * How long terminal output carried for redaction may wait for the next batch (default 60 ms, OXE-518: the PTY sends
-   * a batch every ~16 ms while a program prints, so a secret cut in two arrives well within it; 250 ms was a floor on
-   * every echo the phone saw).
+   * How long terminal output carried for redaction may wait for the next batch (default 250 ms). OXE-518: only a tail
+   * that may still become a secret or a path is carried (text.ts, secret-prefix.ts); plain output goes out at once.
    */
   flushMs?: number
   /** The clock the agents' revisions are seeded from. */
@@ -318,6 +317,8 @@ class TerminalTopic implements RemoteTopicSource {
       if (kind === 'snapshot') stream.snapshot(pages.length ? pages : [{ data: '', truncated: false }], cursor)
       else if (pages.length) stream.events(pages, cursor)
       else if (truncated) stream.events([{ data: '', truncated: true }], cursor)
+      // OXE-518: nothing held any more: the next held tail gets its own full hold.
+      if (!window.heldLength && flushTimer) { clearTimeout(flushTimer); flushTimer = null }
       holdTimer()
     }
     const restart = (): void => {
@@ -410,7 +411,7 @@ class TerminalTopic implements RemoteTopicSource {
     }
     const resume = request.cursor ? /^([A-Za-z0-9_-]{22}):(\d{1,15})$/.exec(request.cursor) : null
     if (resume && resume[1] === session && Number(resume[2]) <= head.seq) { read = Number(resume[2]); push() } else snapshot()
-    const trigger = throttled(() => { try { push() } catch { /* the pane went away */ } }, this.debounceMs)
+    const trigger = throttled(() => { try { push() } catch { /* the pane went away */ } }, Math.min(this.debounceMs, TERMINAL_PUSH_MS))
     const stop = desktop.onTerminalOutput(pane => { if (pane === paneId) trigger.fire() })
     return { close() { closed = true; trigger.cancel(); stop(); if (flushTimer) clearTimeout(flushTimer) } }
   }
@@ -552,8 +553,10 @@ export function isCursor(value: unknown): value is string {
   return typeof value === 'string' && CURSOR.test(value)
 }
 
-/** OXE-518: the default hold of terminal output carried for redaction (TopicOptions.flushMs). */
-export const TERMINAL_FLUSH_MS = 60
+/** The default hold of terminal output carried for redaction (TopicOptions.flushMs): a secret's two halves may be this far apart. */
+export const TERMINAL_FLUSH_MS = 250
+/** OXE-518: terminal output goes to the phone at most this often while a program prints (the first batch at once). */
+export const TERMINAL_PUSH_MS = 33
 
 /**
  * Every topic but `paneConversation`, which F10's BE-A46-c5 adds (#706). Until then a subscribe to it finds no source and
