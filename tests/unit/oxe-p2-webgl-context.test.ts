@@ -22,6 +22,10 @@ function webglTerminal() {
   const element = document.createElement('div')
   const screen = element.appendChild(document.createElement('div'))
   screen.className = 'xterm-screen'
+  // xterm's WebGL renderer appends its 2D link layer before its own canvas: the context must come from the second one.
+  const linkLayer = screen.appendChild(document.createElement('canvas'))
+  linkLayer.className = 'xterm-link-layer'
+  linkLayer.getContext = vi.fn(() => null) as never
   const canvas = screen.appendChild(document.createElement('canvas'))
   type FakeGl = { lost: boolean; canvas: HTMLCanvasElement; isContextLost: () => boolean; getExtension: (name: string) => unknown }
   const loseContext = vi.fn(function (this: FakeGl) { this.lost = true })

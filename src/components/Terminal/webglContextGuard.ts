@@ -17,9 +17,10 @@ export interface TerminalWithElement {
 /** The WebGL2 context of the terminal's renderer canvas; read it while the addon is live (dispose removes the canvas). */
 export function terminalWebglContext(terminal: TerminalWithElement): WebGL2RenderingContext | null {
   try {
-    const canvas = terminal.element?.querySelector?.('.xterm-screen > canvas')
+    // The WebGL renderer also puts a 2D link layer canvas (`xterm-link-layer`) in the screen, BEFORE its own: skip the
+    // layers. getContext('webgl2') then returns the renderer's existing context and never creates one.
+    const canvas = terminal.element?.querySelector?.('.xterm-screen > canvas:not([class*="-layer"])')
     if (!canvas || typeof (canvas as HTMLCanvasElement).getContext !== 'function') return null
-    // An existing webgl2 context is returned as is; xterm's screen holds no other canvas.
     return (canvas as HTMLCanvasElement).getContext('webgl2')
   } catch {
     return null
