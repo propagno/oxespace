@@ -11,13 +11,17 @@
  * Measured in the main process: the event-loop delay (monitorEventLoopDelay, p50 / p99 / max beyond its tick) and a
  * 10 ms ticker that counts the gaps ≥ 50 ms, ≥ 200 ms and ≥ 1 s (the long tasks the main loop had), with the longest.
  *
+ * A second test (`-g "awaiting discovery"`) runs three agent panes whose session is not on disk yet, with their details
+ * panel's poll (terminal:status every 2.5 s each), over an Antigravity home of 400 sessions and a 2 MB history: the
+ * look the status runs for each of them.
+ *
  * Output: `[MAINIO] <section> | <metric> | <value>` lines and `[MAINIO-RAW]` JSON, under test-results/perf-main-io/.
  */
 import { test, type ElectronApplication } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import { LOOP_RESOLUTION_MS, loopDelayMs } from '../../shared/perfLoop'
 import { DIAGNOSTICS_INCIDENT_CODES } from '../../shared/types/diagnostics'
 import { launchForPerf } from '../helpers/perf-launch'
@@ -148,6 +152,31 @@ async function startLogging(app: ElectronApplication, repo: string): Promise<boo
   }, repo)
 }
 
+/** An `agy` that stays running (a pane whose agent is up), first on PATH. */
+function installStubAgy(dir: string): string {
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'agy.cjs'), "setInterval(() => process.stdout.write('.'), 5000)\n")
+  if (process.platform === 'win32') writeFileSync(join(dir, 'agy.cmd'), `@"${process.execPath}" "${join(dir, 'agy.cjs')}" %*\r\n`)
+  else { writeFileSync(join(dir, 'agy'), `#!/bin/sh\nexec "${process.execPath}" "${join(dir, 'agy.cjs')}" "$@"\n`); chmodSync(join(dir, 'agy'), 0o755) }
+  return dir
+}
+
+/** 400 Antigravity sessions of another folder (none matches the panes), and a 2 MB history: what each look reads. */
+function seedAntigravity(home: string, elsewhere: string): void {
+  const now = Date.now()
+  for (let index = 0; index < 400; index++) {
+    const id = `11111111-2222-4333-8444-${index.toString(16).padStart(12, '0')}`
+    const logs = join(home, 'brain', id, '.system_generated', 'logs')
+    mkdirSync(logs, { recursive: true })
+    const at = new Date(now - (index % 60) * 60_000)
+    const rows = Array.from({ length: 60 }, (_, row) => JSON.stringify({ type: row ? 'MODEL_OUTPUT' : 'USER_INPUT', content: `step ${row} ${'y'.repeat(200)}`, created_at: at.toISOString(), cwd: elsewhere }))
+    writeFileSync(join(logs, 'transcript.jsonl'), rows.join('\n') + '\n')
+    utimesSync(join(logs, 'transcript.jsonl'), at, at); utimesSync(join(home, 'brain', id), at, at)
+  }
+  const history = Array.from({ length: 9000 }, (_, index) => JSON.stringify({ conversationId: `11111111-2222-4333-8444-${(index % 400).toString(16).padStart(12, '0')}`, display: `prompt ${index} ${'z'.repeat(160)}`, timestamp: now - index * 1000, workspace: elsewhere }))
+  writeFileSync(join(home, 'history.jsonl'), history.join('\n') + '\n')
+}
+
 async function stopLogging(app: ElectronApplication): Promise<void> {
   await app.evaluate(() => { clearInterval((globalThis as unknown as { __mainIoLog?: ReturnType<typeof setInterval> }).__mainIoLog) })
 }
@@ -207,6 +236,64 @@ test.describe.serial('PERF main-process I/O (probe)', () => {
       }
     } finally {
       flushResults()
+    }
+  })
+
+  test('the main loop with 3 agent panes awaiting discovery', async () => {
+    test.setTimeout(12 * 60_000)
+    const link = join(process.cwd(), 'e2e', 'out')
+    if (!existsSync(link)) { try { symlinkSync(join(process.cwd(), 'out'), link, 'junction') } catch { /* exists */ } }
+    const root = mkdtempSync(join(tmpdir(), 'oxe-main-io-agy-'))
+    const dbPath = join(root, 'oxespace.sqlite3')
+    const repo = join(root, 'repo'), elsewhere = join(root, 'elsewhere')
+    mkdirSync(repo, { recursive: true }); mkdirSync(elsewhere, { recursive: true })
+    const stub = installStubAgy(join(root, 'stub-bin'))
+    const base = cleanEnv(root, dbPath)
+    const pathKey = Object.keys(base).find(key => key.toLowerCase() === 'path') ?? 'PATH'
+    const env = { ...base, [pathKey]: [stub, base[pathKey] ?? ''].join(delimiter), ANTIGRAVITY_HOME: join(root, 'agy-home') }
+    mkdirSync(env.CLAUDE_CONFIG_DIR, { recursive: true }); mkdirSync(env.GH_CONFIG_DIR, { recursive: true })
+    seedAntigravity(env.ANTIGRAVITY_HOME, elsewhere)
+    out('discovery · setup', 'platform', `${process.platform} ${process.arch}`)
+    out('discovery · setup', 'Antigravity home', '400 sessions of another folder, 2 MB history')
+    const app = await launchForPerf(env)
+    try {
+      const page = await app.firstWindow()
+      await modeButton(page, 'thread').or(page.getByTestId('btn-new-workspace')).first().waitFor({ state: 'visible', timeout: 90_000 })
+      const panes = await page.evaluate(async (rootPath) => {
+        const workspace = await window.oxe.workspace.create({ rootPath, layoutPreset: 4, autoStart: false })
+        const ids = workspace.panes.slice(0, 3).map(pane => pane.id)
+        for (const paneId of ids) await window.oxe.terminal.start({ workspaceId: workspace.id, paneId, cols: 100, rows: 24, agentCommand: 'agy' })
+        return ids
+      }, repo)
+      await page.waitForTimeout(5_000)
+      await startMeasure(app)
+      await page.waitForTimeout(QUIET_MS)
+      report('discovery · quiet, no status asked (30 s)', await readMeasure(app))
+      const polled = await page.evaluate(async ({ ids, ms }) => {
+        const times: number[] = []
+        const sources: Record<string, number> = {}
+        const until = Date.now() + ms
+        while (Date.now() < until) {
+          await Promise.all(ids.map(async paneId => {
+            const start = performance.now()
+            const status = await window.oxe.terminal.status(paneId)
+            times.push(performance.now() - start)
+            const source = status.agentSession?.source ?? 'none'
+            sources[source] = (sources[source] ?? 0) + 1
+          }))
+          await new Promise(resolve => setTimeout(resolve, 2_500))
+        }
+        return { times, sources }
+      }, { ids: panes, ms: 120_000 })
+      const sorted = [...polled.times].sort((a, b) => a - b)
+      out('discovery · details panels open (120 s)', 'terminal:status round trip p50', sorted[Math.floor(sorted.length / 2)] ?? 0, 'ms')
+      out('discovery · details panels open (120 s)', 'terminal:status round trip max', sorted[sorted.length - 1] ?? 0, 'ms')
+      out('discovery · details panels open (120 s)', 'statuses', `${polled.times.length} (${Object.entries(polled.sources).map(([key, count]) => `${key} ${count}`).join(', ')})`)
+      report('discovery · details panels open (120 s)', await readMeasure(app))
+    } finally {
+      await killApp(app)
+      flushResults()
+      try { rmSync(root, { recursive: true, force: true, maxRetries: 3 }) } catch { /* the runner is discarded */ }
     }
   })
 })
