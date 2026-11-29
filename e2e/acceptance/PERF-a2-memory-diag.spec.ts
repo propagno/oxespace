@@ -24,9 +24,45 @@ const TERMINALS = 4
 const ARMS: Array<{ name: string; env: Record<string, string> }> = [
   { name: 'default', env: {} },
   { name: 'integrity-off', env: { OXESPACE_DIAG_OFF: 'integrity' } },
-  { name: 'integrity-off', env: { OXESPACE_DIAG_OFF: 'integrity' } },
   { name: 'default', env: {} }
 ]
+
+/**
+ * Wraps every ipcMain invoke handler and `ipcMain.emit` (the `send` listeners) in main, as early as the app answers:
+ * per channel, calls, time and the resident-set change across each call (synchronous part and, for invoke, until its
+ * promise settles). Concurrent calls blur the attribution; the totals still point at the channels that allocate.
+ */
+async function wrapIpc(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ ipcMain }) => {
+    type Stat = { calls: number; ms: number; rssMb: number }
+    const stats: Record<string, Stat> = {}
+    ;(globalThis as unknown as { __a2Ipc: Record<string, Stat> }).__a2Ipc = stats
+    const rss = (): number => process.memoryUsage.rss() / 1048576
+    const note = (key: string, t0: number, r0: number): void => {
+      const s = stats[key] ??= { calls: 0, ms: 0, rssMb: 0 }
+      s.calls++; s.ms += performance.now() - t0; s.rssMb += rss() - r0
+    }
+    const handlers = (ipcMain as unknown as { _invokeHandlers?: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
+    if (handlers) {
+      for (const [channel, handler] of handlers) {
+        handlers.set(channel, async (...args: unknown[]) => {
+          const t0 = performance.now(), r0 = rss()
+          try { return await handler(...args) } finally { note(`invoke ${channel}`, t0, r0) }
+        })
+      }
+      const set = handlers.set.bind(handlers)
+      handlers.set = (channel: string, handler: (...args: unknown[]) => unknown) => set(channel, async (...args: unknown[]) => {
+        const t0 = performance.now(), r0 = rss()
+        try { return await handler(...args) } finally { note(`invoke ${channel}`, t0, r0) }
+      })
+    }
+    const emit = ipcMain.emit.bind(ipcMain)
+    ipcMain.emit = ((event: string, ...args: unknown[]) => {
+      const t0 = performance.now(), r0 = rss()
+      try { return emit(event, ...args) } finally { note(`send ${String(event)}`, t0, r0) }
+    }) as typeof ipcMain.emit
+  })
+}
 
 /** Main's private bytes and working set and every process's, light enough to take every few seconds. */
 async function quick(app: ElectronApplication): Promise<Json> {
@@ -142,6 +178,7 @@ async function runArm(arm: { name: string; env: Record<string, string> }, index:
   execFileSync(electronBinary, [join(process.cwd(), 'scripts', 'memory-footprint-seed.mjs'), dbPath, workspaceId, repo, '2', '6000', '600'], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: 'inherit' })
   const launchedAt = Date.now()
   const { app, page, pid } = await launch(dbPath, arm.env)
+  await wrapIpc(app).catch(error => { (out.errors as string[]).push(`wrapIpc: ${String(error).slice(0, 160)}`) })
   const timeline: Json[] = []
   out.timeline = timeline
   let sampling = true
@@ -158,6 +195,10 @@ async function runArm(arm: { name: string; env: Record<string, string> }, index:
     while (Date.now() - launchedAt < 31_000) await page.waitForTimeout(500)
     sampling = false
     await ticking
+    out.ipc = await app.evaluate(() => {
+      const stats = (globalThis as unknown as { __a2Ipc?: Record<string, { calls: number; ms: number; rssMb: number }> }).__a2Ipc ?? {}
+      return Object.entries(stats).map(([k, v]) => ({ k, calls: v.calls, ms: Math.round(v.ms), rssMb: Math.round(v.rssMb * 10) / 10 })).sort((a, b) => b.rssMb - a.rssMb).slice(0, 40)
+    })
     out.boot = await sample(app, page)
     const panes = page.getByTestId('terminal-pane')
     for (let i = 0; i < TERMINALS; i++) {
