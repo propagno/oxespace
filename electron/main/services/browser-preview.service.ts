@@ -20,6 +20,7 @@ import { requesterFor } from './approvals/requester'
 import { brokerForGuest, type DebuggerLease } from './browser-preview/debugger-broker'
 import { judgePreviewUrl, previewGrants, type PreviewNavigationCause } from './browser-preview/preview-grants'
 import { emulationFor, PREVIEW_DEVICES } from '../../../shared/preview-devices'
+import { readConsoleMessage } from '../utils/console-message'
 
 interface BrowserTab {
   window: BrowserWindow
@@ -262,15 +263,14 @@ export class BrowserPreviewService {
       view.webContents.on('did-navigate-in-page', (_event,next,isMainFrame) => { if (isMainFrame) inPage = true; emitNavigation(next); if (isMainFrame && isCurrent() && !view.webContents.isLoading()) this.emit(current,{type:'ready'}) })
       // What the page writes to its console as an error (an uncaught exception, a request that failed): the Browser
       // counts these since the last load, with or without an agent attached. Electron hands the level as a word in an
-      // event object (and, in older versions, as a number in the second argument).
-      view.webContents.on('console-message', (event: unknown, level?: unknown, message?: unknown, line?: unknown, sourceId?: unknown) => {
+      // event object; the listener takes that one parameter, since declaring the old positional ones is deprecated.
+      view.webContents.on('console-message', (event: unknown) => {
         if (!isCurrent()) return
-        const details = (event && typeof event === 'object' ? event : {}) as { level?: unknown; message?: unknown; lineNumber?: unknown; sourceId?: unknown }
-        if (details.level !== 'error' && level !== 3) return
-        const text = redactSecrets(String(details.message ?? message ?? '')).slice(0, 500)
+        const details = readConsoleMessage(event)
+        if (details.level !== 3) return
+        const text = redactSecrets(details.message).slice(0, 500)
         if (!text) return
-        const lineNumber = Number(details.lineNumber ?? line)
-        this.emit(current,{type:'page-error',row:{level:'error',message:text,source:maskPreviewUrl(String(details.sourceId ?? sourceId ?? '')),line:Number.isFinite(lineNumber) ? lineNumber : 0},at:Date.now()})
+        this.emit(current,{type:'page-error',row:{level:'error',message:text,source:maskPreviewUrl(details.sourceId),line:details.lineNumber},at:Date.now()})
       })
       view.webContents.on('page-title-updated', (_event,title) => { if (!isCurrent()) return; meta.title = title.slice(0,100); this.emit(current,{type:'title',title:meta.title}) })
       view.webContents.on('did-start-loading', () => { if (!isCurrent()) return; meta.loading = true; meta.error = null; this.emit(current,{type:'loading',loading:true}) })
