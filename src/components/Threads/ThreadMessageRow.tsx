@@ -17,6 +17,20 @@ import './ThreadMessagesChrome.css'
 
 export function authText(text: string): boolean { return /^Failed to authenticate:|^OAuth token (?:has expired|revoked)/i.test(text) }
 
+/**
+ * OXE-534: the agent's name heads its first answer of the conversation only; the next turns of the same agent do not
+ * repeat it (a conversation has one agent). Found once per events array, however many rows ask.
+ */
+const firstAnswerOf = new WeakMap<readonly ThreadEvent[], string | null>()
+function firstAnswerId(events: readonly ThreadEvent[]): string | null {
+  let id = firstAnswerOf.get(events)
+  if (id === undefined) {
+    id = events.find((value): value is Extract<ThreadEvent, { type: 'message' }> => value.type === 'message' && value.role === 'assistant' && Boolean(value.text) && !authText(value.text))?.id ?? null
+    firstAnswerOf.set(events, id)
+  }
+  return id
+}
+
 const kilobytes = (bytes: number): string => i18n.t('thread:message.kilobytes', { size: formatNumber(Math.ceil(bytes / 1024)) })
 
 /** The answer still arriving: this is the turn's latest assistant message, and the turn runs. */
@@ -126,9 +140,11 @@ export function ThreadMessageRow({ event, turnId, turnEvents, snapshot, running,
   if (!displayText && !event.historicalQuestions?.length) return null
   const copyText = event.historicalQuestions?.length ? [displayText, t('message.recovered'), ...event.historicalQuestions.flatMap(question => [question.title, ...(question.options ?? []).map(option => `- ${option}`)])].filter(Boolean).join('\n\n') : displayText
   const final = event.role === 'assistant' && threadTurnPresentation(turnEvents).finalMessageId === event.id
-  const showAvatar = event.role === 'assistant' && (final || turnEvents.find(value => value.type === 'message' && value.role === 'assistant') === event)
   const provider = snapshot?.thread.provider ?? 'claude'
-  return <article className={`thread-message thread-message-${event.role}${final ? ' is-final-response' : ''}`} data-ui={event.role === 'user' ? 'prompt-card' : undefined}>
+  const showAvatar = event.role === 'assistant' && firstAnswerId(snapshot?.events ?? turnEvents) === event.id
+  // OXE-534: a reader names who said each message, as the screen does once per conversation.
+  const author = event.role === 'user' ? t('message.authorYou') : t('message.authorAgent', { agent: threadAgentName(provider) })
+  return <article className={`thread-message thread-message-${event.role}${final ? ' is-final-response' : ''}`} data-ui={event.role === 'user' ? 'prompt-card' : undefined} aria-label={author}>
     {showAvatar && (
       <div className="thread-agent-label">
         <span className="thread-agent-avatar" aria-hidden="true">

@@ -9,6 +9,8 @@ import './ThreadFailureCard.css'
 import { formatDateTime, formatNumber } from '../../utils/formatTime'
 
 /** Failure codes with a title of their own; anything else reads as a generic failure. */
+/** The failures about the provider's allowance: only these speak of usage and its reset (OXE-562). */
+const QUOTA_CODES = new Set<string>(['usage', 'rate-limit'])
 const TITLED = new Set<string>(['authentication', 'usage', 'rate-limit', 'context', 'budget', 'server', 'network', 'sandbox', 'configuration', 'session-busy', 'unknown'])
 
 /**
@@ -121,7 +123,9 @@ export function ThreadFailureCard({ event, latest, current = latest, refreshUsag
         {(failure.providerCode || failure.httpStatus) && <div className="thread-failure-codes">{failure.providerCode && <code>{failure.providerCode}</code>}{failure.httpStatus && <code>HTTP {failure.httpStatus}</code>}</div>}
       </details>}
       {usage && <ThreadUsageDetails usage={usage} />}
-      {!usage && code !== 'authentication' && code !== 'session-busy' && <p className="thread-failure-note">{failure?.usageUnavailable ? t('failure.usageUnavailable') : refreshUsage && failure ? t('failure.checkingUsage') : t('failure.notRecorded')}</p>}
+      {/* OXE-562: usage and its reset are said only for a quota failure; a lost connection, a full context or a generic
+          failure has nothing to do with them. */}
+      {!usage && QUOTA_CODES.has(code ?? '') && <p className="thread-failure-note">{failure?.usageUnavailable ? t('failure.usageUnavailable') : refreshUsage && failure ? t('failure.checkingUsage') : t('failure.notRecorded')}</p>}
       {usage && failure?.usageUnavailable && !currentUsage && <p className="thread-failure-note">{t('failure.staleUsage')}</p>}
       {refreshError && <ErrorState compact title={refreshError} />}
       {/* The card is a failed sign-in's one owner (no strip above the composer, AG-11 6.2), so its way back is here: Reconnect

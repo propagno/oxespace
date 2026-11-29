@@ -4,6 +4,7 @@ import type { ThreadEvent, ThreadTurn } from '../../../shared/types/thread'
 import { i18n } from '../../i18n'
 import { Button } from '../../ui'
 import type { ThreadTurnFold } from './threadTimelineModel'
+import { toolActionKind } from './ThreadActivityGroup'
 
 /** `65 s` → `1m 5s`, the same wording as the turn footer and the reasoning label. */
 export function formatTurnSeconds(seconds: number): string {
@@ -35,12 +36,21 @@ export function turnTimes(turn: ThreadTurn | undefined, events: readonly ThreadE
   return { totalMs, waitedMs, workedMs: totalMs - waitedMs }
 }
 
+const KINDS = ['command', 'read', 'search', 'edit', 'other'] as const
+
 /**
- * The label of a folded turn: "7 steps". How the turn ended and how long the agent worked is said once, by the line
- * that closes the turn (ThreadTurnTiming), so the fold only names what it opens.
+ * What a folded turn holds, said on its line (OXE-529): "2 actions · Thought 6s · 1 command · 1 read". The count comes
+ * first (the turn line counts actions, AG-10 §2.2); then the thinking time and each kind of action, without zeros.
  */
-export function turnFoldLabel(steps: number): string {
-  return i18n.t('thread:fold.steps', { count: steps })
+export function turnFoldLabel(steps: number, work: readonly ThreadEvent[] = []): string {
+  const thoughtMs = work.reduce((sum, event) => sum + (event.type === 'reasoning' && typeof event.startedAt === 'number' && typeof event.completedAt === 'number' ? Math.max(0, event.completedAt - event.startedAt) : 0), 0)
+  const counts = new Map<string, number>()
+  for (const event of work) if (event.type === 'tool') counts.set(toolActionKind(event.name), (counts.get(toolActionKind(event.name)) ?? 0) + 1)
+  return [
+    ...(steps > 0 ? [i18n.t('thread:turnTiming.actions', { count: steps })] : []),
+    ...(thoughtMs >= 1_000 ? [i18n.t('thread:fold.thought', { duration: formatTurnSeconds(Math.round(thoughtMs / 1_000)) })] : []),
+    ...KINDS.flatMap(kind => counts.get(kind) ? [i18n.t(`thread:fold.holds.${kind}`, { count: counts.get(kind) })] : [])
+  ].join(' · ')
 }
 
 /**
@@ -52,6 +62,6 @@ export function ThreadTurnFoldRow({ fold, onToggle }: { fold: ThreadTurnFold; tu
   return <Button variant="ghost" size="sm" className="thread-turn-fold" aria-expanded={fold.expanded} onClick={onToggle}
     title={fold.expanded ? t('fold.hide') : t('fold.show')} data-testid="thread-turn-fold" data-ui="turn-line">
     <ChevronRight size={14} aria-hidden="true" className="thread-turn-fold-chevron" />
-    <span>{t('turnTiming.actions', { count: fold.steps })}</span>
+    <span>{turnFoldLabel(fold.steps, fold.work)}</span>
   </Button>
 }
