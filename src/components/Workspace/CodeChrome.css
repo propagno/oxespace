@@ -166,39 +166,6 @@
   border-bottom: 0;
 }
 
-/* Pane Terminal / Conversation toggle switch (G8 / G14). */
-.pane-conversation-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--surface-sunken);
-}
-
-.pane-conversation-switch button {
-  min-height: 22px;
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: calc(var(--radius-sm) - 2px);
-  background: transparent;
-  color: var(--tx-secondary);
-  font-size: var(--fs-2xs);
-  font-weight: var(--weight-medium);
-  cursor: pointer;
-}
-
-.pane-conversation-switch button:hover {
-  color: var(--tx-primary);
-}
-
-.pane-conversation-switch button[aria-pressed='true'] {
-  background: var(--fill-selected);
-  color: var(--tx-primary);
-  box-shadow: none;
-}
-
 /* Overflow note when fixed grid hides extra panes (G8 / G14). */
 .workspace-grid-overflow-note {
   display: flex;
@@ -244,7 +211,6 @@
 .review-diff-ln { width: 1%; white-space: nowrap; padding: 0 var(--space-2); color: var(--tx-muted); user-select: none; text-align: right; font-variant-numeric: tabular-nums; }
 .diff-sbs-row { vertical-align: top; }
 .removed-features-band { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
-.workspace-integrations-label { font-size: var(--fs-xs); color: var(--tx-secondary); }
 .worktree-remove-confirm { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--intent-danger-border); border-radius: var(--radius-md); background: var(--intent-danger-bg); }
 .worktree-remove-confirm-head { font-weight: var(--weight-semibold); color: var(--intent-danger-fg); font-size: var(--fs-sm); }
 .worktree-remove-confirm-body { color: var(--tx-primary); font-size: var(--fs-xs); }
