@@ -67,7 +67,8 @@ for (const appearance of ['light', 'dark'] as Appearance[]) {
       const pinMid = atRest.pin!.top + atRest.pin!.height / 2, titleMid = atRest.title!.top + atRest.title!.height / 2
       expect(Math.abs(pinMid - titleMid)).toBeLessThanOrEqual(atRest.title!.height / 2 + 2)
       if (atRest.meta) expect(pinMid).toBeLessThan(atRest.meta.top)
-      expect(atRest.pin!.left).toBeGreaterThanOrEqual(atRest.title!.right - 0.5)
+      // The title ellipsizes in its own cell; its text box may round a fraction of a pixel into the gap before the pin.
+      expect(atRest.pin!.left).toBeGreaterThanOrEqual(atRest.title!.right - 1)
       await page.locator('[data-ui="thread-pinned-section"]').screenshot({ path: `${SHOTS}/oxe533-pinned-${appearance}.png` })
       // On hover the actions appear and the title ends before them.
       await pinned.locator('[data-ui="sidebar-row"]').hover()
