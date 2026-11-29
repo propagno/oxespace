@@ -23,7 +23,6 @@
 .settings-category-choices button[aria-pressed="true"] { color: var(--tx-primary); background: var(--fill-selected); }
 .settings-center-nav > nav { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; }
 .settings-nav-caption { padding: 2px 10px 6px; color: var(--tx-muted); font-size: var(--fs-2xs); font-weight: 500; }
-.settings-nav-caption-sub { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--bd-subtle); }
 .settings-center-nav > nav button { display: flex; align-items: center; gap: 10px; width: 100%; height: var(--row-1); min-height: var(--row-1); flex-shrink: 0; padding: 0 12px; border: 0; border-radius: var(--radius-sm); text-align: left; background: transparent; color: var(--tx-secondary); font-size: var(--fs-xs); cursor: pointer; }
 .settings-center-nav > nav button svg { color: var(--tx-muted); flex-shrink: 0; }
 .settings-center-nav > nav button:hover { background: color-mix(in srgb, var(--tx-primary) 4%, transparent); color: var(--tx-primary); }
@@ -85,14 +84,7 @@
 .settings-center .settings-callout { color: var(--tx-muted); font-size: var(--fs-2xs); }
 .settings-general { display: grid; gap: 14px; }
 .settings-general h3:not([class]) { margin: 20px 0 2px; font-size: var(--fs-sm); font-weight: 600; }
-.settings-general-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.settings-general-destination { display: grid; align-content: start; gap: var(--space-3); min-height: 104px; padding: var(--space-3); border: 1px solid var(--bd-subtle); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--tx-primary); text-align: left; cursor: pointer; transition: background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard); }
-.settings-general-destination:hover { background: var(--fill-hover); border-color: var(--bd-default); }
-.settings-general-destination:focus-visible { outline: 2px solid var(--bd-focus); outline-offset: 2px; }
-.settings-general-destination > span { display: flex; align-items: center; gap: 8px; }
-.settings-general-destination strong { font-size: var(--fs-xs); font-weight: 600; }
-.settings-general-destination small { color: var(--tx-secondary); font-size: var(--fs-2xs); line-height: 1.5; }
-@media (max-width: 1180px) { .settings-general-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
 .settings-general-card { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); margin-top: var(--space-0-5); padding: var(--space-4); border: 1px solid var(--bd-subtle); border-radius: var(--radius-md); background: var(--surface-raised); }
 .settings-general-card label { color: var(--tx-primary); font-size: var(--fs-xs); font-weight: 500; }
 .settings-general-card p { margin: 5px 0 0; color: var(--tx-muted); font-size: var(--fs-2xs); line-height: 1.6; }
@@ -193,7 +185,6 @@
   .settings-center .settings-update-card .settings-error { grid-row: 6; }
 }
 @media (max-width: 899px) {
-
   .settings-center-nav { gap: 16px; padding: 0 12px 12px; }
   .settings-center-title { margin: 0 -12px; padding: 0 16px; }
   .settings-search kbd, .settings-center-nav > nav { display: none; }
@@ -203,7 +194,6 @@
   .settings-center .settings-content-header { flex-wrap: wrap; }
 }
 @media (max-width: 699px) {
-
   .settings-center-toolbar { padding: 0 14px; }
   .settings-center-content { padding: 20px 14px; }
   .settings-center .ws-settings-main { padding: 20px 14px; }
@@ -233,12 +223,10 @@
   .settings-back { min-height: 30px; padding: 4px 7px; font-size: var(--fs-xs); }
   .settings-center-toolbar > .settings-center-close { display: none; }
   .settings-center-content { padding: 20px 16px; }
-  .settings-general-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 520px) {
   .settings-center-nav { grid-template-columns: minmax(0, 1fr) auto; }
   .settings-scope-choices button { max-width: 95px; }
-  .settings-general-grid { grid-template-columns: repeat(1, minmax(0, 1fr)); }
 }
 
 /* A select keeps the control height of the ui Select: vertical padding on top of it clipped the text
