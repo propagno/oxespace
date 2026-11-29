@@ -206,7 +206,7 @@ async function measure(page: Page, paneId: string, kind: 'ink' | 'alt', startEpo
       const r = read(paneId)
       frames++
       const nonEmpty = r.rows.filter(x => x.trim()).length
-      let ok = false
+      let ok: boolean
       if (kind === 'ink') {
         const tags = r.rows.map(x => /W(\d+)\|/.exec(x)).filter((m): m is RegExpExecArray => m !== null)
         const old = tags.some(m => Number(m[1]) !== r.cols)

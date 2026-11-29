@@ -99,6 +99,7 @@ const flushMicrotasks = async (): Promise<void> => {
 }
 
 const PANE = 'pane-agent-540'
+const ackSink: { current: ((chars: number) => void) | null } = { current: null }
 const STUB = '\x1b[?2026h\x1b[2J\x1b[3J\x1b[H? for shortcuts\x1b[?2026l'
 const HISTORY_CHUNK = 'history entry W60| the agent wraps this turn again\r\n'.repeat(2000) // ~104 KB
 const PROMPT = '> Type your message or @path/to/file\r\n? for shortcuts      auto · Gemini 4 Neon · high'
@@ -107,7 +108,8 @@ const PROMPT = '> Type your message or @path/to/file\r\n? for shortcuts      aut
 function createPtySide(): { fc: PtyFlowControl; pauses: () => number; acked: () => number; delivered: () => number; print: (data: string) => boolean } {
   let pauses = 0, acked = 0, delivered = 0
   const fc = new PtyFlowControl({ pause: () => { pauses++ }, resume: () => undefined }, { attached: true, watchdogMs: 0 })
-  ;(window.oxe.terminal as unknown as { ack: (paneId: string, chars: number) => void }).ack = (_paneId, chars) => { acked += chars; fc.ack(chars) }
+  // The view took `terminal.ack` at mount; it forwards to whatever side is plugged in now.
+  ackSink.current = (chars) => { acked += chars; fc.ack(chars) }
   return {
     fc,
     pauses: () => pauses,
@@ -132,6 +134,7 @@ describe('OXE-540 · a held resize redraw never stalls the agent behind flow con
     mockState.resizeCallback = null
     mockState.onDataHandler = null
     mockState.writeSpy.mockReset().mockImplementation((_data: string, cb?: () => void) => cb?.())
+    ackSink.current = null
     global.ResizeObserver = class {
       constructor(private readonly callback: ResizeObserverCallback) {
         mockState.resizeCallback = () => this.callback([], this as unknown as ResizeObserver)
@@ -154,7 +157,8 @@ describe('OXE-540 · a held resize redraw never stalls the agent behind flow con
           return vi.fn()
         }),
         onExit: vi.fn(() => vi.fn()),
-        onActivity: vi.fn(() => vi.fn())
+        onActivity: vi.fn(() => vi.fn()),
+        ack: vi.fn((_paneId: string, chars: number) => { ackSink.current?.(chars) })
       },
       clipboard: { saveImageToTemp: vi.fn().mockResolvedValue(null), readText: vi.fn().mockResolvedValue(''), writeText: vi.fn().mockResolvedValue(true) }
     } as unknown as typeof window.oxe
