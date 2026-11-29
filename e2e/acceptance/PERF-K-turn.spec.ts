@@ -36,7 +36,7 @@ const lines = handle => {
 }
 const CATALOG = ['gpt-6-luna', 'gpt-5.6-terra', 'gpt-5.6-luna']
 function codex() {
-  if (args[0] !== 'app-server') process.exit(0)
+  if (!args.includes('app-server')) process.exit(0)
   const threadId = 'stand-in-' + crypto.randomUUID()
   let started = false, live = null, turns = 0
   const reply = (id, result) => out({ id, result })
