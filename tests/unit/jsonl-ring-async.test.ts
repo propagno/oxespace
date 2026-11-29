@@ -83,6 +83,19 @@ describe('the queued JSON-lines ring', () => {
     await ring.idle()
   })
 
+  it('on quit writes the queued lines at once even while the writer is busy, each line once', async () => {
+    const dir = fixture(), now = Date.now()
+    const ring = new JsonlRing({ directory: dir, prefix: 'runtime', fileBytes: 512 * 1024, retentionMs: 7 * DAY, now: () => now, fs, mode: 'async' })
+    ring.append(line(now, 1))
+    await new Promise(resolve => setImmediate(resolve)) // the writer has started
+    ring.append(line(now, 2))
+    ring.close() // app-stop and the last window's lines must not wait for a callback the process may never run
+    expect(readFileSync(join(dir, 'runtime.0.jsonl'), 'utf8')).toContain('"n":2')
+    await ring.idle()
+    const rows = readFileSync(join(dir, 'runtime.0.jsonl'), 'utf8').trim().split('\n').map(text => JSON.parse(text).n)
+    expect([...rows].sort()).toEqual([1, 2])
+  })
+
   it('fails closed when the folder becomes a file: no throw, no retry, the file left alone', async () => {
     const dir = fixture()
     const ring = new JsonlRing({ directory: dir, prefix: 'runtime', fileBytes: 512 * 1024, retentionMs: 7 * DAY, now: Date.now, fs, mode: 'async' })

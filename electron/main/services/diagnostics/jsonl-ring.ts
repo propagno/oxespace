@@ -7,8 +7,7 @@
  * with a slow or scanned disk that is the main loop held for as long as the disk takes. In `async` mode the lines
  * queue and one writer appends them in order, a batch at a time, with the rotation decided from a size it keeps; the
  * prune runs in the same queue, so nothing overtakes anything, and it reads a file whole only when its first line is
- * past the retention (lines are appended in time order). Quit writes what is left synchronously, once, when nothing
- * is in flight. `sync` mode is the earlier behaviour, kept for the classes' own tests and short-lived tools.
+ * past the retention (lines are appended in time order). Quit writes what is left synchronously, at once. `sync` mode is the earlier behaviour, kept for the classes' own tests and short-lived tools.
  *
  * The file system calls are the caller's (`fs`), so this module holds no `node:fs` import of its own.
  */
@@ -90,10 +89,12 @@ export class JsonlRing {
     return text + this.pending.join('')
   }
 
-  /** On quit: from now on lines are written at once; what is queued is written now when no batch is in flight. */
+  /** On quit: from now on lines are written at once, and what is queued is written now. */
   close(): void {
     this.closed = true
-    if (this.options.mode === 'sync' || this.busy || !this.pending.length) return
+    // Even with a batch in flight: the process may end before that batch's callback, and the last lines (app-stop, a
+    // window's repeats) must reach the disk. Both appends land whole; only their order can swap, at quit.
+    if (this.options.mode === 'sync' || !this.pending.length) return
     const lines = this.pending
     this.pending = []
     this.writeLinesSync(lines)
