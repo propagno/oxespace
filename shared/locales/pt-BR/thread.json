@@ -165,7 +165,8 @@
     "directory": "Em {{path}}",
     "exact": "Comando ou pedido exato",
     "copied": "Copiado",
-    "copyExact": "Copiar o texto exato"
+    "copyExact": "Copiar o texto exato",
+    "exactFolded": "Texto exato"
   },
   "commandDialog": {
     "surface": {
@@ -238,7 +239,8 @@
       "generation": "Geração",
       "operation": "Operação",
       "hooks": "Hooks"
-    }
+    },
+    "resumeHelp": "As sessões nativas aparecem pelo início e pelo modelo: IDs de terminal, painel e espaço de trabalho não são IDs de sessão do provedor."
   },
   "commands": {
     "local": {
@@ -1084,6 +1086,21 @@
       "important": "Importante",
       "warning": "Atenção",
       "caution": "Cuidado"
+    },
+    "runConfirm": {
+      "title": "Executar este comando num terminal?",
+      "description": "Ele vem da resposta, não de você: leia antes de executar. Nada é enviado até você escolher.",
+      "where": "Enviar para",
+      "codeTerminal": "Terminal ativo do OxeCode: {{workspace}} · {{terminal}}",
+      "noCodeTerminal": "Terminal ativo do OxeCode (nenhum aberto nesta pasta)",
+      "terminalNumber": "Terminal {{number}}",
+      "threadTerminal": "Terminal {{number}} desta conversa (abre se precisar)",
+      "run": "Executar",
+      "paste": "Colar sem executar",
+      "pasteHint": "Escreve o comando no terminal sem Enter; você executa lá",
+      "guarded": "Este comando altera arquivos que dirigem agentes (instruções, MCP ou hooks). Ele só é colado: leia e execute você mesmo.",
+      "holdWaiting": "Executar fica disponível em {{seconds}} s",
+      "holdReady": "Executar está disponível. Enter não o aciona."
     }
   },
   "mcpDiagnose": {
@@ -1192,7 +1209,10 @@
         "label": "Sugerir próximos passos",
         "prompt": "Sugira as três melhorias que mais valem a pena fazer aqui agora, dizendo onde cada uma mudaria."
       }
-    }
+    },
+    "modelLabel": "Modelo",
+    "modelDefault": "Padrão do provedor",
+    "modelNoCatalog": "A lista de modelos aparece depois da primeira conversa com este agente."
   },
   "outcome": {
     "answered": "Resposta enviada ao agente",
@@ -1300,7 +1320,25 @@
     "generalLabel": "Observação geral do plano",
     "generalPlaceholder": "Nota geral ou orientação para revisar o plano…",
     "requestChanges": "Pedir alterações",
-    "requestChangesCount": "Pedir alterações ({{count}})"
+    "requestChangesCount": "Pedir alterações ({{count}})",
+    "keepPlanning": "Continuar planejando",
+    "keepPlanningCount_one": "Continuar planejando ({{count}} comentário)",
+    "keepPlanningCount_many": "Continuar planejando ({{count}} comentários)",
+    "keepPlanningCount_other": "Continuar planejando ({{count}} comentários)",
+    "keepPlanningHint": "Envia seus comentários ao agente e continua no modo Plano",
+    "implement": "Implementar",
+    "implementHint": "Aprova o plano; o agente pede permissão como o acesso da conversa manda",
+    "implementManual": "Implementar (aprovar cada edição)",
+    "implementManualHint": "Aprova o plano; cada edição e comando espera a sua aprovação",
+    "implementAcceptEdits": "Implementar e aceitar edições",
+    "implementAcceptEditsHint": "Aprova o plano; edições de arquivos no projeto são aceitas, comandos continuam pedindo",
+    "implementFullAccess": "Implementar (acesso total)",
+    "implementFullAccessHint": "Aprova o plano; com acesso total o agente segue sem perguntar",
+    "decidedImplement": "Plano aprovado",
+    "decidedKeepPlanning": "Continuou planejando",
+    "followedWith_one": "Seguiu com {{count}} comentário",
+    "followedWith_many": "Seguiu com {{count}} comentários",
+    "followedWith_other": "Seguiu com {{count}} comentários"
   },
   "projectSettings": {
     "saveFailed": "Não foi possível salvar as configurações do projeto.",
@@ -1433,7 +1471,9 @@
     "resetCommand": "Restaurar",
     "commandEdited": "Editado",
     "commandEmpty": "Informe um comando antes de aprovar.",
-    "commandRiskEscalated": "O comando editado elevou o nível de risco."
+    "commandRiskEscalated": "O comando editado elevou o nível de risco.",
+    "allowThisSession": "Permitir nesta sessão",
+    "allowThisSessionHint": "Só nesta conversa, até ela encerrar ou o app fechar. Nenhuma regra é gravada no projeto."
   },
   "requests": {
     "waitingMany": "{{count}} pedidos estão esperando a sua resposta",
@@ -1454,7 +1494,10 @@
     "hide": "Ocultar",
     "label": "Pedidos pendentes do agente",
     "orphaned": "O provedor está esperando uma resposta, mas o pedido não está disponível. Atualize o pedido ou pare o turno com o botão de parar.",
-    "refresh": "Atualizar o pedido"
+    "refresh": "Atualizar o pedido",
+    "position": "Pedido {{current}} de {{total}}",
+    "positionLabel": "Pedidos pendentes nesta conversa",
+    "positionHint": "Alt+↑ e Alt+↓ passam de um pedido pendente a outro"
   },
   "resumeData": {
     "firstThousand": "Mostrando as sessões das primeiras 1.000 tarefas. Busque o histórico completo em Trabalho delegado.",

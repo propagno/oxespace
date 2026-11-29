@@ -158,7 +158,8 @@
     "directory": "In {{path}}",
     "exact": "Exact command or request",
     "copied": "Copied",
-    "copyExact": "Copy exact text"
+    "copyExact": "Copy exact text",
+    "exactFolded": "Exact text"
   },
   "commandDialog": {
     "surface": {
@@ -230,7 +231,8 @@
       "generation": "Generation",
       "operation": "Operation",
       "hooks": "Hooks"
-    }
+    },
+    "resumeHelp": "Native sessions are listed by start time and model: terminal, pane and workspace IDs are not provider session IDs."
   },
   "commands": {
     "local": {
@@ -1052,6 +1054,21 @@
       "important": "Important",
       "warning": "Warning",
       "caution": "Caution"
+    },
+    "runConfirm": {
+      "title": "Run this command in a terminal?",
+      "description": "It comes from the answer, not from you: read it before it runs. Nothing is sent until you choose.",
+      "where": "Send to",
+      "codeTerminal": "Active OxeCode terminal: {{workspace}} · {{terminal}}",
+      "noCodeTerminal": "Active OxeCode terminal (none open in this folder)",
+      "terminalNumber": "Terminal {{number}}",
+      "threadTerminal": "This conversation's terminal {{number}} (opens if needed)",
+      "run": "Run",
+      "paste": "Paste without running",
+      "pasteHint": "Writes the command in the terminal without Enter; you run it there",
+      "guarded": "This command changes the files that steer agents (instructions, MCP settings or hooks). It is only pasted: read it and run it yourself.",
+      "holdWaiting": "Run is available in {{seconds}} s",
+      "holdReady": "Run is available. Enter does not press it."
     }
   },
   "mcpDiagnose": {
@@ -1160,7 +1177,10 @@
         "label": "Suggest next steps",
         "prompt": "Suggest the three improvements most worth making here next, with where each would change."
       }
-    }
+    },
+    "modelLabel": "Model",
+    "modelDefault": "Provider default",
+    "modelNoCatalog": "The list of models appears after the first conversation with this agent."
   },
   "outcome": {
     "answered": "Answer sent to agent",
@@ -1266,7 +1286,23 @@
     "generalLabel": "General plan feedback",
     "generalPlaceholder": "Overall note or guidance for revising the plan…",
     "requestChanges": "Request changes",
-    "requestChangesCount": "Request changes ({{count}})"
+    "requestChangesCount": "Request changes ({{count}})",
+    "keepPlanning": "Keep planning",
+    "keepPlanningCount_one": "Keep planning ({{count}} comment)",
+    "keepPlanningCount_other": "Keep planning ({{count}} comments)",
+    "keepPlanningHint": "Sends your comments to the agent and stays in Plan mode",
+    "implement": "Implement",
+    "implementHint": "Approves the plan; the agent asks as the conversation's access says",
+    "implementManual": "Implement (approve each edit)",
+    "implementManualHint": "Approves the plan; each edit and command waits for your approval",
+    "implementAcceptEdits": "Implement and accept edits",
+    "implementAcceptEditsHint": "Approves the plan; file edits in the project are accepted, commands still ask",
+    "implementFullAccess": "Implement (full access)",
+    "implementFullAccessHint": "Approves the plan; with full access the agent runs without asking",
+    "decidedImplement": "Plan approved",
+    "decidedKeepPlanning": "Kept planning",
+    "followedWith_one": "Followed with {{count}} comment",
+    "followedWith_other": "Followed with {{count}} comments"
   },
   "projectSettings": {
     "saveFailed": "Could not save project settings.",
@@ -1398,7 +1434,9 @@
     "resetCommand": "Reset",
     "commandEdited": "Edited",
     "commandEmpty": "Enter a command before approving.",
-    "commandRiskEscalated": "Edited command raised the risk level."
+    "commandRiskEscalated": "Edited command raised the risk level.",
+    "allowThisSession": "Allow in this session",
+    "allowThisSessionHint": "This conversation only, until it ends or the app closes. No project rule is saved."
   },
   "requests": {
     "waitingMany": "{{count}} requests are waiting for your answer",
@@ -1419,7 +1457,10 @@
     "hide": "Hide",
     "label": "Pending agent requests",
     "orphaned": "The provider is waiting for input, but its request is unavailable. Refresh the request or stop the turn using the stop button.",
-    "refresh": "Refresh request"
+    "refresh": "Refresh request",
+    "position": "Request {{current}} of {{total}}",
+    "positionLabel": "Pending requests in this conversation",
+    "positionHint": "Alt+↑ and Alt+↓ move between pending requests"
   },
   "resumeData": {
     "firstThousand": "Showing sessions from the first 1,000 tasks. Search the complete history in Delegated Work.",

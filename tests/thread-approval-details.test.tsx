@@ -84,7 +84,9 @@ describe('Thread command approval', () => {
     expect(within(shown).getByRole('listitem')).toHaveTextContent('Multiply each price by its quantity')
     expect(container.querySelector('pre')).toBeNull()
     expect(container).not.toHaveTextContent('## Context')
-    expect(screen.getByRole('button', { name: 'Allow once' })).toBeVisible()
+    // OXE-530: a plan is not "allowed once": it is implemented, or sent back to keep planning.
+    expect(screen.getByRole('button', { name: 'Implement' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Keep planning' })).toBeVisible()
   })
   it('renders ExitPlanMode plans as readable Markdown while retaining the exact request', () => {
     const plan = '# Delivery plan\n\n- Verify the UI\n- Publish after approval'
@@ -93,6 +95,15 @@ describe('Thread command approval', () => {
     expect(screen.getByRole('region', { name: 'Review plan' })).toBeVisible()
     expect(screen.getByRole('heading', { name: 'Delivery plan' })).toBeVisible()
     expect(screen.getByText('Review the plan before the agent continues.')).toBeVisible()
+    // OXE-530: the plan comes first; the request's exact JSON stays for audit, folded under "Exact text".
+    const exact = screen.getByTestId('approval-exact')
+    expect(exact.tagName).toBe('DETAILS')
+    expect(exact).not.toHaveAttribute('open')
+    expect(screen.getByText(JSON.stringify({ plan }))).not.toBeVisible()
+    const heading = screen.getByRole('heading', { name: 'Delivery plan' })
+    expect(Boolean(heading.compareDocumentPosition(exact) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true)
+    expect(within(exact).getByText('Exact text').closest('summary')).not.toBeNull()
+    ;(exact as HTMLDetailsElement).open = true
     expect(screen.getByText(JSON.stringify({ plan }))).toBeVisible()
   })
 

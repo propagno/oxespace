@@ -79,11 +79,12 @@ export const THREAD_COMMAND_DIALOG_CHUNK = chunk(() => import('./ThreadCommandDi
 export const THREAD_REVIEW_HOST_CHUNK = chunk(() => import('./ThreadReviewHost'))
 const ThreadCommandDialog = lazyFrom(THREAD_COMMAND_DIALOG_CHUNK, module => module.default)
 const ThreadReviewHost = lazyFrom(THREAD_REVIEW_HOST_CHUNK, module => module.default)
+// OXE-539: the confirmation before a code block reaches a terminal, in a chunk of its own.
+const CodeBlockRunConfirm = lazyFrom(chunk(() => import('./CodeBlockRunConfirm')), module => module.default)
 import { DelegationCreateDialog } from '../Delegation/DelegationCreateDialog'
 import { changeSummary, threadChanges, threadWorkingRoot } from './threadChanges'
 import { useThreadWorktreeFinishStore } from '../../store/thread-worktree-finish.store'
-import { useTerminalStore } from '../../store/terminal.store'
-import { getActiveThreadShellSlot, runInThreadShell, threadShellPane } from '../../lib/threadShell'
+import type { CodeBlockRunRequest } from './codeBlockRun'
 import { openCodeBlockInEditor, ThreadCodeBlockActionsContext, type ThreadCodeBlockActions } from './threadCodeBlockActions'
 import { i18n } from '../../i18n'
 import './ThreadWorkbench.css'
@@ -118,6 +119,7 @@ export function ThreadView({ workspace, threadId, active = true, cell, onActivat
   const [openControl, setOpenControl] = useState<'model' | 'effort' | 'permissions' | null>(null)
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null)
   const [delegationOpen, setDelegationOpen] = useState(false)
+  const [runRequest, setRunRequest] = useState<CodeBlockRunRequest | null>(null)
   const [prOfThread, setPrOfThread] = useState<{ threadId: string; url: string | null } | null>(null)
   const textarea = useRef<HTMLTextAreaElement>(null), fileInput = useRef<HTMLInputElement>(null), actionInFlight = useRef(false)
   const commandsRef = useRef<ThreadComposerCommandsHandle | null>(null)
@@ -509,24 +511,11 @@ export function ThreadView({ workspace, threadId, active = true, cell, onActivat
   const codeBlockActions = useMemo<ThreadCodeBlockActions | null>(() => {
     if (!actionsThreadId || !actionsWorkspaceId || !actionsWorkingRoot) return null
     return {
-      onRunInTerminal: async ({ command }) => {
+      // OXE-539: nothing reaches a terminal from here; the confirmation shows the command, its risk and the terminal first.
+      onRunInTerminal: ({ command }) => {
         const trimmed = command.trim()
-        if (!trimmed) return
-        useThreadWorkbenchStore.getState().setView(actionsThreadId, { panel: 'terminal' })
-        if (!window.oxe?.terminal?.start || !window.oxe?.terminal?.write) return
-        const slot = getActiveThreadShellSlot(actionsThreadId)
-        const paneId = threadShellPane(actionsThreadId, slot)
-        try {
-          await runInThreadShell({
-            threadId: actionsThreadId,
-            workspaceId: actionsWorkspaceId,
-            slot,
-            command: trimmed.replace(/\r?\n/g, '\r')
-          })
-          useTerminalStore.getState().setStatus(paneId, 'running')
-        } catch {
-          toast({ title: i18n.t('thread:markdown.runFailed'), intent: 'danger' })
-        }
+        if (!trimmed || !window.oxe?.terminal?.start || !window.oxe?.terminal?.write) return
+        setRunRequest({ threadId: actionsThreadId, workspaceId: actionsWorkspaceId, workingRoot: actionsWorkingRoot, command: trimmed })
       },
       onOpenInEditor: async ({ code, language, filename }) => {
         await openCodeBlockInEditor({
@@ -600,6 +589,7 @@ export function ThreadView({ workspace, threadId, active = true, cell, onActivat
         openControl={openControl} onControlClosed={() => setOpenControl(null)} onError={setError} onSend={send} onRunAction={action} onRunCommand={text => { void action(() => runCommand(text)) }} onSideChat={handleSlashSideChat} onAskInSideChat={handleAskInSideChat} onNewThread={onNewThread} onAccounts={onAccounts}
         onUpload={files => void uploadFiles(files)} onRemoveAttachment={attachmentId => void removeAttachment(attachmentId)} onRemovePreviewElement={elementId => { if (snapshot) useThreadStore.getState().removePreviewElement(snapshot.thread.id, elementId) }} onInterrupt={stopTurn} />
     </div></div>}
+    {runRequest && <Suspense fallback={null}><CodeBlockRunConfirm request={runRequest} onClose={() => setRunRequest(null)} onFailed={() => toast({ title: i18n.t('thread:markdown.runFailed'), intent: 'danger' })} /></Suspense>}
     {panel && <Suspense fallback={null}><ThreadCommandDialog key={`${panel.surface ?? panel.kind}:${panel.title ?? ''}`} panel={panel} snapshot={snapshot} pending={pending} error={error} onError={setError} action={action} runCommand={runCommand} onDelegations={onDelegations}
       onClose={() => { setPanel(null); requestAnimationFrame(() => textarea.current?.focus()) }} /></Suspense>}
     {delegationOpen && snapshot && <DelegationCreateDialog thread={snapshot.thread} onClose={() => setDelegationOpen(false)} />}
