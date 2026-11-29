@@ -419,7 +419,10 @@ function StreamingMarkdownContent({ text, components }: { text: string; componen
     {stableBlocks.map((block, index) => (
       <StableMarkdownBlock key={index} text={block} components={components} provisional={provisional[index]} />
     ))}
-    {tailContent}
+    {/* Keyed by the tail's block index (OXE-511): when the tail closes, its DOM goes with it and the next tail is new.
+        Unkeyed, React gave the next tail the old tail's paragraph, which moved down by the block it had held (a
+        layout shift of 0.007–0.013 per turn although nothing on screen jumped). */}
+    <Fragment key={`tail-${stableBlocks.length}`}>{tailContent}</Fragment>
   </>
 }
 

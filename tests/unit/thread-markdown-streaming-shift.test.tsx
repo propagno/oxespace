@@ -9,6 +9,8 @@ import { ThreadMarkdown } from '../../src/components/Threads/ThreadMarkdown'
 import { resetThreadRenderClientForTest } from '../../src/components/Threads/threadRenderClient'
 import { parseThreadMarkdown } from '../../src/components/Threads/threadRenderCore'
 import { installStubWorker, renderWorker } from '../oxe160/oxe125/render-worker-stub'
+import { answerStreaming } from '../../src/components/Threads/ThreadMessageRow'
+import type { ThreadEvent } from '../../shared/types/thread'
 
 afterEach(() => {
   cleanup()
@@ -76,5 +78,30 @@ describe('OXE-511 · a streaming answer keeps its size while its blocks settle',
     // Nothing was drawn before for that block: it shows plainly until the worker answers, as OXE-485 had it.
     expect(pending(container)).toBe(1)
     expect(container.querySelectorAll('li')).toHaveLength(1)
+  })
+})
+
+describe('OXE-511 · nothing moves when a tail closes or a turn starts', () => {
+  it('the tail that closes leaves with its DOM: the next tail is a new paragraph, not the old one moved down', () => {
+    installStubWorker()
+    const first = 'The first paragraph of the answer'
+    const { container, rerender } = render(<ThreadMarkdown streaming text={first} />)
+    const oldTail = Array.from(container.querySelectorAll('p')).find(p => p.textContent === first)!
+    expect(oldTail).toBeDefined()
+    rerender(<ThreadMarkdown streaming text={`${first}\n\nThe second`} />)
+    const newTail = Array.from(container.querySelectorAll('p')).find(p => p.textContent === 'The second')!
+    expect(newTail, 'the next tail is drawn').toBeDefined()
+    expect(newTail).not.toBe(oldTail)
+    // The old paragraph is either gone or still holds its own text: no node took the next block's place.
+    if (oldTail.isConnected) expect(oldTail.textContent).toBe(first)
+  })
+
+  it('a finished turn\'s answer is not streaming while the next turn runs', () => {
+    const answer = { type: 'message', id: 'a1', role: 'assistant', text: 'Done.' } as Extract<ThreadEvent, { type: 'message' }>
+    const finished = [{ type: 'message', id: 'u1', role: 'user', text: 'Q' }, answer, { type: 'completed', status: 'completed' }] as ThreadEvent[]
+    const runningTurn = [{ type: 'message', id: 'u2', role: 'user', text: 'Q2' }, { ...answer, id: 'a2' }] as ThreadEvent[]
+    expect(answerStreaming(answer, finished, true)).toBe(false)
+    expect(answerStreaming({ ...answer, id: 'a2' }, runningTurn, true)).toBe(true)
+    expect(answerStreaming({ ...answer, id: 'a2' }, runningTurn, false)).toBe(false)
   })
 })
