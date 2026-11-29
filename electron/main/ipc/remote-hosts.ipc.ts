@@ -238,6 +238,8 @@ export function registerRemoteHostsIpc(load: () => Promise<RemoteHostsIpcControl
     if (typeof body.op !== 'string' || !VALID_OPS.has(body.op)) {
       return { ok: false, error: { code: 'invalid_op', message: 'Unknown remote hosts operation' } } satisfies RemoteHostCallResult
     }
+    // OXE-549 scratch (removed before the card closes).
+    if ((process.env.OXESPACE_DIAG_OFF ?? '').split(',').includes('remotehosts')) return { ok: true, data: [] } satisfies RemoteHostCallResult
     const controller = await load()
     return controller.call(body.op as RemoteHostCallOp, body.input)
   })

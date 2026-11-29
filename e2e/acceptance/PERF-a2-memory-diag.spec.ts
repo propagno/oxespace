@@ -23,7 +23,10 @@ const OUT = join(process.cwd(), 'test-results', 'a2-memory-diag')
 const TERMINALS = 4
 const ARMS: Array<{ name: string; env: Record<string, string> }> = [
   { name: 'default', env: {} },
-  { name: 'integrity-off', env: { OXESPACE_DIAG_OFF: 'integrity' } },
+  { name: 'all-off', env: { OXESPACE_DIAG_OFF: 'integrity,remotehosts,credits,sessionswarm' } },
+  { name: 'remotehosts-off', env: { OXESPACE_DIAG_OFF: 'remotehosts' } },
+  { name: 'credits-off', env: { OXESPACE_DIAG_OFF: 'credits' } },
+  { name: 'sessionswarm-off', env: { OXESPACE_DIAG_OFF: 'sessionswarm' } },
   { name: 'default', env: {} }
 ]
 
@@ -38,9 +41,13 @@ async function wrapIpc(app: ElectronApplication): Promise<void> {
     const stats: Record<string, Stat> = {}
     ;(globalThis as unknown as { __a2Ipc: Record<string, Stat> }).__a2Ipc = stats
     const rss = (): number => process.memoryUsage.rss() / 1048576
+    const events: Array<[number, number, string, number]> = []
+    ;(globalThis as unknown as { __a2Events: typeof events }).__a2Events = events
     const note = (key: string, t0: number, r0: number): void => {
       const s = stats[key] ??= { calls: 0, ms: 0, rssMb: 0 }
-      s.calls++; s.ms += performance.now() - t0; s.rssMb += rss() - r0
+      const r1 = rss()
+      s.calls++; s.ms += performance.now() - t0; s.rssMb += r1 - r0
+      if (!key.startsWith('send ') && events.length < 400) events.push([Math.round(t0), Math.round(performance.now() - t0), key.slice(7), Math.round((r1 - r0) * 10) / 10])
     }
     const handlers = (ipcMain as unknown as { _invokeHandlers?: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
     if (handlers) {
@@ -184,8 +191,8 @@ async function runArm(arm: { name: string; env: Record<string, string> }, index:
   let sampling = true
   const tick = async (): Promise<void> => {
     while (sampling && Date.now() - launchedAt < 30_000) {
-      try { timeline.push({ t: Math.round((Date.now() - launchedAt) / 100) / 10, ...(await quick(app)) }) } catch { /* window not up */ }
-      await new Promise(resolve => setTimeout(resolve, 2_000))
+      try { timeline.push({ t: Math.round((Date.now() - launchedAt) / 100) / 10, at: Date.now(), ...(await quick(app)) }) } catch { /* window not up */ }
+      await new Promise(resolve => setTimeout(resolve, Date.now() - launchedAt < 8_000 ? 250 : 2_000))
     }
   }
   const ticking = tick()
@@ -199,6 +206,7 @@ async function runArm(arm: { name: string; env: Record<string, string> }, index:
       const stats = (globalThis as unknown as { __a2Ipc?: Record<string, { calls: number; ms: number; rssMb: number }> }).__a2Ipc ?? {}
       return Object.entries(stats).map(([k, v]) => ({ k, calls: v.calls, ms: Math.round(v.ms), rssMb: Math.round(v.rssMb * 10) / 10 })).sort((a, b) => b.rssMb - a.rssMb).slice(0, 40)
     })
+    out.ipcEvents = await app.evaluate(() => ({ origin: Math.round(performance.timeOrigin), events: (globalThis as unknown as { __a2Events?: unknown[] }).__a2Events ?? [] }))
     out.boot = await sample(app, page)
     const panes = page.getByTestId('terminal-pane')
     for (let i = 0; i < TERMINALS; i++) {
