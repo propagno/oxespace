@@ -5,6 +5,7 @@ import { basename, dirname, join, normalize, relative, resolve, sep } from 'node
 import type {
   FileSystemFileChangedEvent,
   FileSystemListTreeInput,
+  FileSystemProbePathsInput,
   FileSystemReadBinaryInput,
   FileSystemReadBinaryResult,
   FileSystemReadFileInput,
@@ -67,6 +68,12 @@ export class FileSystemService {
     }
 
     return this.listDirectory(rootPath, directoryPath)
+  }
+
+  /** One kind per path (OXE-541): a missing path is `missing`, never a thrown ENOENT. Loaded on the first link check. */
+  async probePaths(input: FileSystemProbePathsInput): Promise<Array<'file' | 'directory' | 'missing'>> {
+    const rootPath = await this.authorizeRoot(input.workspaceId, input.rootPath)
+    return (await import('./file-probe')).probeUnderRoot(rootPath, input.relativePaths, { realpath, stat })
   }
 
   async readFile(input: FileSystemReadFileInput): Promise<FileSystemReadFileResult> {

@@ -60,7 +60,7 @@ export type { Task, TaskExecution, TaskVerifyOutputEvent }
 export type { GitBranchInput, GitBranchStatus, GitDiff, GitDiffFile, GitDiffHunk, GitDiffLine, GitDiffInput, GitLineType } from './git'
 export type { GitHubBranch, GitHubCheckpoint, GitHubCliStatus, GitHubCommit, GitHubCommitDetails, GitHubConnectedRepository, GitHubMessageResult, GitHubPanelTab, GitHubPullRequest, GitHubRelease, GitHubRepositorySummary, GitHubWorkflow, GitHubWorkflowRun, GitHubWorkflowRunDetails, GitHubWorkspaceStatus } from './github'
 export type { IntegrationGroup, IntegrationMember, IntegrationHandoff, IntegrationRole, IntegrationSession, IntegrationStatus } from './integration'
-export type { FileSystemApi, FileSystemFileChangedEvent, FileSystemListTreeInput, FileSystemReadBinaryInput, FileSystemReadBinaryResult, FileSystemReadFileInput, FileSystemReadFileResult, FileSystemUnwatchFileInput, FileSystemWatchFileInput, FileSystemWatchFileResult, FileSystemWriteFileInput, FileSystemWriteFileResult, FileTreeNode, FileTreeNodeType } from './filesystem'
+export type { FileSystemApi, FileSystemFileChangedEvent, FileSystemListTreeInput, FileSystemProbePathsInput, FileProbeKind, FileSystemReadBinaryInput, FileSystemReadBinaryResult, FileSystemReadFileInput, FileSystemReadFileResult, FileSystemUnwatchFileInput, FileSystemWatchFileInput, FileSystemWatchFileResult, FileSystemWriteFileInput, FileSystemWriteFileResult, FileTreeNode, FileTreeNodeType } from './filesystem'
 import type { TerminalStartInput, TerminalWriteInput, TerminalResizeInput, TerminalStopInput, TerminalDataEvent, TerminalExitEvent, TerminalActivityEvent, TerminalAttachInput, TerminalAttachResult, TerminalDetachInput, TerminalDetachResult, TerminalStatusResult, TerminalSizeLease, TerminalSizeLeaseEvent, SplitPaneInput, UpdatePaneTypeInput, UpdatePaneNameInput } from './ipc/terminal'
 export type { TerminalSizeLease, TerminalSizeLeaseEvent, TerminalStartInput, TerminalWriteInput, TerminalResizeInput, TerminalStopInput, TerminalDataEvent, TerminalExitEvent, TerminalActivityEvent, TerminalAttachInput, TerminalAttachResult, TerminalDetachInput, TerminalDetachResult, TerminalStatusResult, TerminalQuitBehavior, PaneAgentResume, PaneAgentSession, SplitPaneInput, UpdatePaneTypeInput, UpdatePaneNameInput } from './ipc/terminal'
 
@@ -174,6 +174,7 @@ export const IPC_CHANNELS = {
   },
   fs: {
     listTree: 'fs:list-tree',
+    probePaths: 'fs:probe-paths',
     readFile: 'fs:read-file',
     readBinary: 'fs:read-binary',
     watchFile: 'fs:watch-file',
@@ -608,7 +609,8 @@ export interface SearchApi {
 }
 
 export interface GitHubApi {
-  getCliStatus(input: GitHubWorkspaceInput): Promise<GitHubCliStatus>
+  /** With `poll` (OXE-516), a first reading still on its way answers at once with `pending: true`. */
+  getCliStatus(input: import('./github').GitHubPollInput): Promise<GitHubCliStatus>
   getWorkspaceStatus(input: GitHubWorkspaceInput): Promise<GitHubWorkspaceStatus>
   fetch(input: GitHubWorkspaceInput): Promise<GitHubMessageResult>
   pullFfOnly(input: GitHubWorkspaceInput): Promise<GitHubMessageResult>
@@ -638,7 +640,8 @@ export interface GitHubApi {
   approveRepoHook(input: { rootPath: string; kind: import('./repo-config').RepoHookKind; contentHash: string }): Promise<import('./repo-config').RepoConfigSnapshot>
   listPullRequests(input: GitHubPullRequestListInput): Promise<GitHubPullRequest[]>
   createPullRequest(input: GitHubCreatePullRequestInput): Promise<GitHubMessageResult>
-  getPullRequestStatus(input: GitHubWorkspaceInput): Promise<import('./github').GitHubPrStatus | null>
+  /** With `poll` (OXE-516), a first reading still on its way answers at once with `{ pending: true }`. */
+  getPullRequestStatus(input: import('./github').GitHubPollInput): Promise<import('./github').GitHubPrStatus | import('./github').GitHubPending | null>
   setPullRequestAutoMerge(input: import('./github').GitHubPrAutoMergeInput): Promise<GitHubMessageResult>
   listCommits(input: GitHubWorkspaceInput): Promise<GitHubCommit[]>
   getCommitDetails(input: GitHubCommitDetailsInput): Promise<GitHubCommitDetails>

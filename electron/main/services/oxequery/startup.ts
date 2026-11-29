@@ -5,6 +5,7 @@ import { IPC_CHANNELS } from '../../../../shared/types/ipc'
 import type { AppDatabase } from '../../db'
 import type { OxePodSeam } from '../oxepod/seam'
 import type { AgentGateway } from './agent-gateway'
+import { onceBeforeQuit } from '../../before-quit'
 
 export interface OxeQueryHandle {
   /** What the internal MCP tools call; absent when OxeQuery did not start. */
@@ -32,7 +33,7 @@ export async function startOxeQuery(db: AppDatabase, pod: () => Promise<OxePodSe
       approvalPrompter: appApprovalPrompter
     })
     registerOxeQueryIpc(oxeQuery)
-    app.once('before-quit', () => { void oxeQuery.dispose() })
+    onceBeforeQuit(() => { void oxeQuery.dispose() })
     return { agent: oxeQuery.agent }
   } catch (error) {
     log.warn('OxeQuery unavailable', error)

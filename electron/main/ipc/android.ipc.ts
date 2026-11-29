@@ -6,6 +6,7 @@ import { deviceLinkRefusal, type PhoneAppBuild } from '../../../shared/android-a
 import type { AndroidDisconnectedDevice, AndroidEmulatorLaunchOptions } from '../../../shared/types/android'
 import { IPC_CHANNELS, type AndroidActionOutcome, type AndroidApkPick, type AndroidMirrorDevice, type AndroidMirrorFrame, type AndroidMirrorStatus } from '../../../shared/types/ipc'
 import { assertValidSerial, checkEmulatorMemory, isApkPath, type AndroidAgentAccess, type AndroidDevices, type AndroidPersonAction } from '../services/android/android-devices'
+import { onceBeforeQuit } from '../before-quit'
 
 export interface AndroidDeviceDisconnectedEvent extends AndroidDisconnectedDevice {
   /** Agent sessions that held an active screenshot grant for this device. */
@@ -224,7 +225,7 @@ export function registerAndroidIpc(deps: AndroidIpcDeps): () => void {
     stopAll()
   }
 
-  app.once('before-quit', () => {
+  onceBeforeQuit(() => {
     dispose()
     void deps.devices.stopOwned()
   })

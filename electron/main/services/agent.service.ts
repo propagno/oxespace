@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { delimiter, extname, isAbsolute, join } from 'node:path'
 import type { AppDatabase } from '../db/index'
+import { windowsCmdLine } from '../utils/windows-command-line'
 import {
   BUILTIN_PROVIDERS,
   type AgentProfile,
@@ -250,7 +251,8 @@ async function runCommand(
   env: NodeJS.ProcessEnv = process.env
 ): Promise<string> {
   if (process.platform === 'win32' && WINDOWS_SCRIPT_EXTENSIONS.has(extname(command).toLowerCase())) {
-    return await exec(command, args, {
+    // A `.cmd` shim runs through cmd.exe: one escaped line (a path with spaces stays one word), no argument array (OXE-544).
+    return await exec(windowsCmdLine(command, args), [], {
       timeout: 2000,
       encoding: 'utf8',
       shell: true,

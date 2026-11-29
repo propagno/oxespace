@@ -60,6 +60,11 @@ export interface AgentCreditsSnapshot {
   retryAtMs?: number | null
   /** True when Antigravity supplemented Gemini quota via per-model fallback without a Gemini weekly window. */
   geminiWeeklyUnavailable?: boolean
+  /**
+   * OXE-516: the first reading of this provider is still being taken; nothing to show yet. A poll gets this instead of
+   * waiting on a slow source; asking again shortly returns the reading.
+   */
+  pending?: boolean
 }
 
 export function emptyAgentCredits(provider: AgentProvider): AgentCreditsSnapshot {

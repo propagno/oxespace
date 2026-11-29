@@ -7,7 +7,7 @@
   place-items: center;
   height: 100%;
   min-height: 0;
-  padding: 16px;
+  padding: var(--space-4);
 }
 /* The root boundary covers the window, on the canvas, so a crash never leaves it blank. */
 .error-boundary-page { position: fixed; inset: 0; background: var(--surface-canvas); color: var(--tx-primary); }
@@ -40,7 +40,7 @@
   background: transparent;
   /* The pane owns elevation; this is content breathing room only. FitAddon
      reads the xterm padding, so the grid remains geometrically correct. */
-  padding: 12px 14px 10px;
+  padding: var(--space-3) 14px 10px;
 }
 .terminal-view .xterm-viewport {
   background-color: transparent !important;
