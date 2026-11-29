@@ -1,6 +1,11 @@
 package com.oxespace.mobile.ui
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
@@ -31,6 +36,10 @@ import org.junit.runner.RunWith
  * v2 (CR-F10-9, TECH LEAD 09/11): with the clock paused, advancing exactly the 2 s hold ends the screen's delay on the
  * boundary but draws no frame after it, so Allow could never read as enabled (emulator run 42580922209). The clock now
  * moves one frame past the hold.
+ *
+ * v3 (CR-OXE-527 (TECH LEAD, 29/11), OXE-527): the critical Allow is matched as a button by its label, not by a click action. Since 1.5.2 A7
+ * (OXE-134 CA-2) and OXE-383 it is a press-and-hold with NO click action (a tap never allows; CriticalDelayAllowA11yTest),
+ * so `hasClickAction()` found no node (run 46205687252). Once enabled it must offer the long-click and still no click.
  */
 @RunWith(AndroidJUnit4::class)
 class RequestScreenActionsOnDeviceTest {
@@ -72,20 +81,25 @@ class RequestScreenActionsOnDeviceTest {
         assertEquals("the screen draws requestActions, not its own filter", expected, drawnDecisions())
     }
 
+    /** The critical Allow: a button with the decision's label (it holds, so it has no click action). */
+    private fun criticalAllow() = hasText(labels.getValue("accept")) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
+
     @Test
     fun aCriticalAllowIsEnabledWhenRequestActionsSaysSoAndNotBefore() {
         val critical = request.copy(risk = "critical")
         compose.mainClock.autoAdvance = false
         show(critical)
         assertEquals(false, requestActions(critical, elapsedMs = 0).single { it.decision == "accept" }.enabled)
-        compose.onNode(hasText(labels.getValue("accept")) and hasClickAction()).assertIsNotEnabled()
+        compose.onNode(criticalAllow()).assertIsNotEnabled()
         compose.onNode(hasText(labels.getValue("decline")) and hasClickAction()).assertIsEnabled()
 
         compose.mainClock.advanceTimeBy(2_000)
         compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
         assertEquals(true, requestActions(critical, elapsedMs = 2_000).single { it.decision == "accept" }.enabled)
-        compose.onNode(hasText(labels.getValue("accept")) and hasClickAction()).assertIsEnabled()
+        compose.onNode(criticalAllow()).assertIsEnabled()
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick))
+            .assert(!hasClickAction())
     }
 
     @Test

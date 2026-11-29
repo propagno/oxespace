@@ -12,6 +12,7 @@ import { useResolvedTerminalPrefs, useTerminalPrefsStore } from '../../store/ter
 import { TerminalView } from '../Terminal/TerminalView'
 import { sharedWarmWebglPool } from '../Terminal/webglPool'
 import { estimateTerminalGrid } from '../Terminal/terminalViewHelpers'
+import { coldSpawnRank, sharedColdSpawnScheduler } from './coldSpawnScheduler'
 // The pane's usage chips read quotas and context after the terminal is up; they load on their own.
 // OXE-308: lazyFrom, so a chip whose chunk has arrived renders at once instead of holding the fallback.
 const CopilotCreditsStatus = lazyFrom(chunk(() => import('../Terminal/CopilotCreditsStatus')), module => module.CopilotCreditsStatus)
@@ -80,6 +81,9 @@ export function TerminalPane({ autoStart, pane, workspaceId, workspaceRootPath }
   }, [allProfiles, pane.agentProfileId])
   const typedCommandRef = useRef('')
   const paneRef = useRef<HTMLDivElement | null>(null)
+  // OXE-513 · Leaves the cold-spawn queue (or frees its slot) when the pane goes away before its shell settles.
+  const coldSpawnCancelRef = useRef<(() => void) | null>(null)
+  useEffect(() => () => { coldSpawnCancelRef.current?.() }, [])
   const measuredSizeRef = useRef<{ cols: number; rows: number } | null>(null)
   const resolveStartGeometry = useCallback((): { cols: number; rows: number } | undefined => {
     const measured = measuredSizeRef.current
@@ -186,7 +190,17 @@ export function TerminalPane({ autoStart, pane, workspaceId, workspaceRootPath }
         p = p ? `${CAVEMAN_PROMPT}\n\n${p}` : CAVEMAN_PROMPT
       }
 
-      await window.oxe.terminal.start({ paneId: pane.id, workspaceId, agentCommand, initialPrompt: p, resumeAgent: !explicitRetry && terminalPrefs.resumeAgentSessions !== false, ...resolveStartGeometry() })
+      const spawn = (): Promise<void> => window.oxe.terminal.start({ paneId: pane.id, workspaceId, agentCommand, initialPrompt: p, resumeAgent: !explicitRetry && terminalPrefs.resumeAgentSessions !== false, ...resolveStartGeometry() })
+      // OXE-513 · A first spawn in an OxeCode workspace waits its turn (at most 2 new shells at once, the active
+      // workspace's own never held); a start the person asked for goes at once.
+      if (explicitRetry || !useWorkspaceStore.getState().workspaces.some((w) => w.id === workspaceId)) await spawn()
+      else {
+        const inActiveWorkspace = (): boolean => useWorkspaceStore.getState().activeWorkspaceId === workspaceId
+        const ticket = sharedColdSpawnScheduler().schedule({ paneId: pane.id, workspaceId, inActiveWorkspace, rank: () => coldSpawnRank(paneRef.current, inActiveWorkspace()), run: spawn })
+        coldSpawnCancelRef.current = ticket.cancel
+        const outcome = await ticket.done
+        if (outcome.cancelled) { setStatus(pane.id, 'idle'); return }
+      }
       setStatus(pane.id, 'running')
     } catch (error) {
       setStatus(pane.id, 'error', toMessage(error))

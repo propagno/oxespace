@@ -28,7 +28,8 @@ test('release gate: boot probe', async () => {
   for (let i = 0; i < LAUNCHES; i++) {
     const root = mkdtempSync(join(tmpdir(), 'oxespace-gate-'))
     mkdirSync(join(root, 'repo'), { recursive: true })
-    const app = await launchForPerf({ ...process.env, TZ: 'UTC', OXESPACE_DISABLE_SINGLE_INSTANCE: '1', OXESPACE_E2E_MOCK_NATIVE: '1', OXESPACE_DB_PATH: join(root, 'oxespace.sqlite3') })
+    // No wizard launch here: FIRST_RUN=stay keeps the harness's first-run exit (OXE-506) out of the boot it measures.
+    const app = await launchForPerf({ ...process.env, TZ: 'UTC', OXESPACE_DISABLE_SINGLE_INSTANCE: '1', OXESPACE_E2E_MOCK_NATIVE: '1', OXESPACE_E2E_FIRST_RUN: 'stay', OXESPACE_DB_PATH: join(root, 'oxespace.sqlite3') })
     try {
       const page = await app.firstWindow()
       await page.getByTestId('btn-new-workspace').waitFor({ state: 'visible' })

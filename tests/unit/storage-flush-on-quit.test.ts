@@ -50,9 +50,12 @@ describe('the quit drain', () => {
   })
 
   it("flushes the app's session in the same settled wait whose end lets the quit go on", () => {
-    const wait = drain.match(/Promise\.allSettled\(\[([^\]]*)\]\)([\s\S]*?)\.finally\(\(\) => \{([\s\S]*?)\n {4}\}\)/)
-    expect(wait, 'the drain waits with Promise.allSettled').not.toBeNull()
-    expect(wait![1]).toMatch(/flushStorage\(session\.defaultSession\)/)
-    expect(wait![3]).toMatch(/\bquit\(\)/)
+    // OXE-500 moved the wait into quit-shutdown.ts's runQuitSequence (loaded on demand): every step runs in one
+    // Promise.allSettled and the quit goes on only when they settle or the budget ends (tests/unit/quit-shutdown.test.ts,
+    // "the quit sequence runs its steps at once…"). Here: the session flush is started on quit and handed in as a step,
+    // and the fallback (the chunk failed to load) still waits for it before quitting.
+    expect(drain).toMatch(/const storage = flushStorage\(session\.defaultSession\)/)
+    expect(drain).toMatch(/runQuitSequence\(\{[\s\S]*?steps: \[\['storage', storage\]/)
+    expect(drain).toMatch(/Promise\.allSettled\(\[terminalsDrained, storage\]\)\.finally\(go\)/)
   })
 })

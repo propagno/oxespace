@@ -2,8 +2,13 @@ name: Android
 # Companion Android app in mobile/android:
 # - Default (push/PR/dispatch): lint, unit tests, Paparazzi golden verification, and debug APK build.
 # - On-demand emulator (workflow_dispatch with run_emulator=true): instrumented tests (Keystore, TLS, WSS) on KVM emulator.
+# - Nightly emulator (schedule, main only): the same instrumented tests, so a phone regression on main is flagged by an
+#   issue even when nobody dispatches the emulator (OXE-527).
 
 on:
+  # 06:30 UTC = 03:30 BRT: after Nightly (05:00 UTC), before the morning merge train.
+  schedule:
+    - cron: "30 6 * * *"
   push:
     branches: [main]
     paths:
@@ -42,7 +47,7 @@ on:
         type: string
 
 concurrency:
-  group: ${{ github.workflow }}-${{ inputs.run_emulator && format('emulator-{0}', inputs.api_level || '36') || 'build' }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ (inputs.run_emulator || github.event_name == 'schedule') && format('emulator-{0}', inputs.api_level || '36') || 'build' }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || inputs.run_emulator == true }}
 
 permissions:
@@ -51,7 +56,7 @@ permissions:
 jobs:
   build:
     name: Lint, unit tests and build
-    if: ${{ !inputs.run_emulator && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    if: ${{ github.event_name != 'schedule' && !inputs.run_emulator && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -100,7 +105,7 @@ jobs:
 
   instrumented:
     name: Instrumented tests (API ${{ inputs.api_level || '36' }})
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_emulator == true }}
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_emulator == true) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -203,3 +208,32 @@ jobs:
             mobile/android/app/build/outputs/androidTest-results/
           if-no-files-found: ignore
           retention-days: 14
+
+  instrumented-notify:
+    name: Nightly instrumented issue sync
+    needs: [instrumented]
+    if: ${{ always() && !cancelled() && github.event_name == 'schedule' && needs.instrumented.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Sync the nightly instrumented issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ needs.instrumented.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="Nightly Android instrumented tests failing on main"
+          if [ "$RESULT" = "success" ]; then
+            for number in $(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[].number'); do
+              gh issue close "$number" --comment "The instrumented tests pass on main again: $RUN_URL"
+            done
+          else
+            body="The instrumented tests (emulator API 36) failed on main at \`${GITHUB_SHA::12}\`: $RUN_URL. The failing tests and their logcat are in the run's android-instrumented-reports artifact."
+            existing=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')
+            if [ -n "$existing" ]; then gh issue comment "$existing" --body "$body"; else gh issue create --title "$title" --body "$body"; fi
+            exit 1
+          fi
