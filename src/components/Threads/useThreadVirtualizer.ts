@@ -16,6 +16,11 @@ export interface ThreadVirtualRange {
 
 /** Rows mounted beyond each edge of the viewport once a conversation has opened. */
 export const THREAD_OVERSCAN = 6
+/**
+ * Kill switch for the OXE-551 opening window (localStorage `oxe.thread.window` = 'classic'): the first window starts at
+ * the first screen with the full overscan, as before. Read once, when the conversation's chunk loads.
+ */
+const CLASSIC_WINDOW = (() => { try { return globalThis.localStorage?.getItem('oxe.thread.window') === 'classic' } catch { return false } })()
 
 export function computeThreadVirtualRange(offsets: number[], sizes: number[], viewportStart: number, viewportSize: number, overscan = THREAD_OVERSCAN, maxMounted = 80): ThreadVirtualRange {
   const count = sizes.length
@@ -65,7 +70,7 @@ export function useThreadVirtualizer(keys: string[], scrollRef: RefObject<HTMLEl
   // OXE-551: a conversation opens at its end. Its first window used to be the first screen of rows (viewport 0): those
   // rendered (and parsed their Markdown) for nothing in the opening commit, then the scroll to the end rendered the last
   // ones. Following, the first rows that arrive are windowed from the end instead; a restored position moves it later.
-  const [anchored, setAnchored] = useState(false)
+  const [anchored, setAnchored] = useState(CLASSIC_WINDOW)
   if (!anchored && keys.length > 0) {
     setAnchored(true)
     if (followingRef.current && viewport.start === 0 && geometry.total > viewport.size) setViewport({ start: geometry.total - viewport.size, size: viewport.size })
@@ -73,7 +78,7 @@ export function useThreadVirtualizer(keys: string[], scrollRef: RefObject<HTMLEl
   // OXE-551: the opening commit mounts only the rows on screen. Rows are tall (an answer is often taller than the
   // window), so six overscan rows above it were most of that commit's Markdown parse and layout, all off screen; they
   // join in a transition once the opening frame has painted.
-  const [opened, setOpened] = useState(false)
+  const [opened, setOpened] = useState(CLASSIC_WINDOW)
   const overscan = opened ? THREAD_OVERSCAN : 0
   const overscanRef = useRef(overscan)
   overscanRef.current = overscan
