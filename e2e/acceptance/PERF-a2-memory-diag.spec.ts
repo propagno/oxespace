@@ -22,11 +22,24 @@ const ENABLED = (process.env.SPEC ?? '').endsWith('PERF-a2-memory-diag.spec.ts')
 const OUT = join(process.cwd(), 'test-results', 'a2-memory-diag')
 const TERMINALS = 4
 const ARMS: Array<{ name: string; env: Record<string, string> }> = [
-  { name: 'default', env: {} },
-  { name: 'warmups-off', env: { OXESPACE_DIAG_OFF: 'integrity,sessionswarm' } },
-  { name: 'default', env: {} },
-  { name: 'default', env: {} }
+  { name: 'probe', env: { OXESPACE_DIAG_OFF: '' } },
+  { name: 'probe', env: { OXESPACE_DIAG_OFF: '' } },
+  { name: 'probe', env: { OXESPACE_DIAG_OFF: '' } }
 ]
+
+/** Main's private bytes before and after `PRAGMA shrink_memory` on the app's connection: what its page cache holds. */
+async function shrinkProbe(app: ElectronApplication): Promise<Json> {
+  return await app.evaluate(async () => {
+    const info = async (): Promise<number> => Math.round((await (process as unknown as { getProcessMemoryInfo: () => Promise<{ private: number }> }).getProcessMemoryInfo()).private / 102.4) / 10
+    const db = (globalThis as unknown as { __oxeDiagDb?: { pragma: (s: string, o?: { simple: true }) => unknown } }).__oxeDiagDb
+    if (!db) return { error: 'no handle' }
+    const before = await info()
+    const cacheSize = db.pragma('cache_size', { simple: true })
+    db.pragma('shrink_memory')
+    await new Promise(resolve => setTimeout(resolve, 500))
+    return { before, after: await info(), cacheSize }
+  })
+}
 
 /**
  * Wraps every ipcMain invoke handler and `ipcMain.emit` (the `send` listeners) in main, as early as the app answers:
@@ -206,6 +219,7 @@ async function runArm(arm: { name: string; env: Record<string, string> }, index:
     })
     out.ipcEvents = await app.evaluate(() => ({ origin: Math.round(performance.timeOrigin), events: (globalThis as unknown as { __a2Events?: unknown[] }).__a2Events ?? [] }))
     out.boot = await sample(app, page)
+    out.shrinkBoot = await shrinkProbe(app).catch(error => ({ error: String(error).slice(0, 160) }))
     const panes = page.getByTestId('terminal-pane')
     for (let i = 0; i < TERMINALS; i++) {
       await panes.nth(i).click()
@@ -214,6 +228,7 @@ async function runArm(arm: { name: string; env: Record<string, string> }, index:
     }
     await page.waitForTimeout(23_000)
     out.codeOnly = await sample(app, page)
+    out.shrink = await shrinkProbe(app).catch(error => ({ error: String(error).slice(0, 160) }))
   } catch (error) { (out.errors as string[]).push(String(error).split('\n')[0].slice(0, 200)) } finally { await stop(app, pid) }
   return out
 }
