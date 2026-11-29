@@ -348,7 +348,10 @@ test('PERF-K: OxeChat turn with stand-in agents', async () => {
       console.log('PERF-K', JSON.stringify({ agent, sendIpcMs: sent.ms }))
     }
 
-    // A new conversation after the app reopened, once the idle warm-up had its moment (OXE-517).
+    // A new conversation after the app reopened, once the idle warm-up had its moment (OXE-517). The window reopens on
+    // the view it remembered, and launchReal waits for OxeCode's "New workspace": leave OxeChat first.
+    await page.locator('button[data-app-mode="code"]').first().click()
+    await page.waitForTimeout(2_000)
     await quitReal(app)
     ;({ app, page } = await launchReal(profile))
     await quiet()
