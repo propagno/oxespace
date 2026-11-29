@@ -1112,7 +1112,9 @@
     "copyPrompt": "Copy prompt",
     "editPrompt": "Edit prompt",
     "undoTurnChanges": "Undo this turn's changes",
-    "promptEdited": "Edited · resent below"
+    "promptEdited": "Edited · resent below",
+    "authorYou": "You",
+    "authorAgent": "{{agent}}, response"
   },
   "modelPicker": {
     "title": "Choose model",

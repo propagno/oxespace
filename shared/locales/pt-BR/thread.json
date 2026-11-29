@@ -1144,7 +1144,9 @@
     "copyPrompt": "Copiar prompt",
     "editPrompt": "Editar prompt",
     "undoTurnChanges": "Desfazer as alterações deste turno",
-    "promptEdited": "Editado · reenviado abaixo"
+    "promptEdited": "Editado · reenviado abaixo",
+    "authorYou": "Você",
+    "authorAgent": "{{agent}}, resposta"
   },
   "modelPicker": {
     "title": "Escolher modelo",
