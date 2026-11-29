@@ -17,12 +17,12 @@
  * Output: `[ATLAS] …` lines and test-results/atlas/results.txt, a screenshot of the first corrupt steps.
  * Runs on CI through manual-ops.yml `acceptance`: product_ref=main reproduces, the fix branch passes.
  */
-import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
+import { _electron as electron, test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { launchForPerf } from '../helpers/perf-launch'
+import { launchForPerf, packagedExecutable } from '../helpers/perf-launch'
 
 const OUT = join(process.cwd(), 'test-results', 'atlas')
 const RESULTS = join(OUT, 'results.txt')
@@ -218,7 +218,10 @@ test('WebGL terminals keep their glyphs across switches, OxeChat trips, LRU recl
   const env = cleanEnv(root)
   mkdirSync(env.CLAUDE_CONFIG_DIR, { recursive: true }); mkdirSync(env.CODEX_HOME, { recursive: true })
   mkdirSync(OUT, { recursive: true })
-  const app = await launchForPerf(env)
+  // Linux runners have no GPU: Chromium only gives WebGL on SwiftShader with this switch (as bench-terminal-renderer does).
+  const app = process.platform === 'linux' && !packagedExecutable()
+    ? await electron.launch({ args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', join(process.cwd(), 'e2e', 'electron-main.cjs')], env })
+    : await launchForPerf(env)
   let corruptSteps = 0, webglChecks = 0, shots = 0
   const corruptByStep: Record<string, number> = {}
   try {
