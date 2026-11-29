@@ -16,9 +16,12 @@ const ROOT = join(__dirname, '..')
  * editor tabs, the focused pane's header and combined hover rules. This number may only go down.
  */
 const LIMIT_SELECTED = 22
-/** OXE-48: pixel heights and pixel spacing still written in CSS when the 1.5.2 scale landed. These may only go down. */
+/**
+ * OXE-48: pixel heights and pixel spacing still written in CSS when the 1.5.2 scale landed. These may only go down.
+ * OXE-522 moved the shell's and Settings' spacing that matched a --space-* step onto it: 2013 -> 992.
+ */
 const LIMIT_PX_HEIGHT = 560
-const LIMIT_PX_SPACING = 2013
+const LIMIT_PX_SPACING = 992
 /** CR-15: the only background a [data-ws] selected rule may set besides --fill-selected, a tint of the workspace color (--ws). */
 const WORKSPACE_TINT = /^color-mix\(\s*in\s+srgb\s*,\s*var\(--ws\)\s+\d+%\s*,\s*transparent\s*\)$/
 

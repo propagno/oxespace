@@ -18,8 +18,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 8px 5px;
+  gap: var(--space-2);
+  padding: var(--space-2) 5px;
   overflow-y: auto;
   overflow-x: hidden;
   /* Keep button column width stable when a scrollbar appears, so icons don't
@@ -44,7 +44,7 @@
 
 .sidebar-rail-workspace-btn span {
   font-size: var(--fs-2xs);
-  font-weight: 800;
+  font-weight: var(--weight-bold);
   letter-spacing: 0;
 }
 
@@ -75,12 +75,12 @@
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 0 0 8px;
+  padding: 0 0 var(--space-2);
 }
 
 .ws-group {
   position: relative;
-  margin: 2px 6px;
+  margin: var(--space-0-5) var(--space-1-5);
 }
 
 .ws-group.active::before {
@@ -155,7 +155,7 @@
    older databases so they can be told apart long enough to be closed. */
 .ws-group-dup-index {
   flex-shrink: 0;
-  padding: 0 4px;
+  padding: 0 var(--space-1);
   border-radius: var(--radius-xs);
   background: var(--bd-default);
   color: var(--tx-secondary);
@@ -179,7 +179,7 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 2px 6px;
+  padding: var(--space-0-5) var(--space-1-5);
   margin-left: 0;
   border-radius: var(--radius-full);
   border: 1px solid var(--bd-subtle);
@@ -233,7 +233,7 @@
    as `.ws-group-name` so the row doesn't shift when entering edit mode. */
 .ws-group-rename-input {
   width: 100%;
-  padding: 1px 4px;
+  padding: 1px var(--space-1);
   margin: -2px -4px;
   border: 1px solid var(--accent-border);
   border-radius: var(--radius-sm);
@@ -266,7 +266,7 @@
   width: 100%;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-height: 30px;
   padding: 5px 9px;
   border: 0;
@@ -298,7 +298,7 @@
 .pane-session-row {
   display: flex;
   align-items: stretch;
-  gap: 8px;
+  gap: var(--space-2);
   position: relative;
   padding: 7px 9px;
   cursor: pointer;
@@ -308,7 +308,7 @@
      reads at a glance. Transparent background by default — the workspace
      card has its own surface + border, so the pane row reads as a nested
      list item, not another card. Hover/active states give it texture. */
-  margin: 2px 4px 2px 18px;
+  margin: var(--space-0-5) var(--space-1) var(--space-0-5) 18px;
   background: transparent;
   transition: background var(--duration-fast), border-color var(--duration-fast), box-shadow var(--duration-fast);
 }
@@ -399,7 +399,7 @@
   color: var(--tx-primary);
   font-size: var(--fs-xs);
   font-weight: var(--weight-medium);
-  padding: 1px 4px;
+  padding: 1px var(--space-1);
   width: 100%;
   line-height: 1.3;
 }
@@ -466,12 +466,12 @@
    so the two sections share the same scanning rhythm. */
 .sidebar-integration-list {
   border-bottom: 1px solid var(--bd-default);
-  margin-bottom: 8px;
-  padding: 0 0 6px;
+  margin-bottom: var(--space-2);
+  padding: 0 0 var(--space-1-5);
 }
 
 .sidebar-integration-row {
-  margin: 0 8px 2px;
+  margin: 0 var(--space-2) var(--space-0-5);
   border-radius: var(--radius-sm);
   overflow: hidden;
   transition: background var(--transition-base);
@@ -492,9 +492,9 @@
 .sidebar-integration-row-header {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   width: 100%;
-  padding: 6px 8px;
+  padding: var(--space-1-5) var(--space-2);
   border: 0;
   background: transparent;
   color: var(--tx-secondary);
@@ -540,7 +540,7 @@
 }
 
 .sidebar-integration-row-status {
-  padding: 1px 6px;
+  padding: 1px var(--space-1-5);
   border-radius: var(--radius-full);
   background: var(--fill-pressed);
   color: var(--tx-muted);
@@ -557,7 +557,7 @@
 .sidebar-integration-row-members {
   list-style: none;
   margin: 0;
-  padding: 2px 0 6px 24px;
+  padding: var(--space-0-5) 0 var(--space-1-5) var(--space-6);
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -568,10 +568,10 @@
   grid-template-columns: auto minmax(0, 1fr);
   grid-template-rows: auto auto;
   align-items: center;
-  gap: 2px 8px;
+  gap: var(--space-0-5) var(--space-2);
   width: calc(100% - 8px);
-  margin-right: 8px;
-  padding: 4px 8px;
+  margin-right: var(--space-2);
+  padding: var(--space-1) var(--space-2);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -606,7 +606,7 @@
 .sidebar-integration-row-role {
   grid-row: span 2;
   min-width: 36px;
-  padding: 2px 7px;
+  padding: var(--space-0-5) 7px;
   border: 1px solid var(--accent-border);
   border-radius: var(--radius-full);
   background: var(--accent-soft);
@@ -712,7 +712,7 @@
   border-bottom: 1px solid var(--intent-danger-border);
   background: var(--intent-danger-bg);
   color: var(--intent-danger-fg);
-  padding: 8px 16px;
+  padding: var(--space-2) var(--space-4);
   font-size: var(--fs-xs);
 }
 
@@ -782,10 +782,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   min-height: 28px;
   padding: 0 9px;
-  margin-right: 8px;
+  margin-right: var(--space-2);
   border: 1px solid var(--bd-default);
   border-radius: var(--radius-sm);
   background: transparent;
@@ -1002,15 +1002,15 @@
 .workspace-editor-actions {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-0-5);
   height: 30px;
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-sm);
   background: var(--ov-1);
-  padding: 0 6px;
+  padding: 0 var(--space-1-5);
 }
 .workspace-panel-stack { display: flex; flex-direction: column; width: 100%; min-width: 0; height: 100%; overflow: hidden; background: var(--surface-canvas); }
-.workspace-panel-stack-tabs { display: flex; flex: none; gap: 2px 4px; min-width: 0; flex-wrap: wrap; min-height: 38px; padding: 4px 6px; border-bottom: 1px solid var(--bd-default); background: var(--surface-raised); }
+.workspace-panel-stack-tabs { display: flex; flex: none; gap: var(--space-0-5) var(--space-1); min-width: 0; flex-wrap: wrap; min-height: 38px; padding: var(--space-1) var(--space-1-5); border-bottom: 1px solid var(--bd-default); background: var(--surface-raised); }
 .workspace-panel-stack-tabs button { flex: 1 1 auto; text-align: center; min-height: 28px; padding: 3px 10px; border: 1px solid transparent; border-radius: var(--radius-sm); color: var(--tx-secondary); background: transparent; font: inherit; font-size: var(--fs-xs); white-space: nowrap; cursor: pointer; }
 .workspace-panel-stack-tablist { display: contents; }
 .workspace-panel-stack-tabs button:hover { color: var(--tx-primary); background: var(--fill-hover); }
@@ -1019,11 +1019,11 @@
 .workspace-panel-stack-content { flex: 1; width: 100%; min-width: 0; min-height: 0; overflow: hidden; }
 .workspace-panel-stack-content > * { height: 100%; }
 .workspace-panel-stack-content > [hidden] { display: none; }
-.workspace-panel-stack-tabs .workspace-panel-stack-more { display: inline-flex; flex: none; align-items: center; gap: 4px; margin-left: auto; }
+.workspace-panel-stack-tabs .workspace-panel-stack-more { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); margin-left: auto; }
 
 /* F33: the path menu's items at the end of the tab menu. */
-.ws-group-context-menu-separator { border: 0; border-top: 1px solid var(--bd-subtle); margin: 4px 0; }
-.ws-group-context-menu-shortcut { margin-left: auto; padding-left: 12px; color: var(--tx-muted); font-size: var(--fs-xs); }
+.ws-group-context-menu-separator { border: 0; border-top: 1px solid var(--bd-subtle); margin: var(--space-1) 0; }
+.ws-group-context-menu-shortcut { margin-left: auto; padding-left: var(--space-3); color: var(--tx-muted); font-size: var(--fs-xs); }
 
 /* F33: inline code that names a project file, in the agent's text. Underline on hover and focus, never colour alone. */
 .path-link { display: inline; padding: 0; margin: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }

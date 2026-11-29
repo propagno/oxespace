@@ -275,7 +275,7 @@ textarea,
 */
 
 :where(select:is([multiple], [size])) optgroup option {
-  padding-inline-start: 20px;
+  padding-inline-start: var(--space-5);
 }
 
 /*
@@ -283,7 +283,7 @@ textarea,
 */
 
 ::file-selector-button {
-  margin-inline-end: 4px;
+  margin-inline-end: var(--space-1);
 }
 
 /*
