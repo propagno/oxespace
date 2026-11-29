@@ -16,9 +16,7 @@ const TOUCHED_STYLESHEETS = [
   'src/styles/split-grid.css',
   'src/styles/worktree.css',
   'src/styles/mcp.css',
-  'src/styles/skills.css',
   'src/styles/search.css',
-  'src/styles/linear.css',
   'src/styles/preview.css',
   'src/styles/scripts-webpreview.css',
   'src/styles/features/pane.css',
@@ -160,9 +158,6 @@ describe('OXE-461 · Global app-wide propagation of Obsidian Minimal + Mandacaru
     const layoutCss = readCss('src/styles/layout.css')
     expect(layoutCss).not.toMatch(/linear-gradient/)
     expect(layoutCss).toMatch(/\.sidebar\s*\{[^}]*box-shadow:\s*none/)
-
-    const skillsCss = readCss('src/styles/skills.css')
-    expect(skillsCss).not.toMatch(/linear-gradient/)
 
     const splashCss = readCss('src/styles/splash.css')
     expect(splashCss).toMatch(/:root\[data-mode='dark'\]\s+\.oxe-splash-tile\s*\{[^}]*stroke:\s*var\(--bd-subtle\)/)

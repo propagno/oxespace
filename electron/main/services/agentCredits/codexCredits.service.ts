@@ -1,4 +1,4 @@
-import { existsSync, openSync, readSync, closeSync, readdirSync, statSync } from 'node:fs'
+import { open, readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { emptyAgentCredits, type AgentCreditsSnapshot, type CreditsWindow } from '../../../../shared/types/agentCredits'
@@ -47,6 +47,11 @@ interface RawRateLimits {
 export class CodexCreditsService implements AgentCreditsProvider {
   readonly provider = 'codex' as const
   private cache: { value: AgentCreditsSnapshot; at: number } | null = null
+  /**
+   * OXE-516: what each rollout held the last time it was read, while it keeps its size and mtime. A busy Codex user has
+   * hundreds of rollouts; a file is read again only when it changed.
+   */
+  private readonly files = new Map<string, { size: number; mtimeMs: number; limits: RawRateLimits | null }>()
 
   constructor(
     private readonly sessionsRoot: string = join(process.env.CODEX_HOME?.trim() || join(homedir(), '.codex'), 'sessions'),
@@ -58,90 +63,95 @@ export class CodexCreditsService implements AgentCreditsProvider {
     if (!force && this.cache && currentNow - this.cache.at < TTL_MS) {
       return this.cache.value
     }
-    const value = this.readLatest()
+    const value = await this.readLatest()
     this.cache = { value, at: this.now() }
     return value
   }
 
-  private readLatest(): AgentCreditsSnapshot {
+  /** OXE-516: every read is asynchronous; it ran synchronously on main, over 14 days of rollouts, every 30 s. */
+  private async readLatest(): Promise<AgentCreditsSnapshot> {
     const base = emptyAgentCredits(this.provider)
-    if (!existsSync(this.sessionsRoot)) return base
+    try { await stat(this.sessionsRoot) } catch { return base }
     base.installed = true
 
     const currentNow = this.now()
-    const files = this.recentRolloutsNewestFirst(currentNow)
+    const files = await this.recentRolloutsNewestFirst(currentNow)
+    const seen = new Set(files.map(file => file.path))
+    for (const path of [...this.files.keys()]) if (!seen.has(path)) this.files.delete(path)
     for (const file of files) {
-      const limits = readLatestRateLimits(file)
-      if (limits) {
-        let observedAtMs = currentNow
-        try { observedAtMs = statSync(file).mtimeMs } catch { /* File may have disappeared during the scan. */ }
-        return buildSnapshot(limits, observedAtMs, currentNow)
-      }
+      const limits = await this.limitsOf(file)
+      if (limits) return buildSnapshot(limits, file.mtimeMs, currentNow)
     }
     return base
   }
 
+  private async limitsOf(file: { path: string; size: number; mtimeMs: number }): Promise<RawRateLimits | null> {
+    const known = this.files.get(file.path)
+    if (known && known.size === file.size && known.mtimeMs === file.mtimeMs) return known.limits
+    const limits = await readTail(file.path, file.size).then(readLatestRateLimits, () => null)
+    this.files.set(file.path, { size: file.size, mtimeMs: file.mtimeMs, limits })
+    return limits
+  }
+
   /** All rollout-*.jsonl from the last ~14 days, newest mtime first. */
-  private recentRolloutsNewestFirst(currentNow: number): string[] {
+  private async recentRolloutsNewestFirst(currentNow: number): Promise<Array<{ path: string; size: number; mtimeMs: number }>> {
     const cutoff = currentNow - SCAN_WINDOW_MS
-    const out: { path: string; mtimeMs: number }[] = []
-    for (const year of safeReaddir(this.sessionsRoot)) {
+    const out: Array<{ path: string; size: number; mtimeMs: number }> = []
+    for (const year of await safeReaddir(this.sessionsRoot)) {
       const yearDir = join(this.sessionsRoot, year)
-      for (const month of safeReaddir(yearDir)) {
+      for (const month of await safeReaddir(yearDir)) {
         const monthDir = join(yearDir, month)
-        for (const day of safeReaddir(monthDir)) {
+        for (const day of await safeReaddir(monthDir)) {
           const dayDir = join(monthDir, day)
-          for (const file of safeReaddir(dayDir)) {
-            if (!file.endsWith('.jsonl')) continue
-            const fullPath = join(dayDir, file)
-            try {
-              const stat = statSync(fullPath)
-              if (stat.mtimeMs < cutoff) continue
-              out.push({ path: fullPath, mtimeMs: stat.mtimeMs })
-            } catch {
-              // unreadable; skip
-            }
-          }
+          const names = (await safeReaddir(dayDir)).filter(file => file.endsWith('.jsonl'))
+          const stats = await Promise.all(names.map(file => stat(join(dayDir, file)).then(info => ({ path: join(dayDir, file), size: info.size, mtimeMs: info.mtimeMs }), () => null)))
+          for (const info of stats) if (info && info.mtimeMs >= cutoff) out.push(info)
         }
       }
     }
     out.sort((a, b) => b.mtimeMs - a.mtimeMs)
-    return out.map((f) => f.path)
+    return out
   }
 }
 
-function safeReaddir(dir: string): string[] {
-  try { return readdirSync(dir) } catch { return [] }
+async function safeReaddir(dir: string): Promise<string[]> {
+  try { return await readdir(dir) } catch { return [] }
 }
 
-/** Scan a rollout file for the last `token_count` event carrying rate_limits. */
-function readLatestRateLimits(filePath: string): RawRateLimits | null {
-  let raw: string
-  try { raw = readTail(filePath) } catch { return null }
-  let found: RawRateLimits | null = null
-  for (const line of raw.split('\n')) {
+/** The last `token_count` event carrying rate_limits in a file's text (most recent wins), read from the end. */
+function readLatestRateLimits(raw: string): RawRateLimits | null {
+  let end = raw.length
+  while (end > 0) {
+    const start = raw.lastIndexOf('\n', end - 1)
+    const line = raw.slice(start + 1, end)
+    end = start < 0 ? 0 : start
     if (line.length === 0 || !line.includes('rate_limits')) continue
+    // `rate_limits: null` (exec sessions) fills whole rollouts: a line naming no window is never parsed.
+    if (!line.includes('"primary"') && !line.includes('"secondary"')) continue
     let record: { payload?: { type?: string; rate_limits?: RawRateLimits | null } }
     try { record = JSON.parse(line) } catch { continue }
     if (record.payload?.type !== 'token_count') continue
     const limits = record.payload.rate_limits
-    if (limits && (limits.primary || limits.secondary)) found = limits
+    if (limits && (limits.primary || limits.secondary)) return limits
   }
-  return found
+  return null
 }
 
-function readTail(filePath: string): string {
-  const fd = openSync(filePath, 'r')
+/** The file's last MAX_SESSION_TAIL_BYTES, from its first whole line; '' when they never name rate_limits. */
+async function readTail(filePath: string, size: number): Promise<string> {
+  const handle = await open(filePath, 'r')
   try {
-    const { size } = statSync(filePath)
     const length = Math.min(size, MAX_SESSION_TAIL_BYTES)
     const offset = size - length
     const buf = Buffer.alloc(length)
-    readSync(fd, buf, 0, length, offset)
-    const raw = buf.toString('utf8')
+    const { bytesRead } = await handle.read(buf, 0, length, offset)
+    const bytes = buf.subarray(0, bytesRead)
+    // Most rollouts of a busy day carry no limits; the bytes are searched before anything is decoded.
+    if (!bytes.includes('rate_limits')) return ''
+    const raw = bytes.toString('utf8')
     return offset ? raw.slice(raw.indexOf('\n') + 1) : raw
   } finally {
-    closeSync(fd)
+    await handle.close()
   }
 }
 

@@ -51,8 +51,8 @@ body {
 
 .app-update-popover { width: min(310px, calc(100vw - 24px)); }
 .app-update-popover strong { font-size: var(--fs-sm); }
-.app-update-popover p { margin: 8px 0 12px; color: var(--tx-secondary); font-size: var(--fs-xs); line-height: 1.5; }
-.app-update-popover a { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); }
+.app-update-popover p { margin: var(--space-2) 0 var(--space-3); color: var(--tx-secondary); font-size: var(--fs-xs); line-height: 1.5; }
+.app-update-popover a { display: inline-flex; align-items: center; gap: var(--space-1-5); color: var(--accent); }
 .app-shell > :is(.sidebar, .thread-navigation) { grid-column: 1; grid-row: 2; }
 .app-shell > .workspace-surface { grid-column: 2; grid-row: 2; min-height: 0; overflow: hidden; border: 0; border-radius: 0; background: var(--surface-base); }
 /* Reduced motion: data-motion='reduce' comes from Settings › Appearance (System follows the operating system).

@@ -16,8 +16,9 @@ interface ThemeProviderProps {
 
 /**
  * Applies the person's light/dark choice (or the operating system's), the
- * motion, density and interface scale to the document root, and mirrors the mode
- * and the scale into the native window so caption buttons, menus and zoom match.
+ * motion, density and interface scale to the document root, and mirrors the mode,
+ * the scheme's frame colors and the scale into the native window so the window
+ * background, caption buttons, menus and zoom match.
  */
 export function ThemeProvider({ children, density }: ThemeProviderProps): ReactElement {
   const appearance = useSettingsStore(state => state.appearance)
@@ -29,21 +30,25 @@ export function ThemeProvider({ children, density }: ThemeProviderProps): ReactE
   const resolvedDensity = resolveDensity(density, appDensity)
 
   useEffect(() => {
-    const query = window.matchMedia?.('(prefers-color-scheme: dark)')
-    const update = () => applyMode(resolveMode(appearance, query?.matches ? 'dark' : 'light'))
-    update()
-    void window.oxe?.app?.setAppearance?.(appearance).catch(() => {})
-    query?.addEventListener('change', update)
-    return () => query?.removeEventListener('change', update)
-  }, [appearance])
-
-  useEffect(() => {
     applySurfaceStyle(surfaceStyle)
   }, [surfaceStyle])
 
   useEffect(() => {
     applyColorScheme(colorScheme)
   }, [colorScheme])
+
+  // After the surface and scheme effects: the main process reads the window frame's colors from what the three resolved
+  // to, so it is asked again when any of them, or the system's light/dark, changes.
+  useEffect(() => {
+    const query = window.matchMedia?.('(prefers-color-scheme: dark)')
+    const update = () => {
+      applyMode(resolveMode(appearance, query?.matches ? 'dark' : 'light'))
+      void window.oxe?.app?.setAppearance?.(appearance).catch(() => {})
+    }
+    update()
+    query?.addEventListener('change', update)
+    return () => query?.removeEventListener('change', update)
+  }, [appearance, surfaceStyle, colorScheme])
 
   useEffect(() => {
     // System follows prefers-reduced-motion live; Reduced and Full ignore it.

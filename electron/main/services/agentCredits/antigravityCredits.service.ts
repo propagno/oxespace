@@ -33,6 +33,11 @@ const BACKOFF_MAX_MS = 15 * 60_000
 const TIMEOUT_MS = 15_000
 /** `agy models` is tried at most this often when the stored token has expired. */
 const RENEW_EVERY_MS = 10 * 60_000
+/**
+ * OXE-516: with no sign-in in the credential store, the store (PowerShell compiling its reader, on Windows) is asked
+ * again only after this; a forced read asks at once.
+ */
+const ABSENT_RECHECK_MS = 10 * 60_000
 /** A token this close to its expiry is treated as expired: the request would arrive with it dead. */
 const EXPIRY_MARGIN_MS = 60_000
 const HOST = 'https://daily-cloudcode-pa.googleapis.com/v1internal'
@@ -227,6 +232,8 @@ export class AntigravityCreditsService implements AgentCreditsProvider {
   private account: { label: string | null; project: string | null; token: string } | null = null
   private version: string | null = null
   private renewedAt = Number.NEGATIVE_INFINITY
+  /** Until then the store is known to hold no sign-in (OXE-516). */
+  private absentUntil = Number.NEGATIVE_INFINITY
   /** Set by a 429: no request before this time, and the next backoff doubles. */
   private blockedUntil = 0
   private backoffMs = 0
@@ -252,7 +259,7 @@ export class AntigravityCreditsService implements AgentCreditsProvider {
         ? this.cache.value
         : { ...this.cache.value, retryAtMs: this.blockedUntil }
     }
-    const value = await this.read().catch((error: unknown) => ({ ...emptyAgentCredits(this.provider), error: error instanceof Error ? error.message : String(error) }))
+    const value = await this.read(force).catch((error: unknown) => ({ ...emptyAgentCredits(this.provider), error: error instanceof Error ? error.message : String(error) }))
     this.cache = { value, at: this.now() }
     return value
   }
@@ -262,9 +269,11 @@ export class AntigravityCreditsService implements AgentCreditsProvider {
   }
 
   /** The token to use: the one in hand while it lasts, else the store's, else the store's after the CLI renewed it. */
-  private async token(): Promise<{ signIn: AntigravitySignIn | null; stored: boolean }> {
+  private async token(force: boolean): Promise<{ signIn: AntigravitySignIn | null; stored: boolean }> {
     if (this.live(this.signIn)) return { signIn: this.signIn, stored: true }
+    if (!force && this.now() < this.absentUntil) return { signIn: null, stored: false }
     const text = await this.readStored()
+    this.absentUntil = text ? Number.NEGATIVE_INFINITY : this.now() + ABSENT_RECHECK_MS
     let signIn = text ? parseAntigravitySignIn(text) : null
     if (signIn && !this.live(signIn) && this.now() - this.renewedAt >= RENEW_EVERY_MS) {
       this.renewedAt = this.now()
@@ -276,9 +285,9 @@ export class AntigravityCreditsService implements AgentCreditsProvider {
     return { signIn: this.signIn, stored: signIn !== null }
   }
 
-  private async read(): Promise<AgentCreditsSnapshot> {
+  private async read(force: boolean): Promise<AgentCreditsSnapshot> {
     const base = emptyAgentCredits(this.provider)
-    const { signIn, stored } = await this.token()
+    const { signIn, stored } = await this.token(force)
     if (!stored) return base
     base.installed = true
     if (!signIn) return { ...base, error: 'Antigravity sign-in expired' }

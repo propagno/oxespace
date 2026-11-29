@@ -21,6 +21,7 @@ import { SkillService } from '../services/skill.service'
 import { WorkspaceService } from '../services/workspace.service'
 import { IPC_CHANNELS } from '../../../shared/types/ipc'
 import type { CoreServicesContext } from './core-services'
+import { onceBeforeQuit } from '../before-quit'
 
 export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
   const {
@@ -186,7 +187,7 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
       }
     }
   })
-  app.once('before-quit', disposePaneConversationIpc)
+  onceBeforeQuit(disposePaneConversationIpc)
 
   // Schedules & Automations: cron/time + CI/PR/CLI events with mandatory isolated worktrees & unified Review Queue.
   const schedulesRuntime = startSchedules(db, {
@@ -208,7 +209,7 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
       listReviewRequestedPrs: (rootPath) => gitHubService.listPullRequests({ workspaceId: '', rootPath, state: 'open' })
     }
   })
-  app.once('before-quit', () => schedulesRuntime.stop())
+  onceBeforeQuit(() => schedulesRuntime.stop())
 
   remotePairing.start = registerRemoteIpc(db, {
     threads: threadManager.manager,
@@ -231,7 +232,7 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
       text: englishText
     }
   }).startPairing
-  app.once('before-quit', registerAppInfoIpc(db))
+  onceBeforeQuit(registerAppInfoIpc(db))
 
   registerCopilotIpc()
   const creditsService = registerAgentCreditsIpc()

@@ -1,6 +1,5 @@
 /* ─── Scripts panel / Web Preview ─────────────────────────────────────── */
 
-.scripts-panel,
 .web-preview-panel {
   position: relative;
   width: min(860px, calc(100vw - 48px));
@@ -20,7 +19,6 @@
   container-name: web-preview;
 }
 
-.scripts-panel-embedded,
 .web-preview-panel-embedded {
   /* Docked narrow, the toolbar's min-content width used to push the panel wider
      than its slot and everything got clipped. Let it shrink and scroll instead. */
@@ -35,12 +33,10 @@
   transition: none;
 }
 
-.scripts-panel-embedded .scripts-panel-header,
 .web-preview-panel-embedded .web-preview-header {
   display: none;
 }
 
-.scripts-panel-header,
 .web-preview-header {
   display: flex;
   align-items: center;
@@ -49,7 +45,6 @@
   border-bottom: 1px solid var(--bd-default);
 }
 
-.scripts-panel-title,
 .web-preview-title {
   display: inline-flex;
   align-items: center;
@@ -57,127 +52,26 @@
   color: var(--tx-secondary);
 }
 
-.scripts-panel-title strong,
 .web-preview-title strong {
   color: var(--tx-primary);
   font-size: var(--fs-md);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 
-.scripts-panel-title span,
 .web-preview-title span {
-  padding: 2px 10px;
+  padding: var(--space-0-5) 10px;
   border-radius: var(--radius-full);
   background: var(--ov-1);
   color: var(--tx-secondary);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 
-.scripts-panel-actions,
 .web-preview-actions {
   display: inline-flex;
-  gap: 4px;
-}
-
-.scripts-panel-search {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--bd-default);
-}
-
-.scripts-panel-search input {
-  flex: 1;
-  min-width: 0;
-  height: 36px;
-  padding: 0 var(--space-3);
-  border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--ov-1);
-  color: var(--tx-primary);
-  outline: none;
-  transition: background var(--transition-base), border-color var(--transition-base), box-shadow var(--transition-base);
-}
-
-.scripts-panel-search input:focus {
-  background: var(--fill-hover);
-  border-color: var(--bd-focus);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus-ring) 18%, transparent);
-}
-
-.scripts-panel-list {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 10px;
-}
-
-.scripts-panel-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-2);
-  align-items: center;
-  margin-bottom: var(--space-2);
-  padding: var(--space-3);
-  border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-raised);
-}
-
-.scripts-panel-card-main {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.scripts-panel-card-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.scripts-panel-card-title strong {
-  color: var(--tx-primary);
-  font-size: var(--fs-sm);
-}
-
-.scripts-panel-card-title span {
-  padding: 1px 6px;
-  border-radius: var(--radius-xs);
-  background: var(--ov-2);
-  color: var(--tx-muted);
-  font-size: var(--fs-2xs);
-  font-weight: 800;
-  text-transform: uppercase;
-}
-
-.scripts-panel-card code {
-  color: var(--tx-secondary);
-  font-family: var(--font-mono);
-  font-size: var(--fs-2xs);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.scripts-panel-run {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 32px;
-  padding: 0 12px;
-  border-radius: var(--radius-md);
-  border: 0;
-  background: var(--accent);
-  color: var(--tx-on-accent);
-  font-size: var(--fs-2xs);
-  font-weight: 800;
-  cursor: pointer;
+  gap: var(--space-1);
 }
 
 .web-preview-browserbar {
@@ -285,14 +179,9 @@
   justify-content: center;
   flex-direction: column;
   gap: 10px;
-  padding: 24px;
+  padding: var(--space-6);
   color: var(--tx-muted);
   text-align: center;
-}
-
-.scripts-panel-run:disabled {
-  opacity: 0.45;
-  cursor: default;
 }
 
 .web-preview-frame-wrap {
@@ -333,7 +222,7 @@
 .web-preview-device-bar span {
   color: var(--tx-primary);
   font-size: var(--fs-2xs);
-  font-weight: 800;
+  font-weight: var(--weight-bold);
 }
 
 .web-preview-device-bar code {
@@ -357,7 +246,7 @@
 }
 
 .web-preview-capture-notice {
-  padding: 7px 12px;
+  padding: 7px var(--space-3);
   border-top: 1px solid var(--accent-border);
   background: var(--accent-soft);
   color: var(--tx-accent);
@@ -548,15 +437,15 @@
   flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-2);
   border-bottom: 1px solid var(--bd-subtle);
-  padding: 8px 10px 8px 12px;
+  padding: var(--space-2) 10px var(--space-2) var(--space-3);
 }
 
 .design-grab-title {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
   font-size: var(--fs-xs);
 }
@@ -572,7 +461,7 @@
 .design-grab-body {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 10px 12px;
+  padding: 10px var(--space-3);
   overflow-y: auto;
 }
 
@@ -587,16 +476,16 @@
 }
 
 .design-grab-item + .design-grab-item {
-  margin-top: 12px;
+  margin-top: var(--space-3);
   border-top: 1px solid var(--bd-subtle);
-  padding-top: 12px;
+  padding-top: var(--space-3);
 }
 
 .design-grab-item-head {
   display: flex;
   align-items: baseline;
-  gap: 8px;
-  margin-bottom: 8px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
   min-width: 0;
   font-size: var(--fs-xs);
 }
@@ -632,11 +521,11 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
-  margin: 0 0 8px;
+  gap: var(--space-1) var(--space-2);
+  margin: 0 0 var(--space-2);
   border-radius: var(--radius-sm);
   background: var(--ov-1);
-  padding: 6px 8px;
+  padding: var(--space-1-5) var(--space-2);
   color: var(--tx-secondary);
   font-size: var(--fs-2xs);
 }
@@ -681,7 +570,7 @@ button.design-grab-source-file:hover {
   display: flex;
   flex-basis: 100%;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   color: var(--tx-muted);
 }
 
@@ -691,7 +580,7 @@ button.design-grab-source-file:hover {
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-sm);
   background: var(--surface-raised);
-  padding: 2px 4px;
+  padding: var(--space-0-5) var(--space-1);
   color: var(--tx-primary);
   font-size: var(--fs-2xs);
 }
@@ -700,10 +589,10 @@ button.design-grab-source-file:hover {
   display: flex;
   align-self: flex-start;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-sm);
-  padding: 4px 10px;
+  padding: var(--space-1) 10px;
   color: var(--tx-secondary);
   font-size: var(--fs-2xs);
 }
@@ -746,16 +635,16 @@ button.design-grab-source-file:hover {
   display: flex;
   flex-shrink: 0;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
   border-top: 1px solid var(--bd-subtle);
-  padding: 10px 12px;
+  padding: 10px var(--space-3);
 }
 
 .design-grab-note {
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-sm);
   background: var(--bg-base, color-mix(in srgb, var(--surface-sunken) 25%, transparent));
-  padding: 6px 8px;
+  padding: var(--space-1-5) var(--space-2);
   min-height: 56px;
   resize: vertical;
   color: var(--tx-primary);
@@ -771,13 +660,13 @@ button.design-grab-source-file:hover {
   display: flex;
   align-self: flex-end;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   border-radius: var(--radius-sm);
   background: var(--accent);
-  padding: 5px 12px;
+  padding: 5px var(--space-3);
   color: var(--tx-on-accent);
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 
 /* A dev server of the project is running: the menu button says so without opening. */
@@ -790,10 +679,10 @@ button.design-grab-source-file:hover {
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   border-bottom: 1px solid var(--bd-subtle);
   background: var(--intent-danger-bg);
-  padding: 4px 10px;
+  padding: var(--space-1) 10px;
   color: var(--tx-primary);
   font-size: var(--fs-2xs);
 }
@@ -817,7 +706,7 @@ button.design-grab-source-file:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-3);
 }
 
 .web-preview-design-review { flex-shrink: 0; }

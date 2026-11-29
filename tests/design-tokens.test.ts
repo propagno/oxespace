@@ -151,8 +151,8 @@ describe('design tokens', () => {
           })
 
           it('resource kinds and syntax colors are AA where they are read', () => {
-            for (const name of ['file', 'db', 'box', 'net', 'shell']) {
-              expect.soft(contrast(roles[`k-${name}-fg`], roles[`k-${name}-bg`]), `k-${name}-fg on its tint`).toBeGreaterThanOrEqual(4.5)
+            // OXE-521: only the marks are read (a tool step's kind badge); their tints and the file and shell kinds left.
+            for (const name of ['db', 'box', 'net']) {
               expect.soft(contrast(roles[`k-${name}`], roles['surface-base']), `k-${name} mark`).toBeGreaterThanOrEqual(3)
             }
             for (const role of ['syn-kw', 'syn-str', 'syn-num', 'syn-fn', 'syn-type', 'syn-key', 'syn-cm', 'syn-pun', 'syn-var']) {

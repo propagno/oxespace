@@ -23,7 +23,7 @@ async function children(path: string): Promise<string[]> { try { return (await r
 /** Catalog discovery does not create conversations, call a model, or require login. */
 export class ThreadCommandService {
   private readonly transports = new Set<ConversationTransport>()
-  private readonly catalogs = new Map<string, { promise: Promise<NativeCatalog>; expiresAt: number }>()
+  private readonly catalogs = new Map<string, { promise: Promise<NativeCatalog>; expiresAt: number; read: boolean }>()
   private stopping = false
   constructor(private readonly command: (thread: ConversationThread) => string, private readonly options: {
     home?: string
@@ -40,23 +40,40 @@ export class ThreadCommandService {
       process.env.CODEX_HOME, process.env.CLAUDE_CONFIG_DIR, process.env.PATH ?? process.env.Path])
     const cached = this.catalogs.get(key)
     if (cached && (cached.expiresAt === Infinity || !forceRefresh && cached.expiresAt > Date.now())) return cached.promise
+    // OXE-517: an expired catalog that was read answers at once; one new read runs in the background and replaces it.
+    if (cached?.read && !forceRefresh) {
+      cached.expiresAt = Infinity
+      const next = this.discover(thread, command)
+      void next.promise.then(result => {
+        if (this.catalogs.get(key) !== cached) return
+        if (result.warning) cached.expiresAt = Date.now() + 5000
+        else this.catalogs.set(key, next)
+      })
+      return cached.promise
+    }
     this.catalogs.delete(key)
-    for (const [scope, entry] of this.catalogs) if (entry.expiresAt <= Date.now()) this.catalogs.delete(scope)
+    for (const [scope, entry] of this.catalogs) if (entry.expiresAt <= Date.now() && !entry.read) this.catalogs.delete(scope)
     if (this.catalogs.size >= 32) {
       const settled = [...this.catalogs].find(([, entry]) => entry.expiresAt !== Infinity)
       if (settled) this.catalogs.delete(settled[0])
       else return Promise.resolve({ commands: [], warning: 'Command discovery is busy. Use Refresh commands to retry.', messageCode: { code: 'thread.commands.busy', params: {} } })
     }
-    const entry = { promise: Promise.resolve<NativeCatalog>({ commands: [] }), expiresAt: Infinity }
+    const entry = this.discover(thread, command)
+    this.catalogs.set(key, entry)
+    return entry.promise
+  }
+
+  /** One discovery; `read` is set once it answered without a warning, which lets an expired copy answer while the next one runs. */
+  private discover(thread: ConversationThread, command: string): { promise: Promise<NativeCatalog>; expiresAt: number; read: boolean } {
+    const entry = { promise: Promise.resolve<NativeCatalog>({ commands: [] }), expiresAt: Infinity, read: false }
     // Schedule after registering the promise so concurrent list/prepare/refresh calls share one process.
     // Antigravity lists its commands inside a session (ACP), and discovery never opens one: only the known names are shown.
     entry.promise = Promise.resolve().then((): Promise<Entry[]> | Entry[] => thread.provider === 'claude'
       ? this.claudeCommands(thread, command) : thread.provider === 'antigravity' ? [] : this.codexSkills(thread, command)).then<NativeCatalog, NativeCatalog>(commands => ({ commands }), () => ({
       commands: [], warning: `Could not load ${thread.provider === 'claude' ? 'Claude commands' : thread.provider === 'antigravity' ? 'Antigravity commands' : 'Codex skills'}. Check the CLI in Agent Settings and use Refresh commands to retry.`,
       messageCode: { code: thread.provider === 'claude' ? 'thread.commands.claudeFailed' : thread.provider === 'antigravity' ? 'thread.commands.antigravityFailed' : 'thread.commands.codexFailed', params: {} }
-    })).then(result => { entry.expiresAt = Date.now() + (result.warning ? 5000 : 60000); return result })
-    this.catalogs.set(key, entry)
-    return entry.promise
+    })).then(result => { entry.expiresAt = Date.now() + (result.warning ? 5000 : 60000); entry.read = !result.warning; return result })
+    return entry
   }
 
   private async load(thread: ConversationThread, forceRefresh = false): Promise<{ entries: Map<string, Entry>; warning?: string }> {

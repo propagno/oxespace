@@ -36,6 +36,7 @@ import { installCloseGuard } from './window-close-guard'
 import { messageKey, messageValues } from '../../shared/messages'
 import { IPC_CHANNELS } from '../../shared/types/ipc'
 import { parseWindowsBuildNumber, WINDOWS_BUILD_ARG } from '../../shared/windows-pty'
+import { readConsoleMessage } from './utils/console-message'
 
 installIpcSenderGuard() // B12: before any channel exists (markAppReady registers one ahead of registerIpcHandlers)
 log.initialize()
@@ -502,8 +503,11 @@ function createMainWindow(): BrowserWindow {
       void showRendererGiveUp(mainWindow, { app, t: tMain, show: options => dialog.showMessageBox(mainWindow, options) })
     }
   })
-  mainWindow.webContents.on('console-message', (_event, level, message, line, sourceId) => {
-    if (isDev && level >= 2) console.error(`[OXESpace renderer:${level}] ${message} (${sourceId}:${line})`)
+  // One parameter: the positional arguments are deprecated and Electron warns about any listener that declares them (OXE-545).
+  mainWindow.webContents.on('console-message', (event) => {
+    if (!isDev) return
+    const { level, message, lineNumber, sourceId } = readConsoleMessage(event)
+    if (level >= 2) console.error(`[OXESpace renderer:${level}] ${message} (${sourceId}:${lineNumber})`)
   })
 
   onMainWindowCreated?.(mainWindow)

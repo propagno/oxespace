@@ -5,6 +5,15 @@ export interface GitHubWorkspaceInput {
   rootPath: string
 }
 
+/**
+ * OXE-516: a background poll's ask. With `poll`, main never makes it wait on gh: when nothing was read yet it answers
+ * at once with `pending` and reads behind it, and the next ask gets the reading. Without it, every ask waits as before.
+ */
+export type GitHubPollInput = GitHubWorkspaceInput & { poll?: boolean }
+
+/** OXE-516: the answer to a poll whose first reading is still being taken (ask again shortly). */
+export interface GitHubPending { pending: true }
+
 export interface GitHubCliStatus {
   /** The sentence above as a message code the window translates (C3); the text stays for logs and older clients. */
   messageCode?: import('../messages').MainMessage
@@ -14,6 +23,8 @@ export interface GitHubCliStatus {
   host: string | null
   message: string | null
   path?: string | null
+  /** OXE-516: a poll's answer while the first reading is still being taken; nothing in it is known yet. */
+  pending?: boolean
 }
 
 export interface GitHubRepositorySummary {

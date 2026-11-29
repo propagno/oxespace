@@ -1,7 +1,5 @@
 /* Agents hub, pane tile, pane header and type switcher. Split out of the former features.css; imported in order from styles.css. */
 
-/* ─── Agents Hub Panel ────────────────────────────────────────────────────── */
-
 /* ─── Pane tile ─────────────────────────────────────────────────────────── */
 /* Terminal workbench: clean Minimal 1px hairline framing on the canvas; the xterm surface
    stays flush inside it with focused cue delegated to PaneHeader. */
@@ -41,24 +39,10 @@
   transition: background var(--transition-fast), border-color var(--transition-fast);
 }
 
-.pane-header-left {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  flex: 1;
-  height: 28px;
-  max-width: 100%;
-  border: none;
-  border-radius: 0;
-  background: transparent;
-  padding: 0;
-}
-
 .pane-branch-badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   min-width: 0;
   max-width: 100%;
   color: var(--tx-secondary);
@@ -103,7 +87,7 @@
 
 .pane-title {
   font-size: var(--fs-xs);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   color: var(--tx-primary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -186,14 +170,6 @@
   color: var(--tx-muted);
 }
 
-.pane-header-divider {
-  color: var(--tx-muted);
-  opacity: 0.22;
-  font-size: var(--fs-2xs);
-  font-weight: 500;
-  user-select: none;
-}
-
 /* The user's last typed prompt — what this pane is currently working on.
    This is the headline of the pane: bigger than the chip, primary text colour,
    and allowed to occupy the rest of the row so vibe coders can scan 4 panes
@@ -202,8 +178,7 @@
    agent's label (its icon stays), instead of the name shrinking to "…". */
 .pane-header { container-type: inline-size; }
 @container (max-width: 360px) {
-  .pane-header .pane-branch-badge,
-  .pane-header .pane-header-divider { display: none; }
+  .pane-header .pane-branch-badge { display: none; }
 }
 @container (max-width: 260px) {
   .pane-header .pane-agent-chip-label { display: none; }
@@ -211,7 +186,6 @@
 }
 /* Narrower still, the name has less room than its eight-character floor: without the floor it ends in "…" where its
    room ends. With it, the name ran on under the pane's buttons ("Termi" with the search icon over the rest). */
-.pane-header-left { overflow: hidden; }
 @container (max-width: 240px) {
   .pane-header .pane-intent { min-width: 0; }
 }
@@ -265,14 +239,14 @@
 .pane-intent-input {
   flex: 1;
   min-width: 0;
-  padding: 2px 6px;
+  padding: var(--space-0-5) var(--space-1-5);
   margin: -2px 0;
   border: 1px solid var(--accent-border);
   border-radius: var(--radius-sm);
   background: var(--surface-canvas);
   color: var(--tx-primary);
   font-size: var(--fs-xs);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   font-family: inherit;
 }
 
@@ -284,7 +258,7 @@
    the colour and slightly bump the weight so it reads as a task, not as noise. */
 .pane-row-preview.pane-row-intent {
   color: var(--tx-primary);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 
 .pane-actions {
@@ -406,19 +380,6 @@
 
 .tile-btn.pane-editor-button span {
   font-size: var(--fs-2xs);
-  font-weight: 650;
+  font-weight: var(--weight-semibold);
   line-height: 1;
 }
-
-.pane-placeholder {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  color: var(--tx-muted);
-  text-align: center;
-}
-.pane-placeholder strong { font-size: var(--fs-xs); color: var(--tx-secondary); }
-.pane-placeholder span   { font-size: var(--fs-2xs); }

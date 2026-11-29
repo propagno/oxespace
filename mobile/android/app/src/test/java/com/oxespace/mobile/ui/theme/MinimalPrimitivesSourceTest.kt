@@ -6,13 +6,13 @@ import org.junit.Test
 import java.io.File
 
 /**
- * Guardrails for the Android Mandacaru Compose design system (OXE-373):
+ * Guardrails for the Android Obsidian Minimal Compose design system (OXE-373):
  * - No hardcoded hex `Color(0x...)` literals outside theme token files (`OxeTokens.kt` / `OxeTheme.kt` / `Theme.kt`).
  * - No hardcoded numeric `.sp` literals outside theme token files.
  * - No raw Material 3 `Button`, `OutlinedButton`, `TextButton`, or `IconButton` imports/usages outside
  *   `OxeButton.kt` and `OxeIconButton.kt`.
  */
-class MandacaruPrimitivesSourceTest {
+class MinimalPrimitivesSourceTest {
     /** Gradle runs unit tests from the module directory (`mobile/android/app`). */
     private val mainSources = File("src/main/java/com/oxespace/mobile")
 
@@ -62,7 +62,7 @@ class MandacaruPrimitivesSourceTest {
     }
 
     @Test
-    fun noRawMaterialButtonsOutsideMandacaruPrimitives() {
+    fun noRawMaterialButtonsOutsideMinimalPrimitives() {
         val offenders = sources()
             .filter { it.name !in buttonPrimitiveFiles }
             .flatMap { file ->
