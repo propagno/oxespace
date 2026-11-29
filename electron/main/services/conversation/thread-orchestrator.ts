@@ -52,7 +52,7 @@ import { projectDiffAt } from './thread-place-heads'
 import type { ThreadCollision, ThreadPane, ThreadPaneSource, ThreadPathResolution, ThreadPlace, ThreadPlaceActionResult, ThreadPlaceDiff, ThreadPlaceDriftAnswer, ThreadPlaceReadResult, ThreadPlaces, ThreadPlaceUndoInput, ThreadPlaceUndoResult } from '../../../../shared/types/thread-places'
 import type { MainMessage } from '../../../../shared/messages'
 import { explainMissingFolder, ThreadFolderMissingError } from './thread-worktree'
-import { LaunchStops, settleCompletedHistoryTools } from './thread-launch'
+import { assertNativeSessionFree, LaunchStops, settleCompletedHistoryTools } from './thread-launch'
 import { sessionChatIds, type SessionHost } from './thread-sessions'
 /** The checkout a conversation works in: a worktree of its repository the provider moved into, else its root. */
 const workingRootOf = (thread: ConversationThread): string =>
@@ -481,7 +481,8 @@ export class ThreadOrchestrator {
 
   async projectDiff(id: string): Promise<import('../../../../shared/types/git').GitDiff> { return projectDiffAt(this.readThread(id), () => { this.readThread(id) }) }
 
-  async send(id: string, text: string, attachmentIds: string[] = [], origin?: ThreadSendOrigin): Promise<void> {
+  /** `accept` (the window's send, OXE-515): answers once the prompt is saved; a launch failure after it ends the turn in the conversation. */
+  async send(id: string, text: string, attachmentIds: string[] = [], origin?: ThreadSendOrigin, accept = false): Promise<void> {
     if (this.stopping) throw new Error('Application is shutting down')
     assertThreadSend(this.readThread(id).provider, text, origin)
     if (this.configuring.has(id)) throw new Error('Configuration is already being updated')
@@ -489,9 +490,10 @@ export class ThreadOrchestrator {
     // Decide queue or new turn before the first await: two sends arriving together must not both start a turn.
     const queue = this.busy.has(id) || this.finalizing.has(id) || this.starting.has(id)
     if (!queue) this.starting.add(id)
-    let done = false
-    try {
-      await this.sendReserved(id, text, attachmentIds, queue, origin)
+    let done = false, accepted: (() => void) | undefined
+    const acceptance = accept && !queue ? new Promise<void>(resolve => { accepted = resolve }) : undefined
+    const run = (async () => { try {
+      await this.sendReserved(id, text, attachmentIds, queue, origin, accepted)
       done = true
     } finally {
       if (!queue) {
@@ -500,10 +502,11 @@ export class ThreadOrchestrator {
         // the queue waits, as it always has, instead of failing every queued message in turn.
         if (done && !this.busy.has(id)) queueMicrotask(() => void this.drainQueue(id).catch(() => {}))
       }
-    }
+    } })()
+    return acceptance ? Promise.race([acceptance, run]) : run
   }
 
-  private async sendReserved(id: string, text: string, attachmentIds: string[], queue: boolean, origin?: ThreadSendOrigin): Promise<void> {
+  private async sendReserved(id: string, text: string, attachmentIds: string[], queue: boolean, origin?: ThreadSendOrigin, accepted?: () => void): Promise<void> {
     const attachments = attachmentIds.length ? await this.resolveAttachments(id, attachmentIds) : []
     recordRuntime('turn-submit', { thread: id, kind: 'thread' })
     if (queue) {
@@ -574,6 +577,7 @@ export class ThreadOrchestrator {
     snapshot.turns.push({ id: turnId, operationId: operation.id, sequence: snapshot.turns.length + 1, startedAt: Date.now(), status: 'running', configuration: turnConfiguration(snapshot.thread), ...(attachmentIds.length ? { attachmentIds: [...attachmentIds] } : {}) })
     snapshot.events.push({ type: 'activity', id: `activity:${turnId}:preparing`, phase: 'preparing', at: Date.now() })
     this.save(snapshot, { eventsFrom, operationId: operation.id })
+    accepted?.()
     try {
       // A14: restore tokens end at the conversation's next turn.
       this.placeActions.dropThread(id)
@@ -1237,16 +1241,6 @@ export class ThreadOrchestrator {
   }
 
   private assertNativeSessionAvailable(id: string, provider: ConversationThread['provider'], nativeSessionId: string | null): void {
-    if (!nativeSessionId) return
-    for (const otherId of this.adapters.keys()) {
-      if (otherId === id) continue
-      try {
-        const other = this.read(otherId).thread
-        if (other.provider === provider && other.nativeSessionId === nativeSessionId) throw Error('This native session is already open in another OxeChat conversation')
-      } catch (error) {
-        if (error instanceof Error && error.message.includes('already open')) throw error
-        // Deleted local owners are ignored and cleaned up by their lifecycle.
-      }
-    }
+    assertNativeSessionFree(this.adapters.keys(), otherId => this.read(otherId).thread, id, provider, nativeSessionId)
   }
 }
