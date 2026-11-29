@@ -11,9 +11,9 @@ Stop button and the model name. By the user's decision (2026-11-03), T57 also im
 1.5.0: the full visual pass on top of that. It changes no behavior: every control
 keeps its shortcut, popover, aria label and confirmation (the full-access confirmation included).
 
-Tokens are the Mandacaru roles from `src/design/tokens/semantic.ts`. The accent is caatinga green in light mode and
-sertão sun in dark mode. No new hex values: every color below is a role that already exists, or a new role defined
-here from an existing scale step.
+Tokens are the Obsidian Minimal roles from `src/design/tokens/semantic.ts` (since 1.6.3; this spec was written for the
+Mandacaru roles, which mapped one to one). The accent is Minimal's Slate Blue in both modes. No new hex values: every
+color below is a role that already exists, or a new role defined here from an existing scale step.
 
 ## 1. Principles
 
@@ -32,7 +32,7 @@ here from an existing scale step.
 
 | Part | Light | Dark |
 |---|---|---|
-| Bubble background | `accent-soft` (caatinga 3) | `accent-soft` (sun 3) |
+| Bubble background | `accent-soft` (Slate 3) | `accent-soft` (Slate 3) |
 | Bubble border | `accent-border` at 1 px | `accent-border` at 1 px |
 | Text | `text-primary` | `text-primary` |
 | Radius | `lg` (12 px), bottom-right corner `sm` (6 px): the tail points to the right edge | same |
