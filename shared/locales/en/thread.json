@@ -1054,6 +1054,21 @@
       "important": "Important",
       "warning": "Warning",
       "caution": "Caution"
+    },
+    "runConfirm": {
+      "title": "Run this command in a terminal?",
+      "description": "It comes from the answer, not from you: read it before it runs. Nothing is sent until you choose.",
+      "where": "Send to",
+      "codeTerminal": "Active OxeCode terminal: {{workspace}} · {{terminal}}",
+      "noCodeTerminal": "Active OxeCode terminal (none open in this folder)",
+      "terminalNumber": "Terminal {{number}}",
+      "threadTerminal": "This conversation's terminal {{number}} (opens if needed)",
+      "run": "Run",
+      "paste": "Paste without running",
+      "pasteHint": "Writes the command in the terminal without Enter; you run it there",
+      "guarded": "This command changes the files that steer agents (instructions, MCP settings or hooks). It is only pasted: read it and run it yourself.",
+      "holdWaiting": "Run is available in {{seconds}} s",
+      "holdReady": "Run is available. Enter does not press it."
     }
   },
   "mcpDiagnose": {

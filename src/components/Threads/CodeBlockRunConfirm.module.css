@@ -1,0 +1,11 @@
+/* OXE-539: the confirmation before a code block reaches a terminal; kepano/obsidian-minimal, tokens only. */
+.body { display: grid; gap: var(--space-3); min-width: 0; }
+.facts { display: flex; flex-wrap: wrap; gap: var(--space-2); color: var(--tx-secondary); font-size: var(--fs-xs); }
+.facts > span { padding: 0 var(--space-2); border: 1px solid var(--bd-subtle); border-radius: var(--radius-full); background: var(--surface-sunken); }
+.facts > [data-risk='high'], .facts > [data-risk='critical'], .facts > [data-reversible='false'] { border-color: var(--intent-danger-border); color: var(--intent-danger-fg); }
+.command { margin: 0; padding: var(--space-3); overflow: auto; border: 1px solid var(--bd-subtle); border-radius: var(--radius-md); background: var(--surface-sunken); color: var(--tx-primary); font-family: var(--font-mono); font-size: var(--fs-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
+.notice { display: flex; align-items: center; gap: var(--space-1-5); margin: 0; color: var(--tx-secondary); font-size: var(--fs-xs); }
+.targets { display: grid; gap: var(--space-1-5); margin: 0; padding: 0; border: 0; font-size: var(--fs-sm); }
+.targets legend { margin-bottom: var(--space-1); padding: 0; color: var(--tx-secondary); font-size: var(--fs-xs); }
+.targets label { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.actions { display: inline-flex; gap: var(--space-2); }

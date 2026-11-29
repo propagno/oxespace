@@ -1086,6 +1086,21 @@
       "important": "Importante",
       "warning": "Atenção",
       "caution": "Cuidado"
+    },
+    "runConfirm": {
+      "title": "Executar este comando num terminal?",
+      "description": "Ele vem da resposta, não de você: leia antes de executar. Nada é enviado até você escolher.",
+      "where": "Enviar para",
+      "codeTerminal": "Terminal ativo do OxeCode: {{workspace}} · {{terminal}}",
+      "noCodeTerminal": "Terminal ativo do OxeCode (nenhum aberto nesta pasta)",
+      "terminalNumber": "Terminal {{number}}",
+      "threadTerminal": "Terminal {{number}} desta conversa (abre se precisar)",
+      "run": "Executar",
+      "paste": "Colar sem executar",
+      "pasteHint": "Escreve o comando no terminal sem Enter; você executa lá",
+      "guarded": "Este comando altera arquivos que dirigem agentes (instruções, MCP ou hooks). Ele só é colado: leia e execute você mesmo.",
+      "holdWaiting": "Executar fica disponível em {{seconds}} s",
+      "holdReady": "Executar está disponível. Enter não o aciona."
     }
   },
   "mcpDiagnose": {
