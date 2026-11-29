@@ -91,7 +91,7 @@ async function launchQa(slug: string, options: { appearance: 'light' | 'dark'; l
   const consoleErrors: string[] = []
   page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text().slice(0, 300)) })
   page.on('pageerror', e => consoleErrors.push(`pageerror: ${e.message.slice(0, 300)}\n${(e.stack ?? '').split('\n').slice(1, 4).join('\n')}`))
-  await page.waitForLoadState('load')
+  await page.waitForLoadState('load', { timeout: 20_000 }).catch(error => consoleErrors.push(`first load: ${String(error).slice(0, 200)} url=${page.url()} windows=${app.windows().length}`))
   await page.evaluate(mode => localStorage.setItem('oxe-settings', JSON.stringify({ state: { appearance: mode, notificationsEnabled: true, visitedWorkspacesCap: 5 }, version: 3 })), options.appearance)
   await page.reload()
   await page.waitForLoadState('load')
