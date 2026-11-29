@@ -13,7 +13,7 @@ import com.oxespace.mobile.ui.theme.Oxe
 enum class OxeIconButtonVariant { Default, Danger, Accent }
 
 /**
- * Standardized Mandacaru icon button with a minimum 48 dp touch target, theme-aware colors from [Oxe.colors],
+ * Standardized Obsidian Minimal icon button with a minimum 48 dp touch target, theme-aware colors from [Oxe.colors],
  * and a required TalkBack [contentDescription].
  */
 @Composable
