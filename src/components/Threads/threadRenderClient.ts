@@ -27,6 +27,8 @@ let worker: Worker | null = null
 let workerCtor: WorkerConstructorWithRegistry | null = null
 let workerDisabledForCtor: WorkerConstructorWithRegistry | null = null
 let workerHasReplied = false
+/** OXE-549: while OxeChat is hidden, an answer asked for (a hidden conversation still streaming) never starts the worker. */
+let threadViewHidden = false
 let nextRequestId = 1
 const pendingById = new Map<number, PendingEntry>()
 const inflightIdByText = new Map<string, number>()
@@ -210,7 +212,7 @@ export function requestThreadTree(text: string, onResult: Listener): () => void 
     return () => { entry.listeners.delete(onResult) }
   }
 
-  const activeWorker = ensureWorker()
+  const activeWorker = threadViewHidden && !worker ? null : ensureWorker()
   if (!activeWorker) {
     const syncTree = parseThreadMarkdownSync(text)
     cacheSet(text, syncTree)
@@ -335,8 +337,49 @@ if (typeof window !== 'undefined' && hasRenderWorker() && typeof parserWarmScope
   parserWarmScope.requestIdleCallback(warmMainThreadParser, { timeout: 5_000 })
 }
 
+/**
+ * OXE-549 · The render worker is a second V8 isolate in the window's process: ~25 MB of renderer private bytes on
+ * Windows (memory-footprint session, worker on 202 MB against 175 MB with no worker, CI 46300887060) that stayed after
+ * the person left OxeChat. It still starts only with OxeChat (ThreadGrid, OXE-510/537), so a Code-only session pays
+ * nothing; and OxeChat hidden for RELEASE_HIDDEN_MS gives it back: the worker ends, an answer still waiting is parsed
+ * here, and the parsed trees stay cached. Shown again, it warms as on the first open (OXE-537's delay included), so the
+ * conversation that comes back draws from the cache and the main thread, never behind the worker's boot.
+ */
+export const RELEASE_HIDDEN_MS = 20_000
+let releaseTimer: ReturnType<typeof setTimeout> | null = null
+
+/** OxeChat became visible (true) or hidden (false). */
+export function noteThreadViewShown(shown: boolean): void {
+  if (releaseTimer !== null) { clearTimeout(releaseTimer); releaseTimer = null }
+  threadViewHidden = !shown
+  if (shown) {
+    if (!worker && !warming && !workerHasReplied) warmThreadRenderWorker()
+    return
+  }
+  if (!worker && !warming) return
+  releaseTimer = setTimeout(() => { releaseTimer = null; releaseThreadRenderWorker() }, RELEASE_HIDDEN_MS)
+}
+
+/** Ends the render worker (and a warm-up not started yet); the next OxeChat render warms it again. */
+export function releaseThreadRenderWorker(): void {
+  cancelWarm?.()
+  cancelWarm = null
+  warming = false
+  cancelBootFlush?.()
+  cancelBootFlush = null
+  const current = worker
+  worker = null
+  workerCtor = null
+  workerHasReplied = false
+  bootBudget = BOOT_SYNC_BUDGET
+  if (current) { try { current.terminate() } catch { /* already ended */ } }
+  clearPendingWithSyncFallback()
+}
+
 /** Resets worker handle, pending requests and LRU cache (for unit tests). */
 export function resetThreadRenderClientForTest(): void {
+  if (releaseTimer !== null) { clearTimeout(releaseTimer); releaseTimer = null }
+  threadViewHidden = false
   cancelBootFlush?.()
   cancelBootFlush = null
   cancelWarm?.()

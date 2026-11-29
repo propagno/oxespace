@@ -7,7 +7,7 @@ import { useThreadStore } from '../../store/thread.store'
 import { Splitter } from '../../ui'
 import { ThreadView } from './ThreadView'
 import { SPLIT_RATIO_DEFAULT, SPLIT_RATIO_MAX, SPLIT_RATIO_MIN } from './threadGridLayout'
-import { warmThreadRenderWorker } from './threadRenderClient'
+import { noteThreadViewShown, warmThreadRenderWorker } from './threadRenderClient'
 
 /** One arrow key moves the side-by-side divider by this many percent. */
 const SPLIT_RATIO_STEP = 5
@@ -77,6 +77,17 @@ export function ThreadGrid({ onNewThread, onAccounts, onDelegations }: { onNewTh
     observer.observe(node)
     return () => observer.disconnect()
   }, [split, measure])
+
+  // OXE-549: OxeChat hidden (its host keeps the grid mounted) gives the render worker back after a while; shown, warms it.
+  useEffect(() => {
+    const host = gridRef.current?.closest('.thread-host')
+    if (!host || typeof MutationObserver === 'undefined') return
+    const report = (): void => noteThreadViewShown(!host.classList.contains('thread-host-hidden'))
+    report()
+    const observer = new MutationObserver(report)
+    observer.observe(host, { attributes: true, attributeFilter: ['class'] })
+    return () => { observer.disconnect(); noteThreadViewShown(false) }
+  }, [])
 
   const style = split ? { '--thread-split': `${splitRatio}%` } as CSSProperties : undefined
   return <div ref={gridRef} className={`thread-grid${split ? ' is-split' : ''}`} style={style} role="group" aria-label={split ? t('grid.split') : t('grid.single')}
