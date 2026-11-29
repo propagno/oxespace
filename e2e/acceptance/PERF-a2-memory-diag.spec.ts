@@ -23,10 +23,20 @@ const OUT = join(process.cwd(), 'test-results', 'a2-memory-diag')
 const TERMINALS = 4
 const ARMS: Array<{ name: string; env: Record<string, string> }> = [
   { name: 'default', env: {} },
-  { name: 'levers-none', env: { OXESPACE_TERM_LEVERS: 'none' } },
-  { name: 'pty-in-main', env: { OXESPACE_PTY_HOST: 'main' } },
+  { name: 'integrity-off', env: { OXESPACE_DIAG_OFF: 'integrity' } },
+  { name: 'integrity-off', env: { OXESPACE_DIAG_OFF: 'integrity' } },
   { name: 'default', env: {} }
 ]
+
+/** Main's private bytes and working set and every process's, light enough to take every few seconds. */
+async function quick(app: ElectronApplication): Promise<Json> {
+  return await app.evaluate(async ({ app: electronApp }) => {
+    const info = await (process as unknown as { getProcessMemoryInfo: () => Promise<Record<string, number>> }).getProcessMemoryInfo()
+    const byType: Record<string, number> = {}
+    for (const m of electronApp.getAppMetrics()) { const k = m.type === 'Utility' ? `Utility:${m.name ?? ''}` : m.type; byType[k] = Math.round(((byType[k] ?? 0) + (m.memory.privateBytes ?? m.memory.workingSetSize) / 1024) * 10) / 10 }
+    return { mainPrivateMb: Math.round(info.private / 102.4) / 10, mainResidentMb: Math.round(info.residentSet / 102.4) / 10, heapMb: Math.round(process.memoryUsage().heapUsed / 104857.6) / 10, byType }
+  })
+}
 
 type Json = Record<string, unknown>
 const results: Json[] = []
@@ -130,11 +140,24 @@ async function runArm(arm: { name: string; env: Record<string, string> }, index:
   }
   const electronBinary = (await import('electron') as unknown as { default: string }).default
   execFileSync(electronBinary, [join(process.cwd(), 'scripts', 'memory-footprint-seed.mjs'), dbPath, workspaceId, repo, '2', '6000', '600'], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: 'inherit' })
+  const launchedAt = Date.now()
   const { app, page, pid } = await launch(dbPath, arm.env)
+  const timeline: Json[] = []
+  out.timeline = timeline
+  let sampling = true
+  const tick = async (): Promise<void> => {
+    while (sampling && Date.now() - launchedAt < 30_000) {
+      try { timeline.push({ t: Math.round((Date.now() - launchedAt) / 100) / 10, ...(await quick(app)) }) } catch { /* window not up */ }
+      await new Promise(resolve => setTimeout(resolve, 2_000))
+    }
+  }
+  const ticking = tick()
   try {
     await page.waitForSelector('[data-testid="workspace-grid"], [data-testid="workspace-split-grid"]', { state: 'visible' })
     await expect(page.getByTestId('terminal-status-label').filter({ hasText: 'running' })).toHaveCount(TERMINALS, { timeout: 60_000 })
-    await page.waitForTimeout(5_000)
+    while (Date.now() - launchedAt < 31_000) await page.waitForTimeout(500)
+    sampling = false
+    await ticking
     out.boot = await sample(app, page)
     const panes = page.getByTestId('terminal-pane')
     for (let i = 0; i < TERMINALS; i++) {
