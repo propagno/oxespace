@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import { readdirSync, readFileSync, readlinkSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { _electron, type ElectronApplication } from '@playwright/test'
 
@@ -13,12 +14,16 @@ const { installNativeDialogStubs } = createRequire(import.meta.url)('./native-di
  *  - Electron itself sometimes does not exit after quit(): after CLOSE_GRACE_MS, report whether
  *    its main process still answers (the diagnostic for the app-side fix) and end the process
  *    tree, so one stuck shutdown cannot fail the run.
+ * OXE-500: a stuck close also lists the processes of the app's tree still alive (which child held the
+ * pipes), and a close of a second or more prints the app's own quit trace (`[quit] …`, one line per
+ * step of its shutdown) so a slow quit says which step held it.
  *
  * Loaded from the Playwright configs, which every worker imports, so each spec's
  * `_electron.launch` gets it without changing the specs.
  */
 const PIPE_GRACE_MS = 2_000
 const CLOSE_GRACE_MS = 15_000
+const SLOW_CLOSE_MS = 1_000
 const patched = Symbol.for('oxespace.e2e.electronClose')
 type Launch = typeof _electron.launch
 
@@ -30,6 +35,61 @@ function endTree(pid: number | undefined): void {
   else { try { process.kill(pid, 'SIGKILL') } catch { /* already gone */ } }
 }
 
+/** Processes still alive that descend from `root` (by parent pid) or, off Windows, sit in its process group. */
+export function survivorsOf(root: number | undefined): string[] {
+  if (!root) return []
+  try {
+    const rows = process.platform === 'win32'
+      ? spawnSync('powershell.exe', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) 0 $($_.Name)" }'], { encoding: 'utf8', windowsHide: true, timeout: 10_000 }).stdout
+      : spawnSync('ps', ['-A', '-o', 'pid=,ppid=,pgid=,comm='], { encoding: 'utf8', timeout: 5_000 }).stdout
+    const table = String(rows ?? '').split(/\r?\n/).map(line => line.trim().split(/\s+/)).filter(f => f.length >= 4 && /^\d+$/.test(f[0]))
+      .map(([pid, ppid, pgid, ...name]) => ({ pid: Number(pid), ppid: Number(ppid), pgid: Number(pgid), name: name.join(' ') }))
+    const found = new Set<number>([root])
+    for (let grew = true; grew;) {
+      grew = false
+      for (const row of table) {
+        if (found.has(row.pid)) continue
+        if (found.has(row.ppid) || (process.platform !== 'win32' && row.pgid === root)) { found.add(row.pid); grew = true }
+      }
+    }
+    return table.filter(row => row.pid !== root && found.has(row.pid)).slice(0, 25).map(row => `${row.pid}:${row.name}`)
+  } catch {
+    return []
+  }
+}
+
+const run = (file: string, args: string[]): string => {
+  try { return String(spawnSync(file, args, { encoding: 'utf8', windowsHide: true, timeout: 10_000 }).stdout ?? '') } catch { return '' }
+}
+
+/** Linux: every process holding one of `links` (e.g. 'pipe:[123]') as an open fd, or carrying `marker` in its environment. */
+function linuxHolders(links: string[], marker: string | undefined): string[] {
+  const found: string[] = []
+  let pids: string[]
+  try { pids = readdirSync('/proc').filter(name => /^\d+$/.test(name) && Number(name) !== process.pid) } catch { return found }
+  for (const pid of pids) {
+    let why = ''
+    try { for (const fd of readdirSync(`/proc/${pid}/fd`)) { if (links.includes(readlinkSync(`/proc/${pid}/fd/${fd}`))) { why = 'holds a stdio pipe'; break } } } catch { /* gone or not ours */ }
+    if (!why && marker) { try { if (readFileSync(`/proc/${pid}/environ`, 'utf8').includes(marker)) why = 'launched by the app' } catch { /* gone or not ours */ } }
+    if (why) { let name = '?'; try { name = readFileSync(`/proc/${pid}/cmdline`, 'utf8').replace(/\0/g, ' ').trim().slice(0, 120) } catch { /* gone */ } found.push(`${pid} (${why}): ${name}`) }
+    if (found.length >= 25) break
+  }
+  return found
+}
+
+/** The processes at the other end of this test process's established loopback TCP connections (the CDP and inspector sockets). */
+function socketPeers(): string[] {
+  if (process.platform === 'win32') {
+    const script = `Get-NetTCPConnection -OwningProcess ${process.pid} -State Established -ErrorAction SilentlyContinue | ForEach-Object { $p = $_.RemotePort; Get-NetTCPConnection -LocalPort $p -State Established -ErrorAction SilentlyContinue | ForEach-Object { "port $p held by $($_.OwningProcess) $((Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).ProcessName)" } }`
+    return run('powershell.exe', ['-NoProfile', '-Command', script]).split(/\r?\n/).map(line => line.trim()).filter(Boolean).slice(0, 25)
+  }
+  const rows = run('ss', ['-tanpH', 'state', 'established']).split(/\r?\n/).filter(Boolean)
+  const mine = rows.filter(row => row.includes(`pid=${process.pid},`))
+  const ports = new Set(mine.map(row => row.trim().split(/\s+/)[3]?.split(':').pop()).filter(Boolean))
+  return rows.filter(row => !row.includes(`pid=${process.pid},`) && [...ports].some(port => row.trim().split(/\s+/)[2]?.endsWith(`:${port}`)))
+    .map(row => row.trim().replace(/\s+/g, ' ')).slice(0, 25)
+}
+
 function guard(app: ElectronApplication): void {
   const child = app.process()
   const closePipes = (): void => {
@@ -37,20 +97,58 @@ function guard(app: ElectronApplication): void {
       if (stream && !stream.destroyed) stream.destroy()
     }
   }
-  child.once('exit', () => { setTimeout(closePipes, PIPE_GRACE_MS).unref() })
+  let exitedAt = 0
+  child.once('exit', () => { exitedAt = Date.now(); setTimeout(closePipes, PIPE_GRACE_MS).unref() })
+  // When each part of Playwright's close came: every stdio pipe closed, the app's 'close', its context's 'close'.
+  const stages: Record<string, number> = {}
+  child.once('close', () => { stages.pipes = Date.now() })
+  app.once('close', () => { stages.app = Date.now() })
+  try { app.context().once('close', () => { stages.context = Date.now() }) } catch { /* no context */ }
+  // Linux: this process's ends of the app's stdio pipes, to find who else holds them on a stuck close.
+  const pipeLinks: string[] = []
+  if (process.platform === 'linux') {
+    for (const stream of [child.stdout, child.stderr, ...child.stdio.slice(3)]) {
+      const fd = (stream as unknown as { _handle?: { fd?: number } } | null)?._handle?.fd
+      if (typeof fd === 'number' && fd >= 0) { try { pipeLinks.push(readlinkSync(`/proc/self/fd/${fd}`)) } catch { /* not readable */ } }
+    }
+  }
+  // The app's quit trace (electron/main/quit-shutdown.ts), printed only for a slow close.
+  const quitLines: string[] = []
+  const keepQuitLines = (chunk: Buffer | string): void => {
+    for (const line of String(chunk).split(/\r?\n/)) if (line.includes('[quit] ') && quitLines.push(line.trim()) > 5) quitLines.shift()
+  }
+  child.stdout?.on('data', keepQuitLines)
+  child.stderr?.on('data', keepQuitLines)
 
   const close = app.close.bind(app)
   app.close = async () => {
+    const started = Date.now()
     const closing = close()
-    if (await Promise.race([closing.then(() => true, () => true), wait(CLOSE_GRACE_MS, false)])) return closing
+    const report = (): void => {
+      const took = Date.now() - started
+      if (took < SLOW_CLOSE_MS) return
+      const exit = exitedAt ? `process exit after ${exitedAt - started} ms` : 'process exit not seen'
+      const after = Object.entries(stages).map(([name, at]) => `${name} ${at - started} ms`).join(', ') || 'none'
+      console.warn(`[electron-close] close() took ${took} ms (${exit}; then: ${after}); app: ${quitLines.join(' / ') || 'no quit trace'}`)
+    }
+    if (await Promise.race([closing.then(() => true, () => true), wait(CLOSE_GRACE_MS, false)])) { report(); return closing }
     const exited = child.exitCode !== null || child.signalCode !== null
     const answers = exited ? 'exited' : await Promise.race([app.evaluate(() => 'yes').catch(() => 'error'), wait(2_000, 'no')])
-    console.warn(`[electron-close] close() still waiting after ${CLOSE_GRACE_MS / 1000} s; Electron ${exited ? 'has exited (pipes held by a child)' : `is still running, main process answers: ${answers}`}; ending process tree ${child.pid}`)
+    const survivors = survivorsOf(child.pid)
+    const marker = launchMarkers.get(app)
+    const holders = process.platform === 'linux' ? linuxHolders(pipeLinks, marker) : []
+    console.warn(`[electron-close] stuck close: socket peers of this test process: ${socketPeers().join(' / ') || 'none'}; ${process.platform === 'linux' ? `pipe holders and app-launched processes: ${holders.join(' / ') || 'none'}` : ''}`)
+    console.warn(`[electron-close] close() still waiting after ${CLOSE_GRACE_MS / 1000} s; Electron ${exited ? 'has exited (pipes held by a child)' : `is still running, main process answers: ${answers}`}; still alive in its tree: ${survivors.join(', ') || 'none found'}; ending process tree ${child.pid}`)
+    report()
     endTree(child.pid)
+    for (const entry of survivors) { const pid = Number(entry.split(':')[0]); if (pid) endTree(pid) }
     closePipes()
     await Promise.race([closing.catch(() => undefined), wait(5_000, undefined)])
   }
 }
+
+/** The launch's own OXESPACE_DB_PATH, which every process the app starts inherits: finds them after setsid or reparenting. */
+const launchMarkers = new WeakMap<ElectronApplication, string>()
 
 const electron = _electron as typeof _electron & { [patched]?: true }
 if (!electron[patched]) {
@@ -58,9 +156,11 @@ if (!electron[patched]) {
   const launch: Launch = electron.launch.bind(electron)
   electron.launch = (async (...args: Parameters<Launch>) => {
     const app = await launch(...args)
-    guard(app)
     // A packaged executable does not go through e2e/electron-main.cjs: stub its dialogs as soon as main answers.
     const options = args[0] as { args?: string[]; executablePath?: string; env?: NodeJS.ProcessEnv } | undefined
+    const dbPath = options?.env?.OXESPACE_DB_PATH
+    if (dbPath) launchMarkers.set(app, `OXESPACE_DB_PATH=${dbPath}`)
+    guard(app)
     const viaEntry = (options?.args ?? []).some(arg => /electron-main\.cjs$/.test(arg))
     const env = options?.env ?? process.env
     if (!viaEntry && env.OXESPACE_E2E_NATIVE_DIALOGS !== '1') {
