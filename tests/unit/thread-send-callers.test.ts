@@ -28,7 +28,8 @@ const CALL_SITES = [
   'src/components/Threads/NewConversationScreen.tsx send 1',
   // Delivery note and failure card: stored text.
   'src/components/Threads/ThreadMessageRow.tsx send 1',
-  'src/components/Threads/ThreadTimelineEntry.tsx send 1',
+  // The failure card's retry, and the stopped turn's Continue (OXE-532): "continue", sent on the person's click.
+  'src/components/Threads/ThreadTimelineEntry.tsx send 2',
   // send: the composer, the sign-in strip's Retry (legacy failures), the sign-in failure
   // card's Try again once the account is connected again (LOGIN A, OXE-388), and declarative
   // custom-agent handoff auto-send (OXE-481): programmatic send, never sendTyped. Typed: the composer only.

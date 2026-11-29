@@ -190,7 +190,7 @@ export function ThreadTimelineEntry({ row, snapshot, viewMode, running, pending,
       if (!result.usage) throw Error(t('timeline.usageUnavailable'))
       return result.usage
     } : undefined} /> : event.status === 'interrupted' ? <ThreadStoppedLine key={key} text={event.error || t('timeline.stoppedByYou')} /* OXE-532: the latest stopped turn offers its way back; nothing is sent unless the person asks. */
-      onContinue={event === lastResult && !running && snapshot && api?.send ? () => void action(() => api!.send(snapshot!.thread.id, 'continue', [])) : undefined}
+      onContinue={event === lastResult && !running && snapshot && api ? () => void action(() => api!.send(snapshot!.thread.id, 'continue', [])) : undefined}
       onEdit={event === lastResult && !running ? (() => {
         const prompt = turnEvents.find(value => value.type === 'message' && value.role === 'user')
         return prompt?.type === 'message' ? () => onQuickReply(prompt.text) : undefined
