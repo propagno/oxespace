@@ -298,6 +298,9 @@ export function ThreadRequestCard({ request, agent, disabled: disabledProp, turn
     const offeredRule = !isCommandModified && !guarded && offer?.offered ? offer.rule : undefined
     // The label promises no more than the rule gives: a Codex rule lasts for its session, never the whole project.
     const alwaysAllowLabel = offeredRule?.scope === 'session' ? t('f7.card.alwaysAllowEllipsis') : t('request.alwaysAllowProject')
+    // OXE-531: this conversation only, until it ends or the app closes. Offered only where the provider itself offers a
+    // session answer for this request and Always allow would be offered; main checks both again before granting.
+    const sessionOffered = !isPlanRequest && !isCommandModified && !guarded && offer?.offered === true && request.nativeMethod !== 'session/request_permission' && request.availableDecisions?.includes('acceptForSession') === true
     const confirmAlwaysAllow = async (): Promise<void> => {
       if (savingRule || inFlight.current === request.id) return
       setSavingRule(true)
@@ -422,6 +425,7 @@ export function ThreadRequestCard({ request, agent, disabled: disabledProp, turn
         {oneStep ? <>
           <Button variant={hasPlanFeedback ? 'secondary' : 'primary'} aria-keyshortcuts="2" className={hasPlanFeedback ? styles.quiet : styles.allowPrimary} disabled={disabled || editedCommandEmpty} onClick={() => void submit(withEditedCommand({ decision: 'accept' }))}><kbd className={cx(styles.keycap, !hasPlanFeedback && styles.keycapOnAccent)} data-ui="option-key" data-option-key="2" aria-hidden="true" />{t('f7.card.allowOnce')}</Button>
           <Menu label={t('request.allowMenu')} trigger={<IconButton data-ui="allow-menu" label={t('request.allowMenu')} title={t('request.allowMenu')} icon={<ChevronDown size={14} aria-hidden="true" />} />} items={[
+            ...(sessionOffered ? [{ label: t('request.allowThisSession'), hint: t('request.allowThisSessionHint'), onSelect: () => void submit({ decision: 'accept', scope: 'session' }) }] : []),
             ...(offeredRule ? [{ label: alwaysAllowLabel, onSelect: () => setAlwaysAllowOpen(true) }] : []),
             { label: t('f7.card.seeImpact'), onSelect: openImpact }
           ]} />

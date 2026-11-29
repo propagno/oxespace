@@ -1433,7 +1433,9 @@
     "resetCommand": "Restaurar",
     "commandEdited": "Editado",
     "commandEmpty": "Informe um comando antes de aprovar.",
-    "commandRiskEscalated": "O comando editado elevou o nível de risco."
+    "commandRiskEscalated": "O comando editado elevou o nível de risco.",
+    "allowThisSession": "Permitir nesta sessão",
+    "allowThisSessionHint": "Só nesta conversa, até ela encerrar ou o app fechar. Nenhuma regra é gravada no projeto."
   },
   "requests": {
     "waitingMany": "{{count}} pedidos estão esperando a sua resposta",
@@ -1454,7 +1456,10 @@
     "hide": "Ocultar",
     "label": "Pedidos pendentes do agente",
     "orphaned": "O provedor está esperando uma resposta, mas o pedido não está disponível. Atualize o pedido ou pare o turno com o botão de parar.",
-    "refresh": "Atualizar o pedido"
+    "refresh": "Atualizar o pedido",
+    "position": "Pedido {{current}} de {{total}}",
+    "positionLabel": "Pedidos pendentes nesta conversa",
+    "positionHint": "Alt+↑ e Alt+↓ passam de um pedido pendente a outro"
   },
   "resumeData": {
     "firstThousand": "Mostrando as sessões das primeiras 1.000 tarefas. Busque o histórico completo em Trabalho delegado.",

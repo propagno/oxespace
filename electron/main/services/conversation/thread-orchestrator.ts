@@ -690,13 +690,16 @@ export class ThreadOrchestrator {
     const adapter = this.adapters.get(id)
     if (!adapter) throw new ThreadRequestRefusalError('notPending', 'Request has no live execution')
     const request = this.requests.list(id, generation).find(value => value.id === requestId); assertSessionAllowed(request, response)
+    // OXE-531: "allow in this session" of an approval is OXESpace's grant for this conversation; the agent hears "accept".
+    const grantSession = response.scope === 'session' && request?.kind === 'approval' ? this.policy.sessionGrant(id, request, response) : undefined
+    if (grantSession) response = { decision: 'accept' }
     if (adapter.respondRequest) await this.requests.resolve(id, requestId, generation, response)
     else await adapter.approve(requestId, response.decision === 'accept' || response.decision === 'acceptForSession' ? 'accept' : 'decline')
-    this.lastActivity.set(id, Date.now())
+    this.lastActivity.set(id, Date.now()); grantSession?.()
     if (response.decision === 'acceptForSession') this.sessionGrants.add(id)
     if (request && (request.kind === 'approval' || request.kind === 'permissions')) {
       const editedCommand = typeof response.updatedInput?.command === 'string' ? response.updatedInput.command : undefined
-      const verb = response.decision === 'acceptForSession' ? 'Allowed for the session' : response.decision === 'accept' || response.permissions ? 'Allowed' : 'Declined'
+      const verb = grantSession || response.decision === 'acceptForSession' ? 'Allowed for the session' : response.decision === 'accept' || response.permissions ? 'Allowed' : 'Declined'
       const subject = editedCommand ? `command (edited): ${editedCommand.slice(0, 500)}` : requestSubject(request)
       this.audit(id, { action: 'approval', actor: 'user', summary: `${verb} ${subject}` })
     }
@@ -889,7 +892,7 @@ export class ThreadOrchestrator {
         this.configuring.add(id)
         try { return await run() } finally { this.configuring.delete(id) }
       },
-      disposeAdapter: async id => { const adapter = this.adapters.get(id); this.adapters.delete(id); await adapter?.dispose() },
+      disposeAdapter: async id => { const adapter = this.adapters.get(id); this.adapters.delete(id); this.policy.endSession(id); await adapter?.dispose() },
       deleteThread: async id => {
         this.db.prepare('DELETE FROM conversation_threads WHERE id = ?').run(id)
         this.forget(id)
@@ -1034,7 +1037,7 @@ export class ThreadOrchestrator {
     if (event.type === 'request') {
       const adapter = this.adapters.get(id)
       event.request.generation = snapshot.thread.generation ?? 1
-      const policy = this.evaluatePolicy(snapshot.thread.rootPath, event.request, effectiveAdapterConfiguration(snapshot.thread, { access: snapshot.thread.access, mode: snapshot.thread.mode, customAgentId: snapshot.thread.customAgentId }).access)
+      const policy = this.policy.evaluate(snapshot.thread.rootPath, event.request, effectiveAdapterConfiguration(snapshot.thread, { access: snapshot.thread.access, mode: snapshot.thread.mode, customAgentId: snapshot.thread.customAgentId }).access, id)
       if (policy) attachPolicy(event.request, policy)
       if (adapter?.respondRequest) this.requests.register(id, event.request, response => adapter.respondRequest!(event.id, response), expired => {
         try { this.event(id, { type: 'request-resolved', id: expired.id, state: 'expired', resolution: 'unknown', resolvedAt: expired.resolvedAt }, expired.generation) }
@@ -1073,10 +1076,6 @@ export class ThreadOrchestrator {
       const request = event.request
       queueMicrotask(() => { void this.applyPolicy(id, request) })
     }
-  }
-
-  private evaluatePolicy(rootPath: string, request: ThreadRequest, access?: ThreadConfiguration['access']) {
-    return this.policy.evaluate(rootPath, request, access)
   }
 
   private applyPolicy(id: string, request: ThreadRequest): Promise<void> { return this.policy.apply(id, request) }

@@ -1,0 +1,16 @@
+/* OXE-531: "Request 1 of 3" above a pending card, calm kepano/obsidian-minimal metadata line. Tokens only. */
+.position {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-bottom: var(--space-1);
+  color: var(--tx-secondary);
+}
+
+.counter {
+  padding: 0 var(--space-1);
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
