@@ -59,6 +59,14 @@ export function useThreadVirtualizer(keys: string[], scrollRef: RefObject<HTMLEl
   // Sizes live in a ref; this version invalidates their cached geometry.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keys, estimateSize, measurementVersion])
+  // OXE-551: a conversation opens at its end. Its first window used to be the first screen of rows (viewport 0): those
+  // rendered (and parsed their Markdown) for nothing in the opening commit, then the scroll to the end rendered the last
+  // ones. Following, the first rows that arrive are windowed from the end instead; a restored position moves it later.
+  const [anchored, setAnchored] = useState(false)
+  if (!anchored && keys.length > 0) {
+    setAnchored(true)
+    if (followingRef.current && viewport.start === 0 && geometry.total > viewport.size) setViewport({ start: geometry.total - viewport.size, size: viewport.size })
+  }
   const range = useMemo(() => computeThreadVirtualRange(geometry.offsets, geometry.sizes, viewport.start, viewport.size), [geometry, viewport])
   const geometryRef = useRef(geometry)
   geometryRef.current = geometry
