@@ -149,7 +149,7 @@ describe('OXE-510 · the first conversation does not wait for the render worker 
     expect(getCachedThreadTree(answer(7))).toBeUndefined()
   })
 
-  it('while the worker warms, the opening conversation is plain at first paint, drawn from the main thread a frame later, and the worker starts at idle', () => {
+  it('while the worker warms, the opening conversation is drawn rich at its first render, and the worker starts at idle', () => {
     const reference = render(<Conversation count={3} />).container.innerHTML
     cleanup()
     resetThreadRenderClientForTest()
@@ -158,15 +158,11 @@ describe('OXE-510 · the first conversation does not wait for the render worker 
     warmThreadRenderWorker()
     warmThreadRenderWorker()
     const { container } = render(<Conversation count={3} />)
-    // As v1.6.2 drew it: plain at first paint, then every answer from the main thread in one frame; no worker yet.
-    expect(container.querySelector('table')).toBeNull()
+    // Drawn once, rich, as v1.6.2 drew it: no plain frame, no reformat one reply at a time, no worker yet.
+    expect(container.innerHTML).toBe(reference)
     expect(StubWorker.all, 'the worker boots at idle, not during the opening').toHaveLength(0)
     nextFrame()
     expect(container.innerHTML).toBe(reference)
-    // Rows the timeline adds after that first frame, while still warming, are drawn rich at their first render.
-    const later = render(<ThreadMarkdown text={answer(5)} />)
-    expect(later.container.querySelector('table')).not.toBeNull()
-    later.unmount()
 
     idle()
     expect(StubWorker.all).toHaveLength(1)

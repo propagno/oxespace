@@ -47,7 +47,6 @@ let cancelBootFlush: (() => void) | null = null
 function flushBooting(): void {
   cancelBootFlush = null
   if (workerHasReplied) return
-  if (warming) warmFlushed = true
   for (const [id, entry] of Array.from(pendingById)) {
     // An answer no row waits for any more (it unmounted) is left to the worker.
     if (!entry.listeners.size || entry.text.length > bootBudget) continue
@@ -242,16 +241,18 @@ export function requestThreadTree(text: string, onResult: Listener): () => void 
 }
 
 /**
- * OxeChat's grid warms the worker at its first render (ThreadGrid, OXE-510). The answers the opening conversation asks
- * for before the worker exists show plainly at first paint and are drawn from the main thread one frame later, all
- * in one commit, within BOOT_SYNC_BUDGET: what v1.6.2 did (its worker failed at once and every answer fell back to
- * the main thread), with no reformat one reply at a time. The worker itself starts when the window is next idle, with
- * a ping, so its boot (110–125 ms of a 430 kB module on CI) stays out of the opening; the answers still waiting then
- * are posted to it. From its first reply on, every answer goes to it.
+ * OxeChat's grid warms the worker at its first render (ThreadGrid, OXE-510). Until the worker exists, the answers the
+ * opening conversation shows are parsed at their first render (parseWhileWarming, within BOOT_SYNC_BUDGET): drawn
+ * once, rich, with no plain frame and no reformat one reply at a time, the way v1.6.2 drew them (its worker failed at
+ * once and every answer fell back to the main thread). The worker itself starts when the window is next idle, with a
+ * ping, so its boot (110–125 ms of a 430 kB module on CI) stays out of the opening; answers still waiting then are
+ * posted to it. From its first reply on, every answer goes to it.
+ *
+ * Measured on the packaged 3-way gate: plain at first paint and parsed a frame later cost the /resume open +16 to
+ * +29 ms (the extra commit lands in the click); parsed at the first render it cost OxeChat's cold first content
+ * +11 ms on Linux, the parser's first run on the main thread (its code compiling). Hence warmMainThreadParser.
  */
 let warming = false
-/** The opening's first frame is past: answers asked for after it, while still warming, are parsed at their render. */
-let warmFlushed = false
 let cancelWarm: (() => void) | null = null
 const WARM_IDLE_TIMEOUT_MS = 1_500
 
@@ -286,18 +287,43 @@ export function warmThreadRenderWorker(): void {
 }
 
 /**
- * While the worker warms and after the opening's first frame (its first boot flush), the tree of `text`, parsed here
- * and cached, for its first render: the rows the timeline adds as it measures itself (the window grows in two or three
- * commits) are drawn rich at once instead of costing one more commit each a frame later. Undefined otherwise (first
- * paint stays plain, so the first content does not wait for the parser). Called while rendering: a second call hits
- * the cache.
+ * While the worker warms (see warmThreadRenderWorker) and does not exist yet, the tree of `text`, parsed here and
+ * cached, for its first render; undefined otherwise (the worker parses it). Called while rendering: a second call
+ * hits the cache.
  */
 export function parseWhileWarming(text: string): ThreadHastRoot | undefined {
-  if (!warming || !warmFlushed || worker || workerHasReplied || !hasRenderWorker() || text.length > bootBudget) return undefined
+  if (!warming || worker || workerHasReplied || !hasRenderWorker() || text.length > bootBudget) return undefined
   bootBudget -= text.length
   const tree = parseThreadMarkdownSync(text)
   cacheSet(text, tree)
   return tree
+}
+
+/**
+ * The main thread's parser runs its code once at idle, when this module loads in a window that has a Worker (the
+ * idle preload of OxeChat's chunks, or the first switch to it): the opening conversation's parse then costs its text,
+ * not the parser's first compile (OXE-510: +11 ms on OxeChat's cold first content without it). Not cached.
+ */
+const PARSER_WARM_SAMPLE = [
+  '**Warm** the parser: `code`, [a link](https://example.com).',
+  '',
+  '- one',
+  '- two',
+  '',
+  '| a | b |',
+  '|---|---|',
+  '| 1 | 2 |',
+  '',
+  '```ts',
+  'const warm = 1',
+  '```'
+].join('\n')
+function warmMainThreadParser(): void {
+  try { parseThreadMarkdownSync(PARSER_WARM_SAMPLE) } catch { /* the first real answer pays it instead */ }
+}
+const parserWarmScope = globalThis as { requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number }
+if (typeof window !== 'undefined' && hasRenderWorker() && typeof parserWarmScope.requestIdleCallback === 'function') {
+  parserWarmScope.requestIdleCallback(warmMainThreadParser, { timeout: 5_000 })
 }
 
 /** Resets worker handle, pending requests and LRU cache (for unit tests). */
@@ -307,7 +333,6 @@ export function resetThreadRenderClientForTest(): void {
   cancelWarm?.()
   cancelWarm = null
   warming = false
-  warmFlushed = false
   bootBudget = BOOT_SYNC_BUDGET
   if (worker) {
     try { worker.terminate() } catch { /* ignore */ }

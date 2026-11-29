@@ -356,7 +356,7 @@ function renderHastTree(tree: ThreadHastRoot, components: Components): ReactNode
 
 function SettledMarkdownContent({ text, components }: { text: string; components: Components }): ReactElement {
   const useWorker = hasRenderWorker()
-  // While the render worker warms, past the opening's first frame: parsed at this render (OXE-510).
+  // While the render worker warms (the opening conversation of a session): parsed at this render (OXE-510).
   const cachedTree = useWorker ? (getCachedThreadTree(text) ?? parseWhileWarming(text)) : undefined
   const [workerResult, setWorkerResult] = useState<{ text: string; tree: ThreadHastRoot } | null>(null)
   const syncTree = useMemo(() => (useWorker ? null : parseThreadMarkdownSync(text)), [useWorker, text])
