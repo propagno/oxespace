@@ -8,9 +8,10 @@ import { startAppView } from './startView'
 // file where it imported the sidebar): NavigationChrome.css and SidebarNavigation.css also style the app shell, the
 // other views' sidebars and Settings on the first screen. Only the sidebar's code is lazy.
 import '../components/Navigation/NavigationChrome.css'
-import '../components/Navigation/NavigationRail.module.css'
-import '../components/Sidebar/RemoteHosts.module.css'
+import navigationRail from '../components/Navigation/NavigationRail.module.css'
+import remoteHosts from '../components/Sidebar/RemoteHosts.module.css'
 import '../components/Sidebar/SidebarNavigation.css'
+import splitter from '../ui/Splitter.module.css'
 
 type SidebarProps = ComponentProps<typeof import('../components/Sidebar/Sidebar').Sidebar>
 
@@ -26,9 +27,16 @@ const LazySidebar = lazyFrom(CODE_SIDEBAR_CHUNK, module => module.Sidebar)
 /** A chunk that never answers must not hold the window: after this the first render goes on (as startupFailure). */
 const START_WAIT_MS = 1_500
 
+/**
+ * The class maps of the CSS modules only the sidebar's chunk uses. Vite drops a CSS module whose classes the entry
+ * never reads, and its stylesheet then comes with the chunk: a <link> injected before the first render. Read here,
+ * they stay in the base stylesheet, so loading the chunk at boot injects no stylesheet.
+ */
+const BASE_STYLES: ReadonlyArray<Readonly<Record<string, string>>> = [navigationRail, remoteHosts, splitter]
+
 /** What the first render waits for, with the language: OxeCode's sidebar when the window opens on OxeCode. */
 export function startChunks(): Promise<unknown> {
-  if (startAppView() !== 'code') return Promise.resolve()
+  if (startAppView() !== 'code' || BASE_STYLES.some(styles => !styles)) return Promise.resolve()
   return Promise.race([CODE_SIDEBAR_CHUNK.load().catch(() => undefined), new Promise(resolve => { setTimeout(resolve, START_WAIT_MS) })])
 }
 
