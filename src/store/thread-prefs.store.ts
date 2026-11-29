@@ -3,7 +3,8 @@ import { persist } from 'zustand/middleware'
 import { isSendKeyMode, type SendKeyMode } from '../components/Threads/sendKey'
 import { normalizeUtilityModel } from '../../shared/utility-model'
 
-export const THREAD_FONT_DEFAULT = 14
+/** OXE-528 (option A): 15 px reading text by default. A size the person saved is kept. */
+export const THREAD_FONT_DEFAULT = 15
 export const THREAD_FONT_MIN = 12
 export const THREAD_FONT_MAX = 20
 export const SEND_KEY_DEFAULT: SendKeyMode = 'enter'
