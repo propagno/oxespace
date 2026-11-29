@@ -63,6 +63,44 @@ export function filterChangedFiles(files: GitDiffSummaryFile[], query: string): 
   return needle ? files.filter(file => file.path.toLowerCase().includes(needle)) : files
 }
 
+/** One row of the tree as it is on screen: a node whose ancestors are all open, with its place among its siblings. */
+export interface ChangeTreeRow {
+  node: ChangeTreeNode
+  depth: number
+  /** 1-based position among its siblings and their count (aria-posinset / aria-setsize). */
+  posinset: number
+  setsize: number
+  open: boolean
+}
+
+/** The rows on screen, top to bottom: the children of a collapsed folder are left out. */
+export function visibleTreeRows(nodes: ChangeTreeNode[], collapsed: ReadonlySet<string>): ChangeTreeRow[] {
+  const rows: ChangeTreeRow[] = []
+  const walk = (list: ChangeTreeNode[], depth: number): void => {
+    for (let index = 0; index < list.length; index++) {
+      const node = list[index]
+      const open = node.kind === 'dir' && !collapsed.has(node.path)
+      rows.push({ node, depth, posinset: index + 1, setsize: list.length, open })
+      if (open) walk(node.children, depth + 1)
+    }
+  }
+  walk(nodes, 0)
+  return rows
+}
+
+/**
+ * The slice of `count` rows of `rowHeight` px to mount for a viewport scrolled to `scrollTop` and `viewport` px tall,
+ * with `overscan` rows on each side: [start, end).
+ */
+export function treeWindow(count: number, rowHeight: number, scrollTop: number, viewport: number, overscan: number): { start: number; end: number } {
+  const height = rowHeight > 0 ? rowHeight : 1
+  const first = Math.max(0, Math.floor(scrollTop / height))
+  const span = Math.max(1, Math.ceil(viewport / height))
+  const start = Math.max(0, Math.min(first, count) - overscan)
+  const end = Math.min(count, first + span + overscan)
+  return { start, end: Math.max(start, end) }
+}
+
 /** Files in the order the tree shows them, so previous/next follows the eye. */
 export function orderedFiles(nodes: ChangeTreeNode[]): GitDiffSummaryFile[] {
   return nodes.flatMap(node => node.kind === 'file' ? [node.file!] : orderedFiles(node.children))

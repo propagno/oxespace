@@ -27,8 +27,8 @@ export interface SessionHost {
   create(context: SessionChatContext): ThreadSnapshot
 }
 
-interface ThreadRow { id: string; data_json: string; events_json: string; history_version: number }
-const SELECT_ROWS = 'SELECT id, data_json, events_json, history_version FROM conversation_threads'
+export interface ThreadRow { id: string; data_json: string; events_json: string; history_version: number; epoch?: string | null; revision?: number }
+const SELECT_ROWS = 'SELECT id, data_json, events_json, history_version, epoch, revision FROM conversation_threads'
 
 const threadOf = (host: SessionHost, row: ThreadRow): ConversationThread => host.cached(row.id)?.thread ?? parseThreadRow<ConversationThread>(row.data_json)
 
@@ -54,29 +54,53 @@ function sumChanges(events: readonly ThreadEvent[]): SessionChanges {
   return total
 }
 
+/**
+ * The stored sums per conversation, valid while its history stamp holds (OXE-502). Every history write bumps the row's
+ * `revision` (and a truncation its `epoch`) in the same transaction as the events, so an unchanged stamp means
+ * unchanged events: listing the sessions again does not read every tool event's JSON again.
+ */
+const storedSums = new WeakMap<AppDatabase, Map<string, { stamp: string; changes: SessionChanges }>>()
+const stampOf = (row: ThreadRow): string => `${row.history_version}|${row.epoch ?? ''}|${row.revision ?? 0}`
+function sumsOf(db: AppDatabase): Map<string, { stamp: string; changes: SessionChanges }> {
+  let sums = storedSums.get(db)
+  if (!sums) { sums = new Map(); storedSums.set(db, sums) }
+  return sums
+}
+
+function storedChanges(host: SessionHost, row: ThreadRow): SessionChanges {
+  const sums = sumsOf(host.db), stamp = stampOf(row), kept = sums.get(row.id)
+  if (kept && kept.stamp === stamp) return kept.changes
+  const stored = host.db.prepare(STORED_CHANGES).get(row.id) as { additions: number | null; deletions: number | null } | undefined
+  const changes = { additions: Number(stored?.additions) || 0, deletions: Number(stored?.deletions) || 0 }
+  sums.set(row.id, { stamp, changes })
+  return changes
+}
+
 /** Additions and deletions of the completed file changes the chat's tool events carry (CA-6). */
 function changesOf(host: SessionHost, row: ThreadRow): SessionChanges {
   const cached = host.cached(row.id)
   if (cached) return sumChanges(cached.events)
   if (!row.history_version) return sumChanges(JSON.parse(row.events_json) as ThreadEvent[])
-  const stored = host.db.prepare(STORED_CHANGES).get(row.id) as { additions: number | null; deletions: number | null } | undefined
-  return { additions: Number(stored?.additions) || 0, deletions: Number(stored?.deletions) || 0 }
+  return { ...storedChanges(host, row) }
 }
 
 /** The parallel chats of a session, in the order they were created (childOrder, stable within one millisecond). */
 function chatsOf(host: SessionHost, sessionId: string): { row: ThreadRow; thread: ConversationThread }[] {
   return (host.db.prepare(`${SELECT_ROWS} WHERE json_extract(data_json, '$.parentThreadId') = ?`).all(sessionId) as ThreadRow[])
     .map(row => ({ row, thread: threadOf(host, row) }))
-    .sort((a, b) => (a.thread.childOrder ?? 0) - (b.thread.childOrder ?? 0) || a.thread.createdAt - b.thread.createdAt || a.thread.id.localeCompare(b.thread.id))
+    .sort(byChatOrder)
 }
 
 function chatView(host: SessionHost, row: ThreadRow, thread: ConversationThread, main: boolean): SessionChatView {
   return { id: thread.id, provider: thread.provider, main, title: thread.title, status: thread.status, archived: Boolean(thread.archived), changes: changesOf(host, row) }
 }
 
-function viewOf(host: SessionHost, row: ThreadRow): SessionView {
+const byChatOrder = (a: { thread: ConversationThread }, b: { thread: ConversationThread }): number =>
+  (a.thread.childOrder ?? 0) - (b.thread.childOrder ?? 0) || a.thread.createdAt - b.thread.createdAt || a.thread.id.localeCompare(b.thread.id)
+
+function viewOf(host: SessionHost, row: ThreadRow, children?: { row: ThreadRow; thread: ConversationThread }[]): SessionView {
   const main = threadOf(host, row)
-  const chats = [chatView(host, row, main, true), ...chatsOf(host, main.id).map(chat => chatView(host, chat.row, chat.thread, false))]
+  const chats = [chatView(host, row, main, true), ...(children ?? chatsOf(host, main.id)).map(chat => chatView(host, chat.row, chat.thread, false))]
   const openChatId = main.openChatId && chats.some(chat => chat.id === main.openChatId) ? main.openChatId : main.id
   const changes = chats.reduce((sum, chat) => ({ additions: sum.additions + chat.changes.additions, deletions: sum.deletions + chat.changes.deletions }), { additions: 0, deletions: 0 })
   return { id: main.id, workspaceId: main.workspaceId, projectId: main.projectId, rootPath: main.rootPath, title: main.title, chats, openChatId, archived: Boolean(main.archived), changes }
@@ -93,10 +117,25 @@ function sessionRow(host: SessionHost, sessionId: unknown): ThreadRow {
 
 export function readSession(host: SessionHost, sessionId: string): SessionView { return viewOf(host, sessionRow(host, sessionId)) }
 
-/** Every session once, archived ones too; a parallel chat is never listed as a session. */
+/**
+ * Every session once, archived ones too; a parallel chat is never listed as a session. One read of the conversations,
+ * grouped here: a query per session for its parallel chats scanned the whole table once per session (OXE-502).
+ */
 export function listSessions(host: SessionHost): SessionView[] {
-  return (host.db.prepare(`${SELECT_ROWS} WHERE json_extract(data_json, '$.parentThreadId') IS NULL`).all() as ThreadRow[]).map(row => viewOf(host, row))
+  const rows = host.db.prepare(`SELECT id, data_json, events_json, history_version, epoch, revision, json_extract(data_json, '$.parentThreadId') AS parent FROM conversation_threads`).all() as (ThreadRow & { parent: string | null })[]
+  const children = new Map<string, { row: ThreadRow; thread: ConversationThread }[]>()
+  for (const row of rows) {
+    if (row.parent === null) continue
+    const list = children.get(row.parent) ?? []
+    list.push({ row, thread: threadOf(host, row) })
+    children.set(row.parent, list)
+  }
+  return rows.filter(row => row.parent === null).map(row => viewOf(host, row, (children.get(threadOf(host, row).id) ?? []).sort(byChatOrder)))
 }
+
+/** OXE-502: the conversations the warm-up sums (thread-sessions-warm.ts), and one step of it. */
+export function storedSumRows(host: SessionHost): ThreadRow[] { return host.db.prepare(`${SELECT_ROWS} WHERE history_version > 0`).all() as ThreadRow[] }
+export function warmStoredSum(host: SessionHost, row: ThreadRow): void { if (!host.cached(row.id)) storedChanges(host, row) }
 
 /** The ids of a session's parallel chats, in order; none for a parallel chat or an unknown id. */
 export function sessionChatIds(host: SessionHost, sessionId: string): string[] { return chatsOf(host, sessionId).map(chat => chat.thread.id) }
