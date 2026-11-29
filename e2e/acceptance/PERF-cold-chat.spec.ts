@@ -8,7 +8,8 @@
  * opens a long conversation, goes back to OxeCode and quits, so each measured launch starts in OxeCode with that
  * conversation selected and OxeCode as the most recent view, the product owner's case.
  *
- * Each measured launch: boot, wait for idle, then the first click on OxeChat. From the click (the pointer event the
+ * Each measured launch: boot, wait for idle (or only 1 s after the window is interactive, the early variant), then the
+ * first click on OxeChat. From the click (the pointer event the
  * renderer received): the skeleton, the sidebar listing conversations, the open conversation's text, the composer, and
  * "interactive" (content and composer there, and no long task starting within 500 ms of the last one). Between the
  * click and interactive: every long task, every resource loaded, the renderer's oxe:* marks and every invoke the main
@@ -33,6 +34,7 @@ const THREADS = Number(process.env.COLD_THREADS ?? 50)
 const LONG = Number(process.env.COLD_LONG ?? 5)
 const TURNS = Number(process.env.COLD_TURNS ?? 300)
 const ROUNDS = Number(process.env.COLD_ROUNDS ?? 3)
+const EARLY = Number(process.env.COLD_EARLY_ROUNDS ?? 2)
 
 type Unit = 'ms' | 'MB' | 'count'
 const samples = new Map<string, { section: string; metric: string; unit: Unit; values: number[] }>()
@@ -250,7 +252,7 @@ async function coldSwitch(app: ElectronApplication, page: Page, section: string,
   const watching = await watchInvokes(app).catch(() => false)
   await armColdTimer(page)
   let perfAtStart = 0
-  if (cdp) { await cdp.send('Profiler.setSamplingInterval', { interval: 200 }); await cdp.send('Profiler.start'); perfAtStart = await page.evaluate(() => performance.now()) }
+  if (cdp) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 200 }); await cdp.send('Profiler.start'); perfAtStart = await page.evaluate(() => performance.now()) }
   try {
     await modeButton(page, 'thread').click()
     await page.waitForFunction(() => { const t = (window as unknown as { __coldSwitch: Record<string, number | null> }).__coldSwitch; return t.content !== null && t.composer !== null }, undefined, { timeout: 20_000 })
@@ -259,7 +261,7 @@ async function coldSwitch(app: ElectronApplication, page: Page, section: string,
   } finally {
     if (cdp) {
       const { profile } = await cdp.send('Profiler.stop') as unknown as { profile: Profile }
-      writeFileSync(join(OUT, 'cold-switch.cpuprofile'), JSON.stringify(profile))
+      writeFileSync(join(OUT, `${section.replace(/[^a-z0-9]+/gi, '-')}.cpuprofile`), JSON.stringify(profile))
       try { analyze(section, profile, perfAtStart) } catch (error) { note(`profile ${section}: analysis failed: ${String(error)}`) }
     }
   }
@@ -361,10 +363,13 @@ test.describe.serial('PERF cold first switch to OxeChat (probe)', () => {
         await page.waitForTimeout(1_500)
         await killApp(app)
       }
-      // ---------- Measured launches; the last one under the CPU profiler.
-      for (let round = 1; round <= ROUNDS + 1; round++) {
-        const profiled = round > ROUNDS
-        const section = profiled ? 'cold first switch (under the CPU profiler)' : 'cold first switch'
+      // ---------- Measured launches: the first switch once the window is idle (ROUNDS), then 1 s after the window is
+      // interactive (EARLY: "as soon as I open the app"), then one of each under the CPU profiler.
+      const plan = [...Array.from({ length: ROUNDS }, () => ({ early: false, profiled: false })), ...Array.from({ length: EARLY }, () => ({ early: true, profiled: false })),
+        { early: false, profiled: true }, { early: true, profiled: true }]
+      for (const [index, { early, profiled }] of plan.entries()) {
+        const round = index + 1
+        const section = `${early ? 'early first switch (1 s after interactive)' : 'cold first switch'}${profiled ? ' (under the CPU profiler)' : ''}`
         const app = await launchForPerf(env)
         try {
           const page = await app.firstWindow()
@@ -374,11 +379,11 @@ test.describe.serial('PERF cold first switch to OxeChat (probe)', () => {
           await page.locator('.workspace-host:not(.workspace-host-hidden) [data-testid="terminal-pane"]').first().waitFor({ state: 'visible', timeout: 60_000 })
           const view = await page.locator('button[data-app-mode][aria-selected="true"]').getAttribute('data-app-mode').catch(() => null)
           if (view !== 'code') note(`${section} round ${round}: the app opened in ${view}, not OxeCode`)
-          const idle = await waitForIdle(page, 6_000, 2_000, 20_000)
-          note(`${section} round ${round}: idle after ${idle} ms of waiting`)
+          if (early) await page.waitForTimeout(1_000)
+          else note(`${section} round ${round}: idle after ${await waitForIdle(page, 6_000, 2_000, 20_000)} ms of waiting`)
           const cdp = profiled ? await page.context().newCDPSession(page) : undefined
           await attempt(section, `round ${round}`, () => coldSwitch(app, page, section, cdp))
-          if (!profiled) {
+          if (!profiled && !early) {
             await attempt('warm switch', `round ${round}`, async () => {
               for (let i = 0; i < 3; i++) {
                 add('warm switch (heavy OxeChat profile)', 'OxeChat → OxeCode (click → 2 frames, includes CDP)', 'ms', await warmSwitch(page, 'code'))
