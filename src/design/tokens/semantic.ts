@@ -23,9 +23,10 @@ export function surfaceColorRoles(mode: Mode, surface: SurfaceStyle): ColorRoles
   // The terminal sits on Minimal dark chrome in both modes (and true black in dark OLED).
   const terminal = palette('dark').neutral
   const ink = (l: number) => oklchToHex({ l, c: 0, h: 0 })
-  const intent = (name: 'success' | 'warning' | 'danger' | 'info') => ({
+  // A hover tint only where a component hovers an intent background (warning, danger and info today).
+  const intent = (name: 'success' | 'warning' | 'danger' | 'info', hover = true) => ({
     [`intent-${name}-bg`]: s(p[name], 3),
-    [`intent-${name}-bg-hover`]: s(p[name], 4),
+    ...(hover ? { [`intent-${name}-bg-hover`]: s(p[name], 4) } : {}),
     [`intent-${name}-border`]: s(p[name], 7),
     [`intent-${name}-solid`]: s(p[name], 9),
     [`intent-${name}-fg`]: s(p[name], 11)
@@ -103,7 +104,7 @@ export function surfaceColorRoles(mode: Mode, surface: SurfaceStyle): ColorRoles
     // Brand semantic roles: monochrome Minimal ink for the logo/loader; amber for attention (retained for cross-platform contracts).
     'brand-mark': textPrimary,
     'brand-sun': s(p.amber, 9),
-    ...intent('success'),
+    ...intent('success', false),
     ...intent('warning'),
     ...intent('danger'),
     'intent-danger-solid-hover': s(p.danger, 10),
@@ -124,8 +125,8 @@ export function surfaceColorRoles(mode: Mode, surface: SurfaceStyle): ColorRoles
     'attn-bg': s(p.amber, 3),
     'attn-border': s(p.amber, 7),
     'attn-fg': s(p.amber, 11),
-    // Resource kinds (files, databases, containers, requests, shells) in tabs, chips and activity bars.
-    ...kind('file', p.info), ...kind('db', p.violet), ...kind('box', p.teal), ...kind('net', p.rose), ...kind('shell', n),
+    // Resource kinds (databases, containers, requests): the mark on a tool step's kind badge.
+    ...kind('db', p.violet), ...kind('box', p.teal), ...kind('net', p.rose),
     // Syntax in editors, code blocks and diffs.
     'syn-kw': s(p.violet, 11),
     'syn-str': s(p.success, 11),
@@ -148,9 +149,9 @@ export function colorRoles(mode: Mode, surface: SurfaceStyle = 'default'): Color
   return surfaceColorRoles(mode, surface)
 }
 
-/** A resource kind: the mark, its tint and text on that tint. */
+/** A resource kind's mark. */
 function kind(name: string, scale: Scale): ColorRoles {
-  return { [`k-${name}`]: s(scale, 9), [`k-${name}-bg`]: s(scale, 3), [`k-${name}-fg`]: s(scale, 11) }
+  return { [`k-${name}`]: s(scale, 9) }
 }
 
 /** The eight workspace colors (T85), in the order the person picks them. */
