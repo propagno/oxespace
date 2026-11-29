@@ -19,6 +19,7 @@ import { installRendererErrorReporting } from './lib/rendererErrorsBoot'
 import { applyColorScheme, applyMode, applySurfaceStyle, resolveMode, savedAppearance, savedColorScheme, savedSurfaceStyle } from './design/mode'
 import { initI18n } from './i18n'
 import { installCloseGuard } from './lib/closeGuard'
+import { startChunks } from './app/codeSidebar'
 import { applyMotion, resolveMotion, savedMotion } from './design/motion'
 // Layer order and the base reset load before every other stylesheet.
 import './styles/reset.css'
@@ -60,8 +61,9 @@ function plainFailure(failure: import('../shared/types/app').StartupFailure): vo
   root.replaceChildren(box)
 }
 
-// The interface language loads before the first render, so no text flashes in the other language.
-void Promise.all([initI18n().catch(error => console.error('[i18n] could not start the translator', error)), startupFailure()]).then(async ([, failure]) => {
+// The interface language loads before the first render, so no text flashes in the other language; with it, the start view's
+// own chunks (OxeCode's sidebar, OXE-546), so the first frame never waits on them.
+void Promise.all([initI18n().catch(error => console.error('[i18n] could not start the translator', error)), startupFailure(), startChunks()]).then(async ([, failure]) => {
   if (failure) {
     try {
       const { StartupFailureScreen } = await import('./components/Startup/StartupFailureScreen')

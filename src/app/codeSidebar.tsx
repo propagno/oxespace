@@ -1,0 +1,42 @@
+import { Suspense, type ComponentProps, type ReactElement } from 'react'
+import { useTranslation } from 'react-i18next'
+import { ErrorBoundary } from '../components/common/ErrorBoundary'
+import { chunk, lazyFrom } from '../lib/chunk'
+import { useNavigationPrefs } from '../store/navigation-prefs.store'
+import { startAppView } from './startView'
+
+type SidebarProps = ComponentProps<typeof import('../components/Sidebar/Sidebar').Sidebar>
+
+/**
+ * OXE-546 · OxeCode's sidebar is a chunk of its own, out of the renderer entry: OxeChat and OxeQuery never draw it.
+ * A window that opens on OxeCode loads it with the language, before the first render (startChunks, src/main.tsx), so
+ * it paints with the first frame as before; any other start loads it right after the first paint (App), so the first
+ * switch to OxeCode renders it at once (lazyFrom: an arrived chunk never suspends).
+ */
+export const CODE_SIDEBAR_CHUNK = chunk(() => import('../components/Sidebar/Sidebar'))
+const LazySidebar = lazyFrom(CODE_SIDEBAR_CHUNK, module => module.Sidebar)
+
+/** A chunk that never answers must not hold the window: after this the first render goes on (as startupFailure). */
+const START_WAIT_MS = 1_500
+
+/** What the first render waits for, with the language: OxeCode's sidebar when the window opens on OxeCode. */
+export function startChunks(): Promise<unknown> {
+  if (startAppView() !== 'code') return Promise.resolve()
+  return Promise.race([CODE_SIDEBAR_CHUNK.load().catch(() => undefined), new Promise(resolve => { setTimeout(resolve, START_WAIT_MS) })])
+}
+
+/** The sidebar's own frame, at its width, while the chunk is still on its way: the work area never moves. */
+function SidebarFrame({ collapsed }: { collapsed: boolean }): ReactElement {
+  const width = useNavigationPrefs(state => state.width)
+  return collapsed
+    ? <aside className="sidebar sidebar-redesign sidebar-collapsed" aria-busy="true" />
+    : <aside className="sidebar sidebar-redesign" style={{ width, minWidth: width, flexBasis: width }} aria-busy="true" />
+}
+
+/** OxeCode's sidebar. A chunk that fails to load shows its error in the sidebar, with Try again. */
+export function Sidebar(props: SidebarProps): ReactElement {
+  const { t } = useTranslation('code')
+  return <ErrorBoundary id="sidebar" component="Sidebar" compact label={t('sidebar.workspaces')} onReset={LazySidebar.retry}>
+    <Suspense fallback={<SidebarFrame collapsed={props.isCollapsed} />}><LazySidebar {...props} /></Suspense>
+  </ErrorBoundary>
+}
