@@ -15,6 +15,7 @@ import splitter from '../ui/Splitter.module.css'
 // Shared with the other views and panels: these stay in the entry, so the sidebar's chunk is one file that needs only
 // the entry and vendor (see ENTRY_MODULES).
 import { SidebarFooterBar } from '../components/Navigation/NavigationChrome'
+import { useNavigationSearch } from '../components/Navigation/useNavigationSearch'
 import { useListKeyboard } from '../hooks/useListKeyboard'
 import { formatDate } from '../utils/formatTime'
 import { AgentProviderIcon } from '../components/Sidebar/AgentProviderIcon'
@@ -52,7 +53,7 @@ const BASE_STYLES: ReadonlyArray<Readonly<Record<string, string>>> = [navigation
  * paint on Linux and the first switch to OxeChat on Windows (OXE-546 trace and waves). The sidebar's own chunk then
  * needs nothing but the entry and vendor.
  */
-const ENTRY_MODULES: ReadonlyArray<unknown> = [SidebarFooterBar, useListKeyboard, formatDate, AgentProviderIcon, Splitter, ConfirmDialog, copyText, RichText, useColorMode, WORKSPACE_COLORS]
+const ENTRY_MODULES: ReadonlyArray<unknown> = [SidebarFooterBar, useNavigationSearch, useListKeyboard, formatDate, AgentProviderIcon, Splitter, ConfirmDialog, copyText, RichText, useColorMode, WORKSPACE_COLORS]
 
 /** What the first render waits for, with the language: OxeCode's sidebar when the window opens on OxeCode. */
 export function startChunks(): Promise<unknown> {
