@@ -250,7 +250,8 @@ async function pressure(page: Page, roots: string[], ms: number): Promise<Record
     while (Date.now() < end) {
       const asks: Array<Promise<void>> = []
       for (const rootPath of roots) {
-        const input = { workspaceId: 'perf', rootPath }
+        // As the app's own polls ask (OXE-516 `poll`; a build without it ignores the field and waits).
+        const input = { workspaceId: 'perf', rootPath, poll: true }
         asks.push(time('git:get-branch', () => window.oxe.git.getBranch(input)))
         asks.push(time('github:get-cli-status', () => window.oxe.github.getCliStatus(input)))
         asks.push(time('github:get-pull-request-status', () => window.oxe.github.getPullRequestStatus(input)))
