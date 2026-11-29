@@ -176,6 +176,8 @@ export default defineConfig({
           index: resolve(__dirname, 'electron/main/index.ts'),
           'native-history-worker': resolve(__dirname, 'electron/main/workers/native-history-worker.ts'),
           'oxequery-worker': resolve(__dirname, 'electron/main/workers/oxequery-worker.ts'),
+          // OXE-502 · the SQLite integrity check (quick_check) off the main thread.
+          'integrity-worker': resolve(__dirname, 'electron/main/workers/integrity-worker.ts'),
           // OXE-400 · node-pty in a utility process, started only when OXESPACE_PTY_HOST=utility.
           'pty-host': resolve(__dirname, 'electron/main/workers/pty-host.ts'),
           // OXE-447 · Detached local-only PTY daemon for restart survival (OXESPACE_PTY_HOST=daemon).

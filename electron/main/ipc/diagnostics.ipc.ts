@@ -1,6 +1,7 @@
 import { parseRecord } from './ipc-guards'
 import { IPC_SENDER_REFUSED, measureIpcWith } from './ipc-sender-guard'
 import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import { existsSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { resolveAppDatabasePath, type AppDatabase } from '../db'
@@ -30,6 +31,7 @@ let loader: (() => Promise<DiagnosticsRuntime>) | null = null
 /** The diagnostics behind the channels and `oxespace_diagnostics`, loaded on first use; null off the native path. */
 export function diagnosticsRuntime(): Promise<DiagnosticsRuntime> | null { return loader?.() ?? null }
 
+const INTEGRITY_WARM_DELAY_MS = 10_000
 export function registerDiagnosticsIpc(
   db: AppDatabase,
   internalMcp: InternalMcpHandle,
@@ -67,7 +69,16 @@ export function registerDiagnosticsIpc(
     .catch(() => null)
   app.once('will-quit', () => { flushIncidents(); void runtime?.then(value => value.dispose()); void perf.then(module => module?.stopPerfJournal()) })
 
-  ipcMain.handle(IPC_CHANNELS.diagnostics.getSnapshot, (event) => service.getSnapshot())
+  // OXE-502: the integrity check runs in a worker thread (it reads the whole database), once after start-up and when
+  // it is stale, so neither the first snapshot nor the main process waits for it.
+  try {
+    const worker = join(app.getAppPath(), 'out', 'main', 'integrity-worker.js')
+    if (typeof service.useOffThreadCheck === 'function' && existsSync(worker) && existsSync(dependencies.databaseFile)) {
+      service.useOffThreadCheck(async () => (await import('../services/diagnostics/integrity-check')).integrityInWorker(worker, dependencies.databaseFile))
+    }
+  } catch { /* no app path (tests): the check stays on the synchronous path */ }
+  service.warmIntegrityCheck?.(INTEGRITY_WARM_DELAY_MS)
+  ipcMain.handle(IPC_CHANNELS.diagnostics.getSnapshot, (event) => typeof service.getSnapshotAsync === 'function' ? service.getSnapshotAsync() : service.getSnapshot())
   ipcMain.handle(IPC_CHANNELS.diagnostics.exportReport, async (event) => {
     const path = await savePath(event, `oxespace-diagnostics-${new Date().toISOString().slice(0, 10)}.md`, 'Export OXESpace diagnostics', { name: 'Markdown', extensions: ['md'] })
     if (!path) return null

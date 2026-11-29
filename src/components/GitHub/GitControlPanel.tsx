@@ -29,10 +29,22 @@ function FileGroup({ id, title, files, action, onAction, onOpenFile }: {
   </section>
 }
 
+/**
+ * The last status each folder's panel read (OXE-501): a panel opened again shows it at once and reads git again
+ * behind it (the refresh button spins meanwhile), instead of a loading line for the length of a git status.
+ */
+const lastStatusByRoot = new Map<string, GitControlStatus>()
+const KEPT_ROOTS = 16
+function keepStatus(rootPath: string, status: GitControlStatus): void {
+  lastStatusByRoot.delete(rootPath)
+  lastStatusByRoot.set(rootPath, status)
+  if (lastStatusByRoot.size > KEPT_ROOTS) lastStatusByRoot.delete(lastStatusByRoot.keys().next().value as string)
+}
+
 /** Local Git surface: no GitHub CLI, network request or history prefetch on open. */
 export function GitControlPanel({ workspaceId, rootPath, onOpenFile, draft }: Props) {
   const { t } = useTranslation('code')
-  const [status, setStatus] = useState<GitControlStatus | null>(null)
+  const [status, setStatus] = useState<GitControlStatus | null>(() => lastStatusByRoot.get(rootPath) ?? null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
@@ -56,18 +68,19 @@ export function GitControlPanel({ workspaceId, rootPath, onOpenFile, draft }: Pr
     try {
       const next = await window.oxe.git.getStatus({ workspaceId, rootPath })
       if (generation !== request.current) return
+      if (next.error) lastStatusByRoot.delete(rootPath); else keepStatus(rootPath, next)
       setStatus(next); setError(next.error ?? '')
     } catch (cause) { if (generation === request.current) setError(humanizeError(cause)) }
     finally { if (generation === request.current) setRefreshing(false) }
   }, [workspaceId, rootPath])
   useEffect(() => {
-    setStatus(null); setError('')
+    setStatus(lastStatusByRoot.get(rootPath) ?? null); setError('')
     void refresh()
     const timer = window.setInterval(() => void refresh(), 60_000)
     const wake = () => void refresh()
     window.addEventListener('focus', wake); document.addEventListener('visibilitychange', wake)
     return () => { cancelPending(); clearInterval(timer); window.removeEventListener('focus', wake); document.removeEventListener('visibilitychange', wake) }
-  }, [refresh, cancelPending])
+  }, [refresh, cancelPending, rootPath])
   const mutate = async (operation: () => Promise<unknown>) => {
     if (busy) return
     setBusy(true); setError('')
