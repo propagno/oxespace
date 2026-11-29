@@ -262,7 +262,9 @@ export class TerminalWindow {
   /** Adds raw output; returns what may be sent now, filtered. With `final`, everything held is released. */
   take(raw: string, final = false): { text: string; redacted: number } {
     const all = this.held + raw
-    const at = final ? all.length : this.safeCut(all)
+    let at = final ? all.length : this.safeCut(all)
+    // Blank lines alone never go ahead of a held word: the phone gets them with it (a newline then `after` stays one event).
+    if (at < all.length && !all.slice(0, at).trim()) at = 0
     this.held = all.slice(at)
     if (!at) return { text: '', redacted: 0 }
     return this.filter(all.slice(0, at))
