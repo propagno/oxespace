@@ -306,7 +306,9 @@ class TerminalTopic implements RemoteTopicSource {
       flushTimer = setTimeout(() => {
         flushTimer = null
         if (closed) return
-        try { release(window.flush(), 'event', false) } catch { /* the pane went away */ }
+        // OXE-518: output that reached the ring meanwhile joins the held tail first (the throttled push may still be
+        // waiting), so a secret printed across two batches is filtered whole before anything of it is released.
+        try { push(); release(window.flush(), 'event', false) } catch { /* the pane went away */ }
       }, this.flushMs)
       flushTimer.unref?.()
     }
