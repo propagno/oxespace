@@ -371,7 +371,7 @@ test.describe.serial('PERF cold first switch to OxeChat (probe)', () => {
         const round = index + 1
         const section = `${early ? 'early first switch (1 s after interactive)' : 'cold first switch'}${profiled ? ' (under the CPU profiler)' : ''}`
         const app = await launchForPerf(env)
-        try {
+        await attempt(section, `round ${round}`, async () => {
           const page = await app.firstWindow()
           await page.evaluate(OBSERVERS).catch(() => undefined)
           await expect.poll(() => readMainMeasures(app), { timeout: 60_000 }).toHaveProperty('oxe:interactive')
@@ -396,7 +396,10 @@ test.describe.serial('PERF cold first switch to OxeChat (probe)', () => {
             })
           }
           await cdp?.detach().catch(() => undefined)
-        } finally { await killApp(app) }
+          // The next launch starts in the view this one ends in: always OxeCode.
+          if (await page.locator('button[data-app-mode="code"][aria-selected="true"]').count() === 0) { await modeButton(page, 'code').click(); await page.waitForTimeout(1_500) }
+        })
+        await killApp(app)
       }
     } finally {
       const lines: string[] = []
