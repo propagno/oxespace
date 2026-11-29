@@ -1164,3 +1164,6 @@ export function registerProbe163(): void {
     }
   })
 }
+
+// This copy registers the probes itself (perf-probe/1.6.3 calls registerProbe163 from its own spec).
+registerProbe163()
