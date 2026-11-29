@@ -67,9 +67,9 @@ the token export, so renaming one is a contract change.
 
 ## Brand loader
 
-`BrandLoader` (`src/ui/BrandLoader.tsx`) is the mandacaru from the logo, drawn from `src/design/brand.ts`: the
-trunk stands still while the two arms sprout from it in turn, half a beat apart, and the sertão sun breathes with
-them. It is for waits longer than a moment:
+`BrandLoader` (`src/ui/BrandLoader.tsx`) is a quiet Obsidian Minimal arc spinner on the global `oxe-spin` keyframe (OXE-469
+retired the sprouting mark); `BrandMark` draws the still Ramo mark for full-page empty, offline and crash states. The
+loader is for waits longer than a moment:
 
 - the boot splash (F2);
 - reconnecting (the offline state, F1).
