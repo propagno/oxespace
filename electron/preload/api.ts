@@ -147,6 +147,7 @@ export function createOxeApi(
       background: id => ipc.invoke(IPC_CHANNELS.thread.background, id) as Promise<import('../../shared/types/ipc').ThreadBackgroundShell[]>,
       onToolTabsChanged: listener => subscribe<{ threadId: string }>(ipc, IPC_CHANNELS.thread.toolTabsChanged, listener),
       onBackgroundChanged: listener => subscribe<{ threadId: string }>(ipc, IPC_CHANNELS.thread.backgroundChanged, listener),
+      onStream: listener => subscribe<import('../../shared/types/thread').ThreadStreamEvent>(ipc, IPC_CHANNELS.thread.onStream, listener),
       onChanged: listener => {
         const handler = (_event: IpcRendererEvent, payload: unknown): void => listener(payload as { threadId: string })
         ipc.on(IPC_CHANNELS.thread.changed, handler)

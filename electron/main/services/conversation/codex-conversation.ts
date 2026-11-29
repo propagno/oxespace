@@ -9,11 +9,14 @@ import { THREAD_PROMPT_MAX_CHARS } from '../../../../shared/threadLimits'
 import { normalizeCodexTokenUsage } from './thread-context'
 import { readCodexRequestTokens, type TurnCost } from './thread-cost'
 import { ReasoningStream } from './reasoning-stream'
+import { fallbackModel, modelFallbackNotice, readCodexCatalog, refusedForModel, type CodexCatalogModel } from './codex-model-fallback'
 
 // Codex can send a completed command or compaction item as one JSON-RPC frame.
 // Long native sessions have produced frames above 10 MiB; keep a finite ceiling
 // while bounding the fields retained in Thread events below.
 const MAX_CODEX_PROTOCOL_FRAME_BYTES = 32 * 1024 * 1024
+/** How long a send waits for a stopped turn's native end before trying anyway (OXE-520). */
+export const STOP_SETTLE_MS = 10_000
 
 export interface ConversationTransport {
   write(line: string): void
@@ -75,6 +78,10 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
   private busy = false
   private disposed = false
   private model = ''
+  /** The catalog check of the configured model, which the first turn waits for (OXE-519). */
+  private modelCheck?: Promise<void>
+  /** OXE-520: the turn the person stopped, shown stopped at once; its late events are dropped until the app-server ends it. */
+  private stopping?: { turnId: string; ended: Promise<void>; end: () => void }
   private effort = ''
   private rootPath = ''
   private access: ThreadConfiguration['access'] = 'read-only'
@@ -176,6 +183,13 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
       this.model = context.model || text(response.model)
       this.effort = context.reasoningEffort || text(response.reasoningEffort)
       if (!this.threadId) throw new Error('Agent did not return a conversation identifier')
+      // OXE-519: a model the account's catalog does not list is replaced before the first turn; the start does not wait.
+      if (this.model) this.modelCheck = readCodexCatalog(rpc).then(catalog => {
+        const fallback = fallbackModel(this.model, catalog)
+        if (!fallback || this.disposed) return
+        this.useModel(fallback)
+        this.emit({ type: 'configuration', model: this.model, reasoningEffort: this.effort || undefined })
+      })
       if (this.access === 'workspace-write' && this.networkAccess) await rpc.request('thread/settings/update', { threadId: this.threadId, sandboxPolicy: { type: 'workspaceWrite', writableRoots: [this.rootPath], networkAccess: true, excludeTmpdirEnvVar: false, excludeSlashTmp: false } })
       emit({ type: 'session', nativeSessionId: this.threadId })
       emit({ type: 'configuration', model: this.model || undefined, reasoningEffort: this.effort || undefined, access: this.access, networkAccess: this.networkAccess, approvalPolicy: this.approvalPolicy, confirmed: true })
@@ -286,6 +300,12 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
   }
 
   async send(input: string, skill?: ThreadAgentInput['skill'], attachments: ThreadAttachment[] = []): Promise<void> {
+    // OXE-520: a stopped turn the app-server is still ending holds the next one, for a bounded time.
+    if (this.stopping) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      await Promise.race([this.stopping.ended, new Promise(resolve => { timer = setTimeout(resolve, STOP_SETTLE_MS) })])
+      clearTimeout(timer)
+    }
     if (!this.rpc || !this.threadId || this.disposed) throw new Error('Conversation is not connected')
     if (this.busy) throw new Error('A conversation turn is already running')
     if (!input.trim() || input.length > THREAD_PROMPT_MAX_CHARS) throw new Error('Invalid conversation input')
@@ -300,10 +320,22 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
         await this.rpc.request('thread/compact/start', { threadId: this.threadId })
         return
       }
-      const result = record(await this.rpc.request('turn/start', {
+      const rpc = this.rpc
+      const check = this.modelCheck
+      this.modelCheck = undefined
+      if (check) await check
+      const turnStart = (): Promise<unknown> => rpc.request('turn/start', {
         threadId: this.threadId, input: this.input(input, skill, attachments),
         ...(this.model ? { model: this.model } : {}), ...(this.effort ? { effort: this.effort } : {}),
         ...(this.mode === 'plan' ? { collaborationMode: { mode: 'plan', settings: { model: this.model, reasoning_effort: this.effort || null, developer_instructions: null } } } : {})
+      })
+      // OXE-519: a turn refused for its model was not accepted, so it is sent once more on a model the account lists.
+      const result = record(await turnStart().catch(async error => {
+        const fallback = refusedForModel(error) ? fallbackModel(this.model, await readCodexCatalog(rpc), true) : null
+        if (!fallback || this.disposed || !this.busy) throw error
+        this.useModel(fallback)
+        this.emit({ type: 'configuration', model: this.model, reasoningEffort: this.effort || undefined })
+        return turnStart()
       }))
       if (this.busy) {
         this.turnId = text(record(result.turn).id)
@@ -314,6 +346,17 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
       this.fail(failure)
       throw new ThreadAgentError(failure)
     }
+  }
+
+  /** Moves the session to a model of the account's catalog and says so once in the conversation (OXE-519). */
+  /** Ends a local stop; true when the person had already been shown this turn stopped (OXE-520). */
+  private endStop(): boolean { const stop = this.stopping; this.stopping = undefined; stop?.end(); return Boolean(stop) }
+
+  private useModel(model: CodexCatalogModel): void {
+    const from = this.model
+    this.model = model.id
+    if (this.effort && model.efforts.length && !model.efforts.includes(this.effort)) this.effort = model.defaultEffort ?? ''
+    this.emit(modelFallbackNotice(from, model.id))
   }
 
   /** Read-only observation. Never starts/resumes a session or retries an input. */
@@ -471,6 +514,12 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     if (!this.busy) return
     if (!this.turnId || !this.rpc) throw new Error('Turn has not been acknowledged yet; retry cancellation shortly')
     const turnId = this.turnId
+    // OXE-520: the person sees the turn stopped at once; the app-server's own end (~0.7 s later) is not shown again.
+    if (!this.stopping && !this.disposed) {
+      let end = (): void => {}
+      this.stopping = { turnId, ended: new Promise<void>(resolve => { end = resolve }), end: () => end() }
+      this.emit({ type: 'completed', status: 'interrupted' })
+    }
     // app-server may acknowledge turn/start before its execution becomes
     // interruptible. Retry only that explicit race and never follow a new turn.
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -479,7 +528,11 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
         await this.rpc.request('turn/interrupt', { threadId: this.threadId, turnId })
         return
       } catch (error) {
-        if (!(error instanceof ThreadAgentError) || error.failure.detail !== 'no active turn to interrupt' || attempt === 4) throw error
+        if (!(error instanceof ThreadAgentError) || error.failure.detail !== 'no active turn to interrupt' || attempt === 4) {
+          // Not stopped after all: the turn shows as running again and its events are no longer dropped.
+          if (this.stopping?.turnId === turnId && this.endStop() && this.busy && !this.disposed) this.emit({ type: 'continuation-started', id: randomUUID(), at: Date.now() })
+          throw error
+        }
         await new Promise(resolve => setTimeout(resolve, 100 * 2 ** attempt))
       }
     }
@@ -614,6 +667,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
   async dispose(): Promise<void> {
     if (this.disposed) return
     this.disposed = true
+    this.endStop()
     if (this.ephemeralUnconfirmed && this.threadId && this.rpc) {
       await this.rpc.request('thread/delete', { threadId: this.threadId }, 2_000).catch(() => {})
     }
@@ -654,6 +708,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     this.commandOutputs.clear()
     this.approvals.clear()
     this.emitTurnTokens()
+    if (this.endStop()) return // OXE-520: the person stopped this turn and already saw it stop.
     this.emit({ type: 'completed', status: 'failed', error: failure.message, errorCode: failure.code, failure })
     if (failure.code === 'authentication' || failure.code === 'session-busy' || typeof error === 'string') return
     void this.readUsage().then(usage => {
@@ -691,6 +746,8 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     if (params.threadId !== this.threadId) return
     if (this.recoveredTurns.has(text(params.turnId) || text(record(params.turn).id))) return
     if (params.turnId && this.turnId && params.turnId !== this.turnId) return
+    // OXE-520: what a stopped turn still sends is dropped; only its end, which frees the next turn, is read.
+    if (this.stopping && message.method !== 'turn/completed' && (text(params.turnId) || text(record(params.turn).id) || this.turnId) === this.stopping.turnId) return
     this.nativeSignalRevision++
     if (this.busy && Date.now() - this.lastNativeSignalAt >= 2_000) {
       this.lastNativeSignalAt = Date.now()
@@ -752,6 +809,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     }
     else if (message.method === 'turn/started') {
       this.turnId = text(record(params.turn).id)
+      if (this.stopping && this.stopping.turnId !== this.turnId) this.endStop()
       if (this.turnId) this.emit({ type: 'turn-accepted', nativeTurnId: this.turnId, at: Date.now() })
     }
     else if (message.method === 'item/agentMessage/delta') {
@@ -823,7 +881,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
       this.turnId = ''
       this.approvals.clear()
       this.emitTurnTokens()
-      this.emit({ type: 'completed', status })
+      if (!this.endStop()) this.emit({ type: 'completed', status })
     }
   }
 
