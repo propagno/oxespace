@@ -30,6 +30,9 @@ const EDITS = new Set(['fileChange', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit
 const READS = new Set(['Read', 'LS'])
 const SEARCHES = new Set(['Glob', 'Grep'])
 
+/** A command that failed: it opens by itself with the end of its output (OXE-529); an integration's payload stays closed. */
+const failedCommand = (event: Tool): boolean => COMMANDS.has(event.name) && failedTool(event)
+
 /** What kind of action a tool call is, for the folded turn's line ("1 command · 2 reads", OXE-529). */
 export function toolActionKind(name: string): 'command' | 'edit' | 'read' | 'search' | 'other' {
   if (COMMANDS.has(name)) return 'command'
@@ -93,8 +96,8 @@ function ThreadToolDiagnostic({ event, onResolve }: { event: Tool; onResolve?: R
     <p>{primary.slice(0, 320)}</p>
     {failure && <p>{failure.guidance}</p>}
     {/* OXE-529: a failed action shows the end of its output and its exit code, not only its first line. */}
-    {failedTool(event) && displayOutput && <pre data-ui="step-output">{stepOutputTail(displayOutput, false).shown}</pre>}
-    {failedTool(event) && typeof event.exitCode === 'number' && <p className="thread-step-exit" data-ui="step-exit">{t('activity.exitCode', { code: event.exitCode })}</p>}
+    {failedCommand(event) && displayOutput && <pre data-ui="step-output">{stepOutputTail(displayOutput, false).shown}</pre>}
+    {failedCommand(event) && typeof event.exitCode === 'number' && <p className="thread-step-exit" data-ui="step-exit">{t('activity.exitCode', { code: event.exitCode })}</p>}
     {cut && <ToolOutputCutBanner cut={cut} fullOutput={output} toolLabel={toolName(event.name)} />}
     {event.interrupted && !event.interruptedHandled && <><p>{t('activity.interruptedHint')}</p>{onResolve && <div className="thread-tool-diagnostic-actions"><Button size="sm" variant="primary" onClick={() => onResolve(`/continue-interrupted ${event.id}`)}>{t('activity.continue')}</Button><Button size="sm" onClick={() => onResolve(`/dismiss-interrupted ${event.id}`)}>{t('activity.dismiss')}</Button></div>}</>}
     {event.interruptedHandled && <p>{t(`activity.interruptedHandled.${event.interruptedHandled}`)}</p>}
@@ -313,13 +316,13 @@ export function ThreadActivityGroup({ events, mode = 'verbose', rootPath = '', t
   if (events.length === 1) {
     const event = events[0]
     // OXE-529: a failed action opens by itself in every view.
-    return <details className={`thread-activity-single${failedTool(event) ? ' has-failure' : ''}`} open={failedTool(event) || undefined}>
+    return <details className={`thread-activity-single${failedTool(event) ? ' has-failure' : ''}`} open={failedCommand(event) || undefined}>
       <summary>{event.state === 'running' ? <Spinner size="sm" decorative /> : event.state === 'failed' ? <CircleAlert size={14} /> : event.state === 'unknown' ? <CircleHelp size={14} /> : <TerminalSquare size={14} />}
         <span>{mode === 'verbose' ? toolName(event.name) : summarizeActivity([event])}{mode === 'verbose' && <small>{toolSummary(event)}</small>}</span>{event.state === 'running' && event.startedAt !== undefined && <RunningFor startedAt={event.startedAt} />}<ChevronDown size={14} /></summary>
       <ThreadToolDiagnostic event={event} onResolve={onResolveInterrupted} />
     </details>
   }
-  return <details className={`thread-activity-group${failures ? ' has-failure' : ''}`} open={failures > 0 || undefined}>
+  return <details className={`thread-activity-group${failures ? ' has-failure' : ''}`} open={events.some(failedCommand) || undefined}>
     <summary>{running ? <Spinner size="sm" decorative /> : failures ? <CircleAlert size={14} /> : unconfirmed ? <CircleHelp size={14} /> : <Check size={14} />}{mode === 'verbose'
       ? <span>{t(running ? 'activity.running' : failures ? 'activity.attention' : unconfirmed ? 'activity.verify' : commands ? 'activity.ranCommands' : reading ? 'activity.explored' : 'activity.completedActions')}<small>{t('activity.count', { count: events.length })}{failures ? t('activity.failedCount', { count: failures }) : ''}{unconfirmed ? t('activity.unconfirmedCount', { count: unconfirmed }) : ''}</small></span>
       : <span>{summarizeActivity(events)}{running ? '…' : ''}{(failures > 0 || unconfirmed > 0) && <small>{failures ? t('activity.failedCount', { count: failures }) : ''}{unconfirmed ? t('activity.unconfirmedCount', { count: unconfirmed }) : ''}</small>}</span>}<ChevronDown size={14} /></summary>
@@ -333,7 +336,7 @@ export function ThreadActivityGroup({ events, mode = 'verbose', rootPath = '', t
 
 function ActivityItem({ event, onResolve }: { event: Tool; onResolve?: ResolveInterrupted }) {
   const { t } = useTranslation('thread')
-  return <details className="thread-activity-item" open={failedTool(event) || undefined}>
+  return <details className="thread-activity-item" open={failedCommand(event) || undefined}>
     <summary><TerminalSquare size={14} /><span>{toolName(event.name)}<small>{toolSummary(event)}</small></span><span className="thread-activity-state">{t(`activity.state.${event.state === 'running' || event.state === 'failed' || event.state === 'unknown' ? event.state : 'completed'}`)}</span></summary>
     <ThreadToolDiagnostic event={event} onResolve={onResolve} />
   </details>
