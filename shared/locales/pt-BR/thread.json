@@ -943,7 +943,25 @@
       "container": "Contêiner",
       "other": "Passo"
     },
-    "truncated": "Cortado"
+    "truncated": "Cortado",
+    "thought": "Pensou {{duration}}",
+    "holds": {
+      "command_one": "{{count}} comando",
+      "command_many": "{{count}} comandos",
+      "command_other": "{{count}} comandos",
+      "read_one": "{{count}} leitura",
+      "read_many": "{{count}} leituras",
+      "read_other": "{{count}} leituras",
+      "search_one": "{{count}} busca",
+      "search_many": "{{count}} buscas",
+      "search_other": "{{count}} buscas",
+      "edit_one": "{{count}} edição",
+      "edit_many": "{{count}} edições",
+      "edit_other": "{{count}} edições",
+      "other_one": "{{count}} outra ação",
+      "other_many": "{{count}} outras ações",
+      "other_other": "{{count}} outras ações"
+    }
   },
   "grid": {
     "resize": "Redimensionar as colunas",

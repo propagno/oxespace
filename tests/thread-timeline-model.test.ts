@@ -77,16 +77,39 @@ describe('folding finished turns', () => {
   const draft: ThreadEvent = { type: 'message', id: 'draft', role: 'assistant', text: 'Looking' }
   const answer: ThreadEvent = { type: 'message', id: 'answer', role: 'assistant', text: 'Done' }
 
-  it('keeps the prompt and the final answer and folds the work between them', () => {
+  it('keeps the prompt, every answer and the plan, and folds only the tools between them (OXE-529)', () => {
     const keys = keysOf(turn('ask', [draft, tool('a'), plan, tool('b')], [answer, { type: 'completed', status: 'completed' }]))
-    expect(keys).toEqual(['ask:message:ask', 'ask:turn-fold', 'ask:plan:plan-1', 'ask:message:answer', 'ask:completed:6'])
+    expect(keys).toEqual(['ask:message:ask', 'ask:message:draft', 'ask:turn-fold', 'ask:plan:plan-1', 'ask:message:answer', 'ask:completed:6'])
   })
 
   it('shows every row again, after the fold line, once the turn is opened', () => {
     const keys = keysOf(turn('ask', [draft, tool('a'), plan, tool('b')], [answer, { type: 'completed', status: 'completed' }]), ['ask'])
-    expect(keys[1]).toBe('ask:turn-fold')
-    expect(keys).toContain('ask:message:draft')
+    expect(keys.slice(0, 3)).toEqual(['ask:message:ask', 'ask:message:draft', 'ask:turn-fold'])
+    expect(keys).toContain('ask:activity:a')
     expect(keys).toContain('ask:plan:plan-1')
+  })
+
+  it('keeps a failed action out of the fold, in its own row, and the fold holds the rest (OXE-529)', () => {
+    const failed: ThreadEvent = { type: 'tool', id: 'bad', name: 'Bash', state: 'failed', detail: 'npm test', exitCode: 1, turnId: 't' }
+    const exitOnly: ThreadEvent = { type: 'tool', id: 'exit', name: 'Bash', state: 'completed', detail: 'npm run lint', exitCode: 2, turnId: 't' }
+    const folded = foldFinishedTurns(buildThreadTimeline(turn('ask', [tool('a'), failed, tool('b'), exitOnly], [answer, { type: 'completed', status: 'completed' }]), 'normal'), new Set())
+    const rows = folded[0].rows
+    const fold = rows.find(row => row.event.type === 'turn-fold')!.event as { steps: number; work: ThreadEvent[] }
+    expect(fold.steps).toBe(2)
+    expect(fold.work.map(event => event.type === 'tool' ? event.id : '')).toEqual(['a', 'b'])
+    const outside = rows.flatMap(row => row.event.type === 'activity-group' ? row.event.events.map(event => event.id) : [])
+    expect(outside).toEqual(['bad', 'exit'])
+    expect(rows.at(-2)?.event).toMatchObject({ type: 'message', id: 'answer' })
+  })
+
+  it('names what the fold holds, after the count of actions (OXE-529)', () => {
+    const work: ThreadEvent[] = [
+      { type: 'reasoning', id: 'th', text: 'Plan', startedAt: 0, completedAt: 6_000 },
+      { type: 'tool', id: 'r', name: 'Read', state: 'completed', detail: 'a.ts' },
+      { type: 'tool', id: 'c', name: 'Bash', state: 'completed', detail: 'npm test' }
+    ]
+    expect(turnFoldLabel(2, work)).toBe('2 actions · Thought 6s · 1 command · 1 read')
+    expect(turnFoldLabel(1, work.slice(1, 2))).toBe('1 action · 1 read')
   })
 
   it('leaves failed, interrupted, running and short turns open, and any turn with an unresolved request', () => {
@@ -105,8 +128,8 @@ describe('folding finished turns', () => {
     const fold = folded[0].rows.find(row => row.event.type === 'turn-fold')!.event as { steps: number }
     expect(fold.steps).toBe(3)
     // The fold names what it opens; the turn's closing line says how it ended and for how long.
-    expect(turnFoldLabel(4)).toBe('4 steps')
-    expect(turnFoldLabel(1)).toBe('1 step')
+    expect(turnFoldLabel(4)).toBe('4 actions')
+    expect(turnFoldLabel(1)).toBe('1 action')
   })
 
   it('folds a thought away with the work but does not count it as a step', () => {
@@ -126,7 +149,7 @@ describe('folding finished turns', () => {
       { type: 'request-resolved', id: 'c', state: 'resolved', resolvedAt: 80_000 }
     ]
     expect(turnTimes(turn, events)).toEqual({ totalMs: 100_000, waitedMs: 50_000, workedMs: 50_000 })
-    expect(turnFoldLabel(3)).toBe('3 steps')
+    expect(turnFoldLabel(3)).toBe('3 actions')
     // A request never answered is a wait until the turn ended.
     expect(turnTimes(turn, [request('d', 90_000)])?.waitedMs).toBe(10_000)
     expect(turnTimes({ ...turn, completedAt: undefined })).toBeUndefined()

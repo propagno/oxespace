@@ -913,7 +913,20 @@
       "container": "Container",
       "other": "Step"
     },
-    "truncated": "Cut"
+    "truncated": "Cut",
+    "thought": "Thought {{duration}}",
+    "holds": {
+      "command_one": "{{count}} command",
+      "command_other": "{{count}} commands",
+      "read_one": "{{count}} read",
+      "read_other": "{{count}} reads",
+      "search_one": "{{count}} search",
+      "search_other": "{{count}} searches",
+      "edit_one": "{{count}} edit",
+      "edit_other": "{{count}} edits",
+      "other_one": "{{count}} other action",
+      "other_other": "{{count}} other actions"
+    }
   },
   "grid": {
     "resize": "Resize the columns",

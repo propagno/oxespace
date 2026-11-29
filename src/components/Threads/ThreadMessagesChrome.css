@@ -139,6 +139,8 @@
 /* OXE-532: a running command's clock in its row, and the stopped turn's way back. */
 .thread-step-elapsed { flex: 0 0 auto; color: var(--tx-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .thread-turn-stopped-actions { display: inline-flex; flex-wrap: wrap; gap: var(--space-2); margin-left: var(--space-2); }
+/* OXE-529: a failed action's exit code, under the end of its output. */
+.thread-step-exit { margin: 0; color: var(--intent-danger-fg); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .thread-nav-search { padding: 0 var(--space-2) var(--space-2); }
 .thread-message-outgoing { opacity: 0.88; }
 .thread-compaction-divider {
