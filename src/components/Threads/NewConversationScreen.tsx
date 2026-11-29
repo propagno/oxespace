@@ -255,7 +255,7 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
     const dropCarried = carried()
     setPending(true); setError(''); setFailure(null)
     const worktree = useWorktree ? { ...(branch.trim() ? { branch: branch.trim() } : {}), ...(baseRef.trim() ? { baseRef: baseRef.trim() } : {}), ...(allowDirtyBase ? { allowDirtyBase } : {}) } : undefined
-    let threadId: string, revision = 0
+    let threadId: string, revision: number
     try {
       const snapshot = effectiveParentId
         ? await api.createChat!(effectiveParentId, { provider })
