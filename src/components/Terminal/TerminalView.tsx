@@ -668,7 +668,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
       isHidden, warmPool,
       onContextLost: () => warmPool?.remove(paneId),
       onWebglStateChange: (active) => smoothScroll.setWebglActive(active),
-      onShownAgain: () => { if (!disposed && !isHidden()) fitTerminal(true) }
+      onShownAgain: () => { if (!disposed && !isHidden()) scheduleFit() } // the fit waits for layout (OXE-443); xterm repaints a resumed renderer
     })
     const evictFromWarmPool = (): void => {
       if (disposed || !isHidden()) return
@@ -723,9 +723,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
           warmRevealFrame = null
           if (!disposed && !isHidden()) fitTerminal(true)
         })
-      } else {
-        revealScheduler.schedule()
-      }
+      } else { if (webgl.isCollapsed() || webgl.isRendererPaused()) webgl.load(); revealScheduler.schedule() } // a pane with nothing drawn gets WebGL now; its fit still waits two frames (OXE-443)
     })
     const unsubscribeData = bridge.onData(paneId, (event) => {
       if (parked) {
