@@ -49,6 +49,9 @@ for (const appearance of ['light', 'dark'] as Appearance[]) {
       const item = pinned.locator('[data-ui="sidebar-row"]')
       const pin = pinned.locator('[data-ui="row-pin"]')
       const title = pinned.locator('[data-ui="row-title"]')
+      // OXE-552: with calm one-line rows the pinned row can sit under the pointer left by the last click, and a hovered
+      // row trades its age and pin for its actions; read the row at rest.
+      await page.mouse.move(0, 0)
       await expect(pin).toBeVisible()
       // Two lines, as an unpinned row: the pin is on the title line, not on a third one.
       const unpinned = page.locator('[data-thread-row="h-2"] [data-ui="sidebar-row"]')
