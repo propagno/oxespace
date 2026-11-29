@@ -83,14 +83,17 @@
 }
 /* Consolidated hairline tab strip for Auxiliary Pane (OXE-464): muted inactive tabs, 2px accent active underline. */
 .thread-aux-tabs {
+  position: relative;
   display: flex;
   align-items: stretch;
-  flex: 1 1 auto;
+  /* OXE-559: the strip takes the room the actions leave (basis 0), and a tab that does not fit whole leaves it for
+     the panel menu (data-overflow, useAuxTabOverflow) instead of being cut mid-word or scrolled under the picker. */
+  flex: 1 1 0;
   min-width: 0;
   gap: var(--space-0-5);
-  overflow-x: auto;
-  scrollbar-width: none;
+  overflow: hidden;
 }
+.thread-review-heading .thread-aux-tab[data-overflow='true'] { position: absolute; visibility: hidden; pointer-events: none; }
 .thread-aux-tabs::-webkit-scrollbar { display: none; }
 .thread-review-heading .thread-aux-tab {
   position: relative;
@@ -138,6 +141,8 @@
 }
 .thread-review-menu { position: relative; min-width: 0; }
 .thread-review-menu > button { color: var(--tx-secondary); font-weight: var(--weight-medium); }
+.thread-review-menu > button { max-width: 100%; min-width: 0; }
+.thread-review-menu-label { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-review-menu > button:hover { color: var(--tx-primary); }
 .thread-aux-body { padding: var(--space-3); }
 .thread-aux-body .thread-plan { margin: 0; border-color: var(--bd-subtle); background: var(--surface-raised); }

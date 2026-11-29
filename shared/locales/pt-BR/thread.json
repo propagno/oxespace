@@ -1592,7 +1592,15 @@
       "failed_one": "{{count}} falhou",
       "failed_many": "{{count}} falharam",
       "failed_other": "{{count}} falharam",
-      "none": "Nenhuma ferramenta usada ainda."
+      "none": "Nenhuma ferramenta usada ainda.",
+      "names": {
+        "fileChange": "Edições de arquivo",
+        "commandExecution": "Comandos",
+        "mcpToolCall": "Chamadas de integração",
+        "contextCompaction": "Compactação do contexto",
+        "webSearch": "Busca na web",
+        "imageView": "Imagens vistas"
+      }
     },
     "outputs": {
       "files": "Arquivos alterados",
@@ -2100,7 +2108,11 @@
       "terminal": "Terminal",
       "requests": "Pedidos",
       "noPlan": "Nenhum passo de plano registrado nesta conversa ainda.",
-      "noRequests": "Nenhum pedido pendente ou recente nesta conversa."
+      "noRequests": "Nenhum pedido pendente ou recente nesta conversa.",
+      "planCount": "{{name}}, {{done}} de {{total}}",
+      "requestsCount_one": "{{name}}, {{count}} pendente",
+      "requestsCount_many": "{{name}}, {{count}} pendentes",
+      "requestsCount_other": "{{name}}, {{count}} pendentes"
     }
   },
   "notify": {

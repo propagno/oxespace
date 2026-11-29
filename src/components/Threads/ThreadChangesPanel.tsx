@@ -10,6 +10,7 @@ import { threadPanelLabel } from './threadPanelLabels'
 import { ThreadPlan } from './ThreadPlan'
 import { ThreadRequestCard } from './ThreadRequestCard'
 import { ThreadBackgroundTaskList } from './ThreadSubagentActivity'
+import { useAuxTabOverflow } from './useAuxTabOverflow'
 import { useThreadWorkbenchStore, type ThreadPanel } from '../../store/thread-workbench.store'
 import { useEditorStore } from '../../store/editor.store'
 import { threadCommitDraft } from '../../../shared/threadCommitDraft'
@@ -52,6 +53,7 @@ const AUX_TABS: ReadonlyArray<{ panel: ThreadPanel; key: 'changes' | 'plan' | 'p
 ]
 
 const AUX_TAB_SET = new Set<ThreadPanel>(AUX_TABS.map(tab => tab.panel))
+const AUX_ORDER: readonly ThreadPanel[] = AUX_TABS.map(tab => tab.panel)
 
 function collectRequests(snapshot: ThreadSnapshot): ThreadRequest[] {
   const byId = new Map<string, ThreadRequest>()
@@ -127,14 +129,24 @@ export function ThreadChangesPanel({ snapshot, workspace, panel, onClose, onSend
     setPanel(next)
     document.getElementById(tabId(next))?.focus()
   }
-  const planBadge = latestPlan ? `${latestPlan.steps.filter(step => step.status === 'completed').length}/${latestPlan.steps.length}` : undefined
+  const planDone = latestPlan ? latestPlan.steps.filter(step => step.status === 'completed').length : 0
+  const planBadge = latestPlan ? `${planDone}/${latestPlan.steps.length}` : undefined
   const requestsBadge = pendingRequestCount > 0 ? String(pendingRequestCount) : undefined
+  // OXE-559: a tab that does not fit whole leaves the strip for the panel menu, never cut mid-word.
+  const { listRef, overflow } = useAuxTabOverflow(AUX_ORDER, panel, `${planBadge ?? ''}|${requestsBadge ?? ''}`)
+  const tabLabel = (key: typeof AUX_TABS[number]['key']): string => t(`workbench.tabs.${key}`)
+  const menuOptions = [...AUX_TABS.filter(tab => overflow.includes(tab.panel)).map(tab => ({ value: tab.panel, label: tabLabel(tab.key) })),
+    ...radioOptions.filter(option => !overflow.includes(option.value as ThreadPanel))]
   return <aside className="thread-review-panel" aria-label={t('workbench.label')}>
     <header className="thread-review-heading">
-      <div className="thread-aux-tabs" role="tablist" data-ui="aux-tabs" aria-label={t('workbench.tabs.label')}>
+      <div ref={listRef} className="thread-aux-tabs" role="tablist" data-ui="aux-tabs" aria-label={t('workbench.tabs.label')}>
         {AUX_TABS.map((tab, index) => {
           const selected = panel === tab.panel
           const count = tab.panel === 'plan' ? planBadge : tab.panel === 'requests' ? requestsBadge : undefined
+          const hidden = overflow.includes(tab.panel)
+          // The counter is said apart from the name ("Plan, 3 of 4"), and read apart in the text ("Plan 3/4").
+          const spoken = tab.panel === 'plan' && latestPlan ? t('workbench.tabs.planCount', { name: tabLabel(tab.key), done: planDone, total: latestPlan.steps.length })
+            : tab.panel === 'requests' && pendingRequestCount > 0 ? t('workbench.tabs.requestsCount', { name: tabLabel(tab.key), count: pendingRequestCount }) : undefined
           return <Button
             key={tab.panel}
             id={tabId(tab.panel)}
@@ -143,19 +155,22 @@ export function ThreadChangesPanel({ snapshot, workspace, panel, onClose, onSend
             role="tab"
             className="thread-aux-tab"
             aria-selected={selected}
-            tabIndex={selected || (!activeIsPrimaryTab && index === 0) ? 0 : -1}
+            tabIndex={!hidden && (selected || (!activeIsPrimaryTab && index === 0)) ? 0 : -1}
+            aria-label={spoken}
+            aria-hidden={hidden || undefined}
+            data-overflow={hidden || undefined}
             data-panel={tab.panel}
             onClick={() => setPanel(tab.panel)}
             onKeyDown={event => onTabKeyDown(event, tab.panel)}
           >
-            <span>{t(`workbench.tabs.${tab.key}`)}</span>
-            {count && <span className="thread-aux-tab-count">{count}</span>}
+            <span>{tabLabel(tab.key)}</span>
+            {count && <>{' '}<span className="thread-aux-tab-count">{count}</span></>}
           </Button>
         })}
       </div>
       <div className="thread-aux-actions">
-        <div className="thread-review-menu"><Menu label={t('workbench.panels')} items={[{ type: 'radio', value: panel, onValueChange: value => setPanel(value as ThreadPanel), options: radioOptions }]}
-          trigger={<Button variant="ghost" size="sm" aria-label={t('workbench.select', { panel: currentLabel })}><ListTree size={14} aria-hidden="true" />{!activeIsPrimaryTab && <span>{currentLabel}</span>}<ChevronDown size={12} aria-hidden="true" /></Button>} /></div>
+        <div className="thread-review-menu"><Menu label={t('workbench.panels')} items={[{ type: 'radio', value: panel, onValueChange: value => setPanel(value as ThreadPanel), options: menuOptions }]}
+          trigger={<Button variant="ghost" size="sm" aria-label={t('workbench.select', { panel: currentLabel })}><ListTree size={14} aria-hidden="true" />{!activeIsPrimaryTab && <span className="thread-review-menu-label">{currentLabel}</span>}{overflow.length > 0 && activeIsPrimaryTab && <span className="thread-aux-tab-count" aria-hidden="true">+{overflow.length}</span>}<ChevronDown size={12} aria-hidden="true" /></Button>} /></div>
         {onToggleMaximized && <IconButton size="sm" label={maximized ? t('workbench.restore') : t('workbench.maximize')} aria-pressed={maximized} title={maximized ? t('workbench.restoreTitle') : t('workbench.maximizeTitle')} icon={maximized ? <Minimize2 size={14} aria-hidden="true" /> : <Maximize2 size={14} aria-hidden="true" />} onClick={onToggleMaximized} />}
         <IconButton size="sm" label={t('workbench.close')} title={t('common.close')} icon={<X size={14} aria-hidden="true" />} onClick={onClose} />
       </div>

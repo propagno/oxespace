@@ -1545,7 +1545,15 @@
       "calls_other": "{{count}} calls",
       "failed_one": "{{count}} failed",
       "failed_other": "{{count}} failed",
-      "none": "No tools used yet."
+      "none": "No tools used yet.",
+      "names": {
+        "fileChange": "File edits",
+        "commandExecution": "Commands",
+        "mcpToolCall": "Integration calls",
+        "contextCompaction": "Context compaction",
+        "webSearch": "Web search",
+        "imageView": "Image views"
+      }
     },
     "outputs": {
       "files": "Changed files",
@@ -2034,7 +2042,10 @@
       "terminal": "Terminal",
       "requests": "Requests",
       "noPlan": "No plan steps recorded in this conversation yet.",
-      "noRequests": "No pending or recent requests in this conversation."
+      "noRequests": "No pending or recent requests in this conversation.",
+      "planCount": "{{name}}, {{done}} of {{total}}",
+      "requestsCount_one": "{{name}}, {{count}} pending",
+      "requestsCount_other": "{{name}}, {{count}} pending"
     }
   },
   "notify": {
