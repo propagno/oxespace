@@ -86,7 +86,11 @@ test('PERF phone link: pairing, sign-in, round trips, desktop → phone events, 
     while (!status.listening && Date.now() - t0 < 30_000) { await page.waitForTimeout(100); status = await page.evaluate(() => window.oxe.remote.status()) }
     add('gateway', 'setEnabled → listening', 'ms', Date.now() - t0)
     note(`gateway listening on ${JSON.stringify(status.listening?.addresses ?? [])}:${status.listening?.port ?? '-'}`)
-    if (!status.listening) throw new Error('the gateway never listened')
+    if (!status.listening) {
+      const nets = Object.entries((await import('node:os')).networkInterfaces()).map(([k, v]) => `${k}=${(v ?? []).map(a => a.address).join('/')}`).join(' ')
+      note(`gateway status: ${JSON.stringify(status).slice(0, 400)} · interfaces: ${nets}`)
+      throw new Error('the gateway never listened')
+    }
 
     // ---- Pairing, 3 phones (each a fresh key): QR offered → POST /pair → desktop prompt → accepted → tokens.
     const phones: Array<{ target: Target; accessToken: string; deviceId: string }> = []

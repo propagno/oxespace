@@ -58,15 +58,18 @@ const hostPort = (name: string, port: number): number => Number(docker('port', n
 
 /** One OxeQuery op from the window, timed around the IPC call, with the JSON size of what came back. */
 async function oq<T>(page: Page, op: string, input: unknown): Promise<{ ms: number; bytes: number; out: T }> {
-  return await page.evaluate(async ({ op, input }) => {
+  const r = await page.evaluate(async ({ op, input }) => {
     const call = (window as unknown as { oxe: { oxeQuery: { call: (op: string, input: unknown) => Promise<unknown> } } }).oxe.oxeQuery.call
     const t0 = performance.now()
-    const out = await call(op, input)
+    const res = await call(op, input) as { ok: boolean; value?: unknown; error?: { code?: string; message?: string } }
     const ms = performance.now() - t0
     let bytes = -1
-    try { bytes = JSON.stringify(out).length } catch { /* not serializable */ }
-    return { ms, bytes, out: out as never }
-  }, { op, input }) as { ms: number; bytes: number; out: T }
+    try { bytes = JSON.stringify(res).length } catch { /* not serializable */ }
+    return { ms, bytes, out: res?.ok ? res.value as never : undefined, error: res?.ok ? undefined : `${res?.error?.code ?? '?'}: ${res?.error?.message ?? JSON.stringify(res).slice(0, 160)}` }
+  }, { op, input }) as { ms: number; bytes: number; out: T; error?: string }
+  // OxeQuery answers { ok, value } or { ok: false, error }: an error is a failed step, not a fast sample.
+  if (r.error) throw new Error(`${op} → ${r.error}`)
+  return r
 }
 
 test('PERF OxeQuery on real PostgreSQL and MongoDB', async () => {
@@ -161,7 +164,7 @@ test('PERF OxeQuery on real PostgreSQL and MongoDB', async () => {
       await attempt('cancel', async () => {
         const r = await page.evaluate(async (id) => {
           const call = (window as unknown as { oxe: { oxeQuery: { call: (op: string, input: unknown) => Promise<unknown> } } }).oxe.oxeQuery.call
-          const running = call('sql.run', { connectionId: id, sql: 'SELECT pg_sleep(30)' }).then(() => 'finished', (e: unknown) => String((e as { code?: string })?.code ?? e))
+          const running = call('sql.run', { connectionId: id, sql: 'SELECT pg_sleep(30)' }).then((res: unknown) => { const v = res as { ok?: boolean; error?: { code?: string } }; return v?.ok ? 'finished' : `error ${v?.error?.code ?? '?'}` }, (e: unknown) => String((e as { code?: string })?.code ?? e))
           await new Promise(res => setTimeout(res, 800))
           const t0 = performance.now()
           await call('sql.cancel', { connectionId: id })
