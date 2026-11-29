@@ -13,6 +13,7 @@ import {
   resizeSplit,
   splitLeaf,
   type PaneNode,
+  type SplitMinimum,
   type SplitDirection
 } from '../../shared/types/pane-tree'
 import type { WorkspacePane } from '../../shared/types/workspace'
@@ -80,7 +81,7 @@ interface PaneLayoutState {
   cancelReservedSplit: (workspaceId: string, targetPaneId: string, direction: SplitDirection) => void
   split: (workspaceId: string, targetPaneId: string, newPaneId: string, direction: SplitDirection) => void
   remove: (workspaceId: string, paneId: string) => void
-  resize: (workspaceId: string, path: number[], index: number, deltaPct: number) => void
+  resize: (workspaceId: string, path: number[], index: number, deltaPct: number, minimum?: SplitMinimum) => void
   /** Drag-to-split: relocate `paneId` beside `targetPaneId` along `direction`. */
   move: (workspaceId: string, paneId: string, targetPaneId: string, direction: SplitDirection, after: boolean) => void
 }
@@ -155,9 +156,9 @@ export const usePaneLayoutStore = create<PaneLayoutState>()(
       remove: (workspaceId, paneId) =>
         set((state) => ({ trees: { ...state.trees, [workspaceId]: removeLeaf(state.trees[workspaceId] ?? null, paneId) } })),
 
-      resize: (workspaceId, path, index, deltaPct) =>
+      resize: (workspaceId, path, index, deltaPct, minimum) =>
         set((state) => ({
-          trees: { ...state.trees, [workspaceId]: resizeSplit(state.trees[workspaceId] ?? null, path, index, deltaPct) }
+          trees: { ...state.trees, [workspaceId]: resizeSplit(state.trees[workspaceId] ?? null, path, index, deltaPct, minimum) }
         })),
 
       move: (workspaceId, paneId, targetPaneId, direction, after) =>

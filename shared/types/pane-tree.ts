@@ -219,23 +219,42 @@ function returnShare(node: PaneNode | null, paneId: string, heirPaneId: string):
   return normalize({ kind: 'split', direction: node.direction, children: remaining.map(child => child.node!), sizes: remaining.map(child => child.size) })
 }
 
+/** OXE-566 · The pixels a divider drag must leave each side: the split's own size along its axis and one pane's minimum. */
+export interface SplitMinimum { splitPx: number; minPanePx: number }
+
+/** How many panes sit side by side along `direction` inside `node` (each needs the minimum). */
+function panesAlong(node: PaneNode, direction: SplitDirection): number {
+  if (node.kind === 'leaf') return 1
+  const counts = node.children.map(child => panesAlong(child, direction))
+  return node.direction === direction ? counts.reduce((sum, n) => sum + n, 0) : Math.max(...counts)
+}
+
 /** Adjust the boundary between children `index`/`index+1` of the split at `path`
- *  by `deltaPct` (percent of that split's extent), clamped to MIN_SIZE_PCT. */
+ *  by `deltaPct` (percent of that split's extent), clamped to MIN_SIZE_PCT and, with `minimum`, to the pane minimum in
+ *  pixels (a side already under it is never made smaller, and never forced bigger). */
 export function resizeSplit(
   node: PaneNode | null,
   path: number[],
   index: number,
-  deltaPct: number
+  deltaPct: number,
+  minimum?: SplitMinimum
 ): PaneNode | null {
   if (!node || node.kind === 'leaf') return node
   if (!Number.isFinite(deltaPct) || !Number.isInteger(index) || index < 0) return node
   if (path.length === 0) {
     if (index >= node.children.length - 1) return node
     const sizes = resolveSizes(node.sizes, node.children.length).slice()
+    const floor = (i: number): number => {
+      if (!minimum || !(minimum.splitPx > 0) || !(minimum.minPanePx > 0)) return MIN_SIZE_PCT
+      const wanted = (minimum.minPanePx * panesAlong(node.children[i], node.direction) * 100) / minimum.splitPx
+      return Math.max(MIN_SIZE_PCT, Math.min(wanted, sizes[i]))
+    }
+    const minA = floor(index), minB = floor(index + 1)
     let a = sizes[index] + deltaPct
     let b = sizes[index + 1] - deltaPct
-    if (a < MIN_SIZE_PCT) { b -= MIN_SIZE_PCT - a; a = MIN_SIZE_PCT }
-    if (b < MIN_SIZE_PCT) { a -= MIN_SIZE_PCT - b; b = MIN_SIZE_PCT }
+    if (a < minA) { b -= minA - a; a = minA }
+    if (b < minB) { a -= minB - b; b = minB }
+    if (a < minA) return node
     sizes[index] = a
     sizes[index + 1] = b
     return { ...node, sizes }
@@ -243,7 +262,7 @@ export function resizeSplit(
   const [head, ...rest] = path
   return {
     ...node,
-    children: node.children.map((c, i) => (i === head ? (resizeSplit(c, rest, index, deltaPct) as PaneNode) : c))
+    children: node.children.map((c, i) => (i === head ? (resizeSplit(c, rest, index, deltaPct, minimum) as PaneNode) : c))
   }
 }
 

@@ -496,7 +496,7 @@ function WorkspaceSurfaceComponent({
       onToggleMaximize={onToggleMaximize}
       onSplitPane={onSplitPane}
       onActivatePane={onActivatePane}
-      onResize={(path, index, deltaPct) => resizeTree(workspace.id, path, index, deltaPct)}
+      onResize={(path, index, deltaPct, minimum) => resizeTree(workspace.id, path, index, deltaPct, minimum)}
       onMovePane={(paneId, targetPaneId, direction, after) => moveTree(workspace.id, paneId, targetPaneId, direction, after)}
     />
   ) : (
