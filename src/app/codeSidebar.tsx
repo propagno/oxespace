@@ -19,6 +19,7 @@ import { useNavigationSearch } from '../components/Navigation/useNavigationSearc
 import { useListKeyboard } from '../hooks/useListKeyboard'
 import { formatDate } from '../utils/formatTime'
 import { AgentProviderIcon } from '../components/Sidebar/AgentProviderIcon'
+import { SidebarCollapseButton } from '../components/Sidebar/SidebarCollapseButton'
 import { Splitter } from '../ui/Splitter'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { copyText } from '../ui/clipboard'
@@ -53,7 +54,7 @@ const BASE_STYLES: ReadonlyArray<Readonly<Record<string, string>>> = [navigation
  * paint on Linux and the first switch to OxeChat on Windows (OXE-546 trace and waves). The sidebar's own chunk then
  * needs nothing but the entry and vendor.
  */
-const ENTRY_MODULES: ReadonlyArray<unknown> = [SidebarFooterBar, useNavigationSearch, useListKeyboard, formatDate, AgentProviderIcon, Splitter, ConfirmDialog, copyText, RichText, useColorMode, WORKSPACE_COLORS]
+const ENTRY_MODULES: ReadonlyArray<unknown> = [SidebarFooterBar, useNavigationSearch, useListKeyboard, formatDate, AgentProviderIcon, SidebarCollapseButton, Splitter, ConfirmDialog, copyText, RichText, useColorMode, WORKSPACE_COLORS]
 
 /** What the first render waits for, with the language: OxeCode's sidebar when the window opens on OxeCode. */
 export function startChunks(): Promise<unknown> {
