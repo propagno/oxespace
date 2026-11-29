@@ -11,6 +11,7 @@ import { toDelegation, toJob, toPendingRequest, toRemoteAgent, toThreadHeader, t
 import { fitItem, FRAME_BUDGET, pageList, splitText } from './frames'
 import { clean, TerminalWindow } from './text'
 import { buildTerminalSnapshot } from './terminal-snapshot'
+import { onDesktopWorkspacesChanged } from './desktop-changes'
 
 /**
  * The M4 topics. Each subscription sends a snapshot first (in pages when it is over a frame), then events, and every
@@ -45,7 +46,11 @@ export interface TopicOptions {
   pollMs?: number
   /** Changes closer together than this go out as one. */
   debounceMs?: number
-  /** How long terminal output carried for redaction may wait for the next batch. */
+  /**
+   * How long terminal output carried for redaction may wait for the next batch (default 60 ms, OXE-518: the PTY sends
+   * a batch every ~16 ms while a program prints, so a secret cut in two arrives well within it; 250 ms was a floor on
+   * every echo the phone saw).
+   */
   flushMs?: number
   /** The clock the agents' revisions are seeded from. */
   now?: () => number
@@ -68,6 +73,22 @@ class Stream {
   /** Events in order; only the last carries the cursor, so a phone cut off halfway resumes from before them all. */
   events(datas: unknown[], cursor?: string): void {
     datas.forEach((data, index) => this.emit({ kind: 'event', seq: ++this.seq, schemaVersion: this.schemaVersion, data, ...(index === datas.length - 1 && cursor ? { cursor } : {}) }))
+  }
+}
+
+/**
+ * OXE-518 · Output after a quiet moment runs at once (next turn of the loop); output while a run is recent waits until
+ * `ms` after it, as one. The terminal topic used `debounced`, so every echo waited its 150 ms first.
+ */
+function throttled(run: () => void, ms: number): { fire(): void; cancel(): void } {
+  let timer: ReturnType<typeof setTimeout> | null = null, closed = false, lastRun = Number.NEGATIVE_INFINITY
+  return {
+    fire() {
+      if (timer || closed) return
+      timer = setTimeout(() => { timer = null; if (closed) return; lastRun = Date.now(); run() }, Math.max(0, lastRun + ms - Date.now()))
+      timer.unref?.()
+    },
+    cancel() { closed = true; if (timer) clearTimeout(timer); timer = null }
   }
 }
 
@@ -387,7 +408,7 @@ class TerminalTopic implements RemoteTopicSource {
     }
     const resume = request.cursor ? /^([A-Za-z0-9_-]{22}):(\d{1,15})$/.exec(request.cursor) : null
     if (resume && resume[1] === session && Number(resume[2]) <= head.seq) { read = Number(resume[2]); push() } else snapshot()
-    const trigger = debounced(() => { try { push() } catch { /* the pane went away */ } }, this.debounceMs)
+    const trigger = throttled(() => { try { push() } catch { /* the pane went away */ } }, this.debounceMs)
     const stop = desktop.onTerminalOutput(pane => { if (pane === paneId) trigger.fire() })
     return { close() { closed = true; trigger.cancel(); stop(); if (flushTimer) clearTimeout(flushTimer) } }
   }
@@ -529,6 +550,9 @@ export function isCursor(value: unknown): value is string {
   return typeof value === 'string' && CURSOR.test(value)
 }
 
+/** OXE-518: the default hold of terminal output carried for redaction (TopicOptions.flushMs). */
+export const TERMINAL_FLUSH_MS = 60
+
 /**
  * Every topic but `paneConversation`, which F10's BE-A46-c5 adds (#706). Until then a subscribe to it finds no source and
  * gets `not-found`, as before the topic existed.
@@ -536,7 +560,14 @@ export function isCursor(value: unknown): value is string {
 export function createTopics(options: TopicOptions): Omit<Record<RemoteSubscription, RemoteTopicSource>, 'paneConversation'> {
   const { desktop } = options
   const phoneHidden = (): ReadonlySet<string> => options.phoneHidden?.() ?? NONE
-  const pollMs = options.pollMs ?? 2_000, debounceMs = options.debounceMs ?? 150, flushMs = options.flushMs ?? 250
+  const pollMs = options.pollMs ?? 2_000, debounceMs = options.debounceMs ?? 150, flushMs = options.flushMs ?? TERMINAL_FLUSH_MS
+  // OXE-518: a desktop change (workspace IPC, an agent's pane) and a phone's write both announce themselves; the read
+  // every `pollMs` stays for what announces nothing (an agent's state on a pane).
+  const workspacesChanged = (listener: () => void): (() => void) => {
+    const offPhone = options.onWorkspacesChanged(listener)
+    const offDesktop = onDesktopWorkspacesChanged(listener)
+    return () => { offPhone(); offDesktop() }
+  }
   const anyThread = (listener: () => void) => desktop.onThreadChanged('*', listener)
   const pendingByThread = () => {
     const counts = new Map<string, number>()
@@ -545,7 +576,7 @@ export function createTopics(options: TopicOptions): Omit<Record<RemoteSubscript
   }
   return {
     workspaces: new ListTopic({
-      code: 'w', field: 'workspaces', id: item => item.id, watch: polled(pollMs, options.onWorkspacesChanged),
+      code: 'w', field: 'workspaces', id: item => item.id, watch: polled(pollMs, workspacesChanged),
       read: () => {
         const roots = desktop.roots(), phoneWrite = options.phoneWrite(), hidden = phoneHidden()
         // CR-34: a hidden pane is not in the list at all, for every subscriber.
