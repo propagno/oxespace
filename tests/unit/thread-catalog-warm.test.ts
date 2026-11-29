@@ -39,6 +39,8 @@ const settled = async <T>(promise: Promise<T>): Promise<boolean> => {
   for (let i = 0; i < 20; i++) await Promise.resolve()
   return done
 }
+/** Whether a promise answers while the CLI is held: file reads take real time, so this waits up to a second. */
+const answers = <T>(promise: Promise<T>): Promise<boolean> => Promise.race([promise.then(() => true, () => true), new Promise<boolean>(resolve => setTimeout(() => resolve(false), 1_000))])
 let clock: ReturnType<typeof vi.spyOn> | undefined
 afterEach(() => { clock?.mockRestore(); clock = undefined })
 const freeze = () => { let now = 1_000_000; clock = vi.spyOn(Date, 'now').mockImplementation(() => now); return (ms: number) => { now += ms } }
@@ -52,9 +54,9 @@ describe('new conversation catalogs (OXE-517)', () => {
     server.hold()
     // Expired: the catalog that was read answers without waiting for the CLI.
     const stale = service.list(thread)
-    expect(await settled(stale)).toBe(true)
+    expect(await answers(stale)).toBe(true)
     expect((await stale).models.map(model => model.id)).toEqual(['model-v1'])
-    expect(await settled(service.list(thread))).toBe(true)
+    expect(await answers(service.list(thread))).toBe(true)
     expect(server.spawned).toHaveLength(2)
     server.release()
     await vi.waitFor(async () => expect((await service.list(thread)).models.map(model => model.id)).toEqual(['model-v2']))
@@ -76,7 +78,7 @@ describe('new conversation catalogs (OXE-517)', () => {
     advance(60_001)
     server.hold()
     const stale = service.list(thread)
-    expect(await settled(stale)).toBe(true)
+    expect(await answers(stale)).toBe(true)
     expect((await stale).commands.map(command => command.name)).toContain('skill-v1')
     expect(server.spawned).toHaveLength(2)
     server.release()
