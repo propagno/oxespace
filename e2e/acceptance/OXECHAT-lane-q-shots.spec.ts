@@ -190,7 +190,7 @@ test('Lane Q shots: background rows, waiting line, folds, table, composer and th
       await apply(app, { status: 'idle', events: waitingTurn(), turns: DONE_TURNS, extra: CONNECTED })
       await page.locator('[data-ui="panel-toggle"]').first().click({ timeout: 3_000 })
       await page.waitForTimeout(500)
-      const switcher = page.locator('aside [aria-haspopup="menu"]').first()
+      const switcher = page.locator('.thread-review-menu button').first()
       await switcher.click({ timeout: 3_000 })
       await page.getByRole('menuitemradio', { name: 'Atividade em segundo plano' }).click({ timeout: 3_000 })
       await page.waitForTimeout(800)
