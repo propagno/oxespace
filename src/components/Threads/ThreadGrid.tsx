@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Workspace } from '../../../shared/types/workspace'
 import type { ConversationThread } from '../../../shared/types/thread'
@@ -19,6 +19,25 @@ function projectView(thread: ConversationThread | undefined, name: string | unde
     layout: '1x1', layoutPreset: 1, themeId: 'midnight', uiDensity: 'compact', defaultShellProfileId: '', autoStart: false, isActive: false, color: null, panes: [] }
 }
 
+/**
+ * OXE-547: a conversation re-renders from its own stores, not with App. Every view switch re-renders App, and with
+ * it, when the grid handed new props down each time, the whole conversation (header, timeline rows, composer).
+ */
+const ConversationView = memo(ThreadView)
+type GridCallbacks = { onNewThread?: (draft?: string) => void; onAccounts?: () => void; onDelegations?: () => void }
+
+/** Callbacks that keep their identity across renders and call the latest ones given; absent ones stay absent. */
+function useStableCallbacks({ onNewThread, onAccounts, onDelegations }: GridCallbacks): GridCallbacks {
+  const latest = useRef<GridCallbacks>({})
+  latest.current = { onNewThread, onAccounts, onDelegations }
+  const newThread = useCallback((draft?: string) => latest.current.onNewThread?.(draft), [])
+  const accounts = useCallback(() => latest.current.onAccounts?.(), [])
+  const delegations = useCallback(() => latest.current.onDelegations?.(), [])
+  return { onNewThread: onNewThread && newThread, onAccounts: onAccounts && accounts, onDelegations: onDelegations && delegations }
+}
+const activatePrimary = (): void => useThreadStore.getState().setActiveCell('primary')
+const activateSecondary = (): void => useThreadStore.getState().setActiveCell('secondary')
+
 export function ThreadGrid({ onNewThread, onAccounts, onDelegations }: { onNewThread?: (draft?: string) => void; onAccounts?: () => void; onDelegations?: () => void }) {
   const { t } = useTranslation('thread')
   // OXE-510: before the first conversation's answers render (the same commit), the render worker starts warming: their
@@ -36,8 +55,11 @@ export function ThreadGrid({ onNewThread, onAccounts, onDelegations }: { onNewTh
   const projects = useThreadStore(state => state.projects)
   const primary = threads.find(thread => thread.id === shownId)
   const secondary = threads.find(thread => thread.id === secondaryId)
-  const primaryWorkspace = projectView(primary, projects.find(project => project.projectId === primary?.projectId)?.displayName)
-  const secondaryWorkspace = projectView(secondary, projects.find(project => project.projectId === secondary?.projectId)?.displayName)
+  const primaryName = projects.find(project => project.projectId === primary?.projectId)?.displayName
+  const secondaryName = projects.find(project => project.projectId === secondary?.projectId)?.displayName
+  const primaryWorkspace = useMemo(() => projectView(primary, primaryName), [primary, primaryName])
+  const secondaryWorkspace = useMemo(() => projectView(secondary, secondaryName), [secondary, secondaryName])
+  const callbacks = useStableCallbacks({ onNewThread, onAccounts, onDelegations })
 
   // The divider's value is a share of the grid in percent: while dragging, one point is a hundredth of its width.
   const gridRef = useRef<HTMLDivElement>(null)
@@ -60,12 +82,12 @@ export function ThreadGrid({ onNewThread, onAccounts, onDelegations }: { onNewTh
   return <div ref={gridRef} className={`thread-grid${split ? ' is-split' : ''}`} style={style} role="group" aria-label={split ? t('grid.split') : t('grid.single')}
       onPointerDownCapture={split ? measure : undefined}>
     <div className={`thread-cell${activeCell === 'primary' ? ' is-active' : ''}`}>
-      <ThreadView key={shownId ?? 'empty-primary'} threadId={selectedId} workspace={primaryWorkspace} active={!secondaryId || activeCell === 'primary'} cell={secondaryId ? 'primary' : undefined} onActivate={() => useThreadStore.getState().setActiveCell('primary')} onNewThread={onNewThread} onAccounts={onAccounts} onDelegations={onDelegations} />
+      <ConversationView key={shownId ?? 'empty-primary'} threadId={selectedId} workspace={primaryWorkspace} active={!secondaryId || activeCell === 'primary'} cell={secondaryId ? 'primary' : undefined} onActivate={activatePrimary} {...callbacks} />
     </div>
     {secondaryId && <Splitter className="thread-split-handle" orientation="vertical" label={t('grid.resize')} value={splitRatio} min={SPLIT_RATIO_MIN} max={SPLIT_RATIO_MAX}
       defaultValue={SPLIT_RATIO_DEFAULT} step={SPLIT_RATIO_STEP} unit={unit} onChange={setSplitRatio} />}
     {secondaryId && <div className={`thread-cell${activeCell === 'secondary' ? ' is-active' : ''}`}>
-      <ThreadView key={secondaryId} threadId={secondaryId} workspace={secondaryWorkspace} active={activeCell === 'secondary'} cell="secondary" onActivate={() => useThreadStore.getState().setActiveCell('secondary')} onNewThread={onNewThread} onAccounts={onAccounts} onDelegations={onDelegations} />
+      <ConversationView key={secondaryId} threadId={secondaryId} workspace={secondaryWorkspace} active={activeCell === 'secondary'} cell="secondary" onActivate={activateSecondary} {...callbacks} />
     </div>}
   </div>
 }
