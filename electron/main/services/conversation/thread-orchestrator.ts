@@ -82,12 +82,12 @@ export class ThreadOrchestrator {
   }
   private readonly history: ThreadHistory
   /** Full snapshots are retained only for active main-process work. Renderer reads stay paginated. */
-  private readonly snapshots = new ThreadSnapshotCache(id => this.busy.has(id) || this.starting.has(id) || this.finalizing.has(id) || this.configuring.has(id) || this.observations.has(id) || this.nativePageLoads.has(id) || this.deltas.has(id))
+  private readonly snapshots: ThreadSnapshotCache = new ThreadSnapshotCache(id => this.busy.has(id) || this.starting.has(id) || this.finalizing.has(id) || this.configuring.has(id) || this.observations.has(id) || this.nativePageLoads.has(id) || this.deltas.has(id))
   /** Deltas batched for the history and sent to the window every frame (thread-delta-stream.ts, OXE-520). */
-  private readonly deltas = new ThreadDeltaStream((id, event, generation) => this.applyEvent(id, event, generation), (id, messageId, generation) => {
-    const held = this.snapshots.get(id)
+  private readonly deltas: ThreadDeltaStream = new ThreadDeltaStream((id, event, generation) => this.applyEvent(id, event, generation), (id, messageId, generation): number => {
+    const held: ThreadSnapshot | undefined = this.snapshots.get(id)
     if (!held || generation !== undefined && generation !== (held.thread.generation ?? 1)) return -1
-    for (let index = held.events.length - 1; index >= 0; index--) { const event = held.events[index]; if (event.type === 'message' && event.id === messageId) return event.text.length }
+    for (let index = held.events.length - 1; index >= 0; index--) { const event: ThreadEvent = held.events[index]; if (event.type === 'message' && event.id === messageId) return event.text.length }
     return 0
   })
   private readonly adapters = new Map<string, AgentConversationAdapter>()
