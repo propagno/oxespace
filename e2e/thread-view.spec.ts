@@ -367,8 +367,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await expect(projectTree.locator('.thread-project-rows .thread-session-title')).toHaveText('New conversation')
     // OXE-552 (CR-S1): a new, idle conversation is a calm row: one line, no glyph, Idle in its description and tooltip.
     const newRow = projectTree.locator('.thread-project-rows [data-ui="sidebar-row"]')
-    await expect(newRow).toHaveAttribute('data-variant', 'calm')
-    await expect(newRow).toHaveAttribute('data-status', 'ready')
+    await expect(newRow).toHaveAttribute('data-variant', 'calm'); await expect(newRow).toHaveAttribute('data-status', 'ready')
     await expect(newRow).toHaveAccessibleDescription(/Idle/)
     await expect(projectTree.locator('.thread-session-indicator')).toHaveCount(0)
     await app.evaluate(({BrowserWindow}, url) => BrowserWindow.getAllWindows()[0].webContents.send('mcp-internal:on-web-preview', {
@@ -377,7 +376,6 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await expect(page.locator('.thread-review-panel').getByTestId('browser-preview-native')).toHaveAttribute('data-thread-id','e2e-thread')
     await expect(page.locator('.thread-review-panel').getByTestId('browser-preview-native')).toHaveAttribute('data-workspace-id', await app.evaluate(() => String((globalThis as Record<string, unknown>).e2eWorkspaceId)))
     await page.getByRole('button',{name:'Close workbench panel'}).click()
-    // The calm row's only mark is its age, in the quiet text colour (only states that ask for something take colour).
     const readyIcon = { color: await newRow.locator('small').first().evaluate(el => getComputedStyle(el).color) }
     expect(readyIcon.color).toBe(await page.evaluate(() => { const el = document.createElement('span'); el.style.color = 'var(--tx-muted)'; document.body.append(el); const color = getComputedStyle(el).color; el.remove(); return color }))
     await expect(projectTree.locator('.thread-project-children')).toHaveCSS('border-left-style', 'solid')
@@ -530,8 +528,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await expect(page.getByText('Verified fixture response', { exact: true })).toBeVisible()
     // OXE-552 (CR-S1): a finished conversation is calm: no glyph and no line 2, Finished in its description.
     const finishedRow = page.locator('.thread-navigation-row').filter({ has: page.locator('.thread-session-title', { hasText: 'Authentication flow' }) }).locator('[data-ui="sidebar-row"]')
-    await expect(finishedRow).toHaveAttribute('data-variant', 'calm')
-    await expect(finishedRow).toHaveAccessibleDescription(/Finished/)
+    await expect(finishedRow).toHaveAttribute('data-variant', 'calm'); await expect(finishedRow).toHaveAccessibleDescription(/Finished/)
     await expect(finishedRow.locator('.thread-session-indicator')).toHaveCount(0)
     await expect(page.locator('.thread-activity-single')).toHaveCount(1)
     await expect(page.locator('.thread-turn-timing')).toContainText('1 action')
@@ -667,7 +664,6 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await app.evaluate(() => (globalThis as unknown as Record<string, (enabled: boolean) => void>).longThreadCommandFixture(false))
     const runningDot = page.locator('.thread-session-indicator[data-status="running"]').first()
     await expect(runningDot).toBeVisible()
-    // OXE-552: the working glyph is the StatusSignal arc in the accent colour, the one live mark on the row.
     const runningSignal = runningDot.locator('[data-ui="status-signal"]')
     await expect(runningSignal).toHaveAttribute('data-state', 'working')
     const runningColors = await runningSignal.evaluate(el => ({ dot: getComputedStyle(el).color, accent: (() => { const token = document.createElement('span'); token.style.color = 'var(--accent)'; document.body.append(token); const color = getComputedStyle(token).color; token.remove(); return color })() }))
