@@ -322,9 +322,7 @@ function warmMainThreadParser(): void {
   try { parseThreadMarkdownSync(PARSER_WARM_SAMPLE) } catch { /* the first real answer pays it instead */ }
 }
 const parserWarmScope = globalThis as { requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number }
-// OXE-572 scratch (removed before the card closes): localStorage oxe.diag.parserwarm=off skips the warm-up.
-const parserWarmOff = ((): boolean => { try { return localStorage.getItem('oxe.diag.parserwarm') === 'off' } catch { return false } })()
-if (!parserWarmOff && typeof window !== 'undefined' && hasRenderWorker() && typeof parserWarmScope.requestIdleCallback === 'function') {
+if (typeof window !== 'undefined' && hasRenderWorker() && typeof parserWarmScope.requestIdleCallback === 'function') {
   parserWarmScope.requestIdleCallback(warmMainThreadParser, { timeout: 5_000 })
 }
 
