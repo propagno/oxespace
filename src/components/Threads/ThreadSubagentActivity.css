@@ -1,6 +1,6 @@
 /* Background tasks (lane Q, OXE 1.6.3): one quiet row per task, read like a tool step (Obsidian Minimal: no box, no
    badge, hairline only where something opens). The row is a <details>; Stop sits beside it, never inside it. */
-.thread-task { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: var(--space-1); width: 100%; min-width: 0; max-width: min(100%, var(--thread-prose-max, 100%)); margin: var(--space-0-5) 0; color: var(--tx-muted); font-size: var(--fs-xs); }
+.thread-task { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: var(--space-1); width: 100%; min-width: 0; max-width: min(100%, var(--thread-prose-max, 100%)); margin: var(--space-0-5) 0; color: var(--tx-muted); font-size: var(--fs-xs); container-type: inline-size; container-name: thread-task; }
 .thread-task.is-compact { margin: var(--space-0-5) 0 var(--space-1); }
 .thread-task-row { min-width: 0; }
 .thread-task-row > summary { display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: var(--row-1); padding: 0 var(--space-1-5); border-radius: var(--radius-sm); color: var(--tx-muted); cursor: pointer; list-style: none; }
@@ -43,3 +43,9 @@
 .thread-task-group > h4 { display: flex; align-items: center; gap: var(--space-1-5); margin: 0 0 var(--space-1); padding: 0 var(--space-1-5); color: var(--tx-muted); font-size: var(--fs-2xs); font-weight: var(--weight-medium); }
 .thread-task-group > h4 > small { color: var(--tx-muted); font-size: inherit; font-weight: var(--weight-regular); font-variant-numeric: tabular-nums; }
 .thread-task-group .thread-task { max-width: 100%; margin: 0; }
+
+/* In a narrow column (the background panel) the description keeps the room: the kind stays in the row's name, its
+   icon and its group. */
+@container thread-task (max-width: 30rem) {
+  .thread-task-kind { display: none; }
+}
