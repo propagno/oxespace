@@ -45,7 +45,8 @@ describe('the incident journal off the main loop', () => {
   })
 
   it('keeps the byte cap with one serialization, newest kinds kept', () => {
-    const journal = new IncidentJournal(join(fixture(), 'incidents.json'), { writeDelayMs: 0, maxBytes: 4096 })
+    let clock = 1_000_000
+    const journal = new IncidentJournal(join(fixture(), 'incidents.json'), { writeDelayMs: 0, maxBytes: 4096, now: () => ++clock })
     for (let index = 0; index < 200; index++) journal.record('incident.ipc.handlerFailed', incidentSubject(`c-${index}`))
     expect(Buffer.byteLength(JSON.stringify({ version: 1, incidents: journal.list({ limit: 500 }) }))).toBeLessThanOrEqual(4096)
     expect(journal.list({ limit: 1 })[0].subject).toBe(incidentSubject('c-199'))

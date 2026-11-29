@@ -84,7 +84,7 @@ export class JsonlRing {
   /** Every line, oldest first, including those still queued; null when the files cannot be read. Synchronous: an export the person asked for. */
   read(): string | null {
     const { fs } = this.options
-    let text = ''
+    let text: string
     try { text = [2, 1, 0].filter(index => fs.existsSync(this.path(index))).map(index => fs.readFileSync(this.path(index), 'utf8')).join('') } catch { return null }
     if (this.inflight && !text.endsWith(this.inflight)) text += this.inflight
     return text + this.pending.join('')

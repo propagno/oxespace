@@ -493,10 +493,7 @@ export class TerminalManager {
     return {}
   }
 
-  /**
-   * The folder a running pane's shell started in, without the agent-session look `status` does: that look scans the
-   * agent's session folders synchronously, and a conversation listing every pane's folder needs none of it (OXE-548).
-   */
+  /** A running pane's launch folder, without status's synchronous agent-session scan (OXE-548). */
   launchDirectoryOf(paneId: string): string | undefined {
     return this.sessions.get(paneId)?.launchDirectory
   }
