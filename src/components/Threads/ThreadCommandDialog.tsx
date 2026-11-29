@@ -122,7 +122,7 @@ export default function ThreadCommandDialog({ panel, snapshot, pending, error, o
       <section className={styles.section}><h3 className={styles.sectionHeading}>{t('commandDialog.saved')} <span className={styles.sectionCount}>({savedThreads.length})</span></h3>
         {/* OXE-533: each saved conversation is drawn as its sidebar row (provider, title, age, state), left-aligned, with
             the folder and the model after the state; choosing it resumes it. */}
-        <div className={cx('thread-panel-list', styles.panelList, styles.savedList)} role="list" data-ui="resume-saved-list">{savedThreads.map(thread => <div key={thread.id} role="listitem">
+        <div className={cx(styles.panelList, styles.savedList)} role="list" data-ui="resume-saved-list">{savedThreads.map(thread => <div key={thread.id} role="listitem">
           <ThreadSidebarRow thread={thread} listed={false} selected={false} unread={false} time={relativeAge(thread.updatedAt)}
             extraMeta={[thread.archived ? t('commandDialog.archived') : '', folderOf(thread.ownedWorktree?.path ?? thread.rootPath), thread.model ? compactModelLabel(thread.model) : '', thread.nativeSessionId ? '' : t('commandDialog.notStarted')]}
             onSelect={() => { if (!pending) void action(() => runCommand(`/resume ${thread.id}`)) }} onMenu={() => undefined} onOpenRequest={() => undefined} />

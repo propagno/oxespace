@@ -64,6 +64,7 @@
 .row:has(> .actions):hover > .item, .row:has(> .actions):focus-within > .item { padding-inline-end: calc(var(--space-1-5) + var(--row-actions-w, 0px) + var(--space-1)); }
 /* OXE-533: the pin sits on the title line, in the age's column, never on a line of its own. */
 .pin { margin-inline-end: var(--space-1); vertical-align: text-bottom; }
+.time:has(> .pin) { white-space: nowrap; }
 .branch, .childGroup { display: grid; gap: var(--space-0-5); }
 @media (hover: none) { .actions { opacity: 1; } .row:has(> .actions) > .item { padding-inline-end: calc(var(--space-1-5) + var(--row-actions-w, 0px) + var(--space-1)); } }
 
