@@ -383,7 +383,7 @@ test.describe.serial('PERF cold first switch to OxeChat (probe)', () => {
         { early: false, profiled: true, classic: false }]
       for (const [index, { early, profiled, classic }] of plan.entries()) {
         const round = index + 1
-        const section = `${early ? 'early first switch (1 s after interactive)' : 'cold first switch'}${classic ? ' · levers off (main's path)' : ''}${profiled ? ' (under the CPU profiler)' : ''}`
+        const section = `${early ? 'early first switch (1 s after interactive)' : 'cold first switch'}${classic ? ' · levers off (the main path)' : ''}${profiled ? ' (under the CPU profiler)' : ''}`
         const next = plan[index + 1]
         const app = await launchForPerf(env)
         await attempt(section, `round ${round}`, async () => {
