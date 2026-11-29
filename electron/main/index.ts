@@ -71,6 +71,8 @@ process.on('unhandledRejection', (reason) => {
 })
 
 const isDev = !app.isPackaged
+// OXE-549 scratch (removed before the card closes): V8 flags for the window, per diagnosis arm.
+if (process.env.OXESPACE_DIAG_JSFLAGS) app.commandLine.appendSwitch('js-flags', process.env.OXESPACE_DIAG_JSFLAGS)
 if (isDev && !process.env.OXESPACE_DB_PATH) {
   app.setPath('userData', join(app.getPath('appData'), 'oxespace-dev'))
 }

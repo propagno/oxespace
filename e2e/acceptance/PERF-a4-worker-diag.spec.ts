@@ -19,7 +19,8 @@ import { modeButton } from '../helpers/modes'
 const ENABLED = (process.env.SPEC ?? '').endsWith('PERF-a4-worker-diag.spec.ts')
 const OUT = join(process.cwd(), 'test-results', 'a4-worker-diag')
 const TERMINALS = 4
-const ARMS = ['default', 'no-worker', 'default']
+const ARMS = ['default', 'semi2', 'gc', 'no-worker', 'default', 'semi2', 'gc']
+const ARM_ENV: Record<string, Record<string, string>> = { semi2: { OXESPACE_DIAG_JSFLAGS: '--max-semi-space-size=2' }, gc: { OXESPACE_DIAG_JSFLAGS: '--expose-gc' } }
 type Json = Record<string, unknown>
 const results: Json[] = []
 
@@ -33,9 +34,9 @@ function cleanEnv(dbPath: string): Record<string, string> {
   for (const [key, value] of Object.entries(process.env)) if (value !== undefined && !/^(OXESPACE_|AI_MEMORY_)/i.test(key)) env[key] = value
   return { ...env, OXESPACE_DISABLE_SINGLE_INSTANCE: '1', OXESPACE_E2E_MOCK_NATIVE: '0', OXESPACE_DB_PATH: dbPath }
 }
-async function launch(dbPath: string): Promise<{ app: ElectronApplication; page: Page; pid?: number }> {
+async function launch(dbPath: string, extra: Record<string, string> = {}): Promise<{ app: ElectronApplication; page: Page; pid?: number }> {
   ensureOutJunction()
-  const app = await launchForPerf(cleanEnv(dbPath))
+  const app = await launchForPerf({ ...cleanEnv(dbPath), ...extra })
   return { app, page: await app.firstWindow(), pid: app.process().pid }
 }
 async function stop(app: ElectronApplication, pid?: number): Promise<void> {
@@ -136,7 +137,7 @@ async function runArm(arm: string, index: number): Promise<Json> {
   }
   const electronBinary = (await import('electron') as unknown as { default: string }).default
   execFileSync(electronBinary, [join(process.cwd(), 'scripts', 'memory-footprint-seed.mjs'), dbPath, workspaceId, repo, '2', '6000', '600'], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: 'inherit' })
-  const { app, page, pid } = await launch(dbPath)
+  const { app, page, pid } = await launch(dbPath, ARM_ENV[arm] ?? {})
   try {
     if (arm === 'no-worker') {
       await page.addInitScript(() => { try { delete (globalThis as { Worker?: unknown }).Worker } catch { /* read-only */ } })
