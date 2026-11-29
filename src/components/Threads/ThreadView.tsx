@@ -16,7 +16,7 @@ import type { ThreadAttachment } from '../../../shared/types/thread'
 import { useGitBranch } from '../../hooks/useGitBranch'
 import { ThreadEmptyState, threadStarters } from './ThreadEmptyState'
 import { useWorkspaceStore } from '../../store/workspace.store'
-import { useThreadStore } from '../../store/thread.store'
+import { useThreadStore, validAttachment } from '../../store/thread.store'
 import { useAgentStore } from '../../store/agent.store'
 import { useThreadPrefs } from '../../store/thread-prefs.store'
 import { useAccountStore, selectAccount } from '../../store/account.store'
@@ -314,7 +314,9 @@ export function ThreadView({ workspace, threadId, active = true, cell, onActivat
       const existingCount = (useThreadStore.getState().attachments[id] ?? NO_ATTACHMENTS).length
       for (const file of files.slice(0, Math.max(0, 8 - existingCount))) {
         if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) throw Error(t('view.unsupportedImage', { name: file.name }))
-        const attachment = await api.attach!(id, { name: file.name, mimeType: file.type as import('../../../shared/types/thread').ThreadAttachment['mimeType'], data: await file.arrayBuffer() })
+        const attachment: unknown = await api.attach!(id, { name: file.name, mimeType: file.type as import('../../../shared/types/thread').ThreadAttachment['mimeType'], data: await file.arrayBuffer() })
+        // OXE-535: an answer without an attachment is a failed attach, said by the composer; the draft stays.
+        if (!validAttachment(attachment)) throw Error(t('view.attachFailed'))
         useThreadStore.getState().addAttachment(id, attachment)
       }
     })
@@ -336,7 +338,7 @@ export function ThreadView({ workspace, threadId, active = true, cell, onActivat
         mimeType: file.type as import('../../../shared/types/thread').ThreadAttachment['mimeType'],
         data: await file.arrayBuffer()
       })
-      ids.push(uploaded.id)
+      if (validAttachment(uploaded)) ids.push(uploaded.id)
     }
     return ids
   }

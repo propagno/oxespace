@@ -1930,6 +1930,7 @@
     "connectAgent": "Conectar um agente",
     "restartForCommands": "Reinicie o aplicativo atualizado para usar os comandos integrados.",
     "unsupportedImage": "{{name}} não é uma imagem compatível.",
+    "attachFailed": "Não foi possível anexar a imagem.",
     "cliOwns": "A CLI nativa está com esta conversa. Recupere-a antes de enviar uma mensagem.",
     "inspectImage": "Analise a imagem anexada.",
     "exported": "Conversa exportada",

@@ -365,6 +365,14 @@ export function registerE2eMockIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.thread.projects, (): ThreadProjectCatalog => ({ projects: [], unavailable: [] }))
   ipcMain.handle(IPC_CHANNELS.thread.toolTabs, () => [{ tab: 'conversation' as const, count: null }])
   ipcMain.handle(IPC_CHANNELS.thread.background, () => [])
+  // OXE-535: an image pasted into a fixture conversation becomes an attachment, as in production (thread-orchestrator attach):
+  // the catch-all below answered null, which no production path does.
+  let attachments = 0
+  ipcMain.handle(IPC_CHANNELS.thread.attach, (_event: IpcMainInvokeEvent, _id: unknown, input: { name?: unknown; mimeType?: unknown; data?: unknown }) => {
+    if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(String(input?.mimeType))) throw Error('Unsupported attachment type')
+    const data = input.data as ArrayBuffer | ArrayBufferView | undefined
+    return { id: `e2e-attachment-${++attachments}`, name: String(input.name ?? 'image'), mimeType: input.mimeType, bytes: data ? data.byteLength : 0 }
+  })
   ipcMain.handle(IPC_CHANNELS.thread.steerQueued, () => { throw new MainRefusal('thread.steer.unavailable', {}) })
   const pendingRequests: ThreadPendingRequestSummary[] = JSON.parse(process.env.OXESPACE_E2E_PENDING_REQUESTS || '[]')
   ipcMain.handle(IPC_CHANNELS.thread.pendingRequestsAll, () => pendingRequests)

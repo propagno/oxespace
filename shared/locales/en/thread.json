@@ -1874,6 +1874,7 @@
     "connectAgent": "Connect an agent",
     "restartForCommands": "Restart the updated application to use integrated commands.",
     "unsupportedImage": "{{name}} is not a supported image.",
+    "attachFailed": "Couldn't attach the image.",
     "cliOwns": "The native CLI owns this conversation. Recover it before sending a message.",
     "inspectImage": "Please inspect the attached image.",
     "exported": "Conversation exported",
