@@ -2,11 +2,9 @@ import type { ThreadAttachment } from '../../../shared/types/thread'
 import { useThreadStore } from '../../store/thread.store'
 
 /**
- * OXE-535: what "Try again" of the conversations' error boundary (App.tsx) runs before the area draws again. It lives
- * in the OxeChat chunk, not the renderer entry: the boundary only raises CONVERSATIONS_RESET, synchronously, and this
- * module (loaded with the conversation view, the only place such a crash comes from) clears the composer state.
+ * OXE-535: what "Try again" runs before a conversation draws again. Each conversation cell of ThreadGrid has its own
+ * error boundary with this reset, in the OxeChat chunk, so the renderer entry (at its 5% headroom) does not grow.
  */
-export const CONVERSATIONS_RESET = 'oxe:conversations-reset'
 
 /** An attachment main handed back: an object with a non-empty id. */
 export function validAttachment(value: unknown): value is ThreadAttachment {
@@ -31,4 +29,3 @@ export function recoverComposer(): void {
   })
 }
 
-if (typeof window !== 'undefined') window.addEventListener(CONVERSATIONS_RESET, recoverComposer)

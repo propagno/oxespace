@@ -365,8 +365,7 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
     } catch { /* Catalog reload handles deleted workspaces. */ }
   },
   setDraft: (id, text) => set(state => ({ drafts: { ...state.drafts, [id]: text } })),
-  // OXE-535: a value without an id is no attachment; kept, it took the conversation area down when drawn.
-  addAttachment: (id, attachment) => { if (attachment?.id) set(state => ({ attachments: { ...state.attachments, [id]: [...(state.attachments[id] ?? []).filter(value => value.id !== attachment.id), attachment].slice(0, 8) } })) },
+  addAttachment: (id, attachment) => set(state => ({ attachments: { ...state.attachments, [id]: [...(state.attachments[id] ?? []).filter(value => value.id !== attachment.id), attachment].slice(0, 8) } })),
   removeAttachment: (id, attachmentId) => set(state => ({ attachments: { ...state.attachments, [id]: (state.attachments[id] ?? []).filter(value => value.id !== attachmentId) } })),
   clearAttachments: id => set(state => ({ attachments: { ...state.attachments, [id]: [] } })),
   addPreviewElement: (id, element) => set(state => ({ previewElements: { ...state.previewElements, [id]: [...(state.previewElements[id] ?? []).filter(value => value.id !== element.id && value.selector !== element.selector), element].slice(-6) } })),
