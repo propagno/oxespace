@@ -26,7 +26,7 @@ import { PrStatusBar } from '../GitHub/PrStatusBar'
 import { usePrArchiveOffer } from './usePrArchiveOffer'
 import { ThreadLiveActivity } from './ThreadLiveActivity'
 import { threadQuickReplies } from './threadQuickReplies'
-import { createThreadTimelineBuilder, flattenThreadTimeline, foldFinishedTurns, summarizeThreadEvents } from './threadTimelineModel'
+import { createThreadTimelineBuilder, flattenThreadTimeline, foldFinishedTurns, foldWorkRuns, summarizeThreadEvents } from './threadTimelineModel'
 import { errorText, humanizeError } from '../../utils/humanizeError'
 
 const EMPTY_FOLDS: ReadonlySet<string> = new Set()
@@ -230,7 +230,8 @@ export function ThreadView({ workspace, threadId, active = true, cell, onActivat
   const turns = useMemo(() => {
     const built = buildTimeline(events, viewMode)
     if (viewMode === 'verbose' || finding || !foldCompletedTurns) return built
-    return foldFinishedTurns(built, expandedFolds, new Set(pendingRequestKey ? pendingRequestKey.split('\n') : []))
+    // Lane Q: what is not folded as a whole shows at most one work line between two of the agent's texts.
+    return foldWorkRuns(foldFinishedTurns(built, expandedFolds, new Set(pendingRequestKey ? pendingRequestKey.split('\n') : [])), expandedFolds)
   }, [buildTimeline, events, viewMode, finding, foldCompletedTurns, expandedFolds, pendingRequestKey])
   const timelineRows = useMemo(() => flattenThreadTimeline(turns), [turns])
   const pendingMessage = useMemo(() => outgoing && shownThreadId === outgoing.threadId && !events.some(event => event.type === 'message' && event.role === 'user' && event.text === outgoing.text && !outgoing.knownEvents.has(event.id)) ? outgoing : null, [outgoing, shownThreadId, events])

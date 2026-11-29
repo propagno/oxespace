@@ -135,7 +135,9 @@
 .thread-resume-native { display: flex; flex-direction: column; gap: var(--space-2); }
 .thread-project-change, .thread-worktree-choice { display: flex; flex-direction: column; gap: var(--space-2); }
 .thread-opening-hero { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
-.thread-live-activity-stop { flex: none; }
+/* Lane Q: Stop waiting sits at the end of the one waiting line, a quiet ghost action, not a boxed native-looking button. */
+.thread-live-activity-main .thread-live-activity-stop { flex: none; margin-left: auto; height: var(--control-sm); min-height: var(--control-sm); padding: 0 var(--space-2); color: var(--tx-secondary); font-size: var(--fs-xs); }
+.thread-live-activity-main .thread-live-activity-stop:hover:not(:disabled) { background: var(--fill-hover); color: var(--tx-primary); }
 /* OXE-532: a running command's clock in its row, and the stopped turn's way back. */
 .thread-step-elapsed { flex: 0 0 auto; color: var(--tx-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .thread-turn-stopped-actions { display: inline-flex; flex-wrap: wrap; gap: var(--space-2); margin-left: var(--space-2); }

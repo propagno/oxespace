@@ -119,8 +119,8 @@ export function ThreadTimelineEntry({ row, snapshot, viewMode, running, pending,
   onReconnect?: () => void
   /** Sends the last prompt again after a failed sign-in, offered once the account is connected. */
   onResend?: () => void
-  /** Opens or closes the folded work of a finished turn. */
-  onToggleFold?: (turnId: string) => void
+  /** Opens or closes a fold: a finished turn's (its id is the turn's) or a run of work inside a turn (lane Q). */
+  onToggleFold?: (foldId: string) => void
 }) {
   const { t } = useTranslation('thread')
   const { event, key, turnId, turnEvents, firstInTurn, lastInTurn } = row
@@ -142,7 +142,7 @@ export function ThreadTimelineEntry({ row, snapshot, viewMode, running, pending,
     openInOxespace: (path, text) => void openInlinePath(snapshot, turnEvents, path.line, text)
   } : null
   const body = (() => {
-    if (event.type === 'turn-fold') return <ThreadTurnFoldRow key={key} fold={event} turn={snapshot?.turns?.find(value => value.id === turnId)} events={turnEvents} onToggle={() => onToggleFold?.(turnId)} />
+    if (event.type === 'turn-fold') return <ThreadTurnFoldRow key={key} fold={event} turn={snapshot?.turns?.find(value => value.id === turnId)} events={turnEvents} onToggle={() => onToggleFold?.(event.id)} />
     if (event.type === 'activity-group') {
       if (!event.events.some(item => item.name === 'contextCompaction')) {
         return <ThreadActivityGroup key={key} events={event.events} mode={viewMode} rootPath={snapshot?.thread.rootPath ?? ''} threadId={snapshot?.thread.id} onResolveInterrupted={command => void action(() => runCommand(command))} onDraft={onDraft} />

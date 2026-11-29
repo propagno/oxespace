@@ -129,6 +129,8 @@ export function ThreadLiveActivity({ snapshot, onStop }: { snapshot: ThreadSnaps
   const check = useThreadStateCheck(snapshot, activity?.awaitingInput ?? false)
   const terminalObserved = check.observation && ['completed', 'failed', 'interrupted'].includes(check.observation.state)
   const isVerbose = viewMode === 'verbose'
+  // The turn is over and only the provider's background work is awaited.
+  const backgroundOnly = Boolean(activity && !activity.turnRunning)
   // Waiting on a request whose card is on screen: that card is the status, a banner above it would repeat it.
   if (!activity || activity.awaitingInput && activity.actionableRequest && !activity.stale) return null
   // Raw provider telemetry (turn timer and last provider signal) stays hidden in normal mode and appears only in
@@ -148,15 +150,19 @@ export function ThreadLiveActivity({ snapshot, onStop }: { snapshot: ThreadSnaps
   return <section className={`thread-live-activity${activity.stale ? ' is-stale' : ''}${activity.awaitingInput ? ' is-awaiting-input' : ''}${activity.reconnecting ? ' is-reconnecting' : ''}`} data-ui="live-activity" data-mode={viewMode} aria-label={t('live.label')}>
     <div className="thread-live-activity-main">
       {activity.stale || activity.awaitingInput ? <AlertCircle size={14} aria-hidden="true" /> : <Spinner size="sm" decorative />}
-      <span role="status"><strong title={primaryLabel}>{primaryLabel}</strong>
+      <span role="status"><strong title={backgroundOnly ? `${primaryLabel} · ${t('live.backgroundReported')}` : primaryLabel}>{primaryLabel}</strong>
+        {/* Lane Q: waiting for background work is one line, its clock on it ("Waiting for 2 background tasks · 1m 33s"). */}
+        {backgroundOnly && <span className="thread-live-activity-tool"> · {activity.elapsed}</span>}
         {activity.toolElapsed && <span className="thread-live-activity-tool"> · {activity.toolElapsed}</span>}
-        {activity.slowTool && !activity.stale && <span className="thread-live-activity-slow" title={t('live.slowTitle')}>{t('live.slow')}</span>}</span>{isVerbose && <time title={t('live.turnTitle')} aria-label={t('live.turnElapsed', { time: activity.elapsed })}>{t('live.turn', { time: activity.elapsed })}</time>}
+        {activity.slowTool && !activity.stale && <span className="thread-live-activity-slow" title={t('live.slowTitle')}>{t('live.slow')}</span>}</span>
+      {/* The provider's last signal is the clock's tooltip; it is said on screen only once the turn has been silent long enough to matter (OXE-532, 60 s). */}
+      {isVerbose && activity.turnRunning && <time title={`${t('live.turnTitle')} · ${activity.signalAge}`} aria-label={t('live.turnElapsed', { time: activity.elapsed })}>{t('live.turn', { time: activity.elapsed })}</time>}
+      {backgroundOnly && activity.taskIds.length > 0 && <Button variant="ghost" size="sm" className="thread-live-activity-stop" disabled={stopping} onClick={() => {
+        setStopping(true)
+        void Promise.allSettled(activity.taskIds.map(taskId => window.oxe.thread?.stopTask?.(snapshot.thread.id, taskId))).finally(() => setStopping(false))
+      }}>{stopping ? t('live.stopping') : t('live.stopWaiting')}</Button>}
     </div>
-    {!activity.turnRunning && activity.taskIds.length > 0 && <Button variant="secondary" size="sm" className="thread-live-activity-stop" disabled={stopping} onClick={() => {
-      setStopping(true)
-      void Promise.allSettled(activity.taskIds.map(taskId => window.oxe.thread?.stopTask?.(snapshot.thread.id, taskId))).finally(() => setStopping(false))
-    }}>{stopping ? t('live.stopping') : t('live.stopWaiting')}</Button>}
-    {(isVerbose || (activity.stale && !terminalObserved)) && <div className="thread-live-activity-meta">{isVerbose && <span>{activity.signalAge}</span>}{activity.stale && !terminalObserved && <span>{t('live.mayBeActive')}</span>}</div>}
+    {activity.stale && !terminalObserved && <div className="thread-live-activity-meta">{isVerbose && <span>{activity.signalAge}</span>}<span>{t('live.mayBeActive')}</span></div>}
     {activity.stale && activity.turnRunning && !terminalObserved && <div className="thread-live-activity-meta" data-ui="live-activity-actions">
       {onStop && <Button variant="secondary" size="sm" onClick={onStop}>{t('live.stopTurn')}</Button>}
       <Button variant="ghost" size="sm" onClick={() => setWaitingSince({ threadId: snapshot.thread.id, at: now })}>{t('live.keepWaiting')}</Button>
