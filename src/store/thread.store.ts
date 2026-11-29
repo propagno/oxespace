@@ -90,11 +90,6 @@ interface ThreadState {
   addAttachment: (id: string, attachment: ThreadAttachment) => void
   removeAttachment: (id: string, attachmentId: string) => void
   clearAttachments: (id: string) => void
-  /**
-   * OXE-535: what "Try again" of the conversations' error boundary runs before it draws again: the open conversations'
-   * attachments, element chips and context chips go, a draft that is not text goes; the person's text drafts stay.
-   */
-  recoverComposer: () => void
   addPreviewElement: (id: string, element: PreviewElementRef) => void
   removePreviewElement: (id: string, elementId: string) => void
   clearPreviewElements: (id: string) => void
@@ -107,10 +102,6 @@ interface ThreadState {
   updateSnapshot: (snapshot: ThreadSnapshot) => void
 }
 const refreshVersions = new Map<string, number>()
-/** An attachment main handed back: an object with a non-empty id (OXE-535). */
-export function validAttachment(value: unknown): value is ThreadAttachment {
-  return Boolean(value && typeof value === 'object' && typeof (value as ThreadAttachment).id === 'string' && (value as ThreadAttachment).id)
-}
 /** One conversation's metadata changed in the list and, when it is open, in its header. */
 function patchThread(state: ThreadState, id: string, change: Partial<ConversationThread>): Partial<ThreadState> {
   return { threads: state.threads.map(thread => thread.id === id ? { ...thread, ...change } : thread),
@@ -374,21 +365,10 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
     } catch { /* Catalog reload handles deleted workspaces. */ }
   },
   setDraft: (id, text) => set(state => ({ drafts: { ...state.drafts, [id]: text } })),
-  // A value without an id is no attachment (OXE-535): kept, it took the whole conversation area down when drawn.
-  addAttachment: (id, attachment) => { if (validAttachment(attachment)) set(state => ({ attachments: { ...state.attachments, [id]: [...(state.attachments[id] ?? []).filter(value => validAttachment(value) && value.id !== attachment.id), attachment].slice(0, 8) } })) },
+  // OXE-535: a value without an id is no attachment; kept, it took the conversation area down when drawn.
+  addAttachment: (id, attachment) => { if (attachment?.id) set(state => ({ attachments: { ...state.attachments, [id]: [...(state.attachments[id] ?? []).filter(value => value.id !== attachment.id), attachment].slice(0, 8) } })) },
   removeAttachment: (id, attachmentId) => set(state => ({ attachments: { ...state.attachments, [id]: (state.attachments[id] ?? []).filter(value => value.id !== attachmentId) } })),
   clearAttachments: id => set(state => ({ attachments: { ...state.attachments, [id]: [] } })),
-  recoverComposer: () => set(state => {
-    const open = new Set([state.snapshot?.thread.id, state.selectedId, state.secondaryId].filter((id): id is string => Boolean(id)))
-    const keep = <T,>(record: Record<string, T[]>, valid: (value: T) => boolean): Record<string, T[]> =>
-      Object.fromEntries(Object.entries(record).map(([id, values]) => [id, open.has(id) || !Array.isArray(values) ? [] : values.filter(valid)]))
-    return {
-      attachments: keep(state.attachments, validAttachment),
-      previewElements: keep(state.previewElements, value => Boolean(value && typeof value === 'object')),
-      contextItems: keep(state.contextItems, value => Boolean(value && typeof value === 'object')),
-      drafts: Object.fromEntries(Object.entries(state.drafts).filter(([, text]) => typeof text === 'string'))
-    }
-  }),
   addPreviewElement: (id, element) => set(state => ({ previewElements: { ...state.previewElements, [id]: [...(state.previewElements[id] ?? []).filter(value => value.id !== element.id && value.selector !== element.selector), element].slice(-6) } })),
   removePreviewElement: (id, elementId) => set(state => ({ previewElements: { ...state.previewElements, [id]: (state.previewElements[id] ?? []).filter(value => value.id !== elementId) } })),
   clearPreviewElements: id => set(state => ({ previewElements: { ...state.previewElements, [id]: [] } })),

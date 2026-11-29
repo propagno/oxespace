@@ -16,7 +16,8 @@ import type { McpPickerTab } from '../MCP/McpToolPickerPopover'
 
 const LazyMcpToolPickerPopover = lazy(() => import('../MCP/McpToolPickerPopover').then(m => ({ default: m.McpToolPickerPopover })))
 const LazyMcpResourceChips = lazy(() => import('../MCP/McpResourceChips').then(m => ({ default: m.McpResourceChips })))
-import { useThreadStore, validAttachment } from '../../store/thread.store'
+import { useThreadStore } from '../../store/thread.store'
+import { validAttachment } from './composerRecovery'
 import { useMcpPickerStore } from '../../store/mcp-picker.store'
 import { useUIStore } from '../../store/ui.store'
 import { Button, ErrorState, IconButton, Menu, type MenuEntry } from '../../ui'
