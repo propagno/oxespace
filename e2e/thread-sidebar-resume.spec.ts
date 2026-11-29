@@ -4,7 +4,7 @@ import { installThreadFixtures, openThreadWithState, registerThreadProject } fro
 
 /**
  * OXE-533 · the conversation list and /resume in the built app, with the UX benchmark's 35 conversations (two pinned):
- * a pinned row keeps the two-line height with its pin on the title line, the hover actions never cover the title, and
+ * a pinned row keeps the height of an unpinned row of its variant, with its pin on the title line, the hover actions never cover the title, and
  * /resume lists the saved conversations as left-aligned rows with age, provider and state, the search focused and one
  * paragraph of help below. The main process is the Thread fixture's stand-in.
  */
@@ -40,34 +40,43 @@ async function seedConversations(app: ElectronApplication, root: string): Promis
 }
 
 for (const appearance of ['light', 'dark'] as Appearance[]) {
-  test(`pinned rows keep the two-line height and hover actions never cover the title (${appearance})`, async () => {
+  test(`pinned rows keep their variant's height and hover actions never cover the title (${appearance})`, async () => {
     test.setTimeout(120_000)
     const { app, page, consoleErrors } = await openList(appearance)
     try {
       const pinned = page.locator('[data-ui="thread-pinned-section"] [data-thread-row="h-0"]')
       await expect(pinned).toBeVisible({ timeout: 30_000 })
-      const item = pinned.locator('[data-ui="sidebar-row"]')
-      const pin = pinned.locator('[data-ui="row-pin"]')
       // At rest: no pointer over the row and the focus outside it (on hover and focus the age and pin give way to the actions).
       await page.mouse.move(900, 450)
       await page.locator('textarea[data-thread-composer="true"]').focus()
-      const title = pinned.locator('[data-ui="row-title"]')
-      await expect(pin).toBeVisible()
-      // The height of an unpinned row of the same variant (OXE-552: both are calm, one line): the pin is on the title line,
-      // never on a line of its own.
-      const unpinned = page.locator('[data-thread-row="h-2"] [data-ui="sidebar-row"]')
-      const [pinnedBox, plainBox, pinBox, titleBox] = await Promise.all([item.boundingBox(), unpinned.boundingBox(), pin.boundingBox(), title.boundingBox()])
-      expect(Math.abs(pinnedBox!.height - plainBox!.height)).toBeLessThanOrEqual(1)
-      expect(pinBox!.y + pinBox!.height / 2).toBeGreaterThanOrEqual(titleBox!.y)
-      expect(pinBox!.y + pinBox!.height / 2).toBeLessThanOrEqual(titleBox!.y + titleBox!.height)
+      await expect(pinned.locator('[data-ui="row-pin"]')).toBeVisible()
+      // Measured in the page: the pinned row, and the first unpinned row of the same variant (a two-line main row) the list shows.
+      const atRest = await page.evaluate(() => {
+        const box = (node: Element | null | undefined) => node ? node.getBoundingClientRect() : null
+        const row = document.querySelector('[data-ui="thread-pinned-section"] [data-thread-row="h-0"]')!
+        const sameVariant = [...document.querySelectorAll('[data-thread-row]')].find(other => other !== row && !other.closest('[data-ui="thread-pinned-section"]')
+          && !other.querySelector('[data-ui="row-pin"]') && Boolean(other.querySelector('[data-ui="row-meta"]')) === Boolean(row.querySelector('[data-ui="row-meta"]')))
+        const pin = box(row.querySelector('[data-ui="row-pin"]')), title = box(row.querySelector('[data-ui="row-title"]'))
+        return { pinnedHeight: box(row.querySelector('[data-ui="sidebar-row"]'))!.height, plainHeight: box(sameVariant?.querySelector('[data-ui="sidebar-row"]'))?.height ?? null, pin, title }
+      })
+      // The pinned row keeps the height of an unpinned row of its variant: the pin adds no line.
+      expect(atRest.plainHeight, 'an unpinned row of the same variant is on screen').not.toBeNull()
+      expect(Math.abs(atRest.pinnedHeight - atRest.plainHeight!)).toBeLessThanOrEqual(1)
+      // The pin is on the title line, after the title, never over it.
+      const pinMid = atRest.pin!.top + atRest.pin!.height / 2
+      expect(pinMid).toBeGreaterThanOrEqual(atRest.title!.top)
+      expect(pinMid).toBeLessThanOrEqual(atRest.title!.bottom)
+      expect(atRest.pin!.left).toBeGreaterThanOrEqual(atRest.title!.right - 0.5)
       await page.locator('[data-ui="thread-pinned-section"]').screenshot({ path: `${SHOTS}/oxe533-pinned-${appearance}.png` })
       // On hover the actions appear and the title ends before them.
-      await item.hover()
+      await pinned.locator('[data-ui="sidebar-row"]').hover()
       const actions = pinned.locator('[data-testid="thread-row-action"]')
       await expect(actions.first()).toBeVisible()
-      const titleRight = await title.evaluate(node => node.getBoundingClientRect().right)
-      const firstAction = await actions.first().evaluate(node => node.getBoundingClientRect().left)
-      expect(titleRight).toBeLessThanOrEqual(firstAction + 0.5)
+      const onHover = await pinned.evaluate(row => ({
+        titleRight: row.querySelector('[data-ui="row-title"]')!.getBoundingClientRect().right,
+        firstAction: Math.min(...[...row.querySelectorAll('[data-testid="thread-row-action"]')].map(node => node.getBoundingClientRect().left))
+      }))
+      expect(onHover.titleRight).toBeLessThanOrEqual(onHover.firstAction + 0.5)
       await pinned.screenshot({ path: `${SHOTS}/oxe533-pinned-hover-${appearance}.png` })
       expect(consoleErrors.filter(line => line.startsWith('pageerror:'))).toEqual([])
     } finally {
