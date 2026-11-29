@@ -63,9 +63,7 @@ function prefetchPanelChunks(): void {
   const ric = (globalThis as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => void }).requestIdleCallback
   const afterFirstPaint = (): void => {
     prefetchCommonPanels()
-    // OXE-505: Monaco (the editor panel) waits for the first input, not just idle, so it is never the start's longest task.
-    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') afterFirstInput(prefetchEditor)
-    else if (ric) ric(prefetchEditor, { timeout: 2000 })
+    if (ric) ric(prefetchEditor, { timeout: 2000 })
     else setTimeout(prefetchEditor, 1500)
   }
   if (typeof requestAnimationFrame === 'function') {
@@ -79,7 +77,6 @@ const IntegrationsStatusChips = lazyFrom(INTEGRATIONS_STATUS_CHIPS_CHUNK, (modul
 // Side Chat only opens on Ctrl+. so keeping it (and sideChatStore) in its own chunk preserves the boot & workspace bundle budgets (OXE-466).
 const CodeSideChatDrawer = lazyFrom(chunk(() => import('../Threads/side/CodeSideChatDrawer')), (module) => module.CodeSideChatDrawer)
 import { ErrorBoundary } from '../common/ErrorBoundary'
-import { afterFirstInput } from '../../lib/afterFirstInput'
 import { useWorkspaceRootAvailable, WorkspaceMissingRoot } from './WorkspaceMissingRoot'
 import './CodeChrome.css'
 import { i18n } from '../../i18n'
