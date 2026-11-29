@@ -123,8 +123,6 @@ async function registerIpcHandlers(): Promise<() => void> {
   let previousDbVersion: number
   try {
     ;({ db, previousVersion: previousDbVersion } = openDatabaseWithMetadata())
-    // OXE-549 scratch (removed before the card closes): the diagnosis spec measures the page cache through this handle.
-    if (process.env.OXESPACE_DIAG_OFF !== undefined) (globalThis as unknown as { __oxeDiagDb?: AppDatabase }).__oxeDiagDb = db
   } catch (error) {
     log.error('Native startup failed', error)
     // T87: one blocking screen with the reason, and no other handler behind it (startup-failure.ts).
