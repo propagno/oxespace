@@ -19,6 +19,7 @@ import { createSecretCipher } from '../services/oxequery/secret-cipher'
 import { resolveSessionLocation } from '../services/git-common-dir'
 import { TerminalManager } from '../services/terminal.service'
 import { IPC_CHANNELS } from '../../../shared/types/ipc'
+import { onceBeforeQuit } from '../before-quit'
 
 export type MainDatabase = ReturnType<typeof openDatabase>
 
@@ -145,7 +146,7 @@ export async function bootstrapCoreServices({ db, rootExists, delegationRef }: C
   }))
   // A bind failure only costs the hook signal; the heuristic keeps working.
   void agentHookServer.start().catch((error) => log.warn('Agent hook server unavailable', error))
-  app.once('before-quit', () => agentHookServer.stop())
+  onceBeforeQuit(() => agentHookServer.stop())
   const oxeQueryShells: { shellFor?: (paneId: string) => { file: string; args: string[] } | undefined } = {}
   const remoteSshPanes: { resolve?: import('../services/terminal/session-start').SessionStartOptions['remoteSshPane'] } = {}
   registerFeatureUsageIpc(db)

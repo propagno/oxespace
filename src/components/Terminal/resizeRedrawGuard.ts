@@ -273,6 +273,8 @@ export function createResizeRedrawGuard(options: ResizeRedrawGuardOptions): Resi
   let seenClear = false
   let syncOpen = false
   let visibleLinesSinceClear = 0
+  // OXE-540 · The new frame is in (see isFrameComplete): later chunks no longer push the settle flush out.
+  let frameComplete = false
   let holdStartedAt = 0
   let currentMaxHoldLimit = maxHoldMs
   let armTimer: ReturnType<typeof setTimeout> | null = null
@@ -315,6 +317,7 @@ export function createResizeRedrawGuard(options: ResizeRedrawGuardOptions): Resi
     seenClear = false
     syncOpen = false
     visibleLinesSinceClear = 0
+    frameComplete = false
     escapeCarry = ''
     currentMaxHoldLimit = maxHoldMs
   }
@@ -400,6 +403,29 @@ export function createResizeRedrawGuard(options: ResizeRedrawGuardOptions): Resi
     return !seenClear && !hasScreenClear(chunk) && closesSyncCleanly(chunk) ? syncSettleMs : settleMs
   }
 
+  /**
+   * OXE-540 · The redraw for the new width is whole: an alternate-screen repaint (one viewport, its trigger already
+   * held), or a tracked normal-buffer redraw whose bottom anchor is back. What a busy TUI prints after that (a
+   * spinner, a clock, a counter every 80–100 ms) is a live update riding on that frame; letting each one restart the
+   * 140 ms settle kept the pane on the old width until RESIZE_REDRAW_MAX_HOLD_MS (3.2 s).
+   */
+  const isFrameComplete = (chunk: string, delay: number): boolean => {
+    if (syncOpen || delay > settleMs) return false
+    const anchor = currentAnchor
+    if (anchor?.altScreen) return true
+    if (!anchor || !seenClear || anchor.visibleLines < MIN_ANCHOR_VIEWPORT_LINES || anchor.bottomAnchors.length === 0) return false
+    // The prompt must be in THIS chunk: a short replay keeps the Phase-1 stub's own footer in the scanned tail.
+    const text = stripAnsiAndNormalize(chunk).replace(/\s+/g, ' ')
+    return anchor.bottomAnchors.some((a) => a.length > 0 && text.includes(a))
+  }
+
+  const settleAfter = (chunk: string): void => {
+    const delay = computeSettleDelay(chunk)
+    if (frameComplete && settleTimer !== null) return
+    scheduleSettle(delay)
+    frameComplete = isFrameComplete(chunk, delay)
+  }
+
   const enforceByteCap = (): void => {
     if (buffered <= maxBytes) return
     const combined = chunks.length === 1 ? chunks[0] : chunks.join('')
@@ -450,6 +476,7 @@ export function createResizeRedrawGuard(options: ResizeRedrawGuardOptions): Resi
 
     if (currentState === 'holding') {
       holdStartedAt = Date.now()
+      frameComplete = false
       scheduleMaxHold(currentMaxHoldLimit)
       scheduleSettle(settleMs)
       return
@@ -492,7 +519,7 @@ export function createResizeRedrawGuard(options: ResizeRedrawGuardOptions): Resi
       updateVisibleLinesSinceClear(probe)
       enforceByteCap()
       scheduleMaxHold(maxHoldMs)
-      scheduleSettle(computeSettleDelay(probe))
+      settleAfter(probe)
       return true
     }
 
@@ -504,7 +531,7 @@ export function createResizeRedrawGuard(options: ResizeRedrawGuardOptions): Resi
     syncOpen = updateSyncOpenState(syncOpen, chunk)
     updateVisibleLinesSinceClear(chunk)
     enforceByteCap()
-    scheduleSettle(computeSettleDelay(chunk))
+    settleAfter(chunk)
     return true
   }
 

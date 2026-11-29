@@ -1,0 +1,88 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { DELTA_LIVE_MS, DELTA_PERSIST_MS, ThreadDeltaStream } from '../../electron/main/services/conversation/thread-delta-stream'
+import { openInMemoryDatabase, type AppDatabase } from '../../electron/main/db'
+import { ThreadManager } from '../../electron/main/services/conversation/thread-manager'
+import type { AgentConversationAdapter, ThreadEvent, ThreadStreamChunk } from '../../shared/types/thread'
+
+/**
+ * OXE-520: streamed text was painted in ~130 ms steps (80 ms batch in main, then 100 ms and a read in the window). The
+ * window now gets each delta within a frame, with its offset; the history keeps its 80 ms batch.
+ */
+afterEach(() => { vi.useRealTimers() })
+
+function stream(saved = 0) {
+  const persisted: Array<{ id: string; text: string }> = []
+  const sent: Array<{ at: number; chunks: ThreadStreamChunk[] }> = []
+  const deltas = new ThreadDeltaStream((_id, event) => { persisted.push({ id: event.id, text: event.text }); saved += event.text.length }, () => saved)
+  deltas.setLive((_thread, chunks) => sent.push({ at: Date.now(), chunks: chunks.map(chunk => ({ ...chunk })) }))
+  return { deltas, persisted, sent, tick: (ms: number) => vi.advanceTimersByTimeAsync(ms) }
+}
+const delta = (text: string, id = 'answer'): Extract<ThreadEvent, { type: 'delta' }> => ({ type: 'delta', id, text })
+
+const databases: AppDatabase[] = []
+afterEach(() => { for (const db of databases.splice(0)) db.close() })
+
+describe('live streamed text (OXE-520)', () => {
+  it('deltas reach the window within one frame, in order, with their offset', async () => {
+    vi.useFakeTimers({ now: 0 })
+    const f = stream(5)
+    f.deltas.push('t', delta('Hel')); f.deltas.push('t', delta('lo'))
+    await f.tick(DELTA_LIVE_MS - 1)
+    expect(f.sent).toEqual([])
+    await f.tick(1)
+    // One frame later, joined, at the offset after the 5 characters main already saved.
+    expect(f.sent).toEqual([{ at: DELTA_LIVE_MS, chunks: [{ id: 'answer', at: 5, text: 'Hello' }] }])
+    f.deltas.push('t', delta(' world')); f.deltas.push('t', delta('Other', 'second'))
+    await f.tick(DELTA_LIVE_MS)
+    expect(f.sent[1].chunks).toEqual([{ id: 'answer', at: 10, text: ' world' }, { id: 'second', at: 5, text: 'Other' }])
+    // A write sends the live tail first: the window never reads text it was not sent.
+    f.deltas.push('t', delta('!'))
+    f.deltas.flush('t')
+    expect(f.sent.at(-1)?.chunks).toEqual([{ id: 'answer', at: 16, text: '!' }])
+    // A conversation held nowhere (persistedLength -1) waits for its read, as before.
+    const cold = new ThreadDeltaStream(() => {}, () => -1), seen = vi.fn()
+    cold.setLive(seen)
+    cold.push('t', delta('x'))
+    await vi.advanceTimersByTimeAsync(DELTA_PERSIST_MS)
+    expect(seen).not.toHaveBeenCalled()
+  })
+
+  it('persistence keeps its batch while the window is fed every frame', async () => {
+    vi.useFakeTimers({ now: 0 })
+    const f = stream()
+    for (let elapsed = 0; elapsed < 400; elapsed += 5) { f.deltas.push('t', delta('a')); await f.tick(5) }
+    await f.tick(DELTA_PERSIST_MS)
+    // 400 ms of tokens: about one write per 80 ms, and about one window update per frame.
+    expect(f.persisted.length).toBeGreaterThanOrEqual(4)
+    expect(f.persisted.length).toBeLessThanOrEqual(6)
+    expect(f.sent.length).toBeGreaterThanOrEqual(20)
+    const gaps = f.sent.slice(1).map((entry, index) => entry.at - f.sent[index].at)
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(DELTA_LIVE_MS + 5)
+    // Every character arrives once, in order, at contiguous offsets.
+    const chunks = f.sent.flatMap(entry => entry.chunks)
+    chunks.forEach((chunk, index) => { if (index) expect(chunk.at).toBe(chunks[index - 1].at + chunks[index - 1].text.length) })
+    expect(chunks.map(chunk => chunk.text).join('')).toBe('a'.repeat(80))
+    expect(f.persisted.map(entry => entry.text).join('')).toBe('a'.repeat(80))
+  })
+
+  it('a running conversation streams its deltas to the window before its history is written', async () => {
+    const db = openInMemoryDatabase(); databases.push(db)
+    db.prepare("INSERT INTO workspaces (id, name, root_path, layout, default_shell_profile_id) VALUES ('A', 'A', '/project-A', '1x1', 'builtin-claude')").run()
+    let emit: (event: ThreadEvent) => void = () => {}
+    const factory = vi.fn(async (): Promise<AgentConversationAdapter> => ({ capabilities: { resume: true, approvals: true, attachments: false, modelSelection: false },
+      start: vi.fn(async (_context, listener) => { emit = listener }), send: vi.fn(async () => {}), interrupt: vi.fn(async () => {}), approve: vi.fn(async () => {}), dispose: vi.fn(async () => {}) }))
+    const manager = new ThreadManager(db, factory, vi.fn())
+    const id = manager.create({ workspaceId: 'A', projectId: 'project-A', rootPath: '/project-A', provider: 'codex' }).thread.id
+    const live: ThreadStreamChunk[] = []
+    manager.configureStream((threadId, chunks) => { if (threadId === id) live.push(...chunks) })
+    await manager.send(id, 'Explain')
+    emit({ type: 'delta', id: 'answer', text: 'Part one' })
+    const sentAt = Date.now()
+    await vi.waitFor(() => expect(live).toEqual([{ id: 'answer', at: 0, text: 'Part one' }]), { interval: 2 })
+    expect(Date.now() - sentAt).toBeLessThan(DELTA_PERSIST_MS)
+    await vi.waitFor(() => expect(manager.read(id).events).toContainEqual(expect.objectContaining({ type: 'message', id: 'answer', text: 'Part one' })))
+    emit({ type: 'delta', id: 'answer', text: ', part two' })
+    await vi.waitFor(() => expect(live.at(-1)).toEqual({ id: 'answer', at: 8, text: ', part two' }), { interval: 2 })
+    await manager.stop()
+  })
+})

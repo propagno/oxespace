@@ -1,10 +1,12 @@
 import { ipcMain } from 'electron'
 import { resolve } from 'node:path'
+import { FILE_PROBE_MAX_PATHS, type FileSystemProbePathsInput } from '../../../shared/types/filesystem'
 import { IPC_CHANNELS } from '../../../shared/types/ipc'
 import { FileSystemService } from '../services/file-system.service'
 import { sameRepository } from '../services/git-common-dir'
 import type { AppDatabase } from '../db/index'
 import {
+  expectRecord,
   parseFileSystemListTreeInput,
   parseFileSystemReadFileInput,
   parseFileSystemUnwatchFileInput,
@@ -28,6 +30,8 @@ export function workspaceRootResolver(db: AppDatabase): (workspaceId: string, re
 
 export function registerFileSystemIpc(db: AppDatabase, fileSystemService = new FileSystemService(workspaceRootResolver(db))): FileSystemService {
   ipcMain.handle(IPC_CHANNELS.fs.listTree, (_event, input: unknown) => fileSystemService.listTree(parseFileSystemListTreeInput(input)))
+  // OXE-541: the link existence check; a missing path is an answer, so nothing here throws for one.
+  ipcMain.handle(IPC_CHANNELS.fs.probePaths, (_event, input: unknown) => fileSystemService.probePaths(parseFileSystemProbePathsInput(input)))
   ipcMain.handle(IPC_CHANNELS.fs.readFile, (_event, input: unknown) => fileSystemService.readFile(parseFileSystemReadFileInput(input)))
   // Rich previews (#10): same validated shape as readFile, base64 payload out.
   ipcMain.handle(IPC_CHANNELS.fs.readBinary, (_event, input: unknown) => fileSystemService.readBinary(parseFileSystemReadFileInput(input)))
@@ -41,6 +45,22 @@ export function registerFileSystemIpc(db: AppDatabase, fileSystemService = new F
   })
 
   return fileSystemService
+}
+
+/** `fs:probe-paths` input: a registered root and 1 to FILE_PROBE_MAX_PATHS relative paths of bounded length. */
+export function parseFileSystemProbePathsInput(value: unknown): FileSystemProbePathsInput {
+  const input = expectRecord(value, 'fs:probe-paths input')
+  const text = (field: unknown, label: string, max: number): string => {
+    if (typeof field !== 'string' || !field || field.length > max || /[\u0000\r\n]/.test(field)) throw new Error(`${label} must be a non-empty string`)
+    return field
+  }
+  const paths = input.relativePaths
+  if (!Array.isArray(paths) || !paths.length || paths.length > FILE_PROBE_MAX_PATHS) throw new Error(`relativePaths must hold 1 to ${FILE_PROBE_MAX_PATHS} paths`)
+  return {
+    workspaceId: text(input.workspaceId, 'workspaceId', 512),
+    rootPath: text(input.rootPath, 'rootPath', 4096),
+    relativePaths: paths.map(path => text(path, 'relativePaths[]', 4096))
+  }
 }
 
 /**

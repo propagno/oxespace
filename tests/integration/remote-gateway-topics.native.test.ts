@@ -161,8 +161,8 @@ describe('remote topics: snapshot, events, resume by cursor', () => {
     const start = received.length
     terminals.print('p1', `key ${SECRET.slice(0, 20)}`)
     await sleep(60)
-    // Read, but held: it may be the start of a secret.
-    expect(socket.frames).toEqual([])
+    // OXE-518: what cannot start a secret ("key ") goes out at once; the rest is held, as it may be the start of one.
+    expect(socket.frames.map(frame => JSON.stringify(frame)).join('\n')).not.toContain(SECRET.slice(0, 20))
     terminals.print('p1', `${SECRET.slice(20)} done\r\n`)
     const got = await terminalUntil(socket, stream, text => text.endsWith('done\r\n'))
     expect(got.text).toBe('key [redacted] done\r\n')
@@ -170,10 +170,10 @@ describe('remote topics: snapshot, events, resume by cursor', () => {
     const sent = received.slice(start).join('\n')
     for (const part of [SECRET.slice(0, 20), SECRET.slice(20), SECRET.slice(7, 30)]) expect(sent).not.toContain(part)
 
-    // Nothing follows a prompt: it goes out on its own once the flush timeout passes.
+    // Nothing follows a word that may start a secret: it goes out on its own once the flush timeout passes.
     const before = Date.now()
-    terminals.print('p1', 'prompt$ ')
-    const prompt = await terminalUntil(socket, stream, text => text === 'prompt$ ')
+    terminals.print('p1', 'token')
+    const prompt = await terminalUntil(socket, stream, text => text === 'token')
     expect(Date.now() - before).toBeGreaterThanOrEqual(350)
     expect(prompt.frames.map(frame => frame.type)).toEqual(['event'])
     await quiet(socket, 150)
@@ -195,11 +195,12 @@ describe('remote topics: snapshot, events, resume by cursor', () => {
     await quiet(socket, 400)
 
     // Held when the phone leaves: never sent, so it comes back on resume, exactly once.
-    terminals.print('p1', 'held-part ')
+    // OXE-518: a trailing word is held (it may start a secret, or a URL with a password); a blank after it releases it.
+    terminals.print('p1', 'held-part')
     await sleep(60)
     expect(socket.frames).toEqual([])
     away(phone, socket)
-    terminals.print('p1', 'after\r\n')
+    terminals.print('p1', ' after\r\n')
     socket = await signIn(phone)
     stream = await subscribeOnly(socket, 'terminal', { target: 'p1', cursor: got.cursor })
     got = await terminalUntil(socket, stream, text => text.length >= 'held-part after\r\n'.length)

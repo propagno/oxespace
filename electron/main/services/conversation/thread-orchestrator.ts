@@ -15,6 +15,8 @@ import type { ThreadAccess } from '../../../../shared/threadAccess'
 import { ThreadAgentError, threadFailure } from './thread-failure'
 import { ThreadHistory, type ThreadHistoryWriteOptions } from './thread-history'
 import { ThreadSnapshotCache } from './thread-snapshot-cache'
+import { ThreadDeltaStream } from './thread-delta-stream'
+import type { ThreadStreamChunk } from '../../../../shared/types/thread'
 import { editPrompt, retryTurn, settleLegacyRewinds, type RetryHost } from './thread-retry'
 import { executePlan, type PlanExecuteHost } from './thread-plan-execute'
 import { mainLanguage } from '../../i18n'
@@ -52,7 +54,7 @@ import { projectDiffAt } from './thread-place-heads'
 import type { ThreadCollision, ThreadPane, ThreadPaneSource, ThreadPathResolution, ThreadPlace, ThreadPlaceActionResult, ThreadPlaceDiff, ThreadPlaceDriftAnswer, ThreadPlaceReadResult, ThreadPlaces, ThreadPlaceUndoInput, ThreadPlaceUndoResult } from '../../../../shared/types/thread-places'
 import type { MainMessage } from '../../../../shared/messages'
 import { explainMissingFolder, ThreadFolderMissingError } from './thread-worktree'
-import { LaunchStops, settleCompletedHistoryTools } from './thread-launch'
+import { assertNativeSessionFree, LaunchStops, settleCompletedHistoryTools } from './thread-launch'
 import { sessionChatIds, type SessionHost } from './thread-sessions'
 /** The checkout a conversation works in: a worktree of its repository the provider moved into, else its root. */
 const workingRootOf = (thread: ConversationThread): string =>
@@ -80,9 +82,14 @@ export class ThreadOrchestrator {
   }
   private readonly history: ThreadHistory
   /** Full snapshots are retained only for active main-process work. Renderer reads stay paginated. */
-  private readonly snapshots = new ThreadSnapshotCache(id => this.busy.has(id) || this.starting.has(id) || this.finalizing.has(id) || this.configuring.has(id) || this.observations.has(id) || this.nativePageLoads.has(id) || this.deltaBuffers.has(id))
-  private readonly deltaBuffers = new Map<string, Map<string, { text: string; generation?: number }>>()
-  private readonly deltaTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  private readonly snapshots: ThreadSnapshotCache = new ThreadSnapshotCache(id => this.busy.has(id) || this.starting.has(id) || this.finalizing.has(id) || this.configuring.has(id) || this.observations.has(id) || this.nativePageLoads.has(id) || this.deltas.has(id))
+  /** Deltas batched for the history and sent to the window every frame (thread-delta-stream.ts, OXE-520). */
+  private readonly deltas: ThreadDeltaStream = new ThreadDeltaStream((id, event, generation) => this.applyEvent(id, event, generation), (id, messageId, generation): number => {
+    const held: ThreadSnapshot | undefined = this.snapshots.get(id)
+    if (!held || generation !== undefined && generation !== (held.thread.generation ?? 1)) return -1
+    for (let index = held.events.length - 1; index >= 0; index--) { const event: ThreadEvent = held.events[index]; if (event.type === 'message' && event.id === messageId) return event.text.length }
+    return 0
+  })
   private readonly adapters = new Map<string, AgentConversationAdapter>()
   private readonly observations = new Map<string, Promise<import('../../../../shared/types/thread').ThreadProviderObservation>>()
   private readonly requests = new ThreadRequestRegistry()
@@ -253,7 +260,7 @@ export class ThreadOrchestrator {
   }
 
   read(id: string): ThreadSnapshot {
-    this.flushDeltas(id)
+    this.deltas.flush(id)
     const cached = this.snapshots.get(id)
     if (cached) {
       if (this.db.prepare('SELECT 1 FROM conversation_threads WHERE id = ?').get(id)) {
@@ -276,20 +283,20 @@ export class ThreadOrchestrator {
 
   /** The thread without its events, for callers that only need its metadata or that it exists. */
   readThread(id: string): ConversationThread {
-    this.flushDeltas(id)
+    this.deltas.flush(id)
     if (this.snapshots.has(id)) return this.read(id).thread
     return this.history.readThread(id) ?? this.read(id).thread
   }
 
   /** Tool names and thread metadata without caching full history in memory. */
   readToolSummary(id: string): { thread: ConversationThread; tools: Array<{ id: string; name: string }> } {
-    this.flushDeltas(id)
+    this.deltas.flush(id)
     if (!this.snapshots.has(id)) return { thread: this.readThread(id), tools: this.history.readToolNames(id) }
     const snap = this.read(id)
     return { thread: snap.thread, tools: snap.events.filter((e): e is Extract<ThreadEvent, { type: 'tool' }> => e.type === 'tool' && e.name !== 'Tool result').map(e => ({ id: e.id, name: e.name })) }
   }
   readBackgroundSource(id: string): { thread: ConversationThread; events: ThreadEvent[] } {
-    this.flushDeltas(id)
+    this.deltas.flush(id)
     return this.snapshots.has(id) ? { thread: this.read(id).thread, events: this.read(id).events } : { thread: this.readThread(id), events: this.history.readBackgroundEvents(id) }
   }
   /** In-memory state of a conversation that no longer exists. */
@@ -300,12 +307,12 @@ export class ThreadOrchestrator {
     this.turns.forget(id)
     this.placeObserver.forget(id)
     this.placeActions.dropThread(id)
-    clearTimeout(this.deltaTimers.get(id)); this.deltaTimers.delete(id); this.deltaBuffers.delete(id)
+    this.deltas.discard(id)
     this.requests.invalidate(id)
   }
 
   readForRenderer(id: string): ThreadSnapshot {
-    this.flushDeltas(id)
+    this.deltas.flush(id)
     const window = this.history.readWindow(id)
     settleCompletedHistoryTools(window.events)
     if (!window.thread.lastTurnStatus) window.thread.lastTurnStatus = window.turns?.at(-1)?.status
@@ -328,7 +335,7 @@ export class ThreadOrchestrator {
 
   /** Incremental counterpart of readForRenderer; a reset tells the caller to reread the window. */
   readSinceForRenderer(id: string, cursor: import('../../../../shared/types/thread').ThreadSyncCursor): import('../../../../shared/types/thread').ThreadDelta {
-    this.flushDeltas(id)
+    this.deltas.flush(id)
     const delta = this.history.readSince(id, cursor)
     if (delta.ok && !delta.thread.lastTurnStatus) delta.thread.lastTurnStatus = delta.turns.at(-1)?.status
     return delta
@@ -341,7 +348,7 @@ export class ThreadOrchestrator {
 
 
   async historyPage(id: string, before?: number, limit?: number): Promise<import('../../../../shared/types/thread').ThreadHistoryPage> {
-    this.flushDeltas(id)
+    this.deltas.flush(id)
     if (before !== undefined && before <= 0 && !this.history.hasImportedBefore(id, before)) {
       let pending = this.nativePageLoads.get(id)
       if (!pending) {
@@ -481,7 +488,8 @@ export class ThreadOrchestrator {
 
   async projectDiff(id: string): Promise<import('../../../../shared/types/git').GitDiff> { return projectDiffAt(this.readThread(id), () => { this.readThread(id) }) }
 
-  async send(id: string, text: string, attachmentIds: string[] = [], origin?: ThreadSendOrigin): Promise<void> {
+  /** `accept` (the window's send, OXE-515): answers once the prompt is saved; a launch failure after it ends the turn in the conversation. */
+  async send(id: string, text: string, attachmentIds: string[] = [], origin?: ThreadSendOrigin, accept = false): Promise<void> {
     if (this.stopping) throw new Error('Application is shutting down')
     assertThreadSend(this.readThread(id).provider, text, origin)
     if (this.configuring.has(id)) throw new Error('Configuration is already being updated')
@@ -489,9 +497,10 @@ export class ThreadOrchestrator {
     // Decide queue or new turn before the first await: two sends arriving together must not both start a turn.
     const queue = this.busy.has(id) || this.finalizing.has(id) || this.starting.has(id)
     if (!queue) this.starting.add(id)
-    let done = false
-    try {
-      await this.sendReserved(id, text, attachmentIds, queue, origin)
+    let done = false, accepted: (() => void) | undefined
+    const acceptance = accept && !queue ? new Promise<void>(resolve => { accepted = resolve }) : undefined
+    const run = (async () => { try {
+      await this.sendReserved(id, text, attachmentIds, queue, origin, accepted)
       done = true
     } finally {
       if (!queue) {
@@ -500,10 +509,11 @@ export class ThreadOrchestrator {
         // the queue waits, as it always has, instead of failing every queued message in turn.
         if (done && !this.busy.has(id)) queueMicrotask(() => void this.drainQueue(id).catch(() => {}))
       }
-    }
+    } })()
+    return acceptance ? Promise.race([acceptance, run]) : run
   }
 
-  private async sendReserved(id: string, text: string, attachmentIds: string[], queue: boolean, origin?: ThreadSendOrigin): Promise<void> {
+  private async sendReserved(id: string, text: string, attachmentIds: string[], queue: boolean, origin?: ThreadSendOrigin, accepted?: () => void): Promise<void> {
     const attachments = attachmentIds.length ? await this.resolveAttachments(id, attachmentIds) : []
     recordRuntime('turn-submit', { thread: id, kind: 'thread' })
     if (queue) {
@@ -574,6 +584,7 @@ export class ThreadOrchestrator {
     snapshot.turns.push({ id: turnId, operationId: operation.id, sequence: snapshot.turns.length + 1, startedAt: Date.now(), status: 'running', configuration: turnConfiguration(snapshot.thread), ...(attachmentIds.length ? { attachmentIds: [...attachmentIds] } : {}) })
     snapshot.events.push({ type: 'activity', id: `activity:${turnId}:preparing`, phase: 'preparing', at: Date.now() })
     this.save(snapshot, { eventsFrom, operationId: operation.id })
+    accepted?.()
     try {
       // A14: restore tokens end at the conversation's next turn.
       this.placeActions.dropThread(id)
@@ -906,7 +917,7 @@ export class ThreadOrchestrator {
   protected sessionHost(): SessionHost { return { db: this.db, cached: id => this.snapshots.get(id), read: id => this.read(id), save: (snapshot, options) => this.save(snapshot, options), create: context => this.create(context) } }
   async stop(): Promise<void> {
     this.snapshots.close()
-    for (const id of this.deltaBuffers.keys()) this.flushDeltas(id)
+    this.deltas.flushAll()
     this.stopping = true
     clearInterval(this.idleSweep)
     clearInterval(this.retentionSweep)
@@ -944,15 +955,11 @@ export class ThreadOrchestrator {
     if (this.stopping) return
     this.lastActivity.set(id, Date.now())
     if (event.type === 'delta') {
-      if (!this.deltaBuffers.has(id) && !this.db.prepare('SELECT 1 FROM conversation_threads WHERE id = ?').get(id)) { this.applyEvent(id, event); return }
-      const buffer = this.deltaBuffers.get(id) ?? new Map<string, { text: string; generation?: number }>()
-      const previous = buffer.get(event.id)
-      buffer.set(event.id, { text: ((previous?.text ?? '') + event.text).slice(0, 256 * 1024), generation: generation ?? previous?.generation })
-      this.deltaBuffers.set(id, buffer)
-      if (!this.deltaTimers.has(id)) this.deltaTimers.set(id, setTimeout(() => this.flushDeltas(id), 80))
+      if (!this.deltas.has(id) && !this.db.prepare('SELECT 1 FROM conversation_threads WHERE id = ?').get(id)) { this.applyEvent(id, event); return }
+      this.deltas.push(id, event, generation)
       return
     }
-    this.flushDeltas(id)
+    this.deltas.flush(id)
     this.applyEvent(id, event, generation)
   }
 
@@ -986,13 +993,8 @@ export class ThreadOrchestrator {
     return report
   }
 
-  private flushDeltas(id: string): void {
-    const buffer = this.deltaBuffers.get(id)
-    if (!buffer) return
-    this.deltaBuffers.delete(id)
-    clearTimeout(this.deltaTimers.get(id)); this.deltaTimers.delete(id)
-    for (const [messageId, delta] of buffer) this.applyEvent(id, { type: 'delta', id: messageId, text: delta.text }, delta.generation)
-  }
+  /** OXE-520: the window's live feed of streamed text (thread:stream). */
+  configureStream(listener: (threadId: string, chunks: ThreadStreamChunk[]) => void): void { this.deltas.setLive(listener) }
 
   private applyEvent(id: string, event: ThreadEvent, generation?: number): void {
     if (this.stopping) return
@@ -1236,16 +1238,6 @@ export class ThreadOrchestrator {
   }
 
   private assertNativeSessionAvailable(id: string, provider: ConversationThread['provider'], nativeSessionId: string | null): void {
-    if (!nativeSessionId) return
-    for (const otherId of this.adapters.keys()) {
-      if (otherId === id) continue
-      try {
-        const other = this.read(otherId).thread
-        if (other.provider === provider && other.nativeSessionId === nativeSessionId) throw Error('This native session is already open in another OxeChat conversation')
-      } catch (error) {
-        if (error instanceof Error && error.message.includes('already open')) throw error
-        // Deleted local owners are ignored and cleaned up by their lifecycle.
-      }
-    }
+    assertNativeSessionFree(this.adapters.keys(), otherId => this.read(otherId).thread, id, provider, nativeSessionId)
   }
 }

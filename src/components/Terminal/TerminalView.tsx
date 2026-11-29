@@ -146,7 +146,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
     const writeToTerminal = (
       chunk: string,
       done: () => void,
-      meta: { truncated: boolean },
+      meta: { truncated: boolean; acked?: boolean },
       followBottom = false
     ): void => {
       if (disposed) {
@@ -176,7 +176,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
             terminal.scrollToBottom()
           }
         }
-        ackBatcher.record(chunk.length)
+        if (!meta.acked) ackBatcher.record(chunk.length)
         // A hidden pane's capped buffer kept only its tail and the screen was cleared for it (OXE-496).
         if (meta.truncated) requestTuiRepaint()
         done()
@@ -210,8 +210,8 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         } else if (pre.data) {
           ackBatcher.record(pre.data.length)
         }
-        // Any truncation clear is already embedded inside atomicPayload's DEC 2026 envelope.
-        writeToTerminal(atomicPayload, () => undefined, { truncated: false }, true)
+        // Any truncation clear is inside atomicPayload's DEC 2026 envelope; its bytes were acked when held (OXE-540).
+        writeToTerminal(atomicPayload, () => undefined, { truncated: false, acked: true }, true)
       }
     })
     // Unicode 11 width tables live behind xterm's "proposed API" gate. In some
@@ -740,6 +740,9 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         return
       }
       if (!writeScheduler.isPaused() && resizeRedrawGuard.ingest(event.data)) {
+        // OXE-540 · Held bytes are consumed (the guard caps them at 4 MB): ack now, or flow control pauses the PTY at 100k
+        // and the agent's redraw stalls while the guard waits out its 3.5–14 s quiet windows on the old width.
+        ackBatcher.record(event.data.length)
         if (!transport) useTerminalStore.getState().updateActivity(paneId, event.data)
         return
       }

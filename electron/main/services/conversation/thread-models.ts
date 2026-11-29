@@ -15,7 +15,7 @@ export function withDefaultKnown(catalog: ThreadModelCatalog, mayOverride: boole
 
 const object = (value: unknown): Record<string, unknown> => value && typeof value === 'object' ? value as Record<string, unknown> : {}
 export class ThreadModelService {
-  private readonly cache = new Map<string, { expires: number; promise: Promise<ThreadModelCatalog> }>()
+  private readonly cache = new Map<string, { expires: number; read: boolean; promise: Promise<ThreadModelCatalog> }>()
   private readonly transports = new Set<ConversationTransport>()
   private stopped = false
   constructor(private readonly executable: (thread: ConversationThread) => string,
@@ -27,20 +27,33 @@ export class ThreadModelService {
     const key = JSON.stringify([thread.provider, command, thread.rootPath, process.env.CODEX_HOME, process.env.CLAUDE_CONFIG_DIR])
     const existing = this.cache.get(key)
     if (existing && (existing.expires === Infinity || !refresh && existing.expires > Date.now())) return existing.promise
+    // OXE-517: an expired catalog that was read answers at once; one new read runs in the background and replaces it.
+    if (existing?.read && !refresh) {
+      existing.expires = Infinity
+      const next = this.read(thread, command)
+      next.promise.then(() => { if (!this.stopped && this.cache.get(key) === existing) this.cache.set(key, next) }, () => { existing.expires = Date.now() + 5000 })
+      return existing.promise
+    }
     this.cache.delete(key)
     if (this.cache.size >= 32) {
       const settled = [...this.cache].find(([, value]) => value.expires !== Infinity)
       if (!settled) return Promise.reject(Error('Model discovery is busy. Try again shortly.'))
       this.cache.delete(settled[0])
     }
-    const entry = { expires: Infinity, promise: Promise.resolve<ThreadModelCatalog>({ models: [] }) }
+    const entry = this.read(thread, command)
+    this.cache.set(key, entry)
+    return entry.promise
+  }
+  /** One discovery; `read` is set once it answered, which lets an expired copy answer while the next one runs. */
+  private read(thread: ConversationThread, command: string): { expires: number; read: boolean; promise: Promise<ThreadModelCatalog> } {
+    const entry = { expires: Infinity, read: false, promise: Promise.resolve<ThreadModelCatalog>({ models: [] }) }
     entry.promise = this.discover(thread, command).then(async result => {
       const evidence = await this.detectOverride(thread.provider, thread.rootPath).catch((): ModelOverrideEvidence => ({ mayOverride: false }))
       entry.expires = Date.now() + 60000
+      entry.read = true
       return withDefaultKnown(result, evidence.mayOverride)
     }, error => { entry.expires = Date.now() + 5000; throw error })
-    this.cache.set(key, entry)
-    return entry.promise
+    return entry
   }
   /** `agy models` prints the catalog and exits. When it cannot run, the names known at verification are offered. */
   private async antigravity(command: string, cwd: string): Promise<ThreadModelCatalog> {

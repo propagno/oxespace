@@ -198,9 +198,15 @@ export function registerThreadIpc(
   }))
   const manager: Promise<ThreadManager> = import('../services/conversation/thread-runtime').then(async module => {
     const service = module.createThreadManager(db, await accounts, mcp)
+    // OXE-520: streamed text reaches the window within a frame, ahead of the batched thread:changed.
+    service.configureStream((threadId, chunks) => { for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send(IPC_CHANNELS.thread.onStream, { threadId, chunks }) })
     if (sideTerminal) service.configureTerminal(sideTerminal)
     return service
   })
+  // OXE-517: shortly after opening, each agent's latest conversation reads its account, models and commands into the caches.
+  void manager.then(service => import('../services/conversation/thread-catalog-warm').then(({ scheduleCatalogWarm }) => scheduleCatalogWarm({
+    list: () => service.list(), account: async context => (await accounts).read(context), models: id => service.models(id), commands: id => service.commands(id)
+  }))).catch(() => undefined)
   const accountContext = (value: unknown): AgentAccountContext => {
     if (!value || typeof value !== 'object') throw Error('Invalid account context')
     const input = value as Record<string, unknown>
@@ -360,7 +366,8 @@ export function registerThreadIpc(
     }
   })
   ipcMain.handle(IPC_CHANNELS.thread.send, (event, id: unknown, text: unknown, attachmentIds: unknown, marker?: unknown) =>
-    manager.then(service => service.send(string(id), message(text), stringList(attachmentIds, 8), windowOrigin(marker))))
+    // OXE-515: the window's send answers once its prompt is saved; the agent starts after the answer.
+    manager.then(service => service.send(string(id), message(text), stringList(attachmentIds, 8), windowOrigin(marker), true)))
   ipcMain.handle(IPC_CHANNELS.thread.turnFiles, (event, id: unknown, turnId: unknown) => manager.then(service => service.turnFiles(string(id), string(turnId))))
   ipcMain.handle(IPC_CHANNELS.thread.undoTurnFile, (event, id: unknown, turnId: unknown, path: unknown) => manager.then(service => service.undoTurnFile(string(id), string(turnId), string(path))))
   ipcMain.handle(IPC_CHANNELS.thread.turnFileHunks, (event, id: unknown, turnId: unknown, path: unknown) => manager.then(service => service.turnFileHunks(string(id), string(turnId), string(path))))

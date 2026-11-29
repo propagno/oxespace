@@ -18,46 +18,13 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 8px 5px;
+  gap: var(--space-2);
+  padding: var(--space-2) 5px;
   overflow-y: auto;
   overflow-x: hidden;
   /* Keep button column width stable when a scrollbar appears, so icons don't
      get clipped against the 54px rail. */
   scrollbar-gutter: stable;
-}
-
-.sidebar-rail-workspace {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 5px;
-  position: relative;
-}
-
-.sidebar-rail-workspace::before {
-  content: "";
-  position: absolute;
-  left: -8px;
-  top: 15px; /* Centered on the 30px high workspace button */
-  transform: translateY(-50%) scaleY(0.3);
-  width: 3px;
-  height: 12px;
-  border-radius: 0 4px 4px 0;
-  background: var(--accent);
-  opacity: 0;
-  transition: transform var(--transition-base), opacity var(--transition-base), height var(--transition-base);
-}
-
-.sidebar-rail-workspace:hover::before {
-  opacity: 0.5;
-  transform: translateY(-50%) scaleY(0.7);
-}
-
-.sidebar-rail-workspace.active::before {
-  opacity: 1;
-  transform: translateY(-50%) scaleY(1);
-  height: 20px;
 }
 
 .sidebar-rail-workspace-btn {
@@ -77,14 +44,8 @@
 
 .sidebar-rail-workspace-btn span {
   font-size: var(--fs-2xs);
-  font-weight: 800;
+  font-weight: var(--weight-bold);
   letter-spacing: 0;
-}
-
-.sidebar-rail-workspace.active .sidebar-rail-workspace-btn {
-  color: var(--tx-primary);
-  border-color: var(--accent-border);
-  background: var(--fill-selected);
 }
 
 .sidebar-rail-workspace-btn:hover {
@@ -108,58 +69,18 @@
   /* No more box-shadow glow — quiet dot, like Claude's unread markers. */
 }
 
-/* ─── Header bar ────────────────────────────────────────────────────────── */
-
-/* ─── Search ────────────────────────────────────────────────────────────── */
-.sidebar-search-wrap {
-  position: relative;
-  margin: 0 10px 10px;
-  flex-shrink: 0;
-}
-
-.sidebar-search-input {
-  width: 100%;
-  height: var(--bar-lg);
-  padding: 0 34px 0 32px;
-  background: var(--surface-base);
-  border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-md);
-  color: var(--tx-primary);
-  font-size: var(--fs-xs);
-  font-weight: 500;
-  box-sizing: border-box;
-  transition: background var(--transition-base), border-color var(--transition-base), box-shadow var(--transition-base);
-}
-
-.sidebar-search-input::placeholder {
-  color: var(--tx-muted);
-}
-
-.sidebar-search-input:hover {
-  background: var(--fill-hover);
-  border-color: var(--bd-default);
-}
-
-.sidebar-search-input:focus {
-  background: var(--surface-base);
-  border-color: var(--bd-focus);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus-ring) 20%, transparent);
-}
-
-/* ─── Filter tabs ───────────────────────────────────────────────────────── */
-
 /* ─── Workspace groups ──────────────────────────────────────────────────── */
 .ws-group-list {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 0 0 8px;
+  padding: 0 0 var(--space-2);
 }
 
 .ws-group {
   position: relative;
-  margin: 2px 6px;
+  margin: var(--space-0-5) var(--space-1-5);
 }
 
 .ws-group.active::before {
@@ -171,32 +92,6 @@
   width: 3px;
   border-radius: var(--radius-xs);
   background: var(--accent);
-}
-
-.ws-group-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 38px;
-  height: auto;
-  padding: 6px 8px 6px 10px;
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  border: 1px solid transparent;
-  user-select: none;
-  box-sizing: border-box;
-  transition: background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
-}
-
-.ws-group-header:hover {
-  background: var(--ov-1);
-  border-color: var(--ov-1);
-}
-
-.ws-group.active > .ws-group-header {
-  background: var(--fill-selected);
-  border-color: var(--ov-2);
 }
 
 /* ─── Drag-and-drop reorder feedback ─────────────────────────────────────
@@ -228,68 +123,13 @@
 .ws-group.drop-before::before { top: -1px; }
 .ws-group.drop-after::after { bottom: -1px; }
 
-.ws-group-header {
-  position: relative;
-  cursor: grab;
-}
-
-.ws-group-grip {
-  position: absolute;
-  left: 3px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--tx-muted);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--transition-base);
-}
-
-.ws-group-header:hover .ws-group-grip {
-  opacity: 0.45;
-}
-
-.ws-group.dragging .ws-group-header {
-  cursor: grabbing;
-}
-
-.ws-group-chevron {
-  /* 14px is enough for the affordance once the surrounding padding is
-     tight — bigger sizes started to dominate the slim row. */
-  color: var(--tx-secondary);
-  width: 14px;
-  height: 14px;
-  transition: transform var(--duration-base) var(--ease-standard), color var(--transition-base);
-  flex-shrink: 0;
-  transform: rotate(-90deg);
-}
-
-.ws-group-header:hover .ws-group-chevron,
-.ws-group.active > .ws-group-header .ws-group-chevron {
-  color: var(--tx-primary);
-}
-
-.ws-group-chevron.open {
-  transform: rotate(0deg);
-  color: var(--tx-primary);
-}
-
-.ws-group-title-block {
-  /* The path used to live below the name but was usually just a lowercase
-     copy of the name itself — pure visual noise. Dropped in favour of a
-     tooltip ("name\n~/path"); the user navigates by name, full stop. */
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
-}
-
 .ws-group-name {
   /* Single-line — the row stays slim. Long names truncate with ellipsis;
      the full value lives in the tooltip (`title` attribute on the span).
      The worktree badge was slimmed in parallel (icon + number, no "wt"
      text) so this name field always has the lion's share of the row. */
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: var(--weight-bold);
   color: var(--tx-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -310,94 +150,18 @@
   cursor: pointer;
 }
 
-.ws-group-header:hover .ws-group-name {
-  color: var(--tx-primary);
-}
-
-.ws-group.active > .ws-group-header .ws-group-name {
-  color: var(--tx-primary);
-  font-weight: 800;
-  letter-spacing: 0.01em;
-}
-
-.ws-group-branch-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--tx-muted);
-  font-size: var(--fs-2xs);
-  font-family: var(--font-mono);
-  overflow: hidden;
-  max-width: 100%;
-}
-
-.ws-group-branch-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 140px;
-  display: inline-block;
-}
-
-.ws-group-branch-icon {
-  flex-shrink: 0;
-  color: var(--tx-muted);
-}
-
 /* Only rendered when two or more workspaces sit on the same folder, which
    `WorkspaceService.create` no longer allows — this labels the ones already in
    older databases so they can be told apart long enough to be closed. */
 .ws-group-dup-index {
   flex-shrink: 0;
-  padding: 0 4px;
+  padding: 0 var(--space-1);
   border-radius: var(--radius-xs);
   background: var(--bd-default);
   color: var(--tx-secondary);
   font-size: var(--fs-2xs);
-  font-weight: 700;
+  font-weight: var(--weight-bold);
   cursor: help;
-}
-
-.ws-group-meta-action {
-  cursor: pointer;
-  transition: color var(--duration-fast), border-color var(--duration-fast), background var(--duration-fast);
-}
-
-.ws-group-meta-action:hover {
-  color: var(--tx-accent, var(--accent));
-  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-}
-
-.ws-group-trailing {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
-  margin-left: auto;
-  padding-top: 1px;
-}
-
-/* ─── Workspace card activity signaling ──────────────────────────────────
-   A leading dot shows the dominant agent tone (reusing .pane-activity-dot
-   colors + pulse). The card stays name-only — the breakdown lives in the
-   dot's tooltip and the topbar status summary. */
-.ws-group-dot {
-  flex: 0 0 auto;
-  align-self: flex-start;
-  margin-top: 5px;
-  width: 8px;
-  height: 8px;
-}
-
-.ws-group-dot.activity-thinking,
-.ws-group-dot.activity-running {
-  --pulse-opacity: 0.4; animation: oxe-pulse var(--duration-pulse) var(--ease-in-out) infinite;
-}
-
-.ws-group-dot.activity-placeholder {
-  background: transparent;
-  pointer-events: none;
 }
 
 /* Collapsed-rail status pip — recolor the existing absolute dot by tone. */
@@ -407,10 +171,6 @@
 .sidebar-rail-pip.activity-starting { background: var(--intent-warning-solid); }
 .sidebar-rail-pip.activity-error { background: var(--intent-danger-solid); }
 
-/* `.ws-group-count` (pane count pill) removed — was eating horizontal
-   space the user needs for long workspace names. The pane count is still
-   visible inside the expanded workspace via the list of pane rows. */
-
 /* Integration badge — shown when this workspace participates in >=1 group.
    Discrete by default (icon + muted) so it doesn't compete with the pane
    count; on hover or active state it lights up brand to signal "click me to
@@ -419,14 +179,14 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 2px 6px;
+  padding: var(--space-0-5) var(--space-1-5);
   margin-left: 0;
   border-radius: var(--radius-full);
   border: 1px solid var(--bd-subtle);
   background: transparent;
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   cursor: pointer;
   transition: background var(--transition-base), color var(--transition-base), border-color var(--transition-base), opacity var(--transition-base);
   flex-shrink: 0;
@@ -438,15 +198,10 @@
   opacity: 1;
 }
 
-.ws-group-integration-badge:hover,
-.ws-group.active > .ws-group-header .ws-group-integration-badge {
+.ws-group-integration-badge:hover {
   color: var(--accent);
   border-color: var(--bd-focus);
   background: var(--fill-hover);
-}
-
-.ws-group-integration-count {
-  font-variant-numeric: tabular-nums;
 }
 
 /* When both the integration badge and the count are present, the count needs
@@ -468,10 +223,6 @@
   transition: opacity var(--transition-base), background var(--transition-base), color var(--transition-base);
 }
 
-.ws-group-header:hover .ws-group-settings-btn {
-  opacity: 0.6;
-}
-
 .ws-group-settings-btn:hover {
   opacity: 1 !important;
   background: var(--fill-hover);
@@ -482,14 +233,14 @@
    as `.ws-group-name` so the row doesn't shift when entering edit mode. */
 .ws-group-rename-input {
   width: 100%;
-  padding: 1px 4px;
+  padding: 1px var(--space-1);
   margin: -2px -4px;
   border: 1px solid var(--accent-border);
   border-radius: var(--radius-sm);
   background: var(--surface-canvas);
   color: var(--tx-primary);
   font-size: var(--fs-xs);
-  font-weight: 700;
+  font-weight: var(--weight-bold);
   font-family: inherit;
 }
 
@@ -515,7 +266,7 @@
   width: 100%;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-height: 30px;
   padding: 5px 9px;
   border: 0;
@@ -547,7 +298,7 @@
 .pane-session-row {
   display: flex;
   align-items: stretch;
-  gap: 8px;
+  gap: var(--space-2);
   position: relative;
   padding: 7px 9px;
   cursor: pointer;
@@ -557,7 +308,7 @@
      reads at a glance. Transparent background by default — the workspace
      card has its own surface + border, so the pane row reads as a nested
      list item, not another card. Hover/active states give it texture. */
-  margin: 2px 4px 2px 18px;
+  margin: var(--space-0-5) var(--space-1) var(--space-0-5) 18px;
   background: transparent;
   transition: background var(--duration-fast), border-color var(--duration-fast), box-shadow var(--duration-fast);
 }
@@ -587,22 +338,8 @@
      (rgba(92,189,109,0.75)) that wasn't aligned with the OXESpace teal. */
   box-shadow: inset 2px 0 0 var(--accent);
 }
-.pane-session-row.active .pane-session-label {
-  color: var(--tx-primary);
-}
 
 /* Icon slot (provider icon or numeric avatar) */
-.pane-row-icon {
-  /* Slightly wider slot so the dot can have a bit of breathing room and the
-     row reads as "<status dot> <body>" instead of glued to the edge. */
-  width: 14px;
-  height: auto;
-  flex-shrink: 0;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding-top: 6px;
-}
 
 .agent-provider-icon {
   width: 22px;
@@ -625,93 +362,7 @@
   height: 8px;
 }
 
-.pane-row-bottom .agent-provider-icon {
-  width: 12px;
-  height: 12px;
-  border-radius: var(--radius-xs);
-}
-
-.pane-row-bottom .agent-provider-icon svg {
-  width: 7px;
-  height: 7px;
-}
-
-.pane-avatar {
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-sm);
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--fs-2xs);
-  font-weight: 700;
-  color: white;
-  letter-spacing: 0;
-}
-
 /* Two-line body */
-.pane-session-body {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.pane-session-body.compact {
-  gap: 5px;
-  justify-content: center;
-}
-
-.pane-row-top {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-}
-
-.pane-row-bottom {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 6px;
-  min-width: 0;
-}
-
-.pane-row-title-line {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.pane-row-context {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--tx-secondary);
-  font-family: var(--font-mono);
-  font-size: var(--fs-2xs);
-  font-weight: 700;
-  flex: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.pane-session-label {
-  font-size: var(--fs-2xs);
-  font-weight: 650;
-  color: var(--tx-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex: 0 1 auto;
-  min-width: 0;
-  line-height: 1.3;
-}
 
 .pane-row-time {
   font-size: var(--fs-2xs);
@@ -738,82 +389,8 @@
   line-height: 1.3;
 }
 
-.pane-row-title {
-  display: block;
-  min-width: 0;
-  flex: 1;
-  color: var(--tx-secondary);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  line-height: 1.32;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pane-row-title.pane-row-intent {
-  color: var(--tx-primary);
-}
-
-.pane-row-state-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 15px;
-  height: 15px;
-  border-radius: var(--radius-xs);
-  border: 1px solid var(--ov-2);
-  background: var(--ov-1);
-  color: var(--tx-muted);
-  font-size: var(--fs-2xs);
-  font-weight: 800;
-  line-height: 1;
-}
-
-/* Thinking: pulse the avatar background so a moving pane is easy to spot in
-   a sidebar with many rows. */
-.pane-row-state-mark.activity-thinking {
-  border-color: var(--intent-success-border);
-  background: var(--intent-success-bg);
-  color: var(--intent-success-solid);
-  --pulse-scale: 0.85;
-  animation: oxe-pulse var(--duration-pulse) var(--ease-in-out) infinite;
-}
-
 /* Awaiting: solid brand-accent ring so it reads as "your turn", distinct from
    the pulsing green of an actively-streaming agent. */
-.pane-row-state-mark.activity-awaiting {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.pane-row-state-mark.activity-starting {
-  border-color: var(--intent-warning-border);
-  background: var(--intent-warning-bg);
-  color: var(--intent-warning-solid);
-  --pulse-scale: 0.85;
-  animation: oxe-pulse var(--duration-pulse) var(--ease-in-out) infinite;
-}
-
-.pane-row-state-mark.activity-exited {
-  border-color: var(--ov-2);
-  background: var(--ov-1);
-  color: var(--tx-muted);
-  opacity: 0.55;
-}
-
-.pane-row-state-mark.error,
-.pane-row-state-mark.activity-error {
-  border-color: var(--intent-danger-border);
-  background: var(--intent-danger-bg);
-  color: var(--intent-danger-solid);
-}
-
-.pane-row-preview-empty {
-  opacity: 0.4;
-  font-style: italic;
-}
 
 .pane-session-rename {
   background: var(--ov-2);
@@ -821,66 +398,10 @@
   border-radius: var(--radius-xs);
   color: var(--tx-primary);
   font-size: var(--fs-xs);
-  font-weight: 500;
-  padding: 1px 4px;
+  font-weight: var(--weight-medium);
+  padding: 1px var(--space-1);
   width: 100%;
   line-height: 1.3;
-}
-
-.pane-session-sub {
-  font-size: var(--fs-2xs);
-  color: var(--tx-muted);
-  display: block;
-  line-height: 1.3;
-}
-
-.pane-session-resume {
-  font-size: var(--fs-2xs);
-  color: var(--accent, var(--intent-info-fg));
-  white-space: nowrap;
-  flex-shrink: 0;
-  opacity: 0.7;
-  transition: opacity var(--duration-fast);
-}
-.pane-session-row:hover .pane-session-resume { opacity: 1; }
-
-/* Exited row: dimmed icon + label */
-.pane-session-row.exited .pane-row-icon { opacity: 0.4; }
-.pane-session-row.exited .pane-session-label { color: var(--tx-muted); }
-
-.pane-session-context-menu {
-  position: fixed;
-  z-index: var(--layer-tooltip);
-  min-width: 150px;
-  padding: var(--space-1);
-  border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-overlay);
-  box-shadow: var(--elevation-3);
-}
-
-.pane-session-context-menu button {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  min-height: 28px;
-  padding: 5px 8px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--tx-primary);
-  font-size: var(--fs-xs);
-  text-align: left;
-  cursor: pointer;
-}
-
-.pane-session-context-menu button:hover {
-  background: var(--fill-hover);
-}
-
-.pane-session-context-menu button.danger {
-  color: var(--intent-danger-solid);
 }
 
 /* Recent timestamp (< 15 min) — green like Clideck */
@@ -888,35 +409,6 @@
    reads as "fresh" without introducing a third green accent (the previous
    #5CBD6D didn't match either the brand or the dot-green status token). */
 .pane-row-time.recent { color: var(--tx-secondary); }
-
-/* Status indicator slot (left of preview) */
-.pane-row-status-indicator {
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-}
-
-/* Dormant: z²Z */
-
-/* Starting dot */
-.session-starting-dot {
-  display: inline-block;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--intent-warning-solid, var(--intent-warning-solid));
-  --pulse-opacity: 0.3;
-  animation: oxe-pulse var(--duration-pulse) var(--ease-in-out) infinite;
-}
-
-/* Error dot */
-.session-error-dot {
-  display: inline-block;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--intent-danger-solid, var(--intent-danger-solid));
-}
 
 /* Unread dot — solid brand teal, no halo. The previous blue (#3B82F6 with
    glow) was off-palette: introduced a third accent that competed with the
@@ -933,30 +425,6 @@
    "Provider · status" subtitle so the row reads as "what the agent is
    doing · where it's working from". Truncation is handled by formatBranch
    in PaneSessionRow.tsx — the chip itself doesn't need to ellide. */
-.pane-row-branch {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  margin-left: auto;
-  padding: 1px 7px;
-  border-radius: var(--radius-full);
-  background: var(--ov-1);
-  border: 1px solid var(--bd-subtle);
-  color: var(--tx-secondary);
-  font-size: var(--fs-2xs);
-  font-weight: 500;
-  font-family: var(--font-mono);
-  letter-spacing: 0;
-  flex-shrink: 0;
-  max-width: 130px;
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-.pane-row-branch svg {
-  flex-shrink: 0;
-  opacity: 0.75;
-}
 
 .pane-status-dot {
   width: 6px;
@@ -983,41 +451,14 @@
   background: color-mix(in srgb, var(--tx-primary) 20%, transparent);
 }
 
-
-
-/* ─── Footer ────────────────────────────────────────────────────────────── */
-/* IDE pattern (Cursor / VS Code activity rail): primary Tools hub stays pinned
-   at the bottom of the sidebar as a clear action CTA — not ghost chrome. */
-
-.sidebar-empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 32px 14px;
-  text-align: center;
-  color: var(--tx-muted);
-  gap: 8px;
-}
-
-.sidebar-empty-state > svg { color: var(--tx-muted); opacity: .65; }
-
-.sidebar-empty-state p {
-  font-size: var(--fs-xs);
-  margin: 0;
-}
-
 /* Clutter reduction for secondary badges in workspace row */
-.ws-group-integration-badge,
-.ws-group-worktree-count {
+.ws-group-integration-badge {
   opacity: 0.4;
   transition: opacity var(--transition-base);
 }
 
 .ws-group:hover .ws-group-integration-badge,
-.ws-group:hover .ws-group-worktree-count,
-.ws-group.active .ws-group-integration-badge,
-.ws-group.active .ws-group-worktree-count {
+.ws-group.active .ws-group-integration-badge {
   opacity: 1;
 }
 
@@ -1025,12 +466,12 @@
    so the two sections share the same scanning rhythm. */
 .sidebar-integration-list {
   border-bottom: 1px solid var(--bd-default);
-  margin-bottom: 8px;
-  padding: 0 0 6px;
+  margin-bottom: var(--space-2);
+  padding: 0 0 var(--space-1-5);
 }
 
 .sidebar-integration-row {
-  margin: 0 8px 2px;
+  margin: 0 var(--space-2) var(--space-0-5);
   border-radius: var(--radius-sm);
   overflow: hidden;
   transition: background var(--transition-base);
@@ -1051,9 +492,9 @@
 .sidebar-integration-row-header {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   width: 100%;
-  padding: 6px 8px;
+  padding: var(--space-1-5) var(--space-2);
   border: 0;
   background: transparent;
   color: var(--tx-secondary);
@@ -1090,7 +531,7 @@
   flex: 1;
   color: var(--tx-primary);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   letter-spacing: 0.01em;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1099,12 +540,12 @@
 }
 
 .sidebar-integration-row-status {
-  padding: 1px 6px;
+  padding: 1px var(--space-1-5);
   border-radius: var(--radius-full);
   background: var(--fill-pressed);
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
-  font-weight: 700;
+  font-weight: var(--weight-bold);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -1116,7 +557,7 @@
 .sidebar-integration-row-members {
   list-style: none;
   margin: 0;
-  padding: 2px 0 6px 24px;
+  padding: var(--space-0-5) 0 var(--space-1-5) var(--space-6);
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -1127,10 +568,10 @@
   grid-template-columns: auto minmax(0, 1fr);
   grid-template-rows: auto auto;
   align-items: center;
-  gap: 2px 8px;
+  gap: var(--space-0-5) var(--space-2);
   width: calc(100% - 8px);
-  margin-right: 8px;
-  padding: 4px 8px;
+  margin-right: var(--space-2);
+  padding: var(--space-1) var(--space-2);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -1165,13 +606,13 @@
 .sidebar-integration-row-role {
   grid-row: span 2;
   min-width: 36px;
-  padding: 2px 7px;
+  padding: var(--space-0-5) 7px;
   border: 1px solid var(--accent-border);
   border-radius: var(--radius-full);
   background: var(--accent-soft);
   color: var(--accent);
   font-size: var(--fs-2xs);
-  font-weight: 700;
+  font-weight: var(--weight-bold);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   text-align: center;
@@ -1180,7 +621,7 @@
 .sidebar-integration-row-alias {
   color: var(--tx-primary);
   font-size: var(--fs-2xs);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1198,59 +639,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
-}
-
-.sidebar-rail-integration {
-  display: grid;
-  place-items: center;
-  gap: 5px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--bd-default);
-}
-
-.sidebar-rail-integration > span {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-md);
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: var(--fs-xs);
-  font-weight: 800;
-}
-
-.sidebar-rail-integration.active > span {
-  border: 1px solid var(--bd-focus);
-}
-
-.sidebar-rail-integration-member {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-md);
-  background: var(--ov-1);
-  color: var(--tx-secondary);
-  font-size: var(--fs-2xs);
-  font-weight: 800;
-  text-transform: uppercase;
-}
-
-.sidebar-rail-integration-member:hover,
-.sidebar-rail-integration-member.active {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
-  color: var(--tx-primary);
-}
-
-/* Used by SettingsModal and other components */
-.workspace-list-empty {
-  padding: 12px 14px;
-  font-size: var(--fs-xs);
-  color: var(--tx-muted);
-  line-height: 1.5;
 }
 
 /* ─── Main area ─────────────────────────────────────────────────────────── */
@@ -1284,6 +672,18 @@
   content-visibility: hidden;
   contain: layout paint style;
 }
+/* OxeChat while another view is on screen (OXE-547): kept laid out, as the workspace hosts are, instead of display:none,
+   which threw away the conversation's style, layout and scroll position, so each return rebuilt them and its resize
+   observers re-rendered the conversation. Out of the flow at the size it has on screen: the surface less the docked
+   24 px status bar. */
+.thread-host.thread-host-hidden {
+  position: absolute;
+  inset: 0 0 var(--bar-sm);
+  visibility: hidden;
+  pointer-events: none;
+  content-visibility: hidden;
+  contain: layout paint style;
+}
 
 .empty-state {
   flex: 1;
@@ -1307,7 +707,7 @@
   margin: 0;
   color: var(--tx-primary);
   font-size: var(--fs-xl);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   letter-spacing: -0.01em;
 }
 
@@ -1316,27 +716,7 @@
   font-size: var(--fs-sm);
   color: var(--tx-muted);
   max-width: 320px;
-  line-height: 1.55;
-}
-
-.empty-state-cta {
-  margin-top: var(--space-2);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 36px;
-  padding: 0 18px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--bd-subtle);
-  background: var(--ov-1);
-  color: var(--tx-primary);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  transition: background var(--transition-base), border-color var(--transition-base);
-}
-.empty-state-cta:hover {
-  background: var(--fill-hover);
-  border-color: var(--bd-focus);
+  line-height: var(--leading-normal);
 }
 
 .error-banner {
@@ -1344,7 +724,7 @@
   border-bottom: 1px solid var(--intent-danger-border);
   background: var(--intent-danger-bg);
   color: var(--intent-danger-fg);
-  padding: 8px 16px;
+  padding: var(--space-2) var(--space-4);
   font-size: var(--fs-xs);
 }
 
@@ -1392,39 +772,8 @@
   color: var(--tx-muted);
 }
 
-.workspace-topbar-name {
-  overflow: hidden;
-  color: var(--tx-primary);
-  font-size: var(--fs-sm);
-  font-weight: 620;
-  letter-spacing: -0.012em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ws-group-expand-btn {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  color: var(--tx-muted);
-  background: transparent;
-  cursor: pointer;
-}
-.ws-group-expand-btn:hover { color: var(--tx-primary); background: var(--fill-hover); }
-.ws-group-expand-btn[aria-expanded="false"] svg { transform: rotate(-90deg); }
-.ws-group-expand-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-
 @media (max-width: 760px) {
   .workspace-topbar-breadcrumb { display: none; }
-}
-
-.workspace-topbar-divider {
-  color: var(--tx-muted);
-  opacity: 0.42;
 }
 
 .workspace-topbar-path {
@@ -1445,10 +794,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   min-height: 28px;
   padding: 0 9px;
-  margin-right: 8px;
+  margin-right: var(--space-2);
   border: 1px solid var(--bd-default);
   border-radius: var(--radius-sm);
   background: transparent;
@@ -1463,42 +812,6 @@
 .workspace-topbar-alert { position: absolute; top: -2px; right: -2px; z-index: var(--layer-raised); box-sizing: border-box; min-width: 16px; max-width: 34px; height: 14px; padding: 0 4px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-full); background: var(--intent-danger-solid); color: var(--tx-on-solid); font-size: var(--fs-2xs); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; pointer-events: none; }
 .workspace-topbar-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 900px) { .workspace-topbar-action span:not(.workspace-topbar-alert) { display: none; } }
-
-.workspace-toolbar-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  height: var(--control-md);
-  min-width: 140px;
-  padding: 0 var(--space-4);
-  border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--tx-secondary);
-  font-size: var(--fs-xs);
-  font-weight: var(--weight-medium);
-  box-shadow: none;
-  transition: background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-.workspace-toolbar-button-compact {
-  min-width: 96px;
-}
-
-.workspace-toolbar-button:hover {
-  border-color: var(--bd-default);
-  background: var(--fill-hover);
-  color: var(--tx-primary);
-}
-
-.workspace-toolbar-button.active {
-  border-color: var(--bd-default);
-  background: var(--fill-selected);
-  color: var(--tx-primary);
-}
 
 .workspace-surface-content {
   position: relative;
@@ -1597,8 +910,6 @@
   width: 100% !important;
 }
 
-/* Legacy class kept so any stale absolute overlay styles don't leave holes. */
-
 /* Hairline splits between panes — always slightly visible so splits read
    without per-pane card borders. Stronger on hover/drag for affordance. */
 .resize-handle {
@@ -1690,7 +1001,7 @@
   background: var(--ov-1);
   color: var(--tx-secondary);
   font-size: var(--fs-xs);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   transition: background var(--transition-base), border-color var(--transition-base), color var(--transition-base);
 }
 
@@ -1703,15 +1014,15 @@
 .workspace-editor-actions {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-0-5);
   height: 30px;
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-sm);
   background: var(--ov-1);
-  padding: 0 6px;
+  padding: 0 var(--space-1-5);
 }
 .workspace-panel-stack { display: flex; flex-direction: column; width: 100%; min-width: 0; height: 100%; overflow: hidden; background: var(--surface-canvas); }
-.workspace-panel-stack-tabs { display: flex; flex: none; gap: 2px 4px; min-width: 0; flex-wrap: wrap; min-height: 38px; padding: 4px 6px; border-bottom: 1px solid var(--bd-default); background: var(--surface-raised); }
+.workspace-panel-stack-tabs { display: flex; flex: none; gap: var(--space-0-5) var(--space-1); min-width: 0; flex-wrap: wrap; min-height: 38px; padding: var(--space-1) var(--space-1-5); border-bottom: 1px solid var(--bd-default); background: var(--surface-raised); }
 .workspace-panel-stack-tabs button { flex: 1 1 auto; text-align: center; min-height: 28px; padding: 3px 10px; border: 1px solid transparent; border-radius: var(--radius-sm); color: var(--tx-secondary); background: transparent; font: inherit; font-size: var(--fs-xs); white-space: nowrap; cursor: pointer; }
 .workspace-panel-stack-tablist { display: contents; }
 .workspace-panel-stack-tabs button:hover { color: var(--tx-primary); background: var(--fill-hover); }
@@ -1720,11 +1031,11 @@
 .workspace-panel-stack-content { flex: 1; width: 100%; min-width: 0; min-height: 0; overflow: hidden; }
 .workspace-panel-stack-content > * { height: 100%; }
 .workspace-panel-stack-content > [hidden] { display: none; }
-.workspace-panel-stack-tabs .workspace-panel-stack-more { display: inline-flex; flex: none; align-items: center; gap: 4px; margin-left: auto; }
+.workspace-panel-stack-tabs .workspace-panel-stack-more { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); margin-left: auto; }
 
 /* F33: the path menu's items at the end of the tab menu. */
-.ws-group-context-menu-separator { border: 0; border-top: 1px solid var(--bd-subtle); margin: 4px 0; }
-.ws-group-context-menu-shortcut { margin-left: auto; padding-left: 12px; color: var(--tx-muted); font-size: var(--fs-xs); }
+.ws-group-context-menu-separator { border: 0; border-top: 1px solid var(--bd-subtle); margin: var(--space-1) 0; }
+.ws-group-context-menu-shortcut { margin-left: auto; padding-left: var(--space-3); color: var(--tx-muted); font-size: var(--fs-xs); }
 
 /* F33: inline code that names a project file, in the agent's text. Underline on hover and focus, never colour alone. */
 .path-link { display: inline; padding: 0; margin: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }

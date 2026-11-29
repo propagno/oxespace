@@ -23,6 +23,7 @@ import type {
 } from '../../../../shared/types/github'
 import { countStatusLines, emptyRepositorySummary, inferCommitArea, inferCommitType, isAbsolutePath, ok, parseStatusLine, parseWorktreePorcelain, parseWorktreeStatusPorcelainV2, splitPair, summarizeCommitFiles } from './parsers'
 import type { PersonGit } from '../../utils/safe-git-person'
+import type { BackgroundReadMode } from '../../utils/background-read'
 import { mainMessage, type MainMessage } from '../../../../shared/messages'
 
 /** A person-started push, switch or worktree ran without the repository's hooks (utils/safe-git-person.ts). */
@@ -66,8 +67,8 @@ export class GitHubRepositoryService {
     this.lifecycle = deps
   }
 
-  async getCliStatus(input: GitHubWorkspaceInput): Promise<GitHubCliStatus> {
-    return this.gh.detectCli(input.rootPath)
+  async getCliStatus(input: GitHubWorkspaceInput, mode?: BackgroundReadMode): Promise<GitHubCliStatus> {
+    return this.gh.detectCli(input.rootPath, mode)
   }
 
   async getWorkspaceStatus(input: GitHubWorkspaceInput): Promise<GitHubWorkspaceStatus> {

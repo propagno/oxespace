@@ -5,6 +5,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { emptyAgentCredits, type AgentCreditsSnapshot, type CreditsWindow } from '../../../../shared/types/agentCredits'
 import type { AgentCreditsProvider } from './types'
+import { shellSafeInvocation } from '../../utils/windows-command-line'
 
 /**
  * Claude Code's subscription quota (the 5h + weekly windows the `/usage` command
@@ -147,10 +148,12 @@ export class ClaudeCreditsService implements AgentCreditsProvider {
 function readClaudeCliVersion(): Promise<string> {
   return new Promise((resolve, reject) => {
     try {
+      // PATHEXT finds an npm `claude.cmd` only through cmd.exe: one escaped line, no argument array (OXE-544).
+      const run = shellSafeInvocation('claude', ['--version'], process.platform === 'win32')
       execFile(
-        'claude',
-        ['--version'],
-        { timeout: CLI_VERSION_TIMEOUT_MS, windowsHide: true, shell: process.platform === 'win32' },
+        run.file,
+        run.args,
+        { timeout: CLI_VERSION_TIMEOUT_MS, windowsHide: true, shell: run.shell },
         (error, stdout, stderr) => {
           if (error) reject(error)
           else resolve(`${stdout}\n${stderr}`)

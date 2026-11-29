@@ -12,6 +12,7 @@ import { brokerForGuest, type DebuggerLease } from './debugger-broker'
 import { consoleRow, NetworkLog, previewStep } from './preview-observe'
 import { judgePreviewUrl, previewGrants } from './preview-grants'
 import type { ApprovalRequester } from '../../../../shared/types/approvals'
+import { readConsoleMessage } from '../../utils/console-message'
 
 export interface PreviewRequest {
   action: 'inspect' | 'status' | 'console' | 'network' | 'tabs' | 'newTab' | 'selectTab' | 'closeTab' | 'click' | 'fill' | 'navigate' | 'wait' | 'scroll'
@@ -163,9 +164,9 @@ export class PreviewAutomation {
       if (!this.observedGuests.has(guest.id)) {
         this.observedGuests.add(guest.id)
         this.consoleLevels.set(guest.id, [])
-        guest.on('console-message', (_event, level) => {
+        guest.on('console-message', (event) => {
           const levels = this.consoleLevels.get(guest.id)
-          if (levels) { levels.push(level); if (levels.length > 100) levels.shift() }
+          if (levels) { levels.push(readConsoleMessage(event).level); if (levels.length > 100) levels.shift() }
         })
         guest.once('destroyed', () => { this.observedGuests.delete(guest.id); this.consoleLevels.delete(guest.id) })
         this.observeCdp(guest, native.window, native.ownerKey, native.tabId)

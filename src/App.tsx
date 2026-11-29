@@ -64,7 +64,7 @@ import { useThreadStore, warmThreadList } from './store/thread.store'
 import { useNewConversationTarget } from './store/new-conversation-target.store'
 import { openAgentPreview, type AgentPreviewApp } from './app/agentPreview'
 import { useNavigationPrefs } from './store/navigation-prefs.store'
-import { Sidebar } from './components/Sidebar/Sidebar'
+import { CODE_SIDEBAR_CHUNK, Sidebar } from './app/codeSidebar'
 import type { WizardLaunchInput } from './components/Workspace/NewWorkspaceModal'
 const NewWorkspaceModal = lazyFrom(chunk(() => import('./components/Workspace/NewWorkspaceModal')), (m) => m.NewWorkspaceModal)
 
@@ -90,6 +90,7 @@ import { NextAttentionHost } from './components/Attention/NextAttentionHost'
 import { registerAttentionSummaryLoad } from './store/activity.feed'
 import { isUsageProvider } from './components/Workspace/usageProviders'
 import { UpdateChips } from './app/UpdateChips'
+import { syncThreadChanges } from './app/threadChangeSync'
 import { useAgentStore } from './store/agent.store'
 // The editor's store is not in the entry (OXE-105): it arrives with the first editor, or right after first paint.
 const EDITOR_STORE_CHUNK = chunk(() => import('./store/editor.store'))
@@ -164,7 +165,7 @@ export function App(): ReactElement {
   const { activeWorkspaceId, bootstrap, closePane, closeWorkspace, createWorkspace, error, isLoading, loadShellProfiles, setActiveWorkspace, shellProfiles, splitPane, updateGitHubState, updateReviewState, updateEditorState, updateBackgroundState, updateWorktreeState, updateSettings, workspaces } = useWorkspaceStore(useShallow((state) => ({
     activeWorkspaceId: state.activeWorkspaceId, bootstrap: state.bootstrap, closePane: state.closePane, closeWorkspace: state.closeWorkspace, createWorkspace: state.createWorkspace, error: state.error, isLoading: state.isLoading, loadShellProfiles: state.loadShellProfiles, setActiveWorkspace: state.setActiveWorkspace, shellProfiles: state.shellProfiles, splitPane: state.splitPane, updateGitHubState: state.updateGitHubState, updateReviewState: state.updateReviewState, updateEditorState: state.updateEditorState, updateBackgroundState: state.updateBackgroundState, updateWorktreeState: state.updateWorktreeState, updateSettings: state.updateSettings, workspaces: state.workspaces
   })))
-  useEffect(() => { void EDITOR_STORE_CHUNK.load().catch(() => undefined) }, [])
+  useEffect(() => { void EDITOR_STORE_CHUNK.load().catch(() => undefined); void CODE_SIDEBAR_CHUNK.load().catch(() => undefined) }, [])
   const getTerminalStatus = useTerminalStore((state) => state.getStatus)
   const setPendingCommand = useTerminalStore((state) => state.setPendingCommand)
   const setActiveTerminalPaneId = useTerminalStore((state) => state.setActivePaneId)
@@ -663,23 +664,10 @@ export function App(): ReactElement {
     if (!hasOpenedThread) return
     void useThreadStore.getState().load()
     if (useThreadStore.getState().projects.length === 0) void useThreadStore.getState().loadProjects()
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const changed = new Set<string>()
-    let active = true
-    const flush = async () => {
-      const batch = [...changed]; changed.clear()
-      const state = useThreadStore.getState()
-      if (batch.some(id => !state.threads.some(t => t.id === id))) await Promise.all([state.load(), state.loadProjects()])
-      else await Promise.all(batch.map(id => state.refresh(id)))
-      timer = undefined
-      if (active && changed.size) timer = setTimeout(() => { void flush() }, 100)
-    }
-    const unsubscribe = window.oxe?.thread?.onChanged(event => {
-      changed.add(event.threadId)
-      if (!timer) timer = setTimeout(() => { void flush() }, 100)
-    })
+    // Batched thread:changed reads and the live thread:stream text (OXE-520).
+    const stopSync = syncThreadChanges()
     const unsubscribeAccounts = window.oxe?.agentAccount?.onChanged(status => useAccountStore.getState().changed(status))
-    return () => { active = false; unsubscribe?.(); unsubscribeAccounts?.(); if (timer) clearTimeout(timer) }
+    return () => { stopSync(); unsubscribeAccounts?.() }
   }, [hasOpenedThread])
   // A starter's prompt waits for the new conversation's composer (OXE-338); other callers may pass an event, not text.
   const newThread = (draft?: unknown) => {
@@ -785,7 +773,7 @@ export function App(): ReactElement {
           <>
             <DataHosts view={applicationView} />
             <AgentHooksPromptHost />
-            {hasOpenedThread && <div className="thread-host" data-view="thread" style={{ display: applicationView === 'thread' ? 'flex' : 'none', flex: 1, minHeight: 0 }} aria-hidden={applicationView !== 'thread'}><ErrorBoundary id="conversations" label={t('app.boundary.conversations')} onReset={ThreadGrid.retry}><Suspense fallback={<ViewSkeleton name="OxeChat" />}>{threadDraft.projectId !== undefined ? <NewConversationScreen key={`${threadDraft.projectId ?? ''}:${threadDraft.rootPath ?? ''}:${threadDraft.parentId ?? ''}`} projectId={threadDraft.projectId ?? ''} rootPath={threadDraft.rootPath} parentThreadId={threadDraft.parentId} onAddProject={() => setThreadProjectOpen(true)} onCreated={threadDraft.leave} /> : <ThreadGrid onNewThread={newThread} onAccounts={openThreadAccounts} onDelegations={() => setDelegatedWorkOpen(true)} />}</Suspense></ErrorBoundary></div>}
+            {hasOpenedThread && <div className={applicationView === 'thread' ? 'thread-host' : 'thread-host thread-host-hidden'} data-view="thread" style={{ display: 'flex', flex: 1, minHeight: 0 }} aria-hidden={applicationView !== 'thread'}><ErrorBoundary id="conversations" label={t('app.boundary.conversations')} onReset={ThreadGrid.retry}><Suspense fallback={<ViewSkeleton name="OxeChat" />}>{threadDraft.projectId !== undefined ? <NewConversationScreen key={`${threadDraft.projectId ?? ''}:${threadDraft.rootPath ?? ''}:${threadDraft.parentId ?? ''}`} projectId={threadDraft.projectId ?? ''} rootPath={threadDraft.rootPath} parentThreadId={threadDraft.parentId} onAddProject={() => setThreadProjectOpen(true)} onCreated={threadDraft.leave} /> : <ThreadGrid onNewThread={newThread} onAccounts={openThreadAccounts} onDelegations={() => setDelegatedWorkOpen(true)} />}</Suspense></ErrorBoundary></div>}
             {workspaces
               .filter((ws) => ws.id === activeWorkspaceId || visitedWorkspaceIds.includes(ws.id))
               .map((ws) => {

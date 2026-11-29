@@ -1,4 +1,4 @@
-# M10 · The conversation on the phone, in Mandacaru
+# M10 · The conversation on the phone, in Obsidian Minimal
 
 > Screen spec for the Android conversation, the request screen and their loading state. They must read as the same
 > product as OxeChat on the desktop. Slice S4 · Owner: MOBILE · Copy gate: [glossary](glossary.md) ·
@@ -6,29 +6,29 @@
 > The user's review (2026-11-01): the phone's conversation looked like a different app. This replaces the
 > conversation, requests and loading goldens recorded before it. The S7.4 agents list (#347) stays as approved.
 
-## 1. Type: the Mandacaru families on Android
+## 1. Type: the desktop's families on Android
 
-**The problem:** the colours and sizes already come from the tokens (`OxeTypography`), but no role sets a
-`fontFamily`, so everything is Roboto. Without the families the brand disappears.
+**The rule:** the colours and sizes come from the tokens (`OxeTypography`); every role also sets the desktop's
+`fontFamily`, so the phone reads as the same product and never falls back to Roboto.
 
 - **Bundle the desktop's families** in `app/src/main/res/font/`. Both are under the SIL OFL; ship their
-  licence files with the app's notices.
-  - **Instrument Sans** (variable: 400–700, normal width): the interface and every body text. Desktop `--font-ui`.
+  licence files with the app's notices (`assets/licenses`).
+  - **Inter** (variable, weight axis, normal width): the interface, every body text and the titles. Desktop
+    `--font-ui` and `--font-display`, which are the same family since OXE-468; nothing is condensed (OXE-526).
   - **IBM Plex Mono** (400, 500): commands, paths, code and the terminal. Desktop `--font-mono`.
-  - **Instrument Sans condensed** (600 at 80%, 700 at 78%): screen titles and the request title only. Desktop `--font-display`.
 - **Map them onto Material's roles** (the sizes stay those of `OxeTypography`: phone body at `lg`, 16 sp):
 
 | Role | Family | Size / leading / weight | Used for |
 |---|---|---|---|
-| `headlineSmall` | Instrument Sans condensed | `xl` / tight / 600 | the request screen's title |
-| `titleLarge` | Instrument Sans condensed | `xl` / snug / 600 | empty-state titles |
-| `titleMedium` | Instrument Sans | `lg` / snug / 600 | app bar title (the conversation name) |
-| `titleSmall` | Instrument Sans | `md` / snug / 500 | section labels, the plan's title |
-| `bodyLarge` | Instrument Sans | `lg` / normal / 400 | the person's prompt (600) and the agent's prose |
-| `bodyMedium` | Instrument Sans | `md` / normal / 400 | tool step rows, the request facts |
-| `bodySmall` | Instrument Sans | `sm` / normal / 400 | meta lines, "Último sinal do provedor há 2 s" |
-| `labelLarge` | Instrument Sans | `md` / snug / 500 | buttons |
-| `labelMedium`, `labelSmall` | Instrument Sans | `xs`, `2xs` / snug / 500 | badges, counts |
+| `headlineSmall` | Inter | `xl` / tight / 600 | the request screen's title |
+| `titleLarge` | Inter | `xl` / snug / 600 | empty-state titles |
+| `titleMedium` | Inter | `lg` / snug / 600 | app bar title (the conversation name) |
+| `titleSmall` | Inter | `md` / snug / 500 | section labels, the plan's title |
+| `bodyLarge` | Inter | `lg` / normal / 400 | the person's prompt (600) and the agent's prose |
+| `bodyMedium` | Inter | `md` / normal / 400 | tool step rows, the request facts |
+| `bodySmall` | Inter | `sm` / normal / 400 | meta lines, "Último sinal do provedor há 2 s" |
+| `labelLarge` | Inter | `md` / snug / 500 | buttons |
+| `labelMedium`, `labelSmall` | Inter | `xs`, `2xs` / snug / 500 | badges, counts |
 | *code* (new `OxeType.code`) | Plex Mono | `sm` / normal / 400 | inline code, code blocks, commands, paths |
 
 - **Scaling:** sizes stay in `sp`, so the system font size scales them. At 200 % nothing truncates that a person must
@@ -74,7 +74,7 @@ agent's prose and the steps are what a conversation is made of, and they should 
 
 ## 3a. Conversation patterns on the phone
 
-Four patterns of the phone's conversation, drawn in Mandacaru:
+Four patterns of the phone's conversation, drawn in Obsidian Minimal:
 
 - **Turn bar.**
   - **While the turn runs,** the bar sits under the person's prompt: "Trabalhando há 42 s" (it counts once a second,
@@ -103,7 +103,7 @@ Four patterns of the phone's conversation, drawn in Mandacaru:
 
 **Left out on purpose:**
 - **Relay pairing:** it would go through the cloud, and S4 promises no cloud.
-- **Another skin:** Mandacaru is the brand.
+- **Another skin:** Obsidian Minimal is the brand, on the phone as on the desktop.
 - **A permission card whose primary button is the provider's first option** (usually "Yes"): ours keeps Negar
   primary. The request screen does show the context labels **Motivo**, **Caminho bloqueado** and **Regra** when the
   provider reports them.
@@ -148,7 +148,7 @@ Four patterns of the phone's conversation, drawn in Mandacaru:
 
 ## 6. The request screen
 
-- **Title:** `headlineSmall` (Instrument Sans condensed) with the C3 title. Below it, the risk badge and its one-liner, and below that
+- **Title:** `headlineSmall` (Inter) with the C3 title. Below it, the risk badge and its one-liner, and below that
   the queue position when there are several ("Pedido 1 de 3").
 - **Facts** as label/value rows (`bodyMedium`, label muted), never as boxes that look like input fields:
   - **Pedido por:** agent · conversation;
@@ -179,8 +179,8 @@ Four patterns of the phone's conversation, drawn in Mandacaru:
 
 ## 8. Dark theme
 
-- The same structure in the dark tokens: canvas `#0d100e`, raised `#131714`, sunken `#1b201c` for the prompt, accent
-  ochre `#f5a939` on buttons only.
+- The same structure in the dark tokens (Minimal Default dark): canvas `#262626`, raised `#2e2e2e`, sunken `#1c1c1c`
+  for the prompt, the Slate Blue accent on buttons only; True Black puts canvas and chrome on `#000000`.
 - No surface uses `accent-soft` except the selected chip, as on the desktop.
 
 ## 9. Acceptance (design)
@@ -203,5 +203,5 @@ Four patterns of the phone's conversation, drawn in Mandacaru:
 7. **Goldens:** conversation (working, needs you, finished, loading) and the request screen (risky, question,
    computer-only, gone), each in en/pt-BR × light/dark, plus the accessibility snapshot of the conversation.
 
-**Reference mock-ups** (HTML with the Mandacaru token values), shared by DESIGN on request:
+**Reference mock-ups** (HTML with the 1.5 Mandacaru token values, before Obsidian Minimal: the layout still holds, the colours and type do not), shared by DESIGN on request:
 `https://claude.ai/artifact/Xbm5ZDaY2bDQafAQgvNAHN`.
