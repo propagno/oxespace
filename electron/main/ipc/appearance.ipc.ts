@@ -8,8 +8,10 @@ import { createWindowColors, type WindowColors } from './window-colors'
 
 export type AppearanceMode = 'system' | 'light' | 'dark'
 
-/** Window background and caption-button colors per resolved mode: the active scheme's, once the renderer reports them. */
+/** Window background and caption-button colors per resolved mode: the active scheme's, once a window has applied it. */
 const windowColors = createWindowColors()
+/** Reads, in the window that asked, the two roles that frame it after its mode, surface and scheme are applied. */
+const FRAME_COLORS = "(s => ({ background: s.getPropertyValue('--surface-canvas').trim(), symbols: s.getPropertyValue('--tx-secondary').trim() }))(getComputedStyle(document.documentElement))"
 const resolvedMode = (): 'light' | 'dark' => nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
 
 /** The colors a new window starts with, before the renderer reports the person's choice. */
@@ -47,14 +49,15 @@ export function applyUiScale(contents: Electron.WebContents, factor: unknown): n
  * The renderer owns the person's choices (system, light or dark; the color scheme
  * and surface; the interface language). The main process mirrors them into
  * Electron's native theme, the window background and caption buttons (the colors
- * the renderer reports for the active scheme) and its own translator, so native
- * menus, dialogs and the window frame match.
+ * the asking window resolved for the active scheme) and its own translator, so
+ * native menus, dialogs and the window frame match. The renderer asks again when
+ * the surface, the scheme or the system's light/dark changes.
  */
 export function registerAppearanceIpc(): void {
-  ipcMain.handle(IPC_CHANNELS.app.setAppearance, (_event, mode: unknown, colors?: unknown) => {
+  ipcMain.handle(IPC_CHANNELS.app.setAppearance, async (event, mode: unknown) => {
     const value: AppearanceMode = mode === 'light' || mode === 'dark' ? mode : 'system'
     nativeTheme.themeSource = value
-    windowColors.report(resolvedMode(), colors)
+    windowColors.report(resolvedMode(), await event.sender.executeJavaScript(FRAME_COLORS).catch(() => null))
     for (const window of BrowserWindow.getAllWindows()) apply(window)
     return resolvedMode()
   })
