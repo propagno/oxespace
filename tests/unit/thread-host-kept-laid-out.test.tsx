@@ -70,7 +70,9 @@ describe('OXE-547 · switching back to OxeChat', () => {
     views.last = null
     window.oxe = {
       app: { version: '0.1.4' },
-      workspace: { list: vi.fn().mockResolvedValue([createWorkspace()]), create: vi.fn(), onFileChanged: vi.fn(() => vi.fn()) }
+      workspace: { list: vi.fn().mockResolvedValue([createWorkspace()]), create: vi.fn(), onFileChanged: vi.fn(() => vi.fn()) },
+      // The panes' activity feed App subscribes to on mount; nothing arrives here.
+      terminal: {}
     } as never
     useWorkspaceStore.setState({ workspaces: [createWorkspace()], activeWorkspaceId: 'workspace-1', shellProfiles: [], isLoading: false, error: null })
     useEditorStore.setState({ files: {}, tabs: {}, activePath: {} })
