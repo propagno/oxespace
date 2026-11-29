@@ -69,6 +69,7 @@ import { ThreadDockChanges } from './ThreadDockChanges'
 import { ThreadPromptNavigator } from './ThreadPromptNavigator'
 import { useThreadScrollAnchor } from './useThreadScrollAnchor'
 import { isAccountUnavailable, threadError } from './threadError'
+import { startLiveText } from './threadLiveText'
 import { quoteMarkdown } from './threadComposerState'
 import { ThreadContextMenu } from './ThreadContextMenu'
 import { loadDelegationPanel, loadResumeData, type ThreadPanelState } from './threadCommandPanels'
@@ -110,6 +111,8 @@ export function ThreadView({ workspace, threadId, active = true, cell, onActivat
   const [error, setError] = useState(''), [pending, setPending] = useState(false)
   // What the person can't act on (a code from main), shown under Details; cleared with the error.
   const [errorDetail, setErrorDetail] = useState('')
+  // OXE-520: streamed text is painted on the next frame from main's thread:stream (threadLiveText.ts).
+  useEffect(() => startLiveText(), [])
   const [outgoing, setOutgoing] = useState<{ threadId: string; text: string; attachments: ThreadAttachment[]; knownEvents: Set<string> } | null>(null)
   const [panel, setPanel] = useState<ThreadPanelState | null>(null)
   const panelOpener = useRef<HTMLElement | null>(null)

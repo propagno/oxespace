@@ -1,7 +1,5 @@
 /* Activity dots and the workspace status summary. Split out of the former features.css; imported in order from styles.css. */
 
-/* ─── Activity dots (3-tier: thinking / awaiting / idle) ─────────────────── */
-
 /* Shared base for the activity dot used in sidebar rows and pane header.
    Three states are expressed with the same shape — only colour and animation
    vary, so the user sees a consistent visual vocabulary across surfaces. */
@@ -78,7 +76,7 @@
 .pane-decision-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   flex-shrink: 0;
   min-height: var(--control-sm);
   padding: 0 7px;
@@ -87,14 +85,14 @@
   background: var(--attn-bg);
   color: var(--attn-fg);
   font-size: var(--fs-2xs);
-  font-weight: 620;
+  font-weight: var(--weight-semibold);
   white-space: nowrap;
 }
 
 /* "Why this status?": main's raw answer, under Technical details. */
 .status-explain-raw {
   max-height: 240px;
-  margin: 8px 0 0;
+  margin: var(--space-2) 0 0;
   overflow: auto;
   font-family: var(--font-mono);
   font-size: var(--fs-2xs);
@@ -103,15 +101,14 @@
 }
 
 /* The sidebar row's state line, in the attention amber (--attn-fg). */
-.pane-row-preview.is-decision { color: var(--attn-fg); font-weight: 600; }
-
+.pane-row-preview.is-decision { color: var(--attn-fg); font-weight: var(--weight-semibold); }
 
 /* Consolidated integration control. Five equal-looking topbar chips competed
    with agent activity; the trigger keeps the aggregate glanceable and moves
    operational detail into a keyboard-accessible menu. */
 .workspace-integrations {
   position: relative;
-  margin-left: 6px;
+  margin-left: var(--space-1-5);
   flex-shrink: 0;
 }
 
@@ -150,19 +147,6 @@
 .workspace-integrations-health.tone-attention { background: var(--intent-warning-solid); }
 .workspace-integrations-health.tone-idle { background: var(--tx-muted); opacity: 0.55; }
 
-.workspace-integrations-count {
-  color: var(--tx-muted);
-  font-family: var(--font-mono);
-  font-size: var(--fs-2xs);
-}
-
-.workspace-integrations-chevron {
-  color: var(--tx-muted);
-  transition: transform var(--transition-fast);
-}
-
-.workspace-integrations-trigger[aria-expanded='true'] .workspace-integrations-chevron { transform: rotate(180deg); }
-
 .workspace-integrations-menu {
   position: absolute;
   top: calc(100% + var(--space-1-5));
@@ -187,7 +171,7 @@
   font-size: var(--fs-2xs);
 }
 
-.workspace-integrations-menu-header span { color: var(--tx-muted); font-size: var(--fs-2xs); font-weight: 500; }
+.workspace-integrations-menu-header span { color: var(--tx-muted); font-size: var(--fs-2xs); font-weight: var(--weight-medium); }
 
 .workspace-integrations-row {
   display: grid;
@@ -196,7 +180,7 @@
   gap: 7px;
   width: 100%;
   min-height: 42px;
-  padding: 5px 8px;
+  padding: 5px var(--space-2);
   border: 0;
   border-radius: var(--radius-md);
   background: transparent;
@@ -219,19 +203,18 @@
 }
 
 .workspace-integrations-row-copy { display: grid; gap: 1px; min-width: 0; }
-.workspace-integrations-row-copy strong { color: inherit; font-size: var(--fs-2xs); font-weight: 620; }
+.workspace-integrations-row-copy strong { color: inherit; font-size: var(--fs-2xs); font-weight: var(--weight-semibold); }
 .workspace-integrations-row-copy span { overflow: hidden; color: var(--tx-muted); font-size: var(--fs-2xs); text-overflow: ellipsis; white-space: nowrap; }
 .workspace-integrations-row-dot.activity-thinking { background: var(--intent-success-solid); }
 .workspace-integrations-row-dot.activity-awaiting { background: var(--intent-warning-solid); }
 .workspace-integrations-row-dot.activity-idle { background: var(--tx-muted); opacity: 0.42; }
 
 @container terminal-pane (max-width: 560px) {
-  .pane-header { padding-inline: 8px; gap: 5px; }
-  .pane-header-left { gap: 5px; }
+  .pane-header { padding-inline: var(--space-2); gap: 5px; }
   .pane-agent-chip { max-width: 11ch; }
   .pane-intent { font-size: var(--fs-xs); }
   .pane-actions { border-color: transparent; background: transparent; padding-inline: 1px; }
-  .terminal-statusbar { gap: 4px; padding-inline: 8px; }
+  .terminal-statusbar { gap: var(--space-1); padding-inline: var(--space-2); }
   .statusbar-chip { padding-inline: 5px; }
 }
 
@@ -240,9 +223,8 @@
 }
 
 @container terminal-pane (max-width: 380px) {
-  .pane-agent-chip { width: 24px; padding: 0 4px; justify-content: center; }
-  .pane-agent-chip-label,
-  .pane-header-divider { display: none; }
+  .pane-agent-chip { width: 24px; padding: 0 var(--space-1); justify-content: center; }
+  .pane-agent-chip-label { display: none; }
   .pane-search-btn { display: none; }
   .terminal-statusbar .statusbar-text { display: none; }
   .terminal-view .xterm { padding-inline: 9px; }

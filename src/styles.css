@@ -42,13 +42,11 @@
 @import './styles/worktree.css' layer(oxe-legacy);
 @import './styles/background.css' layer(oxe-legacy);
 @import './styles/mcp.css' layer(oxe-legacy);
-@import './styles/skills.css' layer(oxe-legacy);
 @import './styles/scripts-webpreview.css' layer(oxe-legacy);
 @import './styles/search.css' layer(oxe-legacy);
 @import './styles/split-grid.css' layer(oxe-legacy);
 @import './styles/diff-comments.css' layer(oxe-legacy);
 @import './styles/preview.css' layer(oxe-legacy);
-@import './styles/linear.css' layer(oxe-legacy);
 @import './styles/project-shell.css' layer(oxe-legacy);
 @import './styles/controls.css' layer(oxe-legacy);
 /* Forced colors (high contrast) stays outside the layer: it must win over every legacy rule. */

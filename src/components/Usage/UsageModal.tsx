@@ -152,9 +152,12 @@ export function UsageModal({ open, onOpenChange }: UsageModalProps): ReactElemen
       if (!active) return
       const [c, x, a, cop] = results
       const updates: Partial<Record<AgentProvider, AgentCreditsSnapshot>> = {}
-      if (c.status === 'fulfilled' && c.value) updates.claude = c.value
-      if (x.status === 'fulfilled' && x.value) updates.codex = x.value
-      if (a.status === 'fulfilled' && a.value) updates.antigravity = a.value
+      // OXE-516: a `pending` answer (main did not wait on a slow source) never replaces a reading; the store asks again.
+      for (const [provider, result] of [['claude', c], ['codex', x], ['antigravity', a]] as const) {
+        if (result.status !== 'fulfilled' || !result.value) continue
+        if (result.value.pending) void useAgentCreditsStore.getState().refresh(provider)
+        else updates[provider] = result.value
+      }
       if (Object.keys(updates).length > 0) setSnapshots(updates)
       setCopilot(cop.status === 'fulfilled' ? cop.value : null)
       setNow(Date.now())

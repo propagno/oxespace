@@ -13,7 +13,7 @@
 .worktree-panel-body {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
   /* `flex: 1` + `width: 100%` makes the body fill the workspace-editor-
      content row-flex parent. Without this the body hugs its intrinsic
      content width and the right half of the panel sits empty. Internal
@@ -24,7 +24,7 @@
   min-height: 0;
   width: 100%;
   height: 100%;
-  padding: 10px 12px;
+  padding: 10px var(--space-3);
 }
 
 /* Sticky "Active pane" header — first thing the vibe coder sees in the
@@ -48,7 +48,7 @@
 .worktree-panel-active-row {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   min-width: 0;
   color: var(--tx-secondary);
   font-size: var(--fs-2xs);
@@ -60,7 +60,7 @@
 .worktree-panel-active-label {
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
-  font-weight: 700;
+  font-weight: var(--weight-bold);
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
@@ -68,7 +68,7 @@
 .worktree-panel-active-row strong {
   color: var(--tx-primary);
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -81,7 +81,7 @@
   color: var(--accent);
   font-family: var(--font-mono);
   font-size: var(--fs-2xs);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -89,11 +89,11 @@
 }
 
 .worktree-panel-active-worktree em {
-  margin-left: 4px;
+  margin-left: var(--space-1);
   color: var(--tx-muted);
   font-style: normal;
   font-size: var(--fs-2xs);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 
 .worktree-panel-active-hint {
@@ -104,50 +104,11 @@
 
 .worktree-panel-refresh { flex-shrink: 0; }
 
-/* Error banner inside the panel — same hue as the original modal so users
-   recognise it, plus a dismiss button so a transient git failure doesn't
-   block the panel until the user reloads. */
-.worktree-menu-error {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--intent-danger-border);
-  border-radius: var(--radius-sm);
-  background: var(--intent-danger-bg);
-  color: var(--intent-danger-fg);
-  font-size: var(--fs-2xs);
-  line-height: 1.4;
-}
-
-.worktree-menu-error > span { min-width: 0; flex: 1; }
-
-.worktree-menu-error-dismiss {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--intent-danger-fg);
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background var(--transition-base), color var(--transition-base);
-}
-
-.worktree-menu-error-dismiss:hover {
-  background: var(--intent-danger-bg);
-  color: var(--intent-danger-fg);
-}
-
 /* Helpful note when only `master` exists — points to "+ New worktree". */
 .worktree-panel-solo-hint {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--space-2);
   padding: 10px 11px;
   border: 1px dashed var(--bd-subtle);
   border-radius: var(--radius-sm);
@@ -164,23 +125,8 @@
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
 }
-
-.worktree-menu-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 24px 16px;
-  text-align: center;
-  color: var(--tx-muted);
-}
-
-.worktree-menu-empty svg { opacity: 0.45; margin-bottom: 4px; }
-.worktree-menu-empty strong { color: var(--tx-primary); font-size: var(--fs-sm); }
-.worktree-menu-empty span { font-size: var(--fs-2xs); line-height: 1.5; max-width: 320px; }
 
 .worktree-menu-item {
   display: flex;
@@ -216,12 +162,12 @@
 .worktree-menu-item-select:disabled { cursor: default; }
 .worktree-menu-item-select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; border-radius: var(--radius-xs); }
 
-.worktree-menu-item-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
-.worktree-menu-item-row { display: inline-flex; align-items: center; gap: 6px; color: var(--tx-secondary); }
+.worktree-menu-item-main { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; flex: 1; }
+.worktree-menu-item-row { display: inline-flex; align-items: center; gap: var(--space-1-5); color: var(--tx-secondary); }
 .worktree-menu-item-row strong {
   color: var(--tx-primary);
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   font-family: var(--font-mono);
 }
 
@@ -232,7 +178,7 @@
   padding: 1px 7px;
   border-radius: var(--radius-xs);
   font-size: var(--fs-2xs);
-  font-weight: 700;
+  font-weight: var(--weight-bold);
   letter-spacing: 0.3px;
   text-transform: uppercase;
 }
@@ -250,7 +196,7 @@
   white-space: nowrap;
 }
 
-.worktree-menu-item-aside { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+.worktree-menu-item-aside { display: inline-flex; align-items: center; gap: var(--space-1); flex: 0 0 auto; }
 
 .worktree-menu-check {
   display: inline-flex;
@@ -272,14 +218,14 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   padding: 10px;
   border: 1px dashed var(--bd-subtle);
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   cursor: pointer;
   transition: border-color var(--transition-base), color var(--transition-base), background var(--transition-base);
 }
@@ -294,24 +240,24 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px;
+  padding: var(--space-3);
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-sm);
   background: var(--ov-1);
 }
 
-.worktree-menu-create-field { display: flex; flex-direction: column; gap: 4px; }
+.worktree-menu-create-field { display: flex; flex-direction: column; gap: var(--space-1); }
 
 .worktree-menu-create-field label {
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
-  font-weight: 700;
+  font-weight: var(--weight-bold);
   letter-spacing: 0.5px;
   text-transform: uppercase;
 }
 
 .worktree-menu-create-field input {
-  padding: 8px 10px;
+  padding: var(--space-2) 10px;
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-sm);
   background: var(--surface-canvas);
@@ -329,7 +275,7 @@
 .worktree-menu-create-path-row {
   display: flex;
   align-items: stretch;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 
 .worktree-menu-create-path-row > input {
@@ -347,7 +293,7 @@
   background: var(--ov-1);
   color: var(--tx-secondary);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   cursor: pointer;
   flex-shrink: 0;
   transition: background var(--transition-base), border-color var(--transition-base), color var(--transition-base);
@@ -365,15 +311,15 @@
 }
 
 .worktree-menu-create-hint {
-  margin-top: 2px;
+  margin-top: var(--space-0-5);
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
-  line-height: 1.4;
+  line-height: var(--leading-snug);
   font-style: italic;
 }
 
 .worktree-menu-create-hint code {
-  padding: 0 4px;
+  padding: 0 var(--space-1);
   border-radius: var(--radius-xs);
   background: var(--fill-pressed);
   color: var(--tx-primary);
@@ -398,7 +344,7 @@
 
 .worktree-menu-create-preview-label {
   font-size: var(--fs-2xs);
-  font-weight: 700;
+  font-weight: var(--weight-bold);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--tx-muted);
@@ -421,15 +367,15 @@
 .worktree-menu-create-advanced-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   align-self: flex-start;
-  padding: 4px 8px;
+  padding: var(--space-1) var(--space-2);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   cursor: pointer;
   transition: background var(--transition-base), color var(--transition-base);
 }
@@ -442,15 +388,15 @@
 .worktree-menu-create-advanced {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding-top: 6px;
+  gap: var(--space-2);
+  padding-top: var(--space-1-5);
   margin-top: -2px;
   border-top: 1px dashed var(--bd-subtle);
 }
 
 .worktree-menu-create-reset {
   align-self: flex-start;
-  margin-top: 4px;
+  margin-top: var(--space-1);
   border: 0;
   background: transparent;
   color: var(--accent-hover);
@@ -466,58 +412,18 @@
 .worktree-menu-create-check {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   color: var(--tx-secondary);
   font-size: var(--fs-2xs);
   cursor: pointer;
 }
 
-.worktree-menu-create-actions { display: flex; justify-content: flex-end; gap: 8px; }
-
-/* ─── Ambient signal #1: "wt" pill inside the branch chip ─────────────── */
-
-/* ─── Ambient signal #2: "Nwt" badge on the sidebar workspace row ─────── */
-/* Worktree indicator — minimum footprint. Single icon when N=1, icon +
-   tiny number when N>1. The previous "wt" suffix was redundant once the
-   icon carries the meaning, and ate ~20px of horizontal space the user
-   needs for long workspace names. */
-.ws-group-worktree-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  height: 18px;
-  padding: 0 5px;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: var(--fs-2xs);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background var(--transition-base), color var(--transition-base);
-}
-
-.ws-group-worktree-count:hover {
-  background: var(--accent-soft);
-  color: var(--accent-hover);
-}
-
-.ws-group-worktree-count svg { flex-shrink: 0; }
+.worktree-menu-create-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 
 /* ─── Removal confirmation ────────────────────────────────────────────────
    Sits directly under the row it refers to, so "remove what?" is never a
    question. Two visual states: a plain confirm for a clean worktree, and a
    red one when confirming would discard uncommitted work. */
-
-
-
-
-
-
-
 
 .worktree-menu-item.pending-removal {
   border-color: var(--intent-danger-border);
@@ -535,16 +441,16 @@
 .panel-scope-badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   max-width: 180px;
-  margin-left: 6px;
-  padding: 1px 6px;
+  margin-left: var(--space-1-5);
+  padding: 1px var(--space-1-5);
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-full);
   background: transparent;
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   font-family: var(--font-mono);
   cursor: pointer;
   transition: background var(--transition-base), border-color var(--transition-base), color var(--transition-base);

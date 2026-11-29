@@ -394,6 +394,8 @@ export class GitService {
   private readonly untrackedCounts = new Map<string, Map<string, { size: number; mtimeMs: number; additions: number; binary: boolean }>>()
   /** The absolute git dir of a root whose HEAD named a branch (getBranch's fast path). */
   private readonly gitDirs = new Map<string, string>()
+  /** OXE-516: a detached HEAD's answer, kept while the HEAD file still holds the same commit (no process to repeat it). */
+  private readonly detachedHeads = new Map<string, { gitDir: string; head: string; status: GitBranchStatus }>()
 
   constructor(options?: { spawnGit?: SpawnGitFn }) {
     this.spawnGit = options?.spawnGit ?? spawnGitAsync
@@ -436,6 +438,13 @@ export class GitService {
   }
 
   async getBranch(rootPath: string): Promise<GitBranchStatus> {
+    // A detached HEAD read before: while its HEAD file holds the same commit, the same answer, with no process.
+    const detached = this.detachedHeads.get(rootPath)
+    if (detached) {
+      const head = await Promise.all([fsp.readFile(join(detached.gitDir, 'HEAD'), 'utf8'), fsp.access(rootPath)]).then(([text]) => text.trim(), () => null)
+      if (head === detached.head) return detached.status
+      this.detachedHeads.delete(rootPath)
+    }
     // A git dir found before: the branch comes from its HEAD file, with no process (the bar polls every root).
     const knownDir = this.gitDirs.get(rootPath)
     if (knownDir) {
@@ -474,12 +483,18 @@ export class GitService {
 
     const sha = await this.spawnGit(['rev-parse', '--short', 'HEAD'], rootPath)
     const shortSha = sha.status === 0 ? sha.stdout.trim() : ''
-    return {
+    const status: GitBranchStatus = {
       branch: null,
       detached: Boolean(shortSha),
       shortSha: shortSha || null,
       error: shortSha ? null : sha.stderr || 'Unable to read Git branch'
     }
+    // OXE-516: a worktree on a commit was read with five processes at every poll; its HEAD file names the commit.
+    if (shortSha && gitDir) {
+      const head = await fsp.readFile(join(gitDir, 'HEAD'), 'utf8').then(text => text.trim(), () => '')
+      if (/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i.test(head)) this.detachedHeads.set(rootPath, { gitDir, head, status })
+    }
+    return status
   }
 
   async buildDiff(rootPath: string, base: string, includeUncommitted: boolean, head?: string, mode: GitCompareMode = 'merge-base'): Promise<GitDiff> {

@@ -171,13 +171,15 @@ test('Thread shows delivery, queue pause and context usage, offers no rewind, an
     expect((await calls()).readSince.at(-1)?.[0]).toMatchObject({ epoch: 'epoch-1', revision: 5 })
     expect((await calls()).read.length).toBe(readsBefore)
 
-    // Rewind left 1.5.0 (product decision, 2026-11-12): a message offers neither "Rewind to here" nor "Edit", and no
+    // Rewind left 1.5.0 (product decision, 2026-11-12): a message offers no "Rewind to here", and no
     // strip offers a Redo.
     await app.evaluate(() => { const g = globalThis as Record<string, any>; g.setHardeningDelta({ ok: false, reset: 'epoch' }); g.seedHardening() })
     await expect(page.getByText('Second request that may be lost')).toBeVisible()
     const sent = page.locator('.thread-message-user').filter({ hasText: 'Second request that may be lost' })
     await sent.hover()
-    await expect(sent.getByRole('button', { name: /Rewind|Edit/ })).toHaveCount(0)
+    // "Edit prompt" on the latest ended prompt is OXE-167's edit as a new turn, not a rewind. Asking for no /Edit/ here held
+    // only while the window read the reseeded conversation 100 ms late; it reads it after 50 ms since OXE-520.
+    await expect(sent.getByRole('button', { name: /Rewind/ })).toHaveCount(0)
     await expect(page.getByRole('button', { name: /Rewind to here/ })).toHaveCount(0)
     await expect(page.getByTestId('thread-dock-rewind')).toHaveCount(0)
   } finally {
