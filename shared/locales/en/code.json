@@ -159,7 +159,7 @@
     "openExternalEditorSettings": "External editor"
   },
   "background": {
-    "jobs_zero": "No jobs",
+    "jobs_zero": "0 jobs",
     "jobs_one": "{{count}} job",
     "jobs_other": "{{count}} jobs",
     "delegatedCount_one": "{{count}} delegated task",
