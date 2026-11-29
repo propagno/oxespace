@@ -16,6 +16,11 @@ interface AgentCreditsState {
   setSnapshots: (updates: Partial<Record<AgentProvider, AgentCreditsSnapshot>>) => void
 }
 
+/** OXE-516: a `pending` answer (the first reading still on its way in main) is asked again after this, a few times. */
+export const CREDITS_PENDING_RETRY_MS = 1_500
+const PENDING_RETRIES = 8
+const pendingRetries = new Map<AgentProvider, number>()
+
 export const useAgentCreditsStore = create<AgentCreditsState>((set, get) => ({
   byProvider: {},
   loading: {},
@@ -29,6 +34,15 @@ export const useAgentCreditsStore = create<AgentCreditsState>((set, get) => ({
     set((s) => ({ loading: { ...s.loading, [provider]: true } }))
     try {
       const snapshot = await window.oxe.agentCredits.get({ provider, force })
+      if (snapshot?.pending) {
+        // Main did not wait on a slow source: keep what is shown and ask again shortly.
+        set((s) => ({ loading: { ...s.loading, [provider]: false } }))
+        const tries = (pendingRetries.get(provider) ?? 0) + 1
+        pendingRetries.set(provider, tries)
+        if (tries <= PENDING_RETRIES) setTimeout(() => { void get().refresh(provider) }, CREDITS_PENDING_RETRY_MS)
+        return
+      }
+      pendingRetries.delete(provider)
       set((s) => ({
         byProvider: { ...s.byProvider, [provider]: snapshot },
         loading: { ...s.loading, [provider]: false }

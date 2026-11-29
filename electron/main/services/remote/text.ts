@@ -1,6 +1,7 @@
 import { REMOTE_TEXT_LIMITS } from '../../../../shared/remote/protocol'
 import { REDACTED, redactSecrets, SECRET_PATTERNS } from '../../../../shared/secrets'
 import { normalizeRootPath, rootPathKey } from '../../../../shared/utils/path'
+import { possibleSecretStart } from './secret-prefix'
 
 /**
  * What text goes through before it reaches a phone (C5 payloads): the app's redactor for secrets, absolute paths
@@ -242,6 +243,12 @@ export function escapeSafeCut(text: string, at: number): number {
   return at
 }
 
+/** Where the output's last word starts when it may be a path still being printed (it names a folder), else its end. */
+function pathInProgress(text: string): number {
+  const start = text.search(/\S*$/)
+  return start < text.length && /[\\/]/.test(text.slice(start)) ? start : text.length
+}
+
 export class TerminalWindow {
   private held = ''
 
@@ -255,7 +262,9 @@ export class TerminalWindow {
   /** Adds raw output; returns what may be sent now, filtered. With `final`, everything held is released. */
   take(raw: string, final = false): { text: string; redacted: number } {
     const all = this.held + raw
-    const at = final ? all.length : this.safeCut(all)
+    let at = final ? all.length : this.safeCut(all)
+    // Blank lines alone never go ahead of a held word: the phone gets them with it (a newline then `after` stays one event).
+    if (at < all.length && !all.slice(0, at).trim()) at = 0
     this.held = all.slice(at)
     if (!at) return { text: '', redacted: 0 }
     return this.filter(all.slice(0, at))
@@ -275,11 +284,13 @@ export class TerminalWindow {
   }
 
   /**
-   * The last place to cut before the window, where filtering both sides apart gives what filtering them together
-   * gives: no secret and no path is cut there. Each refusal moves the cut to the blank before it.
+   * The last place to cut, where filtering both sides apart gives what filtering them together gives: no secret and
+   * no path is cut there. Each refusal moves the cut to the blank before it. OXE-518: only what may still become a
+   * secret (secret-prefix.ts, the redactor's own patterns) or a path is held, at most the window; everything before
+   * it goes out at once, so plain output no longer waits for the hold timeout.
    */
   private safeCut(text: string): number {
-    let at = Math.max(0, text.length - this.window)
+    let at = Math.max(0, text.length - this.window, Math.min(possibleSecretStart(text), pathInProgress(text)))
     const whole = at > 0 ? this.filter(text).text : ''
     for (let attempt = 0; attempt < 64 && at > 0; attempt += 1) {
       const code = text.charCodeAt(at - 1)

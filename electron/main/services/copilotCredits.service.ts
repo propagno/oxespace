@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { ghEnv } from '../utils/safe-git'
 import type { CopilotCredits, CopilotQuotaBucket } from '../../../shared/types/copilot'
 import { EMPTY_COPILOT_CREDITS } from '../../../shared/types/copilot'
+import { shellSafeInvocation } from '../utils/windows-command-line'
 
 /**
  * Reads the global GitHub Copilot AI-Credits quota for the gh-authenticated
@@ -30,8 +31,10 @@ function spawnGh(args: string[], timeoutMs: number): Promise<SpawnResult> {
   return new Promise((resolve) => {
     let child
     try {
-      child = spawn('gh', args, {
-        shell: process.platform === 'win32',
+      // A `gh.cmd` resolves only through cmd.exe: one escaped line, no argument array (OXE-544).
+      const run = shellSafeInvocation('gh', args, process.platform === 'win32')
+      child = spawn(run.file, run.args, {
+        shell: run.shell,
         windowsHide: true,
         // gh runs git itself: no GIT_* of main's, no hooks, no fsmonitor (utils/safe-git.ts).
         env: ghEnv()

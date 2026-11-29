@@ -8,6 +8,7 @@ import type { PaneConversationSource } from '../services/remote/pane-conversatio
 import type { RemoteGateway } from '../services/remote/gateway'
 import { mainLanguage } from '../i18n'
 import { parseNoInput } from '../services/remote/inputs'
+import { onEveryBeforeQuit } from '../before-quit'
 
 /**
  * Settings › Devices (B9). Every channel is the person's own action, accepted only from the app's main frame (the IPC sender guard); none is
@@ -56,7 +57,7 @@ export function registerRemoteIpc(db: AppDatabase, hosts?: { threads: Promise<Re
   handle(IPC_CHANNELS.remote.firewallRepair, firewall((module, port, address, env) => module.repairFirewall(port, address, env)))
   handle(IPC_CHANNELS.remote.firewallUndo, firewall((module, port, address, env) => module.undoFirewall(port, address, env)))
 
-  app.on('before-quit', () => { void gateway?.then(loaded => loaded.stop()) })
+  onEveryBeforeQuit(() => { void gateway?.then(loaded => loaded.stop()) })
   // The Android panel's "pair this device": the same offer the pairing screen opens, asked for from main.
   return { startPairing: async () => (await load()).startPairing() }
 }

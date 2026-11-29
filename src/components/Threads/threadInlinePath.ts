@@ -1,4 +1,5 @@
 import type { ConversationThread, ThreadEvent } from '../../../shared/types/thread'
+import { probeFileKind } from '../../lib/fileProbe'
 import { parseProjectPath, splitPosition } from '../../lib/projectPath'
 import { threadWorkingRoot } from './threadChanges'
 
@@ -106,6 +107,8 @@ export async function resolveInlinePath(text: string, context: InlinePathContext
 
 /** Whether a file is at `place`, from its folder's listing (the same root checks as opening it). */
 export async function inlinePathExists(workspaceId: string, place: { root: string; relativePath: string }): Promise<boolean> {
+  // OXE-541: one stat in main (a missing place is an answer, not a thrown ENOENT); the listing stays for an older window.
+  if (typeof window.oxe?.fs?.probePaths === 'function') return (await probeFileKind(workspaceId, place.root, place.relativePath, { fresh: true })) === 'file'
   const list = window.oxe?.fs?.listTree
   if (!list) return false
   const parent = place.relativePath.includes('/') ? place.relativePath.slice(0, place.relativePath.lastIndexOf('/')) : undefined
