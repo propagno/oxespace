@@ -25,6 +25,12 @@ describe('Lane Q · one work line between two answers', () => {
     expect(fold.type === 'turn-fold' && turnFoldLabel(fold.steps, fold.work)).toBe('3 actions · Thought 16s · 3 commands')
   })
 
+  it('a background task row closes a run too, and stays visible after its fold line', () => {
+    const agent: ThreadEvent = { type: 'subagent', id: 'task', action: 'Background agent', state: 'running', receiverThreadIds: ['a1'], agents: [{ threadId: 'a1', status: 'running' }], prompt: 'Analyze T3 Code repo', startedAt: 1 }
+    expect(kinds([user('u1', 'Compare'), thought('r1', 0, 9_000), bash('b1'), thought('r2', 10_000, 17_000), agent, answer('a1', 'It runs in the background.')]))
+      .toEqual(['user', 'turn-fold', 'subagent', 'assistant'])
+  })
+
   it('opening the line shows the rows it holds, in place', () => {
     const events = [user('u1', 'Compare'), thought('r1', 0, 9_000), bash('b1'), thought('r2', 10_000, 17_000), answer('a1', 'Done reading.')]
     const closed = turnOf(events)

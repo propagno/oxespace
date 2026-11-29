@@ -17,6 +17,8 @@ const task = (over: Partial<Subagent> = {}): Subagent => ({
   receiverThreadIds: ['a42b54b6b3f5c5c90'], agents: [{ threadId: 'a42b54b6b3f5c5c90', status: 'running' }],
   prompt: 'Analyze T3 Code repo', startedAt: NOW - 80_000, signalAt: NOW - 1_000, ...over
 })
+/** The row's words as seen: a status signal's accessible label (its svg title) is not text on screen. */
+const seen = (node: Element): string => { const copy = node.cloneNode(true) as Element; copy.querySelectorAll('svg').forEach(svg => svg.remove()); return copy.textContent ?? '' }
 const thread = { id: 't1', workspaceId: 'w', projectId: 'p', rootPath: '/repo', provider: 'claude', title: 'T3', pinned: false, status: 'idle', createdAt: 1, updatedAt: 1 } as unknown as ConversationThread
 
 beforeEach(async () => {
@@ -35,7 +37,7 @@ describe('Lane Q · background task rows', () => {
     expect(within(summary as HTMLElement).getByText('Analyze T3 Code repo')).toBeInTheDocument()
     expect(summary.textContent).toContain('Background agent')
     expect(summary.textContent).toContain('1m 00s')
-    expect(summary.textContent!.match(/Completed/g)).toHaveLength(1)
+    expect(seen(summary).match(/Completed/g)).toHaveLength(1)
     // No raw id on the row, no stray connector stroke, no nested card, no Instructions disclosure for a short task.
     expect(summary.textContent).not.toContain('a42b54b6b3f5c5c90')
     expect(row.querySelector('[data-ui="subagent-connector"]')).toBeNull()
@@ -55,7 +57,7 @@ describe('Lane Q · background task rows', () => {
     const summary = container.querySelector('summary')!
     // Its clock is on the row (the shared one-second tick); the spinner is its state, with no word beside it.
     expect(summary.querySelector('time.thread-task-elapsed')).not.toBeNull()
-    expect(summary.textContent).not.toMatch(/Running/)
+    expect(seen(summary)).not.toMatch(/Running/)
     expect(container.querySelectorAll('[data-ui="status-signal"][data-state="working"]')).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'Stop Background agent' }))
     expect(onStop).toHaveBeenCalledTimes(1)

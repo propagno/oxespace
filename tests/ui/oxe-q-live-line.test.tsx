@@ -73,7 +73,7 @@ describe('Lane Q · the waiting line', () => {
     const now = Date.now()
     const events = waiting(now).events
     const { container } = render(<ThreadTurnTiming turn={{ id: 'u1', sequence: 1, status: 'completed', startedAt: now - 242_000, completedAt: now - 100_000, configuration: {} }} events={events} />)
-    expect(container.textContent).toContain('Completed')
+    expect(container.textContent).toContain('Finished')
     expect(container.textContent).not.toMatch(/background/i)
   })
 })

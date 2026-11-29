@@ -657,8 +657,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await expect(page.getByRole('button', { name: 'Stop turn', exact: true })).toBeVisible()
     const liveActivity = page.locator('.thread-live-activity')
     await expect(liveActivity.getByRole('status')).toHaveText('Analyzing request')
-    // Lane Q: the last provider signal is the turn clock's tooltip until the turn has been silent for a minute.
-    await expect(liveActivity.locator('time')).toHaveAttribute('title', /Last provider signal|No provider signal yet/)
+    await expect(liveActivity.locator('time')).toHaveAttribute('title', /Last provider signal|No provider signal yet/) // lane Q: the clock's tooltip
     await app.evaluate(() => (globalThis as unknown as Record<string, (enabled: boolean) => void>).longThreadCommandFixture(true))
     await expect(liveActivity).toContainText('Running command')
     await expect(liveActivity.locator('time')).toContainText('Turn ·')

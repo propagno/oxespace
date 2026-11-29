@@ -266,7 +266,8 @@ function foldTurnRuns(turn: ThreadTimelineTurn, expanded: ReadonlySet<string>): 
     while (end < turn.rows.length && runFoldable(turn.rows[end])) end++
     const run = turn.rows.slice(index, end)
     const closer = turn.rows[end]?.event
-    const closed = closer?.type === 'message' && closer.role === 'assistant'
+    // The agent's text closes a run, and so does a background task's row: the work went on after it.
+    const closed = closer?.type === 'message' ? closer.role === 'assistant' : closer?.type === 'subagent'
     if (run.length < 2 || !closed) { rows.push(...run); index = end; continue }
     const id = `${turn.id}:run:${run[0].key}`
     const open = expanded.has(id)

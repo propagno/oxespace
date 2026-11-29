@@ -109,7 +109,7 @@ export function ThreadSubagentActivity({
           </li>
         ))}</ul>}
         {!many && output && <div className="thread-task-section"><span className="thread-task-label">{t('subagent.output')}</span><p className="thread-task-output">{output}</p></div>}
-        {!many && !output && event.state !== 'running' && <p className="thread-task-meta">{t('subagent.result.noOutput')}</p>}
+        {!many && !output && <p className="thread-task-meta">{event.state === 'running' ? t('subagent.result.runningSummary') : t('subagent.result.noOutput')}</p>}
         {longPrompt && <div className="thread-task-section"><span className="thread-task-label">{t('subagent.instructions')}</span><p className="thread-task-output">{prompt}</p></div>}
         {!many && single && onOpenAgent && <Button variant="ghost" size="sm" className="thread-task-open" onClick={() => onOpenAgent(single.threadId)}>{t('subagent.result.openConversation')}</Button>}
         {/* The provider's id stays reachable for support, last and quiet, never as the row's name. */}
