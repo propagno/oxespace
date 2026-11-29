@@ -1041,3 +1041,189 @@ test('UXB live turn (Linux): a stand-in claude streams thinking, text, a tool an
   }
 })
 
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Round 2 (UXB2): what round 1 left open. Run with grep "UXB2".
+// ---------------------------------------------------------------------------------------------------------------------
+
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+
+async function sendImage(page: Page, how: 'paste' | 'drop'): Promise<void> {
+  if (how === 'paste') {
+    await page.locator('textarea[data-thread-composer="true"]').evaluate((el, png) => {
+      const bytes = Uint8Array.from(atob(png), c => c.charCodeAt(0))
+      const data = new DataTransfer(); data.items.add(new File([bytes], 'screenshot.png', { type: 'image/png' }))
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+    }, PNG)
+  } else {
+    await page.locator('[data-ui="composer"]').evaluate((el, png) => {
+      const bytes = Uint8Array.from(atob(png), c => c.charCodeAt(0))
+      const data = new DataTransfer(); data.items.add(new File([bytes], 'screenshot.png', { type: 'image/png' }))
+      for (const type of ['dragenter', 'dragover', 'drop']) el.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true }))
+    }, PNG)
+  }
+  await page.waitForTimeout(1_200)
+}
+
+test('UXB2 attachments: an image pasted or dropped, with attach failing and succeeding', async () => {
+  test.setTimeout(300_000)
+  const { app, page, workspaceRoot, consoleErrors } = await launchApp({ appearance: 'light' })
+  const { shot, step, notes, save } = kit(page, 'a2-light')
+  const crashed = async () => page.getByText('Something went wrong while showing the conversations').count()
+  const recover = async (label: string) => {
+    if (!(await crashed())) return
+    notes[`${label}-crash`] = true
+    await page.getByText('Details', { exact: true }).first().click().catch(() => undefined)
+    await page.waitForTimeout(300)
+    await shot(`${label}-crash-details`)
+    notes[`${label}-crash-text`] = (await page.locator('body').innerText().catch(() => '')).slice(0, 3_000)
+    await page.getByRole('button', { name: 'Try again' }).click().catch(() => undefined)
+    await page.waitForTimeout(1_000)
+  }
+  try {
+    await layoutAtWidth(app, page, WIDE.w, WIDE.h)
+    await openFixtureThread(app, page, workspaceRoot)
+    await apply(app, { status: 'idle', events: [user('u1', 'What is in this screenshot?'), answer('a1', 'Send it and I will look.'), done] })
+    const baseline = consoleErrors.length
+    // 1. The real thread:attach (the fixture leaves it): it refuses the fixture's thread, as a refused upload would.
+    await step('paste-real-attach', async () => {
+      await sendImage(page, 'paste')
+      await shot('01-paste-real-attach')
+      notes.errorsAfterPasteReal = consoleErrors.slice(baseline)
+      await recover('paste-real')
+    })
+    const mark2 = consoleErrors.length
+    await step('drop-real-attach', async () => {
+      await sendImage(page, 'drop')
+      await shot('02-drop-real-attach')
+      notes.errorsAfterDropReal = consoleErrors.slice(mark2)
+      await recover('drop-real')
+    })
+    // 2. attach rejects with a plain error (a too big image, a full disk).
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('thread:attach')
+      ipcMain.handle('thread:attach', () => { throw new Error('The image is larger than 5 MB.') })
+    })
+    const mark3 = consoleErrors.length
+    await step('paste-attach-rejects', async () => {
+      await sendImage(page, 'paste')
+      await shot('03-paste-attach-rejects')
+      notes.errorsAfterReject = consoleErrors.slice(mark3)
+      await recover('paste-reject')
+    })
+    // 3. attach succeeds.
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('thread:attach')
+      let n = 0
+      ipcMain.handle('thread:attach', (_event, _id, input: { name: string; mimeType: string }) => ({ id: `att-${++n}`, name: input.name, mimeType: input.mimeType, bytes: 48_213 }))
+    })
+    const mark4 = consoleErrors.length
+    await step('paste-attach-ok', async () => {
+      await sendImage(page, 'paste')
+      await shot('04-paste-attach-ok')
+      await shot('05-composer-with-attachment', page.locator('[data-ui="composer"]'))
+      notes.errorsAfterOk = consoleErrors.slice(mark4)
+      await recover('paste-ok')
+    })
+    const mark5 = consoleErrors.length
+    await step('drop-attach-ok', async () => {
+      await sendImage(page, 'drop')
+      await shot('06-drop-attach-ok')
+      notes.errorsAfterDropOk = consoleErrors.slice(mark5)
+      await recover('drop-ok')
+    })
+    notes.allConsoleErrors = consoleErrors.slice(baseline)
+  } finally {
+    save()
+    await app.close()
+  }
+})
+
+test('UXB2 custom agents and handoffs', async () => {
+  test.setTimeout(240_000)
+  const { app, page, workspaceRoot, consoleErrors } = await launchApp({ appearance: 'light' })
+  const { shot, step, notes, save } = kit(page, 'g2-light')
+  try {
+    await layoutAtWidth(app, page, WIDE.w, WIDE.h)
+    await app.evaluate(({ ipcMain }, root) => {
+      ipcMain.removeHandler('thread:list-custom-agents')
+      ipcMain.handle('thread:list-custom-agents', () => [
+        { id: 'planner', name: 'Planner', description: 'Plans a change before any edit', mode: 'plan', handoffs: [{ label: 'Implement the plan', agent: 'implementer', prompt: 'Implement the plan above.', send: false }, { label: 'Ask the reviewer', agent: 'reviewer', send: true }], instructions: 'Plan only.', source: 'github', sourcePath: `${root}/.github/agents/planner.agent.md` },
+        { id: 'implementer', name: 'Implementer', description: 'Implements an approved plan', mode: 'agent', handoffs: [{ label: 'Review the change', agent: 'reviewer' }], instructions: 'Implement.', source: 'github', sourcePath: `${root}/.github/agents/implementer.agent.md` },
+        { id: 'reviewer', name: 'Reviewer', description: 'Reviews without editing', mode: 'ask', access: 'read-only', handoffs: [], instructions: 'Review.', source: 'oxe', sourcePath: `${root}/.oxe/agents/reviewer.md` }
+      ])
+    }, workspaceRoot)
+    await openFixtureThread(app, page, workspaceRoot)
+    await apply(app, { status: 'idle', events: [user('u1', 'Plan the cookie hardening.'), answer('a1', 'Plan ready: verify state, rotate the id, set the flags.'), done], turns: [{ id: 't1', sequence: 1, status: 'completed', startedAt: NOW - 30_000, completedAt: NOW, configuration: {} }], extra: { lastTurnStatus: 'completed' } })
+    await step('modes-menu', async () => {
+      await page.getByRole('button', { name: 'More modes', exact: true }).click()
+      await page.waitForTimeout(400)
+      await shot('01-modes-with-agents')
+      notes.modes = await page.locator('[role="menuitemradio"], [role="menuitem"], [role="option"]').evaluateAll(items => items.map(i => i.textContent?.trim()))
+      const planner = page.getByRole('menuitemradio', { name: /Planner/ })
+      if (await planner.count()) await planner.first().click(); else await page.keyboard.press('Escape')
+      await page.waitForTimeout(800)
+      await shot('02-planner-active')
+      notes.handoffBar = await page.locator('[data-ui="handoff-bar"]').count()
+      await shot('03-handoff-bar', page.locator('[data-ui="handoff-bar"]'))
+    })
+    await step('at-agents', async () => {
+      const composer = page.locator('textarea[data-thread-composer="true"]')
+      await composer.click(); await composer.fill('@')
+      await page.waitForTimeout(600)
+      await shot('04-at-menu')
+      await composer.fill('')
+    })
+    notes.consoleErrors = consoleErrors
+  } finally {
+    save()
+    await app.close()
+  }
+})
+
+test('UXB2 reading at native zoom: the long answer from its top, at the window the runner really has', async () => {
+  test.setTimeout(300_000)
+  for (const appearance of ['light', 'dark'] as const) {
+    const { app, page, workspaceRoot } = await launchApp({ appearance })
+    const { shot, step, notes, save } = kit(page, `r2-${appearance}`)
+    try {
+      // No page zoom: the largest window the runner's screen holds, so Inter is drawn at 100% (Windows ClearType).
+      const work = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().workAreaSize)
+      notes.workArea = work
+      await openFixtureThread(app, page, workspaceRoot)
+      for (const size of [{ w: Math.min(1440, work.width), h: Math.min(900, work.height) }, { w: 960, h: Math.min(700, work.height) }]) {
+        await app.evaluate(({ BrowserWindow }, s) => { const w = BrowserWindow.getAllWindows()[0]; w.webContents.setZoomFactor(1); w.setSize(s.w, s.h); w.setPosition(0, 0) }, size)
+        await page.waitForTimeout(600)
+        const tag = `${size.w}x${size.h}`
+        await step(`read-${tag}`, async () => {
+          await apply(app, { status: 'idle', title: 'Session hardening plan', events: [user('u1', 'Write the plan to harden the session cookie, with code, a table and a diagram.'), answer('md', MARKDOWN), done] })
+          await page.waitForTimeout(800)
+          notes[`viewport-${tag}`] = await page.evaluate(() => ({ inner: `${window.innerWidth}x${window.innerHeight}`, dpr: window.devicePixelRatio }))
+          await page.locator('.thread-timeline').hover()
+          for (let i = 0; i < 12; i++) { await page.mouse.wheel(0, -1200); await page.waitForTimeout(120) }
+          await page.waitForTimeout(500)
+          await shot(`01-top-${tag}`)
+          notes[`typography-${tag}`] = await measureTypography(page)
+          for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, 500); await page.waitForTimeout(300); await shot(`02-down-${i}-${tag}`) }
+          const prose = page.locator('.thread-message-assistant .thread-markdown > p').first()
+          await prose.scrollIntoViewIfNeeded()
+          await shot(`03-prose-element-${tag}`, prose)
+          await shot(`04-sidebar-element-${tag}`, page.getByRole('complementary', { name: 'OxeChat sidebar' }))
+          await shot(`05-composer-element-${tag}`, page.locator('[data-ui="composer"]'))
+        })
+      }
+      // 125%: the page zoom Windows display scaling gives.
+      await step('zoom-125', async () => {
+        await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25))
+        await page.waitForTimeout(600)
+        const prose = page.locator('.thread-message-assistant .thread-markdown > p').first()
+        await prose.scrollIntoViewIfNeeded()
+        await shot('06-prose-element-125', prose)
+        await shot('07-window-125')
+      })
+    } finally {
+      save()
+      await app.close()
+    }
+  }
+})
