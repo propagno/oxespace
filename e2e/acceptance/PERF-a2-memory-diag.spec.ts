@@ -23,10 +23,8 @@ const OUT = join(process.cwd(), 'test-results', 'a2-memory-diag')
 const TERMINALS = 4
 const ARMS: Array<{ name: string; env: Record<string, string> }> = [
   { name: 'default', env: {} },
-  { name: 'all-off', env: { OXESPACE_DIAG_OFF: 'integrity,remotehosts,credits,sessionswarm' } },
-  { name: 'remotehosts-off', env: { OXESPACE_DIAG_OFF: 'remotehosts' } },
-  { name: 'credits-off', env: { OXESPACE_DIAG_OFF: 'credits' } },
-  { name: 'sessionswarm-off', env: { OXESPACE_DIAG_OFF: 'sessionswarm' } },
+  { name: 'warmups-off', env: { OXESPACE_DIAG_OFF: 'integrity,sessionswarm' } },
+  { name: 'default', env: {} },
   { name: 'default', env: {} }
 ]
 
