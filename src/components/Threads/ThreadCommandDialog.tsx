@@ -147,7 +147,7 @@ export default function ThreadCommandDialog({ panel, snapshot, pending, error, o
         <form className={cx('thread-resume-native', styles.nativeForm)} onSubmit={event => { event.preventDefault(); void action(() => runCommand(`/resume ${nativeResumeId.trim()}`)) }}><label className={cx('thread-resume-native-label', styles.nativeLabel)}>{t('commandDialog.nativeId')}<TextField aria-label={t('commandDialog.nativeId')} value={nativeResumeId} onChange={event => setNativeResumeId(event.target.value)} placeholder={SESSION_ID_SHAPE} /></label><Button type="submit" disabled={pending || !nativeResumeId.trim()}>{t('commandDialog.openSession')}</Button></form>
       </section>
       {/* OXE-533: one paragraph of help, below the lists, instead of four blocks above them. */}
-      <p className={styles.resumeHelp} data-ui="resume-help">{t('commandDialog.resumeHelp')} {t('commandDialog.exactHint')}</p>
+      <p className={styles.resumeHelp} data-ui="resume-help"><span>{t('commandDialog.savedHint')}</span> <span>{t('commandDialog.resumeHelp')}</span> {t('commandDialog.exactHint')}</p>
     </div>
     : panel.surface === 'delegations' ? <div className="thread-panel-list">{panel.rows?.length ? panel.rows.map((row, index) => <Button key={index} variant="ghost" disabled={pending || !row.id} onClick={() => { if (row.id) { onClose(); void useThreadStore.getState().select(row.id) } }}><strong>{row.label}</strong>{row.detail && <span>{row.detail}</span>}</Button>) : <EmptyState compact title={t('commandDialog.noDelegations')} />}</div>
     : <>{panel.text !== undefined && (explanation ? <p className="thread-command-explanation">{panel.text}</p> : <pre>{panel.text || t('commandDialog.noContent')}</pre>)}

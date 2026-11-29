@@ -104,7 +104,8 @@ describe('OXE-533 · resume focuses the search and keeps the help below the list
     expect(help.tagName).toBe('P')
     const list = document.querySelector('[data-ui="resume-saved-list"]')!
     expect(Boolean(list.compareDocumentPosition(help) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true)
-    expect(screen.queryByText('The current conversation is already open. Send a message to continue its native session.')).toBeNull()
+    // The help that sat above the lists is now in that one paragraph.
+    expect(help.contains(screen.getByText('The current conversation is already open. Send a message to continue its native session.'))).toBe(true)
     expect(screen.queryByText(/Terminal PTY, pane and workspace IDs are not provider conversation IDs/)).toBeNull()
     expect(screen.queryByText('Choose a saved conversation or provider session in this project.')).toBeNull()
   })

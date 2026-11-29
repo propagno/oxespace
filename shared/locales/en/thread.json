@@ -232,7 +232,7 @@
       "operation": "Operation",
       "hooks": "Hooks"
     },
-    "resumeHelp": "Choose a saved conversation or a provider session of this project; the current conversation is already open. Native sessions are listed by start time and model: terminal, pane and workspace IDs are not provider session IDs."
+    "resumeHelp": "Native sessions are listed by start time and model: terminal, pane and workspace IDs are not provider session IDs."
   },
   "commands": {
     "local": {
