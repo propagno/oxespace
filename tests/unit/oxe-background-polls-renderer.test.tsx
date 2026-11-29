@@ -42,6 +42,8 @@ describe('OXE-516 · renderer polls', () => {
     const getBranch = vi.fn(async () => ({ branch: 'main', detached: false, shortSha: null, error: null }))
     installOxe({ git: { getBranch } })
     render(<Branch />)
+    // The poller loads the activity tracker on its own (kept out of the boot bundle).
+    await vi.dynamicImportSettled()
     await advance(0)
     expect(getBranch).toHaveBeenCalledTimes(1)
     await advance(10_000)

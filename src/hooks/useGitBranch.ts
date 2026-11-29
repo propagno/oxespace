@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { GitBranchStatus } from '../../shared/types/git'
 import { humanizeError } from '../utils/humanizeError'
-import { isDocumentShown, isUserIdle } from '../lib/userActivity'
 
 /**
  * Shared module-level cache for `git.getBranch` results, keyed by rootPath.
@@ -38,6 +37,8 @@ const REFRESH_INTERVAL_MS = 10_000
  * never (each read is an IPC; the bar reads every root). Focus reads at once; a window shown again, at the next tick.
  */
 export const IDLE_REFRESH_INTERVAL_MS = 120_000
+/** The activity tracker, loaded with the first poller (kept out of the boot bundle). */
+let activity: typeof import('../lib/userActivity') | undefined
 const failed = (error: string): GitBranchStatus => ({ branch: null, detached: false, shortSha: null, error })
 
 function notify(rootPath: string): void {
@@ -154,10 +155,11 @@ export function useGitBranch(workspaceId: string, rootPath: string | null, activ
     } else {
       const intervalId = window.setInterval(() => {
         const poller = pollers.get(rootPath)
-        if (poller && isDocumentShown() && !(isUserIdle() && Date.now() - (cache.get(rootPath)?.lastFetchedMs ?? 0) < IDLE_REFRESH_INTERVAL_MS)) void fetchBranch(poller.workspaceId, rootPath)
+        if (poller && document.visibilityState !== 'hidden' && !(activity?.isUserIdle() && Date.now() - (cache.get(rootPath)?.lastFetchedMs ?? 0) < IDLE_REFRESH_INTERVAL_MS)) void fetchBranch(poller.workspaceId, rootPath)
       }, REFRESH_INTERVAL_MS)
       const onFocus = () => { void fetchBranch(workspaceId, rootPath) }
       window.addEventListener('focus', onFocus)
+      if (!activity) void import('../lib/userActivity').then(module => { activity = module }, () => undefined)
       pollers.set(rootPath, { intervalId, subscribers: 1, workspaceId, onFocus })
     }
 
