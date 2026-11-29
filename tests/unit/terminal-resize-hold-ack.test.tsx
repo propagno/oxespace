@@ -101,7 +101,7 @@ const flushMicrotasks = async (): Promise<void> => {
 const PANE = 'pane-agent-540'
 const ackSink: { current: ((chars: number) => void) | null } = { current: null }
 const STUB = '\x1b[?2026h\x1b[2J\x1b[3J\x1b[H? for shortcuts\x1b[?2026l'
-const HISTORY_CHUNK = 'history entry W60| the agent wraps this turn again\r\n'.repeat(2000) // ~104 KB
+const HISTORY_CHUNK = 'history entry W60| the agent wraps this turn again\r\n'.repeat(400) // ~21 KB, a pty-host batch well under the 100k high watermark
 const PROMPT = '> Type your message or @path/to/file\r\n? for shortcuts      auto · Gemini 4 Neon · high'
 
 /** The PTY side: pty-host's own flow controller, fed what the "agent" prints and acked by the view, as in production. */
@@ -193,7 +193,7 @@ describe('OXE-540 · a held resize redraw never stalls the agent behind flow con
     const pty = createPtySide()
     expect(pty.print(STUB)).toBe(true)
     act(() => { vi.advanceTimersByTime(200) })
-    for (let i = 0; i < 3; i++) expect(pty.print(HISTORY_CHUNK)).toBe(true)
+    for (let i = 0; i < 10; i++) expect(pty.print(HISTORY_CHUNK)).toBe(true)
     // Still held off screen (no write yet), but already consumed as far as flow control is concerned.
     expect(mockState.writeSpy).not.toHaveBeenCalled()
     expect(pty.acked()).toBeGreaterThanOrEqual(pty.delivered() - 5_000)
@@ -207,10 +207,10 @@ describe('OXE-540 · a held resize redraw never stalls the agent behind flow con
     const pty = createPtySide()
     expect(pty.print(STUB)).toBe(true)
     act(() => { vi.advanceTimersByTime(200) })
-    // Six history batches, more than the 100k high watermark several times over, then the prompt and footer.
-    for (let i = 0; i < 6; i++) {
+    // Thirty history batches, six times the 100k high watermark, then the prompt and footer.
+    for (let i = 0; i < 30; i++) {
       expect(pty.print(HISTORY_CHUNK), `history batch ${i + 1} reaches the view`).toBe(true)
-      act(() => { vi.advanceTimersByTime(30) })
+      if (i % 5 === 4) act(() => { vi.advanceTimersByTime(30) })
     }
     expect(pty.print(PROMPT), 'the final prompt reaches the view while the guard holds').toBe(true)
     expect(pty.pauses()).toBe(0)
@@ -231,7 +231,7 @@ describe('OXE-540 · a held resize redraw never stalls the agent behind flow con
     const pty = createPtySide()
     pty.print(STUB)
     act(() => { vi.advanceTimersByTime(200) })
-    for (let i = 0; i < 2; i++) pty.print(HISTORY_CHUNK)
+    for (let i = 0; i < 10; i++) pty.print(HISTORY_CHUNK)
     pty.print(PROMPT)
     act(() => { vi.advanceTimersByTime(RESIZE_REDRAW_SETTLE_MS) })
     expect(mockState.writeSpy).toHaveBeenCalledTimes(1)
