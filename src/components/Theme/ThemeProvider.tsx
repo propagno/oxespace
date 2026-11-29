@@ -6,6 +6,16 @@ import { applyColorScheme, applyMode, applySurfaceStyle, resolveMode } from '../
 import { applyMotion, REDUCED_MOTION_QUERY, resolveMotion } from '../../design/motion'
 import { useSettingsStore } from '../../store/settings.store'
 
+const HEX = /^#[0-9a-f]{6}$/i
+
+/** The active scheme's canvas and secondary text, for the native window background and caption buttons. */
+function windowFrameColors(): { background: string; symbols: string } | undefined {
+  const style = getComputedStyle(document.documentElement)
+  const background = style.getPropertyValue('--surface-canvas').trim()
+  const symbols = style.getPropertyValue('--tx-secondary').trim()
+  return HEX.test(background) && HEX.test(symbols) ? { background, symbols } : undefined
+}
+
 interface ThemeProviderProps {
   /** Kept for saved workspaces; color themes were replaced by light and dark mode. */
   themeId?: WorkspaceThemeId
@@ -16,8 +26,9 @@ interface ThemeProviderProps {
 
 /**
  * Applies the person's light/dark choice (or the operating system's), the
- * motion, density and interface scale to the document root, and mirrors the mode
- * and the scale into the native window so caption buttons, menus and zoom match.
+ * motion, density and interface scale to the document root, and mirrors the mode,
+ * the scheme's frame colors and the scale into the native window so the window
+ * background, caption buttons, menus and zoom match.
  */
 export function ThemeProvider({ children, density }: ThemeProviderProps): ReactElement {
   const appearance = useSettingsStore(state => state.appearance)
@@ -32,7 +43,6 @@ export function ThemeProvider({ children, density }: ThemeProviderProps): ReactE
     const query = window.matchMedia?.('(prefers-color-scheme: dark)')
     const update = () => applyMode(resolveMode(appearance, query?.matches ? 'dark' : 'light'))
     update()
-    void window.oxe?.app?.setAppearance?.(appearance).catch(() => {})
     query?.addEventListener('change', update)
     return () => query?.removeEventListener('change', update)
   }, [appearance])
@@ -44,6 +54,15 @@ export function ThemeProvider({ children, density }: ThemeProviderProps): ReactE
   useEffect(() => {
     applyColorScheme(colorScheme)
   }, [colorScheme])
+
+  // After the mode, surface and scheme effects: the window frame takes the colors they resolved to.
+  useEffect(() => {
+    const query = window.matchMedia?.('(prefers-color-scheme: dark)')
+    const report = () => { void window.oxe?.app?.setAppearance?.(appearance, windowFrameColors()).catch(() => {}) }
+    report()
+    query?.addEventListener('change', report)
+    return () => query?.removeEventListener('change', report)
+  }, [appearance, surfaceStyle, colorScheme])
 
   useEffect(() => {
     // System follows prefers-reduced-motion live; Reduced and Full ignore it.
