@@ -1,4 +1,4 @@
-import type { KeyboardEvent, MouseEvent, ReactElement, ReactNode } from 'react'
+import type { CSSProperties, KeyboardEvent, MouseEvent, ReactElement, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, Circle, CircleX, Pin, Square, Sun } from 'lucide-react'
 import { i18n } from '../../i18n'
@@ -23,7 +23,7 @@ type DragRowProps = ReturnType<ReturnType<typeof useSectionDrag>['rowProps']>
  * A parallel or delegated child (`child`, OXC-5 / OXE-346) is one line under its parent: the title and the age, on the
  * parent's guide inside a sibling role="group" outside [data-thread-row].
  */
-export function ThreadSidebarRow({ thread, selected, unread, child = false, changes, request, time, snippet, dragProps, actions, onSelect, onMenu, onOpenRequest, onAnswered }: {
+export function ThreadSidebarRow({ thread, selected, unread, child = false, changes, request, time, snippet, dragProps, actions, actionCount = 0, extraMeta = [], listed = true, onSelect, onMenu, onOpenRequest, onAnswered }: {
   thread: ConversationThread
   /** A parallel or delegated child conversation, drawn under its parent's row (OXE-170, OXE-346). */
   child?: boolean
@@ -35,6 +35,12 @@ export function ThreadSidebarRow({ thread, selected, unread, child = false, chan
   snippet?: ReactNode
   dragProps?: DragRowProps
   actions?: ReactNode
+  /** OXE-533: how many hover actions sit over the right edge; the row leaves them that room, so they never cover the title. */
+  actionCount?: number
+  /** OXE-533: more facts at the end of line 2, such as the folder and the model in the /resume dialog. */
+  extraMeta?: ReactNode[]
+  /** False for a copy of the row outside the sidebar (/resume): it is not the sidebar's row of that conversation. */
+  listed?: boolean
   onSelect: () => void
   onMenu: () => void
   onOpenRequest: () => void
@@ -58,6 +64,7 @@ export function ThreadSidebarRow({ thread, selected, unread, child = false, chan
   if (thread.access === 'read-only') {
     parts.push(<span key="read-only" data-meta-suffix="read-only">{t('sidebar.meta.readOnly')}</span>)
   }
+  extraMeta.forEach((fact, index) => { if (fact) parts.push(<span key={`extra-${index}`} data-meta-suffix="extra">{fact}</span>) })
   const line2 = parts.flatMap((part, index) => index ? [<span key={`separator-${index}`} aria-hidden="true"> · </span>, part] : [part])
   const icon = status.kind === 'ready' ? <Circle size={10} fill="currentColor" /> : status.kind === 'completed' ? <Check size={12} strokeWidth={2} /> : status.kind === 'attention' ? <Sun size={14} />
     : status.kind === 'failed' ? <CircleX size={14} /> : status.kind === 'interrupted' ? <Square size={11} /> : null
@@ -69,12 +76,14 @@ export function ThreadSidebarRow({ thread, selected, unread, child = false, chan
     if (event.defaultPrevented) return
     event.preventDefault(); onMenu()
   }
-  return <div className={cx('thread-navigation-row', styles.row, child && styles.child, unread && cx('is-unread', styles.unread))} data-thread-row={thread.id} data-parent-thread={child ? thread.parentThreadId : undefined} {...dragProps} onContextMenu={onContextMenu} onKeyDown={onKeyDown}>
+  // OXE-533: the hover actions' width (icon buttons and their gaps), the room the row keeps free for them.
+  const room = actionCount > 0 ? { '--row-actions-w': `calc(${actionCount} * var(--control-sm) + ${actionCount - 1} * var(--space-0-5))` } as CSSProperties : undefined
+  return <div className={cx('thread-navigation-row', styles.row, child && styles.child, unread && cx('is-unread', styles.unread))} style={room} data-thread-row={listed ? thread.id : undefined} data-resume-row={listed ? undefined : thread.id} data-parent-thread={child ? thread.parentThreadId : undefined} {...dragProps} onContextMenu={onContextMenu} onKeyDown={onKeyDown}>
     <SidebarRow className={cx('thread-navigation-item', styles.item)} data-list-item data-status={status.kind} selected={selected} onSelect={onSelect}
       lead={<span className={cx('thread-session-indicator', styles.indicator)} data-status={status.kind} aria-hidden="true">{icon}</span>}
       title={<>{unread && <span className={cx('thread-unread-marker', styles.unreadMark)} aria-label={t('sidebar.unread')} />}{unread && ' '}{thread.provider && <AgentProviderIcon provider={thread.provider} size={14} />}<span data-ui="row-title" className={cx('thread-session-title', styles.title)}>{title}</span></>}
-      meta={<small className={styles.time}>{time}</small>}
-      detail={child ? undefined : <span data-ui="row-meta" className={cx('thread-session-meta', styles.meta)}>{line2}{thread.pinned && <> <Pin size={11} aria-label={t('sidebar.pinned')} /></>}</span>} />
+      meta={<small className={styles.time}>{thread.pinned && <Pin size={11} className={styles.pin} data-ui="row-pin" aria-label={t('sidebar.pinned')} />}{time}</small>}
+      detail={child ? undefined : <span data-ui="row-meta" className={cx('thread-session-meta', styles.meta)}>{line2}</span>} />
     {request ? <ThreadRowAttention request={request} onOpen={onOpenRequest} onAnswered={onAnswered} /> : null}
     {snippet}
     {actions ? <span className={styles.actions}>{actions}</span> : null}

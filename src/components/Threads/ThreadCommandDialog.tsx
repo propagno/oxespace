@@ -12,6 +12,9 @@ import ThreadPermissionsPanel from './ThreadPermissionsPanel'
 import ThreadUsagePanel from './ThreadUsagePanel'
 import { nativeResumeSessions, type ThreadPanelState } from './threadCommandPanels'
 import { threadNavigationStatus } from './threadNavigationStatus'
+import { ThreadSidebarRow } from './ThreadSidebarRow'
+import { relativeAge } from './threadAge'
+import { compactModelLabel } from './threadModelName'
 import { Button, ConfirmDialog, cx, Dialog, EmptyState, ErrorState, Spinner, TextField } from '../../ui'
 import { formatDateTime } from '../../utils/formatTime'
 import { displayThreadTitle, namedThreadTitle } from './threadTitle'
@@ -19,10 +22,12 @@ import { localizeConfirmation } from './threadConfirmationText'
 import { openExternalLink } from '../../lib/externalLinks'
 import styles from './ThreadCommandDialog.module.css'
 
+const folderOf = (path: string | undefined): string => path?.split(/[\\/]/).filter(Boolean).at(-1) ?? ''
+
 function sessionDate(timestamp: number): string { return formatDateTime(timestamp, { dateStyle: 'medium', timeStyle: 'short' }) }
 
 /** Integrated surfaces with a line under their title saying what they are for. Output panels have no description. */
-const DESCRIBED = new Set(['rename', 'sessions', 'rules', 'events', 'spending', 'delegations'])
+const DESCRIBED = new Set(['rename', 'rules', 'events', 'spending', 'delegations'])
 /** The shape of a native session ID, shown as the placeholder; the same in every language. */
 const SESSION_ID_SHAPE = 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx'
 /** The rows /status sends, in the order shown, with their catalog keys; the main process names them in English. */
@@ -76,7 +81,9 @@ export default function ThreadCommandDialog({ panel, snapshot, pending, error, o
   const nativeLoading = streamNative && Boolean(provider) && !nativeLive.done
   const nativeNotice = resume?.nativeNotice || (streamNative && nativeLive.failed ? t('resumeData.nativeFailed') : '')
   const resumeMatches = (parts: Array<string | number | null | undefined>) => !resumeQuery.trim() || parts.some(value => String(value ?? '').toLowerCase().includes(resumeQuery.trim().toLowerCase()))
-  const savedThreads = threads.filter(thread => thread.id !== snapshot?.thread.id && thread.provider === snapshot?.thread.provider && thread.rootPath === snapshot?.thread.rootPath && resumeMatches([displayThreadTitle(thread.title), thread.nativeSessionId, thread.id, thread.status]))
+  const savedThreads = threads.filter(thread => thread.id !== snapshot?.thread.id && thread.provider === snapshot?.thread.provider && thread.rootPath === snapshot?.thread.rootPath && resumeMatches([displayThreadTitle(thread.title), thread.nativeSessionId, thread.id, thread.status, threadNavigationStatus(thread).label, thread.model, thread.ownedWorktree?.branch, folderOf(thread.ownedWorktree?.path ?? thread.rootPath)]))
+    // Most recent first, as the sidebar ages them.
+    .sort((a, b) => b.updatedAt - a.updatedAt)
   const filteredTasks = resumeTasks.filter(task => resumeMatches([task.objective, task.branch, task.state, task.id, task.nativeSession?.nativeSessionId]))
   const filteredNativeSessions = nativeSessions.filter(session => resumeMatches([session.firstMessagePreview, session.modelId, session.sessionId, formatDateTime(session.sessionStartedAtMs), formatDateTime(session.lastUpdatedMs)]))
   const openDelegatedSession = async (task: DelegationTask) => {
@@ -111,9 +118,15 @@ export default function ThreadCommandDialog({ panel, snapshot, pending, error, o
     : panel.surface === 'events' && snapshot ? <ThreadEventsPanel threadId={snapshot.thread.id} />
     : panel.surface === 'spending' && snapshot ? <ThreadUsagePanel threadId={snapshot.thread.id} />
     : panel.surface === 'sessions' ? <div className={cx('thread-resume-sections', styles.resumeSections)}>
-      <label className={cx('thread-resume-search', styles.search)}>{t('commandDialog.find')}<TextField aria-label={t('commandDialog.find')} type="search" placeholder={t('commandDialog.findPlaceholder')} value={resumeQuery} onChange={event => setResumeQuery(event.target.value)} /></label>
-      <section className={styles.section}><h3 className={styles.sectionHeading}>{t('commandDialog.saved')} <span className={styles.sectionCount}>({savedThreads.length})</span></h3><p>{t('commandDialog.savedHint')}</p>
-        <div className={cx('thread-panel-list', styles.panelList)}>{savedThreads.map(thread => <Button key={thread.id} variant="ghost" disabled={pending} onClick={() => void action(() => runCommand(`/resume ${thread.id}`))}><strong>{displayThreadTitle(thread.title)}</strong><span>{thread.nativeSessionId ? t('commandDialog.session', { id: thread.nativeSessionId }) : t('commandDialog.notStarted')} · {thread.archived ? t('commandDialog.archived') : threadNavigationStatus(thread).label}</span></Button>)}
+      <label className={cx('thread-resume-search', styles.search)}>{t('commandDialog.find')}<TextField aria-label={t('commandDialog.find')} type="search" autoFocus placeholder={t('commandDialog.findPlaceholder')} value={resumeQuery} onChange={event => setResumeQuery(event.target.value)} /></label>
+      <section className={styles.section}><h3 className={styles.sectionHeading}>{t('commandDialog.saved')} <span className={styles.sectionCount}>({savedThreads.length})</span></h3>
+        {/* OXE-533: each saved conversation is drawn as its sidebar row (provider, title, age, state), left-aligned, with
+            the folder and the model after the state; choosing it resumes it. */}
+        <div className={cx('thread-panel-list', styles.panelList, styles.savedList)} role="list" data-ui="resume-saved-list">{savedThreads.map(thread => <div key={thread.id} role="listitem">
+          <ThreadSidebarRow thread={thread} listed={false} selected={false} unread={false} time={relativeAge(thread.updatedAt)}
+            extraMeta={[thread.archived ? t('commandDialog.archived') : '', folderOf(thread.ownedWorktree?.path ?? thread.rootPath), thread.model ? compactModelLabel(thread.model) : '', thread.nativeSessionId ? '' : t('commandDialog.notStarted')]}
+            onSelect={() => { if (!pending) void action(() => runCommand(`/resume ${thread.id}`)) }} onMenu={() => undefined} onOpenRequest={() => undefined} />
+        </div>)}
           {savedThreads.length === 0 && <EmptyState compact title={resumeQuery ? t('commandDialog.noSavedMatch') : t('commandDialog.noSaved')} />}
         </div>
       </section>
@@ -123,16 +136,18 @@ export default function ThreadCommandDialog({ panel, snapshot, pending, error, o
         </div>
         {onDelegations && <Button variant="link" size="sm" className={cx('thread-resume-all', styles.delegatedLink)} onClick={() => { onClose(); onDelegations() }}>{t('commandDialog.openDelegated')}</Button>}
       </section>
-      <section className={styles.section}><h3 className={styles.sectionHeading}>{t('commandDialog.nativeTitle', { provider: threadAgentName(snapshot?.thread.provider ?? 'claude') })} <span className={styles.sectionCount}>({filteredNativeSessions.length})</span></h3><p>{t('commandDialog.nativeHint')}</p>
+      <section className={styles.section}><h3 className={styles.sectionHeading}>{t('commandDialog.nativeTitle', { provider: threadAgentName(snapshot?.thread.provider ?? 'claude') })} <span className={styles.sectionCount}>({filteredNativeSessions.length})</span></h3>
         {nativeNotice && <p role="status">{nativeNotice}</p>}
         {nativeLoading && <Spinner size="sm" />}
         <div className={cx('thread-panel-list thread-native-session-list', styles.panelList)}>{filteredNativeSessions.map(session => <Button key={session.sessionId} variant="ghost" disabled={pending} onClick={() => void action(() => runCommand(`/resume ${session.sessionId}`))}><strong>{session.firstMessagePreview || t('commandDialog.providerSession', { provider: threadAgentName(session.provider === 'codex' || session.provider === 'antigravity' ? session.provider : 'claude') })}</strong><span className="thread-session-meta"><span>{t('commandDialog.updated', { date: sessionDate(session.lastUpdatedMs) })}</span><span>{session.modelId || t('commandDialog.modelUnknown')}</span>{session.requestCount > 0 && <span>{t('commandDialog.requests', { count: session.requestCount })}</span>}</span><span className="thread-session-foot"><span>{t('commandDialog.started', { date: sessionDate(session.sessionStartedAtMs) })}</span><code>{session.sessionId}</code></span></Button>)}
           {filteredNativeSessions.length === 0 && !nativeNotice && !nativeLoading && <EmptyState compact title={resumeQuery ? t('commandDialog.noNativeMatch') : t('commandDialog.noNative')} />}
         </div>
       </section>
-      <section className={styles.section}><h3 className={styles.sectionHeading}>{t('commandDialog.exactTitle')}</h3><p>{t('commandDialog.exactHint')}</p>
+      <section className={styles.section}><h3 className={styles.sectionHeading}>{t('commandDialog.exactTitle')}</h3>
         <form className={cx('thread-resume-native', styles.nativeForm)} onSubmit={event => { event.preventDefault(); void action(() => runCommand(`/resume ${nativeResumeId.trim()}`)) }}><label className={cx('thread-resume-native-label', styles.nativeLabel)}>{t('commandDialog.nativeId')}<TextField aria-label={t('commandDialog.nativeId')} value={nativeResumeId} onChange={event => setNativeResumeId(event.target.value)} placeholder={SESSION_ID_SHAPE} /></label><Button type="submit" disabled={pending || !nativeResumeId.trim()}>{t('commandDialog.openSession')}</Button></form>
       </section>
+      {/* OXE-533: one paragraph of help, below the lists, instead of four blocks above them. */}
+      <p className={styles.resumeHelp} data-ui="resume-help">{t('commandDialog.resumeHelp')}</p>
     </div>
     : panel.surface === 'delegations' ? <div className="thread-panel-list">{panel.rows?.length ? panel.rows.map((row, index) => <Button key={index} variant="ghost" disabled={pending || !row.id} onClick={() => { if (row.id) { onClose(); void useThreadStore.getState().select(row.id) } }}><strong>{row.label}</strong>{row.detail && <span>{row.detail}</span>}</Button>) : <EmptyState compact title={t('commandDialog.noDelegations')} />}</div>
     : <>{panel.text !== undefined && (explanation ? <p className="thread-command-explanation">{panel.text}</p> : <pre>{panel.text || t('commandDialog.noContent')}</pre>)}
