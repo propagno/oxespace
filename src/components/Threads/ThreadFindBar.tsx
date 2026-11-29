@@ -7,7 +7,7 @@ import { IconButton, TextField } from '../../ui'
 
 type Highlights = { set(name: string, value: unknown): void; delete(name: string): void }
 const highlights = (): Highlights | undefined => (globalThis.CSS as unknown as { highlights?: Highlights } | undefined)?.highlights
-const HighlightCtor = (globalThis as unknown as { Highlight?: new (...ranges: Range[]) => unknown }).Highlight
+const highlightCtor = () => (globalThis as unknown as { Highlight?: new (...ranges: Range[]) => unknown }).Highlight
 /** How many frames a jump waits for its row to be mounted by the virtualizer. */
 const MOUNT_FRAMES = 30
 
@@ -61,7 +61,7 @@ export function ThreadFindBar({ rows, scrollRoot, scrollTo, onClose }: {
     const rowOf = () => scrollRoot.current?.querySelector(`[data-thread-row="${CSS.escape(activeKey)}"]`)
     const paint = () => {
       redraw = 0
-      const row = rowOf(), registry = highlights()
+      const row = rowOf(), registry = highlights(), HighlightCtor = highlightCtor()
       if (!row || !registry || !HighlightCtor) return
       const ranges = textRanges(row, query)
       if (ranges.length) registry.set('thread-find', new HighlightCtor(...ranges))
