@@ -281,6 +281,13 @@ export interface WebglReleaseOptions {
    * context alone (OXE-494), since collapsing every pane there made Code → Chat 335–407 ms on Windows.
    */
   collapse?: boolean
+  /**
+   * OXE-504 · Pause the terminal's renderer first, without collapsing its element: leaving OxeCode (the idle GPU-only
+   * release, OXE-494) asks for it, so the DOM fallback neither measures nor draws the hidden panes' rows (95 ms of
+   * renderRows and 118 ms of offsetWidth in the Code → Chat profile, run 46208210430). It resumes after the WebGL
+   * renderer is back.
+   */
+  pause?: boolean
 }
 
 export interface TerminalWebglController {
@@ -365,6 +372,7 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
     const addon = webglAddon
     webglAddon = null
     if (addon && releaseOptions.collapse) collapseIfHidden()
+    else if (addon && releaseOptions.pause && !rendererPaused && options.isHidden()) rendererPaused = setTerminalRendererPaused(options.terminal, true)
     try { addon?.dispose() } catch { /* already torn down */ }
     if (webglContextCounted) {
       activeWebglContexts--

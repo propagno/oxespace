@@ -674,7 +674,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
     })
     const evictFromWarmPool = (): void => {
       if (disposed || !isHidden()) return
-      webgl.release({ collapse: isCodeViewShown() }) // OXE-507: collapsed only for the LRU eviction inside OxeCode
+      webgl.release(isCodeViewShown() ? { collapse: true } : { pause: true }) // OXE-507 LRU collapse; OXE-504 leaving OxeCode pauses
       // OXE-494: outside OxeCode only the GPU context goes; the session stays attached with its writes paused, so
       // coming back is a WebGL reload, not a reattach of every pane (parking them all made Chat → Code 0.5–0.65 s).
       if (isCodeViewShown()) void park()

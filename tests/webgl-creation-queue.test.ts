@@ -157,4 +157,51 @@ describe('OXE-504 · one WebGL context per task', () => {
       vi.unstubAllGlobals()
     }
   })
+
+  test('saindo do OxeCode o pane escondido pausa o renderer sem recolher; na volta retoma só depois do WebGL, e mostrado antes do ocioso nunca desenha no DOM', () => {
+    const idle: Array<() => void> = []
+    vi.stubGlobal('requestIdleCallback', (cb: () => void) => { idle.push(cb); return idle.length })
+    try {
+      const element = { style: { display: '' } }
+      const renderService = { paused: false, _handleIntersectionChange(entry: { isIntersecting: boolean }) { this.paused = !entry.isIntersecting } }
+      const pausedAtLoad: boolean[] = []
+      const state = { hidden: false }
+      const shownAgain = vi.fn()
+      const terminal = { element, rows: 24, options: {}, refresh: () => undefined, loadAddon: () => { pausedAtLoad.push(renderService.paused) }, _core: { _renderService: renderService } }
+      const controller = createTerminalWebglController({ terminal: terminal as never, isDisposed: () => false, isHidden: () => state.hidden, onShownAgain: shownAgain })
+      vi.runAllTimers()
+      controller.load()
+      expect(controller.hasAddon()).toBe(true)
+
+      // Leaving OxeCode: the idle GPU-only release pauses the renderer and leaves the element in place.
+      state.hidden = true
+      controller.release({ pause: true })
+      expect([element.style.display, renderService.paused, controller.isCollapsed(), controller.isRendererPaused()]).toEqual(['', true, false, true])
+
+      // Shown again, waiting for its idle turn: still paused, so the DOM fallback draws nothing.
+      state.hidden = false
+      vi.runAllTimers()
+      controller.load(true)
+      expect([renderService.paused, controller.hasAddon()]).toEqual([true, false])
+      idle.shift()!()
+      // WebGL went in while still paused; the renderer resumed after it, once.
+      expect(pausedAtLoad.at(-1)).toBe(true)
+      expect([renderService.paused, controller.hasAddon(), controller.isRendererPaused()]).toEqual([false, true, false])
+      expect(shownAgain).toHaveBeenCalledTimes(1)
+
+      // The active pane, shown again at once, resumes in the same call, also after its WebGL.
+      state.hidden = true
+      controller.release({ pause: true })
+      state.hidden = false
+      vi.runAllTimers()
+      controller.load()
+      expect(pausedAtLoad.at(-1)).toBe(true)
+      expect([renderService.paused, controller.hasAddon()]).toEqual([false, true])
+      // A plain release (a visible pane) neither collapses nor pauses.
+      controller.release()
+      expect([element.style.display, renderService.paused]).toEqual(['', false])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })
