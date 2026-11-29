@@ -196,6 +196,7 @@ export function runWebglCreation(create: () => boolean): void {
  * paints first and no frame carries more than one context.
  */
 const idleCreationQueue: Array<() => unknown> = []
+const RETURN_SETTLE_MS = 250
 let idleDrainScheduled = false
 
 function drainIdleCreation(): void {
@@ -211,7 +212,7 @@ function scheduleIdleCreation(first = false): void {
   const idle = (globalThis as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback
   const ask = (): void => { if (idle) idle(drainIdleCreation, { timeout: 500 }); else setTimeout(drainIdleCreation, 16) }
   // The first one also lets the switch paint its first frames (an idle period can come between them).
-  if (first) setTimeout(ask, SWITCH_SETTLE_MS)
+  if (first) setTimeout(ask, RETURN_SETTLE_MS)
   else ask()
 }
 
@@ -234,8 +235,13 @@ export interface LeaveCodeReleaseOptions {
   requestIdle?: (fn: () => void, timeoutMs: number) => () => void
 }
 
-/** OXE-504 · The release, like the return's contexts, waits until the switch has painted its first frames. */
-const SWITCH_SETTLE_MS = 250
+/**
+ * OXE-504 · The release waits until the switch to the other view has painted. Releasing makes each pane's DOM fallback
+ * measure its glyphs and lay out its rows once (xterm's own idle task: 123 ms of offsetWidth and 91 ms of renderRows
+ * for 4 panes in the Code → Chat profile of run 46216413729, Windows CI), and at 250 ms it still landed in the
+ * switch's second frame. The release stays within LEAVE_CODE_RELEASE_MAX_MS.
+ */
+const SWITCH_SETTLE_MS = 800
 
 function defaultRequestIdle(fn: () => void, timeoutMs: number): () => void {
   const idle = globalThis as { requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void }
