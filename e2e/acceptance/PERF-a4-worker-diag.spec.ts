@@ -19,7 +19,7 @@ import { modeButton } from '../helpers/modes'
 const ENABLED = (process.env.SPEC ?? '').endsWith('PERF-a4-worker-diag.spec.ts')
 const OUT = join(process.cwd(), 'test-results', 'a4-worker-diag')
 const TERMINALS = 4
-const ARMS = ['default', 'semi2', 'gc', 'no-worker', 'default', 'semi2', 'gc']
+const ARMS = ['default', 'gc', 'no-worker', 'default', 'gc']
 const ARM_ENV: Record<string, Record<string, string>> = { semi2: { OXESPACE_DIAG_JSFLAGS: '--max-semi-space-size=2' }, gc: { OXESPACE_DIAG_JSFLAGS: '--expose-gc' } }
 type Json = Record<string, unknown>
 const results: Json[] = []

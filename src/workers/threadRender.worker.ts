@@ -23,6 +23,10 @@ let collect: ReturnType<typeof setTimeout> | null = null
 workerScope.onmessage = (event: MessageEvent<ThreadRenderRequest>) => {
   const { id, text } = event.data
   workerScope.postMessage({ id, tree: parseThreadMarkdown(text) })
-  const gc = (globalThis as { gc?: () => void }).gc
-  if (typeof gc === 'function') { if (collect) clearTimeout(collect); collect = setTimeout(() => { collect = null; gc() }, 2_000) }
+  const gc = (globalThis as { gc?: (options?: { type?: string; execution?: string; flavor?: string }) => void }).gc
+  if (typeof gc === 'function') {
+    if (collect) clearTimeout(collect)
+    // 'last-resort': the collection that also gives the young generation back (CDP's collectGarbage), not a plain one.
+    collect = setTimeout(() => { collect = null; try { gc({ type: 'major', execution: 'sync', flavor: 'last-resort' }) } catch { gc() } }, 2_000)
+  }
 }
