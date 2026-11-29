@@ -1861,6 +1861,23 @@
       "viewDetails": "Ver detalhes",
       "runningSummary": "Trabalhando em segundo plano…",
       "noOutput": "Nenhuma saída informada."
+    },
+    "kind": {
+      "agent": "Agente em segundo plano",
+      "command": "Comando em segundo plano"
+    },
+    "status": {
+      "running": "Em execução",
+      "completed": "Concluído",
+      "failed": "Falhou",
+      "interrupted": "Interrompido",
+      "unknown": "Não confirmado"
+    },
+    "output": "Resultado",
+    "taskId": "ID da tarefa {{id}}",
+    "groups": {
+      "running": "Em execução",
+      "finished": "Concluídas"
     }
   },
   "terminal": {
@@ -1919,7 +1936,6 @@
     "doneNoNumbers": "Conversa compactada."
   },
   "turnTiming": {
-    "completedBackground": "Turno concluído · {{count}} em segundo plano pendente",
     "completedWarnings": "Concluído com avisos",
     "completed": "Concluído",
     "failed": "Falhou",

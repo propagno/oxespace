@@ -1800,6 +1800,23 @@
       "viewDetails": "View details",
       "runningSummary": "Working in background…",
       "noOutput": "No output reported."
+    },
+    "kind": {
+      "agent": "Background agent",
+      "command": "Background command"
+    },
+    "status": {
+      "running": "Running",
+      "completed": "Completed",
+      "failed": "Failed",
+      "interrupted": "Stopped",
+      "unknown": "Not confirmed"
+    },
+    "output": "Result",
+    "taskId": "Task ID {{id}}",
+    "groups": {
+      "running": "Running",
+      "finished": "Finished"
     }
   },
   "terminal": {
@@ -1857,7 +1874,6 @@
     "doneNoNumbers": "Conversation compacted."
   },
   "turnTiming": {
-    "completedBackground": "Turn finished · {{count}} background pending",
     "completedWarnings": "Finished with warnings",
     "completed": "Finished",
     "failed": "Failed",

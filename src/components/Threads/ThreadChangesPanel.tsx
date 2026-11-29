@@ -1,4 +1,4 @@
-import { Suspense, useId, useMemo, type KeyboardEvent } from 'react'
+import { Suspense, useId, useMemo, useState, type KeyboardEvent } from 'react'
 import { ChevronDown, ListTree, Maximize2, Minimize2, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { PreviewElementRef } from '../../../shared/types/design-mode'
@@ -9,7 +9,7 @@ import type { WorkbenchPanelId } from '../Workbench/panelCatalog'
 import { threadPanelLabel } from './threadPanelLabels'
 import { ThreadPlan } from './ThreadPlan'
 import { ThreadRequestCard } from './ThreadRequestCard'
-import { ThreadSubagentActivity } from './ThreadSubagentActivity'
+import { ThreadBackgroundTaskList } from './ThreadSubagentActivity'
 import { useThreadWorkbenchStore, type ThreadPanel } from '../../store/thread-workbench.store'
 import { useEditorStore } from '../../store/editor.store'
 import { threadCommitDraft } from '../../../shared/threadCommitDraft'
@@ -72,7 +72,16 @@ function collectRequests(snapshot: ThreadSnapshot): ThreadRequest[] {
 export function ThreadChangesPanel({ snapshot, workspace, panel, onClose, onSendToConversation, onCompact, maximized = false, onToggleMaximized }: { snapshot: ThreadSnapshot; workspace?: Workspace; panel: ThreadPanel; onClose(): void; onSendToConversation?(prompt: string, extra?: { images?: PreviewAttachment[]; elements?: PreviewElementRef[] }): void | boolean | Promise<void | boolean>; /** Runs /compact in the conversation; without it the session panel offers no Compact. */ onCompact?(): void; maximized?: boolean; onToggleMaximized?(): void }) {
   const { t } = useTranslation('thread')
   const tabBase = useId()
-  const subagents = snapshot.events.filter(event => event.type === 'subagent')
+  const subagents = useMemo(() => snapshot.events.filter((event): event is Extract<ThreadEvent, { type: 'subagent' }> => event.type === 'subagent'), [snapshot.events])
+  const [stoppingTask, setStoppingTask] = useState<string | undefined>()
+  const stopTask = snapshot.thread.capabilities?.features.subagentLifecycle?.enabled && window.oxe?.thread?.stopTask
+    ? (event: Extract<ThreadEvent, { type: 'subagent' }>) => {
+      const taskId = event.receiverThreadIds[0]
+      if (!taskId) return
+      setStoppingTask(event.id)
+      void Promise.resolve(window.oxe?.thread?.stopTask?.(snapshot.thread.id, taskId)).catch(() => undefined).finally(() => setStoppingTask(undefined))
+    }
+    : undefined
   const latestPlan = useMemo(
     () => snapshot.events.filter((event): event is Extract<ThreadEvent, { type: 'plan' }> => event.type === 'plan').at(-1) ?? null,
     [snapshot.events]
@@ -160,7 +169,7 @@ export function ThreadChangesPanel({ snapshot, workspace, panel, onClose, onSend
       : panel === 'git' ? <div className="thread-review-body thread-tool-surface"><Suspense fallback={<LoadingState label={t('workbench.loadingGit')} />}><GitControlPanel workspaceId={snapshot.thread.workspaceId} rootPath={root} onOpenFile={openSearchFile} draft={() => threadCommitDraft(snapshot)} /></Suspense></div>
       : panel === 'files' ? <div className="thread-review-body thread-tool-surface">{scopedWorkspace ? <Suspense fallback={<LoadingState label={t('workbench.loadingFiles')} />}><EditorPane workspaceId={snapshot.thread.workspaceId} rootPath={root} /></Suspense> : unavailable}</div>
       : panel === 'search' ? <div className="thread-review-body thread-tool-surface">{scopedWorkspace ? <Suspense fallback={<LoadingState label={t('workbench.loadingSearch')} />}><SearchPanel workspace={scopedWorkspace} onOpenFile={openSearchFile} /></Suspense> : unavailable}</div>
-      : panel === 'background' ? <div className="thread-review-body thread-tool-surface thread-background-surface"><section aria-label={t('workbench.nativeActivity')}><h3>{t('workbench.providerActivity', { count: subagents.filter(event => event.type === 'subagent' && event.state === 'running').length })}</h3>{subagents.map(event => event.type === 'subagent' && <ThreadSubagentActivity key={event.id} event={event} />)}{!subagents.length && <EmptyState compact title={t('workbench.noNativeTasks')} />}</section><Suspense fallback={<LoadingState label={t('workbench.loadingBackground')} />}><BackgroundJobsPanel workspaceId={snapshot.thread.workspaceId} /></Suspense></div>
+      : panel === 'background' ? <div className="thread-review-body thread-tool-surface thread-background-surface"><section aria-label={t('workbench.nativeActivity')}>{subagents.length ? <ThreadBackgroundTaskList events={subagents} onStop={stopTask} stoppingId={stoppingTask} /> : <EmptyState compact title={t('workbench.noNativeTasks')} />}</section><Suspense fallback={<LoadingState label={t('workbench.loadingBackground')} />}><BackgroundJobsPanel workspaceId={snapshot.thread.workspaceId} /></Suspense></div>
       : panel === 'preview' ? <div className="thread-review-body thread-tool-surface" role="tabpanel" aria-labelledby={tabId('preview')}>{scopedWorkspace ? <Suspense fallback={<LoadingState label={t('workbench.loadingPreview')} />}><WebPreviewPanel workspace={scopedWorkspace} threadId={id} embedded onClose={onClose} onRunCommand={() => {}} onSendToAgent={onSendToConversation ? prompt => { void onSendToConversation(prompt) } : undefined} onOpenFile={openSearchFile} /></Suspense> : unavailable}</div>
       : panel === 'network' ? <div className="thread-review-body thread-tool-surface"><Suspense fallback={<LoadingState label={t('workbench.loadingNetwork')} />}><ThreadNetworkPanel threadId={id} workspaceId={snapshot.thread.workspaceId} /></Suspense></div>
       : panel === 'android' ? <div className="thread-review-body thread-tool-surface"><Suspense fallback={<LoadingState label={t('workbench.loadingAndroid')} />}><AndroidPanel /></Suspense></div>
