@@ -30,7 +30,7 @@ const listeners = new Map<string, Set<() => void>>()
 // setInterval — so with N panes in a worktree, N git processes spawned every
 // 10s. Now the first subscriber for a rootPath starts the poller; the last
 // to leave stops it. Cost: O(unique rootPaths) instead of O(panes).
-const pollers = new Map<string, { intervalId: number; subscribers: number; workspaceId: string; onFocus: () => void }>()
+const pollers = new Map<string, { intervalId: number; subscribers: number; workspaceId: string }>()
 const REFRESH_INTERVAL_MS = 10_000
 /**
  * OXE-516: with nobody at the window for a minute, a root is read this often; with the window hidden or minimized,
@@ -41,10 +41,17 @@ export const IDLE_REFRESH_INTERVAL_MS = 120_000
 let activity: typeof import('../lib/userActivity') | undefined
 const failed = (error: string): GitBranchStatus => ({ branch: null, detached: false, shortSha: null, error })
 
-function stopPoller(poller: { intervalId: number; onFocus: () => void }): void {
-  window.clearInterval(poller.intervalId)
-  window.removeEventListener('focus', poller.onFocus)
-  document.removeEventListener('visibilitychange', poller.onFocus)
+let waking = false
+/**
+ * Focus, or the window shown again (CA-7): every polled root is read at once (fetchBranch shares a read already on
+ * its way). One pair of listeners for all pollers, put on with the first.
+ */
+function wakeOnReturn(): void {
+  if (waking) return
+  waking = true
+  const wake = (): void => { if (document.visibilityState !== 'hidden') for (const [rootPath, poller] of pollers) void fetchBranch(poller.workspaceId, rootPath) }
+  window.addEventListener('focus', wake)
+  document.addEventListener('visibilitychange', wake)
 }
 
 function notify(rootPath: string): void {
@@ -73,38 +80,32 @@ async function fetchBranch(workspaceId: string, rootPath: string): Promise<GitBr
   entry.inFlight = promise
   cache.set(rootPath, entry)
 
-  try {
-    const resolved = await promise
-    // IPC mocks, an older preload, or a native startup failure can resolve
-    // with null even though the compile-time contract says GitBranchStatus.
-    // Keep the poller healthy and expose a useful status instead of creating
-    // an unhandled rejection in every branch badge consumer.
-    const next: GitBranchStatus = resolved && typeof resolved === 'object' ? resolved : failed('Git branch status unavailable')
-    const stored = cache.get(rootPath) ?? entry
-    stored.status = next
-    stored.lastFetchedMs = Date.now()
-    stored.inFlight = null
-    cache.set(rootPath, stored)
-    notify(rootPath)
-    // One-shot diagnostic log per rootPath when the branch ends up null AND
-    // an error string came back — gives the user immediate console evidence
-    // of WHY the chip says "no branch" / "git not found" / etc, without
-    // needing to mouse over the chip's tooltip. Subsequent successful reads
-    // don't spam.
-    if (!next.branch && !next.shortSha && next.error) {
-      const sig = `${rootPath}::${next.error}`
-      if (!loggedFailures.has(sig)) {
-        loggedFailures.add(sig)
-        console.warn(`[useGitBranch] ${rootPath} → ${next.error}`)
-      }
+  // The read never rejects (both branches above resolve), so the entry always leaves its in-flight state here.
+  const resolved = await promise
+  // IPC mocks, an older preload, or a native startup failure can resolve
+  // with null even though the compile-time contract says GitBranchStatus.
+  // Keep the poller healthy and expose a useful status instead of creating
+  // an unhandled rejection in every branch badge consumer.
+  const next: GitBranchStatus = resolved && typeof resolved === 'object' ? resolved : failed('Git branch status unavailable')
+  const stored = cache.get(rootPath) ?? entry
+  stored.status = next
+  stored.lastFetchedMs = Date.now()
+  stored.inFlight = null
+  cache.set(rootPath, stored)
+  notify(rootPath)
+  // One-shot diagnostic log per rootPath when the branch ends up null AND
+  // an error string came back — gives the user immediate console evidence
+  // of WHY the chip says "no branch" / "git not found" / etc, without
+  // needing to mouse over the chip's tooltip. Subsequent successful reads
+  // don't spam.
+  if (!next.branch && !next.shortSha && next.error) {
+    const sig = `${rootPath}::${next.error}`
+    if (!loggedFailures.has(sig)) {
+      loggedFailures.add(sig)
+      console.warn(`[useGitBranch] ${rootPath} → ${next.error}`)
     }
-    return next
-  } catch {
-    const stored = cache.get(rootPath) ?? entry
-    stored.inFlight = null
-    cache.set(rootPath, stored)
-    throw new Error('fetchBranch failed unexpectedly')
   }
+  return next
 }
 
 // Tracks (rootPath, error) pairs that already produced a console warning so
@@ -163,12 +164,9 @@ export function useGitBranch(workspaceId: string, rootPath: string | null, activ
         const poller = pollers.get(rootPath)
         if (poller && document.visibilityState !== 'hidden' && !(activity?.isUserIdle() && Date.now() - (cache.get(rootPath)?.lastFetchedMs ?? 0) < IDLE_REFRESH_INTERVAL_MS)) void fetchBranch(poller.workspaceId, rootPath)
       }, REFRESH_INTERVAL_MS)
-      // Focus, or the window shown again (CA-7): read at once; fetchBranch shares a read already on its way.
-      const onFocus = () => { if (document.visibilityState !== 'hidden') void fetchBranch(workspaceId, rootPath) }
-      window.addEventListener('focus', onFocus)
-      document.addEventListener('visibilitychange', onFocus)
+      wakeOnReturn()
       if (!activity) void import('../lib/userActivity').then(module => { activity = module }, () => undefined)
-      pollers.set(rootPath, { intervalId, subscribers: 1, workspaceId, onFocus })
+      pollers.set(rootPath, { intervalId, subscribers: 1, workspaceId })
     }
 
     return () => {
@@ -179,7 +177,7 @@ export function useGitBranch(workspaceId: string, rootPath: string | null, activ
       if (poller) {
         poller.subscribers -= 1
         if (poller.subscribers <= 0) {
-          stopPoller(poller)
+          window.clearInterval(poller.intervalId)
           pollers.delete(rootPath)
         }
       }
@@ -207,6 +205,6 @@ export function __resetGitBranchCacheForTests(): void {
   cache.clear()
   listeners.clear()
   loggedFailures.clear()
-  for (const poller of pollers.values()) stopPoller(poller)
+  for (const poller of pollers.values()) window.clearInterval(poller.intervalId)
   pollers.clear()
 }
