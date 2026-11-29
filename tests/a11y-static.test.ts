@@ -41,7 +41,6 @@ const OUTLINE_NONE_ALLOWED: Record<string, number> = {
   // The new-conversation composer textarea: .composer:focus-within draws the focus ring (plus @media (forced-colors: active)).
   'src/components/Threads/NewConversationScreen.module.css': 1,
   'src/components/Threads/ThreadView.css': 1,
-  'src/components/Threads/ThreadWorkbench.css': 1,
   'src/styles/controls.css': 1,
   'src/styles/features/terminal.css': 1,
   'src/styles/mcp.css': 1,

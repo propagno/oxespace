@@ -44,7 +44,6 @@
 .amber > header > svg { background: var(--attn-bg); color: var(--attn-fg); border: 1px solid var(--attn-border); }
 .impact > header > svg { background: var(--attn-bg); color: var(--attn-fg); border: 1px solid var(--attn-border); }
 .root > header > div { display: grid; gap: var(--space-0-5); min-width: 0; flex: 1; }
-.kicker { color: var(--attn-fg); font-size: var(--fs-xs); font-weight: var(--weight-medium); }
 .root > header strong { font-size: var(--fs-sm); font-weight: var(--weight-semibold); }
 /* P1-17: the change touches a file that steers agents; the word, not colour alone, says so. */
 .guarded { display: inline-flex; align-items: center; gap: var(--space-1); width: fit-content; margin-left: var(--space-2); padding: 1px var(--space-2); border: 1px solid var(--intent-warning-solid); border-radius: var(--radius-full); background: var(--intent-warning-bg); color: var(--tx-primary); font-size: var(--fs-2xs); font-weight: var(--weight-semibold); letter-spacing: 0.02em; vertical-align: middle; }
@@ -153,7 +152,6 @@
   font-weight: var(--weight-medium);
 }
 .live { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-.split { display: inline-flex; }
 .decided { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-2) 0; color: var(--tx-secondary); font-size: var(--fs-sm); }
 .factsWrap { padding: var(--space-2) var(--space-4); }
 
@@ -268,9 +266,6 @@
 }
 .amber pre { border-top-color: var(--bd-subtle); }
 /* The plan to review, as prose on the card's own surface. */
-.plan { min-width: 0; padding: var(--space-1) var(--space-4); border-top: 1px solid var(--bd-subtle); }
-.amber .plan { border-top-color: var(--bd-subtle); }
-.plan:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 .root > footer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--bd-subtle); }
 .amber > footer { border-top-color: var(--bd-subtle); }
@@ -302,7 +297,6 @@
   border-color: var(--attn);
   background: var(--fill-hover);
 }
-.remember { order: 1; }
 
 /* A request that was answered, kept as a one-line record that expands. */
 .history { margin: var(--space-2) 0; border: 1px solid var(--bd-default); border-radius: var(--radius-md); }

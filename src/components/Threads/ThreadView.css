@@ -40,42 +40,10 @@
 /* The provider moved into another worktree: the branch shown is that worktree's. */
 .thread-heading-context[data-moved='true'] { color: var(--accent); }
 .thread-heading .thread-icon-action { min-width: 28px; min-height: 28px; flex-shrink: 0; padding: 6px; color: var(--tx-secondary); }
-@media (max-width: 760px) { .thread-heading-context { display: none; } .thread-heading-actions { gap: 3px; } .thread-heading-actions .thread-review-trigger { padding: 5px 6px; } }
-.thread-model-picker { max-width: 460px; margin: 8px 0 20px; padding: 16px; border: 1px solid var(--bd-default); border-radius: var(--radius-md); background: var(--surface-raised); }
-.thread-model-picker > header { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-sm); }
-.thread-model-picker > header strong { font-weight: 500; }
-.thread-model-picker > header span, .thread-model-picker p { color: var(--tx-muted); font-size: var(--fs-xs); line-height: 1.5; }
-.thread-model-picker p { margin: 8px 0 16px; }
-.thread-model-picker label { display: grid; gap: 8px; margin-top: 12px; font-size: var(--fs-xs); color: var(--tx-secondary); }
-.thread-model-select { position: relative; }
-.thread-model-select select { width: 100%; appearance: none; padding: 9px 32px 9px 10px; border: 1px solid var(--bd-default); border-radius: var(--radius-sm); background: var(--surface-canvas); color: var(--tx-primary); font: inherit; }
-.thread-model-select select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.thread-model-select > svg { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--tx-muted); }
-.thread-model-picker .thread-model-description { margin-bottom: 0; }
-.thread-model-picker footer { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 16px; }
-.thread-model-picker footer span { display: inline-flex; align-items: center; gap: 6px; color: var(--tx-muted); font-size: var(--fs-2xs); }
-.thread-view .thread-model-picker footer button { padding: 7px 12px; background: var(--accent); color: var(--tx-on-accent); }
+@media (max-width: 760px) { .thread-heading-context { display: none; } .thread-heading-actions { gap: 3px; }  }
 .thread-native-cli { flex: 1 1 0%; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
-.thread-native-toolbar { display: flex; align-items: center; gap: 8px; flex-shrink: 0; min-height: 40px; padding: 6px 16px; border-bottom: 1px solid var(--bd-default); font-size: var(--fs-xs); color: var(--tx-secondary); }
-.thread-native-toolbar strong { font-weight: 500; color: var(--tx-primary); }
-.thread-native-toolbar > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.thread-native-toolbar small { margin-left: auto; color: var(--tx-muted); }
-.thread-native-toolbar button, .thread-native-command button { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; padding: 5px 8px; border: 1px solid var(--bd-default); border-radius: var(--radius-sm); color: var(--tx-primary); font-size: var(--fs-xs); }
-.thread-native-toolbar button:hover, .thread-native-command button:hover { background: var(--fill-hover); }
-.thread-native-command { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; flex-shrink: 0; padding: 8px 16px; border-bottom: 1px solid var(--bd-default); color: var(--tx-secondary); font-size: var(--fs-xs); }
-.thread-native-command code { max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tx-primary); }
-.thread-native-command span { flex: 1; }
-.thread-native-surface { flex: 1; min-height: 0; min-width: 0; overflow: hidden; padding: 8px 12px; background: var(--surface-base); }
-.thread-native-surface > div { height: 100%; }
 .thread-native-cli > footer { display: flex; justify-content: space-between; gap: 12px; flex-shrink: 0; padding: 8px 16px; border-top: 1px solid var(--bd-default); font-size: var(--fs-2xs); color: var(--tx-muted); }
 .thread-native-cli > footer > div { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; }
-.thread-native-link { position: relative; flex-shrink: 0; }
-.thread-native-link summary { cursor: pointer; padding: 2px 0; color: var(--tx-secondary); }
-.thread-native-link form { position: absolute; z-index: var(--layer-dropdown); bottom: 28px; right: 0; width: min(360px, calc(100vw - 96px)); padding: 16px; background: var(--surface-raised); border: 1px solid var(--bd-default); border-radius: var(--radius-md); box-shadow: var(--elevation-3); }
-.thread-native-link p { margin: 0 0 12px; line-height: 1.5; }
-.thread-native-link label, .thread-native-link small { display: block; margin-bottom: 8px; }
-.thread-native-link input { display: block; width: 100%; margin-top: 6px; padding: 8px; background: var(--surface-base); border: 1px solid var(--bd-default); border-radius: var(--radius-sm); color: var(--tx-primary); }
-.thread-native-link button { padding: 6px 10px; margin-bottom: 8px; border: 1px solid var(--bd-default); border-radius: var(--radius-sm); color: var(--tx-primary); }
 /* The virtualizer and "Load earlier" correct scrollTop themselves; native anchoring added the same correction again and made scrolling up jump. */
 .thread-timeline { flex: 1 1 0%; overflow-y: auto; overflow-x: hidden; min-height: 0; min-width: 0; overscroll-behavior: contain; scrollbar-gutter: stable; overflow-anchor: none; }
 /* WCAG 2.4.11: a control focused by keyboard scrolls into view below the sticky prompt bar, never under it. */
@@ -118,7 +86,6 @@
    keyboard is on it. They used to stay at 72% all the time, as two boxes beside the text. */
 .thread-message-assistant.is-final-response .thread-message-actions { top: 0; right: 0; }
 .thread-view .thread-message-assistant.is-final-response .thread-message-actions button { width: var(--control-md); min-width: var(--control-md); padding: 0; }
-.thread-final-label { margin-left: 5px; color: var(--accent); font-size: max(11px, calc(var(--thread-reader-font-size) - 4px)); font-weight: 600; }
 .thread-message-assistant:hover .thread-message-actions, .thread-message-assistant:focus-within .thread-message-actions { opacity: 1; }
 @media (hover: none) { .thread-message-assistant .thread-message-actions { opacity: 1; } }
 .thread-message-assistant > :is(.thread-agent-label, .thread-markdown, .thread-long-prompt, .thread-message-attachments) { max-width: var(--thread-prose-max); }
@@ -194,12 +161,11 @@
 .thread-approval-intent > svg { flex-shrink: 0; margin-top: var(--space-0-5); color: var(--accent); }
 .thread-approval-intent > div { display: grid; gap: var(--space-1); min-width: 0; }
 .thread-approval-intent strong { font-size: var(--fs-sm); line-height: 1.45; }
-.thread-approval-intent span, .thread-approval-reason { color: var(--tx-muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
-.thread-approval-reason { margin: 0; }
+.thread-approval-intent span { color: var(--tx-muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 .thread-approval-preview, .thread-approval-exact { min-width: 0; max-width: 100%; overflow: hidden; border: 1px solid var(--bd-subtle); border-radius: var(--radius-md); background: var(--surface-sunken); }
 .thread-approval-preview-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-1) var(--space-3); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--bd-subtle); background: var(--surface-chrome); font-size: var(--fs-xs); }
 .thread-approval-preview-heading small { color: var(--tx-muted); font-size: var(--fs-2xs); }
-.thread-approval-preview pre, .thread-approval-raw pre, .thread-approval-exact pre, .thread-approval-agent pre { max-width: 100%; max-height: 300px; margin: 0; padding: var(--space-3); overflow-x: auto; overflow-y: auto; background: var(--surface-sunken); color: var(--tx-secondary); font: var(--fs-xs)/1.55 var(--font-mono); white-space: pre; tab-size: 2; }
+.thread-approval-preview pre, .thread-approval-exact pre, .thread-approval-agent pre { max-width: 100%; max-height: 300px; margin: 0; padding: var(--space-3); overflow-x: auto; overflow-y: auto; background: var(--surface-sunken); color: var(--tx-secondary); font: var(--fs-xs)/1.55 var(--font-mono); white-space: pre; tab-size: 2; }
 .thread-approval-preview pre.is-structured { white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The exact command (P1-8): open, monospace, wrapped, scrollable; it is what runs. */
 .thread-approval-exact pre { max-height: 260px; color: var(--tx-primary); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -227,13 +193,6 @@
 .thread-approval-plan { max-height: 320px; overflow: auto; padding: 0 12px; }
 /* In the conversation the plan is read whole, as the exact text of a command is: it is what the person approves. */
 .thread-pending-requests .thread-approval-plan, .thread-timeline-request .thread-approval-plan { max-height: none; overflow: visible; }
-.thread-approval-raw { min-width: 0; font-size: var(--fs-xs); color: var(--tx-secondary); }
-.thread-approval-raw > summary { display: flex; align-items: center; gap: 6px; width: fit-content; cursor: pointer; }
-.thread-approval-raw > summary svg { transition: transform var(--duration-fast) var(--ease-standard); }
-.thread-approval-raw[open] > summary svg { transform: rotate(180deg); }
-.thread-approval-raw > div { min-width: 0; margin-top: 8px; border: 1px solid var(--bd-default); border-radius: var(--radius-md); background: var(--surface-canvas); overflow: hidden; }
-.thread-approval-raw > div > button { display: inline-flex; align-items: center; gap: 5px; margin: 0 0 8px 8px; padding: 5px 8px; font-size: var(--fs-2xs); }
-.thread-approval-raw pre { max-height: 190px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .thread-approval .thread-approval-content { border-top: 1px solid var(--bd-default); }
 .thread-turn-error { margin: 0 0 12px; color: var(--tx-muted); font-size: var(--fs-2xs); }
 .thread-turn-error summary { padding: 4px 0; }
@@ -256,7 +215,7 @@
 .thread-permissions h3 { margin: 0 0 6px; font-size: var(--fs-sm); }
 .thread-permissions p { margin: 0 0 8px; color: var(--tx-secondary); line-height: 1.5; }
 .thread-permissions-rules, .thread-permissions-audit { display: grid; gap: 4px; margin: 0 0 8px; padding: 0; list-style: none; max-height: 260px; overflow: auto; }
-.thread-permissions-rules li { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 4px 6px; border: 1px solid var(--bd-default); border-radius: 6px; }
+.thread-permissions-rules li { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 4px 6px; border: 1px solid var(--bd-default); border-radius: var(--radius-md); }
 .thread-permissions-rules code { overflow-wrap: anywhere; }
 .thread-permissions-rules small { color: var(--tx-secondary); }
 .thread-permissions-decision.is-deny { color: var(--intent-danger-solid); }
@@ -266,26 +225,6 @@
 .thread-permissions-audit li { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 8px; color: var(--tx-secondary); font-size: var(--fs-xs); }
 .thread-permissions-audit li span:last-child { color: var(--tx-primary); overflow-wrap: anywhere; }
 .thread-permissions-actor.is-policy { color: var(--accent, inherit); }
-.thread-work { display: grid; gap: 14px; font-size: var(--fs-sm); }
-.thread-work p { margin: 0; color: var(--tx-secondary); line-height: 1.5; }
-.thread-work-run { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--bd-default); border-radius: 8px; }
-.thread-work-run header { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
-.thread-work-run header > div { flex: 1 1 200px; min-width: 0; }
-.thread-work-run h3 { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.thread-work-run small { color: var(--tx-secondary); }
-.thread-work-tasks { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.thread-work-task { display: grid; gap: 4px; padding: 6px 8px; border-left: 3px solid var(--bd-default); }
-.thread-work-task.is-running, .thread-work-task.is-ready { border-left-color: var(--accent, var(--tx-secondary)); }
-.thread-work-task.is-succeeded { border-left-color: var(--intent-success-solid, var(--tx-secondary)); }
-.thread-work-task.is-failed, .thread-work-task.is-blocked { border-left-color: var(--intent-danger-solid); }
-.thread-work-task-head { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: baseline; }
-.thread-work-task-head strong { overflow-wrap: anywhere; }
-.thread-work-task-head small { color: var(--tx-secondary); font-size: var(--fs-xs); }
-.thread-work-task-head button { margin-left: auto; }
-.thread-work-status { font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .02em; color: var(--tx-secondary); }
-.thread-work-task.is-failed .thread-work-status, .thread-work-task.is-blocked .thread-work-status { color: var(--intent-danger-solid); }
-.thread-work-reason { font-size: var(--fs-xs); }
-.thread-work-summary { white-space: pre-wrap; font-size: var(--fs-xs); max-height: 200px; overflow: auto; }
 .thread-usage { display: grid; gap: 14px; font-size: var(--fs-sm); }
 .thread-usage h3 { margin: 0 0 6px; font-size: var(--fs-sm); }
 .thread-usage p { margin: 0; color: var(--tx-secondary); line-height: 1.5; }
@@ -295,7 +234,7 @@
 .thread-usage-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; max-height: 240px; overflow: auto; }
 .thread-usage-list li { display: grid; grid-template-columns: minmax(0, 11rem) minmax(40px, 1fr) auto; gap: 8px; align-items: center; font-size: var(--fs-xs); }
 .thread-usage-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.thread-usage-bar { height: 6px; border-radius: 3px; background: var(--bd-default); overflow: hidden; }
+.thread-usage-bar { height: 6px; border-radius: var(--radius-full); background: var(--bd-default); overflow: hidden; }
 .thread-usage-bar span { display: block; height: 100%; background: var(--accent, var(--tx-secondary)); }
 .thread-usage-value { color: var(--tx-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
 @media (max-width: 520px) { .thread-usage-list li { grid-template-columns: minmax(0, 1fr) auto; } .thread-usage-bar { display: none; } }
@@ -388,7 +327,7 @@
 .thread-composer footer .thread-stop + .thread-send { margin-left: 0; }
 .thread-composer footer .thread-send:hover, .thread-composer footer .thread-stop:hover { background: var(--accent-hover); }
 .thread-composer-column .thread-scroll-end { display: flex; position: absolute; z-index: calc(var(--layer-raised) + 1); bottom: calc(100% + 8px); right: 0; padding: 5px 10px; border: 1px solid var(--bd-default); background: var(--surface-raised); white-space: nowrap; font-size: var(--fs-2xs); }
-@container (max-width: 700px) { .thread-heading-context { display: none; } .thread-heading-actions .thread-review-trigger { width: 30px; height: 30px; justify-content: center; padding: 0; } .thread-heading-actions .thread-review-trigger span { display: none; } }
+@container (max-width: 700px) { .thread-heading-context { display: none; }   }
 .thread-connection-notice { display: flex; align-items: center; gap: 8px; min-height: 36px; max-height: 60px; padding: 4px 0 8px; font-size: var(--fs-xs); color: var(--tx-muted); }
 .thread-connection-notice>span { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 .thread-connection-notice>svg { flex-shrink: 0; }
@@ -401,7 +340,6 @@
 .thread-create-body label:where(:not(:has(> input[type='checkbox']))), .thread-auth-code label { display: grid; gap: 8px; margin: 16px 0; font-size: var(--fs-xs); }
 .thread-create-body select, .thread-create-body input:not([type='checkbox'], [type='radio']), .thread-auth-code input { min-height: var(--control-lg); min-width: 0; width: 100%; padding: 8px 10px; background: var(--surface-raised); color: var(--tx-primary); border: 1px solid var(--bd-default); border-radius: var(--radius-sm); font: inherit; }
 .thread-project-folder-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
-.thread-create-body .thread-dialog-error { color: var(--intent-danger-solid); }
 /* Body wrappers of the U1 dialogs carry the scope only; the box and its layout are the primitive's. */
 .thread-accounts-body, .thread-worktree-finish-body, .thread-command-body { display: contents; }
 .thread-account-card { border: 1px solid var(--bd-default); border-radius: var(--radius-md); padding: var(--space-4); margin-bottom: var(--space-2); }
@@ -501,8 +439,6 @@
 .thread-command-body form.thread-command-form { flex-direction: column; gap: var(--space-3); }
 .thread-command-form label { display: grid; gap: var(--space-1); color: var(--tx-secondary); font-size: var(--fs-sm); }
 .thread-command-explanation { margin: 0; color: var(--tx-secondary); line-height: 1.5; }
-.thread-command-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
-.thread-command-actions:empty { display: none; }
 @media (max-width: 1000px) { .thread-config-trigger span { max-width: 135px; } .thread-composer footer { gap: 4px; } }
 
 .thread-grid { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--bd-default); }
@@ -523,16 +459,6 @@
 .thread-view .thread-markdown h3 { font-size: calc(var(--thread-reader-font-size) * 1.025); }
 .thread-view .thread-markdown :is(h4, h5, h6) { font-size: calc(var(--thread-reader-font-size) * 0.95); }
 .thread-view .thread-composer textarea { font-size: var(--thread-reader-font-size); }
-.thread-font-popover { z-index: calc(var(--layer-dropdown) + 20); display: grid; gap: 6px; width: 210px; padding: 13px; border: 1px solid var(--bd-default); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--tx-primary); box-shadow: var(--elevation-3); font-size: var(--fs-xs); }
-.thread-font-popover>strong { font-size: var(--fs-sm); }
-.thread-font-popover>span { color: var(--tx-muted); }
-.thread-font-controls { display: grid; grid-template-columns: 34px 1fr 34px; align-items: center; gap: 6px; margin-top: 6px; }
-.thread-font-controls button { display: grid; place-items: center; height: 32px; border: 1px solid var(--bd-default); border-radius: var(--radius-sm); background: var(--surface-canvas); color: var(--tx-primary); cursor: pointer; }
-.thread-font-controls button:hover:not(:disabled), .thread-font-reset:hover:not(:disabled) { background: var(--fill-hover); }
-.thread-font-controls button:disabled, .thread-font-reset:disabled { opacity: .45; cursor: default; }
-.thread-font-controls output { text-align: center; font-weight: 600; }
-.thread-font-reset { justify-self: start; padding: 5px 0; border: 0; background: transparent; color: var(--tx-secondary); font-size: var(--fs-2xs); cursor: pointer; }
-.thread-font-arrow { fill: var(--surface-raised); }
 
 /* Dialogs use a clear field hierarchy and compact provider choices. */
 .thread-create-body .thread-create-section { display: grid; gap: 8px; margin-top: 22px; }
@@ -588,8 +514,7 @@
 .thread-project-options input[type="radio"] { width: 16px; min-height: 16px; flex: none; }
 .thread-project-options small { color: var(--tx-muted); }
 
-
-.thread-approval-intent span, .thread-approval-reason { color: var(--tx-secondary); }
+.thread-approval-intent span { color: var(--tx-secondary); }
 .thread-historical-questions { border: 1px solid var(--bd-default); border-radius: var(--radius-md); padding: 12px 16px; margin: 12px 0; overflow-wrap: anywhere; }
 .thread-historical-questions header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; }
 .thread-historical-questions small, .thread-historical-questions p { color: var(--tx-secondary); }
@@ -598,7 +523,6 @@
 .thread-historical-questions ul { margin: 6px 0; padding-left: 20px; }
 .thread-access-directory { overflow-wrap:anywhere; color:var(--tx-secondary); }
 .thread-turn-timing.is-warning .thread-turn-outcome { color: var(--intent-warning-fg); }
-
 
 /* Project terminal: tab bar + icon controls (no explanatory paragraph). */
 .thread-project-terminal { flex: 1; width: 100%; min-width: 0; height: 100%; min-height: 0; display: flex; flex-direction: column; }
@@ -645,19 +569,11 @@
 .thread-activity-group > summary, .thread-activity-single > summary { color: var(--tx-muted); }
 .thread-activity-group > summary:hover, .thread-activity-single > summary:hover { color: var(--tx-secondary); }
 
-/* ─── Agent question / approval card (Codex-style) ───────────────────────── */
-
-
-/* Title bar panel toggles + "more" menu (Claude Code Desktop layout). */
-.thread-panel-toggle[aria-pressed='true'] { background: var(--fill-selected); color: var(--tx-primary); }
-@media (max-width: 1180px) { .thread-heading .thread-panel-toggle span { display: none; } .thread-heading .thread-panel-toggle { padding: 5px 7px; } }
-
 /* Prompt box (Claude Code Desktop layout): [+ / mic] model · effort ········ mode · usage · send */
 .thread-composer .thread-configuration { display: contents; }
 .thread-composer footer .thread-config-trigger.is-permissions { margin-left: auto; }
 .thread-composer footer .thread-send, .thread-composer footer .thread-stop { margin-left: 0; }
 .thread-usage-ring { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); flex: none; min-width: 28px; height: var(--control-md); padding: 0 5px; border-radius: var(--radius-full); color: var(--tx-secondary); }
-.thread-usage-ring-number { font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; line-height: 1; }
 .thread-usage-ring-track { stroke: var(--ov-3); }
 .thread-usage-ring-value { stroke: currentColor; transition: stroke-dashoffset var(--duration-slow) var(--ease-standard); }
 .thread-usage-ring[data-high='true'] { color: var(--intent-danger-solid); }
@@ -669,7 +585,7 @@
 .thread-mention-menu strong { flex: none; font-weight: 500; }
 .thread-mention-menu small { min-width: 0; overflow: hidden; color: var(--tx-muted); text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
 .thread-heading { container-type: inline-size; container-name: thread-heading; }
-@container thread-heading (max-width: 900px) { .thread-heading .thread-review-trigger span { display: none; } .thread-heading .thread-review-trigger { padding: 5px 7px; } }
+
 .thread-composer footer .thread-usage-ring { width: auto; min-width: 28px; height: var(--control-md); padding: 0 5px; justify-content: center; }
 
 /* What the user sent: a quiet bubble, attachments as chips above the text, no action buttons. */
@@ -691,7 +607,7 @@
 /* Always there as a quiet icon, so the actions can be found without hovering; the label opens on hover or focus. */
 .thread-change-summary .thread-change-file:has(.thread-hunk-review) { flex-wrap: wrap; }
 .thread-hunk-review { display: grid; gap: 8px; margin: 6px 0 4px; flex: 1 0 100%; min-width: 0; }
-.thread-hunk { border: 1px solid var(--bd-default); border-radius: 6px; overflow: hidden; }
+.thread-hunk { border: 1px solid var(--bd-default); border-radius: var(--radius-md); overflow: hidden; }
 .thread-hunk header { display: flex; align-items: center; gap: 6px; padding: 4px 8px; color: var(--tx-secondary); font-size: var(--fs-xs); }
 .thread-hunk header span { flex: 1; }
 .thread-hunk pre { margin: 0; padding: 6px 8px; max-height: 320px; overflow: auto; font-size: var(--fs-xs); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -703,9 +619,9 @@
 .thread-hunk-comment button { justify-self: end; }
 .thread-sent-brief { margin-top: 4px; color: var(--tx-secondary); font-size: var(--fs-2xs); }
 .thread-sent-brief summary { cursor: pointer; }
-.thread-sent-brief pre { margin: 4px 0 0; padding: 6px 8px; border: 1px solid var(--bd-default); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.thread-sent-brief pre { margin: 4px 0 0; padding: 6px 8px; border: 1px solid var(--bd-default); border-radius: var(--radius-md); white-space: pre-wrap; overflow-wrap: anywhere; }
 .thread-find { display: flex; align-items: center; flex-shrink: 0; gap: 4px; margin: 0 auto; padding: 6px 12px; width: min(100%, var(--thread-canvas-max, var(--measure-chat))); color: var(--tx-secondary); font-size: var(--fs-xs); }
-.thread-find input { flex: 1; min-width: 0; padding: 4px 8px; border: 1px solid var(--bd-default); border-radius: 6px; color: var(--tx-primary); background: var(--surface-canvas); font: inherit; }
+.thread-find input { flex: 1; min-width: 0; padding: 4px 8px; border: 1px solid var(--bd-default); border-radius: var(--radius-md); color: var(--tx-primary); background: var(--surface-canvas); font: inherit; }
 .thread-find span { min-width: 64px; text-align: right; }
 .thread-find button { display: inline-flex; padding: 4px; border: 0; color: inherit; background: transparent; cursor: pointer; }
 .thread-find button:disabled { opacity: .4; cursor: default; }
@@ -718,12 +634,6 @@
 .thread-create-body .thread-project-selection > strong { color: var(--tx-secondary); font-size: var(--fs-xs); font-weight: var(--weight-semibold); }
 .thread-create-body .thread-project-selection > span { color: var(--tx-primary); font-size: var(--fs-md); font-weight: 600; }
 .thread-create-body .thread-project-selection > code { overflow-wrap: anywhere; color: var(--tx-secondary); font-size: var(--fs-2xs); }
-
-
-/* The composer footer reads as three groups: add to the prompt, model and access, then status and send. */
-.thread-composer-group { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.thread-composer-status { padding-left: 8px; border-left: 1px solid var(--bd-default); }
-.thread-composer-limit { margin: 0; padding: 0 var(--space-3) var(--space-2); color: var(--intent-danger-fg); font-size: var(--fs-xs); }
 
 /* An empty conversation: where the agent works, and starters that fill the composer.
    OXE-376: safe vertical centering with margin: auto inside a scrollable flex column prevents top clipping at 960x720. */
