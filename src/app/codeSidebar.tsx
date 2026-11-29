@@ -34,10 +34,31 @@ const START_WAIT_MS = 1_500
  */
 const BASE_STYLES: ReadonlyArray<Readonly<Record<string, string>>> = [navigationRail, remoteHosts, splitter]
 
-/** What the first render waits for, with the language: OxeCode's sidebar when the window opens on OxeCode. */
+/** At most this long for the window's next frame before the sidebar's load starts anyway. */
+const FRAME_WAIT_MS = 50
+
+/**
+ * Resolves in the task after the window's next frame: the boot's first frame renders before the sidebar's dozen module
+ * loads start. Started with the entry, those tasks held that frame back (OXE-546 trace: on Linux the language's
+ * evaluation then landed before the first paint too). It waits one frame, never for the paint timestamp itself.
+ */
+function afterNextFrame(): Promise<void> {
+  return new Promise(resolve => {
+    const timer = setTimeout(resolve, FRAME_WAIT_MS)
+    try {
+      requestAnimationFrame(() => { clearTimeout(timer); setTimeout(resolve, 0) })
+    } catch { /* no frames here: the timer starts the load */ }
+  })
+}
+
+/**
+ * What the first render waits for, with the language: OxeCode's sidebar when the window opens on OxeCode, loaded from
+ * the first frame on (afterNextFrame), in parallel with the language.
+ */
 export function startChunks(): Promise<unknown> {
   if (startAppView() !== 'code' || BASE_STYLES.some(styles => !styles)) return Promise.resolve()
-  return Promise.race([CODE_SIDEBAR_CHUNK.load().catch(() => undefined), new Promise(resolve => { setTimeout(resolve, START_WAIT_MS) })])
+  const load = afterNextFrame().then(() => CODE_SIDEBAR_CHUNK.load()).catch(() => undefined)
+  return Promise.race([load, new Promise(resolve => { setTimeout(resolve, START_WAIT_MS) })])
 }
 
 /** The sidebar's own frame, at its width, while the chunk is still on its way: the work area never moves. */
