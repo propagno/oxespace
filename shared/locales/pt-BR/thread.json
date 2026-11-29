@@ -240,7 +240,7 @@
       "operation": "Operação",
       "hooks": "Hooks"
     },
-    "resumeHelp": "Escolha uma conversa salva ou uma sessão do provedor neste projeto; a conversa atual já está aberta. As sessões nativas aparecem pelo início e pelo modelo: IDs de terminal, painel e espaço de trabalho não são IDs de sessão do provedor. Um ID exato de sessão do Claude, Codex ou Antigravity é aberto depois que o OXESpace confere o provedor e a pasta."
+    "resumeHelp": "Escolha uma conversa salva ou uma sessão do provedor neste projeto; a conversa atual já está aberta. As sessões nativas aparecem pelo início e pelo modelo: IDs de terminal, painel e espaço de trabalho não são IDs de sessão do provedor."
   },
   "commands": {
     "local": {

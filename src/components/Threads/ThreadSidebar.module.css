@@ -63,7 +63,7 @@
 /* OXE-533: on hover and focus the row keeps the actions' width free, so the title ellipsizes before them instead of under them. */
 .row:has(> .actions):hover > .item, .row:has(> .actions):focus-within > .item { padding-inline-end: calc(var(--space-1-5) + var(--row-actions-w, 0px) + var(--space-1)); }
 /* OXE-533: the pin sits on the title line, in the age's column, never on a line of its own. */
-.pin { margin-inline-end: var(--space-1); vertical-align: -1px; }
+.pin { margin-inline-end: var(--space-1); vertical-align: text-bottom; }
 .branch, .childGroup { display: grid; gap: var(--space-0-5); }
 @media (hover: none) { .actions { opacity: 1; } .row:has(> .actions) > .item { padding-inline-end: calc(var(--space-1-5) + var(--row-actions-w, 0px) + var(--space-1)); } }
 

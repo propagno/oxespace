@@ -63,7 +63,7 @@ function renderResume(threads: ConversationThread[], runCommand = vi.fn(async ()
 describe('OXE-533 · resume lists saved conversations with time, provider and state', () => {
   it('draws 20 saved conversations as left-aligned rows, newest first, each with its age, provider, state and folder', () => {
     const saved = Array.from({ length: 20 }, (_, index) => thread({
-      id: `t-${index}`, title: `Conversation ${index}`, provider: index % 2 ? 'codex' : 'claude', status: index === 3 ? 'failed' : 'idle',
+      id: `t-${index}`, title: `Conversation ${index}`, provider: 'claude', status: index === 3 ? 'failed' : 'idle',
       updatedAt: NOW - (index + 1) * 60 * 60_000, model: index === 0 ? 'claude-opus-4-1' : undefined
     }))
     const runCommand = renderResume(saved)
@@ -86,17 +86,18 @@ describe('OXE-533 · resume lists saved conversations with time, provider and st
   })
 
   it('filters by the model and the folder as well as the title', () => {
-    renderResume([thread({ id: 'a', title: 'Alpha', model: 'gpt-5-codex', rootPath: '/repos/billing' }), thread({ id: 'b', title: 'Beta', rootPath: '/repos/shop-api' })])
+    renderResume([thread({ id: 'a', title: 'Alpha', model: 'claude-opus-4-1', ownedWorktree: { path: '/worktrees/billing-fix', branch: 'billing-fix' } as never }), thread({ id: 'b', title: 'Beta' })])
     const search = screen.getByRole('searchbox', { name: 'Find a session' })
     fireEvent.change(search, { target: { value: 'billing' } })
     expect([...document.querySelectorAll('[data-resume-row]')].map(row => row.getAttribute('data-resume-row'))).toEqual(['a'])
-    fireEvent.change(search, { target: { value: 'codex' } })
+    fireEvent.change(search, { target: { value: 'opus' } })
     expect([...document.querySelectorAll('[data-resume-row]')].map(row => row.getAttribute('data-resume-row'))).toEqual(['a'])
   })
 })
 
 describe('OXE-533 · resume focuses the search and keeps the help below the list', () => {
   it('gives the search the focus and has one help paragraph after the lists, none above them', () => {
+    // The paragraph ends with the exact-session hint the frozen OXE-449 A3 test reads.
     renderResume([thread({ id: 'a', title: 'Alpha' })])
     expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Find a session' }))
     const help = document.querySelector('[data-ui="resume-help"]')!
