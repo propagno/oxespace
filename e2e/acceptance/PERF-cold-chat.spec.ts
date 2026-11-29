@@ -307,6 +307,14 @@ async function coldSwitch(app: ElectronApplication, page: Page, section: string,
   } else note(`${section}: invokes not measured (ipcMain has no _invokeHandlers map here)`)
 }
 
+/** The arm of the next launch: `classic` switches the OXE-551 levers off through their kill switches. */
+async function setArm(page: Page, classic: boolean): Promise<void> {
+  await page.evaluate((classic) => {
+    if (classic) { localStorage.setItem('oxe.preload', 'off'); localStorage.setItem('oxe.thread.window', 'classic') }
+    else { localStorage.removeItem('oxe.preload'); localStorage.removeItem('oxe.thread.window') }
+  }, classic)
+}
+
 /** A warm switch, as the heavy-user probe v6 times it: click → 2 frames, round trips included. */
 async function warmSwitch(page: Page, to: 'code' | 'thread'): Promise<number> {
   const s = await page.evaluate(() => performance.now())
@@ -361,15 +369,22 @@ test.describe.serial('PERF cold first switch to OxeChat (probe)', () => {
         await page.waitForTimeout(1_500)
         await modeButton(page, 'code').click()
         await page.waitForTimeout(1_500)
+        await setArm(page, false)
         await killApp(app)
       }
       // ---------- Measured launches: the first switch once the window is idle (ROUNDS), then 1 s after the window is
       // interactive (EARLY: "as soon as I open the app"), then one of each under the CPU profiler.
-      const plan = [...Array.from({ length: ROUNDS }, () => ({ early: false, profiled: false })), ...Array.from({ length: EARLY }, () => ({ early: true, profiled: false })),
-        { early: false, profiled: true }, { early: true, profiled: true }]
-      for (const [index, { early, profiled }] of plan.entries()) {
+      // A/B in the same run (runners differ by up to 1.6x between runs): `classic` launches switch the OXE-551 levers off
+      // through their kill switches (no idle preload, the classic opening window), the path main takes.
+      type Round = { early: boolean; profiled: boolean; classic: boolean }
+      const plan: Round[] = [
+        ...Array.from({ length: ROUNDS }, () => [{ early: false, profiled: false, classic: false }, { early: false, profiled: false, classic: true }]).flat(),
+        ...Array.from({ length: EARLY }, () => [{ early: true, profiled: false, classic: false }, { early: true, profiled: false, classic: true }]).flat(),
+        { early: false, profiled: true, classic: false }]
+      for (const [index, { early, profiled, classic }] of plan.entries()) {
         const round = index + 1
-        const section = `${early ? 'early first switch (1 s after interactive)' : 'cold first switch'}${profiled ? ' (under the CPU profiler)' : ''}`
+        const section = `${early ? 'early first switch (1 s after interactive)' : 'cold first switch'}${classic ? ' · levers off (main's path)' : ''}${profiled ? ' (under the CPU profiler)' : ''}`
+        const next = plan[index + 1]
         const app = await launchForPerf(env)
         await attempt(section, `round ${round}`, async () => {
           const page = await app.firstWindow()
@@ -386,9 +401,9 @@ test.describe.serial('PERF cold first switch to OxeChat (probe)', () => {
           if (!profiled && !early) {
             await attempt('warm switch', `round ${round}`, async () => {
               for (let i = 0; i < 3; i++) {
-                add('warm switch (heavy OxeChat profile)', 'OxeChat → OxeCode (click → 2 frames, includes CDP)', 'ms', await warmSwitch(page, 'code'))
+                add(`warm switch (heavy OxeChat profile)${classic ? ' · levers off' : ''}`, 'OxeChat → OxeCode (click → 2 frames, includes CDP)', 'ms', await warmSwitch(page, 'code'))
                 await page.waitForTimeout(1_000)
-                add('warm switch (heavy OxeChat profile)', 'OxeCode → OxeChat (click → 2 frames, includes CDP)', 'ms', await warmSwitch(page, 'thread'))
+                add(`warm switch (heavy OxeChat profile)${classic ? ' · levers off' : ''}`, 'OxeCode → OxeChat (click → 2 frames, includes CDP)', 'ms', await warmSwitch(page, 'thread'))
                 await page.waitForTimeout(1_000)
               }
               await modeButton(page, 'code').click()
@@ -396,8 +411,9 @@ test.describe.serial('PERF cold first switch to OxeChat (probe)', () => {
             })
           }
           await cdp?.detach().catch(() => undefined)
-          // The next launch starts in the view this one ends in: always OxeCode.
+          // The next launch starts in the view this one ends in: always OxeCode, with the next round's arm.
           if (await page.locator('button[data-app-mode="code"][aria-selected="true"]').count() === 0) { await modeButton(page, 'code').click(); await page.waitForTimeout(1_500) }
+          if (next) await setArm(page, next.classic)
         })
         await killApp(app)
       }
