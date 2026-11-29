@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type RefObject } from 'react'
+import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type RefObject } from 'react'
 import { observeElementResize } from './sharedResizeObserver'
 
 export interface ThreadVirtualItem {
@@ -14,7 +14,10 @@ export interface ThreadVirtualRange {
   visibleStart: number
 }
 
-export function computeThreadVirtualRange(offsets: number[], sizes: number[], viewportStart: number, viewportSize: number, overscan = 6, maxMounted = 80): ThreadVirtualRange {
+/** Rows mounted beyond each edge of the viewport once a conversation has opened. */
+export const THREAD_OVERSCAN = 6
+
+export function computeThreadVirtualRange(offsets: number[], sizes: number[], viewportStart: number, viewportSize: number, overscan = THREAD_OVERSCAN, maxMounted = 80): ThreadVirtualRange {
   const count = sizes.length
   if (!count) return { start: 0, end: 0, visibleStart: 0 }
   const lowerBound = (value: number) => {
@@ -67,7 +70,21 @@ export function useThreadVirtualizer(keys: string[], scrollRef: RefObject<HTMLEl
     setAnchored(true)
     if (followingRef.current && viewport.start === 0 && geometry.total > viewport.size) setViewport({ start: geometry.total - viewport.size, size: viewport.size })
   }
-  const range = useMemo(() => computeThreadVirtualRange(geometry.offsets, geometry.sizes, viewport.start, viewport.size), [geometry, viewport])
+  // OXE-551: the opening commit mounts only the rows on screen. Rows are tall (an answer is often taller than the
+  // window), so six overscan rows above it were most of that commit's Markdown parse and layout, all off screen; they
+  // join in a transition once the opening frame has painted.
+  const [opened, setOpened] = useState(false)
+  const overscan = opened ? THREAD_OVERSCAN : 0
+  const overscanRef = useRef(overscan)
+  overscanRef.current = overscan
+  const hasRows = keys.length > 0
+  useEffect(() => {
+    if (opened || !hasRows) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const frame = requestAnimationFrame(() => { timer = setTimeout(() => startTransition(() => setOpened(true)), 0) })
+    return () => { cancelAnimationFrame(frame); if (timer !== undefined) clearTimeout(timer) }
+  }, [opened, hasRows])
+  const range = useMemo(() => computeThreadVirtualRange(geometry.offsets, geometry.sizes, viewport.start, viewport.size, overscan), [geometry, viewport, overscan])
   const geometryRef = useRef(geometry)
   geometryRef.current = geometry
   // Measurements from overscan rows above the viewport must also compensate
@@ -85,8 +102,8 @@ export function useThreadVirtualizer(keys: string[], scrollRef: RefObject<HTMLEl
       // Scrolling inside the mounted window changes nothing on screen; re-rendering every row for each
       // scroll event (markdown included) is what made the conversation stutter.
       const { offsets, sizes } = geometryRef.current
-      const before = computeThreadVirtualRange(offsets, sizes, current.start, current.size)
-      const after = computeThreadVirtualRange(offsets, sizes, next.start, next.size)
+      const before = computeThreadVirtualRange(offsets, sizes, current.start, current.size, overscanRef.current)
+      const after = computeThreadVirtualRange(offsets, sizes, next.start, next.size, overscanRef.current)
       return next.size === current.size && before.start === after.start && before.end === after.end && before.visibleStart === after.visibleStart ? current : next
     })
   }, [scrollRef])
