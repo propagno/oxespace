@@ -25,6 +25,7 @@ import {
   sanitizeError
 } from './parsers'
 import { ghEnv, layeredEnv, neutralizeRepositoryCommands, prepareGit, readCommandKeys, verifyAfter, type ConfigReader, type PreparedGit } from '../../utils/safe-git'
+import { shellSafeInvocation } from '../../utils/windows-command-line'
 import { PersonGitRefused, preparePersonGit, refusedKeys, type PersonGit } from '../../utils/safe-git-person'
 
 export interface SpawnResult {
@@ -331,8 +332,10 @@ export class GhExec {
     const refused = refusedKeys(entries)
     if (refused.length) throw new PersonGitRefused(refused, 'github-panel:gh')
     const command = status.path ?? 'gh'
-    const result = await this.spawnCommand(command, args, {
-      cwd, shell: isCommandScript(command), timeout: 60_000, windowsHide: true, env: ghEnv(process.env, neutralizeRepositoryCommands(entries, cwd))
+    // A gh.cmd/gh.bat runs through cmd.exe as one quoted command line, like the other CLIs (OXE-544).
+    const run = shellSafeInvocation(command, args, isCommandScript(command))
+    const result = await this.spawnCommand(run.file, run.args, {
+      cwd, shell: run.shell, timeout: 60_000, windowsHide: true, env: ghEnv(process.env, neutralizeRepositoryCommands(entries, cwd))
     })
     if (result.status !== 0 || result.error) throw new Error(sanitizeError(result.stderr || result.stdout || result.error?.message || 'Could not run gh.'))
     return result.stdout ?? ''
@@ -359,10 +362,11 @@ export class GhExec {
    */
   spawn(command: string, args: string[], cwd: string, input?: string, timeout = 15_000, env?: NodeJS.ProcessEnv): Promise<SpawnResult> {
     if (/(^|[\\/])git(\.(exe|cmd|com|bat))?$/i.test(command.trim())) throw new Error('GhExec.spawn does not run git; use git() or runPersonGit()')
-    return this.spawnCommand(command, args, {
+    const run = shellSafeInvocation(command, args, isCommandScript(command))
+    return this.spawnCommand(run.file, run.args, {
       cwd,
       input,
-      shell: isCommandScript(command),
+      shell: run.shell,
       timeout,
       windowsHide: true,
       env: layeredEnv(ghEnv(), env)
@@ -374,8 +378,10 @@ export class GhExec {
     if (!direct.error && direct.status === 0) return 'gh'
 
     const where = await this.spawn('where.exe', ['gh'], cwd)
-    const wherePath = where.status === 0 ? where.stdout.split(/\r?\n/).map((line) => line.trim()).find(Boolean) : null
-    if (wherePath && existsSync(wherePath)) return wherePath
+    // gh.exe first when `where` lists it next to a script shim: then no cmd.exe runs in between (OXE-544).
+    const found = where.status === 0 ? where.stdout.split(/\r?\n/).map((line) => line.trim()).filter(line => line && existsSync(line)) : []
+    const wherePath = found.find(line => !isCommandScript(line)) ?? found[0]
+    if (wherePath) return wherePath
 
     for (const candidate of getGhCandidates()) {
       if (candidate && existsSync(candidate)) return candidate
