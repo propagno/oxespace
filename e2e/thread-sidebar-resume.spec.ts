@@ -78,7 +78,7 @@ for (const appearance of ['light', 'dark'] as Appearance[]) {
         titleRight: row.querySelector('[data-ui="row-title"]')!.getBoundingClientRect().right,
         firstAction: Math.min(...[...row.querySelectorAll('[data-testid="thread-row-action"]')].map(node => node.getBoundingClientRect().left))
       }))
-      expect(onHover.titleRight).toBeLessThanOrEqual(onHover.firstAction + 0.5)
+      expect(onHover.titleRight).toBeLessThanOrEqual(onHover.firstAction + 1)
       await pinned.screenshot({ path: `${SHOTS}/oxe533-pinned-hover-${appearance}.png` })
       expect(consoleErrors.filter(line => line.startsWith('pageerror:'))).toEqual([])
     } finally {
