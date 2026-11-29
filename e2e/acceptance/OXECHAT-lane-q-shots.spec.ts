@@ -188,11 +188,9 @@ test('Lane Q shots: background rows, waiting line, folds, table, composer and th
 
     await step('panel', async () => {
       await apply(app, { status: 'idle', events: waitingTurn(), turns: DONE_TURNS, extra: CONNECTED })
-      await page.locator('[data-ui="panel-toggle"]').first().click({ timeout: 3_000 })
-      await page.waitForTimeout(500)
-      const switcher = page.locator('.thread-review-menu button').first()
-      await switcher.click({ timeout: 3_000 })
-      await page.getByRole('menuitemradio', { name: 'Atividade em segundo plano' }).click({ timeout: 3_000 })
+      // The header's "Mais painéis" menu lists the background panel as a check item (WorkbenchPanelMenu).
+      await page.getByRole('button', { name: /^Mais painéis/ }).first().click({ timeout: 3_000 })
+      await page.getByRole('menuitemcheckbox', { name: /Atividade em segundo plano/ }).first().click({ timeout: 3_000 })
       await page.waitForTimeout(800)
       await page.mouse.move(5, 5)
       await shot('30-panel-window')
