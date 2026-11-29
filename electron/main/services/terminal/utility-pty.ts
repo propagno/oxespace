@@ -309,14 +309,28 @@ export async function appPtyOption(
 
 /** The app's PtyModule over the built worker at `entry`. */
 export async function appPtyHost(entry: string, warn: (message: string) => void): Promise<UtilityPtyModule> {
-  return utilityPtyModule(await forkUtilityPtyHost(entry), code => warn(`[terminal] PTY host exited (${code}); its terminals ended`))
+  return utilityPtyModule(await forkUtilityPtyHost(entry, warn), code => warn(`[terminal] PTY host exited (${code}); its terminals ended`))
 }
 
-/** The app's host: the built worker in a utility process named for getAppMetrics (serviceName). */
-export async function forkUtilityPtyHost(entry: string): Promise<() => PtyHostProcess> {
+/** At most this much of the host's own output per line reaches the log. */
+const HOST_LINE_MAX = 500
+
+/**
+ * The app's host: the built worker in a utility process named for getAppMetrics (serviceName).
+ *
+ * OXE-500: its stdout and stderr are pipes of its own, read here into the log, not the app's (Electron's default is
+ * `inherit`). On Windows every console host ConPTY starts inherits the host's standard handles; with the app's, they
+ * kept the app's stdio open for up to 2 s after the app had exited (the heavy-user probe's first-run quit).
+ */
+export async function forkUtilityPtyHost(entry: string, warn: (message: string) => void = () => undefined): Promise<() => PtyHostProcess> {
   const { utilityProcess } = await import('electron')
   return () => {
-    const child = utilityProcess.fork(entry, [], { serviceName: 'oxespace-pty-host' })
+    const child = utilityProcess.fork(entry, [], { serviceName: 'oxespace-pty-host', stdio: ['ignore', 'pipe', 'pipe'] })
+    const forward = (chunk: Buffer | string): void => {
+      for (const line of String(chunk).split(/\r?\n/)) if (line.trim()) warn(`[pty-host] ${line.slice(0, HOST_LINE_MAX)}`)
+    }
+    child.stdout?.on('data', forward)
+    child.stderr?.on('data', forward)
     return {
       postMessage: (request, transfer) => (
         transfer && transfer.length > 0
