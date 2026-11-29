@@ -34,10 +34,30 @@ const START_WAIT_MS = 1_500
  */
 const BASE_STYLES: ReadonlyArray<Readonly<Record<string, string>>> = [navigationRail, remoteHosts, splitter]
 
-/** What the first render waits for, with the language: OxeCode's sidebar when the window opens on OxeCode. */
+/** How long the sidebar's load waits for the window's first paint before it starts anyway. */
+const FIRST_PAINT_WAIT_MS = 100
+
+/** Resolves once the window has painted its first frame (the boot splash), or after FIRST_PAINT_WAIT_MS. */
+function afterFirstPaint(): Promise<void> {
+  return new Promise(resolve => {
+    const observer = ((): PerformanceObserver | null => {
+      try { return new PerformanceObserver(list => { if (list.getEntriesByName('first-paint').length) done() }) } catch { return null }
+    })()
+    const timer = setTimeout(() => done(), FIRST_PAINT_WAIT_MS)
+    function done(): void { clearTimeout(timer); observer?.disconnect(); resolve() }
+    try { observer?.observe({ type: 'paint', buffered: true }) } catch { /* no paint timing here: the timer starts the load */ }
+  })
+}
+
+/**
+ * What the first render waits for, with the language: OxeCode's sidebar when the window opens on OxeCode. Its load
+ * starts after the window's first paint, so the boot splash never waits on it; the language takes longer, so the first
+ * render still finds it there.
+ */
 export function startChunks(): Promise<unknown> {
   if (startAppView() !== 'code' || BASE_STYLES.some(styles => !styles)) return Promise.resolve()
-  return Promise.race([CODE_SIDEBAR_CHUNK.load().catch(() => undefined), new Promise(resolve => { setTimeout(resolve, START_WAIT_MS) })])
+  const load = afterFirstPaint().then(() => CODE_SIDEBAR_CHUNK.load()).catch(() => undefined)
+  return Promise.race([load, new Promise(resolve => { setTimeout(resolve, START_WAIT_MS) })])
 }
 
 /** The sidebar's own frame, at its width, while the chunk is still on its way: the work area never moves. */
