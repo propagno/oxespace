@@ -56,16 +56,17 @@ for (const appearance of ['light', 'dark'] as Appearance[]) {
         const row = document.querySelector('[data-ui="thread-pinned-section"] [data-thread-row="h-0"]')!
         const sameVariant = [...document.querySelectorAll('[data-thread-row]')].find(other => other !== row && !other.closest('[data-ui="thread-pinned-section"]')
           && !other.querySelector('[data-ui="row-pin"]') && Boolean(other.querySelector('[data-ui="row-meta"]')) === Boolean(row.querySelector('[data-ui="row-meta"]')))
-        const pin = box(row.querySelector('[data-ui="row-pin"]')), title = box(row.querySelector('[data-ui="row-title"]'))
-        return { pinnedHeight: box(row.querySelector('[data-ui="sidebar-row"]'))!.height, plainHeight: box(sameVariant?.querySelector('[data-ui="sidebar-row"]'))?.height ?? null, pin, title }
+        const pin = box(row.querySelector('[data-ui="row-pin"]')), title = box(row.querySelector('[data-ui="row-title"]')), meta = box(row.querySelector('[data-ui="row-meta"]'))
+        return { meta, pinnedHeight: box(row.querySelector('[data-ui="sidebar-row"]'))!.height, plainHeight: box(sameVariant?.querySelector('[data-ui="sidebar-row"]'))?.height ?? null, pin, title }
       })
       // The pinned row keeps the height of an unpinned row of its variant: the pin adds no line.
       expect(atRest.plainHeight, 'an unpinned row of the same variant is on screen').not.toBeNull()
       expect(Math.abs(atRest.pinnedHeight - atRest.plainHeight!)).toBeLessThanOrEqual(1)
-      // The pin is on the title line, after the title, never over it.
-      const pinMid = atRest.pin!.top + atRest.pin!.height / 2
-      expect(pinMid).toBeGreaterThanOrEqual(atRest.title!.top)
-      expect(pinMid).toBeLessThanOrEqual(atRest.title!.bottom)
+      // The pin is on the title line (centred on the title's text box, within a pixel or two of grid rounding), above the
+      // second line, after the title and never over it.
+      const pinMid = atRest.pin!.top + atRest.pin!.height / 2, titleMid = atRest.title!.top + atRest.title!.height / 2
+      expect(Math.abs(pinMid - titleMid)).toBeLessThanOrEqual(atRest.title!.height / 2 + 2)
+      if (atRest.meta) expect(pinMid).toBeLessThan(atRest.meta.top)
       expect(atRest.pin!.left).toBeGreaterThanOrEqual(atRest.title!.right - 0.5)
       await page.locator('[data-ui="thread-pinned-section"]').screenshot({ path: `${SHOTS}/oxe533-pinned-${appearance}.png` })
       // On hover the actions appear and the title ends before them.
