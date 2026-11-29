@@ -58,4 +58,11 @@ describe('Lane Q · Markdown tables', () => {
     expect(css).toMatch(/:is\(th,td\)\[data-align='right'\] \{ text-align: right; \}/)
     expect(css).toMatch(/:is\(th,td\)\[data-align='center'\] \{ text-align: center; \}/)
   })
+
+  it('a cell that is one token (a date, a region, a locale) is never broken at its hyphens, and a typographic minus is a number', () => {
+    render(<ThreadMarkdown text={['| When | Region | Locale | Delta |', '|---|---|---|---:|', '| 2026-10-01T12:00:00Z | sa-east-1 | en-US | −451 |'].join('\n')} />)
+    for (const text of ['2026-10-01T12:00:00Z', 'sa-east-1', 'en-US']) expect([...document.querySelectorAll('td')].find(cell => cell.textContent === text)).toHaveAttribute('data-token', 'true')
+    expect([...document.querySelectorAll('td')].find(cell => cell.textContent === '−451')).toHaveAttribute('data-numeric', 'true')
+    expect(css).toMatch(/:is\(th,td\)\[data-token='true'\] \{ white-space: nowrap; \}/)
+  })
 })

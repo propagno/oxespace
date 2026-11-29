@@ -150,6 +150,8 @@ function foldsAway(row: ThreadTimelineRow): boolean {
   if (event.type === 'message') return false
   if (event.type === 'activity-group') return event.events.some(item => !failedTool(item))
   if (event.type === 'tool') return !failedTool(event)
+  // Lane Q: a background task that failed, stopped or still runs is news, not finished work: it stays out of the fold.
+  if (event.type === 'subagent') return event.state === 'completed'
   return !staysVisible(row, undefined)
 }
 

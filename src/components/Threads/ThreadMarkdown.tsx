@@ -67,7 +67,8 @@ const FencedContext = createContext(false)
 /** The answer is still arriving: the latest assistant message of a turn that runs. Diagrams read it and do not call a partial drawing a failure. */
 const StreamingContext = createContext(false)
 
-const NUMERIC_CELL = /^[-+]?[\d.,]+%?$/
+/** A number, its sign the ASCII one or the typographic minus (−451, −24,5%). */
+const NUMERIC_CELL = /^[-+−]?[\d.,]+%?$/
 
 function cellPlain(children: ReactNode): string {
   let out = ''
@@ -120,6 +121,9 @@ function tableColumns(table: TableNode | undefined): WeakMap<object, { align?: C
   return out
 }
 
+/** Longer than this, a token without spaces may wrap (a URL in a cell would otherwise widen the table without end). */
+const TOKEN_MAX = 48
+
 const TableColumnsContext = createContext<WeakMap<object, { align?: CellAlign; numeric: boolean }> | null>(null)
 
 function MarkdownTable({ node, label, children }: { node?: unknown; label: string; children?: ReactNode }): ReactElement {
@@ -132,9 +136,12 @@ function MarkdownCell({ as: Tag, node, children }: { as: 'td' | 'th'; node?: unk
   const columns = useContext(TableColumnsContext)
   const known = node && typeof node === 'object' ? columns?.get(node) : undefined
   // Without its table (a cell rendered alone), the cell decides by its own text, as before.
-  const numeric = known ? known.numeric : NUMERIC_CELL.test(cellPlain(children))
+  const text = cellPlain(children)
+  const numeric = known ? known.numeric : NUMERIC_CELL.test(text)
   const align = known ? known.align : numeric ? 'right' : undefined
-  return <Tag {...(align ? { 'data-align': align } : {})} {...(numeric ? { 'data-numeric': 'true' as const } : {})}>{children}</Tag>
+  // One token (an ISO date, a region, a locale, an id) is never broken at its hyphens: the table scrolls instead.
+  const token = text.length > 0 && text.length <= TOKEN_MAX && !/\s/.test(text)
+  return <Tag {...(align ? { 'data-align': align } : {})} {...(numeric ? { 'data-numeric': 'true' as const } : {})} {...(token ? { 'data-token': 'true' as const } : {})}>{children}</Tag>
 }
 
 /** A task box of the answer: checked or not, and never editable. */

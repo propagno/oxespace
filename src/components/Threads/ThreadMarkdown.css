@@ -51,6 +51,7 @@
 .thread-markdown :is(th,td)[data-align='right'] { text-align: right; }
 .thread-markdown :is(th,td)[data-align='center'] { text-align: center; }
 .thread-markdown :is(th,td)[data-numeric='true'] { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.thread-markdown :is(th,td)[data-token='true'] { white-space: nowrap; }
 .thread-markdown th { background: transparent; font-size: var(--fs-xs); font-weight: var(--weight-medium); color: var(--tx-secondary); border-bottom: 1px solid var(--bd-default); }
 .thread-markdown tbody tr:last-child td { border-bottom: 0; }
 .thread-markdown tbody tr:hover { background: var(--fill-hover); }

@@ -76,4 +76,12 @@ describe('Lane Q · the waiting line', () => {
     expect(container.textContent).toContain('Finished')
     expect(container.textContent).not.toMatch(/background/i)
   })
+
+  it('waiting for one background task names it by its description', () => {
+    const now = Date.now()
+    const snapshot = waiting(now)
+    snapshot.events = snapshot.events.filter(event => !(event.type === 'subagent' && event.id === 'a2'))
+    const { container } = render(<ThreadLiveActivity snapshot={snapshot} />)
+    expect(container.querySelector('[role="status"]')!.textContent).toMatch(/^Waiting for the background task: Review a1 · 1m 3\ds$/)
+  })
 })

@@ -87,7 +87,11 @@ export function deriveThreadLiveActivity(snapshot: ThreadSnapshot, now: number, 
   let label = t('thread:live.waitingUpdate')
   if (awaitingInput) label = thread.status === 'approval' && !actionableRequest && signalAgeMs >= 60_000 ? t('thread:live.requestUnavailable') : t('thread:live.waitingInput')
   else if (connection?.state === 'degraded' || connection?.state === 'reconnecting') label = t('thread:live.reconnecting')
-  else if (background.length && !turnRunning) label = t('thread:live.waitingBackground', { count: background.length })
+  else if (background.length && !turnRunning) {
+    // Lane Q: one task is named by its description; several are counted (the count is this line's alone, OXE-556).
+    const only = background.length === 1 && background[0].type === 'subagent' ? background[0].prompt?.replace(/\s+/g, ' ').trim() : undefined
+    label = only ? t('thread:live.waitingBackgroundNamed', { name: only }) : t('thread:live.waitingBackground', { count: background.length })
+  }
   else if (runningTool) label = runningToolLabel(runningTool, verbose)
   else if (activity?.phase === 'preparing') label = t('thread:live.preparing')
   else if (connection?.state === 'starting' || activity?.phase === 'connecting' && connection?.state !== 'connected') label = t('thread:live.connecting')

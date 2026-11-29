@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import type { ThreadEvent } from '../../shared/types/thread'
 import { buildThreadTimeline, foldFinishedTurns, foldWorkRuns } from '../../src/components/Threads/threadTimelineModel'
 import { turnFoldLabel } from '../../src/components/Threads/ThreadTurnFold'
+import { threadTurnPresentation } from '../../src/components/Threads/threadTurnPresentation'
 import { changeLanguage } from '../../src/i18n'
 
 // Lane Q, on top of OXE-529 (lane U1): a turn that is not folded as a whole showed "Thought for 9 s", "Ran 2
@@ -48,5 +49,15 @@ describe('Lane Q · one work line between two answers', () => {
   it('a failed or stopped turn keeps its work open, as OXE-529 left it', () => {
     const events = [user('u1', 'Compare'), thought('r1', 0, 9_000), bash('b1'), thought('r2', 10_000, 17_000), answer('a1', 'Stopped.'), { type: 'completed', status: 'interrupted' } as ThreadEvent]
     expect(kinds(events)).not.toContain('turn-fold')
+  })
+
+  it('a finished turn folds a finished task, but a failed or running one stays out and the failure is counted', () => {
+    const task = (id: string, state: 'completed' | 'failed' | 'running'): ThreadEvent => ({ type: 'subagent', id, action: 'Background agent', state, receiverThreadIds: [id], agents: [{ threadId: id, status: state }], prompt: `Task ${id}`, startedAt: 1 })
+    const events = [user('u1', 'Compare'), thought('r1', 0, 9_000), bash('b1'), bash('b2'), task('done', 'completed'), task('broke', 'failed'), task('live', 'running'), answer('a1', 'Two reviews ended.'), { type: 'completed', status: 'completed' } as ThreadEvent]
+    const rows = foldFinishedTurns(buildThreadTimeline(events, 'normal'), new Set())[0].rows
+    const tasks = rows.flatMap(row => row.event.type === 'subagent' ? [row.event.id] : [])
+    expect(rows.some(row => row.event.type === 'turn-fold')).toBe(true)
+    expect(tasks).toEqual(['broke', 'live'])
+    expect(threadTurnPresentation(events).failedActions).toBe(1)
   })
 })

@@ -108,4 +108,11 @@ describe('Lane Q · background task rows', () => {
     fireEvent.click(within(groups[1]).getByText('Gather community metrics'))
     expect(within(groups[1]).getByText('stars 83.6k')).toBeVisible()
   })
+
+  it('under the provider tasks an empty local job list is one quiet line, not a second empty state', async () => {
+    const { container } = render(<ThreadChangesPanel snapshot={{ thread, events: [task()] }} panel="background" onClose={() => {}} />)
+    expect(await screen.findByText('No local jobs in this workspace')).toBeInTheDocument()
+    expect(container.querySelector('.bg-jobs-dock-filters')).toBeNull()
+    expect(screen.queryByText('No jobs')).toBeNull()
+  })
 })

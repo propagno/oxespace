@@ -1066,7 +1066,8 @@
       "interrupted": "interrompido"
     },
     "seconds": "{{seconds}} s",
-    "minutes": "{{minutes}} min {{seconds}} s"
+    "minutes": "{{minutes}} min {{seconds}} s",
+    "waitingBackgroundNamed": "Aguardando a tarefa em segundo plano: {{name}}"
   },
   "markdown": {
     "code": "Código",
