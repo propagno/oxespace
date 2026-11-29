@@ -35,7 +35,7 @@ import com.oxespace.mobile.ui.theme.OxeSpace
 
 /*
  * 1.5.0 F10 CR-A42b-2 (M1). Tests: ScreensMatchHandoffTest, the Home goldens.
- * Design: #627 HANDOFF-MOBILE.md: OxeMark (the Mandacaru mark in an accent tile, 28 % radius, 30 / 64 dp), the
+ * Design: #627 HANDOFF-MOBILE.md: OxeMark (the Ramo mark in a tile, 28 % radius, 30 / 64 dp), the
  * computer card, and a skeleton while connecting.
  */
 

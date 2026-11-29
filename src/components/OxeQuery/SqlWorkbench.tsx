@@ -491,7 +491,7 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
           instance.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => runRef.current())
           instance.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.Enter, () => runAllRef.current())
         }}
-        options={{ contextmenu: false, minimap: { enabled: false }, fontSize: 13, scrollBeyondLastLine: false, wordWrap: 'on', automaticLayout: true, tabSize: 2, padding: { top: 8 }, formatOnPaste: false,
+        options={{ contextmenu: false, minimap: { enabled: false }, fontSize: 13, fontFamily: 'var(--font-mono)', scrollBeyondLastLine: false, wordWrap: 'on', automaticLayout: true, tabSize: 2, padding: { top: 8 }, formatOnPaste: false,
           // Space, `(` and `.` end a word in SQL; they must not also accept whatever suggestion is highlighted (Enter and Tab do).
           acceptSuggestionOnCommitCharacter: false }} /></Suspense>
         {editorMenuOpen && <AnchoredMenu open point={editorMenuPoint} onOpenChange={open => { if (!open) setEditorMenuOpen(false) }} label={t('contextMenu.sqlEditorLabel')}

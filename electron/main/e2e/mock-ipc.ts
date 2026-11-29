@@ -407,6 +407,9 @@ export function registerE2eMockIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.fs.listTree, (_event: IpcMainInvokeEvent, input: unknown) =>
     mockFileSystemService.listTree(input as Parameters<FileSystemService['listTree']>[0])
   )
+  ipcMain.handle(IPC_CHANNELS.fs.probePaths, (_event: IpcMainInvokeEvent, input: unknown) =>
+    mockFileSystemService.probePaths(input as Parameters<FileSystemService['probePaths']>[0])
+  )
   ipcMain.handle(IPC_CHANNELS.fs.readFile, (_event: IpcMainInvokeEvent, input: unknown) =>
     mockFileSystemService.readFile(input as Parameters<FileSystemService['readFile']>[0])
   )

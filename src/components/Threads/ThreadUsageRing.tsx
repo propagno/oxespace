@@ -31,12 +31,18 @@ export function ThreadUsageRing({ provider, idle, threadId, context, promptCache
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     let active = true
-    const load = (): void => {
-      void window.oxe.agentCredits?.get({ provider, force: false }).then(value => { if (active) setSnapshot(value) }, () => undefined)
+    let retry: number | undefined
+    const load = (attempt = 0): void => {
+      void window.oxe.agentCredits?.get({ provider, force: false }).then(value => {
+        if (!active) return
+        // OXE-516: main answered `pending` instead of waiting on a slow source; keep what is shown and ask again.
+        if (value?.pending) { if (attempt < 8) retry = window.setTimeout(() => load(attempt + 1), 1_500); return }
+        setSnapshot(value)
+      }, () => undefined)
     }
     load()
-    const timer = window.setInterval(load, REFRESH_MS)
-    return () => { active = false; window.clearInterval(timer) }
+    const timer = window.setInterval(() => load(), REFRESH_MS)
+    return () => { active = false; window.clearInterval(timer); window.clearTimeout(retry) }
     // A finished turn is the moment the numbers change; re-read when the thread goes idle.
   }, [provider, idle])
   useEffect(() => {

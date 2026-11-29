@@ -7,7 +7,7 @@ import { AgentProcessTransport } from './process-transport'
 import { CodexConversationAdapter } from './codex-conversation'
 import { ClaudeConversationAdapter } from './claude-conversation'
 import { AntigravityConversationAdapter } from './antigravity-conversation'
-import type { NativeAccountService } from './native-account.service'
+import { forgetOnAuthFailure, type NativeAccountService } from './native-account.service'
 import { AgentService } from '../agent.service'
 import { ThreadCommandService } from './thread-commands'
 import { ThreadNativeCli } from './thread-cli'
@@ -97,5 +97,9 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
     }
     for (const window of BrowserWindow.getAllWindows()) window.webContents.send(IPC_CHANNELS.thread.changed, { threadId })
     notifyAgentsChanged()
-  }, thread => accounts.requireSubscription({ provider: thread.provider, workspaceId: thread.workspaceId, threadId: thread.id }), commands, cli, new ThreadModelService(executable), new ThreadAttachmentStore(join(app.getPath('userData'), 'thread-attachments')), new CodexStateReader(executable), (snapshot, event) => mcp.memoryEvent?.(snapshot, event))
+  }, thread => accounts.requireSubscription({ provider: thread.provider, workspaceId: thread.workspaceId, threadId: thread.id }), commands, cli, new ThreadModelService(executable), new ThreadAttachmentStore(join(app.getPath('userData'), 'thread-attachments')), new CodexStateReader(executable), (snapshot, event) => {
+    // OXE-515: the account is checked before a turn only when its cached answer is old, or a turn failed on authentication.
+    forgetOnAuthFailure(accounts, snapshot.thread.provider, event)
+    mcp.memoryEvent?.(snapshot, event)
+  })
 }

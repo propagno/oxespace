@@ -44,6 +44,12 @@ const ACCOUNT_ARGS: Record<ThreadProvider, Record<'probe' | 'login' | 'logout', 
   claude: { probe: ['auth', 'status', '--json'], login: ['auth', 'login', '--claudeai'], logout: ['auth', 'logout'] },
   antigravity: { probe: ['acp'], login: ['acp', '--login'], logout: ['acp'] }
 }
+/**
+ * OXE-515: a connected subscription is not checked again for this long. Past it, and up to ACCOUNT_USABLE_MS, a read
+ * answers from it at once and checks again in the background; a turn that fails on authentication forgets it.
+ */
+export const ACCOUNT_FRESH_MS = 5 * 60_000
+export const ACCOUNT_USABLE_MS = 24 * 60 * 60_000
 function label(value: unknown): string | undefined { return typeof value === 'string' && value.length < 160 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? value : undefined }
 export function claudeAccount(scope: NativeAuthScope, payload: unknown): AgentAccountSnapshot {
   const value = object(payload)
@@ -79,7 +85,15 @@ export class NativeAccountService {
   private readonly snapshots = new Map<string, AgentAccountSnapshot>()
   private stopped = false
   private readonly probes = new Set<AccountTransport>()
-  constructor(private readonly deps: AccountDependencies) {}
+  /** The last connected subscription per provider and executable: native accounts are user-global, not per folder. */
+  private readonly verified = new Map<string, AgentAccountSnapshot>()
+  private readonly refreshing = new Map<string, Promise<AgentAccountSnapshot>>()
+  constructor(private readonly deps: AccountDependencies, private readonly now: () => number = Date.now) {}
+  private verifiedKey(scope: NativeAuthScope): string { return JSON.stringify([scope.provider, scope.command]) }
+  /** A turn failed on authentication, or the person signs in or out: the next read checks the account again. */
+  forget(provider: ThreadProvider): void {
+    for (const key of [...this.verified.keys()]) if ((JSON.parse(key) as string[])[0] === provider) this.verified.delete(key)
+  }
   private transport(scope: NativeAuthScope, args: string[]): AccountTransport {
     return this.deps.transport?.(scope.command, args, scope.cwd) ?? new AgentProcessTransport(scope.command, args, scope.cwd)
   }
@@ -118,9 +132,23 @@ export class NativeAccountService {
     const active = [...this.attempts.values()].find(attempt => attempt.scope.id === scope.id)
     if (active) return this.snapshots.get(scope.id)!
     if (this.stopped) return this.failure(scope, 'connection')
-    return this.probe(scope)
+    const known = this.verified.get(this.verifiedKey(scope)), age = known ? this.now() - known.checkedAt : Infinity
+    if (!known || age > ACCOUNT_USABLE_MS) return this.probe(scope)
+    if (age > ACCOUNT_FRESH_MS && !this.refreshing.has(scope.id)) {
+      const refresh = this.probe(scope).finally(() => this.refreshing.delete(scope.id))
+      this.refreshing.set(scope.id, refresh)
+      refresh.catch(() => undefined)
+    }
+    return { ...known, scopeId: scope.id }
   }
   private async probe(scope: NativeAuthScope): Promise<AgentAccountSnapshot> {
+    const snapshot = await this.probeOnce(scope), key = this.verifiedKey(scope)
+    if (snapshot.state === 'connected' && snapshot.method === 'subscription') this.verified.set(key, { ...snapshot, checkedAt: this.now() })
+    // An answer that could not be read keeps what was known; one that says otherwise replaces it.
+    else if (snapshot.state !== 'error') this.verified.delete(key)
+    return snapshot
+  }
+  private async probeOnce(scope: NativeAuthScope): Promise<AgentAccountSnapshot> {
     let transport: AccountTransport
     try { transport = this.transport(scope, ACCOUNT_ARGS[scope.provider].probe) }
     catch { return this.failure(scope, 'installation') }
@@ -166,6 +194,7 @@ export class NativeAccountService {
     if (existing) return this.snapshots.get(scope.id)!
     // Native stores are shared across contexts: a second login for a provider is rejected.
     if ([...this.attempts.values()].some(attempt => attempt.scope.provider === scope.provider)) return this.failure(scope, 'configuration')
+    this.forget(scope.provider)
     const id = randomUUID()
     const attempt: Attempt = { id, scope, timer: setTimeout(() => { void this.finish(attempt, 'timeout') }, this.deps.timeoutMs ?? 300000) }
     this.attempts.set(id, attempt)
@@ -245,6 +274,7 @@ export class NativeAccountService {
           transport!.endInput()
         })
       }
+      this.forget(scope.provider)
       return this.publish({ provider: scope.provider, scopeId: scope.id, state: 'signed-out', method: 'unknown', checkedAt: Date.now() })
     } catch { return this.failure(scope, 'connection') }
     finally { rpc?.close(); await transport?.close().catch(() => {}) }
@@ -272,4 +302,8 @@ export class NativeAccountService {
   }
   async openBrowser(id: string): Promise<void> { const attempt = this.attempts.get(id); if (!attempt?.url) throw Error('Login browser link unavailable'); await this.deps.openExternal(attempt.url) }
   async stop(): Promise<void> { this.stopped = true; await Promise.all([...this.probes].map(transport => transport.close())); await Promise.all([...this.attempts.values()].map(attempt => this.finish(attempt, 'cancelled'))) }
+}
+/** OXE-515: a turn that ended on an authentication failure makes the next turn check its provider's account again. */
+export function forgetOnAuthFailure(accounts: Pick<NativeAccountService, 'forget'>, provider: ThreadProvider, event: { type: string; failure?: { code?: string } }): void {
+  if (event.type === 'completed' && event.failure?.code === 'authentication') accounts.forget(provider)
 }

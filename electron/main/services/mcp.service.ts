@@ -45,6 +45,7 @@ import { unbridgeRemoteMcpServers, upgradeRetiredMcpEndpoints } from './mcp-reti
 import { probeHttpServer } from './mcp-http-probe'
 import { recordIncident } from './diagnostics/incident-sink'
 import { checkConfig, parseGuard, summarizeGuard, trustState, configHash, type GuardState, type GuardVerdict } from './mcp-pin'
+import { shellSafeInvocation } from '../utils/windows-command-line'
 
 interface McpServerRow {
   id: string
@@ -345,8 +346,9 @@ export class McpManager {
     if (!/^(?:node|npx|npm|pnpm|pnpx)(?:\.(?:exe|cmd))?$/i.test(path.basename(config.command.trim()))) return null
     const env = buildProcessEnv(config.env)
     const node = resolveExecutable('node', env)
+    const run = shellSafeInvocation(node, ['--version'], shouldUseWindowsCommandShell(node))
     return new Promise(resolve => {
-      execFile(node, ['--version'], { env, timeout: 5000, windowsHide: true, shell: shouldUseWindowsCommandShell(node) }, (error, stdout) => {
+      execFile(run.file, run.args, { env, timeout: 5000, windowsHide: true, shell: run.shell }, (error, stdout) => {
         const version = String(stdout).trim()
         resolve(error || !/^v\d+\.\d+/.test(version) ? null : version)
       })
@@ -576,11 +578,14 @@ export class McpManager {
     const cwd = this.resolveServerCwd(server)
     let child: ChildProcessWithoutNullStreams
     try {
-      child = spawn(command, config.args, {
+      // A `.cmd` server (npx.cmd) runs through cmd.exe as one escaped line: an argument with a space, `&` or `%` stays
+      // one argument instead of being joined into the shell's syntax (OXE-544).
+      const run = shellSafeInvocation(command, config.args, shouldUseWindowsCommandShell(command))
+      child = spawn(run.file, run.args, {
         cwd,
         env,
         stdio: ['pipe', 'pipe', 'pipe'],
-        shell: shouldUseWindowsCommandShell(command),
+        shell: run.shell,
         windowsHide: true
       })
     } catch (err) {

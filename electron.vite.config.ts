@@ -19,6 +19,9 @@ const PACKAGE = JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf
 /** True under `electron-vite dev`; `build` and `preview` set it to 'production'. */
 const DEV_SERVER = process.env.NODE_ENV_ELECTRON_VITE === 'development'
 
+/** decode-named-character-reference's pure-JS entry: its `browser` one runs `document.createElement` on import. */
+const DOM_FREE_CHARACTER_REFERENCE = resolve(__dirname, 'node_modules/decode-named-character-reference/index.js')
+
 /** node_modules path fragments belonging to the react-markdown pipeline (#10). */
 const TRANS_CHUNK_PARTS = [
   'react-i18next/dist/es/Trans.js',
@@ -220,7 +223,7 @@ export default defineConfig({
           enforce: 'pre',
           resolveId(source) {
             if (source === 'decode-named-character-reference') {
-              return resolve(__dirname, 'node_modules/decode-named-character-reference/index.js')
+              return DOM_FREE_CHARACTER_REFERENCE
             }
             return null
           }
@@ -265,7 +268,12 @@ export default defineConfig({
       alias: {
         '@': resolve(__dirname, 'src'),
         '@renderer': resolve(__dirname, 'src'),
-        '@shared': resolve(__dirname, 'shared')
+        '@shared': resolve(__dirname, 'shared'),
+        // OXE-542: under `electron-vite dev` the thread render worker is not bundled: it imports the dev server's
+        // pre-bundled markdown deps, built for the browser, so `worker.plugins` above never sees it and the worker died
+        // on `document.createElement('i')` (index.dom.js), leaving every answer parsed on the main thread. In dev only,
+        // the pre-bundle takes the DOM-free entry too; the packaged renderer keeps the small browser one.
+        ...(DEV_SERVER ? { 'decode-named-character-reference': DOM_FREE_CHARACTER_REFERENCE } : {})
       }
     },
     build: {

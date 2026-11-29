@@ -393,11 +393,10 @@ export function schemeColorRoles(scheme: ColorScheme, mode: Mode, surface: Surfa
       roles[`ws-${n}-fg`] = ensureContrast(roles[`ws-${n}-fg`], [roles['surface-base'], roles['fill-selected']], 4.55, mode, hue, chroma * 0.8)
     })
     const kindMeta: Record<string, [number, number]> = {
-      file: [242, 0.095], db: [292, 0.105], box: [184, 0.085], net: [354, 0.115], shell: [0, 0]
+      db: [292, 0.105], box: [184, 0.085], net: [354, 0.115]
     }
     for (const [name, [hue, chroma]] of Object.entries(kindMeta)) {
       roles[`k-${name}`] = ensureContrast(roles[`k-${name}`], [roles['surface-base']], 3.05, mode, hue, chroma)
-      roles[`k-${name}-fg`] = ensureContrast(roles[`k-${name}-fg`], [roles[`k-${name}-bg`]], 4.5, mode, hue, chroma * 0.8)
     }
   }
 
