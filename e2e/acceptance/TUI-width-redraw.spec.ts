@@ -197,8 +197,8 @@ async function installReader(page: Page): Promise<void> {
 type Verdict = { ms: number | null; stale: number; blank: number; frames: number; last: string[]; cols: number }
 
 /** Polls every animation frame from `startEpoch` until the pane shows the new width (3 frames in a row) or the timeout. */
-async function measure(page: Page, paneId: string, kind: 'ink' | 'alt', startEpoch: number): Promise<Verdict> {
-  return await page.evaluate(({ paneId, kind, startEpoch, timeout }) => new Promise<Verdict>((resolve) => {
+async function measure(page: Page, paneId: string, kind: 'ink' | 'alt', startEpoch: number, fromCols = -1): Promise<Verdict> {
+  return await page.evaluate(({ paneId, kind, startEpoch, timeout, fromCols }) => new Promise<Verdict>((resolve) => {
     const read = (window as unknown as { __rz: (id: string) => { found: boolean; cols: number; rows: string[] } }).__rz
     let stale = 0, blank = 0, frames = 0, good = 0, firstGood: number | null = null
     const tick = (): void => {
@@ -220,12 +220,14 @@ async function measure(page: Page, paneId: string, kind: 'ink' | 'alt', startEpo
         ok = !!m && Number(m[1]) === r.cols && r.rows.some(x => /TUI-FRAME \d+ FOOT/.test(x))
       }
       if (nonEmpty <= 2) blank++
+      // The width has to change first: until the fit lands, the old screen is still right for the old width.
+      if (r.cols === fromCols) ok = false
       if (ok) { if (firstGood === null) firstGood = now; good++ } else { good = 0; firstGood = null }
       if (good >= 3 || now - startEpoch > timeout) { resolve({ ms: good >= 3 && firstGood !== null ? firstGood - startEpoch : null, stale, blank, frames, last: r.rows.filter(x => x.trim()).slice(-4), cols: r.cols }); return }
       requestAnimationFrame(tick)
     }
     requestAnimationFrame(tick)
-  }), { paneId, kind, startEpoch, timeout: MEASURE_TIMEOUT_MS })
+  }), { paneId, kind, startEpoch, timeout: MEASURE_TIMEOUT_MS, fromCols })
 }
 
 const summary: Record<string, { pass: number; fail: number; ms: number[] }> = {}
@@ -295,9 +297,10 @@ test('TUI pane shows the new width right after split, close, reveal and window r
       expect(first.ms, `the ${tui} stand-in draws its first screen`).not.toBeNull()
       await page.waitForTimeout(1_500)
       const step = async (kase: string, round: number, action: () => Promise<void>): Promise<void> => {
+        const fromCols = (await page.evaluate((id) => (window as unknown as { __rz: (id: string) => { cols: number } }).__rz(id).cols, paneId))
         const start = Date.now()
         await action()
-        await record(page, tui, kase, round, start, await measure(page, paneId, tui, start), logFile)
+        await record(page, tui, kase, round, start, await measure(page, paneId, tui, start, fromCols), logFile)
         await page.waitForTimeout(1_500)
       }
       const rounds = tui === 'ink' ? 3 : 2
