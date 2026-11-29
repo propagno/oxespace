@@ -12,6 +12,18 @@ import navigationRail from '../components/Navigation/NavigationRail.module.css'
 import remoteHosts from '../components/Sidebar/RemoteHosts.module.css'
 import '../components/Sidebar/SidebarNavigation.css'
 import splitter from '../ui/Splitter.module.css'
+// Shared with the other views and panels: these stay in the entry, so the sidebar's chunk is one file that needs only
+// the entry and vendor (see ENTRY_MODULES).
+import { SidebarFooterBar } from '../components/Navigation/NavigationChrome'
+import { useListKeyboard } from '../hooks/useListKeyboard'
+import { formatDate } from '../utils/formatTime'
+import { AgentProviderIcon } from '../components/Sidebar/AgentProviderIcon'
+import { Splitter } from '../ui/Splitter'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { copyText } from '../ui/clipboard'
+import { RichText } from '../i18n/RichText'
+import { useColorMode } from '../design/useColorMode'
+import { WORKSPACE_COLORS } from '../../shared/workspace-color'
 
 type SidebarProps = ComponentProps<typeof import('../components/Sidebar/Sidebar').Sidebar>
 
@@ -34,31 +46,18 @@ const START_WAIT_MS = 1_500
  */
 const BASE_STYLES: ReadonlyArray<Readonly<Record<string, string>>> = [navigationRail, remoteHosts, splitter]
 
-/** At most this long for the window's next frame before the sidebar's load starts anyway. */
-const FRAME_WAIT_MS = 50
-
 /**
- * Resolves in the task after the window's next frame: the boot's first frame renders before the sidebar's dozen module
- * loads start. Started with the entry, those tasks held that frame back (OXE-546 trace: on Linux the language's
- * evaluation then landed before the first paint too). It waits one frame, never for the paint timestamp itself.
+ * The modules the sidebar shares with OxeChat, OxeQuery, Settings and the usage chip. Read here, they stay in the
+ * entry (~22 kB): split out, Rollup made a dozen small chunks of them, and their module loads held back the boot's first
+ * paint on Linux and the first switch to OxeChat on Windows (OXE-546 trace and waves). The sidebar's own chunk then
+ * needs nothing but the entry and vendor.
  */
-function afterNextFrame(): Promise<void> {
-  return new Promise(resolve => {
-    const timer = setTimeout(resolve, FRAME_WAIT_MS)
-    try {
-      requestAnimationFrame(() => { clearTimeout(timer); setTimeout(resolve, 0) })
-    } catch { /* no frames here: the timer starts the load */ }
-  })
-}
+const ENTRY_MODULES: ReadonlyArray<unknown> = [SidebarFooterBar, useListKeyboard, formatDate, AgentProviderIcon, Splitter, ConfirmDialog, copyText, RichText, useColorMode, WORKSPACE_COLORS]
 
-/**
- * What the first render waits for, with the language: OxeCode's sidebar when the window opens on OxeCode, loaded from
- * the first frame on (afterNextFrame), in parallel with the language.
- */
+/** What the first render waits for, with the language: OxeCode's sidebar when the window opens on OxeCode. */
 export function startChunks(): Promise<unknown> {
-  if (startAppView() !== 'code' || BASE_STYLES.some(styles => !styles)) return Promise.resolve()
-  const load = afterNextFrame().then(() => CODE_SIDEBAR_CHUNK.load()).catch(() => undefined)
-  return Promise.race([load, new Promise(resolve => { setTimeout(resolve, START_WAIT_MS) })])
+  if (startAppView() !== 'code' || BASE_STYLES.some(styles => !styles) || ENTRY_MODULES.some(module => !module)) return Promise.resolve()
+  return Promise.race([CODE_SIDEBAR_CHUNK.load().catch(() => undefined), new Promise(resolve => { setTimeout(resolve, START_WAIT_MS) })])
 }
 
 /** The sidebar's own frame, at its width, while the chunk is still on its way: the work area never moves. */
