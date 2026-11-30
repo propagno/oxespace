@@ -69,7 +69,10 @@ async function boot(exe: string): Promise<Record<string, number>> {
       rDomInteractive: rel(r.domInteractive),
       firstPaint: rel(r['first-paint'] ?? NaN),
       rMark: rel(r.mark),
-      ipcLag: interactive - rel(r.mark)
+      ipcLag: interactive - rel(r.mark),
+      // Extra marks a diagnostic ref adds (oxe:x-<step>), their durations.
+      ...Object.fromEntries(Object.entries(measures).filter(([name]) => name.startsWith('oxe:x-')).map(([name, value]) => [name.slice(4), value.duration])),
+      deferredInit: m('deferred-init', 'duration')
     }
   } finally {
     await close(app)
