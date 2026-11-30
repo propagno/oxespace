@@ -29,7 +29,7 @@ import { TabFocusBadge } from './TabFocusBadge'
 import { createTerminalWriteScheduler } from './terminalWriteScheduler'
 import { createTerminalAckBatcher } from './terminalFlowControlAck'
 import { createRevealScheduler, isCodeViewShown, isTerminalHostHidden, observeTerminalVisibility } from './terminalVisibility'
-import { buildTerminalTheme, decodeOsc52ClipboardWrite, readAgentPreview, resolveInactiveCursorStyle, searchDecorations } from './terminalViewHelpers'
+import { buildTerminalTheme, decodeOsc52ClipboardWrite, readAgentPreview, reportPaneActivity, resolveInactiveCursorStyle, searchDecorations } from './terminalViewHelpers'
 import { resolveWindowsPty } from '../../../shared/windows-pty'
 import { returnedToCodeWithin } from '../../app/shownView'
 import { UI_SCALE_EVENT } from '../../../shared/uiScale'
@@ -183,7 +183,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         done()
       })
       if (transport) return
-      useTerminalStore.getState().updateActivity(paneId, chunk)
+      reportPaneActivity(paneId, chunk)
       if (previewTimer) clearTimeout(previewTimer)
       previewTimer = setTimeout(() => {
         previewTimer = null
@@ -716,7 +716,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
       warmPool?.touchVisible(paneId, evictFromWarmPool)
       if (parked) unpark()
       else if (!attachPending && !parking) writeScheduler.setPaused(false)
-      if (warmPool && webgl.hasAddon()) {
+      if (warmPool && webgl.resumeOnReveal()) { // OXE-P2: repaint in the reveal's first frame, not after xterm's observer
         cancelWarmReveal()
         warmRevealFrame = window.requestAnimationFrame(() => {
           warmRevealFrame = null
@@ -740,11 +740,11 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         // OXE-540 · Held bytes are consumed (the guard caps them at 4 MB): ack now, or flow control pauses the PTY at 100k
         // and the agent's redraw stalls while the guard waits out its 3.5–14 s quiet windows on the old width.
         ackBatcher.record(event.data.length)
-        if (!transport) useTerminalStore.getState().updateActivity(paneId, event.data)
+        if (!transport) reportPaneActivity(paneId, event.data)
         return
       }
       if (writeScheduler.isPaused()) {
-        if (!transport) useTerminalStore.getState().updateActivity(paneId, event.data)
+        if (!transport) reportPaneActivity(paneId, event.data)
         ackBatcher.record(event.data.length)
       }
       writeScheduler.enqueue(event.data)

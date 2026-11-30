@@ -2,6 +2,7 @@ import type { Terminal } from '@xterm/xterm'
 import type { WebglAddon } from '@xterm/addon-webgl'
 import { safeClearTextureAtlas } from './terminalSmoothScroll'
 import { trackWebglTerminal } from './webglAtlasSync'
+import { loseWebglContext, resumeTerminalRenderer, terminalWebglContext, watchWebglContextLoss, WEBGL_RECOVERY_WINDOW_MS } from './webglContextGuard'
 
 export { clearSharedTextureAtlas } from './webglAtlasSync'
 import { loadWebglAddon, loadedWebglAddon, supportsWebgl2 } from './webglAddonLoader'
@@ -308,6 +309,8 @@ export interface TerminalWebglController {
   isCollapsed(): boolean
   /** OXE-507 · Whether this controller paused the terminal's renderer while it is collapsed. */
   isRendererPaused(): boolean
+  /** OXE-P2 · On reveal: a live WebGL renderer resumes and repaints in this frame. Returns whether one is live. */
+  resumeOnReveal(): boolean
 }
 
 /**
@@ -351,6 +354,10 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
   let queued = false
   let expand: (() => void) | null = null
   let rendererPaused = false
+  // OXE-P2 · The live addon's GL context (to give it back on release) and its loss watcher.
+  let webglContext: WebGL2RenderingContext | null = null
+  let unwatchLoss: () => void = () => undefined
+  let lastRecoveryAt = -Infinity
 
   const collapseIfHidden = (): void => {
     if (expand || !options.isHidden()) return
@@ -379,16 +386,33 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
 
   const release = (releaseOptions: WebglReleaseOptions = {}): void => {
     const addon = webglAddon
+    const gl = webglContext
     webglAddon = null
+    webglContext = null
+    unwatchLoss()
+    unwatchLoss = () => undefined
     if (addon) trackWebglTerminal(options.terminal, false)
     if (addon && releaseOptions.collapse) collapseIfHidden()
     else if (addon && releaseOptions.pause && !rendererPaused && options.isHidden()) rendererPaused = setTerminalRendererPaused(options.terminal, true)
     try { addon?.dispose() } catch { /* already torn down */ }
+    // OXE-P2 · xterm's dispose leaves the context alive until GC; dead contexts made Chromium drop live ones.
+    loseWebglContext(gl)
     if (webglContextCounted) {
       activeWebglContexts--
       webglContextCounted = false
     }
     if (addon) options.onWebglStateChange?.(false)
+  }
+
+  /** The DOM renderer takes over at once and repaints (xterm's own fallback only comes 3 s after a loss). */
+  const repaintOnDom = (): void => {
+    try {
+      if (!options.isDisposed()) {
+        options.terminal.options.theme = { ...(options.terminal.options.theme ?? {}) }
+        safeClearTextureAtlas(options.terminal)
+        options.terminal.refresh(0, options.terminal.rows - 1)
+      }
+    } catch { /* ignore if already unmounted */ }
   }
 
   /** Creates the addon now; its context counts against MAX_WEBGL_CONTEXTS from here. */
@@ -423,23 +447,20 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
             activeWebglContexts--
             webglContextCounted = false
           }
+          webglContext = null
+          unwatchLoss()
+          unwatchLoss = () => undefined
           options.onWebglStateChange?.(false)
           options.onContextLost?.()
-          setTimeout(() => {
-            try {
-              if (!options.isDisposed()) {
-                options.terminal.options.theme = { ...(options.terminal.options.theme ?? {}) }
-                safeClearTextureAtlas(options.terminal)
-                options.terminal.refresh(0, options.terminal.rows - 1)
-              }
-            } catch { /* ignore if already unmounted */ }
-          }, 50)
+          setTimeout(repaintOnDom, 50)
         }
       })
       options.terminal.loadAddon(addon)
       webglAddon = addon
       activeWebglContexts++
       webglContextCounted = true
+      webglContext = terminalWebglContext(options.terminal)
+      unwatchLoss = watchWebglContextLoss(webglContext, () => handleUnexpectedLoss(addon))
       // OXE-P · No atlas clear here: the new renderer uploads every page of the (possibly shared) atlas on its first
       // frame (GlyphRenderer.setAtlas resets its texture versions). Clearing it wiped the atlas under every other live
       // WebGL terminal, which kept drawing stale glyph coordinates (webglAtlasSync.ts).
@@ -491,11 +512,29 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
     else runWebglCreation(create)
   }
 
+  /** OXE-P2 · The browser took a live pane's context (context cap, GPU reset): DOM now, a new context once if shown. */
+  const handleUnexpectedLoss = (addon: WebglAddon): void => {
+    if (webglAddon !== addon || options.isDisposed()) return
+    release()
+    options.onContextLost?.()
+    repaintOnDom()
+    const now = Date.now()
+    if (options.isHidden() || now - lastRecoveryAt < WEBGL_RECOVERY_WINDOW_MS) return
+    lastRecoveryAt = now
+    load()
+    try { options.terminal.refresh(0, options.terminal.rows - 1) } catch { /* disposed */ }
+  }
+
   return {
     load,
     release,
     hasAddon: () => webglAddon !== null,
     isCollapsed: () => expand !== null,
-    isRendererPaused: () => rendererPaused
+    isRendererPaused: () => rendererPaused,
+    resumeOnReveal: () => {
+      if (!webglAddon) return false
+      resumeTerminalRenderer(options.terminal)
+      return true
+    }
   }
 }
