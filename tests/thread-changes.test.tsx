@@ -55,13 +55,15 @@ describe('transparent file changes', () => {
     expect(screen.getByRole('menuitemradio', { name: 'Browser' })).toBeVisible()
     for (const removed of ['Session changes', 'Project changes', 'Source control', 'Agents', 'Plan', 'Activity', 'Diagnostics']) expect(screen.queryByRole('menuitemradio', { name: removed })).toBeNull()
   })
-  it('renders native agent lifecycle with child IDs and a collapsible result', () => {
+  it('renders native agent lifecycle as one row named by its task, with the result and the child ID inline', () => {
     const event: ThreadEvent = { type: 'subagent', id: 'delegate', action: 'spawnAgent', state: 'completed', senderThreadId: 'native-A', receiverThreadIds: ['child-A'], agents: [{ threadId: 'child-A', status: 'completed', message: 'Audit complete' }], prompt: 'Audit authentication', model: 'gpt-5', reasoningEffort: 'high' }
     render(<ThreadChangesPanel snapshot={{ thread, events: [event] }} panel="background" onClose={() => {}} />)
+    // Lane Q: the task's description names the row, its kind beside it; the child ID is a detail, not the label.
+    expect(screen.getByText('Audit authentication')).toBeVisible()
     expect(screen.getByText('Started agent')).toBeVisible()
-    expect(screen.getByText('child-A')).toBeVisible()
     expect(screen.getByText('Audit complete')).not.toBeVisible()
-    screen.getByText('View result').click()
+    screen.getByText('Audit authentication').click()
     expect(screen.getByText('Audit complete')).toBeVisible()
+    expect(screen.getByText('Task ID child-A')).toBeVisible()
   })
 })

@@ -163,7 +163,7 @@
       "select": "[data-ui=composer]",
       "prop": "border-radius",
       "expect": {
-        "token": "--radius-lg"
+        "token": "--radius-xl"
       },
       "tolerance": 0.5,
       "densities": [

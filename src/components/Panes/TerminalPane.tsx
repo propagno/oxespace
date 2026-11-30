@@ -451,7 +451,9 @@ export function TerminalPane({ autoStart, pane, workspaceId, workspaceRootPath }
             disabled={state.status === 'starting'}
           >
             <Play size={14} aria-hidden="true" />
-            {state.status === 'starting' ? tc('terminalPane.starting') : tc('terminalPane.startButton')}
+            {/* A pane that starts on its own says so from its first frame: the start runs one frame later, after
+                OXE-513's queue, and "Start terminal" flashed in between (latencia.mp4, f034). */}
+            {state.status === 'starting' || (autoStart && state.status === 'idle' && !state.error) ? tc('terminalPane.starting') : tc('terminalPane.startButton')}
           </button>
         </div>
       )}

@@ -19,7 +19,8 @@ export function threadTurnPresentation(events: ThreadEvent[]) {
   return {
     finalMessageId: finalMessage?.id,
     actionCount: tools.length,
-    failedActions: tools.filter(failedTool).length,
+    // Lane Q: a background task that failed is a failed action of its turn too.
+    failedActions: tools.filter(failedTool).length + events.filter(event => event.type === 'subagent' && event.state === 'failed').length,
     unconfirmedActions: tools.filter(event => event.state === 'unknown').length,
     awaitingInput: events.some(event => event.type === 'request' && event.request.state === 'pending')
   }

@@ -476,8 +476,8 @@ export function ThreadComposerForm({ snapshot, pending, running, active, compose
             }
           />
         )}
-        {/* T57: a labelled button in the danger color, never a second accent circle next to Send. */}
-        {running && <Button size="sm" variant="danger" className="thread-stop" aria-label={t('composer.stop')} title={t('composer.stopTitle')} onClick={onInterrupt} icon={<Square size={12} fill="currentColor" aria-hidden="true" />}>{t('composer.stopShort')}</Button>}
+        {/* Lane Q (PO 29/11): round like Send, in the danger color, never a second accent circle; its word is its name and tooltip. */}
+        {running && <IconButton size="sm" variant="danger" className="thread-stop oxe-press" label={t('composer.stop')} title={t('composer.stopTitle')} onClick={onInterrupt} icon={<Square size={11} fill="currentColor" aria-hidden="true" />} />}
         <IconButton type="submit" size="sm" variant="primary" className="thread-send oxe-press" label={primarySubmitLabel} title={primarySubmitTitle} disabled={blocked || tooLong || !hasContent} icon={running && primaryActiveAction === 'steer' ? <CornerDownLeft size={15} /> : <ArrowUp size={16} />} />
       </div>
     </footer>

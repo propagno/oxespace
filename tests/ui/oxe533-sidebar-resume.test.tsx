@@ -21,8 +21,8 @@ const thread = (overrides: Partial<ConversationThread> = {}): ConversationThread
 
 afterEach(async () => { cleanup(); await changeLanguage('en') })
 
-describe('OXE-533 · pinned rows keep the two-line height and hover actions never cover the title', () => {
-  it('draws the pin on the title line, in the age column, and line 2 stays the state', () => {
+describe('OXE-533 · pinned rows keep the fixed height of their variant and hover actions never cover the title', () => {
+  it('draws the pin on the title line, in the age column, and a calm pinned row stays one line (OXE-552)', () => {
     render(<ThreadSidebarRow thread={thread({ pinned: true })} selected={false} unread={false} time="5m" actionCount={3} onSelect={vi.fn()} onMenu={vi.fn()} onOpenRequest={vi.fn()} actions={<button type="button">a</button>} />)
     const row = document.querySelector<HTMLElement>('[data-thread-row="t-1"]')!
     const pin = row.querySelector('[data-ui="row-pin"]')!
@@ -31,7 +31,10 @@ describe('OXE-533 · pinned rows keep the two-line height and hover actions neve
     // In the title line's meta column, beside the age; never in line 2.
     expect(pin.closest('[data-ui="row-meta"]')).toBeNull()
     expect(pin.parentElement?.textContent).toBe('5m')
-    expect(row.querySelector('[data-ui="row-meta"]')?.textContent).toBe('Finished')
+    // OXE-552 (CR-S1): a finished pinned row is calm, one line like its unpinned neighbours; Finished is its description.
+    expect(row.querySelector('[data-ui="sidebar-row"]')).toHaveAttribute('data-lines', '1')
+    expect(row.querySelector('[data-ui="row-meta"]')).toBeNull()
+    expect(row.querySelector('[data-ui="sidebar-row"]')).toHaveAccessibleDescription(/Finished/)
     // The room the hover actions take: three icon buttons and their gaps, in tokens.
     expect(row.style.getPropertyValue('--row-actions-w')).toBe('calc(3 * var(--control-sm) + 2 * var(--space-0-5))')
   })
