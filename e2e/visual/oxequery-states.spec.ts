@@ -12,6 +12,8 @@ import { expectSurface } from '../helpers/visual'
 const THEMES: Appearance[] = ['light', 'dark']
 
 /** Durations and the like are measured, not designed: they are masked, the layout around them is not. */
+/** The editor mask is looked up inside the shot's target: a mask paints over its element's box even when a dialog covers
+    it, so the editor behind a dialog painted a box over the dialog's own text. */
 /** A tooltip opened by the last click would sit in half of the captures: park the pointer first. */
 const settle = async (page: Page): Promise<void> => { await page.mouse.move(0, 0); await page.waitForTimeout(150) }
 
@@ -78,7 +80,7 @@ for (const theme of THEMES) {
       await connectFromContainer(page, 'pg-dev')
       const view = page.locator('.oq-view')
       await view.waitFor()
-      const shot = (name: string, target: Locator = view): Promise<void> => settle(page).then(() => expectSurface(page, `${name}-${theme}`, { target, mask: [...volatile(page), page.locator('.oq-editor')] }))
+      const shot = (name: string, target: Locator = view): Promise<void> => settle(page).then(() => expectSurface(page, `${name}-${theme}`, { target, mask: [...volatile(page), target.locator('.oq-editor')] }))
 
       await page.getByRole('button', { name: 'Edit pg-dev' }).click()
       const edit = page.getByRole('dialog', { name: 'Edit connection' })
@@ -143,7 +145,7 @@ for (const theme of THEMES) {
       await connectFromContainer(page, 'mongo-dev')
       const view = page.locator('.oq-view')
       await view.waitFor()
-      const shot = (name: string, target: Locator = view): Promise<void> => settle(page).then(() => expectSurface(page, `${name}-${theme}`, { target, mask: [...volatile(page), page.locator('.oq-editor')] }))
+      const shot = (name: string, target: Locator = view): Promise<void> => settle(page).then(() => expectSurface(page, `${name}-${theme}`, { target, mask: [...volatile(page), target.locator('.oq-editor')] }))
 
       const sidebar = page.getByRole('navigation', { name: 'Databases' })
       await sidebar.getByRole('button', { name: 'shop', exact: true }).click()
