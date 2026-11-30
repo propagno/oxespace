@@ -385,7 +385,6 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await expect(page.getByRole('menuitem', { name: 'Larger text' })).toBeVisible()
     await page.getByRole('menuitem', { name: 'Larger text' }).click()
     await expect(page.getByRole('menuitem', { name: 'Larger text' })).toBeVisible()
-    // OXE-528: the reading size starts at 15 px, so one step larger is 16.
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('oxe.thread-appearance') || '{}').state?.fontSize)).toBe(16)
     await page.evaluate(() => { const raw = JSON.parse(localStorage.getItem('oxe.thread-appearance') || '{}'); if (raw.state) raw.state.fontSize = 14; localStorage.setItem('oxe.thread-appearance', JSON.stringify(raw)) })
     await page.keyboard.press('Escape')
