@@ -117,6 +117,7 @@ jobs:
           set -euo pipefail
           git fetch -q origin '+refs/heads/bisect/*:refs/remotes/origin/bisect/*' || true
           mkdir -p bisect-refs
+          declare -A installed=()
           for pair in $REFS; do
             name="${pair%%=*}"; ref="${pair#*=}"
             sha="$(git rev-parse --verify "$ref^{commit}")"
@@ -125,7 +126,13 @@ jobs:
             if [ "$(git rev-parse "$sha:package-lock.json")" = "$(git rev-parse HEAD:package-lock.json)" ]; then
               ln -s "$GITHUB_WORKSPACE/node_modules" "bisect-refs/$name/node_modules"
             else
-              (cd "bisect-refs/$name" && npm ci --ignore-scripts --prefer-offline --no-audit --no-fund && npm rebuild electron && npm run fix:native) > "$GITHUB_WORKSPACE/install-$name.log" 2>&1 || { tail -40 "install-$name.log"; exit 1; }
+              lock="$(git rev-parse "$sha:package-lock.json")"
+              if [ -n "${installed[$lock]:-}" ]; then
+                ln -s "$GITHUB_WORKSPACE/bisect-refs/${installed[$lock]}/node_modules" "bisect-refs/$name/node_modules"
+              else
+                (cd "bisect-refs/$name" && npm ci --ignore-scripts --prefer-offline --no-audit --no-fund && npm rebuild electron && npm run fix:native) > "$GITHUB_WORKSPACE/install-$name.log" 2>&1 || { tail -40 "install-$name.log"; exit 1; }
+                installed[$lock]="$name"
+              fi
             fi
             cp e2e/acceptance/PERF-582-bisect-resume-settings.spec.ts "bisect-refs/$name/e2e/acceptance/"
             (cd "bisect-refs/$name" && npx electron-vite build > "$GITHUB_WORKSPACE/build-$name.log" 2>&1) || { tail -40 "build-$name.log"; exit 1; }
