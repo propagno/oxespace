@@ -48,6 +48,8 @@ const MIN_ANCHOR_VIEWPORT_LINES = 8
 const MAX_STUB_VISIBLE_LINES = 4
 const TAIL_ANCHOR_SCAN_BYTES = 6 * 1024
 const CARRY_LIMIT = 16
+/** OXE-573 · A full-screen repaint with at most this much text after its clear, holding the old footer, is a stub. */
+const ALT_STUB_MAX_INK = 160
 
 const ANSI_STRIP_RE = /\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])/g
 const BOX_RULE_ONLY_RE = /^[\s─━═\-_•·=]+$/
@@ -373,6 +375,13 @@ export function createResizeRedrawGuard(options: ResizeRedrawGuardOptions): Resi
     return anchors.some((anchor) => anchor.length > 0 && tail.includes(anchor))
   }
 
+  // Printed characters after the last clear (a full-screen app places its rows by cursor moves, not newlines).
+  const inkSinceLastClear = (): number => {
+    const rawTail = extractTailText(chunks, TAIL_ANCHOR_SCAN_BYTES)
+    const lastClear = findLastClearIndex(rawTail)
+    return lastClear < 0 ? Number.POSITIVE_INFINITY : stripAnsiAndNormalize(rawTail.slice(lastClear)).replace(/\s+/g, '').length
+  }
+
   const computeSettleDelay = (chunk: string): number => {
     const anchor = currentAnchor
     const canTrackMultiPhase = Boolean(
@@ -398,6 +407,15 @@ export function createResizeRedrawGuard(options: ResizeRedrawGuardOptions): Resi
         ensureReplayHoldCeiling()
         return replaySettleMs
       }
+    }
+
+    // OXE-573 · A full-screen TUI (Antigravity) answers a resize by clearing to its old footer alone ("? for
+    // shortcuts") and draws the whole frame only seconds later. Hold that stub like the normal-buffer one, so the last
+    // good frame stays on screen; a real one-line frame (no old footer in it) still flushes in `settleMs`.
+    if (anchor?.altScreen && seenClear && !truncated && anchor.visibleLines >= MIN_ANCHOR_VIEWPORT_LINES &&
+      anchor.bottomAnchors.length > 0 && inkSinceLastClear() <= ALT_STUB_MAX_INK && tailMatchesBottomAnchor()) {
+      ensureReplayHoldCeiling()
+      return stubSettleMs
     }
 
     return !seenClear && !hasScreenClear(chunk) && closesSyncCleanly(chunk) ? syncSettleMs : settleMs
