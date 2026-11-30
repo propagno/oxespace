@@ -49,7 +49,7 @@ export function watchWebglContextLoss(gl: WebGL2RenderingContext | null, onLost:
   return () => canvas.removeEventListener('webglcontextlost', handler)
 }
 
-/** One immediate WebGL re-creation per pane per window; a second loss inside it stays on the DOM renderer. */
+/** OXE-P3 · A shown pane on DOM retries WebGL each frame up to 3 times inside this window, then once a second. */
 export const WEBGL_RECOVERY_WINDOW_MS = 5_000
 
 /**
@@ -65,6 +65,23 @@ export function resumeTerminalRenderer(terminal: unknown): boolean {
     const handle = renderService?._handleIntersectionChange
     if (typeof handle !== 'function') return false
     handle.call(renderService, { isIntersecting: true, intersectionRatio: 1 })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * OXE-P3 · Draws the terminal now, in this task, instead of on xterm's next animation frame. Called right after a
+ * WebGL renderer replaces the DOM one on a shown pane: the DOM rows are gone at once, and until the new canvas's first
+ * draw the pane showed nothing for a frame (the 30–50 ms blank flash on reveal, real Windows acceptance).
+ */
+export function renderTerminalNow(terminal: unknown): boolean {
+  try {
+    const t = terminal as { rows?: number; _core?: { _renderService?: { _isPaused?: boolean; _renderRows?: (start: number, end: number) => void } } }
+    const renderService = t._core?._renderService
+    if (!renderService || renderService._isPaused || typeof renderService._renderRows !== 'function' || !t.rows) return false
+    renderService._renderRows(0, t.rows - 1)
     return true
   } catch {
     return false
