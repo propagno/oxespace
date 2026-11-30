@@ -327,7 +327,17 @@ jobs:
           prepare-inspect-copy: "true"
           inspect-copy-name: oxespace-pass
 
+      - name: Upload the packaged app (OXE-495 local Windows verification)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packaged-win-unpacked-${{ github.run_id }}
+          retention-days: 7
+          if-no-files-found: error
+          path: dist/win-unpacked/
+
       - name: Run the HML pass
+        if: runner.os != 'Windows'
         env:
           OXESPACE_PACKAGED_EXECUTABLE: ${{ steps.pkg.outputs.executable-path }}
         run: |
