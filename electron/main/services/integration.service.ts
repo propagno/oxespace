@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import type { AppDatabase } from '../db/index'
 import type { AgentProvider } from '../../../shared/types/agent'
-import { execGitSync } from '../utils/safe-git'
+import { runGit } from '../utils/safe-git'
 import type {
   AddIntegrationMemberInput,
   AttachIntegrationSessionInput,
@@ -297,7 +297,7 @@ export class IntegrationService {
         rootPath,
         role: row.role,
         alias: row.alias,
-        branch: readGitBranch(rootPath),
+        branch: knownGitBranch(rootPath),
         activeProvider: recent?.provider ?? null,
         activeSessionId: recent?.sessionId ?? null,
         lastIntent: row.last_intent,
@@ -357,11 +357,38 @@ function cleanNullable(value: string | null | undefined): string | null {
   return text ? text : null
 }
 
-function readGitBranch(rootPath: string): string | null {
-  if (!rootPath || !existsSync(rootPath)) return null
-  const run = (args: string[]): string | null => { try { return execGitSync(rootPath, args, { timeout: 1500 }).trim() } catch { return null } }
-  const branch = run(['branch', '--show-current']) ?? ''
-  if (branch) return branch
-  const detached = run(['rev-parse', '--short', 'HEAD'])
-  return detached ? `detached:${detached}` : null
+const BRANCH_TTL_MS = 10_000
+const branches = new Map<string, { branch: string | null; at: number }>()
+const branchReads = new Map<string, Promise<void>>()
+
+/**
+ * OXE-548 · A member's branch, from what was last read: each member cost two synchronous git processes (up to 1.5 s
+ * each) on the main loop, for every group listed. The read runs in the background now, at most one per root at a time,
+ * and is kept 10 s; the first listing of a root answers null (shown as unknown) until it lands.
+ */
+export function knownGitBranch(rootPath: string): string | null {
+  if (!rootPath) return null
+  const kept = branches.get(rootPath)
+  if (!kept || Date.now() - kept.at >= BRANCH_TTL_MS) void refreshGitBranch(rootPath)
+  return kept?.branch ?? null
+}
+
+/** Reads the branch of `rootPath` off the main loop (tests await it). */
+export function refreshGitBranch(rootPath: string): Promise<void> {
+  const running = branchReads.get(rootPath)
+  if (running) return running
+  const read = (async () => {
+    const run = async (args: string[]): Promise<string | null> => {
+      const result = await runGit(rootPath, args, { timeout: 1500 })
+      return result.ok ? result.stdout.trim() || null : null
+    }
+    let branch: string | null = null
+    if (existsSync(rootPath)) {
+      branch = await run(['branch', '--show-current'])
+      if (!branch) { const detached = await run(['rev-parse', '--short', 'HEAD']); branch = detached ? `detached:${detached}` : null }
+    }
+    branches.set(rootPath, { branch, at: Date.now() })
+  })().catch(() => { branches.set(rootPath, { branch: null, at: Date.now() }) }).finally(() => { branchReads.delete(rootPath) })
+  branchReads.set(rootPath, read)
+  return read
 }

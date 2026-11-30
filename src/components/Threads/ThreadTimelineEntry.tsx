@@ -19,6 +19,7 @@ import { ThreadPlan } from './ThreadPlan'
 import { planOnlyTurn, ThreadPlanOnlyHint } from './ThreadPlanOnlyHint'
 import { ThreadReasoning } from './ThreadReasoning'
 import { ThreadRequestCard } from './ThreadRequestCard'
+import { ThreadRequestSlot } from './ThreadRequestSlot'
 import { useOpenRequest } from '../Approvals/openRequest'
 import { ThreadSubagentActivity } from './ThreadSubagentActivity'
 import { ThreadTurnTiming } from './ThreadTurnTiming'
@@ -79,6 +80,20 @@ function RunPlanButton({ threadId, turnId }: { threadId: string; turnId: string 
     void execute(threadId, turnId).finally(() => { pending.current = false; setBusy(false) })
   }
   return <div className="thread-plan-run"><Button size="sm" variant="primary" disabled={busy} onClick={run}>{t('plan.run')}</Button></div>
+}
+
+/**
+ * A turn the person stopped: one status line (OXE-532), not "Interrupted" over "Stopped · 1 action". On the latest one,
+ * Continue sends "continue" in the same session and Edit prompt puts the turn's prompt back in the composer.
+ */
+function ThreadStoppedLine({ text, onContinue, onEdit, disabled }: { text: string; onContinue?: () => void; onEdit?: () => void; disabled: boolean }) {
+  const { t } = useTranslation('thread')
+  return <p className="thread-turn-status" data-ui="turn-stopped"><AlertCircle size={14} aria-hidden="true" /><span>{text}</span>
+    {(onContinue || onEdit) && <span className="thread-turn-stopped-actions">
+      {onContinue && <Button size="sm" variant="secondary" disabled={disabled} title={t('timeline.continueTitle')} onClick={onContinue}>{t('timeline.continue')}</Button>}
+      {onEdit && <Button size="sm" variant="ghost" disabled={disabled} onClick={onEdit}>{t('message.editPrompt')}</Button>}
+    </span>}
+  </p>
 }
 
 /** One virtual row of the conversation, plus the turn's changes and timing after its last row. */
@@ -157,7 +172,7 @@ export function ThreadTimelineEntry({ row, snapshot, viewMode, running, pending,
     if (event.type === 'request') {
       const root = snapshot!.thread.rootPath
       const place = snapshot!.thread.ownedWorktree?.branch ?? root.split(/[/\\]/).filter(Boolean).at(-1)
-      return <div key={key} className="thread-timeline-request" data-request-id={event.request.id}><ThreadRequestCard conversationId={snapshot!.thread.id} agent={threadAgentName(snapshot!.thread.provider)} place={place} request={event.request} turnResult={turnEvents.find((value): value is Extract<ThreadEvent, { type: 'completed' }> => value.type === 'completed')?.status} disabled={pending} onSeeImpact={() => useOpenRequest.getState().open(event.request.id)} onRespond={response => action(() => api!.respond!(snapshot!.thread.id, event.id, response))} /></div>
+      return <ThreadRequestSlot key={key} snapshot={snapshot!} request={event.request}><ThreadRequestCard conversationId={snapshot!.thread.id} agent={threadAgentName(snapshot!.thread.provider)} place={place} request={event.request} turnResult={turnEvents.find((value): value is Extract<ThreadEvent, { type: 'completed' }> => value.type === 'completed')?.status} disabled={pending} onSeeImpact={() => useOpenRequest.getState().open(event.request.id)} onRespond={response => action(() => api!.respond!(snapshot!.thread.id, event.id, response))} /></ThreadRequestSlot>
     }
     if (event.type === 'approval') {
       if (snapshot?.events.some(value => value.type === 'request' && value.id === event.id)) return null
@@ -175,7 +190,12 @@ export function ThreadTimelineEntry({ row, snapshot, viewMode, running, pending,
       const result = await api.command!(snapshot.thread.id, '/usage')
       if (!result.usage) throw Error(t('timeline.usageUnavailable'))
       return result.usage
-    } : undefined} /> : event.status === 'interrupted' ? <p key={key} className="thread-turn-status"><AlertCircle size={14} />{event.error || t('timeline.interrupted')}</p> : null
+    } : undefined} /> : event.status === 'interrupted' ? <ThreadStoppedLine key={key} text={event.error || t('timeline.stoppedByYou')} /* OXE-532: the latest stopped turn offers its way back; nothing is sent unless the person asks. */
+      onContinue={event === lastResult && !running && snapshot && api ? () => void action(() => api!.send(snapshot!.thread.id, 'continue', [])) : undefined}
+      onEdit={event === lastResult && !running ? (() => {
+        const prompt = turnEvents.find(value => value.type === 'message' && value.role === 'user')
+        return prompt?.type === 'message' ? () => onQuickReply(prompt.text) : undefined
+      })() : undefined} disabled={pending} /> : null
     return null
   })()
   const finished = lastInTurn && turnEvents.some(value => value.type === 'completed')

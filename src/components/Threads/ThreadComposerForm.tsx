@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { lazy, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { ArrowUp, AtSign, ChevronDown, CornerDownLeft, Database, Folder, GitCompareArrows, MessageSquarePlus, MessageSquareText, Paperclip, Plug, Plus, Slash, Square, TerminalSquare, Wrench, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { PreviewElementRef } from '../../../shared/types/design-mode'
@@ -17,6 +17,7 @@ import type { McpPickerTab } from '../MCP/McpToolPickerPopover'
 const LazyMcpToolPickerPopover = lazy(() => import('../MCP/McpToolPickerPopover').then(m => ({ default: m.McpToolPickerPopover })))
 const LazyMcpResourceChips = lazy(() => import('../MCP/McpResourceChips').then(m => ({ default: m.McpResourceChips })))
 import { useThreadStore } from '../../store/thread.store'
+import { validAttachment } from './composerRecovery'
 import { useMcpPickerStore } from '../../store/mcp-picker.store'
 import { useUIStore } from '../../store/ui.store'
 import { Button, ErrorState, IconButton, Menu, type MenuEntry } from '../../ui'
@@ -111,7 +112,9 @@ export function ThreadComposerForm({ snapshot, pending, running, active, compose
   // Subscribing inside the composer isolates every keystroke, caret move, attachment and preview chip
   // from ThreadView so typing never re-renders the message timeline or header (OXE-348).
   const draft = useThreadStore(state => threadId ? state.drafts[threadId] ?? '' : '')
-  const attachments = useThreadStore(state => threadId ? state.attachments[threadId] ?? NO_ATTACHMENTS : NO_ATTACHMENTS)
+  const storedAttachments = useThreadStore(state => threadId ? state.attachments[threadId] ?? NO_ATTACHMENTS : NO_ATTACHMENTS)
+  // OXE-535: an entry that is not an attachment is never drawn (it threw on attachment.name and took the area down).
+  const attachments = useMemo(() => storedAttachments.every(value => validAttachment(value)) ? storedAttachments : storedAttachments.filter(validAttachment), [storedAttachments])
   const previewElements = useThreadStore(state => threadId ? state.previewElements[threadId] ?? NO_PREVIEW_ELEMENTS : NO_PREVIEW_ELEMENTS)
   const contextItems = useThreadStore(state => threadId ? state.contextItems[threadId] ?? NO_CONTEXT_ITEMS : NO_CONTEXT_ITEMS)
   const mcpResources = useMcpPickerStore(state => threadId ? state.mcpResourcesByThread[threadId] ?? NO_MCP_RESOURCES : NO_MCP_RESOURCES)

@@ -1,12 +1,17 @@
 import type { ThreadEvent, ThreadRequest } from '../../../shared/types/thread'
 import { groupThreadEvents } from './ThreadActivityGroup'
+import { failedTool } from './threadTurnPresentation'
 import type { ThreadViewMode } from '../../store/thread-view-mode.store'
 
 /**
  * The intermediate work of a finished turn, shown as one row ("Completed 7 steps in 1m 3s") in place of the
  * rows it stands for; expanded, it is followed by those rows again.
  */
-export interface ThreadTurnFold { type: 'turn-fold'; id: string; steps: number; expanded: boolean }
+export interface ThreadTurnFold {
+  type: 'turn-fold'; id: string; steps: number; expanded: boolean
+  /** What the fold holds (OXE-529): its tools and thoughts, so its line can say "Thought 6 s · 1 command · 1 read". */
+  work?: ThreadEvent[]
+}
 
 type ActivityGroup = ReturnType<typeof groupThreadEvents>[number] | ThreadTurnFold
 
@@ -114,6 +119,25 @@ function stepCount(rows: ThreadTimelineRow[]): number {
 }
 
 /**
+ * What a fold really takes away (OXE-529): tool calls and thoughts. What the agent wrote to the person is never hidden
+ * unasked, and a failed action stays out of the fold, open (Claude Desktop keeps the prose; VS Code opens a failed tool).
+ */
+function foldsAway(row: ThreadTimelineRow): boolean {
+  const event = row.event
+  if (event.type === 'message') return false
+  if (event.type === 'activity-group') return event.events.some(item => !failedTool(item))
+  if (event.type === 'tool') return !failedTool(event)
+  return !staysVisible(row, undefined)
+}
+
+/** A group's failed actions, as a row of their own outside the fold. */
+function failedPart(row: ThreadTimelineRow): ThreadTimelineRow[] {
+  if (row.event.type !== 'activity-group') return []
+  const failed = row.event.events.filter(failedTool)
+  return failed.length ? [{ key: `${row.key}:failed`, event: { type: 'activity-group', id: `${row.event.id}:failed`, events: failed } }] : []
+}
+
+/**
  * Folds the intermediate rows of finished turns, so a long conversation reads as questions and answers.
  * A turn folds only when it completed successfully, has at least two tool steps (or one tool step beside
  * another hidden row), and no unresolved request; failures, interruptions and the running turn stay open.
@@ -139,16 +163,22 @@ const foldCache = new WeakMap<ThreadTimelineTurn, { open: boolean; folded: Threa
 function foldTurn(turn: ThreadTimelineTurn, open: boolean): ThreadTimelineTurn {
   const answers = turn.rows.filter(row => row.event.type === 'message' && row.event.role === 'assistant')
   const finalAnswerKey = answers.at(-1)?.key
-  const hidden = turn.rows.filter(row => !staysVisible(row, finalAnswerKey))
-  const steps = stepCount(hidden)
+  // Whether a turn folds is decided as before (the intermediate answers count as work to fold)...
+  const between = turn.rows.filter(row => !staysVisible(row, finalAnswerKey))
   // One lone tool stays open. Two tools in a single group, or one tool beside another hidden row, fold.
-  if (steps < 1 || (steps < 2 && hidden.length < 2)) return turn
-  const fold: ThreadTimelineRow = { key: `${turn.id}:turn-fold`, event: { type: 'turn-fold', id: turn.id, steps, expanded: open } }
-  // The fold sits where the work started: after the prompt, before the first hidden row.
+  if (stepCount(between) < 1 || (stepCount(between) < 2 && between.length < 2)) return turn
+  // ...but only tools and thoughts go into it (OXE-529).
+  const hidden = turn.rows.filter(foldsAway)
+  if (!hidden.length) return turn
+  const work = hidden.flatMap((row): ThreadEvent[] => row.event.type === 'activity-group' ? row.event.events.filter(item => !failedTool(item))
+    : row.event.type === 'tool' || row.event.type === 'reasoning' ? [row.event] : [])
+  const steps = work.filter(event => event.type === 'tool').length
+  const fold: ThreadTimelineRow = { key: `${turn.id}:turn-fold`, event: { type: 'turn-fold', id: turn.id, steps, expanded: open, work } }
+  // The fold sits where the work started: before the first row it holds.
   const firstHidden = turn.rows.indexOf(hidden[0])
   const rows = open
     ? [...turn.rows.slice(0, firstHidden), fold, ...turn.rows.slice(firstHidden)]
-    : [...turn.rows.slice(0, firstHidden), fold, ...turn.rows.slice(firstHidden).filter(row => staysVisible(row, finalAnswerKey))]
+    : [...turn.rows.slice(0, firstHidden), fold, ...turn.rows.slice(firstHidden).flatMap(row => foldsAway(row) ? failedPart(row) : [row])]
   return { ...turn, rows }
 }
 

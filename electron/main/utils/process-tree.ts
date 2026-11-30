@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { execFile, type ChildProcess } from 'node:child_process'
 import { win32 } from 'node:path'
 
 /**
@@ -46,15 +46,47 @@ const PS_ARGS = ['-A', '-o', 'pid=,ppid=,pgid=']
 /** No real tree is this large; past it, a huge or hostile `ps` must not freeze the main process. */
 export const MAX_PLAN_PIDS = 4096
 
+/**
+ * The helpers this module started (taskkill, ps) that are still running. On Windows a child of the app inherits the
+ * app's standard handles whatever its own stdio is, so a taskkill still walking its tree when the app exits held the
+ * app's stdout and stderr after the exit: on quit with 16 shells just created, 12 concurrent taskkills outlived
+ * Electron by up to 1.4 s (e2e/quit-many-shells.spec.ts, pipes released 1356 ms after the exit). Ended with the app.
+ */
+const helpers = new Set<ChildProcess>()
+let helperHookInstalled = false
+
+/** Runs `file` with a timeout and hands back its stdout ('' on failure); the child is ended if the app exits first. */
+export function runHelper(file: string, args: string[], timeoutMs: number): Promise<string> {
+  return new Promise(resolve => {
+    try {
+      const child = execFile(file, args, { windowsHide: true, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 }, (_error, stdout) => {
+        helpers.delete(child)
+        resolve(String(stdout ?? ''))
+      })
+      helpers.add(child)
+      if (!helperHookInstalled) {
+        helperHookInstalled = true
+        process.once('exit', () => { endRunningHelpers() })
+      }
+    } catch { resolve('') }
+  })
+}
+
+/** Ends every helper still running (at the app's exit); returns how many were signalled. Never throws. */
+export function endRunningHelpers(): number {
+  let ended = 0
+  for (const child of [...helpers]) {
+    helpers.delete(child)
+    try { if (child.exitCode === null && child.signalCode === null && child.kill()) ended++ } catch { /* already gone */ }
+  }
+  return ended
+}
+
 const defaultDeps: ProcessTreeDeps = {
   platform: process.platform,
   self: { pid: process.pid, ppid: process.ppid },
   kill: (pid, signal) => { process.kill(pid, signal) },
-  run: (file, args, timeoutMs) => new Promise(resolve => {
-    try {
-      execFile(file, args, { windowsHide: true, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 }, (_error, stdout) => resolve(String(stdout ?? '')))
-    } catch { resolve('') }
-  }),
+  run: runHelper,
   graceMs: 500
 }
 

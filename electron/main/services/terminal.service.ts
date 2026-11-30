@@ -26,6 +26,7 @@ import { resolveExecutable as resolveWithProbe } from './terminal/executable'
 import { SessionStarter, type ManagedTerminalStart, type PtyModule, type SessionStartOptions, type StartedProcess } from './terminal/session-start'
 import { CONPTY_START_SCREEN, isDirectHostedPty, SessionOutput, type TerminalSession } from './terminal/session-output'
 import { SessionExits } from './terminal/session-exit'
+import { PaneSessionDiscovery, type SessionDiscoveryDeps } from './terminal/session-discovery'
 import { PtyExitDrain, QUIT_TREE_GRACE_MS, type QuitDrainOptions, type QuitDrainResult } from './terminal/quit-drain'
 import { ShellCwdScanner } from './terminal/shell-cwd'
 import { ShellCommandOscScanner } from './terminal/shell-command-osc'
@@ -66,6 +67,7 @@ interface TerminalManagerOptions extends SessionStartOptions {
   onLaunchExit?: (paneId: string) => void
   /** Sees every terminal's lifecycle and output, e.g. to read what an agent shows on screen. */
   observer?: TerminalObserver
+  discoverSessions?: SessionDiscoveryDeps['discover'] // OXE-548: the agent-session look off the main loop (a worker in the app)
 }
 
 export interface TerminalObserver {
@@ -106,6 +108,7 @@ export class TerminalManager {
   private readonly claimedSessions?: TerminalManagerOptions['claimedSessions']
   private readonly paneAgent?: TerminalManagerOptions['paneAgent']
   private readonly nativeSessionRoots?: NativeSessionRoots
+  private readonly discovery?: PaneSessionDiscovery
   /** OXE-467 · Per-pane fallback store when callers construct TerminalManager without PaneAgentSessions hooks. */
   private readonly localSessions = new Map<string, { agent: ResumableAgent; sessionId: string; source: 'launch' | 'discovered' }>()
   /** OXE-467 · Passive typed-command tracker so agents launched inside plain shells are detected automatically. */
@@ -152,6 +155,7 @@ export class TerminalManager {
     this.claimedSessions = options.claimedSessions
     this.paneAgent = options.paneAgent
     this.nativeSessionRoots = options.nativeSessionRoots
+    this.discovery = options.discoverSessions && new PaneSessionDiscovery({ discover: options.discoverSessions, stillRunning: (paneId, startedAt) => this.sessions.get(paneId)?.startedAt === startedAt, claimed: paneId => this.collectClaimedSessionIds(paneId), remember: (paneId, agent, sessionId) => this.rememberPaneSession(paneId, agent, sessionId, 'discovered') })
     this.platform = options.platform ?? process.platform
     this.levers = terminalLevers((options.env ?? process.env)[TERMINAL_LEVERS_ENV])
     this.starter = new SessionStarter({
@@ -468,7 +472,7 @@ export class TerminalManager {
     }
     if (session && detectedAgent) {
       const cwd = this.shellCwd(paneId) ?? session.launchDirectory
-      const discovered = discoverPaneProviderSession({
+      const input = {
         paneId,
         agent: detectedAgent,
         cwd,
@@ -476,7 +480,8 @@ export class TerminalManager {
         lastActivityAt: session.lastActivityAt,
         claimedByOtherPanes: this.collectClaimedSessionIds(paneId),
         roots: this.nativeSessionRoots
-      })
+      }
+      const discovered = this.discovery ? this.discovery.request(input) : discoverPaneProviderSession(input) // the app: off the loop, answers with what is known (OXE-548)
       if (discovered) {
         this.rememberPaneSession(paneId, discovered.agent, discovered.sessionId, 'discovered')
         return {
@@ -492,6 +497,8 @@ export class TerminalManager {
     }
     return {}
   }
+
+  launchDirectoryOf(paneId: string): string | undefined { return this.sessions.get(paneId)?.launchDirectory } // without status's agent-session look (OXE-548)
 
   private rememberPaneSession(paneId: string, agent: ResumableAgent, sessionId: string, source: Exclude<PaneSessionSource, 'recorded'>): void {
     if (this.recordSession) {

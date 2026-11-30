@@ -96,8 +96,9 @@ export function ThreadApprovalDetails({
   const where = cwd ?? display.directory
   return <div ref={scroller} className="thread-approval-content" data-more-below={moreBelow || undefined}>
     <div className="thread-approval-intent">{isToolRequest ? <Wrench size={16} /> : display.writesFiles || fileChanges ? <FilePenLine size={16} /> : <TerminalSquare size={16} />}<div><strong>{summary}</strong><span>{isToolRequest ? t('approvalDetails.toolRequest') : fileChanges ? t('approvalDetails.fileChanges') : display.runner}{where ? ` · ${where}` : ''}</span></div></div>
-    {/* The exact text being approved, open from the start: what runs is never behind a click. */}
-    {(exact || editing || isModified) && !planIsExact && <section className="thread-approval-exact" aria-label={t('approvalDetails.exact')} data-testid="approval-exact">
+    {/* The exact text being approved, open from the start: what runs is never behind a click. A plan is the exception
+        (OXE-530): what is approved is the plan, read first as a document; the request's raw text stays one click away. */}
+    {(exact || editing || isModified) && !planIsExact && !plan && <section className="thread-approval-exact" aria-label={t('approvalDetails.exact')} data-testid="approval-exact">
       {/* Copy sits in the heading, which stays in view while a long command scrolls in the dock (T67). */}
       <div className="thread-approval-preview-heading"><strong>{t('approvalDetails.exact')}</strong>{where && <small>{t('approvalDetails.directory', { path: where })}</small>}
         {editButton ? <span className="thread-approval-exact-actions">{editButton}{copy}</span> : copy}</div>
@@ -113,7 +114,11 @@ export function ThreadApprovalDetails({
         {onResetCommand && <Button size="sm" variant="ghost" icon={<RotateCcw size={12} aria-hidden="true" />} disabled={disabled || !isModified} onClick={onResetCommand}>{t('request.resetCommand')}</Button>}
       </div>}
     </section>}
-    {showPreview && <div className="thread-approval-preview" data-testid="approval-readable"><div className="thread-approval-preview-heading"><strong>{isPlan ? t('approvalDetails.plan') : isToolRequest ? t('approvalDetails.toolInput') : fileChanges ? t('approvalDetails.proposedChange') : t('approvalDetails.readable')}</strong>{planIsExact ? copy : <small>{t('approvalDetails.readableHint')}</small>}</div>{plan ? (planReview ?? <div className="thread-approval-plan" tabIndex={0}><ThreadMarkdown text={plan} /></div>) : <pre className={isToolRequest ? 'is-structured' : undefined}>{structured ?? display.preview}</pre>}</div>}
+    {showPreview && <div className="thread-approval-preview" data-testid="approval-readable"><div className="thread-approval-preview-heading"><strong>{isPlan ? t('approvalDetails.plan') : isToolRequest ? t('approvalDetails.toolInput') : fileChanges ? t('approvalDetails.proposedChange') : t('approvalDetails.readable')}</strong>{plan ? copy : <small>{t('approvalDetails.readableHint')}</small>}</div>{plan ? (planReview ?? <div className="thread-approval-plan" tabIndex={0}><ThreadMarkdown text={plan} /></div>) : <pre className={isToolRequest ? 'is-structured' : undefined}>{structured ?? display.preview}</pre>}</div>}
+    {plan && !planIsExact && exact && <details className="thread-approval-exact" data-testid="approval-exact" data-folded="true">
+      <summary className="thread-approval-preview-heading"><strong>{t('approvalDetails.exactFolded')}</strong>{where && <small>{t('approvalDetails.directory', { path: where })}</small>}</summary>
+      <pre tabIndex={0}>{command}</pre>
+    </details>}
     {/* The agent's own words, below the command and marked as such: a claim, not something OXESpace checked. */}
     {reason && reason !== command && <section className="thread-approval-agent" aria-label={t('approvalDetails.reason')} data-testid="approval-agent-reason">
       <div className="thread-approval-preview-heading"><strong>{t('approvalDetails.reason')}</strong><small>{t('approvalDetails.reasonHint')}</small></div>
