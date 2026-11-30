@@ -291,8 +291,9 @@ describe('OXE-472 · Unified AI provider icon chrome across OxeCode and OxeChat'
 
     expect(icon).not.toBeNull()
     expect(isBefore(icon, title)).toBe(true)
-    expect(title.parentElement).toBe(icon.parentElement)
-    expect(row).toHaveAttribute('data-lines', '2')
+    // OXE-552: the icon is the row's lead, one column for every row; a calm finished row is one line.
+    expect(row.firstElementChild?.contains(icon)).toBe(true)
+    expect(row).toHaveAttribute('data-lines', '1')
     expect(title.textContent).toBe('Oi')
     expect(row.textContent).not.toMatch(/\b(Claude|Codex|Antigravity)\b/i)
   })

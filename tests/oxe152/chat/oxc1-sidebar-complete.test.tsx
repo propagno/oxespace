@@ -15,6 +15,8 @@ import type { ConversationThread, ThreadApi, ThreadProjectSummary, ThreadSnapsho
 /**
  * OXE-166 · Remaining acceptance criteria proofs (CA-4, CA-5, CA-7, CA-8, CA-9) completing the
  * frozen OXC-1 contract in tests/oxe152/chat/oxc-1-sidebar.test.tsx.
+ * CR-S1 (PO, 29/11; OXE-552 "Lista calma"): Unconfirmed and Read-only leave the calm row's face and are said by its
+ * tooltip and accessible description (aria-describedby); a failure's title stays on line 2 of the failed row.
  */
 const ROOT = process.cwd()
 const tt = (key: string, options: Record<string, unknown> = {}): string => i18n.t(key, { ns: 'thread', ...options }) as string
@@ -90,7 +92,7 @@ describe('OXE-166 · complete sidebar acceptance proofs', () => {
   it.each([
     ['en', 'Unconfirmed', 'Sign-in required', 'Read-only'],
     ['pt-BR', 'Não confirmado', 'Login necessário', 'Somente leitura']
-  ])('CA-4 (%s): renders Unconfirmed, failure.title.*, and Read-only meta suffixes', async (locale, unconfirmedText, failureTitle, readOnlyText) => {
+  ])('CA-4 (%s): says Unconfirmed and Read-only in the tooltip and description, failure.title.* on line 2', async (locale, unconfirmedText, failureTitle, readOnlyText) => {
     await changeLanguage(locale)
     const threads = [
       conversation('u1', 'Interrupted sync', 'p1', {
@@ -103,9 +105,13 @@ describe('OXE-166 · complete sidebar acceptance proofs', () => {
     setupSidebar({ threads })
     await waitFor(() => expect(screen.getByText('Interrupted sync')).toBeInTheDocument())
 
-    expect(rowOf('Interrupted sync').querySelector('[data-ui="row-meta"]')).toHaveTextContent(unconfirmedText)
+    const tooltipOf = (title: string): string => rowOf(title).closest('[data-thread-row]')?.getAttribute('title') ?? ''
+    expect(rowOf('Interrupted sync')).toHaveAccessibleDescription(new RegExp(unconfirmedText))
+    expect(tooltipOf('Interrupted sync')).toContain(unconfirmedText)
+    expect(rowOf('Interrupted sync').querySelector('[data-ui="row-meta"]'), 'a stopped row is calm').toBeNull()
     expect(rowOf('Auth expired').querySelector('[data-ui="row-meta"]')).toHaveTextContent(failureTitle)
-    expect(rowOf('Audit codebase').querySelector('[data-ui="row-meta"]')).toHaveTextContent(readOnlyText)
+    expect(rowOf('Audit codebase')).toHaveAccessibleDescription(new RegExp(readOnlyText))
+    expect(tooltipOf('Audit codebase')).toContain(readOnlyText)
   })
 
   it('CA-4 (main reducer): records lastFailureCode on failed turns and clears it on success', () => {

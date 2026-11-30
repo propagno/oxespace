@@ -304,7 +304,8 @@ export async function installThreadFixtures(app: ElectronApplication, root: stri
       const parent = snapshot!.thread as Record<string, unknown>
       return { id: 'e2e-thread-chat', parentThreadId: parent.id, workspaceId: parent.workspaceId, projectId: parent.projectId, rootPath: parent.rootPath, provider: 'codex', nativeSessionId: null, title: 'Try another approach', pinned: false, status: 'idle', createdAt: now + 1, updatedAt: now + 1 }
     }
-    ipcMain.handle('thread:list', () => snapshot ? [snapshot.thread, parallelChat()] : [])
+    // OXE-552: a spec may list more conversations beside the fixture's (the brand scene's row variants).
+    ipcMain.handle('thread:list', () => snapshot ? [snapshot.thread, parallelChat(), ...((g.e2eExtraThreads as unknown[] | undefined) ?? [])] : [])
     ipcMain.handle('thread:read', () => snapshot)
     const sent: string[] = []
     g.e2eThreadSends = sent
