@@ -59,6 +59,8 @@ function flushBooting(): void {
     cacheSet(entry.text, tree)
     for (const listener of entry.listeners) listener(tree)
   }
+  // Warming with no worker: what the budget left over goes to a worker started for it now (OXE-511).
+  if (warming && !worker) startWorkerForWaiting()
 }
 
 function scheduleBootFlush(): void {
@@ -258,31 +260,26 @@ export function requestThreadTree(text: string, onResult: Listener): () => void 
 
 /**
  * OxeChat's grid warms the worker at its first render (ThreadGrid, OXE-510). Until the worker exists, the answers the
- * opening conversation shows are parsed at their first render (parseWhileWarming, within BOOT_SYNC_BUDGET): drawn
- * once, rich, with no plain frame and no reformat one reply at a time, the way v1.6.2 drew them (its worker failed at
- * once and every answer fell back to the main thread). The worker itself starts when the window is next idle, with a
- * ping, so its boot (110–125 ms of a 430 kB module on CI) stays out of the opening; answers still waiting then are
- * posted to it. From its first reply on, every answer goes to it.
+ * conversations show are parsed at their first render (parseWhileWarming, within BOOT_SYNC_BUDGET): drawn once, rich,
+ * with no plain frame and no reformat one reply at a time, the way v1.6.2 drew them (its worker failed at once and
+ * every answer fell back to the main thread). The worker itself starts only when an answer needs it: one past what is
+ * left of the budget. From its first reply on, every answer goes to it.
  *
  * Measured on the packaged 3-way gate: plain at first paint and parsed a frame later cost the /resume open +16 to
  * +29 ms (the extra commit lands in the click); parsed at the first render it cost OxeChat's cold first content
  * +11 ms on Linux, the parser's first run on the main thread (its code compiling). Hence warmMainThreadParser.
+ *
+ * OXE-511 · Started on a timer (first idle, OXE-510; 3 s after the opening, OXE-537), the worker came up with nothing to
+ * parse, and its start (the 430 kB module read and compiled for it) made the main process shed its young generation a
+ * few seconds later, inside the gate recheck's "opening 10 Threads" window: 10.4–21.4 MB of growth outside the young
+ * generation against 1.9–3.9 on main, budget 8 (run 46341582357: 3.1–3.4 MB with no worker, or once it has started).
+ * On demand, a session whose answers fit the budget never starts it, and the opening never waits on its boot.
  */
 let warming = false
-let cancelWarm: (() => void) | null = null
-const WARM_IDLE_TIMEOUT_MS = 1_500
-/**
- * OXE-537: the worker starts this long after the grid's first render, then at idle. Started at the first idle, its
- * boot (a 430 kB module compiling on another thread) overlapped the first click into the conversation that had just
- * opened (/resume, Windows: 61 → 81 ms against v1.6.2, gate 46206625875). Answers asked for meanwhile are parsed at
- * their first render, within BOOT_SYNC_BUDGET, as before.
- */
-export const WARM_START_DELAY_MS = 3_000
 
-function startWarmedWorker(): void {
-  cancelWarm = null
-  const instance = ensureWorker()
-  if (!instance) { clearPendingWithSyncFallback(); return }
+/** A worker for the answers still waiting while warming (past the budget); one no row waits for is dropped. */
+function startWorkerForWaiting(): void {
+  let waiting = false
   for (const [id, entry] of Array.from(pendingById)) {
     if (entry.posted) continue
     if (!entry.listeners.size) {
@@ -290,26 +287,24 @@ function startWarmedWorker(): void {
       if (inflightIdByText.get(entry.text) === id) inflightIdByText.delete(entry.text)
       continue
     }
+    waiting = true
+  }
+  if (!waiting) return
+  const instance = ensureWorker()
+  if (!instance) { clearPendingWithSyncFallback(); return }
+  for (const [id, entry] of Array.from(pendingById)) {
+    if (entry.posted) continue
     entry.posted = true
     instance.postMessage({ id, text: entry.text })
     workParsedChars += entry.text.length
   }
-  if (!workerHasReplied) instance.postMessage({ id: 0, text: '' })
+  // While it boots, the next frame draws them from the main thread (its own budget), as for any booting worker.
+  scheduleBootFlush()
 }
 
 export function warmThreadRenderWorker(): void {
   if (warming || workerHasReplied || !hasRenderWorker()) return
   warming = true
-  const idle = globalThis as { requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number; cancelIdleCallback?: (handle: number) => void }
-  const delay = setTimeout(() => {
-    if (typeof idle.requestIdleCallback === 'function') {
-      const handle = idle.requestIdleCallback(startWarmedWorker, { timeout: WARM_IDLE_TIMEOUT_MS })
-      cancelWarm = () => idle.cancelIdleCallback?.(handle)
-    } else {
-      startWarmedWorker()
-    }
-  }, WARM_START_DELAY_MS)
-  cancelWarm = () => clearTimeout(delay)
 }
 
 /**
@@ -446,8 +441,6 @@ export function noteThreadViewShown(shown: boolean): void {
 /** Ends the render worker (and a warm-up not started yet); the next OxeChat render warms it again. */
 export function releaseThreadRenderWorker(): void {
   cancelRecycle()
-  cancelWarm?.()
-  cancelWarm = null
   warming = false
   cancelBootFlush?.()
   cancelBootFlush = null
@@ -469,8 +462,6 @@ export function resetThreadRenderClientForTest(): void {
   lastRecycleAt = Number.NEGATIVE_INFINITY
   cancelBootFlush?.()
   cancelBootFlush = null
-  cancelWarm?.()
-  cancelWarm = null
   warming = false
   bootBudget = BOOT_SYNC_BUDGET
   if (worker) {

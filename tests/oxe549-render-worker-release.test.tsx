@@ -5,8 +5,7 @@ import {
   noteThreadViewShown,
   RELEASE_HIDDEN_MS,
   requestThreadTree,
-  resetThreadRenderClientForTest,
-  WARM_START_DELAY_MS
+  resetThreadRenderClientForTest
 } from '../src/components/Threads/threadRenderClient'
 import { installStubWorker, StubWorker } from './oxe160/oxe125/render-worker-stub'
 
@@ -51,14 +50,16 @@ describe('OXE-549 · the render worker follows OxeChat', () => {
     expect(workers()).toHaveLength(1)
   })
 
-  it('shown again after a release, the worker warms as on the first open: after WARM_START_DELAY_MS, not at once', () => {
+  it('shown again after a release, the worker warms as on the first open: no worker until an answer past the budget needs one', () => {
     requestThreadTree('# one', () => undefined)
     noteThreadViewShown(false)
     vi.advanceTimersByTime(RELEASE_HIDDEN_MS)
     expect(workers()).toHaveLength(1)
     noteThreadViewShown(true)
+    // OXE-511: warming starts no worker on a timer (its start grew the main process inside the gate recheck).
+    vi.advanceTimersByTime(60_000)
     expect(workers()).toHaveLength(1)
-    vi.advanceTimersByTime(WARM_START_DELAY_MS + 2_000)
+    requestThreadTree('word '.repeat(7_000), () => undefined)
     expect(workers()).toHaveLength(2)
   })
 

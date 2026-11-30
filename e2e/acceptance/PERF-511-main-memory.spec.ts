@@ -14,7 +14,7 @@ import { join } from 'node:path'
 import { killApp, launchApp, THREAD_COUNT, waitForSettledMainMemory } from '../helpers/perf-harness'
 import { modeButton } from '../helpers/modes'
 
-const VARIANTS = (process.env.MEM_VARIANTS ?? 'asgate,late,noworker,asgate,late,noworker').split(',')
+const VARIANTS = (process.env.MEM_VARIANTS ?? 'asgate,asgate,asgate,asgate,asgate,noworker').split(',')
 
 test('OXE-511 diagnostic: main process growth while opening 10 Threads', async () => {
   test.setTimeout(900_000)
