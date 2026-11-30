@@ -41,24 +41,28 @@
 }
 
 .resumeSections .section .panelList {
-  gap: var(--space-1-5);
-  max-height: 22vh;
+  /* OXE-578: the lists scroll; their rows keep their own full height (five two-line rows show at once). */
+  gap: var(--space-0-5);
+  max-height: calc(5 * var(--row-2) + 4 * var(--space-0-5));
   overflow-y: auto;
 }
 
-.resumeSections .section .panelList > button {
-  padding: var(--space-2) var(--space-3);
-  gap: var(--space-1);
-  line-height: var(--leading-snug);
-  /* OXE-533: a list reads from the left edge, as the sidebar does; centred labels were buttons, not rows. */
-  justify-content: flex-start;
-  text-align: start;
+/* OXE-533, OXE-578: saved, delegated and native sessions are sidebar rows (two lines, left-aligned). Out of the sidebar
+   there is no project above them, so the row keeps only its own inset: the lead lines up with the empty state. */
+.resumeSections .section .resumeList {
+  display: grid;
+  align-content: start;
 }
 
-/* OXE-533: saved conversations are sidebar rows; the list keeps their own two-line height. */
-.resumeSections .section .savedList {
-  display: grid;
-  gap: var(--space-0-5);
+.resumeSections .resumeList [data-list-item] {
+  padding-inline-start: var(--space-1-5);
+}
+
+/* OXE-578: an empty list says so at the rows' inset, left-aligned, not centred under the heading. */
+.resumeSections .emptyRow > * {
+  justify-items: start;
+  padding-inline: var(--space-1-5);
+  text-align: start;
 }
 
 .resumeHelp {
