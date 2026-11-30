@@ -104,7 +104,9 @@ describe('OXE-579 · the comparison of OxeChat\'s Changes tab', () => {
     const persisted = localStorage.getItem('oxespace-thread-workbench') ?? ''
     expect(persisted).toContain('thread-1')
     expect(persisted).toContain('branches')
+    // A fresh start: the store forgets the session, storage keeps what was written, and the store reads it back.
     useThreadWorkbenchStore.setState({ views: {} })
+    localStorage.setItem('oxespace-thread-workbench', persisted)
     await act(async () => { await useThreadWorkbenchStore.persist.rehydrate() })
     expect(useThreadWorkbenchStore.getState().views['thread-1']?.compare).toBe('branches')
     open('thread-1')
