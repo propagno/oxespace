@@ -101,11 +101,14 @@ export class ThreadRequestRegistry {
     return entry.request
   }
 
-  invalidate(threadId: string, state: 'cancelled' | 'expired' = 'cancelled'): ThreadRequest[] {
+  /** Ends the thread's open requests; those `keep` accepts stay open (OXE-585: a live background agent's prompt). */
+  invalidate(threadId: string, state: 'cancelled' | 'expired' = 'cancelled', keep?: (request: ThreadRequest) => boolean): ThreadRequest[] {
     const requests = this.pending.get(threadId)
     if (!requests) return []
-    this.pending.delete(threadId)
-    return [...requests.values()].map(entry => { if (entry.timer) clearTimeout(entry.timer); Object.assign(entry.request, { state, resolvedAt: Date.now() }); return { ...entry.request } })
+    const ended = [...requests.values()].filter(entry => !keep?.(entry.request))
+    for (const entry of ended) requests.delete(entry.request.id)
+    if (requests.size === 0) this.pending.delete(threadId)
+    return ended.map(entry => { if (entry.timer) clearTimeout(entry.timer); Object.assign(entry.request, { state, resolvedAt: Date.now() }); return { ...entry.request } })
   }
 
   private expire(threadId: string): void {

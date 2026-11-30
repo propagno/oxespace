@@ -55,13 +55,16 @@ export function ThreadSubagentActivity({
   compact = false,
   onStop,
   stopping = false,
-  onOpenAgent
+  onOpenAgent,
+  awaitingYou = false
 }: {
   event: SubagentEvent
   compact?: boolean
   onStop?: () => void
   stopping?: boolean
   onOpenAgent?: (threadId: string) => void
+  /** OXE-585: the task's own prompt is open in the conversation; the row says it waits for the person. */
+  awaitingYou?: boolean
 }) {
   const { t } = useTranslation('thread')
   const tr = t as unknown as (key: string, options?: Record<string, unknown>) => string
@@ -76,7 +79,8 @@ export function ThreadSubagentActivity({
   const config = [event.model, event.reasoningEffort].filter((value): value is string => Boolean(value)).join(' · ')
   const durationMs = event.startedAt !== undefined && event.completedAt !== undefined && event.completedAt >= event.startedAt ? event.completedAt - event.startedAt : undefined
   const metrics = [event.model, event.reasoningEffort].filter((value): value is string => Boolean(value))
-  const state = t(`subagent.status.${event.state}`)
+  const waiting = awaitingYou && event.state === 'running'
+  const state = waiting ? t('live.waitingInput') : t(`subagent.status.${event.state}`)
   const Icon = event.action === 'Background command' ? TerminalSquare : Bot
   const stop = onStop && event.state === 'running'
   // Only what is not already on the row opens below it.
@@ -86,11 +90,11 @@ export function ThreadSubagentActivity({
     {/* Several agents of one event are the content itself: their list starts open. */}
     <details className="thread-task-row" open={many || undefined}>
       <summary title={prompt || undefined} aria-label={`${title} · ${kind} · ${state}${elapsed ? ` · ${elapsed}` : ''}`}>
-        {many ? <Icon size={14} aria-hidden="true" className="thread-task-icon" /> : <StatusSignal state={agentSignal(event.state)} label={state} size={14} />}
+        {many ? <Icon size={14} aria-hidden="true" className="thread-task-icon" /> : <StatusSignal state={waiting ? 'needs-you' : agentSignal(event.state)} label={state} size={14} />}
         <span className="thread-task-main"><span className="thread-task-title">{title}</span>{title !== kind && <span className="thread-task-kind">{kind}</span>}</span>
         {elapsed && <time className="thread-task-elapsed">{elapsed}</time>}
         {/* A running task's state is its spinner; a finished one says how it ended, in one quiet word. */}
-        {event.state !== 'running' && <span className={`thread-task-state is-${event.state}`}>{state}</span>}
+        {(event.state !== 'running' || waiting) && <span className={`thread-task-state is-${waiting ? 'waiting' : event.state}`}>{state}</span>}
         {hasBody && <ChevronRight size={14} aria-hidden="true" className="thread-task-chevron" />}
       </summary>
       {hasBody && <div className="thread-task-body">
