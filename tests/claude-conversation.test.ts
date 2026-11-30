@@ -120,23 +120,41 @@ describe('Claude print conversation', () => {
     await f.adapter.dispose()
   })
 
-  it("answers a background agent's pending permission with a denial when the turn ends", async () => {
+  it("keeps a background agent's prompt open after the turn, answers it later and lets the task complete", async () => {
     const f = fixture()
     await f.adapter.start({ rootPath: '/project', nativeSessionId: 'native', access: 'workspace-write' }, event => f.events.push(event))
     await f.adapter.send('Delegate')
     f.emit(0, { type: 'system', subtype: 'task_started', task_id: 'count', tool_use_id: 'toolu_count', description: 'Count lines of notes.txt', uuid: 'p1' })
     f.emit(0, { type: 'control_request', request_id: 'child-bash', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'wc -l notes.txt', description: 'Count lines and check trailing newline' }, tool_use_id: 'toolu_bash', agent_id: 'count' } })
-    expect(f.events).toContainEqual(expect.objectContaining({ type: 'request', id: 'child-bash' }))
-    f.emit(0, { type: 'result', subtype: 'success', uuid: 'p2' })
-    expect(f.turns[0].writes).toContainEqual({ type: 'control_response', response: { subtype: 'success', request_id: 'child-bash', response: { behavior: 'deny', message: expect.stringContaining('turn ended') } } })
-    // Answered, the agent goes on and reports its own end, which settles the row.
-    f.emit(0, { type: 'system', subtype: 'task_notification', task_id: 'count', status: 'completed', summary: 'Count lines of notes.txt', result: { content: [{ type: 'text', text: 'I could not run wc: the command was declined.' }] }, uuid: 'p3' })
-    expect(latestTasks(f.events)).toEqual([expect.objectContaining({ state: 'completed', agents: [{ threadId: 'count', status: 'completed', message: 'I could not run wc: the command was declined.' }] })])
-    // A turn that ends with no prompt open writes nothing extra.
+    f.emit(0, { type: 'control_request', request_id: 'main-edit', request: { subtype: 'can_use_tool', tool_name: 'Edit', input: { file_path: '/project/a.ts' }, tool_use_id: 'toolu_edit' } })
+    expect(f.events).toContainEqual(expect.objectContaining({ type: 'request', id: 'child-bash', request: expect.objectContaining({ taskId: 'count', state: 'pending' }) }))
+    expect(f.events.find(event => event.type === 'request' && event.id === 'main-edit')).not.toHaveProperty('request.taskId')
     const writes = f.turns[0].writes.length
-    f.emit(0, { type: 'assistant', message: { id: 'follow-up', content: [{ type: 'text', text: 'The count agent could not run its command.' }] } })
-    f.emit(0, { type: 'result', subtype: 'success', uuid: 'p4' })
+    f.emit(0, { type: 'result', subtype: 'success', uuid: 'p2' })
+    // Nothing is answered for the person: the turn's own prompt ends with the turn, the agent's prompt stays open.
     expect(f.turns[0].writes).toHaveLength(writes)
+    await expect(f.adapter.respondRequest('main-edit', { decision: 'accept' })).rejects.toThrow('no longer pending')
+    await f.adapter.respondRequest('child-bash', { decision: 'accept' })
+    expect(f.turns[0].writes.at(-1)).toMatchObject({ type: 'control_response', response: { subtype: 'success', request_id: 'child-bash', response: { behavior: 'allow', updatedInput: { command: 'wc -l notes.txt' } } } })
+    expect(f.events).toContainEqual(expect.objectContaining({ type: 'request-resolved', id: 'child-bash', resolution: 'approved' }))
+    // Allowed, the agent goes on and reports its own end with its result.
+    f.emit(0, { type: 'system', subtype: 'task_notification', task_id: 'count', status: 'completed', summary: 'Count lines of notes.txt', result: { content: [{ type: 'text', text: 'notes.txt has 12 lines and ends with a newline.' }] }, uuid: 'p3' })
+    expect(latestTasks(f.events)).toEqual([expect.objectContaining({ state: 'completed', agents: [{ threadId: 'count', status: 'completed', message: 'notes.txt has 12 lines and ends with a newline.' }] })])
+    await f.adapter.dispose()
+  })
+
+  it("closes a background agent's open prompt as lost when the agent process ends", async () => {
+    const f = fixture()
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: 'native', access: 'workspace-write' }, event => f.events.push(event))
+    await f.adapter.send('Delegate')
+    f.emit(0, { type: 'system', subtype: 'task_started', task_id: 'count', description: 'Count lines of notes.txt', uuid: 'l1' })
+    f.emit(0, { type: 'control_request', request_id: 'child-bash', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'wc -l notes.txt' }, agent_id: 'count' } })
+    f.emit(0, { type: 'result', subtype: 'success', uuid: 'l2' })
+    expect(f.events.some(event => event.type === 'request-resolved' && event.id === 'child-bash')).toBe(false)
+    f.turns[0].close()
+    expect(f.events).toContainEqual(expect.objectContaining({ type: 'request-resolved', id: 'child-bash', state: 'cancelled', resolution: 'connection-lost' }))
+    expect(latestTasks(f.events)).toEqual([expect.objectContaining({ state: 'interrupted', completedAt: expect.any(Number) })])
+    await expect(f.adapter.respondRequest('child-bash', { decision: 'accept' })).rejects.toThrow('no longer pending')
     await f.adapter.dispose()
   })
 

@@ -180,6 +180,8 @@ export interface ThreadRequest {
   reason?: string
   threadId?: string
   turnId?: string
+  /** OXE-585: the background task (a Claude subagent) that asked. Its prompt outlives the turn and ends with the agent process. */
+  taskId?: string
   generation: number
   createdAt: number
   expiresAt?: number
