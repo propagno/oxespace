@@ -19,7 +19,7 @@ on:
         required: true
         default: acceptance
         type: choice
-        options: [acceptance, hml-packaged-pass, install-over, perf-gate]
+        options: [acceptance, hml-packaged-pass, install-over, perf-gate, bisect-multi]
       product_ref:
         description: App/candidate branch or tag (acceptance, hml-packaged-pass, perf-gate)
         required: false
@@ -81,6 +81,81 @@ permissions:
   contents: read
 
 jobs:
+  # ---------------------------------------------------------------------------
+  # OXE-582 diagnostic: several refs built side by side on ONE runner, measured interleaved (round robin), so the
+  # cross-runner noise cancels. Lives on the diagnostic branch oxe-perf-h-bisect only.
+  # ---------------------------------------------------------------------------
+  bisect-multi:
+    name: Bisect, interleaved on one runner
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'bisect-multi' }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 170
+    env:
+      REFS: "good=37450987e bad=6e2addad6 r565=origin/bisect/h-r565 r540=origin/bisect/h-r540 r567=origin/bisect/h-r567 r568l=origin/bisect/h-r568l"
+      ROUNDS: "15"
+    steps:
+      - name: Check out the probe branch, with every ref
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup OXESpace (no npm cache)
+        uses: ./.github/actions/setup-oxespace
+        with:
+          npm-cache: "false"
+          linux-deps: "true"
+          electron: "true"
+          native: electron
+          verify-native: "false"
+          scrub-live-env: "true"
+
+      - name: Build out/ for each ref, sharing node_modules (one package-lock)
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch -q origin '+refs/heads/bisect/*:refs/remotes/origin/bisect/*' || true
+          mkdir -p bisect-refs
+          for pair in $REFS; do
+            name="${pair%%=*}"; ref="${pair#*=}"
+            sha="$(git rev-parse --verify "$ref^{commit}")"
+            echo "::group::$name = $ref ($sha)"
+            git worktree add -q --detach "bisect-refs/$name" "$sha"
+            test "$(git rev-parse "$sha:package-lock.json")" = "$(git rev-parse HEAD:package-lock.json)" || { echo "::error::$name has another package-lock"; exit 1; }
+            ln -s "$GITHUB_WORKSPACE/node_modules" "bisect-refs/$name/node_modules"
+            cp e2e/acceptance/PERF-582-bisect-resume-settings.spec.ts "bisect-refs/$name/e2e/acceptance/"
+            (cd "bisect-refs/$name" && npx electron-vite build > "$GITHUB_WORKSPACE/build-$name.log" 2>&1) || { tail -40 "build-$name.log"; exit 1; }
+            echo "::endgroup::"
+          done
+
+      - name: Measure, round robin
+        shell: bash
+        run: |
+          set -uo pipefail
+          export BISECT_LAUNCHES=1 BISECT_FIXTURE="$RUNNER_TEMP/bisect-fixture"
+          : > bisect-results.txt
+          for round in $(seq 1 "$ROUNDS"); do
+            for pair in $REFS; do
+              name="${pair%%=*}"
+              (cd "bisect-refs/$name" && bash scripts/run-with-xvfb.sh npx playwright test -c playwright.acceptance.config.ts e2e/acceptance/PERF-582-bisect-resume-settings.spec.ts --reporter=list 2>&1) \
+                | grep '\[BISECT\]' | sed -E "s/^.*\[BISECT\]/[$name r$round]/" | tee -a bisect-results.txt
+            done
+          done
+          node e2e/acceptance/perf-582-bisect-summary.cjs bisect-results.txt | tee bisect-summary.md
+          cat bisect-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bisect-multi-${{ github.run_id }}
+          if-no-files-found: ignore
+          retention-days: 7
+          path: |
+            bisect-results.txt
+            bisect-summary.md
+            build-*.log
+
   # ---------------------------------------------------------------------------
   # 1) acceptance (S0.4 — single spec from spec_ref overlaid onto product_ref)
   # ---------------------------------------------------------------------------

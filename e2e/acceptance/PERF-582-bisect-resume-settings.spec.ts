@@ -8,7 +8,7 @@
  * Lines: [BISECT] <metric> values=[…] median=<ms>.
  */
 import { test } from '@playwright/test'
-import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -53,15 +53,21 @@ function writeTranscript(file: string, sessionId: string, cwd: string, megabytes
 
 test('OXE-582 bisect: /resume, open the resumed conversation', async () => {
   test.setTimeout(1_500_000)
-  const root = mkdtempSync(join(tmpdir(), 'oxe-bisect-'))
+  // BISECT_FIXTURE: one fixture for every ref of a multi-ref job (written once, reused, never removed here).
+  const shared = process.env.BISECT_FIXTURE
+  const root = shared ?? mkdtempSync(join(tmpdir(), 'oxe-bisect-'))
   const repo = join(root, 'repo'), home = join(root, 'home'), claudeHome = join(home, '.claude')
   mkdirSync(repo, { recursive: true }); mkdirSync(claudeHome, { recursive: true })
   const real = realpathSync.native(repo)
   const projectDir = join(claudeHome, 'projects', real.replace(/[^a-zA-Z0-9]/g, '-'))
   mkdirSync(projectDir, { recursive: true })
-  const bigId = randomUUID()
-  writeTranscript(join(projectDir, `${bigId}.jsonl`), bigId, real, 200, TITLE)
-  for (let i = 0; i < 12; i++) { const id = randomUUID(); writeTranscript(join(projectDir, `${id}.jsonl`), id, real, 10) }
+  const marker = join(root, 'big-id.txt')
+  const bigId = shared && existsSync(marker) ? readFileSync(marker, 'utf8').trim() : randomUUID()
+  if (!shared || !existsSync(marker)) {
+    writeTranscript(join(projectDir, `${bigId}.jsonl`), bigId, real, 200, TITLE)
+    for (let i = 0; i < 12; i++) { const id = randomUUID(); writeTranscript(join(projectDir, `${id}.jsonl`), id, real, 10) }
+    if (shared) writeFileSync(marker, bigId)
+  }
   const values: number[] = []
   try {
     for (let launch = 0; launch < LAUNCHES; launch++) {
@@ -100,7 +106,7 @@ test('OXE-582 bisect: /resume, open the resumed conversation', async () => {
     }
   } finally {
     report('/resume: open resumed thread', values)
-    try { rmSync(root, { recursive: true, force: true }) } catch { /* the runner cleans its temp */ }
+    if (!shared) { try { rmSync(root, { recursive: true, force: true }) } catch { /* the runner cleans its temp */ } }
   }
 })
 
