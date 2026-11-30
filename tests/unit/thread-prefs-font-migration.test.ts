@@ -7,9 +7,10 @@ import { migrateThreadPrefs, THREAD_FONT_DEFAULT, THREAD_PREFS_VERSION, useThrea
 const KEY = 'oxe.thread-appearance'
 
 async function rehydrate(saved: object | null, version = 0): Promise<number> {
+  // Reset first: persist writes the store back to storage on every setState, which would overwrite the saved value.
+  useThreadPrefs.setState({ fontSize: THREAD_FONT_DEFAULT })
   if (saved) localStorage.setItem(KEY, JSON.stringify({ state: saved, version }))
   else localStorage.removeItem(KEY)
-  useThreadPrefs.setState({ fontSize: THREAD_FONT_DEFAULT })
   await useThreadPrefs.persist.rehydrate()
   return useThreadPrefs.getState().fontSize
 }
