@@ -19,7 +19,7 @@ on:
         required: true
         default: acceptance
         type: choice
-        options: [acceptance, hml-packaged-pass, install-over, perf-gate]
+        options: [acceptance, hml-packaged-pass, install-over, perf-gate, boot-bisect]
       product_ref:
         description: App/candidate branch or tag (acceptance, hml-packaged-pass, perf-gate)
         required: false
@@ -81,6 +81,116 @@ permissions:
   contents: read
 
 jobs:
+  # ---------------------------------------------------------------------------
+  # OXE-505 diagnostic (branch oxe-perf-boot-bisect only): several refs built and PACKAGED side by side on ONE Windows
+  # runner, then booted round robin in one Playwright process (e2e/boot-bisect.spec.ts), so the runner's drift cancels.
+  # Two replicate runners per dispatch. spec = "name=ref name=ref …" (the first is the base); rounds = rounds per ref.
+  # ---------------------------------------------------------------------------
+  boot-bisect:
+    name: Boot bisect, packaged, one runner (replicate ${{ matrix.replicate }})
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'boot-bisect' }}
+    runs-on: windows-2022
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        replicate: [1, 2]
+    env:
+      REFS: ${{ inputs.spec }}
+      ROUNDS: ${{ inputs.rounds || '11' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the probe branch, with every ref
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: work
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: work/package-lock.json
+
+      - name: Cache the Electron download
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/AppData/Local/electron/Cache
+          key: electron-boot-bisect-${{ runner.os }}-${{ hashFiles('work/package-lock.json') }}
+          restore-keys: electron-gate-${{ runner.os }}-
+
+      - name: No live OXESpace env reaches the run
+        run: |
+          if env | cut -d= -f1 | grep -Ei '^(OXESPACE_|AI_MEMORY_)'; then echo "::error::OXESPACE_/AI_MEMORY_ variables are set on the runner"; exit 1; fi
+
+      - name: Build and package each ref (the gate's own steps), one node_modules per package-lock
+        run: |
+          set -euo pipefail
+          mkdir -p results harness
+          cp work/e2e/boot-bisect.spec.ts work/e2e/boot-bisect-summary.cjs harness/
+          probe="$(git -C work rev-parse HEAD)"
+          lock=""
+          exes=""
+          for pair in $REFS; do
+            name="${pair%%=*}"; ref="${pair#*=}"
+            sha="$(git -C work rev-parse --verify "$ref^{commit}")"
+            echo "::group::$name = $ref ($sha)"
+            git -C work checkout -q -f --detach "$sha"
+            git -C work clean -q -ffdx -e node_modules
+            cd work
+            this_lock="$(git rev-parse HEAD:package-lock.json)"
+            if [ "$this_lock" != "$lock" ]; then npm ci --ignore-scripts; npm rebuild electron; lock="$this_lock"; fi
+            if ! { npm run rebuild:native:node && npm run build > "$GITHUB_WORKSPACE/results/$name-build.log" 2>&1 && npm run fix:native && npm run verify:native \
+                   && npx electron-builder --win --dir --config.npmRebuild=false --publish never; }; then
+              tail -40 "$GITHUB_WORKSPACE/results/$name-build.log" || true
+              echo "::warning::$name ($sha) did not build; left out"
+              cd "$GITHUB_WORKSPACE"; echo "::endgroup::"; continue
+            fi
+            src="$(ls -d dist/*-unpacked | head -1)"
+            dest="$RUNNER_TEMP/boot-$name"
+            rm -rf "$dest"; cp -a "$src" "$dest"
+            exe="$(ls "$dest"/OXESpace*.exe | head -1)"
+            npx --no-install @electron/fuses write --app "$exe" EnableNodeCliInspectArguments=on
+            rm -rf dist
+            exes+="$name|$(cygpath -w "$exe");"
+            echo "$name $sha" >> "$GITHUB_WORKSPACE/results/heads.txt"
+            cd "$GITHUB_WORKSPACE"
+            echo "::endgroup::"
+          done
+          # The probe runs from the probe branch with the last ref's node_modules (put the candidate last: same lock as main).
+          git -C work checkout -q -f --detach "$probe"
+          git -C work clean -q -ffdx -e node_modules
+          if [ "$(git -C work rev-parse HEAD:package-lock.json)" != "$lock" ]; then (cd work && npm ci --ignore-scripts && npm rebuild electron); fi
+          echo "BISECT_EXES=$exes" >> "$GITHUB_ENV"
+          cat results/heads.txt
+
+      - name: Boot round robin, ${{ env.ROUNDS }} rounds per ref
+        working-directory: work
+        env:
+          BISECT_ROUNDS: ${{ env.ROUNDS }}
+        run: |
+          set +e -uo pipefail
+          export BISECT_OUT="$GITHUB_WORKSPACE/results/boot-r${{ matrix.replicate }}.txt"
+          : > "$BISECT_OUT"
+          npx playwright test --config playwright.tools.config.ts e2e/boot-bisect.spec.ts --reporter=line > "$GITHUB_WORKSPACE/results/probe.log" 2>&1
+          echo "probe exit $?"
+          grep -c '\[BOOT\]' "$BISECT_OUT"
+          grep 'failed' "$GITHUB_WORKSPACE/results/probe.log" | head -20
+          node "$GITHUB_WORKSPACE/harness/boot-bisect-summary.cjs" "$BISECT_OUT" | tee "$GITHUB_WORKSPACE/results/summary.md"
+          cat "$GITHUB_WORKSPACE/results/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: boot-bisect-r${{ matrix.replicate }}
+          retention-days: 14
+          path: results/
+
   # ---------------------------------------------------------------------------
   # 1) acceptance (S0.4 — single spec from spec_ref overlaid onto product_ref)
   # ---------------------------------------------------------------------------
