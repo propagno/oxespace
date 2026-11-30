@@ -140,7 +140,7 @@ async function registerIpcHandlers(): Promise<() => void> {
   configureExperimentalFeatures(app.getPath('userData'))
   const delegationRef: DelegationHandleRef = {}
   const core = await bootstrapCoreServices({ db, rootExists: existsSync, delegationRef })
-  if (core.utilityPty) {
+  if (core.utilityPty && !(process.env.OXESPACE_DIAG_OFF ?? '').split(',').includes('direct-port')) {
     const utilityPty = core.utilityPty
     onMainWindowCreated = (window: BrowserWindow) => {
       void import('./services/terminal/utility-pty')

@@ -35,7 +35,7 @@ function chatInput(value: unknown): { provider: ThreadProvider } {
 export function registerThreadSessionsIpc({ manager }: Deps): void {
   void manager.then(async service => {
     const host = (service as unknown as { sessionHost?: () => SessionHost }).sessionHost?.()
-    if (host) (await import('../services/conversation/thread-sessions-warm')).warmSessionChanges(host, { delayMs: WARM_DELAY_MS, stepMs: WARM_STEP_MS })
+    if (host && !(process.env.OXESPACE_DIAG_OFF ?? '').split(',').includes('sessions-warm')) (await import('../services/conversation/thread-sessions-warm')).warmSessionChanges(host, { delayMs: WARM_DELAY_MS, stepMs: WARM_STEP_MS })
   }).catch(() => undefined)
   ipcMain.handle(IPC_CHANNELS.thread.sessions, async (): Promise<SessionView[]> => (await manager).listSessions())
   ipcMain.handle(IPC_CHANNELS.thread.session, async (_event, id: unknown): Promise<SessionView> => {

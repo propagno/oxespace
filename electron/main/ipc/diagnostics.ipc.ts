@@ -77,7 +77,7 @@ export function registerDiagnosticsIpc(
       service.useOffThreadCheck(async () => (await import('../services/diagnostics/integrity-check')).integrityInWorker(worker, dependencies.databaseFile))
     }
   } catch { /* no app path (tests): the check stays on the synchronous path */ }
-  service.warmIntegrityCheck?.(INTEGRITY_WARM_DELAY_MS)
+  if (!(process.env.OXESPACE_DIAG_OFF ?? '').split(',').includes('integrity-warm')) service.warmIntegrityCheck?.(INTEGRITY_WARM_DELAY_MS)
   ipcMain.handle(IPC_CHANNELS.diagnostics.getSnapshot, (event) => typeof service.getSnapshotAsync === 'function' ? service.getSnapshotAsync() : service.getSnapshot())
   ipcMain.handle(IPC_CHANNELS.diagnostics.exportReport, async (event) => {
     const path = await savePath(event, `oxespace-diagnostics-${new Date().toISOString().slice(0, 10)}.md`, 'Export OXESpace diagnostics', { name: 'Markdown', extensions: ['md'] })
