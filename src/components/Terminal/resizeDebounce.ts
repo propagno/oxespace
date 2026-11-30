@@ -31,6 +31,12 @@ export interface PtyResizeDebouncerOptions {
   onEmit: (cols: number, rows: number) => void
   /** OXE-540 · Quiet time after which a grid under the minimums is sent anyway; 0 never sends one. */
   narrowSettleMs?: number
+  /**
+   * OXE-582 · False while the pane is off screen (its workspace hidden behind OxeChat, say): a grid under the minimums
+   * measured then is the host collapsing, not the pane's size, and is never sent. Sent, the program redrew at that size
+   * about 300 ms after every switch away from OxeCode, while OxeChat opened (/resume, Linux: 64 → 91 ms in the bisect).
+   */
+  canSettleNarrow?: () => boolean
   setTimer?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>
   clearTimer?: (id: ReturnType<typeof setTimeout>) => void
 }
@@ -102,6 +108,7 @@ export function createPtyResizeDebouncer(options: PtyResizeDebouncerOptions): Pt
     narrowTimer = setTimer(() => {
       narrowTimer = null
       if (disposed || (emitted && emitted.cols === cols && emitted.rows === rows)) return
+      if (options.canSettleNarrow && !options.canSettleNarrow()) return
       emitted = { cols, rows }
       options.onEmit(cols, rows)
     }, narrowSettleMs)

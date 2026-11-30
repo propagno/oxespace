@@ -61,3 +61,28 @@ describe('OXE-540 · a narrow grid that stays is the pane\'s real size', () => {
     expect(PTY_NARROW_SETTLE_MS).toBeGreaterThan(PTY_RESIZE_DEBOUNCE_MS)
   })
 })
+
+describe('OXE-582 · a hidden pane never sends a narrow grid', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  test('a grid under the minimums measured while the pane is hidden is not sent; shown, the same report is', () => {
+    vi.useFakeTimers()
+    const onEmit = vi.fn()
+    let hidden = false
+    const debouncer = createPtyResizeDebouncer({ onEmit, canSettleNarrow: () => !hidden })
+    debouncer.report(120, 32)
+    onEmit.mockClear()
+    // The workspace goes behind OxeChat: its host collapses and the fit measures a sliver.
+    hidden = true
+    expect(debouncer.report(2, 1)).toBe('ignored')
+    vi.advanceTimersByTime(PTY_NARROW_SETTLE_MS * 4)
+    expect(onEmit, 'the program is not told a collapsed host is its size').not.toHaveBeenCalled()
+    expect(debouncer.lastEmitted()).toEqual({ cols: 120, rows: 32 })
+    // Visible and really narrow: OXE-540 still holds.
+    hidden = false
+    expect(debouncer.report(19, 30)).toBe('ignored')
+    vi.advanceTimersByTime(PTY_NARROW_SETTLE_MS)
+    expect(onEmit).toHaveBeenLastCalledWith(19, 30)
+    debouncer.dispose()
+  })
+})
