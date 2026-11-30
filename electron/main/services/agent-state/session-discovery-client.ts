@@ -31,6 +31,7 @@ export class SessionDiscoveryClient {
   }
 
   private ask(input: PaneSessionDiscoveryInput): Promise<DiscoveredPaneSession | null> {
+    const diag = globalThis as unknown as { __oxeDiag?: Record<string, number> }; diag.__oxeDiag ??= {}; diag.__oxeDiag.discoveryAsks = (diag.__oxeDiag.discoveryAsks ?? 0) + 1 // OXE-576 scratch
     const worker = this.worker ?? this.start()
     const requestId = ++this.sequence
     return new Promise((resolve, reject) => {
@@ -47,6 +48,7 @@ export class SessionDiscoveryClient {
   private start(): Worker {
     let worker: Worker
     try { worker = this.createWorker(this.path) } catch (error) { this.broken = true; throw error }
+    { const diag = globalThis as unknown as { __oxeDiag?: Record<string, number> }; diag.__oxeDiag ??= {}; diag.__oxeDiag.discoveryWorkers = (diag.__oxeDiag.discoveryWorkers ?? 0) + 1 } // OXE-576 scratch
     worker.unref?.()
     this.worker = worker
     worker.on('message', (message: { requestId: number; result?: DiscoveredPaneSession | null; error?: string }) => {

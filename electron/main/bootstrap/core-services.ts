@@ -183,7 +183,7 @@ export async function bootstrapCoreServices({ db, rootExists, delegationRef }: C
     grantProxy: origin => hostsProxy.grant(origin),
     observer: agentState,
     // OXE-548: an agent pane's session look on disk runs in a worker thread, never on the main loop.
-    discoverSessions: new SessionDiscoveryClient(join(app.getAppPath(), 'out', 'main', 'session-discovery-worker.js')).discover,
+    discoverSessions: (process.env.OXESPACE_DIAG_OFF ?? '').split(',').includes('discovery-worker') ? undefined : new SessionDiscoveryClient(join(app.getAppPath(), 'out', 'main', 'session-discovery-worker.js')).discover, // OXE-576 scratch
     resumeSession: (paneId, wanted, again) => paneAgentSessions.take(paneId, wanted, again),
     assignSession: (paneId, agent, sessionId) => {
       paneAgentSessions.record(paneId, agent, sessionId, 'launch')
