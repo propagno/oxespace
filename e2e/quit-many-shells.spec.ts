@@ -131,7 +131,10 @@ test('os 16 shells voltam na reabertura e sair de novo leva até 2 s', async () 
     await expect.poll(async () => (await launched.page.evaluate(async () => (await window.oxe.workspace.list()).length)), { timeout: 30_000 }).toBe(LAYOUTS.length)
     await expect.poll(async () => (await shells(launched.page)).ids.length, { timeout: 30_000 }).toBe(TOTAL)
     // Restored shells running, as in the probe's warm boots: at least the visible workspace's, then a settle.
-    const visible = await visibleHost(launched.page).getByTestId('terminal-pane').count()
+    // The list comes back over IPC before the visible workspace's panes mount: wait for them (count() does not wait).
+    const visiblePanes = visibleHost(launched.page).getByTestId('terminal-pane')
+    await expect(visiblePanes.first()).toBeVisible({ timeout: 30_000 })
+    const visible = await visiblePanes.count()
     expect(visible).toBeGreaterThan(0)
     await expect.poll(async () => (await shells(launched.page)).running, { timeout: 90_000 }).toBeGreaterThanOrEqual(visible)
     await launched.page.waitForTimeout(2_000)

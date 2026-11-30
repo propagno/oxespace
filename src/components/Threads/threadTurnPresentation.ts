@@ -1,5 +1,10 @@
 import type { ThreadEvent } from '../../../shared/types/thread'
 
+/** An action that failed: the provider said so, or its command exited non-zero (OXE-529, the VS Code rule). */
+export function failedTool(event: Extract<ThreadEvent, { type: 'tool' }>): boolean {
+  return event.state === 'failed' || (typeof event.exitCode === 'number' && event.exitCode !== 0 && event.state !== 'running')
+}
+
 /** Presentation facts derived from a turn, without guessing what the provider did. */
 export function threadTurnPresentation(events: ThreadEvent[]) {
   const completed = [...events].reverse().find((event): event is Extract<ThreadEvent, { type: 'completed' }> => event.type === 'completed')
@@ -14,7 +19,7 @@ export function threadTurnPresentation(events: ThreadEvent[]) {
   return {
     finalMessageId: finalMessage?.id,
     actionCount: tools.length,
-    failedActions: tools.filter(event => event.state === 'failed').length,
+    failedActions: tools.filter(failedTool).length,
     unconfirmedActions: tools.filter(event => event.state === 'unknown').length,
     awaitingInput: events.some(event => event.type === 'request' && event.request.state === 'pending')
   }

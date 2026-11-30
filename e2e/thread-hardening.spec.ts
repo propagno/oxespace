@@ -1,4 +1,6 @@
 import { modeButton } from './helpers/modes'
+import { launchApp, openDemoWorkspace, type LaunchedApp } from './helpers/launch'
+import { installThreadFixtures, openThreadWithState, registerThreadProject } from './helpers/thread-fixtures'
 import { _electron as electron, expect, test } from '@playwright/test'
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -182,5 +184,100 @@ test('Thread shows delivery, queue pause and context usage, offers no rewind, an
     await expect(page.getByTestId('thread-dock-rewind')).toHaveCount(0)
   } finally {
     await app.close()
+  }
+})
+
+// ---- OXE-535: an attach answer the composer cannot use never takes the conversation area down ----------------------
+
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+const CRASH = 'Something went wrong while showing the conversations'
+
+/** Opens a fixture conversation with an answer on screen, as the UX benchmark did (UXB3). */
+async function openConversation(launched: LaunchedApp): Promise<void> {
+  const { app, page, workspaceRoot } = launched
+  await installThreadFixtures(app, workspaceRoot)
+  await openDemoWorkspace(page, workspaceRoot)
+  await registerThreadProject(app, page, workspaceRoot)
+  await openThreadWithState(app, page, workspaceRoot, 'conversation')
+  await page.locator('.thread-message-assistant').first().waitFor()
+}
+
+/** Pastes a 1×1 PNG into the composer, the way the clipboard hands a screenshot to it. */
+async function pasteImage(launched: LaunchedApp): Promise<void> {
+  await launched.page.locator('textarea[data-thread-composer="true"]').evaluate((element, png) => {
+    const bytes = Uint8Array.from(atob(png), c => c.charCodeAt(0))
+    const data = new DataTransfer(); data.items.add(new File([bytes], 'screenshot.png', { type: 'image/png' }))
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  }, PNG)
+}
+
+/** thread:attach answers what the spec says, in place of the e2e main's attachment. */
+async function attachAnswers(launched: LaunchedApp, answer: unknown): Promise<void> {
+  await launched.app.evaluate(({ ipcMain }, value) => {
+    ipcMain.removeHandler('thread:attach')
+    ipcMain.handle('thread:attach', () => value)
+  }, answer)
+}
+
+test('an attach answer without an attachment shows an error and keeps the conversation', async () => {
+  test.setTimeout(120_000)
+  const launched = await launchApp({ appearance: 'light' })
+  const { page } = launched
+  try {
+    await openConversation(launched)
+    const composer = page.locator('textarea[data-thread-composer="true"]')
+    for (const answer of [null, { name: 'screenshot.png', mimeType: 'image/png', bytes: 48 }]) {
+      await composer.fill('What is in this screenshot?')
+      await attachAnswers(launched, answer)
+      await pasteImage(launched)
+      await expect(page.getByText("Couldn't attach the image.")).toBeVisible()
+      await expect(page.locator('.thread-attachments > div')).toHaveCount(0)
+      await expect(page.getByText(CRASH)).toHaveCount(0)
+      await expect(page.locator('.thread-message-assistant').first()).toBeVisible()
+      // RN-1: a failed attachment never takes the person's text.
+      await expect(composer).toHaveValue('What is in this screenshot?')
+    }
+    expect(launched.consoleErrors.filter(line => /reading 'name'/.test(line))).toEqual([])
+  } finally {
+    await launched.app.close()
+  }
+})
+
+test('try again after a render error clears the composer state and recovers', async () => {
+  test.setTimeout(120_000)
+  const launched = await launchApp({ appearance: 'light' })
+  const { page } = launched
+  try {
+    await openConversation(launched)
+    // An attachment whose name is not text: kept by the store (it has an id), it throws when the composer draws it.
+    await attachAnswers(launched, { id: 'att-broken', name: { text: 'screenshot.png' }, mimeType: 'image/png', bytes: 48 })
+    await pasteImage(launched)
+    await expect(page.getByText(CRASH)).toBeVisible()
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByText(CRASH)).toHaveCount(0)
+    await expect(page.locator('.thread-message-assistant').first()).toBeVisible()
+    await expect(page.locator('.thread-attachments > div')).toHaveCount(0)
+    await expect(page.locator('textarea[data-thread-composer="true"]')).toBeEditable()
+  } finally {
+    await launched.app.close()
+  }
+})
+
+// The card names e2e/oxc-f5/composer-bar-real.spec.ts for this criterion; that file is frozen, so the proof lives here.
+test('a pasted image becomes an attachment chip', async () => {
+  test.setTimeout(120_000)
+  const launched = await launchApp({ appearance: 'light' })
+  const { page } = launched
+  try {
+    await openConversation(launched)
+    // The e2e main's own thread:attach (electron/main/e2e/mock-ipc.ts), as production answers: one chip, no error.
+    await pasteImage(launched)
+    const chips = page.locator('.thread-attachments > div')
+    await expect(chips).toHaveCount(1)
+    await expect(chips.first()).toContainText('screenshot.png')
+    await expect(page.getByText(CRASH)).toHaveCount(0)
+    await expect(page.getByText("Couldn't attach the image.")).toHaveCount(0)
+  } finally {
+    await launched.app.close()
   }
 })

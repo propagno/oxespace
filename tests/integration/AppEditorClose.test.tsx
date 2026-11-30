@@ -39,10 +39,13 @@ vi.mock('../../src/components/Agents/AgentConfigModal', () => ({
 }))
 
 describe('App editor close guard', () => {
-  // App loads the usage chip right after the first paint: it arrives before the environment goes, so no import
-  // outlives the file (an EnvironmentTeardownError otherwise; train run 46281993575).
+  // App loads the usage chip and OxeCode's sidebar right after the first paint (OXE-546): they arrive before the
+  // environment goes, so no import outlives the file (an EnvironmentTeardownError otherwise).
   afterEach(async () => {
-    await import('../../src/components/Workspace/usageChunk').then(module => module.USAGE_CHUNK.load()).catch(() => undefined)
+    await Promise.all([
+      import('../../src/components/Workspace/usageChunk').then(module => module.USAGE_CHUNK.load()),
+      import('../../src/app/codeSidebar').then(module => module.CODE_SIDEBAR_CHUNK.load())
+    ]).catch(() => undefined)
   })
   beforeEach(() => {
     vi.restoreAllMocks()

@@ -127,3 +127,29 @@ test('screen-reader script: Thread mode, composer, live announcements', async ()
     await app.close()
   }
 })
+
+// OXE-534 CA-1: each message is an article named for who said it, in the order of the screen.
+test('every message article names its author', async () => {
+  test.setTimeout(180_000)
+  const { app, page, workspaceRoot, consoleErrors } = await launchApp({ appearance: 'light' })
+  try {
+    await resizeWindow(app, 1280, 800)
+    await installThreadFixtures(app, workspaceRoot)
+    await openDemoWorkspace(page, workspaceRoot)
+    await registerThreadProject(app, page, workspaceRoot)
+    await openThreadWithState(app, page, workspaceRoot, 'conversation')
+    const timeline = page.locator('.thread-timeline')
+    await expect(timeline.getByRole('article', { name: 'You', exact: true })).toHaveCount(1)
+    await expect(timeline.getByRole('article', { name: /^(Claude|Codex), response$/ })).toHaveCount(1)
+    // The reading order is the screen's: the question, then the answer.
+    const names = await timeline.locator('article.thread-message').evaluateAll(articles => articles.map(article => article.getAttribute('aria-label')))
+    expect(names).toHaveLength(2)
+    expect(names[0]).toBe('You')
+    expect(names[1]).toMatch(/, response$/)
+    const tops = await timeline.locator('article.thread-message').evaluateAll(articles => articles.map(article => article.getBoundingClientRect().top))
+    expect(tops[0]).toBeLessThan(tops[1])
+    expect(consoleErrors.filter(line => line.startsWith('pageerror:'))).toEqual([])
+  } finally {
+    await app.close()
+  }
+})
