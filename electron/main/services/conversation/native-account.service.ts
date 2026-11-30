@@ -88,6 +88,8 @@ export class NativeAccountService {
   /** The last connected subscription per provider and executable: native accounts are user-global, not per folder. */
   private readonly verified = new Map<string, AgentAccountSnapshot>()
   private readonly refreshing = new Map<string, Promise<AgentAccountSnapshot>>()
+  /** OXE-577: a check already running for this provider and executable, which a second reader joins instead of starting a CLI. */
+  private readonly checking = new Map<string, Promise<AgentAccountSnapshot>>()
   constructor(private readonly deps: AccountDependencies, private readonly now: () => number = Date.now) {}
   private verifiedKey(scope: NativeAuthScope): string { return JSON.stringify([scope.provider, scope.command]) }
   /** A turn failed on authentication, or the person signs in or out: the next read checks the account again. */
@@ -133,7 +135,13 @@ export class NativeAccountService {
     if (active) return this.snapshots.get(scope.id)!
     if (this.stopped) return this.failure(scope, 'connection')
     const known = this.verified.get(this.verifiedKey(scope)), age = known ? this.now() - known.checkedAt : Infinity
-    if (!known || age > ACCOUNT_USABLE_MS) return this.probe(scope)
+    if (!known || age > ACCOUNT_USABLE_MS) {
+      const key = this.verifiedKey(scope), running = this.checking.get(key)
+      if (running) return { ...await running, scopeId: scope.id }
+      const check: Promise<AgentAccountSnapshot> = this.probe(scope).finally(() => { if (this.checking.get(key) === check) this.checking.delete(key) })
+      this.checking.set(key, check)
+      return check
+    }
     if (age > ACCOUNT_FRESH_MS && !this.refreshing.has(scope.id)) {
       const refresh = this.probe(scope).finally(() => this.refreshing.delete(scope.id))
       this.refreshing.set(scope.id, refresh)
