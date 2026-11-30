@@ -18,6 +18,8 @@ import styles from './ThreadResumeRows.module.css'
  * clipped their second and third lines under the next row. Loaded with the command dialog, never in the entry.
  */
 
+/** A recorded time, or nothing: a task or session read without one draws no age instead of throwing. */
+const when = (...timestamps: Array<number | undefined>): number | undefined => timestamps.find(value => typeof value === 'number' && Number.isFinite(value))
 const sessionDate = (timestamp: number): string => formatDateTime(timestamp, { dateStyle: 'medium', timeStyle: 'short' })
 
 /** A native session ID, truncated in the middle: the head ellipsizes, the last 8 characters always show. */
@@ -30,23 +32,24 @@ function facts(parts: ReactNode[]): ReactNode[] {
   return parts.filter(Boolean).flatMap((part, index) => index ? [<span key={`separator-${index}`} aria-hidden="true"> · </span>, <span key={index}>{part}</span>] : [<span key={index}>{part}</span>])
 }
 
-function ResumeRow({ kind, id, provider, title, age, ageTitle, meta, sessionId, disabled, onSelect }: {
+function ResumeRow({ kind, id, provider, title, updatedAt, meta, sessionId, disabled, onSelect }: {
   kind: 'native' | 'delegated'
   id: string
   provider?: AgentProvider
   title: ReactNode
-  age: string
-  ageTitle?: string
+  /** The last update; the age on line 1 and the full date in its tooltip. */
+  updatedAt?: number
   meta: ReactNode[]
   sessionId?: ReactNode
   disabled?: boolean
   onSelect: () => void
 }): ReactElement {
+  const { t } = useTranslation('thread')
   return <div role="listitem" className={cx(sidebar.row, styles.resumeRow)} data-resume-kind={kind} data-resume-id={id}>
     <SidebarRow className={sidebar.item} data-list-item data-variant="resume" aria-disabled={disabled || undefined} onSelect={() => { if (!disabled) onSelect() }}
       lead={provider ? <AgentProviderIcon provider={provider} size={14} /> : <span aria-hidden="true" />}
       title={<span data-ui="row-title" className={sidebar.title}>{title}</span>}
-      meta={<small className={sidebar.time} title={ageTitle}>{age}</small>}
+      meta={updatedAt === undefined ? undefined : <small className={sidebar.time} title={t('commandDialog.updated', { date: sessionDate(updatedAt) })}>{relativeAge(updatedAt)}</small>}
       detail={<span data-ui="row-meta" className={cx(sidebar.meta, styles.detail)}><span className={styles.facts}>{facts(meta)}</span>{sessionId}</span>} />
   </div>
 }
@@ -57,8 +60,8 @@ export function ResumeSessionRow({ session, disabled, onSelect }: { session: Ses
   const provider: AgentProvider = session.provider === 'codex' || session.provider === 'antigravity' ? session.provider : 'claude'
   return <ResumeRow kind="native" id={session.sessionId} provider={provider} disabled={disabled} onSelect={onSelect}
     title={session.firstMessagePreview || t('commandDialog.providerSession', { provider: threadAgentName(provider) })}
-    age={relativeAge(session.lastUpdatedMs)} ageTitle={t('commandDialog.updated', { date: sessionDate(session.lastUpdatedMs) })}
-    meta={[session.modelId || t('commandDialog.modelUnknown'), session.requestCount > 0 ? t('commandDialog.requests', { count: session.requestCount }) : '', t('commandDialog.started', { date: sessionDate(session.sessionStartedAtMs) })]}
+    updatedAt={when(session.lastUpdatedMs, session.sessionStartedAtMs)}
+    meta={[session.modelId || t('commandDialog.modelUnknown'), session.requestCount > 0 ? t('commandDialog.requests', { count: session.requestCount }) : '', when(session.sessionStartedAtMs) === undefined ? '' : t('commandDialog.started', { date: sessionDate(session.sessionStartedAtMs) })]}
     sessionId={<SessionId id={session.sessionId} label={t('commandDialog.session', { id: session.sessionId })} />} />
 }
 
@@ -67,7 +70,7 @@ export function ResumeTaskRow({ task, disabled, onSelect }: { task: DelegationTa
   const { t } = useTranslation('thread')
   const provider = task.nativeSession?.provider
   return <ResumeRow kind="delegated" id={task.id} provider={provider} disabled={disabled} onSelect={onSelect}
-    title={task.objective} age={relativeAge(task.updatedAt)} ageTitle={t('commandDialog.updated', { date: sessionDate(task.updatedAt) })}
+    title={task.objective} updatedAt={when(task.updatedAt, task.createdAt)}
     meta={[task.branch, task.state, provider ? '' : task.agentProfileId, task.nativeSession?.nativeSessionId ? '' : t('commandDialog.noNativeId')]}
     sessionId={task.nativeSession?.nativeSessionId ? <SessionId id={task.nativeSession.nativeSessionId} label={t('commandDialog.session', { id: task.nativeSession.nativeSessionId })} /> : undefined} />
 }

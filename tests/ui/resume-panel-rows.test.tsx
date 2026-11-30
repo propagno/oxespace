@@ -91,6 +91,13 @@ describe('OXE-578 · /resume native and delegated sessions are list rows', () =>
     expect(delegated.querySelector('[data-ui="session-id"]')).toBeNull()
   })
 
+  it('a delegated session read without its times draws no age instead of throwing', () => {
+    renderResume({ tasks: [task({ updatedAt: undefined, createdAt: undefined } as never)] })
+    const delegated = document.querySelector<HTMLElement>('[data-resume-kind="delegated"]')!
+    expect(delegated.querySelector('[data-ui="row-title"]')?.textContent).toBe('Split the billing service')
+    expect(delegated.querySelector('small')).toBeNull()
+  })
+
   it('keeps the native session id readable and truncated in the middle', () => {
     renderResume({ sessions: [session()] })
     const id = document.querySelector<HTMLElement>('[data-ui="session-id"]')!
