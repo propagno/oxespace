@@ -80,6 +80,24 @@ describe('reduceThreadEvent', () => {
     expect(s.thread.status).toBe('approval')
   })
 
+  // OXE-585: a background agent's prompt outlives its turn.
+  it('keeps the conversation waiting for the person when a background prompt outlives the turn, idle once answered', () => {
+    const s = snapshot()
+    s.events.push({ type: 'request', id: 'bg', request: { id: 'bg', nativeId: 'bg', nativeMethod: 'can_use_tool:Bash', kind: 'approval', title: 'Run', generation: 1, createdAt: 0, state: 'pending', taskId: 'count' } })
+    reduceThreadEvent(s, { type: 'completed', status: 'completed' }, ctx({ pendingRequestCount: () => 1 }))
+    expect(s.thread.status).toBe('approval')
+    expect(s.turns?.[0].status).toBe('completed')
+    expect(s.events.find(e => e.type === 'request')).toMatchObject({ request: { state: 'pending' } })
+    reduceThreadEvent(s, { type: 'request-resolved', id: 'bg', state: 'resolved', resolution: 'approved' }, ctx({ pendingRequestCount: () => 0 }))
+    expect(s.thread.status).toBe('idle')
+    reduceThreadEvent(s, { type: 'approval-resolved', id: 'bg' }, ctx({ pendingRequestCount: () => 0 }))
+    expect(s.thread.status).toBe('idle')
+    // A failed turn keeps saying so when a later prompt is answered.
+    s.thread.status = 'failed'
+    reduceThreadEvent(s, { type: 'request-resolved', id: 'other', state: 'cancelled', resolution: 'connection-lost' }, ctx({ pendingRequestCount: () => 0 }))
+    expect(s.thread.status).toBe('failed')
+  })
+
   it('merges a tool result into its call without losing the original name', () => {
     const s = snapshot()
     reduceThreadEvent(s, { type: 'tool', id: 'x', name: 'Bash', state: 'running', detail: 'ls', turnId: 'native-1' }, ctx())

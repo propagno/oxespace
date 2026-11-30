@@ -1059,7 +1059,8 @@ export class ThreadOrchestrator {
     const endingTurn = event.type === 'completed' ? snapshot.turns?.at(-1) : undefined
     const needsVerifiedDiff = event.type === 'completed' && this.turns.hasBaseline(id)
     const needsCheckpoint = Boolean(endingTurn && this.turns.hasCheckpoints(endingTurn.id))
-    const invalidated = event.type === 'completed' ? this.requests.invalidate(id, event.status === 'completed' ? 'expired' : 'cancelled') : []
+    // A background agent's prompt outlives the turn: its agent still runs and waits for the person (OXE-585).
+    const invalidated = event.type === 'completed' ? this.requests.invalidate(id, event.status === 'completed' ? 'expired' : 'cancelled', request => Boolean(request.taskId)) : []
 
     const result = reduceThreadEvent(snapshot, event, {
       now: () => Date.now(),

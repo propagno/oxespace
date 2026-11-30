@@ -86,7 +86,99 @@ describe('Claude print conversation', () => {
     expect(f.turns[0].writes.filter((value) => (value as { type?: string }).type === 'user')).toHaveLength(1)
     await f.adapter.dispose()
   })
-  it('keeps a partial protocol line across user turns and marks running tasks unknown when disconnected', async () => {
+  // OXE-585: the stream of the 1.6.3 candidate run. Two parallel Agent-tool subagents; one reports its end, the other
+  // never does (its Bash prompt was open when the parent turn ended), and then the CLI process goes away.
+  const latestTasks = (events: ThreadEvent[]) => [...new Map(events.flatMap(event => event.type === 'subagent' ? [[event.id, event] as const] : [])).values()]
+  it('ends every background task without a terminal state when the agent process exits', async () => {
+    const f = fixture()
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: 'native', access: 'workspace-write' }, event => f.events.push(event))
+    await f.adapter.send('List the files and count the lines of notes.txt, in parallel')
+    f.emit(0, { type: 'system', subtype: 'task_started', task_id: 'list', tool_use_id: 'toolu_list', description: 'List repository files', task_type: 'local_agent', uuid: 'u1' })
+    f.emit(0, { type: 'system', subtype: 'task_started', task_id: 'count', tool_use_id: 'toolu_count', description: 'Count lines of notes.txt', task_type: 'local_agent', uuid: 'u2' })
+    f.emit(0, { type: 'system', subtype: 'task_progress', task_id: 'count', tool_use_id: 'toolu_count', description: 'Running Count lines and check trailing newline', last_tool_name: 'Bash', uuid: 'u3' })
+    f.emit(0, { type: 'result', subtype: 'success', result: 'Both agents are running; I will follow up when they finish.', uuid: 'u4' })
+    f.emit(0, { type: 'system', subtype: 'task_notification', task_id: 'list', tool_use_id: 'toolu_list', status: 'completed', summary: 'List repository files', output_file: '', uuid: 'u5' })
+    expect(latestTasks(f.events).filter(task => task.state === 'running').map(task => task.receiverThreadIds[0])).toEqual(['count'])
+    f.turns[0].close()
+    const tasks = latestTasks(f.events)
+    expect(tasks.find(task => task.receiverThreadIds[0] === 'list')).toMatchObject({ state: 'completed' })
+    expect(tasks.find(task => task.receiverThreadIds[0] === 'count')).toMatchObject({ state: 'interrupted', completedAt: expect.any(Number), agents: [{ threadId: 'count', status: 'interrupted' }] })
+    expect(tasks.some(task => task.state === 'running' || task.state === 'unknown')).toBe(false)
+    expect(f.events.at(-1)).toMatchObject({ type: 'connection-closed' })
+    await f.adapter.dispose()
+  })
+
+  it('ends a running background task when the turn is stopped by ending the process', async () => {
+    const f = fixture()
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: 'native' }, event => f.events.push(event))
+    await f.adapter.send('Delegate')
+    f.emit(0, { type: 'system', subtype: 'task_started', task_id: 'count', description: 'Count lines of notes.txt', uuid: 'k1' })
+    f.emit(0, { type: 'result', subtype: 'success', uuid: 'k2' })
+    // With the turn over, stopping ends the process, and its background task with it.
+    await f.adapter.interrupt()
+    expect(latestTasks(f.events)).toEqual([expect.objectContaining({ state: 'interrupted', completedAt: expect.any(Number) })])
+    await f.adapter.dispose()
+  })
+
+  it("keeps a background agent's prompt open after the turn, answers it later and lets the task complete", async () => {
+    const f = fixture()
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: 'native', access: 'workspace-write' }, event => f.events.push(event))
+    await f.adapter.send('Delegate')
+    f.emit(0, { type: 'system', subtype: 'task_started', task_id: 'count', tool_use_id: 'toolu_count', description: 'Count lines of notes.txt', uuid: 'p1' })
+    f.emit(0, { type: 'control_request', request_id: 'child-bash', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'wc -l notes.txt', description: 'Count lines and check trailing newline' }, tool_use_id: 'toolu_bash', agent_id: 'count' } })
+    f.emit(0, { type: 'control_request', request_id: 'main-edit', request: { subtype: 'can_use_tool', tool_name: 'Edit', input: { file_path: '/project/a.ts' }, tool_use_id: 'toolu_edit' } })
+    expect(f.events).toContainEqual(expect.objectContaining({ type: 'request', id: 'child-bash', request: expect.objectContaining({ taskId: 'count', state: 'pending' }) }))
+    expect(f.events.find(event => event.type === 'request' && event.id === 'main-edit')).not.toHaveProperty('request.taskId')
+    const writes = f.turns[0].writes.length
+    f.emit(0, { type: 'result', subtype: 'success', uuid: 'p2' })
+    // Nothing is answered for the person: the turn's own prompt ends with the turn, the agent's prompt stays open.
+    expect(f.turns[0].writes).toHaveLength(writes)
+    await expect(f.adapter.respondRequest('main-edit', { decision: 'accept' })).rejects.toThrow('no longer pending')
+    await f.adapter.respondRequest('child-bash', { decision: 'accept' })
+    expect(f.turns[0].writes.at(-1)).toMatchObject({ type: 'control_response', response: { subtype: 'success', request_id: 'child-bash', response: { behavior: 'allow', updatedInput: { command: 'wc -l notes.txt' } } } })
+    expect(f.events).toContainEqual(expect.objectContaining({ type: 'request-resolved', id: 'child-bash', resolution: 'approved' }))
+    // Allowed, the agent goes on and reports its own end with its result.
+    f.emit(0, { type: 'system', subtype: 'task_notification', task_id: 'count', status: 'completed', summary: 'Count lines of notes.txt', result: { content: [{ type: 'text', text: 'notes.txt has 12 lines and ends with a newline.' }] }, uuid: 'p3' })
+    expect(latestTasks(f.events)).toEqual([expect.objectContaining({ state: 'completed', agents: [{ threadId: 'count', status: 'completed', message: 'notes.txt has 12 lines and ends with a newline.' }] })])
+    await f.adapter.dispose()
+  })
+
+  it("closes a background agent's open prompt as lost when the agent process ends", async () => {
+    const f = fixture()
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: 'native', access: 'workspace-write' }, event => f.events.push(event))
+    await f.adapter.send('Delegate')
+    f.emit(0, { type: 'system', subtype: 'task_started', task_id: 'count', description: 'Count lines of notes.txt', uuid: 'l1' })
+    f.emit(0, { type: 'control_request', request_id: 'child-bash', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'wc -l notes.txt' }, agent_id: 'count' } })
+    f.emit(0, { type: 'result', subtype: 'success', uuid: 'l2' })
+    expect(f.events.some(event => event.type === 'request-resolved' && event.id === 'child-bash')).toBe(false)
+    f.turns[0].close()
+    expect(f.events).toContainEqual(expect.objectContaining({ type: 'request-resolved', id: 'child-bash', state: 'cancelled', resolution: 'connection-lost' }))
+    expect(latestTasks(f.events)).toEqual([expect.objectContaining({ state: 'interrupted', completedAt: expect.any(Number) })])
+    await expect(f.adapter.respondRequest('child-bash', { decision: 'accept' })).rejects.toThrow('no longer pending')
+    await f.adapter.dispose()
+  })
+
+  it("maps a task_notification completion to completed with the task's result", async () => {
+    const f = fixture()
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: 'native' }, event => f.events.push(event))
+    await f.adapter.send('Delegate')
+    f.emit(0, { type: 'system', subtype: 'task_started', task_id: 'count', tool_use_id: 'toolu_count', description: 'Count lines of notes.txt', task_type: 'local_agent', uuid: 'c1' })
+    f.emit(0, { type: 'result', subtype: 'success', uuid: 'c2' })
+    // Claude Code 2.1.332 reports the end twice, the status patch first and then the notification with the result.
+    f.emit(0, { type: 'system', subtype: 'task_updated', task_id: 'count', patch: { status: 'completed', end_time: 1 }, uuid: 'c3' })
+    f.emit(0, { type: 'system', subtype: 'task_notification', task_id: 'count', run_id: 'r1', tool_use_id: 'toolu_count', status: 'completed', output_file: '', summary: 'Count lines of notes.txt',
+      usage: { total_tokens: 10, tool_uses: 1, duration_ms: 900 }, result: { content: [{ type: 'text', text: 'notes.txt has 12 lines and ends with a newline.' }] }, uuid: 'c4' })
+    const [task] = latestTasks(f.events)
+    expect(task).toMatchObject({ state: 'completed', completedAt: expect.any(Number), agents: [{ threadId: 'count', status: 'completed', message: 'notes.txt has 12 lines and ends with a newline.' }] })
+    // Without a result the summary is shown.
+    f.emit(0, { type: 'system', subtype: 'task_started', task_id: 'list', description: 'List repository files', uuid: 'c5' })
+    f.emit(0, { type: 'system', subtype: 'task_notification', task_id: 'list', status: 'completed', summary: 'Found 4 files.', uuid: 'c6' })
+    expect(latestTasks(f.events).find(event => event.receiverThreadIds[0] === 'list')).toMatchObject({ state: 'completed', agents: [{ status: 'completed', message: 'Found 4 files.' }] })
+    expect(latestTasks(f.events).some(event => event.state === 'unknown' || event.state === 'running')).toBe(false)
+    await f.adapter.dispose()
+  })
+
+  it('keeps a partial protocol line across user turns and ends running tasks when disconnected', async () => {
     const f = fixture()
     await f.adapter.start({ rootPath: '/project', nativeSessionId: 'native' }, event => f.events.push(event))
     await f.adapter.send('Start')
@@ -96,7 +188,7 @@ describe('Claude print conversation', () => {
     f.turns[0].data(Buffer.from('started","task_id":"A"}\n'))
     expect(f.events).toContainEqual(expect.objectContaining({ type: 'subagent', state: 'running' }))
     f.turns[0].close()
-    expect(f.events).toContainEqual(expect.objectContaining({ type: 'subagent', state: 'unknown' }))
+    expect(f.events).toContainEqual(expect.objectContaining({ type: 'subagent', state: 'interrupted', completedAt: expect.any(Number) }))
     await f.adapter.dispose()
   })
   it('streams thinking from partial messages into one reasoning block, closed when the block stops', async () => {
