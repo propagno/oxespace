@@ -1,4 +1,4 @@
-import { Suspense, useId, useMemo, type KeyboardEvent } from 'react'
+import { Suspense, useId, useMemo, useState, type KeyboardEvent } from 'react'
 import { ChevronDown, ListTree, Maximize2, Minimize2, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { PreviewElementRef } from '../../../shared/types/design-mode'
@@ -9,7 +9,8 @@ import type { WorkbenchPanelId } from '../Workbench/panelCatalog'
 import { threadPanelLabel } from './threadPanelLabels'
 import { ThreadPlan } from './ThreadPlan'
 import { ThreadRequestCard } from './ThreadRequestCard'
-import { ThreadSubagentActivity } from './ThreadSubagentActivity'
+import { ThreadBackgroundTaskList } from './ThreadSubagentActivity'
+import { useAuxTabOverflow } from './useAuxTabOverflow'
 import { useThreadWorkbenchStore, type ThreadPanel } from '../../store/thread-workbench.store'
 import { useEditorStore } from '../../store/editor.store'
 import { threadCommitDraft } from '../../../shared/threadCommitDraft'
@@ -52,6 +53,7 @@ const AUX_TABS: ReadonlyArray<{ panel: ThreadPanel; key: 'changes' | 'plan' | 'p
 ]
 
 const AUX_TAB_SET = new Set<ThreadPanel>(AUX_TABS.map(tab => tab.panel))
+const AUX_ORDER: readonly ThreadPanel[] = AUX_TABS.map(tab => tab.panel)
 
 function collectRequests(snapshot: ThreadSnapshot): ThreadRequest[] {
   const byId = new Map<string, ThreadRequest>()
@@ -72,7 +74,16 @@ function collectRequests(snapshot: ThreadSnapshot): ThreadRequest[] {
 export function ThreadChangesPanel({ snapshot, workspace, panel, onClose, onSendToConversation, onCompact, maximized = false, onToggleMaximized }: { snapshot: ThreadSnapshot; workspace?: Workspace; panel: ThreadPanel; onClose(): void; onSendToConversation?(prompt: string, extra?: { images?: PreviewAttachment[]; elements?: PreviewElementRef[] }): void | boolean | Promise<void | boolean>; /** Runs /compact in the conversation; without it the session panel offers no Compact. */ onCompact?(): void; maximized?: boolean; onToggleMaximized?(): void }) {
   const { t } = useTranslation('thread')
   const tabBase = useId()
-  const subagents = snapshot.events.filter(event => event.type === 'subagent')
+  const subagents = useMemo(() => snapshot.events.filter((event): event is Extract<ThreadEvent, { type: 'subagent' }> => event.type === 'subagent'), [snapshot.events])
+  const [stoppingTask, setStoppingTask] = useState<string | undefined>()
+  const stopTask = snapshot.thread.capabilities?.features.subagentLifecycle?.enabled && window.oxe?.thread?.stopTask
+    ? (event: Extract<ThreadEvent, { type: 'subagent' }>) => {
+      const taskId = event.receiverThreadIds[0]
+      if (!taskId) return
+      setStoppingTask(event.id)
+      void Promise.resolve(window.oxe?.thread?.stopTask?.(snapshot.thread.id, taskId)).catch(() => undefined).finally(() => setStoppingTask(undefined))
+    }
+    : undefined
   const latestPlan = useMemo(
     () => snapshot.events.filter((event): event is Extract<ThreadEvent, { type: 'plan' }> => event.type === 'plan').at(-1) ?? null,
     [snapshot.events]
@@ -118,14 +129,24 @@ export function ThreadChangesPanel({ snapshot, workspace, panel, onClose, onSend
     setPanel(next)
     document.getElementById(tabId(next))?.focus()
   }
-  const planBadge = latestPlan ? `${latestPlan.steps.filter(step => step.status === 'completed').length}/${latestPlan.steps.length}` : undefined
+  const planDone = latestPlan ? latestPlan.steps.filter(step => step.status === 'completed').length : 0
+  const planBadge = latestPlan ? `${planDone}/${latestPlan.steps.length}` : undefined
   const requestsBadge = pendingRequestCount > 0 ? String(pendingRequestCount) : undefined
+  // OXE-559: a tab that does not fit whole leaves the strip for the panel menu, never cut mid-word.
+  const { listRef, overflow } = useAuxTabOverflow(AUX_ORDER, panel, `${planBadge ?? ''}|${requestsBadge ?? ''}`)
+  const tabLabel = (key: typeof AUX_TABS[number]['key']): string => t(`workbench.tabs.${key}`)
+  const menuOptions = [...AUX_TABS.filter(tab => overflow.includes(tab.panel)).map(tab => ({ value: tab.panel, label: tabLabel(tab.key) })),
+    ...radioOptions.filter(option => !overflow.includes(option.value as ThreadPanel))]
   return <aside className="thread-review-panel" aria-label={t('workbench.label')}>
     <header className="thread-review-heading">
-      <div className="thread-aux-tabs" role="tablist" data-ui="aux-tabs" aria-label={t('workbench.tabs.label')}>
+      <div ref={listRef} className="thread-aux-tabs" role="tablist" data-ui="aux-tabs" aria-label={t('workbench.tabs.label')}>
         {AUX_TABS.map((tab, index) => {
           const selected = panel === tab.panel
           const count = tab.panel === 'plan' ? planBadge : tab.panel === 'requests' ? requestsBadge : undefined
+          const hidden = overflow.includes(tab.panel)
+          // The counter is said apart from the name ("Plan, 3 of 4"), and read apart in the text ("Plan 3/4").
+          const spoken = tab.panel === 'plan' && latestPlan ? t('workbench.tabs.planCount', { name: tabLabel(tab.key), done: planDone, total: latestPlan.steps.length })
+            : tab.panel === 'requests' && pendingRequestCount > 0 ? t('workbench.tabs.requestsCount', { name: tabLabel(tab.key), count: pendingRequestCount }) : undefined
           return <Button
             key={tab.panel}
             id={tabId(tab.panel)}
@@ -134,19 +155,22 @@ export function ThreadChangesPanel({ snapshot, workspace, panel, onClose, onSend
             role="tab"
             className="thread-aux-tab"
             aria-selected={selected}
-            tabIndex={selected || (!activeIsPrimaryTab && index === 0) ? 0 : -1}
+            tabIndex={!hidden && (selected || (!activeIsPrimaryTab && index === 0)) ? 0 : -1}
+            aria-label={spoken}
+            aria-hidden={hidden || undefined}
+            data-overflow={hidden || undefined}
             data-panel={tab.panel}
             onClick={() => setPanel(tab.panel)}
             onKeyDown={event => onTabKeyDown(event, tab.panel)}
           >
-            <span>{t(`workbench.tabs.${tab.key}`)}</span>
-            {count && <span className="thread-aux-tab-count">{count}</span>}
+            <span>{tabLabel(tab.key)}</span>
+            {count && <>{' '}<span className="thread-aux-tab-count">{count}</span></>}
           </Button>
         })}
       </div>
       <div className="thread-aux-actions">
-        <div className="thread-review-menu"><Menu label={t('workbench.panels')} items={[{ type: 'radio', value: panel, onValueChange: value => setPanel(value as ThreadPanel), options: radioOptions }]}
-          trigger={<Button variant="ghost" size="sm" aria-label={t('workbench.select', { panel: currentLabel })}><ListTree size={14} aria-hidden="true" />{!activeIsPrimaryTab && <span>{currentLabel}</span>}<ChevronDown size={12} aria-hidden="true" /></Button>} /></div>
+        <div className="thread-review-menu"><Menu label={t('workbench.panels')} items={[{ type: 'radio', value: panel, onValueChange: value => setPanel(value as ThreadPanel), options: menuOptions }]}
+          trigger={<Button variant="ghost" size="sm" aria-label={t('workbench.select', { panel: currentLabel })}><ListTree size={14} aria-hidden="true" />{!activeIsPrimaryTab && <span className="thread-review-menu-label">{currentLabel}</span>}{overflow.length > 0 && activeIsPrimaryTab && <span className="thread-aux-tab-count" aria-hidden="true">+{overflow.length}</span>}<ChevronDown size={12} aria-hidden="true" /></Button>} /></div>
         {onToggleMaximized && <IconButton size="sm" label={maximized ? t('workbench.restore') : t('workbench.maximize')} aria-pressed={maximized} title={maximized ? t('workbench.restoreTitle') : t('workbench.maximizeTitle')} icon={maximized ? <Minimize2 size={14} aria-hidden="true" /> : <Maximize2 size={14} aria-hidden="true" />} onClick={onToggleMaximized} />}
         <IconButton size="sm" label={t('workbench.close')} title={t('common.close')} icon={<X size={14} aria-hidden="true" />} onClick={onClose} />
       </div>
@@ -160,7 +184,7 @@ export function ThreadChangesPanel({ snapshot, workspace, panel, onClose, onSend
       : panel === 'git' ? <div className="thread-review-body thread-tool-surface"><Suspense fallback={<LoadingState label={t('workbench.loadingGit')} />}><GitControlPanel workspaceId={snapshot.thread.workspaceId} rootPath={root} onOpenFile={openSearchFile} draft={() => threadCommitDraft(snapshot)} /></Suspense></div>
       : panel === 'files' ? <div className="thread-review-body thread-tool-surface">{scopedWorkspace ? <Suspense fallback={<LoadingState label={t('workbench.loadingFiles')} />}><EditorPane workspaceId={snapshot.thread.workspaceId} rootPath={root} /></Suspense> : unavailable}</div>
       : panel === 'search' ? <div className="thread-review-body thread-tool-surface">{scopedWorkspace ? <Suspense fallback={<LoadingState label={t('workbench.loadingSearch')} />}><SearchPanel workspace={scopedWorkspace} onOpenFile={openSearchFile} /></Suspense> : unavailable}</div>
-      : panel === 'background' ? <div className="thread-review-body thread-tool-surface thread-background-surface"><section aria-label={t('workbench.nativeActivity')}><h3>{t('workbench.providerActivity', { count: subagents.filter(event => event.type === 'subagent' && event.state === 'running').length })}</h3>{subagents.map(event => event.type === 'subagent' && <ThreadSubagentActivity key={event.id} event={event} />)}{!subagents.length && <EmptyState compact title={t('workbench.noNativeTasks')} />}</section><Suspense fallback={<LoadingState label={t('workbench.loadingBackground')} />}><BackgroundJobsPanel workspaceId={snapshot.thread.workspaceId} /></Suspense></div>
+      : panel === 'background' ? <div className="thread-review-body thread-tool-surface thread-background-surface"><section aria-label={t('workbench.nativeActivity')}>{subagents.length ? <ThreadBackgroundTaskList events={subagents} onStop={stopTask} stoppingId={stoppingTask} /> : <EmptyState compact title={t('workbench.noNativeTasks')} />}</section><Suspense fallback={<LoadingState label={t('workbench.loadingBackground')} />}><BackgroundJobsPanel workspaceId={snapshot.thread.workspaceId} quietWhenEmpty={subagents.length > 0} /></Suspense></div>
       : panel === 'preview' ? <div className="thread-review-body thread-tool-surface" role="tabpanel" aria-labelledby={tabId('preview')}>{scopedWorkspace ? <Suspense fallback={<LoadingState label={t('workbench.loadingPreview')} />}><WebPreviewPanel workspace={scopedWorkspace} threadId={id} embedded onClose={onClose} onRunCommand={() => {}} onSendToAgent={onSendToConversation ? prompt => { void onSendToConversation(prompt) } : undefined} onOpenFile={openSearchFile} /></Suspense> : unavailable}</div>
       : panel === 'network' ? <div className="thread-review-body thread-tool-surface"><Suspense fallback={<LoadingState label={t('workbench.loadingNetwork')} />}><ThreadNetworkPanel threadId={id} workspaceId={snapshot.thread.workspaceId} /></Suspense></div>
       : panel === 'android' ? <div className="thread-review-body thread-tool-surface"><Suspense fallback={<LoadingState label={t('workbench.loadingAndroid')} />}><AndroidPanel /></Suspense></div>

@@ -123,11 +123,15 @@ export function SessionContextSection({ snapshot, running, onCompact }: SessionS
   </>
 }
 
+/** The providers' internal tool ids, said in words (OXE-559: "fileChange" was shown as is); other names are the tools' own. */
+const TOOL_NAMES = new Set(['fileChange', 'commandExecution', 'mcpToolCall', 'contextCompaction', 'webSearch', 'imageView'])
+
 /** MCP servers the session reported and the tools this conversation called. Read-only. */
 export function SessionTools({ snapshot }: SessionSectionProps): ReactElement {
   const { t } = useTranslation('thread')
   const tools = useMemo(() => sessionToolUse(snapshot.events), [snapshot.events])
   const servers = snapshot.thread.mcpServers?.servers
+  const toolName = (name: string): string => TOOL_NAMES.has(name) ? t(`sessionPanel.tools.names.${name as 'fileChange'}`) : name
   return <>
     <ThreadIntegratedTools rootPath={snapshot.thread.rootPath} servers={servers} />
     <h4 className={styles.subheading}>{t('sessionPanel.tools.mcp')}</h4>
@@ -136,7 +140,7 @@ export function SessionTools({ snapshot }: SessionSectionProps): ReactElement {
     <h4 className={styles.subheading}>{t('sessionPanel.tools.used')}</h4>
     {tools.length ? <ul className={styles.list} aria-label={t('sessionPanel.tools.used')}>
       {tools.slice(0, LISTED).map(tool => <li key={`${tool.mcpServer ?? ''}:${tool.name}`}>
-        <span className={styles.name} title={tool.name}>{tool.name}</span>
+        <span className={styles.name} title={toolName(tool.name)}>{toolName(tool.name)}</span>
         {tool.mcpServer && <Badge>{tool.mcpServer}</Badge>}
         <span className={styles.count}>{t('sessionPanel.tools.calls', { count: tool.calls })}{tool.failed > 0 && <> · <span className={styles.failed}>{t('sessionPanel.tools.failed', { count: tool.failed })}</span></>}</span>
       </li>)}

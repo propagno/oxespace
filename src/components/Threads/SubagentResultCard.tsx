@@ -29,6 +29,8 @@ export interface SubagentResultCardProps {
   collapseThreshold?: number
   /** When true, wraps the output inside a collapsed `<details>` disclosure. */
   collapsibleOutput?: boolean
+  /** Inside a background task row: no card of its own, and the state only on its signal (lane Q). */
+  flat?: boolean
   className?: string
 }
 
@@ -53,6 +55,7 @@ export function SubagentResultCard({
   onViewDetails,
   collapseThreshold = DEFAULT_COLLAPSE_THRESHOLD,
   collapsibleOutput = false,
+  flat = false,
   className
 }: SubagentResultCardProps): ReactElement {
   const { t } = useTranslation('thread')
@@ -94,7 +97,7 @@ export function SubagentResultCard({
 
   return (
     <article data-ui="subagent-result" data-status={status} className={cx(styles.root, className)}>
-      <Card surface="raised" padding="sm" data-status={status} className={styles.card}>
+      <Card surface="raised" padding="sm" data-status={status} className={cx(styles.card, flat && styles.flat)}>
         <header className={styles.header}>
           <div className={styles.identity}>
             <StatusSignal state={toSignalState(status)} label={statusLabel} size={14} />
