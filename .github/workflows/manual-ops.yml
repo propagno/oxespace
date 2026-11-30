@@ -91,7 +91,8 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 170
     env:
-      REFS: "good=37450987e bad=6e2addad6 r565=origin/bisect/h-r565 r540=origin/bisect/h-r540 r567=origin/bisect/h-r567 r568l=origin/bisect/h-r568l"
+      # name=ref pairs; the spec input overrides them (a ref with another package-lock gets its own install).
+      REFS: ${{ inputs.spec || 'good=37450987e bad=6e2addad6 r565=origin/bisect/h-r565 r540=origin/bisect/h-r540 r567=origin/bisect/h-r567 r568l=origin/bisect/h-r568l' }}
       ROUNDS: "15"
     steps:
       - name: Check out the probe branch, with every ref
@@ -121,8 +122,11 @@ jobs:
             sha="$(git rev-parse --verify "$ref^{commit}")"
             echo "::group::$name = $ref ($sha)"
             git worktree add -q --detach "bisect-refs/$name" "$sha"
-            test "$(git rev-parse "$sha:package-lock.json")" = "$(git rev-parse HEAD:package-lock.json)" || { echo "::error::$name has another package-lock"; exit 1; }
-            ln -s "$GITHUB_WORKSPACE/node_modules" "bisect-refs/$name/node_modules"
+            if [ "$(git rev-parse "$sha:package-lock.json")" = "$(git rev-parse HEAD:package-lock.json)" ]; then
+              ln -s "$GITHUB_WORKSPACE/node_modules" "bisect-refs/$name/node_modules"
+            else
+              (cd "bisect-refs/$name" && npm ci --ignore-scripts --prefer-offline --no-audit --no-fund && npm rebuild electron && npm run fix:native) > "$GITHUB_WORKSPACE/install-$name.log" 2>&1 || { tail -40 "install-$name.log"; exit 1; }
+            fi
             cp e2e/acceptance/PERF-582-bisect-resume-settings.spec.ts "bisect-refs/$name/e2e/acceptance/"
             (cd "bisect-refs/$name" && npx electron-vite build > "$GITHUB_WORKSPACE/build-$name.log" 2>&1) || { tail -40 "build-$name.log"; exit 1; }
             echo "::endgroup::"
@@ -155,6 +159,7 @@ jobs:
             bisect-results.txt
             bisect-summary.md
             build-*.log
+            install-*.log
 
   # ---------------------------------------------------------------------------
   # 1) acceptance (S0.4 — single spec from spec_ref overlaid onto product_ref)
