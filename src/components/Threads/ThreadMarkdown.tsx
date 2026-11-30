@@ -1,4 +1,4 @@
-import { Children, Suspense, cloneElement, createContext, isValidElement, memo, useContext, useEffect, useMemo, useState, type ComponentPropsWithoutRef, type ReactElement, type ReactNode } from 'react'
+import { Children, Suspense, cloneElement, createContext, isValidElement, memo, useContext, useEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef, type ReactElement, type ReactNode } from 'react'
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
 import { toJsxRuntime, type Jsx } from 'hast-util-to-jsx-runtime'
 import { defaultUrlTransform, type Components } from 'react-markdown'
@@ -414,7 +414,11 @@ function renderHastTree(tree: ThreadHastRoot, components: Components): ReactNode
   })
 }
 
-function SettledMarkdownContent({ text, components }: { text: string; components: Components }): ReactElement {
+/**
+ * `provisional`: a tree this answer already drew for the same text (OXE-511), shown until the worker's (or the
+ * cache's) arrives, instead of the plain text: a block that settles while it streams keeps its size.
+ */
+function SettledMarkdownContent({ text, components, provisional }: { text: string; components: Components; provisional?: ThreadHastRoot }): ReactElement {
   const useWorker = hasRenderWorker()
   // While the render worker warms (the opening conversation of a session): parsed at this render (OXE-510).
   const cachedTree = useWorker ? (getCachedThreadTree(text) ?? parseWhileWarming(text)) : undefined
@@ -431,7 +435,7 @@ function SettledMarkdownContent({ text, components }: { text: string; components
   }, [useWorker, cachedTree, text])
 
   const activeTree = useWorker
-    ? (cachedTree ?? (workerResult && workerResult.text === text ? workerResult.tree : null))
+    ? (cachedTree ?? (workerResult && workerResult.text === text ? workerResult.tree : null) ?? provisional ?? null)
     : syncTree
 
   const content = useMemo(
@@ -446,17 +450,58 @@ const StableMarkdownBlock = memo(SettledMarkdownContent)
 
 function StreamingMarkdownContent({ text, components }: { text: string; components: Components }): ReactElement {
   const { stableBlocks, activeTail } = useMemo(() => splitStreamingMarkdownBlocks(text), [text])
-  const tailContent = useMemo(
-    () => (activeTail ? renderHastTree(parseThreadMarkdownSync(activeTail), components) : null),
-    [activeTail, components]
-  )
+  const tailTree = useMemo(() => (activeTail ? parseThreadMarkdownSync(activeTail) : null), [activeTail])
+  const tailContent = useMemo(() => (tailTree ? renderHastTree(tailTree, components) : null), [tailTree, components])
+
+  // OXE-511: a block that closes while the answer streams goes to the worker; until its tree arrives it is drawn with
+  // the tree it already had, not as plain text (plain → rich changed its size twice: 0.23 → 0.28 turn CLS against
+  // v1.6.2). The tail it was a frame ago is that tree; a block that closed within one chunk, never a tail (a heading
+  // and its blank line arrive together), is parsed here once, like the tail. Not on the first render: an answer opened
+  // mid-stream asks the worker for its blocks, as before.
+  const drawn = useRef(new Map<string, ThreadHastRoot>())
+  const lastTail = useRef<{ text: string; tree: ThreadHastRoot } | null>(null)
+  const rendered = useRef(false)
+  const worker = hasRenderWorker()
+  const provisional = stableBlocks.map(block => {
+    if (!worker || getCachedThreadTree(block)) return undefined
+    let tree = drawn.current.get(block)
+    if (!tree && lastTail.current && lastTail.current.text.trimEnd() === block.trimEnd()) tree = lastTail.current.tree
+    if (!tree && rendered.current) tree = parseThreadMarkdownSync(block)
+    if (tree) drawn.current.set(block, tree)
+    return tree
+  })
+  if (drawn.current.size > stableBlocks.length) for (const key of drawn.current.keys()) if (!stableBlocks.includes(key)) drawn.current.delete(key)
+  useEffect(() => {
+    rendered.current = true
+    lastTail.current = tailTree ? { text: activeTail, tree: tailTree } : null
+  }, [activeTail, tailTree])
 
   return <>
     {stableBlocks.map((block, index) => (
-      <StableMarkdownBlock key={index} text={block} components={components} />
+      <StableMarkdownBlock key={index} text={block} components={components} provisional={provisional[index]} />
     ))}
-    {tailContent}
+    {/* Keyed by the tail's block index (OXE-511): when the tail closes, its DOM goes with it and the next tail is new.
+        Unkeyed, React gave the next tail the old tail's paragraph, which moved down by the block it had held (a
+        layout shift of 0.007–0.013 per turn although nothing on screen jumped). */}
+    <Fragment key={`tail-${stableBlocks.length}`}>{tailContent}</Fragment>
   </>
+}
+
+/**
+ * True once the settled tree of `text` is at hand (cache, worker, or no worker at all), asking the worker for it when
+ * `ask`. While it is not, an answer that just finished streaming stays drawn by its streamed blocks (OXE-511).
+ */
+function useSettledTree(text: string, ask: boolean): boolean {
+  const worker = hasRenderWorker()
+  const cached = worker ? getCachedThreadTree(text) !== undefined : true
+  const [arrived, setArrived] = useState<string | null>(null)
+  useEffect(() => {
+    if (!ask || cached) return
+    let live = true
+    const cancel = requestThreadTree(text, () => { if (live) setArrived(text) })
+    return () => { live = false; cancel() }
+  }, [ask, cached, text])
+  return cached || arrived === text
 }
 
 /**
@@ -466,6 +511,11 @@ function StreamingMarkdownContent({ text, components }: { text: string; componen
  */
 export function ThreadMarkdown({ text, threadId, turnId, streaming = false, className }: { text: string; threadId?: string; turnId?: string; streaming?: boolean; className?: string }) {
   const { t } = useTranslation('thread')
+  const streamed = useRef(false)
+  if (streaming) streamed.current = true
+  const settledReady = useSettledTree(text, !streaming && streamed.current)
+  // Just finished streaming: the streamed blocks stay until the whole answer's tree is ready (no plain-text frame).
+  const asStream = streaming || (streamed.current && !settledReady)
 
   // The same functions from one render to the next: a new one each time is, to React, a new kind of element, and
   // every block under it would be thrown away and built again (a diagram would lose its drawing while text streams).
@@ -491,7 +541,7 @@ export function ThreadMarkdown({ text, threadId, turnId, streaming = false, clas
 
   return <StreamingContext.Provider value={streaming}>
     <div className={className ? `thread-markdown ${className}` : 'thread-markdown'}>
-      {streaming
+      {asStream
         ? <StreamingMarkdownContent text={text} components={components} />
         : <SettledMarkdownContent text={text} components={components} />}
     </div>
