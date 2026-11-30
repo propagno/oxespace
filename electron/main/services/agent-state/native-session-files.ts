@@ -2,7 +2,6 @@ import { existsSync, readdirSync } from 'node:fs'
 import { readdir, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, relative, isAbsolute } from 'node:path'
-import { antigravitySessionExists } from '../usage/antigravity-sessions'
 import { defaultClaudeProjectsRoot, encodeClaudeProjectPath } from '../usage/claude-project-path'
 
 /** Claude Code, Codex and Antigravity name a session with a UUID. Nothing else is ever resumed. */
@@ -40,7 +39,8 @@ async function list(dir: string): Promise<string[]> {
 export async function nativeSessionExists(agent: 'claude' | 'codex' | 'antigravity', sessionId: string, cwd: string, roots: NativeSessionRoots = {}, fs: NativeSessionFs = {}): Promise<boolean> {
   if (!NATIVE_SESSION_ID.test(sessionId)) return false
   if (agent === 'claude') return claudeSessionExists(sessionId, cwd, roots.claudeProjects ?? defaultClaudeProjectsRoot(), fs)
-  if (agent === 'antigravity') return antigravitySessionExists(sessionId, cwd, roots.antigravityHome)
+  // OXE-505: the Antigravity session reader loads on first use, not with the main entry.
+  if (agent === 'antigravity') return (await import('../usage/antigravity-sessions')).antigravitySessionExists(sessionId, cwd, roots.antigravityHome)
   const root = roots.codexSessions ?? join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'sessions')
   const suffix = `${sessionId.toLowerCase()}.jsonl`
   const dated = (names: string[]): string[] => names.filter(name => /^\d+$/.test(name)).sort().reverse()

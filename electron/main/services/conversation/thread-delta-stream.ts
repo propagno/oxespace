@@ -20,6 +20,7 @@ export class ThreadDeltaStream {
   private readonly live = new Map<string, ThreadStreamChunk[]>()
   private readonly liveTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private listener?: (threadId: string, chunks: ThreadStreamChunk[]) => void
+  private readonly lastText = new Map<string, number>()
 
   /**
    * `persist` writes one batched delta; `persistedLength` is the message's saved length, or -1 when the conversation is
@@ -30,10 +31,13 @@ export class ThreadDeltaStream {
 
   setLive(listener: ((threadId: string, chunks: ThreadStreamChunk[]) => void) | undefined): void { this.listener = listener }
   has(id: string): boolean { return this.pending.has(id) }
+  /** OXE-577: ms since the conversation's last streamed text, for the runtime log of a turn's end; undefined without any. */
+  sinceText(id: string): number | undefined { const at = this.lastText.get(id); return at === undefined ? undefined : Date.now() - at }
 
   push(id: string, event: Delta, generation?: number): void {
     const buffer = this.pending.get(id) ?? new Map<string, { text: string; generation?: number }>()
     const previous = buffer.get(event.id)
+    this.lastText.set(id, Date.now())
     if (this.listener && event.text) {
       const saved = this.persistedLength(id, event.id, generation ?? previous?.generation)
       const at = saved < 0 ? -1 : saved + (previous?.text.length ?? 0)
@@ -58,7 +62,7 @@ export class ThreadDeltaStream {
 
   /** The conversation is gone: nothing batched for it is written or sent. */
   discard(id: string): void {
-    clearTimeout(this.timers.get(id)); this.timers.delete(id); this.pending.delete(id)
+    clearTimeout(this.timers.get(id)); this.timers.delete(id); this.pending.delete(id); this.lastText.delete(id)
     clearTimeout(this.liveTimers.get(id)); this.liveTimers.delete(id); this.live.delete(id)
   }
 

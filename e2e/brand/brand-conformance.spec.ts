@@ -30,6 +30,26 @@ const tokenNames = [...new Set([...readFileSync(join(process.cwd(), 'src/styles/
 const results: Result[] = []
 
 /** Where each scene's selectors are evaluated. Settings is a dialog; the other scenes are the whole window. */
+/** OXE-552: lists (or drops) a work row and a signal row beside the fixture conversation and its parallel chat. */
+async function seedRowVariants(app: ElectronApplication, page: Page, root: string, on: boolean): Promise<void> {
+  try {
+    await app.evaluate(({ BrowserWindow }, { fixtureRoot, show }) => {
+      const g = globalThis as Record<string, unknown>
+      const base = { workspaceId: g.e2eWorkspaceId, projectId: 'e2e-project', rootPath: fixtureRoot, provider: 'claude', nativeSessionId: null, pinned: false, createdAt: 1, updatedAt: Date.now() - 3_600_000 }
+      g.e2eExtraThreads = show ? [
+        { ...base, id: 'brand-work', title: 'Harden the session cookie', status: 'idle', lastTurnStatus: 'completed', ownedWorktree: { path: `${fixtureRoot}-wt`, branch: 'fix/session-cookie', projectRoot: fixtureRoot, baseSha: '0'.repeat(40), createdAt: 1 } },
+        { ...base, id: 'brand-signal', title: 'Migrate to pnpm workspaces', provider: 'codex', status: 'failed', lastTurnStatus: 'failed', lastFailureCode: 'network' }
+      ] : []
+      for (const w of BrowserWindow.getAllWindows()) w.webContents.send('thread:changed', { threadId: show ? 'brand-work' : 'e2e-thread' })
+    }, { fixtureRoot: root, show: on })
+    const variants = page.locator('[data-ui=sidebar-row][data-variant="work"], [data-ui=sidebar-row][data-variant="signal"]')
+    if (on) await variants.nth(1).waitFor({ timeout: 10_000 })
+    else await variants.first().waitFor({ state: 'detached', timeout: 10_000 })
+  } catch (error) {
+    console.log(`[BRAND] could not ${on ? 'list' : 'drop'} the row variants: ${(error as Error).message.split('\n')[0]}`)
+  }
+}
+
 /**
  * BRD-01's two-line row: one terminal of the open workspace waits on a permission, through main's AgentStateService e2e
  * hook (electron/main/e2e/agent-state-hook.ts, as the BRD-09 e2e uses it), so the sidebar draws its second line.
@@ -275,7 +295,11 @@ test.describe.serial('brand conformance (OXE-149)', () => {
           await openThreadWithState(app, page, workspaceRoot, 'conversation')
           // CR-53: the conversation renders after its snapshot is read; measure once the prompt card is on screen.
           await page.locator('[data-ui=prompt-card]').first().waitFor({ timeout: 10_000 }).catch(() => console.log('[BRAND] the prompt card did not show'))
+          // OXE-552 (CR-S1, PO 29/11): one row of each variant in the scene. The conversation is calm (one line, row1) and
+          // its parallel chat a child; a worktree conversation (work) and a failed one (signal) are two lines (row2).
+          await seedRowVariants(app, page, workspaceRoot, true)
           await measureScene(page, 'chat-conversation', density, theme)
+          await seedRowVariants(app, page, workspaceRoot, false)
           // OxeChat's approved target (15/11): a request waiting in the conversation and on its sidebar row, and the
           // opening of a conversation with no messages yet (the new-conversation screen).
           // The same conversation, moved between states: a failure here reports its measures as "no element" and never

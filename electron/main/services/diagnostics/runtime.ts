@@ -21,7 +21,7 @@ import { AgentIdleReaper } from './agent-idle-reaper'
 import { AgentProcessController, type ProcessGovernanceBackend } from './agent-process-control'
 import { AgentProcessPolicyStore } from './agent-process-policy'
 import { managedAgentProcessRegistry, type ManagedAgentProcessRecord, type ManagedAgentProcessRegistry } from './agent-process-registry'
-import { collectAgentProcesses, sampleOsProcesses, type OsProcessSampler } from './agent-processes'
+import type { OsProcessSampler } from './agent-processes'
 import { buildBundle, type Bundle } from './bundle'
 import { knownAccounts, knownCliVersion } from './facts'
 import type { IncidentJournal } from './incident-journal'
@@ -66,7 +66,8 @@ export class DiagnosticsRuntime {
   constructor(private readonly deps: DiagnosticsDependencies) {
     const clis = cliFinder(knownCliVersion)
     this.registry = deps.agentProcessRegistry ?? managedAgentProcessRegistry
-    this.sampler = deps.agentProcessSampler ?? (() => sampleOsProcesses())
+    // OXE-505: the OS process sampler loads on first use, not with the main entry.
+    this.sampler = deps.agentProcessSampler ?? (async () => (await import('./agent-processes')).sampleOsProcesses())
     this.policyStore = new AgentProcessPolicyStore(join(deps.userData, 'agent-process-policy.json'))
     this.processController = new AgentProcessController({
       registry: this.registry,
@@ -115,6 +116,7 @@ export class DiagnosticsRuntime {
       return this.cachedAgentSnapshot.snapshot
     }
     await this.ensurePolicyLoaded()
+    const { collectAgentProcesses } = await import('./agent-processes')
     const snapshot = await collectAgentProcesses({
       registry: this.registry,
       sampler: this.sampler,

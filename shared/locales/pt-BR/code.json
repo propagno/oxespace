@@ -162,6 +162,7 @@
     "openExternalEditorSettings": "Editor externo"
   },
   "background": {
+    "jobs_zero": "0 tarefas",
     "jobs_one": "{{count}} tarefa",
     "jobs_many": "{{count}} tarefas",
     "jobs_other": "{{count}} tarefas",
@@ -211,7 +212,8 @@
     "noOutput": "Esta tarefa não imprimiu nada.",
     "jobFailedCode": "A tarefa em segundo plano falhou com o código de saída {{code}}.",
     "jobFailed": "A tarefa em segundo plano falhou.",
-    "jobFinished": "A tarefa em segundo plano terminou."
+    "jobFinished": "A tarefa em segundo plano terminou.",
+    "localEmpty": "Nenhuma tarefa local neste workspace"
   },
   "worktree": {
     "detached": "(desanexado)",

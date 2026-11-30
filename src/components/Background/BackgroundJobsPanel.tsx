@@ -12,6 +12,11 @@ import { formatDateTime } from '../../utils/formatTime'
 
 interface BackgroundJobsPanelProps {
   workspaceId: string
+  /**
+   * Lane Q: inside a conversation's background panel, whose provider tasks are listed above, an empty local list is
+   * one quiet line, not a second big empty state under running rows.
+   */
+  quietWhenEmpty?: boolean
 }
 
 const STATUS_FILTERS: Array<'all' | BackgroundJobStatus> = ['all', 'running', 'exited', 'failed', 'killed']
@@ -19,7 +24,7 @@ const STATUS_FILTERS: Array<'all' | BackgroundJobStatus> = ['all', 'running', 'e
 // Onda 4: this used to render its own modal shell with backdrop. After moving
 // background jobs into the right-side dock (see WorkspaceBackgroundPanel),
 // only the list contents live here. The dock wrapper provides the outer chrome.
-export function BackgroundJobsPanel({ workspaceId }: BackgroundJobsPanelProps): ReactElement {
+export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false }: BackgroundJobsPanelProps): ReactElement {
   const { t } = useTranslation('code')
   const jobsSelector = useCallback(selectJobs(workspaceId), [workspaceId])
   const jobs = useBackgroundStore(jobsSelector)
@@ -100,10 +105,11 @@ export function BackgroundJobsPanel({ workspaceId }: BackgroundJobsPanelProps): 
     if (next) void loadOutput(job.id)
   }
 
+  const quiet = quietWhenEmpty && source === 'jobs' && jobs.length === 0
   return (
-    <section className="bg-jobs-dock" aria-label={t('panels.background')}>
+    <section className="bg-jobs-dock" aria-label={t('panels.background')} data-quiet={quiet || undefined}>
       <header className="bg-jobs-dock-toolbar">
-        <span className="bg-jobs-dock-count">{source === 'jobs' ? t('background.jobs', { count: jobs.length }) : t('background.delegatedCount', { count: delegated.length })}</span>
+        <span className="bg-jobs-dock-count">{quiet ? t('background.localEmpty') : source === 'jobs' ? t('background.jobs', { count: jobs.length }) : t('background.delegatedCount', { count: delegated.length })}</span>
         <Button
           variant="ghost" size="sm" square
           aria-label={t('background.refresh')}
@@ -119,7 +125,7 @@ export function BackgroundJobsPanel({ workspaceId }: BackgroundJobsPanelProps): 
         <button type="button" aria-current={source === 'delegated' ? 'page' : undefined} onClick={() => setSource('delegated')}>{t('background.delegated')}</button>
       </nav>
 
-      {source === 'jobs' ? <nav className="bg-jobs-dock-filters" aria-label={t('background.statusFilter')}>
+      {source === 'jobs' && !quiet ? <nav className="bg-jobs-dock-filters" aria-label={t('background.statusFilter')}>
         {STATUS_FILTERS.map((id) => (
           <button
             key={id}
@@ -145,7 +151,7 @@ export function BackgroundJobsPanel({ workspaceId }: BackgroundJobsPanelProps): 
           {task.error ? <Notice intent="danger">{task.error}</Notice> : null}
         </article>)}
       </div> : <div className="bg-jobs-dock-list">
-        {filtered.length === 0 ? (
+        {quiet ? null : filtered.length === 0 ? (
           <EmptyState icon={<Activity size={16} />} title={filter === 'all' ? t('background.empty') : t('background.emptyStatus', { status: t(`background.status.${filter}`) })}>
             <RichText text={t('background.emptyHint', { shortcut: shortcutLabel('terminal.slash') ?? 'Ctrl+/' })} />
           </EmptyState>

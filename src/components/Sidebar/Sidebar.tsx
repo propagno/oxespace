@@ -1,5 +1,5 @@
 import { ChevronDown, FolderOpen, PanelsTopLeft, Plus, Search, Waypoints } from 'lucide-react'
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import { Fragment, Suspense, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import type { IntegrationGroup } from '../../../shared/types/integration'
 import type { Workspace } from '../../../shared/types/workspace'
 import { useIntegrationStore } from '../../store/integration.store'
@@ -15,7 +15,7 @@ import { useNavigationSearch } from '../Navigation/useNavigationSearch'
 import { SidebarIntegrationRow } from './SidebarIntegrationRow'
 import { WorkspaceGroup } from './WorkspaceGroup'
 import { PaneSessionRow } from './PaneSessionRow'
-import { RemoteHostsSection } from './RemoteHostsSection'
+import { chunk, lazyFrom } from '../../lib/chunk'
 import { useAgentStore } from '../../store/agent.store'
 import { useUIStore } from '../../store/ui.store'
 import { useTerminalStore } from '../../store/terminal.store'
@@ -24,6 +24,8 @@ import './SidebarNavigation.css'
 import { cachedBranchLabel } from '../../hooks/useGitBranch'
 import { shortcutLabel } from '../../keyboard/keybindings'
 import { useListKeyboard } from '../../hooks/useListKeyboard'
+// OXE-505: the remote hosts (OXE-447) are not part of the first screen; their section and dialog load in a chunk of their own.
+const RemoteHostsSection = lazyFrom(chunk(() => import('./RemoteHostsSection')), m => m.RemoteHostsSection)
 
 interface SidebarProps {
   onDelegations?: () => void
@@ -326,7 +328,7 @@ export function Sidebar({
             )
           })
         )}
-        <RemoteHostsSection activeWorkspaceId={activeWorkspaceId} onActivatePane={activatePane} />
+        <Suspense fallback={null}><RemoteHostsSection activeWorkspaceId={activeWorkspaceId} onActivatePane={activatePane} /></Suspense>
       </nav>
       <SidebarFooterBar className="nav-rail-footer" context={panelMenu ? railContext : undefined} />
       </div>

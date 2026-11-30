@@ -54,7 +54,7 @@ import { projectDiffAt } from './thread-place-heads'
 import type { ThreadCollision, ThreadPane, ThreadPaneSource, ThreadPathResolution, ThreadPlace, ThreadPlaceActionResult, ThreadPlaceDiff, ThreadPlaceDriftAnswer, ThreadPlaceReadResult, ThreadPlaces, ThreadPlaceUndoInput, ThreadPlaceUndoResult } from '../../../../shared/types/thread-places'
 import type { MainMessage } from '../../../../shared/messages'
 import { explainMissingFolder, ThreadFolderMissingError } from './thread-worktree'
-import { assertNativeSessionFree, LaunchStops, settleCompletedHistoryTools } from './thread-launch'
+import { assertNativeSessionFree, briefOnPrompt, LaunchStops, preflightFailure, settledError, settleCompletedHistoryTools } from './thread-launch'
 import { sessionChatIds, type SessionHost } from './thread-sessions'
 /** The checkout a conversation works in: a worktree of its repository the provider moved into, else its root. */
 const workingRootOf = (thread: ConversationThread): string =>
@@ -550,7 +550,7 @@ export class ThreadOrchestrator {
     this.launches.begin(id)
     let input: ThreadAgentInput = { text }
     let mentioned: Awaited<ReturnType<typeof resolveMentionContext>> = { block: '', files: [] }
-    let brief = ''
+    let brief = '', checking: Promise<unknown> | undefined, briefing: Promise<string> | undefined
     try {
       input = await this.commandService?.prepare(snapshot.thread, text) ?? input
       if (input.nativeCli) {
@@ -558,14 +558,17 @@ export class ThreadOrchestrator {
       }
       if (snapshot.thread.cliNotice && blocksThreadInput(snapshot.thread)) throw Error(snapshot.thread.cliNotice)
       assertThreadMessage(input.text, THREAD_PROMPT_MAX_CHARS)
-      await this.preflight?.(snapshot.thread)
+      // OXE-577: the window's send does not wait for the account check (a cold one is a ~1.7 s CLI); the agent waits for it.
+      checking = accepted ? settledError(this.preflight?.(snapshot.thread)) : undefined
+      if (!accepted) await this.preflight?.(snapshot.thread)
       // `@file` and `@changes`/`@terminal`/`@folder`/`@thread` mentions become attached content; the stored message keeps the text as typed.
       if (origin !== 'execute-plan' && !text.trim().startsWith('/')) { // Run plan (OXE-167) sends exactly the card's text: nothing is appended
         mentioned = await resolveMentionContext(workingRootOf(snapshot.thread), text, this.contextOptions(id)).catch(() => mentioned)
         input = { ...input, text: input.text + (mentioned.block || '') + previewNoteFor(id) + buildModeAndAgentPromptBlock(snapshot.thread).block } // + Auto-verify note + Ask/custom agent instructions
         // The first message of a conversation carries a short orientation to the project.
         if (!snapshot.turns?.length && !snapshot.thread.nativeSessionId) {
-          brief = await projectBrief(snapshot.thread.rootPath, snapshot.thread.provider).catch(() => '')
+          briefing = projectBrief(snapshot.thread.rootPath, snapshot.thread.provider).catch(() => '')
+          if (!accepted) brief = await briefing
           if (brief) input = { ...input, text: input.text + briefBlock(brief) }
         }
       }
@@ -593,7 +596,9 @@ export class ThreadOrchestrator {
       // Publish the accepted prompt before repository snapshots or agent startup can block the UI.
       // Both reads must finish before the agent can modify files, but they are independent.
       // In the checkout the conversation works in: a worktree it moved into, else its own root.
-      await this.turns.begin(id, turnId, workingRootOf(snapshot.thread), text.trim().slice(0, 80))
+      const [refused, lateBrief] = await Promise.all([checking, briefing, this.turns.begin(id, turnId, workingRootOf(snapshot.thread), text.trim().slice(0, 80))])
+      if (refused) throw preflightFailure(refused) // after the window's answer: the turn fails, on authentication when that was it
+      if (accepted && lateBrief) { input = { ...input, text: input.text + briefBlock(lateBrief) }; const held = this.read(id), at = briefOnPrompt(held.events, turnId, lateBrief); if (at >= 0) this.save(held, { eventsFrom: at }) }
       this.launches.check(id)
       this.event(id, { type: 'activity', id: `activity:${turnId}:connecting`, phase: 'connecting', at: Date.now() })
       const adapter = await this.connectAdapter(id, snapshot.thread, false)
@@ -640,7 +645,10 @@ export class ThreadOrchestrator {
     // A Stop for a turn that is still starting is kept, and the launch applies it; an agent already starting is told now.
     if (this.launches.request(id)) { await adapter?.interrupt().catch(() => undefined); return }
     if (!adapter) throw new Error('Thread has no live execution')
-    await adapter.interrupt()
+    const stopping = adapter.interrupt()
+    // OXE-577: a provider that shows the turn stopped at once (Codex) answers the window now; its confirmation goes on.
+    if (!this.busy.has(id)) { void stopping.catch(() => undefined); return }
+    await stopping
   }
 
   /** Per-file standing of a turn's changes, for review (pending / reverted / modified). */
@@ -1021,7 +1029,7 @@ export class ThreadOrchestrator {
       case 'approval-resolved': case 'request-resolved':
         recordRuntime(event.type, { ...diagnostic, task: event.id }); break
       case 'completed':
-        recordRuntime('completed', { ...diagnostic, state: event.status }); break
+        recordRuntime('completed', { ...diagnostic, state: event.status, durationMs: this.deltas.sinceText(id) }); break // OXE-577: ms since the last text
       case 'turn-accepted': case 'continuation-started': case 'connection-closed':
         recordRuntime(event.type, diagnostic); break
     }
