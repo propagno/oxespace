@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import type { AgentConversationAdapter, ThreadMcpServerStatus, ConversationProtocolEvidence, ThreadAgentInput, ThreadEvent, ThreadConfiguration, ThreadFileChange, ThreadAttachment, ThreadRequestResponse, ThreadContextReport } from '../../../../shared/types/thread'
+import type { AgentConversationAdapter, ThreadMcpServerStatus, ConversationProtocolEvidence, ThreadAgentInput, ThreadEvent, ThreadConfiguration, ThreadFileChange, ThreadAttachment, ThreadRequest, ThreadRequestResponse, ThreadContextReport } from '../../../../shared/types/thread'
 import type { ConversationTransport } from './codex-conversation'
 import { JsonLinesDecoder } from './json-lines'
 import { CLAUDE_THREAD_ARGS, claudeRuntimeCatalog } from './claude-command-catalog'
@@ -343,7 +343,7 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
               // The command and target files let OXESpace's permission rules answer the prompt.
               const command = toolName === 'Bash' && typeof input.command === 'string' ? input.command.slice(0, 12000) : undefined
               const paths = [input.file_path, input.notebook_path].filter((value): value is string => typeof value === 'string' && value.length > 0 && value.length <= 4096)
-              this.emit({ type: 'request', id: event.request_id, request: { id: event.request_id, nativeId: event.request_id, nativeMethod: `can_use_tool:${toolName}`, kind: 'approval', title: permission.title, detail: permission.detail, generation: 0, createdAt: Date.now(), state: 'pending', availableDecisions: permission.decisions, toolName, ...(command ? { command } : {}), ...(paths.length ? { paths } : {}) } })
+              this.emit({ type: 'request', id: event.request_id, request: { id: event.request_id, nativeId: event.request_id, nativeMethod: `can_use_tool:${toolName}`, kind: 'approval', title: permission.title, detail: permission.detail, generation: 0, createdAt: Date.now(), state: 'pending', availableDecisions: permission.decisions, toolName, ...(toolName === 'ExitPlanMode' ? { planModes: planModesFor(this.context?.access) } : {}), ...(command ? { command } : {}), ...(paths.length ? { paths } : {}) } })
               this.emit({ type: 'approval', id: event.request_id, title: permission.title, detail: permission.detail })
             }
           } else transport.write(JSON.stringify({ type: 'control_response', response: { subtype: 'error', request_id: event.request_id, error: 'Unsupported host request' } }) + '\n')
@@ -520,19 +520,24 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
         ? { ...pending.input, ...response.updatedInput }
         : pending.input
     const accept = response.decision ? ['accept', 'acceptForSession'].includes(response.decision) : Boolean(response.answers)
+    // OXE-530: how an approved plan runs. Accepting edits is the CLI's acceptEdits mode, only with workspace access (as
+    // configure allows it); otherwise the plan is refused here, still pending, rather than run in another mode.
+    const planMode = accept && pending.toolName === 'ExitPlanMode' ? response.planMode : undefined
+    if (planMode === 'acceptEdits' && this.context?.access !== 'workspace-write') throw Error('Accepting edits needs workspace access in this conversation')
     // An approved plan leaves plan mode for the CLI's default mode, which asks before every
     // command. With full access the conversation goes back to bypass, as it was before planning.
     const afterPlan = pending.toolName === 'ExitPlanMode' && this.context?.access === 'full-access'
       ? [{ type: 'setMode', mode: 'bypassPermissions', destination: 'session' }]
-      : []
+      : planMode === 'acceptEdits' ? [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }] : []
     const updatedPermissions = [...(!response.updatedInput && response.decision === 'acceptForSession' ? pending.suggestions ?? [] : []), ...afterPlan]
     this.transport.write(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: requestId, response: accept ? { behavior: 'allow', updatedInput, ...(updatedPermissions.length ? { updatedPermissions } : {}), ...(pending.toolUseId ? { toolUseID: pending.toolUseId } : {}) } : { behavior: 'deny', message: response.reason?.slice(0, 8000) || (response.decision === 'cancel' ? 'Cancelled by the user' : 'Declined by the user') } } }) + '\n')
     this.approvals.delete(requestId)
     // The CLI left plan mode when the plan was approved. The conversation says so too: the switch stayed on Plan
     // while the agent edited files, and a later process would have started in plan mode again (CHAT-9).
     if (accept && pending.toolName === 'ExitPlanMode' && this.context?.mode === 'plan') {
-      this.context = { ...this.context, mode: 'default' }
-      this.emit({ type: 'configuration', mode: 'default', confirmed: true })
+      const next = planMode === 'acceptEdits' ? 'acceptEdits' : 'default'
+      this.context = { ...this.context, mode: next }
+      this.emit({ type: 'configuration', mode: next, confirmed: true })
     }
     this.emit({ type: 'request-resolved', id: requestId, ...requestOutcome(pending.toolName === 'AskUserQuestion' ? 'question' : 'approval', response), resolvedAt: Date.now() })
     this.emit({ type: 'approval-resolved', id: requestId })
@@ -564,6 +569,15 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
       this.emit(unknown)
     }
   }
+}
+
+/**
+ * OXE-530: the ways an approved plan can run in this conversation, as the CLI's permission modes: with full access it goes
+ * back to bypass; with workspace access the person approves each edit (default) or the CLI accepts them (acceptEdits);
+ * read-only offers no mode, since nothing can be edited.
+ */
+export function planModesFor(access: string | undefined): NonNullable<ThreadRequest['planModes']> {
+  return access === 'full-access' ? ['bypassPermissions'] : access === 'workspace-write' ? ['default', 'acceptEdits'] : []
 }
 
 const MCP_STATUSES = new Set(['connected', 'failed', 'needs-auth', 'pending', 'disabled'])
