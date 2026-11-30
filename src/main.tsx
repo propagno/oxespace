@@ -2,7 +2,6 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 // Obsidian Minimal typography, bundled so it loads offline: Inter (variable weight) for interface and display,
 // IBM Plex Mono for code.
-import '@fontsource-variable/inter'
 import '@fontsource/ibm-plex-mono/400.css'
 import '@fontsource/ibm-plex-mono/500.css'
 import { App } from './App'
