@@ -2037,6 +2037,11 @@
     "maximizeTitle": "Maximize",
     "close": "Close workbench panel",
     "loadingChanges": "Loading changes…",
+    "compare": {
+      "label": "Changes comparison",
+      "task": "Where the task started",
+      "branches": "Compare branches"
+    },
     "loadingGit": "Loading Git…",
     "loadingFiles": "Loading files…",
     "loadingSearch": "Loading search…",

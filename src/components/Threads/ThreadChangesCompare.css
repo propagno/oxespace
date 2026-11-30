@@ -1,0 +1,5 @@
+/* OXE-579: the comparison switch sits above the Changes body, as OxeCode's toolbar does; the body takes the rest. */
+.thread-tool-surface:has(> .thread-changes-compare) { flex-direction: column; }
+.thread-changes-compare { display: flex; flex: 1; flex-direction: column; width: 100%; min-width: 0; min-height: 0; }
+.thread-changes-compare-bar { display: flex; flex: none; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--bd-subtle); }
+.thread-changes-compare > .places-changes, .thread-changes-compare > .changes-panel { flex: 1; min-height: 0; }

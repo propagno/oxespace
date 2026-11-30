@@ -2105,6 +2105,11 @@
     "maximizeTitle": "Maximizar",
     "close": "Fechar o painel da bancada",
     "loadingChanges": "Carregando alterações…",
+    "compare": {
+      "label": "Comparação das alterações",
+      "task": "Onde a tarefa começou",
+      "branches": "Comparar branches"
+    },
     "loadingGit": "Carregando o Git…",
     "loadingFiles": "Carregando arquivos…",
     "loadingSearch": "Carregando a busca…",
