@@ -65,9 +65,10 @@ export function ThreadSidebarRow({ thread, selected, unread, child = false, chan
     parts.push(<span key="read-only" data-meta-suffix="read-only">{t('sidebar.meta.readOnly')}</span>)
   }
   extraMeta.forEach((fact, index) => { if (fact) parts.push(<span key={`extra-${index}`} data-meta-suffix="extra">{fact}</span>) })
+  // OXE-578: in /resume (listed false) the stop mark is a solid square: an outline one read there as an empty checkbox.
   const line2 = parts.flatMap((part, index) => index ? [<span key={`separator-${index}`} aria-hidden="true"> · </span>, part] : [part])
   const icon = status.kind === 'ready' ? <Circle size={10} fill="currentColor" /> : status.kind === 'completed' ? <Check size={12} strokeWidth={2} /> : status.kind === 'attention' ? <Sun size={14} />
-    : status.kind === 'failed' ? <CircleX size={14} /> : status.kind === 'interrupted' ? <Square size={11} /> : null
+    : status.kind === 'failed' ? <CircleX size={14} /> : status.kind === 'interrupted' ? <Square size={11} fill={listed ? 'none' : 'currentColor'} data-ui="row-stopped" /> : null
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.defaultPrevented) return
     if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) { event.preventDefault(); onMenu() }
