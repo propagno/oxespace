@@ -22,6 +22,7 @@ import { claudeTranscriptsOnDisk } from '../services/agent-state/native-session-
 import { IPC_CHANNELS } from '../../../shared/types/ipc'
 import { onceBeforeQuit } from '../before-quit'
 import { SessionDiscoveryClient } from '../services/agent-state/session-discovery-client'
+const __xt = (name: string, start: number): number => { const end = globalThis.performance.now(); try { globalThis.performance.measure(`oxe:x-${name}`, { start, end }) } catch { /* timeline full */ } return end }
 
 export type MainDatabase = ReturnType<typeof openDatabase>
 
@@ -39,10 +40,12 @@ export interface CoreServicesOptions {
 }
 
 export async function bootstrapCoreServices({ db, rootExists, delegationRef }: CoreServicesOptions) {
+let __t = globalThis.performance.now()
   const [{ DelegationService }, { registerDelegationIpc }, { AndroidAgentAccess, AndroidDevices }, { registerAndroidIpc }] = await Promise.all([
     import('../services/delegation.service'), import('../ipc/delegation.ipc'),
     import('../services/android/android-devices'), import('../ipc/android.ipc')
   ])
+  __t = __xt('c-imp', __t)
   const executionStore = new ExecutionBindingStore({
     filePath: join(app.getPath('userData'), 'execution-bindings.json'),
     cipher: createSecretCipher(safeStorage)
@@ -157,6 +160,7 @@ export async function bootstrapCoreServices({ db, rootExists, delegationRef }: C
   onceBeforeQuit(() => paneAgentSessions.forgetUnwritten(ids => claudeTranscriptsOnDisk(ids)))
   const oxeQueryShells: { shellFor?: (paneId: string) => { file: string; args: string[] } | undefined } = {}
   const remoteSshPanes: { resolve?: import('../services/terminal/session-start').SessionStartOptions['remoteSshPane'] } = {}
+  __t = __xt('c-mid', __t)
   registerFeatureUsageIpc(db)
   const hostsProxy = registerHostsProxyIpc(db, log)
   const ptyOption = await (await import('../services/terminal/utility-pty')).appPtyOption(
@@ -175,6 +179,7 @@ export async function bootstrapCoreServices({ db, rootExists, delegationRef }: C
   } else {
     void executions.reconcileWithLiveSessions([])
   }
+  __t = __xt('c-pty', __t)
   const terminalManager: TerminalManager = new TerminalManager(db, {
     ...ptyOption, // OXE-400/OXE-447: utility process (default), main, or detached PTY daemon
     rootExists, // OXE-367: a pane in a workspace folder that is gone is refused before any PTY is spawned
@@ -251,6 +256,7 @@ export async function bootstrapCoreServices({ db, rootExists, delegationRef }: C
   registerAgentIpc(db)
   const taskService = registerTaskIpc(db, terminalManager)
 
+  __t = __xt('c-tm', __t)
   return {
     db,
     DelegationService,
