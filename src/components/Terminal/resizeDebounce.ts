@@ -15,13 +15,6 @@ export const PTY_RESIZE_DEBOUNCE_MS = 100
 export const MIN_VALID_PTY_COLS = 20
 export const MIN_VALID_PTY_ROWS = 4
 
-/**
- * OXE-540 · How long a grid under the minimums must stay the pane's size before it is a real size, not a layout
- * transient: 8 panes in a 1024 px window are 19 columns wide, and a pane restored from maximized never told its program
- * so (the program kept drawing for 93 columns). Longer than the debounce, so a transient strip still never reaches it.
- */
-export const PTY_NARROW_SETTLE_MS = 300
-
 export type PtyResizeReportOutcome = 'ignored' | 'immediate' | 'debounced' | 'unchanged'
 
 export interface PtyResizeDebouncerOptions {
@@ -29,8 +22,6 @@ export interface PtyResizeDebouncerOptions {
   minCols?: number
   minRows?: number
   onEmit: (cols: number, rows: number) => void
-  /** OXE-540 · Quiet time after which a grid under the minimums is sent anyway; 0 never sends one. */
-  narrowSettleMs?: number
   setTimer?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>
   clearTimer?: (id: ReturnType<typeof setTimeout>) => void
 }
@@ -71,12 +62,9 @@ export function createPtyResizeDebouncer(options: PtyResizeDebouncerOptions): Pt
   const setTimer = options.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms))
   const clearTimer = options.clearTimer ?? ((id: ReturnType<typeof setTimeout>) => clearTimeout(id))
 
-  const narrowSettleMs = Math.max(0, options.narrowSettleMs ?? PTY_NARROW_SETTLE_MS)
-
   let emitted: HeldGrid | null = null
   let pending: HeldGrid | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
-  let narrowTimer: ReturnType<typeof setTimeout> | null = null
   let disposed = false
 
   const clearPendingTimer = (): void => {
@@ -84,27 +72,6 @@ export function createPtyResizeDebouncer(options: PtyResizeDebouncerOptions): Pt
       clearTimer(timer)
       timer = null
     }
-  }
-
-  const clearNarrowTimer = (): void => {
-    if (narrowTimer !== null) {
-      clearTimer(narrowTimer)
-      narrowTimer = null
-    }
-  }
-
-  // A grid under the minimums that is still the latest report after `narrowSettleMs` is the pane's real size.
-  const settleNarrow = (cols: number, rows: number): void => {
-    clearNarrowTimer()
-    if (disposed || narrowSettleMs === 0 || !Number.isFinite(cols) || !Number.isFinite(rows) || cols < 1 || rows < 1) return
-    clearPendingTimer()
-    pending = null
-    narrowTimer = setTimer(() => {
-      narrowTimer = null
-      if (disposed || (emitted && emitted.cols === cols && emitted.rows === rows)) return
-      emitted = { cols, rows }
-      options.onEmit(cols, rows)
-    }, narrowSettleMs)
   }
 
   const flush = (): void => {
@@ -119,17 +86,11 @@ export function createPtyResizeDebouncer(options: PtyResizeDebouncerOptions): Pt
 
   const cancel = (): void => {
     clearPendingTimer()
-    clearNarrowTimer()
     pending = null
   }
 
   const report = (cols: number, rows: number): PtyResizeReportOutcome => {
-    if (disposed) return 'ignored'
-    if (!isValidPtyGrid(cols, rows, minCols, minRows)) {
-      settleNarrow(cols, rows)
-      return 'ignored'
-    }
-    clearNarrowTimer()
+    if (disposed || !isValidPtyGrid(cols, rows, minCols, minRows)) return 'ignored'
 
     // First valid mount reports immediately so PTY startup gets real geometry right away.
     if (emitted === null) {
