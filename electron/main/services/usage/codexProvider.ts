@@ -1,4 +1,6 @@
-import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs'
+import { closeSync, createReadStream, existsSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs'
+import { stat as statAsync } from 'node:fs/promises'
+import { createInterface } from 'node:readline'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import Database from 'better-sqlite3'
@@ -73,7 +75,20 @@ export class CodexUsageProvider implements UsageProvider {
   listSessions(workspaceRootPath: string): SessionMetadata[] {
     const indexed = readCodexSessionIndex(dirname(this.sessionsRoot), workspaceRootPath)
     if (indexed !== null) return indexed
-    const summaries = readSessionSummaries(dirname(this.sessionsRoot))
+    return this.withSummaries(workspaceRootPath, readSessionSummaries(dirname(this.sessionsRoot)))
+  }
+
+  /**
+   * OXE-548 · The resume list without reading history.jsonl and session_index.jsonl whole on the main loop (both grow
+   * with every prompt): they are streamed line by line, so the loop runs between chunks.
+   */
+  async listSessionsAsync(workspaceRootPath: string): Promise<SessionMetadata[]> {
+    const indexed = readCodexSessionIndex(dirname(this.sessionsRoot), workspaceRootPath)
+    if (indexed !== null) return indexed
+    return this.withSummaries(workspaceRootPath, await readSessionSummariesAsync(dirname(this.sessionsRoot)))
+  }
+
+  private withSummaries(workspaceRootPath: string, summaries: Map<string, string>): SessionMetadata[] {
     return this.findSessionFilesFor(workspaceRootPath, true).map((f) => {
       const details = readSessionDetails(f.fullPath)
       const snap: ContextUsageSnapshot = {
@@ -309,6 +324,41 @@ function readSessionSummaries(codexHome: string): Map<string, string> {
     }
   } catch { /* custom titles are optional */ }
   return summaries
+}
+
+/** readSessionSummaries, streamed: the same summaries, the first prompt of a session first, its custom title over it. */
+export async function readSessionSummariesAsync(codexHome: string): Promise<Map<string, string>> {
+  const summaries = new Map<string, string>()
+  await eachLine(join(codexHome, 'history.jsonl'), line => {
+    const value = JSON.parse(line) as { session_id?: unknown; text?: unknown }
+    if (typeof value.session_id === 'string' && typeof value.text === 'string' && value.text.trim() && !summaries.has(value.session_id)) {
+      summaries.set(value.session_id, compactSummary(value.text))
+    }
+  })
+  await eachLine(join(codexHome, 'session_index.jsonl'), line => {
+    const value = JSON.parse(line) as { id?: unknown; thread_name?: unknown }
+    if (typeof value.id === 'string' && typeof value.thread_name === 'string' && value.thread_name.trim()) summaries.set(value.id, compactSummary(value.thread_name))
+  })
+  return summaries
+}
+
+/** Calls `visit` for each line of an optional file, skipping a line it cannot read (a partially written one). */
+async function eachLine(path: string, visit: (line: string) => void): Promise<void> {
+  if (!(await statAsync(path).then(info => info.isFile(), () => false))) return
+  const stream = createReadStream(path, { encoding: 'utf8' })
+  const lines = createInterface({ input: stream, crlfDelay: Infinity })
+  stream.on('error', () => lines.close())
+  try {
+    for await (const line of lines) {
+      if (!line) continue
+      try { visit(line) } catch { /* skip a partially written line */ }
+    }
+  } catch {
+    // The file is optional: missing or unreadable reads as empty.
+  } finally {
+    lines.close()
+    stream.destroy()
+  }
 }
 
 function compactSummary(value: string): string {

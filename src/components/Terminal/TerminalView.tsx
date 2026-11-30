@@ -611,9 +611,8 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         if (attached.prologue) terminal.write(attached.prologue)
         if (attached.replay) terminal.write(attached.replay)
         if (attached.exit) terminal.write(`\r\n[process exited ${attached.exit.exitCode ?? ''}]\r\n`)
-      } else {
-        terminal.write('Idle\r\n')
       }
+      // OXE-567 · No session yet: nothing is written. The buffer is the program's alone; the pane's status is in its chrome.
 
       const attachedPtyId = attached?.ptyId
       const attachedFrameSeq = attached?.frameSeq

@@ -9,7 +9,6 @@ import { pathToFileURL } from 'node:url'
 import { bootstrapCoreServices, type DelegationHandleRef } from './bootstrap/core-services'
 import { bootstrapInternalMcpAndAudit } from './bootstrap/internal-mcp-and-audit'
 import { bootstrapWorkspaceServices } from './bootstrap/workspace-services'
-import { loadPaneDiscovery } from './services/agent-state/pane-discovery-loader'
 import { openDatabaseWithMetadata, resolveAppDatabasePath, type AppDatabase } from './db/index'
 import { e2eMocksEnabled } from './e2e/e2e-mode'
 import { mainLanguage, systemLocale, tMain } from './i18n'
@@ -41,6 +40,9 @@ import { readConsoleMessage } from './utils/console-message'
 installIpcSenderGuard() // B12: before any channel exists (markAppReady registers one ahead of registerIpcHandlers)
 log.initialize()
 log.transports.file.maxSize = 512 * 1024
+// OXE-548: lines go to main.log through electron-log's own queue (fs.writeFile, one at a time, in order), never a
+// writeFileSync per line on the main loop. Set before the first line: the file reads it when it is opened.
+log.transports.file.sync = false
 log.hooks.push(redactLogMessage)
 log.transports.console.level = false // the file already keeps the diagnostic; not duplicated into Linux syslog
 
@@ -320,8 +322,6 @@ async function registerIpcHandlers(): Promise<() => void> {
       })
       .catch((error: unknown) => log.warn('[rpc] failed to start:', toMessage(error)))
     void startAutoUpdater(undefined, (message) => log.warn('[updater] failed to load:', message))
-    // OXE-505: the agent session readers (Claude, Codex, Antigravity) left the main entry; warm them once the start is over.
-    setTimeout(() => { void loadPaneDiscovery() }, 10_000).unref?.()
   }
 }
 

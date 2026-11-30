@@ -50,6 +50,21 @@
   padding: var(--space-2) var(--space-3);
   gap: var(--space-1);
   line-height: var(--leading-snug);
+  /* OXE-533: a list reads from the left edge, as the sidebar does; centred labels were buttons, not rows. */
+  justify-content: flex-start;
+  text-align: start;
+}
+
+/* OXE-533: saved conversations are sidebar rows; the list keeps their own two-line height. */
+.resumeSections .section .savedList {
+  display: grid;
+  gap: var(--space-0-5);
+}
+
+.resumeHelp {
+  margin: 0;
+  color: var(--tx-muted);
+  font-size: var(--fs-xs);
 }
 
 .resumeSections .delegatedLink {

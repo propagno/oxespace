@@ -178,6 +178,8 @@ export default defineConfig({
         input: {
           index: resolve(__dirname, 'electron/main/index.ts'),
           'native-history-worker': resolve(__dirname, 'electron/main/workers/native-history-worker.ts'),
+          // OXE-548 · an agent pane's session look (brain/, projects/, sessions/) off the main loop.
+          'session-discovery-worker': resolve(__dirname, 'electron/main/workers/session-discovery-worker.ts'),
           'oxequery-worker': resolve(__dirname, 'electron/main/workers/oxequery-worker.ts'),
           // OXE-502 · the SQLite integrity check (quick_check) off the main thread.
           'integrity-worker': resolve(__dirname, 'electron/main/workers/integrity-worker.ts'),

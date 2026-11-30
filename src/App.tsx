@@ -57,9 +57,10 @@ import { useSkillStore } from './store/skill.store'
 import { useSlashDispatcher } from './lib/useSlashDispatcher'
 import { useAccountStore } from './store/account.store'
 import { useThreadStore, warmThreadList } from './store/thread.store'
+import { useNewConversationTarget } from './store/new-conversation-target.store'
 import { openAgentPreview, type AgentPreviewApp } from './app/agentPreview'
 import { useNavigationPrefs } from './store/navigation-prefs.store'
-import { Sidebar } from './components/Sidebar/Sidebar'
+import { CODE_SIDEBAR_CHUNK, Sidebar } from './app/codeSidebar'
 import type { WizardLaunchInput } from './components/Workspace/NewWorkspaceModal'
 const NewWorkspaceModal = lazyFrom(chunk(() => import('./components/Workspace/NewWorkspaceModal')), (m) => m.NewWorkspaceModal)
 
@@ -151,7 +152,7 @@ export function App(): ReactElement {
     return () => window.removeEventListener('oxe:open-pane', open)
   }, [selectMode])
   const [isThreadProjectOpen, setThreadProjectOpen] = useState(false)
-  const appThread = useAppThread(), commandSnapshot = useCommandSnapshot()
+  const appThread = useAppThread(), commandSnapshot = useCommandSnapshot(), newConversationRoot = useNewConversationTarget(state => state.rootPath)
   const threadSelection = useThreadStore(state => state.selectedId)
   const threadDraft = useThreadDraft(selectMode)
   const codeSidebarWidth = useNavigationPrefs(state => state.width)
@@ -160,7 +161,7 @@ export function App(): ReactElement {
   const { activeWorkspaceId, bootstrap, closePane, closeWorkspace, createWorkspace, error, isLoading, loadShellProfiles, setActiveWorkspace, shellProfiles, splitPane, updateGitHubState, updateReviewState, updateEditorState, updateBackgroundState, updateWorktreeState, updateSettings, workspaces } = useWorkspaceStore(useShallow((state) => ({
     activeWorkspaceId: state.activeWorkspaceId, bootstrap: state.bootstrap, closePane: state.closePane, closeWorkspace: state.closeWorkspace, createWorkspace: state.createWorkspace, error: state.error, isLoading: state.isLoading, loadShellProfiles: state.loadShellProfiles, setActiveWorkspace: state.setActiveWorkspace, shellProfiles: state.shellProfiles, splitPane: state.splitPane, updateGitHubState: state.updateGitHubState, updateReviewState: state.updateReviewState, updateEditorState: state.updateEditorState, updateBackgroundState: state.updateBackgroundState, updateWorktreeState: state.updateWorktreeState, updateSettings: state.updateSettings, workspaces: state.workspaces
   })))
-  useEffect(() => { void EDITOR_STORE_CHUNK.load().catch(() => undefined) }, [])
+  useEffect(() => { void EDITOR_STORE_CHUNK.load().catch(() => undefined); void CODE_SIDEBAR_CHUNK.load().catch(() => undefined) }, [])
   const getTerminalStatus = useTerminalStore((state) => state.getStatus)
   const setPendingCommand = useTerminalStore((state) => state.setPendingCommand)
   const setActiveTerminalPaneId = useTerminalStore((state) => state.setActivePaneId)
@@ -821,7 +822,7 @@ export function App(): ReactElement {
         ) : applicationView === 'code' ? (
           <AppStatusBar appVersion={appVersion} workspace={activeWorkspace ?? null} activePaneId={activePane?.id ?? null} />
         ) : applicationView === 'thread' ? (
-          <AppStatusBar docked appVersion={appVersion} workspace={null} activePaneId={null} rootPath={appThread?.rootPath} usageProvider={isUsageProvider(appThread?.provider) ? appThread.provider : null} />
+          <AppStatusBar docked appVersion={appVersion} workspace={null} activePaneId={null} rootPath={newConversationRoot ?? appThread?.rootPath} usageProvider={isUsageProvider(appThread?.provider) ? appThread.provider : null} />
         ) : (
           <AppStatusBar docked appVersion={appVersion} workspace={activeWorkspace ?? null} activePaneId={null} />
         )}

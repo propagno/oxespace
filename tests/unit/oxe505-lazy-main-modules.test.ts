@@ -35,4 +35,30 @@ describe('OXE-505 · main modules that load on first use', () => {
     const tracker = new line.TerminalTypedCommandTracker()
     expect(tracker.push('codex\r')).toEqual([{ agent: 'codex' }])
   })
+
+  test('without the discovery worker, an agent pane starts once the in-loop discovery has loaded; a read before that finds nothing', async () => {
+    vi.resetModules()
+    const resolver = '../../electron/main/services/agent-state/pane-session-resolver'
+    const discover = vi.fn(() => ({ agent: 'claude', sessionId: 's-1' }))
+    vi.doMock(resolver, () => ({ discoverPaneProviderSession: discover }))
+    try {
+      const loader = await import('../../electron/main/services/agent-state/pane-discovery-loader')
+      const input = { paneId: 'p-1', agent: 'claude' as const, cwd: 'w' }
+      // Before it arrives: no answer, and the read starts the load.
+      expect(loader.discoverPaneSessionInLoop(input)).toBeNull()
+      expect(discover).not.toHaveBeenCalled()
+      const seen: boolean[] = []
+      await loader.afterPaneDiscovery(true, async () => { seen.push(loader.loadedPaneDiscovery() !== null) })
+      expect(seen).toEqual([true])
+      expect(loader.discoverPaneSessionInLoop(input)).toEqual({ agent: 'claude', sessionId: 's-1' })
+      // With the worker (OXE-548) the start does not wait: it runs in the same call.
+      let ran = false
+      const started = loader.afterPaneDiscovery(false, async () => { ran = true })
+      expect(ran).toBe(true)
+      await started
+    } finally {
+      vi.doUnmock(resolver)
+      vi.resetModules()
+    }
+  })
 })

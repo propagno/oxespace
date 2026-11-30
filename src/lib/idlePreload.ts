@@ -10,6 +10,7 @@
  */
 import type { Chunk } from './chunk'
 import { scheduleIdle } from './preloadSchedule'
+import { readThreadListCache } from '../store/threadListCache'
 
 export type PreloadTarget = 'thread' | 'data' | 'settings'
 export type ViewSkip = 'no-recent-view' | 'device-memory-unknown' | 'low-device-memory' | 'high-memory-use' | 'on-battery'
@@ -91,9 +92,18 @@ export async function viewSkipReason(env: PreloadEnvironment): Promise<Exclude<V
   return null
 }
 
+/**
+ * OXE-551: someone who keeps conversations opens OxeChat from OxeCode, often first thing after the app opens. With OxeCode
+ * the most recent view, nothing warmed OxeChat, and that first switch loaded and compiled its chunks in the click. The
+ * paint-only list copy (src/store/threadListCache.ts) says whether there are conversations without asking main.
+ */
+export function keepsConversations(storage?: Storage | null): boolean {
+  return (readThreadListCache(storage)?.threads.length ?? 0) > 0
+}
+
 /** What to preload: Settings, and the most recent view first when this machine allows it. */
-export async function preloadTargets(recent: string | null, env: PreloadEnvironment): Promise<{ targets: PreloadTarget[]; viewSkipped: ViewSkip | null }> {
-  const view = lazyView(recent)
+export async function preloadTargets(recent: string | null, env: PreloadEnvironment, storage?: Storage | null): Promise<{ targets: PreloadTarget[]; viewSkipped: ViewSkip | null }> {
+  const view = lazyView(recent) ?? (recent === 'code' && keepsConversations(storage) ? 'thread' : null)
   const viewSkipped = view ? await viewSkipReason(env) : 'no-recent-view'
   return { targets: view && !viewSkipped ? [view, 'settings'] : ['settings'], viewSkipped }
 }
