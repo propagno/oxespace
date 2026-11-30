@@ -121,7 +121,7 @@ describe('OXE-470 · Live QA polish (OxeChat prose, Usage chip, 3-zone TitleBar,
     const threadView = viewCss.match(/\.thread-view\s*\{([^}]+)\}/)?.[1] ?? ''
     expect(threadView).toMatch(/--thread-canvas-max:\s*var\(--measure-chat\)/)
     expect(threadView).toMatch(/--thread-prose-max:\s*100%/)
-    expect(threadView).toMatch(/--thread-editorial-max:\s*100%/)
+    expect(threadView).toMatch(/--thread-editorial-max:\s*min\(100%,\s*72ch\)/)
     expect(threadView).not.toMatch(/--thread-editorial-max:\s*max\(/)
 
     expect(mdCss).toMatch(/\.thread-markdown\s*>\s*:is\([^)]*p[^)]*blockquote[^)]*\.thread-alert[^)]*hr\)\s*\{[^}]*max-width:\s*min\(100%,\s*var\(--thread-editorial-max/)

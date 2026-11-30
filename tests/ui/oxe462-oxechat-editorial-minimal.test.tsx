@@ -47,16 +47,18 @@ describe('OXE-462 · OxeChat editorial prose, Obsidian Minimal Markdown & isolat
     // Full-column prose alignment inside the centered --measure-chat canvas (OXE-470) while keeping .thread-markdown max-width: 100%.
     expect(mdCss).toMatch(/\.thread-markdown\s*\{[^}]*max-width:\s*100%[^}]*line-height:\s*1\.6/)
     expect(mdCss).toMatch(/\.thread-markdown\s*>\s*:is\([^)]*p[^)]*\)\s*\{[^}]*max-width:\s*min\(100%,\s*var\(--thread-editorial-max,\s*var\(--measure-prose\)\)\)/)
-    expect(viewCss).toMatch(/--thread-editorial-max:\s*100%/)
+    // OXE-528 (option A): prose lines stop at 72 characters; tables, code and diagrams keep the 1080 px column.
+    expect(viewCss).toMatch(/--thread-editorial-max:\s*min\(100%,\s*72ch\)/)
 
-    // Restrained Minimal headings in both ThreadMarkdown.css and ThreadView.css reader scale.
-    expect(mdCss).toMatch(/\.thread-markdown h1\s*\{[^}]*font-size:\s*1\.25em/)
-    expect(mdCss).toMatch(/\.thread-markdown h2\s*\{[^}]*font-size:\s*1\.125em/)
-    expect(mdCss).toMatch(/\.thread-markdown h3\s*\{[^}]*font-size:\s*1\.025em/)
+    // OXE-528 heading steps (1.5 / 1.3 / 1.12 of the reading size), declared once, in ThreadMarkdown.css.
+    expect(mdCss).toMatch(/\.thread-markdown h1\s*\{[^}]*font-size:\s*1\.5em/)
+    expect(mdCss).toMatch(/\.thread-markdown h2\s*\{[^}]*font-size:\s*1\.3em/)
+    expect(mdCss).toMatch(/\.thread-markdown h3\s*\{[^}]*font-size:\s*1\.12em/)
     expect(mdCss).toMatch(/\.thread-markdown :is\(h4,\s*h5,\s*h6\)\s*\{[^}]*font-size:\s*0\.95em/)
-    expect(viewCss).toMatch(/\.thread-view \.thread-markdown h1\s*\{[^}]*1\.25/)
-    expect(viewCss).toMatch(/\.thread-view \.thread-markdown h2\s*\{[^}]*1\.125/)
-    expect(viewCss).toMatch(/\.thread-view \.thread-markdown h3\s*\{[^}]*1\.025/)
+    expect(viewCss).not.toMatch(/\.thread-markdown (h[1-6]|:is\(h4)/)
+    // Code reads one pixel under the text around it.
+    expect(viewCss).toMatch(/--thread-code-font-size:\s*calc\(var\(--thread-reader-font-size,\s*15px\)\s*-\s*1px\)/)
+    expect(mdCss).toMatch(/\.thread-code-block pre code\s*\{[^}]*font-size:\s*var\(--thread-code-font-size/)
 
     // Hairline blockquote with zero card background.
     const blockquote = mdCss.match(/\.thread-markdown blockquote\s*\{([^}]+)\}/)?.[1] ?? ''

@@ -33,7 +33,7 @@
 .thread-resume-all { justify-self: start; }
 .thread-resume-native-label { display: grid; gap: 6px; min-width: 0; flex: 1; color: var(--tx-secondary); font-size: var(--fs-xs); }
 .thread-resume-native-label input { width: 100%; }
-.thread-view { --thread-canvas-max: var(--measure-chat); --thread-prose-max: 100%; --thread-editorial-max: 100%; --thread-gutter: 24px; container-type: size; flex: 1; display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; width: 100%; overflow: hidden; background: var(--surface-canvas); color: var(--tx-primary); }
+.thread-view { --thread-canvas-max: var(--measure-chat); --thread-prose-max: 100%; --thread-editorial-max: min(100%, 72ch); --thread-code-font-size: calc(var(--thread-reader-font-size, 15px) - 1px); --thread-gutter: 24px; container-type: size; flex: 1; display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; width: 100%; overflow: hidden; background: var(--surface-canvas); color: var(--tx-primary); }
 /* Cockpit display header layout is governed by ThreadHeaderChrome.css. */
 .thread-heading-context { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-2xs); color: var(--tx-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-heading-context svg { flex-shrink: 0; }
@@ -518,12 +518,9 @@
 .thread-grid.is-split .thread-cell.is-active .thread-heading-title-main { color: var(--tx-primary); }
 .thread-grid.is-split .thread-cell:not(.is-active) .thread-heading-title-main { color: var(--tx-secondary); }
 
-/* Reading scale stays independent from the terminal font and is shared by all threads (Obsidian Minimal proportions). */
+/* Reading scale stays independent from the terminal font and is shared by all threads (Obsidian Minimal proportions).
+   The heading steps live in ThreadMarkdown.css only, in em of this size (OXE-528). */
 .thread-view .thread-message, .thread-view .thread-markdown, .thread-view .thread-long-prompt-preview { font-size: var(--thread-reader-font-size); }
-.thread-view .thread-markdown h1 { font-size: calc(var(--thread-reader-font-size) * 1.25); }
-.thread-view .thread-markdown h2 { font-size: calc(var(--thread-reader-font-size) * 1.125); }
-.thread-view .thread-markdown h3 { font-size: calc(var(--thread-reader-font-size) * 1.025); }
-.thread-view .thread-markdown :is(h4, h5, h6) { font-size: calc(var(--thread-reader-font-size) * 0.95); }
 .thread-view .thread-composer textarea { font-size: var(--thread-reader-font-size); }
 .thread-font-popover { z-index: calc(var(--layer-dropdown) + 20); display: grid; gap: 6px; width: 210px; padding: 13px; border: 1px solid var(--bd-default); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--tx-primary); box-shadow: var(--elevation-3); font-size: var(--fs-xs); }
 .thread-font-popover>strong { font-size: var(--fs-sm); }
