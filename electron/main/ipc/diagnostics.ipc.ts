@@ -31,7 +31,6 @@ let loader: (() => Promise<DiagnosticsRuntime>) | null = null
 /** The diagnostics behind the channels and `oxespace_diagnostics`, loaded on first use; null off the native path. */
 export function diagnosticsRuntime(): Promise<DiagnosticsRuntime> | null { return loader?.() ?? null }
 
-const INTEGRITY_WARM_DELAY_MS = 10_000
 export function registerDiagnosticsIpc(
   db: AppDatabase,
   internalMcp: InternalMcpHandle,
@@ -77,7 +76,9 @@ export function registerDiagnosticsIpc(
       service.useOffThreadCheck(async () => (await import('../services/diagnostics/integrity-check')).integrityInWorker(worker, dependencies.databaseFile))
     }
   } catch { /* no app path (tests): the check stays on the synchronous path */ }
-  if (!(process.env.OXESPACE_DIAG_OFF ?? '').split(',').includes('integrity-warm')) service.warmIntegrityCheck?.(INTEGRITY_WARM_DELAY_MS)
+  // OXE-576: no start-up check any more. It ran 10 s after every start in a worker of its own (its own V8 heap and
+  // database connection), ~4-5 MB of the main process's private memory the 4-terminal session never gave back (Windows,
+  // CI 46336520813). The first snapshot (Settings › Diagnostics, the issue report) checks off the thread and waits for it.
   ipcMain.handle(IPC_CHANNELS.diagnostics.getSnapshot, (event) => typeof service.getSnapshotAsync === 'function' ? service.getSnapshotAsync() : service.getSnapshot())
   ipcMain.handle(IPC_CHANNELS.diagnostics.exportReport, async (event) => {
     const path = await savePath(event, `oxespace-diagnostics-${new Date().toISOString().slice(0, 10)}.md`, 'Export OXESpace diagnostics', { name: 'Markdown', extensions: ['md'] })
@@ -88,7 +89,9 @@ export function registerDiagnosticsIpc(
   // Built on demand and loaded lazily: the main bundle carries only this handler, not the report builder.
   ipcMain.handle(IPC_CHANNELS.diagnostics.buildIssueReport, async (event) => {
     const { buildIssueReport } = await import('../services/issue-report')
-    return buildIssueReport({ snapshot: service.getSnapshot(), runtimeEvents: exportRuntimeDiagnostics() })
+    // The integrity check off the thread when it has not run yet (no start-up check since OXE-576).
+    const snapshot = typeof service.getSnapshotAsync === 'function' ? await service.getSnapshotAsync() : service.getSnapshot()
+    return buildIssueReport({ snapshot, runtimeEvents: exportRuntimeDiagnostics() })
   })
   ipcMain.handle(IPC_CHANNELS.diagnostics.recordFirstAnswer, (event, input: unknown) => {
     recordFirstAnswer(input)

@@ -325,7 +325,7 @@ const HOST_LINE_MAX = 500
 export async function forkUtilityPtyHost(entry: string, warn: (message: string) => void = () => undefined): Promise<() => PtyHostProcess> {
   const { utilityProcess } = await import('electron')
   return () => {
-    const child = utilityProcess.fork(entry, [], { serviceName: 'oxespace-pty-host', stdio: ['ignore', 'pipe', 'pipe'], ...((process.env.OXESPACE_DIAG_OFF ?? '').split(',').includes('pty-semispace') ? { execArgv: ['--max-semi-space-size=1'] } : {}) })
+    const child = utilityProcess.fork(entry, [], { serviceName: 'oxespace-pty-host', stdio: ['ignore', 'pipe', 'pipe'] })
     const forward = (chunk: Buffer | string): void => {
       for (const line of String(chunk).split(/\r?\n/)) if (line.trim()) warn(`[pty-host] ${line.slice(0, HOST_LINE_MAX)}`)
     }

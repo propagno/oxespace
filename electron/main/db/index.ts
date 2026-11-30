@@ -72,7 +72,6 @@ function openAndMigrate(databasePath: string): OpenedDatabase {
   try {
     db.pragma('journal_mode = WAL')
     db.pragma('foreign_keys = ON')
-    if ((process.env.OXESPACE_DIAG_OFF ?? '').split(',').includes('db-cache')) db.pragma('cache_size = -2000') // OXE-a6 scratch
     // Back up before an upgrade so a bad migration or corruption can't silently
     // lose every workspace. Only when an existing DB is actually behind.
     const rawVersion = db.pragma('user_version', { simple: true })

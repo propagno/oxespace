@@ -126,6 +126,9 @@ function parseSideOpenOptions(value: unknown): import('../../../shared/types/thr
   return Object.keys(out).length ? out : undefined
 }
 
+/** After OxeChat's first list read, so the warm-up's CLI reads do not compete with its first content. */
+export const CATALOG_WARM_AFTER_LIST_MS = 1_000
+
 export function registerThreadIpc(
   db: AppDatabase,
   mcp: ThreadMcpBindings,
@@ -203,10 +206,16 @@ export function registerThreadIpc(
     if (sideTerminal) service.configureTerminal(sideTerminal)
     return service
   })
-  // OXE-517: shortly after opening, each agent's latest conversation reads its account, models and commands into the caches.
-  if (!(process.env.OXESPACE_DIAG_OFF ?? '').split(',').includes('catalog-warm')) void manager.then(service => import('../services/conversation/thread-catalog-warm').then(({ scheduleCatalogWarm }) => scheduleCatalogWarm({
-    list: () => service.list(), account: async context => (await accounts).read(context), models: id => service.models(id), commands: id => service.commands(id)
-  }))).catch(() => undefined)
+  // OXE-517: each agent's latest conversation reads its account, models and commands into the caches, before the person
+  // reaches for a new conversation. OXE-576: it ran 5 s after every start, also in a session that never opens OxeChat,
+  // and cost the main process ~6 MB of private memory in the release gate's 4-terminal session (Windows, CI 46336520813);
+  // it now starts when OxeChat's list is first read, that is when the window opens OxeChat.
+  let catalogWarm: Promise<unknown> | null = null
+  const warmCatalogsOnce = (): void => {
+    catalogWarm ??= manager.then(service => import('../services/conversation/thread-catalog-warm').then(({ scheduleCatalogWarm }) => scheduleCatalogWarm({
+      list: () => service.list(), account: async context => (await accounts).read(context), models: id => service.models(id), commands: id => service.commands(id)
+    }, CATALOG_WARM_AFTER_LIST_MS))).catch(() => undefined)
+  }
   const accountContext = (value: unknown): AgentAccountContext => {
     if (!value || typeof value !== 'object') throw Error('Invalid account context')
     const input = value as Record<string, unknown>
@@ -226,7 +235,7 @@ export function registerThreadIpc(
   ipcMain.handle(IPC_CHANNELS.thread.setProjectHidden, (event, projectId: unknown, hidden: unknown) => {
     if (typeof hidden !== 'boolean') throw Error('Invalid project visibility'); threadProjects.setHidden(string(projectId), hidden)
   })
-  ipcMain.handle(IPC_CHANNELS.thread.list, event => manager.then(service => service.list()))
+  ipcMain.handle(IPC_CHANNELS.thread.list, event => { warmCatalogsOnce(); return manager.then(service => service.list()) })
   // Read-only summary for the window (activity center, the sidebar's mini card): with the command and the policy verdict.
   ipcMain.handle(IPC_CHANNELS.thread.pendingRequestsAll, event => manager.then(() => import('../services/conversation/thread-history')).then(module => new module.ThreadHistory(db).pendingRequestsForWindow()))
   // Side chats (B1.2, OXE-466) load on the first open. Their events go only to the window that opened them, which takes them along when it closes.
