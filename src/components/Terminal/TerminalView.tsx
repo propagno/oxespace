@@ -11,8 +11,8 @@ import { createPtyResizeDebouncer, isValidPtyGrid, syncNotifiedGrid } from './re
 import { createTerminalFitController } from './terminalReflowDebouncer'
 import { captureViewportAnchor, createResizeRedrawGuard } from './resizeRedrawGuard'
 import { createLazySearchAddon, type LazySearchAddonController } from './terminalSearchAddon'
-import { createAdaptiveSmoothScrollController, safeClearTextureAtlas } from './terminalSmoothScroll'
-import { createTerminalWebglController, scheduleReleaseOutsideCode, type WarmWebglPool } from './webglPool'
+import { createAdaptiveSmoothScrollController } from './terminalSmoothScroll'
+import { clearSharedTextureAtlas, createTerminalWebglController, scheduleReleaseOutsideCode, type WarmWebglPool } from './webglPool'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { ArrowDown, ArrowUp, X } from 'lucide-react'
@@ -537,7 +537,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         if (isHidden()) return
         if (typeof window !== 'undefined' && window.devicePixelRatio !== lastDpr) {
           lastDpr = window.devicePixelRatio
-          safeClearTextureAtlas(terminal)
+          clearSharedTextureAtlas(terminal)
         }
         fitTerminal()
       })
@@ -552,9 +552,9 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
     window.addEventListener('oxe:workspace-activated', handleWorkspaceActivated)
     // A new interface scale changes the device pixel ratio; clear glyph atlas and refit once now and once after xterm re-measures its cells.
     const handleUiScale = (): void => {
-      safeClearTextureAtlas(terminal)
+      clearSharedTextureAtlas(terminal)
       scheduleFit()
-      settleFitTimersRef.current.push(setTimeout(() => { safeClearTextureAtlas(terminal); scheduleFit() }, 150))
+      settleFitTimersRef.current.push(setTimeout(() => { clearSharedTextureAtlas(terminal); scheduleFit() }, 150))
     }
     window.addEventListener(UI_SCALE_EVENT, handleUiScale)
     scheduleFit()
@@ -842,7 +842,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
       } catch { /* applies on next terminal creation */ }
       t.options.theme = buildTerminalTheme(translucent)
       // Font metrics or theme changed → flush glyph texture atlas, re-fit if font changed, and repaint.
-      safeClearTextureAtlas(t)
+      clearSharedTextureAtlas(t)
       if (fontChanged) refitRef.current?.()
       t.refresh(0, t.rows - 1)
     })
