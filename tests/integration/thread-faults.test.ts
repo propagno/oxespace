@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { settleVolatileThreadSnapshot } from '../../electron/main/services/conversation/thread-recovery.service'
 import type { ThreadSnapshot } from '../../shared/types/thread'
+import { backgroundSummary } from '../../shared/threadBackground'
 
 function runningSnapshot(): ThreadSnapshot {
   return {
@@ -33,10 +34,26 @@ describe('Thread fault corpus', () => {
       expect.objectContaining({ type: 'tool', state: 'unknown', completedAt: 99 }),
       expect.objectContaining({ type: 'request-resolved', id: 'request', state: 'cancelled' }),
       expect.objectContaining({ type: 'approval-resolved', id: 'approval' }),
-      expect.objectContaining({ type: 'subagent', state: 'unknown', completedAt: 99 }),
+      expect.objectContaining({ type: 'subagent', state: 'interrupted', completedAt: 99 }),
       expect.objectContaining({ type: 'completed', status: 'interrupted' })
     ]))
     const diff = snapshot.events.find(event => event.type === 'turn-diff')
     expect(diff?.type === 'turn-diff' ? diff.files[0].state : undefined).toBe('unknown')
+  })
+
+  // OXE-585: an idle conversation whose background agent was still running when OXESpace went away.
+  it('ends a background task left running and clears the background summary after a restart', () => {
+    const snapshot = runningSnapshot()
+    snapshot.thread.status = 'idle'
+    snapshot.thread.background = { running: 1, since: 5 }
+    snapshot.turns![0].status = 'completed'
+    snapshot.events.push({ type: 'subagent', id: 'claude-task:native:count', action: 'Background agent', state: 'running', prompt: 'Count lines of notes.txt',
+      receiverThreadIds: ['count'], agents: [{ threadId: 'count', status: 'running' }], startedAt: 5, signalAt: 6 })
+    settleVolatileThreadSnapshot(snapshot, 'restart', 99)
+    const task = snapshot.events.find(event => event.type === 'subagent' && event.id === 'claude-task:native:count')
+    expect(task).toMatchObject({ state: 'interrupted', completedAt: 99, agents: [{ threadId: 'count', status: 'interrupted', message: 'Task ended because OXESpace restarted.' }] })
+    expect(snapshot.events.some(event => event.type === 'subagent' && (event.state === 'running' || event.state === 'unknown'))).toBe(false)
+    expect(snapshot.thread.background).toBeUndefined()
+    expect(backgroundSummary(snapshot.events, 100)).toBeUndefined()
   })
 })

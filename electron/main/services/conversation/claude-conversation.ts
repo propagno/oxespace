@@ -159,7 +159,7 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
           if (!this.completed) { this.diagnostic ||= 'Agent connection closed before the turn completed'; this.finish('failed') }
         }
         if (this.transport === transport) this.transport = null
-        this.markTasksUnknown()
+        this.endRunningTasks()
         if (!this.disposed) this.emit({ type: 'connection-closed', at: Date.now() })
       })
       }
@@ -291,7 +291,9 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
           const status = nativeStatus === 'completed' ? 'completed' : nativeStatus === 'failed' ? 'failed' : ['stopped', 'killed'].includes(String(nativeStatus)) ? 'interrupted' : 'unknown'
           const state = terminal ? status : 'running'
           const description = typeof event.description === 'string' ? event.description.slice(0, 2000) : previous?.prompt
-          const message = typeof event.summary === 'string' ? event.summary.slice(0, 12000) : previous?.agents[0]?.message
+          // A finished task's own result (2.1.3xx: `result.content`) is its answer; `summary` may only repeat its description.
+          const result = event.subtype === 'task_notification' && Array.isArray(record(event.result).content) ? toolResultText(record(event.result).content, 12000).trim() : ''
+          const message = result || (typeof event.summary === 'string' && event.summary ? event.summary.slice(0, 12000) : previous?.agents[0]?.message)
           const now = Date.now()
           const task: Extract<ThreadEvent, { type: 'subagent' }> = { type: 'subagent', id, action: typeof event.task_type === 'string' && /bash|shell/i.test(event.task_type) ? 'Background command' : previous?.action ?? 'Background agent', state,
             receiverThreadIds: [event.task_id], agents: [{ threadId: event.task_id, status: state, ...(message ? { message } : {}) }], prompt: description,
@@ -455,6 +457,7 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
             }
             this.emit({ type: 'turn-cost', ...turnCost })
           }
+          this.declineOpenPrompts()
           this.finish(this.authenticationFailed || event.is_error === true || event.subtype !== 'success' ? 'failed' : 'completed')
         }
   }
@@ -488,7 +491,7 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
     this.transport = null
     this.approvals.clear()
     this.completed = true
-    this.markTasksUnknown()
+    this.endRunningTasks()
     this.emit({ type: 'completed', status: 'interrupted' })
     await transport.close()
   }
@@ -562,11 +565,31 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
     }
   }
 
-  private markTasksUnknown(): void {
+  /**
+   * The CLI process ended: its background tasks ended with it (the CLI itself calls them orphaned on resume), so
+   * none may keep its spinner, timer or Stop button. A task that already reported its end keeps that state.
+   */
+  private endRunningTasks(): void {
     for (const [id, task] of this.tasks) if (task.state === 'running') {
-      const unknown = { ...task, state: 'unknown' as const, signalAt: Date.now(), agents: task.agents.map(agent => ({ ...agent, status: 'unknown' as const })) }
-      this.tasks.set(id, unknown)
-      this.emit(unknown)
+      const now = Date.now()
+      const ended = { ...task, state: 'interrupted' as const, completedAt: now, signalAt: now,
+        agents: task.agents.map(agent => ({ ...agent, status: 'interrupted' as const, message: agent.message || 'Ended with the agent process before it reported a result.' })) }
+      this.tasks.set(id, ended)
+      this.emit(ended)
+    }
+  }
+
+  /**
+   * The turn's result arrived while a prompt was still open. The main turn cannot end while its own tool waits, so the
+   * prompt belongs to a background agent; OXESpace expires it with the turn, and an unanswered prompt would hold that
+   * agent forever (OXE-585). The CLI is told it was declined, so the agent goes on and reports its own end.
+   */
+  private declineOpenPrompts(): void {
+    const transport = this.transport
+    if (!transport) return
+    for (const requestId of this.approvals.keys()) {
+      try { transport.write(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: requestId, response: { behavior: 'deny', message: 'The conversation turn ended before anyone answered this request.' } } }) + '\n') }
+      catch { return }
     }
   }
 }

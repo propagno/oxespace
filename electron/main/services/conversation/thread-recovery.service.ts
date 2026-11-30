@@ -31,13 +31,16 @@ export function settleVolatileThreadSnapshot(snapshot: ThreadSnapshot, cause: Th
       interruptTool(event, completedAt)
       if (event.files) event.files = event.files.map(file => file.state === 'running' ? { ...file, state: 'unknown' } : file)
     } else if (event.type === 'subagent' && event.state === 'running') {
-      event.state = 'unknown'; event.completedAt = completedAt
-      event.agents = event.agents.map(agent => agent.status === 'running' || agent.status === 'pending' ? { ...agent, status: 'unknown', message: agent.message || `Task outcome unconfirmed because ${reason}.` } : agent)
+      // The agent process that ran it ended with OXESpace, so the task ended too (OXE-585): never left running.
+      event.state = 'interrupted'; event.completedAt = completedAt
+      event.agents = event.agents.map(agent => agent.status === 'running' || agent.status === 'pending' ? { ...agent, status: 'interrupted', message: agent.message || `Task ended because ${reason}.` } : agent)
     } else if (event.type === 'turn-diff') {
       event.files = event.files.map(file => file.state === 'running' ? { ...file, state: 'unknown' } : file)
     }
   }
   snapshot.events.push(...requestResolutions, ...approvalResolutions)
+  // Lists read this summary, not the events: no task is left running, so none is listed as running.
+  delete snapshot.thread.background
   const activeTurn = snapshot.turns?.at(-1)
   if (activeTurn?.status === 'interrupted') {
     const turnStart = snapshot.events.findIndex(event => event.type === 'message' && event.role === 'user' && event.id === activeTurn.id)
