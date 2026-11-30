@@ -1,18 +1,23 @@
-/* Composer bar (AG-10 §2.5, OXE-172, OXE-464):
-   Obsidian Minimal unified surface — single hairline shell, quiet resting pills illuminating on hover.
+/* Composer bar (AG-10 §2.5, OXE-172, OXE-464; lane Q 1.6.3):
+   a rounded, softly lifted shell (--radius-xl, a hairline at rest and --elevation-2), the message on top and one quiet
+   toolbar under it whose controls are icon-first and light, ending in round Stop and Send.
    [Agent | Plan] [+ Context] ············ model · access · ring · stop · send */
 .thread-composer-column { container-type: inline-size; container-name: thread-composer; }
 .thread-composer[data-ui='composer'] {
-  border: 1px solid var(--bd-default);
-  border-radius: var(--radius-lg);
+  padding: var(--space-3) var(--space-3) var(--space-2);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-xl);
   background: var(--surface-raised);
-  box-shadow: none;
+  box-shadow: var(--elevation-2);
   transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
 }
 .thread-composer[data-ui='composer']:focus-within {
   border-color: var(--accent-border);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: var(--elevation-2), 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
 }
+/* A comfortable message box that grows with what is typed, up to a part of the window, then scrolls. */
+.thread-composer[data-ui='composer'] textarea { min-height: calc(var(--control-lg) + var(--space-4)); max-height: min(40vh, calc(var(--control-lg) * 10)); padding: var(--space-0-5) var(--space-1); line-height: var(--leading-normal); }
+.thread-composer[data-ui='composer'] footer[data-ui='composer-toolbar'] { margin-top: var(--space-2); }
 /* OXE-478: quiet Obsidian Minimal hairline dropzone highlight when dragging files or folders over the composer. */
 .thread-composer[data-ui='composer'][data-drop-active='true'] {
   border-color: var(--accent-border);
@@ -31,8 +36,8 @@
 .thread-composer .thread-context-trigger:hover:not(:disabled) { background: var(--fill-hover); color: var(--tx-primary); }
 
 /* Agent | Plan: ultra-quiet Minimal segmented control; active segment lifts neutrally, Plan keeps subtle warning tint. */
-.thread-mode-toggle { display: inline-flex; align-items: center; flex: none; gap: var(--space-0-5); padding: var(--space-0-5); border: 1px solid var(--bd-subtle); border-radius: var(--radius-md); background: var(--surface-sunken); }
-.thread-composer .thread-mode-toggle button { height: var(--control-sm); min-height: var(--control-sm); padding: 0 var(--space-2); border-radius: calc(var(--radius-md) - var(--space-0-5)); color: var(--tx-muted); font-size: var(--fs-xs); font-weight: var(--weight-medium); }
+.thread-mode-toggle { display: inline-flex; align-items: center; flex: none; gap: var(--space-0-5); padding: var(--space-0-5); border: 1px solid transparent; border-radius: var(--radius-full); background: var(--surface-sunken); }
+.thread-composer .thread-mode-toggle button { height: calc(var(--control-sm) - var(--space-1)); min-height: calc(var(--control-sm) - var(--space-1)); padding: 0 var(--space-2); border-radius: var(--radius-full); color: var(--tx-muted); font-size: var(--fs-xs); font-weight: var(--weight-medium); }
 .thread-composer .thread-mode-toggle button[aria-pressed='true'] { background: var(--fill-selected); color: var(--tx-primary); }
 .thread-composer .thread-mode-toggle button[data-mode='plan'][aria-pressed='true'] { background: var(--intent-warning-bg); color: var(--intent-warning-fg); }
 .thread-composer .thread-mode-toggle button:hover:not([aria-pressed='true']) { color: var(--tx-primary); background: var(--fill-hover); }
@@ -123,13 +128,14 @@
 /* OXE-479: compact split container for active-turn submit + send options menu (Queue / Steer / Ask in Side Chat). */
 .thread-composer footer .thread-send-menu-trigger { flex: none; color: var(--tx-secondary); border-radius: var(--radius-full); }
 .thread-composer footer .thread-send-menu-trigger:hover:not(:disabled) { background: var(--fill-hover); color: var(--tx-primary); }
-/* Stop while a turn runs (T57): a pill with its word, in the danger color, that never shrinks out of the footer. */
-.thread-composer footer .thread-stop { flex: none; width: auto; height: var(--control-sm); gap: var(--space-1-5); padding: 0 var(--space-2); justify-content: center; border: 1px solid var(--intent-danger-border); border-radius: var(--radius-full); background: var(--intent-danger-bg); color: var(--intent-danger-fg); font-size: var(--fs-xs); font-weight: var(--weight-medium); }
+/* Stop while a turn runs: round like Send (lane Q, PO 29/11, after T57's pill), in the danger color, its word in its
+   name and tooltip; it never shrinks out of the footer. */
+.thread-composer footer .thread-stop { flex: 0 0 var(--control-md); width: var(--control-md); height: var(--control-md); min-height: var(--control-md); padding: 0; justify-content: center; border: 1px solid var(--intent-danger-border); border-radius: 50%; background: var(--intent-danger-bg); color: var(--intent-danger-fg); }
 .thread-composer footer .thread-stop:hover:not(:disabled) { background: color-mix(in srgb, var(--intent-danger-fg) 14%, var(--intent-danger-bg)); color: var(--intent-danger-fg); }
 .thread-composer footer .thread-send:disabled { background: var(--fill-pressed); color: var(--tx-muted); opacity: 1; }
 
 /* Working-set bar (AG-10 §2.3, OXE-172, OXE-464): fused into the top of the composer shell, zero double borders, --bar-sm at rest. */
-.thread-composer [data-ui='working-set'] { margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-3)) var(--space-2); border: 0; border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0; background: var(--surface-chrome); height: var(--bar-sm); min-height: var(--bar-sm); overflow: hidden; }
+.thread-composer [data-ui='working-set'] { margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-3)) var(--space-2); border: 0; border-radius: calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px) 0 0; background: var(--surface-chrome); height: var(--bar-sm); min-height: var(--bar-sm); overflow: hidden; }
 .thread-composer [data-ui='working-set'][data-open='true'],
 .thread-composer [data-ui='working-set'][data-has-error='true'],
 .thread-composer [data-ui='working-set']:has([role='alert']) { height: auto; overflow: visible; }

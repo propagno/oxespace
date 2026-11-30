@@ -67,7 +67,8 @@ const FencedContext = createContext(false)
 /** The answer is still arriving: the latest assistant message of a turn that runs. Diagrams read it and do not call a partial drawing a failure. */
 const StreamingContext = createContext(false)
 
-const NUMERIC_CELL = /^[-+]?[\d.,]+%?$/
+/** A number, its sign the ASCII one or the typographic minus (−451, −24,5%). */
+const NUMERIC_CELL = /^[-+−]?[\d.,]+%?$/
 
 function cellPlain(children: ReactNode): string {
   let out = ''
@@ -78,10 +79,69 @@ function cellPlain(children: ReactNode): string {
   return out.replace(/\s+/g, ' ').trim()
 }
 
-/** A table cell: a number is marked so it sits right, in tabular figures; prose stays as it is. */
-function MarkdownCell({ as: Tag, children }: { as: 'td' | 'th'; children?: ReactNode }): ReactElement {
-  const numeric = NUMERIC_CELL.test(cellPlain(children))
-  return <Tag {...(numeric ? { 'data-numeric': 'true' as const } : {})}>{children}</Tag>
+type CellAlign = 'left' | 'right' | 'center'
+type TableNode = { type?: string; tagName?: string; value?: string; properties?: Record<string, unknown>; children?: TableNode[] }
+/** A cell with nothing to say ("—", "-", "n/a" or empty) does not make its column text. */
+const PLACEHOLDER_CELL = /^(?:[-–—]|n\/a)?$/i
+
+function nodeText(node: TableNode): string {
+  if (node.type === 'text') return node.value ?? ''
+  return (node.children ?? []).map(nodeText).join('')
+}
+
+/**
+ * Lane Q: a column has one alignment, its header included. The GFM delimiter row (`---:`) decides; without one, a column
+ * whose every filled cell is a number sits right, and a column that mixes numbers and text stays left as a whole (the
+ * "0" that sat far right under a left header, beside "v1.6.2, em 26/11").
+ */
+function tableColumns(table: TableNode | undefined): WeakMap<object, { align?: CellAlign; numeric: boolean }> {
+  const out = new WeakMap<object, { align?: CellAlign; numeric: boolean }>()
+  if (!table) return out
+  const rows: Array<{ head: boolean; cells: TableNode[] }> = []
+  const walk = (node: TableNode, head: boolean) => {
+    for (const child of node.children ?? []) {
+      if (child.type !== 'element') continue
+      if (child.tagName === 'tr') rows.push({ head, cells: (child.children ?? []).filter(cell => cell.type === 'element' && (cell.tagName === 'td' || cell.tagName === 'th')) })
+      else walk(child, head || child.tagName === 'thead')
+    }
+  }
+  walk(table, false)
+  const width = Math.max(0, ...rows.map(row => row.cells.length))
+  for (let column = 0; column < width; column++) {
+    const cells = rows.map(row => ({ head: row.head, cell: row.cells[column] })).filter(entry => entry.cell)
+    const declared = cells.map(entry => entry.cell.properties?.align).find((value): value is CellAlign => value === 'left' || value === 'right' || value === 'center')
+    const filled = cells.filter(entry => !entry.head).map(entry => nodeText(entry.cell).replace(/\s+/g, ' ').trim()).filter(text => !PLACEHOLDER_CELL.test(text))
+    const numericColumn = filled.length > 0 && filled.every(text => NUMERIC_CELL.test(text))
+    const align = declared ?? (numericColumn ? 'right' : undefined)
+    for (const { cell } of cells) {
+      const numeric = (numericColumn || align === 'right') && NUMERIC_CELL.test(nodeText(cell).replace(/\s+/g, ' ').trim())
+      out.set(cell, { ...(align ? { align } : {}), numeric })
+    }
+  }
+  return out
+}
+
+/** Longer than this, a token without spaces may wrap (a URL in a cell would otherwise widen the table without end). */
+const TOKEN_MAX = 48
+
+const TableColumnsContext = createContext<WeakMap<object, { align?: CellAlign; numeric: boolean }> | null>(null)
+
+function MarkdownTable({ node, label, children }: { node?: unknown; label: string; children?: ReactNode }): ReactElement {
+  const columns = useMemo(() => tableColumns(node as TableNode | undefined), [node])
+  return <TableColumnsContext.Provider value={columns}><div className="thread-table-scroll" data-ui="md-table" role="region" aria-label={label} tabIndex={0}><table>{children}</table></div></TableColumnsContext.Provider>
+}
+
+/** A table cell: aligned as its column; a number in a number column is marked, in tabular figures; prose stays as it is. */
+function MarkdownCell({ as: Tag, node, children }: { as: 'td' | 'th'; node?: unknown; children?: ReactNode }): ReactElement {
+  const columns = useContext(TableColumnsContext)
+  const known = node && typeof node === 'object' ? columns?.get(node) : undefined
+  // Without its table (a cell rendered alone), the cell decides by its own text, as before.
+  const text = cellPlain(children)
+  const numeric = known ? known.numeric : NUMERIC_CELL.test(text)
+  const align = known ? known.align : numeric ? 'right' : undefined
+  // One token (an ISO date, a region, a locale, an id) is never broken at its hyphens: the table scrolls instead.
+  const token = text.length > 0 && text.length <= TOKEN_MAX && !/\s/.test(text)
+  return <Tag {...(align ? { 'data-align': align } : {})} {...(numeric ? { 'data-numeric': 'true' as const } : {})} {...(token ? { 'data-token': 'true' as const } : {})}>{children}</Tag>
 }
 
 /** A task box of the answer: checked or not, and never editable. */
@@ -410,9 +470,9 @@ export function ThreadMarkdown({ text, threadId, turnId, streaming = false, clas
   // The same functions from one render to the next: a new one each time is, to React, a new kind of element, and
   // every block under it would be thrown away and built again (a diagram would lose its drawing while text streams).
   const components = useMemo<Components>(() => ({
-    table: ({ children }) => <div className="thread-table-scroll" data-ui="md-table" role="region" aria-label={t('markdown.table')} tabIndex={0}><table>{children}</table></div>,
-    td: ({ children }) => <MarkdownCell as="td">{children}</MarkdownCell>,
-    th: ({ children }) => <MarkdownCell as="th">{children}</MarkdownCell>,
+    table: ({ children, node }) => <MarkdownTable node={node} label={t('markdown.table')}>{children}</MarkdownTable>,
+    td: ({ children, node }) => <MarkdownCell as="td" node={node}>{children}</MarkdownCell>,
+    th: ({ children, node }) => <MarkdownCell as="th" node={node}>{children}</MarkdownCell>,
     input: props => <MarkdownInput {...props} />,
     pre: ({ children, node }) => <Fence node={node}>{children}</Fence>,
     // A quote that opens with [!NOTE], [!TIP], [!IMPORTANT], [!WARNING] or [!CAUTION] is a GitHub alert; any other stays a quote.

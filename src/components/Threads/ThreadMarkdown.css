@@ -46,11 +46,14 @@
 .thread-markdown .path-link > code { border: 0; color: var(--tx-accent); text-decoration: none; }
 .thread-markdown .path-link:hover > code, .thread-markdown .path-link:focus-visible > code { background: color-mix(in srgb, var(--accent) 12%, transparent); text-decoration: underline; text-underline-offset: 2px; }
 .thread-table-scroll { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; margin: var(--space-4) 0; border: 0; border-radius: 0; scrollbar-width: thin; }
-/* OXE-528: a table takes its own width, never narrower than the prose measure and never wider than the 1080 px column
-   (OXE-401), on the prose's left edge; a wider one scrolls in .thread-table-scroll. */
-.thread-markdown table { border-collapse: collapse; width: auto; min-width: min(100%, var(--thread-editorial-max, var(--measure-prose))); font-size: var(--fs-sm); line-height: 1.5; }
-.thread-markdown :is(th,td) { padding: var(--space-2) var(--space-3); min-width: 112px; vertical-align: top; text-align: left; overflow-wrap: anywhere; border-left: 0; border-right: 0; border-bottom: 1px solid var(--bd-subtle); }
-.thread-markdown :is(th,td)[data-numeric='true'] { text-align: right; font-variant-numeric: tabular-nums; }
+/* Lane Q: a table is as wide as its content needs (never past the column), its columns sized by what they hold; every
+   figure is tabular, and a column keeps one alignment, its header included (data-align from ThreadMarkdown). */
+.thread-markdown table { border-collapse: collapse; width: auto; max-width: 100%; font-size: var(--fs-sm); line-height: 1.5; font-variant-numeric: tabular-nums; }
+.thread-markdown :is(th,td) { padding: var(--space-1-5) var(--space-3); min-width: 0; vertical-align: top; text-align: left; overflow-wrap: break-word; border-left: 0; border-right: 0; border-bottom: 1px solid var(--bd-subtle); }
+.thread-markdown :is(th,td)[data-align='right'] { text-align: right; }
+.thread-markdown :is(th,td)[data-align='center'] { text-align: center; }
+.thread-markdown :is(th,td)[data-numeric='true'] { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.thread-markdown :is(th,td)[data-token='true'] { white-space: nowrap; }
 .thread-markdown th { background: transparent; font-size: var(--fs-xs); font-weight: var(--weight-medium); color: var(--tx-secondary); border-bottom: 1px solid var(--bd-default); }
 .thread-markdown tbody tr:last-child td { border-bottom: 0; }
 .thread-markdown tbody tr:hover { background: var(--fill-hover); }

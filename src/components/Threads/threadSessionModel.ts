@@ -87,7 +87,8 @@ export function latestContextReport(events: ThreadEvent[], previous?: ThreadCont
 export function sessionToolUse(events: ThreadEvent[]): Array<{ name: string; calls: number; failed: number; mcpServer?: string }> {
   const byName = new Map<string, { name: string; calls: number; failed: number; mcpServer?: string }>()
   for (const event of events) {
-    if (event.type !== 'tool' || !event.name.trim()) continue
+    // OXE-559: "Tool result" is the app's own row for a result whose call it did not see, not a tool.
+    if (event.type !== 'tool' || !event.name.trim() || event.name === 'Tool result') continue
     const name = event.name.trim()
     const mcp = /^mcp__(.+?)__(.+)$/.exec(name)
     const entry = byName.get(name) ?? { name: mcp ? mcp[2] : name, calls: 0, failed: 0, ...(mcp ? { mcpServer: mcp[1] } : {}) }

@@ -1031,7 +1031,8 @@
       "interrupted": "interrupted"
     },
     "seconds": "{{seconds}}s",
-    "minutes": "{{minutes}}m {{seconds}}s"
+    "minutes": "{{minutes}}m {{seconds}}s",
+    "waitingBackgroundNamed": "Waiting for the background task: {{name}}"
   },
   "markdown": {
     "code": "Code",
@@ -1125,6 +1126,12 @@
     "showFull": "Show full message",
     "taskNotice": "Background task {{status}}",
     "taskNoticeSummary": "Background task {{status}}: {{summary}}",
+    "taskState": {
+      "completed": "completed",
+      "failed": "failed",
+      "stopped": "stopped",
+      "finished": "finished"
+    },
     "recovered": "Recovered questions — answer not confirmed",
     "final": "Final response",
     "attachments": "Message attachments",
@@ -1579,7 +1586,15 @@
       "calls_other": "{{count}} calls",
       "failed_one": "{{count}} failed",
       "failed_other": "{{count}} failed",
-      "none": "No tools used yet."
+      "none": "No tools used yet.",
+      "names": {
+        "fileChange": "File edits",
+        "commandExecution": "Commands",
+        "mcpToolCall": "Integration calls",
+        "contextCompaction": "Context compaction",
+        "webSearch": "Web search",
+        "imageView": "Image views"
+      }
     },
     "outputs": {
       "files": "Changed files",
@@ -1648,7 +1663,12 @@
       "working": "Working",
       "emptyNeedsYou": "Nothing needs you right now",
       "emptyWorking": "Nothing is working right now",
-      "showAll": "Show all"
+      "showAll": "Show all",
+      "short": {
+        "all": "All",
+        "needsYou": "Needs you",
+        "working": "Working"
+      }
     },
     "meta": {
       "unconfirmed": "Unconfirmed",
@@ -1841,6 +1861,23 @@
       "viewDetails": "View details",
       "runningSummary": "Working in background…",
       "noOutput": "No output reported."
+    },
+    "kind": {
+      "agent": "Background agent",
+      "command": "Background command"
+    },
+    "status": {
+      "running": "Running",
+      "completed": "Completed",
+      "failed": "Failed",
+      "interrupted": "Stopped",
+      "unknown": "Not confirmed"
+    },
+    "output": "Result",
+    "taskId": "Task ID {{id}}",
+    "groups": {
+      "running": "Running",
+      "finished": "Finished"
     }
   },
   "terminal": {
@@ -1898,7 +1935,6 @@
     "doneNoNumbers": "Conversation compacted."
   },
   "turnTiming": {
-    "completedBackground": "Turn finished · {{count}} background pending",
     "completedWarnings": "Finished with warnings",
     "completed": "Finished",
     "failed": "Failed",
@@ -2052,7 +2088,10 @@
       "terminal": "Terminal",
       "requests": "Requests",
       "noPlan": "No plan steps recorded in this conversation yet.",
-      "noRequests": "No pending or recent requests in this conversation."
+      "noRequests": "No pending or recent requests in this conversation.",
+      "planCount": "{{name}}, {{done}} of {{total}}",
+      "requestsCount_one": "{{name}}, {{count}} pending",
+      "requestsCount_other": "{{name}}, {{count}} pending"
     }
   },
   "notify": {
