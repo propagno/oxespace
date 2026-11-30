@@ -19,7 +19,8 @@ import { resolveWorkspaceSurfaceVisibility } from './components/Terminal/termina
 import type { ToolId } from './components/Workspace/toolCatalog'
 import { type WorkbenchPanelItem } from './components/Workbench/WorkbenchPanelMenu'
 import { Button, cx, Toaster, TitleTooltips, TooltipProvider } from './ui'
-import { reportSplitRefused, reportSplitTooSmall } from './components/Grid/splitRefusal'
+/** The refused-split toasts, loaded when a split is refused (OXE-498 keeps the entry under its budget). */
+const splitRefusal = () => import('./components/Grid/splitRefusal')
 import { layoutPaneSize, paneSize, splitGridSize, splitHalf, splitHasRoom } from './components/Grid/splitRoom'
 import titleBar from './components/Navigation/TitleBar.module.css'
 import { ModeSwitch } from './components/Navigation/ModeSwitch'
@@ -39,8 +40,7 @@ import { ErrorBoundary } from './components/common/ErrorBoundary'
 import { ThemeProvider } from './components/Theme/ThemeProvider'
 import { humanizeError } from './utils/humanizeError'
 // Modals/overlays are user-triggered and infrequent — lazy-load them so they're not in the first-paint bundle.
-/** The palette's and menu bar's command lists, loaded after the first frame (T52). */
-const loadCommandContributors = () => import('./commands/CommandContributors')
+import { CommandBarHost, CommandMenu, loadCommandContributors, UsageModal } from './app/overlayChunks'
 /** The activity center's producers, loaded after the first frame. */
 const loadActivitySources = () => import('./app/ActivitySources')
 const AgentConfigModal = lazyFrom(chunk(() => import('./components/Agents/AgentConfigModal')), (m) => m.AgentConfigModal)
@@ -50,10 +50,6 @@ const ProviderAccountsPanel = lazyFrom(chunk(() => import('./components/Threads/
 const NewConversationScreen = lazyFrom(chunk(() => import('./components/Threads/NewConversationScreen')), m => m.NewConversationScreen)
 const AddThreadProjectDialog = lazyFrom(chunk(() => import('./components/Threads/ThreadDialogs')), m => m.AddThreadProjectDialog)
 const SlashOverlay = lazyFrom(chunk(() => import('./components/SlashOverlay/SlashOverlay')), m => m.SlashOverlay)
-// The palette waits for the command lists (T52), so its first opening never shows an empty or partial list.
-const CommandMenu = lazyFrom(chunk(() => Promise.all([import('./components/CommandMenu/CommandMenu'), loadCommandContributors()])), ([m]) => m.CommandMenu)
-const UsageModal = lazyFrom(chunk(() => import('./components/Usage/UsageModal')), m => m.UsageModal)
-const CommandBarHost = lazyFrom(chunk(() => import('./components/CommandBar/CommandBarHost')), m => m.CommandBarHost)
 const ContainersPanel = lazyFrom(chunk(() => import('./components/Containers/ContainersPanel')), (m) => m.ContainersPanel)
 import { useBackgroundStore } from './store/background.store'
 import { useMcpStore } from './store/mcp.store'
@@ -535,12 +531,12 @@ export function App(): ReactElement {
 
   const splitWorkspacePane = useCallback((workspaceId: string, paneId: string, direction: 'vertical' | 'horizontal'): void => {
     if (!useUIStore.getState().splitLayoutEnabled) {
-      void splitPane(paneId, direction).catch(reportSplitRefused)
+      void splitPane(paneId, direction).catch(cause => { void splitRefusal().then(m => m.reportSplitRefused(cause)) })
       return
     }
     const size = layoutPaneSize(usePaneLayoutStore.getState().trees[workspaceId] ?? null, paneId, splitGridSize()) ?? paneSize(paneId)
     if (size && !splitHasRoom(size, direction)) {
-      reportSplitTooSmall(splitHalf(size, direction))
+      void splitRefusal().then(m => m.reportSplitTooSmall(splitHalf(size, direction)))
       return
     }
 

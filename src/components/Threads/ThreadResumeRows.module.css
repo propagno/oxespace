@@ -1,0 +1,31 @@
+/* OXE-578: the /resume native and delegated rows (the sidebar row's anatomy, ThreadSidebar.module.css) and the command
+   panels' list rows. Tokens only; light and dark come from the tokens. */
+
+/* Line 2: the facts ellipsize first, the session ID keeps its tail. (0,2,0) over the sidebar meta's display: block. */
+.resumeRow .detail { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
+.facts { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.id { display: inline-flex; flex: 0 1 auto; min-width: 0; max-width: 60%; font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--tx-muted); white-space: nowrap; }
+.idHead { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.idTail { flex: none; }
+.resumeRow [aria-disabled='true'] { cursor: not-allowed; opacity: 0.5; }
+
+/* A command panel's row: a ghost Button drawn as a list row. (0,2,0) beats .button's control box (0,1,0) and its
+   :where() variants: the height follows the content, the text starts at the left and wraps; hover and the focus ring
+   stay the Button's. */
+.panelRow[data-ui='panel-row'] {
+  display: grid;
+  justify-content: stretch;
+  justify-items: stretch;
+  align-items: start;
+  align-content: start;
+  gap: var(--space-0-5);
+  width: 100%;
+  height: auto;
+  min-height: var(--row-1);
+  padding: var(--space-2) var(--space-3);
+  text-align: start;
+  white-space: normal;
+  line-height: var(--leading-snug);
+}
+.panelTitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); font-weight: var(--weight-semibold); color: var(--tx-primary); }
+.panelDetail { min-width: 0; font-size: var(--fs-xs); color: var(--tx-muted); white-space: pre-line; overflow-wrap: anywhere; }

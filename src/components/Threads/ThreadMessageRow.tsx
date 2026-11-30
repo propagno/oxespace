@@ -34,8 +34,12 @@ function firstAnswerId(events: readonly ThreadEvent[]): string | null {
 const kilobytes = (bytes: number): string => i18n.t('thread:message.kilobytes', { size: formatNumber(Math.ceil(bytes / 1024)) })
 
 /** The answer still arriving: this is the turn's latest assistant message, and the turn runs. */
-function answerStreaming(event: Extract<ThreadEvent, { type: 'message' }>, turnEvents: ThreadEvent[], running: boolean): boolean {
+export function answerStreaming(event: Extract<ThreadEvent, { type: 'message' }>, turnEvents: ThreadEvent[], running: boolean): boolean {
   if (!running || event.role !== 'assistant') return false
+  // OXE-511: a turn that has finished streams no more. While the next turn ran, its last answer was drawn as a
+  // streaming one (blocks it had never cached, plain for a worker round trip): the earlier answer shrank and grew back
+  // by 5 px on Enter, 0.030 of the turn's layout shift (probe-163, first turn).
+  if (turnEvents.some(item => item.type === 'completed')) return false
   let latest: string | undefined
   for (const item of turnEvents) if (item.type === 'message' && item.role === 'assistant') latest = item.id
   return latest === event.id

@@ -29,8 +29,9 @@ import { TabFocusBadge } from './TabFocusBadge'
 import { createTerminalWriteScheduler } from './terminalWriteScheduler'
 import { createTerminalAckBatcher } from './terminalFlowControlAck'
 import { createRevealScheduler, isCodeViewShown, isTerminalHostHidden, observeTerminalVisibility } from './terminalVisibility'
-import { buildTerminalTheme, decodeOsc52ClipboardWrite, readAgentPreview, resolveInactiveCursorStyle, searchDecorations } from './terminalViewHelpers'
+import { buildTerminalTheme, decodeOsc52ClipboardWrite, readAgentPreview, reportPaneActivity, resolveInactiveCursorStyle, searchDecorations } from './terminalViewHelpers'
 import { resolveWindowsPty } from '../../../shared/windows-pty'
+import { returnedToCodeWithin } from '../../app/shownView'
 import { UI_SCALE_EVENT } from '../../../shared/uiScale'
 
 // How long a just-cleared selection is still considered copyable. xterm wipes
@@ -182,7 +183,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         done()
       })
       if (transport) return
-      useTerminalStore.getState().updateActivity(paneId, chunk)
+      reportPaneActivity(paneId, chunk)
       if (previewTimer) clearTimeout(previewTimer)
       previewTimer = setTimeout(() => {
         previewTimer = null
@@ -662,16 +663,15 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
     // OXE-349 + OXE-411 + OXE-443 + OXE-451: warm WebGL2 LRU pool keeps recent hidden panes warm
     // with paused writes and 1-frame reveal; LRU/idle eviction (or standalone views) releases WebGL & parks.
     const webgl = createTerminalWebglController({
-      terminal,
-      isDisposed: () => disposed,
-      isHidden,
-      warmPool,
+      terminal, isDisposed: () => disposed,
+      isHidden, warmPool,
       onContextLost: () => warmPool?.remove(paneId),
-      onWebglStateChange: (active) => smoothScroll.setWebglActive(active)
+      onWebglStateChange: (active) => smoothScroll.setWebglActive(active),
+      onShownAgain: () => { if (!disposed && !isHidden()) scheduleFit() } // the fit waits for layout (OXE-443); xterm repaints a resumed renderer
     })
     const evictFromWarmPool = (): void => {
       if (disposed || !isHidden()) return
-      webgl.release()
+      webgl.release(isCodeViewShown() ? { collapse: true } : { pause: true }) // OXE-507 LRU collapse; OXE-504 leaving OxeCode pauses
       // OXE-494: outside OxeCode only the GPU context goes; the session stays attached with its writes paused, so
       // coming back is a WebGL reload, not a reattach of every pane (parking them all made Chat → Code 0.5–0.65 s).
       if (isCodeViewShown()) void park()
@@ -687,7 +687,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         warmRevealFrame = null
       }
     }
-    const revealScheduler = createRevealScheduler(() => { if (!disposed && !isHidden()) { if (!webgl.hasAddon()) webgl.load(); fitTerminal(true) } })
+    const revealScheduler = createRevealScheduler(() => { if (!disposed && !isHidden()) { if (!webgl.hasAddon()) webgl.load(returnedToCodeWithin() && useTerminalStore.getState().activePaneId !== paneId); fitTerminal(true) } }) // OXE-504: back from another view, a pane still drawn in DOM waits for idle; a paused or collapsed one gets WebGL at once (webglPool)
     const stopObservingVisibility = observeTerminalVisibility(hostRef.current, (hidden) => {
       if (disposed) return
       if (hidden) {
@@ -716,15 +716,13 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
       warmPool?.touchVisible(paneId, evictFromWarmPool)
       if (parked) unpark()
       else if (!attachPending && !parking) writeScheduler.setPaused(false)
-      if (warmPool && webgl.hasAddon()) {
+      if (warmPool && webgl.resumeOnReveal()) { // OXE-P2: repaint in the reveal's first frame, not after xterm's observer
         cancelWarmReveal()
         warmRevealFrame = window.requestAnimationFrame(() => {
           warmRevealFrame = null
           if (!disposed && !isHidden()) fitTerminal(true)
         })
-      } else {
-        revealScheduler.schedule()
-      }
+      } else { if (webgl.isCollapsed() || webgl.isRendererPaused()) webgl.load(); revealScheduler.schedule() } // a pane with nothing drawn gets WebGL now; its fit still waits two frames (OXE-443)
     })
     const unsubscribeData = bridge.onData(paneId, (event) => {
       if (parked) {
@@ -742,11 +740,11 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         // OXE-540 · Held bytes are consumed (the guard caps them at 4 MB): ack now, or flow control pauses the PTY at 100k
         // and the agent's redraw stalls while the guard waits out its 3.5–14 s quiet windows on the old width.
         ackBatcher.record(event.data.length)
-        if (!transport) useTerminalStore.getState().updateActivity(paneId, event.data)
+        if (!transport) reportPaneActivity(paneId, event.data)
         return
       }
       if (writeScheduler.isPaused()) {
-        if (!transport) useTerminalStore.getState().updateActivity(paneId, event.data)
+        if (!transport) reportPaneActivity(paneId, event.data)
         ackBatcher.record(event.data.length)
       }
       writeScheduler.enqueue(event.data)
