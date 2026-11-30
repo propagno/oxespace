@@ -86,14 +86,15 @@ jobs:
   # cross-runner noise cancels. Lives on the diagnostic branch oxe-perf-h-bisect only.
   # ---------------------------------------------------------------------------
   bisect-multi:
-    name: Bisect, interleaved on one runner
+    name: Bisect, interleaved on one runner (${{ inputs.os == 'windows-2022' && 'windows-2022' || 'ubuntu-22.04' }})
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'bisect-multi' }}
-    runs-on: ubuntu-22.04
+    runs-on: ${{ inputs.os == 'windows-2022' && 'windows-2022' || 'ubuntu-22.04' }}
     timeout-minutes: 170
     env:
       # name=ref pairs; the spec input overrides them (a ref with another package-lock gets its own install).
       REFS: ${{ inputs.spec || 'good=37450987e bad=6e2addad6 r565=origin/bisect/h-r565 r540=origin/bisect/h-r540 r567=origin/bisect/h-r567 r568l=origin/bisect/h-r568l' }}
       ROUNDS: "15"
+      GREP: ${{ inputs.grep }}
     steps:
       - name: Check out the probe branch, with every ref
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -118,17 +119,19 @@ jobs:
           git fetch -q origin '+refs/heads/bisect/*:refs/remotes/origin/bisect/*' || true
           mkdir -p bisect-refs
           declare -A installed=()
+          # A directory link that works on both runners (a Windows junction needs no privilege).
+          link() { if [ "$RUNNER_OS" = Windows ]; then cmd //c mklink //J "$(cygpath -w "$2")" "$(cygpath -w "$1")" > /dev/null; else ln -s "$1" "$2"; fi; }
           for pair in $REFS; do
             name="${pair%%=*}"; ref="${pair#*=}"
             sha="$(git rev-parse --verify "$ref^{commit}")"
             echo "::group::$name = $ref ($sha)"
             git worktree add -q --detach "bisect-refs/$name" "$sha"
             if [ "$(git rev-parse "$sha:package-lock.json")" = "$(git rev-parse HEAD:package-lock.json)" ]; then
-              ln -s "$GITHUB_WORKSPACE/node_modules" "bisect-refs/$name/node_modules"
+              link "$GITHUB_WORKSPACE/node_modules" "bisect-refs/$name/node_modules"
             else
               lock="$(git rev-parse "$sha:package-lock.json")"
               if [ -n "${installed[$lock]:-}" ]; then
-                ln -s "$GITHUB_WORKSPACE/bisect-refs/${installed[$lock]}/node_modules" "bisect-refs/$name/node_modules"
+                link "$GITHUB_WORKSPACE/bisect-refs/${installed[$lock]}/node_modules" "bisect-refs/$name/node_modules"
               else
                 (cd "bisect-refs/$name" && npm ci --ignore-scripts --prefer-offline --no-audit --no-fund && npm rebuild electron && npm run fix:native) > "$GITHUB_WORKSPACE/install-$name.log" 2>&1 || { tail -40 "install-$name.log"; exit 1; }
                 installed[$lock]="$name"
@@ -145,10 +148,13 @@ jobs:
           set -uo pipefail
           export BISECT_LAUNCHES=1 BISECT_FIXTURE="$RUNNER_TEMP/bisect-fixture"
           : > bisect-results.txt
+          run=(npx playwright test -c playwright.acceptance.config.ts e2e/acceptance/PERF-582-bisect-resume-settings.spec.ts --reporter=list)
+          if [ -n "$GREP" ]; then run+=("--grep=$GREP"); fi
+          if [ "$RUNNER_OS" = Linux ]; then run=(bash scripts/run-with-xvfb.sh "${run[@]}"); fi
           for round in $(seq 1 "$ROUNDS"); do
             for pair in $REFS; do
               name="${pair%%=*}"
-              (cd "bisect-refs/$name" && bash scripts/run-with-xvfb.sh npx playwright test -c playwright.acceptance.config.ts e2e/acceptance/PERF-582-bisect-resume-settings.spec.ts --reporter=list 2>&1) \
+              (cd "bisect-refs/$name" && "${run[@]}" 2>&1) \
                 | grep '\[BISECT\]' | sed -E "s/^.*\[BISECT\]/[$name r$round]/" | tee -a bisect-results.txt
             done
           done
