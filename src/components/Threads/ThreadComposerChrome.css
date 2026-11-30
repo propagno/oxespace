@@ -126,7 +126,6 @@
 /* Round actions on the right: send takes the accent only when there is something to send. */
 .thread-composer footer .thread-send { flex: 0 0 var(--control-md); width: var(--control-md); height: var(--control-md); padding: 0; justify-content: center; border-radius: 50%; }
 /* OXE-479: compact split container for active-turn submit + send options menu (Queue / Steer / Ask in Side Chat). */
-.thread-composer footer .thread-send-split { display: inline-flex; align-items: center; gap: var(--space-0-5); flex: none; }
 .thread-composer footer .thread-send-menu-trigger { flex: none; color: var(--tx-secondary); border-radius: var(--radius-full); }
 .thread-composer footer .thread-send-menu-trigger:hover:not(:disabled) { background: var(--fill-hover); color: var(--tx-primary); }
 /* Stop while a turn runs: round like Send (lane Q, PO 29/11, after T57's pill), in the danger color, its word in its
