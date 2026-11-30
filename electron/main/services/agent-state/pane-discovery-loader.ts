@@ -1,5 +1,8 @@
 import type { DiscoveredPaneSession, PaneSessionDiscoveryInput } from './pane-session-resolver'
 
+// The typed-command tracker is small and eager; terminal.service.ts takes it from here with the lazy discovery.
+export { TerminalTypedCommandTracker } from './pane-command-line'
+
 /**
  * OXE-505 · The in-loop session discovery (Claude, Codex and Antigravity readers) loads on first use, not with the main
  * entry. The app looks for sessions in a worker (OXE-548) and never loads it; without the worker, a pane started with an
