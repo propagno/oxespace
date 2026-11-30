@@ -83,7 +83,9 @@ function openAndMigrate(databasePath: string): OpenedDatabase {
     if (fromVersion > 0 && fromVersion < LATEST_DB_VERSION) {
       backupBeforeMigration(db, databasePath, fromVersion)
     }
-    runMigrations(db)
+    // OXE-505 experiment: a brand-new database is built in one transaction (one WAL commit), not one per statement.
+    if (fromVersion === 0) db.transaction(() => runMigrations(db))()
+    else runMigrations(db)
     return { db, previousVersion: fromVersion }
   } catch (err) {
     try { db.close() } catch { /* ignore */ }
