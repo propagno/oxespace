@@ -497,8 +497,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
     window.addEventListener('oxe:terminal-open-search', handleOpenSearchRequest)
 
     const notified: HeldGrid = { cols: 0, rows: 0 }
-    // OXE-582: a narrow grid measured while the pane is hidden is never sent (see canSettleNarrow).
-    const resizeDebouncer = createPtyResizeDebouncer({ canSettleNarrow: () => !isHidden(), onEmit: (cols, rows) => { notified.cols = cols; notified.rows = rows; resizeRedrawGuard.notifyPtyResize(cols, rows, captureViewportAnchor(terminal)); onResizeRef.current(cols, rows) } })
+    const resizeDebouncer = createPtyResizeDebouncer({ onEmit: (cols, rows) => { notified.cols = cols; notified.rows = rows; resizeRedrawGuard.notifyPtyResize(cols, rows, captureViewportAnchor(terminal)); onResizeRef.current(cols, rows) } })
     let repaintPending = false
     requestTuiRepaint = () => {
       if (repaintPending) return
