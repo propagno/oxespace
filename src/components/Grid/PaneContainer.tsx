@@ -97,20 +97,15 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
     workspace,
     terminal: terminalState,
     profile: agentProfile,
-    // OXE-565 · Numbered as the sidebar numbers it (its place among the workspace's panes of its type on the grid):
-    // row + column gave two panes the same number.
-    paneIndex: Math.max(0, workspace.panes.filter((p) => p.type === pane.type && p.rowIndex >= 0 && p.columnIndex >= 0).findIndex((p) => p.id === pane.id)),
+    paneIndex: pane.rowIndex + pane.columnIndex,
     shellProfileName
   })
   const updatePaneName = useWorkspaceStore((s) => s.updatePaneName)
   const isTerminalPane = pane.type === 'terminal'
   // F32: what main did with this pane's earlier Claude/Codex session when the app reopened (B17).
-  const identity = resolvePaneIdentity({ pane, profile: agentProfile, shellProfileName })
-  const identityKey = identity.key
+  const identityKey = resolvePaneIdentity({ pane, profile: agentProfile, shellProfileName }).key
   const resumeAgent = identityKey === 'claude' || identityKey === 'codex' ? identityKey : null
-  // OXE-565 · Notices name the pane as the sidebar does: the agent, then the pane's own title when it says more.
-  const resumeName = display.title === identity.label ? display.title : `${identity.label} · ${display.title}`
-  const resume = usePaneResume(pane.id, resumeName, isTerminalPane && terminalState.status === 'running', resumeAgent, terminalState.agentState)
+  const resume = usePaneResume(pane.id, display.title, isTerminalPane && terminalState.status === 'running', resumeAgent, terminalState.agentState)
   const terminalCanMutate = terminalState.status === 'running'
   // BRD-14: the focused pane's header is the primitive's `focused`; the grid says which, else the terminal store.
   const storeActive = useTerminalStore((s) => s.activePaneId === pane.id)

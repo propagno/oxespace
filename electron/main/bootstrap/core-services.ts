@@ -18,7 +18,6 @@ import { ExecutionRegistry } from '../services/execution-registry'
 import { createSecretCipher } from '../services/oxequery/secret-cipher'
 import { resolveSessionLocation } from '../services/git-common-dir'
 import { TerminalManager } from '../services/terminal.service'
-import { claudeTranscriptsOnDisk } from '../services/agent-state/native-session-files'
 import { IPC_CHANNELS } from '../../../shared/types/ipc'
 import { onceBeforeQuit } from '../before-quit'
 import { SessionDiscoveryClient } from '../services/agent-state/session-discovery-client'
@@ -122,10 +121,7 @@ export async function bootstrapCoreServices({ db, rootExists, delegationRef }: C
       // Remember the native session so the pane can reopen it after a restart; an ended session is forgotten.
       const sessionBefore = paneAgentSessions.current(event.paneId)?.sessionId
       if (event.state === 'ended') { paneAgentSessions.clear(event.paneId); paneAgentCwd.delete(event.paneId) }
-      else if (event.sessionId) {
-        paneAgentSessions.record(event.paneId, hookAgent, event.sessionId, 'hook', event.permissionMode)
-        if (hookAgent === 'claude') paneAgentSessions.watchUnwritten(event.paneId, event.sessionId)
-      }
+      else if (event.sessionId) paneAgentSessions.record(event.paneId, hookAgent, event.sessionId, 'hook', event.permissionMode)
       // BE-A46-c5: the phone's reader of this pane's conversation hears a new (or ended) session: a higher epoch, one signal.
       if (paneAgentSessions.current(event.paneId)?.sessionId !== sessionBefore) void import('../services/remote/pane-conversation').then(module => module.announcePaneSession(event.paneId), () => undefined)
       if (event.agent === 'codex' && event.state === 'done') {
@@ -152,9 +148,6 @@ export async function bootstrapCoreServices({ db, rootExists, delegationRef }: C
   // A bind failure only costs the hook signal; the heuristic keeps working.
   void agentHookServer.start().catch((error) => log.warn('Agent hook server unavailable', error))
   onceBeforeQuit(() => agentHookServer.stop())
-  // OXE-565 · A Claude pane that never got a message has no transcript: forget its session, so reopening starts it fresh
-  // and quiet instead of "not resumed". Synchronous, as the app is quitting; a crash skips it (then nobody can know).
-  onceBeforeQuit(() => paneAgentSessions.forgetUnwritten(ids => claudeTranscriptsOnDisk(ids)))
   const oxeQueryShells: { shellFor?: (paneId: string) => { file: string; args: string[] } | undefined } = {}
   const remoteSshPanes: { resolve?: import('../services/terminal/session-start').SessionStartOptions['remoteSshPane'] } = {}
   registerFeatureUsageIpc(db)
@@ -185,10 +178,7 @@ export async function bootstrapCoreServices({ db, rootExists, delegationRef }: C
     // OXE-548: an agent pane's session look on disk runs in a worker thread, never on the main loop.
     discoverSessions: new SessionDiscoveryClient(join(app.getAppPath(), 'out', 'main', 'session-discovery-worker.js')).discover,
     resumeSession: (paneId, wanted, again) => paneAgentSessions.take(paneId, wanted, again),
-    assignSession: (paneId, agent, sessionId) => {
-      paneAgentSessions.record(paneId, agent, sessionId, 'launch')
-      if (agent === 'claude') paneAgentSessions.watchUnwritten(paneId, sessionId)
-    },
+    assignSession: (paneId, agent, sessionId) => paneAgentSessions.record(paneId, agent, sessionId, 'launch'),
     recordSession: (paneId, agent, sessionId, source) => paneAgentSessions.record(paneId, agent, sessionId, source),
     clearSession: paneId => paneAgentSessions.clear(paneId),
     currentSession: paneId => paneAgentSessions.current(paneId),

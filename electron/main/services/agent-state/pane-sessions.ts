@@ -46,8 +46,6 @@ export class PaneAgentSessions {
   private readonly resumedThisRun = new Set<string>()
   /** How each pane's session was learned in this app run; a row from an earlier run reads as `recorded`. */
   private readonly sources = new Map<string, Exclude<PaneSessionSource, 'recorded'>>()
-  /** Claude sessions started in this run that may never get a transcript (see watchUnwritten). */
-  private readonly unwritten = new Map<string, string>()
 
   constructor(private readonly db: AppDatabase, private readonly now: () => number = Date.now) {}
 
@@ -66,23 +64,6 @@ export class PaneAgentSessions {
             WHEN pane_agent_sessions.session_id = excluded.session_id THEN pane_agent_sessions.permission_mode ELSE NULL END`).run(paneId, agent, sessionId, this.now(), mode)
       this.sources.set(paneId, source)
     } catch { /* a pane that is not in the database (a Thread or container shell) has nothing to resume */ }
-  }
-
-  /**
-   * OXE-565 · A Claude session started in this run, to be forgotten at quit if Claude never wrote it (no message was
-   * ever sent): the next start is then fresh and quiet, not "not resumed" for a conversation that never existed.
-   */
-  watchUnwritten(paneId: string, sessionId: string): void {
-    if (SESSION_ID.test(sessionId)) this.unwritten.set(paneId, sessionId)
-  }
-
-  /** OXE-565 · At quit: forget each watched session still recorded for its pane whose transcript `onDisk` did not find. */
-  forgetUnwritten(onDisk: (sessionIds: string[]) => Set<string>): void {
-    const watched = [...this.unwritten].filter(([paneId, sessionId]) => this.current(paneId)?.sessionId === sessionId)
-    this.unwritten.clear()
-    if (!watched.length) return
-    const written = onDisk(watched.map(([, sessionId]) => sessionId))
-    for (const [paneId, sessionId] of watched) if (!written.has(sessionId)) this.clear(paneId)
   }
 
   clear(paneId: string): void {
