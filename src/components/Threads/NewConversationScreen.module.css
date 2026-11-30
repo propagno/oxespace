@@ -57,6 +57,12 @@
 .hintItem { display: inline-flex; align-items: center; gap: var(--space-1); }
 .hintSeparator { color: var(--bd-strong); user-select: none; }
 .composer .actions .sendButton { flex: none; border-radius: var(--radius-full); }
+/* OXE-538: the model picker sits beside Send, as in VS Code, Claude and Codex; a quiet ghost chip, tokens only. */
+.trailing { display: inline-flex; flex: none; align-items: center; gap: var(--space-2); }
+.modelPicker { color: var(--tx-secondary); }
+.modelOptions { display: grid; gap: var(--space-0-5); min-width: 0; padding: var(--space-1); }
+.modelOptions > button { justify-content: space-between; }
+.modelNote { margin: var(--space-1) var(--space-2) 0; color: var(--tx-muted); font-size: var(--fs-xs); }
 .composer .actions .sendButton:disabled { background: var(--fill-pressed); color: var(--tx-muted); opacity: 1; }
 
 /* Subtle Obsidian Minimal starter chips: hairline resting surface, clean illumination on hover. */

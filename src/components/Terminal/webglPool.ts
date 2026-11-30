@@ -1,6 +1,9 @@
 import type { Terminal } from '@xterm/xterm'
 import type { WebglAddon } from '@xterm/addon-webgl'
 import { safeClearTextureAtlas } from './terminalSmoothScroll'
+import { trackWebglTerminal } from './webglAtlasSync'
+
+export { clearSharedTextureAtlas } from './webglAtlasSync'
 import { loadWebglAddon, loadedWebglAddon, supportsWebgl2 } from './webglAddonLoader'
 import { MAX_WEBGL_CONTEXTS } from './webglBudget'
 
@@ -224,6 +227,7 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
   const release = (): void => {
     const addon = webglAddon
     webglAddon = null
+    if (addon) trackWebglTerminal(options.terminal, false)
     try { addon?.dispose() } catch { /* already torn down */ }
     if (webglContextCounted) {
       activeWebglContexts--
@@ -266,6 +270,7 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
       addon.onContextLoss(() => {
         try { addon.dispose() } catch { /* already torn down */ }
         if (webglAddon === addon) {
+          trackWebglTerminal(options.terminal, false)
           webglAddon = null
           if (webglContextCounted) {
             activeWebglContexts--
@@ -288,7 +293,10 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
       webglAddon = addon
       activeWebglContexts++
       webglContextCounted = true
-      safeClearTextureAtlas(options.terminal)
+      // OXE-P · No atlas clear here: the new renderer uploads every page of the (possibly shared) atlas on its first
+      // frame (GlyphRenderer.setAtlas resets its texture versions). Clearing it wiped the atlas under every other live
+      // WebGL terminal, which kept drawing stale glyph coordinates (webglAtlasSync.ts).
+      trackWebglTerminal(options.terminal, true)
       options.onWebglStateChange?.(true)
     } catch (err) {
       console.warn('[OXESpace] WebGL renderer unavailable, using DOM renderer', err)
