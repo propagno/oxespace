@@ -35,6 +35,7 @@ import { installCloseGuard } from './window-close-guard'
 import { messageKey, messageValues } from '../../shared/messages'
 import { IPC_CHANNELS } from '../../shared/types/ipc'
 import { parseWindowsBuildNumber, WINDOWS_BUILD_ARG } from '../../shared/windows-pty'
+const __xt = (name: string, start: number): number => { const end = globalThis.performance.now(); try { globalThis.performance.measure(`oxe:x-${name}`, { start, end }) } catch { /* timeline full */ } return end }
 
 installIpcSenderGuard() // B12: before any channel exists (markAppReady registers one ahead of registerIpcHandlers)
 log.initialize()
@@ -117,6 +118,7 @@ async function registerIpcHandlers(): Promise<() => void> {
   }
 
   // R0b: capture pre-migration version from the single SQLite open so export knows a 1.4 upgrade (1–91) from a fresh install (0).
+  let __t = globalThis.performance.now()
   let db: AppDatabase
   let previousDbVersion: number
   try {
@@ -132,10 +134,14 @@ async function registerIpcHandlers(): Promise<() => void> {
   // The window asks before it renders; a normal start answers that nothing failed.
   ipcMain.handle(IPC_CHANNELS.app.startupFailure, () => null)
 
+  __t = __xt('db', __t)
   configureExperimentalFeatures(app.getPath('userData'))
   const delegationRef: DelegationHandleRef = {}
+  __t = __xt('exp', __t)
   const core = await bootstrapCoreServices({ db, rootExists: existsSync, delegationRef })
+  __t = __xt('core', __t)
   const workspace = await bootstrapWorkspaceServices(core)
+  __t = __xt('ws', __t)
   ipcMain.handle(IPC_CHANNELS.clipboard.saveImageToTemp, async () => {
     const item = (await clipboard.read()).find(value => value.types.includes('image/png'))
     if (!item) return null
@@ -221,7 +227,9 @@ async function registerIpcHandlers(): Promise<() => void> {
   }
   core.registerDelegationIpc(delegationService)
 
+  __t = __xt('mid', __t)
   const { internalMcp, runDataExport } = await bootstrapInternalMcpAndAudit({ core, workspace, delegationService, previousDbVersion })
+  __t = __xt('mcp', __t)
   let memoryShutdownComplete = false
   let memoryShutdownStarted = false
   app.on('before-quit', (event) => {
@@ -266,6 +274,7 @@ async function registerIpcHandlers(): Promise<() => void> {
   // folder scan, orphan-job UPDATE, RPC port bind). Order matters: primeConfigs()
   // writes each workspace's .mcp.json from the table; internalMcp.start() then
   // rewrites its own row with the live port last.
+  __t = __xt('tail', __t)
   return () => {
     workspace.mcpManager.primeConfigs()
     workspace.skillService.init()

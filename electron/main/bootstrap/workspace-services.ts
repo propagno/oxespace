@@ -21,8 +21,10 @@ import { SkillService } from '../services/skill.service'
 import { WorkspaceService } from '../services/workspace.service'
 import { IPC_CHANNELS } from '../../../shared/types/ipc'
 import type { CoreServicesContext } from './core-services'
+const __xt = (name: string, start: number): number => { const end = globalThis.performance.now(); try { globalThis.performance.measure(`oxe:x-${name}`, { start, end }) } catch { /* timeline full */ } return end }
 
 export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
+let __t = globalThis.performance.now()
   const {
     db,
     executions,
@@ -56,6 +58,7 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
     import('../ipc/agentCredits.ipc'), import('../ipc/contextUsage.ipc'), import('../ipc/http-audit.ipc'), import('../ipc/agent-activity.ipc'),
     import('../services/agent-activity/read-model'), import('../services/http-audit/history'), import('../services/http-audit/production-hosts')
   ])
+  __t = __xt('w-imp', __t)
 
   const gitService = registerGitIpc()
   registerSearchIpc()
@@ -177,6 +180,7 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
   app.once('before-quit', disposePaneConversationIpc)
 
   // Schedules: the person's requests sent at a set time, through the same calls "New conversation" makes.
+  __t = __xt('w-mid', __t)
   app.once('before-quit', startSchedules(db, {
     service: () => threadManager.manager,
     context: (projectId, rootPath) => threadManager.projects.context(projectId, rootPath)
@@ -238,6 +242,7 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
     async rootPath => (await new (await import('../services/conversation/thread-projects')).ThreadProjectService(db).add(rootPath)).projectId
   )
 
+  __t = __xt('w-tail', __t)
   return {
     createInternalMcpHandle,
     registerMcpInternalIpc,

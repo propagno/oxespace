@@ -17,6 +17,7 @@ import { ExecutionRegistry } from '../services/execution-registry'
 import { resolveSessionLocation } from '../services/git-common-dir'
 import { TerminalManager } from '../services/terminal.service'
 import { IPC_CHANNELS } from '../../../shared/types/ipc'
+const __xt = (name: string, start: number): number => { const end = globalThis.performance.now(); try { globalThis.performance.measure(`oxe:x-${name}`, { start, end }) } catch { /* timeline full */ } return end }
 
 export type MainDatabase = ReturnType<typeof openDatabase>
 
@@ -34,10 +35,12 @@ export interface CoreServicesOptions {
 }
 
 export async function bootstrapCoreServices({ db, rootExists, delegationRef }: CoreServicesOptions) {
+let __t = globalThis.performance.now()
   const [{ DelegationService }, { registerDelegationIpc }, { AndroidAgentAccess, AndroidDevices }, { registerAndroidIpc }] = await Promise.all([
     import('../services/delegation.service'), import('../ipc/delegation.ipc'),
     import('../services/android/android-devices'), import('../ipc/android.ipc')
   ])
+  __t = __xt('c-imp', __t)
   const executions = new ExecutionRegistry()
   const personAuditStmt = db.prepare("INSERT INTO person_action_audit (ts, actor, action, target, outcome, code) VALUES (?, 'person', ?, ?, ?, ?)")
   setPreviewGrantAudit(entry => {
@@ -141,8 +144,10 @@ export async function bootstrapCoreServices({ db, rootExists, delegationRef }: C
   void agentHookServer.start().catch((error) => log.warn('Agent hook server unavailable', error))
   app.once('before-quit', () => agentHookServer.stop())
   const oxeQueryShells: { shellFor?: (paneId: string) => { file: string; args: string[] } | undefined } = {}
+  __t = __xt('c-mid', __t)
   registerFeatureUsageIpc(db)
   const hostsProxy = registerHostsProxyIpc(db, log)
+  __t = __xt('c-pty', __t)
   const terminalManager: TerminalManager = new TerminalManager(db, {
     ...(await (await import('../services/terminal/utility-pty')).appPtyOption(process.env, join(app.getAppPath(), 'out', 'main', 'pty-host.js'), message => log.warn(message))), // OXE-400: node-pty in a utility process (OXESPACE_PTY_HOST=main: in main)
     rootExists, // OXE-367: a pane in a workspace folder that is gone is refused before any PTY is spawned
@@ -200,6 +205,7 @@ export async function bootstrapCoreServices({ db, rootExists, delegationRef }: C
   registerAgentIpc(db)
   const taskService = registerTaskIpc(db, terminalManager)
 
+  __t = __xt('c-tm', __t)
   return {
     db,
     DelegationService,
