@@ -198,7 +198,7 @@ describe('OXE-464 · OxeChat unified composer, numbered cards, silent sidebar & 
     expect(cardCss).toMatch(/\.impact\s*\{[^}]*border:\s*1px solid var\(--attn-border\)[^}]*border-left:\s*3px solid var\(--attn\)/)
   })
 
-  it('preserves OXE-448 harmonized Finished indicator and quiet Obsidian Minimal sidebar/header chrome', () => {
+  it('keeps a Finished row calm (OXE-552, CR-S1) and the quiet Obsidian Minimal sidebar/header chrome', () => {
     const finishedThread: ConversationThread = {
       id: 't-done',
       workspaceId: 'ws-1',
@@ -226,15 +226,14 @@ describe('OXE-464 · OxeChat unified composer, numbered cards, silent sidebar & 
       />
     )
 
-    const indicator = container.querySelector<HTMLElement>('.thread-session-indicator[data-status="completed"]')!
-    expect(indicator).not.toBeNull()
-    const checkIcon = indicator.querySelector<SVGSVGElement>('svg.lucide-check')!
-    expect(checkIcon).not.toBeNull()
-    expect(Number(checkIcon.getAttribute('width'))).toBeLessThanOrEqual(12)
-    expect(checkIcon.getAttribute('stroke-width')).toBe('2')
+    // A finished conversation is one quiet line: no glyph, no line 2, its state said by the tooltip and the description.
+    const row = container.querySelector<HTMLElement>('[data-ui="sidebar-row"]')!
+    expect(row).toHaveAttribute('data-variant', 'calm')
+    expect(row.querySelector('.thread-session-indicator')).toBeNull()
+    expect(row).toHaveAccessibleDescription(/Finished/)
 
     const sidebarCss = readCss('src/components/Threads/ThreadSidebar.module.css')
-    expect(sidebarCss).toContain("color-mix(in srgb, var(--intent-success-fg) 65%, var(--tx-muted))")
+    expect(sidebarCss).toMatch(/\.time \{[^}]*color: var\(--tx-muted\)/)
 
     const headerCss = readCss('src/components/Threads/ThreadHeaderChrome.css')
     expect(headerCss).toMatch(/\.thread-heading\s*\{[^}]*border-bottom:\s*1px solid var\(--bd-subtle\)/)

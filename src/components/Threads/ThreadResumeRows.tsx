@@ -13,8 +13,8 @@ import styles from './ThreadResumeRows.module.css'
 
 /*
  * OXE-578: the /resume rows that are not saved conversations (native and delegated sessions) are drawn as the saved
- * ones are (OXE-533): a src/ui SidebarRow, left-aligned, the provider icon and the title on line 1 with the age on the
- * right, and one meta line below. Before, they were ghost Buttons: the Button's fixed height, centring and nowrap
+ * ones are (OXE-533, OXE-552's resume variant): a src/ui SidebarRow, left-aligned, the provider icon as its lead, the
+ * title on line 1 with the age on the right, and one meta line below. Before, they were ghost Buttons: the Button's fixed height, centring and nowrap
  * clipped their second and third lines under the next row. Loaded with the command dialog, never in the entry.
  */
 
@@ -43,9 +43,9 @@ function ResumeRow({ kind, id, provider, title, age, ageTitle, meta, sessionId, 
   onSelect: () => void
 }): ReactElement {
   return <div role="listitem" className={cx(sidebar.row, styles.resumeRow)} data-resume-kind={kind} data-resume-id={id}>
-    <SidebarRow className={sidebar.item} data-list-item aria-disabled={disabled || undefined} onSelect={() => { if (!disabled) onSelect() }}
-      lead={<span className={sidebar.indicator} aria-hidden="true" />}
-      title={<>{provider && <AgentProviderIcon provider={provider} size={14} />}<span data-ui="row-title" className={sidebar.title}>{title}</span></>}
+    <SidebarRow className={sidebar.item} data-list-item data-variant="resume" aria-disabled={disabled || undefined} onSelect={() => { if (!disabled) onSelect() }}
+      lead={provider ? <AgentProviderIcon provider={provider} size={14} /> : <span aria-hidden="true" />}
+      title={<span data-ui="row-title" className={sidebar.title}>{title}</span>}
       meta={<small className={sidebar.time} title={ageTitle}>{age}</small>}
       detail={<span data-ui="row-meta" className={cx(sidebar.meta, styles.detail)}><span className={styles.facts}>{facts(meta)}</span>{sessionId}</span>} />
   </div>

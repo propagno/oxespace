@@ -251,12 +251,14 @@ describe('Thread workspace UI', () => {
     await user.click(screen.getByRole('button', { name: /^Unread conversation Auth investigation/ }))
     await waitFor(() => expect(useThreadStore.getState().unreadIds).toEqual([]))
   })
-  it('keeps execution status visible and independent from the unread marker', () => {
+  it('keeps execution status said and independent from the unread marker (OXE-552: calm states in the description)', () => {
     const f = fixture()
     useThreadStore.setState({ unreadIds: ['thread'] })
     render(<ThreadSidebar workspaces={[f.workspace]} onCreate={vi.fn()} />)
-    const status = () => screen.getByRole('button', { name: /^Unread conversation Auth investigation/ }).querySelector('.thread-session-state')
-    expect(status()).toHaveTextContent('Idle')
+    const row = () => screen.getByRole('button', { name: /^Unread conversation Auth investigation/ })
+    const status = () => row().querySelector('.thread-session-state')
+    expect(row()).toHaveAccessibleDescription(/Idle/)
+    expect(status(), 'a calm row has no line 2').toBeNull()
     expect(screen.getByLabelText('Unread conversation')).toBeVisible()
     act(() => useThreadStore.setState({ threads: [{ ...f.snapshot.thread, status: 'running' }] }))
     expect(status()).toHaveTextContent('Working')
@@ -264,14 +266,15 @@ describe('Thread workspace UI', () => {
     act(() => useThreadStore.setState({ threads: [{ ...f.snapshot.thread, status: 'approval' }] }))
     expect(status()).toHaveTextContent('Needs you')
     act(() => useThreadStore.setState({ threads: [{ ...f.snapshot.thread, status: 'idle', lastTurnStatus: 'completed' }] }))
-    expect(status()).toHaveTextContent('Finished')
+    expect(row()).toHaveAccessibleDescription(/Finished/)
   })
-  it('leads each conversation row with its state, not the provider (BRD-02)', () => {
+  it('leads each conversation row with its provider icon, never the provider name (BRD-02, OXE-552)', () => {
     const f = fixture()
     render(<ThreadSidebar workspaces={[f.workspace]} onCreate={vi.fn()} />)
-    // BRD-02 (OXE-166, frozen oxc-1-sidebar:167): no provider product name or symbol on the row; the lead is the state.
     const row = screen.getByText('Auth investigation').closest('[data-ui="sidebar-row"]') as HTMLElement
-    expect(row.querySelector('.thread-session-indicator')).toHaveAttribute('data-status', 'ready')
+    expect(row.firstElementChild?.querySelector('.agent-provider-icon')).not.toBeNull()
+    expect(row.textContent).not.toMatch(/\b(Claude|Codex|Antigravity)\b/)
+    expect(row).toHaveAttribute('data-status', 'ready')
   })
   it('ignores a late catalog from the previously selected thread', async () => {
     const f = fixture()

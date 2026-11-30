@@ -1648,7 +1648,12 @@
       "working": "Working",
       "emptyNeedsYou": "Nothing needs you right now",
       "emptyWorking": "Nothing is working right now",
-      "showAll": "Show all"
+      "showAll": "Show all",
+      "short": {
+        "all": "All",
+        "needsYou": "Needs you",
+        "working": "Working"
+      }
     },
     "meta": {
       "unconfirmed": "Unconfirmed",

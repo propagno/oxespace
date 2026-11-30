@@ -1,21 +1,24 @@
 // Frozen acceptance test for OXE-448 (163-roadmap/F1, A1-A3). The executor must not edit it after runtime compile.
-// Harmonizes the OxeChat sidebar completed (`Finished`) indicator inside the 12px `.indicator` box (`--space-3`):
-// replaces overflowing 14px `CircleCheck` in `--intent-success-solid` with a minimal 12px `Check` (`strokeWidth={2}`)
-// optically aligned on line 1 (`display: block` on `.indicator svg`) in a quiet semantic token with WCAG AA contrast
-// across light and dark modes, while keeping actionable states (`running`, `attention`, `failed`) prominent and distinct.
+// CR-S1 (PO, 29/11; OXE-552 "Lista calma"): the product owner released the two-line row and the left status glyph of
+// the calm states. Intent kept: one glyph per state (a StatusSignal shape) where the state asks for something, a quiet
+// finished row in a canonical token with WCAG AA contrast, actionable states prominent and distinct, and every state
+// (finished, idle, stopped) still said, now in the row's tooltip and accessible description (aria-describedby).
+// Original contract (OXE-448): the completed (`Finished`) indicator harmonized inside the 12px `.indicator` box with a
+// minimal 12px `Check` in a quiet semantic token; the calm list takes that glyph off the row's face altogether.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { cleanup, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ConversationThread } from '../../../shared/types/thread'
 import { ThreadSidebarRow } from '../../../src/components/Threads/ThreadSidebarRow'
-import { contrast, over } from '../../../src/design/tokens/color'
+import { contrast } from '../../../src/design/tokens/color'
 import { colorRoles } from '../../../src/design/tokens/semantic'
 import { changeLanguage, i18n } from '../../../src/i18n'
 
 const ROOT = process.cwd()
 const CSS_PATH = join(ROOT, 'src/components/Threads/ThreadSidebar.module.css')
 const ROW_PATH = join(ROOT, 'src/components/Threads/ThreadSidebarRow.tsx')
+const VARIANT_PATH = join(ROOT, 'src/components/Threads/threadRowVariant.ts')
 const TOKENS_CSS_PATH = join(ROOT, 'src/styles/tokens.generated.css')
 
 const makeThread = (overrides: Partial<ConversationThread> = {}): ConversationThread => ({
@@ -70,70 +73,57 @@ afterEach(async () => {
   await changeLanguage('en')
 })
 
-describe('OXE-448 · Harmonize completed (Finished) indicator in OxeChat sidebar', () => {
-  it('A1: completed row renders minimal Check icon (<=12px, strokeWidth 2) inside 12px indicator without CircleCheck or overflow', () => {
+/** The text the row's aria-describedby points at, and its tooltip. */
+function describedState(row: HTMLElement | null): { description: string; tooltip: string } {
+  const id = row?.getAttribute('aria-describedby') ?? ''
+  const description = id ? document.getElementById(id)?.textContent ?? '' : ''
+  return { description, tooltip: row?.closest('[data-thread-row]')?.getAttribute('title') ?? '' }
+}
+
+describe('OXE-448 · Harmonize completed (Finished) indicator in OxeChat sidebar (CR-S1: calm list)', () => {
+  it('A1: a completed row is calm: one line, no status glyph, the age on the right, Finished in its tooltip and description', () => {
     for (const selected of [false, true]) {
       cleanup()
       const { container } = renderRow({ title: 'Revisão rápida ✅' }, { selected })
       const row = container.querySelector<HTMLElement>('[data-ui="sidebar-row"]')
       expect(row).not.toBeNull()
-      expect(row).toHaveAttribute('data-lines', '2')
+      expect(row).toHaveAttribute('data-lines', '1')
+      expect(row).toHaveAttribute('data-variant', 'calm')
       expect(row).toHaveAttribute('data-status', 'completed')
       expect(row?.querySelector('[data-ui="row-title"]')).toHaveTextContent('Revisão rápida ✅')
-      expect(row?.querySelector('[data-ui="row-meta"]')).toHaveTextContent('Finished')
-
-      const indicator = row?.querySelector<HTMLElement>('.thread-session-indicator')
-      expect(indicator).not.toBeNull()
-      expect(indicator).toHaveAttribute('data-status', 'completed')
-      expect(indicator).toHaveAttribute('aria-hidden', 'true')
-
-      const svg = indicator?.querySelector<SVGSVGElement>('svg')
-      expect(svg).not.toBeNull()
-      const svgClasses = (svg?.getAttribute('class') ?? '').split(/\s+/)
-      expect(svgClasses).toContain('lucide-check')
-      expect(svgClasses).not.toContain('lucide-circle-check')
-      expect(svg?.querySelector('circle')).toBeNull()
-      expect(svg?.querySelectorAll('path').length).toBeGreaterThanOrEqual(1)
-
-      const width = Number(svg?.getAttribute('width'))
-      const height = Number(svg?.getAttribute('height'))
-      expect(width).toBeGreaterThanOrEqual(10)
-      expect(width).toBeLessThanOrEqual(12)
-      expect(height).toBeGreaterThanOrEqual(10)
-      expect(height).toBeLessThanOrEqual(12)
-      expect(Number(svg?.getAttribute('stroke-width'))).toBe(2)
+      expect(row?.querySelector('[data-ui="row-meta"]')).toBeNull()
+      expect(row).toHaveTextContent('1m')
+      // No glyph on the face of a calm row: no check, no circle-check, no indicator box.
+      expect(row?.querySelector('.thread-session-indicator')).toBeNull()
+      expect(row?.querySelector('svg.lucide-check, svg.lucide-circle-check, [data-ui="status-signal"]')).toBeNull()
+      const { description, tooltip } = describedState(row)
+      expect(description).toContain('Finished')
+      expect(tooltip).toContain('Finished')
+      expect(row).toHaveAccessibleDescription(/Finished/)
     }
 
     const css = readFileSync(CSS_PATH, 'utf8')
-    const indicatorBox = ruleBody(css, '.indicator')
-    expect(indicatorBox).toMatch(/width:\s*var\(--space-3\)/)
-    expect(indicatorBox).toMatch(/height:\s*var\(--space-3\)/)
-    expect(indicatorBox).toMatch(/align-items:\s*center/)
-    expect(indicatorBox).toMatch(/justify-content:\s*center/)
-
-    const indicatorSvg = ruleBody(css, '.indicator svg')
-    expect(indicatorSvg).toMatch(/display:\s*block/)
-    expect(indicatorSvg).toMatch(/flex-shrink:\s*0/)
-
-    const completedRule = ruleBody(css, ".indicator[data-status='completed']")
-    expect(completedRule).not.toBe('')
-    expect(completedRule).not.toContain('--intent-success-solid')
+    // The calm variant has one fixed height, the one-line row token.
+    expect(ruleBody(css, ".item[data-variant='calm'], .item[data-variant='child']")).toMatch(/height:\s*var\(--row-1\)/)
+    // A signalled row's glyph stays block-aligned in its box.
+    expect(ruleBody(css, '.glyph svg')).toMatch(/display:\s*block/)
+    expect(ruleBody(css, '.glyph svg')).toMatch(/flex-shrink:\s*0/)
   })
 
-  it('A2: actionable states keep primary solid emphasis while all six states and edge variants preserve anatomy', async () => {
+  it('A2: actionable states keep one prominent glyph each and a second line; calm states stay quiet and described', async () => {
     const cases: Array<{
       name: string
       overrides: Partial<ConversationThread>
       kind: string
       label: string
-      svgClass: string | null
+      signal: string | null
     }> = [
-      { name: 'running', overrides: { status: 'running', lastTurnStatus: undefined }, kind: 'running', label: 'Working', svgClass: null },
-      { name: 'attention', overrides: { status: 'approval', lastTurnStatus: undefined }, kind: 'attention', label: 'Needs you', svgClass: 'lucide-sun' },
-      { name: 'failed', overrides: { status: 'failed', lastTurnStatus: 'failed' }, kind: 'failed', label: 'Failed', svgClass: 'lucide-circle-x' },
-      { name: 'completed', overrides: { status: 'idle', lastTurnStatus: 'completed' }, kind: 'completed', label: 'Finished', svgClass: 'lucide-check' },
-      { name: 'ready', overrides: { status: 'idle', lastTurnStatus: undefined }, kind: 'ready', label: 'Idle', svgClass: 'lucide-circle' },
-      { name: 'interrupted', overrides: { status: 'interrupted', lastTurnStatus: 'interrupted' }, kind: 'interrupted', label: 'Interrupted', svgClass: 'lucide-square' }
+      { name: 'running', overrides: { status: 'running', lastTurnStatus: undefined }, kind: 'running', label: 'Working', signal: 'working' },
+      { name: 'attention', overrides: { status: 'approval', lastTurnStatus: undefined }, kind: 'attention', label: 'Needs you', signal: 'needs-you' },
+      { name: 'failed', overrides: { status: 'failed', lastTurnStatus: 'failed' }, kind: 'failed', label: 'Failed', signal: 'failed' },
+      { name: 'completed', overrides: { status: 'idle', lastTurnStatus: 'completed' }, kind: 'completed', label: 'Finished', signal: null },
+      { name: 'ready', overrides: { status: 'idle', lastTurnStatus: undefined }, kind: 'ready', label: 'Idle', signal: null },
+      { name: 'interrupted', overrides: { status: 'interrupted', lastTurnStatus: 'interrupted' }, kind: 'interrupted', label: 'Interrupted', signal: null }
     ]
 
     for (const item of cases) {
@@ -141,83 +131,87 @@ describe('OXE-448 · Harmonize completed (Finished) indicator in OxeChat sidebar
       const { container } = renderRow(item.overrides)
       const row = container.querySelector<HTMLElement>('[data-ui="sidebar-row"]')
       expect(row, item.name).toHaveAttribute('data-status', item.kind)
-      expect(row?.querySelector('[data-ui="row-meta"]'), item.name).toHaveTextContent(item.label)
-      const indicator = row?.querySelector<HTMLElement>('.thread-session-indicator')
-      expect(indicator, item.name).toHaveAttribute('data-status', item.kind)
-      expect(indicator, item.name).toHaveAttribute('aria-hidden', 'true')
-      const svg = indicator?.querySelector('svg') ?? null
-      if (item.svgClass === null) {
-        expect(svg, item.name).toBeNull()
+      expect(describedState(row).description, item.name).toContain(item.label)
+      expect(describedState(row).tooltip, item.name).toContain(item.label)
+      const glyphs = row?.querySelectorAll<HTMLElement>('.thread-session-indicator') ?? []
+      if (item.signal === null) {
+        expect(row, item.name).toHaveAttribute('data-lines', '1')
+        expect(glyphs.length, item.name).toBe(0)
+        expect(row?.querySelector('[data-ui="row-meta"]'), item.name).toBeNull()
       } else {
-        expect(svg, item.name).not.toBeNull()
-        const cls = svg?.getAttribute('class') ?? ''
-        expect(cls.split(/\s+/), item.name).toContain(item.svgClass)
+        expect(row, item.name).toHaveAttribute('data-lines', '2')
+        expect(row, item.name).toHaveAttribute('data-variant', 'signal')
+        expect(row?.querySelector('[data-ui="row-meta"]'), item.name).toHaveTextContent(item.label)
+        // Exactly one glyph, the state's own StatusSignal shape, and decorative (the words say the state).
+        expect(glyphs.length, item.name).toBe(1)
+        expect(glyphs[0], item.name).toHaveAttribute('data-status', item.kind)
+        expect(glyphs[0], item.name).toHaveAttribute('aria-hidden', 'true')
+        expect(glyphs[0].querySelectorAll('[data-ui="status-signal"]').length, item.name).toBe(1)
+        expect(glyphs[0].querySelector('[data-ui="status-signal"]'), item.name).toHaveAttribute('data-state', item.signal)
       }
     }
 
+    // Actionable words keep their intent colours on line 2; the glyph map is one StatusSignal shape per state.
     const css = readFileSync(CSS_PATH, 'utf8')
-    expect(ruleBody(css, ".indicator[data-status='running']")).toContain('var(--intent-success-solid)')
-    expect(ruleBody(css, ".indicator[data-status='running']::before")).toMatch(/width:\s*var\(--space-2\)/)
-    expect(ruleBody(css, ".indicator[data-status='attention']")).toContain('var(--intent-warning-solid)')
-    expect(ruleBody(css, ".indicator[data-status='failed']")).toContain('var(--intent-danger-solid)')
-    expect(ruleBody(css, ".indicator[data-status='ready']")).toContain('var(--intent-info-solid)')
+    expect(ruleBody(css, ".state[data-status='attention']")).toContain('var(--attn-fg)')
+    expect(ruleBody(css, ".state[data-status='failed']")).toContain('var(--intent-danger-fg)')
+    const variants = readFileSync(VARIANT_PATH, 'utf8')
+    expect(variants).toMatch(/attention:\s*'needs-you'/)
+    expect(variants).toMatch(/running:\s*'working'/)
+    expect(variants).toMatch(/failed:\s*'failed'/)
 
-    // Edge variants: unread + pinned completed row, parallel child completed row, and pt-BR locale.
+    // Edge variants: unread + pinned completed row, parallel child rows, and pt-BR locale.
     cleanup()
     const unreadPinned = renderRow({ pinned: true }, { selected: true, unread: true })
     expect(unreadPinned.container.querySelector('.thread-unread-marker')).not.toBeNull()
-    expect(unreadPinned.container.querySelector('.thread-session-indicator')).toHaveAttribute('data-status', 'completed')
-    expect(unreadPinned.container.querySelector('.thread-session-indicator svg.lucide-check')).not.toBeNull()
-    expect(unreadPinned.container.querySelector('[data-ui="row-meta"]')).toHaveTextContent('Finished')
+    expect(unreadPinned.container.querySelector('[data-ui="sidebar-row"]')).toHaveAttribute('data-lines', '1')
+    expect(unreadPinned.container.querySelector('[data-ui="row-pin"]')).not.toBeNull()
+    expect(unreadPinned.container.querySelector('.thread-session-indicator')).toBeNull()
+    expect(describedState(unreadPinned.container.querySelector('[data-ui="sidebar-row"]')).description).toContain('Finished')
 
     cleanup()
     const childRow = renderRow({ parentThreadId: 'parent-1' }, { child: true })
     expect(childRow.container.querySelector('[data-ui="sidebar-row"]')).toHaveAttribute('data-lines', '1')
-    expect(childRow.container.querySelector('.thread-session-indicator')).toHaveAttribute('data-status', 'completed')
-    const childSvg = childRow.container.querySelector<SVGSVGElement>('.thread-session-indicator svg.lucide-check')
-    expect(childSvg).not.toBeNull()
-    expect(Number(childSvg?.getAttribute('width'))).toBeLessThanOrEqual(12)
+    expect(childRow.container.querySelector('[data-ui="sidebar-row"]')).toHaveAttribute('data-variant', 'child')
+    expect(childRow.container.querySelector('.thread-session-indicator')).toBeNull()
+
+    cleanup()
+    const runningChild = renderRow({ parentThreadId: 'parent-1', status: 'running', lastTurnStatus: undefined }, { child: true })
+    expect(runningChild.container.querySelector('[data-ui="sidebar-row"]')).toHaveAttribute('data-lines', '1')
+    expect(runningChild.container.querySelector('.thread-session-indicator [data-ui="status-signal"]')).toHaveAttribute('data-state', 'working')
 
     cleanup()
     await changeLanguage('pt-BR')
     const ptBr = renderRow()
-    expect(ptBr.container.querySelector('.thread-session-indicator')).toHaveAttribute('data-status', 'completed')
-    expect(ptBr.container.querySelector('.thread-session-indicator svg.lucide-check')).not.toBeNull()
-    expect(ptBr.container.querySelector('[data-ui="row-meta"]')).toHaveTextContent(i18n.t('thread:status.completed'))
+    expect(ptBr.container.querySelector('[data-ui="sidebar-row"]')).toHaveAttribute('data-lines', '1')
+    expect(describedState(ptBr.container.querySelector('[data-ui="sidebar-row"]')).description).toContain(i18n.t('thread:status.completed'))
   })
 
-  it('A3: completed indicator uses canonical tokens only and satisfies WCAG AA contrast in light and dark modes', () => {
+  it('A3: the calm row\'s age uses a canonical token with WCAG AA contrast in light and dark modes', () => {
     const rowSource = readFileSync(ROW_PATH, 'utf8')
     expect(rowSource).not.toMatch(/\bCircleCheck\b/)
 
     const css = readFileSync(CSS_PATH, 'utf8')
     const tokensCss = readFileSync(TOKENS_CSS_PATH, 'utf8')
-    const completedRule = ruleBody(css, ".indicator[data-status='completed']")
-    expect(completedRule).not.toBe('')
-    expect(completedRule).not.toMatch(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch)\(/i)
-    expect(completedRule).not.toContain('!important')
+    const timeRule = ruleBody(css, '.time')
+    expect(timeRule).not.toBe('')
+    expect(timeRule).not.toMatch(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch)\(/i)
+    expect(timeRule).not.toContain('!important')
 
-    const referencedTokens = [...completedRule.matchAll(/var\(\s*(--[a-z0-9-]+)\s*\)/gi)].map(match => match[1])
+    const referencedTokens = [...timeRule.matchAll(/var\(\s*(--[a-z0-9-]+)\s*\)/gi)].map(match => match[1])
     expect(referencedTokens.length).toBeGreaterThanOrEqual(1)
     for (const token of referencedTokens) {
       expect(tokensCss, `${token} must be declared in tokens.generated.css`).toContain(`${token}:`)
     }
 
-    const colorValue = /(?:^|;)\s*color\s*:\s*([^;]+)/.exec(completedRule)?.[1]?.trim() ?? ''
-    expect(colorValue).not.toBe('')
-    expect(colorValue).not.toContain('--intent-success-solid')
-
-    const mixMatch = /^color-mix\(\s*in\s+srgb\s*,\s*var\(\s*(--[a-z0-9-]+)\s*\)\s+(\d+(?:\.\d+)?)%\s*,\s*var\(\s*(--[a-z0-9-]+)\s*\)\s*\)$/i.exec(colorValue)
+    const colorValue = /(?:^|;)\s*color\s*:\s*([^;]+)/.exec(timeRule)?.[1]?.trim() ?? ''
     const directVar = /^var\(\s*(--[a-z0-9-]+)\s*\)$/i.exec(colorValue)
-    expect(Boolean(mixMatch || directVar), `completed color must be a canonical token or color-mix of canonical tokens: ${colorValue}`).toBe(true)
+    expect(Boolean(directVar), `the age color must be a canonical token: ${colorValue}`).toBe(true)
 
     for (const mode of ['light', 'dark'] as const) {
       const roles = colorRoles(mode)
-      const resolvedHex = mixMatch
-        ? over(resolveRoleHex(mixMatch[1], mode), Number(mixMatch[2]) / 100, resolveRoleHex(mixMatch[3], mode))
-        : resolveRoleHex(directVar![1], mode)
-
-      expect(resolvedHex, `${mode} completed color must differ from harsh intent-success-solid`).not.toBe(roles['intent-success-solid'])
+      const resolvedHex = resolveRoleHex(directVar![1], mode)
+      expect(resolvedHex, `${mode} the calm age is not a harsh intent colour`).not.toBe(roles['intent-success-solid'])
       expect(contrast(resolvedHex, roles['surface-chrome']), `${mode} contrast on surface-chrome`).toBeGreaterThanOrEqual(4.5)
       expect(contrast(resolvedHex, roles['fill-selected']), `${mode} contrast on fill-selected`).toBeGreaterThanOrEqual(4.5)
     }
