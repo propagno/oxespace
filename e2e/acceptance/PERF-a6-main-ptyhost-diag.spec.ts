@@ -19,8 +19,8 @@ import { launchForPerf } from '../helpers/perf-launch'
 const ENABLED = (process.env.SPEC ?? '').endsWith('PERF-a6-main-ptyhost-diag.spec.ts')
 const OUT = join(process.cwd(), 'test-results', 'a6-main-ptyhost-diag')
 const TERMINALS = 4
-const SUSPECTS = ['default', 'sessions-warm', 'catalog-warm', 'integrity-warm', 'db-cache', 'direct-port', 'pty-semispace', 'main-all']
-const ARMS = [...SUSPECTS, ...SUSPECTS]
+const SUSPECTS = ['default', 'direct-port', 'catalog-warm', 'integrity-warm', 'sessions-warm', 'main-all']
+const ARMS = [...SUSPECTS, ...SUSPECTS, ...SUSPECTS]
 const OFF: Record<string, string> = { 'main-all': 'sessions-warm,catalog-warm,integrity-warm,db-cache' }
 type Json = Record<string, unknown>
 const results: Json[] = []
@@ -56,6 +56,8 @@ async function sample(app: ElectronApplication, page: Page): Promise<Json> {
     try { out.dom = await cdp.send('Memory.getDOMCounters') } catch { /* older */ }
     await cdp.detach()
   } catch (error) { out.error = String(error).slice(0, 160) }
+  // What reached the renderer: an arm that renders less output is not a like-for-like sample.
+  out.transport = await page.evaluate(() => (window as unknown as { oxe: { terminal: { getTransportStats?: () => unknown } } }).oxe.terminal.getTransportStats?.() ?? null).catch(() => null)
   out.page = await page.evaluate(() => {
     const faces: string[] = []
     try { document.fonts.forEach(face => { if (face.status === 'loaded') faces.push(`${face.family} ${face.weight} ${face.style}`) }) } catch { /* none */ }
