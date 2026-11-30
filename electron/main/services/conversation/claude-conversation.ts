@@ -32,7 +32,7 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
   readonly capabilities = { resume: true, approvals: true, attachments: true, modelSelection: true, questions: true, permissions: false, elicitation: false, queue: false, steering: true, nativeSessions: true, stopTasks: true }
   readonly evidence: ConversationProtocolEvidence = { transport: 'claude-print-stream-json', verified: 'fixture' }
   private context: ({ rootPath: string; nativeSessionId: string | null } & ThreadConfiguration) | null = null
-  private approvals = new Map<string, { input: Record<string, unknown>; toolName: string; questions?: Map<string, string>; suggestions?: unknown[]; toolUseId?: string }>()
+  private approvals = new Map<string, { input: Record<string, unknown>; toolName: string; questions?: Map<string, string>; suggestions?: unknown[]; toolUseId?: string; taskId?: string }>()
   private emit: (event: ThreadEvent) => void = () => {}
   private transport: PrintTransport | null = null
   private initialized: { resolve(): void; reject(error: Error): void } | null = null
@@ -154,12 +154,13 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
       transport.onClose(() => {
         if (this.transport !== transport) return
         this.initialized?.reject(Error('Agent connection closed during initialization'))
+        this.endBackgroundPrompts()
         if (!this.completed && !this.disposed) {
           try { decoder.finish() } catch { /* incomplete stream */ }
           if (!this.completed) { this.diagnostic ||= 'Agent connection closed before the turn completed'; this.finish('failed') }
         }
         if (this.transport === transport) this.transport = null
-        this.markTasksUnknown()
+        this.endRunningTasks()
         if (!this.disposed) this.emit({ type: 'connection-closed', at: Date.now() })
       })
       }
@@ -246,7 +247,8 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
       this.apiRetries.reset()
       this.interruptWaiter?.()
       this.busy = false
-      this.approvals.clear()
+      // A background agent's prompt outlives the turn: its agent still runs and waits for the person (OXE-585).
+      for (const [requestId, pending] of this.approvals) if (!pending.taskId) this.approvals.delete(requestId)
       if (status === 'completed' && this.selectedModel) {
         this.context!.model = this.selectedModel
         this.emit({ type: 'configuration', model: this.selectedModel })
@@ -291,7 +293,9 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
           const status = nativeStatus === 'completed' ? 'completed' : nativeStatus === 'failed' ? 'failed' : ['stopped', 'killed'].includes(String(nativeStatus)) ? 'interrupted' : 'unknown'
           const state = terminal ? status : 'running'
           const description = typeof event.description === 'string' ? event.description.slice(0, 2000) : previous?.prompt
-          const message = typeof event.summary === 'string' ? event.summary.slice(0, 12000) : previous?.agents[0]?.message
+          // A finished task's own result (2.1.3xx: `result.content`) is its answer; `summary` may only repeat its description.
+          const result = event.subtype === 'task_notification' && Array.isArray(record(event.result).content) ? toolResultText(record(event.result).content, 12000).trim() : ''
+          const message = result || (typeof event.summary === 'string' && event.summary ? event.summary.slice(0, 12000) : previous?.agents[0]?.message)
           const now = Date.now()
           const task: Extract<ThreadEvent, { type: 'subagent' }> = { type: 'subagent', id, action: typeof event.task_type === 'string' && /bash|shell/i.test(event.task_type) ? 'Background command' : previous?.action ?? 'Background agent', state,
             receiverThreadIds: [event.task_id], agents: [{ threadId: event.task_id, status: state, ...(message ? { message } : {}) }], prompt: description,
@@ -326,7 +330,9 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
           if (request.subtype === 'can_use_tool') {
             const input = record(request.input), toolName = String(request.tool_name || 'tool')
             const permission = describePermissionRequest(request, toolName, input)
-            this.approvals.set(event.request_id, { input, toolName, suggestions: permission.suggestions, toolUseId: permission.toolUseId })
+            // A subagent's prompt names its agent, which is also its task id: it belongs to that background task, not to the turn.
+            const taskId = typeof request.agent_id === 'string' && /^[\w.:-]{1,200}$/.test(request.agent_id) ? request.agent_id : undefined
+            this.approvals.set(event.request_id, { input, toolName, suggestions: permission.suggestions, toolUseId: permission.toolUseId, ...(taskId ? { taskId } : {}) })
             if (toolName === 'AskUserQuestion') {
               const nativeQuestions = new Map<string, string>()
               const questions = (Array.isArray(input.questions) ? input.questions : []).slice(0, 20).map(value => {
@@ -337,13 +343,13 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
                   question: typeof question.question === 'string' ? question.question.slice(0, 2000) : '', multiple: question.multiSelect === true,
                   options: (Array.isArray(question.options) ? question.options : []).slice(0, 20).map(value => ({ value: String(record(value).label || ''), label: String(record(value).label || '').slice(0, 200), description: String(record(value).description || '').slice(0, 500) })) }
               }).filter(question => question.question)
-              this.approvals.set(event.request_id, { input, toolName, questions: nativeQuestions })
-              this.emit({ type: 'request', id: event.request_id, request: { id: event.request_id, nativeId: event.request_id, nativeMethod: 'can_use_tool:AskUserQuestion', kind: 'question', title: 'Claude needs your input', generation: 0, createdAt: Date.now(), state: 'pending', questions } })
+              this.approvals.set(event.request_id, { input, toolName, questions: nativeQuestions, ...(taskId ? { taskId } : {}) })
+              this.emit({ type: 'request', id: event.request_id, request: { id: event.request_id, nativeId: event.request_id, nativeMethod: 'can_use_tool:AskUserQuestion', kind: 'question', title: 'Claude needs your input', generation: 0, createdAt: Date.now(), state: 'pending', questions, ...(taskId ? { taskId } : {}) } })
             } else {
               // The command and target files let OXESpace's permission rules answer the prompt.
               const command = toolName === 'Bash' && typeof input.command === 'string' ? input.command.slice(0, 12000) : undefined
               const paths = [input.file_path, input.notebook_path].filter((value): value is string => typeof value === 'string' && value.length > 0 && value.length <= 4096)
-              this.emit({ type: 'request', id: event.request_id, request: { id: event.request_id, nativeId: event.request_id, nativeMethod: `can_use_tool:${toolName}`, kind: 'approval', title: permission.title, detail: permission.detail, generation: 0, createdAt: Date.now(), state: 'pending', availableDecisions: permission.decisions, toolName, ...(toolName === 'ExitPlanMode' ? { planModes: planModesFor(this.context?.access) } : {}), ...(command ? { command } : {}), ...(paths.length ? { paths } : {}) } })
+              this.emit({ type: 'request', id: event.request_id, request: { id: event.request_id, nativeId: event.request_id, nativeMethod: `can_use_tool:${toolName}`, kind: 'approval', title: permission.title, detail: permission.detail, generation: 0, createdAt: Date.now(), state: 'pending', availableDecisions: permission.decisions, toolName, ...(taskId ? { taskId } : {}), ...(toolName === 'ExitPlanMode' ? { planModes: planModesFor(this.context?.access) } : {}), ...(command ? { command } : {}), ...(paths.length ? { paths } : {}) } })
               this.emit({ type: 'approval', id: event.request_id, title: permission.title, detail: permission.detail })
             }
           } else transport.write(JSON.stringify({ type: 'control_response', response: { subtype: 'error', request_id: event.request_id, error: 'Unsupported host request' } }) + '\n')
@@ -486,9 +492,10 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
     // the native ID and explicitly label local state interrupted, never success.
     this.busy = false
     this.transport = null
+    this.endBackgroundPrompts()
     this.approvals.clear()
     this.completed = true
-    this.markTasksUnknown()
+    this.endRunningTasks()
     this.emit({ type: 'completed', status: 'interrupted' })
     await transport.close()
   }
@@ -562,11 +569,28 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
     }
   }
 
-  private markTasksUnknown(): void {
+  /**
+   * The CLI process ended: its background tasks ended with it (the CLI itself calls them orphaned on resume), so
+   * none may keep its spinner, timer or Stop button. A task that already reported its end keeps that state.
+   */
+  private endRunningTasks(): void {
     for (const [id, task] of this.tasks) if (task.state === 'running') {
-      const unknown = { ...task, state: 'unknown' as const, signalAt: Date.now(), agents: task.agents.map(agent => ({ ...agent, status: 'unknown' as const })) }
-      this.tasks.set(id, unknown)
-      this.emit(unknown)
+      const now = Date.now()
+      const ended = { ...task, state: 'interrupted' as const, completedAt: now, signalAt: now,
+        agents: task.agents.map(agent => ({ ...agent, status: 'interrupted' as const, message: agent.message || 'Ended with the agent process before it reported a result.' })) }
+      this.tasks.set(id, ended)
+      this.emit(ended)
+    }
+  }
+
+  /**
+   * The CLI process ended, so the background agents whose prompts were still open ended with it: their prompts can no
+   * longer be answered and close as lost with the connection, like the tasks themselves (OXE-585).
+   */
+  private endBackgroundPrompts(): void {
+    for (const [requestId, pending] of this.approvals) if (pending.taskId) {
+      this.approvals.delete(requestId)
+      this.emit({ type: 'request-resolved', id: requestId, state: 'cancelled', resolution: 'connection-lost', resolvedAt: Date.now() })
     }
   }
 }
