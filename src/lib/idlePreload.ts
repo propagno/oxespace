@@ -13,7 +13,7 @@ import { scheduleIdle } from './preloadSchedule'
 import { readThreadListCache } from '../store/threadListCache'
 
 export type PreloadTarget = 'thread' | 'data' | 'settings'
-export type ViewSkip = 'no-recent-view' | 'device-memory-unknown' | 'low-device-memory' | 'high-memory-use' | 'on-battery'
+export type ViewSkip = 'no-recent-view' | 'device-memory-unknown' | 'low-device-memory' | 'high-memory-use' | 'on-battery' | 'code-session'
 
 interface BatteryLike { charging?: boolean }
 export interface PreloadEnvironment {
@@ -116,6 +116,8 @@ const mark = (name: string): void => { try { performance.mark(name) } catch { /*
  */
 export async function runIdlePreload(cancelled: () => boolean, options: {
   recent?: string | null; env?: PreloadEnvironment; loaders?: Partial<Record<PreloadTarget, () => Promise<unknown>>>
+  /** A workspace is open in OxeCode at idle (default: read from the workspace store). */
+  codeSession?: boolean
 } = {}): Promise<PreloadTarget[]> {
   // The performance journal's window half starts here, at idle after the first screen, and not from the boot bundle
   // (OXE-56): its observers read the start's frames back (buffered), and its import costs the entry nothing. It starts
@@ -124,7 +126,11 @@ export async function runIdlePreload(cancelled: () => boolean, options: {
   if (preloadDisabled()) { mark('oxe:preload:off'); return [] }
   const recent = options.recent === undefined ? recentView() : options.recent
   const env = options.env ?? { navigator: navigator as PreloadEnvironment['navigator'], performance: performance as PreloadEnvironment['performance'] }
-  const { targets, viewSkipped } = await preloadTargets(recent, env)
+  // OXE-572: a profile with no view stored warms OxeChat for a first start (OXE-58 T2'); a session that opened with a
+  // workspace in OxeCode is not one. There the Thread chunk cost ~7 MB of renderer memory for a view nobody had asked
+  // for (memory-footprint "code only", Windows, CI 46324191807), so it loads when OxeChat is first opened instead.
+  const codeSession = recent === null && (options.codeSession ?? await hasOpenWorkspace())
+  const { targets, viewSkipped } = codeSession ? { targets: ['settings'] as PreloadTarget[], viewSkipped: 'code-session' as ViewSkip } : await preloadTargets(recent, env)
   if (viewSkipped) mark(`oxe:preload:view-skipped:${viewSkipped}`)
   const loaded: PreloadTarget[] = []
   for (const target of targets) {
@@ -134,4 +140,27 @@ export async function runIdlePreload(cancelled: () => boolean, options: {
   }
   mark(`oxe:preload:${loaded.join(',') || 'none'}`)
   return loaded
+}
+
+const WORKSPACES_WAIT_MS = 5_000
+
+/**
+ * OXE-572: whether the session opened with a workspace with panes (OxeCode in use), read lazily so the boot path
+ * carries no store. Only what the start-up read from disk counts: a workspace the first-run wizard created meanwhile
+ * is a first start, which still warms OxeChat (the release gate's Linux cold OxeChat, CI 46338199401).
+ */
+async function hasOpenWorkspace(): Promise<boolean> {
+  try {
+    const { useWorkspaceStore, workspacesLoadedFromDisk } = await import('../store/workspace.store')
+    // The saved workspaces may still be on their way at idle: wait for them (bounded) rather than guess from none.
+    if (useWorkspaceStore.getState().isLoading) {
+      await new Promise<void>(resolve => {
+        const timer = setTimeout(() => { stop(); resolve() }, WORKSPACES_WAIT_MS)
+        const stop = useWorkspaceStore.subscribe(state => { if (!state.isLoading) { clearTimeout(timer); stop(); resolve() } })
+      })
+    }
+    return (workspacesLoadedFromDisk() ?? []).some(workspace => workspace.panes.length > 0)
+  } catch {
+    return false
+  }
 }
