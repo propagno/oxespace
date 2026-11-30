@@ -3,7 +3,6 @@ import { codeWorkspace, crossWorkspaceReadApproval, domainTool, int, resolveRead
 import { ActionRefused } from '../services/agent-actions/agent-actions'
 import { agentFromCommand } from '../services/agent-state/agents'
 import { PaneBusError, PaneBusService } from '../services/agent-state/pane-bus.service'
-import { PaneScreen } from '../services/agent-state/screen'
 import { providerName } from '../services/approvals/requester'
 import { reservedNameIn } from '../../../shared/approval-rules'
 import { englishText } from '../agent-text'
@@ -215,6 +214,8 @@ function until(args: Args, fallback: AgentLifecycleState[]): AgentLifecycleState
 }
 
 async function renderScreenSnapshot(data: string): Promise<string> {
+  // OXE-505: @xterm/headless loads on first use, not with the main entry at boot.
+  const { PaneScreen } = await import('../services/agent-state/screen')
   const screen = new PaneScreen(120, 40)
   try {
     await screen.write(data)

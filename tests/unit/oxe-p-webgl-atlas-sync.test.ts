@@ -64,13 +64,15 @@ describe('OXE-P · one WebGL terminal never leaves the others with a stale glyph
 
       ca.load()
       cb.load()
+      // OXE-504 · Contexts asked for in one task are created one task apart: let the queued one run.
+      vi.runAllTimers()
       expect(a.loadAddon).toHaveBeenCalledTimes(1)
       expect(b.loadAddon).toHaveBeenCalledTimes(1)
       expect(liveWebglTerminalCount()).toBe(2)
       expect(getActiveWebglContextCount()).toBe(contexts + 2)
 
       // Warm-pool eviction then reveal, again and again (workspace switches, OxeCode ↔ OxeChat).
-      for (let i = 0; i < 5; i++) { cb.release(); cb.load() }
+      for (let i = 0; i < 5; i++) { cb.release(); cb.load(); vi.runAllTimers() }
       expect(a.clearTextureAtlas).not.toHaveBeenCalled()
       expect(b.clearTextureAtlas).not.toHaveBeenCalled()
       expect(liveWebglTerminalCount()).toBe(2)
