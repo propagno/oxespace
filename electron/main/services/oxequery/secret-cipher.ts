@@ -18,13 +18,17 @@ export interface SafeStorageLike {
 export type SecretStorageProblem = 'unavailable' | 'no-keyring'
 
 export function createSecretCipher(storage: SafeStorageLike, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): SecretCipher & { problem(): string | null; reason(): SecretStorageProblem | null } {
-  const backend = platform === 'linux' ? storage.getSelectedStorageBackend?.() ?? 'unknown' : null
-  const weak = backend === 'basic_text' || backend === 'unknown'
+  // OXE-505 experiment: the backend is asked on first use, not when the cipher is made.
+  let backendRead: string | null | undefined
+  const isWeak = (): boolean => {
+    if (backendRead === undefined) backendRead = platform === 'linux' ? storage.getSelectedStorageBackend?.() ?? 'unknown' : null
+    return backendRead === 'basic_text' || backendRead === 'unknown'
+  }
   const optedIn = env.OXESPACE_ALLOW_WEAK_SECRETS === '1'
-  const reason = (): SecretStorageProblem | null => !storage.isEncryptionAvailable() ? 'unavailable' : weak && !optedIn ? 'no-keyring' : null
+  const reason = (): SecretStorageProblem | null => !storage.isEncryptionAvailable() ? 'unavailable' : isWeak() && !optedIn ? 'no-keyring' : null
   const problem = (): string | null => {
     if (!storage.isEncryptionAvailable()) return 'Secure storage is unavailable on this system, so passwords, keys and certificates cannot be saved. Use a connection that does not need them.'
-    if (weak && !optedIn) {
+    if (isWeak() && !optedIn) {
       // The safe fixes only: the weak opt-in is something the person seeks out in docs/COMPATIBILITY.md §5 (DESIGN #478).
       return 'No system keyring was found (Linux) to protect passwords, keys and certificates, so they are not saved. Start GNOME Keyring or KWallet and restart OXESpace. If one is already running (common on i3 or sway), start OXESpace with --password-store=gnome-libsecret.'
     }

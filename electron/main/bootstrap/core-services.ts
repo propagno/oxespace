@@ -177,7 +177,8 @@ let __t = globalThis.performance.now()
       .then(sessions => executions.reconcileWithLiveSessions(sessions.filter(s => s.alive).map(s => s.sessionId)))
       .catch(() => executions.reconcileWithLiveSessions([]))
   } else {
-    void executions.reconcileWithLiveSessions([])
+    // OXE-505 experiment: no daemon, no live session to keep; the purge (and its safeStorage first use) waits for the window.
+    setTimeout(() => { void executions.reconcileWithLiveSessions([]) }, 3000).unref?.()
   }
   __t = __xt('c-pty', __t)
   const terminalManager: TerminalManager = new TerminalManager(db, {
