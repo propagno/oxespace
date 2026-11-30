@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { createTerminalWebglController, getActiveWebglContextCount } from '../../src/components/Terminal/webglPool'
+import { MAX_WEBGL_CONTEXTS } from '../../src/components/Terminal/webglBudget'
 
 const { FakeWebglAddon } = vi.hoisted(() => {
   class FakeWebglAddon {
@@ -38,12 +39,13 @@ function webglTerminal() {
     return gl
   }) as never
   const handleIntersectionChange = vi.fn()
+  const renderRows = vi.fn()
   const terminal = {
     element, rows: 24, options: {} as Record<string, unknown>,
     loadAddon: vi.fn(), refresh: vi.fn(), clearTextureAtlas: vi.fn(),
-    _core: { _renderService: { _handleIntersectionChange: handleIntersectionChange } }
+    _core: { _renderService: { _isPaused: false, _handleIntersectionChange: handleIntersectionChange, _renderRows: renderRows } }
   }
-  return { terminal, canvas, loseContext, handleIntersectionChange, gl: () => current! }
+  return { terminal, canvas, loseContext, handleIntersectionChange, renderRows, gl: () => current! }
 }
 
 describe('OXE-P2 · a released or lost WebGL context never leaves a pane blank', () => {
@@ -61,7 +63,7 @@ describe('OXE-P2 · a released or lost WebGL context never leaves a pane blank',
     expect(getActiveWebglContextCount()).toBe(base)
   })
 
-  test('a context the browser takes from a shown pane falls back to DOM at once and gets one new context', () => {
+  test('a context the browser takes from a shown pane falls back to DOM at once and gets WebGL back on the next frame', () => {
     vi.useFakeTimers()
     const t = webglTerminal()
     let hidden = false
@@ -72,47 +74,79 @@ describe('OXE-P2 · a released or lost WebGL context never leaves a pane blank',
     })
     controller.load()
     const base = getActiveWebglContextCount()
+    const lose = (): void => { t.gl().lost = true; t.canvas.dispatchEvent(new Event('webglcontextlost')); vi.advanceTimersByTime(0) }
 
     // Chromium: "Too many active WebGL contexts. Oldest context will be lost."
-    t.gl().lost = true
-    t.canvas.dispatchEvent(new Event('webglcontextlost'))
-    vi.advanceTimersByTime(0)
+    lose()
     expect(onContextLost).toHaveBeenCalledTimes(1)
     expect(t.terminal.refresh).toHaveBeenCalled()
-    // A new context right away, not xterm's 3 s wait on a blank canvas.
+    expect(controller.hasAddon()).toBe(false)
+    // OXE-P3 · WebGL again on the next frame, not xterm's 3 s wait nor a 5 s DOM stretch (dashed box lines).
+    vi.advanceTimersByTime(16)
     expect(t.terminal.loadAddon).toHaveBeenCalledTimes(2)
     expect(controller.hasAddon()).toBe(true)
     expect(getActiveWebglContextCount()).toBe(base)
     expect(states).toEqual([true, false, true])
 
-    // A second loss inside the recovery window stays on the DOM renderer (no loss/create loop).
-    t.gl().lost = true
-    t.canvas.dispatchEvent(new Event('webglcontextlost'))
-    vi.advanceTimersByTime(0)
-    expect(t.terminal.loadAddon).toHaveBeenCalledTimes(2)
+    // Two more quick losses still come back on the next frame; the fourth inside the window waits a second.
+    lose(); vi.advanceTimersByTime(16)
+    lose(); vi.advanceTimersByTime(16)
+    expect(t.terminal.loadAddon).toHaveBeenCalledTimes(4)
+    lose(); vi.advanceTimersByTime(16)
+    expect(t.terminal.loadAddon).toHaveBeenCalledTimes(4)
     expect(controller.hasAddon()).toBe(false)
-    expect(getActiveWebglContextCount()).toBe(base - 1)
+    vi.advanceTimersByTime(1_000)
+    expect(t.terminal.loadAddon).toHaveBeenCalledTimes(5)
+    expect(controller.hasAddon()).toBe(true)
 
     // A hidden pane is not recreated: its reveal loads WebGL as usual.
-    vi.advanceTimersByTime(10_000)
-    t.gl().lost = false
-    controller.load()
     hidden = true
-    t.gl().lost = true
-    t.canvas.dispatchEvent(new Event('webglcontextlost'))
-    vi.advanceTimersByTime(0)
-    expect(t.terminal.loadAddon).toHaveBeenCalledTimes(3)
+    lose(); vi.advanceTimersByTime(2_000)
+    expect(t.terminal.loadAddon).toHaveBeenCalledTimes(5)
     expect(controller.hasAddon()).toBe(false)
   })
 
-  test('a warm reveal resumes the paused renderer in the same task, before the first frame', () => {
+  test('a shown pane on DOM because of the context cap retries until a slot frees', () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const base = getActiveWebglContextCount()
+    // Fill the budget, one creation per task (OXE-504's queue).
+    const full = Array.from({ length: MAX_WEBGL_CONTEXTS - base }, () => {
+      const c = createTerminalWebglController({ terminal: webglTerminal().terminal as never, isDisposed: () => false, isHidden: () => false })
+      c.load()
+      vi.advanceTimersByTime(0)
+      return c
+    })
+    expect(getActiveWebglContextCount()).toBe(MAX_WEBGL_CONTEXTS)
     const t = webglTerminal()
     const controller = createTerminalWebglController({ terminal: t.terminal as never, isDisposed: () => false, isHidden: () => false })
-    expect(controller.resumeOnReveal()).toBe(false)
-    expect(t.handleIntersectionChange).not.toHaveBeenCalled()
     controller.load()
-    expect(controller.resumeOnReveal()).toBe(true)
+    vi.advanceTimersByTime(0)
+    expect(controller.hasAddon()).toBe(false)
+    // A slot frees (another pane hidden and released): the shown DOM pane takes it within a frame or two.
+    full[0].release()
+    vi.advanceTimersByTime(40)
+    expect(controller.hasAddon()).toBe(true)
+    for (const c of full) c.release()
+    controller.release()
+    expect(getActiveWebglContextCount()).toBe(base)
+  })
+
+  test('reveal resumes any paused renderer in the same task, and a new WebGL renderer draws at once', () => {
+    const t = webglTerminal()
+    let hidden = true
+    const controller = createTerminalWebglController({ terminal: t.terminal as never, isDisposed: () => false, isHidden: () => hidden })
+    // Released while hidden: the DOM renderer never drew. The reveal resumes it before the first frame.
+    expect(controller.resumeOnReveal()).toBe(false)
     expect(t.handleIntersectionChange).toHaveBeenCalledWith({ isIntersecting: true, intersectionRatio: 1 })
+    // A WebGL renderer created for a hidden pane does not draw; for a shown one it draws in this task.
+    controller.load()
+    expect(t.renderRows).not.toHaveBeenCalled()
+    controller.release()
+    hidden = false
+    controller.load()
+    expect(t.renderRows).toHaveBeenCalledWith(0, 23)
+    expect(controller.resumeOnReveal()).toBe(true)
     controller.release()
   })
 })

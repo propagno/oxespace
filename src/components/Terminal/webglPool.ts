@@ -2,7 +2,7 @@ import type { Terminal } from '@xterm/xterm'
 import type { WebglAddon } from '@xterm/addon-webgl'
 import { safeClearTextureAtlas } from './terminalSmoothScroll'
 import { trackWebglTerminal } from './webglAtlasSync'
-import { loseWebglContext, resumeTerminalRenderer, terminalWebglContext, watchWebglContextLoss, WEBGL_RECOVERY_WINDOW_MS } from './webglContextGuard'
+import { loseWebglContext, renderTerminalNow, resumeTerminalRenderer, terminalWebglContext, watchWebglContextLoss, WEBGL_RECOVERY_WINDOW_MS } from './webglContextGuard'
 
 export { clearSharedTextureAtlas } from './webglAtlasSync'
 import { loadWebglAddon, loadedWebglAddon, supportsWebgl2 } from './webglAddonLoader'
@@ -309,7 +309,7 @@ export interface TerminalWebglController {
   isCollapsed(): boolean
   /** OXE-507 · Whether this controller paused the terminal's renderer while it is collapsed. */
   isRendererPaused(): boolean
-  /** OXE-P2 · On reveal: a live WebGL renderer resumes and repaints in this frame. Returns whether one is live. */
+  /** OXE-P2/P3 · On reveal: the renderer resumes and repaints in this frame. Returns whether a WebGL renderer is live. */
   resumeOnReveal(): boolean
 }
 
@@ -357,7 +357,14 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
   // OXE-P2 · The live addon's GL context (to give it back on release) and its loss watcher.
   let webglContext: WebGL2RenderingContext | null = null
   let unwatchLoss: () => void = () => undefined
-  let lastRecoveryAt = -Infinity
+  // OXE-P3 · A shown pane left on the DOM renderer (lost context, context cap) gets WebGL back on the next frame.
+  const recentRetries: number[] = []
+  let retryFrame: number | null = null
+  let retryTimer: ReturnType<typeof setTimeout> | null = null
+  const cancelRetry = (): void => {
+    if (retryFrame !== null) { if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(retryFrame); retryFrame = null }
+    if (retryTimer !== null) { clearTimeout(retryTimer); retryTimer = null }
+  }
 
   const collapseIfHidden = (): void => {
     if (expand || !options.isHidden()) return
@@ -385,6 +392,7 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
   }
 
   const release = (releaseOptions: WebglReleaseOptions = {}): void => {
+    cancelRetry()
     const addon = webglAddon
     const gl = webglContext
     webglAddon = null
@@ -431,6 +439,7 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
     if (activeWebglContexts >= MAX_WEBGL_CONTEXTS) {
       console.warn(`[OXESpace] WebGL context limit reached (${MAX_WEBGL_CONTEXTS}), using DOM renderer`)
       options.onWebglStateChange?.(false)
+      retryWhileShown()
       return
     }
     try {
@@ -466,11 +475,32 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
       // WebGL terminal, which kept drawing stale glyph coordinates (webglAtlasSync.ts).
       trackWebglTerminal(options.terminal, true)
       options.onWebglStateChange?.(true)
+      // OXE-P3 · The DOM rows went with the old renderer: a shown pane gets its first WebGL frame now, not a frame later.
+      if (!options.isHidden()) { resumeTerminalRenderer(options.terminal); renderTerminalNow(options.terminal) }
     } catch (err) {
       console.warn('[OXESpace] WebGL renderer unavailable, using DOM renderer', err)
       webglAddon = null
       options.onWebglStateChange?.(false)
     }
+  }
+
+  /**
+   * OXE-P3 · Retries WebGL for a pane that is shown on the DOM renderer: on the next frame, and after 3 tries inside
+   * WEBGL_RECOVERY_WINDOW_MS once a second, while the pane stays shown (a GPU that keeps losing contexts).
+   */
+  function retryWhileShown(): void {
+    if (retryFrame !== null || retryTimer !== null || webglAddon || options.isDisposed() || options.isHidden()) return
+    const now = Date.now()
+    while (recentRetries.length > 0 && now - recentRetries[0] > WEBGL_RECOVERY_WINDOW_MS) recentRetries.shift()
+    const run = (): void => {
+      retryFrame = null
+      retryTimer = null
+      if (webglAddon || options.isDisposed() || options.isHidden()) return
+      recentRetries.push(Date.now())
+      load()
+    }
+    if (recentRetries.length < 3 && typeof requestAnimationFrame === 'function') retryFrame = requestAnimationFrame(run)
+    else retryTimer = setTimeout(run, recentRetries.length < 3 ? 16 : 1_000)
   }
 
   const load = (afterPaint = false): void => {
@@ -482,6 +512,7 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
       console.warn(`[OXESpace] WebGL context limit reached (${MAX_WEBGL_CONTEXTS}), using DOM renderer`)
       options.onWebglStateChange?.(false)
       expandIfShown(); resumeIfPaused()
+      retryWhileShown()
       return
     }
     if (supportsWebgl2() && !loadedWebglAddon()) {
@@ -512,17 +543,14 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
     else runWebglCreation(create)
   }
 
-  /** OXE-P2 · The browser took a live pane's context (context cap, GPU reset): DOM now, a new context once if shown. */
+  /** OXE-P2/P3 · The browser took a live pane's context (context cap, GPU reset): DOM now, WebGL again on the next frame. */
   const handleUnexpectedLoss = (addon: WebglAddon): void => {
     if (webglAddon !== addon || options.isDisposed()) return
     release()
     options.onContextLost?.()
     repaintOnDom()
-    const now = Date.now()
-    if (options.isHidden() || now - lastRecoveryAt < WEBGL_RECOVERY_WINDOW_MS) return
-    lastRecoveryAt = now
-    load()
-    try { options.terminal.refresh(0, options.terminal.rows - 1) } catch { /* disposed */ }
+    console.warn('[OXESpace] WebGL context lost on a live pane; it draws with the DOM renderer until WebGL is back')
+    retryWhileShown()
   }
 
   return {
@@ -531,10 +559,12 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
     hasAddon: () => webglAddon !== null,
     isCollapsed: () => expand !== null,
     isRendererPaused: () => rendererPaused,
+    // OXE-P3 · Any renderer resumes on reveal: a pane released while hidden has a DOM renderer that never drew, and
+    // until xterm's own observer reported it showed nothing. A pane OXE-504/507 collapsed or paused is left to load(),
+    // which gives it WebGL in the task that shows it and resumes it then.
     resumeOnReveal: () => {
-      if (!webglAddon) return false
-      resumeTerminalRenderer(options.terminal)
-      return true
+      if (expand === null && !rendererPaused) resumeTerminalRenderer(options.terminal)
+      return webglAddon !== null
     }
   }
 }
