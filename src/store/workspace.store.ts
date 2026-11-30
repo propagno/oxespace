@@ -67,6 +67,10 @@ async function savePanelState(set: StoreApi<WorkspaceState>['setState'], save: (
   }
 }
 
+/** The workspaces the last bootstrap read from disk; null before one has finished (OXE-572's idle preload reads it). */
+let loadedFromDisk: readonly Workspace[] | null = null
+export function workspacesLoadedFromDisk(): readonly Workspace[] | null { return loadedFromDisk }
+
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   workspaces: [],
   shellProfiles: [],
@@ -79,6 +83,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     try {
       const [workspaces, shellProfiles] = await Promise.all([window.oxe.workspace.list(), window.oxe.workspace.shellProfiles()])
       const activeWorkspace = workspaces.find((workspace) => workspace.isActive) ?? workspaces[0]
+      loadedFromDisk = workspaces
       set({
         workspaces,
         shellProfiles,

@@ -129,10 +129,14 @@ export async function runIdlePreload(cancelled: () => boolean, options: {
 
 const WORKSPACES_WAIT_MS = 5_000
 
-/** OXE-572: whether a workspace with panes is open (OxeCode in use), read lazily so the boot path carries no store. */
+/**
+ * OXE-572: whether the session opened with a workspace with panes (OxeCode in use), read lazily so the boot path
+ * carries no store. Only what the start-up read from disk counts: a workspace the first-run wizard created meanwhile
+ * is a first start, which still warms OxeChat (the release gate's Linux cold OxeChat, CI 46338199401).
+ */
 async function hasOpenWorkspace(): Promise<boolean> {
   try {
-    const { useWorkspaceStore } = await import('../store/workspace.store')
+    const { useWorkspaceStore, workspacesLoadedFromDisk } = await import('../store/workspace.store')
     // The saved workspaces may still be on their way at idle: wait for them (bounded) rather than guess from none.
     if (useWorkspaceStore.getState().isLoading) {
       await new Promise<void>(resolve => {
@@ -140,7 +144,7 @@ async function hasOpenWorkspace(): Promise<boolean> {
         const stop = useWorkspaceStore.subscribe(state => { if (!state.isLoading) { clearTimeout(timer); stop(); resolve() } })
       })
     }
-    return useWorkspaceStore.getState().workspaces.some(workspace => workspace.panes.length > 0)
+    return (workspacesLoadedFromDisk() ?? []).some(workspace => workspace.panes.length > 0)
   } catch {
     return false
   }
