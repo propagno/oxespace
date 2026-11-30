@@ -9,7 +9,6 @@ import { AnchoredMenu } from '../../ui'
 import { i18n } from '../../i18n'
 import { usePaneLayoutStore } from '../../store/pane-layout.store'
 import { moveHasRoom } from './splitRoom'
-import { clampDividerDelta, splitMinimum } from './dividerMinimum'
 
 type DropZone = 'left' | 'right' | 'top' | 'bottom'
 
@@ -104,17 +103,6 @@ export function WorkspaceSplitGrid({
   const isMaximized = Boolean(maximizedPaneId)
   const [dividerMenu, setDividerMenu] = useState<string | null>(null)
 
-  // OXE-566 · Every divider move (drag, arrow keys, its menu) stops each side at the split minimum (240 × 120 px). The
-  // tree is read at each move: a drag's closure would otherwise hold the sizes from its first frame.
-  const treeRef = useRef(tree)
-  treeRef.current = tree
-  const resizeWithinMinimum = (handle: ResizeHandle, deltaPct: number): void => {
-    const box = containerRef.current?.getBoundingClientRect()
-    const along = handle.direction === 'horizontal' ? box?.width : box?.height
-    const delta = along ? clampDividerDelta(treeRef.current, handle.path, handle.index, deltaPct, splitMinimum(handle.direction, along, handle.extent)) : deltaPct
-    if (delta !== 0) onResize(handle.path, handle.index, delta)
-  }
-
   // Window-level listeners during a drag: a 6px handle can't keep the pointer, so
   // capturing moves globally is more reliable than setPointerCapture.
   const beginDrag = (handle: ResizeHandle) => (e: ReactPointerEvent<HTMLDivElement>): void => {
@@ -134,7 +122,7 @@ export function WorkspaceSplitGrid({
       moved = true
       const axisPx = current - last
       if (containerPx <= 0 || axisPx === 0) return
-      resizeWithinMinimum(handle, (axisPx * 10_000) / (containerPx * handle.extent))
+      onResize(handle.path, handle.index, (axisPx * 10_000) / (containerPx * handle.extent))
       last = current
     }
     const stop = (): void => {
@@ -312,7 +300,7 @@ export function WorkspaceSplitGrid({
                 const increase = horizontal ? 'ArrowRight' : 'ArrowDown'
                 if (event.key === decrease || event.key === increase) {
                   event.preventDefault()
-                  resizeWithinMinimum(h, event.key === decrease ? -2 : 2)
+                  onResize(h.path, h.index, event.key === decrease ? -2 : 2)
                 }
                 // The same menu as a click, like the other dividers: Enter, Space or the context-menu keys.
                 if (event.key === 'Enter' || event.key === ' ' || event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
@@ -334,8 +322,8 @@ export function WorkspaceSplitGrid({
                 returnFocus={() => document.querySelector<HTMLElement>(`[data-divider="${handleKey(h)}"]`)}
                 // A choice closes the menu and focus goes back to the divider, whose arrow keys keep resizing.
                 items={[
-                  { label: i18n.t(horizontal ? 'ui.divider.left' : 'ui.divider.up'), onSelect: () => resizeWithinMinimum(h, -5) },
-                  { label: i18n.t(horizontal ? 'ui.divider.right' : 'ui.divider.down'), onSelect: () => resizeWithinMinimum(h, 5) }
+                  { label: i18n.t(horizontal ? 'ui.divider.left' : 'ui.divider.up'), onSelect: () => onResize(h.path, h.index, -5) },
+                  { label: i18n.t(horizontal ? 'ui.divider.right' : 'ui.divider.down'), onSelect: () => onResize(h.path, h.index, 5) }
                 ]} />
             </div>
           )
