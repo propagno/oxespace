@@ -92,7 +92,9 @@ export function ThreadHeader({
 
   useEffect(() => {
     if (thread?.id && document.activeElement === document.body) {
-      headingRef.current?.focus({ preventScroll: true })
+      // OXE-534: a focus the app moves here is no keyboard step of the person's, so it draws no ring (Chromium's
+      // focusVisible option; FocusOptions in lib.dom does not list it yet).
+      headingRef.current?.focus({ preventScroll: true, focusVisible: false } as FocusOptions)
     }
   }, [thread?.id])
 

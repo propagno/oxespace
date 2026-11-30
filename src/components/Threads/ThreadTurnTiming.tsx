@@ -4,7 +4,14 @@ import type { ThreadEvent, ThreadTurn } from '../../../shared/types/thread'
 import { threadTurnPresentation } from './threadTurnPresentation'
 import { formatTurnSeconds, turnTimes } from './ThreadTurnFold'
 
-/** Outcome, action count, duration and model of a finished turn. */
+/** A turn shorter than this, with nothing else to report, has a footer for screen readers only (OXE-534). */
+export const QUIET_TURN_SECONDS = 10
+
+/**
+ * Outcome, action count, duration and model of a finished turn. On screen only when it says something new: changes,
+ * a failure, a warning or a turn longer than QUIET_TURN_SECONDS. Otherwise it stays for screen readers (sr-only), so
+ * a 40-turn conversation no longer draws "Finished · 1 action" forty times.
+ */
 export function ThreadTurnTiming({ turn, events }: { turn?: ThreadTurn; events: ThreadEvent[] }) {
   const { t } = useTranslation('thread')
   // The time spent waiting for an approval or an answer is the person's, not the agent's.
@@ -12,11 +19,14 @@ export function ThreadTurnTiming({ turn, events }: { turn?: ThreadTurn; events: 
   const worked = times ? Math.round(times.workedMs / 1000) : undefined, waited = times ? Math.round(times.waitedMs / 1000) : 0
   const summary = threadTurnPresentation(events)
   const status = [...events].reverse().find((event): event is Extract<ThreadEvent, { type: 'completed' }> => event.type === 'completed')?.status ?? turn?.status ?? 'interrupted'
-  if (status === 'failed' && events.some(event => event.type === 'completed' && event.status === 'failed')) return null
+  // A failed turn's card and a stopped turn's line (OXE-532) already say how it ended: one status line, not two.
+  if ((status === 'failed' || status === 'interrupted') && events.some(event => event.type === 'completed' && event.status === status)) return null
   const warning = status === 'completed' && (summary.failedActions > 0 || summary.unconfirmedActions > 0)
   const background = events.filter(event => event.type === 'subagent' && event.state === 'running').length
   const outcome = status === 'completed'
     ? background ? t('turnTiming.completedBackground', { count: background }) : warning ? t('turnTiming.completedWarnings') : t('turnTiming.completed')
     : status === 'failed' ? t('turnTiming.failed') : t('turnTiming.interrupted')
-  return <div className={`thread-turn-timing is-${warning ? 'warning' : status}`}><span className="thread-turn-outcome">{status === 'completed' ? <Check size={12} /> : <AlertCircle size={12} />}{outcome}</span>{summary.actionCount > 0 && <span>{t('turnTiming.actions', { count: summary.actionCount })}{summary.failedActions > 0 ? t('turnTiming.failedCount', { count: summary.failedActions }) : ''}{summary.unconfirmedActions > 0 ? t('turnTiming.unconfirmedCount', { count: summary.unconfirmedActions }) : ''}</span>}{worked !== undefined && <span title={waited ? t('turnTiming.workedTitle') : undefined}>{waited ? t('turnTiming.workedWaited', { worked: formatTurnSeconds(worked), waited: formatTurnSeconds(waited) }) : formatTurnSeconds(worked)}</span>}{turn?.configuration.model && <span>{turn.configuration.model}{turn.configuration.reasoningEffort ? ` · ${turn.configuration.reasoningEffort}` : ''}</span>}</div>
+  const changed = events.some(event => (event.type === 'tool' || event.type === 'turn-diff') && Boolean(event.files?.length))
+  const quiet = status === 'completed' && !warning && !background && !changed && (worked === undefined || worked <= QUIET_TURN_SECONDS)
+  return <div className={`thread-turn-timing is-${warning ? 'warning' : status}${quiet ? ' sr-only' : ''}`} data-quiet={quiet ? 'true' : undefined}><span className="thread-turn-outcome">{status === 'completed' ? <Check size={12} /> : <AlertCircle size={12} />}{outcome}</span>{summary.actionCount > 0 && <span>{t('turnTiming.actions', { count: summary.actionCount })}{summary.failedActions > 0 ? t('turnTiming.failedCount', { count: summary.failedActions }) : ''}{summary.unconfirmedActions > 0 ? t('turnTiming.unconfirmedCount', { count: summary.unconfirmedActions }) : ''}</span>}{worked !== undefined && <span title={waited ? t('turnTiming.workedTitle') : undefined}>{waited ? t('turnTiming.workedWaited', { worked: formatTurnSeconds(worked), waited: formatTurnSeconds(waited) }) : formatTurnSeconds(worked)}</span>}{turn?.configuration.model && <span>{turn.configuration.model}{turn.configuration.reasoningEffort ? ` · ${turn.configuration.reasoningEffort}` : ''}</span>}</div>
 }

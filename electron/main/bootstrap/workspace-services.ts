@@ -145,7 +145,7 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
       const sources: import('../../../shared/types/thread-places').ThreadPaneSource[] = []
       for (const row of paneRows.all() as { id: string; workspace_id: string; display_name: string | null; agent_name: string | null }[]) {
         if (!terminalManager.hasSession(row.id)) continue
-        const launchDir = terminalManager.status(row.id).launchDirectory
+        const launchDir = terminalManager.launchDirectoryOf(row.id)
         if (!launchDir) continue
         const paneState = agentState.get(row.id)
         sources.push({

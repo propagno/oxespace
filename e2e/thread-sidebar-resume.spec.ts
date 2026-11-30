@@ -50,33 +50,36 @@ for (const appearance of ['light', 'dark'] as Appearance[]) {
       await page.mouse.move(900, 450)
       await page.locator('textarea[data-thread-composer="true"]').focus()
       await expect(pinned.locator('[data-ui="row-pin"]')).toBeVisible()
-      // Measured in the page: the pinned row, and the first unpinned row of the same variant (a two-line main row) the list shows.
+      // Measured in the page (the title by its ellipsizing cell, the row-title span's parent): the pinned row, and the first unpinned row of the same variant (a two-line main row) the list shows.
       const atRest = await page.evaluate(() => {
         const box = (node: Element | null | undefined) => node ? node.getBoundingClientRect() : null
         const row = document.querySelector('[data-ui="thread-pinned-section"] [data-thread-row="h-0"]')!
         const sameVariant = [...document.querySelectorAll('[data-thread-row]')].find(other => other !== row && !other.closest('[data-ui="thread-pinned-section"]')
           && !other.querySelector('[data-ui="row-pin"]') && Boolean(other.querySelector('[data-ui="row-meta"]')) === Boolean(row.querySelector('[data-ui="row-meta"]')))
-        const pin = box(row.querySelector('[data-ui="row-pin"]')), title = box(row.querySelector('[data-ui="row-title"]'))
-        return { pinnedHeight: box(row.querySelector('[data-ui="sidebar-row"]'))!.height, plainHeight: box(sameVariant?.querySelector('[data-ui="sidebar-row"]'))?.height ?? null, pin, title }
+        const pin = box(row.querySelector('[data-ui="row-pin"]')), title = box(row.querySelector('[data-ui="row-title"]')?.parentElement), meta = box(row.querySelector('[data-ui="row-meta"]'))
+        return { meta, pinnedHeight: box(row.querySelector('[data-ui="sidebar-row"]'))!.height, plainHeight: box(sameVariant?.querySelector('[data-ui="sidebar-row"]'))?.height ?? null, pin, title }
       })
       // The pinned row keeps the height of an unpinned row of its variant: the pin adds no line.
       expect(atRest.plainHeight, 'an unpinned row of the same variant is on screen').not.toBeNull()
       expect(Math.abs(atRest.pinnedHeight - atRest.plainHeight!)).toBeLessThanOrEqual(1)
-      // The pin is on the title line, after the title, never over it.
-      const pinMid = atRest.pin!.top + atRest.pin!.height / 2
-      expect(pinMid).toBeGreaterThanOrEqual(atRest.title!.top)
-      expect(pinMid).toBeLessThanOrEqual(atRest.title!.bottom)
-      expect(atRest.pin!.left).toBeGreaterThanOrEqual(atRest.title!.right - 0.5)
+      // The pin is on the title line (centred on the title's text box, within a pixel or two of grid rounding), above the
+      // second line, after the title and never over it.
+      const pinMid = atRest.pin!.top + atRest.pin!.height / 2, titleMid = atRest.title!.top + atRest.title!.height / 2
+      expect(Math.abs(pinMid - titleMid)).toBeLessThanOrEqual(atRest.title!.height / 2 + 2)
+      if (atRest.meta) expect(pinMid).toBeLessThan(atRest.meta.top)
+      // The title ellipsizes in its own cell; its text box may round a fraction of a pixel into the gap before the pin.
+      expect(atRest.pin!.left).toBeGreaterThanOrEqual(atRest.title!.right - 1)
       await page.locator('[data-ui="thread-pinned-section"]').screenshot({ path: `${SHOTS}/oxe533-pinned-${appearance}.png` })
       // On hover the actions appear and the title ends before them.
       await pinned.locator('[data-ui="sidebar-row"]').hover()
       const actions = pinned.locator('[data-testid="thread-row-action"]')
       await expect(actions.first()).toBeVisible()
       const onHover = await pinned.evaluate(row => ({
-        titleRight: row.querySelector('[data-ui="row-title"]')!.getBoundingClientRect().right,
+        // The title's own span keeps its full text width when ellipsized; the cell around it is what is drawn.
+        titleRight: row.querySelector('[data-ui="row-title"]')!.parentElement!.getBoundingClientRect().right,
         firstAction: Math.min(...[...row.querySelectorAll('[data-testid="thread-row-action"]')].map(node => node.getBoundingClientRect().left))
       }))
-      expect(onHover.titleRight).toBeLessThanOrEqual(onHover.firstAction + 0.5)
+      expect(onHover.titleRight).toBeLessThanOrEqual(onHover.firstAction + 1)
       await pinned.screenshot({ path: `${SHOTS}/oxe533-pinned-hover-${appearance}.png` })
       expect(consoleErrors.filter(line => line.startsWith('pageerror:'))).toEqual([])
     } finally {

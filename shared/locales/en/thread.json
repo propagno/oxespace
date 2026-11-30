@@ -915,7 +915,20 @@
       "container": "Container",
       "other": "Step"
     },
-    "truncated": "Cut"
+    "truncated": "Cut",
+    "thought": "Thought {{duration}}",
+    "holds": {
+      "command_one": "{{count}} command",
+      "command_other": "{{count}} commands",
+      "read_one": "{{count}} read",
+      "read_other": "{{count}} reads",
+      "search_one": "{{count}} search",
+      "search_other": "{{count}} searches",
+      "edit_one": "{{count}} edit",
+      "edit_other": "{{count}} edits",
+      "other_one": "{{count}} other action",
+      "other_other": "{{count}} other actions"
+    }
   },
   "grid": {
     "resize": "Resize the columns",
@@ -1003,6 +1016,9 @@
     "turn": "Turn · {{time}}",
     "stopping": "Stopping…",
     "stopWaiting": "Stop waiting",
+    "stopTurn": "Stop",
+    "keepWaiting": "Keep waiting",
+    "runningFor": "Running for {{time}}",
     "mayBeActive": "Execution may still be active.",
     "checking": "Checking provider state…",
     "confirmsActiveFull": "Provider confirms execution is active.",
@@ -1129,7 +1145,9 @@
     "copyPrompt": "Copy prompt",
     "editPrompt": "Edit prompt",
     "undoTurnChanges": "Undo this turn's changes",
-    "promptEdited": "Edited · resent below"
+    "promptEdited": "Edited · resent below",
+    "authorYou": "You",
+    "authorAgent": "{{agent}}, response"
   },
   "modelPicker": {
     "title": "Choose model",
@@ -1364,7 +1382,13 @@
     "seconds": "{{seconds}}s"
   },
   "explore": {
-    "summary": "Explored {{files}} files and {{searches}} searches · {{duration}}",
+    "summaryBoth": "Explored {{files}} and {{searches}}",
+    "summaryFiles": "Read {{files}}",
+    "summarySearches": "Ran {{searches}}",
+    "files_one": "{{count}} file",
+    "files_other": "{{count}} files",
+    "searches_one": "{{count}} search",
+    "searches_other": "{{count}} searches",
     "read": "Read",
     "searched": "Searched",
     "lines": "L{{from}}–{{to}}",
@@ -1845,6 +1869,9 @@
     "usageUnavailable": "Usage unavailable",
     "interrupted": "Interrupted",
     "contextCompacted": "Context compacted",
+    "stoppedByYou": "Stopped by you",
+    "continue": "Continue",
+    "continueTitle": "Send \"continue\" to the agent in this conversation",
     "noPublicMessages": "No public messages in this section. Continue loading earlier messages if available."
   },
   "turnReview": {
@@ -1920,6 +1947,7 @@
     "connectAgent": "Connect an agent",
     "restartForCommands": "Restart the updated application to use integrated commands.",
     "unsupportedImage": "{{name}} is not a supported image.",
+    "attachFailed": "Couldn't attach the image.",
     "cliOwns": "The native CLI owns this conversation. Recover it before sending a message.",
     "inspectImage": "Please inspect the attached image.",
     "exported": "Conversation exported",

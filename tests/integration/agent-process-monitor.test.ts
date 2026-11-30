@@ -106,4 +106,43 @@ describe('Agent process monitor and governance integration (OXE-450 CA-1, CA-2, 
     expect(killFn).toHaveBeenCalledWith(3000)
     expect(registry.has(3000)).toBe(false)
   })
+
+  it('governs a sampled PID that only equals this process by number, and never this process in the live table (OXE-450 CA-2)', async () => {
+    const registry = new ManagedAgentProcessRegistry()
+    registry.register({ rootPid: 5000, provider: 'claude', kind: 'chat', contextId: 'thread:pid-collision', label: 'Chat', state: 'active' })
+    const policy = { autoEcoBackground: true, idleReaperEnabled: true, idleTtlMinutes: 15, maxConcurrentAgents: 8 }
+    const controllerFor = (samples: Array<{ pid: number; ppid: number; name: string; cpuPercent: number; memoryBytes: number }>, calls: number[]) =>
+      new AgentProcessController({
+        registry,
+        sampler: async () => samples,
+        getPolicy: () => policy,
+        setOsPriority: pid => { calls.push(pid) },
+        killTree: async () => undefined,
+        selfPid: 5001,
+        parentPid: 4242
+      })
+
+    // A tree whose descendant PID equals this process's PID, but under another parent: it is not this process.
+    const foreign: number[] = []
+    const fixture = [
+      { pid: 5000, ppid: 500, name: 'claude.exe', cpuPercent: 1, memoryBytes: 1 },
+      { pid: 5001, ppid: 5000, name: 'node.exe', cpuPercent: 1, memoryBytes: 1 },
+      { pid: 5002, ppid: 5001, name: 'esbuild.exe', cpuPercent: 1, memoryBytes: 1 }
+    ]
+    expect((await controllerFor(fixture, foreign).setPriority(5000, 'belowNormal')).appliedPids).toEqual([5000, 5001, 5002])
+    expect(foreign).toEqual([5000, 5001, 5002])
+
+    // The live table lists this process under its real parent: this process and its parent are refused.
+    const live: number[] = []
+    const table = [
+      { pid: 5000, ppid: 500, name: 'claude.exe', cpuPercent: 1, memoryBytes: 1 },
+      { pid: 4242, ppid: 5000, name: 'shell', cpuPercent: 1, memoryBytes: 1 },
+      { pid: 5001, ppid: 4242, name: 'node', cpuPercent: 1, memoryBytes: 1 },
+      { pid: 5003, ppid: 5001, name: 'child', cpuPercent: 1, memoryBytes: 1 }
+    ]
+    const res = await controllerFor(table, live).setPriority(5000, 'belowNormal')
+    expect(res.appliedPids).toEqual([5000, 5003])
+    expect(live).toEqual([5000, 5003])
+    expect((await controllerFor(table, []).killTree(5000))).toMatchObject({ ok: true, terminatedPids: [5000, 5003] })
+  })
 })

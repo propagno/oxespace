@@ -2,6 +2,9 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import { mkdirSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { launchApp, openDemoWorkspace } from './helpers/launch'
+import { modeButton } from './helpers/modes'
+import { installThreadFixtures, registerThreadProject } from './helpers/thread-fixtures'
 
 test('primary Code navigation works by keyboard and restores focus after dialogs', async () => {
   const root = mkdtempSync(join(tmpdir(), 'oxe-keyboard-'))
@@ -43,4 +46,32 @@ test('primary Code navigation works by keyboard and restores focus after dialogs
     await expect(menu).not.toBeVisible()
     await expect(tools).toBeFocused()
   } finally { await app.close() }
+})
+
+// OXE-534 CA-2: the app moves focus to the conversation's title when it opens; that is no keyboard step of the
+// person's, so the title shows no ring (before, Chromium drew :focus-visible on it after a pointer open).
+test('the conversation title shows no focus ring after a pointer open', async () => {
+  test.setTimeout(120_000)
+  const { app, page, workspaceRoot } = await launchApp({ appearance: 'light' })
+  try {
+    await installThreadFixtures(app, workspaceRoot)
+    await openDemoWorkspace(page, workspaceRoot)
+    await registerThreadProject(app, page, workspaceRoot)
+    await modeButton(page, 'thread').click()
+    await page.getByRole('button', { name: 'New conversation in repo' }).click()
+    await page.locator('[data-ui="new-conversation-title"]').waitFor()
+    await page.locator('[data-ui="composer"] textarea').fill('Start')
+    // Sent with the pointer: the new conversation opens and its title takes the focus.
+    await page.getByRole('button', { name: 'Send', exact: true }).first().click()
+    const title = page.locator('[data-ui="chat-title"]')
+    await expect(title).toBeFocused()
+    const ring = () => title.evaluate(element => ({ visible: element.matches(':focus-visible'), outline: getComputedStyle(element).outlineStyle }))
+    expect(await ring()).toEqual({ visible: false, outline: 'none' })
+    // The state changes that follow (the fixture's answer arriving) leave it without a ring too.
+    await app.evaluate(() => (globalThis as unknown as { applyThreadState: (state: unknown) => void }).applyThreadState({ status: 'idle', title: 'Session storage', events: [{ type: 'message', id: 'u1', role: 'user', text: 'Start' }, { type: 'message', id: 'a1', role: 'assistant', text: 'Use an HttpOnly cookie.' }, { type: 'completed', status: 'completed' }] }))
+    await expect(title).toContainText('Session storage')
+    expect((await ring()).visible).toBe(false)
+  } finally {
+    await app.close()
+  }
 })

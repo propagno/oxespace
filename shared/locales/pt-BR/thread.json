@@ -945,7 +945,25 @@
       "container": "Contêiner",
       "other": "Passo"
     },
-    "truncated": "Cortado"
+    "truncated": "Cortado",
+    "thought": "Pensou {{duration}}",
+    "holds": {
+      "command_one": "{{count}} comando",
+      "command_many": "{{count}} comandos",
+      "command_other": "{{count}} comandos",
+      "read_one": "{{count}} leitura",
+      "read_many": "{{count}} leituras",
+      "read_other": "{{count}} leituras",
+      "search_one": "{{count}} busca",
+      "search_many": "{{count}} buscas",
+      "search_other": "{{count}} buscas",
+      "edit_one": "{{count}} edição",
+      "edit_many": "{{count}} edições",
+      "edit_other": "{{count}} edições",
+      "other_one": "{{count}} outra ação",
+      "other_many": "{{count}} outras ações",
+      "other_other": "{{count}} outras ações"
+    }
   },
   "grid": {
     "resize": "Redimensionar as colunas",
@@ -1035,6 +1053,9 @@
     "turn": "Turno · {{time}}",
     "stopping": "Parando…",
     "stopWaiting": "Parar de esperar",
+    "stopTurn": "Parar",
+    "keepWaiting": "Continuar esperando",
+    "runningFor": "Rodando há {{time}}",
     "mayBeActive": "A execução ainda pode estar ativa.",
     "checking": "Verificando o estado do provedor…",
     "confirmsActiveFull": "O provedor confirma que a execução está ativa.",
@@ -1161,7 +1182,9 @@
     "copyPrompt": "Copiar prompt",
     "editPrompt": "Editar prompt",
     "undoTurnChanges": "Desfazer as alterações deste turno",
-    "promptEdited": "Editado · reenviado abaixo"
+    "promptEdited": "Editado · reenviado abaixo",
+    "authorYou": "Você",
+    "authorAgent": "{{agent}}, resposta"
   },
   "modelPicker": {
     "title": "Escolher modelo",
@@ -1400,7 +1423,15 @@
     "seconds": "{{seconds}} s"
   },
   "explore": {
-    "summary": "Explorou {{files}} arquivos e {{searches}} buscas · {{duration}}",
+    "summaryBoth": "Explorou {{files}} e {{searches}}",
+    "summaryFiles": "Leu {{files}}",
+    "summarySearches": "Fez {{searches}}",
+    "files_one": "{{count}} arquivo",
+    "files_many": "{{count}} arquivos",
+    "files_other": "{{count}} arquivos",
+    "searches_one": "{{count}} busca",
+    "searches_many": "{{count}} buscas",
+    "searches_other": "{{count}} buscas",
     "read": "Leu",
     "searched": "Buscou",
     "lines": "L{{from}}–{{to}}",
@@ -1901,6 +1932,9 @@
     "usageUnavailable": "Uso indisponível",
     "interrupted": "Interrompido",
     "contextCompacted": "Contexto compactado",
+    "stoppedByYou": "Parado por você",
+    "continue": "Continuar",
+    "continueTitle": "Enviar \"continue\" ao agente nesta conversa",
     "noPublicMessages": "Nenhuma mensagem pública neste trecho. Continue carregando as mensagens anteriores, se houver."
   },
   "turnReview": {
@@ -1978,6 +2012,7 @@
     "connectAgent": "Conectar um agente",
     "restartForCommands": "Reinicie o aplicativo atualizado para usar os comandos integrados.",
     "unsupportedImage": "{{name}} não é uma imagem compatível.",
+    "attachFailed": "Não foi possível anexar a imagem.",
     "cliOwns": "A CLI nativa está com esta conversa. Recupere-a antes de enviar uma mensagem.",
     "inspectImage": "Analise a imagem anexada.",
     "exported": "Conversa exportada",
