@@ -154,6 +154,21 @@ async function qGateSwitch(page: import('@playwright/test').Page, mode: QMode, m
   }, { name: mode, mark })
 }
 
+/** The gate's switch, timed from the click, run right after `spinMs` of synchronous work in the same task. */
+async function qBusySwitch(page: import('@playwright/test').Page, mode: QMode, spinMs: number): Promise<number> {
+  return page.evaluate(async ({ name, spinMs }) => {
+    const button = document.querySelector<HTMLButtonElement>(`button[data-app-mode="${name}"]`)!
+    const until = performance.now() + spinMs
+    while (performance.now() < until) { /* a long task, as a heavy switch leaves */ }
+    const started = performance.now()
+    button.click()
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    const took = performance.now() - started
+    if (button.getAttribute('aria-selected') !== 'true') throw new Error(`${name} did not become the active view`)
+    return took
+  }, { name: mode, spinMs })
+}
+
 interface QProbe { total: number; click: number; raf1: number; raf1ts: number; frame1: number; commit: number; mutations: number; gap: number }
 async function qProbeSwitch(page: import('@playwright/test').Page, mode: QMode): Promise<QProbe> {
   return page.evaluate(async (name) => {
@@ -217,6 +232,8 @@ test('Lane Q bisect: mode switch Thread to OxeQuery', async () => {
   const gate: Record<string, number[]> = {}
   const probe: Record<string, Record<string, number[]>> = {}
   const traced: Record<string, Record<string, number[]>> = {}
+  const idle: Record<string, number[]> = {}
+  const busy: Record<string, number[]> = {}
   for (let launch = 0; launch < launches; launch++) {
     const { app, page, pid } = await launchApp()
     try {
@@ -253,6 +270,18 @@ test('Lane Q bisect: mode switch Thread to OxeQuery', async () => {
       } catch (error) {
         console.log(`[BISECT] info trace failed ${String(error).split('\n')[0]}`)
       }
+      // 4. Phase check: the same switch after the window has been idle 300 ms (the frame clock settled on vsync), and
+      // 5. right after a 60 ms synchronous task (as after a heavy switch: v1.6.2's Code→Thread took ~65 ms).
+      await page.waitForTimeout(250)
+      for (let i = 0; i < Q_REPEATS; i++) for (const mode of cycle) {
+        await page.waitForTimeout(300)
+        ;(idle[Q_LABEL[mode]] ??= []).push(await qGateSwitch(page, mode))
+      }
+      await page.waitForTimeout(250)
+      for (let i = 0; i < Q_REPEATS; i++) for (const mode of cycle) {
+        await page.waitForTimeout(300)
+        ;(busy[Q_LABEL[mode]] ??= []).push(await qBusySwitch(page, mode, 60))
+      }
     } catch (error) {
       console.log(`[BISECT] info laneq launch ${launch + 1} failed ${String(error).split('\n')[0]}`)
     } finally {
@@ -262,6 +291,8 @@ test('Lane Q bisect: mode switch Thread to OxeQuery', async () => {
   // One value per launch for each metric (the launch's median), so the summary's CI is over launches, as the gate's is.
   for (const label of ['C2T', 'T2Q', 'Q2C']) {
     if (gate[label]) report(`gate ${label}`, [median(gate[label])])
+    if (idle[label]) report(`idle ${label}`, [median(idle[label])])
+    if (busy[label]) report(`busy60 ${label}`, [median(busy[label])])
     for (const [k, vs] of Object.entries(probe[label] ?? {})) { const ok = vs.filter(v => !Number.isNaN(v)); if (ok.length) report(`probe ${label} ${k}`, [median(ok)]) }
   }
   const TRACE_NAMES = ['(window)', 'ThreadControllerImpl::RunTask', 'RunTask', 'FunctionCall', 'TimerFire', 'FireAnimationFrame', 'EventDispatch', 'v8.run', 'MinorGC', 'MajorGC', 'UpdateLayoutTree', 'Layout', 'PrePaint', 'Paint', 'Layerize', 'Commit', 'HitTest', 'RunMicrotasks', 'ProxyMain::BeginMainFrame', 'LocalFrameView::UpdateLifecyclePhases', 'PageAnimator::serviceScriptedAnimations']
