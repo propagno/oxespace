@@ -169,6 +169,33 @@ async function qBusySwitch(page: import('@playwright/test').Page, mode: QMode, s
   }, { name: mode, spinMs })
 }
 
+/** The animations running in the window now (CSS animations, transitions, script ones), named with their target. */
+async function qRunningAnimations(page: import('@playwright/test').Page): Promise<string[]> {
+  return page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running').map(a => {
+    const css = a as Animation & { animationName?: string; transitionProperty?: string }
+    const target = (a.effect as KeyframeEffect | null)?.target as Element | null
+    const where = target ? `${target.tagName.toLowerCase()}.${String(target.getAttribute('class') ?? '').trim().split(/\s+/).slice(0, 3).join('.')}${target.closest('[data-view]') ? `[in ${target.closest('[data-view]')!.getAttribute('data-view')}${target.closest('.thread-host-hidden, [aria-hidden="true"]') ? ' hidden' : ''}]` : ''}` : '?'
+    return `${css.animationName ?? css.transitionProperty ?? a.id ?? 'script'}@${where}`
+  }))
+}
+
+/** Script frame requests made by the app in an idle `ms` window, and where the first few came from. */
+async function qIdleRafs(page: import('@playwright/test').Page, ms: number): Promise<{ count: number; sources: string[] }> {
+  return page.evaluate(async (ms) => {
+    const original = window.requestAnimationFrame
+    let count = 0
+    const sources = new Set<string>()
+    window.requestAnimationFrame = function (callback: FrameRequestCallback): number {
+      count++
+      if (sources.size < 6) sources.add(String(new Error().stack ?? '').split('\n').slice(2, 5).map(s => s.trim().replace(/\(?(?:file|https?):\/\/[^)]*\/(?=[^/]+$)/, '(')).join(' < '))
+      return original.call(window, callback)
+    }
+    await new Promise(resolve => setTimeout(resolve, ms))
+    window.requestAnimationFrame = original
+    return { count, sources: [...sources] }
+  }, ms)
+}
+
 interface QProbe { total: number; click: number; raf1: number; raf1ts: number; frame1: number; commit: number; mutations: number; gap: number }
 async function qProbeSwitch(page: import('@playwright/test').Page, mode: QMode): Promise<QProbe> {
   return page.evaluate(async (name) => {
@@ -234,6 +261,7 @@ test('Lane Q bisect: mode switch Thread to OxeQuery', async () => {
   const traced: Record<string, Record<string, number[]>> = {}
   const idle: Record<string, number[]> = {}
   const busy: Record<string, number[]> = {}
+  const anims: Record<string, number[]> = {}
   for (let launch = 0; launch < launches; launch++) {
     const { app, page, pid } = await launchApp()
     try {
@@ -270,6 +298,20 @@ test('Lane Q bisect: mode switch Thread to OxeQuery', async () => {
       } catch (error) {
         console.log(`[BISECT] info trace failed ${String(error).split('\n')[0]}`)
       }
+      // 3b. What keeps frames coming: the running animations just before each switch, and 250 ms after it.
+      await page.waitForTimeout(250)
+      for (const mode of cycle) {
+        const before = await qRunningAnimations(page)
+        await qGateSwitch(page, mode)
+        await page.waitForTimeout(250)
+        const after = await qRunningAnimations(page)
+        ;(anims[`${Q_LABEL[mode]} before`] ??= []).push(before.length)
+        ;(anims[`${Q_LABEL[mode]} after`] ??= []).push(after.length)
+        const rafs = await qIdleRafs(page, 500)
+        ;(anims[`${Q_LABEL[mode]} idle rAF per 500ms`] ??= []).push(rafs.count)
+        if (launch === 0) console.log(`[BISECT] info rafs ${Q_LABEL[mode]} count=${rafs.count} sources=${JSON.stringify(rafs.sources)}`)
+        if (launch === 0) console.log(`[BISECT] info anims ${Q_LABEL[mode]} before=${JSON.stringify([...new Set(before)])} after=${JSON.stringify([...new Set(after)])}`)
+      }
       // 4. Phase check: the same switch after the window has been idle 300 ms (the frame clock settled on vsync), and
       // 5. right after a 60 ms synchronous task (as after a heavy switch: v1.6.2's Code→Thread took ~65 ms).
       await page.waitForTimeout(250)
@@ -295,6 +337,7 @@ test('Lane Q bisect: mode switch Thread to OxeQuery', async () => {
     if (busy[label]) report(`busy60 ${label}`, [median(busy[label])])
     for (const [k, vs] of Object.entries(probe[label] ?? {})) { const ok = vs.filter(v => !Number.isNaN(v)); if (ok.length) report(`probe ${label} ${k}`, [median(ok)]) }
   }
+  for (const [k, vs] of Object.entries(anims)) report(`anims ${k}`, [median(vs)])
   const TRACE_NAMES = ['(window)', 'ThreadControllerImpl::RunTask', 'RunTask', 'FunctionCall', 'TimerFire', 'FireAnimationFrame', 'EventDispatch', 'v8.run', 'MinorGC', 'MajorGC', 'UpdateLayoutTree', 'Layout', 'PrePaint', 'Paint', 'Layerize', 'Commit', 'HitTest', 'RunMicrotasks', 'ProxyMain::BeginMainFrame', 'LocalFrameView::UpdateLifecyclePhases', 'PageAnimator::serviceScriptedAnimations']
   for (const label of ['C2T', 'T2Q', 'Q2C']) {
     const names = traced[label] ?? {}
