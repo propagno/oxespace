@@ -176,6 +176,8 @@ Never expose generic `ipcRenderer.send`, a raw shell executor, database handles 
 
 Create the next ordered migration; never edit an already released migration. Make migrations transactional where SQLite permits it, specify defaults for existing rows, and update repository/service queries and fixtures together. Validate upgrades from an existing database in addition to fresh creation.
 
+A brand-new database (user_version 0) is built by `migrateFreshDatabase`: migrations 010 onward run inside one transaction, committed around 059 (OXE-505, first-launch boot). A migration that changes a PRAGMA other than `user_version`, runs VACUUM, ATTACH/DETACH or its own transaction statement cannot run there: list it in `MIGRATIONS_OUTSIDE_FRESH_TRANSACTION` (`electron/main/db/index.ts`) and run it outside, or `tests/integration/db-fresh-migration-transaction.native.test.ts` fails. An existing database still upgrades one migration at a time.
+
 ## MCP changes
 
 Treat command, arguments, environment and remote endpoints as executable configuration. Preserve the `enabled && trusted` synchronization invariant. Avoid logging environment values or bridge tokens. Any new internal MCP tool needs a bounded input schema, workspace authorization, deterministic errors and tests for rejection paths.
