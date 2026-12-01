@@ -120,8 +120,8 @@ export function ThreadTimelineEntry({ row, snapshot, viewMode, running, pending,
   onReconnect?: () => void
   /** Sends the last prompt again after a failed sign-in, offered once the account is connected. */
   onResend?: () => void
-  /** Opens or closes the folded work of a finished turn. */
-  onToggleFold?: (turnId: string) => void
+  /** Opens or closes a fold: a finished turn's (its id is the turn's) or a run of work inside a turn (lane Q). */
+  onToggleFold?: (foldId: string) => void
 }) {
   const { t } = useTranslation('thread')
   const { event, key, turnId, turnEvents, firstInTurn, lastInTurn } = row
@@ -143,7 +143,7 @@ export function ThreadTimelineEntry({ row, snapshot, viewMode, running, pending,
     openInOxespace: (path, text) => void openInlinePath(snapshot, turnEvents, path.line, text)
   } : null
   const body = (() => {
-    if (event.type === 'turn-fold') return <ThreadTurnFoldRow key={key} fold={event} turn={snapshot?.turns?.find(value => value.id === turnId)} events={turnEvents} onToggle={() => onToggleFold?.(turnId)} />
+    if (event.type === 'turn-fold') return <ThreadTurnFoldRow key={key} fold={event} turn={snapshot?.turns?.find(value => value.id === turnId)} events={turnEvents} onToggle={() => onToggleFold?.(event.id)} />
     if (event.type === 'activity-group') {
       if (!event.events.some(item => item.name === 'contextCompaction')) {
         return <ThreadActivityGroup key={key} events={event.events} mode={viewMode} rootPath={snapshot?.thread.rootPath ?? ''} threadId={snapshot?.thread.id} onResolveInterrupted={command => void action(() => runCommand(command))} onDraft={onDraft} />
@@ -163,7 +163,8 @@ export function ThreadTimelineEntry({ row, snapshot, viewMode, running, pending,
     }
     if (event.type === 'plan') return <ThreadPlan key={key} event={event} />
     if (event.type === 'reasoning') return event.text.trim() ? <ThreadReasoning key={key} event={event} running={running && snapshot?.turns?.at(-1)?.id === turnId} /> : null
-    if (event.type === 'subagent') return <ThreadSubagentActivity key={key} event={event} compact stopping={pending} onStop={snapshot?.thread.capabilities?.features.subagentLifecycle?.enabled && api?.stopTask && event.receiverThreadIds[0] ? () => void action(() => api.stopTask!(snapshot.thread.id, event.receiverThreadIds[0])) : undefined} />
+    if (event.type === 'subagent') return <ThreadSubagentActivity key={key} event={event} compact stopping={pending}
+      awaitingYou={event.state === 'running' && Boolean(snapshot?.events.some(value => value.type === 'request' && value.request.state === 'pending' && value.request.taskId !== undefined && event.receiverThreadIds.includes(value.request.taskId)))} onStop={snapshot?.thread.capabilities?.features.subagentLifecycle?.enabled && api?.stopTask && event.receiverThreadIds[0] ? () => void action(() => api.stopTask!(snapshot.thread.id, event.receiverThreadIds[0])) : undefined} />
     if (event.type === 'tool' && event.files?.length) return <ThreadFileActivity key={key} event={event} root={snapshot?.thread.rootPath ?? ''} roots={[snapshot?.thread.observedLocation?.checkoutRoot]} threadId={snapshot!.thread.id} workspaceId={snapshot?.thread.workspaceId} onOpen={openFile} />
     if (event.type === 'message') return <PathScopeContext.Provider key={key} value={pathScope}><ThreadMessageRow event={event} turnEvents={turnEvents} snapshot={snapshot} running={running} pending={pending} copied={copiedMessageId === event.id} action={action} onCopy={onCopy} turnId={turnId}
       quickReplies={event.id === lastMessageId ? quickReplies : []} onQuickReply={onQuickReply} onQuote={onQuote} /></PathScopeContext.Provider>

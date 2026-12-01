@@ -1,4 +1,4 @@
-import { Children, Suspense, cloneElement, createContext, isValidElement, memo, useContext, useEffect, useMemo, useState, type ComponentPropsWithoutRef, type ReactElement, type ReactNode } from 'react'
+import { Children, Suspense, cloneElement, createContext, isValidElement, memo, useContext, useEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef, type ReactElement, type ReactNode } from 'react'
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
 import { toJsxRuntime, type Jsx } from 'hast-util-to-jsx-runtime'
 import { defaultUrlTransform, type Components } from 'react-markdown'
@@ -67,7 +67,8 @@ const FencedContext = createContext(false)
 /** The answer is still arriving: the latest assistant message of a turn that runs. Diagrams read it and do not call a partial drawing a failure. */
 const StreamingContext = createContext(false)
 
-const NUMERIC_CELL = /^[-+]?[\d.,]+%?$/
+/** A number, its sign the ASCII one or the typographic minus (−451, −24,5%). */
+const NUMERIC_CELL = /^[-+−]?[\d.,]+%?$/
 
 function cellPlain(children: ReactNode): string {
   let out = ''
@@ -78,10 +79,69 @@ function cellPlain(children: ReactNode): string {
   return out.replace(/\s+/g, ' ').trim()
 }
 
-/** A table cell: a number is marked so it sits right, in tabular figures; prose stays as it is. */
-function MarkdownCell({ as: Tag, children }: { as: 'td' | 'th'; children?: ReactNode }): ReactElement {
-  const numeric = NUMERIC_CELL.test(cellPlain(children))
-  return <Tag {...(numeric ? { 'data-numeric': 'true' as const } : {})}>{children}</Tag>
+type CellAlign = 'left' | 'right' | 'center'
+type TableNode = { type?: string; tagName?: string; value?: string; properties?: Record<string, unknown>; children?: TableNode[] }
+/** A cell with nothing to say ("—", "-", "n/a" or empty) does not make its column text. */
+const PLACEHOLDER_CELL = /^(?:[-–—]|n\/a)?$/i
+
+function nodeText(node: TableNode): string {
+  if (node.type === 'text') return node.value ?? ''
+  return (node.children ?? []).map(nodeText).join('')
+}
+
+/**
+ * Lane Q: a column has one alignment, its header included. The GFM delimiter row (`---:`) decides; without one, a column
+ * whose every filled cell is a number sits right, and a column that mixes numbers and text stays left as a whole (the
+ * "0" that sat far right under a left header, beside "v1.6.2, em 26/11").
+ */
+function tableColumns(table: TableNode | undefined): WeakMap<object, { align?: CellAlign; numeric: boolean }> {
+  const out = new WeakMap<object, { align?: CellAlign; numeric: boolean }>()
+  if (!table) return out
+  const rows: Array<{ head: boolean; cells: TableNode[] }> = []
+  const walk = (node: TableNode, head: boolean) => {
+    for (const child of node.children ?? []) {
+      if (child.type !== 'element') continue
+      if (child.tagName === 'tr') rows.push({ head, cells: (child.children ?? []).filter(cell => cell.type === 'element' && (cell.tagName === 'td' || cell.tagName === 'th')) })
+      else walk(child, head || child.tagName === 'thead')
+    }
+  }
+  walk(table, false)
+  const width = Math.max(0, ...rows.map(row => row.cells.length))
+  for (let column = 0; column < width; column++) {
+    const cells = rows.map(row => ({ head: row.head, cell: row.cells[column] })).filter(entry => entry.cell)
+    const declared = cells.map(entry => entry.cell.properties?.align).find((value): value is CellAlign => value === 'left' || value === 'right' || value === 'center')
+    const filled = cells.filter(entry => !entry.head).map(entry => nodeText(entry.cell).replace(/\s+/g, ' ').trim()).filter(text => !PLACEHOLDER_CELL.test(text))
+    const numericColumn = filled.length > 0 && filled.every(text => NUMERIC_CELL.test(text))
+    const align = declared ?? (numericColumn ? 'right' : undefined)
+    for (const { cell } of cells) {
+      const numeric = (numericColumn || align === 'right') && NUMERIC_CELL.test(nodeText(cell).replace(/\s+/g, ' ').trim())
+      out.set(cell, { ...(align ? { align } : {}), numeric })
+    }
+  }
+  return out
+}
+
+/** Longer than this, a token without spaces may wrap (a URL in a cell would otherwise widen the table without end). */
+const TOKEN_MAX = 48
+
+const TableColumnsContext = createContext<WeakMap<object, { align?: CellAlign; numeric: boolean }> | null>(null)
+
+function MarkdownTable({ node, label, children }: { node?: unknown; label: string; children?: ReactNode }): ReactElement {
+  const columns = useMemo(() => tableColumns(node as TableNode | undefined), [node])
+  return <TableColumnsContext.Provider value={columns}><div className="thread-table-scroll" data-ui="md-table" role="region" aria-label={label} tabIndex={0}><table>{children}</table></div></TableColumnsContext.Provider>
+}
+
+/** A table cell: aligned as its column; a number in a number column is marked, in tabular figures; prose stays as it is. */
+function MarkdownCell({ as: Tag, node, children }: { as: 'td' | 'th'; node?: unknown; children?: ReactNode }): ReactElement {
+  const columns = useContext(TableColumnsContext)
+  const known = node && typeof node === 'object' ? columns?.get(node) : undefined
+  // Without its table (a cell rendered alone), the cell decides by its own text, as before.
+  const text = cellPlain(children)
+  const numeric = known ? known.numeric : NUMERIC_CELL.test(text)
+  const align = known ? known.align : numeric ? 'right' : undefined
+  // One token (an ISO date, a region, a locale, an id) is never broken at its hyphens: the table scrolls instead.
+  const token = text.length > 0 && text.length <= TOKEN_MAX && !/\s/.test(text)
+  return <Tag {...(align ? { 'data-align': align } : {})} {...(numeric ? { 'data-numeric': 'true' as const } : {})} {...(token ? { 'data-token': 'true' as const } : {})}>{children}</Tag>
 }
 
 /** A task box of the answer: checked or not, and never editable. */
@@ -354,7 +414,11 @@ function renderHastTree(tree: ThreadHastRoot, components: Components): ReactNode
   })
 }
 
-function SettledMarkdownContent({ text, components }: { text: string; components: Components }): ReactElement {
+/**
+ * `provisional`: a tree this answer already drew for the same text (OXE-511), shown until the worker's (or the
+ * cache's) arrives, instead of the plain text: a block that settles while it streams keeps its size.
+ */
+function SettledMarkdownContent({ text, components, provisional }: { text: string; components: Components; provisional?: ThreadHastRoot }): ReactElement {
   const useWorker = hasRenderWorker()
   // While the render worker warms (the opening conversation of a session): parsed at this render (OXE-510).
   const cachedTree = useWorker ? (getCachedThreadTree(text) ?? parseWhileWarming(text)) : undefined
@@ -371,7 +435,7 @@ function SettledMarkdownContent({ text, components }: { text: string; components
   }, [useWorker, cachedTree, text])
 
   const activeTree = useWorker
-    ? (cachedTree ?? (workerResult && workerResult.text === text ? workerResult.tree : null))
+    ? (cachedTree ?? (workerResult && workerResult.text === text ? workerResult.tree : null) ?? provisional ?? null)
     : syncTree
 
   const content = useMemo(
@@ -386,17 +450,58 @@ const StableMarkdownBlock = memo(SettledMarkdownContent)
 
 function StreamingMarkdownContent({ text, components }: { text: string; components: Components }): ReactElement {
   const { stableBlocks, activeTail } = useMemo(() => splitStreamingMarkdownBlocks(text), [text])
-  const tailContent = useMemo(
-    () => (activeTail ? renderHastTree(parseThreadMarkdownSync(activeTail), components) : null),
-    [activeTail, components]
-  )
+  const tailTree = useMemo(() => (activeTail ? parseThreadMarkdownSync(activeTail) : null), [activeTail])
+  const tailContent = useMemo(() => (tailTree ? renderHastTree(tailTree, components) : null), [tailTree, components])
+
+  // OXE-511: a block that closes while the answer streams goes to the worker; until its tree arrives it is drawn with
+  // the tree it already had, not as plain text (plain → rich changed its size twice: 0.23 → 0.28 turn CLS against
+  // v1.6.2). The tail it was a frame ago is that tree; a block that closed within one chunk, never a tail (a heading
+  // and its blank line arrive together), is parsed here once, like the tail. Not on the first render: an answer opened
+  // mid-stream asks the worker for its blocks, as before.
+  const drawn = useRef(new Map<string, ThreadHastRoot>())
+  const lastTail = useRef<{ text: string; tree: ThreadHastRoot } | null>(null)
+  const rendered = useRef(false)
+  const worker = hasRenderWorker()
+  const provisional = stableBlocks.map(block => {
+    if (!worker || getCachedThreadTree(block)) return undefined
+    let tree = drawn.current.get(block)
+    if (!tree && lastTail.current && lastTail.current.text.trimEnd() === block.trimEnd()) tree = lastTail.current.tree
+    if (!tree && rendered.current) tree = parseThreadMarkdownSync(block)
+    if (tree) drawn.current.set(block, tree)
+    return tree
+  })
+  if (drawn.current.size > stableBlocks.length) for (const key of drawn.current.keys()) if (!stableBlocks.includes(key)) drawn.current.delete(key)
+  useEffect(() => {
+    rendered.current = true
+    lastTail.current = tailTree ? { text: activeTail, tree: tailTree } : null
+  }, [activeTail, tailTree])
 
   return <>
     {stableBlocks.map((block, index) => (
-      <StableMarkdownBlock key={index} text={block} components={components} />
+      <StableMarkdownBlock key={index} text={block} components={components} provisional={provisional[index]} />
     ))}
-    {tailContent}
+    {/* Keyed by the tail's block index (OXE-511): when the tail closes, its DOM goes with it and the next tail is new.
+        Unkeyed, React gave the next tail the old tail's paragraph, which moved down by the block it had held (a
+        layout shift of 0.007–0.013 per turn although nothing on screen jumped). */}
+    <Fragment key={`tail-${stableBlocks.length}`}>{tailContent}</Fragment>
   </>
+}
+
+/**
+ * True once the settled tree of `text` is at hand (cache, worker, or no worker at all), asking the worker for it when
+ * `ask`. While it is not, an answer that just finished streaming stays drawn by its streamed blocks (OXE-511).
+ */
+function useSettledTree(text: string, ask: boolean): boolean {
+  const worker = hasRenderWorker()
+  const cached = worker ? getCachedThreadTree(text) !== undefined : true
+  const [arrived, setArrived] = useState<string | null>(null)
+  useEffect(() => {
+    if (!ask || cached) return
+    let live = true
+    const cancel = requestThreadTree(text, () => { if (live) setArrived(text) })
+    return () => { live = false; cancel() }
+  }, [ask, cached, text])
+  return cached || arrived === text
 }
 
 /**
@@ -406,13 +511,18 @@ function StreamingMarkdownContent({ text, components }: { text: string; componen
  */
 export function ThreadMarkdown({ text, threadId, turnId, streaming = false, className }: { text: string; threadId?: string; turnId?: string; streaming?: boolean; className?: string }) {
   const { t } = useTranslation('thread')
+  const streamed = useRef(false)
+  if (streaming) streamed.current = true
+  const settledReady = useSettledTree(text, !streaming && streamed.current)
+  // Just finished streaming: the streamed blocks stay until the whole answer's tree is ready (no plain-text frame).
+  const asStream = streaming || (streamed.current && !settledReady)
 
   // The same functions from one render to the next: a new one each time is, to React, a new kind of element, and
   // every block under it would be thrown away and built again (a diagram would lose its drawing while text streams).
   const components = useMemo<Components>(() => ({
-    table: ({ children }) => <div className="thread-table-scroll" data-ui="md-table" role="region" aria-label={t('markdown.table')} tabIndex={0}><table>{children}</table></div>,
-    td: ({ children }) => <MarkdownCell as="td">{children}</MarkdownCell>,
-    th: ({ children }) => <MarkdownCell as="th">{children}</MarkdownCell>,
+    table: ({ children, node }) => <MarkdownTable node={node} label={t('markdown.table')}>{children}</MarkdownTable>,
+    td: ({ children, node }) => <MarkdownCell as="td" node={node}>{children}</MarkdownCell>,
+    th: ({ children, node }) => <MarkdownCell as="th" node={node}>{children}</MarkdownCell>,
     input: props => <MarkdownInput {...props} />,
     pre: ({ children, node }) => <Fence node={node}>{children}</Fence>,
     // A quote that opens with [!NOTE], [!TIP], [!IMPORTANT], [!WARNING] or [!CAUTION] is a GitHub alert; any other stays a quote.
@@ -431,7 +541,7 @@ export function ThreadMarkdown({ text, threadId, turnId, streaming = false, clas
 
   return <StreamingContext.Provider value={streaming}>
     <div className={className ? `thread-markdown ${className}` : 'thread-markdown'}>
-      {streaming
+      {asStream
         ? <StreamingMarkdownContent text={text} components={components} />
         : <SettledMarkdownContent text={text} components={components} />}
     </div>

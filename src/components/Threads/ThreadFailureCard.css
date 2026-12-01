@@ -18,10 +18,6 @@
 .thread-failure-body>footer { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .thread-failure-body>footer>button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border: 1px solid var(--bd-default); font-size: var(--fs-2xs); }
 .thread-failure-note { color: var(--tx-muted); font-size: var(--fs-2xs); }
-.thread-usage-details { margin-top: 12px; color: var(--tx-secondary); }
-.thread-usage-details>header { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
-.thread-usage-details>header>strong { font-weight: 500; }
-.thread-usage-details small { color: var(--tx-muted); font-size: var(--fs-2xs); line-height: 1.5; }
 .thread-usage-window { display: grid; gap: 5px; margin-top: 12px; }
 .thread-usage-window>div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .thread-usage-window strong { font-weight: 500; font-variant-numeric: tabular-nums; }

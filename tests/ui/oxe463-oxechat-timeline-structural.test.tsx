@@ -236,7 +236,9 @@ describe('OXE-463 · OxeChat timeline structural reconstruction', () => {
     rerender(<ThreadLiveActivity snapshot={snapshot} />)
     const verboseBanner = document.querySelector<HTMLElement>('[data-ui="live-activity"]')!
     expect(verboseBanner.getAttribute('data-mode')).toBe('verbose')
-    expect(verboseBanner.textContent).toContain('Last provider signal')
+    // Lane Q: the provider's last signal is the turn clock's tooltip, said on screen only after a silent minute.
+    expect(verboseBanner.textContent).not.toContain('Last provider signal')
+    expect(verboseBanner.querySelector('time')?.getAttribute('title')).toContain('Last provider signal')
     expect(verboseBanner.textContent).toContain('Turn ·')
     expect(within(verboseBanner).getByRole('status').textContent).toContain('Running command: npm test')
   })

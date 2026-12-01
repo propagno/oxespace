@@ -1,6 +1,6 @@
 import { recordRuntime } from './runtime-diagnostics'
 import { managedAgentProcessRegistry } from './diagnostics/agent-process-registry'
-import { externalProviderForName } from './diagnostics/agent-processes'
+import { externalProviderForName } from './diagnostics/agent-executables'
 import { spawn } from 'node-pty'
 import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
@@ -12,7 +12,7 @@ import { PtyOutputBatcher } from './pty-output-batcher'
 import { PtyRingBuffer } from './pty-ring-buffer'
 import { isResumableAgent, resumeCommand, type PaneSessionSource, type ResumableAgent } from './agent-state/pane-sessions'
 import { agentFromCommand } from './agent-state/agents'
-import { discoverPaneProviderSession, TerminalTypedCommandTracker } from './agent-state/pane-session-resolver'
+import { afterPaneDiscovery, discoverPaneSessionInLoop, TerminalTypedCommandTracker } from './agent-state/pane-discovery-loader'
 import type { NativeSessionRoots } from './agent-state/native-session-files'
 import { mainMessage } from '../../../shared/messages'
 import { resumeBypassAllowed, setResumeBypassAllowed } from './agent-state/resume-bypass-setting'
@@ -207,7 +207,7 @@ export class TerminalManager {
     if (pending) return pending
     const controller = new AbortController()
     this.launchControllers.set(input.paneId, controller)
-    const task = this.starter.start(input, controller.signal).finally(() => {
+    const task = afterPaneDiscovery(Boolean(input.agentCommand || input.resumeAgent) && !this.discovery, () => this.starter.start(input, controller.signal)).finally(() => { // OXE-505
       this.starting.delete(input.paneId)
       this.launchControllers.delete(input.paneId)
     })
@@ -481,7 +481,7 @@ export class TerminalManager {
         claimedByOtherPanes: this.collectClaimedSessionIds(paneId),
         roots: this.nativeSessionRoots
       }
-      const discovered = this.discovery ? this.discovery.request(input) : discoverPaneProviderSession(input) // the app: off the loop, answers with what is known (OXE-548)
+      const discovered = this.discovery ? this.discovery.request(input) : discoverPaneSessionInLoop(input) // the app: off the loop, answers with what is known (OXE-548)
       if (discovered) {
         this.rememberPaneSession(paneId, discovered.agent, discovered.sessionId, 'discovered')
         return {

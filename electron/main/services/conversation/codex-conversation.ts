@@ -17,6 +17,8 @@ import { fallbackModel, modelFallbackNotice, readCodexCatalog, refusedForModel, 
 const MAX_CODEX_PROTOCOL_FRAME_BYTES = 32 * 1024 * 1024
 /** How long a send waits for a stopped turn's native end before trying anyway (OXE-520). */
 export const STOP_SETTLE_MS = 10_000
+/** The phase an app-server gives the agent message that answers the turn (commentary before tools has another). */
+const FINAL_PHASES = new Set(['final_answer', 'finalAnswer', 'final'])
 
 export interface ConversationTransport {
   write(line: string): void
@@ -81,7 +83,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
   /** The catalog check of the configured model, which the first turn waits for (OXE-519). */
   private modelCheck?: Promise<void>
   /** OXE-520: the turn the person stopped, shown stopped at once; its late events are dropped until the app-server ends it. */
-  private stopping?: { turnId: string; ended: Promise<void>; end: () => void }
+  private stopping?: { turnId: string; dropping: boolean; ended: Promise<void>; end: () => void }
   private effort = ''
   private rootPath = ''
   private access: ThreadConfiguration['access'] = 'read-only'
@@ -350,6 +352,17 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
 
   /** Moves the session to a model of the account's catalog and says so once in the conversation (OXE-519). */
   /** Ends a local stop; true when the person had already been shown this turn stopped (OXE-520). */
+  /**
+   * Shows the turn ended before the app-server says so (OXE-520 Stop; OXE-577 a final answer, whose turn/completed the real
+   * app-server sends ~2 s later). The native end is not shown again and the next turn waits for it; a stopped turn's late
+   * events are dropped, a finished one's (diff, usage) still apply.
+   */
+  private endLocally(turnId: string, status: 'completed' | 'interrupted'): void {
+    if (this.stopping || this.disposed) return
+    let end = (): void => {}
+    this.stopping = { turnId, dropping: status === 'interrupted', ended: new Promise<void>(resolve => { end = resolve }), end: () => end() }
+    this.emit({ type: 'completed', status })
+  }
   private endStop(): boolean { const stop = this.stopping; this.stopping = undefined; stop?.end(); return Boolean(stop) }
 
   private useModel(model: CodexCatalogModel): void {
@@ -515,11 +528,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     if (!this.turnId || !this.rpc) throw new Error('Turn has not been acknowledged yet; retry cancellation shortly')
     const turnId = this.turnId
     // OXE-520: the person sees the turn stopped at once; the app-server's own end (~0.7 s later) is not shown again.
-    if (!this.stopping && !this.disposed) {
-      let end = (): void => {}
-      this.stopping = { turnId, ended: new Promise<void>(resolve => { end = resolve }), end: () => end() }
-      this.emit({ type: 'completed', status: 'interrupted' })
-    }
+    this.endLocally(turnId, 'interrupted')
     // app-server may acknowledge turn/start before its execution becomes
     // interruptible. Retry only that explicit race and never follow a new turn.
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -747,7 +756,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     if (this.recoveredTurns.has(text(params.turnId) || text(record(params.turn).id))) return
     if (params.turnId && this.turnId && params.turnId !== this.turnId) return
     // OXE-520: what a stopped turn still sends is dropped; only its end, which frees the next turn, is read.
-    if (this.stopping && message.method !== 'turn/completed' && (text(params.turnId) || text(record(params.turn).id) || this.turnId) === this.stopping.turnId) return
+    if (this.stopping?.dropping && message.method !== 'turn/completed' && (text(params.turnId) || text(record(params.turn).id) || this.turnId) === this.stopping.turnId) return
     this.nativeSignalRevision++
     if (this.busy && Date.now() - this.lastNativeSignalAt >= 2_000) {
       this.lastNativeSignalAt = Date.now()
@@ -830,6 +839,8 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
         }
       } else if (item.type === 'agentMessage' && message.method === 'item/completed') {
         this.emit({ type: 'message', id, role: 'assistant', text: text(item.text) })
+        // OXE-577: the turn's final answer is its end for the person; nothing waits for an approval at that point.
+        if (FINAL_PHASES.has(text(item.phase)) && this.busy && this.turnId && !this.approvals.size) this.endLocally(this.turnId, 'completed')
       } else if (item.type === 'collabAgentToolCall') {
         const receivers = Array.isArray(item.receiverThreadIds) ? item.receiverThreadIds.filter(value => typeof value === 'string') as string[] : []
         const states = record(item.agentsStates)

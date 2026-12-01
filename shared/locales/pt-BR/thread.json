@@ -1068,7 +1068,8 @@
       "interrupted": "interrompido"
     },
     "seconds": "{{seconds}} s",
-    "minutes": "{{minutes}} min {{seconds}} s"
+    "minutes": "{{minutes}} min {{seconds}} s",
+    "waitingBackgroundNamed": "Aguardando a tarefa em segundo plano: {{name}}"
   },
   "markdown": {
     "code": "Código",
@@ -1162,6 +1163,12 @@
     "showFull": "Mostrar a mensagem inteira",
     "taskNotice": "Tarefa em segundo plano {{status}}",
     "taskNoticeSummary": "Tarefa em segundo plano {{status}}: {{summary}}",
+    "taskState": {
+      "completed": "concluída",
+      "failed": "falhou",
+      "stopped": "foi interrompida",
+      "finished": "terminou"
+    },
     "recovered": "Perguntas recuperadas — resposta não confirmada",
     "final": "Resposta final",
     "attachments": "Anexos da mensagem",
@@ -1628,7 +1635,15 @@
       "failed_one": "{{count}} falhou",
       "failed_many": "{{count}} falharam",
       "failed_other": "{{count}} falharam",
-      "none": "Nenhuma ferramenta usada ainda."
+      "none": "Nenhuma ferramenta usada ainda.",
+      "names": {
+        "fileChange": "Edições de arquivo",
+        "commandExecution": "Comandos",
+        "mcpToolCall": "Chamadas de integração",
+        "contextCompaction": "Compactação do contexto",
+        "webSearch": "Busca na web",
+        "imageView": "Imagens vistas"
+      }
     },
     "outputs": {
       "files": "Arquivos alterados",
@@ -1909,6 +1924,23 @@
       "viewDetails": "Ver detalhes",
       "runningSummary": "Trabalhando em segundo plano…",
       "noOutput": "Nenhuma saída informada."
+    },
+    "kind": {
+      "agent": "Agente em segundo plano",
+      "command": "Comando em segundo plano"
+    },
+    "status": {
+      "running": "Em execução",
+      "completed": "Concluído",
+      "failed": "Falhou",
+      "interrupted": "Interrompido",
+      "unknown": "Não confirmado"
+    },
+    "output": "Resultado",
+    "taskId": "ID da tarefa {{id}}",
+    "groups": {
+      "running": "Em execução",
+      "finished": "Concluídas"
     }
   },
   "terminal": {
@@ -1967,7 +1999,6 @@
     "doneNoNumbers": "Conversa compactada."
   },
   "turnTiming": {
-    "completedBackground": "Turno concluído · {{count}} em segundo plano pendente",
     "completedWarnings": "Concluído com avisos",
     "completed": "Concluído",
     "failed": "Falhou",
@@ -2105,6 +2136,11 @@
     "maximizeTitle": "Maximizar",
     "close": "Fechar o painel da bancada",
     "loadingChanges": "Carregando alterações…",
+    "compare": {
+      "label": "Comparação das alterações",
+      "task": "Onde a tarefa começou",
+      "branches": "Comparar branches"
+    },
     "loadingGit": "Carregando o Git…",
     "loadingFiles": "Carregando arquivos…",
     "loadingSearch": "Carregando a busca…",
@@ -2125,7 +2161,11 @@
       "terminal": "Terminal",
       "requests": "Pedidos",
       "noPlan": "Nenhum passo de plano registrado nesta conversa ainda.",
-      "noRequests": "Nenhum pedido pendente ou recente nesta conversa."
+      "noRequests": "Nenhum pedido pendente ou recente nesta conversa.",
+      "planCount": "{{name}}, {{done}} de {{total}}",
+      "requestsCount_one": "{{name}}, {{count}} pendente",
+      "requestsCount_many": "{{name}}, {{count}} pendentes",
+      "requestsCount_other": "{{name}}, {{count}} pendentes"
     }
   },
   "notify": {

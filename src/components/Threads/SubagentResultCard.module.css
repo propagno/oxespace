@@ -136,3 +136,15 @@
 .disclosureSummary:hover {
   color: var(--tx-primary);
 }
+
+/* Lane Q: inside a background task row the result is part of the row, not a box in a box. */
+.card.flat {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.card.flat .statusBadge {
+  display: none;
+}

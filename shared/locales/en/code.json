@@ -159,6 +159,7 @@
     "openExternalEditorSettings": "External editor"
   },
   "background": {
+    "jobs_zero": "0 jobs",
     "jobs_one": "{{count}} job",
     "jobs_other": "{{count}} jobs",
     "delegatedCount_one": "{{count}} delegated task",
@@ -206,7 +207,8 @@
     "noOutput": "This job printed nothing.",
     "jobFailedCode": "Background job failed with exit code {{code}}.",
     "jobFailed": "Background job failed.",
-    "jobFinished": "Background job finished."
+    "jobFinished": "Background job finished.",
+    "localEmpty": "No local jobs in this workspace"
   },
   "worktree": {
     "detached": "(detached)",

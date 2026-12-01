@@ -47,8 +47,8 @@
 .collisionNotice > div > div:last-child { margin-top: 0; }
 
 /* The composer of the opening: the first message creates the conversation. */
-.composer { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--bd-default); border-radius: var(--radius-lg); background: var(--surface-raised); color: var(--tx-primary); box-shadow: none; transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard); }
-.composer:focus-within { border-color: var(--accent-border); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent); }
+.composer { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--bd-subtle); border-radius: var(--radius-xl); background: var(--surface-raised); color: var(--tx-primary); box-shadow: var(--elevation-2); transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard); }
+.composer:focus-within { border-color: var(--accent-border); box-shadow: var(--elevation-2), 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
 .message { display: block; width: 100%; min-height: calc(var(--control-md) * 2 + var(--space-5)); max-height: 36vh; padding: var(--space-1) var(--space-1) 0; overflow-y: auto; resize: none; field-sizing: content; border: 0; background: transparent; color: var(--tx-primary); font: inherit; font-size: var(--fs-sm); line-height: var(--leading-normal); }
 .message::placeholder { color: var(--tx-muted); }
 .message:focus, .message:focus-visible { outline: none; box-shadow: none; }

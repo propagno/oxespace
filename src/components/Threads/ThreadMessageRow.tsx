@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next'
 import { i18n } from '../../i18n'
 import { formatNumber } from '../../utils/formatTime'
 import type { ThreadEvent, ThreadSnapshot } from '../../../shared/types/thread'
-import { formatNativeUserText, taskNotification } from '../../../shared/native-session-text'
+import { formatNativeUserText, taskNoticeState, taskNotification, taskNotificationId } from '../../../shared/native-session-text'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
 import { ThreadMarkdown } from './ThreadMarkdown'
 import { ThreadDeliveryNote } from './ThreadDeliveryNote'
@@ -34,8 +34,12 @@ function firstAnswerId(events: readonly ThreadEvent[]): string | null {
 const kilobytes = (bytes: number): string => i18n.t('thread:message.kilobytes', { size: formatNumber(Math.ceil(bytes / 1024)) })
 
 /** The answer still arriving: this is the turn's latest assistant message, and the turn runs. */
-function answerStreaming(event: Extract<ThreadEvent, { type: 'message' }>, turnEvents: ThreadEvent[], running: boolean): boolean {
+export function answerStreaming(event: Extract<ThreadEvent, { type: 'message' }>, turnEvents: ThreadEvent[], running: boolean): boolean {
   if (!running || event.role !== 'assistant') return false
+  // OXE-511: a turn that has finished streams no more. While the next turn ran, its last answer was drawn as a
+  // streaming one (blocks it had never cached, plain for a worker round trip): the earlier answer shrank and grew back
+  // by 5 px on Enter, 0.030 of the turn's layout shift (probe-163, first turn).
+  if (turnEvents.some(item => item.type === 'completed')) return false
   let latest: string | undefined
   for (const item of turnEvents) if (item.type === 'message' && item.role === 'assistant') latest = item.id
   return latest === event.id
@@ -135,7 +139,14 @@ export function ThreadMessageRow({ event, turnId, turnEvents, snapshot, running,
   const api = window.oxe?.thread
   if (event.role === 'assistant' && authText(event.text)) return null
   const notice = event.role === 'user' ? taskNotification(event.text) : null
-  if (notice) return <p className="thread-task-notice" role="note"><Clock3 size={12} aria-hidden="true" />{notice.summary ? t('message.taskNoticeSummary', { status: notice.status, summary: notice.summary }) : t('message.taskNotice', { status: notice.status })}</p>
+  if (notice) {
+    // OXE-558: the provider's status in the interface's words, and the task by its description when the conversation knows it.
+    const status = t(`message.taskState.${taskNoticeState(notice.status)}`)
+    const taskId = taskNotificationId(event.text)
+    const task = taskId ? (snapshot?.events ?? turnEvents).find((item): item is Extract<ThreadEvent, { type: 'subagent' }> => item.type === 'subagent' && item.receiverThreadIds.includes(taskId)) : undefined
+    const name = task?.prompt?.replace(/\s+/g, ' ').trim() || notice.summary
+    return <p className="thread-task-notice" role="note"><Clock3 size={12} aria-hidden="true" />{name ? t('message.taskNoticeSummary', { status, summary: name }) : t('message.taskNotice', { status })}</p>
+  }
   const displayText = event.role === 'user' && event.id.startsWith('native:') ? formatNativeUserText(event.text) : event.text
   if (!displayText && !event.historicalQuestions?.length) return null
   const copyText = event.historicalQuestions?.length ? [displayText, t('message.recovered'), ...event.historicalQuestions.flatMap(question => [question.title, ...(question.options ?? []).map(option => `- ${option}`)])].filter(Boolean).join('\n\n') : displayText

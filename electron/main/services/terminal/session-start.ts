@@ -11,7 +11,7 @@ import type { ClaudePermissionMode, PaneResumeRecord, PaneSessionSource, Resumab
 import { resumeBypassAllowed } from '../agent-state/resume-bypass-setting'
 import { agentProgram, terminalAgentsFullAccess, withFullAccess } from '../agent-state/agent-full-access'
 import { bypassWithheld, claudeSessionToAssign, failedToLoadStatus, permissionModeArgs, planPaneResume } from '../agent-state/pane-resume'
-import { extractSessionFromCommandLine } from '../agent-state/pane-session-resolver'
+import { extractSessionFromCommandLine } from '../agent-state/pane-command-line'
 import { nativeSessionExists, type NativeSessionRoots } from '../agent-state/native-session-files'
 import { assertProviderAllowed, inheritedEnvironment } from '../policy'
 import { recordIncident } from '../diagnostics/incident-sink'

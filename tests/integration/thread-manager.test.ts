@@ -821,7 +821,7 @@ describe('thread persistence and ownership', () => {
     expect(recovered.thread.queue).toEqual([expect.objectContaining({ id: 'queued', state: 'unknown', error: expect.stringContaining('could not be confirmed') })])
     expect(recovered.turns?.at(-1)).toMatchObject({ status: 'interrupted', completedAt: expect.any(Number) })
     expect(recovered.events.find(event => event.type === 'tool' && event.id === 'tool-running')).toMatchObject({ state: 'unknown', completedAt: expect.any(Number), files: [{ state: 'unknown' }] })
-    expect(recovered.events.find(event => event.type === 'subagent' && event.id === 'child-running')).toMatchObject({ state: 'unknown', completedAt: expect.any(Number), agents: [{ status: 'unknown' }] })
+    expect(recovered.events.find(event => event.type === 'subagent' && event.id === 'child-running')).toMatchObject({ state: 'interrupted', completedAt: expect.any(Number), agents: [{ status: 'interrupted' }] })
     expect(recovered.events.find(event => event.type === 'turn-diff')).toMatchObject({ files: [{ state: 'unknown' }] })
     expect(recovered.events.find(event => event.type === 'request' && event.id === 'question')).toMatchObject({ request: { state: 'cancelled' } })
     expect(recovered.events).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'request-resolved', id: 'question', state: 'cancelled', resolution: 'connection-lost' }), { type: 'approval-resolved', id: 'approval' }]))

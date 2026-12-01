@@ -1,6 +1,7 @@
 import { createContext, useContext, type ReactElement, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { parseProjectPath, type ProjectPath } from '../../lib/projectPath'
+import { withPathBreaks } from './pathBreaks'
 import { usePathMenu } from './usePathMenu'
 
 /** The project a piece of text belongs to, and how a path of it opens in OXESpace (F33 §3: agent text). */
@@ -37,7 +38,7 @@ export function InlineCode({ children, className }: { children?: ReactNode; clas
       if (path) { match = { root, path }; break }
     }
   }
-  if (!scope || !match) return <code className={className}>{children}</code>
+  if (!scope || !match) return <code className={className}>{text !== null ? withPathBreaks(text) : children}</code>
   return <PathCode scope={scope} root={match.root} path={match.path} text={text!} />
 }
 
@@ -47,7 +48,7 @@ function PathCode({ scope, root, path, text }: { scope: PathScope; root: string;
   return <>
     <button type="button" className="path-link" onClick={() => scope.openInOxespace(path, text)} onContextMenu={onContextMenu}
       aria-label={path.line ? t('openIn.pathLink', { path: path.relativePath, line: path.line }) : path.relativePath}>
-      <code>{text}</code>
+      <code>{withPathBreaks(text)}</code>
     </button>
     {menu}
   </>
