@@ -126,3 +126,149 @@ test('OXE-583 bisect: Settings, first open', async () => {
   }
   report('Settings, first open', values)
 })
+
+/**
+ * Lane Q (v1.6.3 gate, "Mode switch Thread → OxeQuery"): e2e/perf-benchmark.spec.ts's mode-switch flow, one launch per
+ * round, three passes after the same setup:
+ *  1. gate: the harness's timeModeSwitch exactly (click, two rAF), 6 cycles Code→Thread→OxeQuery→Code;
+ *  2. probe: the same switch with timestamps: click return, rAF1, the end of frame 1 (a MessageChannel task posted from
+ *     rAF1), the last DOM mutation before rAF2 (MutationObserver), rAF2; plus the gap since the previous switch ended;
+ *  3. trace: the gate switch again under Electron contentTracing, the renderer main thread's work between the click
+ *     and rAF2 summed by trace event name.
+ */
+type QMode = 'code' | 'thread' | 'data'
+const Q_REPEATS = 6
+const Q_LABEL: Record<QMode, string> = { thread: 'C2T', data: 'T2Q', code: 'Q2C' }
+
+async function qGateSwitch(page: import('@playwright/test').Page, mode: QMode, mark?: string): Promise<number> {
+  return page.evaluate(async ({ name, mark }) => {
+    const button = document.querySelector<HTMLButtonElement>(`button[data-app-mode="${name}"]`)!
+    if (mark) performance.mark(`qstart-${mark}`)
+    const started = performance.now()
+    button.click()
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    const took = performance.now() - started
+    if (mark) performance.mark(`qend-${mark}`)
+    if (button.getAttribute('aria-selected') !== 'true') throw new Error(`${name} did not become the active view`)
+    return took
+  }, { name: mode, mark })
+}
+
+interface QProbe { total: number; click: number; raf1: number; raf1ts: number; frame1: number; commit: number; mutations: number; gap: number }
+async function qProbeSwitch(page: import('@playwright/test').Page, mode: QMode): Promise<QProbe> {
+  return page.evaluate(async (name) => {
+    const w = window as unknown as { __qEnd?: number }
+    const button = document.querySelector<HTMLButtonElement>(`button[data-app-mode="${name}"]`)!
+    const muts: number[] = []
+    const mo = new MutationObserver(() => { muts.push(performance.now()) })
+    mo.observe(document.body, { subtree: true, attributes: true, childList: true, characterData: true })
+    const started = performance.now()
+    const gap = w.__qEnd === undefined ? NaN : started - w.__qEnd
+    button.click()
+    const click = performance.now() - started
+    let raf1 = 0, raf1ts = 0, frame1 = NaN
+    await new Promise<void>(resolve => requestAnimationFrame(ts => {
+      raf1 = performance.now() - started; raf1ts = ts - started
+      const channel = new MessageChannel()
+      channel.port1.onmessage = () => { frame1 = performance.now() - started; channel.port1.close() }
+      channel.port2.postMessage(0)
+      requestAnimationFrame(() => resolve())
+    }))
+    const end = performance.now()
+    w.__qEnd = end
+    mo.disconnect()
+    const before = muts.filter(t => t <= end)
+    const commit = before.length ? before[before.length - 1] - started : NaN
+    if (button.getAttribute('aria-selected') !== 'true') throw new Error(`${name} did not become the active view`)
+    return { total: end - started, click, raf1, raf1ts, frame1, commit, mutations: before.length, gap }
+  }, mode)
+}
+
+interface QTraceEvent { name: string; ph: string; ts: number; dur?: number; pid: number; tid: number }
+function qTraceBreakdown(file: string): Record<string, Record<string, number[]>> {
+  const raw = JSON.parse(readFileSync(file, 'utf8')) as QTraceEvent[] | { traceEvents: QTraceEvent[] }
+  const events = Array.isArray(raw) ? raw : raw.traceEvents
+  const marks = new Map<string, QTraceEvent>()
+  for (const e of events) if (typeof e.name === 'string' && (e.name.startsWith('qstart-') || e.name.startsWith('qend-')) && !marks.has(e.name)) marks.set(e.name, e)
+  const out: Record<string, Record<string, number[]>> = {}
+  for (const [name, start] of marks) {
+    if (!name.startsWith('qstart-')) continue
+    const key = name.slice('qstart-'.length)
+    const end = marks.get(`qend-${key}`)
+    if (!end) continue
+    const label = key.replace(/-\d+$/, '')
+    const sums: Record<string, number> = {}
+    for (const e of events) {
+      if (e.ph !== 'X' || e.pid !== start.pid || e.tid !== start.tid || e.dur === undefined) continue
+      const a = Math.max(e.ts, start.ts), b = Math.min(e.ts + e.dur, end.ts)
+      if (b <= a) continue
+      sums[e.name] = (sums[e.name] ?? 0) + (b - a) / 1000
+    }
+    sums['(window)'] = (end.ts - start.ts) / 1000
+    const bucket = (out[label] ??= {})
+    for (const [n, v] of Object.entries(sums)) (bucket[n] ??= []).push(v)
+  }
+  return out
+}
+
+test('Lane Q bisect: mode switch Thread to OxeQuery', async () => {
+  test.setTimeout(600_000)
+  const launches = Number(process.env.BISECT_LAUNCHES ?? 1)
+  const gate: Record<string, number[]> = {}
+  const probe: Record<string, Record<string, number[]>> = {}
+  const traced: Record<string, Record<string, number[]>> = {}
+  for (let launch = 0; launch < launches; launch++) {
+    const { app, page, pid } = await launchApp()
+    try {
+      await createWorkspace(page)
+      await page.locator('button[data-app-mode="thread"]').click()
+      await page.locator('.thread-host').waitFor({ state: 'visible' })
+      await page.getByRole('tablist', { name: 'Application view' }).getByRole('tab', { name: 'OxeQuery', exact: true }).click()
+      await page.locator('.oq-host').waitFor({ state: 'visible' })
+      await page.locator('button[data-app-mode="code"]').click()
+      await page.waitForTimeout(250)
+      const cycle: QMode[] = ['thread', 'data', 'code']
+      for (let i = 0; i < Q_REPEATS; i++) for (const mode of cycle) (gate[Q_LABEL[mode]] ??= []).push(await qGateSwitch(page, mode))
+      await page.waitForTimeout(250)
+      for (let i = 0; i < Q_REPEATS; i++) for (const mode of cycle) {
+        const p = await qProbeSwitch(page, mode)
+        const bucket = (probe[Q_LABEL[mode]] ??= {})
+        for (const [k, v] of Object.entries(p)) (bucket[k] ??= []).push(v)
+      }
+      await page.waitForTimeout(250)
+      try {
+        await app.evaluate(async ({ contentTracing }) => {
+          await contentTracing.startRecording({ included_categories: ['toplevel', 'blink.user_timing', 'devtools.timeline', 'disabled-by-default-devtools.timeline', 'v8', 'blink', 'cc', 'gpu', 'viz', 'benchmark'] })
+        })
+        await page.waitForTimeout(300)
+        for (let i = 0; i < Q_REPEATS; i++) for (const mode of cycle) await qGateSwitch(page, mode, `${Q_LABEL[mode]}-${i}`)
+        await page.waitForTimeout(300)
+        const file = await app.evaluate(async ({ contentTracing }) => contentTracing.stopRecording())
+        const breakdown = qTraceBreakdown(file)
+        for (const [label, names] of Object.entries(breakdown)) {
+          const bucket = (traced[label] ??= {})
+          for (const [n, vs] of Object.entries(names)) (bucket[n] ??= []).push(median(vs))
+        }
+        try { rmSync(file, { force: true }) } catch { /* temp */ }
+      } catch (error) {
+        console.log(`[BISECT] info trace failed ${String(error).split('\n')[0]}`)
+      }
+    } catch (error) {
+      console.log(`[BISECT] info laneq launch ${launch + 1} failed ${String(error).split('\n')[0]}`)
+    } finally {
+      await killApp(app, pid)
+    }
+  }
+  // One value per launch for each metric (the launch's median), so the summary's CI is over launches, as the gate's is.
+  for (const label of ['C2T', 'T2Q', 'Q2C']) {
+    if (gate[label]) report(`gate ${label}`, [median(gate[label])])
+    for (const [k, vs] of Object.entries(probe[label] ?? {})) { const ok = vs.filter(v => !Number.isNaN(v)); if (ok.length) report(`probe ${label} ${k}`, [median(ok)]) }
+  }
+  const TRACE_NAMES = ['(window)', 'ThreadControllerImpl::RunTask', 'RunTask', 'FunctionCall', 'TimerFire', 'FireAnimationFrame', 'EventDispatch', 'v8.run', 'MinorGC', 'MajorGC', 'UpdateLayoutTree', 'Layout', 'PrePaint', 'Paint', 'Layerize', 'Commit', 'HitTest', 'RunMicrotasks', 'ProxyMain::BeginMainFrame', 'LocalFrameView::UpdateLifecyclePhases', 'PageAnimator::serviceScriptedAnimations']
+  for (const label of ['C2T', 'T2Q', 'Q2C']) {
+    const names = traced[label] ?? {}
+    for (const n of TRACE_NAMES) if (names[n]) report(`trace ${label} ${n}`, [median(names[n])])
+    const top = Object.entries(names).map(([n, vs]) => [n, median(vs)] as const).sort((a, b) => b[1] - a[1]).slice(0, 25)
+    console.log(`[BISECT] info trace-top ${label} ${top.map(([n, v]) => `${n}=${v.toFixed(2)}`).join(' | ')}`)
+  }
+})
