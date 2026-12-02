@@ -23,12 +23,13 @@
 }
 
 .cardDimmed {
-  opacity: 0.62;
+  background: var(--surface-sunken);
+  border-style: dashed;
 }
 
 .cardDimmed:hover,
 .cardDimmed:focus-within {
-  opacity: 0.85;
+  border-color: var(--bd-default);
 }
 
 .header {

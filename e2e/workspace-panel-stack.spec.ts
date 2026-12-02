@@ -31,11 +31,11 @@ test('workspace panels remain readable when several tools are open', async () =>
     await page.getByTestId('workspace-review-panel').evaluate(el => el.setAttribute('data-preserved', 'yes'))
     await page.screenshot({ path: test.info().outputPath('panel-stack.png') })
     for (const name of ['Commit & pull request', 'Files', 'Browser', 'Background activity', 'Changes']) {
-      if (!await tabs.getByRole('tab', { name, exact: true }).isVisible()) {
+      if (!await tabs.getByRole('tab', { name }).isVisible()) {
         await stack.getByRole('button', { name: /^More panels/ }).click()
         await page.getByRole('menuitem', { name, exact: true }).click()
-      } else await tabs.getByRole('tab', { name, exact: true }).click()
-      await expect(tabs.getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true')
+      } else await tabs.getByRole('tab', { name }).click()
+      await expect(tabs.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true')
       await expect(page.getByRole('tabpanel', { name })).toBeVisible()
       await expect(page.locator('.workspace-panel-stack-content > div:not([hidden]) .workspace-editor-panel')).toBeVisible()
       const geometry = await page.evaluate(() => ({

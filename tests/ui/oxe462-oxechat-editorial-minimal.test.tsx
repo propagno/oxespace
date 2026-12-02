@@ -21,7 +21,7 @@ describe('OXE-462 · OxeChat editorial prose, Obsidian Minimal Markdown & isolat
     const chromeCss = readCss('src/components/Threads/ThreadMessagesChrome.css')
 
     const proseRule = mdCss.match(/\.thread-markdown\s*\{([^}]+)\}/)?.[1] ?? ''
-    expect(proseRule).toMatch(/color:\s*color-mix\(in srgb,\s*var\(--tx-primary\)\s+82%,\s*var\(--tx-secondary\)\)/)
+    expect(proseRule).toMatch(/color:\s*var\(--tx-primary\)/)
     const strongRule = mdCss.match(/\.thread-markdown strong\s*\{([^}]+)\}/)?.[1] ?? ''
     expect(strongRule).toMatch(/color:\s*var\(--tx-primary\)/)
     expect(strongRule).toMatch(/font-weight:\s*var\(--weight-semibold\)/)

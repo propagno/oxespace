@@ -87,7 +87,7 @@
       "select": "[data-ui=chat-column]",
       "prop": "width",
       "expect": {
-        "token": "--measure-chat"
+        "px": 860
       },
       "tolerance": 0.5,
       "densities": [
@@ -163,7 +163,7 @@
     {
       "id": "BRD-04.composer.radius",
       "scene": "chat-conversation",
-      "select": "[data-ui=composer]",
+      "select": "[data-ui=composer-shell]",
       "prop": "border-radius",
       "expect": {
         "token": "--radius-xl"
@@ -185,7 +185,7 @@
       "select": "[data-ui=composer-toolbar]",
       "prop": "height",
       "expect": {
-        "token": "--control-md"
+        "token": "--control-sm"
       },
       "tolerance": 0.5,
       "densities": [

@@ -569,7 +569,7 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
                   <Button variant="ghost" role="menuitem" className={paneMenu.item} data-testid="pane-why-status" onClick={event => { event.stopPropagation(); runMenuAction(() => setExplainOpen(true)) }}><CircleHelp size={14} aria-hidden="true" />{tc('paneMenu.whyStatus')}</Button>
                   <div role="separator" className="pane-actions-popover-sep" />
                   {/* BRD-16: what is unavailable is hidden, never shown disabled. Clear terminal is in the terminal's own right-click menu. */}
-                  {(resumeAgent || resume?.outcome === 'resumed') ? <PaneSubmenu id="session" label={tc('paneMenu.sessionGroup')} icon={<History size={14} aria-hidden="true" />} open={submenu === 'session'} onToggle={toggleSubmenu}>
+                  {(resume?.outcome === 'resumed' || (!onArrange && Boolean(resumeAgent))) ? <PaneSubmenu id="session" label={tc('paneMenu.sessionGroup')} icon={<History size={14} aria-hidden="true" />} open={submenu === 'session'} onToggle={toggleSubmenu}>
                     {terminalCanRestart ? newSessionItem : null}
                     {resumeAgent && <EnableResumeMenuItem agent={resumeAgent} onDone={runMenuAction} />}
                     {resume?.outcome === 'resumed' && <StartFreshMenuItem paneId={pane.id} agent={resume.agent} onDone={runMenuAction} />}
@@ -579,6 +579,7 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
                     </> : null}
                   </PaneSubmenu> : onArrange ? <PaneSubmenu id="keys" label={tc('paneMenu.keysGroup')} icon={<Keyboard size={14} aria-hidden="true" />} open={submenu === 'keys'} onToggle={toggleSubmenu}>
                     {terminalCanRestart ? newSessionItem : null}
+                    {resumeAgent && <EnableResumeMenuItem agent={resumeAgent} onDone={runMenuAction} />}
                     <Suspense fallback={null}><TerminalFocusMenuItems paneId={pane.id} onDone={() => setMenuOpen(false)} /></Suspense>
                     <PanePhoneMenuItems paneId={pane.id} onDone={runMenuAction} />
                   </PaneSubmenu> : terminalCanRestart ? newSessionItem : null}

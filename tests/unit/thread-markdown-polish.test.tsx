@@ -78,7 +78,7 @@ describe('Item 16 · sticky prompt formatting and scroll polish', () => {
 
 describe('Item 17 & 18 · editorial markdown styling and discoverable shell actions', () => {
   it('keeps secondary code actions visible at rest and softens inline code, checkboxes and alerts', () => {
-    expect(markdownCss).toMatch(/\.thread-code-action-secondary\s*\{[^}]*opacity:\s*0\.62/)
+    expect(markdownCss).toMatch(/\.thread-code-action-secondary\s*\{[^}]*opacity:\s*0\.72/)
     expect(markdownCss).toMatch(/\.thread-markdown\s+:not\(pre\)>code\s*\{[^}]*border:\s*0;[^}]*box-decoration-break:\s*clone/)
     expect(markdownCss).toMatch(/\.thread-markdown\s+\.task-list-item>input\s*\{[^}]*opacity:\s*1/)
     expect(markdownCss).toMatch(/\.thread-alert\s*\{[^}]*background:\s*color-mix\(in srgb,\s*var\(--alert-color\)\s*6%,\s*transparent\)/)

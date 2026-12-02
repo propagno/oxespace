@@ -89,7 +89,8 @@ describe('Item 12 · OxeCode panels formatting & DockPanel migration', () => {
     expect(layoutCss).toMatch(/\.workspace-panel-stack-content\s*>\s*\[hidden\]\s*\{\s*display:\s*none;\s*\}/)
 
     const bgCss = readFileSync(resolve(process.cwd(), 'src/styles/background.css'), 'utf8')
-    expect(bgCss).toMatch(/\.bg-jobs-dock-filters\s*\{[^}]*flex-wrap:\s*wrap/)
+    expect(bgCss).toMatch(/\.bg-jobs-dock-filters\s*\{[^}]*flex-wrap:\s*nowrap/)
+    expect(bgCss).toMatch(/\.bg-jobs-dock-filters\s*\{[^}]*overflow-x:\s*auto/)
     expect(bgCss).not.toMatch(/\.workspace-background-panel\s+\.workspace-editor-header/)
   })
 

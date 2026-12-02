@@ -57,7 +57,7 @@
 .glyph { display: inline-flex; align-items: center; vertical-align: middle; }
 .glyph svg { display: block; flex-shrink: 0; }
 .item :global(.agent-provider-icon) { border-radius: var(--radius-xs); }
-.title { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tx-secondary); font-size: var(--fs-xs); font-weight: var(--weight-regular); transition: color var(--duration-fast) var(--ease-standard); }
+.title { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tx-secondary); font-size: var(--fs-sm); font-weight: var(--weight-medium); transition: color var(--duration-fast) var(--ease-standard); }
 .row:hover .title, .row:focus-within .title, .item[aria-current='page'] .title, .item[aria-current='true'] .title, .unread .title { color: var(--tx-primary); }
 .item[aria-current='page'] .title, .item[aria-current='true'] .title { font-weight: var(--weight-medium); }
 .unread .title { font-weight: var(--weight-bold); }
@@ -69,7 +69,7 @@
 .state[data-status='attention'] { color: var(--attn-fg); font-weight: var(--weight-medium); }
 .state[data-status='failed'] { color: var(--intent-danger-fg); }
 /* The age in the UI face with tabular figures: a quiet number, not code. */
-.time { display: inline-flex; align-items: center; color: var(--tx-muted); opacity: 0.72; font-family: var(--font-ui); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; }
+.time { display: inline-flex; align-items: center; color: var(--tx-muted); font-family: var(--font-ui); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; }
 
 /* Row actions sit over the row's right edge, on hover and focus; on touch they are always there. The age gives way. */
 .actions { position: absolute; z-index: calc(var(--layer-raised) + 2); inset-block-start: var(--space-1); inset-inline-end: var(--space-1-5); display: flex; align-items: center; gap: var(--space-0-5); opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard); }

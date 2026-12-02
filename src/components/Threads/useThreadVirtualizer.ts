@@ -192,6 +192,7 @@ export function useThreadVirtualizer(keys: string[], scrollRef: RefObject<HTMLEl
     const scroll = scrollRef.current, space = spaceRef.current
     if (!scroll || !space || index < 0 || index >= keys.length) return
     followingRef.current = false
+    pendingCompensationRef.current = 0
     // Measured against the scroller itself: offsetTop is relative to an outer positioned ancestor.
     const spaceTop = space.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop
     scroll.scrollTop = Math.max(0, spaceTop + geometry.offsets[index] - 48)

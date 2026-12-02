@@ -94,7 +94,7 @@
 }
 
 .thread-message-assistant > .thread-markdown {
-  color: color-mix(in srgb, var(--tx-primary) 82%, var(--tx-secondary));
+  color: var(--tx-primary);
 }
 
 .thread-virtual-turn.is-turn-start { border-top: 0; }

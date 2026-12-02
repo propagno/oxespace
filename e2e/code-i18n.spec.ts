@@ -54,7 +54,7 @@ test('Code speaks Brazilian Portuguese end to end', async () => {
     await expect(mcp.getByRole('button', { name: 'Adicionar servidor MCP' })).toBeVisible()
     await mcp.getByRole('button', { name: 'Fechar', exact: true }).click()
 
-    await page.getByRole('button', { name: 'Mostrar ou ocultar a atividade em segundo plano' }).click()
+    await page.getByRole('button', { name: 'Mostrar ou ocultar as tarefas em segundo plano' }).click()
     const background = page.getByTestId('workspace-background-panel')
     await expect(background.getByRole('button', { name: 'Tarefas locais' })).toBeVisible()
     await expect(background.getByText('Nenhuma tarefa', { exact: true })).toBeVisible()

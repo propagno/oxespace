@@ -70,10 +70,10 @@
 .thread-view .thread-message-actions button:hover, .thread-view .thread-message-actions button:focus-visible { color: var(--tx-primary); background: var(--fill-hover); border-color: var(--bd-subtle); }
 /* Assistant answers span the full centered reading column; Quote and Copy stay hidden at rest below the answer and reveal on hover/focus without shifting layout. */
 .thread-message-assistant { position: relative; min-width: 0; max-width: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
-.thread-message-assistant .thread-message-actions { position: absolute; left: calc(var(--space-1) * -1); top: 100%; justify-content: flex-start; align-items: center; gap: var(--space-0-5); margin-top: 0; padding-top: var(--space-0-5); border-radius: var(--radius-sm); background: transparent; opacity: 0; pointer-events: none; transition: opacity var(--duration-fast) var(--ease-standard); }
+.thread-message-assistant .thread-message-actions { position: absolute; left: calc(var(--space-1) * -1); top: 100%; justify-content: flex-start; align-items: center; gap: var(--space-0-5); margin-top: 0; padding-top: var(--space-0-5); border-radius: var(--radius-sm); background: transparent; opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard); }
 /* The closing answer of a turn reads as clean prose on the canvas, with compact hover micro-actions below. */
 .thread-message-assistant.is-final-response { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
-.thread-view .thread-message-assistant .thread-message-actions button { width: 22px; min-width: 22px; height: 22px; min-height: 22px; padding: 0; border: 0; border-radius: var(--radius-sm); color: var(--tx-muted); background: transparent; }
+.thread-view .thread-message-assistant .thread-message-actions button { width: var(--control-sm); min-width: var(--control-sm); height: var(--control-sm); min-height: var(--control-sm); padding: 0; border: 0; border-radius: var(--radius-sm); color: var(--tx-muted); background: transparent; }
 .thread-view .thread-message-assistant .thread-message-actions button:hover,
 .thread-view .thread-message-assistant .thread-message-actions button:focus-visible { color: var(--tx-primary); background: var(--fill-hover); border-color: transparent; }
 .thread-message-assistant:hover .thread-message-actions,
@@ -81,7 +81,7 @@
 .thread-message-assistant .thread-message-actions[data-copied="true"] { opacity: 1; pointer-events: auto; }
 @media (hover: none) { .thread-message-assistant .thread-message-actions { opacity: 0.72; pointer-events: auto; } }
 .thread-message-assistant > :is(.thread-agent-label, .thread-markdown, .thread-long-prompt, .thread-message-attachments) { max-width: var(--thread-prose-max); }
-.thread-message-assistant > .thread-markdown { color: color-mix(in srgb, var(--tx-primary) 82%, var(--tx-secondary)); }
+.thread-message-assistant > .thread-markdown { color: var(--tx-primary); }
 .thread-message-assistant :not(pre) > code { overflow-wrap: anywhere; }
 .thread-message-outgoing-status { display: block; margin-top: 7px; color: var(--tx-muted); font-size: var(--fs-2xs); }
 .thread-delivery-note { display: flex; align-items: center; gap: 6px; margin: 7px 0 0; color: var(--tx-muted); font-size: var(--fs-2xs); }
@@ -141,7 +141,7 @@
 .thread-change-summary[data-ui="turn-changes"] .thread-change-toggle { justify-content: flex-start; flex: 0 1 auto; height: 24px; min-height: 24px; padding: 0 var(--space-1-5) 0 0; color: var(--tx-muted); font-size: var(--fs-2xs); }
 .thread-change-summary[data-ui="turn-changes"] .thread-change-toggle:hover { color: var(--tx-primary); background: transparent; }
 .thread-change-summary[data-ui="turn-changes"] > header strong { font-weight: var(--weight-medium); color: var(--tx-secondary); }
-.thread-change-summary[data-ui="turn-changes"] > header .thread-change-actions { opacity: 0.78; transition: opacity var(--duration-fast) var(--ease-standard); }
+.thread-change-summary[data-ui="turn-changes"] > header .thread-change-actions { transition: opacity var(--duration-fast) var(--ease-standard); }
 .thread-change-summary[data-ui="turn-changes"]:hover > header .thread-change-actions,
 .thread-change-summary[data-ui="turn-changes"]:focus-within > header .thread-change-actions { opacity: 1; }
 .thread-change-summary[data-ui="turn-changes"] > div { margin-top: var(--space-1); border-top: 1px solid var(--bd-subtle); }

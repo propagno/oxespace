@@ -170,9 +170,10 @@ describe('folding finished turns', () => {
   })
 
   it('folds a single merged activity-group of 2+ completed tools and splits mixed completed prefixes from running/failed tools', () => {
+    const cmd: ThreadEvent = { type: 'tool', id: 'cmd-1', name: 'Bash', state: 'completed', detail: 'git status', turnId: 't' }
     const runningTool: ThreadEvent = { type: 'tool', id: 'run-1', name: 'Bash', state: 'running', detail: 'npm test', turnId: 't' }
     const folded = foldWorkRuns(
-      buildThreadTimeline(turn('mixed', [tool('r1'), tool('r2'), tool('r3'), runningTool], []), 'normal'),
+      buildThreadTimeline(turn('mixed', [tool('r1'), cmd, tool('r2'), runningTool], []), 'normal'),
       new Set()
     )
     const rows = folded[0].rows
@@ -181,6 +182,13 @@ describe('folding finished turns', () => {
     expect(fold.type === 'turn-fold' && fold.steps).toBe(3)
     const visible = rows[2].event
     expect(visible.type === 'activity-group' && visible.events.map(e => e.id)).toEqual(['run-1'])
+
+    // Pure explore prefixes (Read/Grep/Glob/LS only) stay as an activity-group so ExploreGroup renders its own collapsed summary.
+    const pureExplore = foldWorkRuns(
+      buildThreadTimeline(turn('explore', [tool('r1'), tool('r2'), tool('r3'), runningTool], []), 'normal'),
+      new Set()
+    )
+    expect(pureExplore[0].rows.map(row => row.event.type)).toEqual(['message', 'activity-group'])
   })
 
   it('disambiguates duplicate flattened row keys so imported threads with colliding native ids never emit React duplicate-key warnings', () => {

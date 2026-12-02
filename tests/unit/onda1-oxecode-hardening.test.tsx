@@ -243,15 +243,15 @@ describe('Group C #5 · Filter internal Electron Security Warnings out of Navega
 
 describe('Group C #7 · Short smart stacked dock tab labels + single-panel Arquivos header deduplication', () => {
   it('maps long panel titles to concise stacked tab labels in pt-BR and en while preserving full accessible labels', async () => {
-    expect(compactSideTabLabel('background', 'Tarefas em segundo plano', 'pt-BR')).toBe('Segundo plano')
-    expect(compactSideTabLabel('search', 'Buscar nos arquivos', 'pt-BR')).toBe('Buscar')
-    expect(compactSideTabLabel('github', 'Commit e pull request', 'pt-BR')).toBe('Git')
-    expect(compactSideTabLabel('http-calls', 'Chamadas HTTP', 'pt-BR')).toBe('HTTP')
     expect(compactSideTabLabel('background', 'Background tasks', 'en')).toBe('Background')
     expect(compactSideTabLabel('search', 'Find in files', 'en')).toBe('Search')
     expect(compactSideTabLabel('github', 'Commit & pull request', 'en')).toBe('Git')
 
     await changeLanguage('pt-BR')
+    expect(compactSideTabLabel('background', 'Tarefas em segundo plano', 'pt-BR')).toBe('Segundo plano')
+    expect(compactSideTabLabel('search', 'Buscar nos arquivos', 'pt-BR')).toBe('Buscar')
+    expect(compactSideTabLabel('github', 'Commit e pull request', 'pt-BR')).toBe('Git')
+    expect(compactSideTabLabel('http-calls', 'Chamadas HTTP', 'pt-BR')).toBe('HTTP')
     const workspace = {
       id: 'ws-c7', name: 'repo', rootPath: 'C:/repo', layout: '1x1', layoutPreset: 1, themeId: 'midnight', uiDensity: 'compact',
       defaultShellProfileId: null, autoStart: false, isActive: true,
@@ -296,14 +296,18 @@ describe('Group C #7 · Short smart stacked dock tab labels + single-panel Arqui
 
     const tabs = Array.from(container.querySelectorAll<HTMLElement>('.workspace-panel-stack-tablist [role="tab"]'))
     expect(tabs).toHaveLength(4)
-    const gitTab = tabs.find(el => el.getAttribute('aria-label') === 'Commit e pull request')
+    const gitTab = tabs.find(el => el.getAttribute('aria-label')?.includes('Commit e pull request'))
     const bgTab = tabs.find(el => el.getAttribute('aria-label') === 'Tarefas em segundo plano')
     const searchTab = tabs.find(el => el.getAttribute('aria-label') === 'Buscar nos arquivos')
+    expect(gitTab?.getAttribute('aria-label')).toContain('Git')
     expect(gitTab?.querySelector('.workspace-panel-stack-tab-label')?.textContent).toBe('Git')
     expect(bgTab?.querySelector('.workspace-panel-stack-tab-label')?.textContent).toBe('Segundo plano')
     expect(searchTab?.querySelector('.workspace-panel-stack-tab-label')?.textContent).toBe('Buscar')
     expect(searchTab?.getAttribute('title')).toBe('Buscar nos arquivos')
-    expect(searchTab?.querySelector('[data-testid="panel-tab-close-search"]')).not.toBeNull()
+    const closeControl = searchTab?.querySelector('[data-testid="panel-tab-close-search"]')
+    expect(closeControl).not.toBeNull()
+    expect(closeControl?.getAttribute('role')).toBeNull()
+    expect(closeControl?.getAttribute('tabindex')).toBeNull()
 
     const chromeCss = read('src/components/Workspace/CodeChrome.css')
     const controlsCss = read('src/styles/controls.css')

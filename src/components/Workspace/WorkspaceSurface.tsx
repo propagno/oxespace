@@ -747,28 +747,27 @@ function WorkspaceSurfaceComponent({
                         const Icon = sideIcons[panel.id]
                         const panelName = sideLabels[panel.id]
                         const tabLabel = compactSideTabLabel(panel.id, panelName, activeI18n.language)
+                        const accessibleLabel = panelName.toLowerCase().includes(tabLabel.toLowerCase()) ? panelName : `${tabLabel} — ${panelName}`
                         const closeLabel = `${tc('workspace.panel.collapse')} · ${panelName}`
-                        // The full name stays in the tooltip and accessible name while stacked tabs show concise labels.
-                        return { value: panel.id, ariaLabel: panelName, title: panelName, controls: sidePanelId,
+                        // Accessible name always includes the visible concise label (WCAG 2.5.3); keyboard/AT close with Delete (or the DockPanel close button), never a nested interactive control inside [role="tab"].
+                        return { value: panel.id, ariaLabel: accessibleLabel, title: panelName, controls: sidePanelId, keyShortcuts: 'Delete',
+                          onKeyDown: (event) => {
+                            if (event.key === 'Delete') {
+                              event.preventDefault()
+                              event.stopPropagation()
+                              panel.onClose()
+                            }
+                          },
                           label: <>
                             {Icon && <Icon size={14} aria-hidden="true" />}
                             <span className="workspace-panel-stack-tab-label">{tabLabel}</span>
                             <span
-                              role="button"
-                              tabIndex={0}
                               className="workspace-panel-stack-tab-close"
-                              aria-label={closeLabel}
+                              aria-hidden="true"
                               title={closeLabel}
                               data-testid={`panel-tab-close-${panel.id}`}
                               onMouseDown={(event) => { event.preventDefault(); event.stopPropagation() }}
                               onClick={(event) => { event.preventDefault(); event.stopPropagation(); panel.onClose() }}
-                              onKeyDown={(event) => {
-                                if (event.key === 'Enter' || event.key === ' ') {
-                                  event.preventDefault()
-                                  event.stopPropagation()
-                                  panel.onClose()
-                                }
-                              }}
                             >
                               <X size={11} aria-hidden="true" />
                             </span>

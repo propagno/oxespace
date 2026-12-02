@@ -143,6 +143,12 @@ for (const theme of THEMES) {
         await openTool(page, /^Browser$/)
         await expect(page.getByTestId('workspace-web-preview-panel')).toBeVisible()
       })
+      await reach(`${theme}/containers`, found, page, async () => {
+        await openTool(page, /^Containers$/)
+        await expect(page.getByTestId('workspace-containers-panel')).toBeVisible()
+      })
+      // Close the docked Containers panel so switching out of OxeCode does not promote containersOpen to a modal over OxeQuery.
+      await openTool(page, /^Containers$/).catch(() => undefined)
       // Dialogs moved onto the ui Dialog (feat/ui-dialogs-1.1). Each is opened, scanned and closed.
       const dialogScan = async (name: string, open: () => Promise<void>, dialog: () => ReturnType<Page['getByRole']>): Promise<void> => {
         await reach(`${theme}/dialog-${name}`, found, page, async () => {
@@ -152,7 +158,6 @@ for (const theme of THEMES) {
         await page.keyboard.press('Escape')
         await expect(dialog()).toHaveCount(0, { timeout: 5_000 }).catch(() => undefined)
       }
-      await dialogScan('team', () => page.keyboard.press('Control+Shift+T'), () => page.getByRole('dialog', { name: 'Project team', exact: true }))
       await dialogScan('delegated-work', () => page.getByRole('button', { name: 'Delegated work', exact: true }).click(), () => page.getByRole('dialog', { name: 'Delegated work', exact: true }))
       await dialogScan('worktree-removal', async () => {
         await openTool(page, /^Worktrees$/)
@@ -191,12 +196,8 @@ for (const theme of THEMES) {
         await page.getByRole('tablist', { name: 'Application view' }).getByRole('tab', { name: 'OxeQuery' }).click()
         await expect(page.locator('.oq-view')).toBeVisible({ timeout: 15_000 })
       })
-      await reach(`${theme}/oxequery-containers`, found, page, async () => {
-        await page.getByRole('button', { name: 'All containers' }).click()
-        await expect(page.locator('.oq-containers')).toBeVisible()
-      })
       await reach(`${theme}/oxequery-connection-dialog`, found, page, async () => {
-        await page.getByRole('button', { name: 'New connection' }).first().click()
+        await page.locator('.oq-view').getByRole('button', { name: 'New connection' }).first().click()
         await expect(page.getByRole('dialog')).toBeVisible()
       })
       // The mock answers a test through an SSH tunnel with an unknown host key.
@@ -287,7 +288,7 @@ for (const theme of THEMES) {
       await dialogScan('thread-confirm-delete', () => rowMenu('Delete conversation'), () => page.getByRole('dialog', { name: /^Delete/ }))
       await dialogScan('delegation-create', async () => {
         await page.getByRole('button', { name: 'More actions' }).first().click()
-        await page.getByRole('menuitem', { name: 'Delegate work' }).click()
+        await page.getByRole('menuitem', { name: /^Delegate/ }).click()
       }, () => page.getByRole('dialog', { name: 'Delegate work' }))
       await dialogScan('thread-confirm-full-access', async () => {
         await page.getByRole('button', { name: /^Permissions: / }).click()

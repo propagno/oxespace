@@ -1,5 +1,5 @@
 /* Editorial typography with purposeful chromatic hierarchy & wide block escape (OXE-462). */
-.thread-markdown { min-width: 0; max-width: 100%; color: color-mix(in srgb, var(--tx-primary) 82%, var(--tx-secondary)); font-weight: var(--weight-regular); line-height: 1.65; }
+.thread-markdown { min-width: 0; max-width: 100%; color: var(--tx-primary); font-weight: var(--weight-regular); line-height: 1.65; }
 .thread-markdown > :is(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, .thread-alert, hr) { max-width: min(100%, var(--thread-editorial-max, var(--measure-prose))); }
 .thread-markdown-pending { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .thread-markdown>:first-child { margin-top: 0; }
@@ -69,7 +69,7 @@
 .thread-code-filename { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); color: var(--tx-secondary); }
 .thread-code-actions { display: inline-flex; align-items: center; gap: var(--space-0-5); margin-left: auto; flex: none; }
 .thread-code-action { height: var(--control-sm); min-height: var(--control-sm); padding: 0 var(--space-1-5); gap: var(--space-1); }
-.thread-code-action-secondary { opacity: 0.62; transition: opacity var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard); }
+.thread-code-action-secondary { opacity: 0.72; color: var(--tx-primary); transition: opacity var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard); }
 .thread-code-block:hover .thread-code-action-secondary,
 .thread-code-block:focus-within .thread-code-action-secondary,
 .thread-code-action-secondary[aria-pressed='true'] { opacity: 1; }
@@ -78,6 +78,7 @@
   .thread-code-action-secondary { opacity: 1; }
 }
 .thread-code-toolbar button { font-size: var(--fs-2xs); color: var(--tx-muted); }
+.thread-code-toolbar button.thread-code-action-secondary { color: var(--tx-primary); }
 .thread-code-toolbar button:hover { color: var(--tx-primary); }
 .thread-markdown .thread-code-block pre { margin: 0; padding: var(--space-3) var(--space-4); max-width: 100%; border-radius: 0; background: var(--surface-sunken); overflow-x: auto; white-space: pre; overflow-wrap: normal; line-height: 1.55; tab-size: 2; }
 .thread-markdown .thread-code-block[data-wrapped='true'] pre { overflow-x: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }

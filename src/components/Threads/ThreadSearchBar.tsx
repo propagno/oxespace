@@ -165,6 +165,7 @@ export function ThreadSearchBar({
     latest.current.scrollTo?.(match.rowIndex)
 
     let frame = 0
+    let settleFrame = 0
     let waited = 0
     let redraw = 0
     let observer: MutationObserver | undefined
@@ -183,6 +184,26 @@ export function ThreadSearchBar({
       else registry.delete('thread-find')
     }
 
+    const ensureInView = (remaining: number): void => {
+      const container = scrollRoot.current
+      if (!container) return
+      const target = locateMatchElement(container, match)
+      if (!target) return
+      const rootRect = container.getBoundingClientRect()
+      const rect = target.getBoundingClientRect()
+      if (rootRect.height > 0 && (rect.bottom <= rootRect.top || rect.top >= rootRect.bottom)) {
+        target.scrollIntoView?.({ block: 'center' })
+        if (remaining > 1) {
+          settleFrame = requestAnimationFrame(() => ensureInView(remaining - 1))
+          return
+        }
+      }
+      if (settleNext.current) {
+        settledAt.current = container.scrollTop
+        settleNext.current = false
+      }
+    }
+
     const place = (): void => {
       const container = scrollRoot.current
       if (!container) return
@@ -193,12 +214,17 @@ export function ThreadSearchBar({
       }
       clearActiveHighlight(container)
       target.setAttribute('data-search-match', 'active')
-      target.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+      target.scrollIntoView?.({ block: 'center' })
       if (settleNext.current) {
         settledAt.current = container.scrollTop
         settleNext.current = false
       }
       paint()
+      if (rows && typeof requestAnimationFrame !== 'undefined') {
+        settleFrame = requestAnimationFrame(() => {
+          settleFrame = requestAnimationFrame(() => ensureInView(3))
+        })
+      }
       if (typeof MutationObserver !== 'undefined') {
         observer = new MutationObserver(() => {
           if (!redraw) redraw = requestAnimationFrame(paint)
@@ -208,7 +234,7 @@ export function ThreadSearchBar({
     }
 
     // Immediate attempt for non-virtualized DOM, with rAF fallback while virtualizer mounts.
-    const immediate = root ? locateMatchElement(root, match) : null
+    const immediate = !rows && root ? locateMatchElement(root, match) : null
     if (immediate) {
       place()
     } else {
@@ -217,6 +243,7 @@ export function ThreadSearchBar({
 
     return () => {
       cancelAnimationFrame(frame)
+      cancelAnimationFrame(settleFrame)
       cancelAnimationFrame(redraw)
       observer?.disconnect()
     }

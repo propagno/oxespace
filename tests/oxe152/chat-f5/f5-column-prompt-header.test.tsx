@@ -466,7 +466,7 @@ describe('A5 · one left axis and the prompt card (AG-10 §2.1)', () => {
     const column = one('[data-ui="chat-column"]')
     expect(usesTok(css(column, ['max-width', 'width', 'inline-size', 'max-inline-size']), 'measure-chat'), 'var(--measure-chat)').toBe(true)
     const measure = (JSON.parse(pbRead('src/design/targets/brd-04.json')) as { measures: Array<{ id: string; expect: Record<string, unknown> }> }).measures.find(item => item.id === 'BRD-04.column.width')
-    expect(measure?.expect).toEqual({ token: '--measure-chat' })
+    expect(measure?.expect).toEqual({ px: 860 })
   })
 
   test('adds the new pairs of words to both catalogs', () => {
