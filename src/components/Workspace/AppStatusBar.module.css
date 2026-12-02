@@ -16,6 +16,7 @@
   color: var(--tx-muted);
   font-family: var(--font-ui);
   font-size: var(--fs-2xs);
+  line-height: 1;
   transition: color var(--duration-base) var(--ease-linear);
 }
 .bar:hover,
@@ -23,7 +24,7 @@
 
 .group { display: flex; align-items: center; gap: var(--space-3); min-width: 0; overflow: hidden; }
 
-.item { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color var(--duration-base) var(--ease-linear); }
+.item { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1; transition: color var(--duration-base) var(--ease-linear); }
 .strong { min-width: 0; color: var(--tx-muted); }
 .bar:hover .strong,
 .bar:focus-within .strong { color: var(--tx-primary); }

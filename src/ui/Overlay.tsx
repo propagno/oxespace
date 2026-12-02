@@ -4,7 +4,6 @@ import { Dialog as RadixDialog, DropdownMenu as RadixMenu, Popover as RadixPopov
 import { i18n } from '../i18n'
 import { Button, IconButton } from './Button'
 import { cx } from './cx'
-import { Kbd } from './Field'
 import { Toaster } from './Toast'
 import styles from './Overlay.module.css'
 
@@ -293,8 +292,21 @@ function menuEntries(entries: MenuEntry[]): ReactNode {
       </RadixMenu.RadioItem>)}
     </RadixMenu.RadioGroup>
     if (item.type === 'check') return <RadixMenu.CheckboxItem key={index} className={styles.menuItem} checked={item.checked} disabled={item.disabled} aria-keyshortcuts={item.shortcut} onSelect={item.onSelect}>
-      {/* Left column is the check, drawn only while checked; optional icon and Kbd shortcut follow (PC-04·8, OXE-254). */}
-      <span className={styles.menuCheckSlot} aria-hidden="true"><RadixMenu.ItemIndicator className={styles.menuCheck}><Check size={14} /></RadixMenu.ItemIndicator></span>{item.icon}{item.label}{item.shortcut && <span className={styles.menuShortcut} aria-hidden="true"><Kbd>{item.shortcut}</Kbd></span>}
+      {/* Icon-led check items (like Panels) align flush with their icon and keep the check on the right; iconless checks reserve the left check slot. */}
+      {item.icon ? (
+        <>
+          {item.icon}
+          <span>{item.label}</span>
+          {item.shortcut && <span className={styles.menuShortcut} aria-hidden="true">{item.shortcut}</span>}
+          <RadixMenu.ItemIndicator className={item.shortcut ? styles.menuCheck : styles.menuRadioCheck}><Check size={14} /></RadixMenu.ItemIndicator>
+        </>
+      ) : (
+        <>
+          <span className={styles.menuCheckSlot} aria-hidden="true"><RadixMenu.ItemIndicator className={styles.menuCheck}><Check size={14} /></RadixMenu.ItemIndicator></span>
+          {item.label}
+          {item.shortcut && <span className={styles.menuShortcut} aria-hidden="true">{item.shortcut}</span>}
+        </>
+      )}
     </RadixMenu.CheckboxItem>
     return <MenuActionItem key={index} item={item} />
   })
@@ -418,9 +430,42 @@ export function TooltipProvider({ children, delayDuration = 400, skipDelayDurati
 /** A short hint on hover and keyboard focus. Never the only place for information a person needs. */
 export function Tooltip({ content, children, side = 'top' }: { content: ReactNode; children: ReactElement; side?: 'top' | 'right' | 'bottom' | 'left' }): ReactElement {
   const hasTooltipProvider = useContext(TooltipProviderContext)
-  const root = <RadixTooltip.Root>
+  const [open, setOpen] = useState(false)
+  const suppressUntilLeave = useRef(false)
+  const dismiss = () => {
+    suppressUntilLeave.current = true
+    setOpen(false)
+  }
+  useEffect(() => {
+    if (!open) return
+    const closeOpen = () => setOpen(false)
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape' || event.ctrlKey || event.metaKey) setOpen(false)
+    }
+    window.addEventListener('pointerdown', closeOpen, true)
+    window.addEventListener('keydown', onKeyDown, true)
+    window.addEventListener('scroll', closeOpen, true)
+    window.addEventListener('blur', closeOpen)
+    return () => {
+      window.removeEventListener('pointerdown', closeOpen, true)
+      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('scroll', closeOpen, true)
+      window.removeEventListener('blur', closeOpen)
+    }
+  }, [open])
+  const root = <RadixTooltip.Root open={open} onOpenChange={next => {
+    if (next && suppressUntilLeave.current) return
+    setOpen(next)
+  }}>
     {/* Inside a dialog a focus-opened tooltip would take the first Escape away from the dialog, so only hover opens it there. */}
-    <RadixTooltip.Trigger asChild onFocus={event => { if (event.currentTarget.closest('[role="dialog"], [role="alertdialog"]')) event.preventDefault() }}>{children}</RadixTooltip.Trigger>
+    <RadixTooltip.Trigger asChild
+      onPointerDown={dismiss}
+      onClick={dismiss}
+      onPointerLeave={() => { suppressUntilLeave.current = false }}
+      onBlur={() => { suppressUntilLeave.current = false; setOpen(false) }}
+      onFocus={event => { if (event.currentTarget.closest('[role="dialog"], [role="alertdialog"]')) event.preventDefault() }}>
+      {children}
+    </RadixTooltip.Trigger>
     <RadixTooltip.Portal><RadixTooltip.Content className={styles.tooltip} side={side} sideOffset={6} avoidCollisions={true} collisionPadding={8}>{content}</RadixTooltip.Content></RadixTooltip.Portal>
   </RadixTooltip.Root>
   // Fallback provider only when rendered in isolation (unit tests) without an ancestor TooltipProvider.

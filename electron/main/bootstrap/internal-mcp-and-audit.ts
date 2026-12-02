@@ -41,6 +41,7 @@ export async function bootstrapInternalMcpAndAudit({ core, workspace, delegation
     sharedAgentActivity,
     skillService,
     mcpManager,
+    oxeAgentsService,
     creditsService,
     contextUsageService,
     fileSystemService,
@@ -62,14 +63,28 @@ export async function bootstrapInternalMcpAndAudit({ core, workspace, delegation
   })
 
   const paneBus = new PaneBusService(db)
+  const focusAndSend = (channel: string, payload: unknown): void => {
+    const windows = BrowserWindow.getAllWindows().filter(window => !window.isDestroyed())
+    const primary = windows[0]
+    if (primary) {
+      if (primary.isMinimized()) primary.restore()
+      primary.show()
+      primary.focus()
+    }
+    for (const window of windows) window.webContents.send(channel, payload)
+  }
   const internalMcp = createInternalMcpHandle({
     threads: threadManager.manager,
     delegation: delegationService,
     executions,
     delegationAgents: () => delegationAgents.list().filter(p => (SUPPORTED_AGENT_PROVIDERS as readonly string[]).includes(p.parentProvider ?? p.provider)).map(p => {
-      try { launcher.resolve(p.agentProfileId); return { agentProfileId: p.agentProfileId, name: p.name, supported: true } }
-      catch (e) { return { agentProfileId: p.agentProfileId, name: p.name, supported: false, reason: String(e) } }
+      const provider = p.parentProvider ?? p.provider
+      try { launcher.resolve(p.agentProfileId); return { agentProfileId: p.agentProfileId, name: p.name, provider, supported: true } }
+      catch (e) { return { agentProfileId: p.agentProfileId, name: p.name, provider, supported: false, reason: String(e) } }
     }),
+    oxeAgents: oxeAgentsService,
+    openOxeAgent: request => focusAndSend(IPC_CHANNELS.oxeAgents.onOpenAgent, request),
+    openDelegationCreateDialog: draft => focusAndSend(IPC_CHANNELS.delegation.onOpenCreateDialog, draft),
     oxeQuery: () => oxeQuery.agent,
     oxeQueryError: () => oxeQuery.error,
     git: gitService,

@@ -18,12 +18,12 @@ const tokens = read('src/styles/tokens.generated.css')
 
 describe('Lane Q · the composer shell', () => {
   it('[css] the composer is a rounded soft shell with a focus ring, in the conversation and on the opening screen', () => {
-    for (const shell of [rule(chrome, ".thread-composer[data-ui='composer']"), rule(opening, '.composer')]) {
+    for (const shell of [rule(chrome, '.thread-composer-shell'), rule(opening, '.composer')]) {
       expect(shell).toMatch(/border-radius:\s*var\(--radius-xl\)/)
       expect(shell).toMatch(/border:\s*1px solid var\(--bd-subtle\)/)
       expect(shell).toMatch(/box-shadow:\s*var\(--elevation-2\)/)
     }
-    for (const focus of [rule(chrome, ".thread-composer[data-ui='composer']:focus-within"), rule(opening, '.composer:focus-within')]) {
+    for (const focus of [rule(chrome, '.thread-composer-shell:focus-within'), rule(opening, '.composer:focus-within')]) {
       expect(focus).toMatch(/border-color:\s*var\(--accent-border\)/)
       expect(focus).toMatch(/box-shadow:\s*var\(--elevation-2\),\s*0 0 0 3px color-mix\(in srgb, var\(--accent\)/)
     }
@@ -31,12 +31,12 @@ describe('Lane Q · the composer shell', () => {
     expect(tokens).toMatch(/--radius-xl:\s*12px/)
   })
 
-  it('[css] the message box is comfortable and grows; Send and Stop are the same circle', () => {
+  it('[css] the message box is compact at rest and grows; Send and Stop are the same circle', () => {
     const box = rule(chrome, ".thread-composer[data-ui='composer'] textarea")
-    expect(box).toMatch(/min-height:\s*calc\(var\(--control-lg\) \+ var\(--space-4\)\)/)
+    expect(box).toMatch(/min-height:\s*var\(--control-md\)/)
     expect(box).toMatch(/max-height:\s*min\(40vh/)
-    const send = rule(chrome, '.thread-composer footer .thread-send')
-    const stop = rule(chrome, '.thread-composer footer .thread-stop')
+    const send = rule(chrome, '.thread-composer-actions .thread-send')
+    const stop = rule(chrome, '.thread-composer-actions .thread-stop')
     for (const circle of [send, stop]) {
       expect(circle).toMatch(/width:\s*var\(--control-md\)/)
       expect(circle).toMatch(/height:\s*var\(--control-md\)/)

@@ -37,8 +37,12 @@ describe('the changes of the latest turn (OxeChat, diff in the conversation)', (
     expect(screen.getByLabelText('Changes in src/price.ts')).toHaveTextContent('+ const tax = 0.2')
   })
 
-  it('stays closed for an older turn, and when the blocks cannot be read', async () => {
+  it('stays collapsed by default for turns without openFirst, and stays closed when the blocks cannot be read', async () => {
     renderChanges(false)
+    const toggle = screen.getByRole('button', { name: /2 files changed/ })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: 'Review changes in src/price.ts' })).toBeNull()
+    fireEvent.click(toggle)
     await screen.findByRole('button', { name: 'Review changes in src/price.ts' })
     expect(screen.queryByLabelText('Changes in src/price.ts')).toBeNull()
     cleanup()
@@ -63,12 +67,14 @@ describe('the changes of the latest turn (OxeChat, diff in the conversation)', (
       onUndoFile={vi.fn(async () => {})} loadHunks={async () => []} onUndoHunk={vi.fn(async () => {})} />)
     const card = screen.getByLabelText('Changed files')
     await waitFor(() => expect(card.querySelector('header')).toHaveTextContent('+3−0'))
+    fireEvent.click(screen.getByRole('button', { name: /2 files changed/ }))
     expect(screen.getByTitle('/repo/src/price.ts')).toHaveTextContent('+1−0')
     expect(screen.getByTitle('/repo/src/tax.ts')).toHaveTextContent('+2−0')
   })
 
   it('a review the person opens shows every block', async () => {
     renderChanges(false)
+    fireEvent.click(screen.getByRole('button', { name: /2 files changed/ }))
     fireEvent.click(await screen.findByRole('button', { name: 'Review changes in src/tax.ts' }))
     const review = await screen.findByLabelText('Changes in src/tax.ts')
     expect(review).toHaveTextContent('+ const tax = 0.2')

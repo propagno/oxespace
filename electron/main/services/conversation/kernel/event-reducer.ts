@@ -117,6 +117,8 @@ export function reduceThreadEvent(snapshot: ThreadSnapshot, event: ThreadEvent, 
     if (activeTurn?.status === 'running') Object.assign(activeTurn.configuration, { ...(event.model !== undefined ? { model: event.model } : {}), ...(event.reasoningEffort !== undefined ? { reasoningEffort: event.reasoningEffort } : {}), ...(event.access !== undefined ? { access: event.access } : {}), ...(event.networkAccess !== undefined ? { networkAccess: event.networkAccess } : {}), ...(event.approvalPolicy !== undefined ? { approvalPolicy: event.approvalPolicy } : {}), ...(event.hooksEnabled !== undefined ? { hooksEnabled: event.hooksEnabled } : {}) })
   } else if (event.type === 'session') {
     snapshot.thread.nativeSessionId = event.nativeSessionId
+    delete snapshot.thread.forkFromNativeSessionId
+    delete snapshot.thread.pendingForkContext
     if (event.mcpServers) snapshot.thread.mcpServers = { servers: event.mcpServers, checkedAt: ctx.now() }
     if (event.model) snapshot.thread.sessionModel = event.model
   } else if (event.type === 'completed') {

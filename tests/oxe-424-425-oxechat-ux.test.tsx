@@ -81,7 +81,7 @@ afterEach(async () => {
 })
 
 describe('OXE-424 · Removed projects disclosure in OxeChat sidebar', () => {
-  it('collapses Removed projects by default when active projects exist, expands on click, and restores cleanly', async () => {
+  it('hides Removed projects from the active project list and restores cleanly from the Projects header menu', async () => {
     const api = setupStore({
       projects: [project('p1', 'Atlas'), project('p2', 'Legacy', true), project('p3', 'ArchiveLab', true)],
       threads: [conversation('t1', 'Ship release', 'p1')],
@@ -90,29 +90,19 @@ describe('OXE-424 · Removed projects disclosure in OxeChat sidebar', () => {
     render(<ThreadSidebar onCreate={vi.fn()} onAddProject={vi.fn()} />)
     await waitFor(() => expect(screen.getByText('Ship release')).toBeInTheDocument())
 
-    const section = document.querySelector<HTMLElement>('[data-ui="thread-hidden-section"]')
-    expect(section).not.toBeNull()
-    const toggle = within(section!).getByRole('button', { name: `${tt('sidebar.removedProjects')} 2` })
-    expect(toggle).toHaveAttribute('data-ui', 'sidebar-group')
-    expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    expect(within(section!).queryByRole('button', { name: /Legacy/ })).toBeNull()
+    // Active project list stays uncluttered — no inline Removed projects disclosure while active projects exist.
+    expect(document.querySelector('[data-ui="thread-hidden-section"]')).toBeNull()
+    const trigger = document.querySelector<HTMLButtonElement>('[data-ui="removed-projects-trigger"]')!
+    expect(trigger).not.toBeNull()
 
-    fireEvent.click(toggle)
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    const restoreLegacy = within(section!).getByRole('button', { name: `Legacy ${tt('sidebar.restore')}` })
-    expect(restoreLegacy).toBeVisible()
-
-    fireEvent.click(restoreLegacy)
+    await userEvent.click(trigger)
+    const restoreLegacy = await screen.findByRole('menuitem', { name: 'Legacy' })
+    await userEvent.click(restoreLegacy)
     await waitFor(() => expect(api.setProjectHidden).toHaveBeenCalledWith('p2', false))
     await waitFor(() => expect(useThreadStore.getState().hiddenProjects).toEqual(['p3']))
-    // Still open while another removed project remains, and collapses on toggle click.
-    const remainingToggle = within(section!).getByRole('button', { name: `${tt('sidebar.removedProjects')} 1` })
-    expect(remainingToggle).toHaveAttribute('aria-expanded', 'true')
-    fireEvent.click(remainingToggle)
-    expect(remainingToggle).toHaveAttribute('aria-expanded', 'false')
   })
 
-  it('auto-opens Removed projects only when the search query matches a removed project', async () => {
+  it('auto-opens Removed projects inline only when the search query matches a removed project', async () => {
     setupStore({
       projects: [project('p1', 'Atlas'), project('p2', 'LegacyApp', true)],
       threads: [conversation('t1', 'Ship release', 'p1')],
@@ -131,10 +121,9 @@ describe('OXE-424 · Removed projects disclosure in OxeChat sidebar', () => {
     fireEvent.change(filter, { target: { value: 'does-not-match-anything' } })
     expect(document.querySelector('[data-ui="thread-hidden-section"]')).toBeNull()
 
-    // Clearing the query returns Removed projects to its collapsed default.
+    // Clearing the query keeps the active list clean again.
     fireEvent.change(filter, { target: { value: '' } })
-    const collapsed = document.querySelector<HTMLElement>('[data-ui="thread-hidden-section"]')!
-    expect(within(collapsed).getByRole('button', { name: `${tt('sidebar.removedProjects')} 1` })).toHaveAttribute('aria-expanded', 'false')
+    expect(document.querySelector('[data-ui="thread-hidden-section"]')).toBeNull()
   })
 
   it('keeps Removed projects expanded when there are zero active projects so the empty-state restore hint works', () => {
@@ -194,11 +183,12 @@ describe('OXE-425 · Always-visible Add project and distinct new-conversation pi
     const group = screen.getByRole('group', { name: tt('opening.context') })
     const controls = [...group.querySelectorAll<HTMLElement>('[data-ui="context-picker"]')]
     expect(controls).toHaveLength(4)
-    expect(controls.map(el => el.getAttribute('data-picker-kind'))).toEqual(['select', 'select', 'toggle', 'status'])
+    expect(controls.map(el => el.getAttribute('data-picker-kind'))).toEqual(['select', 'select', 'toggle', 'select'])
 
-    // Project and Agent dropdown triggers each carry a leading icon and a trailing dropdown chevron.
+    // Project, Agent, and Access dropdown triggers each carry a leading icon and a trailing dropdown chevron.
     expect(controls[0].querySelectorAll('svg').length).toBeGreaterThanOrEqual(2)
     expect(controls[1].querySelectorAll('svg').length).toBeGreaterThanOrEqual(2)
+    expect(controls[3].querySelectorAll('svg').length).toBeGreaterThanOrEqual(2)
 
     // Worktree control is an explicit toggle switch with an off/on indicator.
     expect(controls[2]).toHaveAttribute('role', 'switch')
@@ -206,9 +196,8 @@ describe('OXE-425 · Always-visible Add project and distinct new-conversation pi
     fireEvent.click(controls[2])
     expect(controls[2]).toHaveAttribute('aria-checked', 'true')
 
-    // Access level is a quiet non-interactive status tag (not a button).
-    expect(controls[3].tagName).toBe('SPAN')
-    expect(controls[3]).not.toHaveAttribute('role')
+    // Access level is an interactive select button so the user can change permissions before the first turn.
+    expect(controls[3].tagName).toBe('BUTTON')
     await waitFor(() => expect(controls[3]).toHaveTextContent(tt('opening.access.full-access')))
 
     // Project picker popover shows a no-match fallback and a prominent Add project action.

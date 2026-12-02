@@ -1,35 +1,39 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { useEffect } from 'react'
+import { StrictMode, useEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import {
   isTerminalHostHidden,
   observeTerminalVisibility,
   resolveWorkspaceSurfaceVisibility
 } from '../../../src/components/Terminal/terminalVisibility'
-import { ThreadProjectTerminal } from '../../../src/components/Threads/ThreadProjectTerminal'
+import { ThreadProjectTerminal, __resetThreadTerminalStateForTests } from '../../../src/components/Threads/ThreadProjectTerminal'
 import type { ConversationThread } from '../../../shared/types/thread'
 
 const mountCounts = new Map<string, number>()
 const unmountCounts = new Map<string, number>()
+const autoStartByPane = new Map<string, boolean>()
 
 vi.mock('../../../src/components/Panes/TerminalPane', () => ({
-  TerminalPane: ({ pane }: { pane: { id: string } }) => {
+  TerminalPane: ({ pane, autoStart }: { pane: { id: string }; autoStart: boolean }) => {
+    autoStartByPane.set(pane.id, autoStart)
     useEffect(() => {
       mountCounts.set(pane.id, (mountCounts.get(pane.id) ?? 0) + 1)
       return () => {
         unmountCounts.set(pane.id, (unmountCounts.get(pane.id) ?? 0) + 1)
       }
     }, [pane.id])
-    return <div data-testid={`mock-pane-${pane.id}`}>{pane.id}</div>
+    return <div data-testid={`mock-pane-${pane.id}`} data-auto-start={String(autoStart)}>{pane.id}</div>
   }
 }))
 
 describe('OXE-443 A5 · App layout stability across views and persistent ThreadProjectTerminal tabs', () => {
   beforeEach(() => {
+    __resetThreadTerminalStateForTests()
     mountCounts.clear()
     unmountCounts.clear()
+    autoStartByPane.clear()
     window.oxe = {
       app: { version: '1.6.3', platform: 'win32' },
       terminal: {
@@ -173,5 +177,38 @@ describe('OXE-443 A5 · App layout stability across views and persistent ThreadP
     expect(appSource).toContain('resolveWorkspaceSurfaceVisibility')
     expect(appSource).not.toContain('maximizedPaneId={isActive ? maximizedPaneId : null}')
     expect(appSource).not.toContain('integrationVisible={isActive && isIntegrationPanelOpen}')
+  })
+
+  test('ThreadProjectTerminal keeps autoStart true across React StrictMode double-renders until Stop is explicitly clicked', () => {
+    const thread = {
+      id: 'thread-strict-autostart',
+      workspaceId: 'thread:proj-strict',
+      rootPath: 'C:/repo'
+    } as unknown as ConversationThread
+
+    render(
+      <StrictMode>
+        <ThreadProjectTerminal thread={thread} />
+      </StrictMode>
+    )
+
+    const pane1Id = 'thread-shell:thread-strict-autostart:1'
+    const pane1 = screen.getByTestId(`mock-pane-${pane1Id}`)
+    expect(pane1).toHaveAttribute('data-auto-start', 'true')
+    expect(autoStartByPane.get(pane1Id)).toBe(true)
+
+    // Explicitly stopping disables autoStart so a stopped shell stays stopped.
+    fireEvent.click(screen.getByRole('button', { name: /stop shell|stop terminal|parar o terminal/i }))
+    expect(screen.getByTestId(`mock-pane-${pane1Id}`)).toHaveAttribute('data-auto-start', 'false')
+
+    // Explicitly starting clears the stopped flag again.
+    fireEvent.click(screen.getByRole('button', { name: /start shell|start terminal|iniciar o terminal/i }))
+    expect(screen.getByTestId(`mock-pane-${pane1Id}`)).toHaveAttribute('data-auto-start', 'true')
+
+    // Adding a second terminal tab starts it immediately as well.
+    fireEvent.click(screen.getByRole('button', { name: /new terminal|novo terminal/i }))
+    const pane2Id = 'thread-shell:thread-strict-autostart:2'
+    expect(screen.getByTestId(`mock-pane-${pane2Id}`)).toHaveAttribute('data-auto-start', 'true')
+    expect(screen.getByTestId(`mock-pane-${pane1Id}`)).toHaveAttribute('data-auto-start', 'false')
   })
 })

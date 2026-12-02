@@ -169,7 +169,10 @@ export function createLocalRpcServer(deps: LocalRpcDeps): LocalRpcServer {
           androidAccess: deps.androidAccess,
           askAndroidScreenshot: deps.askAndroidScreenshot,
           askAndroidLifecycle: deps.askAndroidLifecycle,
-          openAndroidPanel: deps.openAndroidPanel
+          openAndroidPanel: deps.openAndroidPanel,
+          oxeAgents: deps.oxeAgents,
+          openOxeAgent: deps.openOxeAgent,
+          openDelegationCreateDialog: deps.openDelegationCreateDialog
         }
         // A tool the project's, user's or organization's policy blocks never runs, whichever client calls it.
         const blocked = (await import('./tool-policy')).toolCallBlocked(tool.descriptor.name, ctx)

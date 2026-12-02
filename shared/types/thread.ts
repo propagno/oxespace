@@ -74,6 +74,8 @@ export interface ThreadConfiguration {
   hooksEnabled?: boolean
   /** Per-conversation MCP tool denials (`<serverKey>/*` or `<serverKey>/<toolName>`), merged with project rules at launch. */
   disabledMcpTools?: string[]
+  /** Isolated native provider account id; null or omitted uses the provider default account. */
+  accountId?: string | null
 }
 /** `defaultKnown: false` means project or user settings may choose another model, so no default is named. */
 export interface ThreadModelCatalog { models: ThreadModel[]; defaultModel?: string; defaultEffort?: string; defaultKnown?: boolean }
@@ -480,7 +482,13 @@ export interface ConversationThread {
    */
   ownedWorktree?: OwnedThreadWorktree
   provider: ThreadProvider
+  /** Isolated native provider account id bound to this conversation; null or omitted uses the provider default. */
+  accountId?: string | null
   nativeSessionId: string | null
+  /** Parent native session ID to branch from on the first Claude turn (`--resume <parent> --fork-session --session-id <new>`). */
+  forkFromNativeSessionId?: string
+  /** One-shot redacted continuation context prepended to the first prompt on a transcript-forked conversation. */
+  pendingForkContext?: string
   title: string
   pinned: boolean
   /**
@@ -765,6 +773,7 @@ export interface ThreadApi {
   importPortable?(id: string): Promise<ThreadSnapshot | null>
   projectDiff?(id: string): Promise<import('./git').GitDiff>
   models?(id: string, refresh?: boolean): Promise<ThreadModelCatalog>
+  providerModels?(provider: ThreadProvider, rootPath?: string, refresh?: boolean): Promise<ThreadModelCatalog>
   configure?(id: string, configuration: ThreadConfiguration, revision: number): Promise<ThreadSnapshot>
   command?(id: string, text: string): Promise<ThreadCommandResult>
   recover?(id: string): Promise<void>
@@ -790,7 +799,7 @@ export interface ThreadApi {
    * With `worktree`, a new branch is created in its own worktree next to the repository and the conversation
    * starts there. Refusals carry a cause the dialog can show (branch exists, invalid base…).
    */
-  create(input: { projectId: string; rootPath?: string; provider: ThreadProvider; worktree?: ThreadWorktreeRequestInput }): Promise<ThreadSnapshot>
+  create(input: { projectId: string; rootPath?: string; provider: ThreadProvider; access?: ThreadConfiguration['access']; accountId?: string | null; worktree?: ThreadWorktreeRequestInput }): Promise<ThreadSnapshot>
   read(id: string): Promise<ThreadSnapshot>
   history?(id: string, before?: number, limit?: number): Promise<ThreadHistoryPage>
   attach?(id: string, input: { name: string; mimeType: ThreadAttachment['mimeType']; data: ArrayBuffer }): Promise<ThreadAttachment>

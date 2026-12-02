@@ -50,13 +50,14 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
     { registerGitIpc }, { registerSearchIpc }, { registerGitHubIpc }, { registerIntegrationIpc }, { registerRemoteIpc },
     { GitHubService }, { GitService }, { registerPullRequestIpc }, { paneConversationsFor }, { registerPaneConversationIpc },
     { createInternalMcpHandle }, { registerMcpInternalIpc }, { registerMcpToolsIpc }, { registerDataExportIpc }, { startSchedules },
-    { registerAgentCreditsIpc }, { registerContextUsageIpc }, { registerHttpAuditIpc }, { registerAgentActivityIpc }, { AgentActivity }, { HttpAuditHistory }, { productionHostsFor }
+    { registerAgentCreditsIpc }, { registerContextUsageIpc }, { registerHttpAuditIpc }, { registerAgentActivityIpc }, { AgentActivity }, { HttpAuditHistory }, { productionHostsFor }, { ProviderAccountsService }, { registerOxeAgentsIpc }
   ] = await Promise.all([
     import('../ipc/git.ipc'), import('../ipc/search.ipc'), import('../ipc/github.ipc'), import('../ipc/integration.ipc'), import('../ipc/remote.ipc'),
     import('../services/github.service'), import('../services/git.service'), import('../ipc/pull-request.ipc'), import('../services/remote/pane-conversation'), import('../ipc/pane-conversation.ipc'),
     import('../mcp-internal/bootstrap'), import('../ipc/mcp-internal.ipc'), import('../ipc/mcp-tools.ipc'), import('../ipc/data-export.ipc'), import('../services/schedules'),
     import('../ipc/agentCredits.ipc'), import('../ipc/contextUsage.ipc'), import('../ipc/http-audit.ipc'), import('../ipc/agent-activity.ipc'),
-    import('../services/agent-activity/read-model'), import('../services/http-audit/history'), import('../services/http-audit/production-hosts')
+    import('../services/agent-activity/read-model'), import('../services/http-audit/history'), import('../services/http-audit/production-hosts'),
+    import('../services/conversation/provider-accounts.service'), import('../ipc/oxe-agents.ipc')
   ])
 
   const gitService = registerGitIpc()
@@ -100,6 +101,8 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
     removeWorktree: (input: import('../../../shared/types/github').GitHubRemoveWorktreeInput) => gitHubService.removeWorktree(input)
   }
   const sharedAgentActivity: { current?: AgentActivity } = {}
+  const providerAccounts = new ProviderAccountsService(db)
+  const oxeAgentsService = registerOxeAgentsIpc()
   const threadManager = registerThreadIpc(db, {
     observed: thread => delegatedThreadObserver.current?.(thread),
     bridge: join(app.getPath('userData'), 'bin', 'oxespace-mcp.cjs'),
@@ -133,7 +136,7 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
     readScreen: paneId => agentState.readScreen(paneId),
     agentOf: paneId => agentState.agentOf(paneId),
     agentState: paneId => agentState.get(paneId)
-  })
+  }, providerAccounts)
 
   // A18 (P7) · the task's Terminal tab reads every running pane: its launch folder, its agent's reported cwd and its
   // shell's OSC cwd (F4-P6); `agent` = the pane runs an agent CLI.
@@ -141,6 +144,10 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
   void threadManager.manager.then(manager => {
     androidDisconnect.notify = e => { for (const k of e.sessionKeys) void manager.steer(k.replace(/^thread:/, ''), `Android device ${e.name} (${e.serial}) disconnected from adb.`).catch(() => {}) }
     manager.configureHostsProxy(hostsProxy)
+    void Promise.all([import('../services/http-audit/store'), import('../services/conversation/thread-http-audit')]).then(([{ HttpAuditLog }, { attachThreadHttpAudit }]) => {
+      const stopThreadHttpAudit = attachThreadHttpAudit(manager, new HttpAuditLog(db))
+      onceBeforeQuit(stopThreadHttpAudit)
+    }).catch(error => log.warn('Thread HTTP audit unavailable', error))
     manager.configurePanes(() => {
       const sources: import('../../../shared/types/thread-places').ThreadPaneSource[] = []
       for (const row of paneRows.all() as { id: string; workspace_id: string; display_name: string | null; agent_name: string | null }[]) {
@@ -235,7 +242,7 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
   onceBeforeQuit(registerAppInfoIpc(db))
 
   registerCopilotIpc()
-  const creditsService = registerAgentCreditsIpc()
+  const creditsService = registerAgentCreditsIpc((provider, accountId) => providerAccounts.resolveConfigDir(provider, accountId))
   const contextUsageService = registerContextUsageIpc(undefined, (paneId, provider) => {
     const own = paneAgentSessions.current(paneId)
     return own && own.agent === provider ? own.sessionId : null
@@ -316,6 +323,8 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
     sharedAgentActivity,
     skillService,
     mcpManager,
+    providerAccounts,
+    oxeAgentsService,
     creditsService,
     contextUsageService,
     oxeService,

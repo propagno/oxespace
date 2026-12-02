@@ -26,4 +26,11 @@ describe('explicit replies in agent prose', () => {
     expect(threadQuickReplies('Responda com "seguir" ou "parar".').map(reply => reply.value)).toEqual(['seguir', 'parar'])
     expect(threadQuickReplies("Type 'merge' to continue.").map(reply => reply.value)).toEqual(['merge'])
   })
+  it('suppresses solitary trivial "ok"/"OK" chips on purely informative messages while keeping explicit confirmation questions', () => {
+    expect(threadQuickReplies('O endpoint `/health` responde "ok" com status 200.')).toEqual([])
+    expect(threadQuickReplies('The health route responds with "OK" when ready.')).toEqual([])
+    expect(threadQuickReplies("O servidor responde 'ok' em JSON.")).toEqual([])
+    expect(threadQuickReplies('Tudo pronto. Posso aplicar o patch? Responda "ok".')).toEqual([{ label: 'ok', value: 'ok' }])
+    expect(threadQuickReplies('Responda "ok" ou "cancelar".').map(reply => reply.value)).toEqual(['ok', 'cancelar'])
+  })
 })

@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactElement } from 'react'
+import { ChevronRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { CONFIGURABLE_MCP_TOOL_GROUPS, type McpToolGroupInfo, type McpToolGroupMode } from '../../../shared/types/mcp-tools'
 import type { ThreadMcpServerStatus } from '../../../shared/types/thread'
@@ -15,7 +16,7 @@ const MODE_INTENT: Record<McpToolGroupMode, 'success' | 'neutral' | 'warning'> =
  * OXE-377: OXESpace's own tools in the session panel, under their product name rather than the server's technical one:
  * whether this session has them, each group this project can choose with its mode, and the way to Settings › Tools.
  */
-export function ThreadIntegratedTools({ rootPath, servers }: { rootPath: string; servers?: ThreadMcpServerStatus[] }): ReactElement {
+export function ThreadIntegratedTools({ rootPath, servers, collapsible = false }: { rootPath: string; servers?: ThreadMcpServerStatus[]; collapsible?: boolean }): ReactElement {
   const { t } = useTranslation('thread')
   const { t: ts } = useTranslation('settings')
   const [groups, setGroups] = useState<McpToolGroupInfo[] | null>(null)
@@ -28,10 +29,7 @@ export function ThreadIntegratedTools({ rootPath, servers }: { rootPath: string;
   }, [rootPath])
   const server = servers?.find(item => item.name === OXESPACE_MCP_SERVER)
   const configurable = (groups ?? []).filter(group => (CONFIGURABLE_MCP_TOOL_GROUPS as readonly string[]).includes(group.id))
-  return <section className={styles.integrated} aria-label={t('sessionPanel.tools.integrated')}>
-    <h4 className={styles.subheading}>{t('sessionPanel.tools.integrated')}
-      {server && <Badge intent={server.status === 'connected' ? 'success' : 'neutral'}>{server.status === 'connected' ? t('sessionPanel.tools.integratedOn') : t('sessionPanel.tools.integratedOff')}</Badge>}
-    </h4>
+  const listContent = <>
     {configurable.length > 0 && <ul className={styles.list} aria-label={t('sessionPanel.tools.integratedGroups')}>
       {configurable.map(group => <li key={group.id}>
         <span className={styles.name}>{ts(`tools.groups.${group.id}.name` as 'tools.groups.data.name')}</span>
@@ -39,5 +37,24 @@ export function ThreadIntegratedTools({ rootPath, servers }: { rootPath: string;
       </li>)}
     </ul>}
     <div className={styles.actions}><Button size="sm" variant="ghost" onClick={() => useUIStore.getState().openSettingsPage('mcp')}>{t('sessionPanel.tools.configure')}</Button></div>
+  </>
+  if (collapsible) {
+    return <section className={styles.integrated} aria-label={t('sessionPanel.tools.integrated')}>
+      <details className={styles.disclosure}>
+        <summary className={styles.disclosureSummary}>
+          <ChevronRight size={13} className={styles.disclosureChevron} aria-hidden="true" />
+          <span className={styles.disclosureTitle}>{t('sessionPanel.tools.integrated')}</span>
+          {server && <Badge intent={server.status === 'connected' ? 'success' : 'neutral'}>{server.status === 'connected' ? t('sessionPanel.tools.integratedOn') : t('sessionPanel.tools.integratedOff')}</Badge>}
+          {configurable.length > 0 && <span className={styles.disclosureCount}>{configurable.length}</span>}
+        </summary>
+        <div className={styles.disclosureBody}>{listContent}</div>
+      </details>
+    </section>
+  }
+  return <section className={styles.integrated} aria-label={t('sessionPanel.tools.integrated')}>
+    <h4 className={styles.subheading}>{t('sessionPanel.tools.integrated')}
+      {server && <Badge intent={server.status === 'connected' ? 'success' : 'neutral'}>{server.status === 'connected' ? t('sessionPanel.tools.integratedOn') : t('sessionPanel.tools.integratedOff')}</Badge>}
+    </h4>
+    {listContent}
   </section>
 }

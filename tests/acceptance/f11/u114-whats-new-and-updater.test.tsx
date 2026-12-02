@@ -55,14 +55,16 @@ describe("U11.4 · What's new and the updater", () => {
     }
   })
 
-  test("Help has What's new in 1.5", async () => {
+  test('OXESpace menu shows version and update check without stale 1.5 whats-new entry', async () => {
     const { buildAppMenus, MENU_ACTION_IDS } = await import('../../../src/components/Navigation/appMenus')
-    expect(MENU_ACTION_IDS as readonly string[]).toContain('help.whats-new')
+    expect(MENU_ACTION_IDS as readonly string[]).not.toContain('help.whats-new')
     const run = vi.fn()
-    const actions = (MENU_ACTION_IDS as readonly string[]).map(id => ({ id, title: id === 'help.whats-new' ? "What's new in 1.5" : id, category: 'Test', run }))
-    const menus = buildAppMenus({ actions, applicationView: 'code', setApplicationView: vi.fn(), openSettings: vi.fn(), addThreadProject: vi.fn(), openCommandMenu: vi.fn() } as never)
-    const help = menus.find(menu => menu.id === 'help')!
-    expect(help.items.some(item => item.kind === 'item' && item.id === 'help.whats-new')).toBe(true)
+    const actions = (MENU_ACTION_IDS as readonly string[]).map(id => ({ id, title: id, category: 'Test', run }))
+    const menus = buildAppMenus({ actions, applicationView: 'code', setApplicationView: vi.fn(), openSettings: vi.fn(), addThreadProject: vi.fn(), openCommandMenu: vi.fn(), version: '1.6.3' } as never)
+    const appMenu = menus.find(menu => menu.id === 'oxespace')!
+    expect(appMenu.items.some(item => item.kind === 'item' && item.id === 'version' && item.disabled && item.label.includes('1.6.3'))).toBe(true)
+    expect(appMenu.items.some(item => item.kind === 'item' && item.id === 'settings.about')).toBe(true)
+    expect(appMenu.items.some(item => item.kind === 'item' && item.id === 'help.whats-new')).toBe(false)
   })
 
   test('the updater reads its four states, with Restart now and Later when ready and the releases page when it fails', async () => {

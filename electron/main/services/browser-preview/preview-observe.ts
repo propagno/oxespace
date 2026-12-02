@@ -26,6 +26,25 @@ const MAX_CONSOLE_CHARS = 500
 const MAX_FILL_CHARS = 80
 const MAX_NETWORK_ROWS = 200
 
+/**
+ * Electron's sandbox/renderer bootstrap emits internal harness warnings (such as
+ * `%cElectron Security Warning ...` from `node://electron/` or `electron/js2c/*`)
+ * into guest webContents consoles. Filter them out so the Navegador Console tab
+ * only shows messages from the user's page.
+ */
+export function isInternalElectronConsoleMessage(source: string, message: string): boolean {
+  const normalizedSource = source.trim().replace(/\\/g, '/').toLowerCase()
+  if (
+    normalizedSource.startsWith('node://electron/') ||
+    normalizedSource.startsWith('node:electron/') ||
+    normalizedSource.includes('electron/js2c/')
+  ) {
+    return true
+  }
+  const normalizedMessage = message.trimStart().toLowerCase()
+  return normalizedMessage.startsWith('%celectron security warning')
+}
+
 export function maskPreviewUrl(raw: string): string {
   if (!raw) return ''
   if (/^data:/i.test(raw)) {
@@ -79,12 +98,14 @@ export function consoleRow(cdpEvent: CdpEvent): BrowserPreviewConsoleRow | null 
           : 'info'
     const args = Array.isArray(params.args) ? params.args : []
     const joined = args.map(formatConsoleArg).join(' ')
-    const message = redactSecrets(joined).slice(0, MAX_CONSOLE_CHARS)
     const stackTrace = params.stackTrace as
       | { callFrames?: Array<{ url?: unknown; lineNumber?: unknown }> }
       | undefined
     const frame = stackTrace?.callFrames?.[0]
-    const source = typeof frame?.url === 'string' && frame.url ? maskPreviewUrl(frame.url) : ''
+    const rawSource = typeof frame?.url === 'string' ? frame.url : ''
+    if (isInternalElectronConsoleMessage(rawSource, joined)) return null
+    const message = redactSecrets(joined).slice(0, MAX_CONSOLE_CHARS)
+    const source = rawSource ? maskPreviewUrl(rawSource) : ''
     const line = typeof frame?.lineNumber === 'number' ? frame.lineNumber + 1 : 0
     return { level, message, source, line }
   }
@@ -96,10 +117,13 @@ export function consoleRow(cdpEvent: CdpEvent): BrowserPreviewConsoleRow | null 
       url?: unknown
       lineNumber?: unknown
     }
+    const rawText = typeof entry.text === 'string' ? entry.text : ''
+    const rawSource = typeof entry.url === 'string' ? entry.url : ''
+    if (isInternalElectronConsoleMessage(rawSource, rawText)) return null
     const level: BrowserPreviewConsoleRow['level'] =
       entry.level === 'error' ? 'error' : entry.level === 'warning' ? 'warning' : 'info'
-    const message = redactSecrets(typeof entry.text === 'string' ? entry.text : '').slice(0, MAX_CONSOLE_CHARS)
-    const source = typeof entry.url === 'string' && entry.url ? maskPreviewUrl(entry.url) : ''
+    const message = redactSecrets(rawText).slice(0, MAX_CONSOLE_CHARS)
+    const source = rawSource ? maskPreviewUrl(rawSource) : ''
     const line = typeof entry.lineNumber === 'number' ? entry.lineNumber + 1 : 0
     return { level, message, source, line }
   }

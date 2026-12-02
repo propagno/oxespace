@@ -52,7 +52,7 @@ describe('ending a conversation that owns a worktree', () => {
     const onClose = vi.fn()
     render(<ThreadWorktreeFinishDialog thread={thread} action="archive" onOpenInCode={openInCode} onClose={onClose} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Open in OxeCode' }))
-    await waitFor(() => expect(openInCode).toHaveBeenCalledWith(owned.path))
+    await waitFor(() => expect(openInCode).toHaveBeenCalledWith({ path: owned.path, provider: thread.provider, nativeSessionId: thread.nativeSessionId ?? null, title: thread.title ?? null }))
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(finish).not.toHaveBeenCalled()
   })

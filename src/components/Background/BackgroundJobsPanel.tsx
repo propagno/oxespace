@@ -1,14 +1,27 @@
 import { Activity, Check, CircleDot, RotateCw, Square, Trash2, X, Zap } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
 import type { BackgroundJob, BackgroundJobStatus } from '../../../shared/types/background'
-import type { DelegationTask } from '../../../shared/types/delegation'
+import type { DelegationRecoveryAction, DelegationTask } from '../../../shared/types/delegation'
+import { OPEN_THREAD_EVENT } from '../../app/openThread'
 import { selectJobs, selectOutput, useBackgroundStore } from '../../store/background.store'
+import { useThreadStore } from '../../store/thread.store'
 import { useTranslation } from 'react-i18next'
 import { RichText } from '../../i18n/RichText'
 import { shortcutLabel } from '../../keyboard/keybindings'
-import { Button, EmptyState, ErrorState, Notice, Skeleton, toast } from '../../ui'
+import { Badge, Button, ConfirmDialog, EmptyState, ErrorState, Notice, Skeleton, toast } from '../../ui'
 import { humanizeError } from '../../utils/humanizeError'
 import { formatDateTime } from '../../utils/formatTime'
+import {
+  delegationStateIntent,
+  formatDelegationAgent,
+  normalizeDelegationState
+} from '../Delegation/DelegationTaskTimeline'
+
+export const OPEN_DELEGATIONS_EVENT = 'oxe:open-delegations'
+
+const CANCELABLE_DELEGATION_STATES = new Set<string>([
+  'preparing', 'starting', 'provisioning', 'running', 'accepted', 'blocked', 'interrupted', 'review'
+])
 
 interface BackgroundJobsPanelProps {
   workspaceId: string
@@ -17,6 +30,10 @@ interface BackgroundJobsPanelProps {
    * one quiet line, not a second big empty state under running rows.
    */
   quietWhenEmpty?: boolean
+  /** True when rendered inside OxeChat's auxiliary panel so empty copy stays contextual and avoids stacked empty states. */
+  inConversation?: boolean
+  /** Optional handler to open DelegatedWorkDialog directly; falls back to dispatching `oxe:open-delegations`. */
+  onOpenDelegations?: (target?: { workspaceId: string; taskId?: string }) => void
 }
 
 const STATUS_FILTERS: Array<'all' | BackgroundJobStatus> = ['all', 'running', 'exited', 'failed', 'killed']
@@ -24,7 +41,7 @@ const STATUS_FILTERS: Array<'all' | BackgroundJobStatus> = ['all', 'running', 'e
 // Onda 4: this used to render its own modal shell with backdrop. After moving
 // background jobs into the right-side dock (see WorkspaceBackgroundPanel),
 // only the list contents live here. The dock wrapper provides the outer chrome.
-export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false }: BackgroundJobsPanelProps): ReactElement {
+export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false, inConversation = false, onOpenDelegations }: BackgroundJobsPanelProps): ReactElement {
   const { t } = useTranslation('code')
   const jobsSelector = useCallback(selectJobs(workspaceId), [workspaceId])
   const jobs = useBackgroundStore(jobsSelector)
@@ -41,13 +58,14 @@ export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false }: Bac
   const [delegatedLoading, setDelegatedLoading] = useState(false)
   const [delegatedRefresh, setDelegatedRefresh] = useState(0)
   const [busy, setBusy] = useState<string | null>(null)
+  const [cancellingTask, setCancellingTask] = useState<DelegationTask | null>(null)
 
   useEffect(() => {
     void loadJobs(workspaceId)
   }, [workspaceId, loadJobs])
 
   useEffect(() => {
-    if (source !== 'delegated' || !window.oxe?.delegation?.status) return
+    if (!window.oxe?.delegation?.status) return
     let active = true
     const refresh = async (): Promise<void> => {
       setDelegatedLoading(true)
@@ -63,7 +81,7 @@ export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false }: Bac
     void refresh()
     const off = window.oxe.delegation.onChanged?.(event => { if (event.workspaceId === workspaceId) void refresh() })
     return () => { active = false; off?.() }
-  }, [source, workspaceId, delegatedRefresh])
+  }, [workspaceId, delegatedRefresh])
 
   const filtered = useMemo(() => {
     if (filter === 'all') return jobs
@@ -105,27 +123,77 @@ export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false }: Bac
     if (next) void loadOutput(job.id)
   }
 
+  const openDelegations = (taskId?: string): void => {
+    if (onOpenDelegations) {
+      onOpenDelegations({ workspaceId, taskId })
+      return
+    }
+    window.dispatchEvent(new CustomEvent(OPEN_DELEGATIONS_EVENT, { detail: { workspaceId, taskId } }))
+  }
+
+  const openDelegatedTask = (task: DelegationTask): void => {
+    if (task.destinationThreadId) {
+      void useThreadStore.getState().select(task.destinationThreadId)
+      window.dispatchEvent(new CustomEvent(OPEN_THREAD_EVENT, { detail: { threadId: task.destinationThreadId } }))
+      return
+    }
+    if (task.paneId) {
+      window.dispatchEvent(new CustomEvent('oxe:open-pane', { detail: { paneId: task.paneId, workspaceId: task.workspaceId } }))
+      return
+    }
+    openDelegations(task.id)
+  }
+
+  const handleDelegationControl = async (task: DelegationTask, action: DelegationRecoveryAction): Promise<void> => {
+    if (!window.oxe?.delegation?.control) return
+    setBusy(task.id)
+    try {
+      await window.oxe.delegation.control(workspaceId || task.originWorkspaceId || task.workspaceId, task.id, action)
+      setDelegatedRefresh(value => value + 1)
+    } catch (error) {
+      setDelegatedError(humanizeError(error))
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const quiet = quietWhenEmpty && source === 'jobs' && jobs.length === 0
+  const showStatusFilters = source === 'jobs' && !quiet && (!inConversation || jobs.length > 0 || filter !== 'all')
+  const countText = quiet
+    ? t('background.localEmpty')
+    : source === 'jobs'
+      ? (inConversation && jobs.length === 0 ? '' : t('background.jobs', { count: jobs.length }))
+      : t('background.delegatedCount', { count: delegated.length })
   return (
     <section className="bg-jobs-dock" aria-label={t('panels.background')} data-quiet={quiet || undefined}>
       <header className="bg-jobs-dock-toolbar">
-        <span className="bg-jobs-dock-count">{quiet ? t('background.localEmpty') : source === 'jobs' ? t('background.jobs', { count: jobs.length }) : t('background.delegatedCount', { count: delegated.length })}</span>
-        <Button
-          variant="ghost" size="sm" square
-          aria-label={t('background.refresh')}
-          title={t('background.refresh')}
-          onClick={() => { if (source === 'jobs') void loadJobs(workspaceId); else setDelegatedRefresh(value => value + 1) }}
-        >
-          <RotateCw size={12} aria-hidden="true" />
-        </Button>
+        <span className="bg-jobs-dock-count" title={countText}>{countText}</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)', flex: 'none' }}>
+          {source === 'delegated' ? (
+            <Button variant="ghost" size="sm" onClick={() => openDelegations()}>
+              {t('delegated.manageAll')}
+            </Button>
+          ) : null}
+          <Button
+            variant="ghost" size="sm" square
+            aria-label={t('background.refresh')}
+            title={t('background.refresh')}
+            onClick={() => { if (source === 'jobs') void loadJobs(workspaceId); else setDelegatedRefresh(value => value + 1) }}
+          >
+            <RotateCw size={12} aria-hidden="true" />
+          </Button>
+        </div>
       </header>
 
       <nav className="bg-jobs-source-tabs" aria-label={t('background.source')}>
         <button type="button" aria-current={source === 'jobs' ? 'page' : undefined} onClick={() => setSource('jobs')}>{t('background.localJobs')}</button>
-        <button type="button" aria-current={source === 'delegated' ? 'page' : undefined} onClick={() => setSource('delegated')}>{t('background.delegated')}</button>
+        <button type="button" aria-current={source === 'delegated' ? 'page' : undefined} onClick={() => setSource('delegated')}>
+          {t('background.delegated')}
+          {delegated.length > 0 ? <span className="bg-jobs-dock-filter-count" aria-hidden="true" data-testid="delegated-work-count">{delegated.length}</span> : null}
+        </button>
       </nav>
 
-      {source === 'jobs' && !quiet ? <nav className="bg-jobs-dock-filters" aria-label={t('background.statusFilter')}>
+      {showStatusFilters ? <nav className="bg-jobs-dock-filters" aria-label={t('background.statusFilter')}>
         {STATUS_FILTERS.map((id) => (
           <button
             key={id}
@@ -144,16 +212,46 @@ export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false }: Bac
         {delegatedError ? <ErrorState compact title={t('background.delegatedFailed')} message={delegatedError} onRetry={() => setDelegatedRefresh(value => value + 1)} /> : null}
         {delegatedLoading && delegated.length === 0 ? <Skeleton lines={3} label={t('background.delegatedLoading')} /> : null}
         {!delegatedLoading && !delegatedError && delegated.length === 0 ? <EmptyState icon={<Activity size={16} />} title={t('background.delegatedEmpty')}>{t('background.delegatedEmptyHint')}</EmptyState> : null}
-        {delegated.map(task => <article key={task.id} className="bg-jobs-delegated-card">
-          <div><strong>{task.objective}</strong><span data-state={task.state}>{t(`background.delegationState.${task.state}`)}</span></div>
-          <small>{task.nativeSession?.provider ?? task.agentProfileId} · {task.branch} · {formatDateTime(task.updatedAt)}</small>
-          {task.lastReport ? <p>{task.lastReport}</p> : null}
-          {task.error ? <Notice intent="danger">{task.error}</Notice> : null}
-        </article>)}
+        {delegated.map(task => {
+          const stateKey = normalizeDelegationState(task.state)
+          const canResume = (task.recoveryActions ?? []).includes('resume') || (stateKey === 'interrupted' && Boolean(task.nativeSession?.resumable))
+          const canCancel = CANCELABLE_DELEGATION_STATES.has(task.state as string) || (task.recoveryActions ?? []).includes('cancel')
+          return (
+            <article key={task.id} className="bg-jobs-delegated-card">
+              <div>
+                <strong>{task.objective}</strong>
+                <Badge intent={delegationStateIntent(task.state)} data-state={task.state}>
+                  {t(`delegated.states.${stateKey}`)}
+                </Badge>
+              </div>
+              <small>{formatDelegationAgent(task)} · {task.branch} · {formatDateTime(task.updatedAt)}</small>
+              {task.lastReport ? <p>{task.lastReport}</p> : null}
+              {task.error ? <Notice intent="danger">{humanizeError(task.error)}</Notice> : null}
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-1)', marginTop: 'var(--space-2)' }}>
+                <Button variant="ghost" size="sm" onClick={() => openDelegatedTask(task)}>
+                  {t('updates.whatsNew.open', { ns: 'common' })}
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => openDelegations(task.id)}>
+                  {t('ui.details', { ns: 'common' })}
+                </Button>
+                {canResume ? (
+                  <Button variant="ghost" size="sm" disabled={busy === task.id} onClick={() => { void handleDelegationControl(task, 'resume') }}>
+                    {t('delegated.actions.resume')}
+                  </Button>
+                ) : null}
+                {canCancel ? (
+                  <Button variant="ghost" size="sm" disabled={busy === task.id} onClick={() => setCancellingTask(task)}>
+                    {t('ui.cancel', { ns: 'common' })}
+                  </Button>
+                ) : null}
+              </div>
+            </article>
+          )
+        })}
       </div> : <div className="bg-jobs-dock-list">
         {quiet ? null : filtered.length === 0 ? (
-          <EmptyState icon={<Activity size={16} />} title={filter === 'all' ? t('background.empty') : t('background.emptyStatus', { status: t(`background.status.${filter}`) })}>
-            <RichText text={t('background.emptyHint', { shortcut: shortcutLabel('terminal.slash') ?? 'Ctrl+/' })} />
+          <EmptyState icon={<Activity size={16} />} title={filter === 'all' ? t(inConversation ? 'background.emptyInChat' : 'background.empty') : t('background.emptyStatus', { status: t(`background.status.${filter}`) })}>
+            <RichText text={t(inConversation ? 'background.emptyHintInChat' : 'background.emptyHint', { shortcut: shortcutLabel('terminal.slash') ?? 'Ctrl+/' })} />
           </EmptyState>
         ) : (
           filtered.map((job) => (
@@ -169,6 +267,22 @@ export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false }: Bac
           ))
         )}
       </div>}
+      {cancellingTask ? (
+        <ConfirmDialog
+          busy={busy === cancellingTask.id}
+          danger
+          title={t('delegated.confirmCancel.title')}
+          description={t('delegated.confirmCancel.description')}
+          confirmLabel={t('delegated.actions.cancel')}
+          cancelLabel={t('delegated.confirmCancel.keep')}
+          onCancel={() => setCancellingTask(null)}
+          onConfirm={() => {
+            const target = cancellingTask
+            setCancellingTask(null)
+            void handleDelegationControl(target, 'cancel')
+          }}
+        />
+      ) : null}
     </section>
   )
 }

@@ -1,17 +1,19 @@
-import { Check, ChevronDown, ChevronRight, CircleHelp, Copy, History, Info, Keyboard, LayoutGrid, Maximize2, Minimize2, MoreHorizontal, PanelBottom, PanelRight, Pencil, RotateCcw, Search, SquareTerminal, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, CircleHelp, Copy, Globe, History, Info, Keyboard, LayoutGrid, Maximize2, Minimize2, MoreHorizontal, PanelBottom, PanelRight, Pencil, RotateCcw, Search, SquareTerminal, X } from 'lucide-react'
 import { Suspense, useEffect, useId, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import type { AgentProfile, AgentProvider } from '../../../shared/types/agent'
 import type { TerminalStatusResult } from '../../../shared/types/ipc'
 import type { Workspace, WorkspacePane } from '../../../shared/types/workspace'
 import { useTerminalStore } from '../../store/terminal.store'
+import { useUIStore } from '../../store/ui.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
+import { formatPortChip } from '../Terminal/localPortDetector'
 import { workspaceColorAttrs } from '../../../shared/workspace-color'
 import { derivePaneDisplayState, resolvePaneIdentity } from '../../utils/paneDisplay'
-import { AgentSessionDetails, EnableResumeMenuItem, PaneHooksNotice, PaneResumeMarker, StartFreshMenuItem, usePaneResume } from '../AgentSessions/PaneResume'
+import { EnableResumeMenuItem, PaneHooksNotice, PaneResumeMarker, StartFreshMenuItem, usePaneResume } from '../AgentSessions/PaneResume'
 import { PaneContent } from '../Panes/PaneContent'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
 import { PaneBranchBadge } from '../Panes/PaneBranchBadge'
-import { Button, Dialog, PaneHeader, StatusSignal } from '../../ui'
+import { Badge, Button, Dialog, Notice, PaneHeader, StatusSignal } from '../../ui'
 import { copyText } from '../../ui/clipboard'
 import paneMenu from './PaneMenu.module.css'
 import { fitPaneMenuPlacement, paneMenuAtPointer, paneMenuPlacement, statusBarFloor, type PaneMenuPlacement } from './paneMenuPlacement'
@@ -57,7 +59,8 @@ const EMPTY_TERMINAL_STATE = {
   lastIntentAt: null,
   isWorking: false,
   hasUnread: false,
-  shellCommand: null
+  shellCommand: null,
+  detectedUrl: null
 }
 
 /** How long the agent has been in its state, short: 45s, 12m, 1h 05m. */
@@ -67,6 +70,12 @@ function elapsedLabel(ms: number): string {
   const minutes = Math.floor(seconds / 60)
   if (minutes < 60) return `${minutes}m`
   return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`
+}
+
+/** Compact distinguishable label (e.g. "T1", "T3") for ultra-narrow split headers where "Terminal N" would collapse to "Ter...". */
+export function compactTerminalPaneTitle(title: string): string | null {
+  const match = /^terminal\s+(\d+)$/i.exec(title.trim())
+  return match ? `T${match[1]}` : null
 }
 
 /**
@@ -92,14 +101,25 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
     const id = pane.shellProfileId ?? workspace.defaultShellProfileId
     return shellProfiles.find((p) => p.id === id)?.name ?? null
   }, [pane.shellProfileId, shellProfiles, workspace.defaultShellProfileId])
+  // Stable creation-order numbering so splitting a pane never silently renumbers existing Terminal N panes.
+  const paneIndex = useMemo(() => {
+    const gridPanes = workspace.panes
+      .filter((p) => p.type === pane.type && p.rowIndex >= 0 && p.columnIndex >= 0)
+      .map((p, idx) => ({ p, idx }))
+      .sort((a, b) => {
+        if (typeof a.p.createdAt === 'number' && typeof b.p.createdAt === 'number' && a.p.createdAt !== b.p.createdAt) {
+          return a.p.createdAt - b.p.createdAt
+        }
+        return a.idx - b.idx
+      })
+    return Math.max(0, gridPanes.findIndex(({ p }) => p.id === pane.id))
+  }, [pane.id, pane.type, workspace.panes])
   const display = derivePaneDisplayState({
     pane,
     workspace,
     terminal: terminalState,
     profile: agentProfile,
-    // OXE-565 · Numbered as the sidebar numbers it (its place among the workspace's panes of its type on the grid):
-    // row + column gave two panes the same number.
-    paneIndex: Math.max(0, workspace.panes.filter((p) => p.type === pane.type && p.rowIndex >= 0 && p.columnIndex >= 0).findIndex((p) => p.id === pane.id)),
+    paneIndex,
     shellProfileName
   })
   const updatePaneName = useWorkspaceStore((s) => s.updatePaneName)
@@ -393,14 +413,15 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
       observer?.disconnect()
     }
   }, [menuOpen, submenu])
-  // At most 8 items (BRD-16): where the Arrange group takes the last place, Rename is that group's first item.
+  // At most 8 top-level items (BRD-16): Rename always stays top-level; secondary terminal controls fold cleanly into a submenu when Arrange is shown.
   const renameItem = <Button variant="ghost" role="menuitem" className={paneMenu.item} onClick={event => { event.stopPropagation(); runMenuAction(() => startRename()) }}><Pencil size={14} aria-hidden="true" />{tc('paneMenu.rename')}</Button>
   const newSessionItem = <Button variant="ghost" role="menuitem" className={paneMenu.item} onClick={event => { event.stopPropagation(); runMenuAction(() => { window.dispatchEvent(new CustomEvent('oxe:terminal-new-session', { detail: { paneId: pane.id } })) }) }}><RotateCcw size={14} aria-hidden="true" />{tc('paneMenu.newSession')}</Button>
 
-  const providerIconKey: AgentProvider | null = agentProfile?.provider
-    ?? (display.providerKey !== 'shell' && display.providerKey !== 'local'
+  const providerIconKey: AgentProvider | null =
+    display.providerKey !== 'shell' && display.providerKey !== 'local'
       ? (display.providerKey as AgentProvider)
-      : null)
+      : null
+  const shortTitle = isTerminalPane ? compactTerminalPaneTitle(display.title) : null
 
   return (
     <section className={`pane-container${isActive ? ' active' : ''}`} data-testid="pane-container" data-pane-id={pane.id} data-tone={display.statusTone} tabIndex={-1} onFocus={() => { if (!isAutoFocusingTerminal()) onActivate?.(pane.id) }} onPointerDown={() => onActivate?.(pane.id)} onKeyDown={() => { if (showAttentionRing) setRingDismissed(true) }}>
@@ -461,6 +482,8 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
               type="button"
               ref={titleButtonRef}
               className="pane-intent pane-intent-button"
+              data-short-title={shortTitle ?? undefined}
+              aria-label={display.title}
               onKeyDown={renameFromKey}
               title={tc('paneMenu.titleHint', { title: display.lastCommand ? `${display.title} · ${display.lastCommand}` : display.title })}
               onDoubleClick={(e) => startRename(e)}
@@ -472,6 +495,27 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
           )}
       >
         <div className="pane-actions">
+          {isTerminalPane && terminalCanMutate && terminalState.detectedUrl ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              data-ui="pane-detected-port"
+              aria-label={tc('pane.openDetectedUrl', { url: terminalState.detectedUrl })}
+              title={tc('pane.openDetectedUrl', { url: terminalState.detectedUrl })}
+              onClick={(e) => {
+                e.stopPropagation()
+                const url = terminalState.detectedUrl
+                if (!url) return
+                const ui = useUIStore.getState()
+                ui.setPendingWebPreview(workspace.id, url)
+                ui.openWebPreview(workspace.id)
+                window.dispatchEvent(new CustomEvent('oxe:open-web-preview', { detail: { workspaceId: workspace.id, url } }))
+              }}
+            >
+              <Globe size={11} aria-hidden="true" />
+              <span>{formatPortChip(terminalState.detectedUrl)}</span>
+            </Button>
+          ) : null}
           {isTerminalPane ? (
             <button
               type="button"
@@ -529,18 +573,25 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
                     {terminalCanRestart ? newSessionItem : null}
                     {resumeAgent && <EnableResumeMenuItem agent={resumeAgent} onDone={runMenuAction} />}
                     {resume?.outcome === 'resumed' && <StartFreshMenuItem paneId={pane.id} agent={resume.agent} onDone={runMenuAction} />}
-                  </PaneSubmenu> : terminalCanRestart ? newSessionItem : null}
-                  <PaneSubmenu id="keys" label={tc('paneMenu.keysGroup')} icon={<Keyboard size={14} aria-hidden="true" />} open={submenu === 'keys'} onToggle={toggleSubmenu}>
+                    {onArrange ? <>
+                      <Suspense fallback={null}><TerminalFocusMenuItems paneId={pane.id} onDone={() => setMenuOpen(false)} /></Suspense>
+                      <PanePhoneMenuItems paneId={pane.id} onDone={runMenuAction} />
+                    </> : null}
+                  </PaneSubmenu> : onArrange ? <PaneSubmenu id="keys" label={tc('paneMenu.keysGroup')} icon={<Keyboard size={14} aria-hidden="true" />} open={submenu === 'keys'} onToggle={toggleSubmenu}>
+                    {terminalCanRestart ? newSessionItem : null}
                     <Suspense fallback={null}><TerminalFocusMenuItems paneId={pane.id} onDone={() => setMenuOpen(false)} /></Suspense>
                     <PanePhoneMenuItems paneId={pane.id} onDone={runMenuAction} />
-                  </PaneSubmenu>
+                  </PaneSubmenu> : terminalCanRestart ? newSessionItem : null}
+                  {!onArrange ? <PaneSubmenu id="keys" label={tc('paneMenu.keysGroup')} icon={<Keyboard size={14} aria-hidden="true" />} open={submenu === 'keys'} onToggle={toggleSubmenu}>
+                    <Suspense fallback={null}><TerminalFocusMenuItems paneId={pane.id} onDone={() => setMenuOpen(false)} /></Suspense>
+                    <PanePhoneMenuItems paneId={pane.id} onDone={runMenuAction} />
+                  </PaneSubmenu> : null}
                   <div role="separator" className="pane-actions-popover-sep" />
                 </> : null}
-                {onArrange ? null : renameItem}
+                {renameItem}
                 <Button variant="ghost" role="menuitem" className={paneMenu.item} onClick={event => { event.stopPropagation(); runMenuAction(() => onSplitVertical?.(pane.id)) }}><PanelRight size={14} aria-hidden="true" />{tc('paneMenu.splitRight')}</Button>
                 <Button variant="ghost" role="menuitem" className={paneMenu.item} onClick={event => { event.stopPropagation(); runMenuAction(() => onSplitHorizontal?.(pane.id)) }}><PanelBottom size={14} aria-hidden="true" />{tc('paneMenu.splitDown')}</Button>
                 {onArrange ? <PaneSubmenu id="arrange" label={tc('paneMenu.arrange')} icon={<LayoutGrid size={14} aria-hidden="true" />} open={submenu === 'arrange'} onToggle={toggleSubmenu}>
-                  {renameItem}
                   {hasPreviousPane ? <Button variant="ghost" role="menuitem" className={paneMenu.item} onClick={event => { event.stopPropagation(); runMenuAction(() => onArrange('bottom')) }}><PanelBottom size={14} aria-hidden="true" />{tc('paneMenu.moveBelow')}</Button> : null}
                   {hasPreviousPane ? <Button variant="ghost" role="menuitem" className={paneMenu.item} onClick={event => { event.stopPropagation(); runMenuAction(() => onArrange('right')) }}><PanelRight size={14} aria-hidden="true" />{tc('paneMenu.moveRight')}</Button> : null}
                   <Button variant="ghost" role="menuitem" className={paneMenu.item} onClick={event => { event.stopPropagation(); runMenuAction(() => onArrange('balance')) }}><RotateCcw size={14} aria-hidden="true" />{tc('paneMenu.balance')}</Button>
@@ -560,54 +611,91 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
         <PaneContent pane={pane} workspaceId={workspace.id} workspaceRootPath={workspace.rootPath} autoStart={autoStart} />
       </div>
       {detailsOpen && <Dialog size="md" title={tc('paneMenu.detailsTitle')} description={tc('paneMenu.detailsDescription')} onClose={() => setDetailsOpen(false)}>
-        {/* F32 (S2): the native session main resumed or recorded, and why an earlier one was not resumed. */}
-        {sessionDetails?.agentSession && <AgentSessionDetails session={sessionDetails.agentSession} resume={sessionDetails.agentResume} />}
-        <DetailList rows={detailRows([
-          [tc('panels.terminal'), display.title],
-          [tc('paneMenu.status'), tc(`paneMenu.state.${terminalState.status}`)],
-          [tc('paneMenu.activity'), terminalState.status === 'running' ? terminalState.isWorking ? tc('paneMenu.working') : tc('paneMenu.noActivity') : '—'],
-          [tc('paneMenu.agent'), agentProfile?.name ?? (capturedAgentSession?.agent === 'antigravity' ? 'Antigravity' : capturedAgentSession?.agent === 'codex' ? 'Codex' : capturedAgentSession?.agent === 'claude' ? 'Claude' : display.providerKey !== 'shell' ? display.providerLabel : '—')],
-          ...((isAiAgentPane || Boolean(sessionDetails?.agentSession)) ? [[tc('paneMenu.providerSessionId'), capturedAgentSession ? (
-            <div className="terminal-provider-session-cell" data-testid="terminal-provider-session">
-              <div className="terminal-provider-session-value">
-                <code className="terminal-provider-session-id" data-testid="terminal-provider-session-id" title={capturedAgentSession.sessionId}>
-                  {capturedAgentSession.sessionId}
-                </code>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="terminal-provider-session-copy"
-                  data-testid="terminal-provider-session-copy"
-                  aria-label={tc('paneMenu.copySessionIdAria')}
-                  onClick={() => void copyProviderSessionId(capturedAgentSession.sessionId)}
-                >
-                  {copiedSessionId === capturedAgentSession.sessionId ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
-                  {copiedSessionId === capturedAgentSession.sessionId ? tc('paneMenu.copied') : tc('paneMenu.copy')}
-                </Button>
+        <div className="terminal-details-shell">
+          <section className="terminal-session-hero" data-testid="pane-agent-session">
+            <header className="terminal-session-hero-head">
+              <div className="terminal-session-hero-identity">
+                {(capturedAgentSession?.agent ?? (display.providerKey !== 'shell' ? display.providerKey : null))
+                  ? <AgentProviderIcon provider={(capturedAgentSession?.agent ?? display.providerKey) as AgentProvider} size={18} />
+                  : <SquareTerminal size={18} aria-hidden="true" />}
+                <div className="terminal-session-hero-titles">
+                  <strong>{agentProfile?.name ?? (capturedAgentSession?.agent === 'antigravity' ? 'Antigravity' : capturedAgentSession?.agent === 'codex' ? 'Codex' : capturedAgentSession?.agent === 'claude' ? 'Claude' : display.providerKey !== 'shell' ? display.providerLabel : display.title)}</strong>
+                  <span>{shellProfileName ?? tc('paneMenu.workspaceDefault')}</span>
+                </div>
               </div>
-              <span className="terminal-provider-session-meta" data-testid="terminal-provider-session-source">
-                {tc(`agentResume.details.sources.${capturedAgentSession.source}`)}
-              </span>
+              <Badge intent={terminalState.status === 'running' ? 'success' : terminalState.status === 'error' ? 'danger' : 'neutral'}>
+                {tc(`paneMenu.state.${terminalState.status}`)}
+              </Badge>
+            </header>
+
+            {capturedAgentSession ? (
+              <>
+                <div className="terminal-resume-command-row">
+                  <code className="terminal-resume-command" title={capturedAgentSession.resumeCommand}>{capturedAgentSession.resumeCommand}</code>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon={<Copy size={13} aria-hidden="true" />}
+                    onClick={() => void copyText(capturedAgentSession.resumeCommand, tc('agentResume.details.command'), tc('agentResume.details.copied'))}
+                  >
+                    {tc('agentResume.details.copy')}
+                  </Button>
+                </div>
+                <div className="terminal-session-id-strip" data-testid="terminal-provider-session">
+                  <div className="terminal-provider-session-value">
+                    <span className="terminal-session-id-label">{tc('paneMenu.providerSessionId')}</span>
+                    <code className="terminal-provider-session-id" data-testid="terminal-provider-session-id" title={capturedAgentSession.sessionId}>
+                      {capturedAgentSession.sessionId}
+                    </code>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="terminal-provider-session-copy"
+                      data-testid="terminal-provider-session-copy"
+                      aria-label={tc('paneMenu.copySessionIdAria')}
+                      onClick={() => void copyProviderSessionId(capturedAgentSession.sessionId)}
+                    >
+                      {copiedSessionId === capturedAgentSession.sessionId ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+                      {copiedSessionId === capturedAgentSession.sessionId ? tc('paneMenu.copied') : tc('paneMenu.copy')}
+                    </Button>
+                  </div>
+                  <span className="terminal-provider-session-meta" data-testid="terminal-provider-session-source">
+                    {tc(`agentResume.details.sources.${capturedAgentSession.source}`)}
+                  </span>
+                </div>
+              </>
+            ) : (isAiAgentPane || Boolean(sessionDetails?.agentSession)) ? (
+              <div className="terminal-session-pending-row">
+                <span className="terminal-provider-session-status" data-testid="terminal-provider-session-status">
+                  {sessionDetails === null && !sessionDetailsError ? tc('paneMenu.detectingSession') : tc('paneMenu.sessionNotReported')}
+                </span>
+              </div>
+            ) : null}
+
+            <div className="terminal-context-strip">
+              <span className="terminal-context-label">{tc('workspace.shell.directory')}</span>
+              <code className="terminal-context-path" title={pane.rootPath ?? workspace.rootPath}>{pane.rootPath ?? workspace.rootPath}</code>
             </div>
-          ) : (
-            <span className="terminal-provider-session-status" data-testid="terminal-provider-session-status">
-              {sessionDetails === null && !sessionDetailsError ? tc('paneMenu.detectingSession') : tc('paneMenu.sessionNotReported')}
-            </span>
-          )] as [string, ReactNode]] : []),
-          [tc('paneMenu.shell'), shellProfileName ?? tc('paneMenu.workspaceDefault')],
-          [tc('workspace.shell.directory'), pane.rootPath ?? workspace.rootPath],
-          ...(terminalState.error ? [[tc('paneMenu.error'), terminalState.error] as [string, ReactNode]] : [])
-        ])} />
-        <details className="terminal-technical-details"><summary>{tc('paneMenu.internal')}</summary><DetailList rows={detailRows([
-          [tc('paneMenu.ptyId'), sessionDetails?.sessionId ?? (sessionDetailsError || (sessionDetails ? tc('paneMenu.noSession') : tc('paneMenu.reading')))],
-          [tc('paneMenu.paneId'), pane.id],
-          [tc('paneMenu.workspaceId'), workspace.id],
-          ...(sessionDetails?.launchDirectory ? [[tc('paneMenu.startDirectory'), sessionDetails.launchDirectory] as [string, ReactNode]] : []),
-          ...(pane.rootPath !== workspace.rootPath ? [[tc('paneMenu.workspacePath'), workspace.rootPath] as [string, ReactNode]] : []),
-          ...(sessionDetails?.executable ? [[tc('workspace.shell.executable'), sessionDetails.executable] as [string, ReactNode]] : []),
-          ...(sessionDetails?.pid ? [[tc('paneMenu.pid'), String(sessionDetails.pid)] as [string, ReactNode]] : []),
-          ...(sessionDetails?.startedAt ? [[tc('paneMenu.startedAt'), formatDateTime(sessionDetails.startedAt)] as [string, ReactNode]] : [])
-        ])} /></details>
+          </section>
+
+          {terminalState.error && <Notice intent="danger">{terminalState.error}</Notice>}
+
+          <details className="terminal-technical-details">
+            <summary>{tc('paneMenu.internal')}</summary>
+            <DetailList rows={detailRows([
+              [tc('panels.terminal'), display.title],
+              [tc('paneMenu.activity'), terminalState.status === 'running' ? terminalState.isWorking ? tc('paneMenu.working') : tc('paneMenu.noActivity') : '—'],
+              [tc('paneMenu.ptyId'), sessionDetails?.sessionId ?? (sessionDetailsError || (sessionDetails ? tc('paneMenu.noSession') : tc('paneMenu.reading')))],
+              [tc('paneMenu.paneId'), pane.id],
+              [tc('paneMenu.workspaceId'), workspace.id],
+              ...(sessionDetails?.launchDirectory ? [[tc('paneMenu.startDirectory'), sessionDetails.launchDirectory] as [string, ReactNode]] : []),
+              ...(pane.rootPath && pane.rootPath !== workspace.rootPath ? [[tc('paneMenu.workspacePath'), workspace.rootPath] as [string, ReactNode]] : []),
+              ...(sessionDetails?.executable ? [[tc('workspace.shell.executable'), sessionDetails.executable] as [string, ReactNode]] : []),
+              ...(sessionDetails?.pid ? [[tc('paneMenu.pid'), String(sessionDetails.pid)] as [string, ReactNode]] : []),
+              ...(sessionDetails?.startedAt ? [[tc('paneMenu.startedAt'), formatDateTime(sessionDetails.startedAt)] as [string, ReactNode]] : [])
+            ])} />
+          </details>
+        </div>
       </Dialog>}
       {explainOpen && <Suspense fallback={null}><StatusExplainDialog paneId={pane.id} display={display} onClose={() => setExplainOpen(false)} /></Suspense>}
     </section>

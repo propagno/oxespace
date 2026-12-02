@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { watch, type FSWatcher } from 'node:fs'
+import { realpath as realpathCallback, watch, type FSWatcher } from 'node:fs'
 import { chmod, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, normalize, relative, resolve, sep } from 'node:path'
 import type {
@@ -73,7 +73,7 @@ export class FileSystemService {
   /** One kind per path (OXE-541): a missing path is `missing`, never a thrown ENOENT. Loaded on the first link check. */
   async probePaths(input: FileSystemProbePathsInput): Promise<Array<'file' | 'directory' | 'missing'>> {
     const rootPath = await this.authorizeRoot(input.workspaceId, input.rootPath)
-    return (await import('./file-probe')).probeUnderRoot(rootPath, input.relativePaths, { realpath, stat })
+    return (await import('./file-probe')).probeUnderRoot(rootPath, input.relativePaths, { realpath: realpathNative, stat })
   }
 
   async readFile(input: FileSystemReadFileInput): Promise<FileSystemReadFileResult> {
@@ -235,7 +235,7 @@ export class FileSystemService {
       throw new Error(`Workspace ${workspaceId} not found`)
     }
     const expected = resolve(authoritativeRoot ?? requestedRoot)
-    if (authoritativeRoot && await realpath(resolve(requestedRoot)) !== await realpath(expected)) {
+    if (authoritativeRoot && await realpathNative(resolve(requestedRoot)) !== await realpathNative(expected)) {
       throw new Error('Workspace root does not match the registered workspace')
     }
     return expected
@@ -300,8 +300,16 @@ export class FileSystemService {
   }
 }
 
+/** Expands Windows 8.3 short paths (`RUNNER~1`) as well as symlinks, falling back to `fs/promises.realpath`. */
+function realpathNative(path: string): Promise<string> {
+  if (typeof realpathCallback.native !== 'function') return realpath(path)
+  return new Promise((res, rej) => {
+    realpathCallback.native(path, (error, resolved) => (error ? rej(error) : res(resolved)))
+  })
+}
+
 async function assertCanonicalInside(rootPath: string, targetPath: string): Promise<void> {
-  const [canonicalRoot, canonicalTarget] = await Promise.all([realpath(rootPath), realpath(targetPath)])
+  const [canonicalRoot, canonicalTarget] = await Promise.all([realpathNative(rootPath), realpathNative(targetPath)])
   // realpath resolves casing on Windows too. Never fold case: Windows can
   // enable case-sensitive directories, and POSIX normally distinguishes them.
   const root = normalize(canonicalRoot)

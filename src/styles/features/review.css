@@ -259,7 +259,60 @@
   color: var(--tx-muted);
 }
 
-/* Side-by-side diff */
+/* Side-by-side & unified diff gutter separation */
+.review-diff-table .review-diff-ln {
+  min-width: 3ch;
+  padding: 0 var(--space-2);
+  border-right: 1px solid var(--bd-subtle);
+}
+.review-diff-table .review-diff-content {
+  padding: 0 var(--space-3);
+  white-space: pre;
+}
+.review-diff-table tr.diff-line--added,
+.review-diff-table td.diff-line--added {
+  background: var(--diff-add-bg);
+}
+.review-diff-table tr.diff-line--removed,
+.review-diff-table td.diff-line--removed {
+  background: var(--diff-del-bg);
+}
+.review-diff-table tr.diff-line--added .review-diff-content:not(.diff-comment-cell)::before,
+.review-diff-table td.review-diff-content.diff-line--added::before {
+  content: '+';
+  display: inline-block;
+  width: 2ch;
+  margin-inline-end: var(--space-1);
+  color: var(--intent-success-fg);
+  user-select: none;
+}
+.review-diff-table tr.diff-line--removed .review-diff-content:not(.diff-comment-cell)::before,
+.review-diff-table td.review-diff-content.diff-line--removed::before {
+  content: '−';
+  display: inline-block;
+  width: 2ch;
+  margin-inline-end: var(--space-1);
+  color: var(--intent-danger-fg);
+  user-select: none;
+}
+.review-diff-table tr.diff-line--context .review-diff-content:not(.diff-comment-cell)::before,
+.review-diff-table td.review-diff-content.diff-line--context::before {
+  content: ' ';
+  display: inline-block;
+  width: 2ch;
+  margin-inline-end: var(--space-1);
+  user-select: none;
+}
+.monaco-diff-editor .margin-view-overlays .line-numbers {
+  padding-inline-end: var(--space-2);
+  box-sizing: border-box;
+}
+.monaco-diff-editor .margin-view-overlays .insert-sign,
+.monaco-diff-editor .margin-view-overlays .delete-sign {
+  justify-content: center;
+  padding-inline: var(--space-1);
+  box-sizing: border-box;
+}
 .review-diff-table--split {
   table-layout: fixed;
   width: 100%;

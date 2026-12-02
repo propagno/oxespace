@@ -28,18 +28,24 @@ describe('model override detection', () => {
     expect(codexConfigPicksModel('# model = "commented"')).toBe(false)
   })
 
-  it('is false when nothing chooses a model and true for a project or user file', async () => {
+  it('is false when nothing chooses a model and returns the resolved overrideModel for a project or user file', async () => {
     const env = { CLAUDE_CONFIG_DIR: home, CODEX_HOME: home } as NodeJS.ProcessEnv
-    expect((await detectModelOverride('claude', root, env)).mayOverride).toBe(false)
-    expect((await detectModelOverride('codex', root, env)).mayOverride).toBe(false)
+    expect(await detectModelOverride('claude', root, env)).toEqual({ mayOverride: false })
+    expect(await detectModelOverride('codex', root, env)).toEqual({ mayOverride: false })
+    expect(await detectModelOverride('antigravity', root, env)).toEqual({ mayOverride: false })
     await mkdir(join(root, '.claude'), { recursive: true })
+    await writeFile(join(root, '.claude', 'settings.json'), '{"model":"sonnet"}')
+    expect(await detectModelOverride('claude', root, env)).toEqual({ mayOverride: true, overrideModel: 'sonnet' })
     await writeFile(join(root, '.claude', 'settings.local.json'), '{"model":"opus"}')
-    expect((await detectModelOverride('claude', root, env)).mayOverride).toBe(true)
+    expect(await detectModelOverride('claude', root, env)).toEqual({ mayOverride: true, overrideModel: 'opus' })
     await writeFile(join(home, 'config.toml'), 'model = "gpt-x"\n')
-    expect((await detectModelOverride('codex', root, env)).mayOverride).toBe(true)
+    expect(await detectModelOverride('codex', root, env)).toEqual({ mayOverride: true, overrideModel: 'gpt-x' })
   })
 
-  it('treats ANTHROPIC_MODEL as an override', async () => {
-    expect((await detectModelOverride('claude', root, { CLAUDE_CONFIG_DIR: home, ANTHROPIC_MODEL: 'haiku' } as NodeJS.ProcessEnv)).mayOverride).toBe(true)
+  it('treats ANTHROPIC_MODEL as the highest-precedence overrideModel', async () => {
+    expect(await detectModelOverride('claude', root, { CLAUDE_CONFIG_DIR: home, ANTHROPIC_MODEL: 'haiku' } as NodeJS.ProcessEnv)).toEqual({
+      mayOverride: true,
+      overrideModel: 'haiku'
+    })
   })
 })

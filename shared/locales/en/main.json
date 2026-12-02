@@ -43,7 +43,26 @@
     "delegation": {
       "requester": {
         "live": "The conversation that delegated this task is still running; only it can control the task."
-      }
+      },
+      "branchNameRequired": "Enter a branch name.",
+      "invalidBranchRef": "“{{branch}}” is not a valid Git branch name.",
+      "unknownBranchPlaceholder": "Unknown branch template placeholder “{{placeholder}}”. Supported placeholders: reference, slug, shortId, date.",
+      "branchReferenceRequired": "This branch template requires a work item reference.",
+      "branchAlreadyCheckedOut": "Branch “{{branch}}” is already checked out at {{path}}.",
+      "destinationMustBeIsolated": "Choose an isolated worktree separate from the origin and main checkout.",
+      "worktreeUnavailable": "The destination worktree is locked or unavailable.",
+      "worktreeHasLocalChanges": "The destination worktree has uncommitted changes. Inspect it before reusing it.",
+      "branchNotFound": "Branch “{{branch}}” was not found in this repository.",
+      "branchAlreadyExists": "Branch “{{branch}}” already exists. Choose another name or use the existing branch.",
+      "sameProjectNoRoute": "Same-project delegation does not require a cross-project route.",
+      "crossProjectConsentRequired": "Authorize the destination repository and evidence sharing in Workspace settings first.",
+      "enableSettingsFirst": "Enable Agent delegation in both source and destination Workspace settings first.",
+      "previewExpired": "This checkout preview expired. Preview the branch and worktree again.",
+      "previewChanged": "The repository changed since this checkout was previewed. Preview it again.",
+      "branchOwnedByDelegation": "Branch “{{branch}}” is already owned by an active delegation. Open the existing task instead.",
+      "conversationStopped": "The delegated conversation stopped. Open it to inspect the error or resume its exact session.",
+      "appRestarted": "Application restarted. Inspect the preserved worktree before retrying.",
+      "operationUnconfirmed": "OXESpace restarted before the operation result was confirmed."
     },
     "mcp": {
       "quarantine": {

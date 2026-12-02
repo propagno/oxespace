@@ -105,7 +105,7 @@ interface McpManagerOptions {
 const PROTOCOL_VERSION = '2025-06-18'
 const INIT_TIMEOUT_MS = 15_000
 /** Package runners (npx, uvx, etc.) may download packages on first cold start, especially on Windows. */
-export const PACKAGE_RUNNER_INIT_TIMEOUT_MS = 60_000
+export const PACKAGE_RUNNER_INIT_TIMEOUT_MS = 120_000
 /** Remote servers (mcp-remote) wait for a person to sign in; that takes minutes, not seconds. */
 const AUTH_INIT_TIMEOUT_MS = 5 * 60_000
 const REQUEST_TIMEOUT_MS = 30_000

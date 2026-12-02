@@ -94,7 +94,7 @@
 }
 
 .thread-message-assistant > .thread-markdown {
-  color: var(--tx-primary);
+  color: color-mix(in srgb, var(--tx-primary) 82%, var(--tx-secondary));
 }
 
 .thread-virtual-turn.is-turn-start { border-top: 0; }
@@ -104,12 +104,12 @@
 .collision-chips-more { font-size: var(--fs-2xs); color: var(--tx-muted); }
 .thread-outside-file { display: flex; flex-direction: column; flex: 1; min-height: 0; background: var(--surface-base); }
 .thread-outside-file-content { flex: 1; min-height: 0; margin: 0; padding: var(--space-3); overflow: auto; font-family: var(--font-mono); font-size: var(--fs-xs); }
-.thread-path-link { display: inline; padding: 0; border: 0; background: transparent; color: var(--tx-accent); font-family: var(--font-mono); font-size: inherit; text-decoration: none; cursor: pointer; }
-.thread-path-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+.thread-path-link { display: inline; margin: 0; padding: 0; border: 0; background: transparent; color: var(--tx-accent); font-family: var(--font-mono); font-size: inherit; text-decoration: none; cursor: pointer; }
+.thread-path-link:hover { text-decoration: none; }
 /* The project path link (F33) is a button. In a conversation the generic button rule gave it a button's box: 34 px tall
    in an 18 px line, 10 px of padding on each side of a path in a sentence, and a smaller font than the code beside it.
-   It is text in the line. */
-.thread-view button.path-link { display: inline; padding: 0; gap: 0; border-radius: 0; font: inherit; vertical-align: baseline; }
+   It is text in the line, with zero outer margin/padding so trailing punctuation hugs it cleanly. */
+.thread-view button.path-link { display: inline; margin: 0; padding: 0; border: 0; gap: 0; min-width: 0; min-height: 0; border-radius: 0; font: inherit; line-height: inherit; vertical-align: baseline; }
 .thread-view button.path-link:hover { background: none; }
 .thread-path-missing { color: var(--tx-muted); font-family: var(--font-mono); }
 .thread-path-looked { color: var(--tx-muted); font-size: var(--fs-xs); }
@@ -157,8 +157,9 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
   padding: 0;
   border: 0;
   background: transparent;
@@ -166,4 +167,35 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+.thread-change-toggle strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.thread-change-toggle .thread-file-stats {
+  margin-left: 0;
+  flex: none;
+  white-space: nowrap;
+}
+.thread-change-chevron {
+  flex: none;
+  color: var(--tx-muted);
+  transition: transform var(--duration-fast) var(--ease-standard);
+}
+.thread-change-toggle[aria-expanded='true'] .thread-change-chevron {
+  transform: rotate(90deg);
+}
+@container thread-change-summary (max-width: 480px) {
+  .thread-change-summary > header {
+    flex-wrap: wrap;
+    row-gap: var(--space-1-5);
+  }
+  .thread-change-summary > header > .thread-change-toggle {
+    flex: 1 1 100%;
+  }
+  .thread-change-summary > header > .thread-change-actions {
+    margin-left: auto;
+  }
 }

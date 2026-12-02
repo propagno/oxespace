@@ -82,4 +82,5 @@ export function emptyAgentCredits(provider: AgentProvider): AgentCreditsSnapshot
 export interface AgentCreditsInput {
   provider: AgentProvider
   force?: boolean
+  accountId?: string | null
 }

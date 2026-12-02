@@ -85,7 +85,15 @@ export function drawDiagram(code: string, theme: DiagramTheme): Promise<string |
     if (configuredFor !== theme) {
       const dark = theme.startsWith('dark')
       const themeVariables = minimalThemeVariables(dark)
-      lib.initialize({ startOnLoad: false, securityLevel: 'strict', htmlLabels: false, suppressErrorRendering: true, fontFamily: 'inherit', ...(themeVariables ? { theme: 'base' as const, themeVariables } : { theme: dark ? 'dark' as const : 'neutral' as const }) })
+      lib.initialize({
+        startOnLoad: false,
+        securityLevel: 'strict',
+        htmlLabels: false,
+        suppressErrorRendering: true,
+        fontFamily: 'inherit',
+        flowchart: { nodeSpacing: 45, rankSpacing: 55, curve: 'basis', padding: 14 },
+        ...(themeVariables ? { theme: 'base' as const, themeVariables } : { theme: dark ? 'dark' as const : 'neutral' as const })
+      })
       configuredFor = theme
     }
     if (!await lib.parse(code, { suppressErrors: true })) return null
@@ -153,9 +161,10 @@ export function MermaidDiagram({ code, streaming = false }: { code: string; stre
   const failed = !streaming && unreadable === code
   const svg = drawn && drawn.theme === theme && (!failed || drawn.code === code) ? drawn.svg : null
   const diagram = svg !== null && !showCode
-  const building = streaming && svg === null
   const cannot = failed && svg === null
-  return <div className="thread-code-block thread-diagram-block" data-testid="thread-diagram">
+  const pendingRender = !diagram && !showCode && !cannot
+  const diagramState = diagram ? 'ready' : pendingRender ? 'building' : cannot ? 'failed' : 'code'
+  return <div className="thread-code-block thread-diagram-block" data-testid="thread-diagram" data-state={diagramState}>
     {cannot && <p className="thread-diagram-note" role="note">{t('markdown.diagramFailed')}</p>}
     <div className="thread-code-toolbar">
       {svg !== null
@@ -166,14 +175,18 @@ export function MermaidDiagram({ code, streaming = false }: { code: string; stre
           <Button variant="ghost" size="sm" aria-pressed={showCode} aria-labelledby={`${labelId}-code`} onClick={() => setShowCode(true)} icon={<Code2 size={12} aria-hidden="true" />}>{t('markdown.code')}</Button>
         </span>
         : <span data-testid="thread-code-language"><Workflow size={12} aria-hidden="true" /> {t('markdown.diagram')}</span>}
-      {svg !== null && <Button variant="ghost" size="sm" ref={enlargeButton} onClick={() => setEnlarged(true)} icon={<Maximize2 size={12} aria-hidden="true" />}>{t('markdown.enlarge')}</Button>}
+      {svg !== null && !showCode && <Button variant="ghost" size="sm" ref={enlargeButton} onClick={() => setEnlarged(true)} icon={<Maximize2 size={12} aria-hidden="true" />}>{t('markdown.enlarge')}</Button>}
       <Button variant="ghost" size="sm" aria-label={t('markdown.copyCode')} onClick={() => { void navigator.clipboard.writeText(code).then(() => setCopied(true), () => undefined) }}
         icon={copied ? <Check size={12} className="oxe-confirm" aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}>{copied ? t('markdown.copied') : t('markdown.copy')}</Button>
     </div>
-    {building && <p className="thread-diagram-building">{t('markdown.diagramBuilding')}</p>}
     {diagram
       ? <div className="thread-diagram" role="img" aria-label={t('markdown.diagram')} dangerouslySetInnerHTML={{ __html: svg }} />
-      : <pre><code>{code}</code></pre>}
+      : pendingRender
+        ? <div className="thread-diagram-placeholder" data-ui="diagram-placeholder" data-streaming={streaming ? 'true' : 'false'}>
+          <p className="thread-diagram-building">{t('markdown.diagramBuilding')}</p>
+          <pre className="thread-diagram-code"><code>{code}</code></pre>
+        </div>
+        : <pre className="thread-diagram-code"><code>{code}</code></pre>}
     {enlarged && svg !== null && <Dialog title={t('markdown.diagram')} size="xl" onClose={() => setEnlarged(false)} returnFocusTo={() => enlargeButton.current}>
       <MermaidEnlarged svg={svg} />
     </Dialog>}

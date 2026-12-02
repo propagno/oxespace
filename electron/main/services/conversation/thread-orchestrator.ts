@@ -494,12 +494,13 @@ export class ThreadOrchestrator {
     assertThreadSend(this.readThread(id).provider, text, origin)
     if (this.configuring.has(id)) throw new Error('Configuration is already being updated')
     if (this.readThread(id).cliActive) throw Error('The native CLI already owns this conversation')
-    // Decide queue or new turn before the first await: two sends arriving together must not both start a turn.
-    const queue = this.busy.has(id) || this.finalizing.has(id) || this.starting.has(id)
+    // Decide queue or new turn before the first await; wait briefly for idle post-turn finalization instead of falsely queuing.
+    const queue = this.busy.has(id) || this.starting.has(id)
     if (!queue) this.starting.add(id)
     let done = false, accepted: (() => void) | undefined
     const acceptance = accept && !queue ? new Promise<void>(resolve => { accepted = resolve }) : undefined
     const run = (async () => { try {
+      if (!queue && this.finalizing.has(id)) await this.turns.waitForFinalization(id)
       await this.sendReserved(id, text, attachmentIds, queue, origin, accepted)
       done = true
     } finally {
@@ -566,18 +567,19 @@ export class ThreadOrchestrator {
         mentioned = await resolveMentionContext(workingRootOf(snapshot.thread), text, this.contextOptions(id)).catch(() => mentioned)
         input = { ...input, text: input.text + (mentioned.block || '') + previewNoteFor(id) + buildModeAndAgentPromptBlock(snapshot.thread).block } // + Auto-verify note + Ask/custom agent instructions
         // The first message of a conversation carries a short orientation to the project.
-        if (!snapshot.turns?.length && !snapshot.thread.nativeSessionId) {
+        if (!snapshot.turns?.length && !snapshot.thread.nativeSessionId && !snapshot.thread.forkFromNativeSessionId) {
           briefing = projectBrief(snapshot.thread.rootPath, snapshot.thread.provider).catch(() => '')
           if (!accepted) brief = await briefing
           if (brief) input = { ...input, text: input.text + briefBlock(brief) }
         }
       }
+      if (!snapshot.thread.nativeSessionId && snapshot.thread.pendingForkContext && !text.trim().startsWith('/')) input = { ...input, text: `${snapshot.thread.pendingForkContext}\n\n${input.text}` }
       snapshot = this.read(id)
       if (this.stopping) throw new Error('Application is shutting down')
     } catch (error) { this.busy.delete(id); this.launches.end(id); throw error }
     snapshot.thread.status = 'running'
     delete snapshot.thread.providerObservation
-    delete snapshot.thread.queuePause
+    delete snapshot.thread.queuePause; if (!snapshot.thread.nativeSessionId && !text.trim().startsWith('/')) delete snapshot.thread.pendingForkContext
     if (isUnnamedThreadTitle(snapshot.thread.title) && !text.trim().startsWith('/')) snapshot.thread.title = deriveThreadTitle(text)
     const turnId = randomUUID()
     const operation = this.history.beginOperation({ threadId: id, turnId, generation: snapshot.thread.generation ?? 1, kind: 'turn' })
@@ -1163,15 +1165,12 @@ export class ThreadOrchestrator {
   }
 
   private async releaseAttachments(id: string, attachmentIds: string[]): Promise<void> {
-    if (!this.attachmentStore || !attachmentIds.length) return
-    await Promise.allSettled(attachmentIds.map(attachmentId => this.attachmentStore!.remove(id, attachmentId)))
+    if (this.attachmentStore && attachmentIds.length) await Promise.allSettled(attachmentIds.map(attachmentId => this.attachmentStore!.remove(id, attachmentId)))
   }
 
   private async finalizeTurnThenDrain(id: string, status: 'completed' | 'interrupted' | 'failed', turnId: string | undefined, captureDiff: boolean, drain = true): Promise<void> {
-    try { await this.turns.finalize(id, status, turnId, captureDiff) } finally {
-      this.finalizing.delete(id)
-      if (drain) await this.drainQueue(id)
-    }
+    try { await this.turns.finalize(id, status, turnId, captureDiff, () => { this.finalizing.delete(id) }) }
+    finally { this.finalizing.delete(id); if (drain) await this.drainQueue(id) }
   }
 
   /** One provider process per conversation: callers that arrive while it is opening share that connection. */
@@ -1211,7 +1210,7 @@ export class ThreadOrchestrator {
       latest.thread.capabilities = threadCapabilityManifest(latest.thread.provider, adapter.capabilities, false, adapter.evidence, latest.thread)
       this.save(latest, { eventsFrom: latest.events.length })
       const owned = adapter, generation = latest.thread.generation ?? 1
-      await adapter.start({ rootPath: latest.thread.rootPath, nativeSessionId: latest.thread.nativeSessionId, ...effectiveAdapterConfiguration(latest.thread, { model: latest.thread.model, reasoningEffort: latest.thread.reasoningEffort, access: latest.thread.access, networkAccess: latest.thread.networkAccess ?? false, approvalPolicy: latest.thread.approvalPolicy ?? 'on-request', mode: latest.thread.mode, hooksEnabled: latest.thread.hooksEnabled ?? false }) }, event => { if (this.adapters.get(id) === owned) this.event(id, event, generation) })
+      await adapter.start({ rootPath: latest.thread.rootPath, nativeSessionId: latest.thread.nativeSessionId ?? latest.thread.forkFromNativeSessionId ?? null, ...effectiveAdapterConfiguration(latest.thread, { model: latest.thread.model, reasoningEffort: latest.thread.reasoningEffort, access: latest.thread.access, networkAccess: latest.thread.networkAccess ?? false, approvalPolicy: latest.thread.approvalPolicy ?? 'on-request', mode: latest.thread.mode, hooksEnabled: latest.thread.hooksEnabled ?? false }) }, event => { if (this.adapters.get(id) === owned) this.event(id, event, generation) })
       const connected = this.read(id)
       connected.thread.capabilities = threadCapabilityManifest(connected.thread.provider, adapter.capabilities, true, adapter.evidence, connected.thread)
       connected.thread.connection = this.sessions.connected(id)
@@ -1235,7 +1234,8 @@ export class ThreadOrchestrator {
   private queueHost(): QueueHost {
     return {
       isStopping: () => this.stopping, isBusy: id => this.busy.has(id), adapter: id => this.adapters.get(id),
-      blocksDrain: id => this.busy.has(id) || this.finalizing.has(id) || this.configuring.has(id),
+      blocksDrain: id => this.busy.has(id) || this.finalizing.has(id) || this.configuring.has(id) || this.starting.has(id),
+      waitForFinalization: id => this.turns.waitForFinalization(id),
       setBusy: (id, busy) => { if (busy) this.busy.add(id); else this.busy.delete(id) },
       markSendNowAfterStop: (id, marked) => { if (marked) this.sendNowAfterStop.add(id); else this.sendNowAfterStop.delete(id) },
       takeSendNowAfterStop: id => this.sendNowAfterStop.delete(id), read: id => this.read(id), save: (s, o) => this.save(s, o),

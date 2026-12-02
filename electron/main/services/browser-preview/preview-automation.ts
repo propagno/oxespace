@@ -205,7 +205,13 @@ export class PreviewAutomation {
       if (!['inspect','status','console','network'].includes(input.action) && (!input.expectedUrl || safePageUrl(initialUrl) !== input.expectedUrl)) throw new Error('Inspect the current page and provide its exact reported URL first')
       if (input.action === 'status') {
         await this.assertAccess(workspaceId, verify, owner)
-        return { sessionId: this.sessionId(workspaceId, owner), tabId, url: safePageUrl(initialUrl), title: guest.getTitle().slice(0, 200), loading: guest.isLoading(), canGoBack: guest.canGoBack(), canGoForward: guest.canGoForward() }
+        const canGoBack = typeof guest.navigationHistory?.canGoBack === 'function'
+          ? guest.navigationHistory.canGoBack()
+          : (typeof guest.canGoBack === 'function' ? guest.canGoBack() : false)
+        const canGoForward = typeof guest.navigationHistory?.canGoForward === 'function'
+          ? guest.navigationHistory.canGoForward()
+          : (typeof guest.canGoForward === 'function' ? guest.canGoForward() : false)
+        return { sessionId: this.sessionId(workspaceId, owner), tabId, url: safePageUrl(initialUrl), title: guest.getTitle().slice(0, 200), loading: guest.isLoading(), canGoBack, canGoForward }
       }
       if (input.action === 'console') {
         await this.assertAccess(workspaceId, verify, owner)

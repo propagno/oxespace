@@ -45,7 +45,7 @@
   padding-right: var(--space-1);
 }
 
-@media (max-width: 1120px) {
+@media (max-width: 1280px) {
   .bar {
     grid-template-columns: auto auto minmax(0, 1fr);
   }
@@ -73,6 +73,9 @@
 }
 .needs:hover, .needs[aria-expanded='true'] { border-color: var(--attn); }
 .needsSlot { visibility: hidden; pointer-events: none; cursor: default; }
+@media (max-width: 1520px) {
+  .needsSlot { display: none; }
+}
 .needsSlot .sun { animation: none; }
 .sun {
   --pulse-opacity: 0.35;

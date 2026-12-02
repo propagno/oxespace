@@ -54,7 +54,7 @@ export function useThreadAttention(applicationView: import('../keyboard/keybindi
         if (previous === 'approval' && thread.status !== 'approval') {
           void resolveApprovalEntry(api.read, thread, () => disposed || known.get(thread.id) === 'approval')
         }
-        const watching = view.current === 'thread' && focused && (thread.id === selectedId || thread.id === secondaryId)
+        const watching = (view.current === 'thread' || view.current === 'agents') && focused && (thread.id === selectedId || thread.id === secondaryId)
         const decision = decideThreadAttention({ previous, current: thread, viewing: watching })
         if (!decision.kind) continue
         const text = threadAttentionText(decision.kind, displayThreadTitle(thread.title), threadPlace(thread))

@@ -34,10 +34,20 @@ describe('parseProjectPath', () => {
     expect(parseProjectPath('src/./lib/../app.ts', POSIX)).toEqual({ relativePath: 'src/app.ts' })
   })
 
-  it('leaves prose, commands, options and URLs alone', () => {
-    for (const text of ['build', 'README', 'npm run dev', '--force', '-v', '~/x.ts', 'https://example.com/a.ts', '$HOME/a.ts', '', '.', './', 'src/app.ts:0', 'src/app.ts:99999999999']) {
+  it('leaves prose, commands, options, numbers, ratios, MIME types and URLs alone', () => {
+    for (const text of ['build', 'README', 'npm run dev', '--force', '-v', '~/x.ts', 'https://example.com/a.ts', '$HOME/a.ts', '', '.', './', 'src/app.ts:0', 'src/app.ts:99999999999', '231.0s', '119.1s', '1.6.3', '182/182', '1251/1252', 'video/mp4', 'image/png']) {
       expect(parseProjectPath(text, POSIX), text).toBeNull()
     }
+  })
+
+  it('rejects non-Windows-drive URI schemes (node:*, http:*, mailto:*) while keeping Windows drive paths and file:line', () => {
+    for (const scheme of ['node:assert/strict', 'node:fs/promises', 'node:test', 'node:path/posix', 'http:foo/bar', 'mailto:a/b', 'file:src/app.ts', 'data:text/plain', 'node:fs/promises:10']) {
+      expect(parseProjectPath(scheme, POSIX), scheme).toBeNull()
+      expect(parseProjectPath(scheme, WINDOWS), scheme).toBeNull()
+    }
+    expect(parseProjectPath('package.json:12', POSIX)).toEqual({ relativePath: 'package.json', line: 12 })
+    expect(parseProjectPath(String.raw`C:\Users\a\project\src\server.mjs:7`, WINDOWS)).toEqual({ relativePath: 'src/server.mjs', line: 7 })
+    expect(parseProjectPath('C:/Users/a/project/src/server.mjs:7:2', WINDOWS)).toEqual({ relativePath: 'src/server.mjs', line: 7, column: 2 })
   })
 
   it('OXE-484: strips Markdown wrappers (**...**, *...*, _..._, `...`) and rejects wrapped ~/ or globs', () => {

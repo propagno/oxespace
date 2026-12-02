@@ -1,54 +1,104 @@
-/* Composer bar (AG-10 §2.5, OXE-172, OXE-464; lane Q 1.6.3):
-   a rounded, softly lifted shell (--radius-xl, a hairline at rest and --elevation-2), the message on top and one quiet
-   toolbar under it whose controls are icon-first and light, ending in round Stop and Send.
-   [Agent | Plan] [+ Context] ············ model · access · ring · stop · send */
+/* Compact single-row pill composer + quiet external micro-footer:
+   Inside pill: [+]  Ask, or type / for commands...  [■] [↑]
+   Outside underneath: [Agent | Plan] ············ model · access · ring */
 .thread-composer-column { container-type: inline-size; container-name: thread-composer; }
 .thread-composer[data-ui='composer'] {
-  padding: var(--space-3) var(--space-3) var(--space-2);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.thread-composer-shell {
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-xl);
   background: var(--surface-raised);
   box-shadow: var(--elevation-2);
-  transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
+  transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
 }
-.thread-composer[data-ui='composer']:focus-within {
+.thread-composer-shell:focus-within {
   border-color: var(--accent-border);
   box-shadow: var(--elevation-2), 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
 }
-/* A comfortable message box that grows with what is typed, up to a part of the window, then scrolls. */
-.thread-composer[data-ui='composer'] textarea { min-height: calc(var(--control-lg) + var(--space-4)); max-height: min(40vh, calc(var(--control-lg) * 10)); padding: var(--space-0-5) var(--space-1); line-height: var(--leading-normal); }
-.thread-composer[data-ui='composer'] footer[data-ui='composer-toolbar'] { margin-top: var(--space-2); }
 /* OXE-478: quiet Obsidian Minimal hairline dropzone highlight when dragging files or folders over the composer. */
-.thread-composer[data-ui='composer'][data-drop-active='true'] {
+.thread-composer[data-ui='composer'][data-drop-active='true'] .thread-composer-shell {
   border-color: var(--accent-border);
   border-style: dashed;
   background: color-mix(in srgb, var(--accent) 4%, var(--surface-raised));
   box-shadow: 0 0 0 1px var(--accent-border);
 }
+.thread-composer-chips-band {
+  padding: var(--space-2) var(--space-3) 0;
+}
+.thread-composer-shell .thread-attachments {
+  padding: var(--space-2) var(--space-3) 0;
+  margin-bottom: 0;
+}
+/* Single compact input row (~44-46px at rest), expanding cleanly as the user types multiple lines. */
+.thread-composer-input-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-1-5);
+  padding: var(--space-1-5) var(--space-2);
+}
+.thread-composer[data-ui='composer'] textarea {
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: var(--control-md);
+  max-height: min(40vh, calc(var(--control-lg) * 8));
+  padding: var(--space-0-5) var(--space-1);
+  font-size: var(--fs-sm);
+  line-height: var(--leading-normal);
+}
+.thread-composer-actions {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: var(--space-1);
+}
+.thread-composer .thread-context-trigger {
+  flex: none;
+  width: var(--control-md);
+  min-width: var(--control-md);
+  height: var(--control-md);
+  padding: 0;
+  justify-content: center;
+  border-radius: var(--radius-full);
+  color: var(--tx-secondary);
+}
+.thread-composer .thread-context-trigger:hover:not(:disabled) { background: var(--fill-hover); color: var(--tx-primary); }
+.thread-composer[data-ui='composer'] footer[data-ui='composer-toolbar'] {
+  margin-top: var(--space-1-5);
+  padding: 0 var(--space-1);
+}
 .thread-mention-menu .thread-mention-hint { direction: ltr; margin-left: auto; }
-.thread-composer footer[data-ui='composer-toolbar'] { gap: var(--space-1-5); height: var(--control-md); min-height: var(--control-md); flex-wrap: nowrap; }
+.thread-composer footer[data-ui='composer-toolbar'] { gap: var(--space-1-5); height: var(--control-sm); min-height: var(--control-sm); flex-wrap: nowrap; }
 .thread-composer footer .thread-config-trigger.is-permissions { margin-left: 0; }
 /* OXE-338: the quiet line between the two Escapes that stop a running turn. */
-.thread-composer .thread-stop-hint { margin: 0; color: var(--tx-muted); font-size: var(--fs-xs); }
+.thread-composer .thread-stop-hint { margin: var(--space-1) var(--space-1) 0; color: var(--tx-muted); font-size: var(--fs-xs); }
 .thread-composer-right { display: flex; align-items: center; gap: var(--space-1-5); margin-left: auto; min-width: 0; flex: 0 1 auto; }
 .thread-composer .thread-configuration { min-width: 0; flex: 0 1 auto; }
-.thread-composer .thread-context-trigger { flex: none; color: var(--tx-secondary); }
-.thread-composer .thread-context-trigger:hover:not(:disabled) { background: var(--fill-hover); color: var(--tx-primary); }
 
-/* Agent | Plan: ultra-quiet Minimal segmented control; active segment lifts neutrally, Plan keeps subtle warning tint. */
-.thread-mode-toggle { display: inline-flex; align-items: center; flex: none; gap: var(--space-0-5); padding: var(--space-0-5); border: 1px solid transparent; border-radius: var(--radius-full); background: var(--surface-sunken); }
-.thread-composer .thread-mode-toggle button { height: calc(var(--control-sm) - var(--space-1)); min-height: calc(var(--control-sm) - var(--space-1)); padding: 0 var(--space-2); border-radius: var(--radius-full); color: var(--tx-muted); font-size: var(--fs-xs); font-weight: var(--weight-medium); }
+/* Agent | Plan: ultra-quiet Minimal segmented control in the external micro-footer. */
+.thread-mode-toggle { display: inline-flex; align-items: center; flex: none; gap: var(--space-0-5); padding: 0; border: 0; border-radius: var(--radius-full); background: transparent; }
+.thread-composer .thread-mode-toggle button { height: var(--control-sm); min-height: var(--control-sm); padding: 0 var(--space-2); border-radius: var(--radius-full); color: var(--tx-muted); font-size: var(--fs-xs); font-weight: var(--weight-medium); }
 .thread-composer .thread-mode-toggle button[aria-pressed='true'] { background: var(--fill-selected); color: var(--tx-primary); }
 .thread-composer .thread-mode-toggle button[data-mode='plan'][aria-pressed='true'] { background: var(--intent-warning-bg); color: var(--intent-warning-fg); }
 .thread-composer .thread-mode-toggle button:hover:not([aria-pressed='true']) { color: var(--tx-primary); background: var(--fill-hover); }
-.thread-composer .thread-mode-more { flex: none; min-width: var(--control-sm); height: var(--control-sm); min-height: var(--control-sm); color: var(--tx-muted); font-size: var(--fs-xs); font-weight: var(--weight-medium); }
+.thread-composer .thread-mode-more { flex: none; min-width: var(--control-sm); height: var(--control-sm); min-height: var(--control-sm); margin-left: calc(-1 * var(--space-1)); border-radius: var(--radius-full); color: var(--tx-muted); font-size: var(--fs-xs); font-weight: var(--weight-medium); }
 .thread-composer .thread-mode-more:hover:not(:disabled) { background: var(--fill-hover); color: var(--tx-primary); }
-.thread-composer .thread-mode-more.is-active { gap: var(--space-1); padding: 0 var(--space-2); border: 1px solid var(--bd-subtle); border-radius: var(--radius-md); background: var(--fill-selected); color: var(--tx-primary); }
+.thread-composer .thread-mode-more.is-active { gap: var(--space-1); margin-left: 0; padding: 0 var(--space-2); border: 1px solid var(--bd-subtle); border-radius: var(--radius-full); background: var(--fill-selected); color: var(--tx-primary); }
 .thread-composer .thread-mode-active-name { max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Clamp custom agent descriptions in the mode/custom-agents dropdown to 2 lines. */
+[data-testid='thread-mode-menu'] [role='menuitemradio'] small {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  line-height: var(--leading-snug);
+}
 
-/* Model, effort and permissions as ultra-quiet Minimal pills (T57, T58 §4, OXE-464): --control-sm, weightless
-   at rest in --tx-secondary, illuminating to --tx-primary + --fill-hover on hover, zero boxy clutter.
-   Only elevated full-access carries an active danger border/tint; pending changes use a dashed hairline. */
+/* Model, effort and permissions as ultra-quiet Minimal pills in the external micro-footer. */
 .thread-composer .thread-config-trigger.thread-chip,
 .thread-composer .thread-chip { flex: none; min-width: var(--control-sm); min-height: var(--control-sm); height: var(--control-sm); gap: var(--space-1); padding: 0 var(--space-2); border: 1px solid transparent; border-radius: var(--radius-full); background: transparent; color: var(--tx-secondary); font-size: var(--fs-xs); font-weight: var(--weight-medium); transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard); }
 .thread-composer .thread-config-trigger.thread-chip:hover:not(:disabled),
@@ -70,35 +120,35 @@
 .thread-composer .thread-chip.is-permissions[data-access='workspace-write'] { background: transparent; color: var(--tx-secondary); }
 .thread-composer .thread-chip.is-permissions[data-access='workspace-write'] > svg { color: var(--tx-accent); }
 .thread-composer .thread-chip.is-permissions[data-access='workspace-write']:hover:not(:disabled) { background: var(--fill-hover); color: var(--tx-primary); }
-.thread-composer .thread-chip.is-permissions[data-access='full-access'] { background: var(--intent-danger-bg); color: var(--intent-danger-fg); border-color: var(--intent-danger-border); }
+.thread-composer .thread-chip.is-permissions[data-access='full-access'] { background: transparent; color: var(--intent-danger-fg); border-color: transparent; }
+.thread-composer .thread-chip.is-permissions[data-access='full-access']:hover:not(:disabled) { background: var(--intent-danger-bg); border-color: var(--intent-danger-border); }
+.thread-composer .thread-chip-access-indicator { flex: none; color: var(--intent-danger-fg); }
 .thread-composer .thread-chip[data-pending] { border-style: dashed; border-color: var(--bd-control); }
 .thread-composer .thread-config-trigger[data-state='open'] { background: var(--fill-selected); color: var(--tx-primary); outline: 1px solid var(--focus-ring); outline-offset: 0; }
 
-/* Medium container (<= 560 px): collapse Context to icon-only and let permissions/model chips shrink so Stop/Send never overflow. */
+/* Medium container (<= 560 px): compact permissions to its semantic icon + chevron so Acesso total is never clipped. */
 @container thread-composer (max-width: 560px) {
   .thread-composer footer[data-ui='composer-toolbar'] { gap: var(--space-1); }
   .thread-composer-right { gap: var(--space-1); }
-  .thread-composer .thread-context-trigger { padding: 0 var(--space-1-5); min-width: var(--control-sm); }
-  .thread-composer .thread-context-label { display: none; }
-  .thread-composer .thread-chip.is-permissions { flex: 0 1 auto; min-width: var(--control-sm); overflow: hidden; }
-  .thread-composer .thread-chip.is-permissions .thread-chip-text { max-width: 10ch; }
+  .thread-composer .thread-chip.is-permissions { flex: none; min-width: var(--control-sm); padding: 0 var(--space-1-5); gap: var(--space-0-5); }
+  .thread-composer .thread-chip.is-permissions .thread-chip-text { display: none; }
+  .thread-composer .thread-chip.is-model { flex: 0 1 auto; min-width: 0; }
   .thread-composer .thread-chip.is-model .thread-chip-text { max-width: 14ch; }
-  .thread-composer .thread-configuration { overflow: hidden; }
+  .thread-composer .thread-chip.is-effort { flex: 0 1 auto; min-width: 0; }
+  .thread-composer .thread-chip.is-effort .thread-chip-text { max-width: 10ch; }
 }
 
-/* Narrow container (< 420 px): tighten padding and gaps so mode-switch, Context, Turn settings and Send/Stop fit without horizontal scroll. */
+/* Narrow container (< 420 px): tighten padding and gaps so mode-switch and Turn settings fit without horizontal scroll. */
 @container thread-composer (max-width: 419px) {
   .thread-composer footer[data-ui='composer-toolbar'] { gap: var(--space-1); }
   .thread-composer-right { gap: var(--space-1); }
   .thread-composer .thread-mode-toggle button { padding: 0 var(--space-1-5); }
-  .thread-composer .thread-context-trigger { padding: 0 var(--space-1-5); }
   .thread-composer .thread-chip.is-turn-settings { padding: 0 var(--space-1-5); }
   .thread-composer .thread-chip.is-turn-settings .thread-chip-text { max-width: 14ch; }
 }
 .thread-composer footer[data-width='narrow'] { gap: var(--space-1); }
 .thread-composer footer[data-width='narrow'] .thread-composer-right { gap: var(--space-1); }
 .thread-composer footer[data-width='narrow'] .thread-mode-toggle button { padding: 0 var(--space-1-5); }
-.thread-composer footer[data-width='narrow'] .thread-context-trigger { padding: 0 var(--space-1-5); }
 .thread-composer footer[data-width='narrow'] .thread-chip.is-turn-settings { padding: 0 var(--space-1-5); }
 .thread-composer footer[data-width='narrow'] .thread-chip.is-turn-settings .thread-chip-text { max-width: 14ch; }
 
@@ -123,19 +173,19 @@
 /* Text-free usage ring: square icon-button. */
 .thread-composer footer .thread-usage-ring { flex: none; width: var(--control-sm); min-width: var(--control-sm); height: var(--control-sm); padding: 0; justify-content: center; border-radius: var(--radius-full); }
 
-/* Round actions on the right: send takes the accent only when there is something to send. */
-.thread-composer footer .thread-send { flex: 0 0 var(--control-md); width: var(--control-md); height: var(--control-md); padding: 0; justify-content: center; border-radius: 50%; }
-/* OXE-479: compact split container for active-turn submit + send options menu (Queue / Steer / Ask in Side Chat). */
-.thread-composer footer .thread-send-menu-trigger { flex: none; color: var(--tx-secondary); border-radius: var(--radius-full); }
-.thread-composer footer .thread-send-menu-trigger:hover:not(:disabled) { background: var(--fill-hover); color: var(--tx-primary); }
-/* Stop while a turn runs: round like Send (lane Q, PO 29/11, after T57's pill), in the danger color, its word in its
-   name and tooltip; it never shrinks out of the footer. */
-.thread-composer footer .thread-stop { flex: 0 0 var(--control-md); width: var(--control-md); height: var(--control-md); min-height: var(--control-md); padding: 0; justify-content: center; border: 1px solid var(--intent-danger-border); border-radius: 50%; background: var(--intent-danger-bg); color: var(--intent-danger-fg); }
-.thread-composer footer .thread-stop:hover:not(:disabled) { background: color-mix(in srgb, var(--intent-danger-fg) 14%, var(--intent-danger-bg)); color: var(--intent-danger-fg); }
-.thread-composer footer .thread-send:disabled { background: var(--fill-pressed); color: var(--tx-muted); opacity: 1; }
+/* Round inline actions on the right of the pill: send takes the accent only when there is something to send. */
+.thread-composer-send-group { display: inline-flex; align-items: center; gap: var(--space-0-5); flex: none; }
+.thread-composer-actions-divider { flex: none; width: 1px; height: var(--space-4); margin: 0 var(--space-0-5); background: var(--bd-subtle); }
+.thread-composer-actions .thread-command-trigger { flex: none; width: var(--control-sm); height: var(--control-sm); padding: 0; justify-content: center; border-radius: var(--radius-full); color: var(--tx-secondary); }
+.thread-composer-actions .thread-send { flex: 0 0 var(--control-md); width: var(--control-md); height: var(--control-md); padding: 0; justify-content: center; border-radius: 50%; }
+.thread-composer-actions .thread-send-menu-trigger { flex: none; width: var(--control-sm); height: var(--control-sm); padding: 0; justify-content: center; color: var(--tx-secondary); border-radius: var(--radius-full); }
+.thread-composer-actions .thread-send-menu-trigger:hover:not(:disabled) { background: var(--fill-hover); color: var(--tx-primary); }
+.thread-composer-actions .thread-stop { flex: 0 0 var(--control-md); width: var(--control-md); height: var(--control-md); min-height: var(--control-md); padding: 0; justify-content: center; border: 1px solid var(--intent-danger-border); border-radius: 50%; background: var(--intent-danger-bg); color: var(--intent-danger-fg); }
+.thread-composer-actions .thread-stop:hover:not(:disabled) { background: color-mix(in srgb, var(--intent-danger-fg) 14%, var(--intent-danger-bg)); color: var(--intent-danger-fg); }
+.thread-composer-actions .thread-send:disabled { background: var(--fill-pressed); color: var(--tx-muted); opacity: 1; }
 
-/* Working-set bar (AG-10 §2.3, OXE-172, OXE-464): fused into the top of the composer shell, zero double borders, --bar-sm at rest. */
-.thread-composer [data-ui='working-set'] { margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-3)) var(--space-2); border: 0; border-radius: calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px) 0 0; background: var(--surface-chrome); height: var(--bar-sm); min-height: var(--bar-sm); overflow: hidden; }
+/* Working-set bar fused into the top of the compact pill shell, zero double borders, --bar-sm at rest. */
+.thread-composer [data-ui='working-set'] { margin: 0; border: 0; border-radius: calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px) 0 0; background: var(--surface-chrome); height: var(--bar-sm); min-height: var(--bar-sm); overflow: hidden; }
 .thread-composer [data-ui='working-set'][data-open='true'],
 .thread-composer [data-ui='working-set'][data-has-error='true'],
 .thread-composer [data-ui='working-set']:has([role='alert']) { height: auto; overflow: visible; }

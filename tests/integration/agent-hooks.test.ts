@@ -280,4 +280,21 @@ describe('AgentHookInstaller', () => {
     expect(status).toMatchObject({ agent: 'codex', state: 'installed' })
     expect(Object.keys(read(codexPath).hooks)).toContain('PermissionRequest')
   })
+
+  test('writes Windows claude-code hooks as a single quoted command string without separate args', async () => {
+    const winInstaller = new AgentHookInstaller({
+      directory: join(home, 'Program Data'),
+      scriptSource: '// hook',
+      targets: { 'claude-code': () => claudePath, codex: () => codexPath },
+      probeClaudeVersion: async () => '2.1.100',
+      platform: 'win32'
+    })
+    const status = await winInstaller.install('claude-code')
+    expect(status.state).toBe('installed')
+    const doc = read(claudePath)
+    const hook = doc.hooks.PostToolUse[0].hooks[0] as Record<string, unknown>
+    expect(hook.type).toBe('command')
+    expect(hook.args).toBeUndefined()
+    expect(hook.command).toBe(`"node" "${winInstaller.scriptPath}" claude-code`)
+  })
 })

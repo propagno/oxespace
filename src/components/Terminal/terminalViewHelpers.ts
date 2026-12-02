@@ -145,10 +145,15 @@ interface TerminalSchemeFallback {
   pureSelectionInactive: string
 }
 
-/** Lightweight fallback palette per Minimal color scheme when computed CSS tokens are unavailable (e.g. jsdom). */
+/** Lightweight fallback palette per color scheme when computed CSS tokens are unavailable (e.g. jsdom). */
 const TERMINAL_SCHEME_FALLBACKS: Record<ColorScheme, TerminalSchemeFallback> = {
-  default: { bg: '#212121', fg: '#d1d1d1', accent: '#6dadd2', selection: '#3e3e3e', selectionInactive: '#333333', pureSelection: '#2a2a2a', pureSelectionInactive: '#1f1f1f' },
-  obsidian: { bg: '#212121', fg: '#d1d1d1', accent: '#b196ff', selection: '#3e3e3e', selectionInactive: '#333333', pureSelection: '#2a2a2a', pureSelectionInactive: '#1f1f1f' },
+  default: { bg: '#050507', fg: '#f0f1f5', accent: '#6dadd2', selection: '#2a2e3a', selectionInactive: '#1f222b', pureSelection: '#252934', pureSelectionInactive: '#1a1d25' },
+  mandacaru: { bg: '#0b0d0c', fg: '#edf2ee', accent: '#52c794', selection: '#28342d', selectionInactive: '#1e2722', pureSelection: '#242f29', pureSelectionInactive: '#19211d' },
+  xingo: { bg: '#0a0f14', fg: '#ebf2f8', accent: '#3fc8c4', selection: '#253749', selectionInactive: '#1b2937', pureSelection: '#213141', pureSelectionInactive: '#17232f' },
+  terracota: { bg: '#110e0c', fg: '#f5ede5', accent: '#f58967', selection: '#362d27', selectionInactive: '#29221d', pureSelection: '#2c251f', pureSelectionInactive: '#1f1a16' },
+  atalaia: { bg: '#0c131c', fg: '#eef3f8', accent: '#3bbee8', selection: '#283d56', selectionInactive: '#1d2d41', pureSelection: '#23354b', pureSelectionInactive: '#192636' },
+  xilogravura: { bg: '#000000', fg: '#f6f3ec', accent: '#9cceda', selection: '#2a2a26', selectionInactive: '#1e1e1b', pureSelection: '#272723', pureSelectionInactive: '#1b1b19' },
+  obsidian: { bg: '#050507', fg: '#f0f1f5', accent: '#b196ff', selection: '#2a2e3a', selectionInactive: '#1f222b', pureSelection: '#252934', pureSelectionInactive: '#1a1d25' },
   flexoki: { bg: '#100f0f', fg: '#cecdc3', accent: '#55b8ab', selection: '#32312f', selectionInactive: '#262524', pureSelection: '#2a2927', pureSelectionInactive: '#1e1d1c' },
   nord: { bg: '#272c36', fg: '#eceff4', accent: '#79b1e0', selection: '#434c5e', selectionInactive: '#394150', pureSelection: '#2a303e', pureSelectionInactive: '#1e232e' },
   catppuccin: { bg: '#292c3c', fg: '#e4ebff', accent: '#c59cf0', selection: '#464b62', selectionInactive: '#3b4054', pureSelection: '#2c3144', pureSelectionInactive: '#1f2331' },

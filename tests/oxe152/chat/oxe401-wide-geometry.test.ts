@@ -23,11 +23,13 @@ describe('OXE-401 · OxeChat wide geometry, Light WCAG AA contrast and CSS hygie
     expect(viewCss).not.toContain('--thread-reading-width')
   })
 
-  test('unifies reading and composer columns on --thread-canvas-max while preserving --measure-chat fallback', () => {
+  test('keeps reading column slightly wider on --thread-reading-max and composer column compact on --thread-canvas-max while preserving --measure-chat fallback', () => {
     const viewCss = read('src/components/Threads/ThreadView.css')
-    expect(viewCss).toMatch(/\.thread-reading-column\s*\{[^}]*max-width:\s*var\(--thread-canvas-max,\s*var\(--measure-chat\)\)/)
-    expect(viewCss).toMatch(/\.thread-workbench \.thread-timeline > \.thread-reading-column\[data-ui="chat-column"\]\s*\{[^}]*max-width:\s*var\(--thread-canvas-max,\s*var\(--measure-chat\)\)/)
+    expect(viewCss).toMatch(/--thread-reading-max:\s*min\(var\(--measure-chat\),\s*860px\)/)
+    expect(viewCss).toMatch(/\.thread-reading-column\s*\{[^}]*max-width:\s*var\(--thread-reading-max,\s*var\(--measure-chat\)\)/)
+    expect(viewCss).toMatch(/\.thread-workbench \.thread-timeline > \.thread-reading-column\[data-ui="chat-column"\]\s*\{[^}]*max-width:\s*var\(--thread-reading-max,\s*var\(--measure-chat\)\)/)
     expect(viewCss).toMatch(/\.thread-composer-column\s*\{[^}]*var\(--thread-canvas-max\)/)
+    expect(viewCss).toMatch(/\.thread-message-assistant :not\(pre\) > code\s*\{[^}]*overflow-wrap:\s*anywhere/)
   })
 
   test('uses --intent-warning-fg (never --intent-warning-solid) for warning text and accessible find highlight in ThreadView.css', () => {

@@ -30,23 +30,32 @@ const catalogs = new Map<string, ThreadModelCatalog>()
  * The model and effort picker of the new-conversation screen (OXE-538), beside Send as in VS Code, Claude and Codex.
  * It paints "Provider default" at once and reads the catalog only when the person opens it.
  */
-export function NewConversationModelPicker({ provider, sourceId, value, disabled, onChange }: {
+export function NewConversationModelPicker({ provider, sourceId, rootPath, value, disabled, onChange }: {
   provider?: ThreadProvider
   sourceId?: string
+  rootPath?: string
   value: NewConversationModelChoice
   disabled: boolean
   onChange: (next: NewConversationModelChoice) => void
 }): ReactElement {
   const { t } = useTranslation('thread')
-  const key = `${provider ?? ''}:${sourceId ?? ''}`
+  const canQueryProvider = Boolean(provider && typeof window.oxe?.thread?.providerModels === 'function')
+  const canLoad = Boolean(sourceId || canQueryProvider)
+  const key = `${provider ?? ''}:${sourceId ?? rootPath ?? ''}`
   const [open, setOpen] = useState(false)
   const [state, setState] = useState<{ key: string; catalog?: ThreadModelCatalog; loading: boolean; failed: boolean }>({ key: '', loading: false, failed: false })
   const catalog = state.key === key ? state.catalog ?? catalogs.get(key) : catalogs.get(key)
   const load = (): void => {
     const api = window.oxe?.thread
-    if (!sourceId || !api?.models || catalogs.has(key)) { setState({ key, catalog: catalogs.get(key), loading: false, failed: false }); return }
+    if (!provider || catalogs.has(key)) { setState({ key, catalog: catalogs.get(key), loading: false, failed: false }); return }
+    const request = sourceId && api?.models
+      ? () => api.models!(sourceId)
+      : api?.providerModels
+        ? () => api.providerModels!(provider, rootPath)
+        : null
+    if (!request) { setState({ key, catalog: catalogs.get(key), loading: false, failed: false }); return }
     setState({ key, loading: true, failed: false })
-    void api.models(sourceId).then(result => {
+    void request().then(result => {
       if (result.models.length) catalogs.set(key, result)
       setState(current => current.key === key ? { key, catalog: result, loading: false, failed: false } : current)
     }, () => setState(current => current.key === key ? { key, loading: false, failed: true } : current))
@@ -66,7 +75,7 @@ export function NewConversationModelPicker({ provider, sourceId, value, disabled
         <span>{t('opening.modelDefault')}</span>{!value.model && <Check size={14} aria-hidden="true" />}
       </Button>
       {state.loading && state.key === key ? <LoadingState label={t('config.loadingModels')} />
-        : !sourceId ? <p className={styles.modelNote}>{t('opening.modelNoCatalog')}</p>
+        : !canLoad ? <p className={styles.modelNote}>{t('opening.modelNoCatalog')}</p>
         : state.failed && state.key === key ? <p className={styles.modelNote}>{t('config.modelsFailed')}</p>
         : catalog?.models.map(item => <Button key={item.id} variant="ghost" size="sm" aria-pressed={value.model === item.id} data-model={item.id}
           onClick={() => pick({ model: item.id, ...(value.reasoningEffort && item.efforts.includes(value.reasoningEffort) ? { reasoningEffort: value.reasoningEffort } : item.defaultEffort ? { reasoningEffort: item.defaultEffort } : {}) })}>

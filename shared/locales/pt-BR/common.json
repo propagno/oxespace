@@ -56,8 +56,12 @@
     "modeTitle": {
       "code": "OxeCode: terminais e agentes nos seus workspaces",
       "thread": "OxeChat: conversas com um agente",
+      "agents": "OxeAgents: agentes pessoais de rotina",
       "data": "OxeQuery: bancos de dados",
       "pods": "OxePod: contêineres"
+    },
+    "modes": {
+      "agents": "OxeAgents"
     },
     "primary": "Navegação principal",
     "switchToLight": "Mudar para o modo claro",
@@ -89,6 +93,13 @@
     "approvalsWaiting": "Aprovações aguardando você"
   },
   "menu": {
+    "oxespace": "OXESpace",
+    "workspace": "Workspace",
+    "window": "Janela",
+    "version": "Versão {{version}}",
+    "zoomIn": "Aumentar zoom",
+    "zoomOut": "Diminuir zoom",
+    "zoomReset": "Restaurar zoom",
     "file": "Arquivo",
     "settings": "Configurações",
     "exit": "Sair",
@@ -215,6 +226,7 @@
       "view": {
         "code": "Mostrar o OxeCode",
         "thread": "Mostrar o OxeChat",
+        "agents": "Mostrar o OxeAgents",
         "data": "Mostrar o OxeQuery",
         "pods": "Mostrar o OxePod"
       },
@@ -654,6 +666,7 @@
     "destinations": {
       "oxechat": "Conversas e tarefas delegadas",
       "oxecode": "Workspaces, terminais e alterações",
+      "oxeagents": "Agentes pessoais de rotina, memória e skills",
       "oxequery": "Bancos de dados, SQL e MongoDB",
       "settings": "Configurações",
       "settingsHint": "Preferências do aplicativo e do workspace",

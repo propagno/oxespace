@@ -11,6 +11,7 @@ import './WorkspaceSettingsModal.css'
 import { DefaultShellSettings } from './DefaultShellSettings'
 import { ProjectInstructionsRow } from './ProjectInstructionsRow'
 import { PolicySettings } from '../Settings/PolicySettings'
+import { DelegationScopeSettings } from '../Delegation/DelegationScopeSettings'
 import { applyWithUndo, Button, ErrorState, Select, SettingRow, Switch } from '../../ui'
 import { formatNumber } from '../../utils/formatTime'
 import { humanizeError } from '../../utils/humanizeError'
@@ -236,6 +237,12 @@ export function WorkspaceSettingsModal({ embedded, selectedPageId, onClose, onOp
                   <PolicySettings workspaceId={workspace.id} hideHeading />
                 </div>
               )}
+
+              {page === 'delegation' && (
+                <div id="ws-page-delegation">
+                  <DelegationScopeSettings scopeId={workspace.id} currentRootPath={workspace.rootPath} currentName={workspace.name} />
+                </div>
+              )}
             </div>
           </div>
 
@@ -243,7 +250,7 @@ export function WorkspaceSettingsModal({ embedded, selectedPageId, onClose, onOp
           {saved && !error ? <div className="ws-settings-saved" role="status"><Check size={14} aria-hidden="true" />{t('workspace.settings.saved')}</div> : null}
 
           <footer className="modal-actions" data-ui="dialog-footer">
-            <p>{t('workspace.settings.footer.default')}</p>
+            <p>{page === 'delegation' ? t('workspace.settings.footer.delegation') : t('workspace.settings.footer.default')}</p>
             {!embedded ? <Button variant="secondary" size="sm" onClick={onClose}>{ts('center.backToWork')}</Button> : null}
           </footer>
         </div>

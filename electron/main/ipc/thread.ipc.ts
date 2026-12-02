@@ -21,7 +21,9 @@ import { registerThreadSectionsIpc } from './thread-sections.ipc'
 import { registerThreadPlacesIpc } from './thread-places.ipc'
 import { registerThreadSessionsIpc } from './thread-sessions.ipc'
 import { forwardPlacesChanged } from './thread-places-changed'
-import type { ConversationThread, ThreadRequestResponse } from '../../../shared/types/thread'
+import type { ConversationThread, ThreadProvider, ThreadRequestResponse } from '../../../shared/types/thread'
+import { ProviderAccountsService, isThreadProvider } from '../services/conversation/provider-accounts.service'
+import { isThreadAccess } from '../../../shared/threadAccess'
 import { THREAD_MESSAGE_MAX_CHARS } from '../../../shared/threadLimits'
 import { MainRefusal } from '../services/main-refusal'
 import { threadToolTabs } from '../services/conversation/thread-tool-tabs'
@@ -32,6 +34,24 @@ import type { ThreadToolTabEntry } from '../../../shared/types/ipc'
 function string(value: unknown): string {
   if (typeof value !== 'string' || !value || value.length > 65536 || value.includes('\0')) throw new MainRefusal('thread.invalidInput', {})
   return value
+}
+function accountIdValue(value: unknown): string {
+  if (typeof value !== 'string' || /[\r\n\0]/.test(value)) throw new MainRefusal('thread.invalidInput', {})
+  const trimmed = value.trim()
+  if (!trimmed || trimmed.length > 128) throw new MainRefusal('thread.invalidInput', {})
+  return trimmed
+}
+function accountLabelValue(value: unknown): string {
+  if (typeof value !== 'string' || /[\r\n\0]/.test(value)) throw new MainRefusal('thread.invalidInput', {})
+  const trimmed = value.trim()
+  if (!trimmed || trimmed.length > 80) throw new MainRefusal('thread.invalidInput', {})
+  return trimmed
+}
+function plainObject(value: unknown, allowedKeys: readonly string[]): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new MainRefusal('thread.invalidInput', {})
+  const record = value as Record<string, unknown>
+  if (Object.keys(record).some(key => !allowedKeys.includes(key))) throw new MainRefusal('thread.invalidInput', {})
+  return record
 }
 /** A prompt can carry a pasted log or file: the 64K cap of other inputs cut it far below what the Code terminal takes. */
 function message(value: unknown): string {
@@ -132,8 +152,10 @@ export function registerThreadIpc(
   worktrees?: ThreadWorktreeHost,
   activity?: () => import('../services/agent-activity/read-model').AgentActivity | undefined,
   background?: ThreadBackgroundHost,
-  sideTerminal?: import('../services/conversation/side-chat-context').ThreadSideTerminalHost
+  sideTerminal?: import('../services/conversation/side-chat-context').ThreadSideTerminalHost,
+  providerAccounts?: ProviderAccountsService
 ): { stop(): Promise<void>; manager: Promise<ThreadManager>; projects: ThreadProjectService } {
+  const accountsRegistry = providerAccounts ?? new ProviderAccountsService(db)
   // The folder an account scope runs in: the pane's own root when it has one, else the workspace's.
   const workspaceCwd = (workspaceId: string, paneId?: string | null): string => {
     const ws = db.prepare('SELECT root_path FROM workspaces WHERE id = ?').get(workspaceId) as { root_path: string } | undefined
@@ -182,13 +204,26 @@ export function registerThreadIpc(
       const profile = selected && !selected.parentProvider ? selected : profiles.find(p => p.provider === context.provider && !p.parentProvider)
       if (!profile || (profile.parentProvider ?? profile.provider) !== context.provider) throw Error('Configure the provider in Agent Settings')
       const root = resolveAccountRoot(context, thread)
-      return { id: authScopeId(context.provider, profile.command, root), provider: context.provider, command: profile.command, cwd: root }
+      const accountId = context.accountId ?? thread?.accountId ?? accountsRegistry.getDefault(context.provider).id
+      const accountEnv = accountsRegistry.resolveAccountEnv(context.provider, accountId)
+      return { id: authScopeId(context.provider, profile.command, root, accountId, accountEnv), provider: context.provider, command: profile.command, cwd: root, accountId, accountEnv }
     },
     // A failed system open is the login's failure: the account shows it instead of waiting for a browser.
     openExternal: url => new Promise<void>((resolve, reject) => {
       if (!openExternalOrRecord(url, Date.now(), system => { system.then(resolve, reject) })) reject(Error('Login browser link unavailable'))
     }),
-    changed: status => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send(IPC_CHANNELS.agentAccount.changed, status) },
+    changed: status => {
+      if (status.state === 'connected' && (status.accountLabel || status.planLabel)) {
+        const targetId = status.accountId ?? accountsRegistry.getDefault(status.provider).id
+        try {
+          accountsRegistry.updateMetadata(targetId, {
+            ...(status.accountLabel ? { email: status.accountLabel } : {}),
+            ...(status.planLabel ? { planLabel: status.planLabel } : {})
+          })
+        } catch { /* metadata refresh is best-effort */ }
+      }
+      for (const window of BrowserWindow.getAllWindows()) window.webContents.send(IPC_CHANNELS.agentAccount.changed, status)
+    },
     beforeLogin: async provider => {
       const service = await manager
       if (service.hasRunning(provider)) throw Error('Active turn')
@@ -196,8 +231,12 @@ export function registerThreadIpc(
     },
     connected: async provider => { await (await manager).refreshAccounts(provider) }
   }))
+  const sharedModels = Promise.all([
+    import('../services/conversation/thread-runtime'),
+    import('../services/conversation/thread-models')
+  ]).then(([runtime, models]) => new models.ThreadModelService(thread => runtime.threadAgentProfile(db, thread).command))
   const manager: Promise<ThreadManager> = import('../services/conversation/thread-runtime').then(async module => {
-    const service = module.createThreadManager(db, await accounts, mcp)
+    const service = module.createThreadManager(db, await accounts, mcp, await sharedModels, accountsRegistry)
     // OXE-520: streamed text reaches the window within a frame, ahead of the batched thread:changed.
     service.configureStream((threadId, chunks) => { for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send(IPC_CHANNELS.thread.onStream, { threadId, chunks }) })
     if (sideTerminal) service.configureTerminal(sideTerminal)
@@ -208,11 +247,17 @@ export function registerThreadIpc(
     list: () => service.list(), account: async context => (await accounts).read(context), models: id => service.models(id), commands: id => service.commands(id)
   }))).catch(() => undefined)
   const accountContext = (value: unknown): AgentAccountContext => {
-    if (!value || typeof value !== 'object') throw Error('Invalid account context')
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('Invalid account context')
     const input = value as Record<string, unknown>
-    if (input.provider !== 'claude' && input.provider !== 'codex' && input.provider !== 'antigravity') throw Error('Invalid account provider')
-    return { provider: input.provider, workspaceId: string(input.workspaceId),
-      ...(input.paneId ? { paneId: string(input.paneId) } : {}), ...(input.threadId ? { threadId: string(input.threadId) } : {}) }
+    if (!isThreadProvider(input.provider)) throw Error('Invalid account provider')
+    const accountId = input.accountId === undefined || input.accountId === null ? undefined : accountIdValue(input.accountId)
+    return {
+      provider: input.provider,
+      workspaceId: string(input.workspaceId),
+      ...(input.paneId ? { paneId: string(input.paneId) } : {}),
+      ...(input.threadId ? { threadId: string(input.threadId) } : {}),
+      ...(accountId !== undefined ? { accountId } : {})
+    }
   }
   ipcMain.handle(IPC_CHANNELS.agentAccount.read, (event, context) => accounts.then(service => service.read(accountContext(context))))
   ipcMain.handle(IPC_CHANNELS.agentAccount.login, (event, context) => accounts.then(service => service.login(accountContext(context))))
@@ -220,6 +265,56 @@ export function registerThreadIpc(
   ipcMain.handle(IPC_CHANNELS.agentAccount.cancel, (event, id) => accounts.then(service => service.cancel(string(id))))
   ipcMain.handle(IPC_CHANNELS.agentAccount.code, (event, id, code) => accounts.then(service => service.submitCode(string(id), string(code))))
   ipcMain.handle(IPC_CHANNELS.agentAccount.browser, (event, id) => accounts.then(service => service.openBrowser(string(id))))
+  ipcMain.handle(IPC_CHANNELS.agentAccount.listAccounts, (_event, rawProvider?: unknown) => {
+    if (rawProvider === undefined || rawProvider === null) return accountsRegistry.list()
+    if (typeof rawProvider === 'string') {
+      if (!isThreadProvider(rawProvider)) throw new Error('Invalid account provider')
+      return accountsRegistry.list(rawProvider)
+    }
+    const input = plainObject(rawProvider, ['provider'])
+    if (input.provider === undefined || input.provider === null) return accountsRegistry.list()
+    if (!isThreadProvider(input.provider)) throw new Error('Invalid account provider')
+    return accountsRegistry.list(input.provider)
+  })
+  ipcMain.handle(IPC_CHANNELS.agentAccount.createAccount, (_event, rawInput: unknown) => {
+    const input = plainObject(rawInput, ['provider', 'label'])
+    if (!isThreadProvider(input.provider)) throw new Error('Invalid account provider')
+    return accountsRegistry.create({ provider: input.provider, label: accountLabelValue(input.label) })
+  })
+  ipcMain.handle(IPC_CHANNELS.agentAccount.renameAccount, (_event, first: unknown, second?: unknown) => {
+    if (typeof first === 'string' && second !== undefined) {
+      return accountsRegistry.rename(accountIdValue(first), accountLabelValue(second))
+    }
+    if (second !== undefined) throw new MainRefusal('thread.invalidInput', {})
+    const input = plainObject(first, ['id', 'label'])
+    return accountsRegistry.rename(accountIdValue(input.id), accountLabelValue(input.label))
+  })
+  ipcMain.handle(IPC_CHANNELS.agentAccount.deleteAccount, async (_event, rawInput: unknown) => {
+    const id = typeof rawInput === 'string' ? accountIdValue(rawInput) : accountIdValue(plainObject(rawInput, ['id']).id)
+    const existing = accountsRegistry.get(id)
+    accountsRegistry.delete(id)
+    if (existing) void accounts.then(service => service.forget(existing.provider, id)).catch(() => {})
+    return { deleted: true }
+  })
+  ipcMain.handle(IPC_CHANNELS.agentAccount.setDefaultAccount, (_event, rawInput: unknown) => {
+    const id = typeof rawInput === 'string' ? accountIdValue(rawInput) : accountIdValue(plainObject(rawInput, ['id']).id)
+    return accountsRegistry.setDefault(id)
+  })
+  ipcMain.handle(IPC_CHANNELS.agentAccount.continueThread, async (_event, rawInput: unknown) => {
+    const input = plainObject(rawInput, ['threadId', 'accountId', 'provider'])
+    const threadId = string(input.threadId)
+    const accountId = accountIdValue(input.accountId)
+    let targetProvider: ThreadProvider | undefined
+    if (input.provider !== undefined) {
+      if (!isThreadProvider(input.provider)) throw new Error('Invalid account provider')
+      targetProvider = input.provider
+    }
+    const record = accountsRegistry.get(accountId)
+    if (!record) throw new Error('Account not found')
+    if (targetProvider && record.provider !== targetProvider) throw new Error('Account does not match target provider')
+    const service = await manager
+    return service.continueOnAccount(threadId, accountId, targetProvider ?? record.provider)
+  })
   ipcMain.handle(IPC_CHANNELS.thread.projects, event => import('../services/conversation/thread-projects').then(module => module.threadProjectCatalog(db)))
   ipcMain.handle(IPC_CHANNELS.thread.addProject, (event, rootPath: unknown) => threadProjects.add(string(rootPath)))
   ipcMain.handle(IPC_CHANNELS.thread.relinkProject, (event, projectId: unknown, rootPath: unknown) => threadProjects.relink(string(projectId), string(rootPath)))
@@ -231,7 +326,7 @@ export function registerThreadIpc(
   ipcMain.handle(IPC_CHANNELS.thread.pendingRequestsAll, event => manager.then(() => import('../services/conversation/thread-history')).then(module => new module.ThreadHistory(db).pendingRequestsForWindow()))
   // Side chats (B1.2, OXE-466) load on the first open. Their events go only to the window that opened them, which takes them along when it closes.
   let sideChats: Promise<import('../services/conversation/thread-side-chat').ThreadSideChats> | null = null
-  const sides = () => sideChats ??= manager.then(async service => (await import('../services/conversation/thread-side-runtime')).createThreadSideChats(db, mcp.bridge, service, process.platform, sideTerminal))
+  const sides = () => sideChats ??= manager.then(async service => (await import('../services/conversation/thread-side-runtime')).createThreadSideChats(db, mcp.bridge, service, process.platform, sideTerminal, accountsRegistry))
   ipcMain.handle(IPC_CHANNELS.thread.sideOpen, async (event, id: unknown, rawOptions?: unknown) => {
     const threadId = string(id), options = parseSideOpenOptions(rawOptions), contents = event.sender, chats = await sides()
     const result = await chats.open(threadId, side => { if (!contents.isDestroyed()) contents.send(IPC_CHANNELS.thread.onSideEvent, side) }, options)
@@ -288,27 +383,50 @@ export function registerThreadIpc(
   })
   ipcMain.handle(IPC_CHANNELS.thread.projectDiff, (event, id: unknown) => manager.then(service => service.projectDiff(string(id))))
   ipcMain.handle(IPC_CHANNELS.thread.models, (event, id: unknown, refresh: unknown) => manager.then(service => service.models(string(id), refresh === true)))
+  ipcMain.handle(IPC_CHANNELS.thread.providerModels, async (_event, provider: unknown, rootPath?: unknown, refresh?: unknown) => {
+    if (provider !== 'codex' && provider !== 'claude' && provider !== 'antigravity') throw new Error('Invalid thread provider')
+    const folder = rootPath === undefined ? undefined : existingDirectory(string(rootPath))
+    const cwd = folder ?? fallbackAccountRoot()
+    const synthetic: ConversationThread = {
+      id: '', workspaceId: '', projectId: '', rootPath: cwd, provider,
+      nativeSessionId: null, title: '', pinned: false, status: 'idle', createdAt: 0, updatedAt: 0
+    }
+    return (await sharedModels).list(synthetic, refresh === true)
+  })
   ipcMain.handle(IPC_CHANNELS.thread.command, (event, id: unknown, text: unknown) => manager.then(service => service.command(string(id), string(text))))
   ipcMain.handle(IPC_CHANNELS.thread.observe, (event, id) => manager.then(service => service.observe(string(id))))
   ipcMain.handle(IPC_CHANNELS.thread.recover, (event, id: unknown) => manager.then(service => service.recover(string(id))))
-  ipcMain.handle(IPC_CHANNELS.thread.configure, (event, id: unknown, input: unknown, revision: unknown) => {
+  ipcMain.handle(IPC_CHANNELS.thread.configure, async (event, id: unknown, input: unknown, revision: unknown) => {
     if (!input || typeof input !== 'object' || !Number.isSafeInteger(revision) || Number(revision) < 0) throw Error('Invalid configuration')
     const value = input as Record<string, unknown>
-    if (Object.keys(value).some(key => !['model', 'reasoningEffort', 'access', 'networkAccess', 'approvalPolicy', 'mode', 'customAgentId', 'hooksEnabled', 'disabledMcpTools'].includes(key))) throw Error('Unknown configuration field')
+    if (Object.keys(value).some(key => !['model', 'reasoningEffort', 'access', 'networkAccess', 'approvalPolicy', 'mode', 'customAgentId', 'hooksEnabled', 'disabledMcpTools', 'accountId'].includes(key))) throw Error('Unknown configuration field')
     if (value.model !== undefined && (typeof value.model !== 'string' || !/^[a-z0-9][a-z0-9._:/\[\]-]{0,199}$/i.test(value.model))) throw Error('Invalid model')
     if (value.reasoningEffort !== undefined && (typeof value.reasoningEffort !== 'string' || !/^[a-z0-9_-]{1,30}$/i.test(value.reasoningEffort))) throw Error('Invalid effort')
     if (value.access !== undefined && !['read-only', 'workspace-write', 'full-access'].includes(String(value.access))) throw Error('Invalid access mode')
     if (value.networkAccess !== undefined && typeof value.networkAccess !== 'boolean') throw Error('Invalid network access')
     if (value.approvalPolicy !== undefined && !['untrusted', 'on-request', 'never'].includes(String(value.approvalPolicy))) throw Error('Invalid approval policy')
     if (value.mode !== undefined && !['default', 'plan', 'acceptEdits', 'ask'].includes(String(value.mode))) throw Error('Invalid collaboration mode')
-    if (value.customAgentId !== undefined && value.customAgentId !== null && value.customAgentId !== '' && (typeof value.customAgentId !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,79}$/i.test(value.customAgentId))) throw Error('Invalid custom agent')
+    if (value.customAgentId !== undefined && value.customAgentId !== null && value.customAgentId !== '' && (typeof value.customAgentId !== 'string' || !/^(?:personal:)?[a-z0-9][a-z0-9._-]{0,79}$/i.test(value.customAgentId))) throw Error('Invalid custom agent')
     if (value.hooksEnabled !== undefined && typeof value.hooksEnabled !== 'boolean') throw Error('Invalid hooks setting')
     if (value.disabledMcpTools !== undefined) {
       if (!Array.isArray(value.disabledMcpTools) || value.disabledMcpTools.length > 500 || value.disabledMcpTools.some(item => typeof item !== 'string' || !/^[A-Za-z0-9_.-]{1,100}\/(\*|[A-Za-z0-9_.-]{1,200})$/.test(item))) {
         throw Error('Invalid disabled MCP tools')
       }
     }
-    return manager.then(service => service.configure(string(id), value, Number(revision)))
+    const threadId = string(id)
+    const service = await manager
+    if ('accountId' in value) {
+      const { accountId: rawAccountId, ...restConfig } = value
+      const targetAccountId = rawAccountId === null || rawAccountId === undefined ? null : accountIdValue(rawAccountId)
+      if (targetAccountId !== null) {
+        const record = accountsRegistry.get(targetAccountId)
+        if (!record || record.provider !== service.readThread(threadId).provider) throw Error('Invalid account for provider')
+      }
+      if (Object.keys(restConfig).length > 0) await service.configure(threadId, restConfig, Number(revision))
+      else if ((service.readThread(threadId).configurationRevision ?? 0) !== Number(revision)) throw Error('Configuration changed. Refresh this conversation and try again.')
+      return service.switchAccount(threadId, targetAccountId)
+    }
+    return service.configure(threadId, value, Number(revision))
   })
   ipcMain.handle(IPC_CHANNELS.thread.commands, (event, id: unknown, forceRefresh: unknown) => {
     if (forceRefresh !== undefined && typeof forceRefresh !== 'boolean') throw Error('Invalid command refresh input')
@@ -326,12 +444,31 @@ export function registerThreadIpc(
     if (!input || typeof input !== 'object') throw new MainRefusal('thread.invalidInput', {})
     const value = input as Record<string, unknown>
     if (value.provider !== 'codex' && value.provider !== 'claude' && value.provider !== 'antigravity') throw new Error('Invalid thread provider')
-    const context = threadProjects.context(string(value.projectId), value.rootPath === undefined ? undefined : string(value.rootPath))
+    const rawProjectId = string(value.projectId)
+    let context: { projectId: string; rootPath: string }
+    if (rawProjectId.startsWith('oxeagent:')) {
+      const slug = rawProjectId.slice('oxeagent:'.length)
+      const { OxeAgentsService } = await import('../services/conversation/oxe-agents.service')
+      const personal = new OxeAgentsService().get(slug)
+      if (!personal) throw new Error('OxeAgent not found')
+      context = threadProjects.ensureOxeAgentProject(personal.slug, personal.homePath, personal.name)
+    } else {
+      context = threadProjects.context(rawProjectId, value.rootPath === undefined ? undefined : string(value.rootPath))
+    }
     const service = await manager
-    // A conversation the person creates starts with the access chosen in Settings. Conversations made on their behalf
-    // (a delegation, a side conversation) set their own.
-    const access = service.newConversationAccess()
-    if (value.worktree === undefined) return service.create({ workspaceId: `thread:${context.projectId}`, projectId: context.projectId, rootPath: context.rootPath, provider: value.provider, access })
+    // A conversation the person creates starts with the access chosen on the opening screen, or the Settings default.
+    if (value.access !== undefined && !isThreadAccess(value.access)) throw new Error('Invalid access mode')
+    const accountId = value.accountId === undefined || value.accountId === null ? undefined : accountIdValue(value.accountId)
+    if (accountId !== undefined) {
+      const record = accountsRegistry.get(accountId)
+      if (!record || record.provider !== value.provider) throw new Error('Invalid account for provider')
+    }
+    const access = value.access !== undefined ? value.access : service.newConversationAccess()
+    if (value.worktree === undefined) {
+      const workspaceId = context.projectId.startsWith('oxeagent:') ? context.projectId : `thread:${context.projectId}`
+      const created = service.create({ workspaceId, projectId: context.projectId, rootPath: context.rootPath, provider: value.provider, access })
+      return accountId !== undefined ? service.switchAccount(created.thread.id, accountId) : created
+    }
     // A new branch in its own worktree: registered as another directory of the same project, so the
     // conversation, its panels and its checkpoints all work there. Nothing is kept if any step fails.
     if (!worktrees) throw new Error('Worktrees are unavailable in this session.')
@@ -358,7 +495,8 @@ export function registerThreadIpc(
         ...(created.notices ? { notices: created.notices.slice(0, 20) } : {}),
         ...(created.report ? { report: created.report } : {})
       }
-      return await service.create({ workspaceId: `thread:${context.projectId}`, projectId: context.projectId, rootPath: created.rootPath, provider: value.provider, ownedWorktree, access })
+      const snapshot = service.create({ workspaceId: `thread:${context.projectId}`, projectId: context.projectId, rootPath: created.rootPath, provider: value.provider, ownedWorktree, access })
+      return accountId !== undefined ? await service.switchAccount(snapshot.thread.id, accountId) : snapshot
     } catch (error) {
       threadProjects.removeContext(context.projectId, created.rootPath)
       await discardThreadWorktree(context.rootPath, created.rootPath, created.branch)

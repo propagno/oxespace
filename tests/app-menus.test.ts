@@ -3,6 +3,8 @@ import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { buildAppMenus, MENU_ACTION_IDS, MENU_ACTION_PREFIXES, type AppMenuNode } from '../src/components/Navigation/appMenus'
 import { TOOL_CATALOG } from '../src/components/Workspace/toolCatalog'
+import { useSettingsStore } from '../src/store/settings.store'
+import { UI_SCALE_DEFAULT } from '../shared/uiScale'
 
 /** The command modules (src/commands/*.commands.ts) the palette and menus run. */
 function commandSources(): string {
@@ -82,4 +84,44 @@ describe('application menus', () => {
       Object.assign(window, { oxe: before })
     }
   }, 30_000)
+
+  it('uses the 4-menu top bar (OXESpace, Workspace, View, Window) with version info and working UI zoom controls', () => {
+    useSettingsStore.setState({ uiScale: UI_SCALE_DEFAULT })
+    const menus = buildAppMenus({
+      actions: MENU_ACTION_IDS.map(id => ({ id, title: id, category: 'Test', run: vi.fn() })),
+      applicationView: 'code',
+      setApplicationView: vi.fn(),
+      openSettings: vi.fn(),
+      addThreadProject: vi.fn(),
+      openCommandMenu: vi.fn(),
+      version: '1.6.3'
+    })
+    expect(menus.map(menu => menu.id)).toEqual(['oxespace', 'workspace', 'view', 'window'])
+    const appItems = menus[0].items
+    expect(appItems[0]).toMatchObject({ kind: 'item', id: 'version', label: 'Version 1.6.3', disabled: true })
+    expect(menus.flatMap(menu => flat(menu.items)).some(node => node.id === 'help.whats-new')).toBe(false)
+
+    const viewMenu = menus.find(menu => menu.id === 'view')!
+    const zoomIn = viewMenu.items.find(node => node.id === 'zoom-in')
+    const zoomOut = viewMenu.items.find(node => node.id === 'zoom-out')
+    const zoomReset = viewMenu.items.find(node => node.id === 'zoom-reset')
+    expect(zoomReset).toMatchObject({ kind: 'item', disabled: true })
+    if (zoomIn?.kind === 'item') zoomIn.onSelect()
+    expect(useSettingsStore.getState().uiScale).toBe(1.1)
+    if (zoomOut?.kind === 'item') zoomOut.onSelect()
+    expect(useSettingsStore.getState().uiScale).toBe(0.9)
+    const afterZoom = buildAppMenus({
+      actions: [],
+      applicationView: 'code',
+      setApplicationView: vi.fn(),
+      openSettings: vi.fn(),
+      addThreadProject: vi.fn(),
+      openCommandMenu: vi.fn(),
+      version: '1.6.3'
+    })
+    const resetAfter = afterZoom.find(menu => menu.id === 'view')!.items.find(node => node.id === 'zoom-reset')
+    expect(resetAfter).toMatchObject({ kind: 'item', disabled: false })
+    if (resetAfter?.kind === 'item') resetAfter.onSelect()
+    expect(useSettingsStore.getState().uiScale).toBe(UI_SCALE_DEFAULT)
+  })
 })

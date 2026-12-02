@@ -42,6 +42,9 @@ const PRESET_GRID: Record<WorkspaceLayoutPreset, { cols: number; rows: number }>
   10: { cols: 5, rows: 2 }, 12: { cols: 4, rows: 3 }, 14: { cols: 7, rows: 2 }, 16: { cols: 4, rows: 4 }
 }
 
+const COMMON_LAYOUTS: readonly WorkspaceLayoutPreset[] = [1, 2, 4, 6]
+const EXTRA_LAYOUTS: readonly WorkspaceLayoutPreset[] = LAYOUT_PRESETS.filter((preset) => !COMMON_LAYOUTS.includes(preset))
+
 export function NewWorkspaceModal({
   agentProfiles,
   shellProfiles,
@@ -56,7 +59,8 @@ export function NewWorkspaceModal({
 }: NewWorkspaceModalProps): ReactElement {
   const { t } = useTranslation('code')
   const [rootPath, setRootPath] = useState('')
-  const [layoutPreset, setLayoutPreset] = useState<WorkspaceLayoutPreset>(4)
+  const [layoutPreset, setLayoutPreset] = useState<WorkspaceLayoutPreset>(2)
+  const [showMoreLayouts, setShowMoreLayouts] = useState(false)
   const [agentCounts, setAgentCounts] = useState<Record<string, number>>({})
   const [shellCount, setShellCount] = useState(0)
   const [isPickingFolder, setIsPickingFolder] = useState(false)
@@ -197,6 +201,27 @@ export function NewWorkspaceModal({
   }
 
   const canLaunch = hasFolder && !isSubmitting
+  const extraLayoutsOpen = showMoreLayouts || !COMMON_LAYOUTS.includes(layoutPreset)
+  const renderLayoutCard = (preset: WorkspaceLayoutPreset, hidden = false): ReactElement => {
+    const meta = { ...PRESET_GRID[preset], label: t('workspace.status.panes', { count: preset }), description: preset === 1 ? t('newWorkspace.oneTerminal') : preset === 2 ? t('newWorkspace.sideBySide') : t('newWorkspace.grid', { rows: PRESET_GRID[preset].rows, cols: PRESET_GRID[preset].cols }) }
+    const selected = layoutPreset === preset
+    return (
+      <button
+        key={preset}
+        type="button"
+        role="radio"
+        aria-checked={selected}
+        tabIndex={hidden ? -1 : undefined}
+        className={`new-workspace-layout-card${selected ? ' selected' : ''}`}
+        onClick={() => chooseLayout(preset)}
+        data-testid={`wizard-layout-card-${preset}`}
+        title={meta.description}
+      >
+        <LayoutPreview cols={meta.cols} rows={meta.rows} />
+        <span className="new-workspace-layout-label">{meta.label}</span>
+      </button>
+    )
+  }
 
   return (
     <Dialog
@@ -217,43 +242,28 @@ export function NewWorkspaceModal({
     >
         <div className="new-workspace-body">
           <section className="new-workspace-section">
-            <div className="new-workspace-section-title">{t('worktree.create.folder')}</div>
+            <div className="new-workspace-section-title">
+              <span>{t('worktree.create.folder')}</span>
+              {folderBasename ? <span className="new-workspace-section-caption">{folderBasename}</span> : null}
+            </div>
             <div className={`new-workspace-folder-zone${hasFolder ? ' has-path' : ''}`}>
               <div className="new-workspace-folder-zone-icon" aria-hidden="true">
-                {hasFolder ? <Check size={16} /> : <FolderOpen size={16} />}
+                {hasFolder ? <Check size={15} /> : <FolderOpen size={15} />}
               </div>
-              <div className="new-workspace-folder-zone-main">
-                {hasFolder ? (
-                  <>
-                    <span className="new-workspace-folder-name">{folderBasename}</span>
-                    <input
-                      type="text"
-                      className="new-workspace-folder-input"
-                      value={rootPath}
-                      onChange={(event) => setRootPath(event.currentTarget.value)}
-                      data-testid="wizard-dir-input"
-                      spellCheck={false}
-                      aria-label={t('newWorkspace.path')}
-                    />
-                  </>
-                ) : (
-                  <>
-                    <span className="new-workspace-folder-prompt">{t('newWorkspace.choose')}</span>
-                    <input
-                      type="text"
-                      className="new-workspace-folder-input"
-                      placeholder="C:/projects/my-app"
-                      value={rootPath}
-                      onChange={(event) => setRootPath(event.currentTarget.value)}
-                      data-testid="wizard-dir-input"
-                      spellCheck={false}
-                      autoFocus
-                      aria-label={t('newWorkspace.path')}
-                    />
-                  </>
-                )}
-              </div>
-              <Button icon={<FolderOpen size={14} aria-hidden="true" />} onClick={() => void handlePickFolder()} disabled={isPickingFolder}>
+              <input
+                type="text"
+                className="new-workspace-folder-input"
+                placeholder="C:/projects/my-app"
+                value={rootPath}
+                onChange={(event) => setRootPath(event.currentTarget.value)}
+                data-testid="wizard-dir-input"
+                spellCheck={false}
+                autoCorrect="off"
+                autoCapitalize="off"
+                autoFocus
+                aria-label={t('newWorkspace.path')}
+              />
+              <Button variant="secondary" size="sm" icon={<FolderOpen size={13} aria-hidden="true" />} onClick={() => void handlePickFolder()} disabled={isPickingFolder}>
                 {isPickingFolder ? t('newWorkspace.picking') : t('worktree.create.browse')}
               </Button>
             </div>
@@ -276,41 +286,45 @@ export function NewWorkspaceModal({
           ) : null}
 
           {!selectedExisting && <section className="new-workspace-section">
-            <div className="new-workspace-section-title">{t('workspace.settings.layout')}</div>
-            <div className="new-workspace-layout-grid" role="radiogroup" aria-label={t('workspace.settings.layoutPreset')} data-testid="wizard-layout-grid">
-              {LAYOUT_PRESETS.map((preset) => {
-                const meta = { ...PRESET_GRID[preset], label: t('workspace.status.panes', { count: preset }), description: preset === 1 ? t('newWorkspace.oneTerminal') : preset === 2 ? t('newWorkspace.sideBySide') : t('newWorkspace.grid', { rows: PRESET_GRID[preset].rows, cols: PRESET_GRID[preset].cols }) }
-                const selected = layoutPreset === preset
-                return (
-                  <button
-                    key={preset}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    className={`new-workspace-layout-card${selected ? ' selected' : ''}`}
-                    onClick={() => chooseLayout(preset)}
-                    data-testid={`wizard-layout-card-${preset}`}
-                    title={meta.description}
-                  >
-                    <LayoutPreview cols={meta.cols} rows={meta.rows} />
-                    <span className="new-workspace-layout-label">{meta.label}</span>
-                  </button>
-                )
-              })}
+            <div className="new-workspace-section-title">
+              <span>{t('workspace.settings.layout')}</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="new-workspace-more-layouts"
+                onClick={() => setShowMoreLayouts((prev) => !prev)}
+                aria-expanded={extraLayoutsOpen}
+                data-testid="wizard-more-layouts-btn"
+              >
+                {extraLayoutsOpen ? t('newWorkspace.lessLayouts') : t('newWorkspace.moreLayouts')}
+              </Button>
+            </div>
+            <div className="new-workspace-layout-stack" role="radiogroup" aria-label={t('workspace.settings.layoutPreset')} data-testid="wizard-layout-grid">
+              <div className="new-workspace-layout-grid">
+                {COMMON_LAYOUTS.map((preset) => renderLayoutCard(preset))}
+              </div>
+              <div
+                className={`new-workspace-layout-disclosure${extraLayoutsOpen ? ' is-open' : ''}`}
+                data-open={extraLayoutsOpen ? 'true' : 'false'}
+                aria-hidden={!extraLayoutsOpen || undefined}
+                inert={!extraLayoutsOpen || undefined}
+              >
+                <div className="new-workspace-layout-disclosure-inner">
+                  <div className="new-workspace-layout-grid is-extra">
+                    {EXTRA_LAYOUTS.map((preset) => renderLayoutCard(preset, !extraLayoutsOpen))}
+                  </div>
+                </div>
+              </div>
             </div>
           </section>}
 
           {!selectedExisting && <section className="new-workspace-section">
             <div className="new-workspace-section-title">
               <span>{t('newWorkspace.agents')}</span>
-              <span className="new-workspace-fleet-badges" data-testid="wizard-agent-counter">
-                <span className="new-workspace-fleet-badge">
-                  {t('newWorkspace.slots', { filled: totalSelected, total: layoutPreset })}
-                </span>
+              <span className="new-workspace-fleet-caption" data-testid="wizard-agent-counter">
+                <span>{t('newWorkspace.slots', { filled: totalSelected, total: layoutPreset })}</span>
                 {remaining > 0 ? (
-                  <span className="new-workspace-fleet-badge muted">
-                    {t('newWorkspace.defaultShells', { count: remaining })}
-                  </span>
+                  <span> · {t('newWorkspace.defaultShells', { count: remaining })}</span>
                 ) : null}
               </span>
             </div>

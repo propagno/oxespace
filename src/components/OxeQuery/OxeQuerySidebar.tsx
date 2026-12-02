@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Plus, RefreshCw, Settings, ShieldCheck } from 'lucide-react'
+import { PanelLeft, Plus, RefreshCw, Settings, ShieldCheck } from 'lucide-react'
 import { NavigationRail, RailItems, SidebarFooterBar, SidebarHeaderActions, type RailAction } from '../Navigation/NavigationChrome'
 import { useUIStore } from '../../store/ui.store'
 import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_RESIZE_STEP, SIDEBAR_WIDTH, useNavigationPrefs } from '../../store/navigation-prefs.store'
@@ -16,6 +16,7 @@ const PreferencesDialog = lazy(() => import('./PreferencesDialog').then(module =
 export function OxeQuerySidebar(): ReactElement {
   useOxeQueryCatalog()
   const { t } = useTranslation('oxequery')
+  const { t: tCommon } = useTranslation()
   const collapsed = useUIStore(state => state.oxequerySidebarCollapsed)
   // Shares its width with the Thread sidebar: both are the app's left column.
   const width = useNavigationPrefs(state => state.width), setWidth = useNavigationPrefs(state => state.setWidth)
@@ -52,6 +53,15 @@ export function OxeQuerySidebar(): ReactElement {
               onClick={() => setSettings(true)}
             />
           </>}
+          collapse={
+            <IconButton
+              size="sm"
+              label={tCommon('nav.collapseSidebarShortcut')}
+              title={tCommon('nav.collapseSidebarShortcut')}
+              icon={<PanelLeft size={16} aria-hidden="true" />}
+              onClick={toggleCollapse}
+            />
+          }
         />
       </header>
       <div className="oq-sidebar-body">
@@ -73,7 +83,7 @@ export function OxeQuerySidebar(): ReactElement {
           onSelect={() => useOxeQueryStore.getState().openActivity()}
         />
       </div>
-      <SidebarFooterBar context={railContext} onToggle={toggleCollapse} />
+      <SidebarFooterBar context={railContext} />
     </div>}
     <Suspense fallback={null}>{settings && <PreferencesDialog onClose={() => setSettings(false)} />}</Suspense>
     {!collapsed && <Splitter orientation="vertical" label={t('sidebar.width')} value={width} min={SIDEBAR_MIN_WIDTH} max={SIDEBAR_MAX_WIDTH} defaultValue={SIDEBAR_WIDTH} step={SIDEBAR_RESIZE_STEP} onChange={setWidth} />}

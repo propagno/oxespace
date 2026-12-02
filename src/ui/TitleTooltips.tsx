@@ -3,11 +3,53 @@ import { createPortal } from 'react-dom'
 import styles from './TitleTooltips.module.css'
 
 const DELAY_MS = 400
+const CLICK_SUPPRESS_MS = 450
 const CHROME = 44
 const EDGE = 8
 const SKIP = '.xterm, iframe, webview, [data-native-title]'
 
 interface Tip { text: string; x: number; y: number; below: boolean }
+type TriggerSource = 'pointer' | 'keyboard'
+
+function hasLayoutGeometry(): boolean {
+  return document.documentElement.getBoundingClientRect().width > 0 || document.body.getBoundingClientRect().width > 0
+}
+
+function isTruncated(target: HTMLElement): boolean {
+  if (target.scrollWidth > target.clientWidth + 1) return true
+  const style = window.getComputedStyle(target)
+  if (style.display === 'inline' || (target.clientWidth === 0 && target.scrollWidth === 0)) {
+    let box: HTMLElement | null = target.parentElement
+    while (box && box.clientWidth === 0 && box.scrollWidth === 0) {
+      box = box.parentElement
+    }
+    if (box) {
+      if (box.scrollWidth > box.clientWidth + 1) return true
+      const boxStyle = window.getComputedStyle(box)
+      const clips = boxStyle.overflowX === 'hidden' || boxStyle.overflowX === 'clip' || boxStyle.textOverflow === 'ellipsis'
+      if (clips && target.getBoundingClientRect().width > box.clientWidth + 1) return true
+    }
+  }
+  for (const child of Array.from(target.children)) {
+    if (child instanceof HTMLElement && child.scrollWidth > child.clientWidth + 1) return true
+  }
+  return false
+}
+
+function isTargetInvalid(target: HTMLElement, hadVisibleRect: boolean, source: TriggerSource | null): boolean {
+  if (!target.isConnected) return true
+  if (target.closest('[hidden], [inert]')) return true
+  const style = window.getComputedStyle(target)
+  if (style.display === 'none' || style.visibility === 'hidden') return true
+  const rect = target.getBoundingClientRect()
+  const hasLayout = hadVisibleRect || hasLayoutGeometry()
+  if (hasLayout && (rect.width === 0 || rect.height === 0)) return true
+  if (source === 'pointer' && hasLayout && typeof document.elementFromPoint === 'function') {
+    const topEl = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+    if (topEl && !target.contains(topEl) && !topEl.contains(target)) return true
+  }
+  return false
+}
 
 /**
  * Shows every native `title` hint as a styled tooltip that follows the theme.
@@ -24,22 +66,61 @@ export function TitleTooltips(): ReactElement | null {
     let text = ''
     let timer = 0
     let lastWasKey = false
+    let triggeredBy: TriggerSource | null = null
+    let hadVisibleRect = false
+    let suppressPointerUntil = 0
+    let observer: MutationObserver | null = null
 
+    const stopObserving = (): void => {
+      observer?.disconnect()
+      observer = null
+    }
     const restore = (): void => {
       window.clearTimeout(timer)
+      timer = 0
+      stopObserving()
       if (current && text && !current.hasAttribute('title')) current.setAttribute('title', text)
-      current = null; text = ''
+      current = null; text = ''; triggeredBy = null; hadVisibleRect = false
       setTip(null)
     }
-    const begin = (target: HTMLElement): void => {
+    const startObserving = (): void => {
+      stopObserving()
+      if (typeof MutationObserver === 'undefined' || !document.body) return
+      observer = new MutationObserver(() => {
+        if (!current) { stopObserving(); return }
+        if (isTargetInvalid(current, hadVisibleRect, triggeredBy)) restore()
+      })
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['hidden', 'style', 'class', 'inert', 'aria-hidden']
+      })
+    }
+    const dismissPointer = (): void => {
+      lastWasKey = false
+      suppressPointerUntil = Date.now() + CLICK_SUPPRESS_MS
+      restore()
+    }
+    const begin = (target: HTMLElement, source: TriggerSource): void => {
       if (target === current || target.closest(SKIP)) return
       const title = target.getAttribute('title')?.trim()
       if (!title) return
       restore()
-      current = target; text = title
+      current = target; text = title; triggeredBy = source
+      const initialRect = target.getBoundingClientRect()
+      hadVisibleRect = initialRect.width > 0 && initialRect.height > 0
       target.removeAttribute('title')
+      startObserving()
+      // Truncation-only tooltips suppress the native OS box while only rendering when ellipsized.
+      if (target.hasAttribute('data-truncate-tip') && hadVisibleRect && !isTruncated(target)) {
+        return
+      }
       timer = window.setTimeout(() => {
+        if (!current || current !== target || isTargetInvalid(target, hadVisibleRect, source)) { restore(); return }
+        if (target.hasAttribute('data-truncate-tip') && !isTruncated(target)) { return }
         const rect = target.getBoundingClientRect()
+        if (rect.width > 0 && rect.height > 0) hadVisibleRect = true
         const below = rect.bottom + 40 < window.innerHeight
         setTip({ text, x: rect.left + rect.width / 2, y: below ? rect.bottom + 6 : Math.max(rect.top - 6, CHROME), below })
       }, DELAY_MS)
@@ -50,21 +131,36 @@ export function TitleTooltips(): ReactElement | null {
       if (!current || (next instanceof Node && current.contains(next))) return
       restore()
     }
-    const listeners: Array<[keyof DocumentEventMap, EventListener]> = [
-      ['pointerover', (e) => { const pe = e as PointerEvent; if (pe.pointerType !== 'touch') { const t = titled(pe.target); if (t) begin(t) } }],
+    const docListeners: Array<[keyof DocumentEventMap, EventListener]> = [
+      ['pointerover', (e) => {
+        const pe = e as PointerEvent
+        if (pe.pointerType === 'touch' || Date.now() < suppressPointerUntil) return
+        const t = titled(pe.target)
+        if (t) begin(t, 'pointer')
+      }],
       ['pointerout', (e) => leave((e as PointerEvent).relatedTarget)],
-      ['pointerdown', () => { lastWasKey = false; restore() }],
+      ['pointerdown', dismissPointer],
+      ['click', dismissPointer],
+      ['auxclick', dismissPointer],
+      ['contextmenu', dismissPointer],
       ['keydown', (e) => { lastWasKey = true; if ((e as KeyboardEvent).key !== 'Tab') restore() }],
-      ['focusin', (e) => { if (lastWasKey) { const t = titled(e.target); if (t) begin(t) } }],
+      ['focusin', (e) => { if (lastWasKey) { const t = titled(e.target); if (t) begin(t, 'keyboard') } }],
       ['focusout', (e) => leave((e as FocusEvent).relatedTarget)],
-      ['scroll', restore]
+      ['scroll', restore],
+      ['visibilitychange', restore]
     ]
-    for (const [ev, fn] of listeners) document.addEventListener(ev, fn, true)
-    window.addEventListener('blur', restore)
+    const winListeners: Array<[keyof WindowEventMap, EventListener]> = [
+      ['blur', restore],
+      ['resize', restore],
+      ['hashchange', restore],
+      ['popstate', restore]
+    ]
+    for (const [ev, fn] of docListeners) document.addEventListener(ev, fn, true)
+    for (const [ev, fn] of winListeners) window.addEventListener(ev, fn)
     return () => {
       restore()
-      for (const [ev, fn] of listeners) document.removeEventListener(ev, fn, true)
-      window.removeEventListener('blur', restore)
+      for (const [ev, fn] of docListeners) document.removeEventListener(ev, fn, true)
+      for (const [ev, fn] of winListeners) window.removeEventListener(ev, fn)
     }
   }, [])
 

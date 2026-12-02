@@ -48,10 +48,27 @@ export class ThreadDelegationHost {
       this.assertIdentity(task, current.rootPath, current.provider)
     } else {
       const projectId = this.projectForPath ? await this.projectForPath(task.path) : task.project
-      const snapshot = manager.create({ workspaceId: task.workspaceId, projectId, rootPath: task.path, provider, agentProfileId: task.agentProfileId })
+      const snapshot = manager.create({
+        workspaceId: task.workspaceId,
+        projectId,
+        rootPath: task.path,
+        provider,
+        agentProfileId: task.agentProfileId,
+        ownedWorktree: {
+          path: task.path,
+          branch: task.branch,
+          projectRoot: task.cwd,
+          baseSha: task.baseSha,
+          createdAt: task.createdAt
+        }
+      })
       threadId = snapshot.thread.id
       task.destinationThreadId = threadId
       persistThread?.(threadId)
+      const title = task.objective.replace(/\s+/g, ' ').trim().slice(0, 80)
+      if (title && typeof manager.command === 'function') {
+        await manager.command(threadId, `/rename ${title}`).catch(() => {})
+      }
       await manager.configure(threadId, {
         access: task.mode === 'analysis' ? 'read-only' : 'workspace-write',
         approvalPolicy: 'on-request', networkAccess: false, mode: 'default', hooksEnabled: false,
@@ -80,6 +97,14 @@ export class ThreadDelegationHost {
     this.assertIdentity(task, task.nativeSession.canonicalRoot, task.nativeSession.provider)
     if (thread.nativeSessionId !== task.nativeSession.nativeSessionId) throw new Error('NATIVE_SESSION_MISMATCH')
     return this.start(task)
+  }
+
+  async sendMessage(task: DelegationTask, text: string): Promise<void> {
+    if (!task.destinationThreadId) return
+    const manager = await this.manager
+    const thread = manager.read(task.destinationThreadId).thread
+    this.assertIdentity(task, thread.rootPath, thread.provider)
+    await manager.send(task.destinationThreadId, text)
   }
 
   async stop(task: DelegationTask): Promise<void> {

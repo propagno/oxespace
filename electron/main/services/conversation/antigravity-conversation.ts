@@ -23,16 +23,9 @@ import { AgentRpcPeer, type AgentRpcMessage } from './rpc-peer'
 import { ReasoningStream } from './reasoning-stream'
 import { ThreadAgentError, threadFailure } from './thread-failure'
 import {
-  ANTIGRAVITY_FILE_KINDS,
-  deriveAntigravityPersistRules,
-  detectAntigravityBackgroundHoldMs,
-  evaluateAntigravityPermission,
-  extractAntigravityQuestions,
-  resolveAntigravityMode,
-  type AntigravityAccess,
-  type AntigravityModeConfiguration,
-  type AntigravityPermissionOption,
-  type AntigravityPermissionStore
+  ANTIGRAVITY_FILE_KINDS, buildAntigravitySubagentEvent, deriveAntigravityPersistRules, detectAntigravityBackgroundHoldMs,
+  evaluateAntigravityPermission, extractAntigravityQuestions, resolveAntigravityMode,
+  type AntigravityAccess, type AntigravityModeConfiguration, type AntigravityPermissionOption, type AntigravityPermissionStore, type AntigravitySubagentTrack
 } from './antigravity-acp-policy'
 
 // A completed tool call carries its whole output in one frame; keep a finite ceiling.
@@ -43,6 +36,7 @@ const TERMINATED_BY_ERROR = /^[^\p{L}]*Agent execution terminated due to error\.
 const TURN_TIMEOUT_MS = 12 * 60 * 60 * 1000
 const REACTIVE_IDLE_SETTLE_MS = 1_500
 const STEER_CANCEL_GRACE_MS = 1_500
+const CANCEL_GRACE_MS = 3_000
 const MAX_QUEUED_ITEMS = 100
 const REACTIVE_END_UPDATES = new Set(['turn_completed', 'turn_end', 'agent_turn_end', 'turn_finished'])
 const METADATA_UPDATES = new Set(['available_commands_update', 'config_option_update'])
@@ -57,6 +51,7 @@ export interface AntigravityAdapterOptions {
   sideChat?: boolean
   reactiveIdleMs?: number
   steerCancelGraceMs?: number
+  cancelGraceMs?: number
 }
 
 interface ToolCall { id: string; title: string; kind: string; status: string; paths: string[]; command: string; output: string; diffs: { path: string; added: boolean }[]; startedAt: number }
@@ -168,11 +163,13 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
   private turn = ''
   private promptDone: Promise<void> | null = null
   private reactiveTimer: ReturnType<typeof setTimeout> | null = null
+  private cancelTimer: ReturnType<typeof setTimeout> | null = null
   private pendingBackgroundUntil = 0
   private scheduledDuringTurn = false
   private lastNativeSignalAt = 0
   private segment: { kind: 'message' | 'thought'; id: string; text: string } | null = null
   private readonly tools = new Map<string, ToolCall>()
+  private readonly subagents = new Map<string, AntigravitySubagentTrack>()
   private readonly approvals = new Map<string, PendingRequest>()
   private readonly queued: QueuedPrompt[] = []
   private readonly sessionRules: ThreadPermissionRule[] = []
@@ -319,6 +316,7 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
       if (this.turn !== turn) return
       this.fail(error instanceof ThreadAgentError ? error.failure : threadFailure({ message: errorText(error) }))
     })
+    this.emit({ type: 'turn-accepted', nativeTurnId: turn, at: Date.now() })
   }
 
   async send(input: string, skill?: ThreadAgentInput['skill'], attachments: ThreadAttachment[] = []): Promise<void> {
@@ -520,6 +518,12 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     this.reactiveTimer = null
   }
 
+  private clearCancelTimer(): void {
+    if (!this.cancelTimer) return
+    clearTimeout(this.cancelTimer)
+    this.cancelTimer = null
+  }
+
   private hasRunningTools(): boolean {
     for (const tool of this.tools.values()) {
       if (tool.status !== 'completed' && tool.status !== 'failed') return true
@@ -544,6 +548,7 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
   /** Closes the open message and thought, and ends the turn's local state. */
   private settle(): void {
     this.clearReactiveTimer()
+    this.clearCancelTimer()
     this.closeSegment()
     this.reasoning.completeAll()
     this.busy = false
@@ -583,14 +588,29 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     this.scheduledDuringTurn = false
     if (!this.busy || !rpc) return
     this.clearReactiveTimer()
+    const interruptedTurn = this.turn
+    const pendingDone = this.promptDone
     // The protocol asks the client to cancel what it was asked before the turn answers `cancelled`.
     this.cancelOpenApprovals(rpc)
     rpc.notify('session/cancel', { sessionId: this.sessionId })
-    if (this.reactiveTurn || this.steering || !this.promptDone) {
+    if (this.reactiveTurn || this.steering || !pendingDone) {
       this.steering = false
       this.settle()
       this.emit({ type: 'completed', status: 'interrupted' })
+      return
     }
+    this.clearCancelTimer()
+    const graceMs = this.options.cancelGraceMs ?? CANCEL_GRACE_MS
+    // If `agy acp` ignores or stalls on `session/cancel`, force-settle locally after the grace window and recycle
+    // the wedged process so the next turn reconnects and resumes `this.sessionId` cleanly.
+    this.cancelTimer = setTimeout(() => {
+      this.cancelTimer = null
+      if (!this.busy || this.turn !== interruptedTurn || this.disposed) return
+      this.settle()
+      this.emit({ type: 'completed', status: 'interrupted' })
+      void this.dispose()
+    }, graceMs)
+    this.cancelTimer.unref?.()
   }
 
   async configure(configuration: ThreadConfiguration): Promise<void> {
@@ -699,6 +719,7 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     if (this.disposed) return
     this.disposed = true
     this.clearReactiveTimer()
+    this.clearCancelTimer()
     this.pendingBackgroundUntil = 0
     this.scheduledDuringTurn = false
     this.queued.length = 0
@@ -706,6 +727,7 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     this.approvals.clear()
     this.reasoning.completeAll()
     this.tools.clear()
+    this.subagents.clear()
     const connection = this.connection
     connection?.rpc.close()
     await connection?.transport.close()
@@ -727,8 +749,9 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
       return
     }
     if (METADATA_UPDATES.has(kind)) return
-    if (REACTIVE_END_UPDATES.has(kind) || (this.reactiveTurn && text(update.stopReason))) {
+    if (REACTIVE_END_UPDATES.has(kind) || text(update.stopReason)) {
       if (this.reactiveTurn) this.finishReactiveTurn(text(update.stopReason) || 'end_turn')
+      else if (this.busy && this.turn) this.finish(this.turn, { ...update, stopReason: text(update.stopReason) || 'end_turn' })
       return
     }
     const isChunk = kind === 'agent_message_chunk' || kind === 'agent_thought_chunk'
@@ -771,7 +794,11 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
         this.pendingBackgroundUntil = Math.max(this.pendingBackgroundUntil, Date.now() + holdMs)
       }
       const call = this.mergeTool(update)
-      if (call) this.emit(this.toolEvent(call))
+      if (call) {
+        this.emit(this.toolEvent(call))
+        const sub = buildAntigravitySubagentEvent({ sessionId: this.sessionId, update, call, existing: this.subagents.get(call.id) })
+        if (sub) { this.subagents.set(call.id, sub.track); this.emit(sub.event) }
+      }
     } else if (isPlan) {
       this.emit({ type: 'plan', id: `plan:${this.turn}`, turnId: this.turn, steps: list(update.entries).slice(0, 100).map(value => {
         const entry = record(value)

@@ -213,7 +213,7 @@ describe('OXE-463 · OxeChat timeline structural reconstruction', () => {
     const normalBanner = document.querySelector<HTMLElement>('[data-ui="live-activity"]')!
     expect(normalBanner).not.toBeNull()
     expect(normalBanner.getAttribute('data-mode')).toBe('normal')
-    expect(within(normalBanner).getByRole('status').textContent).toContain('Working · Running a command')
+    expect(within(normalBanner).getByRole('status').textContent).toContain('Running a command')
     expect(normalBanner.textContent).not.toContain('Last provider signal')
     expect(normalBanner.textContent).not.toContain('Turn ·')
 

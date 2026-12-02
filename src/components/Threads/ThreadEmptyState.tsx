@@ -5,6 +5,10 @@ import { useTranslation } from 'react-i18next'
 import type { ConversationThread } from '../../../shared/types/thread'
 import { i18n } from '../../i18n'
 import { MARK_PATH, MARK_VIEWBOX } from '../../design/brand'
+import { isSignatureTheme } from '../../design/themeIdentity'
+import { useColorScheme } from '../../design/useColorMode'
+import { useSettingsStore } from '../../store/settings.store'
+import { ThemeSignatureGlyph } from '../Branding/ThemeSignatureGlyph'
 import { WorktreeCreationNotices } from '../Worktree/WorktreeCreationNotices'
 import { Button } from '../../ui'
 import styles from './NewConversationScreen.module.css'
@@ -40,7 +44,11 @@ export function ThreadEmptyState({ thread, branch, onStarter }: { thread: Conver
     setDismissedId(thread.id)
     try { localStorage.setItem(noticesDismissedKey(thread.id), '1') } catch { /* this window only, then */ }
   }
+  const domScheme = useColorScheme()
+  const storeScheme = useSettingsStore(state => state.colorScheme)
+  const activeScheme = domScheme !== 'default' ? domScheme : storeScheme
   return <section className="thread-opening" aria-label={t('opening.label')} data-testid="thread-empty">
+    {isSignatureTheme(activeScheme) && <ThemeSignatureGlyph scheme={activeScheme} size={96} className="thread-theme-watermark" />}
     <div className="thread-opening-hero">
       <svg className="thread-opening-mark" viewBox={MARK_VIEWBOX} width={28} height={28} aria-hidden="true" focusable="false"><path d={MARK_PATH} fill="currentColor" /></svg>
       {/* A worktree of its own is named by its branch in the title: its folder carries a random suffix nobody chose. */}

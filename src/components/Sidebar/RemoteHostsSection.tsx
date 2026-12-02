@@ -170,9 +170,7 @@ export function RemoteHostsSection({ activeWorkspaceId, onActivatePane }: Remote
 
       {feedback ? <div className={styles.hintRow}>{feedback}</div> : null}
 
-      {hosts.length === 0 ? (
-        <div className={styles.hintRow}>{t('remoteHosts.emptyHint')}</div>
-      ) : (
+      {hosts.length > 0 ? (
         hosts.map(host => {
           const pane = activePanes.find(entry => entry.hostId === host.id)
           const signal = signalForHost(pane, terminalPanes)
@@ -238,7 +236,7 @@ export function RemoteHostsSection({ activeWorkspaceId, onActivatePane }: Remote
             />
           )
         })
-      )}
+      ) : null}
 
       {dialogOpen ? (
         <RemoteHostDialog

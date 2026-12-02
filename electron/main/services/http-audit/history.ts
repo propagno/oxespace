@@ -10,6 +10,17 @@ export const HTTP_AUDIT_RETENTION_DAYS = 90
 export const HTTP_AUDIT_MAX_ROWS = 50_000
 const DAY_MS = 86_400_000
 
+const dbChangeListeners = new WeakMap<object, Set<(workspaceId: string) => void>>()
+
+function listenersFor(db: object): Set<(workspaceId: string) => void> {
+  let set = dbChangeListeners.get(db)
+  if (!set) {
+    set = new Set()
+    dbChangeListeners.set(db, set)
+  }
+  return set
+}
+
 export interface HttpAuditDeps {
   isProductionHost?: (workspaceId: string, host: string) => boolean
 }
@@ -91,6 +102,20 @@ export class HttpAuditHistory {
     protected readonly now: () => number = Date.now,
     protected readonly deps: HttpAuditDeps = {}
   ) {}
+
+  onChanged = (listener: (workspaceId: string) => void): (() => void) => {
+    const set = listenersFor(this.db as unknown as object)
+    set.add(listener)
+    return () => { set.delete(listener) }
+  }
+
+  protected notifyChanged(workspaceId: string): void {
+    const set = dbChangeListeners.get(this.db as unknown as object)
+    if (!set) return
+    for (const listener of [...set]) {
+      try { listener(workspaceId) } catch { /* fail-open */ }
+    }
+  }
 
   list = (query: HttpAuditQuery): HttpAuditPage => {
     if (!query || typeof query !== 'object' || typeof query.workspaceId !== 'string' || !query.workspaceId.trim()) {

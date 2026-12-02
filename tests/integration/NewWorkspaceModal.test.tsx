@@ -185,7 +185,7 @@ describe('NewWorkspaceModal (single-page)', () => {
 
     await user.click(screen.getByLabelText('Add Claude'))
     await user.click(screen.getByLabelText('Add Antigravity'))
-    expect(screen.getByText(/2\/4 slots filled/i)).toBeInTheDocument()
+    expect(screen.getByText(/2\/2 slots filled/i)).toBeInTheDocument()
 
     await user.click(screen.getByText('Clear selection'))
     expect(screen.getByTestId('agent-count-p-claude')).toHaveTextContent('0')

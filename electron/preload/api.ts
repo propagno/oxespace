@@ -12,6 +12,7 @@ import {
   type TerminalDataEvent,
   type TerminalExitEvent
 } from '../../shared/types/ipc'
+import { HTTP_AUDIT_CHANGED_CHANNEL } from '../../shared/types/http-audit'
 import { createAgentsApi } from './agents'
 import { createTerminalPortBridge } from './terminalPortBridge'
 import { THREAD_TEXT_TYPED } from '../../shared/threadTextTyped'
@@ -52,7 +53,13 @@ export function createOxeApi(
       cancel: inv(IPC_CHANNELS.agentAccount.cancel),
       submitCode: inv(IPC_CHANNELS.agentAccount.code),
       openBrowser: inv(IPC_CHANNELS.agentAccount.browser),
-      onChanged: listener => subscribe(ipc, IPC_CHANNELS.agentAccount.changed, listener)
+      onChanged: listener => subscribe(ipc, IPC_CHANNELS.agentAccount.changed, listener),
+      listAccounts: inv(IPC_CHANNELS.agentAccount.listAccounts),
+      createAccount: inv(IPC_CHANNELS.agentAccount.createAccount),
+      renameAccount: inv(IPC_CHANNELS.agentAccount.renameAccount),
+      deleteAccount: inv(IPC_CHANNELS.agentAccount.deleteAccount),
+      setDefaultAccount: inv(IPC_CHANNELS.agentAccount.setDefaultAccount),
+      continueThread: inv(IPC_CHANNELS.agentAccount.continueThread)
     },
     thread: {
       projectDiff: id => ipc.invoke(IPC_CHANNELS.thread.projectDiff, id) as Promise<import('../../shared/types/git').GitDiff>,
@@ -60,6 +67,7 @@ export function createOxeApi(
       exportPortable: id => ipc.invoke(IPC_CHANNELS.thread.exportPortable, id) as Promise<string | null>,
       importPortable: id => ipc.invoke(IPC_CHANNELS.thread.importPortable, id) as Promise<import('../../shared/types/thread').ThreadSnapshot | null>,
       models: (id, refresh) => ipc.invoke(IPC_CHANNELS.thread.models, id, refresh) as Promise<import('../../shared/types/thread').ThreadModelCatalog>,
+      providerModels: (provider, rootPath, refresh) => ipc.invoke(IPC_CHANNELS.thread.providerModels, provider, rootPath, refresh) as Promise<import('../../shared/types/thread').ThreadModelCatalog>,
       configure: (id, configuration, revision) => ipc.invoke(IPC_CHANNELS.thread.configure, id, configuration, revision) as Promise<import('../../shared/types/thread').ThreadSnapshot>,
       command: (id, text) => ipc.invoke(IPC_CHANNELS.thread.command, id, text) as Promise<import('../../shared/types/thread').ThreadCommandResult>,
       observe: id => ipc.invoke(IPC_CHANNELS.thread.observe, id) as Promise<import('../../shared/types/thread').ThreadProviderObservation>,
@@ -162,10 +170,17 @@ export function createOxeApi(
       preview: (id, objective, branchIntent) => ipc.invoke(IPC_CHANNELS.delegation.preview, id, objective, branchIntent) as ReturnType<OxeApi['delegation']['preview']>,
       configure: (id, enabled) => ipc.invoke(IPC_CHANNELS.delegation.configure, id, enabled) as Promise<void>,
       control: (ws, task, action) => ipc.invoke(IPC_CHANNELS.delegation.control, ws, task, action) as Promise<void>,
+      message: (ws, task, text) => ipc.invoke(IPC_CHANNELS.delegation.message, ws, task, text) as Promise<void>,
+      details: (ws, task) => ipc.invoke(IPC_CHANNELS.delegation.details, ws, task) as ReturnType<OxeApi['delegation']['details']>,
       onChanged: (listener) => {
         const handler = (_event: IpcRendererEvent, value: unknown): void => listener(value as { workspaceId: string; taskId: string })
         ipc.on(IPC_CHANNELS.delegation.changed, handler)
         return () => ipc.removeListener(IPC_CHANNELS.delegation.changed, handler)
+      },
+      onOpenCreateDialog: (listener) => {
+        const handler = (_event: IpcRendererEvent, value: unknown): void => listener(value as import('../../shared/types/delegation').DelegationCreateDraft)
+        ipc.on(IPC_CHANNELS.delegation.onOpenCreateDialog, handler)
+        return () => ipc.removeListener(IPC_CHANNELS.delegation.onOpenCreateDialog, handler)
       }
     },
     app: {
@@ -473,7 +488,8 @@ export function createOxeApi(
       onChanged: listener => subscribe<import('../../shared/policy').PolicyChangedEvent>(ipc, IPC_CHANNELS.policy.onChanged, listener)
     },
     httpAudit: {
-      list: (query) => ipc.invoke(IPC_CHANNELS.httpAudit.list, query) as Promise<import('../../shared/types/http-audit').HttpAuditPage>
+      list: (query) => ipc.invoke(IPC_CHANNELS.httpAudit.list, query) as Promise<import('../../shared/types/http-audit').HttpAuditPage>,
+      onChanged: (listener) => subscribe<{ workspaceId: string }>(ipc, HTTP_AUDIT_CHANGED_CHANNEL, listener)
     },
     android: {
       status: () => ipc.invoke(IPC_CHANNELS.android.status) as Promise<import('../../shared/types/ipc').AndroidMirrorStatus>,
@@ -526,7 +542,10 @@ export function createOxeApi(
     remoteHosts: {
       call: (op, input) => ipc.invoke(IPC_CHANNELS.remoteHosts.call, { op, input }) as never,
       onChanged: listener => subscribe<void>(ipc, IPC_CHANNELS.remoteHosts.changed, () => listener())
-    }
+    },
+    oxeAgents: bind<NonNullable<OxeApi['oxeAgents']>>(IPC_CHANNELS.oxeAgents, {
+      onOpenAgent: sub<import('../../shared/types/oxe-agents').OxeAgentOpenRequest>(IPC_CHANNELS.oxeAgents.onOpenAgent)
+    })
   }
 }
 

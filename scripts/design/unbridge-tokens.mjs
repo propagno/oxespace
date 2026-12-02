@@ -28,7 +28,7 @@ const reportPath = opt('--report')
 
 const BRIDGE = 'src/styles/tokens.css'
 const RETIRED = 'src/design/tokens/retired.ts'
-const OUT_OF_SCOPE = /^(playground\/|docs\/plans\/)/
+const OUT_OF_SCOPE = /^(docs\/plans\/)/
 const familyOf = name => name.slice(2).split('-')[0]
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const read = rel => readFileSync(join(root, rel), 'utf8')

@@ -1,5 +1,5 @@
 /* Thread action buttons share one shape, the design-system Button's (radius-sm); pills are for chips and badges, not actions. */
-.thread-workbench { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; height: 100%; overflow: hidden; background: var(--surface-canvas); color: var(--tx-primary); }
+.thread-workbench, .thread-workbench.is-active-cell { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; height: 100%; overflow: hidden; overflow: clip; background: var(--surface-canvas); color: var(--tx-primary); }
 .thread-workbench .thread-view { width: auto; background: var(--surface-canvas); }
 .thread-file-activity { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; max-width: 100%; gap: 2px; margin: 2px 0; }
 .thread-file-activity > div { min-width: 0; max-width: 100%; }
@@ -38,15 +38,17 @@
 .thread-file-stats { display: inline-flex; flex-shrink: 0; gap: 6px; font: 11px var(--font-mono); margin-left: auto; }
 .thread-file-stats > span:first-child { color: var(--intent-success-fg); }
 .thread-file-stats > span:last-child { color: var(--intent-danger-fg); }
-.thread-change-summary { margin: 14px 0 10px; border: 1px solid var(--bd-default); border-radius: var(--radius-lg); overflow: hidden; background: var(--surface-raised); }
-.thread-change-summary > header { display: flex; align-items: center; gap: 10px; padding: 10px 12px; font-size: var(--fs-xs); }
+/* Whisper-quiet inline turn-changes strip: low visual weight so it never distracts from prose or composer. */
+.thread-change-summary { container-type: inline-size; container-name: thread-change-summary; margin: var(--space-2) 0 var(--space-1); border: 0; border-top: 1px solid var(--bd-subtle); border-radius: 0; overflow: hidden; background: transparent; }
+.thread-change-summary > header { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1-5) 0; font-size: var(--fs-xs); min-width: 0; }
 .thread-change-summary > header > svg { flex: none; color: var(--tx-muted); }
-.thread-change-summary > header > span { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
-.thread-change-summary > header strong { font-weight: 600; color: var(--tx-primary); }
+.thread-change-summary > header > span:not(.thread-change-actions):not(.thread-change-confirm) { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--space-1-5); }
+.thread-change-summary > header > .thread-change-actions { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; margin-left: auto; }
+.thread-change-summary > header strong { font-weight: var(--weight-medium); color: var(--tx-secondary); }
 .thread-change-summary > header small { color: var(--tx-muted); font-size: var(--fs-2xs); }
-.thread-change-summary .thread-change-view { flex: none; height: 26px; padding: 0 10px; border: 1px solid var(--bd-default); border-radius: var(--radius-sm); background: transparent; color: var(--tx-primary); font-size: var(--fs-xs); }
-.thread-change-summary .thread-change-view:hover { background: var(--fill-hover); }
-.thread-change-summary > div { border-top: 1px solid var(--bd-default); padding: 2px 4px; }
+.thread-change-summary .thread-change-view { flex: none; height: var(--control-sm); padding: 0 var(--space-2); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--tx-muted); font-size: var(--fs-2xs); }
+.thread-change-summary .thread-change-view:hover { background: var(--fill-hover); color: var(--tx-primary); border-color: var(--bd-subtle); }
+.thread-change-summary > div { border-top: 1px solid var(--bd-subtle); padding: var(--space-1) 0; }
 .thread-change-summary > div > button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 30px; padding: 0 8px; border: 0; background: transparent; text-align: left; font-size: var(--fs-xs); color: var(--tx-secondary); }
 .thread-change-summary > div > button:hover { background: var(--fill-hover); color: var(--tx-primary); }
 /* A changed file with its own undo: the open button keeps the row look, actions sit beside it. */
@@ -148,10 +150,10 @@
 .thread-tool-surface { display: flex; overflow: hidden; }
 .thread-background-surface { flex-direction: column; }
 .thread-background-surface > section { min-width: 0; }
-.thread-background-surface > section[aria-label='Native background activity'] { display: grid; flex: 0 1 auto; max-height: 45%; overflow: auto; gap: 8px; padding: 12px; border-bottom: 1px solid var(--bd-default); }
+.thread-background-surface > section:not(.bg-jobs-dock) { display: grid; flex: 0 1 auto; max-height: 45%; overflow: auto; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--bd-subtle); }
 .thread-background-surface > .bg-jobs-dock { min-height: 0; height: auto; }
-.thread-background-surface > section[aria-label='Native background activity'] > h3 { margin: 0; font-size: var(--fs-xs); }
-.thread-background-surface > section[aria-label='Native background activity'] > p { margin: 0; color: var(--tx-muted); }
+.thread-background-surface > section:not(.bg-jobs-dock) > h3 { margin: 0; font-size: var(--fs-xs); }
+.thread-background-surface > section:not(.bg-jobs-dock) > p { margin: 0; color: var(--tx-muted); }
 .thread-tool-surface > .editor-pane, .thread-tool-surface > .search-panel, .thread-tool-surface > .github-panel, .thread-tool-surface > .git-control, .thread-tool-surface > .terminal-pane { flex: 1; min-width: 0; min-height: 0; height: 100%; }
 .thread-tool-surface .editor-sidebar { width: min(190px, 38%); }
 .thread-review-diff { overflow-x: auto; max-width: 100%; font: 11px/1.7 var(--font-mono); }
@@ -177,15 +179,27 @@
 .thread-workbench.is-drawer > .thread-review-scrim { display: block; position: absolute; inset: 0; z-index: calc(var(--layer-sticky) + 9); padding: 0; border: 0; border-radius: 0; background: color-mix(in srgb, var(--surface-sunken) 33%, transparent); }
 .thread-workbench .thread-reading-column { width: min(100%, calc(var(--thread-canvas-max) + 2 * var(--thread-gutter))); max-width: none; padding-inline: var(--thread-gutter); }
 .thread-workbench .thread-composer-column { width: min(100%, var(--thread-canvas-max)); max-width: none; }
+/* Keep the jump-to-latest button cleanly above the composer/working-set without overlapping the last answer line. */
+.thread-workbench .thread-composer-column .thread-scroll-end { bottom: calc(100% + var(--space-4)); right: var(--space-1); box-shadow: var(--elevation-1); }
 .thread-change-summary .thread-change-confirm { display: inline-flex; gap: 6px; }
 .thread-change-summary .thread-change-view.is-danger { border-color: var(--intent-danger-solid); color: var(--intent-danger-solid); }
 
 /* A finished turn's intermediate work, folded under one line ("Completed 7 steps in 1m 3s"). */
-.thread-turn-fold { display: inline-flex; align-items: center; gap: 6px; margin: 4px 0; padding: 4px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--tx-muted); font: inherit; font-size: var(--fs-xs); cursor: pointer; }
+.thread-turn-fold { display: inline-flex; align-items: center; gap: 6px; margin: 4px 0; padding: 4px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--tx-muted); font: inherit; font-size: var(--fs-xs); cursor: pointer; transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
 .thread-turn-fold:hover { background: var(--fill-hover); color: var(--tx-primary); }
 .thread-turn-fold:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.thread-turn-fold-chevron { transition: transform var(--duration-fast) var(--ease-standard); }
+.thread-turn-fold-chevron { transition: transform var(--duration-base) var(--ease-out); }
 .thread-turn-fold[aria-expanded='true'] .thread-turn-fold-chevron { transform: rotate(90deg); }
+/* Virtualized work rows stay vertically stationary on mount/remount; only inline expanders animate in. */
+.thread-virtual-turn[data-work-reveal='true'] { transition: opacity var(--duration-base) var(--ease-out); }
+.thread-view [data-ui='explore-steps'],
+.thread-view [data-ui='step-command'],
+.thread-view [data-ui='step-output'] { transition: opacity var(--duration-base) var(--ease-out), transform var(--duration-base) var(--ease-out); }
+@starting-style {
+  .thread-view [data-ui='explore-steps'],
+  .thread-view [data-ui='step-command'],
+  .thread-view [data-ui='step-output'] { opacity: 0; transform: translateY(calc(-1 * var(--space-1))); }
+}
 
 /* The plan's current step, pinned above the composer while the latest turn still has steps to do. */
 .thread-dock-plan { margin: 0 0 6px; border: 1px solid var(--bd-subtle, var(--bd-default)); border-radius: var(--radius-md); background: var(--surface-raised); font-size: var(--fs-xs); }
@@ -228,7 +242,17 @@
   padding: var(--space-1-5) var(--thread-gutter, 24px) var(--space-2);
   background: var(--surface-canvas);
   border-bottom: 1px solid var(--bd-subtle);
-  overflow: hidden;
+  overflow: visible;
+}
+.thread-sticky-prompt-bar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 1px);
+  height: var(--space-5);
+  background: linear-gradient(to bottom, var(--surface-canvas), transparent);
+  pointer-events: none;
 }
 /* Scoped specificity beats Button.module.css ghost rules while preserving BRD-04.button.height (--control-md). */
 .thread-view .thread-sticky-prompt-bar .thread-sticky-prompt {
@@ -270,13 +294,13 @@
   outline-offset: 1px;
 }
 
-/* Files the agent changed that are not reviewed yet, across turns, above the composer. */
-.thread-dock-changes { margin: 0 0 6px; border: 1px solid var(--bd-subtle, var(--bd-default)); border-radius: var(--radius-md); background: var(--surface-raised); font-size: var(--fs-xs); }
-.thread-dock-changes-header { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 6px 0 4px; }
-.thread-dock-changes button.thread-dock-changes-toggle { flex: 1; min-width: 0; justify-content: flex-start; gap: 8px; border-color: transparent; border-radius: var(--radius-sm); }
-.thread-dock-changes-toggle strong { color: var(--tx-primary); font-weight: 600; white-space: nowrap; }
-.thread-dock-changes-actions { display: inline-flex; flex: none; gap: 4px; }
-.thread-dock-changes button { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border: 1px solid var(--bd-subtle, var(--bd-default)); border-radius: var(--radius-sm); background: transparent; color: var(--tx-secondary); font: inherit; cursor: pointer; }
+/* Files the agent changed that are not reviewed yet, docked snugly onto the top edge of the composer. */
+.thread-dock-changes { margin: 0 var(--space-3) calc(var(--space-1) * -1); border: 1px solid var(--bd-subtle, var(--bd-default)); border-bottom: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: color-mix(in srgb, var(--surface-raised) 65%, var(--surface-canvas)); font-size: var(--fs-2xs); }
+.thread-dock-changes-header { display: flex; align-items: center; gap: var(--space-1-5); min-height: 28px; padding: 0 var(--space-2) 0 var(--space-1-5); }
+.thread-dock-changes button.thread-dock-changes-toggle { flex: 1; min-width: 0; justify-content: flex-start; gap: var(--space-1-5); border-color: transparent; border-radius: var(--radius-sm); color: var(--tx-muted); }
+.thread-dock-changes-toggle strong { color: var(--tx-secondary); font-weight: var(--weight-medium); white-space: nowrap; }
+.thread-dock-changes-actions { display: inline-flex; flex: none; gap: var(--space-1); }
+.thread-dock-changes button { display: inline-flex; align-items: center; gap: var(--space-1); height: 22px; padding: 0 var(--space-1-5); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--tx-muted); font: inherit; cursor: pointer; }
 .thread-dock-changes button:hover:not(:disabled) { background: var(--fill-hover); color: var(--tx-primary); }
 .thread-dock-changes button:disabled { opacity: .5; cursor: default; }
 .thread-dock-changes button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

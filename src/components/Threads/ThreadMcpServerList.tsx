@@ -17,6 +17,11 @@ export function brokenMcpServers(servers: ThreadMcpServerStatus[]): ThreadMcpSer
   return servers.filter(server => server.status === 'failed' || (server.status === 'needs-auth' && !isAccountConnector(server.name)))
 }
 
+function localizedNeedsAuthHint(raw: string): string {
+  if (!i18n.language?.toLowerCase().startsWith('pt')) return raw
+  return raw.replace(/Settings\s*[›>]\s*Connectors/g, 'Configurações › Conectores')
+}
+
 export function groupMcpServers(servers: ThreadMcpServerStatus[]): Group[] {
   const by = (test: (server: ThreadMcpServerStatus) => boolean) => servers.filter(test).sort((a, b) => a.name.localeCompare(b.name))
   const t = i18n.t.bind(i18n)
@@ -24,7 +29,7 @@ export function groupMcpServers(servers: ThreadMcpServerStatus[]): Group[] {
     { key: 'failed', title: t('thread:mcpList.failed.title'), hint: t('thread:mcpList.failed.hint'), servers: by(server => server.status === 'failed') },
     { key: 'connected', title: t('thread:mcpList.connected.title'), servers: by(server => server.status === 'connected') },
     { key: 'starting', title: t('thread:mcpList.starting.title'), servers: by(server => server.status === 'pending') },
-    { key: 'needs-auth', title: t('thread:mcpList.needsAuth.title'), hint: t('thread:mcpList.needsAuth.hint'), servers: by(server => server.status === 'needs-auth') },
+    { key: 'needs-auth', title: t('thread:mcpList.needsAuth.title'), hint: localizedNeedsAuthHint(t('thread:mcpList.needsAuth.hint')), servers: by(server => server.status === 'needs-auth') },
     { key: 'other', title: t('thread:mcpList.other.title'), servers: by(server => server.status === 'disabled' || server.status === 'unknown') }
   ].filter(group => group.servers.length > 0)
 }

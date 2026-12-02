@@ -39,9 +39,11 @@ export class DaemonPtyProxy implements IPty {
   handleFlowControl = false
   private readonly dataEmitter = new Emitter<string>()
   private readonly exitEmitter = new Emitter<ExitEvent>()
+  private readonly spawnEmitter = new Emitter<number>()
   private ended = false
   readonly onData = this.dataEmitter.event
   readonly onExit = this.exitEmitter.event
+  readonly onSpawn = this.spawnEmitter.event
 
   constructor(
     readonly sessionId: string,
@@ -86,6 +88,13 @@ export class DaemonPtyProxy implements IPty {
     } else if (event.event === 'exit') {
       this.end({ exitCode: event.exitCode, ...(event.signal !== undefined ? { signal: event.signal } : {}) })
     }
+  }
+
+  /** @internal */
+  notifySpawned(pid: number): void {
+    if (this.ended) return
+    this.pid = pid
+    if (pid > 1) this.spawnEmitter.fire(pid)
   }
 
   /** @internal */
@@ -173,7 +182,10 @@ export async function launchOrConnectPtyDaemon<TClient extends { connect(): Prom
       return client
     } catch (error) {
       lastError = error
-      await new Promise(resolve => setTimeout(resolve, 100))
+      await new Promise<void>(resolve => {
+        const timer = setTimeout(resolve, 100)
+        timer.unref?.()
+      })
     }
   }
   throw lastError instanceof Error ? lastError : new Error('Failed to start detached PTY daemon')

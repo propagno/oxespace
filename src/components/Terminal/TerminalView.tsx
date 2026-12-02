@@ -497,7 +497,8 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
     window.addEventListener('oxe:terminal-open-search', handleOpenSearchRequest)
 
     const notified: HeldGrid = { cols: 0, rows: 0 }
-    const resizeDebouncer = createPtyResizeDebouncer({ onEmit: (cols, rows) => { notified.cols = cols; notified.rows = rows; resizeRedrawGuard.notifyPtyResize(cols, rows, captureViewportAnchor(terminal)); onResizeRef.current(cols, rows) } })
+    let pendingAnchor: ReturnType<typeof captureViewportAnchor> | null = null
+    const resizeDebouncer = createPtyResizeDebouncer({ onEmit: (cols, rows) => { notified.cols = cols; notified.rows = rows; const anchor = pendingAnchor ?? captureViewportAnchor(terminal); pendingAnchor = null; resizeRedrawGuard.notifyPtyResize(cols, rows, anchor); onResizeRef.current(cols, rows) } })
     let repaintPending = false
     requestTuiRepaint = () => {
       if (repaintPending) return
@@ -516,7 +517,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         }, TUI_REPAINT_BOUNCE_MS)
       })
     }
-    const reportResize = (cols: number, rows: number): void => { if (resizeDebouncer.report(cols, rows) === 'ignored') syncNotifiedGrid(notified, resizeDebouncer) }
+    const reportResize = (cols: number, rows: number): void => { const o = resizeDebouncer.report(cols, rows); if (o === 'ignored') syncNotifiedGrid(notified, resizeDebouncer); else if (o === 'unchanged') pendingAnchor = null }
     const fitController = createTerminalFitController({
       terminal,
       fitAddon,
@@ -525,7 +526,8 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
       getFixedSize: () => fixedSizeRef.current,
       isHidden,
       isDisposed: () => disposed,
-      reportResize
+      reportResize,
+      onBeforeFit: () => { if (pendingAnchor === null && resizeDebouncer.lastEmitted() !== null) pendingAnchor = captureViewportAnchor(terminal) }
     })
     const fitTerminal = (forceRefresh = false): void => fitController.fit(forceRefresh)
     refitRef.current = () => fitTerminal()
@@ -697,7 +699,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         resizeRedrawGuard.flush()
         if (previewTimer) { clearTimeout(previewTimer); previewTimer = null }
         if (fitFrameRef.current !== null) { window.cancelAnimationFrame(fitFrameRef.current); fitFrameRef.current = null }
-        fitController.cancel(); resizeDebouncer.cancel(); syncNotifiedGrid(notified, resizeDebouncer)
+        pendingAnchor = null; fitController.cancel(); resizeDebouncer.cancel(); syncNotifiedGrid(notified, resizeDebouncer)
         // OXE-494: the warm pool covers switches inside OxeCode only. Leaving OxeCode hides every terminal, and each one
         // gives its WebGL context back once the renderer is idle, the warm ones of other workspaces included
         // (memory-footprint contract), without slowing the first paint of the view the user went to.

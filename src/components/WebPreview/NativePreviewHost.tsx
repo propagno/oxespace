@@ -63,11 +63,13 @@ export function NativePreviewHost({ mount, active, zoom, device }: { mount: Brow
     let lastVisible: boolean | null = null
     let lastSentAt = 0
     let refusals = 0
+    const boundsSignature = (payload: BoundsPayload): string =>
+      `${JSON.stringify(payload)}@${window.innerWidth}x${window.innerHeight}@${window.devicePixelRatio}`
     const flush = (payload: BoundsPayload): void => {
       clearTimeout(coalesceTimer)
       coalesceTimer = undefined
       pendingBounds = null
-      const signature = JSON.stringify(payload)
+      const signature = boundsSignature(payload)
       if (signature === lastBounds) return
       lastBounds = signature
       lastVisible = payload.visible
@@ -85,14 +87,28 @@ export function NativePreviewHost({ mount, active, zoom, device }: { mount: Brow
       if (!element) return
       const rect = element.getBoundingClientRect()
       const panel = element.closest('.web-preview-panel')
+      const hiddenByAncestor = Boolean(element.closest('[hidden]'))
+      const hasZeroRect = !Number.isFinite(rect.width) || !Number.isFinite(rect.height) || rect.width <= 0 || rect.height <= 0
       const covered = [...document.querySelectorAll('[role="dialog"]')].some(dialog => dialog !== panel && !dialog.contains(element) && dialog.getBoundingClientRect().width > 0)
-      // Main refuses a rect that runs past the window's content area: clamp and round to integer pixels first (#243).
-      const x = Math.round(Math.max(0, rect.x)), y = Math.round(Math.max(0, rect.y))
-      const maxWidth = Math.max(0, Math.floor(window.innerWidth) - x), maxHeight = Math.max(0, Math.floor(window.innerHeight) - y)
-      const width = Math.min(Math.round(Math.max(0, Math.min(rect.x + rect.width, window.innerWidth) - x)), maxWidth)
-      const height = Math.min(Math.round(Math.max(0, Math.min(rect.y + rect.height, window.innerHeight) - y)), maxHeight)
-      const next: BoundsPayload = {ownerKey,tabId,x,y,width,height,visible:active && !covered && element.checkVisibility() && width > 0 && height > 0}
-      const signature = JSON.stringify(next)
+      const elementVisible = !hiddenByAncestor && !hasZeroRect && (typeof element.checkVisibility === 'function' ? element.checkVisibility() : true)
+      const viewportWidth = Math.max(0, Math.floor(window.innerWidth))
+      const viewportHeight = Math.max(0, Math.floor(window.innerHeight))
+      let next: BoundsPayload
+      if (!active || covered || !elementVisible || viewportWidth <= 0 || viewportHeight <= 0) {
+        next = { ownerKey, tabId, x: 0, y: 0, width: 0, height: 0, visible: false }
+      } else {
+        // Clamp and round outgoing coordinates against the viewport so transient frames never exceed window bounds (#243).
+        const x = Math.min(viewportWidth, Math.round(Math.max(0, rect.x)))
+        const y = Math.min(viewportHeight, Math.round(Math.max(0, rect.y)))
+        const maxWidth = Math.max(0, viewportWidth - x)
+        const maxHeight = Math.max(0, viewportHeight - y)
+        const width = Math.min(Math.round(Math.max(0, Math.min(rect.x + rect.width, viewportWidth) - x)), maxWidth)
+        const height = Math.min(Math.round(Math.max(0, Math.min(rect.y + rect.height, viewportHeight) - y)), maxHeight)
+        next = width > 0 && height > 0
+          ? { ownerKey, tabId, x, y, width, height, visible: true }
+          : { ownerKey, tabId, x: 0, y: 0, width: 0, height: 0, visible: false }
+      }
+      const signature = boundsSignature(next)
       if (signature === lastBounds) {
         clearTimeout(coalesceTimer)
         coalesceTimer = undefined
@@ -119,9 +135,10 @@ export function NativePreviewHost({ mount, active, zoom, device }: { mount: Brow
     const resize = new ResizeObserver(schedule)
     if (ref.current) resize.observe(ref.current)
     const mutation = new MutationObserver(schedule)
-    mutation.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['style','class','aria-hidden']})
+    mutation.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['style','class','aria-hidden','hidden']})
     window.addEventListener('resize',schedule)
     window.addEventListener('scroll',schedule,true)
+    window.visualViewport?.addEventListener('resize',schedule)
     schedule()
     return () => {
       if (frame) cancelAnimationFrame(frame)
@@ -132,6 +149,7 @@ export function NativePreviewHost({ mount, active, zoom, device }: { mount: Brow
       resize.disconnect(); mutation.disconnect()
       window.removeEventListener('resize',schedule)
       window.removeEventListener('scroll',schedule,true)
+      window.visualViewport?.removeEventListener('resize',schedule)
     }
   },[ownerKey,tabId,active,mounted])
   return <div ref={ref} className="web-preview-native-host" data-testid="browser-preview-native" data-browser-tab-id={tabId} data-workspace-id={workspaceId} data-thread-id={threadId} aria-label={t('preview.page')} />

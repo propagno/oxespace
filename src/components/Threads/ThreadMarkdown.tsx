@@ -2,7 +2,7 @@ import { Children, Suspense, cloneElement, createContext, isValidElement, memo, 
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
 import { toJsxRuntime, type Jsx } from 'hast-util-to-jsx-runtime'
 import { defaultUrlTransform, type Components } from 'react-markdown'
-import { Check, Copy, FileCode2, Info, Lightbulb, MessageSquareWarning, OctagonAlert, Terminal, TriangleAlert, WrapText } from 'lucide-react'
+import { Check, Copy, FileCode2, Globe, Info, Lightbulb, MessageSquareWarning, OctagonAlert, Terminal, TriangleAlert, WrapText } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button, ErrorState } from '../../ui'
 import { ExternalAnchor } from '../ExternalLinks/ExternalAnchor'
@@ -21,8 +21,11 @@ import { chunk, lazyFrom } from '../../lib/chunk'
 import {
   classifyDiffLine,
   extractLanguageId,
+  extractLocalPreviewUrl,
   isDiffLanguage,
+  isLocalPreviewUrl,
   isShellLanguage,
+  openLocalPreviewUrl,
   prepareShellSnippet,
   ThreadCodeBlockActionsContext,
   type CodeBlockOpenInEditorInput,
@@ -164,6 +167,45 @@ function fencedCodeDataOf(preNode: unknown): ThreadNodeData | undefined {
   return code?.data
 }
 
+function fencedCodeClassNameOf(preNode: unknown): string | undefined {
+  if (!preNode || typeof preNode !== 'object') return undefined
+  const children = (preNode as ThreadHastElement).children
+  if (!Array.isArray(children)) return undefined
+  const code = children.find((child): child is ThreadHastElement => child.type === 'element' && child.tagName === 'code')
+  const raw = code?.properties?.className
+  if (typeof raw === 'string' && raw.includes('language-')) return raw
+  if (Array.isArray(raw)) {
+    const joined = raw.filter((item): item is string => typeof item === 'string').join(' ')
+    return joined.includes('language-') ? joined : undefined
+  }
+  return undefined
+}
+
+function LocalPreviewChip({ url, threadId }: { url: string; threadId?: string }): ReactElement {
+  const { t, i18n } = useTranslation('thread')
+  const actions = useContext(ThreadCodeBlockActionsContext)
+  const label = t('markdown.openInPreview', {
+    defaultValue: i18n.language?.toLowerCase().startsWith('pt') ? 'Abrir na Prévia' : 'Open in Preview'
+  })
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      className="thread-local-preview-chip"
+      data-ui="open-preview-chip"
+      aria-label={`${label} (${url})`}
+      title={`${label} · ${url}`}
+      onClick={() => {
+        if (actions?.onOpenInPreview) void actions.onOpenInPreview(url)
+        else openLocalPreviewUrl(url, threadId)
+      }}
+    >
+      <Globe size={11} aria-hidden="true" />
+      <span>{label}</span>
+    </Button>
+  )
+}
+
 /** The text of a fenced block, coloured by tokens precomputed in the worker (or fallback highlighter). Copy copies the same characters. */
 function FencedCode({ className, text, tokens: precomputed }: { className?: string; text: string; tokens?: CodeToken[] }): ReactElement {
   const diff = isDiffLanguage(extractLanguageId(className))
@@ -189,14 +231,18 @@ function FencedCode({ className, text, tokens: precomputed }: { className?: stri
   return <code className={className}>{tokens ? tokens.map((token, index) => token.kind ? <span key={index} className={`tk-${token.kind}`}>{token.text}</span> : token.text) : text}</code>
 }
 
-function CodeBlock({ children, language, languageName: precomputedName, filename, rawText, ...props }: ComponentPropsWithoutRef<'pre'> & { language?: string; languageName?: string | null; filename?: string | null; rawText?: string | null }) {
-  const { t } = useTranslation('thread')
+function CodeBlock({ children, language, languageName: precomputedName, filename, rawText, threadId, ...props }: ComponentPropsWithoutRef<'pre'> & { language?: string; languageName?: string | null; filename?: string | null; rawText?: string | null; threadId?: string }) {
+  const { t, i18n } = useTranslation('thread')
   const actions = useContext(ThreadCodeBlockActionsContext)
   const langId = extractLanguageId(language)
   const isShell = isShellLanguage(langId)
   const isDiff = isDiffLanguage(langId)
   const lib = useHighlighter(Boolean(language) && precomputedName === undefined)
   const name = precomputedName !== undefined ? precomputedName : (lib ? lib.languageName(lib.languageId(language)) : null)
+  const localPreviewUrl = useMemo(() => extractLocalPreviewUrl(rawText), [rawText])
+  const openInPreviewLabel = t('markdown.openInPreview', {
+    defaultValue: i18n.language?.toLowerCase().startsWith('pt') ? 'Abrir na Prévia' : 'Open in Preview'
+  })
   const [wrapped, setWrapped] = useState(false)
   const [copied, setCopied] = useState(false)
   const [ran, setRan] = useState(false)
@@ -229,6 +275,18 @@ function CodeBlock({ children, language, languageName: precomputedName, filename
         {filename ? <span className="thread-code-filename" data-testid="thread-code-filename" title={filename}>{filename}</span> : null}
       </span> : null}
       <div className="thread-code-actions" role="group" aria-label={t('markdown.codeActions')}>
+        {localPreviewUrl ? <Button
+          variant="ghost"
+          size="sm"
+          className="thread-code-action thread-code-action-secondary"
+          data-ui="open-preview-chip"
+          aria-label={`${openInPreviewLabel} (${localPreviewUrl})`}
+          title={`${openInPreviewLabel} · ${localPreviewUrl}`}
+          onClick={() => {
+            if (actions?.onOpenInPreview) void actions.onOpenInPreview(localPreviewUrl)
+            else openLocalPreviewUrl(localPreviewUrl, threadId)
+          }}
+        ><Globe size={12} aria-hidden="true" /><span>{openInPreviewLabel}</span></Button> : null}
         {showRun ? <Button
           variant="ghost"
           size="sm"
@@ -281,10 +339,17 @@ function CodeBlock({ children, language, languageName: precomputedName, filename
 
 /** A path the agent named in inline code: a file name with an extension or a path with a separator, an optional :line[:col]. */
 const PATH_MENTION = /^(?:[A-Za-z]:[\\/]|[\\/]|~[\\/]|\.{1,2}[\\/])?(?:[\w.@+-]+[\\/])*[\w.@+-]*\.[A-Za-z0-9]{1,10}(?::\d+(?::\d+)?)?$|^(?:[A-Za-z]:[\\/]|[\\/]|~[\\/]|\.{1,2}[\\/])?(?:[\w.@+-]+[\\/])+[\w.@+-]+(?::\d+(?::\d+)?)?$/
+const NON_DRIVE_URI_SCHEME = /^[a-z][a-z0-9+.-]+:/i
 
 export function isPathMention(text: string): boolean {
   const value = text.trim()
-  return value.length > 0 && value.length <= 4096 && !/\s/.test(value) && !/^[a-z][a-z0-9+.-]*:\/\//i.test(value) && PATH_MENTION.test(value)
+  if (!value || value.length > 4096 || /\s/.test(value) || /^[a-z][a-z0-9+.-]*:\/\//i.test(value)) return false
+  const withoutPosition = value.replace(/:\d+(?::\d+)?$/, '')
+  if (NON_DRIVE_URI_SCHEME.test(withoutPosition)) return false
+  if (/^\d+(?:\.\d+)*(?:[a-z]{1,3})?$/i.test(value)) return false
+  if (/^\d+(?:\.\d+)?\/\d+(?:\.\d+)?$/.test(value)) return false
+  if (/^(?:application|audio|font|image|message|model|multipart|text|video)\/[a-z0-9.+-]+$/i.test(value)) return false
+  return PATH_MENTION.test(value)
 }
 
 /** The `language-…` class the parser put on the `<code>` of a fenced block, when the fence named one. */
@@ -309,15 +374,15 @@ function fenceText(children: ReactNode): string | null {
  * A fenced block: a formula (`math`, which is also what a `$$…$$` of the answer becomes), a diagram (`mermaid`), or
  * code. Uses precomputed language name / KaTeX HTML from the hast node when present.
  */
-function Fence({ children, node }: { children?: ReactNode; node?: unknown }): ReactElement {
+function Fence({ children, node, threadId }: { children?: ReactNode; node?: unknown; threadId?: string }): ReactElement {
   const streaming = useContext(StreamingContext)
-  const language = fenceLanguage(children)
+  const language = fenceLanguage(children) ?? fencedCodeClassNameOf(node)
   const kind = /(?:^|\s)language-(math|mermaid)(?:\s|$)/.exec(language ?? '')?.[1]
   const text = fenceText(children)
   const data = fencedCodeDataOf(node)
-  const code = <InCodeBlockContext.Provider value><FencedContext.Provider value><CodeBlock language={language} languageName={data?.threadLanguageName} filename={data?.threadFilename} rawText={text}>{children}</CodeBlock></FencedContext.Provider></InCodeBlockContext.Provider>
-  if (kind === 'math' && text) return <Suspense fallback={code}><MathView tex={text} display html={data?.threadMathHtml} /></Suspense>
-  if (kind === 'mermaid' && text) return <Suspense fallback={code}><MermaidDiagram code={text} streaming={streaming} /></Suspense>
+  const code = <InCodeBlockContext.Provider value><FencedContext.Provider value><CodeBlock language={language} languageName={data?.threadLanguageName} filename={data?.threadFilename} rawText={text} threadId={threadId}>{children}</CodeBlock></FencedContext.Provider></InCodeBlockContext.Provider>
+  if (kind === 'math' && text) return <Suspense fallback={<div className="thread-math thread-math-block thread-math-loading" aria-busy="true" />}><MathView tex={text} display html={data?.threadMathHtml} /></Suspense>
+  if (kind === 'mermaid' && text) return <Suspense fallback={<div className="thread-code-block thread-diagram-block" data-ui="diagram-loading" data-state="building"><div className="thread-diagram-placeholder" data-ui="diagram-placeholder"><pre className="thread-diagram-code"><code>{text}</code></pre></div></div>}><MermaidDiagram code={text} streaming={streaming} /></Suspense>
   return code
 }
 
@@ -330,7 +395,11 @@ function MarkdownCode({ children, className, node, threadId, turnId }: { childre
   if (fenced && text !== null) return <FencedCode className={className} text={text} tokens={data?.threadTokens} />
   // An inline formula of the answer, which `protectMath` put in a marked code span.
   const tex = !inBlock && !className && text ? mathOf(text) : null
-  if (tex !== null) return <Suspense fallback={<code className="thread-math-source">{tex}</code>}><MathView tex={tex} html={data?.threadMathHtml} /></Suspense>
+  if (tex !== null) return <Suspense fallback={<span className="thread-math thread-math-loading" aria-busy="true" />}><MathView tex={tex} html={data?.threadMathHtml} /></Suspense>
+  const trimmed = !inBlock && !className && text ? text.trim() : ''
+  if (trimmed && isLocalPreviewUrl(trimmed)) {
+    return <span className="thread-local-url-group"><InlineCode className={className}>{children}</InlineCode><LocalPreviewChip url={trimmed} threadId={threadId} /></span>
+  }
   if (threadId && !inBlock && !className && text && isPathMention(text)) return <PathLink threadId={threadId} raw={text.trim()} {...(turnId ? { turnId } : {})} />
   return <InlineCode className={className}>{children}</InlineCode>
 }
@@ -448,6 +517,8 @@ function SettledMarkdownContent({ text, components, provisional }: { text: strin
 
 const StableMarkdownBlock = memo(SettledMarkdownContent)
 
+const CLOSED_MATH_BLOCK_RE = /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([^\n]+?\\\)|```math\b/
+
 function StreamingMarkdownContent({ text, components }: { text: string; components: Components }): ReactElement {
   const { stableBlocks, activeTail } = useMemo(() => splitStreamingMarkdownBlocks(text), [text])
   const tailTree = useMemo(() => (activeTail ? parseThreadMarkdownSync(activeTail) : null), [activeTail])
@@ -456,8 +527,8 @@ function StreamingMarkdownContent({ text, components }: { text: string; componen
   // OXE-511: a block that closes while the answer streams goes to the worker; until its tree arrives it is drawn with
   // the tree it already had, not as plain text (plain → rich changed its size twice: 0.23 → 0.28 turn CLS against
   // v1.6.2). The tail it was a frame ago is that tree; a block that closed within one chunk, never a tail (a heading
-  // and its blank line arrive together), is parsed here once, like the tail. Not on the first render: an answer opened
-  // mid-stream asks the worker for its blocks, as before.
+  // and its blank line arrive together), is parsed here once, like the tail. Already-closed math blocks also receive
+  // an immediate provisional sync tree so raw `\frac` never flashes while waiting for the render worker.
   const drawn = useRef(new Map<string, ThreadHastRoot>())
   const lastTail = useRef<{ text: string; tree: ThreadHastRoot } | null>(null)
   const rendered = useRef(false)
@@ -466,7 +537,7 @@ function StreamingMarkdownContent({ text, components }: { text: string; componen
     if (!worker || getCachedThreadTree(block)) return undefined
     let tree = drawn.current.get(block)
     if (!tree && lastTail.current && lastTail.current.text.trimEnd() === block.trimEnd()) tree = lastTail.current.tree
-    if (!tree && rendered.current) tree = parseThreadMarkdownSync(block)
+    if (!tree && (rendered.current || CLOSED_MATH_BLOCK_RE.test(block))) tree = parseThreadMarkdownSync(block)
     if (tree) drawn.current.set(block, tree)
     return tree
   })
@@ -516,6 +587,10 @@ export function ThreadMarkdown({ text, threadId, turnId, streaming = false, clas
   const settledReady = useSettledTree(text, !streaming && streamed.current)
   // Just finished streaming: the streamed blocks stay until the whole answer's tree is ready (no plain-text frame).
   const asStream = streaming || (streamed.current && !settledReady)
+  const hasMathSyntax = text.includes('$$') || text.includes('\\[') || text.includes('\\(') || text.includes('```math') || /\$[^\s$]/.test(text)
+  useEffect(() => {
+    if (hasMathSyntax) void THREAD_MATH_CHUNK.load().catch(() => undefined)
+  }, [hasMathSyntax])
 
   // The same functions from one render to the next: a new one each time is, to React, a new kind of element, and
   // every block under it would be thrown away and built again (a diagram would lose its drawing while text streams).
@@ -524,7 +599,7 @@ export function ThreadMarkdown({ text, threadId, turnId, streaming = false, clas
     td: ({ children, node }) => <MarkdownCell as="td" node={node}>{children}</MarkdownCell>,
     th: ({ children, node }) => <MarkdownCell as="th" node={node}>{children}</MarkdownCell>,
     input: props => <MarkdownInput {...props} />,
-    pre: ({ children, node }) => <Fence node={node}>{children}</Fence>,
+    pre: ({ children, node }) => <Fence node={node} threadId={threadId}>{children}</Fence>,
     // A quote that opens with [!NOTE], [!TIP], [!IMPORTANT], [!WARNING] or [!CAUTION] is a GitHub alert; any other stays a quote.
     blockquote: ({ children }) => {
       const alert = alertOf(children)
@@ -534,7 +609,9 @@ export function ThreadMarkdown({ text, threadId, turnId, streaming = false, clas
     code: ({ children, className, node }) => <MarkdownCode className={className} node={node} threadId={threadId} turnId={turnId}>{children}</MarkdownCode>,
     // Code inside a link stays plain: a path button inside an anchor would be nested interactive content (FRONTEND #470).
     a: ({ href, children }) => <InCodeBlockContext.Provider value>{href && parseExternalUrl(href)
-      ? <ExternalAnchor href={href}>{children}</ExternalAnchor>
+      ? (isLocalPreviewUrl(href)
+        ? <span className="thread-local-url-group"><ExternalAnchor href={href}>{children}</ExternalAnchor><LocalPreviewChip url={href} threadId={threadId} /></span>
+        : <ExternalAnchor href={href}>{children}</ExternalAnchor>)
       : <span className="thread-markdown-reference" title={href}>{children}</span>}</InCodeBlockContext.Provider>,
     img: ({ alt, src }) => <MarkdownImage alt={alt} src={typeof src === 'string' ? src : undefined} threadId={threadId} />
   }), [t, threadId, turnId])

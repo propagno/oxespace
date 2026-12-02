@@ -48,13 +48,15 @@ const DIFF_OPTIONS: MonacoEditor.IDiffEditorConstructionOptions = {
 }
 
 /** Read-only, side-by-side diff that folds long unchanged runs, with per-line review comments. */
-export default function MonacoDiff({ original, modified, language, path, review, onOpenHunk }: {
-  original: string; modified: string; language: string; path: string; review?: MonacoDiffReview; onOpenHunk?: (line: number) => void
+export default function MonacoDiff({ original, modified, language, path, review, onOpenHunk, wordWrap = false }: {
+  original: string; modified: string; language: string; path: string; review?: MonacoDiffReview; onOpenHunk?: (line: number) => void; wordWrap?: boolean
 }): ReactElement {
   const cleanup = useRef<Array<() => void>>([])
   const diffEditorRef = useRef<DiffEditorInstance | null>(null)
   const modelsRef = useRef<{ original?: { dispose(): void } | null; modified?: { dispose(): void } | null } | null>(null)
   const latest = useRef(review)
+  const wordWrapRef = useRef(wordWrap)
+  wordWrapRef.current = wordWrap
   const sync = useRef<(() => void) | null>(null)
   const [targets, setTargets] = useState<Array<{ line: number }>>([])
   latest.current = review
@@ -74,6 +76,15 @@ export default function MonacoDiff({ original, modified, language, path, review,
 
   // Saved comments changed (added, removed or sent): redraw the zones under their lines.
   useEffect(() => { sync.current?.() }, [review?.comments])
+
+  // Apply word wrap directly on both sub-editors without changing DIFF_OPTIONS identity (OXE-158).
+  useEffect(() => {
+    const editor = diffEditorRef.current
+    if (!editor) return
+    const mode = wordWrap ? 'on' : 'off'
+    editor.getOriginalEditor().updateOptions({ wordWrap: mode, glyphMargin: true })
+    editor.getModifiedEditor().updateOptions({ wordWrap: mode })
+  }, [wordWrap])
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -154,6 +165,9 @@ export default function MonacoDiff({ original, modified, language, path, review,
             // margin off each time it applies the diff's options again (a re-render, the width crossing the breakpoint).
             // The comment "+" on a removed line lives in that lane, and losing it moved the whole diff 16 px (FL-15).
             const oldSide = editor.getOriginalEditor()
+            const initialWrap = wordWrapRef.current ? 'on' : 'off'
+            oldSide.updateOptions({ wordWrap: initialWrap, glyphMargin: true })
+            modifiedEditor.updateOptions({ wordWrap: initialWrap })
             const glyphMargin = monaco.editor.EditorOption.glyphMargin
             const keepLane = oldSide.onDidChangeConfiguration(event => {
               if (event.hasChanged(glyphMargin) && !oldSide.getOption(glyphMargin)) queueMicrotask(() => { if (measuring) oldSide.updateOptions({ glyphMargin: true }) })

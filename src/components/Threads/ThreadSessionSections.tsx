@@ -1,16 +1,18 @@
-import { useEffect, useMemo, useState, type ReactElement } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import { FileCode2, Folder, GitBranch, Globe } from 'lucide-react'
 import { threadProductName } from '../../../shared/threadProviders'
 import { useTranslation } from 'react-i18next'
-import type { ThreadSnapshot } from '../../../shared/types/thread'
+import type { ThreadContextReport, ThreadSnapshot } from '../../../shared/types/thread'
 import type { Workspace } from '../../../shared/types/workspace'
 import type { ThreadPanel } from '../../store/thread-workbench.store'
 import { useUIStore } from '../../store/ui.store'
 import { useGitBranch } from '../../hooks/useGitBranch'
-import { Badge, Button, EmptyState, Meter, Notice } from '../../ui'
+import { Badge, Button, LoadingState, Meter, Notice } from '../../ui'
 import { formatMainMessage } from '../../i18n/mainMessage'
 import { worktreeNoticeIntent } from '../Worktree/WorktreeCreationNotices'
 import { formatClock, formatNumber } from '../../utils/formatTime'
 import { evaluatePromptCacheStatus } from '../../../shared/prompt-cache'
+import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
 import { compactTokens } from './ThreadUsagePanel'
 import { formatPromptCacheHint } from './promptCacheLabel'
 import { formatThreadCost } from './threadCost'
@@ -32,35 +34,88 @@ export interface SessionSectionProps {
 }
 
 const lastSegment = (path: string): string => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path
+const parentDir = (path: string): string => {
+  const clean = path.replace(/[\\/]+$/, '')
+  const sep = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\'))
+  return sep > 0 ? clean.slice(0, sep) : ''
+}
 
-/** Project, folder, worktree, branch, agent and model. */
+/** Project, folder, worktree, branch, agent and model as a dense icon-led list. */
 export function SessionEnvironment({ snapshot, workspace }: SessionSectionProps): ReactElement {
   const { t } = useTranslation('thread')
   const thread = snapshot.thread
   const root = threadWorkingRoot(thread)
   const branch = useGitBranch(thread.workspaceId, root)
   const observed = thread.observedLocation
+  const projectName = workspace?.name ?? lastSegment(thread.rootPath)
+  const dirParent = parentDir(root)
+  const hasWorktree = Boolean(thread.ownedWorktree || (observed?.sameRepository && observed.checkoutRoot))
   const worktree = thread.ownedWorktree ? t('sessionPanel.environment.worktreeOwn')
     : observed?.sameRepository && observed.checkoutRoot ? t('sessionPanel.environment.worktreeMoved')
       : t('sessionPanel.environment.worktreeNone')
   const refusals = (thread.ownedWorktree?.notices ?? []).filter(notice => worktreeNoticeIntent(notice) === 'warning')
   const branchName = branch?.branch ?? thread.ownedWorktree?.branch
-  const model = thread.model ?? thread.contextReport?.model
-  return <dl className={styles.facts}>
-    <dt>{t('sessionPanel.environment.project')}</dt><dd>{workspace?.name ?? lastSegment(thread.rootPath)}</dd>
-    <dt>{t('sessionPanel.environment.folder')}</dt><dd className={styles.path} title={root}>{root}</dd>
-    <dt>{t('sessionPanel.environment.worktree')}</dt><dd>{worktree}
-      {/* DESIGN on #487: what creating the worktree refused stays reachable here after the first message, whatever was
-          dismissed on the opening screen; info notices stay there only. Same words as there. */}
-      {refusals.length > 0 && <Notice intent="warning" className={styles.worktreeNotices}>
-        <ul data-testid="session-worktree-refusals">{refusals.map((notice, index) => <li key={`${notice.code}-${index}`}>{formatMainMessage(notice)}</li>)}</ul>
-      </Notice>}
-    </dd>
-    <dt>{t('sessionPanel.environment.branch')}</dt><dd>{branchName ? <code>{branchName}</code> : <span className={styles.muted}>{t('sessionPanel.environment.branchUnknown')}</span>}</dd>
-    {observed && !observed.sameRepository && <><dt>{t('sessionPanel.environment.outside')}</dt><dd className={styles.path} title={observed.cwd}>{observed.cwd}</dd></>}
-    <dt>{t('sessionPanel.environment.agent')}</dt><dd>{threadProductName(thread.provider)}</dd>
-    <dt>{t('sessionPanel.environment.model')}</dt><dd>{model ?? <span className={styles.muted}>{t('sessionPanel.environment.modelDefault')}</span>}</dd>
-  </dl>
+  const model = thread.model ?? thread.contextReport?.model ?? thread.sessionModel
+  return <div className={styles.envList}>
+    <div className={styles.envRow} title={root}>
+      <span className={styles.envIcon} aria-hidden="true"><Folder size={14} /></span>
+      <span className={styles.envValue}>
+        <span className="sr-only">{t('sessionPanel.environment.project')}</span>
+        <strong>{projectName}</strong>
+        {dirParent && <span className={styles.envMeta}> · {dirParent}</span>}
+      </span>
+    </div>
+    <div className={styles.envRow}>
+      <span className={styles.envIcon} aria-hidden="true"><GitBranch size={14} /></span>
+      <span className={styles.envValue}>
+        <span className="sr-only">{t('sessionPanel.environment.branch')}</span>
+        {branchName ? <code>{branchName}</code> : <span className={styles.muted}>{t('sessionPanel.environment.branchUnknown')}</span>}
+        {hasWorktree && <span className={styles.envMeta}> · {worktree}</span>}
+      </span>
+    </div>
+    {observed && !observed.sameRepository && (
+      <div className={styles.envRow} title={observed.cwd}>
+        <span className={styles.envIcon} aria-hidden="true"><Folder size={14} /></span>
+        <span className={styles.envValue}>
+          <span className="sr-only">{t('sessionPanel.environment.outside')}</span>
+          <span className={styles.path}>{observed.cwd}</span>
+        </span>
+      </div>
+    )}
+    <div className={styles.envRow}>
+      <span className={styles.envIcon} aria-hidden="true"><AgentProviderIcon provider={thread.provider} size={14} /></span>
+      <span className={styles.envValue}>
+        <span className="sr-only">{t('sessionPanel.environment.agent')}</span>
+        <span>{threadProductName(thread.provider)}</span>
+        <span className={styles.envMeta}> · <span className="sr-only">{t('sessionPanel.environment.model')}</span>{model ?? t('sessionPanel.environment.modelDefault')}</span>
+      </span>
+    </div>
+    {/* DESIGN on #487: what creating the worktree refused stays reachable here after the first message, whatever was
+        dismissed on the opening screen; info notices stay there only. Same words as there. */}
+    {refusals.length > 0 && <Notice intent="warning" className={styles.worktreeNotices}>
+      <ul data-testid="session-worktree-refusals">{refusals.map((notice, index) => <li key={`${notice.code}-${index}`}>{formatMainMessage(notice)}</li>)}</ul>
+    </Notice>}
+  </div>
+}
+
+/** Per-bridge cache so reopening Conversation details never flashes "No context report yet". */
+const contextReportCacheByBridge = new WeakMap<object, Map<string, ThreadContextReport>>()
+function readContextReportCache(threadId: string): ThreadContextReport | null {
+  const api = window.oxe?.thread
+  return api ? contextReportCacheByBridge.get(api)?.get(threadId) ?? null : null
+}
+function writeContextReportCache(threadId: string, report: ThreadContextReport): void {
+  const api = window.oxe?.thread
+  if (!api) return
+  let map = contextReportCacheByBridge.get(api)
+  if (!map) { map = new Map(); contextReportCacheByBridge.set(api, map) }
+  const current = map.get(threadId)
+  if (current && current.capturedAt > report.capturedAt) return
+  if (map.size >= 60 && !map.has(threadId)) {
+    const oldest = map.keys().next().value
+    if (oldest !== undefined) map.delete(oldest)
+  }
+  map.set(threadId, report)
 }
 
 /**
@@ -70,22 +125,45 @@ export function SessionEnvironment({ snapshot, workspace }: SessionSectionProps)
 export function SessionContextSection({ snapshot, running, onCompact }: SessionSectionProps): ReactElement {
   const { t } = useTranslation('thread')
   const thread = snapshot.thread
-  const [fresh, setFresh] = useState<typeof thread.contextReport | null>(null)
+  const stored = thread.contextReport
+  const cached = readContextReportCache(thread.id)
+  const canReadContext = Boolean(!running && window.oxe?.thread?.contextUsage)
+  const [fresh, setFresh] = useState<ThreadContextReport | null>(() => cached)
+  const [loadingContext, setLoadingContext] = useState<boolean>(() => Boolean(!stored && !cached && canReadContext))
   const [now, setNow] = useState(() => Date.now())
+  const prevThreadRef = useRef(thread.id)
+  if (prevThreadRef.current !== thread.id) {
+    prevThreadRef.current = thread.id
+    const nextCached = readContextReportCache(thread.id)
+    setFresh(nextCached)
+    setLoadingContext(Boolean(!stored && !nextCached && canReadContext))
+  }
+  useEffect(() => {
+    if (stored) writeContextReportCache(thread.id, stored)
+  }, [thread.id, stored])
   useEffect(() => {
     const read = window.oxe?.thread?.contextUsage
-    if (running || !read) return
+    if (running || !read) { setLoadingContext(false); return }
     let live = true
-    void read(thread.id).then(value => { if (live && value) setFresh(value) }, () => undefined)
+    if (!stored && !readContextReportCache(thread.id)) setLoadingContext(true)
+    void read(thread.id)
+      .then(value => {
+        if (!live) return
+        if (value) {
+          writeContextReportCache(thread.id, value)
+          setFresh(value)
+        }
+      }, () => undefined)
+      .finally(() => { if (live) setLoadingContext(false) })
     return () => { live = false }
-  }, [thread.id, running])
+  }, [thread.id, running, stored])
   useEffect(() => {
     if (running || !thread.promptCache) return
     const timer = window.setInterval(() => setNow(Date.now()), 30_000)
     return () => window.clearInterval(timer)
   }, [running, thread.promptCache])
-  const stored = thread.contextReport
-  const report = fresh && (!stored || fresh.capturedAt >= stored.capturedAt) ? fresh : stored
+  const candidate = fresh ?? cached
+  const report = candidate && (!stored || candidate.capturedAt >= stored.capturedAt) ? candidate : stored
   const context = useMemo(() => sessionContext(report), [report])
   const cacheStatus = evaluatePromptCacheStatus(thread.promptCache, now)
   const cacheHint = formatPromptCacheHint(cacheStatus, t)
@@ -93,15 +171,36 @@ export function SessionContextSection({ snapshot, running, onCompact }: SessionS
   const compactBlocked = running ? t('sessionPanel.context.compactBusy') : !context?.used ? t('sessionPanel.context.compactEmpty') : ''
   const compactButton = onCompact && <div className={styles.actions}>
     <Button size="sm" disabled={Boolean(compactBlocked)} title={compactBlocked || t('sessionPanel.context.compactHint')} onClick={onCompact}>{t('sessionPanel.context.compact')}</Button>
-    <span className={styles.muted}>{compactBlocked || t('sessionPanel.context.compactHint')}</span>
+    {compactBlocked && <span className={styles.muted}>{compactBlocked}</span>}
   </div>
-  if (!context) return <><EmptyState compact title={t('sessionPanel.context.empty')}>{t('sessionPanel.context.emptyHint')}</EmptyState>{compactButton}</>
+  if (!context && loadingContext) return <LoadingState label={t('common.loading')} />
+  if (!context) return <>
+    <p className={styles.emptyLine}>{t('sessionPanel.context.empty')}</p>
+    <p className={styles.emptyHint}>{t('sessionPanel.context.emptyHint')}</p>
+    {compactButton}
+  </>
+  const segments = [
+    ...context.rows.map(item => ({ key: item.bucket, tokens: item.tokens })),
+    ...(context.unattributed > 0 ? [{ key: 'unattributed', tokens: context.unattributed }] : []),
+    ...(context.reserved > 0 ? [{ key: 'reserved', tokens: context.reserved }] : [])
+  ]
+  const barTotal = Math.max(context.window, context.used + context.reserved)
   const row = (key: string, label: string, tokens: number, kind?: 'free' | 'reserved') => <tr key={key} data-kind={kind}>
-    <th scope="row">{label}</th><td>{compactTokens(tokens)}</td><td>{formatNumber(tokens / context.window, { style: 'percent', maximumFractionDigits: 1 })}</td>
+    <th scope="row"><span className={styles.rowLabel}><span className={styles.swatch} data-bucket={key} aria-hidden="true" /><span>{label}</span></span></th><td>{compactTokens(tokens)}</td><td>{formatNumber(tokens / context.window, { style: 'percent', maximumFractionDigits: 1 })}</td>
   </tr>
   return <>
     <Meter label={t('sessionPanel.context.meter')} value={context.used} max={context.window}
       detail={t(context.over ? 'sessionPanel.context.detailOver' : 'sessionPanel.context.detail', { used: compactTokens(context.used), total: compactTokens(context.window), percent: context.percent })} />
+    {context.itemized && segments.length > 1 && <div className={styles.segmentedBar} data-testid="session-context-bar" aria-hidden="true">
+      {segments.map(seg => (
+        <span
+          key={seg.key}
+          className={styles.segment}
+          data-bucket={seg.key}
+          style={{ width: `${Math.max(0.6, (seg.tokens / barTotal) * 100)}%` }}
+        />
+      ))}
+    </div>}
     <table className={styles.table} aria-label={t('sessionPanel.context.breakdown')} data-testid="session-context-breakdown">
       <thead className="sr-only"><tr><th scope="col">{t('sessionPanel.context.category')}</th><th scope="col">{t('sessionPanel.context.tokens')}</th><th scope="col">{t('sessionPanel.context.share')}</th></tr></thead>
       <tbody>
@@ -133,9 +232,9 @@ export function SessionTools({ snapshot }: SessionSectionProps): ReactElement {
   const servers = snapshot.thread.mcpServers?.servers
   const toolName = (name: string): string => TOOL_NAMES.has(name) ? t(`sessionPanel.tools.names.${name as 'fileChange'}`) : name
   return <>
-    <ThreadIntegratedTools rootPath={snapshot.thread.rootPath} servers={servers} />
+    <ThreadIntegratedTools rootPath={snapshot.thread.rootPath} servers={servers} collapsible />
     <h4 className={styles.subheading}>{t('sessionPanel.tools.mcp')}</h4>
-    {servers ? <ThreadMcpServerList servers={servers} workspaceId={snapshot.thread.workspaceId} /> : <EmptyState compact title={t('sessionPanel.tools.mcpUnknown')} />}
+    {servers ? <ThreadMcpServerList servers={servers} workspaceId={snapshot.thread.workspaceId} /> : <p className={styles.emptyLine}>{t('sessionPanel.tools.mcpUnknown')}</p>}
     <div className={styles.actions}><Button size="sm" variant="ghost" onClick={() => useUIStore.getState().openMcpPanel()}>{t('sessionPanel.tools.manage')}</Button></div>
     <h4 className={styles.subheading}>{t('sessionPanel.tools.used')}</h4>
     {tools.length ? <ul className={styles.list} aria-label={t('sessionPanel.tools.used')}>
@@ -144,7 +243,7 @@ export function SessionTools({ snapshot }: SessionSectionProps): ReactElement {
         {tool.mcpServer && <Badge>{tool.mcpServer}</Badge>}
         <span className={styles.count}>{t('sessionPanel.tools.calls', { count: tool.calls })}{tool.failed > 0 && <> · <span className={styles.failed}>{t('sessionPanel.tools.failed', { count: tool.failed })}</span></>}</span>
       </li>)}
-    </ul> : <EmptyState compact title={t('sessionPanel.tools.none')} />}
+    </ul> : <p className={styles.emptyLine}>{t('sessionPanel.tools.none')}</p>}
     {tools.length > LISTED && <p className={styles.note}>{t('sessionPanel.more', { count: tools.length - LISTED })}</p>}
   </>
 }
@@ -172,13 +271,13 @@ export function SessionOutputs({ snapshot, onOpenPanel }: SessionSectionProps): 
     <h4 className={styles.subheading}>{t('sessionPanel.outputs.files')}</h4>
     {files.length ? <>
       <p className={styles.note}>{t('sessionPanel.outputs.summary', { count: summary.files })}{summary.exact && <> · <span className={styles.added}>+{summary.additions}</span> <span className={styles.removed}>−{summary.deletions}</span></>}</p>
-      <ul className={styles.list} aria-label={t('sessionPanel.outputs.files')}>{files.slice(0, LISTED).map(file => <li key={file}><span className={styles.name} title={file}>{file}</span></li>)}</ul>
+      <ul className={styles.list} aria-label={t('sessionPanel.outputs.files')}>{files.slice(0, LISTED).map(file => <li key={file}><FileCode2 size={13} className={styles.itemIcon} aria-hidden="true" /><span className={styles.name} title={file}>{file}</span></li>)}</ul>
       {files.length > LISTED && <p className={styles.note}>{t('sessionPanel.more', { count: files.length - LISTED })}</p>}
       <div className={styles.actions}><Button size="sm" onClick={() => onOpenPanel('changes')}>{t('sessionPanel.outputs.review')}</Button></div>
-    </> : <EmptyState compact title={t('sessionPanel.outputs.none')} />}
+    </> : <p className={styles.emptyLine}>{t('sessionPanel.outputs.none')}</p>}
     <h4 className={styles.subheading}>{t('sessionPanel.outputs.previews')}</h4>
-    {pages?.length ? <ul className={styles.list} aria-label={t('sessionPanel.outputs.previews')}>{pages.slice(0, LISTED).map(page => <li key={page.id}><span className={styles.name} title={page.url}>{page.url}</span></li>)}</ul>
-      : <EmptyState compact title={t('sessionPanel.outputs.noPreviews')} />}
+    {pages?.length ? <ul className={styles.list} aria-label={t('sessionPanel.outputs.previews')}>{pages.slice(0, LISTED).map(page => <li key={page.id}><Globe size={13} className={styles.itemIcon} aria-hidden="true" /><span className={styles.name} title={page.url}>{page.url}</span></li>)}</ul>
+      : <p className={styles.emptyLine}>{t('sessionPanel.outputs.noPreviews')}</p>}
     <div className={styles.actions}><Button size="sm" variant="ghost" onClick={() => onOpenPanel('preview')}>{t('sessionPanel.outputs.openBrowser')}</Button></div>
   </>
 }
@@ -191,7 +290,7 @@ export function SessionBackground({ snapshot, onOpenPanel }: SessionSectionProps
     {work.agents || work.tasks ? <ul className={styles.list}>
       {work.agents > 0 && <li><span className={styles.name}>{t('sessionPanel.background.agents', { count: work.agents })}</span></li>}
       {work.tasks > 0 && <li><span className={styles.name}>{t('sessionPanel.background.tasks', { count: work.tasks })}</span></li>}
-    </ul> : <EmptyState compact title={t('sessionPanel.background.none')} />}
+    </ul> : <p className={styles.emptyLine}>{t('sessionPanel.background.none')}</p>}
     <div className={styles.actions}><Button size="sm" variant="ghost" onClick={() => onOpenPanel('background')}>{t('sessionPanel.background.open')}</Button></div>
   </>
 }

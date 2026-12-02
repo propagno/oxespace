@@ -29,7 +29,16 @@ export function modelDisplayName(id: string): string {
  * "Provider default".
  */
 export function modelChipName({ chosen, catalog, reported }: { chosen?: string; catalog: ThreadModelCatalog; reported?: string }): string | null {
-  const label = (id: string) => catalog.models.find(model => model.id === id)?.label ?? modelDisplayName(id)
+  const label = (id: string) => {
+    const exact = catalog.models.find(model => model.id.toLowerCase() === id.toLowerCase())
+    if (exact && exact.id !== DEFAULT_ALIAS) return exact.label
+    const stripped = id.replace(/-(?:low|medium|high)$/i, '')
+    if (stripped !== id) {
+      const base = catalog.models.find(model => model.id.toLowerCase() === stripped.toLowerCase())
+      if (base && base.id !== DEFAULT_ALIAS) return base.label
+    }
+    return modelDisplayName(id)
+  }
   if (chosen && chosen !== DEFAULT_ALIAS) return label(chosen)
   const fallback = catalog.defaultKnown === false ? undefined : catalog.defaultModel
   if (fallback && fallback !== DEFAULT_ALIAS) return label(fallback)
@@ -63,4 +72,52 @@ export function compactModelLabel(label: string): string {
   }
   const withoutVendor = withoutParens.replace(/^(?:(?:anthropic\s+)?claude|openai|google)\s+(?=\S)/i, '').trim()
   return withoutVendor || withoutParens
+}
+
+/**
+ * Resolves the active catalog item id for the model picker checkmark and effort lookup, even when `chosen`
+ * is empty and the effective model comes from `catalog.defaultModel`, `reported` (`contextReport.model` /
+ * `sessionModel`), an `isDefault` catalog item, or Claude's `default` entry.
+ */
+export function resolveActiveModelId({ chosen, catalog, reported }: {
+  chosen?: string
+  catalog: ThreadModelCatalog
+  reported?: string
+}): string | undefined {
+  const matchCatalog = (candidate?: string): string | undefined => {
+    const trimmed = candidate?.trim()
+    if (!trimmed) return undefined
+    const lower = trimmed.toLowerCase()
+    const exact = catalog.models.find(model => model.id.toLowerCase() === lower)
+    if (exact) return exact.id
+    const stripped = trimmed.replace(/-(?:none|minimal|low|medium|high|xhigh|max)$/i, '')
+    if (stripped !== trimmed) {
+      const base = catalog.models.find(model => model.id.toLowerCase() === stripped.toLowerCase())
+      if (base) return base.id
+    }
+    const targetDisplay = compactModelLabel(modelDisplayName(trimmed)).toLowerCase()
+    const byDisplay = catalog.models.find(model => model.id !== DEFAULT_ALIAS && (
+      compactModelLabel(modelDisplayName(model.id)).toLowerCase() === targetDisplay
+      || compactModelLabel(model.label).toLowerCase() === targetDisplay
+    ))
+    if (byDisplay) return byDisplay.id
+    const family = /\b(opus|sonnet|haiku|fable)\b/i.exec(trimmed.replace(/[-_]/g, ' '))?.[1]?.toLowerCase()
+    if (family) {
+      const byFamily = catalog.models.find(model => model.id.toLowerCase() === family)
+      if (byFamily) return byFamily.id
+    }
+    return undefined
+  }
+  const fromChosen = matchCatalog(chosen)
+  if (fromChosen) return fromChosen
+  if (chosen && chosen !== DEFAULT_ALIAS) return chosen
+  const fromDefault = catalog.defaultKnown === false ? undefined : matchCatalog(catalog.defaultModel)
+  if (fromDefault && fromDefault !== DEFAULT_ALIAS) return fromDefault
+  const fromReported = matchCatalog(reported)
+  if (fromReported) return fromReported
+  if (fromDefault) return fromDefault
+  const flaggedDefault = catalog.models.find(model => model.isDefault)?.id
+  if (flaggedDefault) return flaggedDefault
+  if (!chosen && catalog.models.some(model => model.id === DEFAULT_ALIAS)) return DEFAULT_ALIAS
+  return chosen || catalog.defaultModel
 }

@@ -79,6 +79,7 @@ export class DaemonPtyClient {
         sock.destroy()
         reject(new Error(`Timed out connecting to PTY daemon at ${this.options.endpoint}`))
       }, timeoutMs)
+      timer.unref?.()
       sock.once('connect', () => {
         clearTimeout(timer)
         sock.off('error', onError)
@@ -172,34 +173,56 @@ export class DaemonPtyClient {
     this.proxies.clear()
     this.rejectPending(new Error('PTY daemon client detached'))
     if (!socket || socket.destroyed) return
+    socket.unref?.()
     await new Promise<void>(resolve => {
-      socket.once('close', () => resolve())
-      socket.end()
-      socket.destroy()
+      let settled = false
+      const finish = (): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        resolve()
+      }
+      const timer = setTimeout(finish, 500)
+      timer.unref?.()
+      socket.once('close', finish)
+      try { socket.end() } catch { /* closing */ }
+      try { socket.destroy() } catch { /* already destroyed */ }
     })
   }
 
   /** Explicitly terminates all active PTY trees in the daemon and shuts the daemon down. */
-  async shutdown(): Promise<{ terminated: number }> {
-    const result = await this.request<{ terminated: number }>({ type: 'shutdown' })
-    await this.detachClient()
-    return result
+  async shutdown(timeoutMs = 1_500): Promise<{ terminated: number }> {
+    try {
+      return await this.request<{ terminated: number }>({ type: 'shutdown' }, timeoutMs)
+    } finally {
+      await this.detachClient()
+    }
   }
 
-  private request<T>(payload: PtyDaemonPayload): Promise<T> {
+  private request<T>(payload: PtyDaemonPayload, timeoutMs?: number): Promise<T> {
     const socket = this.socket
     if (!socket || socket.destroyed) {
       return Promise.reject(new Error('PTY daemon client is not connected'))
     }
     const id = this.nextId++
     return new Promise<T>((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const cleanup = (): void => { if (timer) clearTimeout(timer) }
       this.pending.set(id, {
-        resolve: value => resolve(value as T),
-        reject
+        resolve: value => { cleanup(); resolve(value as T) },
+        reject: error => { cleanup(); reject(error) }
       })
+      if (timeoutMs !== undefined && timeoutMs > 0) {
+        timer = setTimeout(() => {
+          if (!this.pending.delete(id)) return
+          reject(new Error(`PTY daemon request "${payload.type}" timed out after ${timeoutMs} ms`))
+        }, timeoutMs)
+        timer.unref?.()
+      }
       try {
         socket.write(`${JSON.stringify({ ...payload, id })}\n`)
       } catch (error) {
+        cleanup()
         this.pending.delete(id)
         reject(error instanceof Error ? error : new Error('Failed to write frame to PTY daemon'))
       }
@@ -285,8 +308,8 @@ export function createDaemonPtyModule(client: DaemonPtyClient): DaemonPtyModule 
       void client
         .spawnSession({ sessionId, file, args, cwd: options.cwd ?? process.cwd(), cols, rows, env })
         .then(async info => {
-          proxy.pid = info.pid
           if (info.process) proxy.process = info.process
+          proxy.notifySpawned(info.pid)
           const attached = await client.attachSession(sessionId)
           attached.pty.onData(chunk => proxy.receiveEvent({ event: 'data', sessionId, data: chunk }))
           attached.pty.onExit(ev => proxy.end(ev))

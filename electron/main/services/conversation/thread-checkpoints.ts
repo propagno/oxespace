@@ -10,6 +10,12 @@ import { protectedConfigKind } from './kernel/protected-config'
 
 const FILE_LIMIT = 2 * 1024 * 1024
 const CHECKPOINT_LIMIT = 32 * 1024 * 1024
+/**
+ * Guard against branch switches, checkouts or massive working trees turning turn checkpointing into hundreds or
+ * thousands of sequential `git show` spawns (which otherwise block turn finalization and message sending for minutes).
+ */
+const MAX_CHECKPOINT_FILES = 200
+const CHECKPOINT_WORK_BUDGET_MS = 5_000
 
 export interface ThreadCheckpointSummary {
   id: string
@@ -62,9 +68,14 @@ export class ThreadCheckpointService {
     const id = randomUUID(), createdAt = Date.now()
     const baseCommit = await gitText(root, ['rev-parse', '--verify', 'HEAD']).catch(() => '')
     const beforePaths = await statusPaths(root)
+    if (beforePaths.size > MAX_CHECKPOINT_FILES) {
+      throw Error(`Checkpoint skipped: ${beforePaths.size} modified files exceed the ${MAX_CHECKPOINT_FILES}-file safety limit`)
+    }
+    const deadline = Date.now() + CHECKPOINT_WORK_BUDGET_MS
     let bytes = 0
     const images = new Map<string, FileImage>()
     for (const path of beforePaths) {
+      if (Date.now() > deadline) throw Error('Checkpoint capture exceeded the time budget')
       const image = await readImage(root, path)
       bytes += image.content?.byteLength ?? 0
       if (bytes > CHECKPOINT_LIMIT) throw Error('Checkpoint exceeds the 32 MiB safety limit')
@@ -92,11 +103,16 @@ export class ThreadCheckpointService {
       const [status, diff] = await Promise.all([statusPaths(root), checkpoint.base_commit ? gitNameDiff(root, checkpoint.base_commit) : Promise.resolve([])])
       for (const path of status) paths.add(path)
       for (const path of diff) paths.add(path)
+      if (paths.size > MAX_CHECKPOINT_FILES) {
+        throw Error(`Checkpoint skipped: ${paths.size} changed files exceed the ${MAX_CHECKPOINT_FILES}-file safety limit`)
+      }
 
+      const deadline = Date.now() + CHECKPOINT_WORK_BUDGET_MS
       const existing = new Map((this.db.prepare('SELECT path, pre_exists, pre_content, pre_hash, post_exists, post_hash FROM conversation_checkpoint_files WHERE checkpoint_id = ?').all(checkpointId) as CheckpointFileRow[]).map(row => [row.path, row]))
       const files: Array<{ path: string; pre: FileImage; post: FileImage }> = []
       let bytes = [...existing.values()].reduce((sum, row) => sum + (row.pre_content?.byteLength ?? 0), 0)
       for (const path of paths) {
+        if (Date.now() > deadline) throw Error('Checkpoint finalization exceeded the time budget')
         const prior = existing.get(path)
         const post = await readImage(root, path)
         const pre = prior ? imageFromRow(prior, 'pre') : checkpoint.base_commit ? await gitImage(root, checkpoint.base_commit, path, post) : { exists: false }

@@ -91,6 +91,8 @@ interface UIState {
   /** The Schedules dialog (requests sent to an agent at a set time), opened from OxeChat's list. */
   isSchedulesOpen: boolean
   schedulesInitialTab: 'schedules' | 'review'
+  /** Personal OxeAgents Studio surface inside OxeChat. */
+  isOxeAgentsOpen: boolean
   /** F2 experimental: render the recursive split-tree layout instead of the grid. */
   splitLayoutEnabled: boolean
   /** Web Preview is workspace-owned. Keeping this keyed prevents opening or
@@ -131,6 +133,9 @@ interface UIState {
   openUsage: () => void
   openSchedules: (tab?: 'schedules' | 'review') => void
   closeSchedules: () => void
+  openOxeAgents: () => void
+  closeOxeAgents: () => void
+  toggleOxeAgents: () => void
   closeUsage: () => void
   toggleSplitLayout: () => void
   openWebPreview: (workspaceId: string) => void
@@ -166,6 +171,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   isUsageOpen: false,
   isSchedulesOpen: false,
   schedulesInitialTab: 'schedules',
+  isOxeAgentsOpen: false,
   splitLayoutEnabled: true,
   webPreviewOpenByWorkspace: {},
   pendingWebPreviewByWorkspace: {},
@@ -197,6 +203,9 @@ export const useUIStore = create<UIState>((set, get) => ({
   openUsage: () => set({ isUsageOpen: true }),
   openSchedules: (tab = 'schedules') => set({ isSchedulesOpen: true, schedulesInitialTab: tab }),
   closeSchedules: () => set({ isSchedulesOpen: false, schedulesInitialTab: 'schedules' }),
+  openOxeAgents: () => set({ isOxeAgentsOpen: true }),
+  closeOxeAgents: () => set({ isOxeAgentsOpen: false }),
+  toggleOxeAgents: () => set((s) => ({ isOxeAgentsOpen: !s.isOxeAgentsOpen })),
   closeUsage: () => set({ isUsageOpen: false }),
   toggleSplitLayout: () => set((s) => ({ splitLayoutEnabled: !s.splitLayoutEnabled })),
   openWebPreview: (workspaceId) => set((state) => ({

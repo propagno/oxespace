@@ -187,20 +187,20 @@ export function UsageStatus({ provider, activeProvider, providers }: UsageStatus
     const snapshot = byProvider[provider]
     // Snapshots come over IPC from an undocumented endpoint: a reading without windows shows nothing, never throws.
     if (!snapshot?.available || !Array.isArray(snapshot.windows) || !snapshot.windows.length) return null
-    const { short, detail, peak: providerPeak } = usageText(snapshot, now)
+    const { short, peak: providerPeak } = usageText(snapshot, now)
     const clamped = clampPct(providerPeak)
     icon = <AgentProviderIcon provider={provider} size={14} />
     chipText = `${providerName(provider)} ${clamped}%`
     peak = providerPeak
     stale = Boolean(snapshot.stale)
-    title = `${detail}\n${tc('workspace.usage.click')}`
+    title = `${chipText} · ${tc('workspace.usage.click')}`
     ariaLabel = `${providerName(provider)} ${clamped}%, ${tc('workspace.usage.aria', { name: providerName(provider), value: short })}`
     loading = Boolean(loadingMap[provider])
     popoverActive = provider
   } else {
     // Unified mode (OXE-423, OXE-470): order active provider first, then remaining providers with available readings.
     // When the active provider has a live reading, surface its own usage so an inactive maxed-out provider never
-    // hijacks the chip; keep the multi-provider count, tooltip summary, and full UsagePopover intact.
+    // hijacks the chip; keep the multi-provider count, concise tooltip, and full UsagePopover intact.
     const ordered: UsageProvider[] = activeProvider && polled.includes(activeProvider)
       ? [activeProvider, ...polled.filter(each => each !== activeProvider)]
       : [...polled]
@@ -211,7 +211,6 @@ export function UsageStatus({ provider, activeProvider, providers }: UsageStatus
     if (!readings.length) return null
     const activeReading = activeProvider ? readings.find(item => item.snapshot.provider === activeProvider) : undefined
     const summary = readings.map(item => `${providerName(item.snapshot.provider)} ${clampPct(item.text.peak)}%`).join(', ')
-    const detail = readings.map(item => item.text.detail).join('\n\n')
     if (activeReading) {
       const activeName = providerName(activeReading.snapshot.provider)
       peak = activeReading.text.peak
@@ -231,7 +230,7 @@ export function UsageStatus({ provider, activeProvider, providers }: UsageStatus
       chipText = `${labelText} ${clamped}%`
       ariaLabel = tc('workspace.usage.unifiedAria', { pct: clamped, summary })
     }
-    title = `${detail}\n\n${tc('workspace.usage.click')}`
+    title = `${chipText} · ${tc('workspace.usage.click')}`
     loading = polled.some(each => Boolean(loadingMap[each]))
     popoverActive = activeProvider ?? null
     providerCount = readings.length
@@ -244,6 +243,14 @@ export function UsageStatus({ provider, activeProvider, providers }: UsageStatus
     {icon}
     <span>{chipText}</span>
     <span className={styles.usageBar} aria-hidden="true"><i style={{ width: `${clampedPeak}%` }} /></span>
-    {providerCount > 1 ? <span className={styles.usageCount} aria-hidden="true">{providerCount}</span> : null}
+    {providerCount > 1 ? (
+      <span
+        className={styles.usageCount}
+        title={tc('workspace.usage.providersConfigured', { count: providerCount })}
+        aria-hidden="true"
+      >
+        {providerCount}
+      </span>
+    ) : null}
   </button>}><Suspense fallback={null}><UsagePopover active={popoverActive} /></Suspense></Popover>
 }

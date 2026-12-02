@@ -241,7 +241,7 @@ describe('OXE-472 · Unified AI provider icon chrome across OxeCode and OxeChat'
 
     const topbar = screen.getByLabelText(/workspace status/i)
     expect(within(topbar).getByTestId('workspace-topbar-add-terminal')).toBeInTheDocument()
-    expect(within(topbar).getByTestId('workspace-topbar-add-agent')).toBeInTheDocument()
+    expect(within(topbar).queryByTestId('workspace-topbar-add-agent')).toBeNull()
     expect(within(topbar).queryByRole('button', { name: /1\s*[×x]\s*1/i })).toBeNull()
     expect(within(topbar).queryByRole('button', { name: /grid layout/i })).toBeNull()
   })

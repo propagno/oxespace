@@ -84,17 +84,17 @@ describe('OXE-461 · Global app-wide propagation of Obsidian Minimal + Mandacaru
   })
 
   it('aligns xterm.js theme with Dark Default, True Black OLED (pure), Light, and translucent surfaces', () => {
-    // Dark Default (Minimal #212121 chrome surface, achromatic ANSI neutrals, Slate Blue cursor)
+    // Dark Default (OLED Pitch-Black Obsidian #050507 surface, achromatic ANSI neutrals, Slate Blue cursor)
     document.documentElement.dataset.mode = 'dark'
     document.documentElement.dataset.surface = 'default'
     document.documentElement.dataset.scheme = 'default'
     const darkDefault = buildTerminalTheme(false)
-    expect(darkDefault.background).toBe('#212121')
-    expect(darkDefault.foreground).toBe('#d1d1d1')
+    expect(darkDefault.background).toBe('#050507')
+    expect(darkDefault.foreground).toBe('#f0f1f5')
     expect(darkDefault.cursor).toBe('#6dadd2')
-    expect(darkDefault.cursorAccent).toBe('#212121')
-    expect(darkDefault.selectionBackground).toBe('#3e3e3e')
-    expect(darkDefault.selectionInactiveBackground).toBe('#333333')
+    expect(darkDefault.cursorAccent).toBe('#050507')
+    expect(darkDefault.selectionBackground).toBe('#2a2e3a')
+    expect(darkDefault.selectionInactiveBackground).toBe('#1f222b')
     expect(darkDefault.black).toBe('#333333')
     expect(darkDefault.white).toBe('#d1d1d1')
     expect(darkDefault.brightBlack).toBe('#a1a1a1')
@@ -106,17 +106,17 @@ describe('OXE-461 · Global app-wide propagation of Obsidian Minimal + Mandacaru
     const darkPure = buildTerminalTheme(false)
     expect(darkPure.background).toBe('#000000')
     expect(darkPure.cursorAccent).toBe('#000000')
-    expect(darkPure.selectionBackground).toBe('#2a2a2a')
-    expect(darkPure.selectionInactiveBackground).toBe('#1f1f1f')
+    expect(darkPure.selectionBackground).toBe('#252934')
+    expect(darkPure.selectionInactiveBackground).toBe('#1a1d25')
 
-    // Light Default / Pure (terminal keeps achromatic Minimal dark canvas + Slate Blue cursor & neutral selection)
+    // Light Default / Pure (terminal keeps OLED Pitch-Black Obsidian dark canvas + Slate Blue cursor & neutral selection)
     document.documentElement.dataset.mode = 'light'
     document.documentElement.dataset.surface = 'default'
     const lightDefault = buildTerminalTheme(false)
-    expect(lightDefault.background).toBe('#212121')
-    expect(lightDefault.foreground).toBe('#d1d1d1')
+    expect(lightDefault.background).toBe('#050507')
+    expect(lightDefault.foreground).toBe('#f0f1f5')
     expect(lightDefault.cursor).toBe('#6dadd2')
-    expect(lightDefault.selectionBackground).toBe('#3e3e3e')
+    expect(lightDefault.selectionBackground).toBe('#2a2e3a')
 
     // Translucent mode leaves xterm cells transparent so host tint shows through
     expect(buildTerminalTheme(true).background).toBe('#00000000')

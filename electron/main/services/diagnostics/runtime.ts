@@ -21,7 +21,7 @@ import { AgentIdleReaper } from './agent-idle-reaper'
 import { AgentProcessController, type ProcessGovernanceBackend } from './agent-process-control'
 import { AgentProcessPolicyStore } from './agent-process-policy'
 import { managedAgentProcessRegistry, type ManagedAgentProcessRecord, type ManagedAgentProcessRegistry } from './agent-process-registry'
-import type { OsProcessSampler } from './agent-processes'
+import type { ManagedShellRoot, OsProcessSampler } from './agent-processes'
 import { buildBundle, type Bundle } from './bundle'
 import { knownAccounts, knownCliVersion } from './facts'
 import type { IncidentJournal } from './incident-journal'
@@ -43,6 +43,8 @@ export interface DiagnosticsDependencies {
   agentProcessSampler?: OsProcessSampler
   agentProcessGovernance?: ProcessGovernanceBackend
   hibernateManagedAgent?: (entry: ManagedAgentProcessRecord) => Promise<boolean>
+  appRootPids?: () => readonly number[]
+  shellRoots?: () => readonly ManagedShellRoot[]
   enableAgentProcesses?: boolean
   enableIdleReaperTimer?: boolean
   databaseFile: string
@@ -121,7 +123,9 @@ export class DiagnosticsRuntime {
       registry: this.registry,
       sampler: this.sampler,
       policy: this.policyStore.get(),
-      now
+      now,
+      ...(this.deps.appRootPids ? { appRootPids: this.deps.appRootPids() } : {}),
+      ...(this.deps.shellRoots ? { shellRoots: this.deps.shellRoots() } : {})
     })
     this.cachedAgentSnapshot = { at: now, snapshot }
     return snapshot

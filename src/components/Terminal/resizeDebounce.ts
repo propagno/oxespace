@@ -22,6 +22,15 @@ export const MIN_VALID_PTY_ROWS = 4
  */
 export const PTY_NARROW_SETTLE_MS = 300
 
+/**
+ * ConPTY reflow cooldown between consecutive column-changing PTY emissions.
+ * Rapid split-pane + side-panel toggles or maximize/restore transitions can settle
+ * across multiple layout passes; coalescing follow-up column changes within this
+ * window avoids mid-line wrap fragments in PowerShell/ConPTY prompts while keeping
+ * lone resizes responsive at `PTY_RESIZE_DEBOUNCE_MS`.
+ */
+export const PTY_COLS_COOLDOWN_MS = 180
+
 export type PtyResizeReportOutcome = 'ignored' | 'immediate' | 'debounced' | 'unchanged'
 
 export interface PtyResizeDebouncerOptions {
@@ -31,6 +40,9 @@ export interface PtyResizeDebouncerOptions {
   onEmit: (cols: number, rows: number) => void
   /** OXE-540 · Quiet time after which a grid under the minimums is sent anyway; 0 never sends one. */
   narrowSettleMs?: number
+  /** Minimum interval (ms) between consecutive non-initial column-changing PTY emits; 0 disables. */
+  colsCooldownMs?: number
+  now?: () => number
   setTimer?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>
   clearTimer?: (id: ReturnType<typeof setTimeout>) => void
 }
@@ -41,6 +53,7 @@ export interface PtyResizeDebouncer {
   flush(): void
   lastEmitted(): HeldGrid | null
   hasPending(): boolean
+  isInColsCooldown?(): boolean
   dispose(): void
 }
 
@@ -72,9 +85,13 @@ export function createPtyResizeDebouncer(options: PtyResizeDebouncerOptions): Pt
   const clearTimer = options.clearTimer ?? ((id: ReturnType<typeof setTimeout>) => clearTimeout(id))
 
   const narrowSettleMs = Math.max(0, options.narrowSettleMs ?? PTY_NARROW_SETTLE_MS)
+  const colsCooldownMs = Math.max(0, options.colsCooldownMs ?? PTY_COLS_COOLDOWN_MS)
+  const now = options.now ?? (() => Date.now())
 
   let emitted: HeldGrid | null = null
   let pending: HeldGrid | null = null
+  let narrowPending: HeldGrid | null = null
+  let lastColsResizeEmitAt = Number.NEGATIVE_INFINITY
   let timer: ReturnType<typeof setTimeout> | null = null
   let narrowTimer: ReturnType<typeof setTimeout> | null = null
   let disposed = false
@@ -91,30 +108,52 @@ export function createPtyResizeDebouncer(options: PtyResizeDebouncerOptions): Pt
       clearTimer(narrowTimer)
       narrowTimer = null
     }
+    narrowPending = null
+  }
+
+  const emitGrid = (next: HeldGrid): void => {
+    if (emitted && next.cols === emitted.cols && next.rows === emitted.rows) return
+    const prev = emitted
+    emitted = next
+    if (prev !== null && prev.cols !== next.cols) {
+      lastColsResizeEmitAt = now()
+    }
+    options.onEmit(next.cols, next.rows)
   }
 
   // A grid under the minimums that is still the latest report after `narrowSettleMs` is the pane's real size.
   const settleNarrow = (cols: number, rows: number): void => {
-    clearNarrowTimer()
-    if (disposed || narrowSettleMs === 0 || !Number.isFinite(cols) || !Number.isFinite(rows) || cols < 1 || rows < 1) return
     clearPendingTimer()
     pending = null
+    if (disposed || narrowSettleMs === 0 || !Number.isFinite(cols) || !Number.isFinite(rows) || cols < 1 || rows < 1) {
+      clearNarrowTimer()
+      return
+    }
+    if (emitted && emitted.cols === cols && emitted.rows === rows) {
+      clearNarrowTimer()
+      return
+    }
+    // Keep the running settle timer alive when the same narrow geometry is reported again.
+    if (narrowTimer !== null && narrowPending && narrowPending.cols === cols && narrowPending.rows === rows) {
+      return
+    }
+    clearNarrowTimer()
+    narrowPending = { cols, rows }
     narrowTimer = setTimer(() => {
       narrowTimer = null
-      if (disposed || (emitted && emitted.cols === cols && emitted.rows === rows)) return
-      emitted = { cols, rows }
-      options.onEmit(cols, rows)
+      narrowPending = null
+      if (disposed) return
+      emitGrid({ cols, rows })
     }, narrowSettleMs)
   }
 
   const flush = (): void => {
     clearPendingTimer()
+    clearNarrowTimer()
     if (disposed || !pending) return
     const next = pending
     pending = null
-    if (emitted && next.cols === emitted.cols && next.rows === emitted.rows) return
-    emitted = next
-    options.onEmit(next.cols, next.rows)
+    emitGrid(next)
   }
 
   const cancel = (): void => {
@@ -122,6 +161,9 @@ export function createPtyResizeDebouncer(options: PtyResizeDebouncerOptions): Pt
     clearNarrowTimer()
     pending = null
   }
+
+  const isInColsCooldown = (): boolean =>
+    colsCooldownMs > 0 && now() - lastColsResizeEmitAt < colsCooldownMs
 
   const report = (cols: number, rows: number): PtyResizeReportOutcome => {
     if (disposed) return 'ignored'
@@ -134,8 +176,7 @@ export function createPtyResizeDebouncer(options: PtyResizeDebouncerOptions): Pt
     // First valid mount reports immediately so PTY startup gets real geometry right away.
     if (emitted === null) {
       cancel()
-      emitted = { cols, rows }
-      options.onEmit(cols, rows)
+      emitGrid({ cols, rows })
       return 'immediate'
     }
 
@@ -147,7 +188,14 @@ export function createPtyResizeDebouncer(options: PtyResizeDebouncerOptions): Pt
 
     pending = { cols, rows }
     clearPendingTimer()
-    timer = setTimer(flush, delayMs)
+    let waitMs = delayMs
+    if (cols !== emitted.cols && colsCooldownMs > 0) {
+      const elapsed = now() - lastColsResizeEmitAt
+      if (elapsed < colsCooldownMs) {
+        waitMs = Math.max(delayMs, colsCooldownMs - elapsed)
+      }
+    }
+    timer = setTimer(flush, waitMs)
     return 'debounced'
   }
 
@@ -162,6 +210,7 @@ export function createPtyResizeDebouncer(options: PtyResizeDebouncerOptions): Pt
     flush,
     lastEmitted: () => (emitted ? { ...emitted } : null),
     hasPending: () => pending !== null,
+    isInColsCooldown,
     dispose
   }
 }

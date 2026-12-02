@@ -5,7 +5,7 @@ import { i18n } from '../../i18n'
 import { Badge, Button, ConfirmDialog, Dialog, EmptyState, ErrorState, IconButton, LoadingState, Menu, Notice, SegmentedControl, SidebarFilter, SidebarGroup, SidebarHeader, SidebarRow, SidebarSection, Skeleton, Spinner, Splitter, cx, TextField } from '../../ui'
 import styles from './ThreadSidebar.module.css'
 import { snippetParts, useThreadContentMatches } from '../../hooks/useThreadContentSearch'
-import { AlignJustify, Archive, ArchiveRestore, CalendarClock, Check, ChevronDown, Circle, Columns2, FolderPlus, MoreHorizontal, Pencil, Pin, Plus, Search, Trash2, UserRound } from 'lucide-react'
+import { AlignJustify, Archive, ArchiveRestore, CalendarClock, Check, ChevronDown, Circle, Columns2, FolderPlus, MoreHorizontal, Pencil, Pin, Plus, Search, Sparkles, Trash2, UserRound } from 'lucide-react'
 import type { ConversationThread, ThreadPendingRequestSummary, ThreadProjectSummary } from '../../../shared/types/thread'
 import type { SessionChanges } from '../../../shared/types/thread-session'
 import { useThreadStore } from '../../store/thread.store'
@@ -34,6 +34,7 @@ import { ThreadWorktreeFinishDialog } from './ThreadWorktreeFinishDialog'
 import { useThreadWorktreeFinishStore } from '../../store/thread-worktree-finish.store'
 import { humanizeError } from '../../utils/humanizeError'
 import { displayThreadTitle, namedThreadTitle } from './threadTitle'
+import type { OpenThreadInCodeTarget } from './threadMoreActions'
 import { useListKeyboard } from '../../hooks/useListKeyboard'
 import { useThreadSections } from './sections/useThreadSections'
 import { useSectionDrag } from './sections/useSectionDrag'
@@ -49,9 +50,10 @@ const THREAD_ROWS_PER_PROJECT = 8
 const NAV_STATE_FILTERS: readonly SidebarStateFilter[] = ['all', 'needs-you', 'working']
 const NAV_STATE_KEYS = { all: 'all', 'needs-you': 'needsYou', working: 'working' } as const
 
-/** The chips under the filter, in this order; Unread is a condition, last (OXE-187 RN-2). */
-const STATE_CHIPS: ReadonlyArray<{ filter: StateFilter; labelKey: 'status.attention' | 'status.running' | 'status.failed' | 'sidebar.filterUnread' }> = [
-  { filter: 'needs-you', labelKey: 'status.attention' }, { filter: 'working', labelKey: 'status.running' }, { filter: 'failed', labelKey: 'status.failed' }, { filter: 'unread', labelKey: 'sidebar.filterUnread' }
+/** Extra filter chips under the filter (Failed, Unread — Needs you and Working already live in the state selector above). */
+const STATE_CHIPS: ReadonlyArray<{ filter: StateFilter; labelKey: 'status.failed' | 'sidebar.filterUnread' }> = [
+  { filter: 'failed', labelKey: 'status.failed' },
+  { filter: 'unread', labelKey: 'sidebar.filterUnread' }
 ]
 
 /**
@@ -76,7 +78,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
   onCreate: (projectId: string, rootPath?: string) => void
   /** Opens the new conversation screen for a parallel chat of this conversation's session (OXE-170). */
   onCreateParallel?: (parentId: string) => void
-  onAccounts?: () => void; onAddProject?: () => void; onOpenInCode?: (rootPath: string) => Promise<void>
+  onAccounts?: () => void; onAddProject?: () => void; onOpenInCode?: (target: OpenThreadInCodeTarget) => Promise<void>
   /** A new conversation being written in place (OXC-3): its draft row shows in its project and is the one selection. */
   draft?: { projectId: string } | null
   /** Choosing a conversation while the draft is open leaves the draft, also when it is the one that was selected. */
@@ -120,6 +122,9 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
   // The list's own density overrides the app-wide one (Settings › Appearance) once the person toggles it.
   const density = resolveDensity(useNavigationPrefs(s => s.threadDensity), useSettingsStore(s => s.density)), setDensity = useNavigationPrefs(s => s.setThreadDensity)
   const collapsed = useUIStore(s => s.collapsedSidebars.thread), toggleCollapse = useCallback(() => useUIStore.getState().toggleSidebar('thread'), [])
+  const isOxeAgentsOpen = useUIStore(s => s.isOxeAgentsOpen)
+  const toggleOxeAgents = useUIStore(s => s.toggleOxeAgents)
+  const closeOxeAgents = useUIStore(s => s.closeOxeAgents)
   const [query, setQuery] = useState('')
   const search = useRef<HTMLInputElement>(null)
   // OXE-133: persisted per-surface state selector (All, Needs you, Working), matching OxeCode's sidebar.
@@ -272,11 +277,12 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
     }
     return counts
   }, [projects, threads, hiddenProjects, textMatches])
-  const matches = (thread: ConversationThread, name: string) => !thread.archived && !hiddenProjects.includes(thread.projectId) && textMatches(thread, name) && matchesSelectedStates(thread)
+  const isStandaloneAgentThread = (thread: ConversationThread) => thread.projectId.startsWith('oxeagent:')
+  const matches = (thread: ConversationThread, name: string) => !isStandaloneAgentThread(thread) && !thread.archived && !hiddenProjects.includes(thread.projectId) && textMatches(thread, name) && matchesSelectedStates(thread)
   const groups = useMemo(() => {
     const catalog = new Map(projects.map(p => [p.projectId, { id: p.projectId, name: p.displayName, path: p.identityLabel, rootPath: p.contexts[0]?.rootPath, threads: [] as ConversationThread[] }]))
     for (const thread of threads) {
-      if (thread.archived) continue
+      if (thread.archived || isStandaloneAgentThread(thread)) continue
       const group = catalog.get(thread.projectId)
       if (!group) continue
       group.threads.push(thread); catalog.set(thread.projectId, group)
@@ -287,10 +293,10 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
       .filter(g => !hiddenProjects.includes(g.id) && (!hasStateFilter || g.threads.length > 0) && (!query || g.threads.length || (!hasStateFilter && g.name.toLowerCase().includes(query.toLowerCase()))))
       .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
   }, [projects, threads, query, hiddenProjects, textMatches, matchesSelectedStates, hasStateFilter])
-  const archived = useMemo(() => threads.filter(thread => thread.archived && !hiddenProjects.includes(thread.projectId)
+  const archived = useMemo(() => threads.filter(thread => !isStandaloneAgentThread(thread) && thread.archived && !hiddenProjects.includes(thread.projectId)
     && (`${displayThreadTitle(thread.title)} ${thread.provider} ${thread.rootPath} ${projects.find(project => project.projectId === thread.projectId)?.displayName ?? ''}`.toLowerCase().includes(query.toLowerCase()) || contentHit(thread)))
     .sort((a, b) => b.updatedAt - a.updatedAt), [threads, projects, hiddenProjects, query, contentHit])
-  const pinned = threads.filter(t => t.pinned && matches(t, projects.find(p => p.projectId === t.projectId)?.displayName ?? '')).sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id))
+  const pinned = threads.filter(t => !isStandaloneAgentThread(t) && t.pinned && matches(t, projects.find(p => p.projectId === t.projectId)?.displayName ?? '')).sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id))
   const removedProjects = useMemo(() => hiddenProjects
     .map(id => projects.find(item => item.projectId === id))
     .filter((project): project is ThreadProjectSummary => Boolean(project)), [hiddenProjects, projects])
@@ -323,6 +329,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
       await window.oxe.thread.command(thread.id, `/resume ${thread.id}`)
       const snapshot = await window.oxe.thread.read(thread.id)
       if (snapshot.thread.archived) throw Error(t('sidebar.notRestored'))
+      closeOxeAgents()
       useThreadStore.getState().adopt(snapshot)
       setShowArchived(false)
     } catch (error) { setActionError(humanizeError(error, t('sidebar.restoreFailed'))) }
@@ -332,14 +339,14 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
     const name = displayThreadTitle(thread.title)
     // Chats do not nest: only a conversation that is no parallel chat starts one (OXE-170 CA-7).
     const parallel = onCreateParallel && !child && !thread.parentThreadId
-      ? { label: t('sidebar.newParallel'), disabled: unavailableProjects.includes(thread.projectId), start: () => onCreateParallel(thread.id) }
+      ? { label: t('sidebar.newParallel'), disabled: unavailableProjects.includes(thread.projectId), start: () => { closeOxeAgents(); onCreateParallel(thread.id) } }
       : null
     // Found by what was said in it: the line that matched, so the person sees why it is listed.
     const found = query && thread.nativeSessionId ? contentMatches.get(thread.nativeSessionId) : undefined
     return <ThreadSidebarRow key={thread.id} thread={thread} child={child} selected={!draft && selectedId === thread.id} unread={unreadIds.includes(thread.id)} changes={child ? undefined : changes.get(thread.id)}
       request={thread.status === 'approval' ? pending.get(thread.id) : undefined} time={relativeTime(thread.updatedAt)} dragProps={drag.rowProps(thread)} actionCount={parallel ? 3 : 2}
       snippet={found && found.snippet ? <span className={cx('thread-session-snippet', styles.snippet)} data-testid="thread-content-snippet">{snippetParts(found.snippet).map((part, index) => part.match ? <mark key={index}>{part.text}</mark> : part.text)}</span> : undefined}
-      onSelect={() => { onLeaveDraft?.(); void useThreadStore.getState().openInActiveCell(thread.id) }} onMenu={() => setRowMenuId(thread.id)} onOpenRequest={() => void select(thread.id)} onAnswered={refreshPending}
+      onSelect={() => { closeOxeAgents(); onLeaveDraft?.(); void useThreadStore.getState().openInActiveCell(thread.id) }} onMenu={() => setRowMenuId(thread.id)} onOpenRequest={() => { closeOxeAgents(); void select(thread.id) }} onAnswered={refreshPending}
       actions={<>
         {parallel && <IconButton size="sm" data-list-action data-testid="thread-row-action" label={parallel.label} title={parallel.label} disabled={parallel.disabled}
           icon={<Plus size={14} aria-hidden="true" />} onClick={parallel.start} />}
@@ -414,7 +421,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
     }
   }, [])
   const railPrimary: RailAction[] = [
-    { id: 'new-conversation', label: t('view.newConversation'), icon: Plus, disabled: !createTarget || unavailableProjects.includes(createTarget.id), onClick: () => { if (createTarget) onCreate(createTarget.id, createTarget.rootPath) } },
+    { id: 'new-conversation', label: t('view.newConversation'), icon: Plus, disabled: !createTarget || unavailableProjects.includes(createTarget.id), onClick: () => { closeOxeAgents(); if (createTarget) onCreate(createTarget.id, createTarget.rootPath) } },
     { id: 'schedules', label: reviewPendingCount > 0 ? t('schedules.titleWithReview', { count: reviewPendingCount }) : t('schedules.title'), icon: CalendarClock, onClick: () => useUIStore.getState().openSchedules(reviewPendingCount > 0 ? 'review' : 'schedules') }
   ]
   const railContext: RailAction = { id: 'accounts', label: t('sidebar.accounts'), ariaLabel: t('sidebar.agentAccounts'), icon: UserRound, onClick: onAccounts }
@@ -425,12 +432,24 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
         .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt)
         .map(thread => {
           const navStatus = threadNavigationStatus(thread)
-          return { id: thread.id, title: displayThreadTitle(thread.title), needsYou: navStatus.kind === 'attention', current: thread.id === selectedId, status: navStatus.kind }
+          const matchedColor = workspaces.find(w => w.rootPath === thread.rootPath)?.color ?? null
+          return {
+            id: thread.id,
+            title: displayThreadTitle(thread.title),
+            needsYou: navStatus.kind === 'attention',
+            current: thread.id === selectedId,
+            status: navStatus.kind,
+            provider: thread.provider,
+            projectId: thread.projectId,
+            color: matchedColor
+          }
         })}
-      onSelect={id => void select(id)}
+      onSelect={id => { closeOxeAgents(); void select(id) }}
+      onNewConversation={() => { closeOxeAgents(); if (createTarget) onCreate(createTarget.id, createTarget.rootPath) }}
+      newConversationDisabled={!createTarget || unavailableProjects.includes(createTarget.id)}
       onArchived={() => { toggleCollapse(); setShowArchived(true) }} />}
     {!collapsed && <div className="nav-panel">
-      <SidebarHeader title={t('sidebar.conversations')} actions={<><SidebarHeaderActions actions={railPrimary} />{reviewPendingCount > 0 && <Badge intent="attention" data-testid="review-queue-badge">{reviewPendingCount}</Badge>}</>} collapse={<SidebarCollapseButton mode="thread" />} />
+      <SidebarHeader title={t('sidebar.conversations')} actions={<><SidebarHeaderActions actions={railPrimary} /><span data-ui="oxe-agents-trigger" style={{ display: 'inline-flex' }}><IconButton size="sm" data-testid="oxe-agents-trigger" label={t('oxeAgents.title')} title={t('oxeAgents.title')} aria-pressed={isOxeAgentsOpen} icon={<Sparkles size={14} aria-hidden="true" />} onClick={toggleOxeAgents} /></span>{reviewPendingCount > 0 && <Badge intent="attention" data-testid="review-queue-badge">{reviewPendingCount}</Badge>}</>} collapse={<SidebarCollapseButton mode="thread" />} />
       <SidebarFilter ref={search} className="thread-nav-search" icon={<Search size={14} />} hint={query ? undefined : '/'} aria-label={t('sidebar.filter')} placeholder={t('sidebar.filterPlaceholder')}
         value={query} onChange={event => setQuery(event.target.value)} onClear={() => setQuery('')} clearLabel={i18n.t('common:nav.clearSearch')} autoComplete="off" spellCheck={false}
         // Escape clears the text first (the filter does), then the state selector.
@@ -455,6 +474,17 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
           <div className={cx('thread-pinned-rows', styles.rows)}>{rowsOf(pinned)}</div>
         </section>}
         {!coldSkeleton && <SidebarSection label={t('sidebar.projects')} alwaysShowAction action={<>
+          {removedProjects.length > 0 && <Menu label={t('sidebar.removedProjects')} align="end"
+            trigger={<IconButton size="sm" data-ui="removed-projects-trigger" label={`${t('sidebar.removedProjects')} (${removedProjects.length})`} title={`${t('sidebar.removedProjects')} (${removedProjects.length})`} icon={<ArchiveRestore size={14} aria-hidden="true" />} />}
+            items={[
+              { type: 'label' as const, label: t('sidebar.removedProjects') },
+              ...removedProjects.map(project => ({
+                label: project.displayName,
+                hint: t('sidebar.restore'),
+                icon: <ArchiveRestore size={14} aria-hidden="true" />,
+                onSelect: () => { void useThreadStore.getState().restoreProject(project.projectId) }
+              }))
+            ]} />}
           <IconButton size="sm" label={t('sidebar.compact')} title={density === 'compact' ? t('sidebar.comfortableSpacing') : t('sidebar.compactSpacing')} aria-pressed={density === 'compact'}
             icon={<AlignJustify size={14} aria-hidden="true" />} onClick={() => setDensity(density === 'compact' ? 'comfortable' : 'compact')} />
           {onAddProject && <IconButton size="sm" label={t('sidebar.addProject')} title={t('sidebar.addProject')} icon={<FolderPlus size={14} aria-hidden="true" />} onClick={onAddProject} />}
@@ -476,9 +506,9 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
             <SidebarGroup className={cx('thread-project-toggle', styles.groupRow)} data-list-item aria-expanded={open} aria-label={summary} onSelect={() => toggle(group.id)}
               meta={signal ? <StatusSignal state={signal} label={signalLabel} size={12} /> : undefined}
               lead={<ChevronDown size={12} className={styles.chevron} aria-hidden="true" />}
-              title={<><span className={styles.projectDot} aria-hidden="true" /><span className={cx('thread-project-name', styles.name)}>{group.name}</span>{unavailable && <small className={styles.dupPath}> {t('sidebar.directoryMissing')}</small>}{duplicate && <small className={styles.dupPath}> {group.path.split(/[\\/]/).slice(-2).join('/')}</small>}</>}
+              title={<><span className={styles.projectDot} aria-hidden="true" /><span className={cx('thread-project-name', styles.name)} data-truncate-tip title={group.name}>{group.name}</span>{unavailable && <small className={styles.dupPath}> {t('sidebar.directoryMissing')}</small>}{duplicate && <small className={styles.dupPath}> {group.path.split(/[\\/]/).slice(-2).join('/')}</small>}</>}
               actions={<>
-                <IconButton size="sm" data-list-action data-testid="thread-row-action" label={t('sidebar.newInNamed', { name: group.name })} title={t('sidebar.newIn')} disabled={!group.rootPath || unavailable} icon={<Plus size={14} aria-hidden="true" />} onClick={() => onCreate(group.id, group.rootPath)} />
+                <IconButton size="sm" data-list-action data-testid="thread-row-action" label={t('sidebar.newInNamed', { name: group.name })} title={t('sidebar.newIn')} disabled={!group.rootPath || unavailable} icon={<Plus size={14} aria-hidden="true" />} onClick={() => { closeOxeAgents(); onCreate(group.id, group.rootPath) }} />
                 <Menu label={t('sidebar.projectActions', { name: group.name })} align="end"
                   trigger={<IconButton size="sm" data-list-action data-testid="thread-row-action" label={t('sidebar.actionsFor', { name: group.name })} title={t('sidebar.projectActions', { name: group.name })} data-project-actions={group.id} icon={<MoreHorizontal size={14} aria-hidden="true" />} />}
                   items={[
@@ -526,7 +556,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
               actions={<Button size="sm" variant="secondary" onClick={() => { setNavStateFilter('thread', 'all'); setStateFilter(null) }}>{t('sidebar.stateFilter.showAll')}</Button>} />
           : <EmptyState compact title={stateFilter ? t('sidebar.noMatches') : hiddenProjects.length ? t('sidebar.restoreOrAdd') : t('sidebar.addToStart')}
               actions={!query && !stateFilter && onAddProject ? <Button size="sm" variant="secondary" icon={<FolderPlus size={12} aria-hidden="true" />} onClick={onAddProject}>{t('sidebar.addProject')}</Button> : undefined} />)}
-        {removedVisible.length > 0 && <section data-ui="thread-hidden-section" className={styles.removedSection} aria-label={t('sidebar.removedProjects')}>
+        {removedVisible.length > 0 && (groups.length === 0 || Boolean(query.trim())) && <section data-ui="thread-hidden-section" className={styles.removedSection} aria-label={t('sidebar.removedProjects')}>
           <SidebarGroup className={cx('thread-project-toggle', styles.groupRow, styles.removedGroup)} data-list-item aria-expanded={removedOpen} aria-label={`${t('sidebar.removedProjects')} ${removedVisible.length}`}
             lead={<ChevronDown size={12} className={styles.chevron} aria-hidden="true" />} title={t('sidebar.removedProjects')} meta={<span className={styles.count}>{removedVisible.length}</span>} onSelect={() => setShowRemoved(!removedOpen)} />
           {removedOpen && <div className={styles.rows}>{removedVisible.map(project =>
@@ -535,7 +565,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
           )}</div>}
         </section>}
       </nav>
-      <SidebarFooterBar className="nav-rail-footer" context={railContext} onToggle={toggleCollapse} />
+      <SidebarFooterBar className="nav-rail-footer" context={railContext} />
     </div>}
     {projectSettingsId && projects.find(project => project.projectId === projectSettingsId) &&
       <ThreadProjectSettingsDialog project={projects.find(project => project.projectId === projectSettingsId)!} unavailable={unavailableProjects.includes(projectSettingsId)} onClose={() => setProjectSettingsId(null)} returnFocusTo={() => document.querySelector<HTMLElement>(`[data-project-actions="${projectSettingsId}"]`)} />}

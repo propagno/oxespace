@@ -1,4 +1,4 @@
-import { Activity, ArrowLeft, ArrowUpCircle, Bell, Bot, GitBranch, History, Keyboard, KeyRound, Lock, Palette, Settings2, ShieldCheck, Smartphone, SquareTerminal, Wrench, X, type LucideIcon } from 'lucide-react'
+import { Activity, ArrowLeft, ArrowUpCircle, Bell, Bot, GitBranch, History, Keyboard, KeyRound, Lock, Palette, Settings, Settings2, ShieldCheck, Smartphone, SquareTerminal, Wrench, X, type LucideIcon } from 'lucide-react'
 import { i18n } from '../../i18n'
 import { Suspense, useEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -13,6 +13,7 @@ import type { ShellProfile, UpdateWorkspaceSettingsInput, Workspace } from '../.
 import { SeenSitesSetting } from './SeenSitesSetting'
 import { ExternalEditorSetting } from './ExternalEditorSetting'
 import { DataSettings } from './DataSettings'
+import { DelegationScopeSettings } from '../Delegation/DelegationScopeSettings'
 import { RISKY_SETTING_ROWS } from './riskyRows'
 import './SettingsCenter.css'
 import { useUIStore } from '../../store/ui.store'
@@ -294,7 +295,7 @@ export function SettingsCenter(props: SettingsModalProps & {
       }}
       onPointerDownOutside={event => event.preventDefault()}>
       <aside className="settings-center-nav">
-        <ModalTitle className="settings-center-title"><Settings2 size={16} />{t('center.title')}</ModalTitle>
+        <ModalTitle className="settings-center-title"><Settings size={16} />{t('center.title')}</ModalTitle>
         {scopeWorkspace ? <div className="settings-scope-select" data-ui="settings-scope">
           <SegmentedControl<Scope> label={t('center.scope')} value={scope} onChange={chooseScope}
             options={[{ value: 'app', label: t('center.scopeApp') }, { value: 'workspace', label: scopeWorkspace.name }]} />
@@ -322,7 +323,13 @@ export function SettingsCenter(props: SettingsModalProps & {
           <IconButton variant="ghost" className="settings-center-close" label={t('center.close')} title={t('center.closeTitle')} icon={<X size={16} aria-hidden="true" />} onClick={close} />
         </header>
         <div ref={content} role="region" aria-label={t('center.title')} tabIndex={0} className={`settings-center-content${destination.scope === 'workspace' ? ' is-workspace' : ''}`}><ErrorBoundary id="settings-page" component="SettingsCenter" compact label={t('center.title')} onReset={retryPages}><Suspense fallback={<Skeleton lines={6} label={t('center.title')} />}>
-          {destination.scope === 'workspace' ? workspace ? <WorkspaceSettingsModal key={workspace.id} embedded workspace={workspace} selectedPageId={destination.page}
+          {destination.scope === 'workspace' ? workspace ? destination.page === 'delegation' ? (
+            <section id="ws-page-delegation" className="settings-general" data-ui="settings-page">
+              <SettingsPageTitle>{SETTINGS_PAGES.find(p => p.id === 'delegation')?.label}</SettingsPageTitle>
+              <p>{SETTINGS_PAGES.find(p => p.id === 'delegation')?.description}</p>
+              <DelegationScopeSettings scopeId={workspace.id} currentRootPath={workspace.rootPath} currentName={workspace.name} />
+            </section>
+          ) : <WorkspaceSettingsModal key={workspace.id} embedded workspace={workspace} selectedPageId={destination.page}
             shellProfiles={props.shellProfiles} onSave={props.onSave} onClose={close}
             onOpenDiagnostics={() => go({ scope: 'application', page: 'diagnostics' })}
             onOpenTerminal={(paneId, targetWorkspaceId) => {

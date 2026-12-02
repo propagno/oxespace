@@ -145,4 +145,50 @@ describe('Agent process monitor and governance integration (OXE-450 CA-1, CA-2, 
     expect(live).toEqual([5000, 5003])
     expect((await controllerFor(table, []).killTree(5000))).toMatchObject({ ok: true, terminatedPids: [5000, 5003] })
   })
+
+  it('auto-adopts unclaimed agy/claude processes descending from OXESpace or live OxeCode shells into managed and prunes them on exit', async () => {
+    const registry = new ManagedAgentProcessRegistry()
+    const policy = { autoEcoBackground: true, idleReaperEnabled: true, idleTtlMinutes: 15, maxConcurrentAgents: 8 }
+    const samples = [
+      { pid: 100, ppid: 1, name: 'electron.exe', cpuPercent: 1, memoryBytes: 100e6 },
+      { pid: 200, ppid: 100, name: 'pwsh.exe', cpuPercent: 0.5, memoryBytes: 50e6 },
+      // User launched `agy` inside a plain OxeCode shell pane (pid 200) -> must be managed, never external.
+      { pid: 201, ppid: 200, name: 'agy.exe', cpuPercent: 12.0, memoryBytes: 300e6 },
+      { pid: 202, ppid: 201, name: 'node.exe', cpuPercent: 3.0, memoryBytes: 80e6 },
+      // An unclaimed claude child spawned directly under OXESpace app root (pid 100) -> also managed.
+      { pid: 301, ppid: 100, name: 'claude.exe', cpuPercent: 4.0, memoryBytes: 150e6 },
+      // Truly external agent outside OXESpace tree -> stays external.
+      { pid: 9900, ppid: 1, name: 'agy.exe', cpuPercent: 5.0, memoryBytes: 200e6 }
+    ]
+
+    const first = await collectAgentProcesses({
+      registry,
+      sampler: async () => samples,
+      policy,
+      appRootPids: [100],
+      shellRoots: [{ pid: 200, contextId: 'pane:pane-shell-1', kind: 'terminal' }],
+      now: 1000
+    })
+
+    expect(first.managed.map(m => m.rootPid).sort((a, b) => a - b)).toEqual([201, 301])
+    const shellAgy = first.managed.find(m => m.rootPid === 201)!
+    expect(shellAgy).toMatchObject({ provider: 'agy', kind: 'terminal', childPids: [202], cpuPercent: 15, memoryBytes: 380e6 })
+    expect(first.managed.find(m => m.rootPid === 301)).toMatchObject({ provider: 'claude', kind: 'terminal' })
+    expect(first.external.map(e => e.pid)).toEqual([9900])
+    expect(registry.has(201)).toBe(true)
+    expect(registry.has(301)).toBe(true)
+
+    // Once adopted processes exit, the next poll prunes them cleanly from the registry.
+    const afterExit = await collectAgentProcesses({
+      registry,
+      sampler: async () => [samples[0], samples[1], samples[5]],
+      policy,
+      appRootPids: [100],
+      shellRoots: [{ pid: 200, contextId: 'pane:pane-shell-1', kind: 'terminal' }],
+      now: 2000
+    })
+    expect(afterExit.managed).toEqual([])
+    expect(registry.has(201)).toBe(false)
+    expect(registry.has(301)).toBe(false)
+  })
 })

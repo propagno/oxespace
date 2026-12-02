@@ -28,9 +28,35 @@ const MAX_OUTPUT = 20_000
 const printedUrls = new Map<string, Record<string, string>>()
 const NO_SERVERS: DevServerConfig[] = []
 
+const DEV_SERVER_CONFIG_PATHS = ['.claude/launch.json', 'package.json'] as const
+
 const joinPath = (root: string, relative: string): string => `${root.replace(/[\\/]+$/, '')}${root.includes('\\') ? '\\' : '/'}${root.includes('\\') ? relative.replace(/\//g, '\\') : relative}`
-const readText = (project: Project, relativePath: string): Promise<string | null> =>
-  window.oxe.fs.readFile({ workspaceId: project.id, rootPath: project.rootPath, relativePath }).then(file => file.content, () => null)
+
+async function readDevServerConfigs(project: Project): Promise<[string | null, string | null]> {
+  const fsApi = window.oxe?.fs
+  if (!fsApi || typeof fsApi.readFile !== 'function') return [null, null]
+  const readOptional = (relativePath: string): Promise<string | null> =>
+    fsApi.readFile({ workspaceId: project.id, rootPath: project.rootPath, relativePath }).then(file => file.content, () => null)
+  let shouldRead: [boolean, boolean] = [true, true]
+  if (typeof fsApi.probePaths === 'function') {
+    try {
+      const kinds = await fsApi.probePaths({
+        workspaceId: project.id,
+        rootPath: project.rootPath,
+        relativePaths: [...DEV_SERVER_CONFIG_PATHS]
+      })
+      if (Array.isArray(kinds) && kinds.length === DEV_SERVER_CONFIG_PATHS.length) {
+        shouldRead = [kinds[0] === 'file', kinds[1] === 'file']
+      }
+    } catch {
+      return [null, null]
+    }
+  }
+  return Promise.all([
+    shouldRead[0] ? readOptional(DEV_SERVER_CONFIG_PATHS[0]) : Promise.resolve(null),
+    shouldRead[1] ? readOptional(DEV_SERVER_CONFIG_PATHS[1]) : Promise.resolve(null)
+  ])
+}
 
 export interface DevServers {
   servers: DevServerConfig[]
@@ -65,11 +91,13 @@ export function useDevServers(project: Project, threadId?: string): DevServers {
   useEffect(() => {
     let cancelled = false
     if (!project.rootPath) return
+    const listFiles = typeof window.oxe?.fs?.listTree === 'function'
+      ? window.oxe.fs.listTree({ workspaceId: project.id, rootPath: project.rootPath }).then(nodes => nodes.filter(node => node.type !== 'directory').map(node => node.name), () => [] as string[])
+      : Promise.resolve([] as string[])
     void Promise.all([
-      readText(project, '.claude/launch.json'),
-      readText(project, 'package.json'),
-      window.oxe.fs.listTree({ workspaceId: project.id, rootPath: project.rootPath }).then(nodes => nodes.filter(node => node.type !== 'directory').map(node => node.name), () => [] as string[])
-    ]).then(([launchJson, packageJson, files]) => {
+      readDevServerConfigs(project),
+      listFiles
+    ]).then(([[launchJson, packageJson], files]) => {
       if (cancelled) return
       setServers(detectDevServers({ launchJson, packageJson, packageManager: packageManagerFor(files) }))
       setAutoVerify(launchAutoVerify(launchJson))

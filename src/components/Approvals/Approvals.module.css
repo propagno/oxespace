@@ -302,7 +302,7 @@
   position: fixed;
   right: var(--space-4);
   bottom: calc(var(--statusbar-height) + var(--space-3));
-  z-index: var(--layer-toast);
+  z-index: calc(var(--layer-modal) - 10);
   display: grid;
   gap: var(--space-2);
   max-width: min(560px, calc(100vw - 32px));

@@ -263,7 +263,8 @@ describe('OXE-440 · temp oxe-paste-* path sanitization', () => {
       onClick: vi.fn(),
       onActivatePane: vi.fn()
     }))
-    expect(screen.getByText('Claude · /usage')).toBeInTheDocument()
+    expect(screen.getByText('/usage')).toBeInTheDocument()
+    expect(screen.queryByText('Claude · /usage')).toBeNull()
 
     cleanup()
     useTerminalStore.setState({
@@ -286,6 +287,86 @@ describe('OXE-440 · temp oxe-paste-* path sanitization', () => {
       onClick: vi.fn(),
       onActivatePane: vi.fn()
     }))
-    expect(screen.getByText('Claude · Tests passed')).toBeInTheDocument()
+    expect(screen.getByText('Tests passed')).toBeInTheDocument()
+    expect(screen.queryByText('Claude · Tests passed')).toBeNull()
+  })
+
+  test('adapts live terminal & sidebar identity when launching another CLI and resets cleanly on /exit', () => {
+    const adaptPane = { ...pane, id: 'pane-adapt', agentProfileId: 'builtin-agent-antigravity', agentName: 'Antigravity', shellProfileId: 'builtin-pwsh' }
+    const antigravityProfile = { agentProfileId: 'builtin-agent-antigravity', name: 'Antigravity', provider: 'antigravity', command: 'agy', commandTemplate: 'agy', isBuiltin: true } as const
+
+    // User types `claude` inside a pane that started as Antigravity → icon & identity adapt to Claude
+    const inClaude = derivePaneDisplayState({
+      pane: adaptPane,
+      workspace,
+      terminal: { status: 'running', error: null, lastActivityAt: 1, lastOutput: 'Claude Code v2.1.333', lastIntent: 'claude', lastIntentAt: 1, isWorking: false, hasUnread: false },
+      profile: antigravityProfile,
+      paneIndex: 0,
+      shellProfileName: 'PowerShell'
+    })
+    expect(inClaude.providerKey).toBe('claude')
+    expect(inClaude.title).toBe('Claude')
+
+    // User types `/exit` back to bare PowerShell → never shows `/exit`, resets identity back to shell
+    const afterExit = derivePaneDisplayState({
+      pane: adaptPane,
+      workspace,
+      terminal: { status: 'running', error: null, lastActivityAt: 2, lastOutput: 'PS C:\\Users\\dudu-\\Estudos\\oxespace>', lastIntent: '/exit', lastIntentAt: 2, isWorking: false, hasUnread: false },
+      profile: antigravityProfile,
+      paneIndex: 0,
+      shellProfileName: 'PowerShell'
+    })
+    expect(afterExit.providerKey).toBe('shell')
+    expect(afterExit.title).toBe('PowerShell')
+    expect(sanitizeTerminalIntent('/exit')).toBeNull()
+  })
+
+  test('rejects TUI junk fragments, braille spinners, pure numbers, and shortcut footers while keeping clean provider fallback', () => {
+    const junkSamples = [
+      '78',
+      '⠏ Signing in...',
+      '⠋ Loading...',
+      'Entertoconfirm·Esctocancel',
+      'Enter to confirm · Esc to cancel',
+      'Yes, I trust this folder',
+      'Gemini 4 Neon · high',
+      'cancel',
+      'au',
+      '· high',
+      '? for shortcuts',
+      'auto · accept edits',
+      '↑/↓ Navigate · Enter to select'
+    ]
+    for (const sample of junkSamples) {
+      expect(sanitizeTerminalPreview(sample), `preview: ${sample}`).toBeNull()
+      expect(sanitizeTerminalIntent(sample), `intent: ${sample}`).toBeNull()
+    }
+
+    const claudeProfile = {
+      agentProfileId: 'builtin-agent-claude',
+      name: 'Claude',
+      provider: 'claude',
+      command: 'claude',
+      commandTemplate: 'claude',
+      isBuiltin: true
+    } as const
+    const agentPane = { ...pane, agentProfileId: claudeProfile.agentProfileId, agentName: 'Claude', shellProfileId: 'builtin-pwsh' }
+
+    for (const junk of ['78', '⠏ Signing in...', 'Entertoconfirm·Esctocancel', 'Gemini 4 Neon · high', 'cancel', 'au']) {
+      const display = derivePaneDisplayState({
+        pane: agentPane,
+        workspace,
+        terminal: {
+          ...terminal,
+          lastIntent: junk,
+          lastOutput: junk,
+          isWorking: true
+        },
+        profile: claudeProfile,
+        paneIndex: 0
+      })
+      expect(display.providerKey).toBe('claude')
+      expect(display.title).toBe('Claude')
+    }
   })
 })

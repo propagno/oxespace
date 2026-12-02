@@ -90,7 +90,7 @@ describe('OXE-100 BRD-23 + OXE-431 Settings sections and the App / workspace sel
     navNames().forEach((name, index) => expect(name.startsWith(PT[index]), `seção ${index + 1} é ${PT[index]}: "${name}"`).toBe(true))
   }, 30_000)
 
-  it('the top holds the App / workspace selector and the Ctrl+F search; the workspace lists General, Projects and Policy', async () => {
+  it('the top holds the App / workspace selector and the Ctrl+F search; the workspace lists General, Projects, Policy and Delegation', async () => {
     open()
     const scopes = await screen.findAllByRole('dialog').then(() => document.querySelectorAll<HTMLElement>('[data-ui="settings-scope"]'))
     expect(scopes, 'one settings-scope').toHaveLength(1)
@@ -99,8 +99,8 @@ describe('OXE-100 BRD-23 + OXE-431 Settings sections and the App / workspace sel
     const search = screen.getByRole('searchbox', { name: ts('center.searchLabel') })
     expect(search.getAttribute('aria-keyshortcuts') ?? '').toMatch(/Control\+F/)
     fireEvent.click(choices[1])
-    await waitFor(() => expect(navNames()).toHaveLength(3))
-    navNames().forEach((name, index) => expect(name.startsWith(['General', 'Projects', 'Policy'][index]), `workspace section ${index + 1}: "${name}"`).toBe(true))
+    await waitFor(() => expect(navNames()).toHaveLength(4))
+    navNames().forEach((name, index) => expect(name.startsWith(['General', 'Projects', 'Policy', 'Agent delegation'][index]), `workspace section ${index + 1}: "${name}"`).toBe(true))
   }, 30_000)
 
   it('Agents & permissions: "Custom agent" is a Button in a section header, not a field', async () => {

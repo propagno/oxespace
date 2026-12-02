@@ -54,20 +54,21 @@
   background: var(--surface-overlay);
   color: var(--tx-primary);
   border: 1px solid var(--bd-default);
-  border-radius: var(--radius-md);
-  box-shadow: var(--elevation-3);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--elevation-4);
   transition: opacity var(--duration-fast) var(--ease-out), scale var(--duration-fast) var(--ease-out);
 }
 .popover { padding: var(--space-3); }
-.menu { min-width: 200px; max-width: min(320px, calc(100vw - 16px)); padding: var(--space-1); display: grid; gap: 0; max-height: var(--radix-dropdown-menu-content-available-height, 70vh); overflow: auto; }
+.menu { min-width: 212px; max-width: min(320px, calc(100vw - 16px)); padding: var(--space-1-5); display: grid; gap: 1px; max-height: var(--radix-dropdown-menu-content-available-height, 70vh); overflow: auto; }
 .menuItem {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: var(--row-1);
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-sm);
+  min-height: 30px;
+  padding: var(--space-1) var(--space-2-5, 10px);
+  border-radius: var(--radius-md);
   font-size: var(--fs-sm);
+  font-weight: var(--weight-regular);
   color: var(--tx-primary);
   cursor: pointer;
   outline: none;
@@ -82,9 +83,9 @@
 .menuItem svg { flex: none; color: var(--tx-muted); transition: color var(--duration-fast) var(--ease-standard); }
 .menuItem[data-highlighted] svg, .menuItem[data-state='open'] svg { color: var(--tx-primary); }
 .menuItem.danger svg, .menuItem.danger[data-highlighted] svg { color: inherit; }
-.menuShortcut { margin-left: auto; padding-left: var(--space-4); font-size: var(--fs-xs); color: var(--tx-muted); }
-.menuLabel { padding: var(--space-2) var(--space-2) var(--space-1); font-size: var(--fs-xs); font-weight: var(--weight-medium); color: var(--tx-muted); }
-.menuSeparator { height: 1px; margin: var(--space-1) 0; background: var(--bd-subtle); }
+.menuShortcut { margin-left: auto; padding-left: var(--space-4); font-size: var(--fs-xs); color: var(--tx-muted); white-space: nowrap; }
+.menuLabel { padding: var(--space-1-5) var(--space-2-5, 10px) var(--space-1); font-size: var(--fs-xs); font-weight: var(--weight-medium); color: var(--tx-muted); }
+.menuSeparator { height: 1px; margin: var(--space-1-5) var(--space-1); background: var(--bd-subtle); }
 /* A check item's left column: the slot reserves the check's width so checked and unchecked labels line up. */
 /* The check sits in the icon box of the sibling entries (icons are 14px), so the label stays on their column. */
 .menuCheckSlot { flex: none; display: inline-flex; align-items: center; justify-content: center; inline-size: 14px; }

@@ -13,7 +13,7 @@
 import type { FitAddon } from '@xterm/addon-fit'
 import type { Terminal } from '@xterm/xterm'
 import { fitTerminalGrid, type HeldGrid } from './heldGrid'
-import type { PtyResizeDebouncer } from './resizeDebounce'
+import { syncNotifiedGrid, type PtyResizeDebouncer } from './resizeDebounce'
 
 export const COLS_REFLOW_DEBOUNCE_MS = 100
 export const COLS_REFLOW_MIN_BUFFER_LINES = 200
@@ -168,6 +168,8 @@ export interface TerminalFitControllerOptions {
   isHidden: () => boolean
   isDisposed: () => boolean
   reportResize: (cols: number, rows: number) => void
+  /** Called right before a grid-mutating fit/resize so pre-reflow viewport anchors can be snapshotted cleanly. */
+  onBeforeFit?: () => void
 }
 
 export interface TerminalFitController {
@@ -213,15 +215,21 @@ export function createTerminalFitController(
     else terminal.scrollToLine(Math.min(viewportY, terminal.buffer.active.baseY))
   }
 
-  const applyFullFit = (forceRefresh: boolean, wasDebounced: boolean): void => {
+  const applyFullFit = (forceRefresh: boolean, wasDebounced: boolean, expected?: HeldGrid): void => {
     if (options.isHidden() || options.isDisposed()) return
     try {
       const buf = terminal.buffer.active
       const viewportY = buf.viewportY
       const wasAtBottom = viewportY >= buf.baseY
       const isAlt = buf.type === 'alternate'
+      options.onBeforeFit?.()
       const dimensionsChanged = fitTerminalGrid(terminal, fitAddon, options.getFixedSize(), notified, reportResize)
-      if (wasDebounced && resizeDebouncer.hasPending()) resizeDebouncer.flush()
+      // Only flush the PTY debouncer immediately when the container stopped moving at the expected
+      // debounced geometry and ConPTY is not inside its post-resize column cooldown window.
+      const settledAtExpected = !expected || (terminal.cols === expected.cols && terminal.rows === expected.rows)
+      if (wasDebounced && settledAtExpected && resizeDebouncer.hasPending() && !resizeDebouncer.isInColsCooldown?.()) {
+        resizeDebouncer.flush()
+      }
       refreshAndRestoreScroll(dimensionsChanged, forceRefresh, wasAtBottom, viewportY, isAlt)
     } catch {
       // xterm may not have measurable dimensions during first layout.
@@ -236,12 +244,17 @@ export function createTerminalFitController(
       const wasAtBottom = viewportY >= buf.baseY
       const isAlt = buf.type === 'alternate'
       const changed = terminal.rows !== rows
+      if (changed && rowOptions?.deferPty) options.onBeforeFit?.()
       if (changed) terminal.resize(terminal.cols, rows)
       if (!rowOptions?.deferPty && (terminal.cols !== notified.cols || terminal.rows !== notified.rows)) {
+        const emitted = resizeDebouncer.lastEmitted()
         notified.cols = terminal.cols
         notified.rows = terminal.rows
         reportResize(terminal.cols, terminal.rows)
-        if (resizeDebouncer.hasPending()) resizeDebouncer.flush()
+        // Never let a vertical follow-up frame prematurely flush an unsettled column resize to ConPTY.
+        if (emitted !== null && emitted.cols === terminal.cols && resizeDebouncer.hasPending()) {
+          resizeDebouncer.flush()
+        }
       }
       refreshAndRestoreScroll(changed, false, wasAtBottom, viewportY, isAlt)
     } catch {
@@ -253,8 +266,11 @@ export function createTerminalFitController(
     getBufferLength: () => (terminal.buffer?.normal ?? terminal.buffer?.active)?.length ?? 0,
     getCurrentSize: () => ({ cols: terminal.cols, rows: terminal.rows }),
     applyRows: applyRowsOnly,
-    applyColsAndRows: (_cols, _rows, wasDebounced) => applyFullFit(false, wasDebounced),
-    onColsDeferred: () => resizeDebouncer.cancel()
+    applyColsAndRows: (cols, rows, wasDebounced) => applyFullFit(false, wasDebounced, wasDebounced ? { cols, rows } : undefined),
+    onColsDeferred: () => {
+      resizeDebouncer.cancel()
+      syncNotifiedGrid(notified, resizeDebouncer)
+    }
   })
 
   const fit = (forceRefresh = false): void => {
@@ -272,7 +288,21 @@ export function createTerminalFitController(
       applyFullFit(forceRefresh, false)
       return
     }
-    reflowDebouncer.resize(proposed.cols, proposed.rows)
+    const outcome = reflowDebouncer.resize(proposed.cols, proposed.rows)
+    if (outcome === 'unchanged') {
+      const emitted = resizeDebouncer.lastEmitted()
+      if (
+        emitted &&
+        !resizeDebouncer.hasPending() &&
+        terminal.cols >= 1 &&
+        terminal.rows >= 1 &&
+        (terminal.cols !== emitted.cols || terminal.rows !== emitted.rows)
+      ) {
+        notified.cols = terminal.cols
+        notified.rows = terminal.rows
+        reportResize(terminal.cols, terminal.rows)
+      }
+    }
   }
 
   return {

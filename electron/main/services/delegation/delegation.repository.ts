@@ -51,6 +51,39 @@ export class DelegationRepository {
     }
   }
 
+  byProject(project: string, workspaceId: string, limit = 100, cursor?: string): DelegationPage {
+    if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('Invalid delegation page size')
+    const safeLimit = Math.max(1, Math.min(200, Math.trunc(limit)))
+    const decoded = cursor ? decodeCursor(cursor) : null
+    const hasProject = typeof project === 'string' && project.length > 0
+    const scopeClause = hasProject
+      ? "(i.workspace_id = ? OR i.origin_workspace_id = ? OR i.project = ? OR json_extract(d.payload, '$.originProjectId') = ?)"
+      : '(i.workspace_id = ? OR i.origin_workspace_id = ?)'
+    const scopeParams: unknown[] = hasProject ? [workspaceId, workspaceId, project, project] : [workspaceId, workspaceId]
+    const rows = (decoded ? this.db.prepare(`
+      SELECT DISTINCT d.id, d.payload, i.updated_at AS updatedAt
+      FROM delegation_task_index i
+      JOIN delegations d ON d.id = i.task_id
+      WHERE ${scopeClause}
+        AND (i.updated_at < ? OR (i.updated_at = ? AND i.task_id < ?))
+      ORDER BY i.updated_at DESC, i.task_id DESC
+      LIMIT ?
+    `).all(...scopeParams, decoded.updatedAt, decoded.updatedAt, decoded.id, safeLimit + 1) : this.db.prepare(`
+      SELECT DISTINCT d.id, d.payload, i.updated_at AS updatedAt
+      FROM delegation_task_index i
+      JOIN delegations d ON d.id = i.task_id
+      WHERE ${scopeClause}
+      ORDER BY i.updated_at DESC, i.task_id DESC
+      LIMIT ?
+    `).all(...scopeParams, safeLimit + 1)) as Array<{ payload: string; updatedAt: number }>
+    const page = rows.slice(0, safeLimit)
+    const tail = page.at(-1)
+    return {
+      tasks: page.map(row => this.decode(row.payload)),
+      nextCursor: rows.length > safeLimit && tail ? encodeCursor(tail.updatedAt, this.decode(tail.payload).id) : null
+    }
+  }
+
   activeCount(project?: string): number {
     const states = "'preparing','starting','accepted','blocked'"
     const row = project

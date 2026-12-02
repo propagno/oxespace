@@ -6,6 +6,10 @@ const REPLY_VERB = /\b(?:responda|responder|responde|digite|reply|respond|answer
 const QUOTED = /["“]([^"“”\n]{1,60})["”]|(?<=^|[\s(:])'([^'\n]{1,60})'(?=[\s,.;:!?)]|$)/g
 /** At most this much text, besides other quoted answers, between the verb and the answer ("responda com", "por exemplo"). */
 const MAX_GAP = 40
+/** A lone trivial acknowledgement ("ok", "OK") that often appears in informative prose ("o endpoint responde 'ok'"). */
+const TRIVIAL_SOLITARY_REPLY = /^(?:ok|okay)\.?$/i
+/** Explicit cue that the message is actually asking the person for confirmation or a decision. */
+const USER_CONFIRMATION_PROMPT = /\?|\b(?:confirme|confirm|posso\s+(?:prosseguir|continuar|aplicar|executar)|deseja|gostaria|quer\s+que|should\s+i|would\s+you\s+like|want\s+me\s+to|para\s+confirmar|to\s+confirm)\b/i
 
 /** Only literal options supplied by the agent become shortcuts; no inferred answer is sent. */
 export function threadQuickReplies(message: string): ThreadQuickReply[] {
@@ -35,6 +39,9 @@ export function threadQuickReplies(message: string): ThreadQuickReply[] {
       const value = (quote[1] ?? quote[2]).trim()
       if (value && !answers.includes(value)) answers.push(value)
     }
+  }
+  if (answers.length === 1 && TRIVIAL_SOLITARY_REPLY.test(answers[0]) && !USER_CONFIRMATION_PROMPT.test(message)) {
+    return []
   }
   return answers.slice(0, 5).map(value => ({ label: value, value }))
 }

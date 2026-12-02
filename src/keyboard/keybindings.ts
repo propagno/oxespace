@@ -10,9 +10,9 @@ import { chordsCollide, formatChord, matchesChord, parseChord, type ParsedChord 
  * shortcut's name is `keys.bindings.<id>` in the common catalog (bindingLabel).
  */
 export type KeybindingScope = 'global' | 'code' | 'thread' | 'oxequery' | 'terminal'
-/** The application's three modes: OxeCode (`code`), OxeChat (`thread`) and OxeQuery (`data`). */
-export type AppView = 'code' | 'thread' | 'data'
-export const APP_VIEWS: readonly AppView[] = ['code', 'thread', 'data']
+/** The application's four modes: OxeCode (`code`), OxeChat (`thread`), OxeAgents (`agents`) and OxeQuery (`data`). */
+export type AppView = 'code' | 'thread' | 'agents' | 'data'
+export const APP_VIEWS: readonly AppView[] = ['code', 'thread', 'agents', 'data']
 
 export interface KeybindingContext {
   view: AppView
@@ -54,10 +54,11 @@ export const KEYBINDINGS = [
   // The next pane or conversation that needs the person, oldest first, in a cycle (OXE-128). No second default chord for
   // Linux, where IBus may take Ctrl+Shift+U: the command is in the palette and can be rebound in Settings › Keyboard.
   { id: 'attention.next', chords: ['Mod+Shift+U'], scope: 'global', reservedInTerminal: true },
-  // The three modes, in the order of the switch in the title bar.
+  // The four modes, in the order of the switch in the title bar.
   { id: 'view.code', chords: ['Mod+1'], scope: 'global', reservedInTerminal: true },
   { id: 'view.thread', chords: ['Mod+2'], scope: 'global', reservedInTerminal: true },
-  { id: 'view.data', chords: ['Mod+3'], scope: 'global', reservedInTerminal: true },
+  { id: 'view.agents', chords: ['Mod+3'], scope: 'global', reservedInTerminal: true },
+  { id: 'view.data', chords: ['Mod+4'], scope: 'global', reservedInTerminal: true },
   // The ways out of a terminal (WCAG 2.1.2 No Keyboard Trap): F6 moves between the window's regions, and the
   // toggle (Ctrl+M, as in VS Code) makes Tab move focus in the focused terminal instead of reaching the shell.
   { id: 'focus.nextRegion', chords: ['F6'], scope: 'global', reservedInTerminal: true, everyTerminal: true, fixed: true },

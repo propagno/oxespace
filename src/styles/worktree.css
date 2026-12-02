@@ -36,7 +36,7 @@
   top: 0;
   z-index: var(--layer-raised);
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
@@ -46,13 +46,24 @@
 }
 
 .worktree-panel-active-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-1-5);
+  row-gap: var(--space-0-5);
+  min-width: 0;
+  color: var(--tx-secondary);
+  font-size: var(--fs-2xs);
+  flex: 1 1 auto;
+}
+
+.worktree-panel-active-head {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1-5);
   min-width: 0;
-  color: var(--tx-secondary);
-  font-size: var(--fs-2xs);
-  flex: 1;
+  flex-shrink: 0;
+  max-width: 100%;
 }
 
 .worktree-panel-active-row svg { color: var(--accent); flex-shrink: 0; }
@@ -63,16 +74,23 @@
   font-weight: var(--weight-bold);
   letter-spacing: 0.04em;
   text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .worktree-panel-active-row strong {
   color: var(--tx-primary);
   font-size: var(--fs-xs);
   font-weight: var(--weight-semibold);
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
-  min-width: 0;
+  flex-shrink: 0;
+}
+
+.worktree-panel-active-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
 }
 
 .worktree-panel-active-arrow { color: var(--tx-muted); }

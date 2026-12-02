@@ -36,7 +36,7 @@ export const WORKBENCH_PANELS: Record<WorkbenchPanelId, WorkbenchPanelMeta> = {
 
 /** Panels shown as buttons in the bar; the rest live in the Panels menu. */
 export const CODE_BAR_PANELS: WorkbenchPanelId[] = ['changes', 'browser']
-export const CODE_MENU_PANELS: WorkbenchPanelId[] = ['git', 'files', 'search', 'worktrees', 'httpCalls', 'android', 'containers']
+export const CODE_MENU_PANELS: WorkbenchPanelId[] = ['git', 'files', 'search', 'worktrees', 'background', 'httpCalls', 'android', 'containers']
 export const THREAD_BAR_PANELS: WorkbenchPanelId[] = ['terminal', 'changes', 'browser', 'session']
 export const THREAD_MENU_PANELS: WorkbenchPanelId[] = ['git', 'files', 'search', 'background', 'httpCalls', 'containers', 'queries']
 

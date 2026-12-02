@@ -1,31 +1,31 @@
-/* Obsidian Minimal editorial typography & wide block escape (OXE-462). */
-.thread-markdown { min-width: 0; max-width: 100%; color: var(--tx-primary); font-weight: var(--weight-regular); line-height: 1.6; }
+/* Editorial typography with purposeful chromatic hierarchy & wide block escape (OXE-462). */
+.thread-markdown { min-width: 0; max-width: 100%; color: color-mix(in srgb, var(--tx-primary) 82%, var(--tx-secondary)); font-weight: var(--weight-regular); line-height: 1.65; }
 .thread-markdown > :is(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, .thread-alert, hr) { max-width: min(100%, var(--thread-editorial-max, var(--measure-prose))); }
 .thread-markdown-pending { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .thread-markdown>:first-child { margin-top: 0; }
 .thread-markdown>:last-child { margin-bottom: 0; }
-.thread-markdown :is(h1,h2,h3,h4,h5,h6) { color: var(--tx-primary); font-weight: var(--weight-semibold); letter-spacing: -0.015em; line-height: 1.35; margin: 1.35em 0 0.45em; }
+.thread-markdown :is(h1,h2,h3,h4,h5,h6) { color: var(--tx-primary); font-weight: var(--weight-semibold); letter-spacing: -0.015em; line-height: 1.35; margin: 1.5em 0 0.55em; }
 /* OXE-528 heading steps, the only ones (ThreadView.css no longer repeats them): 1.5, 1.3 and 1.12 of the reading size. */
 .thread-markdown h1 { font-size: 1.5em; font-weight: var(--weight-semibold); }
-.thread-markdown h2 { font-size: 1.3em; font-weight: var(--weight-semibold); }
-.thread-markdown h3 { font-size: 1.12em; font-weight: var(--weight-semibold); letter-spacing: -0.01em; }
+.thread-markdown h2 { font-size: 1.3em; font-weight: var(--weight-semibold); padding-bottom: 0.25em; border-bottom: 1px solid color-mix(in srgb, var(--accent) 18%, var(--bd-subtle)); }
+.thread-markdown h3 { font-size: 1.12em; font-weight: var(--weight-semibold); letter-spacing: -0.01em; color: color-mix(in srgb, var(--syn-type) 28%, var(--tx-primary)); }
 .thread-markdown :is(h4,h5,h6) { font-size: 0.95em; font-weight: var(--weight-medium); letter-spacing: 0; color: var(--tx-secondary); }
-.thread-markdown p { margin: 0 0 0.9em; }
-.thread-markdown :is(ul,ol) { margin: 0.65em 0 0.9em; padding-left: 1.5em; }
+.thread-markdown p { margin: 0 0 0.95em; }
+.thread-markdown :is(ul,ol) { margin: 0.5em 0 1em; padding-left: 1.45em; }
 .thread-markdown ul { list-style-type: disc; }
 .thread-markdown ol { list-style-type: decimal; }
 .thread-markdown ul ul { list-style-type: circle; }
 .thread-markdown strong { color: var(--tx-primary); font-weight: var(--weight-semibold); }
-.thread-markdown li { margin: 0.35em 0; padding-left: 0.15em; }
-.thread-markdown li::marker { color: var(--tx-muted); }
+.thread-markdown li { margin: 0.42em 0; padding-left: 0.15em; line-height: 1.62; }
+.thread-markdown li::marker { color: color-mix(in srgb, var(--accent) 75%, var(--tx-muted)); }
 .thread-markdown li>p { margin: 0.35em 0; }
 .thread-markdown li :is(ul,ol) { margin: 0.35em 0; }
 .thread-markdown .contains-task-list { list-style: none; padding-left: var(--space-1); }
-.thread-markdown .task-list-item>input { margin-right: var(--space-2); accent-color: var(--accent); }
-.thread-markdown blockquote { margin: 0.9em 0; padding: 0.15em 0 0.15em var(--space-3); border-left: 2px solid var(--bd-default); background: transparent; color: var(--tx-secondary); }
+.thread-markdown .task-list-item>input { margin-right: var(--space-2); accent-color: var(--accent); opacity: 1; cursor: default; vertical-align: -0.1em; }
+.thread-markdown blockquote { margin: 0.9em 0; padding: var(--space-2) var(--space-3); border-left: 3px solid color-mix(in srgb, var(--accent) 55%, var(--bd-default)); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: color-mix(in srgb, var(--accent) 4%, transparent); color: var(--tx-secondary); }
 .thread-markdown blockquote>:last-child { margin-bottom: 0; }
 /* A GitHub alert: the side rule, the icon and the label in the kind's intent (never the sun, which is only for "needs you"). */
-.thread-alert { margin: var(--space-3) 0; padding: var(--space-1) var(--space-3); border-inline-start: 3px solid var(--alert-color); }
+.thread-alert { margin: var(--space-3) 0; padding: var(--space-2) var(--space-3); border-inline-start: 3px solid var(--alert-color); border-radius: 0 var(--radius-md) var(--radius-md) 0; background: color-mix(in srgb, var(--alert-color) 6%, transparent); }
 .thread-alert[data-kind="note"] { --alert-color: var(--intent-info-fg); }
 .thread-alert[data-kind="tip"] { --alert-color: var(--intent-success-fg); }
 .thread-alert[data-kind="important"] { --alert-color: var(--accent); }
@@ -40,21 +40,26 @@
 .thread-markdown :is(a,.thread-table-scroll):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Code reads one pixel under the text around it (OXE-528: code = body − 1). */
 .thread-markdown code { font-family: var(--font-mono); font-size: calc(1em - 1px); }
-/* Whisper-quiet Obsidian Minimal inline code: soft tonal chip, zero border, zero underline. */
-.thread-markdown :not(pre)>code { padding: 0.12em 0.42em; border: 0; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--tx-primary) 7%, transparent); color: var(--tx-primary); font-family: var(--font-mono); font-size: calc(1em - 1px); text-decoration: none; white-space: break-spaces; overflow-wrap: anywhere; }
-.thread-markdown .thread-path-link, .thread-markdown .path-link { text-decoration: none; }
-.thread-markdown .path-link > code { border: 0; color: var(--tx-accent); text-decoration: none; }
-.thread-markdown .path-link:hover > code, .thread-markdown .path-link:focus-visible > code { background: color-mix(in srgb, var(--accent) 12%, transparent); text-decoration: underline; text-underline-offset: 2px; }
+/* Syntax-tinted inline code chip: distinct from prose and from clickable --tx-accent path links across every theme. */
+.thread-markdown :not(pre)>code { padding: 0.08em 0.32em; border: 0; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--syn-str) 9%, var(--surface-raised)); color: var(--syn-str); font-family: var(--font-mono); font-size: calc(1em - 1px); text-decoration: none; white-space: break-spaces; overflow-wrap: break-word; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.thread-local-url-group { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1); }
+.thread-markdown .thread-local-preview-chip { display: inline-flex; align-items: center; gap: var(--space-1); height: auto; min-height: 0; padding: 0.08em var(--space-1-5); border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent); border-radius: var(--radius-full); background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--tx-accent); font-size: var(--fs-2xs); font-weight: var(--weight-medium); line-height: 1.4; vertical-align: baseline; }
+.thread-markdown .thread-local-preview-chip:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--tx-accent); }
+.thread-markdown .thread-path-link, .thread-markdown .path-link { display: inline; margin: 0; padding: 0; border: 0; gap: 0; min-width: 0; min-height: 0; line-height: inherit; text-decoration: none; vertical-align: baseline; }
+.thread-markdown .thread-path-link:hover { text-decoration: none; }
+.thread-markdown .path-link > code { padding: 0.06em 0.28em; border: 0; background: color-mix(in srgb, var(--accent) 11%, transparent); color: var(--tx-accent); text-decoration: underline dotted; text-decoration-color: color-mix(in srgb, var(--tx-accent) 48%, transparent); text-underline-offset: 2px; }
+.thread-markdown .path-link:hover > code, .thread-markdown .path-link:focus-visible > code { background: color-mix(in srgb, var(--accent) 18%, transparent); text-decoration: underline solid; text-decoration-color: var(--tx-accent); text-underline-offset: 2px; }
 .thread-table-scroll { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; margin: var(--space-4) 0; border: 0; border-radius: 0; scrollbar-width: thin; }
-/* Lane Q: a table is as wide as its content needs (never past the column), its columns sized by what they hold; every
-   figure is tabular, and a column keeps one alignment, its header included (data-align from ThreadMarkdown). */
-.thread-markdown table { border-collapse: collapse; width: auto; max-width: 100%; font-size: var(--fs-sm); line-height: 1.5; font-variant-numeric: tabular-nums; }
-.thread-markdown :is(th,td) { padding: var(--space-1-5) var(--space-3); min-width: 0; vertical-align: top; text-align: left; overflow-wrap: break-word; border-left: 0; border-right: 0; border-bottom: 1px solid var(--bd-subtle); }
+/* Editorial table: full reading width, generous padding, clean horizontal hairlines, zero mid-word header breaks. */
+.thread-markdown table { border-collapse: collapse; width: auto; min-width: min(100%, var(--thread-editorial-max, var(--measure-prose))); max-width: 100%; font-size: var(--fs-sm); line-height: 1.55; font-variant-numeric: tabular-nums; }
+.thread-markdown :is(th,td) { padding: var(--space-2-5, 10px) var(--space-4) var(--space-2-5, 10px) 0; min-width: 0; vertical-align: top; text-align: left; overflow-wrap: break-word; border-left: 0; border-right: 0; border-bottom: 1px solid var(--bd-subtle); }
+.thread-markdown :is(th,td):last-child { padding-right: 0; }
 .thread-markdown :is(th,td)[data-align='right'] { text-align: right; }
 .thread-markdown :is(th,td)[data-align='center'] { text-align: center; }
 .thread-markdown :is(th,td)[data-numeric='true'] { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .thread-markdown :is(th,td)[data-token='true'] { white-space: nowrap; }
-.thread-markdown th { background: transparent; font-size: var(--fs-xs); font-weight: var(--weight-medium); color: var(--tx-secondary); border-bottom: 1px solid var(--bd-default); }
+.thread-markdown th { background: transparent; font-size: var(--fs-sm); font-weight: var(--weight-semibold); color: color-mix(in srgb, var(--tx-accent) 28%, var(--tx-primary)); border-bottom: 1px solid color-mix(in srgb, var(--accent) 22%, var(--bd-subtle)); white-space: nowrap; }
+.thread-markdown th code, .thread-markdown td[data-token='true'] code, .thread-markdown td[data-numeric='true'] code { white-space: nowrap; }
 .thread-markdown tbody tr:last-child td { border-bottom: 0; }
 .thread-markdown tbody tr:hover { background: var(--fill-hover); }
 .thread-code-block { margin: var(--space-4) 0; max-width: 100%; min-width: 0; overflow: hidden; background: var(--surface-raised); border: 1px solid var(--bd-subtle); border-radius: var(--radius-lg); }
@@ -64,7 +69,7 @@
 .thread-code-filename { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); color: var(--tx-secondary); }
 .thread-code-actions { display: inline-flex; align-items: center; gap: var(--space-0-5); margin-left: auto; flex: none; }
 .thread-code-action { height: var(--control-sm); min-height: var(--control-sm); padding: 0 var(--space-1-5); gap: var(--space-1); }
-.thread-code-action-secondary { opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard); }
+.thread-code-action-secondary { opacity: 0.62; transition: opacity var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard); }
 .thread-code-block:hover .thread-code-action-secondary,
 .thread-code-block:focus-within .thread-code-action-secondary,
 .thread-code-action-secondary[aria-pressed='true'] { opacity: 1; }
@@ -104,8 +109,10 @@
 /* An image the answer carries, or one of the project: it fits the reading column and never pushes it wider. */
 .thread-markdown-image { display: block; max-width: 100%; max-height: 480px; height: auto; margin: 12px 0; border: 1px solid var(--bd-default); border-radius: var(--radius-sm); background: var(--surface-raised); object-fit: contain; }
 /* A formula of the answer. Inline it sits on the line of text; displayed, it is centred and scrolls sideways when it is wider than the column. */
-.thread-math { font-size: 1.02em; }
+.thread-math { font-size: 1.02em; transition: opacity var(--duration-base) var(--ease-out); }
+@starting-style { .thread-math { opacity: 0; } }
 .thread-math-block { display: block; margin: 14px 0; padding: 4px 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; text-align: center; }
+.thread-math-loading { min-height: 2.2em; }
 .thread-math-block .katex-display { margin: 0; }
 .thread-math-source { color: var(--tx-secondary); }
 /* A diagram of the answer: the drawing fits the column, a tall one scrolls inside its block. */
@@ -113,8 +120,14 @@
 .thread-diagram-block .thread-code-toolbar { justify-content: flex-start; }
 .thread-diagram-block .thread-code-toolbar > span { margin-right: auto; }
 .thread-diagram-note, .thread-diagram-building { margin: 0; padding: 6px 10px; color: var(--tx-secondary); font-size: var(--fs-xs); }
-.thread-diagram { display: flex; justify-content: safe center; max-height: 640px; padding: 14px; overflow: auto; background: var(--surface-base); }
+/* Calm reserved-height placeholder while streaming/rendering Mermaid to prevent vertical hard-snaps when SVG mounts. */
+.thread-diagram-placeholder { display: flex; flex-direction: column; min-height: 12rem; margin: var(--space-3); border: 1px dashed var(--bd-default); border-radius: var(--radius-md); background: var(--surface-sunken); overflow: hidden; }
+.thread-diagram-placeholder .thread-diagram-building { padding: var(--space-2) var(--space-3); color: var(--tx-muted); border-bottom: 1px dashed var(--bd-subtle); }
+.thread-diagram-placeholder .thread-diagram-code { flex: 1; background: transparent; color: var(--tx-muted); opacity: 0.85; }
+.thread-diagram { display: flex; justify-content: safe center; max-height: 640px; padding: 14px; overflow: auto; background: var(--surface-base); transition: opacity var(--duration-base) var(--ease-out); }
+@starting-style { .thread-diagram { opacity: 0; } }
 .thread-diagram svg { max-width: 100%; height: auto; }
+.thread-diagram-block .thread-diagram-code { margin: 0; padding: var(--space-3) var(--space-4); max-height: 60vh; overflow: auto; background: var(--surface-sunken); white-space: pre; line-height: 1.55; tab-size: 2; }
 /* Diagram | Code: a two-way switch on the bar; the pressed side reads as selected. */
 .thread-diagram-switch button[aria-pressed='true'] { background: var(--fill-selected); color: var(--tx-primary); }
 /* Enlarge: the same drawing in a dialog, at its own size up to what the dialog and the window allow; a small one is not stretched. */

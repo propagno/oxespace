@@ -11,7 +11,7 @@
     "files": "Files",
     "search": "Find in files",
     "worktrees": "Worktrees",
-    "background": "Background activity",
+    "background": "Background tasks",
     "menu": "Panels",
     "more": "More panels",
     "needsWorkspace": "Open a workspace to use its panels",
@@ -45,7 +45,7 @@
       "detail": "Preview a local page"
     },
     "background": {
-      "label": "Background activity",
+      "label": "Background tasks",
       "detail": "Local jobs and delegated work"
     },
     "slash": {
@@ -156,12 +156,17 @@
     "readOnly": "Read only · edit in your editor",
     "openInEditor": "Open in editor",
     "noExternalEditor": "No external editor found. Pick one in Settings › General › External editor, or install VS Code.",
-    "openExternalEditorSettings": "External editor"
+    "openExternalEditorSettings": "External editor",
+    "filterLabel": "Filter files",
+    "filterPlaceholder": "Filter files…",
+    "clearFilter": "Clear file filter",
+    "noFilterMatch": "No files match the filter"
   },
   "background": {
     "jobs_zero": "0 jobs",
     "jobs_one": "{{count}} job",
     "jobs_other": "{{count}} jobs",
+    "delegatedCount_zero": "0 delegated tasks",
     "delegatedCount_one": "{{count}} delegated task",
     "delegatedCount_other": "{{count}} delegated tasks",
     "refresh": "Refresh",
@@ -193,8 +198,10 @@
     "delegatedEmpty": "No delegated work",
     "delegatedEmptyHint": "Tasks delegated to agents in this project appear here. Commands an agent runs stay in its conversation.",
     "empty": "No jobs",
+    "emptyInChat": "No background activity",
     "emptyStatus": "No jobs: {{status}}",
     "emptyHint": "Run a command in the background from a terminal: press <strong>{{shortcut}}</strong> and type <strong>/bg npm run build</strong>. Commands an agent runs in OxeChat stay in that conversation.",
+    "emptyHintInChat": "Subagents from this conversation and background commands in this project appear here. To run a background command, open Terminal and type <strong>/bg npm run build</strong>.",
     "removeFailed": "Could not remove {{name}}",
     "stopFailed": "Could not stop {{name}}",
     "exit": "exit {{code}}",
@@ -455,6 +462,13 @@
       "chip": "{{left}}% context left"
     }
   },
+  "commandBarZero": {
+    "quickActions": "Quick actions",
+    "recentConversations": "Recent conversations",
+    "recentWorkspaces": "Recent workspaces",
+    "openChanges": "Open Changes",
+    "openTerminal": "Open Terminal"
+  },
   "changes": {
     "status": {
       "added": "Added",
@@ -487,6 +501,7 @@
     "large": "This diff is large; showing one file at a time.",
     "previousFile": "Previous file",
     "nextFile": "Next file",
+    "wordWrap": "Wrap lines",
     "readFailed": "Could not read the changes",
     "fileFailed": "Could not load this file",
     "loading": "Loading changes…",
@@ -930,6 +945,7 @@
     "commandSucceeded": "Command succeeded in {{duration}}",
     "commandFailed": "Command failed (exit {{code}}) in {{duration}}",
     "commandFinished": "Command finished in {{duration}}",
+    "openDetectedUrl": "Open {{url}} in Browser",
     "decisionNotice": {
       "place": "Needs you · {{workspace}}",
       "body": "{{workspace}}: the agent stopped and is waiting for your approval or answer."
@@ -1030,7 +1046,12 @@
       "working": "Working",
       "emptyNeedsYou": "Nothing needs you right now",
       "emptyWorking": "Nothing is working right now",
-      "showAll": "Show all"
+      "showAll": "Show all",
+      "short": {
+        "all": "All",
+        "needsYou": "Needs you",
+        "working": "Working"
+      }
     },
     "filterPlaceholder": "Filter…",
     "integrationGroups": "Integration groups",
@@ -1302,7 +1323,9 @@
       "readAge": "Read {{age}} ago",
       "reading": "Reading…",
       "read": "Read now",
-      "details": "Usage details"
+      "details": "Usage details",
+      "providersConfigured_one": "{{count}} provider monitored",
+      "providersConfigured_other": "{{count}} providers monitored"
     },
     "shell": {
       "copilot": "Copilot shell",
@@ -1430,8 +1453,8 @@
       "mcp": "Open MCP servers",
       "mcpQuarantined_one": "Open MCP servers: {{count}} quarantined",
       "mcpQuarantined_other": "Open MCP servers: {{count}} quarantined",
-      "activity": "Toggle background activity",
-      "activityShort": "Activity",
+      "activity": "Toggle background tasks",
+      "activityShort": "Background",
       "panels": "Workspace panels",
       "openPanels": "Open workspace panels",
       "morePanels": "More panels: {{count}}",
@@ -1626,9 +1649,9 @@
     }
   },
   "delegation": {
-    "intro": "Delegate parallel work to its own worktree and a lasting conversation. Open Delegated work in either sidebar to create, inspect and resume tasks.",
+    "intro": "Delegate parallel work to its own worktree and a lasting conversation. Open Delegated work from Ctrl+K or Activity Center to create, inspect and resume tasks.",
     "allow": "Allow agents to delegate tasks in this project",
-    "privacy": "Delegation starts a separate Claude or Codex session with the handoff you chose. Your subscription login and conversation permissions still apply.",
+    "privacy": "Delegation starts a separate Claude, Codex or Antigravity session with the handoff you chose. Your subscription login and conversation permissions still apply.",
     "manage": "Manage authorized destinations ({{count}})",
     "destinations": "Authorized destinations",
     "destinationsIntro": "Allow this project to start tasks in another local repository for 30 days. Both projects must turn delegation on. No clone, push or merge is authorized.",
@@ -1702,7 +1725,9 @@
     "removeOne": "Remove one {{name}}",
     "addAnother": "Add another {{name}}",
     "noAgents": "No agents configured. The workspace starts with default shells.",
-    "clear": "Clear selection"
+    "clear": "Clear selection",
+    "moreLayouts": "More layouts (8–16)",
+    "lessLayouts": "Fewer layouts"
   },
   "mcp": {
     "connectors": {
@@ -1779,7 +1804,8 @@
         "description": "Query and inspect a database (Microsoft); can also write, so connect with a read-only role"
       },
       "sqlite": {
-        "description": "Query a local SQLite database"
+        "description": "Query a local SQLite database",
+        "configure": "Set SQLITE_PATH to the .db or .sqlite file path. Starts in read-only mode (MCP_DB_ACCESS=readonly)."
       },
       "mysql": {
         "description": "Inspect schemas and run queries"
@@ -1932,8 +1958,8 @@
       "confirmBody": "Agents already running lose access to OXESpace's tools until their panes restart with the new token."
     },
     "scope": {
-      "workspace": "workspace",
-      "global": "global"
+      "workspace": "Workspace",
+      "global": "Global"
     },
     "close": "Close",
     "failed": "Could not load the MCP servers",
@@ -1941,6 +1967,9 @@
     "searchPlaceholder": "Search connections",
     "installedNote": "Your agents connect to these servers themselves: Claude Code and Copilot CLI through <strong>.mcp.json</strong> at the workspace root, Codex through its launch settings. Test checks that a server answers; whether the agent connected shows next to it in an OxeChat conversation. Restart the agent session to pick up changes.",
     "catalogAdded": "{{name}} is on: agents can use its tools",
+    "catalogAddedTesting": "{{name}} added — testing connection…",
+    "catalogTestFailed": "{{name}} failed to start",
+    "globalPathConfigure": "In Global scope, replace '.' with the full folder path.",
     "add": "Add MCP server",
     "importOpen": "Import from Claude Desktop, Cursor or Windsurf",
     "views": "MCP servers view",
@@ -2217,6 +2246,7 @@
     "exitedWith": "Exited with code {{code}}",
     "start": "Start terminal",
     "starting": "Starting…",
+    "startingShell": "Starting terminal…",
     "startButton": "Start Terminal",
     "commandPlaceholder": "Type a command and press Enter",
     "sizeLease": {
@@ -2272,13 +2302,15 @@
     "acceptance": "Acceptance criteria",
     "acceptancePlaceholder": "Tests and observable completion criteria",
     "knowledge": "Knowledge to transfer",
-    "knowledgeSummary_one": "{{count}} conversation · AI Memory {{memory}}",
-    "knowledgeSummary_other": "{{count}} conversations · AI Memory {{memory}}",
+    "knowledgeSummary_zero": "0 conversations",
+    "knowledgeSummary_one": "{{count}} conversation",
+    "knowledgeSummary_other": "{{count}} conversations",
     "memoryOn": "on",
     "memoryOff": "off",
     "knowledgeHint": "Select saved conversations from this project. The latest public messages are captured when you create the delegation; tool output and attachments are excluded.",
     "loadingConversations": "Loading conversations…",
     "noConversations": "No saved conversations in this project yet.",
+    "untitledConversation": "New conversation",
     "includeMemory": "Include relevant AI Memory",
     "includeMemoryHint": "Requires AI Memory enabled for this project. Source code context is included separately when available.",
     "evidence": "Committed file evidence",
@@ -2295,6 +2327,7 @@
     },
     "reference": "Reference (optional)",
     "template": "Template",
+    "templateHint": "Placeholders: {reference}, {slug}, {shortId}, {date}. Filling Reference includes it automatically in the generated branch.",
     "exactBranch": "Exact branch",
     "baseRef": "Base ref (optional)",
     "baseRefPlaceholder": "Repository default",
@@ -2304,6 +2337,7 @@
     "previewLabel": "Delegation preview",
     "previewTitle": "Checkout preview",
     "previewPending": "Not checked",
+    "checkingPreview": "Checking checkout…",
     "previewEmptyHint": "Validate the target branch, base commit, and isolated worktree path before starting the agent.",
     "previewRequiresBoth": "Enter an objective and branch first.",
     "previewRequiresObjective": "Enter an objective first.",
@@ -2316,7 +2350,11 @@
     "branch": "Branch",
     "base": "Base",
     "worktree": "Worktree",
-    "enableFirst": "Enable Agent delegation for this project in Settings before sending."
+    "enableFirst": "Enable Agent delegation for this project in Settings before sending.",
+    "enableProjectFirst": "Enable delegation for {{project}} before sending.",
+    "enableNow": "Enable delegation now",
+    "reuseWorktreeQuickFix": "Reuse existing worktree",
+    "createFromBaseQuickFix": "Create new branch from {{branch}}"
   },
   "delegated": {
     "title": "Delegated work",
@@ -2387,8 +2425,58 @@
     "view": "View task",
     "waitsForOne": "Waits for: {{objective}}",
     "waitsForMany": "Waits for: {{first}} and {{count}} more",
-    "blocked": "Blocked: {{objective}} failed"
+    "blocked": "Blocked: {{objective}} failed",
+    "timelineTitle": "Timeline & receipts",
+    "timeline": {
+      "receipt": "Receipt",
+      "kinds": {
+        "created": "Created",
+        "origin-message": "Guidance sent",
+        "agent-message": "Agent message",
+        "session-observed": "Session linked",
+        "worktree-provision": "Worktree provisioned",
+        "origin-reconnected": "Origin reconnected",
+        "origin-takeover-refused": "Control takeover refused",
+        "adopted": "Origin adopted",
+        "cancel": "Cancelled",
+        "resume": "Resumed",
+        "retry": "Retried",
+        "approve": "Approved",
+        "new-session": "New session"
+      },
+      "stages": {
+        "requested": "Requested",
+        "queued": "Queued",
+        "checkout-ready": "Checkout ready",
+        "worktree-verified": "Worktree verified",
+        "pane-prepared": "Terminal prepared",
+        "launch-requested": "Launch requested",
+        "thread-created": "Conversation created",
+        "execution-registered": "Execution registered",
+        "agent-started": "Agent started",
+        "submitted-for-review": "Submitted for review",
+        "approved": "Approved",
+        "cancelled": "Cancelled",
+        "failed": "Failed",
+        "resumed": "Resumed"
+      }
+    },
+    "followUpPlaceholder": "Send guidance to the agent…",
+    "followUpSend": "Send",
+    "steps": {
+      "preparing": "Preparing",
+      "worktree": "Worktree",
+      "running": "Working",
+      "review": "Review",
+      "approved": "Approved"
+    },
+    "manageAll": "Manage delegations",
+    "evidenceAllowed": "Committed evidence",
+    "handoffOnly": "Handoff only",
+    "pickOpenProject": "Pick an open project…",
+    "pickFolder": "Choose folder…"
   },
+  "accountQuota": "{{pct}}% of quota",
   "integration": {
     "roles": {
       "fed": "Frontend (FED)",
@@ -2637,7 +2725,8 @@
     },
     "bg": {
       "hint": "Background",
-      "description": "Run a command in the background (build, test, watch) without holding the pane."
+      "description": "Run a command in the background (build, test, watch) without holding the pane.",
+      "startedToast": "In background: {{command}}"
     },
     "worktree": {
       "hint": "Worktrees",
@@ -2728,7 +2817,9 @@
     "downHint": "Start the dev server, then reload.",
     "runDev": "Run {{script}}",
     "noneTitle": "No page open",
-    "noneHint": "Type an address, or run your dev server."
+    "noneHint": "Type an address, or run your dev server.",
+    "askAgent": "Ask agent",
+    "askAgentTitle": "Ask the agent about this error"
   },
   "deviceEmulation": {
     "menuLabel": "Device emulation",

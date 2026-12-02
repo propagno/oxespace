@@ -68,6 +68,19 @@ describe('formulas in an answer, before the Markdown parser reads it', () => {
     expect(protectMath('$$ a ``` b $$')).toBe('$$ a ``` b $$')
   })
 
+  test('inline $$...$$ inside paragraphs becomes a marked code span without breaking $...$, code, or prices', () => {
+    expect(protectMath('...soma dos tempos de cada teste, $$T(n) = \\sum_{i=1}^{n} t_i$$ com $n = 4$...'))
+      .toBe(`...soma dos tempos de cada teste, ${inline('T(n) = \\sum_{i=1}^{n} t_i')} com ${inline('n = 4')}...`)
+    expect(protectMath('Both $$a + b$$ and $$c + d$$ on one line.'))
+      .toBe(`Both ${inline('a + b')} and ${inline('c + d')} on one line.`)
+    expect(protectMath('$$T(n) = 1$$ com $n = 1$\n\n$$\nE = mc^2\n$$'))
+      .toBe(`${inline('T(n) = 1')} com ${inline('n = 1')}\n\n${block('E = mc^2')}`)
+    expect(protectMath('Inline code `$$T(n)$$` stays literal, and prices $5 / $10 stay prices.'))
+      .toBe('Inline code `$$T(n)$$` stays literal, and prices $5 / $10 stay prices.')
+    expect(protectMath('Unclosed $$x + y and triple $$$ stay literal.'))
+      .toBe('Unclosed $$x + y and triple $$$ stay literal.')
+  })
+
   test('the mark is read back only from a span that carries it', () => {
     expect(mathOf(`${MATH_MARK}x^2`)).toBe('x^2')
     expect(mathOf('x^2')).toBeNull()

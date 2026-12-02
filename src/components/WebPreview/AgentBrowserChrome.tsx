@@ -1,5 +1,5 @@
-import { AlertTriangle, AlertCircle, Info } from 'lucide-react'
-import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
+import { AlertTriangle, AlertCircle, Info, MessageSquare, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type {
   BrowserPreviewAgentAction,
@@ -8,20 +8,88 @@ import type {
   BrowserPreviewGrant,
   BrowserPreviewNetworkRow
 } from '../../../shared/types/browser-preview'
-import { Avatar, Badge, Button, toast } from '../../ui'
+import { useThreadStore } from '../../store/thread.store'
+import { sendTerminalSelectionToChat } from '../Terminal/terminalToChat'
+import { Avatar, Badge, Button, SearchInput, toast } from '../../ui'
 import './AgentBrowserChrome.css'
 
 export interface AgentBrowserChromeProps {
   ownerKey: string
   tabId: string
   agentName: string
+  previewUrl?: string | null
   footerLeft?: ReactElement | null
   children?: ReactNode
+}
+
+export type ConsoleLevelFilter = 'all' | 'error' | 'warning' | 'info'
+
+export interface ConsoleEntry {
+  row: BrowserPreviewConsoleRow
+  at: number
+  eventType: 'console' | 'page-error'
+}
+
+/** Formats a Browser console/page error into a structured prompt snippet for OxeChat. */
+export function formatConsoleErrorForAgent(row: BrowserPreviewConsoleRow, previewUrl?: string | null): string {
+  const lines = [
+    'Browser console error:',
+    previewUrl ? `URL: ${previewUrl}` : null,
+    row.source ? `Source: ${row.line > 0 ? `${row.source}:${row.line}` : row.source}` : null,
+    `Message: ${row.message}`
+  ].filter((line): line is string => Boolean(line))
+  return lines.join('\n')
 }
 
 const MAX_STEPS = 20
 const MAX_CONSOLE_ROWS = 200
 const MAX_NETWORK_ROWS = 200
+const CONSOLE_MIRROR_DEDUPE_MS = 250
+
+/**
+ * Appends a console/page-error entry while suppressing the duplicate mirror event emitted
+ * by BrowserPreviewService (which fires both `console` and `page-error` for the same error).
+ */
+export function appendConsoleEntry(
+  current: readonly ConsoleEntry[],
+  incoming: ConsoleEntry,
+  maxRows = MAX_CONSOLE_ROWS
+): ConsoleEntry[] {
+  if (incoming.row.level === 'error') {
+    const start = Math.max(0, current.length - 8)
+    for (let i = current.length - 1; i >= start; i--) {
+      const prev = current[i]
+      if (
+        prev.eventType !== incoming.eventType &&
+        prev.row.level === 'error' &&
+        prev.row.message === incoming.row.message &&
+        prev.row.source === incoming.row.source &&
+        prev.row.line === incoming.row.line &&
+        Math.abs(incoming.at - prev.at) <= CONSOLE_MIRROR_DEDUPE_MS
+      ) {
+        return current as ConsoleEntry[]
+      }
+    }
+  }
+  return [...current, incoming].slice(-maxRows)
+}
+
+/** Filters console rows by severity level and case-insensitive substring query. */
+export function filterConsoleRows(
+  rows: readonly BrowserPreviewConsoleRow[],
+  level: ConsoleLevelFilter,
+  query: string
+): BrowserPreviewConsoleRow[] {
+  const needle = query.trim().toLowerCase()
+  return rows.filter(row => {
+    if (level !== 'all' && row.level !== level) return false
+    if (!needle) return true
+    return (
+      row.message.toLowerCase().includes(needle) ||
+      (row.source ? row.source.toLowerCase().includes(needle) : false)
+    )
+  })
+}
 
 function isConsoleRow(row: unknown): row is BrowserPreviewConsoleRow {
   return Boolean(row && typeof row === 'object' && 'level' in row && 'message' in row)
@@ -31,30 +99,47 @@ function isNetworkRow(row: unknown): row is BrowserPreviewNetworkRow {
   return Boolean(row && typeof row === 'object' && 'method' in row && 'url' in row)
 }
 
-export function AgentBrowserChrome({ ownerKey, tabId, agentName, footerLeft = null, children }: AgentBrowserChromeProps): ReactElement {
-  const { t } = useTranslation('code')
+export function AgentBrowserChrome({ ownerKey, tabId, agentName, previewUrl = null, footerLeft = null, children }: AgentBrowserChromeProps): ReactElement {
+  const { t, i18n } = useTranslation('code')
+  const isPt = i18n.language.toLowerCase().startsWith('pt')
   const [grant, setGrant] = useState<BrowserPreviewGrant | null>(null)
   const [steps, setSteps] = useState<BrowserPreviewAgentAction[]>([])
-  const [consoleRows, setConsoleRows] = useState<BrowserPreviewConsoleRow[]>([])
+  const [consoleEntries, setConsoleEntries] = useState<ConsoleEntry[]>([])
+  const [consoleLevel, setConsoleLevel] = useState<ConsoleLevelFilter>('all')
+  const [consoleQuery, setConsoleQuery] = useState('')
   const [networkRows, setNetworkRows] = useState<BrowserPreviewNetworkRow[]>([])
   const [devToolsOpen, setDevToolsOpen] = useState(false)
   const [drawer, setDrawer] = useState<'console' | 'network' | null>(null)
+  const [trackedUrl, setTrackedUrl] = useState<string | null>(null)
 
   const [prevScope, setPrevScope] = useState({ ownerKey, tabId })
   if (prevScope.ownerKey !== ownerKey || prevScope.tabId !== tabId) {
     setPrevScope({ ownerKey, tabId })
     setGrant(null)
     setSteps([])
-    setConsoleRows([])
+    setConsoleEntries([])
+    setConsoleLevel('all')
+    setConsoleQuery('')
     setNetworkRows([])
     setDevToolsOpen(false)
+    setTrackedUrl(null)
   }
 
   useEffect(() => {
     const subscribe = window.oxe?.browserPreview?.onEvent
     if (!subscribe) return undefined
     return subscribe((event: BrowserPreviewEvent) => {
-      if (event.ownerKey !== ownerKey || event.tabId !== tabId) return
+      if (event.ownerKey !== ownerKey) return
+      if (event.type === 'session' && event.session) {
+        const active = event.session.tabs.find(item => item.id === tabId)
+        if (active?.url) setTrackedUrl(active.url)
+        return
+      }
+      if (event.tabId !== tabId) return
+      if (event.type === 'navigation' && event.url) {
+        setTrackedUrl(event.url)
+        return
+      }
       if (event.type === 'grant') {
         setGrant(event.grant ?? null)
         return
@@ -77,14 +162,16 @@ export function AgentBrowserChrome({ ownerKey, tabId, agentName, footerLeft = nu
         })
         return
       }
-      if (event.type === 'console' && isConsoleRow(event.row)) {
+      if ((event.type === 'console' || event.type === 'page-error') && isConsoleRow(event.row)) {
         const clean: BrowserPreviewConsoleRow = {
-          level: event.row.level,
+          level: event.type === 'page-error' ? 'error' : event.row.level,
           message: event.row.message,
           source: event.row.source,
           line: event.row.line
         }
-        setConsoleRows(current => [...current, clean].slice(-MAX_CONSOLE_ROWS))
+        const at = typeof event.at === 'number' ? event.at : Date.now()
+        const eventType = event.type
+        setConsoleEntries(current => appendConsoleEntry(current, { row: clean, at, eventType }))
         return
       }
       if (event.type === 'network' && isNetworkRow(event.row)) {
@@ -101,6 +188,28 @@ export function AgentBrowserChrome({ ownerKey, tabId, agentName, footerLeft = nu
       }
     })
   }, [ownerKey, tabId])
+
+  const effectiveUrl = previewUrl ?? trackedUrl
+  const consoleRows = useMemo(() => consoleEntries.map(entry => entry.row), [consoleEntries])
+  const filteredConsoleRows = useMemo(
+    () => filterConsoleRows(consoleRows, consoleLevel, consoleQuery),
+    [consoleRows, consoleLevel, consoleQuery]
+  )
+
+  const handleAskAgent = async (row: BrowserPreviewConsoleRow): Promise<void> => {
+    const selection = formatConsoleErrorForAgent(row, effectiveUrl)
+    const threadId = ownerKey.startsWith('thread:') ? ownerKey.slice('thread:'.length) : null
+    const threadState = useThreadStore.getState()
+    const matchedThread = threadId
+      ? (threadState.snapshot?.thread.id === threadId ? threadState.snapshot.thread : threadState.threads.find(item => item.id === threadId))
+      : undefined
+    await sendTerminalSelectionToChat({
+      selection,
+      workspaceId: matchedThread?.workspaceId ?? (threadId ? undefined : ownerKey),
+      workspaceRootPath: matchedThread?.rootPath ?? null,
+      cwd: matchedThread?.ownedWorktree?.path ?? matchedThread?.rootPath ?? null
+    })
+  }
 
   const handleEnd = async (): Promise<void> => {
     await window.oxe?.browserPreview?.revokeGrant?.({ ownerKey, tabId })
@@ -122,7 +231,20 @@ export function AgentBrowserChrome({ ownerKey, tabId, agentName, footerLeft = nu
   }
 
   const errorCount = consoleRows.filter(row => row.level === 'error').length
+  const warningCount = consoleRows.filter(row => row.level === 'warning').length
   const sessionScope = grant?.scope === 'session'
+  const filterLevels: ReadonlyArray<{ id: ConsoleLevelFilter; label: string; count?: number }> = [
+    { id: 'all', label: isPt ? 'Todos' : 'All' },
+    { id: 'error', label: isPt ? 'Erros' : 'Errors', count: errorCount > 0 ? errorCount : undefined },
+    { id: 'warning', label: isPt ? 'Avisos' : 'Warnings', count: warningCount > 0 ? warningCount : undefined },
+    { id: 'info', label: 'Info' }
+  ]
+  const filterGroupLabel = isPt ? 'Filtrar console por nível' : 'Filter console by level'
+  const filterSearchPlaceholder = isPt ? 'Filtrar console…' : 'Filter console…'
+  const filterSearchLabel = isPt ? 'Buscar no console' : 'Search console'
+  const clearFilterLabel = isPt ? 'Limpar busca' : 'Clear search'
+  const clearConsoleLabel = isPt ? 'Limpar' : 'Clear'
+  const noMatchesLabel = isPt ? 'Nenhuma mensagem corresponde ao filtro.' : 'No messages match this filter.'
 
   return (
     <div className="agent-browser-chrome">
@@ -154,27 +276,98 @@ export function AgentBrowserChrome({ ownerKey, tabId, agentName, footerLeft = nu
       {children}
       {drawer === 'console' ? (
         <div className="agent-browser-drawer">
+          <div className="agent-browser-console-toolbar" data-ui="console-filter-toolbar">
+            <div className="agent-browser-console-filters" role="group" aria-label={filterGroupLabel}>
+              {filterLevels.map(level => (
+                <Button
+                  key={level.id}
+                  variant="ghost"
+                  size="sm"
+                  className="agent-browser-console-filter-chip"
+                  data-level-filter={level.id}
+                  aria-pressed={consoleLevel === level.id}
+                  onClick={() => setConsoleLevel(level.id)}
+                >
+                  <span>{level.label}</span>
+                  {level.count !== undefined ? (
+                    <Badge intent={level.id === 'error' ? 'danger' : 'warning'}>{level.count}</Badge>
+                  ) : null}
+                </Button>
+              ))}
+            </div>
+            <div className="agent-browser-console-tools">
+              <SearchInput
+                size="sm"
+                className="agent-browser-console-search"
+                data-ui="console-filter-search"
+                value={consoleQuery}
+                onChange={setConsoleQuery}
+                aria-label={filterSearchLabel}
+                placeholder={filterSearchPlaceholder}
+                clearLabel={clearFilterLabel}
+              />
+              <Button
+                variant="ghost"
+                size="sm"
+                className="agent-browser-console-clear"
+                data-ui="console-clear"
+                disabled={consoleRows.length === 0}
+                onClick={() => setConsoleEntries([])}
+              >
+                <Trash2 size={12} aria-hidden="true" />
+                <span>{clearConsoleLabel}</span>
+              </Button>
+            </div>
+          </div>
           {consoleRows.length === 0 ? (
             <p className="agent-browser-drawer-blank">{t('agentBrowser.emptyLog')}</p>
+          ) : filteredConsoleRows.length === 0 ? (
+            <p className="agent-browser-drawer-blank">{noMatchesLabel}</p>
           ) : (
             <ul className="agent-browser-log-list" role="list">
-              {consoleRows.map((row, index) => (
-                <li key={index} className="agent-browser-console-row" data-level={row.level}>
-                  {row.level === 'error' ? (
-                    <AlertCircle size={12} aria-hidden="true" />
-                  ) : row.level === 'warning' ? (
-                    <AlertTriangle size={12} aria-hidden="true" />
-                  ) : (
-                    <Info size={12} aria-hidden="true" />
-                  )}
-                  <span className="agent-browser-console-msg">{row.message}</span>
-                  {row.source ? (
-                    <span className="agent-browser-console-loc">
-                      {row.line > 0 ? `${row.source}:${row.line}` : row.source}
-                    </span>
-                  ) : null}
-                </li>
-              ))}
+              {filteredConsoleRows.map((row, index) => {
+                const location = row.source ? (row.line > 0 ? `${row.source}:${row.line}` : row.source) : null
+                return (
+                  <li key={index} className="agent-browser-console-row" data-level={row.level}>
+                    <div className="agent-browser-console-main">
+                      <span className="agent-browser-console-icon" aria-hidden="true">
+                        {row.level === 'error' ? (
+                          <AlertCircle size={12} />
+                        ) : row.level === 'warning' ? (
+                          <AlertTriangle size={12} />
+                        ) : (
+                          <Info size={12} />
+                        )}
+                      </span>
+                      <span className="agent-browser-console-msg">{row.message}</span>
+                    </div>
+                    {location || row.level === 'error' ? (
+                      <div className="agent-browser-console-meta">
+                        {location ? (
+                          <span className="agent-browser-console-loc" title={location}>
+                            {location}
+                          </span>
+                        ) : (
+                          <span className="agent-browser-console-loc" />
+                        )}
+                        {row.level === 'error' ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="agent-browser-console-ask"
+                            data-ui="console-ask-agent"
+                            title={t('agentBrowser.askAgentTitle')}
+                            onClick={() => void handleAskAgent(row)}
+                          >
+                            <MessageSquare size={11} aria-hidden="true" />
+                            <span>{t('agentBrowser.askAgent')}</span>
+                          </Button>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </li>
+                )
+              })}
             </ul>
           )}
         </div>

@@ -13,10 +13,12 @@ interface FileBrowserProps {
   rootPath: string
   workspaceId: string
   selectedPath: string | null
+  /** Optional directory relativePaths forced open (e.g. during recursive quick filter). */
+  expandedPaths?: ReadonlySet<string>
   onOpenFile: (relativePath: string) => void
 }
 
-export function FileBrowser({ nodes, onOpenFile, rootPath, selectedPath, workspaceId }: FileBrowserProps): ReactElement {
+export function FileBrowser({ expandedPaths, nodes, onOpenFile, rootPath, selectedPath, workspaceId }: FileBrowserProps): ReactElement {
   const [childrenByPath, setChildrenByPath] = useState<Record<string, FileTreeNode[]>>({})
   const [loadingByPath, setLoadingByPath] = useState<Record<string, boolean>>({})
   const [errorByPath, setErrorByPath] = useState<Record<string, string>>({})
@@ -61,6 +63,7 @@ export function FileBrowser({ nodes, onOpenFile, rootPath, selectedPath, workspa
           childrenByPath={childrenByPath}
           loadingByPath={loadingByPath}
           errorByPath={errorByPath}
+          expandedPaths={expandedPaths}
         />
       ))}
       </div>
@@ -81,6 +84,7 @@ interface FileNodeProps {
   childrenByPath: Record<string, FileTreeNode[]>
   loadingByPath: Record<string, boolean>
   errorByPath: Record<string, string>
+  expandedPaths?: ReadonlySet<string>
   workspaceId: string
 }
 
@@ -92,9 +96,11 @@ function buildAbsolutePath(rootPath: string, relativePath: string): string {
   return full.includes(' ') ? `"${full}"` : full
 }
 
-function FileNode({ node, level, position, siblings, onOpenFile, rootPath, selectedPath, loadDirectory, childrenByPath, loadingByPath, errorByPath, workspaceId }: FileNodeProps): ReactElement {
+function FileNode({ node, level, position, siblings, onOpenFile, rootPath, selectedPath, loadDirectory, childrenByPath, loadingByPath, errorByPath, expandedPaths, workspaceId }: FileNodeProps): ReactElement {
   const { t } = useTranslation('code')
-  const [isExpanded, setIsExpanded] = useState(false)
+  const [userExpanded, setUserExpanded] = useState(false)
+  const isForcedExpanded = Boolean(expandedPaths?.has(node.relativePath))
+  const isExpanded = isForcedExpanded || userExpanded
   // Dragging a file into a terminal types its path; the menu copies it instead, so no drag is needed (WCAG 2.5.7).
   // F33: the same path menu as every other surface; the tree is the editor itself, so no "open in OXESpace" item.
   const { menu: pathMenu, onContextMenu: openMenu } = usePathMenu({ workspaceId, rootPath, relativePath: node.relativePath }, { folder: node.type === 'directory' })
@@ -107,12 +113,14 @@ function FileNode({ node, level, position, siblings, onOpenFile, rootPath, selec
   }
 
   if (node.type === 'directory') {
-    const children = childrenByPath[node.relativePath] ?? node.children ?? []
+    const children = expandedPaths
+      ? (node.children ?? [])
+      : (childrenByPath[node.relativePath] ?? node.children ?? [])
     const isLoading = loadingByPath[node.relativePath] === true
     const error = errorByPath[node.relativePath]
     const handleToggle = (): void => {
       const nextExpanded = !isExpanded
-      setIsExpanded(nextExpanded)
+      setUserExpanded(nextExpanded)
       if (nextExpanded && !childrenByPath[node.relativePath] && !node.children) {
         void loadDirectory(node.relativePath)
       }
@@ -158,6 +166,7 @@ function FileNode({ node, level, position, siblings, onOpenFile, rootPath, selec
                 childrenByPath={childrenByPath}
                 loadingByPath={loadingByPath}
                 errorByPath={errorByPath}
+                expandedPaths={expandedPaths}
               />
             ))}
           </div>

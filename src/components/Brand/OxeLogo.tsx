@@ -1,6 +1,14 @@
 import type { ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
-import { MARK_ON_TILE, MARK_PATH, MARK_VIEWBOX, TILE_RADIUS } from '../../design/brand'
+import {
+  MARK_ARM_LEFT,
+  MARK_ARM_RIGHT,
+  MARK_ON_TILE,
+  MARK_PATH,
+  MARK_TRUNK,
+  MARK_VIEWBOX,
+  TILE_RADIUS
+} from '../../design/brand'
 import styles from './OxeLogo.module.css'
 
 interface OxeLogoProps {
@@ -40,5 +48,28 @@ export function OxeMark({ size, tile }: { size: number; tile: boolean }): ReactE
   return <svg className={styles.mark} data-ui="brand-mark" width={size} height={size} viewBox={MARK_VIEWBOX} aria-hidden="true">
     {tile && <rect className={styles.tile} width="48" height="48" rx={TILE_RADIUS} />}
     <path transform={tile ? MARK_ON_TILE : undefined} className={tile ? styles.onTile : styles.inline} d={MARK_PATH} />
+  </svg>
+}
+
+export type OxeMotionPhase = 'preparing' | 'thinking' | 'working' | 'done'
+
+/**
+ * Animated Mandacaru Ramo mark for live working/thinking indicators: the trunk breathes gently while the left and
+ * right arms sway organically from their bridge joints (transform-box: fill-box) so the user always sees active motion.
+ */
+export function OxeMotionMark({ size = 16, phase = 'thinking' }: { size?: number; phase?: OxeMotionPhase }): ReactElement {
+  const phaseClass = phase === 'done' ? 'oxe-confirm' : undefined
+  return <svg
+    className={[styles.mark, styles.motion, phaseClass].filter(Boolean).join(' ')}
+    data-ui="oxespace-motion"
+    data-phase={phase}
+    width={size}
+    height={size}
+    viewBox={MARK_VIEWBOX}
+    aria-hidden="true"
+  >
+    <path className={`${styles.inline} ${styles.trunk}`} d={MARK_TRUNK} />
+    <path className={`${styles.inline} ${styles.armLeft}`} d={MARK_ARM_LEFT} />
+    <path className={`${styles.inline} ${styles.armRight}`} d={MARK_ARM_RIGHT} />
   </svg>
 }

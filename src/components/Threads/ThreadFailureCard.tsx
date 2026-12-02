@@ -1,10 +1,15 @@
-import { Button, EmptyState, ErrorState, Spinner } from '../../ui'
+import { Button, EmptyState, ErrorState, Menu, Spinner, type MenuEntry } from '../../ui'
 import { useRef, useState } from 'react'
-import { AlertCircle, ChevronDown, RefreshCw } from 'lucide-react'
+import { AlertCircle, ArrowRightLeft, ChevronDown, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import type { ThreadEvent, ThreadFailure, ThreadUsage } from '../../../shared/types/thread'
+import { threadProductName } from '../../../shared/threadProviders'
+import type { ProviderAccountRecord } from '../../../shared/types/agentAuth'
+import type { ThreadEvent, ThreadFailure, ThreadProvider, ThreadUsage } from '../../../shared/types/thread'
 import { failureGuidance } from '../../../shared/threadTurnVerdict'
+import { useAccountStore } from '../../store/account.store'
 import { i18n } from '../../i18n'
+import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
+import { continueThreadOnAccount, formatProviderAccountLabel } from './AccountRoutingCanvas'
 import './ThreadFailureCard.css'
 import { formatDateTime, formatNumber } from '../../utils/formatTime'
 
@@ -70,10 +75,14 @@ export function ThreadUsageDetails({ usage, provider }: { usage: ThreadUsage; pr
   </section>
 }
 
-export function ThreadFailureCard({ event, latest, current = latest, refreshUsage, onRetry, hasChanges, onCompact, onPermissions, onReconnect, onResend, disabled }: {
+export function ThreadFailureCard({ event, latest, current = latest, threadId, provider, accountId, refreshUsage, onRetry, hasChanges, onCompact, onPermissions, onReconnect, onResend, disabled }: {
   event: Extract<ThreadEvent, { type: 'completed' }>; latest: boolean
   /** The failure the conversation stands on: the last result, with no turn running since. An older one is history. */
   current?: boolean
+  /** Current thread identity, used for quota failover to another configured provider account. */
+  threadId?: string
+  provider?: ThreadProvider
+  accountId?: string | null
   refreshUsage?: () => Promise<ThreadUsage>
   /** Sends the turn again; `restoreFiles` undoes this turn's file changes first. */
   onRetry?: (restoreFiles: boolean) => void
@@ -90,10 +99,12 @@ export function ThreadFailureCard({ event, latest, current = latest, refreshUsag
   disabled?: boolean
 }) {
   const { t } = useTranslation('thread')
+  const accounts = useAccountStore(state => state.accounts)
   const failure = event.failure
   const [currentUsage, setCurrentUsage] = useState<ThreadUsage>(), [loading, setLoading] = useState(false), [refreshError, setRefreshError] = useState('')
   const refreshing = useRef(false)
   const [choosingRetry, setChoosingRetry] = useState(false)
+  const [continuingAccount, setContinuingAccount] = useState(false)
   const usage = currentUsage && (!failure?.usage || currentUsage.checkedAt >= failure.usage.checkedAt) ? currentUsage : failure?.usage
   // Previously saved failures were classified as unknown; render them correctly without rewriting history.
   const code = failure?.detail && /already has an active writer|active writer/i.test(failure.detail) ? 'session-busy' : failure?.code ?? event.errorCode
@@ -104,6 +115,44 @@ export function ThreadFailureCard({ event, latest, current = latest, refreshUsag
   const retry = onRetry && (guidance.retryable || guidance.action === 'wait') ? onRetry : undefined
   const compact = guidance.action === 'compact' ? onCompact : undefined
   const permissions = guidance.action === 'review-permissions' || guidance.action === 'change-configuration' ? onPermissions : undefined
+  const isCurrentQuotaFailure = Boolean(current && QUOTA_CODES.has(code ?? '') && threadId)
+  const activeAccountId = accountId
+    ?? (provider ? (accounts.find(acc => acc.provider === provider && acc.isDefault)?.id ?? `default:${provider}`) : null)
+  const sameProviderAlternates = isCurrentQuotaFailure
+    ? accounts.filter(acc => acc.id !== activeAccountId && (!provider || acc.provider === provider))
+    : []
+  const otherProviderAlternates = isCurrentQuotaFailure && provider
+    ? accounts.filter(acc => acc.id !== activeAccountId && acc.provider !== provider)
+    : []
+  const alternateAccounts = [...sameProviderAlternates, ...otherProviderAlternates]
+  const formatAlternateLabel = (acc: ProviderAccountRecord): string => {
+    const base = formatProviderAccountLabel(acc, t)
+    return provider && acc.provider !== provider ? `${threadProductName(acc.provider)} · ${base}` : base
+  }
+  const handleContinueOnAccount = async (target: ProviderAccountRecord): Promise<void> => {
+    if (!threadId || continuingAccount) return
+    setContinuingAccount(true)
+    try {
+      await continueThreadOnAccount({ threadId, account: target, t, toastSource: 'failure' })
+    } finally {
+      setContinuingAccount(false)
+    }
+  }
+  const alternateMenuItems: MenuEntry[] = [
+    ...sameProviderAlternates.map<MenuEntry>(acc => ({
+      label: formatProviderAccountLabel(acc, t),
+      icon: <AgentProviderIcon provider={acc.provider} size={14} />,
+      disabled: disabled || continuingAccount,
+      onSelect: () => { void handleContinueOnAccount(acc) }
+    })),
+    ...(sameProviderAlternates.length > 0 && otherProviderAlternates.length > 0 ? [{ type: 'separator' } as MenuEntry] : []),
+    ...otherProviderAlternates.map<MenuEntry>(acc => ({
+      label: `${threadProductName(acc.provider)} · ${formatProviderAccountLabel(acc, t)}`,
+      icon: <AgentProviderIcon provider={acc.provider} size={14} />,
+      disabled: disabled || continuingAccount,
+      onSelect: () => { void handleContinueOnAccount(acc) }
+    }))
+  ]
   const refresh = async () => {
     if (!refreshUsage || refreshing.current) return
     refreshing.current = true; setLoading(true); setRefreshError('')
@@ -135,7 +184,40 @@ export function ThreadFailureCard({ event, latest, current = latest, refreshUsag
         {onReconnect && <Button size="sm" variant={onResend ? 'secondary' : 'primary'} disabled={disabled} onClick={onReconnect}>{t('view.reconnect')}</Button>}
         {onResend && <Button size="sm" variant="primary" title={t('view.resendTitle')} disabled={disabled} onClick={onResend}>{t('failure.retry')}</Button>}
       </footer>}
-      {code !== 'session-busy' && code !== 'authentication' && (refreshUsage || retry || compact || permissions) && <footer>
+      {code !== 'session-busy' && code !== 'authentication' && (alternateAccounts.length > 0 || refreshUsage || retry || compact || permissions) && <footer>
+        {alternateAccounts.length === 1 && (
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={disabled || continuingAccount}
+            loading={continuingAccount}
+            icon={<ArrowRightLeft size={13} aria-hidden="true" />}
+            data-ui="quota-failover-cta"
+            onClick={() => void handleContinueOnAccount(alternateAccounts[0])}
+          >
+            {t('failure.continueOnAccountSingle', { label: formatAlternateLabel(alternateAccounts[0]) })}
+          </Button>
+        )}
+        {alternateAccounts.length > 1 && (
+          <Menu
+            label={t('failure.continueOnAccountMenuLabel')}
+            align="start"
+            items={alternateMenuItems}
+            trigger={
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={disabled || continuingAccount}
+                loading={continuingAccount}
+                icon={<ArrowRightLeft size={13} aria-hidden="true" />}
+                data-ui="quota-failover-cta"
+              >
+                {t('failure.continueOnAccount')}
+                <ChevronDown size={12} aria-hidden="true" />
+              </Button>
+            }
+          />
+        )}
         {compact && <Button size="sm" disabled={disabled} onClick={compact}>{t('failure.compact')}</Button>}
         {permissions && <Button size="sm" disabled={disabled} onClick={permissions}>{guidance.action === 'review-permissions' ? t('failure.reviewPermissions') : t('failure.changeConfiguration')}</Button>}
         {retry && !choosingRetry && <Button size="sm" disabled={disabled} onClick={() => hasChanges ? setChoosingRetry(true) : retry(false)}>{t('failure.retry')}</Button>}

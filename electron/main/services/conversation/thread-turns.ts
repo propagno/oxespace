@@ -9,6 +9,17 @@ import { execGit } from '../../utils/safe-git'
 type TurnEnd = 'completed' | 'interrupted' | 'failed'
 interface WorkingState { patch: string; untracked: Set<string> }
 
+const FINALIZE_GUARD_MS = 8_000
+
+/** Runs an async finalization task under a strict wall-clock ceiling so a stalled git/disk call cannot trap a thread. */
+export function boundedFinalize(work: Promise<unknown>, guardMs = FINALIZE_GUARD_MS): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  return Promise.race([
+    work.then(() => undefined, () => undefined),
+    new Promise<void>(resolve => { timer = setTimeout(resolve, guardMs); timer.unref?.() })
+  ]).finally(() => { if (timer) clearTimeout(timer) })
+}
+
 /**
  * What a running turn has recorded in each checkout it worked in: a checkpoint, so the turn can be undone, and
  * a working-tree baseline, so the files it changed without reporting them can be shown when it ends.
@@ -19,6 +30,7 @@ export class ThreadTurnTracker {
   /** Checkouts a running turn has a checkpoint and a baseline in, by thread (canonical paths). */
   private readonly roots = new Map<string, { turnId: string; roots: Set<string> }>()
   private readonly baselines = new Map<string, Array<{ root: string } & WorkingState>>()
+  private readonly finalizing = new Map<string, Promise<void>>()
 
   constructor(
     private readonly checkpoints: ThreadCheckpointService,
@@ -39,6 +51,12 @@ export class ThreadTurnTracker {
     this.baselines.clear()
     this.checkpointIds.clear()
     this.roots.clear()
+    this.finalizing.clear()
+  }
+
+  async waitForFinalization(id: string): Promise<void> {
+    if (!this.finalizing.has(id)) await Promise.resolve()
+    await (this.finalizing.get(id) ?? Promise.resolve()).catch(() => undefined)
   }
 
   /**
@@ -69,17 +87,24 @@ export class ThreadTurnTracker {
   }
 
   /** Ends a turn: reports the files it changed without saying so, when asked, and finalizes its checkpoints. */
-  async finalize(id: string, status: TurnEnd, turnId: string | undefined, captureDiff: boolean): Promise<void> {
-    // The turn is over from here: a checkout reported while this runs belongs to no turn.
-    if (turnId && this.roots.get(id)?.turnId === turnId) this.roots.delete(id)
-    try {
-      const checkpointIds = turnId ? this.checkpointIds.get(turnId) ?? [] : []
-      await Promise.all([captureDiff ? this.captureDiff(id, status, turnId) : Promise.resolve(), (async () => { for (const checkpointId of checkpointIds) await this.checkpoints.finalize(checkpointId) })()])
-
-    } finally {
-      if (turnId) this.checkpointIds.delete(turnId)
+  async finalize(id: string, status: TurnEnd, turnId: string | undefined, captureDiff: boolean, onSettled?: () => void): Promise<void> {
+    const task = (async () => {
+      // The turn is over from here: a checkout reported while this runs belongs to no turn.
       if (turnId && this.roots.get(id)?.turnId === turnId) this.roots.delete(id)
-    }
+      try {
+        const checkpointIds = turnId ? this.checkpointIds.get(turnId) ?? [] : []
+        await boundedFinalize(Promise.all([
+          captureDiff ? this.captureDiff(id, status, turnId) : Promise.resolve(),
+          (async () => { for (const checkpointId of checkpointIds) await this.checkpoints.finalize(checkpointId) })()
+        ]))
+      } finally {
+        if (turnId) this.checkpointIds.delete(turnId)
+        if (turnId && this.roots.get(id)?.turnId === turnId) this.roots.delete(id)
+        onSettled?.()
+      }
+    })()
+    this.finalizing.set(id, task)
+    try { await task } finally { if (this.finalizing.get(id) === task) this.finalizing.delete(id) }
   }
 
   /** The working tree of one checkout: its diff against HEAD and its untracked files. Undefined outside a repository. */

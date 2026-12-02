@@ -44,11 +44,12 @@ export function InlineCode({ children, className }: { children?: ReactNode; clas
 
 function PathCode({ scope, root, path, text }: { scope: PathScope; root: string; path: ProjectPath; text: string }): ReactElement {
   const { t } = useTranslation('common')
+  const display = text.trim()
   const { menu, onContextMenu } = usePathMenu({ workspaceId: scope.workspaceId, rootPath: root, relativePath: path.relativePath, line: path.line, column: path.column }, { openInOxespace: () => scope.openInOxespace(path, text) })
   return <>
     <button type="button" className="path-link" onClick={() => scope.openInOxespace(path, text)} onContextMenu={onContextMenu}
       aria-label={path.line ? t('openIn.pathLink', { path: path.relativePath, line: path.line }) : path.relativePath}>
-      <code>{withPathBreaks(text)}</code>
+      <code>{withPathBreaks(display)}</code>
     </button>
     {menu}
   </>

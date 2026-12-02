@@ -154,18 +154,27 @@
       },
       "light": {
         "label": "Light",
-        "hint": "Quiet light surfaces in the Obsidian Minimal palette"
+        "hint": "Quiet light surfaces tuned for daytime clarity"
       },
       "dark": {
         "label": "Dark",
-        "hint": "Quiet dark surfaces in the Obsidian Minimal palette"
+        "hint": "Quiet dark surfaces tuned for focused work"
       }
     },
     "scheme": {
       "title": "Color scheme",
-      "hint": "Official Obsidian Minimal color schemes for light and dark mode.",
+      "hint": "Signature OXESpace palettes and classic schemes calibrated for light and dark mode.",
+      "groups": {
+        "oxespace": "OXESpace",
+        "classics": "Classics"
+      },
       "options": {
         "default": "Minimal",
+        "mandacaru": "Mandacaru",
+        "xingo": "Xingó",
+        "terracota": "Terracota",
+        "atalaia": "Orla de Atalaia",
+        "xilogravura": "Xilogravura",
         "obsidian": "Obsidian",
         "flexoki": "Flexoki",
         "nord": "Nord",
@@ -489,7 +498,7 @@
     "blink": "Blinking cursor",
     "blinkHint": "Animate the caret in focused terminals",
     "resume": "Resume agent sessions",
-    "resumeHint": "After OXESpace restarts, Claude Code and Codex panes reopen the session they were in",
+    "resumeHint": "After OXESpace restarts, compatible AI agent panes reopen the session they were in",
     "scrollback": "Scrollback",
     "lines": "{{lines}} lines",
     "opacity": "Background opacity",
@@ -497,10 +506,10 @@
     "globalDefaults": "<strong>Global</strong> defaults. Workspaces can override them.",
     "agentsFullAccess": "Start agents without permission prompts",
     "agentsFullAccessOn": "Agents started in a terminal now skip their permission prompts",
-    "agentsFullAccessHint": "Claude Code, Codex and Antigravity started by OXESpace in a terminal run commands and edit files without asking. Off: each agent asks the way its own CLI does. A command that already chooses its mode keeps it.",
+    "agentsFullAccessHint": "AI agents started by OXESpace in a terminal run commands and edit files without asking. Off: each agent asks the way its own CLI does. A command that already chooses its mode keeps it.",
     "resumeBypass": "Resume sessions that skipped permission prompts the same way",
     "resumeBypassOn": "Resumed sessions now skip permission prompts when they did before",
-    "resumeBypassHint": "A Claude Code session started with its permission prompts skipped resumes the same way after a restart or Restore session. Off: it resumes asking for permission.",
+    "resumeBypassHint": "A compatible AI agent session started with its permission prompts skipped resumes the same way after a restart or Restore session. Off: it resumes asking for permission.",
     "quitBehavior": "When quitting OXESpace",
     "quitBehaviorHint": "Detach leaves PTY daemon terminals running across app restarts. Quit & stop terminals ends every running terminal process.",
     "quitBehaviorOptions": {
@@ -510,7 +519,7 @@
   },
   "hooks": {
     "title": "Agent status hooks",
-    "callout": "Let Claude Code and Codex report <strong>working / waiting / done</strong> themselves instead of guessing from terminal output. Writes to the agent's own config; your existing hooks are kept.",
+    "callout": "Let compatible AI agents report <strong>working / waiting / done</strong> themselves instead of guessing from terminal output. Writes to the agent's own config; your existing hooks are kept.",
     "installed": "Installed.",
     "partial": "Partially installed (missing: {{missing}}).",
     "notInstalled": "Not installed — using output heuristics.",

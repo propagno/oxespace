@@ -1,13 +1,12 @@
-/* The bell in the title bar: a ghost button with a small count when something is unread. */
-.trigger { position: relative; }
+/* The bell in the title bar: inline bell + quiet unread count pill so the icon is never obscured. */
+.trigger { position: relative; gap: var(--space-1); }
 .count {
-  position: absolute;
-  top: 0;
-  right: 0;
-  min-width: 14px;
-  height: 14px;
-  padding: 0 3px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 var(--space-1);
   justify-content: center;
+  font-size: var(--fs-2xs);
+  line-height: 1;
   pointer-events: none;
 }
 

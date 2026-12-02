@@ -52,3 +52,85 @@ describe('a covered preview with access waits, nothing else does (#243)', () => 
     expect(s.coveredWithAccess('ws', { kind: 'thread', id: 't1' })).toBe(false)
   })
 })
+
+describe('WebPreview bounds zoom scaling and benign ERR_CACHE_MISS filtering', () => {
+  it('scales renderer CSS bounds by window zoomFactor (e.g. 1.1x) into DIP coordinates for WebContentsView.setBounds', () => {
+    const s = new BrowserPreviewService()
+    const setBounds = vi.fn()
+    const setVisible = vi.fn()
+    const fakeWindow = {
+      id: 7,
+      isDestroyed: () => false,
+      getContentBounds: () => ({ x: 0, y: 0, width: 1600, height: 900 }),
+      webContents: { getZoomFactor: () => 1.1, send: vi.fn() }
+    }
+    const inner = s as unknown as { tabs: Map<string, unknown>; tabSessions: Map<string, { activeTabId?: string }> }
+    inner.tabs.set('7:ws:tab-1', {
+      window: fakeWindow, ownerKey: 'ws', workspaceId: 'ws', tabId: 'tab-1',
+      allowExternal: false, agentAccess: false, visible: false, lease: 'l',
+      view: {
+        setBounds,
+        setVisible,
+        webContents: { isDestroyed: () => false, id: 99 }
+      }
+    })
+    inner.tabSessions.set('7:ws', { activeTabId: 'tab-1' })
+
+    // Renderer measures 900x100..400x600 in CSS pixels under 1.1x zoom -> DIP must be 990x110..440x660.
+    s.bounds(fakeWindow as never, { ownerKey: 'ws', tabId: 'tab-1', x: 900, y: 100, width: 400, height: 600, visible: true })
+    expect(setBounds).toHaveBeenCalledWith({ x: 990, y: 110, width: 440, height: 660 })
+    expect(setVisible).toHaveBeenCalledWith(true)
+  })
+
+  it('ignores benign net::ERR_CACHE_MISS font probes in watchSessionNetwork while still emitting real network failures', () => {
+    const s = new BrowserPreviewService()
+    const sent: Array<{ channel: string; payload: unknown }> = []
+    const fakeWindow = {
+      id: 9,
+      isDestroyed: () => false,
+      webContents: { send: (channel: string, payload: unknown) => { sent.push({ channel, payload }) } }
+    }
+    const inner = s as unknown as {
+      tabs: Map<string, unknown>
+      watchSessionNetwork(session: unknown): void
+    }
+    inner.tabs.set('9:ws:tab-1', {
+      window: fakeWindow, ownerKey: 'ws', workspaceId: 'ws', tabId: 'tab-1',
+      allowExternal: false, agentAccess: false, visible: true, lease: 'l',
+      view: { webContents: { isDestroyed: () => false, id: 505 } }
+    })
+
+    let onError!: (details: Record<string, unknown>) => void
+    const fakeSession = {
+      webRequest: {
+        onCompleted: vi.fn(),
+        onErrorOccurred: (cb: (details: Record<string, unknown>) => void) => { onError = cb }
+      }
+    }
+    inner.watchSessionNetwork(fakeSession)
+
+    // Benign cache miss on Google Fonts woff2 must NOT fire a page-error network event.
+    onError({
+      webContentsId: 505,
+      method: 'GET',
+      url: 'https://fonts.gstatic.com/s/ibmplexmono/v23/test.woff2',
+      resourceType: 'font',
+      error: 'net::ERR_CACHE_MISS'
+    })
+    expect(sent).toEqual([])
+
+    // Real network failure still emits cleanly.
+    onError({
+      webContentsId: 505,
+      method: 'GET',
+      url: 'http://localhost:5199/api/health',
+      resourceType: 'xhr',
+      error: 'net::ERR_CONNECTION_REFUSED'
+    })
+    expect(sent).toHaveLength(1)
+    expect(sent[0].payload).toMatchObject({
+      type: 'network',
+      row: { method: 'GET', status: null, failed: 'error', errorText: 'net::ERR_CONNECTION_REFUSED' }
+    })
+  })
+})

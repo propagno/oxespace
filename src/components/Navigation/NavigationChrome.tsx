@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ChevronsLeft, ChevronsRight, Moon, Settings2, Sun, type LucideIcon } from 'lucide-react'
+import { Moon, PanelLeft, Settings, Sun, type LucideIcon } from 'lucide-react'
 import { useUIStore } from '../../store/ui.store'
 import { useSettingsStore } from '../../store/settings.store'
 import { useColorMode } from '../../design/useColorMode'
@@ -62,8 +62,8 @@ export function SidebarFooter({ context, onToggle, children }: { context: RailAc
     {children}
     <span className={styles.spacer} />
     <ThemeButton />
-    <button type="button" className={cx('nav-rail-btn', styles.button)} aria-label={t('nav.openSettings')} title={t('nav.settings')} onClick={openSettings}><Settings2 size={15} aria-hidden="true" /></button>
-    <button type="button" className={cx('nav-rail-btn', styles.button)} aria-label={t('nav.collapseSidebar')} title={t('nav.collapseSidebar')} onClick={onToggle}><ChevronsLeft size={15} aria-hidden="true" /></button>
+    <button type="button" className={cx('nav-rail-btn', styles.button)} aria-label={t('nav.openSettings')} title={t('nav.settings')} onClick={openSettings}><Settings size={15} aria-hidden="true" /></button>
+    <button type="button" className={cx('nav-rail-btn', styles.button)} aria-label={t('nav.collapseSidebar')} title={t('nav.collapseSidebar')} onClick={onToggle}><PanelLeft size={16} aria-hidden="true" /></button>
   </footer>
 }
 
@@ -98,8 +98,8 @@ export function SidebarFooterBar({ context, onToggle, className }: { context?: R
     {context ? <ActionIconButton action={context} size="md" iconSize={17} /> : null}
     <span className={styles.spacer} />
     <IconButton size="md" label={themeLabel} title={themeLabel} icon={mode === 'dark' ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />} onClick={() => setAppearance(next)} />
-    <IconButton size="md" label={t('nav.openSettings')} title={t('nav.settings')} icon={<Settings2 size={17} aria-hidden="true" />} onClick={openSettings} />
-    {onToggle ? <IconButton size="md" label={t('nav.collapseSidebar')} title={t('nav.collapseSidebar')} icon={<ChevronsLeft size={17} aria-hidden="true" />} onClick={onToggle} /> : null}
+    <IconButton size="md" label={t('nav.openSettings')} title={t('nav.settings')} icon={<Settings size={17} aria-hidden="true" />} onClick={openSettings} />
+    {onToggle ? <IconButton size="md" label={t('nav.collapseSidebar')} title={t('nav.collapseSidebar')} icon={<PanelLeft size={16} aria-hidden="true" />} onClick={onToggle} /> : null}
   </UiSidebarFooter>
 }
 
@@ -146,8 +146,8 @@ export function NavigationRail({ mode, primary, context, onToggle, children }: {
     <footer className={cx('nav-rail-footer', styles.group)}>
       <ActionButton action={context} />
       <ThemeButton />
-      <button type="button" className={cx('nav-rail-btn', styles.button)} aria-label={t('nav.openSettings')} title={t('nav.settings')} onClick={openSettings}><Settings2 size={16} aria-hidden="true" /></button>
-      <button type="button" className={cx('nav-rail-btn', styles.button)} aria-label={t('nav.expandSidebar')} title={t('nav.expandSidebar')} onClick={onToggle}><ChevronsRight size={16} aria-hidden="true" /></button>
+      <button type="button" className={cx('nav-rail-btn', styles.button)} aria-label={t('nav.openSettings')} title={t('nav.settings')} onClick={openSettings}><Settings size={16} aria-hidden="true" /></button>
+      <button type="button" className={cx('nav-rail-btn', styles.button)} aria-label={t('nav.expandSidebar')} title={t('nav.expandSidebar')} onClick={onToggle}><PanelLeft size={16} aria-hidden="true" /></button>
     </footer>
   </div>
 }

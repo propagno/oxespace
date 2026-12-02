@@ -39,3 +39,75 @@
 }
 .onTile { fill: var(--logo-mark); }
 .inline { fill: currentColor; }
+
+.motion {
+  color: var(--accent);
+}
+
+.trunk,
+.armLeft,
+.armRight {
+  transform-box: fill-box;
+}
+
+.trunk {
+  transform-origin: center bottom;
+  animation: global(oxe-cactus-breathe) var(--duration-pulse) var(--ease-in-out) infinite;
+}
+
+.armLeft {
+  transform-origin: right bottom;
+  --cactus-sway: -6deg;
+  animation: global(oxe-cactus-wave) var(--duration-pulse) var(--ease-in-out) var(--duration-fast) infinite;
+}
+
+.armRight {
+  transform-origin: left bottom;
+  --cactus-sway: 6deg;
+  animation: global(oxe-cactus-wave) var(--duration-pulse) var(--ease-in-out) var(--duration-slow) infinite;
+}
+
+/* Phase: preparing — calm upward trunk wake before streaming/tools start. */
+.motion[data-phase='preparing'] .trunk {
+  animation: global(oxe-cactus-breathe) var(--duration-pulse) var(--ease-out) infinite;
+}
+.motion[data-phase='preparing'] .armLeft {
+  animation: global(oxe-cactus-breathe) var(--duration-pulse) var(--ease-out) var(--duration-fast) infinite;
+}
+.motion[data-phase='preparing'] .armRight {
+  animation: global(oxe-cactus-breathe) var(--duration-pulse) var(--ease-out) var(--duration-base) infinite;
+}
+
+/* Phase: working — brisker energetic rhythm with full active accent tint. */
+.motion[data-phase='working'] {
+  color: var(--tx-accent);
+}
+.motion[data-phase='working'] .trunk {
+  animation: global(oxe-cactus-breathe) calc(var(--duration-pulse) * 0.72) var(--ease-in-out) infinite;
+}
+.motion[data-phase='working'] .armLeft {
+  --cactus-sway: -8deg;
+  animation: global(oxe-cactus-wave) calc(var(--duration-pulse) * 0.72) var(--ease-in-out) var(--duration-fast) infinite;
+}
+.motion[data-phase='working'] .armRight {
+  --cactus-sway: 8deg;
+  animation: global(oxe-cactus-wave) calc(var(--duration-pulse) * 0.72) var(--ease-in-out) var(--duration-base) infinite;
+}
+
+/* Phase: done — settles immediately after the .oxe-confirm spring pop. */
+.motion[data-phase='done'] .trunk,
+.motion[data-phase='done'] .armLeft,
+.motion[data-phase='done'] .armRight {
+  animation: none;
+  opacity: 1;
+}
+
+:global(:root[data-motion='reduce']) .trunk,
+:global(:root[data-motion='reduce']) .armLeft,
+:global(:root[data-motion='reduce']) .armRight,
+:global([data-motion='reduce']) .trunk,
+:global([data-motion='reduce']) .armLeft,
+:global([data-motion='reduce']) .armRight {
+  animation: none;
+  opacity: 0.9;
+}

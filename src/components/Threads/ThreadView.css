@@ -1,16 +1,16 @@
 /* Thread has its own geometry and navigation, independent of terminal surfaces. */
 .app-shell.thread-shell { grid-template-columns: var(--thread-sidebar-width, 280px) minmax(0, 1fr); min-height: 0; overflow: hidden; }
 .workspace-surface.thread-workspace-surface { min-height: 0; overflow: hidden; }
-.thread-host { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
+.thread-host { display: flex; flex: 1; height: 100%; min-width: 0; min-height: 0; overflow: hidden; overflow: clip; }
 .thread-navigation { position: relative; display: flex; flex-direction: row; min-height: 0; overflow: hidden; border-right: 1px solid var(--bd-subtle); background: var(--surface-chrome); color: var(--tx-primary); }
 .thread-navigation > .nav-panel { background: var(--surface-chrome); }
 /* These reset the region's plain buttons. Design-system Buttons (CSS-module class _button_…) keep their own variant:
    without the exclusion this (0,1,1) reset beat the variant's (0,1,0) and a secondary Button lost its border and fill,
    reading as plain text until hovered. :where() keeps the specificity the plain buttons' own rules were written against. */
-.thread-navigation button:where(:not([class*="_button_"])), .thread-view button:where(:not([class*="_button_"])) { display: inline-flex; align-items: center; gap: 8px; color: inherit; background: transparent; border: 0; border-radius: var(--radius-sm); padding: 7px 10px; font-size: var(--fs-xs); cursor: pointer; box-shadow: none; }
-.thread-navigation button:where(:not([class*="_button_"])):hover, .thread-view button:where(:not([class*="_button_"])):hover { background: color-mix(in srgb, var(--tx-primary) 5%, transparent); }
-.thread-navigation button:where(:not([class*="_button_"])):focus-visible, .thread-view button:where(:not([class*="_button_"])):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.thread-view button:where(:not([class*="_button_"])):disabled { opacity: .45; cursor: default; }
+.thread-navigation button:where(:not([class*="_button_"]):not([role="switch"])), .thread-view button:where(:not([class*="_button_"]):not([role="switch"])) { display: inline-flex; align-items: center; gap: 8px; color: inherit; background: transparent; border: 0; border-radius: var(--radius-sm); padding: 7px 10px; font-size: var(--fs-xs); cursor: pointer; box-shadow: none; }
+.thread-navigation button:where(:not([class*="_button_"]):not([role="switch"])):hover, .thread-view button:where(:not([class*="_button_"]):not([role="switch"])):hover { background: color-mix(in srgb, var(--tx-primary) 5%, transparent); }
+.thread-navigation button:where(:not([class*="_button_"]):not([role="switch"])):focus-visible, .thread-view button:where(:not([class*="_button_"]):not([role="switch"])):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.thread-view button:where(:not([class*="_button_"]):not([role="switch"])):disabled { opacity: .45; cursor: default; }
 /* Match Code's project → child tree while keeping conversation titles primary. */
 .thread-resume-sections { display: grid; gap: 22px; min-height: 0; overflow-y: auto; padding-right: 8px; }
 .thread-resume-search { display: grid; gap: 6px; color: var(--tx-secondary); font-size: var(--fs-xs); }
@@ -22,7 +22,7 @@
 .thread-resume-all { justify-self: start; }
 .thread-resume-native-label { display: grid; gap: 6px; min-width: 0; flex: 1; color: var(--tx-secondary); font-size: var(--fs-xs); }
 .thread-resume-native-label input { width: 100%; }
-.thread-view { --thread-canvas-max: var(--measure-chat); --thread-prose-max: 100%; --thread-editorial-max: min(100%, 72ch); --thread-code-font-size: calc(var(--thread-reader-font-size, 15px) - 1px); --thread-gutter: 24px; container-type: size; flex: 1; display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; width: 100%; overflow: hidden; background: var(--surface-canvas); color: var(--tx-primary); }
+.thread-view { --thread-canvas-max: min(var(--measure-chat), 760px); --thread-reading-max: min(var(--measure-chat), 860px); --thread-prose-max: 100%; --thread-editorial-max: 100%; --thread-code-font-size: calc(var(--thread-reader-font-size, 15px) - 1px); --thread-gutter: 24px; container-type: size; flex: 1; display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; width: 100%; overflow: hidden; overflow: clip; background: var(--surface-canvas); color: var(--tx-primary); }
 /* Cockpit display header layout is governed by ThreadHeaderChrome.css. */
 .thread-heading-context { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-2xs); color: var(--tx-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-heading-context svg { flex-shrink: 0; }
@@ -34,23 +34,26 @@
 .thread-native-cli > footer { display: flex; justify-content: space-between; gap: 12px; flex-shrink: 0; padding: 8px 16px; border-top: 1px solid var(--bd-default); font-size: var(--fs-2xs); color: var(--tx-muted); }
 .thread-native-cli > footer > div { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; }
 /* The virtualizer and "Load earlier" correct scrollTop themselves; native anchoring added the same correction again and made scrolling up jump. */
-.thread-timeline { flex: 1 1 0%; overflow-y: auto; overflow-x: hidden; min-height: 0; min-width: 0; overscroll-behavior: contain; scrollbar-gutter: stable; overflow-anchor: none; }
+.thread-timeline { position: relative; flex: 1 1 0%; overflow-y: auto; overflow-x: hidden; min-height: 0; min-width: 0; overscroll-behavior: contain; scrollbar-gutter: stable; overflow-anchor: none; }
 /* WCAG 2.4.11: a control focused by keyboard scrolls into view below the sticky prompt bar, never under it. */
-.thread-timeline { scroll-padding-top: var(--space-12); }
+.thread-timeline { scroll-padding-top: var(--space-12); scroll-padding-bottom: var(--space-12); }
 .thread-timeline:focus-visible { outline: 1px solid var(--accent); outline-offset: -2px; }
 .thread-timeline[hidden] { display: none; }
 /* One column: its content box is the message box's box (the dock pads by the same gutter), at every width. Beside
    a second pane the canvas is a little narrower. */
-.thread-grid.is-split .thread-reading-column, .thread-grid.is-split .thread-composer-column { --thread-canvas-max: 760px; }
-/* One left axis (AG-10 §2.1, OXE-167, OXE-401): the reading column tracks --thread-canvas-max (defaulting to --measure-chat: 1080 px) so single and split modes stay aligned with the composer; the gutter is the timeline's. */
+.thread-grid.is-split .thread-reading-column, .thread-grid.is-split .thread-composer-column { --thread-canvas-max: 760px; --thread-reading-max: 760px; }
+/* Reading column uses a comfortable measure slightly wider than the compact 760px composer pill; the gutter is the timeline's.
+   Generous bottom breathing space clears the floating .thread-scroll-end pill even at narrow 1100x760 viewports. */
 .thread-timeline { padding-inline: var(--thread-gutter); }
-.thread-reading-column { width: 100%; min-width: 0; max-width: var(--thread-canvas-max, var(--measure-chat)); padding: var(--space-5) 0; margin: 0 auto; }
-/* The workbench's reading-column rule is older and more specific: the chat column keeps the unified canvas axis. */
-.thread-workbench .thread-timeline > .thread-reading-column[data-ui="chat-column"] { width: 100%; min-width: 0; padding-inline: 0; max-width: var(--thread-canvas-max, var(--measure-chat)); }
+.thread-reading-column { width: 100%; min-width: 0; max-width: var(--thread-reading-max, var(--measure-chat)); padding: var(--space-5) 0 calc(var(--space-12) + var(--space-2)); margin: 0 auto; }
+/* The workbench's reading-column rule is older and more specific: keep it on --thread-reading-max. */
+.thread-workbench .thread-timeline > .thread-reading-column[data-ui="chat-column"] { width: 100%; min-width: 0; padding-inline: 0; max-width: var(--thread-reading-max, var(--measure-chat)); }
 .thread-timeline-request { margin: var(--space-3) 0; }
 .thread-virtual-space { width: 100%; min-width: 0; max-width: 100%; min-height: 1px; }
 .thread-virtual-row { display: flow-root; width: 100%; min-width: 0; max-width: 100%; overflow-x: clip; }
 .thread-virtual-turn { min-width: 0; max-width: 100%; overflow-x: clip; margin-bottom: 0; }
+/* BFC contains child turn/message margins so MeasuredTimelineRow matches mounted height 1:1 (eliminates virtualizer oscillation at bottom). */
+.thread-virtual-row { display: flow-root; }
 .thread-virtual-turn.is-turn-start { margin-top: var(--space-6); padding-top: 0; border-top: 0; }
 /* The very first row of the conversation, not the first mounted one: a row whose height changed with its mount position fed the virtualizer a new size on every scroll, and the conversation shook. */
 .thread-virtual-row[data-row-index="0"] .thread-virtual-turn.is-turn-start { margin-top: 0; padding-top: 0; border-top: 0; }
@@ -65,20 +68,21 @@
 .thread-message-actions { display: flex; justify-content: flex-end; gap: var(--space-1); margin-top: var(--space-2); }
 .thread-view .thread-message-actions button { display: inline-flex; justify-content: center; width: var(--control-md); height: var(--control-md); padding: 0; color: var(--tx-muted); background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm); }
 .thread-view .thread-message-actions button:hover, .thread-view .thread-message-actions button:focus-visible { color: var(--tx-primary); background: var(--fill-hover); border-color: var(--bd-subtle); }
-/* The right gutter fits Quote and Copy (two --control-md and their gap): with the agent label only on the first answer
-   (OXE-534), they sit beside the first line of text and must not cover it. */
-.thread-message-assistant { position: relative; min-width: 0; max-width: 100%; padding: 0 calc(2 * var(--control-md) + var(--space-1)) 0 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
-.thread-message-assistant .thread-message-actions { position: absolute; top: 0; right: 0; margin: 0; opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard); }
-/* The closing answer of a turn reads as clean prose on the canvas, with compact actions. */
-.thread-message-assistant.is-final-response { padding: 0 calc(2 * var(--control-md) + var(--space-1)) 0 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
-/* Quote and Copy of the final answer follow the rule of every answer (above and below): shown when the pointer or the
-   keyboard is on it. They used to stay at 72% all the time, as two boxes beside the text. */
-.thread-message-assistant.is-final-response .thread-message-actions { top: 0; right: 0; }
-.thread-view .thread-message-assistant.is-final-response .thread-message-actions button { width: var(--control-md); min-width: var(--control-md); padding: 0; }
-.thread-message-assistant:hover .thread-message-actions, .thread-message-assistant:focus-within .thread-message-actions { opacity: 1; }
-@media (hover: none) { .thread-message-assistant .thread-message-actions { opacity: 1; } }
+/* Assistant answers span the full centered reading column; Quote and Copy stay hidden at rest below the answer and reveal on hover/focus without shifting layout. */
+.thread-message-assistant { position: relative; min-width: 0; max-width: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.thread-message-assistant .thread-message-actions { position: absolute; left: calc(var(--space-1) * -1); top: 100%; justify-content: flex-start; align-items: center; gap: var(--space-0-5); margin-top: 0; padding-top: var(--space-0-5); border-radius: var(--radius-sm); background: transparent; opacity: 0; pointer-events: none; transition: opacity var(--duration-fast) var(--ease-standard); }
+/* The closing answer of a turn reads as clean prose on the canvas, with compact hover micro-actions below. */
+.thread-message-assistant.is-final-response { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.thread-view .thread-message-assistant .thread-message-actions button { width: 22px; min-width: 22px; height: 22px; min-height: 22px; padding: 0; border: 0; border-radius: var(--radius-sm); color: var(--tx-muted); background: transparent; }
+.thread-view .thread-message-assistant .thread-message-actions button:hover,
+.thread-view .thread-message-assistant .thread-message-actions button:focus-visible { color: var(--tx-primary); background: var(--fill-hover); border-color: transparent; }
+.thread-message-assistant:hover .thread-message-actions,
+.thread-message-assistant:focus-within .thread-message-actions,
+.thread-message-assistant .thread-message-actions[data-copied="true"] { opacity: 1; pointer-events: auto; }
+@media (hover: none) { .thread-message-assistant .thread-message-actions { opacity: 0.72; pointer-events: auto; } }
 .thread-message-assistant > :is(.thread-agent-label, .thread-markdown, .thread-long-prompt, .thread-message-attachments) { max-width: var(--thread-prose-max); }
-.thread-message-assistant > .thread-markdown { color: var(--tx-primary); }
+.thread-message-assistant > .thread-markdown { color: color-mix(in srgb, var(--tx-primary) 82%, var(--tx-secondary)); }
+.thread-message-assistant :not(pre) > code { overflow-wrap: break-word; }
 .thread-message-outgoing-status { display: block; margin-top: 7px; color: var(--tx-muted); font-size: var(--fs-2xs); }
 .thread-delivery-note { display: flex; align-items: center; gap: 6px; margin: 7px 0 0; color: var(--tx-muted); font-size: var(--fs-2xs); }
 .thread-delivery-note.is-rejected { color: var(--intent-danger-solid); }
@@ -132,9 +136,15 @@
 [data-ui="kind-badge"][data-kind="http"] { color: var(--k-net); }
 [data-ui="kind-badge"][data-kind="container"] { color: var(--k-box); }
 [data-ui="kind-badge"][data-kind="other"] { color: var(--k-box); }
-.thread-change-summary[data-ui="turn-changes"] { margin: var(--space-3) 0 var(--space-2); border: 1px solid var(--bd-subtle); border-radius: var(--radius-lg); background: var(--surface-chrome); box-shadow: none; }
-.thread-change-summary[data-ui="turn-changes"] > header { padding: var(--space-1-5) var(--space-3); }
-.thread-change-summary[data-ui="turn-changes"] > div { border-top: 1px solid var(--bd-subtle); }
+.thread-change-summary[data-ui="turn-changes"] { margin: var(--space-1-5) 0 0; border: 0; border-radius: var(--radius-md); background: transparent; box-shadow: none; }
+.thread-change-summary[data-ui="turn-changes"] > header { padding: var(--space-0-5) 0; gap: var(--space-1-5); }
+.thread-change-summary[data-ui="turn-changes"] .thread-change-toggle { justify-content: flex-start; flex: 0 1 auto; height: 24px; min-height: 24px; padding: 0 var(--space-1-5) 0 0; color: var(--tx-muted); font-size: var(--fs-2xs); }
+.thread-change-summary[data-ui="turn-changes"] .thread-change-toggle:hover { color: var(--tx-primary); background: transparent; }
+.thread-change-summary[data-ui="turn-changes"] > header strong { font-weight: var(--weight-medium); color: var(--tx-secondary); }
+.thread-change-summary[data-ui="turn-changes"] > header .thread-change-actions { opacity: 0.78; transition: opacity var(--duration-fast) var(--ease-standard); }
+.thread-change-summary[data-ui="turn-changes"]:hover > header .thread-change-actions,
+.thread-change-summary[data-ui="turn-changes"]:focus-within > header .thread-change-actions { opacity: 1; }
+.thread-change-summary[data-ui="turn-changes"] > div { margin-top: var(--space-1); border-top: 1px solid var(--bd-subtle); }
 .thread-change-summary[data-ui="turn-changes"] .thread-change-more { border-top: 1px solid var(--bd-subtle); }
 .thread-tool small { color: var(--tx-muted); margin-left: auto; font-size: var(--fs-2xs); }
 .thread-tool pre, .thread-approval pre { max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 12px; margin: 0; border-top: 1px solid var(--bd-default); font-size: var(--fs-2xs); }
@@ -184,7 +194,13 @@
 .thread-turn-error summary { padding: 4px 0; }
 .thread-turn-error p { margin: 6px 0; padding: 8px 10px; background: var(--surface-raised); border-radius: var(--radius-sm); }
 .thread-turn-status { display: flex; align-items: center; gap: 6px; font-size: var(--fs-2xs); color: var(--tx-muted); margin: 0 0 12px; }
-.thread-live-activity { max-width: min(100%, var(--thread-prose-max)); min-height: var(--row-1); margin: var(--space-1-5) 0 var(--space-2); padding: var(--space-0-5) 0; border: 0; border-radius: 0; background: transparent; color: var(--tx-muted); font-size: var(--fs-xs); }
+.thread-live-activity { max-width: min(100%, var(--thread-prose-max)); min-height: var(--row-1); margin: var(--space-1-5) 0 var(--space-2); padding: var(--space-0-5) 0; border: 0; border-radius: 0; background: transparent; color: var(--tx-muted); font-size: var(--fs-xs); transition: opacity var(--duration-base) var(--ease-out), color var(--duration-base) var(--ease-standard); }
+@starting-style { .thread-live-activity { opacity: 0; } }
+.thread-live-activity[data-phase='preparing'] .thread-live-activity-main { color: var(--tx-muted); }
+.thread-live-activity[data-phase='thinking'] .thread-live-activity-main { color: var(--tx-secondary); }
+.thread-live-activity[data-phase='working'] .thread-live-activity-main { color: var(--tx-primary); }
+.thread-live-activity[data-phase='working'] .thread-live-activity-main > svg { color: var(--tx-accent); }
+.thread-live-activity[data-phase='waiting'] .thread-live-activity-main { color: var(--tx-muted); }
 .thread-live-activity.is-stale { padding: var(--space-2) var(--space-3); border: 1px solid var(--intent-warning-border); border-radius: var(--radius-md); background: var(--surface-chrome); }
 .thread-live-activity.is-awaiting-input { padding: var(--space-2) var(--space-3); border: 1px solid var(--intent-warning-border); border-radius: var(--radius-md); background: var(--surface-chrome); }
 .thread-live-activity.is-awaiting-input .thread-live-activity-main > svg, .thread-live-activity.is-reconnecting .thread-live-activity-main > svg { color: var(--intent-warning-fg); }
@@ -257,10 +273,10 @@
 .thread-welcome-mark { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; margin-bottom: 14px; border: 1px solid var(--bd-subtle); border-radius: var(--radius-lg); background: var(--surface-raised); color: var(--accent); }
 .thread-welcome h2 { font-family: var(--font-display); font-size: var(--fs-2xl); font-weight: 700; letter-spacing: -.6px; line-height: 1.2; margin: 0 0 10px; }
 .thread-welcome p { font-size: var(--fs-sm); line-height: 1.55; color: var(--tx-secondary); max-width: 52ch; margin: 0 0 20px; }
-.thread-composer-dock { flex-shrink: 0; padding: 0 calc(24px + var(--thread-scrollbar-width, 0px)) 12px 24px; min-width: 0; }
+.thread-composer-dock { flex-shrink: 0; padding: 0 calc(var(--thread-gutter) + var(--thread-scrollbar-width, 0px)) 10px var(--thread-gutter); min-width: 0; }
 .thread-composer-dock:has(.thread-pending-requests:not([hidden])) { padding-bottom: 8px; }
-.thread-composer-dock:has(.thread-pending-requests:not([hidden])) .thread-composer { padding: 8px 12px; }
-.thread-composer-dock:has(.thread-pending-requests:not([hidden])) .thread-composer textarea { min-height: 32px; }
+.thread-composer-dock:has(.thread-pending-requests:not([hidden])) .thread-composer-input-row { padding: var(--space-1) var(--space-2); }
+.thread-composer-dock:has(.thread-pending-requests:not([hidden])) .thread-composer textarea { min-height: var(--control-sm); }
 .thread-composer-column { width: min(100%, var(--thread-canvas-max)); max-width: none; margin: 0 auto; position: relative; }
 .thread-composer { position: relative; }
 .thread-prompt-queue { margin-bottom: 8px; overflow: hidden; border: 1px solid var(--bd-default); border-radius: var(--radius-md); background: var(--surface-raised); }
@@ -303,16 +319,14 @@
 .thread-composer .thread-command-popup>footer { display: flex; gap: 12px; padding: 7px 12px; border-top: 1px solid var(--bd-default); color: var(--tx-muted); font-size: var(--fs-2xs); }
 .thread-command-popup>p { margin: 0; padding: 10px 12px; font-size: var(--fs-xs); color: var(--tx-muted); }
 .thread-composer footer .thread-command-trigger { width: var(--control-sm); height: var(--control-sm); padding: 0; justify-content: center; color: var(--tx-muted); }
-.thread-composer { padding: var(--space-3); border: 1px solid var(--bd-default); border-radius: var(--radius-lg); background: var(--surface-raised); box-shadow: none; }
-.thread-composer:focus-within { border-color: var(--accent-border); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent); }
-.thread-composer textarea { display: block; width: 100%; border: 0; padding: 0; resize: none; field-sizing: content; min-height: 40px; max-height: 144px; overflow-y: auto; outline: none; background: transparent; color: var(--tx-primary); font: inherit; font-size: var(--fs-md); line-height: 1.5; }
+.thread-composer { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.thread-composer textarea { display: block; width: 100%; border: 0; padding: 0; resize: none; field-sizing: content; min-height: var(--control-md); max-height: 144px; overflow-y: auto; outline: none; background: transparent; color: var(--tx-primary); font: inherit; font-size: var(--fs-sm); line-height: 1.5; }
 .thread-composer textarea::placeholder { color: var(--tx-muted); }
-.thread-composer footer { display: flex; align-items: center; gap: 10px; margin-top: 8px; min-height: 28px; }
+.thread-composer footer { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-1-5); min-height: var(--control-sm); }
 .thread-composer footer small { color: var(--tx-muted); font-size: var(--fs-2xs); }
-.thread-composer footer .thread-send, .thread-composer footer .thread-stop { margin-left: auto; padding: 6px; width: 28px; height: 28px; flex: 0 0 28px; justify-content: center; background: var(--accent); color: var(--tx-on-accent); border-radius: var(--radius-sm); }
-.thread-composer footer .thread-stop + .thread-send { margin-left: 0; }
-.thread-composer footer .thread-send:hover, .thread-composer footer .thread-stop:hover { background: var(--accent-hover); }
-.thread-composer-column .thread-scroll-end { display: flex; position: absolute; z-index: calc(var(--layer-raised) + 1); bottom: calc(100% + 8px); right: 0; padding: 5px 10px; border: 1px solid var(--bd-default); background: var(--surface-raised); white-space: nowrap; font-size: var(--fs-2xs); }
+.thread-composer .thread-send, .thread-composer .thread-stop { padding: 0; width: var(--control-md); height: var(--control-md); flex: 0 0 var(--control-md); justify-content: center; background: var(--accent); color: var(--tx-on-accent); border-radius: var(--radius-full); }
+.thread-composer .thread-send:hover, .thread-composer .thread-stop:hover { background: var(--accent-hover); }
+.thread-composer-column .thread-scroll-end { display: flex; position: absolute; z-index: calc(var(--layer-raised) + 1); bottom: calc(100% + var(--space-3)); right: 0; padding: var(--space-1) var(--space-2); border: 1px solid var(--bd-default); background: var(--surface-raised); white-space: nowrap; font-size: var(--fs-2xs); }
 @container (max-width: 700px) { .thread-heading-context { display: none; }   }
 .thread-connection-notice { display: flex; align-items: center; gap: 8px; min-height: 36px; max-height: 60px; padding: 4px 0 8px; font-size: var(--fs-xs); color: var(--tx-muted); }
 .thread-connection-notice>span { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
@@ -337,8 +351,8 @@
 .thread-account-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .thread-accounts-body .thread-account-note { font-size: var(--fs-2xs); margin: 16px 0 0; }
 .thread-auth-code { margin: 0 0 12px; }
-@media (max-width: 1000px) { .thread-heading { padding: 0 16px; } .thread-heading-context { max-width: 160px; } .thread-view { --thread-gutter: 16px; } .thread-reading-column { padding-block: var(--space-4); } .thread-composer-dock { padding: 0 calc(16px + var(--thread-scrollbar-width, 0px)) 12px 16px; } }
-@media (max-height: 600px) { .thread-composer-dock { padding-bottom: 8px; } .thread-composer { padding: 10px; } .thread-welcome { padding-block: var(--space-2); } .thread-connection-notice { padding-top: 2px; padding-bottom: 4px; min-height: 32px; } }
+@media (max-width: 1000px) { .thread-heading { padding: 0 16px; } .thread-heading-context { max-width: 160px; } .thread-view { --thread-gutter: 16px; } .thread-reading-column { padding-block: var(--space-4); } .thread-composer-dock { padding: 0 calc(var(--thread-gutter) + var(--thread-scrollbar-width, 0px)) 12px var(--thread-gutter); } }
+@media (max-height: 600px) { .thread-composer-dock { padding-bottom: 8px; } .thread-welcome { padding-block: var(--space-2); } .thread-connection-notice { padding-top: 2px; padding-bottom: 4px; min-height: 32px; } }
 
 .thread-create-body p, .thread-account-card p, .thread-accounts-body p { font-size: var(--fs-xs); color: var(--tx-muted); line-height: 1.5; }
 
@@ -346,19 +360,20 @@
 .thread-composer .thread-config-trigger { gap: 5px; min-height: 28px; padding: 4px 7px; font-size: var(--fs-xs); color: var(--tx-secondary); }
 .thread-config-trigger span { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-config-trigger:disabled { opacity: .55; }
-.thread-config-popover { z-index: var(--layer-dropdown); width: min(340px, calc(100vw - 32px)); display: flex; flex-direction: column; max-height: min(520px, var(--radix-popover-content-available-height)); overflow: hidden; padding: 0; border: 1px solid var(--bd-default); border-radius: var(--radius-lg); background: var(--surface-raised); color: var(--tx-primary); box-shadow: var(--elevation-3); font-size: var(--fs-sm); }
-.thread-config-popover header { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-bottom: 1px solid var(--bd-default); font-weight: 600; }
-.thread-config-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; }
-.thread-config-popover button { display: flex; align-items: center; gap: 8px; padding: 9px; background: transparent; border: 0; border-radius: var(--radius-sm); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.thread-config-popover { z-index: var(--layer-dropdown); width: min(300px, calc(100vw - 32px)); display: flex; flex-direction: column; max-height: min(460px, var(--radix-popover-content-available-height)); overflow: hidden; padding: 0; border: 1px solid var(--bd-default); border-radius: var(--radius-xl); background: var(--surface-overlay); color: var(--tx-primary); box-shadow: var(--elevation-4); font-size: var(--fs-sm); }
+.thread-config-popover header { flex: none; display: flex; align-items: center; justify-content: space-between; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--bd-subtle); color: var(--tx-secondary); font-size: var(--fs-xs); font-weight: var(--weight-medium); }
+.thread-config-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-1-5) var(--space-1-5) var(--space-3); scroll-padding-bottom: var(--space-3); display: flex; flex-direction: column; gap: var(--space-1); }
+.thread-config-options { display: flex; flex-direction: column; gap: 1px; }
+.thread-config-popover button { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1-5) var(--space-2-5, 10px); background: transparent; border: 0; border-radius: var(--radius-md); color: inherit; font: inherit; font-weight: var(--weight-regular); text-align: left; cursor: pointer; }
 .thread-config-popover header > button { justify-content: center; padding: 0; }
 .thread-config-popover button:hover, .thread-config-popover button[aria-pressed=true] { background: var(--fill-hover); }
 .thread-config-popover button:focus-visible, .thread-activity-group summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.thread-config-popover .thread-config-options > button { width: 100%; height: auto; min-height: var(--control-sm); justify-content: space-between; text-align: left; white-space: normal; line-height: 1.35; }
+.thread-config-popover .thread-config-options > button { width: 100%; height: auto; min-height: 30px; justify-content: space-between; text-align: left; white-space: normal; line-height: 1.35; }
 .thread-config-options strong, .thread-config-options small { display: block; }
-.thread-config-options strong { font-weight: 500; }
-.thread-config-options small { color: var(--tx-muted); font-size: var(--fs-2xs); margin-top: 3px; line-height: 1.4; }
-.thread-config-popover p { padding: 0 8px; color: var(--tx-secondary); line-height: 1.5; overflow-wrap: anywhere; }
-.thread-config-popover input { width: 100%; padding: 8px; border: 1px solid var(--bd-default); background: var(--surface-canvas); color: inherit; border-radius: var(--radius-sm); }
+.thread-config-options strong { font-weight: var(--weight-regular); }
+.thread-config-options small { color: var(--tx-muted); font-size: var(--fs-2xs); margin-top: 2px; line-height: 1.35; }
+.thread-config-popover p { padding: 0 var(--space-2-5, 10px); color: var(--tx-secondary); line-height: 1.45; overflow-wrap: anywhere; }
+.thread-config-popover input { width: 100%; height: var(--control-md); padding: 0 var(--space-2-5, 10px); border: 1px solid var(--bd-subtle); background: var(--surface-canvas); color: inherit; border-radius: var(--radius-md); font-size: var(--fs-xs); }
 .thread-config-pending { white-space: nowrap; padding: 0 4px; }
 .thread-activity-group, .thread-activity-single { width: 100%; min-width: 0; max-width: min(100%, var(--thread-prose-max)); margin: 6px 0 14px; color: var(--tx-muted); font-size: var(--fs-xs); }
 .thread-activity-single summary { display: flex; align-items: center; gap: 9px; min-height: 30px; padding: 3px 0; cursor: pointer; list-style: none; }
@@ -428,11 +443,11 @@
 .thread-command-explanation { margin: 0; color: var(--tx-secondary); line-height: 1.5; }
 @media (max-width: 1000px) { .thread-config-trigger span { max-width: 135px; } .thread-composer footer { gap: 4px; } }
 
-.thread-grid { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--bd-default); }
+.thread-grid { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; height: 100%; min-width: 0; min-height: 0; overflow: hidden; overflow: clip; background: var(--bd-default); }
 .thread-grid.is-split { grid-template-columns: minmax(0, var(--thread-split, 50%)) auto minmax(0, 1fr); gap: 0; }
 .thread-grid.is-split > .thread-split-handle { align-self: stretch; }
-.thread-cell { position: relative; display: flex; min-width: 0; min-height: 0; overflow: hidden; background: var(--surface-canvas); }
-.thread-cell>.thread-workbench { flex: 1; min-width: 0; }
+.thread-cell { position: relative; display: flex; height: 100%; min-width: 0; min-height: 0; overflow: hidden; overflow: clip; background: var(--surface-canvas); }
+.thread-cell>.thread-workbench, .thread-workbench.is-active-cell { flex: 1; height: 100%; min-width: 0; min-height: 0; overflow: hidden; overflow: clip; }
 .thread-grid.is-split .thread-cell.is-active { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); z-index: var(--layer-raised); }
 /* AG-06: side by side, the active column carries a 2px accent bar over the top of its header; one conversation alone looks as before. */
 .thread-grid.is-split .thread-cell.is-active::before { content: ''; position: absolute; inset: 0 0 auto; border-top: 2px solid var(--accent); z-index: var(--layer-raised); pointer-events: none; }
@@ -442,7 +457,7 @@
 /* Reading scale stays independent from the terminal font and is shared by all threads (Obsidian Minimal proportions).
    The heading steps live in ThreadMarkdown.css only, in em of this size (OXE-528). */
 .thread-view .thread-message, .thread-view .thread-markdown, .thread-view .thread-long-prompt-preview { font-size: var(--thread-reader-font-size); }
-.thread-view .thread-composer textarea { font-size: var(--thread-reader-font-size); }
+.thread-composer[data-ui='composer'] textarea { font-size: var(--fs-sm); }
 
 /* Dialogs use a clear field hierarchy and compact provider choices. */
 .thread-create-body .thread-create-section { display: grid; gap: 8px; margin-top: 22px; }
@@ -610,6 +625,10 @@
 .thread-find button { display: inline-flex; padding: 4px; border: 0; color: inherit; background: transparent; cursor: pointer; }
 .thread-find button:disabled { opacity: .4; cursor: default; }
 ::highlight(thread-find) { color: var(--tx-primary); background-color: var(--intent-warning-bg); }
+.thread-view .thread-virtual-row[data-search-match='active']:has(.thread-message-user),
+.thread-view .thread-virtual-row[data-search-match='active']:has(.thread-message-assistant) { background: transparent; outline: none; border-radius: 0; }
+.thread-view .thread-virtual-row[data-search-match='active'] .thread-message-user { background: color-mix(in srgb, var(--intent-warning-bg) 75%, var(--surface-raised)); outline: 1px solid var(--intent-warning-border); outline-offset: -1px; }
+.thread-view .thread-virtual-row[data-search-match='active'] .thread-message-assistant { background: color-mix(in srgb, var(--intent-warning-bg) 45%, transparent); border-radius: var(--radius-md); outline: 1px solid var(--intent-warning-border); outline-offset: -1px; }
 .thread-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .thread-welcome-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
@@ -624,7 +643,7 @@
 .thread-timeline:has(> .thread-reading-column > .thread-opening),
 .thread-timeline:has(> .thread-reading-column > .thread-welcome) { display: flex; flex-direction: column; }
 .thread-reading-column:has(> .thread-opening),
-.thread-reading-column:has(> .thread-welcome) { box-sizing: border-box; display: flex; flex-direction: column; flex: 1 0 auto; min-height: 100%; }
+.thread-reading-column:has(> .thread-welcome) { box-sizing: border-box; display: flex; flex-direction: column; flex: 1 0 auto; min-height: 100%; padding: var(--space-5) 0; }
 .thread-opening { width: 100%; max-width: var(--thread-prose-max, 720px); margin: auto; padding: var(--space-3) var(--space-1); }
 .thread-opening h2 { margin: 0 0 12px; font-size: var(--fs-xl); font-weight: 600; letter-spacing: -.3px; color: var(--tx-primary); }
 .thread-opening-context { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0 0 20px; padding: 0; list-style: none; color: var(--tx-muted); font-size: var(--fs-xs); }

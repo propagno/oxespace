@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ThreadEvent } from '../shared/types/thread'
-import { buildThreadTimeline, createThreadTimelineBuilder, flattenThreadTimeline, foldFinishedTurns, summarizeThreadEvents } from '../src/components/Threads/threadTimelineModel'
+import { buildThreadTimeline, createThreadTimelineBuilder, flattenThreadTimeline, foldFinishedTurns, foldWorkRuns, summarizeThreadEvents } from '../src/components/Threads/threadTimelineModel'
 import { turnFoldLabel, turnTimes } from '../src/components/Threads/ThreadTurnFold'
 import { computeThreadVirtualRange } from '../src/components/Threads/useThreadVirtualizer'
 
@@ -139,6 +139,97 @@ describe('folding finished turns', () => {
     expect((folded[0].rows.find(row => row.event.type === 'turn-fold')!.event as { steps: number }).steps).toBe(2)
   })
 
+  it('encapsulates completed intermediate thoughts and tools during an active running turn while keeping running and failed tools visible', () => {
+    const thought1: ThreadEvent = { type: 'reasoning', id: 'th-1', text: 'Inspecting files', startedAt: 0, completedAt: 2_000 }
+    const thought2: ThreadEvent = { type: 'reasoning', id: 'th-2', text: 'Checking command output', startedAt: 3_000, completedAt: 5_000 }
+    const cmd: ThreadEvent = { type: 'tool', id: 'cmd-1', name: 'Bash', state: 'completed', detail: 'git status', turnId: 't' }
+    const failedTool: ThreadEvent = { type: 'tool', id: 'cmd-bad', name: 'Bash', state: 'failed', detail: 'npm run lint', exitCode: 1, turnId: 't' }
+    const runningTool: ThreadEvent = { type: 'tool', id: 'cmd-2', name: 'Bash', state: 'running', detail: 'npm test', turnId: 't' }
+    const folded = foldWorkRuns(
+      foldFinishedTurns(
+        buildThreadTimeline(turn('live', [thought1, tool('r-1'), thought2, cmd, failedTool, runningTool], []), 'normal'),
+        new Set()
+      ),
+      new Set()
+    )
+    const rows = folded[0].rows
+    // Completed thoughts + reads + bash are encapsulated into one collapsible turn-fold while active.
+    const fold = rows.find(row => row.event.type === 'turn-fold')
+    expect(fold).toBeDefined()
+    expect(rows.some(row => row.event.type === 'reasoning')).toBe(false)
+    // Failed and currently-running tools remain visible outside the fold.
+    const visibleToolIds = rows.flatMap(row =>
+      row.event.type === 'activity-group'
+        ? row.event.events.map(e => e.id)
+        : row.event.type === 'tool'
+          ? [row.event.id]
+          : []
+    )
+    expect(visibleToolIds).toContain('cmd-bad')
+    expect(visibleToolIds).toContain('cmd-2')
+  })
+
+  it('folds a single merged activity-group of 2+ completed tools and splits mixed completed prefixes from running/failed tools', () => {
+    const runningTool: ThreadEvent = { type: 'tool', id: 'run-1', name: 'Bash', state: 'running', detail: 'npm test', turnId: 't' }
+    const folded = foldWorkRuns(
+      buildThreadTimeline(turn('mixed', [tool('r1'), tool('r2'), tool('r3'), runningTool], []), 'normal'),
+      new Set()
+    )
+    const rows = folded[0].rows
+    expect(rows.map(row => row.event.type)).toEqual(['message', 'turn-fold', 'activity-group'])
+    const fold = rows[1].event
+    expect(fold.type === 'turn-fold' && fold.steps).toBe(3)
+    const visible = rows[2].event
+    expect(visible.type === 'activity-group' && visible.events.map(e => e.id)).toEqual(['run-1'])
+  })
+
+  it('disambiguates duplicate flattened row keys so imported threads with colliding native ids never emit React duplicate-key warnings', () => {
+    const events: ThreadEvent[] = [
+      { type: 'message', id: 'native:step-31', role: 'user', text: 'First' },
+      { type: 'message', id: 'native:step-31', role: 'assistant', text: 'Reply 1' },
+      { type: 'message', id: 'native:step-31', role: 'user', text: 'Second' }
+    ]
+    const items = flattenThreadTimeline(buildThreadTimeline(events, 'normal'))
+    const keys = items.map(item => item.key)
+    expect(new Set(keys).size).toBe(keys.length)
+    expect(keys).toEqual(['native:step-31:message:native:step-31', 'native:step-31:message:native:step-31#2', 'native:step-31:message:native:step-31#3'])
+  })
+
+  it('keeps <task-notification> inside the active turn and folds it into turn-fold instead of rendering loose inline notices', () => {
+    const notice: ThreadEvent = {
+      type: 'message',
+      id: 'notice-1',
+      role: 'user',
+      text: '<task-notification><task-id>t1</task-id><status>completed</status><summary>Background command "npm test" completed (exit code 0)</summary></task-notification>'
+    }
+    const events = turn('ask', [tool('r1'), tool('r2'), notice], [answer, { type: 'completed', status: 'completed' }])
+    const timeline = buildThreadTimeline(events, 'normal')
+    expect(timeline).toHaveLength(1)
+    expect(timeline[0].id).toBe('ask')
+
+    const folded = foldFinishedTurns(timeline, new Set())
+    const rows = folded[0].rows
+    expect(rows.some(row => row.event.type === 'message' && row.event.id === 'notice-1')).toBe(false)
+    const fold = rows.find(row => row.event.type === 'turn-fold')?.event
+    expect(fold?.type).toBe('turn-fold')
+    if (fold?.type === 'turn-fold') {
+      expect(turnFoldLabel(fold.steps, fold.work)).toBe('2 actions · 2 reads · 1 background task')
+    }
+
+    // Expanding the fold restores the task notification for inspection.
+    const expanded = foldFinishedTurns(timeline, new Set(['ask']))
+    expect(expanded[0].rows.some(row => row.event.type === 'message' && row.event.id === 'notice-1')).toBe(true)
+
+    // Also folds inside active/uncompleted turns via foldWorkRuns.
+    const runningTurn = foldWorkRuns(buildThreadTimeline([
+      { type: 'message', id: 'live-ask', role: 'user', text: 'Run checks' },
+      notice,
+      { type: 'message', id: 'live-ans', role: 'assistant', text: 'Checks finished.' }
+    ], 'normal'), new Set())
+    expect(runningTurn).toHaveLength(1)
+    expect(runningTurn[0].rows.map(row => row.event.type)).toEqual(['message', 'turn-fold', 'message'])
+  })
+
   it('leaves the time spent waiting for the person out of the turn duration, counting overlaps once', () => {
     const turn = { id: 'ask', sequence: 1, status: 'completed' as const, startedAt: 0, completedAt: 100_000, configuration: {} as never }
     const request = (id: string, createdAt: number, resolvedAt?: number): ThreadEvent => ({ type: 'request', id, request: { id, nativeId: id, nativeMethod: 'x', kind: 'approval', title: 'Allow', generation: 0, createdAt, state: resolvedAt ? 'resolved' : 'pending', ...(resolvedAt ? { resolvedAt } : {}) } } as ThreadEvent)
@@ -222,5 +313,11 @@ describe('Incremental Thread timeline', () => {
     expect(summary.lastPrompt).toBe(events[0])
     expect(summary.pendingRequests).toEqual([pending])
     expect(summarizeThreadEvents([])).toEqual({ pendingRequests: [] })
+
+    const withNotice: ThreadEvent[] = [
+      { type: 'message', id: 'u-real', role: 'user', text: 'Real prompt' },
+      { type: 'message', id: 'u-notice', role: 'user', text: '<task-notification><status>completed</status><summary>Done</summary></task-notification>' }
+    ]
+    expect(summarizeThreadEvents(withNotice).lastPrompt?.id).toBe('u-real')
   })
 })

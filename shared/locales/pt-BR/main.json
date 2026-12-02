@@ -43,7 +43,26 @@
     "delegation": {
       "requester": {
         "live": "A conversa que delegou esta tarefa ainda está rodando; só ela pode controlar a tarefa."
-      }
+      },
+      "branchNameRequired": "Informe um nome de branch.",
+      "invalidBranchRef": "“{{branch}}” não é um nome de branch Git válido.",
+      "unknownBranchPlaceholder": "Marcador desconhecido no modelo de branch: “{{placeholder}}”. Marcadores aceitos: reference, slug, shortId, date.",
+      "branchReferenceRequired": "Este modelo de branch exige uma referência de item de trabalho.",
+      "branchAlreadyCheckedOut": "A branch “{{branch}}” já está aberta em {{path}}.",
+      "destinationMustBeIsolated": "Escolha uma worktree isolada, separada da origem e do checkout principal.",
+      "worktreeUnavailable": "A worktree de destino está bloqueada ou indisponível.",
+      "worktreeHasLocalChanges": "A worktree de destino tem alterações não commitadas. Revise-a antes de reutilizar.",
+      "branchNotFound": "A branch “{{branch}}” não foi encontrada neste repositório.",
+      "branchAlreadyExists": "A branch “{{branch}}” já existe. Escolha outro nome ou use a branch existente.",
+      "sameProjectNoRoute": "A delegação no mesmo projeto não precisa de uma rota entre projetos.",
+      "crossProjectConsentRequired": "Autorize o repositório de destino e o compartilhamento de evidências nas Configurações do workspace primeiro.",
+      "enableSettingsFirst": "Ative a delegação de agentes nas Configurações do workspace de origem e de destino primeiro.",
+      "previewExpired": "Esta prévia de checkout expirou. Gere a prévia da branch e da worktree novamente.",
+      "previewChanged": "O repositório mudou desde a prévia deste checkout. Gere a prévia novamente.",
+      "branchOwnedByDelegation": "A branch “{{branch}}” já pertence a uma delegação ativa. Abra a tarefa existente.",
+      "conversationStopped": "A conversa delegada parou. Abra-a para ver o erro ou retomar a sessão exata.",
+      "appRestarted": "O aplicativo foi reiniciado. Revise a worktree preservada antes de tentar de novo.",
+      "operationUnconfirmed": "O OXESpace foi reiniciado antes de o resultado da operação ser confirmado."
     },
     "mcp": {
       "quarantine": {

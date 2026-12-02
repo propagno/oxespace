@@ -1,5 +1,7 @@
 import type common from '../../shared/locales/en/common.json'
+import { messageFromError } from '../../shared/messages'
 import { i18n } from '../i18n'
+import { formatMainMessage } from '../i18n/mainMessage'
 
 /**
  * One way to turn an error from an IPC call, a fetch or a library into a sentence a person can
@@ -60,6 +62,8 @@ export function errorText(cause: unknown): string {
  * text of its own.
  */
 export function humanizeError(cause: unknown, fallback: string = t('generic')): string {
+  const mainMsg = messageFromError(cause)
+  if (mainMsg) return formatMainMessage(mainMsg)
   const text = errorText(cause)
   if (!text) return fallback
   for (const failure of KNOWN_FAILURES) {

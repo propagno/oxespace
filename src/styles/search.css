@@ -174,7 +174,9 @@
 }
 
 .search-hit {
-  background: var(--accent-soft);
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
   color: var(--tx-primary);
   border-radius: var(--radius-xs);
+  padding: 0 var(--space-0-5);
+  font-weight: var(--weight-medium);
 }

@@ -49,5 +49,6 @@
 @import './styles/preview.css' layer(oxe-legacy);
 @import './styles/project-shell.css' layer(oxe-legacy);
 @import './styles/controls.css' layer(oxe-legacy);
+@import './styles/theme-atmosphere.css' layer(oxe-legacy);
 /* Forced colors (high contrast) stays outside the layer: it must win over every legacy rule. */
 @import './styles/forced-colors.css';

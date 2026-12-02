@@ -1,4 +1,4 @@
-import { ChevronDown, MoreHorizontal, X } from 'lucide-react'
+import { ArrowUp, ChevronDown, MessageSquare, MoreHorizontal, X } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { messageKey, messageValues } from '../../../../shared/messages'
@@ -128,11 +128,12 @@ export function ThreadSideChat({
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit() }
   }
   const costLabel = sideChatCostLabel(state.cost, t as unknown as (key: string, values?: Record<string, unknown>) => string)
-  const noteText = isTerminal
-    ? t('side.terminalNote')
+  const hasCost = Boolean(state.cost.pricedTurns || state.cost.inputTokens + state.cost.outputTokens > 0)
+  const shortHint = isTerminal
+    ? t('side.emptyTerminal')
     : isCrossProvider && activeProvider
       ? t('side.crossProviderNote', { provider: threadAgentName(activeProvider) })
-      : t('side.note')
+      : t('side.empty')
 
   return <aside className={styles.drawer} aria-label={t('side.region')} data-testid="thread-side-chat" data-side-id={state.sideId ?? undefined} data-side-provider={activeProvider ?? undefined} data-side-source={isTerminal ? 'terminal' : 'thread'}
     onKeyDown={event => {
@@ -142,7 +143,7 @@ export function ThreadSideChat({
     <header className={styles.header}>
       <div className={styles.title}>
         <h2>{t('side.title')}</h2>
-        <Badge>{isTerminal ? t('side.terminalBadge') : t('side.readOnly')}</Badge>
+        <Badge className={styles.badge}>{isTerminal ? t('side.terminalBadge') : t('side.readOnly')}</Badge>
       </div>
       <div className={styles.headerControls}>
         {providerChoices.length > 0 && (
@@ -169,7 +170,7 @@ export function ThreadSideChat({
                 data-testid="thread-side-chat-provider"
               >
                 <span className={styles.providerDot} data-provider={activeProvider ?? undefined} aria-hidden="true" />
-                <span>{activeProvider ? threadAgentName(activeProvider) : t('side.providerLabel')}</span>
+                <span className={styles.providerName}>{activeProvider ? threadAgentName(activeProvider) : t('side.providerLabel')}</span>
                 <ChevronDown size={12} aria-hidden="true" />
               </Button>
             }
@@ -180,18 +181,20 @@ export function ThreadSideChat({
         <IconButton label={t('side.close', { shortcut: shortcutLabel(shortcutId) })} icon={<X size={14} />} onClick={onClose} data-testid="thread-side-chat-close" />
       </div>
     </header>
-    <div className={styles.meta}>
-      <p className={styles.note}>{noteText}</p>
-      <p className={styles.cost} data-testid="thread-side-chat-cost"><span>{t('side.costLabel')}</span> {costLabel}</p>
-    </div>
+    <p className={hasCost ? styles.costBar : 'sr-only'} data-testid="thread-side-chat-cost"><span>{t('side.costLabel')}</span> {costLabel}</p>
     <div className={styles.body}>
       {state.phase === 'refused' && state.refusal
         ? <div data-testid="thread-side-chat-refused"><ErrorState compact title={tm(messageKey(state.refusal.code), messageValues(state.refusal, i18n.language))} /></div>
         : state.phase === 'failed'
           ? <ErrorState compact title={t('side.openFailed')} />
           : <ol ref={log} className={styles.log} aria-label={t('side.messages')} aria-live="polite" data-testid="thread-side-chat-log">
-            {state.phase === 'opening' && <li className={styles.status}>{isTerminal ? t('side.openingTerminal') : t('side.opening')}</li>}
-            {state.phase === 'open' && !state.entries.length && <li className={styles.status}>{isTerminal ? t('side.emptyTerminal') : t('side.empty')}</li>}
+            {state.phase === 'opening' && <li className={styles.emptyState}><span className={styles.status}>{isTerminal ? t('side.openingTerminal') : t('side.opening')}</span></li>}
+            {state.phase === 'open' && !state.entries.length && (
+              <li className={styles.emptyState}>
+                <MessageSquare size={18} className={styles.emptyIcon} aria-hidden="true" />
+                <p className={styles.emptyText}>{shortHint}</p>
+              </li>
+            )}
             {state.entries.map(entry => <li key={entry.id} className={entry.role === 'user' ? styles.question : styles.answer}>
               <span className="sr-only">{entry.role === 'user' ? t('side.you') : t('side.copy')}: </span>
               {entry.role === 'assistant' ? renderInlineCode(entry.text) : entry.text}
@@ -203,9 +206,11 @@ export function ThreadSideChat({
       {problem && <ErrorState compact title={problem === 'nul' ? t('side.nul') : t('composer.tooLong', { length: formatNumber(draft.length), limit: formatNumber(THREAD_MESSAGE_MAX_CHARS) })} />}
     </div>
     <form className={styles.composer} onSubmit={event => { event.preventDefault(); submit() }}>
-      <TextArea ref={input} className={styles.input} rows={3} value={draft} disabled={state.phase !== 'open'} aria-label={t('side.ask')} placeholder={isTerminal ? t('side.placeholderTerminal') : t('side.placeholder')}
-        onChange={event => setDraft(event.target.value)} onKeyDown={onKeyDown} data-testid="thread-side-chat-input" />
-      <Button type="submit" variant="primary" size="sm" disabled={!ready || !draft.trim() || problem !== null} loading={state.busy}>{t('side.send')}</Button>
+      <div className={styles.composerShell}>
+        <TextArea ref={input} className={styles.input} rows={2} value={draft} disabled={state.phase !== 'open'} aria-label={t('side.ask')} placeholder={isTerminal ? t('side.placeholderTerminal') : t('side.placeholder')}
+          onChange={event => setDraft(event.target.value)} onKeyDown={onKeyDown} data-testid="thread-side-chat-input" />
+        <IconButton type="submit" variant="primary" size="sm" className={styles.sendButton} label={t('side.send')} icon={<ArrowUp size={15} aria-hidden="true" />} disabled={!ready || !draft.trim() || problem !== null} />
+      </div>
     </form>
     {confirming && <ConfirmDialog title={t('side.discardTitle')} description={t('side.discardBody')} confirmLabel={t('side.discardConfirm')} cancelLabel={t('side.keep')} danger
       returnFocusTo={() => actions.current} onCancel={() => setConfirming(false)} onConfirm={discard} />}

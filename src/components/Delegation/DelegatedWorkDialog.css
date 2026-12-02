@@ -1,10 +1,14 @@
 @layer oxe-legacy {
 .delegated-work-toolbar {
   display: grid;
-  grid-template-columns: minmax(140px, .45fr) minmax(160px, 1fr) auto;
+  grid-template-columns: minmax(180px, .68fr) minmax(160px, 1fr) auto;
   align-items: center;
   gap: var(--space-2);
+  padding: var(--space-2);
   margin-bottom: var(--space-3);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
 }
 
 .delegated-work-error {
@@ -21,11 +25,17 @@
 
 .delegated-work-card {
   display: grid;
-  gap: var(--space-2);
+  gap: var(--space-2-5);
   padding: var(--space-4);
-  border: 1px solid var(--bd-default);
+  border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-lg);
   background: var(--surface-raised);
+  box-shadow: var(--elevation-1);
+  transition: border-color var(--duration-fast) var(--ease-standard);
+}
+
+.delegated-work-card:hover {
+  border-color: var(--bd-default);
 }
 
 .delegated-work-card-header {
@@ -60,6 +70,10 @@
 }
 
 .delegated-work-branch code {
+  padding: var(--space-0-5) var(--space-1-5);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
   color: var(--tx-primary);
@@ -216,9 +230,165 @@
   margin-top: var(--space-3);
 }
 
+.delegated-stepper {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-1);
+  list-style: none;
+  margin: 0;
+  padding: var(--space-1-5) var(--space-2);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+
+.delegated-step {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  color: var(--tx-muted);
+  font-size: var(--fs-2xs);
+  line-height: var(--leading-tight);
+  transition: color var(--duration-fast) var(--ease-standard);
+}
+
+.delegated-step-dot {
+  flex: none;
+  inline-size: var(--space-2);
+  block-size: var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--bd-strong);
+  transition: background var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
+}
+
+.delegated-step-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.delegated-step[data-step-status='done'] {
+  color: var(--tx-secondary);
+}
+
+.delegated-step[data-step-status='done'] .delegated-step-dot {
+  background: var(--intent-success-solid);
+}
+
+.delegated-step[data-step-status='active'] {
+  color: var(--tx-primary);
+  font-weight: var(--weight-semibold);
+}
+
+.delegated-step[data-step-status='active'] .delegated-step-dot {
+  background: var(--intent-info-solid);
+  animation: oxe-pulse var(--duration-pulse) var(--ease-in-out) infinite;
+}
+
+.delegated-step[data-step-status='paused'] {
+  color: var(--intent-warning-fg);
+}
+
+.delegated-step[data-step-status='paused'] .delegated-step-dot {
+  background: var(--intent-warning-solid);
+}
+
+.delegated-step[data-step-status='failed'] {
+  color: var(--intent-danger-fg);
+}
+
+.delegated-step[data-step-status='failed'] .delegated-step-dot {
+  background: var(--intent-danger-solid);
+}
+
+.delegated-timeline-section {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.delegated-diff-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.delegated-timeline {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.delegated-timeline-list {
+  display: grid;
+  gap: var(--space-1-5);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.delegated-timeline-item {
+  justify-content: space-between;
+}
+
+.delegated-timeline-item time {
+  margin-left: auto;
+  color: var(--tx-muted);
+  font-size: var(--fs-2xs);
+  white-space: nowrap;
+}
+
+.delegated-followup-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+:root[data-motion='reduce'] .delegated-work-card,
+:root[data-motion='reduce'] .delegated-step,
+:root[data-motion='reduce'] .delegated-step-dot,
+:root[data-motion='reduce'] .delegated-work-summary,
+:root[data-motion='reduce'] .delegated-work-chevron {
+  transition: none;
+  animation: none;
+}
+
 @media (max-width: 600px) {
   .delegated-work-toolbar {
     grid-template-columns: minmax(0, 1fr);
   }
+  .delegated-stepper {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
+}
+
+/* Unlayered so action hierarchy wins over Button.module.css secondary defaults while preserving data-variant="secondary". */
+.delegated-work-actions button[data-action='resume'],
+.delegated-work-actions button[data-action='approve'] {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--tx-accent);
+}
+
+.delegated-work-actions button[data-action='resume']:hover:not(:disabled),
+.delegated-work-actions button[data-action='approve']:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft-hover);
+  color: var(--tx-accent);
+}
+
+.delegated-work-actions button[data-action='cancel'] {
+  border-color: var(--bd-subtle);
+  color: var(--intent-danger-fg);
+  background: transparent;
+}
+
+.delegated-work-actions button[data-action='cancel']:hover:not(:disabled) {
+  border-color: var(--intent-danger-border);
+  background: var(--intent-danger-bg);
+  color: var(--intent-danger-fg);
 }

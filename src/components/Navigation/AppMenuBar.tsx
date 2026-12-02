@@ -3,6 +3,7 @@ import { Check, ChevronRight, Menu } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../../ui'
+import { useSettingsStore } from '../../store/settings.store'
 import { buildAppMenus, type AppMenuContext, type AppMenuNode } from './appMenus'
 import { runPendingEdit, watchEditTarget } from './editTarget'
 import './AppMenuBar.css'
@@ -32,14 +33,17 @@ function Submenu({ label, nodes, disabled }: { label: string; nodes: AppMenuNode
   </DropdownMenu.Sub>
 }
 
-/** The application menus (File, Edit, View, Tools, Help) inline beside the logo, with the compact menu button kept for narrow widths and keyboard shortcuts. */
+/** The application menus (OXESpace, Workspace, View, Window) inline beside the logo, with the compact menu button kept for narrow widths and keyboard shortcuts. */
 export function AppMenuBar({ context }: { context: AppMenuContext }): ReactElement {
-  // Subscribing re-renders the menus, built with i18n.t, when the language changes.
+  // Subscribing re-renders the menus, built with i18n.t, when the language or UI zoom changes.
   const { t } = useTranslation()
+  useSettingsStore(s => s.uiScale)
   // Edit acts on the place the person was in before a menu took the focus; what it can do there is read as a menu opens.
   useEffect(watchEditTarget, [])
   const [, setOpened] = useState(0)
-  const onOpenChange = (open: boolean): void => { if (open) setOpened(count => count + 1) }
+  const onOpenChange = (open: boolean): void => {
+    if (open) setOpened(count => count + 1)
+  }
   // An Edit command runs once its menu closed, on the field the focus goes back to instead of the menu's button.
   const onCloseAutoFocus = (event: Event): void => { if (runPendingEdit()) event.preventDefault() }
   const menus = buildAppMenus(context)

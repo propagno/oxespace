@@ -255,7 +255,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
     label: 'List and read Threads, their usage, and CLI sessions of the folder',
     tools: { ...each('oxespace_threads', 'read', ['list', 'read', 'usage', 'native_sessions']), oxespace_thread_read: 'read' },
     ipc: ['thread.list', 'thread.read', 'thread.history', 'thread.readSince', 'thread.usageSummary', 'thread.contextUsage', 'thread.projects', 'thread.turnFiles',
-      'thread.turnFileHunks', 'thread.artifact', 'thread.models', 'thread.commands', 'thread.listCustomAgents', 'session.list']
+      'thread.turnFileHunks', 'thread.artifact', 'thread.models', 'thread.providerModels', 'thread.commands', 'thread.listCustomAgents', 'session.list']
   },
   'thread.sessions': {
     label: 'Sessions and their parallel chats: list, read, create a chat, open a chat (OXE-170)',
@@ -326,16 +326,21 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
     excluded: 'Deletes or copies the person\'s CLI history across projects. Agents read the project with oxespace_project_context and oxespace_search.',
     ipc: ['session.fork', 'session.delete', 'session.cleanup', 'session.search']
   },
+  'thread.oxe_agents': {
+    label: 'Personal OxeAgents: list, inspect, configure and open personal agents (~/.oxespace/agents)',
+    tools: { oxespace_oxeagents: 'read', oxespace_oxeagent_open: 'write' },
+    ipc: ['oxeAgents.*']
+  },
 
   // ---- Delegation, work -----------------------------------------------------------
   'delegation.use': {
     label: 'Delegate a task and follow it',
     tools: {
-      oxespace_delegate_task: 'write', oxespace_delegation_targets: 'read', oxespace_delegation_preflight: 'read', oxespace_delegation_status: 'read', oxespace_delegation_inbox: 'read',
+      oxespace_delegate_task: 'write', oxespace_delegation_open: 'write', oxespace_delegation_targets: 'read', oxespace_delegation_preflight: 'read', oxespace_delegation_status: 'read', oxespace_delegation_inbox: 'read',
       oxespace_delegation_result: 'read', oxespace_delegation_control: 'write', oxespace_delegation_context: 'read', oxespace_delegation_update: 'write',
       oxespace_delegation_checkpoint: 'write', oxespace_delegation_message: 'write', oxespace_delegation_acknowledge: 'write'
     },
-    ipc: ['delegation.create', 'delegation.status', 'delegation.preview', 'delegation.control']
+    ipc: ['delegation.create', 'delegation.status', 'delegation.preview', 'delegation.control', 'delegation.message', 'delegation.details']
   },
   'delegation.authorize': {
     label: 'Authorize delegation targets and adopt delegations',

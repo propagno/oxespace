@@ -135,9 +135,10 @@ describe('application menus and the palette', () => {
       const about = items.find(item => item.id === 'help.about')!
       expect(about.label).toBe(language === 'en' ? 'About OXESpace' : 'Sobre o OXESpace')
       expect(items.find(item => item.id === 'help.shortcuts')?.label).toBe(language === 'en' ? 'Show keyboard shortcuts' : 'Mostrar os atalhos de teclado')
-      // The Thread File menu adds a project with the palette's words.
+      // The Thread Workspace menu adds a project with the palette's words.
       const thread = buildAppMenus({ actions, applicationView: 'thread', setApplicationView: noop, openSettings: noop, addThreadProject: noop, openCommandMenu: noop })
-      expect(flat(thread[0].items).find(node => node.id === 'add-project')).toMatchObject({ label: byId.get('thread.add-project')!.action })
+      const workspaceMenu = thread.find(menu => menu.id === 'workspace')!
+      expect(flat(workspaceMenu.items).find(node => node.id === 'add-project')).toMatchObject({ label: byId.get('thread.add-project')!.action })
     })
   }
 })

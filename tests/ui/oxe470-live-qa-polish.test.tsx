@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentCreditsSnapshot } from '../../shared/types/agentCredits'
@@ -13,7 +13,6 @@ import { useAgentCreditsStore } from '../../src/store/agentCredits.store'
 import { usePaneLayoutStore } from '../../src/store/pane-layout.store'
 import { useTerminalStore } from '../../src/store/terminal.store'
 import { useUIStore } from '../../src/store/ui.store'
-import { useWorkspaceStore } from '../../src/store/workspace.store'
 
 vi.mock('../../src/hooks/useGitBranch', () => ({
   useGitBranch: () => ({ branch: 'main', detached: false, shortSha: null, error: null })
@@ -119,9 +118,9 @@ describe('OXE-470 · Live QA polish (OxeChat prose, Usage chip, 3-zone TitleBar,
     const chromeCss = readCss('src/components/Threads/ThreadMessagesChrome.css')
 
     const threadView = viewCss.match(/\.thread-view\s*\{([^}]+)\}/)?.[1] ?? ''
-    expect(threadView).toMatch(/--thread-canvas-max:\s*var\(--measure-chat\)/)
+    expect(threadView).toMatch(/--thread-canvas-max:\s*min\(var\(--measure-chat\),\s*760px\)/)
     expect(threadView).toMatch(/--thread-prose-max:\s*100%/)
-    expect(threadView).toMatch(/--thread-editorial-max:\s*min\(100%,\s*72ch\)/)
+    expect(threadView).toMatch(/--thread-editorial-max:\s*100%/)
     expect(threadView).not.toMatch(/--thread-editorial-max:\s*max\(/)
 
     expect(mdCss).toMatch(/\.thread-markdown\s*>\s*:is\([^)]*p[^)]*blockquote[^)]*\.thread-alert[^)]*hr\)\s*\{[^}]*max-width:\s*min\(100%,\s*var\(--thread-editorial-max/)
@@ -176,7 +175,7 @@ describe('OXE-470 · Live QA polish (OxeChat prose, Usage chip, 3-zone TitleBar,
     expect(titleBarCss).toMatch(/\.bar\s*\{[^}]*padding-right:\s*max\(16px,\s*calc\(100vw - env\(titlebar-area-x, 0px\) - env\(titlebar-area-width, 100vw\) \+ 8px\)\)/)
     expect(titleBarCss).toMatch(/\.brand\s*\{[^}]*justify-self:\s*start/)
     expect(titleBarCss).toMatch(/\.trailing\s*\{[^}]*justify-self:\s*end[^}]*gap:\s*var\(--space-2\)[^}]*padding-right:\s*var\(--space-1\)/)
-    expect(titleBarCss).toMatch(/@media\s*\(max-width:\s*1120px\)\s*\{[\s\S]*?\.bar\s*\{[^}]*grid-template-columns:\s*auto\s+auto\s+minmax\(0,\s*1fr\)/)
+    expect(titleBarCss).toMatch(/@media\s*\(max-width:\s*(?:1120|1280)px\)\s*\{[\s\S]*?\.bar\s*\{[^}]*grid-template-columns:\s*auto\s+auto\s+minmax\(0,\s*1fr\)/)
 
     expect(modeSwitchCss).toMatch(/\.switch\s*\{[^}]*justify-self:\s*center/)
     expect(modeSwitchCss).toMatch(/@media\s*\(max-width:\s*1120px\)\s*\{[\s\S]*?\.switch\s*\{[^}]*justify-self:\s*start/)
@@ -184,14 +183,9 @@ describe('OXE-470 · Live QA polish (OxeChat prose, Usage chip, 3-zone TitleBar,
     expect(cmdCss).toMatch(/\.trigger\s*\{[^}]*flex:\s*0\s+1\s+240px[^}]*max-width:\s*240px/)
   })
 
-  it('4a. lets OxeCode workspace topbar open terminals and agents right OR below', async () => {
+  it('4a. lets OxeCode workspace topbar open terminals right OR below and omits redundant Agent button', async () => {
     const user = userEvent.setup()
     const onSplitPane = vi.fn()
-    let nextPaneSeq = 2
-    const createPane = vi.fn(async () => `pane-${nextPaneSeq++}`)
-    const setPaneAgent = vi.fn(async () => undefined)
-    useWorkspaceStore.setState({ createPane, setPaneAgent } as never)
-    const splitSpy = vi.spyOn(usePaneLayoutStore.getState(), 'split')
 
     const workspace = makeWorkspace()
     render(
@@ -231,26 +225,8 @@ describe('OXE-470 · Live QA polish (OxeChat prose, Usage chip, 3-zone TitleBar,
     await user.click(within(termMenu2).getByRole('menuitem', { name: 'Terminal below' }))
     expect(onSplitPane).toHaveBeenLastCalledWith('pane-1', 'horizontal')
 
-    // Agent default position: Side by side (right) -> pane-tree 'horizontal'
-    await user.click(screen.getByTestId('workspace-topbar-add-agent'))
-    const agentMenu = await screen.findByRole('menu')
-    expect(agentMenu).toHaveAttribute('aria-label', 'Launch agent')
-    expect(within(agentMenu).getByRole('menuitemradio', { name: 'Side by side (right)' })).toHaveAttribute('aria-checked', 'true')
-    await user.click(within(agentMenu).getByRole('menuitem', { name: 'Antigravity' }))
-    await waitFor(() => expect(setPaneAgent).toHaveBeenCalledWith('pane-2', 'ag-1'))
-    expect(splitSpy).toHaveBeenCalledWith('ws-470', 'pane-1', 'pane-2', 'horizontal')
-
-    // Switch Agent position to Below -> pane-tree 'vertical'
-    await user.click(screen.getByTestId('workspace-topbar-add-agent'))
-    const agentMenu2 = await screen.findByRole('menu')
-    await user.click(within(agentMenu2).getByRole('menuitemradio', { name: 'Below' }))
-
-    await user.click(screen.getByTestId('workspace-topbar-add-agent'))
-    const agentMenu3 = await screen.findByRole('menu')
-    expect(within(agentMenu3).getByRole('menuitemradio', { name: 'Below' })).toHaveAttribute('aria-checked', 'true')
-    await user.click(within(agentMenu3).getByRole('menuitem', { name: 'Antigravity' }))
-    await waitFor(() => expect(setPaneAgent).toHaveBeenCalledWith('pane-3', 'ag-1'))
-    expect(splitSpy).toHaveBeenCalledWith('ws-470', 'pane-1', 'pane-3', 'vertical')
+    // Redundant topbar Agent launcher was removed so OxeCode topbar stays focused on terminals.
+    expect(screen.queryByTestId('workspace-topbar-add-agent')).toBeNull()
   })
 
   it('4b. harmonizes PaneHeader spacing, quiet Obsidian Minimal agent/resume metadata tags, and title-only edit pencil', () => {
