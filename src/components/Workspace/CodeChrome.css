@@ -221,6 +221,10 @@
   }
 }
 
+.workspace-panel-stack-tabs [role='tab']:not([aria-selected='true']) .workspace-panel-stack-tab-close {
+  display: none;
+}
+
 .workspace-panel-stack-tab-close {
   display: inline-flex;
   align-items: center;

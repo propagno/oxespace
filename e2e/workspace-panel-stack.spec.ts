@@ -16,11 +16,12 @@ test('workspace panels remain readable when several tools are open', async () =>
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.getByTestId('btn-new-workspace').click()
     await page.getByTestId('wizard-dir-input').fill(repo)
+    await page.getByTestId('wizard-layout-card-4').click()
     await page.getByTestId('wizard-launch-btn').click()
     await expect(page.getByTestId('terminal-pane')).toHaveCount(4)
     await page.getByTestId('terminal-pane').first().evaluate(el => el.setAttribute('data-preserved', 'yes'))
     for (const name of ['Commit & pull request', 'Files', 'Browser'] as const) await togglePanel(page, name)
-    await page.getByRole('button', { name: 'Toggle background activity' }).first().click()
+    await page.getByRole('button', { name: 'Toggle background tasks' }).first().click()
     await togglePanel(page, 'Changes')
     const stack = page.getByRole('navigation', { name: 'Workspace panels' })
     const tabs = stack.getByRole('tablist', { name: 'Open workspace panels' })
@@ -30,7 +31,7 @@ test('workspace panels remain readable when several tools are open', async () =>
     await expect(page.getByTestId('workspace-review-panel')).toBeVisible()
     await page.getByTestId('workspace-review-panel').evaluate(el => el.setAttribute('data-preserved', 'yes'))
     await page.screenshot({ path: test.info().outputPath('panel-stack.png') })
-    for (const name of ['Commit & pull request', 'Files', 'Browser', 'Background activity', 'Changes']) {
+    for (const name of ['Commit & pull request', 'Files', 'Browser', 'Background tasks', 'Changes']) {
       if (!await tabs.getByRole('tab', { name }).isVisible()) {
         await stack.getByRole('button', { name: /^More panels/ }).click()
         await page.getByRole('menuitem', { name, exact: true }).click()
@@ -44,7 +45,7 @@ test('workspace panels remain readable when several tools are open', async () =>
         overflow: document.querySelector('.workspace-panel-stack')!.scrollWidth - document.querySelector('.workspace-panel-stack')!.clientWidth
       }))
       expect(geometry.panel).toBeGreaterThan(270)
-      if (name === 'Background activity') expect(geometry.panel).toBeGreaterThan(330)
+      if (name === 'Background tasks') expect(geometry.panel).toBeGreaterThan(330)
       expect(geometry.grid).toBeGreaterThan(450)
       expect(geometry.overflow).toBeLessThanOrEqual(1)
       await expect(page.locator('.terminal-pane[data-preserved="yes"]')).toHaveCount(1)
