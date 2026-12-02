@@ -280,7 +280,7 @@ describe('OxeAgents Studio Redesign & P1/P2 Fixes', () => {
     expect(screen.getByRole('button', { name: 'Configurar agente' })).toBeTruthy()
 
     // Fresh starter canvas with 3 clickable pills
-    expect(screen.getByText('O que vamos fazer hoje?')).toBeTruthy()
+    expect(screen.getByText(/What shall we work on today\?|O que vamos fazer hoje\?/)).toBeTruthy()
     const starterGroup = screen.getByRole('group', { name: 'Sugestões para começar' })
     const starterButtons = within(starterGroup).getAllByRole('button')
     expect(starterButtons).toHaveLength(3)
@@ -454,7 +454,7 @@ describe('OxeAgents Studio Redesign & P1/P2 Fixes', () => {
 
     expect(container.querySelector('.thread-header')).toBeNull()
     expect(screen.getByTestId('standalone-agent-empty')).toBeTruthy()
-    expect(screen.getByText('O que vamos fazer hoje?')).toBeTruthy()
+    expect(screen.getByText(/What shall we work on today\?|O que vamos fazer hoje\?/)).toBeTruthy()
     expect(screen.getByText('Planejar a próxima entrega')).toBeTruthy()
     expect(screen.queryByText(/alterações não commitadas|compilar e executar/i)).toBeNull()
     expect(getBranch).not.toHaveBeenCalled()

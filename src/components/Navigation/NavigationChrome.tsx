@@ -99,7 +99,7 @@ export function SidebarFooterBar({ context, onToggle, className }: { context?: R
     <span className={styles.spacer} />
     <IconButton size="md" label={themeLabel} title={themeLabel} icon={mode === 'dark' ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />} onClick={() => setAppearance(next)} />
     <IconButton size="md" label={t('nav.openSettings')} title={t('nav.settings')} icon={<Settings size={17} aria-hidden="true" />} onClick={openSettings} />
-    {onToggle ? <IconButton size="md" label={t('nav.collapseSidebar')} title={t('nav.collapseSidebar')} icon={<PanelLeft size={16} aria-hidden="true" />} onClick={onToggle} /> : null}
+    {onToggle ? <IconButton size="md" label={t('nav.collapseSidebar')} title={t('nav.collapseSidebar')} icon={<PanelLeft size={17} aria-hidden="true" />} onClick={onToggle} /> : null}
   </UiSidebarFooter>
 }
 

@@ -4,6 +4,7 @@ import { Dialog as RadixDialog, DropdownMenu as RadixMenu, Popover as RadixPopov
 import { i18n } from '../i18n'
 import { Button, IconButton } from './Button'
 import { cx } from './cx'
+import { Kbd } from './Field'
 import { Toaster } from './Toast'
 import styles from './Overlay.module.css'
 
@@ -223,7 +224,7 @@ export interface MenuRadioOption { value: string; label: string; hint?: string; 
 export type MenuEntry =
   /** keepOpen: the menu stays open after the choice (steppers such as text size). */
   /** hint: a second, quieter line under the label that says what the choice does (U7). */
-  | { type?: 'item'; label: string; hint?: string; icon?: ReactNode; shortcut?: string; onSelect: () => void; disabled?: boolean; danger?: boolean; keepOpen?: boolean }
+  | { type?: 'item'; label: string; hint?: string; icon?: ReactNode; shortcut?: ReactNode; onSelect: () => void; disabled?: boolean; danger?: boolean; keepOpen?: boolean }
   | { type: 'check'; label: string; checked: boolean; icon?: ReactNode; shortcut?: string; onSelect: () => void; disabled?: boolean }
   /** One choice out of several; the chosen option is checked. */
   | { type: 'radio'; value: string; options: MenuRadioOption[]; onValueChange: (value: string) => void }
@@ -297,14 +298,14 @@ function menuEntries(entries: MenuEntry[]): ReactNode {
         <>
           {item.icon}
           <span>{item.label}</span>
-          {item.shortcut && <span className={styles.menuShortcut} aria-hidden="true">{item.shortcut}</span>}
+          {item.shortcut && <span className={styles.menuShortcut} aria-hidden="true"><Kbd>{item.shortcut}</Kbd></span>}
           <RadixMenu.ItemIndicator className={item.shortcut ? styles.menuCheck : styles.menuRadioCheck}><Check size={14} /></RadixMenu.ItemIndicator>
         </>
       ) : (
         <>
           <span className={styles.menuCheckSlot} aria-hidden="true"><RadixMenu.ItemIndicator className={styles.menuCheck}><Check size={14} /></RadixMenu.ItemIndicator></span>
           {item.label}
-          {item.shortcut && <span className={styles.menuShortcut} aria-hidden="true">{item.shortcut}</span>}
+          {item.shortcut && <span className={styles.menuShortcut} aria-hidden="true"><Kbd>{item.shortcut}</Kbd></span>}
         </>
       )}
     </RadixMenu.CheckboxItem>
@@ -323,7 +324,7 @@ function MenuActionItem({ item }: { item: MenuActionEntry }): ReactElement {
   return <RadixMenu.Item className={cx(styles.menuItem, item.danger && styles.danger)} data-danger={item.danger ? 'true' : undefined} disabled={item.disabled}
     textValue={item.hint ? item.label : undefined} aria-describedby={item.hint ? hintId : undefined}
     onSelect={event => { if (item.keepOpen) event.preventDefault(); item.onSelect() }}>
-    {item.icon}{item.hint ? <span className={styles.menuHintText}><span>{item.label}</span><small id={hintId} aria-hidden="true">{item.hint}</small></span> : item.label}{item.shortcut && <span className={styles.menuShortcut}>{item.shortcut}</span>}
+    {item.icon}{item.hint ? <span className={styles.menuHintText}><span>{item.label}</span><small id={hintId} aria-hidden="true">{item.hint}</small></span> : item.label}{item.shortcut && <span className={styles.menuShortcut} aria-hidden="true">{item.shortcut}</span>}
   </RadixMenu.Item>
 }
 

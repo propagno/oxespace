@@ -253,7 +253,6 @@ export function PlacesChanges(props: PlacesChangesProps): ReactElement {
   const stats = placesStats(places.map(place => { const value = groups[place.id]; return value === 'failed' ? null : value }))
   const drifting = places.some(place => showsDriftCard(place))
   const cappedLine = capped ? <p className="places-note">{t('places.capped', { limit: THREAD_PLACE_LIMITS.places })}</p> : null
-  if (!loaded && stats.files === 0 && !drifting) return <div className="places-changes" aria-busy="true"><Skeleton lines={4} label={t('places.loading')} /></div>
   if (loaded && stats.files === 0 && !drifting) return <div className="places-changes"><p className="places-note">{t('places.empty')}</p>{cappedLine}</div>
   const worktree = places.some(place => place.kind === 'worktree')
   const files = t('places.files', { count: stats.files })
@@ -313,14 +312,12 @@ export function PlacesChanges(props: PlacesChangesProps): ReactElement {
         ) : null}
       </div>
     ) : null}
-    <p className="places-summary">
-      {!loaded && stats.files === 0
-        ? t('places.loading')
-        : <>
-            {stats.places > 1 ? `${files} ${t('places.inPlaces', { count: stats.places })}` : files}
-            {' · '}<span className="places-add">+{stats.additions}</span>{' '}<span className="places-del">−{stats.deletions}</span>
-          </>}
-    </p>
+    {loaded || stats.files > 0 ? (
+      <p className="places-summary">
+        {stats.places > 1 ? `${files} ${t('places.inPlaces', { count: stats.places })}` : files}
+        {' · '}<span className="places-add">+{stats.additions}</span>{' '}<span className="places-del">−{stats.deletions}</span>
+      </p>
+    ) : null}
     {places.map(place => <PlaceSection key={place.id} threadId={threadId} workspaceId={workspaceId} place={place} groups={groups[place.id]}
       collisions={collisions} onSend={onSend} lineComments={lineComments} reread={async () => { await readDiff(place.id) }} />)}
     {cappedLine}

@@ -33,16 +33,27 @@ const rel = (path: string): string => relative(ROOT, path).split('\\').join('/')
 const OUTLINE_NONE_ALLOWED: Record<string, number> = {
   'src/components/Changes/ChangesPanel.css': 3,
   'src/components/CommandBar/CommandBar.module.css': 1,
+  // Filter input inside .http-calls-filter-box:focus-within.
+  'src/components/HttpCalls/HttpCallsPanel.css': 2,
   'src/components/Navigation/AppMenuBar.css': 1,
   'src/components/Navigation/DetailList.css': 1,
   'src/components/Navigation/NavigationChrome.css': 1,
+  // Quick prompt input inside framed box + config fields with accent border & box-shadow focus ring.
+  'src/components/OxeAgents/OxeAgentsStudio.module.css': 2,
   'src/components/OxeQuery/OxeQuery.css': 2,
   'src/components/Settings/SettingsCenter.css': 2,
   // The new-conversation composer textarea: .composer:focus-within draws the focus ring (plus @media (forced-colors: active)).
   'src/components/Threads/NewConversationScreen.module.css': 1,
-  'src/components/Threads/ThreadView.css': 1,
+  // Inline title rename field with box-shadow focus ring.
+  'src/components/Threads/ThreadHeaderChrome.css': 1,
+  // Composer textarea + active search match virtual-row wrapper (moves outline to inner message bubble).
+  'src/components/Threads/ThreadView.css': 2,
+  // Side-chat textarea inside .composerShell:focus-within.
+  'src/components/Threads/side/ThreadSideChat.module.css': 1,
   'src/styles/controls.css': 1,
   'src/styles/features/terminal.css': 1,
+  // Folder input inside .new-workspace-folder-zone:focus-within.
+  'src/styles/features/workspace-setup.css': 2,
   'src/styles/mcp.css': 1,
   'src/ui/CommandPalette.module.css': 3,
   'src/ui/Overlay.module.css': 2,

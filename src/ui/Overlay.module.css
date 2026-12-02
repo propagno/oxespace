@@ -59,14 +59,14 @@
   transition: opacity var(--duration-fast) var(--ease-out), scale var(--duration-fast) var(--ease-out);
 }
 .popover { padding: var(--space-3); }
-.menu { min-width: 212px; max-width: min(320px, calc(100vw - 16px)); padding: var(--space-1-5); display: grid; gap: 1px; max-height: var(--radix-dropdown-menu-content-available-height, 70vh); overflow: auto; }
+.menu { min-width: 200px; max-width: min(320px, calc(100vw - 16px)); padding: var(--space-1-5); display: grid; gap: 1px; max-height: var(--radix-dropdown-menu-content-available-height, 70vh); overflow: auto; }
 .menuItem {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 30px;
+  min-height: var(--row-1);
   padding: var(--space-1) var(--space-2-5, 10px);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   font-size: var(--fs-sm);
   font-weight: var(--weight-regular);
   color: var(--tx-primary);

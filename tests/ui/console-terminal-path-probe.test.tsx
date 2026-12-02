@@ -62,7 +62,7 @@ describe('terminal path links probe only path-like tokens', () => {
     // Before: every token parseProjectPath took listed its folder, per pane (terminalPathsAttach's old dirCache).
     const before = new Set(LINE.split(/\s+/).map(token => parseProjectPath(token.replace(/[.,:]+$/, ''), ROOT)).filter(Boolean)
       .map(path => path!.relativePath.includes('/') ? path!.relativePath.slice(0, path!.relativePath.lastIndexOf('/')) : ''))
-    expect([...before].sort()).toEqual(['8', 'OXE-445/.oxe', 'OxeCode', 'concluir', 'propagno', 'release', 'src'])
+    expect([...before].sort()).toEqual(['OXE-445/.oxe', 'OxeCode', 'concluir', 'propagno', 'release', 'src'])
 
     const panes = Array.from({ length: 4 }, () => fakePane(LINE))
     const handles = panes.map(pane => attach(pane.terminal, document.createElement('div'), 'ws-1'))

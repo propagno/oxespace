@@ -57,9 +57,23 @@ export function PaneSessionRow({ pane, paneIndex, workspace, isActive, agentProf
   const isStarting = status === 'starting'
   const canStopTerminal = pane.type === 'terminal' && (isRunning || isStarting)
   const display = derivePaneDisplayState({ pane, workspace, terminal: terminalState, profile: agentProfile, paneIndex })
-  const hasActiveAgent = display.providerKey !== 'shell' && display.providerKey !== 'local'
   const sanitizedIntent = sanitizeTerminalIntent(terminalState.lastIntent)
   const sanitizedOutput = terminalState.lastOutput?.trim() ? sanitizeTerminalPreview(terminalState.lastOutput) : null
+  const hasBoundOrRuntimeAgent = Boolean(
+    agentProfile || pane.agentName?.trim() || terminalState.agentName?.trim()
+  )
+  const hasActiveLauncherAgent =
+    display.providerKey !== 'shell' &&
+    display.providerKey !== 'local' &&
+    (Boolean(terminalState.agentState) ||
+      Boolean(terminalState.hookState) ||
+      terminalState.isWorking ||
+      Boolean(sanitizedIntent) ||
+      Boolean(terminalState.lastOutput?.trim()))
+  const hasActiveAgent =
+    display.providerKey !== 'shell' &&
+    display.providerKey !== 'local' &&
+    (hasBoundOrRuntimeAgent || hasActiveLauncherAgent)
   const isRedundantProviderWord = Boolean(
     sanitizedIntent &&
     sanitizedIntent.trim().toLowerCase() === display.providerKey.toLowerCase()
@@ -72,7 +86,7 @@ export function PaneSessionRow({ pane, paneIndex, workspace, isActive, agentProf
   // When the AI provider symbol is already rendered on the row, omit the redundant provider name prefix.
   const baseLabel = hasActiveAgent
     ? (taskSummary || display.providerLabel)
-    : (display.title && display.title !== `${fallbackTypeLabel} ${paneIndex + 1}` ? display.title : `${fallbackTypeLabel} ${paneIndex + 1}`)
+    : `${fallbackTypeLabel} ${paneIndex + 1}`
   const label = pane.displayName?.trim() || baseLabel
   const needsDecision = display.statusTone === 'needs-decision'
   // Where the status comes from (UX-07), for the detail's tooltip.

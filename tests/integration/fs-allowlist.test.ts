@@ -333,7 +333,15 @@ const ALLOWED_FS_IMPORTS = new Set([
   // OXE-447: read-only bounded read of ~/.ssh/config (<= 256 KiB) for assisted SSH host import; never writes.
   'electron/main/services/ssh/ssh-config-parser.ts',
   // OXE-447: read-only bounded read of a user-configured SSH private key file (<= 64 KiB) during SSH auth; never writes.
-  'electron/main/services/ssh/remote-ssh-hosts.service.ts'
+  'electron/main/services/ssh/remote-ssh-hosts.service.ts',
+  // OXE-590 (1.6.4): personal OxeAgents storage under ~/.oxespace/agents/<slug>/ (BRIEF.md, memory/notes.md, skills)
+  // with canonical realpath + lstat symlink containment; never touches arbitrary workspace paths.
+  'electron/main/services/conversation/oxe-agents.service.ts',
+  // OXE-590 (1.6.4): isolated multi-account provider config directories under <userData>/provider-accounts/ (mode 0700)
+  // with realpath containment checks; never touches workspace paths.
+  'electron/main/services/conversation/provider-accounts.service.ts',
+  // OXE-590 (1.6.4): existsSync check only to verify whether a delegated task's worktree directory is still present on disk.
+  'electron/main/services/delegation/delegation-application.service.ts'
 ])
 
 describe('workspace fs allowlist', () => {

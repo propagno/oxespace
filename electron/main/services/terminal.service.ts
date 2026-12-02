@@ -1,12 +1,10 @@
 import { recordRuntime } from './runtime-diagnostics'
-import { managedAgentProcessRegistry } from './diagnostics/agent-process-registry'
-import { externalProviderForName } from './diagnostics/agent-executables'
 import { spawn } from 'node-pty'
 import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { basename } from 'node:path'
 import type { AppDatabase } from '../db/index'
-import { killProcessTree, terminatePty } from '../utils/process-tree'
+import { terminatePty } from '../utils/process-tree'
+import { collectLiveShellProcesses, findReclaimableIdleSession, forceKillPty, raceWithTimeout, trackManagedTerminalAgent, unregisterManagedTerminalPid } from './terminal/lifecycle-helpers'
 import { PtyInputQueue } from './pty-input-queue'
 import { PtyOutputBatcher } from './pty-output-batcher'
 import { PtyRingBuffer } from './pty-ring-buffer'
@@ -250,38 +248,13 @@ export class TerminalManager {
     // Windows bundled ConPTY needs an initial screen clear; direct-hosted panes queue it in pty-host's batcher above.
     if (startScreen && !directHosted) this.sessions.get(input.paneId)?.outputBatcher.push(startScreen)
     this.exitDrain.track(ptyProcess)
-    const detectedProvider = externalProviderForName(input.agentCommand?.trim().split(/\s+/)[0] ?? executable)
-    const shouldRegisterAgent = !remote && Boolean(input.agentCommand || input.launch || detectedProvider)
-    let registeredPid: number | null = null
-    let spawnDisposable: { dispose(): void } | null = null
-    const registerManagedTerminal = (pid: number): void => {
-      if (!shouldRegisterAgent || pid <= 1 || registeredPid === pid) return
-      if (this.sessions.get(input.paneId)?.pty !== ptyProcess) return
-      registeredPid = pid
-      const provider = detectedProvider ?? basename(executable).replace(/\.(exe|cmd|bat|ps1)$/i, '').toLowerCase()
-      const kind = this.isManagedPane?.(input.paneId) ? 'delegation' : 'terminal'
-      managedAgentProcessRegistry.register({
-        rootPid: pid,
-        provider,
-        kind,
-        contextId: `pane:${input.paneId}`,
-        label: `${provider} terminal`,
-        state: 'active',
-        stop: () => this.end({ paneId: input.paneId })
-      })
-    }
-    if (ptyProcess.pid > 1) {
-      registerManagedTerminal(ptyProcess.pid)
-    } else {
-      const spawnable = ptyProcess as { onSpawn?: (listener: (pid: number) => void) => { dispose(): void } }
-      if (typeof spawnable.onSpawn === 'function') {
-        spawnDisposable = spawnable.onSpawn(pid => {
-          spawnDisposable?.dispose()
-          spawnDisposable = null
-          registerManagedTerminal(pid)
-        })
-      }
-    }
+    const unregisterManagedAgent = trackManagedTerminalAgent({
+      paneId: input.paneId, executable, agentCommand: input.agentCommand,
+      hasLaunch: Boolean(input.launch), remote: Boolean(remote), ptyProcess,
+      isManagedPane: Boolean(this.isManagedPane?.(input.paneId)),
+      isCurrentSession: () => this.sessions.get(input.paneId)?.pty === ptyProcess,
+      stop: () => this.end({ paneId: input.paneId })
+    })
     if (!remote) this.trackBranch(input.paneId, cwd)
     this.observer?.start(input.paneId, input.workspaceId, cols, rows, command, remote ? { remote: true } : undefined)
     ptyProcess.onData((data) => {
@@ -291,10 +264,7 @@ export class TerminalManager {
       if (!this.levers.has('M') || input.agentCommand || remote) this.observer?.output(input.paneId, data)
     })
     ptyProcess.onExit(({ exitCode }) => {
-      spawnDisposable?.dispose()
-      spawnDisposable = null
-      if (registeredPid !== null) managedAgentProcessRegistry.unregister(registeredPid)
-      if (ptyProcess.pid > 1 && ptyProcess.pid !== registeredPid) managedAgentProcessRegistry.unregister(ptyProcess.pid)
+      unregisterManagedAgent()
       this.exitDrain.settle(ptyProcess)
       recordRuntime('process-exit', { pane: input.paneId, pid: ptyProcess.pid, exitCode })
       const session = this.sessions.get(input.paneId)
@@ -622,7 +592,7 @@ export class TerminalManager {
     const session = this.sessions.get(input.paneId)
     if (!session) return Promise.resolve()
     recordRuntime('process-stop', { pane: input.paneId, pid: session.pty.pid })
-    managedAgentProcessRegistry.unregister(session.pty.pid)
+    unregisterManagedTerminalPid(session.pty.pid)
     // Flush before disposing: the batcher discards `pending`, so an exiting
     // process used to lose its last words (often the error that killed it).
     this.clearNudgeTimer(session)
@@ -761,15 +731,7 @@ export class TerminalManager {
   }
 
   private forceKill(pty: StartedProcess['ptyProcess']): void {
-    const pid = pty.pid
-    if (this.platform !== 'win32' && Number.isInteger(pid) && pid > 1) {
-      process.kill(pid, 'SIGKILL')
-      return
-    }
-    if (this.platform === 'win32' && Number.isInteger(pid) && pid > 1) {
-      void killProcessTree(pid, { graceMs: QUIT_TREE_GRACE_MS })
-    }
-    try { pty.kill() } catch { /* already gone */ }
+    forceKillPty(pty, this.platform, QUIT_TREE_GRACE_MS)
   }
 
   hasSession(paneId: string): boolean {
@@ -788,21 +750,11 @@ export class TerminalManager {
    */
   private reclaimIdleSession(): void {
     if (this.sessions.size < MAX_LIVE_PTYS) return
-
-    const now = Date.now()
-    let oldest: TerminalSession | null = null
-    for (const session of this.sessions.values()) {
-      // A parked view (its workspace is hidden, OXE-411) is still the person's terminal: never reclaimed.
-      if (session.attached || session.parked) continue
-      if (now - session.lastActivityAt < RECLAIM_IDLE_MS) continue
-      if (!oldest || session.lastActivityAt < oldest.lastActivityAt) oldest = session
-    }
-
+    const oldest = findReclaimableIdleSession(this.sessions.values(), this.sessions.size, MAX_LIVE_PTYS, RECLAIM_IDLE_MS)
     if (!oldest) {
       console.warn(`[OXESpace] ${this.sessions.size} live terminals and none reclaimable; starting anyway`)
       return
     }
-
     const paneId = oldest.paneId
     this.stop({ paneId })
     // Synthetic exit so the pane can explain itself rather than looking crashed.
@@ -816,15 +768,7 @@ export class TerminalManager {
   }
   /** Live local terminal shell roots so any agent launched inside an OxeCode terminal stays OXESpace-managed. */
   liveShellProcesses(): Array<{ pid: number; contextId: string; kind: 'terminal' | 'delegation'; stop: () => Promise<void> }> {
-    const roots: Array<{ pid: number; contextId: string; kind: 'terminal' | 'delegation'; stop: () => Promise<void> }> = []
-    for (const session of this.sessions.values()) {
-      const pid = session.pty.pid
-      if (!Number.isInteger(pid) || pid <= 1) continue
-      const kind = this.isManagedPane?.(session.paneId) ? 'delegation' : 'terminal'
-      const paneId = session.paneId
-      roots.push({ pid, contextId: `pane:${paneId}`, kind, stop: () => this.end({ paneId }) })
-    }
-    return roots
+    return collectLiveShellProcesses(this.sessions.values(), this.isManagedPane, paneId => this.end({ paneId }))
   }
   /** PID of the utility PTY host when running out-of-process, or 0 otherwise. */
   ptyHostPid(): number {
@@ -839,25 +783,6 @@ export class TerminalManager {
     const s = this.sessions.get(paneId); if (!s) return undefined
     let live = ''; try { live = s.pty.process } catch { /* exited or unavailable */ }
     return live?.trim() || s.agentCommand?.trim() || s.executable?.trim() || undefined
-  }
-}
-
-/** Bounds an async teardown step with an unreffed timeout so quit cannot hang on a stalled daemon/socket. */
-async function raceWithTimeout(work: Promise<unknown>, timeoutMs: number, onTimeout?: () => void): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    await Promise.race([
-      work.catch(() => undefined),
-      new Promise<void>(resolve => {
-        timer = setTimeout(() => {
-          try { onTimeout?.() } catch { /* best effort */ }
-          resolve()
-        }, Math.max(0, timeoutMs))
-        timer.unref?.()
-      })
-    ])
-  } finally {
-    if (timer) clearTimeout(timer)
   }
 }
 

@@ -57,10 +57,10 @@ describe('PB-01·2 · --bd-control, the generated edge of controls', () => {
     }
   })
 
-  // OXE-468: updated to authentic kepano/obsidian-minimal --ui3 strong border values (#c2c2c2 light / #595959 dark).
+  // OXE-468 / OXE-590 (1.6.4): calibrated neutral strong border values (#c2c2c2 light / #3b3f4c OLED dark).
   test('--bd-strong keeps the calibrated neutral strong border values in both modes', () => {
     const css = tokensCss()
     expect(block(css, LIGHT)['--bd-strong']).toBe('#c2c2c2')
-    expect(block(css, DARK)['--bd-strong']).toBe('#595959')
+    expect(block(css, DARK)['--bd-strong']).toBe('#3b3f4c')
   })
 })

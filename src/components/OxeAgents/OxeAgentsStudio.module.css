@@ -520,18 +520,22 @@
 /* ── Fresh Chat Bottom Composer ───────────────────────────────────────────── */
 
 .quickPromptFooter {
-  padding: 0 var(--space-5) var(--space-4);
+  padding: 0 var(--space-5) var(--space-3);
   background: transparent;
   flex-shrink: 0;
 }
 
-.starterComposerCard {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1-5);
+.starterComposerColumn {
   width: min(100%, var(--measure-chat), 760px);
   margin: 0 auto;
-  padding: var(--space-2-5) var(--space-3) var(--space-2);
+}
+
+.starterComposerCard {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-1-5);
+  width: 100%;
+  padding: var(--space-1-5) var(--space-2) var(--space-1-5) var(--space-3);
   border-radius: var(--radius-xl);
   border: 1px solid var(--bd-subtle);
   background: var(--surface-raised);
@@ -545,16 +549,19 @@
 }
 
 .quickPromptInput {
-  width: 100%;
+  flex: 1 1 0%;
   min-width: 0;
   min-height: var(--control-md);
-  padding: var(--space-0-5) var(--space-1);
+  max-height: min(36vh, calc(var(--control-lg) * 6));
+  padding: var(--space-1) 0;
   border: none;
   background: transparent;
   color: var(--tx-primary);
   font-size: var(--fs-sm);
   line-height: var(--leading-normal);
   font-family: var(--font-ui);
+  resize: none;
+  overflow-y: auto;
   outline: none;
 }
 
@@ -565,7 +572,9 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding-top: var(--space-1);
+  margin-top: var(--space-1-5);
+  padding: 0 var(--space-1);
+  min-height: var(--control-sm);
 }
 
 .starterComposerControls {
@@ -581,9 +590,10 @@
   height: var(--control-sm);
   padding: 0 var(--space-2);
   border-radius: var(--radius-full);
-  border: 1px solid var(--bd-subtle);
-  background: var(--surface-sunken);
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--tx-secondary);
+  font-family: var(--font-ui);
   font-size: var(--fs-xs);
   font-weight: var(--weight-medium);
   gap: var(--space-1-5);
@@ -595,21 +605,25 @@
 
 .composerPickerPill:hover:not(:disabled),
 .composerModelPill:hover:not(:disabled) {
-  border-color: var(--bd-default);
   background: var(--fill-hover);
   color: var(--tx-primary);
 }
 
 .composerModelText {
-  font-family: var(--font-mono);
-  font-size: var(--fs-2xs);
-  max-width: 180px;
+  font-family: var(--font-ui);
+  font-size: var(--fs-xs);
+  max-width: 24ch;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.quickSendButton { border-radius: var(--radius-full); flex-shrink: 0; }
+.quickSendButton {
+  flex: 0 0 var(--control-md);
+  width: var(--control-md);
+  height: var(--control-md);
+  border-radius: 50%;
+}
 
 /* ── Settings / Create Workspace Body ─────────────────────────────────────── */
 

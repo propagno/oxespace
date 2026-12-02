@@ -39,7 +39,7 @@ describe('OXE-377 · OXESpace (Integrated) in the session panel', () => {
     await changeLanguage('pt-BR')
     render(<ThreadIntegratedTools rootPath="C:/repo" servers={[{ name: 'oxespace-delegation', status: 'connected' }]} />)
     expect(screen.getByRole('region', { name: 'OXESpace (Integrado)' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Configurar ferramentas' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Configurar' })).toBeInTheDocument()
   })
 
   test('the session\'s MCP list says OXESpace (Integrated), not oxespace-delegation', () => {

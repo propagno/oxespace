@@ -82,7 +82,7 @@
 @media (hover: none) { .thread-message-assistant .thread-message-actions { opacity: 0.72; pointer-events: auto; } }
 .thread-message-assistant > :is(.thread-agent-label, .thread-markdown, .thread-long-prompt, .thread-message-attachments) { max-width: var(--thread-prose-max); }
 .thread-message-assistant > .thread-markdown { color: color-mix(in srgb, var(--tx-primary) 82%, var(--tx-secondary)); }
-.thread-message-assistant :not(pre) > code { overflow-wrap: break-word; }
+.thread-message-assistant :not(pre) > code { overflow-wrap: anywhere; }
 .thread-message-outgoing-status { display: block; margin-top: 7px; color: var(--tx-muted); font-size: var(--fs-2xs); }
 .thread-delivery-note { display: flex; align-items: center; gap: 6px; margin: 7px 0 0; color: var(--tx-muted); font-size: var(--fs-2xs); }
 .thread-delivery-note.is-rejected { color: var(--intent-danger-solid); }

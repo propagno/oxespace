@@ -419,7 +419,7 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
       </div>
       <div role="group" aria-label={t('opening.context')} className={styles.pickers}>
         <ProjectPicker choices={choices} selected={context} disabled={pending || parallel} locked={parallel} onPick={pickProject} onAdd={onAddProject} />
-        <Menu label={t('dialogs.agent')} items={installed.map(id => ({ label: threadAgentName(id), icon: <AgentProviderIcon provider={id} size={14} />, shortcut: id === provider ? '✓' : undefined, onSelect: () => setChosenAgent(id) }))}
+        <Menu label={t('dialogs.agent')} items={installed.map(id => ({ label: threadAgentName(id), icon: <AgentProviderIcon provider={id} size={14} />, shortcut: id === provider ? <Check size={14} aria-hidden="true" /> : undefined, onSelect: () => setChosenAgent(id) }))}
           trigger={<Button data-ui="context-picker" data-picker-kind="select" className={cx(styles.picker, styles.selectPicker)} disabled={pending || !provider} icon={provider && <AgentProviderIcon provider={provider} size={14} />}>
             <span>{provider ? agent : t('opening.noAgent')}</span>
             <ChevronDown size={12} className={styles.chevron} aria-hidden="true" />

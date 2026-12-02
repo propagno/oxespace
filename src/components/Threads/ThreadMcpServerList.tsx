@@ -19,7 +19,7 @@ export function brokenMcpServers(servers: ThreadMcpServerStatus[]): ThreadMcpSer
 
 function localizedNeedsAuthHint(raw: string): string {
   if (!i18n.language?.toLowerCase().startsWith('pt')) return raw
-  return raw.replace(/Settings\s*[›>]\s*Connectors/g, 'Configurações › Conectores')
+  return raw.replace(/Settings\s*[›>]\s*Connectors/g, i18n.t('mcpList.needsAuth.settingsConnectors', { ns: 'thread' }))
 }
 
 export function groupMcpServers(servers: ThreadMcpServerStatus[]): Group[] {

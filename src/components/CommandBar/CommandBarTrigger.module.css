@@ -50,6 +50,13 @@
   flex-shrink: 0;
 }
 
+@media (min-width: 1280px) {
+  .trigger {
+    flex-basis: 340px;
+    max-width: 340px;
+  }
+}
+
 @media (max-width: 1520px) {
   .hint {
     display: none;

@@ -133,11 +133,11 @@ const INNER_MIN_SIZE = 10
 
 /** Concise stacked-dock tab labels so 4+ open panels stay legible and always reserve visible room for their close button. */
 export function compactSideTabLabel(panelId: string, fullLabel: string, language = i18n.language): string {
-  const isPt = (language ?? '').toLowerCase().startsWith('pt')
+  const lng = (language ?? '').toLowerCase().startsWith('pt') ? 'pt-BR' : 'en'
   switch (panelId) {
     case 'github': return 'Git'
-    case 'background': return isPt ? 'Segundo plano' : 'Background'
-    case 'search': return isPt ? 'Buscar' : 'Search'
+    case 'background': return i18n.t('panels.compact.background', { ns: 'code', lng })
+    case 'search': return i18n.t('panels.compact.search', { ns: 'code', lng })
     case 'http-calls': return 'HTTP'
     case 'android': return 'Android'
     default: return fullLabel

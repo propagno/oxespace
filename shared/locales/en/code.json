@@ -18,7 +18,11 @@
     "httpCalls": "HTTP calls",
     "android": "Android device",
     "containers": "Containers",
-    "queries": "Queries"
+    "queries": "Queries",
+    "compact": {
+      "background": "Background",
+      "search": "Search"
+    }
   },
   "tools": {
     "team": {
@@ -1668,6 +1672,12 @@
     "revoke": "Revoke destination",
     "failed": "The delegation action failed",
     "diagnostics": "Open diagnostics and logs",
+    "activationLabel": "Delegation status",
+    "pickProject": "Pick an open project…",
+    "browseFolder": "Browse folder…",
+    "evidenceBadgeOn": "Committed evidence",
+    "evidenceBadgeOff": "Handoff only",
+    "noTargets": "No authorized destinations yet.",
     "none": "No delegated tasks yet. Ask your agent to use oxespace_delegate_task.",
     "origin": "Origin",
     "destination": "Destination",
@@ -2365,6 +2375,7 @@
     "loading": "Loading delegated work…",
     "noMatches": "No matching tasks on loaded pages.",
     "empty": "No delegated work in this project.",
+    "selectOriginToDelegate": "Select a conversation or terminal to delegate",
     "states": {
       "preparing": "preparing",
       "starting": "starting",
@@ -2809,6 +2820,20 @@
     "stepScrolled": "Scrolled {{label}}",
     "stepScrolledPlain": "Scrolled",
     "console": "Console",
+    "consoleFilter": {
+      "all": "All",
+      "errors": "Errors",
+      "warnings": "Warnings",
+      "info": "Info",
+      "groupLabel": "Filter console by level",
+      "searchPlaceholder": "Filter console…",
+      "searchLabel": "Search console",
+      "clearSearch": "Clear search",
+      "clear": "Clear",
+      "noMatches": "No messages match this filter."
+    },
+    "consoleProblems_one": "Since the page loaded: 1 error in its console.",
+    "consoleProblems_other": "Since the page loaded: {{count}} errors in its console.",
     "network": "Network",
     "emptyLog": "Nothing logged yet.",
     "ms": "{{ms}} ms",

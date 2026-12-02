@@ -1154,13 +1154,22 @@
     },
     "needsAuth": {
       "title": "Needs sign-in",
-      "hint": "claude.ai connectors sign in at claude.ai, under Settings › Connectors."
+      "hint": "claude.ai connectors sign in at claude.ai, under Settings › Connectors.",
+      "settingsConnectors": "Settings › Connectors"
     },
     "other": {
       "title": "Disabled or unknown"
     },
     "empty": "The provider reported no MCP servers for this conversation.",
     "group": "{{title}}: {{count}}"
+  },
+  "standaloneEmpty": {
+    "heading": "What shall we work on today?",
+    "briefFallback": "Give your agent a task. The conversation is saved here.",
+    "startersLabel": "Suggestions to get started",
+    "starter1": "Plan the next delivery",
+    "starter2": "Summarize today's priorities",
+    "starter3": "Write a draft"
   },
   "message": {
     "showLess": "Show less",

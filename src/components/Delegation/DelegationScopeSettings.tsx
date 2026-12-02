@@ -45,10 +45,7 @@ export function DelegationScopeSettings({
   onChanged,
   onDirectoryMissing
 }: DelegationScopeSettingsProps): ReactElement {
-  const { t, i18n } = useTranslation('code')
-  const isPt = i18n.language === 'pt-BR'
-  const tFallback = (key: string, en: string, pt: string): string =>
-    (t as unknown as (k: string, opts: { defaultValue: string }) => string)(key, { defaultValue: isPt ? pt : en })
+  const { t } = useTranslation('code')
 
   const workspaces = useWorkspaceStore(state => state.workspaces)
   const projects = useThreadStore(state => state.projects)
@@ -166,12 +163,12 @@ export function DelegationScopeSettings({
 
   const targets = snapshot?.targets ?? []
   const delegationEnabled = snapshot?.enabled ?? false
-  const activationLabel = tFallback('delegation.activationLabel', 'Delegation status', 'Ativação e permissões')
-  const pickProjectLabel = tFallback('delegation.pickProject', 'Pick an open project…', 'Escolher projeto aberto…')
-  const pickFolderLabel = tFallback('delegation.browseFolder', 'Browse folder…', 'Escolher pasta…')
-  const evidenceOnLabel = tFallback('delegation.evidenceBadgeOn', 'Committed evidence', 'Evidências commitadas')
-  const evidenceOffLabel = tFallback('delegation.evidenceBadgeOff', 'Handoff only', 'Somente handoff')
-  const noTargetsLabel = tFallback('delegation.noTargets', 'No authorized destinations yet.', 'Nenhum destino autorizado ainda.')
+  const activationLabel = t('delegation.activationLabel')
+  const pickProjectLabel = t('delegation.pickProject')
+  const pickFolderLabel = t('delegation.browseFolder')
+  const evidenceOnLabel = t('delegation.evidenceBadgeOn')
+  const evidenceOffLabel = t('delegation.evidenceBadgeOff')
+  const noTargetsLabel = t('delegation.noTargets')
   const canPickFolder = typeof window !== 'undefined' && typeof window.oxe?.workspace?.pickFolder === 'function'
   const canAuthorize = Boolean(snapshot) && !busy && !unavailable && Boolean(targetPath.trim()) && consent
 

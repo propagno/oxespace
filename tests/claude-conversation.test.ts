@@ -275,7 +275,7 @@ describe('Claude print conversation', () => {
     expect(f.turns[0].input).toBe('')
     expect(f.turns[0].args).toContain('--no-session-persistence')
     expect(f.turns[0].args).not.toContain('--resume')
-    expect(f.events).toContainEqual(expect.objectContaining({ type: 'model-picker', models: [{ id: 'sonnet', label: 'Sonnet', description: 'Native model', efforts: [], isDefault: false }] }))
+    expect(f.events).toContainEqual(expect.objectContaining({ type: 'model-picker', models: [{ id: 'sonnet', label: 'Sonnet', description: 'Native model', efforts: ['low', 'medium', 'high', 'max'], isDefault: false }] }))
     expect(JSON.stringify(f.events)).not.toContain('secret')
     await f.adapter.send('Continue')
     expect(f.turns[1].args).toEqual(expect.arrayContaining(['--resume', 'saved-session']))

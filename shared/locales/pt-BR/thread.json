@@ -1192,13 +1192,22 @@
     },
     "needsAuth": {
       "title": "Precisam de login",
-      "hint": "Os conectores do claude.ai fazem login no claude.ai, em Configurações › Conectores."
+      "hint": "Os conectores do claude.ai fazem login no claude.ai, em Configurações › Conectores.",
+      "settingsConnectors": "Configurações › Conectores"
     },
     "other": {
       "title": "Desativados ou desconhecidos"
     },
     "empty": "O provedor não informou nenhum servidor MCP para esta conversa.",
     "group": "{{title}}: {{count}}"
+  },
+  "standaloneEmpty": {
+    "heading": "O que vamos fazer hoje?",
+    "briefFallback": "Dê uma tarefa ao seu agente. A conversa fica salva aqui.",
+    "startersLabel": "Sugestões para começar",
+    "starter1": "Planejar a próxima entrega",
+    "starter2": "Resumir prioridades do dia",
+    "starter3": "Escrever um rascunho"
   },
   "message": {
     "showLess": "Mostrar menos",

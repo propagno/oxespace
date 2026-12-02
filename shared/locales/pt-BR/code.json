@@ -19,7 +19,11 @@
     "httpCalls": "Chamadas HTTP",
     "android": "Dispositivo Android",
     "containers": "Contêineres",
-    "queries": "Consultas"
+    "queries": "Consultas",
+    "compact": {
+      "background": "Segundo plano",
+      "search": "Buscar"
+    }
   },
   "tools": {
     "team": {
@@ -1736,6 +1740,12 @@
     "revoke": "Revogar o destino",
     "failed": "A ação de delegação falhou",
     "diagnostics": "Abrir diagnóstico e logs",
+    "activationLabel": "Ativação e permissões",
+    "pickProject": "Escolher projeto aberto…",
+    "browseFolder": "Escolher pasta…",
+    "evidenceBadgeOn": "Evidências commitadas",
+    "evidenceBadgeOff": "Somente handoff",
+    "noTargets": "Nenhum destino autorizado ainda.",
     "none": "Nenhuma tarefa delegada ainda. Peça ao agente para usar oxespace_delegate_task.",
     "origin": "Origem",
     "destination": "Destino",
@@ -2442,6 +2452,7 @@
     "loading": "Carregando trabalho delegado…",
     "noMatches": "Nenhuma tarefa correspondente nas páginas carregadas.",
     "empty": "Nenhum trabalho delegado neste projeto.",
+    "selectOriginToDelegate": "Selecione uma conversa ou terminal para delegar",
     "states": {
       "preparing": "preparando",
       "starting": "iniciando",
@@ -2889,6 +2900,21 @@
     "stepScrolled": "Rolou {{label}}",
     "stepScrolledPlain": "Rolou",
     "console": "Console",
+    "consoleFilter": {
+      "all": "Todos",
+      "errors": "Erros",
+      "warnings": "Avisos",
+      "info": "Info",
+      "groupLabel": "Filtrar console por nível",
+      "searchPlaceholder": "Filtrar console…",
+      "searchLabel": "Buscar no console",
+      "clearSearch": "Limpar busca",
+      "clear": "Limpar",
+      "noMatches": "Nenhuma mensagem corresponde ao filtro."
+    },
+    "consoleProblems_one": "Desde a carga da página: 1 erro no console.",
+    "consoleProblems_many": "Desde a carga da página: {{count}} erros no console.",
+    "consoleProblems_other": "Desde a carga da página: {{count}} erros no console.",
     "network": "Rede",
     "emptyLog": "Nada registrado ainda.",
     "ms": "{{ms}} ms",

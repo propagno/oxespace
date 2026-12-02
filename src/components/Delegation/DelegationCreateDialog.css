@@ -53,7 +53,7 @@
 .delegation-section-heading {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2-5);
+  gap: var(--space-2-5, 10px);
   min-height: var(--bar-lg);
 }
 

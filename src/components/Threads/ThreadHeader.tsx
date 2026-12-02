@@ -237,10 +237,11 @@ export function ThreadHeader({
           return { label: entry.label, icon: iconFor(id), disabled: pending || running, onSelect: onDelegate }
         case 'mcp':
           return { label: entry.label, icon: iconFor(id), onSelect: () => useUIStore.getState().openMcpPanel() }
-        case 'text-size':
+        case 'text-size': {
+          const textSizeLabel = `${t('header.textSize')} · ${threadFontSize} px`
           return {
             type: 'submenu',
-            label: `${t('header.textSize')} · ${threadFontSize} px`,
+            label: textSizeLabel,
             icon: iconFor(id),
             testId: 'thread-text-size-submenu',
             items: [
@@ -265,6 +266,7 @@ export function ThreadHeader({
               }
             ]
           }
+        }
         case 'show-every-tool-call':
           return {
             type: 'check',

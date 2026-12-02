@@ -259,6 +259,12 @@ export function flattenThreadTimeline(turns: ThreadTimelineTurn[]): ThreadTimeli
 
 const flatCache = new WeakMap<ThreadTimelineTurn, ThreadTimelineItem[]>()
 
+const EXPLORE_TOOL_NAMES = new Set(['Read', 'LS', 'Grep', 'Glob', 'read_file', 'list_dir', 'grep_files'])
+
+function isPureExploreGroupRow(row: ThreadTimelineRow): boolean {
+  return row.event.type === 'activity-group' && row.event.events.length > 0 && row.event.events.every(item => EXPLORE_TOOL_NAMES.has(item.name))
+}
+
 function toolRunFoldable(item: Extract<ThreadEvent, { type: 'tool' }>): boolean {
   return item.state !== 'running' && !failedTool(item) && item.name !== 'contextCompaction'
 }
@@ -361,7 +367,8 @@ function foldTurnRuns(turn: ThreadTimelineTurn, expanded: ReadonlySet<string>, i
     // encapsulate into one quiet collapsible line so the timeline does not sprawl with 10+ intermediate rows.
     const closed = closer?.type === 'message' ? closer.role === 'assistant' : closer?.type === 'subagent'
     const hasTaskNotice = run.some(row => isTaskNotificationMessage(row.event))
-    if ((!hasTaskNotice && run.length < 2 && stepCount(run) < 2) || (!closed && !isRunning)) {
+    const singleExploreGroup = !closed && run.length === 1 && isPureExploreGroupRow(run[0])
+    if (singleExploreGroup || (!hasTaskNotice && run.length < 2 && stepCount(run) < 2) || (!closed && !isRunning)) {
       rows.push(...queue.slice(index, end))
       index = end
       continue

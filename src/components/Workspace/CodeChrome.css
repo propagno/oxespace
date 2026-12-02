@@ -188,10 +188,8 @@
 /* M1 + C7: concise stacked panel tabs shrink gracefully while the active tab always reserves visible room for its close button. */
 .workspace-panel-stack-tabs [role='tab'] {
   flex: 0 1 auto;
-  min-width: 0;
   max-width: 100%;
   gap: var(--space-1);
-  padding: 0 var(--space-1) 0 var(--space-2);
   overflow: hidden;
 }
 

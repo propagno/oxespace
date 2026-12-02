@@ -100,8 +100,7 @@ function isNetworkRow(row: unknown): row is BrowserPreviewNetworkRow {
 }
 
 export function AgentBrowserChrome({ ownerKey, tabId, agentName, previewUrl = null, footerLeft = null, children }: AgentBrowserChromeProps): ReactElement {
-  const { t, i18n } = useTranslation('code')
-  const isPt = i18n.language.toLowerCase().startsWith('pt')
+  const { t } = useTranslation('code')
   const [grant, setGrant] = useState<BrowserPreviewGrant | null>(null)
   const [steps, setSteps] = useState<BrowserPreviewAgentAction[]>([])
   const [consoleEntries, setConsoleEntries] = useState<ConsoleEntry[]>([])
@@ -234,17 +233,17 @@ export function AgentBrowserChrome({ ownerKey, tabId, agentName, previewUrl = nu
   const warningCount = consoleRows.filter(row => row.level === 'warning').length
   const sessionScope = grant?.scope === 'session'
   const filterLevels: ReadonlyArray<{ id: ConsoleLevelFilter; label: string; count?: number }> = [
-    { id: 'all', label: isPt ? 'Todos' : 'All' },
-    { id: 'error', label: isPt ? 'Erros' : 'Errors', count: errorCount > 0 ? errorCount : undefined },
-    { id: 'warning', label: isPt ? 'Avisos' : 'Warnings', count: warningCount > 0 ? warningCount : undefined },
-    { id: 'info', label: 'Info' }
+    { id: 'all', label: t('agentBrowser.consoleFilter.all') },
+    { id: 'error', label: t('agentBrowser.consoleFilter.errors'), count: errorCount > 0 ? errorCount : undefined },
+    { id: 'warning', label: t('agentBrowser.consoleFilter.warnings'), count: warningCount > 0 ? warningCount : undefined },
+    { id: 'info', label: t('agentBrowser.consoleFilter.info') }
   ]
-  const filterGroupLabel = isPt ? 'Filtrar console por nível' : 'Filter console by level'
-  const filterSearchPlaceholder = isPt ? 'Filtrar console…' : 'Filter console…'
-  const filterSearchLabel = isPt ? 'Buscar no console' : 'Search console'
-  const clearFilterLabel = isPt ? 'Limpar busca' : 'Clear search'
-  const clearConsoleLabel = isPt ? 'Limpar' : 'Clear'
-  const noMatchesLabel = isPt ? 'Nenhuma mensagem corresponde ao filtro.' : 'No messages match this filter.'
+  const filterGroupLabel = t('agentBrowser.consoleFilter.groupLabel')
+  const filterSearchPlaceholder = t('agentBrowser.consoleFilter.searchPlaceholder')
+  const filterSearchLabel = t('agentBrowser.consoleFilter.searchLabel')
+  const clearFilterLabel = t('agentBrowser.consoleFilter.clearSearch')
+  const clearConsoleLabel = t('agentBrowser.consoleFilter.clear')
+  const noMatchesLabel = t('agentBrowser.consoleFilter.noMatches')
 
   return (
     <div className="agent-browser-chrome">

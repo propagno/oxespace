@@ -195,6 +195,14 @@ export function OxeAgentsStudio({
   const [quickPrompt, setQuickPrompt] = useState('')
   const [launchingChat, setLaunchingChat] = useState(false)
   const lastOpenedThreadRef = useRef<string | null>(null)
+  const quickPromptRef = useRef<HTMLTextAreaElement | null>(null)
+
+  useEffect(() => {
+    const el = quickPromptRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [quickPrompt])
 
   // Inline create agent form state
   const [createName, setCreateName] = useState('')
@@ -875,15 +883,37 @@ export function OxeAgentsStudio({
                 </div>
 
                 <div className={styles.quickPromptFooter}>
-                  <form className={styles.starterComposerCard} onSubmit={handleQuickPromptSubmit}>
-                    <input
-                      type="text"
-                      className={styles.quickPromptInput}
-                      aria-label={`Enviar mensagem para ${activeAgent.name}`}
-                      placeholder={`Enviar mensagem para ${activeAgent.name}…`}
-                      value={quickPrompt}
-                      onChange={event => setQuickPrompt(event.currentTarget.value)}
-                    />
+                  <div className={styles.starterComposerColumn}>
+                    <form className={styles.starterComposerCard} onSubmit={handleQuickPromptSubmit}>
+                      <textarea
+                        ref={quickPromptRef}
+                        rows={1}
+                        className={styles.quickPromptInput}
+                        aria-label={`Enviar mensagem para ${activeAgent.name}`}
+                        placeholder={`Enviar mensagem para ${activeAgent.name}…`}
+                        value={quickPrompt}
+                        onChange={event => setQuickPrompt(event.currentTarget.value)}
+                        onKeyDown={event => {
+                          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                            event.preventDefault()
+                            if (quickPrompt.trim() && !launchingChat) {
+                              const trimmed = quickPrompt.trim()
+                              setQuickPrompt('')
+                              void handleLaunchChat(activeAgent, trimmed)
+                            }
+                          }
+                        }}
+                      />
+                      <IconButton
+                        type="submit"
+                        variant="primary"
+                        size="sm"
+                        className={styles.quickSendButton}
+                        disabled={!quickPrompt.trim() || launchingChat}
+                        label={`Enviar mensagem para ${activeAgent.name}`}
+                        icon={<ArrowUp size={15} />}
+                      />
+                    </form>
                     <div className={styles.starterComposerFooter}>
                       <div className={styles.starterComposerControls}>
                         <Menu
@@ -924,17 +954,8 @@ export function OxeAgentsStudio({
                           <span className={styles.composerModelText}>{activeModelLabel}</span>
                         </Button>
                       </div>
-                      <IconButton
-                        type="submit"
-                        variant="primary"
-                        size="sm"
-                        className={styles.quickSendButton}
-                        disabled={!quickPrompt.trim() || launchingChat}
-                        label={`Enviar mensagem para ${activeAgent.name}`}
-                        icon={<ArrowUp size={15} />}
-                      />
                     </div>
-                  </form>
+                  </div>
                 </div>
               </div>
             )}

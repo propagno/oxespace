@@ -771,15 +771,8 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
 
 /** Formats the browser problem banner with natural singular/plural wording (never "1 erro(s)"). */
 export function formatPreviewProblemsBanner(count: number, language: string): string {
-  const isPt = language.toLowerCase().startsWith('pt')
-  if (isPt) {
-    return count === 1
-      ? 'Desde a carga da página: 1 erro no console.'
-      : `Desde a carga da página: ${count} erros no console.`
-  }
-  return count === 1
-    ? 'Since the page loaded: 1 error in its console.'
-    : `Since the page loaded: ${count} errors in its console.`
+  const lng = language.toLowerCase().startsWith('pt') ? 'pt-BR' : 'en'
+  return i18n.t('agentBrowser.consoleProblems', { ns: 'code', count, lng })
 }
 
 export function normalizePreviewUrl(value: string, allowExternal = false): string | null {

@@ -15,6 +15,7 @@ async function createAllAgents(shellProfiles: ShellProfile[]): Promise<ReturnTyp
   render(<NewWorkspaceModal agentProfiles={[{ agentProfileId: 'p-codex', name: 'Codex', provider: 'codex', command: 'codex', commandTemplate: 'codex', isBuiltin: true }]}
     shellProfiles={shellProfiles} onLaunch={onLaunch} onPickFolder={async () => null} onClose={() => undefined} />)
   await user.type(screen.getByTestId('wizard-dir-input'), '/work/api')
+  await user.click(screen.getByTestId('wizard-layout-card-4'))
   for (let i = 0; i < 4; i++) await user.click(screen.getByTestId('agent-inc-p-codex'))
   await user.click(screen.getByTestId('wizard-launch-btn'))
   expect(screen.queryByText(/Cannot read properties|is null/i), 'no TypeError on screen').toBeNull()

@@ -101,10 +101,10 @@ export interface ThreadStandaloneAgent {
   starters?: string[]
 }
 
-const DEFAULT_AGENT_STARTERS = [
-  'Planejar a próxima entrega',
-  'Resumir prioridades do dia',
-  'Escrever um rascunho'
+const DEFAULT_AGENT_STARTER_KEYS = [
+  'standaloneEmpty.starter1',
+  'standaloneEmpty.starter2',
+  'standaloneEmpty.starter3'
 ] as const
 
 export function ThreadView({ workspace, threadId, active = true, cell, standaloneAgent, onActivate, onCloseCell, onNewThread, onAccounts, onDelegations }: { workspace?: Workspace; threadId?: string | null; active?: boolean; cell?: 'primary' | 'secondary'; standaloneAgent?: ThreadStandaloneAgent; onActivate?: () => void; onCloseCell?: () => void; onNewThread?: (draft?: string) => void; onAccounts?: () => void; onDelegations?: () => void }) {
@@ -606,13 +606,13 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
           && (standaloneAgent ? (
             <section className="thread-opening" aria-label={standaloneAgent.name} data-testid="standalone-agent-empty">
               <div className="thread-opening-hero">
-                <h2>O que vamos fazer hoje?</h2>
+                <h2>{t('standaloneEmpty.heading')}</h2>
               </div>
               <p className="thread-opening-context">
-                {standaloneAgent.brief?.trim() || 'Dê uma tarefa ao seu agente. A conversa fica salva aqui.'}
+                {standaloneAgent.brief?.trim() || t('standaloneEmpty.briefFallback')}
               </p>
-              <div className="thread-opening-starters" role="group" aria-label="Sugestões para começar">
-                {(standaloneAgent.starters && standaloneAgent.starters.length > 0 ? standaloneAgent.starters : DEFAULT_AGENT_STARTERS).slice(0, 3).map((starter, index) => (
+              <div className="thread-opening-starters" role="group" aria-label={t('standaloneEmpty.startersLabel')}>
+                {(standaloneAgent.starters && standaloneAgent.starters.length > 0 ? standaloneAgent.starters : DEFAULT_AGENT_STARTER_KEYS.map(key => t(key))).slice(0, 3).map((starter, index) => (
                   <Button
                     key={`${index}-${starter}`}
                     data-ui="starter"

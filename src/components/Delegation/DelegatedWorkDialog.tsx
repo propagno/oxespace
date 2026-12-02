@@ -73,7 +73,7 @@ export function DelegatedWorkDialog({ workspaces, workspaceId, focusTaskId, orig
   workspaces: Workspace[]; workspaceId: string; focusTaskId?: string | null; origin?: { kind: 'pane' | 'thread'; id: string }
   onClose(): void; onOpen(task: DelegationTask): Promise<boolean>
 }) {
-  const { t, i18n } = useTranslation('code')
+  const { t } = useTranslation('code')
   const threadProjects = useThreadStore(state => state.projects)
   const hiddenProjects = useThreadStore(state => state.hiddenProjects)
   const threads = useThreadStore(state => state.threads)
@@ -186,11 +186,7 @@ export function DelegatedWorkDialog({ workspaces, workspaceId, focusTaskId, orig
   const filtered = tasks.filter(task => `${task.id} ${task.objective} ${task.branch} ${task.state} ${task.nativeSession?.nativeSessionId ?? ''}`.toLowerCase().includes(query.toLowerCase()))
   if (creating && origin) return <DelegationCreateDialog workspaceId={effectiveWorkspace || workspaceId} origin={origin} onClose={() => setCreating(false)} />
 
-  const disabledDelegateTitle = !origin
-    ? (i18n.language === 'pt-BR'
-        ? 'Selecione uma conversa ou terminal para delegar'
-        : 'Select a conversation or terminal to delegate')
-    : undefined
+  const disabledDelegateTitle = !origin ? t('delegated.selectOriginToDelegate') : undefined
 
   return <><Dialog size="lg" title={t('delegated.title')} description={t('delegated.description')} onClose={onClose}>
     <div className="delegated-work-toolbar">
