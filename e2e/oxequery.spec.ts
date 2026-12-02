@@ -767,10 +767,14 @@ test('connections can be favorited, grouped, colored, duplicated, found by searc
     await expect(list.getByRole('button', { name: /^Client A/ })).toBeVisible()
     await expect(page.locator('.oq-tab[data-color="teal"]')).toHaveCount(1)
 
-    // Favorite and duplicate.
-    await list.getByRole('button', { name: 'Favorite pg-dev' }).first().click()
+    // Favorite and duplicate via the connection's overflow actions menu.
+    const openRowAction = async (connectionName: string, actionName: string): Promise<void> => {
+      await list.getByRole('button', { name: `Actions for ${connectionName}` }).first().click()
+      await page.getByRole('menuitem', { name: actionName, exact: true }).click()
+    }
+    await openRowAction('pg-dev', 'Add to favorites')
     await expect(list.getByRole('button', { name: /^Favorites/ })).toBeVisible()
-    await list.getByRole('button', { name: 'Duplicate pg-dev' }).first().click()
+    await openRowAction('pg-dev', 'Duplicate')
     await expect(list.getByRole('button', { name: 'Edit pg-dev copy' }).first()).toBeVisible()
 
     // Without saving: it is listed apart, and a tab opens for it.
@@ -792,11 +796,13 @@ test('connections can be favorited, grouped, colored, duplicated, found by searc
     await prefs.getByRole('button', { name: 'Close' }).first().click()
 
     // Enough connections to need search.
-    await list.getByRole('button', { name: 'Duplicate pg-dev' }).first().click()
-    await list.getByRole('button', { name: 'Duplicate pg-dev' }).first().click()
+    await openRowAction('pg-dev', 'Duplicate')
+    await openRowAction('pg-dev', 'Duplicate')
     await page.getByRole('searchbox', { name: 'Search connections' }).fill('scratch')
     await expect(list.getByRole('button', { name: /^Matches/ })).toBeVisible()
-    await expect(list.getByRole('button', { name: 'Close scratch' })).toBeVisible()
+    await list.getByRole('button', { name: 'Actions for scratch' }).first().click()
+    await expect(page.getByRole('menuitem', { name: 'Close', exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
   } finally { await app.close() }
 })
 

@@ -143,18 +143,17 @@ test('Thread shows delivery, queue pause and context usage, offers no rewind, an
     await expect(page.locator('.thread-queue-pause')).toHaveCount(0)
     await app.evaluate(() => { const g = globalThis as Record<string, any>; g.hardeningCalls.send.length = 0 })
 
-    // Context ring: percentage, categories and the plan section in one popover.
+    // Context usage: percentage, breakdown categories and auto-compact live in Conversation details (1.6.4).
     await app.evaluate(() => { const g = globalThis as Record<string, any>; g.seedHardening() })
-    const ring = page.locator('.thread-usage-ring')
-    // OXE-172 (A12, the composer bar): the ring names its tokens and percentage, "Usage: 42k / 100k tokens · 42%".
-    await expect(ring).toHaveAttribute('aria-label', 'Usage: 42k / 100k tokens · 42%')
-    await ring.click()
-    const popover = page.getByRole('dialog', { name: 'Usage details' })
-    await expect(popover.getByRole('region', { name: 'Context window' })).toContainText('42%')
-    await expect(popover).toContainText('System prompt')
-    await expect(popover).toContainText('Auto-compact')
-    await expect(popover.getByRole('region', { name: 'Plan usage' })).toContainText('40%')
-    await ring.click()
+    await expect(page.locator('.thread-usage-ring')).toHaveCount(0)
+    const detailsTrigger = page.getByRole('button', { name: 'Conversation details', exact: true })
+    await detailsTrigger.click()
+    const contextSection = page.getByTestId('thread-session-panel').locator('[data-section="context"]')
+    await expect(contextSection).toContainText('42%')
+    await expect(contextSection.getByTestId('session-context-breakdown')).toContainText('System')
+    await expect(contextSection.getByTestId('session-context-breakdown')).toContainText('Messages')
+    await expect(contextSection).toContainText('Compacts by itself at 90k.')
+    await detailsTrigger.click()
 
     // Incremental read: an ok delta is merged without a second full read.
     const readsBefore = (await calls()).read.length

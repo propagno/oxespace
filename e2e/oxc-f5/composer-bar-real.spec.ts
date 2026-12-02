@@ -190,12 +190,13 @@ test('AG-10 §2.5 in the app: the composer bar, Ctrl+/ and the narrow bar', asyn
     await expect.poll(() => threadStatus(page, chat.id), { timeout: 60_000 }).toBe('idle')
     await openConversation(page, chat.id)
 
+    const shell = page.locator('[data-ui="composer"] [data-ui="composer-shell"]')
     const toolbar = page.locator('[data-ui="composer"] [data-ui="composer-toolbar"]')
     await expect(toolbar).toHaveAttribute('data-width', 'full', { timeout: 15_000 })
     await expect(toolbar.locator(':scope > :first-child')).toHaveAttribute('data-ui', 'mode-switch')
     expect(await toolbar.locator('[data-ui="button"], [data-ui="icon-button"]').count(), 'at most six controls').toBeLessThanOrEqual(6)
-    await expect(toolbar.getByRole('button', { name: 'Context' })).toBeVisible()
-    await expect(toolbar.getByRole('button', { name: cat('thread', 'composer.send'), exact: true })).toBeVisible()
+    await expect(shell.getByRole('button', { name: 'Context', exact: true })).toBeVisible()
+    await expect(shell.getByRole('button', { name: cat('thread', 'composer.send'), exact: true })).toBeVisible()
     await page.screenshot({ path: test.info().outputPath('f5-composer-full.png') })
     const box = page.getByRole('textbox', { name: cat('thread', 'composer.message') })
     await box.click()
@@ -209,7 +210,7 @@ test('AG-10 §2.5 in the app: the composer bar, Ctrl+/ and the narrow bar', asyn
     await expect(modeSwitch, 'the mode switch stays').toBeVisible()
     expect(((await modeSwitch.boundingBox())!).height, 'the mode switch keeps 24 px').toBeGreaterThanOrEqual(24)
     for (const name of ['Context', cat('thread', 'composer.send')]) {
-      const control = toolbar.getByRole('button', { name, exact: true })
+      const control = shell.getByRole('button', { name, exact: true })
       await expect(control, `${name} stays`).toBeVisible()
       const size = (await control.boundingBox())!
       expect(Math.min(size.width, size.height), `${name} keeps 24 px`).toBeGreaterThanOrEqual(24)

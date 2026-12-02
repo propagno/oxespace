@@ -347,48 +347,51 @@ test.describe('offer audit', () => {
         return inlineMenu
         // inline menu already returned above
       }
+      const readUiScale = async (): Promise<number> => page.evaluate(() => Number(JSON.parse(localStorage.getItem('oxe-settings') ?? '{}')?.state?.uiScale ?? 1))
       /** What each item visibly does, by menu and label. Edit items run the browser's own editing commands. */
       const MENU_EFFECTS: Record<string, Check | 'native'> = {
-        'File/Create a workspace…': dialog('Create new workspace'),
-        'File/Settings': dialog('Settings'),
-        'File/Open workspace settings': dialog('Settings'),
-        'File/Exit': 'native',
-        'Edit/Undo': 'native', 'Edit/Redo': 'native', 'Edit/Cut': 'native', 'Edit/Copy': 'native', 'Edit/Paste': 'native', 'Edit/Select all': 'native',
-        'View/Command palette…': async p => { await expect(paletteInput(p)).toBeVisible() },
-        'View/OxeCode': view('code'), 'View/OxeChat': view('thread'), 'View/OxeQuery': view('data'),
+        'OXESpace/Version': 'native',
+        'OXESpace/Check for updates': settingsPage('About'),
+        'OXESpace/Settings': dialog('Settings'),
+        'OXESpace/Open diagnostics': settingsPage('Diagnostics'),
+        'OXESpace/Show keyboard shortcuts': dialog('Keyboard shortcuts'),
+        'OXESpace/Report a problem…': dialog('Report a problem'),
+        'OXESpace/About': dialog('About OXESpace'),
+        'OXESpace/Exit': 'native',
+        'Workspace/Create a workspace…': dialog('Create new workspace'),
+        'Workspace/Add a project…': dialog('Add project'),
+        'Workspace/Command palette…': async p => { await expect(paletteInput(p)).toBeVisible() },
+        'Workspace/Open workspace settings': dialog('Settings'),
+        'Workspace/Manage MCP servers': dialog('MCP servers'),
+        'Workspace/Show usage and limits': dialog('Usage & rate limits'),
+        'View/Zoom In': async () => { await expect.poll(readUiScale).toBe(1.1) },
+        'View/Zoom Out': async () => { await expect.poll(readUiScale).toBe(1) },
+        'View/Reset Zoom': async () => { await expect.poll(readUiScale).toBe(1) },
         'View/Toggle sidebar': async p => { await expect(p.locator('.app-shell')).toHaveClass(/sidebar-collapsed/) },
-        'View/Toggle files panel': testId('workspace-editor-panel'),
-        'View/Toggle commit & pull request panel': testId('workspace-github-panel'),
-        'View/Toggle background activity panel': testId('workspace-background-panel'),
-        'View/Toggle split layout': testId('workspace-grid'),
-        'View/Balance panes': async p => { expect(await paneCount(p)).toBeGreaterThan(0) },
-        'View/Split pane right': async p => { expect(await paneCount(p)).toBe(3) },
-        'View/Split pane down': async p => { expect(await paneCount(p)).toBe(3) },
-        'View/Maximize or restore pane': async p => { expect(await paneCount(p)).toBe(1) },
-        // F35: the project Team moved off the title bar into the Tools menu.
-        'Tools/Toggle Android panel': testId('workspace-android-panel'),
-        'Tools/Toggle HTTP calls panel': testId('workspace-http-calls-panel'),
-        'Tools/Containers': testId('workspace-containers-panel'),
-        'Tools/Open the project team…': dialog('Project team'),
-        'Tools/Manage MCP servers': dialog('MCP servers'),
-        'Tools/Browse skills': dialog('Skills'),
-        'Tools/Show usage and limits': dialog('Usage & rate limits'),
-        'Tools/Open Linear issues': dialog('Linear issues'),
-        'Help/Show what\'s new in 1.5': dialog('What\'s new in 1.5'),
-        'Help/Show keyboard shortcuts': dialog('Keyboard shortcuts'),
-        'Help/Open diagnostics': settingsPage('Diagnostics'),
-        'Help/Report a problem…': dialog('Report a problem'),
-        'Help/Check for updates': settingsPage('About')
+        'View/OxeCode': view('code'), 'View/OxeChat': view('thread'), 'View/OxeQuery': view('data'),
+        'View/OxeAgents': async p => { await expect(p.locator('button[data-app-mode="agents"]')).toHaveAttribute('aria-selected', 'true') },
+        'Window/Toggle split layout': testId('workspace-grid'),
+        'Window/Balance panes': async p => { expect(await paneCount(p)).toBeGreaterThan(0) },
+        'Window/Split pane right': async p => { expect(await paneCount(p)).toBe(3) },
+        'Window/Split pane down': async p => { expect(await paneCount(p)).toBe(3) },
+        'Window/Maximize or restore pane': async p => { expect(await paneCount(p)).toBe(1) },
+        'Window/Toggle files panel': testId('workspace-editor-panel'),
+        'Window/Toggle commit & pull request panel': testId('workspace-github-panel'),
+        'Window/Toggle background activity panel': testId('workspace-background-panel'),
+        'Window/Toggle HTTP calls panel': testId('workspace-http-calls-panel'),
+        'Window/Toggle Android panel': testId('workspace-android-panel'),
+        'Window/Containers': testId('workspace-containers-panel')
       }
-      const SUBMENUS: Record<string, (label: string) => Check> = {
+      const SUBMENUS: Record<string, ((label: string) => Check) | 'native'> = {
         // Menu items say the palette's action: "Use the light theme", "Use compact density", "Use 2 panes".
         Appearance: label => label === 'Follow the system theme' ? async () => undefined : rootData('mode', label.includes('light') ? 'light' : 'dark'),
         // App default resolves to the app-wide density, compact unless Settings › Appearance says otherwise.
         Density: label => rootData('density', label.includes('default') ? 'compact' : label.includes('compact') ? 'compact' : 'comfortable'),
-        Layout: label => async p => { await expect.poll(() => paneCount(p)).toBe(Number.parseInt(label.replace(/\D+/g, ''), 10)) }
+        Layout: label => async p => { await expect.poll(() => paneCount(p)).toBe(Number.parseInt(label.replace(/\D+/g, ''), 10)) },
+        Edit: 'native'
       }
       const failures: string[] = []
-      for (const menu of ['File', 'Edit', 'View', 'Tools', 'Help']) {
+      for (const menu of ['OXESpace', 'Workspace', 'View', 'Window']) {
         const sub = await openMenu(menu)
         const labels = (await sub.locator(':scope > [role="menuitem"], :scope > [role="menuitemcheckbox"]').evaluateAll(items => items.map(item => {
           // The label without its key caps, or the reason an item gives for being unavailable (Edit with no text
@@ -401,19 +404,26 @@ test.describe('offer audit', () => {
         for (const label of labels) {
           const errorsBefore = pageErrors(launched).length
           if (SUBMENUS[label]) {
-            const children = await (await openSub(await openMenu(menu), label)).getByRole('menuitem').allTextContents()
+            const subHandler = SUBMENUS[label]
+            const subMenu = await openSub(await openMenu(menu), label)
+            const children = await subMenu.getByRole('menuitem').allTextContents()
             await dismiss(page)
+            if (subHandler === 'native') { expect(children.length).toBeGreaterThan(0); continue }
             for (const child of children) {
               await (await openSub(await openMenu(menu), label)).getByRole('menuitem', { name: child, exact: true }).click()
-              await SUBMENUS[label](child)(page).catch(error => failures.push(`${menu}/${label}/${child}: ${(error as Error).message.split('\n')[0]}`))
+              await subHandler(child)(page).catch(error => failures.push(`${menu}/${label}/${child}: ${(error as Error).message.split('\n')[0]}`))
             }
-            await runCommand(page, 'layout-2')
+            if (label === 'Layout') await runCommand(page, 'layout-2')
             continue
           }
-          const key = label.startsWith('About OXESpace') ? 'Help/About' : `${menu}/${label}`
-          const effect = key === 'Help/About' ? dialog('About OXESpace') : MENU_EFFECTS[key]
+          const key = label.startsWith('About OXESpace') ? 'OXESpace/About' : label.startsWith('Version ') ? 'OXESpace/Version' : `${menu}/${label}`
+          const effect = MENU_EFFECTS[key]
           if (!effect) { failures.push(`${key}: no expected effect in e2e/offer-audit.spec.ts`); continue }
           if (effect === 'native') continue
+          if (label === 'Reset Zoom') {
+            await (await openMenu(menu)).getByRole('menuitem', { name: /^Zoom In/ }).click()
+            await expect.poll(readUiScale).toBe(1.1)
+          }
           if (label.startsWith('Split pane')) await closeSidePanels(page)
           const s = await openMenu(menu)
           const item = s.locator(':scope > [role="menuitem"], :scope > [role="menuitemcheckbox"]').filter({ hasText: label }).first()
@@ -428,6 +438,7 @@ test.describe('offer audit', () => {
           if (errors.length) failures.push(`${key}: page error ${errors[0]}`)
           // Back to a known state: Code, two panes, sidebar shown, split layout on.
           await dismiss(page)
+          if (label === 'Reset Zoom') await layoutAtWidth(app, page, 1440, 900)
           if (label === 'Toggle sidebar' || label === 'Toggle split layout' || label.startsWith('Maximize')) await runCommand(page, label === 'Toggle sidebar' ? 'toggle-sidebar' : label.startsWith('Maximize') ? 'maximize-pane' : 'toggle-split-layout')
           if (label.startsWith('Split pane')) await runCommand(page, 'layout-2')
           if (await modeButton(page, 'code').getAttribute('aria-selected') !== 'true') await selectView(page, 'code')

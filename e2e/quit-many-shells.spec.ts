@@ -42,6 +42,7 @@ const visibleHost = (page: Page) => page.locator('.workspace-host:not(.workspace
 async function createWorkspace(page: Page, dir: string, panes: number): Promise<void> {
   await page.getByTestId('btn-new-workspace').first().click()
   await page.getByTestId('wizard-dir-input').fill(dir)
+  if (panes > 6) await page.getByTestId('wizard-more-layouts-btn').click()
   await page.getByTestId(`wizard-layout-card-${panes}`).click()
   await page.getByTestId('wizard-launch-btn').click()
   await expect(visibleHost(page).getByTestId('terminal-pane')).toHaveCount(panes, { timeout: 60_000 })

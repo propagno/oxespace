@@ -108,7 +108,8 @@ test('Conversation details shows the session, compacts, and reorders its section
 
     // Environment, tools and MCP, outputs and background work.
     const environment = panel.getByRole('region', { name: 'Environment' })
-    await expect(environment).toContainText('demo-repo')
+    await expect(environment).toContainText('repo')
+    await expect(environment.getByTitle(workspaceRoot)).toBeVisible()
     await expect(environment).toContainText('Claude Code')
     await expect(environment).toContainText('claude-x')
     await expect(panel.getByRole('list', { name: 'Tools used in this conversation' }).getByRole('listitem').first()).toContainText('Bash2 calls · 1 failed')

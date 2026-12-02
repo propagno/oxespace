@@ -34,15 +34,15 @@ test('About OXESpace opens from the Help menu and the palette with the build fac
   const { app, page, consoleErrors } = await launchApp()
   try {
     // From 1121 px the menus are listed in the title bar; a narrower window (a CI screen) keeps them behind one button.
-    const inlineHelp = page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: 'Help', exact: true })
+    const inlineApp = page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: 'OXESpace', exact: true })
     const appMenu = page.getByRole('button', { name: 'Application menu' })
-    await expect.poll(async () => await inlineHelp.isVisible() || await appMenu.isVisible()).toBe(true)
-    if (await inlineHelp.isVisible()) await inlineHelp.click()
+    await expect.poll(async () => await inlineApp.isVisible() || await appMenu.isVisible()).toBe(true)
+    if (await inlineApp.isVisible()) await inlineApp.click()
     else {
       await appMenu.click()
-      const help = page.locator('[role="menu"]').first().getByRole('menuitem', { name: 'Help', exact: true })
-      await help.hover()
-      await help.press('ArrowRight').catch(() => undefined)
+      const oxeMenu = page.locator('[role="menu"]').first().getByRole('menuitem', { name: 'OXESpace', exact: true })
+      await oxeMenu.hover()
+      await oxeMenu.press('ArrowRight').catch(() => undefined)
     }
     await page.getByRole('menuitem', { name: /^About OXESpace/ }).click()
     const about = page.getByRole('dialog', { name: 'About OXESpace' })
