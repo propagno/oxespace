@@ -50,15 +50,20 @@ test('Thread composer: write, break lines, reach its controls and send without a
     await expect(message).toHaveValue('First line\nsecond line')
     expect(await sends()).toBe(0)
 
-    // Tab leaves the field for the composer bar (OXE-172, A12, amended by OXE-494 for OXE-481's mode menu):
-    // Agent | Plan first, then More modes, then Context; Shift+Tab comes back.
+    // Tab leaves the field for Send, then the composer bar (Agent | Plan | More modes); Shift+Tab comes back
+    // through Message to the leading Context menu trigger.
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: 'Send', exact: true }), await focusedName(page)).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(page.getByRole('button', { name: 'Agent', exact: true }), await focusedName(page)).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(page.getByRole('button', { name: 'Plan', exact: true }), await focusedName(page)).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(page.getByRole('button', { name: 'More modes', exact: true }), await focusedName(page)).toBeFocused()
-    await page.keyboard.press('Tab')
+
+    for (let step = 0; step < 4; step += 1) await page.keyboard.press('Shift+Tab')
+    await expect(message, await focusedName(page)).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
     const addToPrompt = page.getByRole('button', { name: 'Context', exact: true })
     await expect(addToPrompt, await focusedName(page)).toBeFocused()
 
@@ -77,7 +82,7 @@ test('Thread composer: write, break lines, reach its controls and send without a
     await expect(menu).toHaveCount(0)
     await expect(addToPrompt).toBeFocused()
 
-    for (let step = 0; step < 4; step += 1) await page.keyboard.press('Shift+Tab')
+    await page.keyboard.press('Tab')
     await expect(message, await focusedName(page)).toBeFocused()
     await expect(message).toHaveValue('First line\nsecond line')
 

@@ -93,7 +93,14 @@ async function turn() {
   for (const step of steps) {
     if (step.hold) { log({ event: 'hold' }); await new Promise(() => undefined) }
     if (step.say) { say(step.say); continue }
-    if (step.write) { fs.writeFileSync(path.join(process.cwd(), step.write.path), step.write.text); log({ event: 'wrote', path: step.write.path }); continue }
+    if (step.write) {
+      const target = path.join(fs.realpathSync(process.cwd()), step.write.path)
+      const id = 'toolu_' + crypto.randomBytes(8).toString('hex')
+      fs.writeFileSync(target, step.write.text)
+      out({ type: 'assistant', session_id: session, message: { id: 'msg_' + crypto.randomBytes(8).toString('hex'), role: 'assistant', content: [{ type: 'tool_use', id, name: 'Write', input: { file_path: target, content: step.write.text } }] } })
+      out({ type: 'user', session_id: session, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'File written.' }] } })
+      log({ event: 'wrote', path: step.write.path }); continue
+    }
     if (step.plan) {
       const id = 'toolu_' + crypto.randomBytes(8).toString('hex')
       out({ type: 'assistant', session_id: session, message: { id: 'msg_' + crypto.randomBytes(8).toString('hex'), role: 'assistant', content: [{ type: 'tool_use', id, name: 'TodoWrite', input: { todos: step.plan.map(content => ({ content, status: 'pending', activeForm: content })) } }] } })
@@ -200,7 +207,7 @@ test('AG-10 §2.3 in the app: a real change shows in the working-set bar on top 
     await toggle.click()
     await expect(bar).toContainText('refund-notes.md')
     await bar.getByRole('button', { name: 'View changes' }).click()
-    await expect(page.getByText('refund-notes.md').nth(1), 'the Changes panel lists it').toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('tabpanel', { name: cat('thread', 'workbench.tabs.changes') }).getByText('refund-notes.md'), 'the Changes panel lists it').toBeVisible({ timeout: 30_000 })
   } finally {
     await app.close()
   }

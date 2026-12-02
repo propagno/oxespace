@@ -26,12 +26,12 @@ test('sidebar sessions and full-page settings preserve terminal DOM', async () =
       const appMenu = page.getByRole('button', { name: 'Application menu' })
       await expect.poll(async () => await menubar.isVisible() || await appMenu.isVisible()).toBe(true)
       if (await menubar.isVisible()) {
-        for (const name of ['File', 'Edit', 'View', 'Tools', 'Help']) await expect(menubar.getByRole('button', { name, exact: true })).toBeVisible()
-        await menubar.getByRole('button', { name: 'File', exact: true }).click()
+        for (const name of ['OXESpace', 'Workspace', 'View', 'Window']) await expect(menubar.getByRole('button', { name, exact: true })).toBeVisible()
+        await menubar.getByRole('button', { name: 'OXESpace', exact: true }).click()
       } else {
         await appMenu.click()
-        for (const name of ['File', 'Edit', 'View', 'Tools', 'Help']) await expect(page.getByRole('menuitem', { name, exact: true })).toBeVisible()
-        await page.getByRole('menuitem', { name: 'File', exact: true }).hover()
+        for (const name of ['OXESpace', 'Workspace', 'View', 'Window']) await expect(page.getByRole('menuitem', { name, exact: true })).toBeVisible()
+        await page.getByRole('menuitem', { name: 'OXESpace', exact: true }).hover()
       }
       await expect(page.getByRole('menuitem', { name: /^Settings/ })).toBeVisible()
       await page.keyboard.press('Escape')

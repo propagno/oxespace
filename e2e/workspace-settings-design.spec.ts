@@ -73,7 +73,7 @@ test('workspace settings navigation and responsive visual review', async () => {
     await page.setViewportSize({ width: 600, height: 600 })
     expect(await page.locator('body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
     expect((await page.locator('.app-shell').boundingBox())!.width).toBeLessThanOrEqual(600)
-    await expect(page.getByTestId('terminal-pane')).toHaveCount(4)
+    await expect(page.getByTestId('terminal-pane')).toHaveCount(2)
     await expect(page.locator('.split-pane-slot[data-compact-active]')).toHaveCount(1)
     await expect(page.locator('.split-pane-slot[data-compact-active]').getByTestId('terminal-pane')).toBeVisible()
     await expect(page.locator('.workspace-topbar-breadcrumb')).toBeHidden()

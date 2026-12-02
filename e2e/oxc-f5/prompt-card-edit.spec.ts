@@ -175,7 +175,7 @@ async function openConversation(page: Page, id: string): Promise<void> {
 }
 test.skip(process.platform === 'win32', 'the stand-in agent is a script; on Windows the app launches only a native .exe')
 
-test('OxeChat in the app: right-aligned prompt bubble in the 1080 px column (OXE-401, OXE-441), a quiet header, and Edit prompt sends the edited text as a new turn', async () => {
+test('OxeChat in the app: right-aligned prompt bubble in the 860 px reading column (OXE-441), a quiet header, and Edit prompt sends the edited text as a new turn', async () => {
   test.setTimeout(300_000)
   const agent = standIn('f5-prompt')
   const { app, page, workspaceRoot } = await launchApp({ appearance: 'dark', realClock: true, env: agent.env })
@@ -196,13 +196,13 @@ test('OxeChat in the app: right-aligned prompt bubble in the 1080 px column (OXE
     await expect(prompt).toContainText('Add an idempotency key to refunds')
     const box = async (selector: string) => (await page.locator(selector).first().boundingBox())!
     const columnBox = await box('[data-ui="chat-column"]')
-    // OXE-401: --measure-chat widened from 800px to 1080px
-    expect(Math.abs(columnBox.width - 1080), `the column is 1080 px wide (${columnBox.width})`).toBeLessThanOrEqual(1)
+    // 1.6.4: --thread-reading-max caps the reading column at min(var(--measure-chat), 860px)
+    expect(Math.abs(columnBox.width - 860), `the column is 860 px wide (${columnBox.width})`).toBeLessThanOrEqual(1)
     const promptBox = (await prompt.boundingBox())!
     // OXE-441: explicit user decision aligns the user prompt bubble to the right edge of the reading column.
     expect(Math.abs((promptBox.x + promptBox.width) - (columnBox.x + columnBox.width)), 'the prompt bubble aligns flush with the column\'s right edge').toBeLessThanOrEqual(1)
     expect(promptBox.x, 'the prompt bubble sits to the right of the column\'s left edge').toBeGreaterThan(columnBox.x)
-    expect(promptBox.width, 'the prompt bubble is narrower than the full 1080 px column').toBeLessThan(columnBox.width)
+    expect(promptBox.width, 'the prompt bubble is narrower than the full 860 px column').toBeLessThan(columnBox.width)
     const header = page.locator('[data-ui="chat-header"]')
     await expect(header.locator('[data-ui="chat-title"]')).toHaveText('Refund idempotency')
     await expect(header, 'no agent · project · access line').not.toContainText(/Claude|Can edit/)
