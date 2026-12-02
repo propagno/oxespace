@@ -47,7 +47,8 @@ describe('OXE-177 · Sidebar terminal row uses resolvePaneIdentity', () => {
       />
     )
 
-    expect(screen.getByText('Claude · fix sidebar identity')).toBeInTheDocument()
+    expect(screen.getByText('fix sidebar identity')).toBeInTheDocument()
+    expect(screen.queryByText('Claude · fix sidebar identity')).toBeNull()
     expect(screen.queryByText('terminal 1')).toBeNull()
     expect(container.querySelector('.agent-provider-icon')).not.toBeNull()
 
@@ -123,7 +124,8 @@ describe('OXE-177 · Sidebar terminal row uses resolvePaneIdentity', () => {
 
     const row = screen.getByRole('button')
     const accessibleName = row.textContent?.trim() ?? ''
-    expect(accessibleName).toContain('Codex · run unit tests')
-    expect(accessibleName).toMatch(/Codex · run unit tests,/)
+    expect(accessibleName).toContain('run unit tests')
+    expect(accessibleName).toContain('(Codex)')
+    expect(accessibleName).toMatch(/run unit tests \(Codex\),/)
   })
 })

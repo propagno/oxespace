@@ -19,7 +19,7 @@ describe('OXE-559 · tools used in the conversation', () => {
     const events = [tool('a', 'fileChange'), tool('b', 'fileChange'), tool('c', 'Bash'), tool('d', 'Read'), tool('e', 'Tool result')]
     expect(sessionToolUse(events).map(entry => entry.name)).toEqual(['fileChange', 'Bash', 'Read'])
     render(<SessionTools snapshot={{ thread, events }} running={false} onOpenPanel={() => {}} />)
-    const list = screen.getByRole('list', { name: 'Ferramentas usadas nesta conversa' })
+    const list = screen.getByRole('list', { name: 'Usadas' })
     expect(within(list).getByText('Edições de arquivo')).toBeInTheDocument()
     expect(list.textContent).not.toContain('fileChange')
     expect(list.textContent).not.toContain('Tool result')

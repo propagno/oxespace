@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
 import { AlertTriangle, CheckCircle2, Info, Sun, WifiOff } from 'lucide-react'
 import { Tabs as RadixTabs } from 'radix-ui'
 import { i18n } from '../i18n'
@@ -234,6 +234,10 @@ export interface TabItem<T extends string> {
   title?: string
   /** The id of the panel this tab shows, for a list-only use. */
   controls?: string
+  /** Optional keyboard shortcut metadata (e.g. "Delete" for closable tabs). */
+  keyShortcuts?: string
+  /** Optional keydown handler on the tab trigger (e.g. Delete to close). */
+  onKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void
 }
 
 export interface TabsProps<T extends string> {
@@ -249,6 +253,7 @@ export function Tabs<T extends string>({ value, onChange, tabs, label, className
   return <RadixTabs.Root value={value} onValueChange={next => onChange(next as T)} className={className}>
     <RadixTabs.List data-ui="tabs" className={styles.tabList} aria-label={label}>
       {tabs.map(tab => <RadixTabs.Trigger key={tab.value} value={tab.value} className={styles.tab} aria-label={tab.ariaLabel} title={tab.title}
+        aria-keyshortcuts={tab.keyShortcuts} onKeyDown={tab.onKeyDown}
         {...(tab.controls ? { 'aria-controls': tab.controls } : {})}>{tab.label}</RadixTabs.Trigger>)}
     </RadixTabs.List>
     {tabs.filter(tab => tab.content !== undefined).map(tab => <RadixTabs.Content key={tab.value} value={tab.value} className={styles.tabPanel}>{tab.content}</RadixTabs.Content>)}

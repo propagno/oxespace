@@ -1,4 +1,5 @@
 import { app, BrowserWindow } from 'electron'
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { AppDatabase } from '../../db'
 import { IPC_CHANNELS } from '../../../../shared/types/ipc'
@@ -7,7 +8,8 @@ import { AgentProcessTransport } from './process-transport'
 import { CodexConversationAdapter } from './codex-conversation'
 import { ClaudeConversationAdapter } from './claude-conversation'
 import { AntigravityConversationAdapter } from './antigravity-conversation'
-import { forgetOnAuthFailure, type NativeAccountService } from './native-account.service'
+import type { NativeAccountService } from './native-account.service'
+import type { ProviderAccountsService } from './provider-accounts.service'
 import { AgentService } from '../agent.service'
 import { ThreadCommandService } from './thread-commands'
 import { ThreadNativeCli } from './thread-cli'
@@ -33,7 +35,7 @@ export function threadAgentProfile(db: AppDatabase, thread: import('../../../../
   return selected.parentProvider ? { ...selected, command: profiles.find(profile => profile.provider === selected.parentProvider && !profile.parentProvider)?.command ?? '' } : selected
 }
 
-export function createThreadManager(db: AppDatabase, accounts: NativeAccountService, mcp: ThreadMcpBindings): ThreadManager {
+export function createThreadManager(db: AppDatabase, accounts: NativeAccountService, mcp: ThreadMcpBindings, modelService?: ThreadModelService, providerAccounts?: ProviderAccountsService): ThreadManager {
   const resolveProfile = (thread: import('../../../../shared/types/thread').ConversationThread) => threadAgentProfile(db, thread)
   const executable = (thread: import('../../../../shared/types/thread').ConversationThread) => {
     const profile = resolveProfile(thread)
@@ -77,9 +79,13 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
       const modes = effectiveToolModes(thread.rootPath)
       acceptedConfig()?.reviewPoint([toolConfigSubject(thread.rootPath), ...(policyStore()?.subjects(thread.rootPath) ?? [])].filter(subject => subject !== null))
       const { tools, enableable } = sessionToolPlan(usesToolSearch(thread.provider, { ...process.env, ...env }), threadToolRoles(db, thread.id), modes, { provider: thread.provider })
-      const transport = (args: string[], cwd: string) => new AgentProcessTransport(profile.command, threadMcpArguments(thread.provider, args, mcp.bridge, managed, denied, tools, policyDeniedToolNames(thread.rootPath), enableable), cwd, env, { thread: thread.id, generation: thread.generation })
+      const accountEnv = providerAccounts?.resolveAccountEnv(thread.provider, thread.accountId)
+      const transport = (args: string[], cwd: string) => new AgentProcessTransport(profile.command, threadMcpArguments(thread.provider, args, mcp.bridge, managed, denied, tools, policyDeniedToolNames(thread.rootPath), enableable), cwd, env, { thread: thread.id, generation: thread.generation }, accountEnv)
       const deniedTools = policyDeniedToolNames(thread.rootPath)
-      const adapter = thread.provider === 'claude' ? new ClaudeConversationAdapter(transport)
+      const claudeFork = thread.provider === 'claude' && !thread.nativeSessionId && thread.forkFromNativeSessionId
+        ? { sessionId: randomUUID(), args: [] as const }
+        : undefined
+      const adapter = thread.provider === 'claude' ? new ClaudeConversationAdapter(transport, claudeFork)
         // Antigravity is started once per access level, and takes its MCP servers when the session opens.
         : thread.provider === 'antigravity' ? new AntigravityConversationAdapter(transport, { mcpServers: access => antigravityMcpServers(mcp.bridge, env, access, managed, denied, tools, deniedTools, enableable), permissions: permissionStore })
           : new CodexConversationAdapter(transport(['app-server', '--listen', 'stdio://'], thread.rootPath))
@@ -97,9 +103,9 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
     }
     for (const window of BrowserWindow.getAllWindows()) window.webContents.send(IPC_CHANNELS.thread.changed, { threadId })
     notifyAgentsChanged()
-  }, thread => accounts.requireSubscription({ provider: thread.provider, workspaceId: thread.workspaceId, threadId: thread.id }), commands, cli, new ThreadModelService(executable), new ThreadAttachmentStore(join(app.getPath('userData'), 'thread-attachments')), new CodexStateReader(executable), (snapshot, event) => {
+  }, thread => accounts.requireSubscription({ provider: thread.provider, workspaceId: thread.workspaceId, threadId: thread.id, ...(thread.accountId !== undefined ? { accountId: thread.accountId } : {}) }), commands, cli, modelService ?? new ThreadModelService(executable), new ThreadAttachmentStore(join(app.getPath('userData'), 'thread-attachments')), new CodexStateReader(executable), (snapshot, event) => {
     // OXE-515: the account is checked before a turn only when its cached answer is old, or a turn failed on authentication.
-    forgetOnAuthFailure(accounts, snapshot.thread.provider, event)
+    if (event.type === 'completed' && event.failure?.code === 'authentication') accounts.forget(snapshot.thread.provider, snapshot.thread.accountId)
     mcp.memoryEvent?.(snapshot, event)
   })
 }

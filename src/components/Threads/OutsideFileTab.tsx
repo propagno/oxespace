@@ -15,7 +15,18 @@ export function placeApi(): ThreadPlaceApi | undefined {
   return (window as unknown as { oxe?: { thread?: ThreadPlaceApi } }).oxe?.thread
 }
 
-const slashes = (path: string): string => path.replace(/\\/g, '/').replace(/\/+$/, '')
+const slashes = (path: string): string => {
+  let value = path
+  if (/^file:\/\//i.test(value)) {
+    value = value.replace(/^file:\/\/(?:localhost)?/i, '')
+    try { value = decodeURIComponent(value) } catch { /* keep raw URI text */ }
+  }
+  return value
+    .replace(/\\/g, '/')
+    .replace(/^\/\/\?\/(?=[A-Za-z]:(?:\/|$))/, '')
+    .replace(/^\/+(?=[A-Za-z]:(?:\/|$))/, '')
+    .replace(/\/+$/, '')
+}
 
 /** `path` relative to the place's folder, forward slashes; null when it is not under it. Windows roots ignore case. */
 export function relativeToPlace(root: string, path: string): string | null {

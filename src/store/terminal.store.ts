@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { sanitizeTerminalIntent, sanitizeTerminalPreview, stripTerminalControl } from '../utils/paneDisplay'
+import { detectLocalServerUrl } from '../components/Terminal/localPortDetector'
 import type { SessionLocation } from '../../shared/types/agent-hooks'
 import type { ShellCommandState } from '../../shared/types/ipc/terminal'
 
@@ -29,6 +30,8 @@ export interface TerminalStateEntry {
   location: SessionLocation | null
   /** OXE-272 · Command execution state reported via OSC 633/133; null when the shell never emitted one. */
   shellCommand: ShellCommandState | null
+  /** Onda 4 · Latest local dev-server URL detected from terminal output; cleared on restart/exit. */
+  detectedUrl?: string | null
   /**
    * The shell is still running in main but no terminal view is rendering it
    * (its workspace fell out of the mounted MRU). The entry is deliberately
@@ -57,6 +60,8 @@ interface TerminalState {
   setLocation: (paneId: string, location: SessionLocation | null) => void
   /** OXE-272 · Latest shell command execution state from OSC 633/133. */
   setShellCommand: (paneId: string, command: ShellCommandState | null) => void
+  /** Onda 4 · Store or clear the local dev-server URL detected in this pane. */
+  setDetectedUrl: (paneId: string, url: string | null) => void
   /** The view unmounted but the shell keeps running (workspace left the MRU). */
   markDetached: (paneId: string) => void
   /** Heartbeat from a session with no attached view — carries no output. */
@@ -82,6 +87,7 @@ const DEFAULT_STATE: TerminalStateEntry = {
   hookAt: null,
   location: null,
   shellCommand: null,
+  detectedUrl: null,
   detached: false
 }
 
@@ -123,7 +129,8 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
           // the pane is being rendered again.
           detached: false,
           isWorking: status !== 'running' ? false : (state.panes[paneId]?.isWorking ?? false),
-          shellCommand: status === 'starting' || status === 'idle' ? null : (state.panes[paneId]?.shellCommand ?? null)
+          shellCommand: status === 'starting' || status === 'idle' ? null : (state.panes[paneId]?.shellCommand ?? null),
+          detectedUrl: status === 'running' ? (state.panes[paneId]?.detectedUrl ?? null) : null
         }
       }
     }))
@@ -155,6 +162,9 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
     const hasOutput = /\S/.test(stripped) // any non-whitespace char (no array alloc)
     if (!hasOutput) return
 
+    const urlTail = rawData.length > 2048 ? rawData.slice(-2048) : rawData
+    const detectedUrl = detectLocalServerUrl(urlTail)
+
     const now = Date.now()
     const lastTime = lastActivitySetTime.get(paneId) ?? 0
     if (now - lastTime >= ACTIVITY_THROTTLE_MS) {
@@ -168,7 +178,18 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
             lastActivityAt: now,
             lastOutput: preview ?? state.panes[paneId]?.lastOutput ?? null,
             isWorking: true,
-            hasUnread: state.activePaneId === paneId ? false : true
+            hasUnread: state.activePaneId === paneId ? false : true,
+            ...(detectedUrl ? { detectedUrl } : {})
+          }
+        }
+      }))
+    } else if (detectedUrl && get().panes[paneId]?.detectedUrl !== detectedUrl) {
+      set(state => ({
+        panes: {
+          ...state.panes,
+          [paneId]: {
+            ...(state.panes[paneId] ?? DEFAULT_STATE),
+            detectedUrl
           }
         }
       }))
@@ -279,6 +300,14 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
         return current
       }
       return { panes: { ...current.panes, [paneId]: { ...entry, shellCommand: command } } }
+    }),
+
+  setDetectedUrl: (paneId, url) =>
+    set(current => {
+      const entry = current.panes[paneId] ?? DEFAULT_STATE
+      const nextUrl = url ?? null
+      if ((entry.detectedUrl ?? null) === nextUrl) return current
+      return { panes: { ...current.panes, [paneId]: { ...entry, detectedUrl: nextUrl } } }
     }),
 
   markRead: (paneId) =>

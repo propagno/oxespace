@@ -35,6 +35,36 @@
       "awaitingBrowser": "Complete sign-in in your browser.",
       "connecting": "Connecting…",
       "disconnected": "Connect your subscription to send messages."
+    },
+    "multi": {
+      "canvasLabel": "Account routing",
+      "canvasTitle": "Switch accounts. Keep the conversation.",
+      "addAccount": "Add account",
+      "addAccountTitle": "Add isolated account",
+      "providerLabel": "Provider",
+      "labelInput": "Account name",
+      "labelPlaceholder": "Work, Personal, Studio…",
+      "createAction": "Create account",
+      "signIn": "Sign in",
+      "defaultName": "Default",
+      "defaultBadge": "Default",
+      "setDefault": "Set as default",
+      "remove": "Remove",
+      "isolatedTag": "Isolated folder",
+      "ready": "Ready",
+      "inThisThread": "In this conversation",
+      "signedOut": "Not signed in",
+      "activeThreadTarget": "Active conversation target",
+      "defaultTarget": "Default route",
+      "reassurance": "Native sign-in in an isolated folder — OXESpace never reads your tokens.",
+      "switchAccountAria": "Switch account (current: {{label}})",
+      "switchAccountTitle": "Account: {{label}} — click to switch",
+      "sameProviderGroup": "{{provider}} accounts",
+      "otherProvidersGroup": "Continue with another provider",
+      "switchedTitle": "Conversation ready on {{label}}",
+      "switchedDescription": "Context handoff summary prepared — your files on disk stay untouched.",
+      "switchFailed": "Could not switch account for this conversation.",
+      "createdHint": "Account \"{{label}}\" created. Click Sign in to authenticate in your browser."
     }
   },
   "actionFailure": {
@@ -232,7 +262,10 @@
       "operation": "Operation",
       "hooks": "Hooks"
     },
-    "resumeHelp": "Native sessions are listed by start time and model: terminal, pane and workspace IDs are not provider session IDs."
+    "resumeHelp": "Native sessions are listed by start time and model: terminal, pane and workspace IDs are not provider session IDs.",
+    "loadingSessions": "Loading sessions…",
+    "noSessionsTitle": "No previous sessions found",
+    "noSessionsDescription": "No saved conversations, delegated sessions, or {{provider}} sessions were found in this project yet."
   },
   "commands": {
     "local": {
@@ -800,6 +833,12 @@
     "retryKeep": "Retry without undoing",
     "checking": "Checking usage…",
     "refresh": "Refresh usage",
+    "continueOnAccount": "Continue on another account",
+    "continueOnAccountSingle": "Continue on {{label}}",
+    "continueOnAccountMenuLabel": "Choose an account to continue",
+    "continueOnAccountToastTitle": "Conversation ready on {{label}}",
+    "continueOnAccountToastBody": "Handoff summary is ready — your files on disk remain untouched.",
+    "continueOnAccountFailed": "Could not continue this conversation on the selected account.",
     "minutes": "{{value}}m",
     "hours": "{{value}}h",
     "days": "{{value}}d",
@@ -927,7 +966,9 @@
       "edit_one": "{{count}} edit",
       "edit_other": "{{count}} edits",
       "other_one": "{{count}} other action",
-      "other_other": "{{count}} other actions"
+      "other_other": "{{count}} other actions",
+      "backgroundTask_one": "{{count}} background task",
+      "backgroundTask_other": "{{count}} background tasks"
     }
   },
   "grid": {
@@ -1113,13 +1154,22 @@
     },
     "needsAuth": {
       "title": "Needs sign-in",
-      "hint": "claude.ai connectors sign in at claude.ai, under Settings › Connectors."
+      "hint": "claude.ai connectors sign in at claude.ai, under Settings › Connectors.",
+      "settingsConnectors": "Settings › Connectors"
     },
     "other": {
       "title": "Disabled or unknown"
     },
     "empty": "The provider reported no MCP servers for this conversation.",
     "group": "{{title}}: {{count}}"
+  },
+  "standaloneEmpty": {
+    "heading": "What shall we work on today?",
+    "briefFallback": "Give your agent a task. The conversation is saved here.",
+    "startersLabel": "Suggestions to get started",
+    "starter1": "Plan the next delivery",
+    "starter2": "Summarize today's priorities",
+    "starter3": "Write a draft"
   },
   "message": {
     "showLess": "Show less",
@@ -1987,7 +2037,7 @@
     "opening": "Opening conversation…",
     "openingBody": "Loading the selected conversation.",
     "welcomeTitle": "Start your first conversation",
-    "welcomeBody": "Describe what you want done. The agent gets its own branch and worktree, and everything it runs, queries or changes stays with the conversation.",
+    "welcomeBody": "Describe what you want done. Work directly in the project folder or enable an isolated worktree, and everything the agent runs, queries or changes stays with the conversation.",
     "newConversation": "New conversation",
     "providerAccounts": "Agent accounts",
     "sendingMessage": "Sending message",
@@ -2822,5 +2872,13 @@
     "region": "Handoff actions",
     "proceedFrom": "Proceed from {{name}}",
     "implementPlan": "Implement in Agent"
+  },
+  "oxeAgents": {
+    "title": "My Agents",
+    "openLabel": "Open My Agents",
+    "newAgent": "New agent",
+    "startChat": "Start conversation",
+    "openConversation": "Open conversation",
+    "noProjectNotice": "Add a project first to start a conversation with this agent."
   }
 }

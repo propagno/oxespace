@@ -118,7 +118,7 @@
   gap: var(--space-1-5);
   height: var(--control-md);
   padding: 0 var(--space-2);
-  border: 1px solid var(--bd-subtle);
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--tx-muted);

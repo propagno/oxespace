@@ -33,9 +33,9 @@ describe('U3.4 · Settings after the removals', () => {
     ])
   })
 
-  test('the workspace pages are General, Projects and Policy, with no Memory page', async () => {
+  test('the workspace pages are General, Projects, Policy and Delegation, with no Memory page', async () => {
     const { SETTINGS_PAGES } = await import('../../../src/components/Workspace/workspaceSettingsPages')
-    expect((SETTINGS_PAGES as readonly Page[]).map(page => page.label)).toEqual(['General', 'Projects', 'Policy'])
+    expect((SETTINGS_PAGES as readonly Page[]).map(page => page.label)).toEqual(['General', 'Projects', 'Policy', 'Agent delegation'])
   })
 
   test('the Settings search finds export, activity and skills', async () => {

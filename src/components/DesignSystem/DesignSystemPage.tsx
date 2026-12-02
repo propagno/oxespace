@@ -17,6 +17,11 @@ const SECTIONS: Array<{ id: Section; label: string }> = [
 
 const SCHEME_LABELS: Record<ColorScheme, string> = {
   default: 'Minimal',
+  mandacaru: 'Mandacaru',
+  xingo: 'Xingó',
+  terracota: 'Terracota',
+  atalaia: 'Orla de Atalaia',
+  xilogravura: 'Xilogravura',
   obsidian: 'Obsidian',
   flexoki: 'Flexoki',
   nord: 'Nord',
@@ -293,7 +298,7 @@ function Primitives152Gallery(): ReactElement {
   </div>
 }
 
-/** The design system, rendered from its own source: tokens, scales and every primitive in both modes, all 8 schemes and surface styles. */
+/** The design system, rendered from its own source: tokens, scales and every primitive in both modes, all schemes and surface styles. */
 export function DesignSystemPage({ onClose }: { onClose: () => void }): ReactElement {
   const [section, setSection] = useState<Section>('components')
   const [density, setDensity] = useState<'compact' | 'comfortable'>(() =>
@@ -325,7 +330,7 @@ export function DesignSystemPage({ onClose }: { onClose: () => void }): ReactEle
     </nav>
     <main className={styles.main}>
       <header className={styles.header}>
-        <div><h2 className={styles.title}>{current.label}</h2><p className={styles.lead}>Obsidian Minimal — the OXESpace design system. Everything here is rendered from the tokens and primitives the app uses, in light and dark mode across all 8 color schemes and Default/Pure surface styles.</p></div>
+        <div><h2 className={styles.title}>{current.label}</h2><p className={styles.lead}>OXESpace design system. Everything here is rendered from the tokens and primitives the app uses, in light and dark mode across all {COLOR_SCHEMES.length} color schemes and Default/Pure surface styles.</p></div>
         <div className={styles.headerControls}>
           <Select
             aria-label="Color scheme"

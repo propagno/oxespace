@@ -1,6 +1,6 @@
 import type { AgentHostDecision } from '../../../../shared/types/agent-permissions'
 import type { ThreadAuditEntry, ThreadConfiguration, ThreadPermissionRule, ThreadRequest, ThreadRequestPolicy, ThreadRequestResponse } from '../../../../shared/types/thread'
-import { fullAccessPolicy } from './kernel/permission-policy'
+import { fullAccessPolicy, mcpToolName } from './kernel/permission-policy'
 import type { ThreadPermissionStore } from './thread-permissions'
 import { policyBlockedMessage } from '../../../../shared/policy'
 import { policyStore } from '../policy'
@@ -12,6 +12,35 @@ import { parseHttpCalls } from '../http-audit/parse'
 import { ThreadSessionGrants } from './thread-session-grants'
 
 const BRIDGE_PREFIX = `mcp__${OXESPACE_BRIDGE_KEY}__`
+
+/**
+ * Delegated worker coordination tools auto-approved ONLY when the thread itself is a delegated worker
+ * (`delegations.destinationThreadId = threadId`), avoiding a step-0 approval deadlock without loosening generic threads.
+ */
+const DELEGATED_WORKER_COORDINATION_TOOLS = new Set([
+  'oxespace_delegation_context',
+  'oxespace_delegation_update',
+  'oxespace_delegation_checkpoint',
+  'oxespace_delegation_inbox',
+  'oxespace_delegation_acknowledge',
+  'oxespace_delegation_message'
+])
+
+interface DelegationLookupDb {
+  prepare(sql: string): { get(...params: unknown[]): unknown }
+}
+
+function defaultIsDelegatedWorker(permissions: ThreadPermissionStore): (threadId: string) => boolean {
+  return (threadId: string): boolean => {
+    try {
+      const db = (permissions as unknown as { db?: DelegationLookupDb }).db
+      if (!db || typeof db.prepare !== 'function') return false
+      return Boolean(db.prepare("SELECT 1 FROM delegations WHERE json_extract(payload, '$.destinationThreadId') = ? LIMIT 1").get(threadId))
+    } catch {
+      return false
+    }
+  }
+}
 
 type AuditInput = Omit<ThreadAuditEntry, 'id' | 'at' | 'threadId' | 'projectRoot'>
 
@@ -34,7 +63,8 @@ export class ThreadPolicy {
     /** The project root of a conversation; throws for one that does not exist. */
     private readonly rootOf: (id: string) => string,
     private readonly resolve: (id: string, requestId: string, generation: number, response: ThreadRequestResponse) => Promise<unknown>,
-    private readonly hostDecisionFor: (rootPath: string, host: string) => AgentHostDecision = activeHostDecision
+    private readonly hostDecisionFor: (rootPath: string, host: string) => AgentHostDecision = activeHostDecision,
+    private readonly isDelegatedWorker: (threadId: string) => boolean = defaultIsDelegatedWorker(permissions)
   ) {}
 
   /** The rules' answer to a request, combined with the conversation's access level and what `threadId` allowed for its session. */
@@ -71,6 +101,12 @@ export class ThreadPolicy {
     try { policy = this.permissions.evaluate(rootPath, request) } catch { policy = undefined }
     const combined = fullAccessPolicy(request, policy, access)
     if (combined?.decision === 'deny') return combined
+    if (threadId && request.kind === 'approval' && combined?.decision !== 'allow' && !combined?.guarded) {
+      const mcp = mcpToolName(request.toolName)
+      if (mcp && mcp.server === OXESPACE_BRIDGE_KEY && DELEGATED_WORKER_COORDINATION_TOOLS.has(mcp.tool) && this.isDelegatedWorker(threadId)) {
+        return { decision: 'allow' as const, reasons: ['Delegated worker coordination tool on its assigned task.'] }
+      }
+    }
     if (hostMustAsk) {
       return {
         ...(combined ?? { reasons: [] }),

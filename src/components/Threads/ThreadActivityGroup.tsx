@@ -72,6 +72,11 @@ function diagnosticKind(event: Tool): { label: string; className: string } {
   return { label: t(event.state === 'failed' ? 'thread:activity.failed' : event.state === 'running' ? 'thread:activity.inProgress' : event.state === 'unknown' ? 'thread:activity.unconfirmed' : 'thread:activity.completed'), className: event.state === 'failed' ? 'is-failure' : event.state === 'unknown' ? 'is-unconfirmed' : '' }
 }
 
+/** Strips raw `<tool_use_error>...</tool_use_error>` XML wrapper tags emitted by Claude tool errors. */
+export function stripToolUseErrorTags(text: string): string {
+  return /<\/?tool_use_error>/i.test(text) ? text.replace(/<\/?tool_use_error>/gi, '').trim() : text
+}
+
 /** Runs a person-only recovery command such as `/continue-interrupted <id>`. */
 export type ResolveInterrupted = (command: string) => void
 
@@ -81,7 +86,7 @@ function ThreadToolDiagnostic({ event, onResolve }: { event: Tool; onResolve?: R
   const kind = diagnosticKind(event)
   const failureKind = event.state === 'failed' ? threadActionFailure(event.output ?? '') : undefined
   const failure = failureKind && { label: t(`actionFailure.${failureKind}.label`), guidance: t(`actionFailure.${failureKind}.guidance`) }
-  const detail = event.detail.trim(), output = event.output?.trim() ?? ''
+  const detail = event.detail.trim(), output = stripToolUseErrorTags(event.output ?? '').trim()
   const cut = resolveToolOutputCut(recordedCut, output, event.outputTruncated)
   const displayOutput = cut ? output.slice(0, cut.keptBytes) : output
   const technical = cut
@@ -91,12 +96,14 @@ function ThreadToolDiagnostic({ event, onResolve }: { event: Tool; onResolve?: R
     ? output.split('\n').find(line => line.trim()) || (event.exitCode !== undefined ? t('activity.failedExit', { code: event.exitCode }) : t('activity.failedPlain'))
     : event.state === 'unknown' ? t('activity.notConfirmed')
       : toolSummary(event) || output.split('\n').find(Boolean) || kind.label
+  const shownStepOutput = failedCommand(event) && displayOutput ? stepOutputTail(displayOutput, false).shown : ''
+  const showPrimary = !(shownStepOutput && shownStepOutput.trim() === primary.slice(0, 320).trim())
   return <div className="thread-tool-diagnostic">
     <div className="thread-tool-diagnostic-meta"><span className={kind.className}>{failure?.label ?? kind.label}</span>{event.startedAt && event.completedAt && <time>{t('activity.duration', { ms: formatNumber(Math.max(0, event.completedAt - event.startedAt)) })}</time>}</div>
-    <p>{primary.slice(0, 320)}</p>
+    {showPrimary && <p>{primary.slice(0, 320)}</p>}
     {failure && <p>{failure.guidance}</p>}
     {/* OXE-529: a failed action shows the end of its output and its exit code, not only its first line. */}
-    {failedCommand(event) && displayOutput && <pre data-ui="step-output">{stepOutputTail(displayOutput, false).shown}</pre>}
+    {shownStepOutput && <pre data-ui="step-output">{shownStepOutput}</pre>}
     {failedCommand(event) && typeof event.exitCode === 'number' && <p className="thread-step-exit" data-ui="step-exit">{t('activity.exitCode', { code: event.exitCode })}</p>}
     {cut && <ToolOutputCutBanner cut={cut} fullOutput={output} toolLabel={toolName(event.name)} />}
     {event.interrupted && !event.interruptedHandled && <><p>{t('activity.interruptedHint')}</p>{onResolve && <div className="thread-tool-diagnostic-actions"><Button size="sm" variant="primary" onClick={() => onResolve(`/continue-interrupted ${event.id}`)}>{t('activity.continue')}</Button><Button size="sm" onClick={() => onResolve(`/dismiss-interrupted ${event.id}`)}>{t('activity.dismiss')}</Button></div>}</>}
@@ -215,7 +222,7 @@ function ToolStep({ event, root, threadId, onDraft }: { event: Tool; root: strin
   }
   const [allLines, setAllLines] = useState(false)
   const recordedCut = useToolOutputCuts(store => store.cuts[event.id])
-  const rawOutput = event.output ?? ''
+  const rawOutput = stripToolUseErrorTags(event.output ?? '')
   const cut = resolveToolOutputCut(recordedCut, rawOutput, event.outputTruncated)
   const output = cut ? rawOutput.slice(0, cut.keptBytes) : rawOutput
   const { shown, hidden } = stepOutputTail(output, allLines)

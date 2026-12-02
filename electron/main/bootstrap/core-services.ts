@@ -149,8 +149,10 @@ export async function bootstrapCoreServices({ db, rootExists, delegationRef }: C
       }
     }
   }))
-  // A bind failure only costs the hook signal; the heuristic keeps working.
-  void agentHookServer.start().catch((error) => log.warn('Agent hook server unavailable', error))
+  // Bind the local hook listener before TerminalManager registers any pane environment so
+  // OXESPACE_AGENT_HOOK_PORT is already set on early pane launches. A bind failure only costs
+  // the hook signal; the heuristic keeps working.
+  await agentHookServer.start().catch((error) => log.warn('Agent hook server unavailable', error))
   onceBeforeQuit(() => agentHookServer.stop())
   // OXE-565 · A Claude pane that never got a message has no transcript: forget its session, so reopening starts it fresh
   // and quiet instead of "not resumed". Synchronous, as the app is quitting; a crash skips it (then nobody can know).

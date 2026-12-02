@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ThreadWorktreeFinishAction, ThreadWorktreeInspection } from '../../../shared/threadWorktree'
 import type { ConversationThread } from '../../../shared/types/thread'
+import type { OpenThreadInCodeTarget } from './threadMoreActions'
 import { useThreadStore } from '../../store/thread.store'
 import { Button, ConfirmDialog, Dialog, ErrorState, toast } from '../../ui'
 import { humanizeError } from '../../utils/humanizeError'
@@ -14,7 +15,7 @@ import { humanizeError } from '../../utils/humanizeError'
 export function ThreadWorktreeFinishDialog({ thread, action, onOpenInCode, onClose }: {
   thread: ConversationThread
   action: ThreadWorktreeFinishAction
-  onOpenInCode?: (rootPath: string) => Promise<void>
+  onOpenInCode?: (target: OpenThreadInCodeTarget) => Promise<void>
   onClose: () => void
 }) {
   const { t } = useTranslation('thread')
@@ -71,7 +72,7 @@ export function ThreadWorktreeFinishDialog({ thread, action, onOpenInCode, onClo
   return <Dialog closeLabel={t('common.close')} size="md" title={title} description={t('worktreeFinish.askDescription', { branch })} onClose={() => { if (!busy) onClose() }}
     actions={{
       extra: <>
-        {onOpenInCode && owned && <Button disabled={busy} onClick={() => { void onOpenInCode(owned.path).then(onClose, cause => setError(humanizeError(cause, t('sidebar.openInCodeFailed')))) }}>{t('worktreeFinish.openInCode')}</Button>}
+        {onOpenInCode && owned && <Button disabled={busy} onClick={() => { void onOpenInCode({ path: owned.path, provider: thread.provider, nativeSessionId: thread.nativeSessionId ?? null, title: thread.title ?? null }).then(onClose, cause => setError(humanizeError(cause, t('sidebar.openInCodeFailed')))) }}>{t('worktreeFinish.openInCode')}</Button>}
         {inspection && <Button variant="danger" disabled={busy} onClick={() => setConfirmingDiscard(true)}>{t('worktreeFinish.discard')}</Button>}
       </>,
       cancel: { label: t('common.cancel'), disabled: busy },

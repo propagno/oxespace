@@ -1,12 +1,29 @@
 /**
  * Runs `npm audit --package-lock-only --audit-level=high --json` for dev/tooling dependencies,
- * allowing only GHSA-fc5q-39xc-vjpf (picomatch ReDoS, dev-only via vitest/@electron/rebuild,
- * no upstream fix published on npm; production is protected by `security:audit`,
- * `security:audit:bundled`, and `permission-policy.ts` which no longer uses picomatch).
+ * allowing only:
+ *  - GHSA-fc5q-39xc-vjpf (picomatch ReDoS, dev-only via vitest/@electron/rebuild,
+ *    no upstream fix published on npm; production is protected by `security:audit`,
+ *    `security:audit:bundled`, and `permission-policy.ts` which no longer uses picomatch).
+ *  - Dev-only `tar` (<8) advisories via `node-gyp` / `app-builder-lib`, which both require
+ *    `tar: "^7.5.7"` (overriding to `tar@8` breaks `node-gyp` on Linux). `tar` is strictly a
+ *    dev-only build tool, never in `dependencies` or `oxeBundledDependencies`, and
+ *    `security:audit` + `security:audit:bundled` enforce zero advisories on shipped/bundled
+ *    packages.
  */
 import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
+const pkgJson = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
+const SHIPPED_PACKAGES = new Set([
+  ...Object.keys(pkgJson.dependencies ?? {}),
+  ...(pkgJson.oxeBundledDependencies ?? []),
+])
 
 const ALLOWED_ADVISORY = 'GHSA-fc5q-39xc-vjpf'
+const ALLOWED_DEV_ONLY_PACKAGES = new Set(['tar'])
 const HIGH_OR_CRITICAL = new Set(['high', 'critical'])
 
 let raw
@@ -38,6 +55,7 @@ const disallowed = []
 
 for (const [pkg, entry] of Object.entries(vulnerabilities)) {
   if (!HIGH_OR_CRITICAL.has(entry?.severity)) continue
+  if (ALLOWED_DEV_ONLY_PACKAGES.has(pkg) && !SHIPPED_PACKAGES.has(pkg)) continue
   const via = Array.isArray(entry?.via) ? entry.via : []
   if (via.length === 0) {
     disallowed.push(`${pkg} (${entry.severity}: unknown advisory)`)
@@ -61,4 +79,6 @@ if (disallowed.length > 0) {
   process.exit(1)
 }
 
-console.log(`[security:audit:tools] OK (no high/critical advisories other than dev-only ${ALLOWED_ADVISORY})`)
+console.log(
+  `[security:audit:tools] OK (no high/critical advisories other than dev-only ${ALLOWED_ADVISORY} and ${[...ALLOWED_DEV_ONLY_PACKAGES].join(', ')})`,
+)

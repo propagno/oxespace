@@ -12,6 +12,7 @@ import { useThreadWorkbenchStore } from '../../store/thread-workbench.store'
 import { useEditorStore } from '../../store/editor.store'
 import { ThreadActivityGroup } from './ThreadActivityGroup'
 import { ThreadApprovalDetails } from './ThreadApprovalDetails'
+import { threadAccountId } from './AccountRoutingCanvas'
 import { ThreadFailureCard } from './ThreadFailureCard'
 import { ThreadFileActivity, ThreadTurnChanges } from './ThreadFileActivity'
 import { ThreadMessageRow } from './ThreadMessageRow'
@@ -180,7 +181,7 @@ export function ThreadTimelineEntry({ row, snapshot, viewMode, running, pending,
       const unresolved = snapshot?.thread.status === 'approval' && !snapshot.events.some(e => e.type === 'approval-resolved' && e.id === event.id)
       return <details key={key} className="thread-approval" open={Boolean(unresolved)}><summary><AlertCircle size={14} />{event.title}</summary><ThreadApprovalDetails command={event.detail} /* A legacy saved approval carries no structure: read as a command, never from its title (FE-M-11). */ />{unresolved && <div className="thread-approval-actions"><Button size="sm" variant="primary" disabled={pending} onClick={() => void action(() => api!.approve(snapshot!.thread.id, event.id, 'accept'))}>{t('timeline.approve')}</Button><Button size="sm" variant="secondary" disabled={pending} onClick={() => void action(() => api!.approve(snapshot!.thread.id, event.id, 'decline'))}>{t('timeline.decline')}</Button></div>}</details>
     }
-    if (event.type === 'completed') return event.status === 'failed' ? <ThreadFailureCard key={key} event={event} latest={event === lastResult} current={event === lastResult && !running} disabled={pending} onCompact={() => void action(() => runCommand('/compact'))} onPermissions={onPermissions} onReconnect={onReconnect} onResend={event === lastResult ? onResend : undefined} onRetry={(() => {
+    if (event.type === 'completed') return event.status === 'failed' ? <ThreadFailureCard key={key} event={event} latest={event === lastResult} current={event === lastResult && !running} threadId={snapshot?.thread.id} provider={snapshot?.thread.provider} accountId={threadAccountId(snapshot?.thread)} disabled={pending} onCompact={() => void action(() => runCommand('/compact'))} onPermissions={onPermissions} onReconnect={onReconnect} onResend={event === lastResult ? onResend : undefined} onRetry={(() => {
       const prompt = turnEvents.find(value => value.type === 'message' && value.role === 'user')
       if (prompt?.type !== 'message') return undefined
       // The orchestrator can undo the failed turn's files first; older builds only resend.
@@ -200,8 +201,9 @@ export function ThreadTimelineEntry({ row, snapshot, viewMode, running, pending,
     return null
   })()
   const finished = lastInTurn && turnEvents.some(value => value.type === 'completed')
-  return <section className={`thread-turn thread-virtual-turn${firstInTurn ? ' is-turn-start' : ''}${lastInTurn ? ' is-turn-end' : ''}`} data-ui="turn" data-turn-id={turnId} data-turn-start={firstInTurn ? '' : undefined}>{body}
-    {finished && <ThreadTurnChanges openFirst={turnId === snapshot?.turns?.at(-1)?.id} events={turnEvents} workspaceId={snapshot?.thread.workspaceId} root={snapshot?.thread.rootPath ?? ''} roots={[snapshot?.thread.observedLocation?.checkoutRoot]} onOpen={openFile} onViewChanges={() => { if (snapshot) useThreadWorkbenchStore.getState().setView(snapshot.thread.id, { panel: 'changes', turnId }) }} onUndo={snapshot && !running && turnId ? () => undoTurnChanges(snapshot.thread.id, turnId) : undefined} loadFileStates={snapshot && turnId && api?.turnFiles ? () => api.turnFiles!(snapshot.thread.id, turnId) : undefined} onUndoFile={snapshot && !running && turnId && api?.undoTurnFile ? async path => { await api.undoTurnFile!(snapshot.thread.id, turnId, path); await useThreadStore.getState().refresh(snapshot.thread.id) } : undefined}
+  const workReveal = event.type === 'activity-group' || event.type === 'tool' || event.type === 'reasoning' || event.type === 'subagent'
+  return <section className={`thread-turn thread-virtual-turn${firstInTurn ? ' is-turn-start' : ''}${lastInTurn ? ' is-turn-end' : ''}`} data-ui="turn" data-turn-id={turnId} data-turn-start={firstInTurn ? '' : undefined} data-work-reveal={workReveal ? 'true' : undefined}>{body}
+    {finished && <ThreadTurnChanges openFirst={false} events={turnEvents} workspaceId={snapshot?.thread.workspaceId} root={snapshot?.thread.rootPath ?? ''} roots={[snapshot?.thread.observedLocation?.checkoutRoot]} onOpen={openFile} onViewChanges={() => { if (snapshot) useThreadWorkbenchStore.getState().setView(snapshot.thread.id, { panel: 'changes', turnId }) }} onUndo={snapshot && !running && turnId ? () => undoTurnChanges(snapshot.thread.id, turnId) : undefined} loadFileStates={snapshot && turnId && api?.turnFiles ? () => api.turnFiles!(snapshot.thread.id, turnId) : undefined} onUndoFile={snapshot && !running && turnId && api?.undoTurnFile ? async path => { await api.undoTurnFile!(snapshot.thread.id, turnId, path); await useThreadStore.getState().refresh(snapshot.thread.id) } : undefined}
       loadHunks={snapshot && turnId && api?.turnFileHunks ? path => api.turnFileHunks!(snapshot.thread.id, turnId, path) : undefined}
       onUndoHunk={snapshot && !running && turnId && api?.undoTurnHunk ? async (path, hunkId) => { await api.undoTurnHunk!(snapshot.thread.id, turnId, path, hunkId); await useThreadStore.getState().refresh(snapshot.thread.id) } : undefined}
       onComment={onDraft} />}

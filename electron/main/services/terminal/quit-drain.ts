@@ -73,10 +73,14 @@ export class PtyExitDrain<P extends object> {
         try { options.forceKill(pty) } catch { /* already gone */ }
       }
     }, graceMs)
+    grace.unref?.()
     let deadline: ReturnType<typeof setTimeout> | undefined
     await Promise.race([
       Promise.all(waiting.map(([, entry]) => entry.done)),
-      new Promise<void>(resolve => { deadline = setTimeout(resolve, deadlineMs) })
+      new Promise<void>(resolve => {
+        deadline = setTimeout(resolve, deadlineMs)
+        deadline.unref?.()
+      })
     ])
     clearTimeout(grace)
     if (deadline) clearTimeout(deadline)

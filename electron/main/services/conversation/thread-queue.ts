@@ -11,6 +11,8 @@ export interface QueueHost {
   isBusy(id: string): boolean
   /** A turn is running or finishing, or the thread is being reconfigured: the queue waits. */
   blocksDrain(id: string): boolean
+  /** Waits for any in-flight post-turn finalization to release before draining an idle queue. */
+  waitForFinalization?(id: string): Promise<void>
   setBusy(id: string, busy: boolean): void
   /** Marks that the running turn is being stopped so a queued item can go right after it. */
   markSendNowAfterStop(id: string, marked: boolean): void
@@ -87,6 +89,7 @@ export async function sendQueuedNow(host: QueueHost, id: string, itemId: string)
     try { await host.interrupt(id) } catch (error) { host.markSendNowAfterStop(id, false); throw error }
     return
   }
+  await host.waitForFinalization?.(id)
   await drainQueue(host, id)
 }
 

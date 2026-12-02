@@ -58,7 +58,12 @@ describe('connector catalog', () => {
     expect(byId('postgres')).toMatchObject({ args: ['-y', '@microsoft/postgres-mcp@latest', 'run'], requiredEnv: ['POSTGRES_MCP_CONNECTION_STRING'] })
     // None of them depends on uv, which is not installed by default.
     expect(byId('playwright').args).toEqual(['-y', '@playwright/mcp@latest'])
-    for (const id of ['notion-token', 'azure-devops', 'mongodb', 'postgres', 'playwright']) expect(byId(id)).toMatchObject({ command: 'npx' })
+    expect(byId('sqlite')).toMatchObject({ command: 'npx', args: ['-y', '@mitii/mcp-sqlite'], requiredEnv: ['SQLITE_PATH'], env: { MCP_DB_ACCESS: 'readonly' } })
+    expect(byId('sqlite').configure).toBeTruthy()
+    expect(byId('firebase')).toMatchObject({ command: 'npx', args: ['-y', 'firebase-tools@latest', 'mcp'] })
+    expect(byId('grafana')).toMatchObject({ requiredEnv: ['GRAFANA_URL', 'GRAFANA_SERVICE_ACCOUNT_TOKEN'] })
+    expect(byId('mysql')).toMatchObject({ env: { MYSQL_PORT: '3306', ENABLE_LOGGING: 'true' } })
+    for (const id of ['notion-token', 'azure-devops', 'mongodb', 'postgres', 'playwright', 'sqlite']) expect(byId(id)).toMatchObject({ command: 'npx' })
   })
 
   it('offers no endpoint or package its provider retired (checked 2026-10-19)', () => {

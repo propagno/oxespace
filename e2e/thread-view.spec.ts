@@ -345,7 +345,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     expect(codeFooter.every(b => b.height === codeFooter[0].height && b.height > 0)).toBe(true)
     expect(threadFooter.every(b => b.height === threadFooter[0].height && b.height > 0)).toBe(true)
     expect(threadFooter[0].height).toBeCloseTo(codeFooter[0].height, 0)
-    await expect(page.getByRole('heading', { name: 'Start your first conversation' })).toBeVisible()
+    await expect(page.getByTestId('new-conversation')).toBeVisible()
     await expect(page.getByRole('navigation', { name: 'OxeChat projects' })).toBeVisible()
     await expect(page.getByRole('navigation', { name: 'Workspaces', exact: true })).toHaveCount(0)
     await expect(page.locator('.thread-navigation [data-ui="sidebar-section"]').getByRole('button', { name: 'Add project' })).toHaveCount(1)
@@ -383,6 +383,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     // Color comes from light or dark mode; workspace palettes no longer apply.
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.mode)).toMatch(/^(light|dark)$/)
     await page.getByRole('button', { name: 'More actions' }).click()
+    await page.getByRole('menuitem', { name: /^Text size/ }).hover()
     await expect(page.getByRole('menuitem', { name: 'Larger text' })).toBeVisible()
     await page.getByRole('menuitem', { name: 'Larger text' }).click()
     await expect(page.getByRole('menuitem', { name: 'Larger text' })).toBeVisible()
@@ -452,10 +453,10 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await expect(message).toBeVisible()
     await modelPicker.getByRole('button', { name: /Native model Native catalog model/ }).click()
     await message.fill('Keep this draft')
-    await page.getByRole('button', { name: /^Model: / }).click()
+    await page.getByRole('button', { name: /^Effort: / }).click()
     await page.getByRole('button', { name: 'High', exact: true }).click()
     await expect(message).toHaveValue('Keep this draft')
-    await page.getByRole('button', { name: /^Model: / }).click()
+    await page.getByRole('button', { name: /^Effort: / }).click()
     await expect(page.getByRole('button', { name: 'High', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await page.keyboard.press('Escape')
     const threadBounds = await page.locator('.thread-view').boundingBox()
@@ -596,7 +597,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     const find = page.getByRole('searchbox', { name: 'Find in conversation' })
     await expect(find).toBeFocused()
     await find.fill('Review message 12')
-    await expect(page.getByRole('search', { name: 'Find in conversation' }).getByRole('status')).toHaveText('1 of 111')
+    await expect(page.getByRole('search', { name: 'Find in conversation' }).getByRole('status')).toHaveText('1 / 111')
     await expect(page.locator('.thread-message-user').filter({ hasText: /^Review message 12$/ })).toBeInViewport()
     await find.press('Enter')
     await expect(page.locator('.thread-message-user').filter({ hasText: /^Review message 120$/ })).toBeInViewport()
@@ -669,21 +670,20 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     const runningColors = await runningSignal.evaluate(el => ({ dot: getComputedStyle(el).color, accent: (() => { const token = document.createElement('span'); token.style.color = 'var(--accent)'; document.body.append(token); const color = getComputedStyle(token).color; token.remove(); return color })() }))
     expect(runningColors.dot).toBe(runningColors.accent)
     expect(runningColors.dot).not.toBe(readyIcon.color)
-    const runningActions = await page.evaluate(() => {
-      const footer = document.querySelector('.thread-composer > footer')!.getBoundingClientRect()
+    const runningStop = await page.evaluate(() => {
+      const shell = document.querySelector('.thread-composer-shell')!.getBoundingClientRect()
       const stop = document.querySelector('.thread-stop')!.getBoundingClientRect()
-      const send = document.querySelector('.thread-send')!.getBoundingClientRect()
-      return { gap: send.left - stop.right, rightInset: footer.right - send.right, stopWidth: stop.width, sendWidth: send.width }
+      return { rightInset: shell.right - stop.right, stopWidth: stop.width, hasSend: Boolean(document.querySelector('.thread-send')) }
     })
-    expect(runningActions.gap).toBeGreaterThanOrEqual(0)
-    expect(runningActions.gap).toBeLessThanOrEqual(12)
-    expect(runningActions.rightInset).toBeLessThanOrEqual(12)
-    // Lane Q (PO 29/11, after T57): Stop is round like Send, in the danger color; its word is its name.
-    expect(runningActions.stopWidth).toBe(28)
+    expect(runningStop.rightInset).toBeGreaterThanOrEqual(0)
+    expect(runningStop.rightInset).toBeLessThanOrEqual(16)
+    expect(runningStop.stopWidth).toBe(28)
+    expect(runningStop.hasSend).toBe(false)
     await expect(page.locator('.thread-stop')).toHaveAttribute('aria-label', 'Stop turn')
-    expect(runningActions.sendWidth).toBe(28)
     await expectReadingAnchor()
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Unsent draft')
+    const runningSend = await page.evaluate(() => { const stop = document.querySelector('.thread-stop')!.getBoundingClientRect(); const send = document.querySelector('.thread-send')!.getBoundingClientRect(); return { sendWidth: send.width, leftOfStop: send.right <= stop.left } })
+    expect(runningSend).toEqual({ sendWidth: 28, leftOfStop: true })
     await modeButton(page, 'code').click()
     await expect(grid).toBeVisible()
     expect(await page.locator('.xterm').count()).toBe(terminalCount)
@@ -703,7 +703,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await page.getByRole('button', { name: /Latest messages/ }).click()
     await expect.poll(() => timeline.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(64)
     await page.screenshot({ path: 'test-results/thread-long-900.png' })
-    await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click()
+    await page.locator('.thread-navigation').getByRole('button', { name: /^Collapse (the )?sidebar/ }).click()
     await expect(page.getByRole('button', { name: /^Expand (the )?sidebar/ }).first()).toBeVisible()
     await page.getByRole('button', { name: /^Expand (the )?sidebar/ }).filter({ visible: true }).first().click()
     await expect(page.getByRole('navigation', { name: 'OxeChat projects' })).toBeVisible()
@@ -787,10 +787,9 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
         composerCenterDelta: Math.abs((composer.left + composer.width / 2) - (view.left + view.width / 2))
       }
     })
-    // OXE-401: --measure-chat widened from 800px to 1080px
-    expect(Math.abs(wideGeometry.readingWidth - 1080)).toBeLessThanOrEqual(1)
-    // One width for the conversation and the message box (VIS-10): they were 694 and 779 px.
-    expect(Math.abs(wideGeometry.composerWidth - wideGeometry.readingWidth)).toBeLessThanOrEqual(1)
+    // 1.6.4: reading column caps at 860px (--thread-reading-max) and composer pill caps at 760px (--thread-canvas-max).
+    expect(Math.abs(wideGeometry.readingWidth - 860)).toBeLessThanOrEqual(1)
+    expect(Math.abs(wideGeometry.composerWidth - 760)).toBeLessThanOrEqual(1)
     expect(wideGeometry.viewWidth).toBeGreaterThan(wideGeometry.readingWidth)
     // The timeline reserves an 8px scrollbar gutter, so its visual center may
     // differ by half that gutter while remaining aligned with the composer.

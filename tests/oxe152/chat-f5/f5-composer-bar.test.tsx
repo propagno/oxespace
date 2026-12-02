@@ -159,48 +159,60 @@ describe('A12 · the composer bar (AG-10 §2.5)', () => {
     one('[data-ui="composer-toolbar"]', composer)
   })
 
-  test.each(['en', 'pt-BR'] as const)('(%s) idle, the bar reads [Agent | Plan], Context, model, access, ring, Send; no "/", no "+", no Effort chip', async locale => {
+  test.each(['en', 'pt-BR'] as const)('(%s) idle, the pill holds Context and Send inline and the external footer reads [Agent | Plan], model, effort, access; no "/", no "+", no duplicate usage ring', async locale => {
     await changeLanguage(locale)
     view(fixture([]))
-    const toolbar = one('[data-ui="composer-toolbar"]')
+    const composer = one('[data-ui="composer"]')
+    const shell = one('[data-ui="composer-shell"]', composer)
+    const toolbar = one('[data-ui="composer-toolbar"]', composer)
     const first = toolbar.firstElementChild as HTMLElement
     expect(first.getAttribute('data-ui'), 'the mode switch comes first').toBe('mode-switch')
     const segments = controls(first)
     expect(segments.map(el => el.textContent?.trim())).toEqual([tt('config.agent'), tt('config.plan')])
     for (const segment of segments) { expect(segment).toHaveAttribute('aria-pressed'); expect(segment.getAttribute('data-ui'), 'a segment is not a loose button').not.toBe('button') }
+    const shellControls = controls(shell)
+    expect(indexOf(shellControls, CONTEXT[locale]), 'Context (+) sits inline in the pill').toBeGreaterThanOrEqual(0)
+    expect(shellControls.findIndex(el => nameOf(el) === tt('composer.send')), 'Send sits inline in the pill').toBeGreaterThanOrEqual(0)
     const list = controls(toolbar).filter(el => !first.contains(el))
-    const order = [indexOf(list, CONTEXT[locale]), list.indexOf(startsWith(list, tt('config.chip.model'))[0]), list.indexOf(startsWith(list, tt('config.chip.permissions'))[0]),
-      list.indexOf(startsWith(list, tt('usage.trigger', { label: '\u0000' }).split('\u0000')[0])[0]), list.findIndex(el => nameOf(el) === tt('composer.send'))]
-    expect(order.every(index => index >= 0), `all five: ${list.map(el => said(el).slice(0, 24)).join(' | ')}`).toBe(true)
+    const order = [
+      list.indexOf(startsWith(list, tt('config.chip.model'))[0]),
+      list.indexOf(startsWith(list, tt('config.chip.effort'))[0]),
+      list.indexOf(startsWith(list, tt('config.chip.permissions'))[0])
+    ]
+    expect(order.every(index => index >= 0), `all three footer items: ${list.map(el => said(el).slice(0, 24)).join(' | ')}`).toBe(true)
     for (let index = 1; index < order.length; index++) expect(order[index - 1] < order[index], `order at ${index}: ${order.join(',')}`).toBe(true)
-    expect(startsWith(list, tt('config.chip.effort')), 'the effort lives in the model popover').toEqual([])
-    expect(list.filter(el => nameOf(el) === tt('composer.commands')), 'no loose "/"').toEqual([])
-    expect(list.filter(el => nameOf(el) === tt('composer.add')), 'no loose "+"').toEqual([])
-    const ring = startsWith(list, tt('usage.trigger', { label: '\u0000' }).split('\u0000')[0])[0]
-    expect((ring.textContent ?? '').trim(), 'the ring shows no text: the percentage is in its tooltip and name').toBe('')
+    const allControls = [...shellControls, ...list]
+    expect(startsWith(allControls, tt('usage.trigger', { label: '\u0000' }).split('\u0000')[0]), 'no duplicate usage ring in composer').toEqual([])
+    expect(allControls.filter(el => nameOf(el) === tt('composer.commands')), 'no loose "/"').toEqual([])
+    expect(allControls.filter(el => nameOf(el) === tt('composer.add')), 'no loose "+"').toEqual([])
     expect([...toolbar.querySelectorAll('[data-ui="button"], [data-ui="icon-button"]')].length, 'at most 6 controls (BRD-25.composer.controls)').toBeLessThanOrEqual(6)
   })
 
   test('Context opens one menu with the file mention, the image, the commands and the MCP servers', async () => {
     view(fixture([]))
-    const toolbar = one('[data-ui="composer-toolbar"]')
-    await userEvent.click(controls(toolbar).find(el => said(el).includes(CONTEXT.en))!)
+    const composer = one('[data-ui="composer"]')
+    await userEvent.click(controls(composer).find(el => said(el).includes(CONTEXT.en))!)
     const menu = await screen.findByRole('menu')
     const items = within(menu).getAllByRole('menuitem').map(item => item.textContent?.trim() ?? '')
     for (const label of [tt('composer.mention'), tt('composer.attach'), tt('composer.commands'), tt('moreActions.mcp')]) expect(items.some(item => item.startsWith(label)), `${label} in ${items.join(' | ')}`).toBe(true)
   })
 
-  test('the model popover holds the efforts', async () => {
+  test('the dedicated effort popover holds the efforts separate from the model popover', async () => {
     view(fixture([]))
-    const model = startsWith(controls(one('[data-ui="composer-toolbar"]')), tt('config.chip.model'))[0]
+    const toolbar = one('[data-ui="composer-toolbar"]')
+    const model = startsWith(controls(toolbar), tt('config.chip.model'))[0]
     await userEvent.click(model)
-    expect(await screen.findByRole('button', { name: /^(High|Alto)/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^(High|Alto)$/ })).not.toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    const effort = startsWith(controls(toolbar), tt('config.chip.effort'))[0]
+    await userEvent.click(effort)
+    expect(await screen.findByRole('button', { name: /^(High|Alto)$/ })).toBeInTheDocument()
   })
 
-  test('while a turn runs, with text typed: Steer, Stop and Queue are in the bar, and no Send', () => {
+  test('while a turn runs, with text typed: Steer, Stop and Queue are in the pill, and no Send', () => {
     view(fixture([msg('u1', 'user', 'Refactor the login')], RUNNING))
     fireEvent.change(screen.getByRole('textbox', { name: tt('composer.message') }), { target: { value: 'Also keep the old route' } })
-    const list = controls(one('[data-ui="composer-toolbar"]'))
+    const list = controls(one('[data-ui="composer-shell"]'))
     for (const key of ['composer.steer', 'composer.stopShort', 'composer.queue']) expect(indexOf(list, tt(key)), `${key}`).toBeGreaterThanOrEqual(0)
     expect(list.filter(el => nameOf(el) === tt('composer.send')), 'no Send while a turn runs').toEqual([])
   })
@@ -216,11 +228,13 @@ describe('A12 · the bar by container width (board 11, kept from F4 with the eff
   test.each([[600, 'full'], [419, 'narrow']] as const)('at %i px the toolbar is %s; Context and Send stay', (width, layout) => {
     observeWidth(width)
     view(fixture([]))
-    const toolbar = one('[data-ui="composer-toolbar"]')
+    const composer = one('[data-ui="composer"]')
+    const toolbar = one('[data-ui="composer-toolbar"]', composer)
     expect(toolbar).toHaveAttribute('data-width', layout)
+    const shellList = controls(one('[data-ui="composer-shell"]', composer))
     const list = controls(toolbar)
-    expect(indexOf(list, CONTEXT.en), 'Context stays').toBeGreaterThanOrEqual(0)
-    expect(list.some(el => nameOf(el) === tt('composer.send')), 'Send stays').toBe(true)
+    expect(indexOf(shellList, CONTEXT.en), 'Context stays').toBeGreaterThanOrEqual(0)
+    expect(shellList.some(el => nameOf(el) === tt('composer.send')), 'Send stays').toBe(true)
     const model = startsWith(list, tt('config.chip.model')), access = startsWith(list, tt('config.chip.permissions'))
     const mode = toolbar.querySelector<HTMLElement>('[data-ui="mode-switch"]')
     expect(mode, 'the mode switch stays at every width (MARCA 15/11)').toBeTruthy()
@@ -238,7 +252,7 @@ describe('A12 · the bar by container width (board 11, kept from F4 with the eff
     observeWidth(380)
     view(fixture([msg('u1', 'user', 'Refactor the login')], RUNNING))
     fireEvent.change(screen.getByRole('textbox', { name: tt('composer.message') }), { target: { value: 'Also keep the old route' } })
-    const list = controls(one('[data-ui="composer-toolbar"]'))
+    const list = controls(one('[data-ui="composer-shell"]'))
     for (const word of [tt('composer.queue'), tt('composer.stopShort'), CONTEXT.en]) expect(indexOf(list, word), word).toBeGreaterThanOrEqual(0)
   })
 

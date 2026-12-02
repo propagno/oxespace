@@ -93,14 +93,14 @@ function menusFor(view: AppView, opts: { withWorkspace: boolean }) {
     version: '1.5.2'
   })
 
-  const viewAndToolsNodes = (list: AppMenu[]): AppMenuNode[] =>
+  const viewAndWindowNodes = (list: AppMenu[]): AppMenuNode[] =>
     list
-      .filter((menu) => menu.id === 'view' || menu.id === 'tools')
+      .filter((menu) => menu.id === 'view' || menu.id === 'window')
       .flatMap((menu) => flat(menu.items))
 
   return {
     menus,
-    nodes: viewAndToolsNodes(menus),
+    nodes: viewAndWindowNodes(menus),
     spies: { showCode, toolEditor, toolGithub, toolHttpCalls, splitActivePane, toggleActivePaneMaximize }
   }
 }

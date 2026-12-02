@@ -466,9 +466,8 @@ describe('OXE-478 · OxeChat Composer Context & Drag-and-Drop', () => {
     it('exposes Git changes, Terminal output, Folder, and Conversation inside the + Context menu', async () => {
       const user = userEvent.setup()
       const { composer, textarea } = setupView()
-      const toolbar = composer.querySelector<HTMLElement>('[data-ui="composer-toolbar"]')!
 
-      await user.click(within(toolbar).getByRole('button', { name: 'Context' }))
+      await user.click(within(composer).getByRole('button', { name: 'Context' }))
       const menu = await screen.findByRole('menu')
       const labels = within(menu).getAllByRole('menuitem').map(el => el.textContent?.trim() ?? '')
 
@@ -482,7 +481,7 @@ describe('OXE-478 · OxeChat Composer Context & Drag-and-Drop', () => {
       expect(screen.getByTestId('composer-context-chip')).toHaveAttribute('data-context-kind', 'changes')
 
       // Selecting Folder from + Context opens the inline folder picker cleanly.
-      await user.click(within(toolbar).getByRole('button', { name: 'Context' }))
+      await user.click(within(composer).getByRole('button', { name: 'Context' }))
       const menu2 = await screen.findByRole('menu')
       await user.click(within(menu2).getAllByRole('menuitem').find(el => (el.textContent ?? '').startsWith('Folder'))!)
       expect(textarea.value).toBe('@folder:')

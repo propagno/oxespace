@@ -1,7 +1,72 @@
+import { resolve } from 'node:path'
 import type { ToolEntry } from './tool-registry'
-import type { DelegationInput } from '../../../shared/types/delegation'
+import type { DelegationCreateDraft, DelegationInput } from '../../../shared/types/delegation'
 import { projectIdentity } from '../services/project-identity'
 const string = { type: 'string', minLength: 1, maxLength: 16000 }
+const PROVIDERS = ['claude', 'codex', 'antigravity'] as const
+type DelegationProvider = (typeof PROVIDERS)[number]
+const BRANCH_INTENT_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['strategy'],
+  properties: {
+    strategy: { type: 'string', enum: ['existing', 'create', 'generated'] },
+    name: { type: 'string', maxLength: 240 },
+    baseRef: { type: 'string', maxLength: 240 },
+    remote: { type: 'string', maxLength: 120 },
+    fetchBase: { type: 'boolean' },
+    reuseExistingWorktree: { type: 'boolean' },
+    reference: { type: 'string', maxLength: 120 },
+    workLabel: { type: 'string', maxLength: 240 },
+    template: { type: 'string', maxLength: 240 }
+  }
+}
+
+function canonicalPath(value: string): string {
+  const normalized = resolve(value)
+  return process.platform === 'win32' ? normalized.toLowerCase() : normalized
+}
+
+function isDelegationProvider(value: unknown): value is DelegationProvider {
+  return typeof value === 'string' && (PROVIDERS as readonly string[]).includes(value)
+}
+
+function resolveProfileByProvider(delegationAgents: (() => unknown) | undefined, provider: DelegationProvider): string | undefined {
+  const raw = delegationAgents?.()
+  if (!Array.isArray(raw)) return undefined
+  const entries = raw.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+  const supported = entries.filter(item => item.supported !== false && typeof item.agentProfileId === 'string' && item.agentProfileId.trim())
+  const byProviderField = supported.find(item => {
+    const p = typeof item.parentProvider === 'string' ? item.parentProvider : typeof item.provider === 'string' ? item.provider : ''
+    return p.toLowerCase() === provider
+  })
+  if (byProviderField) return (byProviderField.agentProfileId as string).trim()
+  const byFallback = supported.find(item => {
+    const id = (item.agentProfileId as string).trim().toLowerCase()
+    const name = typeof item.name === 'string' ? item.name.trim().toLowerCase() : ''
+    return id === provider || id === `builtin-${provider}` || id.includes(provider) || name.includes(provider)
+  })
+  return byFallback ? (byFallback.agentProfileId as string).trim() : undefined
+}
+
+async function resolveTargetWorkspaceId(
+  service: NonNullable<import('./tool-registry').ToolContext['delegation']>,
+  origin: import('../services/execution-registry').AgentExecution,
+  rawTargetWorkspaceId: unknown,
+  rawTargetPath: unknown
+): Promise<string | undefined> {
+  if (typeof rawTargetWorkspaceId === 'string' && rawTargetWorkspaceId.trim()) return rawTargetWorkspaceId.trim()
+  if (typeof rawTargetPath !== 'string' || !rawTargetPath.trim()) return undefined
+  const wanted = canonicalPath(rawTargetPath.trim())
+  if (wanted === canonicalPath(origin.cwd) || (origin.canonicalRoot && wanted === canonicalPath(origin.canonicalRoot))) {
+    return origin.workspaceId
+  }
+  const targets = service.coordinator.targets(await projectIdentity(origin.cwd))
+  const matched = targets.find(target => canonicalPath(target.rootPath) === wanted)
+  if (!matched) {
+    throw new Error('Target path is not an authorized delegation destination. Ask the user to authorize it in Workspace settings > Agent delegation.')
+  }
+  return matched.workspaceId
+}
+
 function tool(name: string, description: string, properties: Record<string, unknown>, required: string[] = []): ToolEntry {
   return { descriptor: { name, description, inputSchema: { type: 'object', properties, required, additionalProperties: false } }, requiresWorkspace: true,
     handler: async (args, ctx) => {
@@ -14,7 +79,58 @@ function tool(name: string, description: string, properties: Record<string, unkn
       let value: unknown
       switch (name) {
         case 'oxespace_list_agents': value = ctx.delegationAgents?.(); break
-        case 'oxespace_delegate_task': value = await service.create(origin, a as unknown as DelegationInput); break
+        case 'oxespace_delegate_task': {
+          const explicitProfile = typeof a.agentProfileId === 'string' && a.agentProfileId.trim() ? a.agentProfileId.trim() : undefined
+          const provider = isDelegationProvider(a.provider) ? a.provider : undefined
+          if (a.provider !== undefined && !provider) throw new Error('Invalid provider')
+          const resolvedProfileId = explicitProfile ?? (provider ? resolveProfileByProvider(ctx.delegationAgents, provider) : undefined)
+          if (!resolvedProfileId) {
+            throw new Error(provider ? `No supported delegation agent profile found for provider "${provider}"` : 'Invalid agentProfileId')
+          }
+          const { provider: _ignoredProvider, ...rest } = a
+          value = await service.create(origin, { ...rest, agentProfileId: resolvedProfileId } as unknown as DelegationInput)
+          break
+        }
+        case 'oxespace_delegation_open': {
+          const targetWorkspaceId = await resolveTargetWorkspaceId(service, origin, a.targetWorkspaceId, a.targetPath)
+          const explicitProfile = typeof a.agentProfileId === 'string' && a.agentProfileId.trim() ? a.agentProfileId.trim() : undefined
+          const provider = isDelegationProvider(a.provider) ? a.provider : undefined
+          if (a.provider !== undefined && !provider) throw new Error('Invalid provider')
+          const resolvedProfileId = explicitProfile ?? (provider ? resolveProfileByProvider(ctx.delegationAgents, provider) : undefined)
+          const objective = typeof a.objective === 'string' ? a.objective : undefined
+          const handoff = typeof a.handoff === 'string' ? a.handoff : undefined
+          const acceptance = typeof a.acceptance === 'string' ? a.acceptance : undefined
+          const surface = a.surface === 'thread' || a.surface === 'terminal' ? a.surface : undefined
+          const mode = a.mode === 'analysis' || a.mode === 'isolated-change' ? a.mode : undefined
+          const branchIntent = a.branchIntent as DelegationInput['branchIntent']
+          const evidenceFiles = Array.isArray(a.evidenceFiles) ? a.evidenceFiles.filter((item): item is string => typeof item === 'string') : undefined
+          const sourceThreadIds = Array.isArray(a.sourceThreadIds) ? a.sourceThreadIds.filter((item): item is string => typeof item === 'string') : undefined
+
+          const preflight = await service.preflight(origin, {
+            ...(targetWorkspaceId ? { targetWorkspaceId } : {}),
+            ...(objective ? { objective } : {}),
+            ...(branchIntent ? { branchIntent } : {})
+          })
+
+          const draft: DelegationCreateDraft = {
+            workspaceId: origin.workspaceId,
+            targetWorkspaceId: targetWorkspaceId ?? preflight.targetWorkspaceId,
+            ...(resolvedProfileId ? { agentProfileId: resolvedProfileId } : {}),
+            ...(provider ? { provider } : {}),
+            ...(objective !== undefined ? { objective } : {}),
+            ...(handoff !== undefined ? { handoff } : {}),
+            ...(acceptance !== undefined ? { acceptance } : {}),
+            ...(surface ? { surface } : {}),
+            ...(mode ? { mode } : {}),
+            ...(branchIntent ? { branchIntent } : {}),
+            ...(evidenceFiles ? { evidenceFiles } : {}),
+            ...(sourceThreadIds ? { sourceThreadIds } : {}),
+            origin: origin.owner
+          }
+          ctx.openDelegationCreateDialog?.(draft)
+          value = { opened: true, draft, preflight }
+          break
+        }
         case 'oxespace_delegation_targets': value = service.coordinator.targets(await projectIdentity(origin.cwd)); break
         case 'oxespace_delegation_preflight': value = await service.preflight(origin, {
           targetWorkspaceId: a.targetWorkspaceId as string | undefined,
@@ -48,29 +164,33 @@ function tool(name: string, description: string, properties: Record<string, unkn
 export const DELEGATION_TOOLS: ToolEntry[] = [
   tool('oxespace_delegation_preflight','Validate an authorized destination and resolve a branch/worktree preview without creating resources. Creation revalidates permissions, refs and repository identity.',{
     targetWorkspaceId:string, objective:string,
-    branchIntent:{ type:'object', additionalProperties:false, required:['strategy'], properties:{
-      strategy:{type:'string',enum:['existing','create','generated']}, name:{type:'string',maxLength:240},
-      baseRef:{type:'string',maxLength:240}, remote:{type:'string',maxLength:120}, fetchBase:{type:'boolean'},
-      reuseExistingWorktree:{type:'boolean'}, reference:{type:'string',maxLength:120}, workLabel:{type:'string',maxLength:240},
-      template:{type:'string',maxLength:240}
-    }}
+    branchIntent:BRANCH_INTENT_SCHEMA
+  }),
+  tool('oxespace_delegation_open','Open the Delegated Work creation dialog pre-filled with exact settings (target workspace/path, agent profile or provider, objective, handoff, acceptance, branchIntent, surface, mode, evidenceFiles, sourceThreadIds) and return the preflight preview.',{
+    targetWorkspaceId:string,
+    targetPath:{type:'string',minLength:1,maxLength:1024},
+    agentProfileId:string,
+    provider:{type:'string',enum:[...PROVIDERS]},
+    objective:{type:'string',maxLength:2000},
+    handoff:{type:'string',maxLength:16000},
+    acceptance:{type:'string',maxLength:2000},
+    surface:{type:'string',enum:['thread','terminal']},
+    mode:{type:'string',enum:['analysis','isolated-change']},
+    branchIntent:BRANCH_INTENT_SCHEMA,
+    evidenceFiles:{type:'array',maxItems:8,items:{type:'string',maxLength:512}},
+    sourceThreadIds:{type:'array',maxItems:5,uniqueItems:true,items:{type:'string',pattern:'^[a-fA-F0-9-]{36}$'}}
   }),
   tool('oxespace_delegation_targets','List local destination workspaces explicitly authorized by the user. To register or authorize a repository, ask the user to add its path in Workspace settings > Agent delegation. No clone or permission bypass.',{}),
   tool('oxespace_delegation_result','Read authorized task results and provisioning receipts. Survives application restart; a replacement requester can first use delegation control from the exact original checkout.',{taskId:string},['taskId']),
   tool('oxespace_delegation_acknowledge','Persist your read cursor for a task without consuming another participant’s events.',{taskId:string,cursor:{type:'integer',minimum:0}},['taskId']),
   tool('oxespace_list_agents','List the configured Claude/Codex/Antigravity agent profiles you can delegate a task to. These are profiles, not running agents: for the agents running in panes, use oxespace_agents.',{}),
-  tool('oxespace_delegate_task','Delegate to an independent, persistent worktree. Choose an existing exact branch, create an exact branch, or use a local generated template. Optional targetWorkspaceId must be user-authorized. Reuse key for idempotency. No push or merge.',{ key: string, agentProfileId: string, objective: string, handoff: string, acceptance: string, targetWorkspaceId: string,
+  tool('oxespace_delegate_task','Delegate to an independent, persistent worktree. Choose an existing exact branch, create an exact branch, or use a local generated template. Pass agentProfileId or provider (claude, codex, antigravity). Optional targetWorkspaceId must be user-authorized. Reuse key for idempotency. No push or merge.',{ key: string, agentProfileId: string, provider:{type:'string',enum:[...PROVIDERS]}, objective: string, handoff: string, acceptance: string, targetWorkspaceId: string,
     schemaVersion:{type:'integer',enum:[2]}, surface:{type:'string',enum:['thread','terminal']}, mode:{type:'string',enum:['analysis','isolated-change']},
-    branchIntent:{ type:'object', additionalProperties:false, required:['strategy'], properties:{
-      strategy:{type:'string',enum:['existing','create','generated']}, name:{type:'string',maxLength:240},
-      baseRef:{type:'string',maxLength:240}, remote:{type:'string',maxLength:120}, fetchBase:{type:'boolean'},
-      reuseExistingWorktree:{type:'boolean'}, reference:{type:'string',maxLength:120}, workLabel:{type:'string',maxLength:240},
-      template:{type:'string',maxLength:240}
-    }}, evidenceFiles:{type:'array',maxItems:8,items:{type:'string',maxLength:512}},
+    branchIntent:BRANCH_INTENT_SCHEMA, evidenceFiles:{type:'array',maxItems:8,items:{type:'string',maxLength:512}},
     sourceThreadIds:{type:'array',maxItems:5,uniqueItems:true,items:{type:'string',pattern:'^[a-fA-F0-9-]{36}$'},description:'Explicitly selected saved conversations from the origin project. Transfers a bounded public-message snapshot, not full history.'},
     includeMemory:{type:'boolean',description:'Deprecated and ignored since 1.5.0; accepted so older callers do not fail. The handoff, evidence files and selected conversations are the context.'},
     dependsOn:{type:'array',maxItems:12,uniqueItems:true,items:{type:'string',minLength:1,maxLength:128},description:'IDs of delegated tasks this task waits for.'}
-  },['key','agentProfileId','objective','handoff','acceptance']),
+  },['key','objective','handoff','acceptance']),
   tool('oxespace_delegation_status','Read provisioning, acceptance and result state. A running process is not task completion.',{taskId:string},['taskId']),
   tool('oxespace_delegation_context','Read the task-specific handoff, evidence files and selected conversation snapshots. Verify historical claims against the checkout.',{taskId:string},['taskId']),
   tool('oxespace_delegation_update','Delegated agent: acknowledge with accepted, report blocked, or submit result and test evidence with review.',{taskId:string,state:{enum:['accepted','blocked','review'],type:'string'},text:string},['taskId','state','text']),

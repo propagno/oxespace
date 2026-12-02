@@ -90,14 +90,6 @@ export function isNearReasoningBottom(
   return metrics.scrollHeight - metrics.clientHeight - metrics.scrollTop <= threshold
 }
 
-function prefersReducedMotion(): boolean {
-  if (typeof document !== 'undefined' && document.documentElement.getAttribute('data-motion') === 'reduce') return true
-  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-    return window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  }
-  return false
-}
-
 /** "Thought for 12s", or "Thinking…" while the block still streams. */
 export function reasoningLabel(event: Reasoning, streaming: boolean): string {
   if (streaming) return i18n.t('thread:reasoning.thinking')
@@ -155,12 +147,9 @@ export function ThreadReasoning({ event, running, thinkingStyle }: ThreadReasoni
     if (!element) return
     const target = Math.max(0, element.scrollHeight - element.clientHeight)
     if (target <= 0) return
-    if (typeof element.scrollTo === 'function') {
-      element.scrollTo({ top: target, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
-    } else {
-      element.scrollTop = target
-      lastScrollTopRef.current = target
-    }
+    // Always scroll instantaneously during live token streaming to avoid Chromium smooth-scroll rubber-banding.
+    element.scrollTop = target
+    lastScrollTopRef.current = target
   }, [event.text, showPreview])
 
   const handlePreviewWheel = (wheel: WheelEvent<HTMLDivElement>): void => {

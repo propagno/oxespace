@@ -15,13 +15,13 @@ type Props = {
   draft?: () => { message: string; prTitle: string; prBody: string }
 }
 
-function FileGroup({ id, title, files, action, onAction, onOpenFile }: {
-  id: string; title: string; files: GitControlFile[]; action?: string; onAction?: (path: string) => void; onOpenFile?: (path: string) => void
+function FileGroup({ id, title, files, action, justMovedPath, onAction, onOpenFile }: {
+  id: string; title: string; files: GitControlFile[]; action?: string; justMovedPath?: string | null; onAction?: (path: string) => void; onOpenFile?: (path: string) => void
 }) {
   const { t } = useTranslation('code')
   if (!files.length) return null
   return <section className="git-control-group" aria-labelledby={`git-control-${id}`}><h3 id={`git-control-${id}`}>{title}<span>{files.length}</span></h3>
-    {files.map(file => <div className="git-control-file" key={`${id}:${file.path}`}>
+    {files.map(file => <div className="git-control-file" data-just-moved={justMovedPath === file.path ? 'true' : undefined} key={`${id}:${file.path}`}>
       <button type="button" className="git-control-file-name" title={t('git.control.open', { path: file.path })} onClick={() => onOpenFile?.(file.path)}><FileCode2 size={14} aria-hidden="true" /><span>{file.path}</span></button>
       <span className="git-control-file-status" title={file.status}>{file.untracked ? 'U' : file.conflicted ? '!' : file.status.replace(/\./g, '').slice(0, 2)}</span>
       {action && <button type="button" className="git-control-file-action" aria-label={`${action} ${file.path}`} title={`${action} ${file.path}`} onClick={() => onAction?.(file.path)}>{action}</button>}
@@ -51,8 +51,21 @@ export function GitControlPanel({ workspaceId, rootPath, onOpenFile, draft }: Pr
   const [message, setMessage] = useState('')
   const [pr, setPr] = useState<{ title: string; body: string; draft: boolean } | null>(null)
   const [notice, setNotice] = useState('')
+  const [justMovedPath, setJustMovedPath] = useState<string | null>(null)
   const request = useRef(0)
+  const movedTimerRef = useRef<number | null>(null)
   const cancelPending = useCallback(() => { request.current++ }, [])
+  const markMoved = useCallback((path: string) => {
+    if (movedTimerRef.current !== null) window.clearTimeout(movedTimerRef.current)
+    setJustMovedPath(path)
+    movedTimerRef.current = window.setTimeout(() => {
+      movedTimerRef.current = null
+      setJustMovedPath(current => (current === path ? null : current))
+    }, 350)
+  }, [])
+  useEffect(() => () => {
+    if (movedTimerRef.current !== null) window.clearTimeout(movedTimerRef.current)
+  }, [])
   const input = { workspaceId, rootPath }
   const openFile = (path: string) => {
     if (onOpenFile) { onOpenFile(path); return }
@@ -81,10 +94,10 @@ export function GitControlPanel({ workspaceId, rootPath, onOpenFile, draft }: Pr
     window.addEventListener('focus', wake); document.addEventListener('visibilitychange', wake)
     return () => { cancelPending(); clearInterval(timer); window.removeEventListener('focus', wake); document.removeEventListener('visibilitychange', wake) }
   }, [refresh, cancelPending, rootPath])
-  const mutate = async (operation: () => Promise<unknown>) => {
+  const mutate = async (operation: () => Promise<unknown>, movedPath?: string) => {
     if (busy) return
     setBusy(true); setError('')
-    try { await operation(); await refresh() }
+    try { await operation(); await refresh(); if (movedPath) markMoved(movedPath) }
     catch (cause) { setError(humanizeError(cause)) }
     finally { setBusy(false) }
   }
@@ -103,19 +116,19 @@ export function GitControlPanel({ workspaceId, rootPath, onOpenFile, draft }: Pr
     {status && !status.error && <>
       <FileGroup id="conflicts" title={t('git.control.conflicts')} files={conflicts} onOpenFile={openFile} />
       {conflicts.length > 0 && <p className="git-control-note">{t('git.control.conflictsHint')}</p>}
-      <FileGroup id="staged" title={t('git.control.staged')} files={staged} action={t('git.control.unstage')} onAction={path => void mutate(() => window.oxe.github.unstageFile({ ...input, path }))} onOpenFile={openFile} />
-      <FileGroup id="changed" title={t('git.control.changes')} files={changed} action={t('git.control.stage')} onAction={path => void mutate(() => window.oxe.github.stageFile({ ...input, path }))} onOpenFile={openFile} />
-      <FileGroup id="untracked" title={t('git.control.untracked')} files={untracked} action={t('git.control.stage')} onAction={path => void mutate(() => window.oxe.github.stageFile({ ...input, path }))} onOpenFile={openFile} />
+      <FileGroup id="staged" title={t('git.control.staged')} files={staged} action={t('git.control.unstage')} justMovedPath={justMovedPath} onAction={path => void mutate(() => window.oxe.github.unstageFile({ ...input, path }), path)} onOpenFile={openFile} />
+      <FileGroup id="changed" title={t('git.control.changes')} files={changed} action={t('git.control.stage')} justMovedPath={justMovedPath} onAction={path => void mutate(() => window.oxe.github.stageFile({ ...input, path }), path)} onOpenFile={openFile} />
+      <FileGroup id="untracked" title={t('git.control.untracked')} files={untracked} action={t('git.control.stage')} justMovedPath={justMovedPath} onAction={path => void mutate(() => window.oxe.github.stageFile({ ...input, path }), path)} onOpenFile={openFile} />
       {!files.length && <EmptyState compact icon={<Check size={16} />} title={t('git.control.clean')} />}
       <div className="git-control-actions">{(changed.length > 0 || untracked.length > 0) && <button type="button" disabled={busy} onClick={() => void mutate(() => window.oxe.github.stageAll(input))}>{t('git.control.stageAll')}</button>}
         <details><summary>{t('git.control.remote')} <span className="git-control-upstream">{status.upstream ?? t('git.control.noUpstream')}</span><ChevronDown size={14} aria-hidden="true" /></summary><div>
           <button type="button" disabled={busy} onClick={() => void mutate(() => window.oxe.github.fetch(input))}>{t('git.control.fetch')}</button>
           <button type="button" disabled={busy || !status.ahead || !status.upstream} title={!status.upstream ? t('git.control.pushNoUpstream') : !status.ahead ? t('git.control.pushNothing') : undefined} onClick={() => void mutate(() => window.oxe.github.push(input))}><Upload size={12} aria-hidden="true" /> {t('git.control.push')}</button>
         </div></details></div>
-      {staged.length > 0 && <form className="git-control-commit" onSubmit={event => { event.preventDefault(); if (!message.trim()) return; void mutate(async () => { await window.oxe.github.commit({ ...input, message: message.trim() }); setMessage('') }) }}>
+      {(staged.length > 0 || changed.length > 0 || untracked.length > 0) && <form className="git-control-commit" onSubmit={event => { event.preventDefault(); if (!staged.length || !message.trim()) return; void mutate(async () => { await window.oxe.github.commit({ ...input, message: message.trim() }); setMessage('') }) }}>
         <label htmlFor={`git-control-message-${workspaceId}`}>{t('git.control.message')}</label><TextArea id={`git-control-message-${workspaceId}`} value={message} rows={2} maxLength={1000} placeholder={t('git.control.messagePlaceholder')} onChange={event => setMessage(event.target.value)} />
         {draft && <button type="button" disabled={busy} onClick={() => setMessage(draft().message)}>{t('git.control.draft')}</button>}
-        <Button variant="primary" type="submit" className="git-control-submit" disabled={busy || !staged.length || !message.trim()}>{t('git.control.commit', { count: staged.length })}</Button>
+        <Button variant="primary" type="submit" className="git-control-submit" disabled={busy || !staged.length || !message.trim()} title={!staged.length ? t('git.control.stageAll') : undefined}>{t('git.control.commit', { count: staged.length })}</Button>
       </form>}
       {draft && status.upstream && <details className="git-control-pr" onToggle={event => { if ((event.currentTarget as HTMLDetailsElement).open && !pr) { const value = draft(); setPr({ title: value.prTitle, body: value.prBody, draft: true }) } }}>
         <summary>{t('git.control.pr')}<ChevronDown size={14} aria-hidden="true" /></summary>

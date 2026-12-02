@@ -19,6 +19,7 @@ import type { ThreadHistory, ThreadHistoryWriteOptions } from '../thread-history
 import { threadCapabilityManifest } from '../thread-capabilities'
 import { runCrashRecoveryCommand } from '../thread-crash-recovery'
 import { instructionLabel, instructionSources } from '../instruction-sources'
+import { buildForkContextBrief } from '../fork-context'
 
 export interface CommandHost {
   readonly db: AppDatabase
@@ -192,6 +193,33 @@ export async function runThreadCommand(host: CommandHost, id: string, text: stri
     if (['review', 'compact'].includes(name)) { await host.send(id, text); return { kind: 'applied' } }
     // Rewind left 1.5.0: the command is not offered, and typing it says so instead of reaching the provider.
     if (name === 'rewind') throw Error('Rewind is not available in OXESpace. To undo what a turn changed, use Undo on its changes.')
+    // Claude forks natively on its first turn via `--resume <parentId> --fork-session --session-id <newId>`.
+    // Antigravity (and session-less Claude threads) fork via a redacted writable continuation brief.
+    if (name === 'fork' && thread.provider !== 'codex') {
+      const fork = host.create({ workspaceId: thread.workspaceId, projectId: thread.projectId, rootPath: thread.rootPath, provider: thread.provider, agentProfileId: thread.agentProfileId })
+      const events = host.history.readImported(id).events
+      const isClaudeNativeFork = thread.provider === 'claude' && Boolean(thread.nativeSessionId)
+      const pendingForkContext = isClaudeNativeFork ? undefined : buildForkContextBrief(thread, events)
+      fork.thread = {
+        ...fork.thread,
+        nativeSessionId: null,
+        ...(isClaudeNativeFork ? { forkFromNativeSessionId: thread.nativeSessionId! } : {}),
+        ...(pendingForkContext ? { pendingForkContext } : {}),
+        model: thread.model,
+        reasoningEffort: thread.reasoningEffort,
+        access: thread.access,
+        networkAccess: thread.networkAccess,
+        approvalPolicy: thread.approvalPolicy,
+        mode: thread.mode,
+        hooksEnabled: thread.hooksEnabled,
+        customAgentId: thread.customAgentId,
+        disabledMcpTools: thread.disabledMcpTools ? [...thread.disabledMcpTools] : undefined,
+        title: thread.title ? `${thread.title} · fork` : ''
+      }
+      fork.events = events
+      host.save(fork)
+      return { kind: 'navigate', threadId: fork.thread.id }
+    }
     // Reserve ownership while starting/querying a provider operation.
     return host.withConfiguring(id, async () => {
       const adapter = await host.connectAdapter(id, thread)

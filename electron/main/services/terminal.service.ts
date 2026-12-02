@@ -1,12 +1,10 @@
 import { recordRuntime } from './runtime-diagnostics'
-import { managedAgentProcessRegistry } from './diagnostics/agent-process-registry'
-import { externalProviderForName } from './diagnostics/agent-executables'
 import { spawn } from 'node-pty'
 import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { basename } from 'node:path'
 import type { AppDatabase } from '../db/index'
 import { terminatePty } from '../utils/process-tree'
+import { collectLiveShellProcesses, findReclaimableIdleSession, forceKillPty, raceWithTimeout, trackManagedTerminalAgent, unregisterManagedTerminalPid } from './terminal/lifecycle-helpers'
 import { PtyInputQueue } from './pty-input-queue'
 import { PtyOutputBatcher } from './pty-output-batcher'
 import { PtyRingBuffer } from './pty-ring-buffer'
@@ -98,7 +96,7 @@ export class TerminalManager {
   private readonly onLaunchExit?: TerminalManagerOptions['onLaunchExit']
   private readonly isManagedPane?: TerminalManagerOptions['isManagedPane']
   private readonly daemon?: DaemonPtyModule
-  private readonly utilityPty?: { dispose(): void }
+  private readonly utilityPty?: { dispose(): void; hostPid?(): number }
   private readonly observer?: TerminalObserver
   private readonly resumeSession?: TerminalManagerOptions['resumeSession']
   private readonly clearSession?: TerminalManagerOptions['clearSession']
@@ -217,6 +215,12 @@ export class TerminalManager {
 
   /** The spawned process becomes the pane's session: its state, its output and its exit. */
   private onStarted({ input, ptyProcess, cwd, executable, cols, rows, resumed, explicitSession, revokeProxy, command, remote }: StartedProcess): void {
+    // A launch that resolved after quit began must not leak a live shell/ConPTY behind it.
+    if (this.quitting) {
+      void terminatePty(ptyProcess, { graceMs: QUIT_TREE_GRACE_MS })
+      revokeProxy?.()
+      return
+    }
     // A pane that is starting fresh must not inherit a dead session's output.
     this.exits.forget(input.paneId)
     this.typedCommands.set(input.paneId, new TerminalTypedCommandTracker())
@@ -244,20 +248,13 @@ export class TerminalManager {
     // Windows bundled ConPTY needs an initial screen clear; direct-hosted panes queue it in pty-host's batcher above.
     if (startScreen && !directHosted) this.sessions.get(input.paneId)?.outputBatcher.push(startScreen)
     this.exitDrain.track(ptyProcess)
-    const detectedProvider = externalProviderForName(input.agentCommand?.trim().split(/\s+/)[0] ?? executable)
-    if (!remote && ptyProcess.pid > 1 && (input.agentCommand || input.launch || detectedProvider)) {
-      const provider = detectedProvider ?? basename(executable).replace(/\.(exe|cmd|bat|ps1)$/i, '').toLowerCase()
-      const kind = this.isManagedPane?.(input.paneId) ? 'delegation' : 'terminal'
-      managedAgentProcessRegistry.register({
-        rootPid: ptyProcess.pid,
-        provider,
-        kind,
-        contextId: `pane:${input.paneId}`,
-        label: `${provider} terminal`,
-        state: 'active',
-        stop: () => this.end({ paneId: input.paneId })
-      })
-    }
+    const unregisterManagedAgent = trackManagedTerminalAgent({
+      paneId: input.paneId, executable, agentCommand: input.agentCommand,
+      hasLaunch: Boolean(input.launch), remote: Boolean(remote), ptyProcess,
+      isManagedPane: Boolean(this.isManagedPane?.(input.paneId)),
+      isCurrentSession: () => this.sessions.get(input.paneId)?.pty === ptyProcess,
+      stop: () => this.end({ paneId: input.paneId })
+    })
     if (!remote) this.trackBranch(input.paneId, cwd)
     this.observer?.start(input.paneId, input.workspaceId, cols, rows, command, remote ? { remote: true } : undefined)
     ptyProcess.onData((data) => {
@@ -267,7 +264,7 @@ export class TerminalManager {
       if (!this.levers.has('M') || input.agentCommand || remote) this.observer?.output(input.paneId, data)
     })
     ptyProcess.onExit(({ exitCode }) => {
-      managedAgentProcessRegistry.unregister(ptyProcess.pid)
+      unregisterManagedAgent()
       this.exitDrain.settle(ptyProcess)
       recordRuntime('process-exit', { pane: input.paneId, pid: ptyProcess.pid, exitCode })
       const session = this.sessions.get(input.paneId)
@@ -336,17 +333,21 @@ export class TerminalManager {
     if (!this.sizes.rememberDesktop(input.paneId, input.cols, input.rows)) this.applySize(session, input.cols, input.rows)
   }
 
-  private clearNudgeTimer(session: TerminalSession): void {
-    if (!session.nudgeTimer) return
+  private clearNudgeTimer(session: TerminalSession): boolean {
+    if (!session.nudgeTimer) return false
     clearTimeout(session.nudgeTimer)
     session.nudgeTimer = null
+    return true
   }
 
   private applySize(session: TerminalSession, cols: number, rows: number): void {
-    this.clearNudgeTimer(session)
+    const wasNudging = this.clearNudgeTimer(session)
     const unchanged = session.cols === cols && session.rows === rows
     const needsPendingNudge = session.pendingRedrawNudge === true
     session.pendingRedrawNudge = false
+    // Skip redundant same-size PTY resizes when no redraw nudge or in-flight bounce restore is needed,
+    // so unchanged dimensions never trigger spurious Windows ConPTY full-buffer repaints.
+    if (unchanged && !needsPendingNudge && !wasNudging) return
     session.cols = cols
     session.rows = rows
     this.observer?.resize(session.paneId, cols, rows)
@@ -354,7 +355,7 @@ export class TerminalManager {
     // buffer; a same-size resize is that handshake. Contiguous Lever H delta reattaches clear pendingRedrawNudge.
     if (unchanged && session.attached && needsPendingNudge) {
       this.nudgeRedraw(session, session.modes.altScreen ? 'rows' : 'cols')
-    } else {
+    } else if (!unchanged || wasNudging) {
       session.pty.resize(cols, rows)
     }
   }
@@ -591,7 +592,7 @@ export class TerminalManager {
     const session = this.sessions.get(input.paneId)
     if (!session) return Promise.resolve()
     recordRuntime('process-stop', { pane: input.paneId, pid: session.pty.pid })
-    managedAgentProcessRegistry.unregister(session.pty.pid)
+    unregisterManagedTerminalPid(session.pty.pid)
     // Flush before disposing: the batcher discards `pending`, so an exiting
     // process used to lose its last words (often the error that killed it).
     this.clearNudgeTimer(session)
@@ -689,7 +690,7 @@ export class TerminalManager {
   }
 
   /** Detaches from the PTY daemon cleanly on quit without killing daemon-owned sessions. */
-  async detachForQuit(): Promise<void> {
+  async detachForQuit(timeoutMs = 1_500): Promise<void> {
     this.quitting = true
     for (const controller of this.launchControllers.values()) controller.abort()
     for (const session of this.sessions.values()) {
@@ -701,7 +702,7 @@ export class TerminalManager {
     }
     this.sessions.clear()
     if (this.daemon) {
-      await this.daemon.detachClient().catch(() => undefined)
+      await raceWithTimeout(this.daemon.detachClient(), timeoutMs, () => this.daemon?.dispose())
     }
   }
 
@@ -721,7 +722,7 @@ export class TerminalManager {
       const drained = await this.exitDrain.drain({ ...options, forceKill: options.forceKill ?? (pty => this.forceKill(pty)) })
       clean = drained.pending === 0
       if (this.daemon) {
-        await this.daemon.shutdown().catch(() => undefined)
+        await raceWithTimeout(this.daemon.shutdown(), options.deadlineMs ?? 1_500, () => this.daemon?.dispose())
       }
       return drained
     } finally {
@@ -730,9 +731,7 @@ export class TerminalManager {
   }
 
   private forceKill(pty: StartedProcess['ptyProcess']): void {
-    const pid = pty.pid
-    if (this.platform !== 'win32' && Number.isInteger(pid) && pid > 1) process.kill(pid, 'SIGKILL')
-    else pty.kill()
+    forceKillPty(pty, this.platform, QUIT_TREE_GRACE_MS)
   }
 
   hasSession(paneId: string): boolean {
@@ -751,21 +750,11 @@ export class TerminalManager {
    */
   private reclaimIdleSession(): void {
     if (this.sessions.size < MAX_LIVE_PTYS) return
-
-    const now = Date.now()
-    let oldest: TerminalSession | null = null
-    for (const session of this.sessions.values()) {
-      // A parked view (its workspace is hidden, OXE-411) is still the person's terminal: never reclaimed.
-      if (session.attached || session.parked) continue
-      if (now - session.lastActivityAt < RECLAIM_IDLE_MS) continue
-      if (!oldest || session.lastActivityAt < oldest.lastActivityAt) oldest = session
-    }
-
+    const oldest = findReclaimableIdleSession(this.sessions.values(), this.sessions.size, MAX_LIVE_PTYS, RECLAIM_IDLE_MS)
     if (!oldest) {
       console.warn(`[OXESpace] ${this.sessions.size} live terminals and none reclaimable; starting anyway`)
       return
     }
-
     const paneId = oldest.paneId
     this.stop({ paneId })
     // Synthetic exit so the pane can explain itself rather than looking crashed.
@@ -776,6 +765,14 @@ export class TerminalManager {
   counts(): { running: number; agents: number } {
     let agents = 0; for (const session of this.sessions.values()) if (session.agentCommand) agents++
     return { running: this.sessions.size, agents }
+  }
+  /** Live local terminal shell roots so any agent launched inside an OxeCode terminal stays OXESpace-managed. */
+  liveShellProcesses(): Array<{ pid: number; contextId: string; kind: 'terminal' | 'delegation'; stop: () => Promise<void> }> {
+    return collectLiveShellProcesses(this.sessions.values(), this.isManagedPane, paneId => this.end({ paneId }))
+  }
+  /** PID of the utility PTY host when running out-of-process, or 0 otherwise. */
+  ptyHostPid(): number {
+    return this.utilityPty?.hostPid?.() ?? 0
   }
   /** Sessions running with no view attached — surfaced in the status bar. */
   countDetached(): number {

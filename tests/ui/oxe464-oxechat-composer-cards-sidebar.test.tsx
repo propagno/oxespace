@@ -44,14 +44,14 @@ describe('OXE-464 · OxeChat unified composer, numbered cards, silent sidebar & 
     const composerCss = readCss('src/components/Threads/ThreadComposerChrome.css')
     const openingCss = readCss('src/components/Threads/NewConversationScreen.module.css')
 
-    const composerRule = composerCss.match(/\.thread-composer\[data-ui='composer'\]\s*\{([^}]+)\}/)?.[1] ?? ''
-    // Lane Q (PO 29/11): a rounded, softly lifted shell instead of the square boxed one.
+    const composerRule = composerCss.match(/\.thread-composer-shell\s*\{([^}]+)\}/)?.[1] ?? ''
+    // Compact pill composer shell: rounded, softly lifted hairline surface.
     expect(composerRule).toMatch(/border:\s*1px solid var\(--bd-subtle\)/)
     expect(composerRule).toMatch(/border-radius:\s*var\(--radius-xl\)/)
     expect(composerRule).toMatch(/box-shadow:\s*var\(--elevation-2\)/)
     expect(composerRule).toMatch(/background:\s*var\(--surface-raised\)/)
 
-    const composerFocus = composerCss.match(/\.thread-composer\[data-ui='composer'\]:focus-within\s*\{([^}]+)\}/)?.[1] ?? ''
+    const composerFocus = composerCss.match(/\.thread-composer-shell:focus-within\s*\{([^}]+)\}/)?.[1] ?? ''
     expect(composerFocus).toMatch(/border-color:\s*var\(--accent-border\)/)
     expect(composerFocus).toMatch(/box-shadow:[^;]*var\(--accent\)/)
 

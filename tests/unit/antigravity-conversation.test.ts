@@ -63,7 +63,7 @@ describe('Antigravity conversation adapter', () => {
     // What ACP does not give is reported as unavailable, never as a Claude or Codex feature.
     const manifest = threadCapabilityManifest('antigravity', fixture().adapter.capabilities, true)
     expect(manifest.features.hooks.reason).toContain('Antigravity')
-    expect(manifest.features.fork.enabled).toBe(false)
+    expect(manifest.features.fork.enabled).toBe(true)
     expect(manifest.features.effort.enabled).toBe(true)
   })
 
@@ -274,6 +274,43 @@ describe('Antigravity conversation adapter', () => {
     f.endTurn({ stopReason: 'cancelled' })
     await settle()
     expect(f.events.at(-1)).toEqual({ type: 'completed', status: 'interrupted' })
+  })
+
+  it('emits turn-accepted on send and recycles a wedged process when session/cancel gets no response within the grace window', async () => {
+    const launches: Launch[] = []
+    const defaults: Record<string, Answer> = {
+      initialize: () => ({ protocolVersion: 1, agentInfo: { name: 'Antigravity ACP Server', version: '1.5.6' }, agentCapabilities: { loadSession: true } }),
+      'session/new': () => SESSION
+    }
+    const adapter = new AntigravityConversationAdapter((args, cwd) => {
+      const launch: Launch = { args, cwd, sent: [], receive: () => {}, closed: () => {}, transport: {
+        write: line => {
+          const message = JSON.parse(line) as Message
+          launch.sent.push(message)
+          if (!message.method || message.id === undefined || message.method === 'session/prompt') return
+          const reply: Message = { id: message.id, result: (defaults[message.method] ?? (() => ({})))(message.params ?? {}) }
+          queueMicrotask(() => launch.receive(Buffer.from(JSON.stringify(reply) + '\n')))
+        },
+        onData: listener => { launch.receive = listener },
+        onClose: listener => { launch.closed = listener },
+        close: vi.fn(async () => {})
+      } }
+      launches.push(launch)
+      return launch.transport
+    }, { cancelGraceMs: 25 })
+    const events: ThreadEvent[] = []
+    await adapter.start(context(), event => events.push(event))
+    await adapter.send('Stuck turn')
+    const accepted = events.find(event => event.type === 'turn-accepted')
+    expect(accepted).toMatchObject({ type: 'turn-accepted', nativeTurnId: expect.any(String) })
+
+    await adapter.interrupt()
+    // Returns immediately while waiting for `agy acp`, then force-settles & recycles after cancelGraceMs.
+    await vi.waitFor(() => {
+      expect(events.some(event => event.type === 'completed' && event.status === 'interrupted')).toBe(true)
+      expect(adapter.closed).toBe(true)
+    })
+    expect(launches[0].transport.close).toHaveBeenCalledTimes(1)
   })
 
   it('reports a signed-out account as an authentication failure', async () => {

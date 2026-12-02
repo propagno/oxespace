@@ -14,7 +14,7 @@ export interface WindowColors {
 /** Minimal Default: --surface-canvas and --tx-secondary of src/design/tokens/semantic.ts, before the renderer reports. */
 export const DEFAULT_WINDOW_COLORS: Readonly<Record<ResolvedMode, WindowColors>> = {
   light: { background: '#ffffff', symbols: '#4e4e4e' },
-  dark: { background: '#262626', symbols: '#b8b8b8' }
+  dark: { background: '#050507', symbols: '#b6bac6' }
 }
 
 const HEX = /^#[0-9a-f]{6}$/i

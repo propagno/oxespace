@@ -219,7 +219,7 @@ function WorkspaceGroupComponent({
             onBlur={() => void commitRename()}
             aria-label={t('sidebar.rename', { name: workspace.name })}
           />
-        ) : <span title={t('sidebar.rowTitle', { name: workspace.name, path: workspace.rootPath })}>{workspace.name}</span>}
+        ) : <span data-truncate-tip title={workspace.name} style={{ display: 'block', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{workspace.name}</span>}
         meta={duplicate ? (
           <span className="ws-group-dup-index" title={t('sidebar.duplicate', { count: duplicate.count, path: workspace.rootPath })} data-testid="ws-group-dup-index">
             #{duplicate.index}

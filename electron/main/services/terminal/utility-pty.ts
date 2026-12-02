@@ -15,6 +15,7 @@ import type { BrowserWindow } from 'electron'
 import type { PtyModule } from './session-start'
 import type { DaemonPtyModule } from './daemon-pty'
 import { HOST_GONE_EXIT_CODE, ptyHostMode, type PtyHostEvent, type PtyHostRequest } from './pty-host-protocol'
+import { killProcessTree } from '../../utils/process-tree'
 import { TERMINAL_PTY_PORT_CHANNEL } from '../../../../shared/types/ipc/terminal'
 
 /** What this module needs of the host process: Electron's UtilityProcess in the app, a fake in tests. */
@@ -71,9 +72,11 @@ export class HostedPty implements IPty {
   private _lastDataMeta: { seq?: number; direct?: boolean } | null = null
   private readonly data = new Emitter<string>()
   private readonly exit = new Emitter<ExitEvent>()
+  private readonly spawned = new Emitter<number>()
   private ended = false
   readonly onData = this.data.event
   readonly onExit = this.exit.event
+  readonly onSpawn = this.spawned.event
 
   get hostSessionId(): number { return this.id }
   get lastDataMeta(): { seq?: number; direct?: boolean } | null { return this._lastDataMeta }
@@ -123,7 +126,11 @@ export class HostedPty implements IPty {
   /** @internal The host's events for this terminal. */
   receive(event: PtyHostEvent): void {
     if (this.ended) return
-    if (event.t === 'spawned') { this.pid = event.pid; if (event.process) this.process = event.process }
+    if (event.t === 'spawned') {
+      this.pid = event.pid
+      if (event.process) this.process = event.process
+      if (event.pid > 1) this.spawned.fire(event.pid)
+    }
     else if (event.t === 'process') this.process = event.process
     else if (event.t === 'data') {
       this._lastDataMeta = (event.seq !== undefined || event.direct !== undefined)
@@ -209,9 +216,18 @@ export function utilityPtyModule(forkHost: () => PtyHostProcess, onHostExit?: (c
     },
     dispose() {
       const current = host
+      const hostPid = pid
       host = null
+      pid = 0
       windows.clear()
-      current?.kill()
+      const remaining = [...terms.values()]
+      terms.clear()
+      for (const term of remaining) term.end({ exitCode: HOST_GONE_EXIT_CODE })
+      try { current?.kill() } catch { /* already gone */ }
+      // On Windows, UtilityProcess.kill() does not always terminate nested ConPTY/PowerShell children.
+      if (process.platform === 'win32' && hostPid > 1) {
+        void killProcessTree(hostPid, { graceMs: 150 }).catch(() => undefined)
+      }
     }
   }
 }
@@ -339,7 +355,11 @@ export async function forkUtilityPtyHost(entry: string, warn: (message: string) 
       ),
       onMessage: listener => { child.on('message', listener) },
       onExit: listener => { child.on('exit', listener) },
-      kill: () => { child.kill() }
+      kill: () => {
+        try { child.stdout?.removeAllListeners('data'); (child.stdout as { destroy?: () => void } | null)?.destroy?.() } catch { /* already closed */ }
+        try { child.stderr?.removeAllListeners('data'); (child.stderr as { destroy?: () => void } | null)?.destroy?.() } catch { /* already closed */ }
+        child.kill()
+      }
     }
   }
 }

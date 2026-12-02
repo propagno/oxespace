@@ -1,12 +1,22 @@
 import { Check, ChevronDown, Undo2 } from 'lucide-react'
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, ConfirmDialog, ErrorState, IconButton, Spinner } from '../../ui'
 import type { ThreadSnapshot } from '../../../shared/types/thread'
 import { humanizeError } from '../../utils/humanizeError'
+import { changePathKey, threadEventFileDeltas, threadWorkingRoot } from './threadChanges'
 
 /** One file a turn changed that is still as the turn left it: not undone, not edited since, not kept. */
 export interface PendingChange { turnId: string; path: string; additions?: number; deletions?: number }
+
+export interface PendingChangesReconcileOptions {
+  /** Real git diff totals per normalized path (reconciles multi-turn edits against HEAD). */
+  gitDiff?: ReadonlyMap<string, { additions: number; deletions: number }>
+  /** Per-file cumulative event totals and turn counts (preserves multi-turn files when an older checkpoint is marked `modified`). */
+  eventDeltas?: ReadonlyMap<string, { path: string; additions?: number; deletions?: number; turns: number }>
+  /** Roots for normalizing Windows/POSIX paths. */
+  roots?: readonly (string | undefined)[]
+}
 
 /** How many of the latest turns are checked; older turns are reviewed in place. */
 const TURNS_CHECKED = 20
@@ -24,19 +34,77 @@ function writeKept(threadId: string, kept: Set<string>): void {
 }
 
 /**
- * Collects the changes still pending review across the latest finished turns: newest turn first, one entry
- * per file and turn, minus what the person kept. Pure, for tests.
+ * Collects the changes still pending review across the latest finished turns: newest turn first, deduplicated
+ * to one entry per normalized file path, minus what the person kept. When a file was edited across multiple
+ * turns, consolidates its +/− lines from git diff (when available) or accumulated turn deltas so earlier
+ * turns' additions are never lost and re-edited files never vanish while a later turn's checkpoint settles.
  */
-export function pendingChanges(results: Array<{ turnId: string; files: Array<{ path: string; state: string; additions?: number; deletions?: number }> }>, kept: ReadonlySet<string>): PendingChange[] {
-  return [...results].reverse().flatMap(({ turnId, files }) => files
-    .filter(file => file.state === 'pending')
-    .map(file => ({
-      turnId,
-      path: file.path,
-      ...(file.additions !== undefined ? { additions: file.additions } : {}),
-      ...(file.deletions !== undefined ? { deletions: file.deletions } : {})
-    }))
-    .filter(change => !kept.has(changeKey(change))))
+export function pendingChanges(
+  results: Array<{ turnId: string; files: Array<{ path: string; state: string; additions?: number; deletions?: number }> }>,
+  kept: ReadonlySet<string>,
+  options: PendingChangesReconcileOptions = {}
+): PendingChange[] {
+  const { gitDiff, eventDeltas, roots } = options
+  // Count how many turns in `results` touched each file and sum any reported per-turn deltas.
+  const turnStats = new Map<string, { turns: number; additions: number; deletions: number; hasStats: boolean }>()
+  for (const { files } of results) {
+    const seenInTurn = new Set<string>()
+    for (const file of files) {
+      const key = changePathKey(file.path, roots)
+      if (seenInTurn.has(key)) continue
+      seenInTurn.add(key)
+      const current = turnStats.get(key) ?? { turns: 0, additions: 0, deletions: 0, hasStats: false }
+      current.turns += 1
+      if (file.additions !== undefined || file.deletions !== undefined) {
+        current.additions += file.additions ?? 0
+        current.deletions += file.deletions ?? 0
+        current.hasStats = true
+      }
+      turnStats.set(key, current)
+    }
+  }
+
+  const out: PendingChange[] = []
+  const seen = new Set<string>()
+  const reversed = [...results].reverse()
+  for (const { turnId, files } of reversed) {
+    for (const file of files) {
+      const key = changePathKey(file.path, roots)
+      if (seen.has(key)) continue
+      const eventInfo = eventDeltas?.get(key)
+      const stats = turnStats.get(key)
+      // A file marked `modified` in an older turn because a later turn of this conversation also edited it
+      // stays visible even if the later turn's checkpoint is absent or still settling.
+      const reeditedInLaterTurn = file.state === 'modified' && (eventInfo?.turns ?? 0) > 1
+      if (file.state !== 'pending' && !reeditedInLaterTurn) continue
+      seen.add(key)
+      if (kept.has(`${turnId}|${file.path}`)) continue
+
+      const multiTurn = (stats?.turns ?? 0) > 1 || (eventInfo?.turns ?? 0) > 1
+      const gitEntry = gitDiff?.get(key)
+      let additions = file.additions
+      let deletions = file.deletions
+      if (gitEntry && (multiTurn || (additions === undefined && deletions === undefined))) {
+        additions = gitEntry.additions
+        deletions = gitEntry.deletions
+      } else if (multiTurn) {
+        if (eventInfo && (eventInfo.additions !== undefined || eventInfo.deletions !== undefined)) {
+          additions = eventInfo.additions
+          deletions = eventInfo.deletions
+        } else if (stats?.hasStats) {
+          additions = stats.additions
+          deletions = stats.deletions
+        }
+      }
+      out.push({
+        turnId,
+        path: file.path,
+        ...(additions !== undefined ? { additions } : {}),
+        ...(deletions !== undefined ? { deletions } : {})
+      })
+    }
+  }
+  return out
 }
 
 /**
@@ -54,15 +122,28 @@ export function ThreadDockChanges({ snapshot, running, onViewChanges }: { snapsh
   const [open, setOpen] = useState(false)
   const [confirmUndoAll, setConfirmUndoAll] = useState(false)
   const listId = useId()
+  const roots = useMemo(() => [threadWorkingRoot(snapshot.thread), snapshot.thread.rootPath], [snapshot.thread])
+  const eventDeltas = useMemo(() => threadEventFileDeltas(snapshot.events ?? [], roots), [snapshot.events, roots])
   const finished = (snapshot.turns ?? []).filter(turn => turn.status !== 'running').slice(-TURNS_CHECKED).map(turn => turn.id)
   const finishedKey = finished.join('|')
 
   const load = useCallback(async (): Promise<void> => {
     if (!api?.turnFiles || running) return
     const turnIds = finishedKey ? finishedKey.split('|') : []
-    const results = await Promise.all(turnIds.map(turnId => api.turnFiles!(threadId, turnId).then(files => ({ turnId, files }), () => ({ turnId, files: [] }))))
-    setChanges(pendingChanges(results, readKept(threadId)))
-  }, [api, running, finishedKey, threadId])
+    const rootPath = threadWorkingRoot(snapshot.thread)
+    const gitSummaryPromise = snapshot.thread.workspaceId && rootPath && typeof window.oxe?.git?.getDiffSummary === 'function'
+      ? window.oxe.git.getDiffSummary({ workspaceId: snapshot.thread.workspaceId, rootPath, base: 'HEAD', includeUncommitted: true }).catch(() => null)
+      : Promise.resolve(null)
+    const [results, gitSummary] = await Promise.all([
+      Promise.all(turnIds.map(turnId => api.turnFiles!(threadId, turnId).then(files => ({ turnId, files }), () => ({ turnId, files: [] })))),
+      gitSummaryPromise
+    ])
+    const gitDiff = new Map<string, { additions: number; deletions: number }>()
+    for (const file of gitSummary?.files ?? []) {
+      gitDiff.set(changePathKey(file.path, roots), { additions: file.additions, deletions: file.deletions })
+    }
+    setChanges(pendingChanges(results, readKept(threadId), { gitDiff, eventDeltas, roots }))
+  }, [api, running, finishedKey, threadId, snapshot.thread, roots, eventDeltas])
 
   useEffect(() => { void load() }, [load, snapshot.thread.updatedAt])
 
@@ -87,7 +168,7 @@ export function ThreadDockChanges({ snapshot, running, onViewChanges }: { snapsh
       await load()
     }
   }
-  const files = new Set(changes.map(change => change.path)).size
+  const files = new Set(changes.map(change => changePathKey(change.path, roots))).size
   const totalAdditions = changes.reduce((sum, change) => sum + (change.additions ?? 0), 0)
   const totalDeletions = changes.reduce((sum, change) => sum + (change.deletions ?? 0), 0)
 

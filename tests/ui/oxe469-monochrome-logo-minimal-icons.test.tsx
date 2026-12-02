@@ -129,17 +129,20 @@ describe('OXE-469 · Monochrome Mandacaru Ramo logo, clean Minimal icons & retir
     expect(mark.querySelector('svg path')?.getAttribute('d')).toBe(MARK_PATH)
   })
 
-  it('retires Caatinga/Mandacaru UI copy in settings locales and DesignSystemPage, and switches all 8 Minimal schemes live', () => {
+  it('keeps clean OXESpace UI copy in settings locales and DesignSystemPage, and switches all 13 schemes live', () => {
     for (const locale of ['en', 'pt-BR'] as const) {
       const text = readText(`shared/locales/${locale}/settings.json`)
-      expect(text, `${locale}/settings.json`).not.toMatch(/caatinga|mandacaru/i)
+      expect(text, `${locale}/settings.json`).not.toMatch(/caatinga|obsidian minimal/i)
+      for (const signature of ['Mandacaru', 'Xingó', 'Terracota', 'Orla de Atalaia', 'Xilogravura']) {
+        expect(text, `${locale}/settings.json signature scheme ${signature}`).toContain(signature)
+      }
     }
-    expect(readText('shared/locales/en/settings.json')).toContain('Quiet dark surfaces in the Obsidian Minimal palette')
-    expect(readText('shared/locales/pt-BR/settings.json')).toContain('Superfícies escuras silenciosas no padrão Obsidian Minimal')
+    expect(readText('shared/locales/en/settings.json')).toContain('Quiet dark surfaces tuned for focused work')
+    expect(readText('shared/locales/pt-BR/settings.json')).toContain('Superfícies escuras de alto contraste para foco contínuo')
 
     render(<DesignSystemPage onClose={() => {}} />)
     const dialog = screen.getByRole('dialog', { name: 'Design system' })
-    expect(dialog.textContent).not.toMatch(/mandacaru|caatinga/i)
+    expect(dialog.textContent).not.toMatch(/caatinga/i)
     expect(dialog).toHaveAttribute('data-scheme', 'default')
 
     const schemeSelect = screen.getByRole('combobox', { name: 'Color scheme' }) as HTMLSelectElement
@@ -153,7 +156,7 @@ describe('OXE-469 · Monochrome Mandacaru Ramo logo, clean Minimal icons & retir
     }
 
     fireEvent.click(screen.getByRole('button', { name: '1.5.2 Primitives' }))
-    expect(dialog.textContent).not.toMatch(/mandacaru/i)
+    expect(dialog.textContent).not.toMatch(/caatinga/i)
     expect(screen.getAllByText('minimal').length).toBeGreaterThan(0)
 
     // Status bar follows Obsidian Minimal quiet muted chrome with smooth hover brighten.

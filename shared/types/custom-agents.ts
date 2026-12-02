@@ -4,8 +4,10 @@
  * and declarative post-turn handoffs (OXE-481).
  */
 
+import type { AgentFaceConfig } from './oxe-agents'
+
 export type CustomAgentMode = 'agent' | 'plan' | 'ask'
-export type CustomAgentSource = 'oxe' | 'github' | 'claude' | 'user'
+export type CustomAgentSource = 'oxe' | 'github' | 'claude' | 'user' | 'personal'
 
 export interface CustomAgentHandoff {
   label: string
@@ -32,10 +34,12 @@ export interface CustomAgentDefinition {
   handoffs: CustomAgentHandoff[]
   /** Bounded Markdown instructions body following YAML frontmatter. */
   instructions: string
-  /** Precedence tier: project `.oxe` > `.github` > `.claude` > user `~/.oxe`. */
+  /** Precedence tier: project `.oxe` > `.github` > `.claude` > user `~/.oxe` > personal `~/.oxespace/agents`. */
   source: CustomAgentSource
   /** Display path relative to project root or home directory. */
   sourcePath: string
+  /** Optional Sergipe geometric mascot face for personal OxeAgents. */
+  face?: AgentFaceConfig
 }
 
 export const MAX_CUSTOM_AGENT_BYTES = 64 * 1024

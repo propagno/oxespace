@@ -54,7 +54,24 @@ function inlineMath(line: string): string {
     if (char === '$') {
       const before = line[i - 1] ?? ''
       const after = line[i + 1] ?? ''
-      if (after && after !== '$' && !/\s/.test(after) && !/[A-Za-z0-9$]/.test(before)) {
+      if (after === '$') {
+        let run = 2
+        while (line[i + run] === '$') run++
+        if (run > 2) { out += line.slice(i, i + run); i += run; continue }
+        let close = -1
+        for (let j = i + 2; j < line.length - 1 && j - (i + 2) <= MAX_INLINE; j++) {
+          if (line[j] === '\\') { j++; continue }
+          if (line[j] === '`') break
+          if (line[j] === '$' && line[j + 1] === '$' && line[j + 2] !== '$' && (j === i + 2 || line[j - 1] !== '$')) { close = j; break }
+        }
+        if (close > i + 2) {
+          const tex = line.slice(i + 2, close).trim()
+          if (tex.length <= MAX_INLINE && usable(tex)) { out += span(tex); i = close + 2; continue }
+        }
+        out += '$$'; i += 2
+        continue
+      }
+      if (after && !/\s/.test(after) && !/[A-Za-z0-9$]/.test(before)) {
         let close = -1
         for (let j = i + 1; j < line.length && j - i <= MAX_INLINE + 1; j++) {
           if (line[j] === '\\') { j++; continue }
@@ -99,7 +116,7 @@ export function protectMath(source: string): string {
       if (rest.length > closer.length - 1 && rest.endsWith(closer) && rest.length >= closer.length) {
         const tex = rest.slice(0, -closer.length)
         if (usable(tex) && !tex.includes(closer)) { out.push(...fencedMath(indent, [tex])); continue }
-      } else {
+      } else if (!rest.includes(closer)) {
         // Opened here, closed on a line further down: taken only when the closing line is there (an answer still
         // arriving shows what it has, as text, until the formula is whole).
         let end = -1

@@ -34,8 +34,9 @@ export const THREAD_TOOL_GROUPS = {
     'oxespace_delegation_status', 'oxespace_work_status', 'oxespace_work_result', 'oxespace_work_message', 'oxespace_work_cancel'],
   /** Starting other agents and conversations. */
   orchestration: ['oxespace_list_agents', 'oxespace_list_workspaces', 'oxespace_delegation_targets', 'oxespace_delegation_preflight',
-    'oxespace_delegate_task', 'oxespace_delegation_status', 'oxespace_delegation_inbox', 'oxespace_delegation_result', 'oxespace_delegation_control',
+    'oxespace_delegation_open', 'oxespace_delegate_task', 'oxespace_delegation_status', 'oxespace_delegation_inbox', 'oxespace_delegation_result', 'oxespace_delegation_control',
     'oxespace_work_plan', 'oxespace_work_status', 'oxespace_work_result', 'oxespace_work_message', 'oxespace_work_cancel',
+    'oxespace_oxeagents', 'oxespace_oxeagent_open',
     'oxespace_thread_create', 'oxespace_thread_send', 'oxespace_thread_read', 'oxespace_quality_check'],
   /** Database and container access; every data read and change is approved by a person inside OxeQuery. */
   data: ['oxespace_db_connections', 'oxespace_db_describe', 'oxespace_db_query', 'oxespace_mongo_find', 'oxespace_mongo_aggregate',
@@ -179,17 +180,33 @@ function policyExclusions(deniedTools: readonly string[], tools: readonly string
   return { builtIn, mcp }
 }
 
+/** Coordination tools a delegated worker may call even in read-only (`analysis`) mode without altering THREAD_READ_ONLY_MCP_TOOLS. */
+const DELEGATED_WORKER_COORDINATION_TOOLS = [
+  'oxespace_delegation_context',
+  'oxespace_delegation_update',
+  'oxespace_delegation_checkpoint',
+  'oxespace_delegation_message',
+  'oxespace_delegation_inbox',
+  'oxespace_delegation_acknowledge'
+] as const
+
+function readOnlyToolsForSession(tools: readonly string[], roles?: ThreadToolRoles): string[] {
+  const isWorker = roles?.worker ?? (tools !== THREAD_MCP_TOOLS && tools.includes('oxespace_delegation_context'))
+  const allowed = isWorker ? [...THREAD_READ_ONLY_MCP_TOOLS, ...DELEGATED_WORKER_COORDINATION_TOOLS] : THREAD_READ_ONLY_MCP_TOOLS
+  return [...new Set(allowed)].filter(tool => tools.includes(tool))
+}
+
 export function threadMcpArguments(provider: ThreadProvider, args: string[], bridge: string, managed?: ManagedMcp, denied: DeniedMcpTool[] = [],
-  tools: readonly string[] = THREAD_MCP_TOOLS, deniedTools: readonly string[] = [], enableable: Readonly<Record<string, readonly string[]>> = {}): string[] {
+  tools: readonly string[] = THREAD_MCP_TOOLS, deniedTools: readonly string[] = [], enableable: Readonly<Record<string, readonly string[]>> = {}, roles?: ThreadToolRoles): string[] {
   // `agy acp` has no MCP flag: its servers are attached when the session opens (antigravityMcpServers).
   if (provider === 'antigravity') return args
   if (provider === 'claude' && args.includes('--strict-mcp-config')) {
     // A read-only conversation keeps its strict surface (no user servers, which
-    // may write), but gets the OXESpace bridge limited to read-only lookups.
+    // may write), but gets the OXESpace bridge limited to read-only lookups (plus worker coordination tools for delegated workers).
     const index = args.indexOf('--mcp-config')
     if (index < 0 || args[index + 1] !== READ_ONLY_EMPTY_MCP) return args
     const readOnly = [...args]
-    const lookups = THREAD_READ_ONLY_MCP_TOOLS.filter(tool => tools.includes(tool))
+    const lookups = readOnlyToolsForSession(tools, roles)
     readOnly[index + 1] = JSON.stringify({ mcpServers: { 'oxespace-delegation': { command: 'node', args: [bridge, '--allowed-tools', JSON.stringify(lookups)] } } })
     return [...readOnly, ...exclusionArguments(provider, denied, [], deniedTools, lookups)]
   }
@@ -216,11 +233,11 @@ export function threadMcpArguments(provider: ThreadProvider, args: string[], bri
  * OXESpace tool is not offered. Only stdio servers: this ACP version was not verified with HTTP ones.
  */
 export function antigravityMcpServers(bridge: string, env: Readonly<Record<string, string>>, access: ThreadConfiguration['access'], managed?: ManagedMcp, denied: DeniedMcpTool[] = [],
-  tools: readonly string[] = THREAD_MCP_TOOLS, deniedTools: readonly string[] = [], enableable: Readonly<Record<string, readonly string[]>> = {}): AntigravityMcpServer[] {
+  tools: readonly string[] = THREAD_MCP_TOOLS, deniedTools: readonly string[] = [], enableable: Readonly<Record<string, readonly string[]>> = {}, roles?: ThreadToolRoles): AntigravityMcpServer[] {
   const rules = [...denied, ...policyExclusions(deniedTools, tools).mcp]
   const off = (server: string): boolean => rules.some(rule => rule.server === server && rule.tool === '*')
   const readOnly = (access ?? 'read-only') === 'read-only'
-  const offered = (readOnly ? THREAD_READ_ONLY_MCP_TOOLS.filter(tool => tools.includes(tool)) : tools)
+  const offered = (readOnly ? readOnlyToolsForSession(tools, roles) : tools)
     .filter(tool => !rules.some(rule => rule.server === 'oxespace-delegation' && rule.tool === tool))
   const servers: AntigravityMcpServer[] = []
   if (!off('oxespace-delegation')) servers.push({ name: 'oxespace-delegation', command: 'node',

@@ -1,0 +1,364 @@
+.canvas {
+  display: grid;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--surface-sunken);
+}
+
+.canvasHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.canvasTitle {
+  margin: 0;
+  color: var(--tx-primary);
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-semibold);
+}
+
+.canvasGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) 1.5rem minmax(0, 1.35fr);
+  align-items: stretch;
+  gap: 0;
+}
+
+.accountColumn {
+  display: grid;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+
+.accountNode {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--row-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  color: var(--tx-primary);
+  text-align: left;
+  transition: border-color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard);
+}
+
+.accountNode:hover:not(:disabled) {
+  border-color: var(--bd-default);
+  background: var(--fill-hover);
+}
+
+.accountNode[data-state='active'] {
+  border-color: var(--accent-border);
+  background: var(--fill-selected);
+}
+
+.accountNodeMain {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  flex: 1;
+}
+
+.accountNodeMeta {
+  display: grid;
+  gap: var(--space-0-5);
+  min-width: 0;
+  flex: 1;
+}
+
+.accountNodeTop {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+
+.accountNodeName {
+  color: var(--tx-primary);
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-semibold);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.accountNodeSub {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  color: var(--tx-muted);
+  font-size: var(--fs-2xs);
+  min-width: 0;
+}
+
+.accountNodeStatus {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quotaRow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+}
+
+.quotaTrack {
+  display: block;
+  width: 1.75rem;
+  height: var(--space-1);
+  border-radius: var(--radius-full);
+  background: var(--bd-default);
+  overflow: hidden;
+}
+
+.quotaFill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  transform-origin: left center;
+  transform: scaleX(var(--quota-scale, 0));
+  transition: transform var(--duration-base) var(--ease-standard);
+}
+
+.quotaWarning {
+  background: var(--intent-warning-solid);
+}
+
+.quotaDanger {
+  background: var(--intent-danger-solid);
+}
+
+.quotaPct {
+  color: var(--tx-muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.cardAnchorDot {
+  position: absolute;
+  right: calc(var(--space-1) * -1);
+  top: 50%;
+  width: var(--space-2);
+  height: var(--space-2);
+  border: 1px solid var(--bd-default);
+  border-radius: var(--radius-full);
+  background: var(--surface-raised);
+  transform: translateY(-50%);
+  pointer-events: none;
+  transition: border-color var(--duration-base) var(--ease-standard), background-color var(--duration-base) var(--ease-standard), transform var(--duration-base) var(--ease-standard);
+}
+
+.cardAnchorDotActive {
+  border-color: var(--accent);
+  background: var(--accent);
+  transform: translateY(-50%) scale(1.1);
+}
+
+.curveColumn {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.curveSvg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.curve {
+  fill: none;
+  stroke: var(--bd-default);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+  opacity: 0.72;
+  transition: stroke var(--duration-base) var(--ease-standard), stroke-dashoffset var(--duration-slow) var(--ease-standard), opacity var(--duration-base) var(--ease-standard);
+}
+
+.curveActive {
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-dasharray: none;
+  stroke-dashoffset: 0;
+  opacity: 1;
+}
+
+.targetColumn {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.targetCard {
+  position: relative;
+  display: grid;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-3);
+  border: 1px solid var(--bd-default);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+}
+
+.hubAnchorDot {
+  position: absolute;
+  left: calc(var(--space-1) * -1);
+  top: 50%;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+  transform: translateY(-50%);
+  pointer-events: none;
+  transition: background-color var(--duration-base) var(--ease-standard), transform var(--duration-base) var(--ease-standard);
+}
+
+.targetEyebrow {
+  color: var(--tx-muted);
+  font-size: var(--fs-2xs);
+  font-weight: var(--weight-medium);
+}
+
+.targetChip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1-5);
+  width: 100%;
+  min-height: var(--control-md);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-full);
+  background: var(--accent-soft);
+  color: var(--tx-primary);
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-medium);
+}
+
+.targetChipInner {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+
+.targetChipDot {
+  width: var(--space-1-5);
+  height: var(--space-1-5);
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  flex-shrink: 0;
+}
+
+.targetChipLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reassurance {
+  margin: 0;
+  color: var(--tx-muted);
+  font-size: var(--fs-2xs);
+  line-height: var(--leading-snug);
+}
+
+/* Inline multi-account toolbar & creation form in ProviderAccountsPanel */
+.toolbarRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.toolbarLabel {
+  color: var(--tx-muted);
+  font-size: var(--fs-xs);
+}
+
+.addForm {
+  display: grid;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--bd-default);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+}
+
+.addFormFields {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.3fr);
+  gap: var(--space-2);
+}
+
+.addFormActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/* Compact account switcher chip in ThreadHeader */
+.headerAccountChip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+  max-width: 11rem;
+  min-height: var(--control-sm);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-full);
+  background: var(--surface-raised);
+  color: var(--tx-secondary);
+  font-size: var(--fs-2xs);
+  font-weight: var(--weight-medium);
+}
+
+.headerAccountChip:hover:not(:disabled) {
+  border-color: var(--bd-default);
+  background: var(--fill-hover);
+  color: var(--tx-primary);
+}
+
+.headerChipDot {
+  width: var(--space-1-5);
+  height: var(--space-1-5);
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  flex-shrink: 0;
+}
+
+.headerChipLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-motion='reduce'] .accountNode,
+:root[data-motion='reduce'] .quotaFill,
+:root[data-motion='reduce'] .cardAnchorDot,
+:root[data-motion='reduce'] .curve,
+:root[data-motion='reduce'] .hubAnchorDot {
+  transition: none;
+}

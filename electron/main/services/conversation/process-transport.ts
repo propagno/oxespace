@@ -118,8 +118,15 @@ function agentName(command: string): string {
   return command.replace(/\\/g, '/').split('/').pop()?.replace(/\.(exe|cmd|bat|ps1)$/i, '').toLowerCase() || 'agent'
 }
 
+export type AccountConfigEnvKey = 'CLAUDE_CONFIG_DIR' | 'CODEX_HOME' | 'XDG_CONFIG_HOME'
+export type AccountConfigEnv = Partial<Record<AccountConfigEnvKey, string>>
+const ACCOUNT_ENV_KEYS: readonly AccountConfigEnvKey[] = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'XDG_CONFIG_HOME']
+
 export class AgentProcessTransport implements ConversationTransport {
   private readonly child: ChildProcessWithoutNullStreams
+  private readonly startedAt: number
+  private readonly provider: string
+  private registeredPid: number | null = null
   private closed = false
   private closeListener: () => void = () => {}
   private dataListener: (chunk: Uint8Array) => void = () => {}
@@ -127,7 +134,7 @@ export class AgentProcessTransport implements ConversationTransport {
 
   get exitCode(): number | null { return this.child.exitCode }
 
-  constructor(command: string, args: string[], cwd: string, mcpEnvironment: Record<string, string> = {}, private readonly diagnosticContext: RuntimeDetail = {}) {
+  constructor(command: string, args: string[], cwd: string, mcpEnvironment: Record<string, string> = {}, private readonly diagnosticContext: RuntimeDetail = {}, accountEnv?: AccountConfigEnv) {
     const env = subscriptionEnvironment()
     // Only main may supply a fresh project-bound MCP lease. Never restore the
     // parent's OXESPACE context or provider/API credentials.
@@ -135,43 +142,61 @@ export class AgentProcessTransport implements ConversationTransport {
       'OXESPACE_EXECUTION_ID', 'OXESPACE_EXECUTION_TOKEN', 'OXESPACE_EXECUTION_GENERATION', 'ENABLE_TOOL_SEARCH']) {
       if (mcpEnvironment[key]) env[key] = mcpEnvironment[key]
     }
+    // Isolated native account directories: merged after subscriptionEnvironment() so API keys stay stripped
+    // while isolated CLI config directories reach spawned claude/codex/agy processes.
+    for (const key of ACCOUNT_ENV_KEYS) {
+      const value = accountEnv?.[key] ?? mcpEnvironment[key]
+      if (typeof value === 'string' && value.trim()) {
+        for (const existing of Object.keys(env)) {
+          if (existing.toUpperCase() === key && existing !== key) delete env[existing]
+        }
+        env[key] = value
+      }
+    }
     let resolved: ReturnType<typeof interactiveConversationCommand>
     try { resolved = interactiveConversationCommand(command, args, env) } catch (error) { recordIncident('incident.agent.startFailed', agentName(command)); throw error }
     this.child = spawn(resolved.executable, resolved.args, { cwd, env: resolved.env, windowsHide: true, stdio: 'pipe',
       detached: process.platform !== 'win32' })
-    const startedAt = Date.now()
-    const provider = agentName(command)
+    this.startedAt = Date.now()
+    this.provider = agentName(command)
+    this.registerManagedProcess()
     this.child.once('spawn', () => {
       recordRuntime('process-start', { ...diagnosticContext, kind: 'thread', pid: this.child.pid, parentPid: process.pid, executable: resolved.executable })
-      if (this.child.pid) {
-        const threadId = typeof diagnosticContext.thread === 'string' ? diagnosticContext.thread : null
-        const rawKind = diagnosticContext.kind
-        const kind = rawKind === 'delegation' || rawKind === 'automation' ? rawKind : 'chat'
-        managedAgentProcessRegistry.register({
-          rootPid: this.child.pid,
-          provider,
-          kind,
-          contextId: threadId ? `thread:${threadId}` : `process:${this.child.pid}`,
-          label: `${provider} ${kind}`,
-          startedAt,
-          state: 'active',
-          stop: () => this.close()
-        })
-      }
+      this.registerManagedProcess()
     })
     this.child.stdout.on('data', (chunk: Buffer) => this.dataListener(chunk))
     // Consume stderr without retaining potentially sensitive provider diagnostics.
     this.child.stderr.on('data', (chunk: Buffer) => this.diagnosticListener(chunk))
-    this.child.stdin.on('error', () => this.end())
+    this.child.stdin.on('error', () => this.end(false))
     this.child.on('error', () => {
       recordRuntime('process-error', { ...diagnosticContext, pid: this.child.pid, state: 'failed' })
       // No pid: the agent never started (missing or blocked executable). Only the command's name is hashed.
       if (this.child.pid === undefined) recordIncident('incident.agent.startFailed', agentName(command))
-      this.end()
+      const exited = this.child.pid === undefined || this.child.exitCode !== null || this.child.signalCode !== null
+      this.end(exited)
     })
     this.child.on('close', (code) => {
-      recordRuntime('process-exit', { ...diagnosticContext, pid: this.child.pid, exitCode: code ?? undefined, durationMs: Date.now() - startedAt })
-      this.end()
+      recordRuntime('process-exit', { ...diagnosticContext, pid: this.child.pid, exitCode: code ?? undefined, durationMs: Date.now() - this.startedAt })
+      this.end(true)
+    })
+  }
+
+  private registerManagedProcess(): void {
+    const pid = this.child.pid
+    if (!pid || pid <= 1 || this.registeredPid === pid) return
+    this.registeredPid = pid
+    const threadId = typeof this.diagnosticContext.thread === 'string' ? this.diagnosticContext.thread : null
+    const rawKind = this.diagnosticContext.kind
+    const kind = rawKind === 'delegation' || rawKind === 'automation' ? rawKind : 'chat'
+    managedAgentProcessRegistry.register({
+      rootPid: pid,
+      provider: this.provider,
+      kind,
+      contextId: threadId ? `thread:${threadId}` : `process:${pid}`,
+      label: `${this.provider} ${kind}`,
+      startedAt: this.startedAt,
+      state: 'active',
+      stop: () => this.close()
     })
   }
 
@@ -192,15 +217,20 @@ export class AgentProcessTransport implements ConversationTransport {
     const pid = this.child.pid
     // Only a live child: one that exited or died by a signal long ago may have handed its pid to someone else.
     // `closed` alone is not proof of death (a stdin error ends the transport while the agent may still run).
-    if (!pid || this.child.exitCode !== null || this.child.signalCode !== null) { this.end(); return }
+    if (!pid || this.child.exitCode !== null || this.child.signalCode !== null) { this.end(true); return }
     recordRuntime('process-stop', { ...this.diagnosticContext, pid })
     this.child.stdin.end()
     await killProcessTree(pid)
-    this.end()
+    this.end(true)
   }
 
-  private end(): void {
-    if (this.child.pid) managedAgentProcessRegistry.unregister(this.child.pid)
+  private end(processExited: boolean): void {
+    // Only unregister once the OS child is actually gone (or after killProcessTree completes); a stdin error
+    // closes the transport stream while the child may still be alive and must remain OXESpace-managed.
+    if (processExited && this.registeredPid !== null) {
+      managedAgentProcessRegistry.unregister(this.registeredPid)
+      this.registeredPid = null
+    }
     if (this.closed) return
     this.closed = true
     this.closeListener()

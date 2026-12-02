@@ -34,8 +34,11 @@ const waitingForSignIn = (server: McpServer): boolean => server.health === 'star
 function CatalogRow({ entry, server, busy, onAdd, onTest }: { entry: McpCatalogEntry; server: McpServer | undefined; busy: boolean; onAdd(entry: McpCatalogEntry): void } & ServerActions): ReactElement {
   const { t } = useTranslation('code')
   const stateLabel = (health: McpServer['health']): string => t(`mcp.health.${health}`)
-  const hint = entry.signIn ? { icon: <LogIn size={12} aria-hidden="true" />, text: t('mcp.hint.signIn'), title: t('mcp.hint.signInTitle') } : entry.requiredEnv?.length ? { icon: <KeyRound size={12} aria-hidden="true" />, text: t('mcp.hint.token'), title: t('mcp.hint.tokenTitle') }
-    : entry.configure ? { icon: <SlidersHorizontal size={12} aria-hidden="true" />, text: t('mcp.hint.setup'), title: t('mcp.hint.setupTitle') } : entry.transport === 'stdio' && entry.command === 'uvx' ? { icon: <Terminal size={12} aria-hidden="true" />, text: t('mcp.hint.uv'), title: t('mcp.hint.uvTitle') } : null
+  const hints: Array<{ icon: ReactElement; text: string; title: string }> = []
+  if (entry.signIn) hints.push({ icon: <LogIn size={12} aria-hidden="true" />, text: t('mcp.hint.signIn'), title: t('mcp.hint.signInTitle') })
+  else if (entry.requiredEnv?.length) hints.push({ icon: <KeyRound size={12} aria-hidden="true" />, text: t('mcp.hint.token'), title: t('mcp.hint.tokenTitle') })
+  else if (entry.configure) hints.push({ icon: <SlidersHorizontal size={12} aria-hidden="true" />, text: t('mcp.hint.setup'), title: t('mcp.hint.setupTitle') })
+  if (entry.transport === 'stdio' && entry.command === 'uvx') hints.push({ icon: <Terminal size={12} aria-hidden="true" />, text: t('mcp.hint.uv'), title: t('mcp.hint.uvTitle') })
   const testing = server?.health === 'starting'
   const signInByAgent = server?.health === 'needs-auth'
   return <li className="mcp-catalog-row">
@@ -45,7 +48,7 @@ function CatalogRow({ entry, server, busy, onAdd, onTest }: { entry: McpCatalogE
       <small title={server?.health === 'unhealthy' && server.healthMessage ? server.healthMessage : entry.description}>{server && waitingForSignIn(server) ? t('mcp.finishSignIn') : signInByAgent ? t('mcp.agentSignsIn') : server?.health === 'unhealthy' && server.healthMessage ? server.healthMessage : entry.description}</small>
     </span>
     {server && waitingForSignIn(server) && <button type="button" className="mcp-catalog-hint is-action" onClick={() => void window.oxe.mcp.openSignIn(server.id)}><LogIn size={12} aria-hidden="true" />{t('mcp.openSignIn')}</button>}
-    {!server && hint && <span className="mcp-catalog-hint" title={hint.title}>{hint.icon}{hint.text}</span>}
+    {!server && hints.map(item => <span key={item.text} className="mcp-catalog-hint" title={item.title}>{item.icon}{item.text}</span>)}
     {server
       ? <button type="button" className="mcp-catalog-add" aria-label={t('mcp.testLabel', { name: entry.name })} title={t('mcp.testTitle', { name: entry.name })} disabled={busy || testing} onClick={() => onTest(server)}>
         {busy || testing ? <Spinner size="sm" decorative /> : <PlugZap size={14} aria-hidden="true" />}

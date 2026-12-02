@@ -142,7 +142,7 @@ describe('Thread workspace UI', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Repo Restore' }))
     await waitFor(() => expect(useThreadStore.getState().hiddenProjects).toEqual(['other']))
     expect(screen.getByRole('button', { name: 'New conversation in Repo' })).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Other Restore' })).toBeVisible()
+    expect(document.querySelector('[data-ui="removed-projects-trigger"]')).not.toBeNull()
   })
   it('keeps conversations in creation order while one of them is active', () => {
     const f = fixture()
@@ -408,7 +408,7 @@ describe('Thread workspace UI', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Model: / }))
     fireEvent.click(await screen.findByRole('button', { name: /Native model A native catalog entry/ }))
     await waitFor(() => expect(f.api.configure).toHaveBeenCalledWith('thread', { model: 'native-model', reasoningEffort: 'low' }, 0))
-    fireEvent.click(screen.getByRole('button', { name: /^Model: / }))
+    fireEvent.click(screen.getByRole('button', { name: /^Effort: / }))
     fireEvent.click(await screen.findByRole('button', { name: 'High', exact: true }))
     await waitFor(() => expect(f.api.configure).toHaveBeenLastCalledWith('thread', { model: 'native-model', reasoningEffort: 'high' }, 1))
     expect(f.api.send).not.toHaveBeenCalled()

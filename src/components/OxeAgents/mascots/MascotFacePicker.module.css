@@ -1,0 +1,197 @@
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.previewCard {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--bd-subtle);
+  background: var(--surface-sunken);
+}
+
+.previewStage {
+  height: auto;
+  min-width: 0;
+  padding: var(--space-2);
+  border-radius: var(--radius-xl);
+  border: 1px solid transparent;
+  background: var(--surface-base);
+  box-shadow: var(--elevation-1);
+}
+
+.previewStage:hover:not(:disabled) {
+  border-color: var(--bd-default);
+  background: var(--surface-raised);
+}
+
+.previewMeta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  flex: 1;
+}
+
+.previewTitle {
+  font-size: var(--fs-md);
+  font-weight: var(--weight-semibold);
+  color: var(--tx-primary);
+  line-height: var(--leading-tight);
+}
+
+.previewSubtitle {
+  font-size: var(--fs-xs);
+  color: var(--tx-secondary);
+  line-height: var(--leading-snug);
+}
+
+.previewStateRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-0-5);
+}
+
+.previewStateBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-0-5) var(--space-2);
+  border-radius: var(--radius-full);
+  border: 1px solid var(--bd-subtle);
+  background: var(--surface-base);
+  font-size: var(--fs-2xs);
+  font-weight: var(--weight-medium);
+  color: var(--tx-secondary);
+}
+
+.previewHint {
+  font-size: var(--fs-2xs);
+  color: var(--tx-muted);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.shapeGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.shapeCard {
+  height: auto;
+  min-width: 0;
+  width: 100%;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  padding: var(--space-2) var(--space-1-5);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--bd-subtle);
+  background: var(--surface-base);
+  color: var(--tx-secondary);
+  transition:
+    background var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.shapeCard:hover:not(:disabled) {
+  background: var(--fill-hover);
+  border-color: var(--bd-default);
+  color: var(--tx-primary);
+}
+
+.shapeCard[aria-pressed='true'] {
+  background: var(--fill-selected);
+  border-color: var(--accent);
+  color: var(--tx-primary);
+}
+
+.shapeName {
+  font-size: var(--fs-2xs);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-tight);
+  text-align: center;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.swatchRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
+}
+
+.swatchButton {
+  width: var(--control-md);
+  height: var(--control-md);
+  min-width: var(--control-md);
+  padding: 0;
+  border-radius: var(--radius-full);
+  border: 1px solid transparent;
+  background: transparent;
+}
+
+.swatchButton:hover:not(:disabled) {
+  background: var(--fill-hover);
+  border-color: var(--bd-default);
+}
+
+.swatchButton[aria-pressed='true'] {
+  background: var(--fill-selected);
+  border-color: var(--accent);
+}
+
+.swatchDot {
+  display: block;
+  width: var(--space-4);
+  height: var(--space-4);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--bd-subtle);
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.swatchButton[aria-pressed='true'] .swatchDot {
+  transform: scale(1.1);
+}
+
+.eyeRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1-5);
+}
+
+.eyePill {
+  border-radius: var(--radius-full);
+  border: 1px solid var(--bd-subtle);
+  background: var(--surface-base);
+  color: var(--tx-secondary);
+}
+
+.eyePill:hover:not(:disabled) {
+  background: var(--fill-hover);
+  border-color: var(--bd-default);
+  color: var(--tx-primary);
+}
+
+.eyePill[aria-pressed='true'] {
+  background: var(--fill-selected);
+  border-color: var(--accent);
+  color: var(--tx-primary);
+}
+
+:global(:root[data-motion='reduce']) .shapeCard,
+:global(:root[data-motion='reduce']) .swatchDot {
+  transition: none;
+}

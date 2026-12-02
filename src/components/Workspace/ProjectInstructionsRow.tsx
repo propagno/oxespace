@@ -8,12 +8,28 @@ import './ProjectInstructionsRow.css'
 /** The instruction files agents read at the start of a conversation, in the order they are listed. */
 const INSTRUCTION_FILES = ['CLAUDE.md', 'AGENTS.md'] as const
 
-/** Which of the instruction files exist; a failed read (or no file API) means the file is not there. */
+/** Which of the instruction files exist; probes silently when available so missing files never log ENOENT. */
 async function existingInstructionFiles(workspaceId: string, rootPath: string): Promise<string[]> {
-  const read = window.oxe?.fs?.readFile
-  if (!read) return []
-  const results = await Promise.allSettled(INSTRUCTION_FILES.map(relativePath => read({ workspaceId, rootPath, relativePath })))
-  return INSTRUCTION_FILES.filter((_, index) => results[index].status === 'fulfilled')
+  const fsApi = window.oxe?.fs
+  if (!fsApi || typeof fsApi.readFile !== 'function') return []
+  let candidates: readonly string[] = INSTRUCTION_FILES
+  if (typeof fsApi.probePaths === 'function') {
+    try {
+      const kinds = await fsApi.probePaths({
+        workspaceId,
+        rootPath,
+        relativePaths: [...INSTRUCTION_FILES]
+      })
+      if (Array.isArray(kinds) && kinds.length === INSTRUCTION_FILES.length) {
+        candidates = INSTRUCTION_FILES.filter((_, index) => kinds[index] === 'file')
+      }
+    } catch {
+      return []
+    }
+  }
+  if (candidates.length === 0) return []
+  const results = await Promise.allSettled(candidates.map(relativePath => fsApi.readFile({ workspaceId, rootPath, relativePath })))
+  return candidates.filter((_, index) => results[index].status === 'fulfilled')
 }
 
 /**

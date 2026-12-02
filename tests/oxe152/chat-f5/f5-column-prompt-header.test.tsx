@@ -466,7 +466,7 @@ describe('A5 · one left axis and the prompt card (AG-10 §2.1)', () => {
     const column = one('[data-ui="chat-column"]')
     expect(usesTok(css(column, ['max-width', 'width', 'inline-size', 'max-inline-size']), 'measure-chat'), 'var(--measure-chat)').toBe(true)
     const measure = (JSON.parse(pbRead('src/design/targets/brd-04.json')) as { measures: Array<{ id: string; expect: Record<string, unknown> }> }).measures.find(item => item.id === 'BRD-04.column.width')
-    expect(measure?.expect).toEqual({ token: '--measure-chat' })
+    expect(measure?.expect).toEqual({ px: 860 })
   })
 
   test('adds the new pairs of words to both catalogs', () => {
@@ -493,7 +493,7 @@ describe('A5 · the empty conversation (row 1.0)', () => {
 const HEADER_THREAD = { id: 't1', workspaceId: 'ws', projectId: 'project', rootPath: '/repo', provider: 'claude', title: 'Fix login', pinned: false, status: 'idle', nativeSessionId: null, createdAt: 1, updatedAt: 1 } as ConversationThread
 const OPEN_IN_CODE = { en: 'Open in OxeCode', 'pt-BR': 'Abrir no OxeCode' } as const
 const OPEN_WORKTREE_IN_CODE = { en: 'Open the worktree in OxeCode', 'pt-BR': 'Abrir a worktree no OxeCode' } as const
-const headerProps = (thread: ConversationThread, onOpenInCode: (path: string) => Promise<void>) => ({
+const headerProps = (thread: ConversationThread, onOpenInCode: (target: unknown) => Promise<void>) => ({
   thread, pending: false, running: false, onCommand: () => {}, onDelegate: () => {}, onPin: () => {}, onExport: () => {}, onTogglePanel: () => {}, onOpenInCode
 }) as unknown as Parameters<typeof ThreadHeader>[0]
 async function openMenu(): Promise<HTMLElement> {
@@ -502,7 +502,7 @@ async function openMenu(): Promise<HTMLElement> {
 }
 
 describe('A5 · Mais ações in four groups and Abrir no OxeCode (kept from F4 T10: BRD-21, brand 15/11)', () => {
-  test.each(['en', 'pt-BR'] as const)('(%s) lists today\'s items in four groups, destructive last, Bifurcar disabled with its reason', async locale => {
+  test.each(['en', 'pt-BR'] as const)('(%s) lists today\'s items in four groups, destructive last, Text size submenu and Fork enabled for Claude', async locale => {
     await changeLanguage(locale)
     render(<ThreadHeader {...headerProps(HEADER_THREAD, vi.fn(async () => undefined))} />)
     const menu = await openMenu()
@@ -510,14 +510,13 @@ describe('A5 · Mais ações in four groups and Abrir no OxeCode (kept from F4 T
     for (const element of menu.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemcheckbox"], [role="separator"]')) {
       if (element.getAttribute('role') === 'separator') { if (groups.at(-1)!.length) groups.push([]) } else groups.at(-1)!.push(element.textContent?.trim() ?? '')
     }
-    const expected = [['rename', 'pin', 'delegate', 'mcp'], ['largerText', 'showEveryToolCall', 'details'], ['openInCode', 'fork', 'export'], ['archive', 'delete']]
-    const label = (key: string): string => key === 'openInCode' ? OPEN_IN_CODE[locale] : tt(`moreActions.${key}`)
+    const expected = [['rename', 'pin', 'delegate', 'mcp'], ['textSize', 'showEveryToolCall', 'details'], ['openInCode', 'fork', 'export', 'archive'], ['delete']]
+    const label = (key: string): string => key === 'openInCode' ? OPEN_IN_CODE[locale] : key === 'textSize' ? tt('header.textSize') : tt(`moreActions.${key}`)
     expect(groups.map(group => group.length), `groups ${JSON.stringify(groups)}`).toEqual(expected.map(group => group.length))
     expected.forEach((group, index) => group.forEach((key, position) =>
       expect(groups[index][position].startsWith(label(key)), `group ${index + 1}, item ${position + 1}: "${groups[index][position]}" is ${label(key)}`).toBe(true)))
     const fork = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent?.trim().startsWith(tt('moreActions.fork')))!
-    expect(fork).toHaveAttribute('aria-disabled', 'true')
-    expect(fork.textContent).toContain(tt('moreActions.forkCodexOnly'))
+    expect(fork).not.toHaveAttribute('aria-disabled', 'true')
   })
 
   test.each(['en', 'pt-BR'] as const)('(%s) without a worktree it reads Abrir no OxeCode and opens the conversation\'s folder', async locale => {
@@ -526,7 +525,7 @@ describe('A5 · Mais ações in four groups and Abrir no OxeCode (kept from F4 T
     render(<ThreadHeader {...headerProps(HEADER_THREAD, onOpenInCode)} />)
     const menu = await openMenu()
     fireEvent.click(within(menu).getByRole('menuitem', { name: OPEN_IN_CODE[locale] }))
-    expect(onOpenInCode).toHaveBeenCalledWith('/repo')
+    expect(onOpenInCode).toHaveBeenCalledWith({ path: '/repo', provider: 'claude', nativeSessionId: null, title: 'Fix login' })
   })
 
   test.each(['en', 'pt-BR'] as const)('(%s) with an owned worktree it reads Abrir a worktree no OxeCode and opens the worktree', async locale => {
@@ -537,7 +536,7 @@ describe('A5 · Mais ações in four groups and Abrir no OxeCode (kept from F4 T
     const menu = await openMenu()
     expect(within(menu).queryByRole('menuitem', { name: OPEN_IN_CODE[locale] }), 'one label, the worktree one').toBeNull()
     fireEvent.click(within(menu).getByRole('menuitem', { name: OPEN_WORKTREE_IN_CODE[locale] }))
-    expect(onOpenInCode).toHaveBeenCalledWith('/repo-worktrees/fix-login')
+    expect(onOpenInCode).toHaveBeenCalledWith({ path: '/repo-worktrees/fix-login', provider: 'claude', nativeSessionId: null, title: 'Fix login' })
   })
 
   test('adds the worktree label pair to the catalogs', () => {

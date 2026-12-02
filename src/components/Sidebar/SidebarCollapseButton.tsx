@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ChevronsLeft, ChevronsRight } from 'lucide-react'
+import { PanelLeft } from 'lucide-react'
 import { useUIStore, type SidebarMode } from '../../store/ui.store'
 import { IconButton } from '../../ui'
 
@@ -16,7 +16,7 @@ export function SidebarCollapseButton({ mode, collapsed }: { mode: SidebarMode; 
       size={collapsed ? 'lg' : 'sm'}
       label={label}
       title={label}
-      icon={isCollapsed ? <ChevronsRight size={14} aria-hidden="true" /> : <ChevronsLeft size={14} aria-hidden="true" />}
+      icon={<PanelLeft size={16} aria-hidden="true" />}
       onClick={() => toggleSidebar(mode)}
     />
   )

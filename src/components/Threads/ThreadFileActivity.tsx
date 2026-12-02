@@ -70,7 +70,7 @@ const relativeKey = (path: string, roots: Array<string | null | undefined>): str
 
 export function ThreadTurnChanges({ events, root, roots = [], workspaceId, onOpen, onViewChanges, onUndo, loadFileStates, onUndoFile, loadHunks, onUndoHunk, onComment, openFirst = false }: { openFirst?: boolean; events: ThreadEvent[]; root: string; roots?: Array<string | null | undefined>; workspaceId?: string; onOpen(entry: ThreadChangeEntry): void; onViewChanges?(): void; onUndo?(): Promise<void>; loadFileStates?(): Promise<ThreadTurnFileStatus[]>; onUndoFile?(path: string): Promise<void>; loadHunks?(path: string): Promise<ThreadFileHunk[]>; onUndoHunk?(path: string, hunkId: string): Promise<void>; onComment?(text: string): void }) {
   const { t } = useTranslation('thread')
-  const [expanded, setExpanded] = useState(true)
+  const [expanded, setExpanded] = useState(Boolean(openFirst))
   const [showAll, setShowAll] = useState(false)
   const [undo, setUndo] = useState<'idle' | 'confirm' | 'working'>('idle')
   const [undoError, setUndoError] = useState('')
@@ -113,7 +113,7 @@ export function ThreadTurnChanges({ events, root, roots = [], workspaceId, onOpe
   const autoOpened = useRef(false)
   const [openedByItself, setOpenedByItself] = useState<string | null>(null)
   useEffect(() => {
-    if (!openFirst || autoOpened.current || !loadHunks || !onUndoHunk) return
+    if (!expanded || !openFirst || autoOpened.current || !loadHunks || !onUndoHunk) return
     const first = [...new Map(turnChanges(events).map(entry => [entry.file.path, entry])).values()].slice(0, CHANGE_PREVIEW_FILES)
       .map(entry => fileStates[relativeKey(entry.file.path, [root, ...roots, ...checkoutRoots])]).find(status => status?.state === 'pending')
     if (!first) return
@@ -142,21 +142,24 @@ export function ThreadTurnChanges({ events, root, roots = [], workspaceId, onOpe
   return <section className="thread-change-summary" data-ui="turn-changes" aria-label={t('files.label')}>
     <header>
       <Button variant="ghost" size="sm" className="thread-change-toggle" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+        <ChevronRight size={13} aria-hidden="true" className="thread-change-chevron" />
         <FileCode2 size={14} aria-hidden="true" />
         <strong>{t('dockChanges.files', { count: summary.files })}</strong>
         {totals ? <span className="thread-file-stats"> (+{totals.additions} −{totals.deletions})</span> : <small>{t('files.operations', { count: summary.operations })}</small>}
       </Button>
       {totals && <span className="thread-sr-only" aria-hidden="true">+{totals.additions}−{totals.deletions}</span>}
-      {onUndo && (undo === 'idle'
-        ? <Button variant="secondary" size="sm" className="thread-change-view" onClick={() => { setUndoError(''); setUndo('confirm') }}>{t('files.undoTurn')}</Button>
-        : <span className="thread-change-confirm" role="group" aria-label={t('files.undoGroup')}>
-          <Button variant="danger" size="sm" className="thread-change-view is-danger" disabled={undo === 'working'} onClick={() => {
-            setUndo('working')
-            void onUndo().then(() => setUndo('idle'), cause => { setUndoError(humanizeError(cause, t('files.undoFailed'))); setUndo('idle') })
-          }}>{undo === 'working' ? t('files.undoing') : t('files.confirmUndo')}</Button>
-          <Button variant="secondary" size="sm" className="thread-change-view" disabled={undo === 'working'} onClick={() => setUndo('idle')}>{t('common.cancel')}</Button>
-        </span>)}
-      <Button variant="secondary" size="sm" className="thread-change-view" onClick={() => onViewChanges ? onViewChanges() : onOpen(files[0])}>{t('files.view')}</Button>
+      <span className="thread-change-actions">
+        {onUndo && (undo === 'idle'
+          ? <Button variant="ghost" size="sm" className="thread-change-view" onClick={() => { setUndoError(''); setUndo('confirm') }}>{t('files.undoTurn')}</Button>
+          : <span className="thread-change-confirm" role="group" aria-label={t('files.undoGroup')}>
+            <Button variant="danger" size="sm" className="thread-change-view is-danger" disabled={undo === 'working'} onClick={() => {
+              setUndo('working')
+              void onUndo().then(() => setUndo('idle'), cause => { setUndoError(humanizeError(cause, t('files.undoFailed'))); setUndo('idle') })
+            }}>{undo === 'working' ? t('files.undoing') : t('files.confirmUndo')}</Button>
+            <Button variant="ghost" size="sm" className="thread-change-view" disabled={undo === 'working'} onClick={() => setUndo('idle')}>{t('common.cancel')}</Button>
+          </span>)}
+        <Button variant="ghost" size="sm" className="thread-change-view" onClick={() => onViewChanges ? onViewChanges() : onOpen(files[0])}>{t('files.view')}</Button>
+      </span>
     </header>
     {undoError && <ErrorState compact title={undoError} />}
     {expanded && <>

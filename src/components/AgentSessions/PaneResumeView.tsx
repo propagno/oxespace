@@ -136,13 +136,16 @@ export function AgentSessionDetails({ session, resume }: { session: PaneAgentSes
   const state = missed ? null
     : !resume || resume.outcome === 'nothingRecorded' ? null
       : resume.outcome === 'resumed' ? [tc('agentResume.details.resumed'), resume.note ? formatMainMessage(resume.note) : ''].filter(Boolean).join('. ') : tc('agentResume.details.startedFresh')
-  return <div className="pane-agent-session" data-testid="pane-agent-session">
+  return <div className="pane-agent-session terminal-session-hero" data-testid="pane-agent-session">
     <dl className="detail-list">
       <div><dt>{tc('agentResume.details.label')}</dt><dd><code data-testid="pane-agent-session-id" title={session.sessionId}>{middleCut(session.sessionId)}</code> ({AGENT[session.agent]})</dd></div>
       <div><dt>{tc('agentResume.details.source')}</dt><dd>{tc(`agentResume.details.sources.${session.source}`)}</dd></div>
       {state && <div><dt>{tc('agentResume.details.state')}</dt><dd>{state}</dd></div>}
       {missedRow}
     </dl>
-    <Button size="sm" onClick={() => void copyText(session.resumeCommand, tc('agentResume.details.command'), tc('agentResume.details.copied'))}>{tc('agentResume.details.copy')}</Button>
+    <div className="terminal-resume-command-row">
+      <code className="terminal-resume-command" title={session.resumeCommand}>{session.resumeCommand}</code>
+      <Button size="sm" variant="primary" onClick={() => void copyText(session.resumeCommand, tc('agentResume.details.command'), tc('agentResume.details.copied'))}>{tc('agentResume.details.copy')}</Button>
+    </div>
   </div>
 }

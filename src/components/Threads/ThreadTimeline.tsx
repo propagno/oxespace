@@ -23,8 +23,15 @@ export function ThreadTimelineWindow<T extends { key: string }>({ rows, scrollRe
   scrollToRef?: MutableRefObject<((index: number) => void) | null>
   children: (row: T, index: number) => ReactNode
 }) {
-  const keys = useMemo(() => rows.map(row => row.key), [rows])
-  const virtual = useThreadVirtualizer(keys, scrollRef, followingRef)
+  const keysRef = useRef<string[]>([])
+  const keys = useMemo(() => {
+    const prev = keysRef.current
+    if (prev.length === rows.length && rows.every((row, index) => row.key === prev[index])) return prev
+    const next = rows.map(row => row.key)
+    keysRef.current = next
+    return next
+  }, [rows])
+  const virtual = useThreadVirtualizer(keys, scrollRef, followingRef, undefined, !onViewportUpdateRef)
   useLayoutEffect(() => {
     if (!onViewportUpdateRef) return
     onViewportUpdateRef.current = virtual.updateViewport

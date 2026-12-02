@@ -3,7 +3,7 @@
 /* ── State selector under the filter (OXE-133, OXE-433): content-proportional so labels and counts never clip at 110% ── */
 /* OXE-552: a quiet segmented control, no box: the chosen option is the list's selected fill, and only a waiting count
    (Needs you above zero) takes the attention colour. */
-.stateFilter { display: flex; margin: 0 var(--space-2) var(--space-2); padding: 0; border: 0; background: transparent; container: sidebar-state / inline-size; }
+.stateFilter { display: flex; gap: var(--space-1); margin: 0 var(--space-2) var(--space-2); padding: 0; border: 0; background: transparent; container: sidebar-state / inline-size; }
 .stateFilter [role="radio"][aria-checked='true'] { background: var(--fill-selected); box-shadow: none; }
 .stateFilter [role="radio"][aria-checked='true']:not(:focus-visible) { outline-color: transparent; }
 .stateFilter [role="radio"] { flex: 1 1 auto; justify-content: center; min-width: 0; padding: 0 var(--space-1-5); gap: var(--space-1); font-size: var(--fs-2xs); white-space: nowrap; }
@@ -21,20 +21,24 @@
 
 /* ── State chips under the filter (OXE-187): one row, shown on focus or while a chip is on ── */
 .stateChips { display: flex; align-items: center; gap: var(--space-1); height: var(--row-1); padding: 0 var(--space-2); overflow-x: auto; scrollbar-width: none; }
+.stateChips > button { flex: 0 0 auto; }
 
 .list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 0 var(--space-2) var(--space-3); }
 
-/* ── Project group ── */
+/* ── Project group: crisp parent anchor + recessed tree rail for child conversations ── */
 .group { margin: 0; }
-.groupRow { color: var(--tx-secondary); }
+.group + .group { margin-top: var(--space-3); }
+.groupRow { color: var(--tx-primary); font-weight: var(--weight-semibold); letter-spacing: -0.01em; }
 .groupRow:hover { color: var(--tx-primary); }
 .chevron { flex: none; color: var(--tx-muted); transition: transform var(--duration-fast) var(--ease-standard); }
 .groupRow[aria-expanded='false'] .chevron { transform: rotate(-90deg); }
-.name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.groupRow > :has(> .name) { display: flex; align-items: center; min-width: 0; }
+.name { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .projectDot { display: inline-block; flex: none; width: var(--space-2); height: var(--space-2); margin-inline-end: var(--space-2); border-radius: var(--radius-sm); background: var(--ws, var(--accent)); vertical-align: middle; }
-.dupPath { color: var(--tx-muted); font-size: var(--fs-2xs); font-weight: var(--weight-regular); }
+.dupPath { flex: none; margin-inline-start: var(--space-1); color: var(--tx-muted); font-size: var(--fs-2xs); font-weight: var(--weight-regular); }
 .count { color: var(--tx-muted); font-family: var(--font-mono); font-size: var(--fs-2xs); font-weight: var(--weight-regular); font-variant-numeric: tabular-nums; }
-.children { display: grid; }
+.children { display: grid; margin-top: var(--space-0-5); margin-inline-start: var(--space-3); padding-inline-start: var(--space-1-5); border-inline-start: 1px solid color-mix(in srgb, var(--bd-subtle) 85%, transparent); }
+.children .item { padding-inline-start: var(--space-2); }
 .rows { display: grid; gap: var(--space-0-5); }
 
 /* ── Conversation row: whisper-quiet Obsidian Minimal row on --surface-chrome, calm --fill-selected + accent cue ── */
@@ -53,8 +57,9 @@
 .glyph { display: inline-flex; align-items: center; vertical-align: middle; }
 .glyph svg { display: block; flex-shrink: 0; }
 .item :global(.agent-provider-icon) { border-radius: var(--radius-xs); }
-.title { color: var(--tx-secondary); font-size: var(--fs-sm); font-weight: var(--weight-medium); transition: color var(--duration-fast) var(--ease-standard); }
+.title { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tx-secondary); font-size: var(--fs-sm); font-weight: var(--weight-medium); transition: color var(--duration-fast) var(--ease-standard); }
 .row:hover .title, .row:focus-within .title, .item[aria-current='page'] .title, .item[aria-current='true'] .title, .unread .title { color: var(--tx-primary); }
+.item[aria-current='page'] .title, .item[aria-current='true'] .title { font-weight: var(--weight-medium); }
 .unread .title { font-weight: var(--weight-bold); }
 .unreadMark { position: absolute; inset-inline-start: 0; inset-block: var(--space-2); width: 3px; border-radius: var(--radius-sm); background: var(--accent); }
 .meta { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tx-muted); font-size: var(--fs-xs); }

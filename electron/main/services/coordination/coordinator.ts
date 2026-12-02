@@ -4,6 +4,8 @@ import type { CoordinationAction } from '../../../../shared/types/coordination'
 import type { AgentExecution, ExecutionRegistry } from '../execution-registry'
 import type { WorkspaceService } from '../workspace.service'
 import { projectIdentity } from '../project-identity'
+import { mainMessage } from '../../../../shared/messages'
+import { MainMessageError } from '../../ipc/main-message-error'
 import { CoordinationAuthorization } from './authorization'
 import { registerLocalRepository } from './workspace-resolver'
 import { ThreadProjectService } from '../conversation/thread-projects'
@@ -28,7 +30,9 @@ export class TaskCoordinator {
       }
       const target = await threadProjects.add(path)
       const targetProject = await projectIdentity(target.contexts[0].rootPath)
-      if (targetProject === originProject) throw Error('Same-project delegation does not require a cross-project route')
+      if (targetProject === originProject) {
+        throw new MainMessageError(mainMessage('delegation.sameProjectNoRoute', {}), 'Same-project delegation does not require a cross-project route')
+      }
       this.db.prepare(`INSERT INTO coordination_routes VALUES (?, ?, ?, ?, ?)
         ON CONFLICT(origin_project, target_workspace) DO UPDATE SET target_project=excluded.target_project,
         expires_at=excluded.expires_at, allow_evidence=excluded.allow_evidence`)
@@ -46,7 +50,9 @@ export class TaskCoordinator {
       return
     }
     const target = await registerLocalRepository(this.workspace, path)
-    if (target.project === originProject) throw new Error('Same-project delegation does not require a cross-project route')
+    if (target.project === originProject) {
+      throw new MainMessageError(mainMessage('delegation.sameProjectNoRoute', {}), 'Same-project delegation does not require a cross-project route')
+    }
     this.db.prepare(`INSERT INTO coordination_routes VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(origin_project, target_workspace) DO UPDATE SET target_project=excluded.target_project,
       expires_at=excluded.expires_at, allow_evidence=excluded.allow_evidence`)
@@ -66,7 +72,12 @@ export class TaskCoordinator {
     const route = this.db.prepare(`SELECT allow_evidence AS evidence FROM coordination_routes
       WHERE origin_project=? AND target_workspace=? AND target_project=? AND expires_at>?`)
       .get(originProject, targetWorkspace, targetProject, Date.now()) as { evidence: number } | undefined
-    if (!route || (evidence && !route.evidence)) throw new Error('CROSS_PROJECT_CONSENT_REQUIRED: authorize the destination and evidence in Workspace settings')
+    if (!route || (evidence && !route.evidence)) {
+      throw new MainMessageError(
+        mainMessage('delegation.crossProjectConsentRequired', {}),
+        'CROSS_PROJECT_CONSENT_REQUIRED: authorize the destination and evidence in Workspace settings'
+      )
+    }
   }
   checkTask(task: DelegationTask): void {
     this.requireRoute(task.originProjectId ?? task.project, task.workspaceId, task.project, !!task.evidence?.length)

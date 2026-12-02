@@ -3,14 +3,52 @@ import { AgentProcessTransport } from './process-transport'
 import { StringDecoder } from 'node:string_decoder'
 import { AgentRpcPeer } from './rpc-peer'
 import { ANTIGRAVITY_FALLBACK_MODELS, parseAntigravityModels } from './antigravity-conversation'
-import { CLAUDE_THREAD_ARGS, claudeRuntimeCatalog } from './claude-command-catalog'
+import { CLAUDE_DEFAULT_EFFORTS, CLAUDE_THREAD_ARGS, claudeRuntimeCatalog, claudeSupportsDefaultEffort } from './claude-command-catalog'
 import type { ConversationTransport } from './codex-conversation'
 import { detectModelOverride, type ModelOverrideEvidence } from './thread-model-override'
 
-/** Without a known default the catalog names none, so the picker cannot label a guess as the default. */
-export function withDefaultKnown(catalog: ThreadModelCatalog, mayOverride: boolean): ThreadModelCatalog {
+/**
+ * Applies settings/env override resolution to a discovered catalog:
+ * - When `overrideModel` is resolved, keeps it as `defaultModel` with `defaultKnown: true`.
+ * - When `mayOverride` is true with no known model id, clears the catalog default so the picker never guesses.
+ */
+export function withDefaultKnown(catalog: ThreadModelCatalog, mayOverride: boolean, overrideModel?: string): ThreadModelCatalog {
+  const trimmed = overrideModel?.trim()
+  if (trimmed) {
+    const matched = catalog.models.find(model => model.id.toLowerCase() === trimmed.toLowerCase())
+    const resolvedId = matched?.id ?? trimmed
+    return {
+      ...catalog,
+      models: catalog.models.map(model => ({ ...model, isDefault: model.id === resolvedId })),
+      defaultModel: resolvedId,
+      ...(matched?.defaultEffort ? { defaultEffort: matched.defaultEffort } : {}),
+      defaultKnown: true
+    }
+  }
   if (!mayOverride) return { ...catalog, defaultKnown: true }
   return { models: catalog.models.map(model => ({ ...model, isDefault: false })), defaultKnown: false }
+}
+
+function claudeCatalog(rawModels: ThreadModelCatalog['models']): ThreadModelCatalog {
+  const models = rawModels.map(model => model.efforts.length > 0 || !claudeSupportsDefaultEffort(model)
+    ? model
+    : { ...model, efforts: [...CLAUDE_DEFAULT_EFFORTS] })
+  const defaultEntry = models.find(model => model.isDefault)
+  return {
+    models,
+    ...(defaultEntry ? { defaultModel: defaultEntry.id, ...(defaultEntry.defaultEffort ? { defaultEffort: defaultEntry.defaultEffort } : {}) } : {})
+  }
+}
+
+function antigravityCatalog(rawModels: ThreadModelCatalog['models']): ThreadModelCatalog {
+  const resolved = rawModels.length ? rawModels : ANTIGRAVITY_FALLBACK_MODELS
+  const defaultEntry = resolved.find(model => model.isDefault)
+    ?? resolved.find(model => model.id === 'gemini-4-carbon')
+    ?? resolved[0]
+  return {
+    models: resolved.map(model => defaultEntry && model.id === defaultEntry.id ? { ...model, isDefault: true } : model),
+    ...(defaultEntry ? { defaultModel: defaultEntry.id, ...(defaultEntry.defaultEffort ? { defaultEffort: defaultEntry.defaultEffort } : {}) } : {})
+  }
 }
 
 const object = (value: unknown): Record<string, unknown> => value && typeof value === 'object' ? value as Record<string, unknown> : {}
@@ -51,14 +89,14 @@ export class ThreadModelService {
       const evidence = await this.detectOverride(thread.provider, thread.rootPath).catch((): ModelOverrideEvidence => ({ mayOverride: false }))
       entry.expires = Date.now() + 60000
       entry.read = true
-      return withDefaultKnown(result, evidence.mayOverride)
+      return withDefaultKnown(result, evidence.mayOverride, evidence.overrideModel)
     }, error => { entry.expires = Date.now() + 5000; throw error })
     return entry
   }
   /** `agy models` prints the catalog and exits. When it cannot run, the names known at verification are offered. */
   private async antigravity(command: string, cwd: string): Promise<ThreadModelCatalog> {
     let transport: ConversationTransport
-    try { transport = this.spawn(command, ['models'], cwd) } catch { return { models: ANTIGRAVITY_FALLBACK_MODELS } }
+    try { transport = this.spawn(command, ['models'], cwd) } catch { return antigravityCatalog(ANTIGRAVITY_FALLBACK_MODELS) }
     this.transports.add(transport)
     try {
       const output = await new Promise<string>((resolve, reject) => {
@@ -69,8 +107,8 @@ export class ThreadModelService {
         transport.onClose(() => { clearTimeout(timer); resolve(text + decoder.end()) })
       })
       const models = parseAntigravityModels(output)
-      return { models: models.length ? models : ANTIGRAVITY_FALLBACK_MODELS }
-    } catch { return { models: ANTIGRAVITY_FALLBACK_MODELS } }
+      return antigravityCatalog(models)
+    } catch { return antigravityCatalog(ANTIGRAVITY_FALLBACK_MODELS) }
     finally { this.transports.delete(transport); await transport.close() }
   }
   private async discover(thread: ConversationThread, command: string): Promise<ThreadModelCatalog> {
@@ -81,7 +119,7 @@ export class ThreadModelService {
     try {
       if (thread.provider === 'claude') {
         const { models } = await claudeRuntimeCatalog(transport)
-        return { models, defaultModel: models.find(model => model.isDefault)?.id }
+        return claudeCatalog(models)
       }
       peer = new AgentRpcPeer(line => transport.write(line), () => {}, request => { if (request.id !== undefined) peer!.rejectRequest(request.id) }, 8000)
       transport.onData(chunk => { try { peer!.push(chunk) } catch { peer!.close() } }); transport.onClose(() => peer!.close())

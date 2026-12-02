@@ -67,8 +67,8 @@ export class GitHubReviewService {
       return parsePullRequestStatus(raw)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      // "no pull requests found for branch", not a git repo, gh missing or signed out: nothing to show.
-      if (/no pull requests? found|could not resolve|not a git repository|not logged|authenticate|executable file not found|ENOENT|gh: command not found/i.test(message)) return null
+      // "no pull requests found for branch", local repo without remotes, dubious ownership, not a git repo, gh missing or signed out: nothing to show.
+      if (/no pull requests? found|could not resolve|not a git repository|no git remotes? found|no default remote|dubious ownership|not logged|authenticate|executable file not found|ENOENT|gh: command not found/i.test(message)) return null
       throw error
     }
   }

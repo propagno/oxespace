@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
-import { ArrowLeftRight, CheckCircle2, Circle, ChevronDown, ChevronLeft, ChevronRight, FileMinus2, FilePlus2, FileDiff, FileSymlink, FolderGit2, Info, RefreshCw, Search, ShieldCheck, X } from 'lucide-react'
+import { ArrowLeftRight, CheckCircle2, Circle, ChevronDown, ChevronLeft, ChevronRight, FileMinus2, FilePlus2, FileDiff, FileSymlink, FolderGit2, Info, RefreshCw, Search, ShieldCheck, WrapText, X } from 'lucide-react'
 import type { GitCompareMode, GitDiffSummary, GitDiffSummaryFile, GitFileOriginal } from '../../../shared/types/git'
 import type { GitHubWorktree } from '../../../shared/types/github'
 import type { ThreadProvider } from '../../../shared/types/thread'
@@ -17,7 +17,7 @@ import { resolveRequestedRef, useChangesRequestStore } from '../../store/changes
 import './ChangesPanel.css'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '../../i18n'
-import { Button, ConfirmDialog, TextField, EmptyState, ErrorState, LoadingState, Menu, Skeleton, Spinner } from '../../ui'
+import { Button, ConfirmDialog, TextField, EmptyState, ErrorState, IconButton, LoadingState, Menu, Skeleton, Spinner } from '../../ui'
 import { humanizeError } from '../../utils/humanizeError'
 import { chunk, lazyFrom } from '../../lib/chunk'
 
@@ -154,6 +154,7 @@ export function ChangesPanel({ workspaceId, rootPath, threadId, currentProvider,
   const [sendNotice, setSendNotice] = useState<{ kind: 'sent' | 'failed'; text: string } | null>(null)
   const [sending, setSending] = useState(false)
   const [reviewAgentOpen, setReviewAgentOpen] = useState(false)
+  const [wordWrap, setWordWrap] = useState(false)
   const [lastTurnRoot, setLastTurnRoot] = useState(rootPath)
   // The workspace whose comments are waiting for a confirmation, so switching workspaces never discards the other's.
   const [discardFor, setDiscardFor] = useState<string | null>(null)
@@ -453,6 +454,7 @@ export function ChangesPanel({ workspaceId, rootPath, threadId, currentProvider,
               {selected.oldPath && <small>{t('changes.renamedFrom', { path: selected.oldPath })}</small>}
               <Counts additions={selected.additions} deletions={selected.deletions} />
               <span className="changes-toolbar-spacer" />
+              <IconButton size="sm" variant={wordWrap ? 'secondary' : 'ghost'} label={t('changes.wordWrap')} title={t('changes.wordWrap')} aria-pressed={wordWrap} icon={<WrapText size={14} aria-hidden="true" />} onClick={() => setWordWrap(value => !value)} />
               <button type="button" className="changes-viewed" aria-label={t('changes.viewed')} title={t('changes.markViewed')} aria-pressed={viewed.has(signature(selected))} onClick={() => toggleViewed(selected)}>{viewed.has(signature(selected)) ? <CheckCircle2 size={14} aria-hidden="true" /> : <Circle size={14} aria-hidden="true" />}<span className="changes-viewed-label">{t('changes.viewed')}</span></button>
               {!large && <span className="changes-banner-nav"><button type="button" aria-label={t('changes.previousFile')} onClick={() => go(-1)} disabled={index <= 0}><ChevronLeft size={14} aria-hidden="true" /></button><button type="button" aria-label={t('changes.nextFile')} onClick={() => go(1)} disabled={index >= ordered.length - 1}><ChevronRight size={14} aria-hidden="true" /></button></span>}
             </div>
@@ -462,7 +464,7 @@ export function ChangesPanel({ workspaceId, rootPath, threadId, currentProvider,
                 : content?.path !== selected.path ? <div className="changes-state"><LoadingState label={t('changes.loadingDiff')} /></div>
                 : <>
                   {content.original.truncated && <p className="changes-note">{t('changes.truncated')}</p>}
-                  <Suspense fallback={<div className="changes-state"><LoadingState label={t('editor.loadingEditor')} /></div>}><MonacoDiff path={selected.path} original={content.original.content} modified={content.modified} language={languageFor(selected.path)} review={fileReview} /></Suspense>
+                  <Suspense fallback={<div className="changes-state"><LoadingState label={t('editor.loadingEditor')} /></div>}><MonacoDiff path={selected.path} original={content.original.content} modified={content.modified} language={languageFor(selected.path)} review={fileReview} wordWrap={wordWrap} /></Suspense>
                 </>}
             </div>
           </>}

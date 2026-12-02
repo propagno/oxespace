@@ -6,7 +6,7 @@ import { designSourceProbeScript, sanitizeDesignProbe } from '../../../shared/de
 import { savePreviewCapture, savePreviewSessionArtifact } from './browser-preview/preview-capture-store'
 import { previewVerifyNote } from '../../../shared/preview-problems'
 import { redactSecrets } from '../../../shared/secrets'
-import { maskPreviewUrl } from './browser-preview/preview-observe'
+import { isInternalElectronConsoleMessage, maskPreviewUrl } from './browser-preview/preview-observe'
 import { setPreviewNoteSource } from './conversation/preview-note'
 import { DESIGN_MODE_CHANNELS, type DesignGrabPayload } from '../../../shared/types/design-mode'
 import type { BrowserPreviewBounds, BrowserPreviewEvent, BrowserPreviewMount, BrowserPreviewMountResult, BrowserPreviewSessionArtifact, BrowserPreviewSessionState } from '../../../shared/types/browser-preview'
@@ -45,6 +45,32 @@ interface BrowserOwnerSettings {
   zoom?: number
   deviceId?: string | null
   rotated?: boolean
+}
+
+const MAX_BOUNDS_COORD = 32_768
+
+function guestCanGoBack(guest: WebContents): boolean {
+  const history = guest.navigationHistory
+  if (history && typeof history.canGoBack === 'function') return history.canGoBack()
+  return typeof guest.canGoBack === 'function' ? guest.canGoBack() : false
+}
+
+function guestCanGoForward(guest: WebContents): boolean {
+  const history = guest.navigationHistory
+  if (history && typeof history.canGoForward === 'function') return history.canGoForward()
+  return typeof guest.canGoForward === 'function' ? guest.canGoForward() : false
+}
+
+function guestGoBack(guest: WebContents): void {
+  const history = guest.navigationHistory
+  if (history && typeof history.goBack === 'function') { history.goBack(); return }
+  guest.goBack?.()
+}
+
+function guestGoForward(guest: WebContents): void {
+  const history = guest.navigationHistory
+  if (history && typeof history.goForward === 'function') { history.goForward(); return }
+  guest.goForward?.()
 }
 
 function checkedUrl(raw: string, allowExternal: boolean): string {
@@ -106,7 +132,9 @@ export class BrowserPreviewService {
     })
     previewSession.webRequest.onErrorOccurred(details => {
       const errorText = typeof details.error === 'string' ? details.error.trim() : ''
-      if (!errorText || errorText === 'net::ERR_ABORTED' || errorText === 'net::ERR_BLOCKED_BY_CLIENT') return
+      // ERR_CACHE_MISS is a benign Chromium cache-lookup probe (common for external webfonts like fonts.gstatic.com
+      // on reload/revalidation), not a broken application request.
+      if (!errorText || errorText === 'net::ERR_ABORTED' || errorText === 'net::ERR_BLOCKED_BY_CLIENT' || errorText === 'net::ERR_CACHE_MISS') return
       const tab = this.findByWebContentsId(details.webContentsId)
       if (!tab) return
       this.emit(tab, {
@@ -183,7 +211,7 @@ export class BrowserPreviewService {
         const tab = this.tabs.get(this.key(window,state.ownerKey,meta.id))
         if (!tab || tab.view.webContents.isDestroyed()) return {...meta}
         const guest = tab.view.webContents
-        return {...meta,url:meta.url ?? guest.getURL(),title:guest.getTitle().slice(0,100) || meta.title,loading:guest.isLoading(),canGoBack:guest.canGoBack(),canGoForward:guest.canGoForward()}
+        return {...meta,url:meta.url ?? guest.getURL(),title:guest.getTitle().slice(0,100) || meta.title,loading:guest.isLoading(),canGoBack:guestCanGoBack(guest),canGoForward:guestCanGoForward(guest)}
       })
     }
   }
@@ -243,8 +271,8 @@ export class BrowserPreviewService {
       const emitNavigation = (next: string): void => {
         if (!isCurrent()) return
         meta.url = next
-        meta.canGoBack = view.webContents.canGoBack()
-        meta.canGoForward = view.webContents.canGoForward()
+        meta.canGoBack = guestCanGoBack(view.webContents)
+        meta.canGoForward = guestCanGoForward(view.webContents)
         this.emit(current,{type:'navigation',url:next,canGoBack:meta.canGoBack,canGoForward:meta.canGoForward})
       }
       // A same-document navigation (a #hash, history.pushState) keeps the page that was ready: Chromium reports it as a
@@ -261,22 +289,29 @@ export class BrowserPreviewService {
         }
       })
       view.webContents.on('did-navigate-in-page', (_event,next,isMainFrame) => { if (isMainFrame) inPage = true; emitNavigation(next); if (isMainFrame && isCurrent() && !view.webContents.isLoading()) this.emit(current,{type:'ready'}) })
-      // What the page writes to its console as an error (an uncaught exception, a request that failed): the Browser
-      // counts these since the last load, with or without an agent attached. Electron hands the level as a word in an
-      // event object; the listener takes that one parameter, since declaring the old positional ones is deprecated.
+      // What the page writes to its console: stream all levels to the Browser's Console drawer even without an agent
+      // CDP observer attached (avoiding duplicates when CDP `observe` is active), and still report errors as
+      // `page-error` for the problem counter. Electron hands the level as a word in an event object; the listener
+      // takes that one parameter, since declaring the old positional ones is deprecated.
       view.webContents.on('console-message', (event: unknown) => {
         if (!isCurrent()) return
         const details = readConsoleMessage(event)
-        if (details.level !== 3) return
+        if (isInternalElectronConsoleMessage(details.sourceId, details.message)) return
         const text = redactSecrets(details.message).slice(0, 500)
         if (!text) return
-        this.emit(current,{type:'page-error',row:{level:'error',message:text,source:maskPreviewUrl(details.sourceId),line:details.lineNumber},at:Date.now()})
+        const level = details.level === 3 ? 'error' : details.level === 2 ? 'warning' : 'info'
+        const row = { level, message: text, source: maskPreviewUrl(details.sourceId), line: details.lineNumber } as const
+        const at = Date.now()
+        const brokerState = view.webContents.debugger ? brokerForGuest(view.webContents).state() : null
+        const cdpObserving = Boolean(brokerState?.attached && brokerState.users.includes('observe'))
+        if (!cdpObserving) this.emit(current, { type: 'console', row, at })
+        if (details.level === 3) this.emit(current, { type: 'page-error', row, at })
       })
       view.webContents.on('page-title-updated', (_event,title) => { if (!isCurrent()) return; meta.title = title.slice(0,100); this.emit(current,{type:'title',title:meta.title}) })
       view.webContents.on('did-start-loading', () => { if (!isCurrent()) return; meta.loading = true; meta.error = null; this.emit(current,{type:'loading',loading:true}) })
       view.webContents.on('did-stop-loading', () => { if (!isCurrent()) return; meta.loading = false; this.emit(current,{type:'loading',loading:false}); if (inPage) { inPage = false; this.emit(current,{type:'ready'}) } })
       view.webContents.on('did-fail-load', (_event, code, description, failedUrl, isMainFrame) => {
-        if (!isCurrent() || code === -3) return
+        if (!isCurrent() || code === -3 || code === -400) return
         const errorText = typeof description === 'string' ? description.trim() : ''
         this.emit(current, {
           type: 'network',
@@ -319,12 +354,38 @@ export class BrowserPreviewService {
     return {lease}
   }
   bounds(window: BrowserWindow, input: BrowserPreviewBounds): void {
-    const tab = this.find(window,input.ownerKey,input.tabId)
-    const {width:windowWidth,height:windowHeight} = window.getContentBounds()
-    const {x,y,width,height} = input
-    if (![x,y,width,height].every(Number.isFinite) || x < 0 || y < 0 || width < 0 || height < 0 || x + width > windowWidth + 2 || y + height > windowHeight + 2) throw new Error('Invalid browser bounds')
-    const state = this.tabSessions.get(this.ownerKey(window,input.ownerKey))
-    tab.visible = input.visible === true && state?.activeTabId === input.tabId && width >= 1 && height >= 1
+    const tab = this.find(window, input.ownerKey, input.tabId)
+    if (input.visible === false) {
+      tab.visible = false
+      tab.view.setVisible(false)
+      return
+    }
+    const { width: windowWidth, height: windowHeight } = window.getContentBounds()
+    const rawZoom = typeof window.webContents?.getZoomFactor === 'function' ? window.webContents.getZoomFactor() : 1
+    const zoomFactor = Number.isFinite(rawZoom) && rawZoom > 0 ? rawZoom : 1
+    const { x, y, width, height } = input
+    if (
+      ![x, y, width, height].every(Number.isFinite) ||
+      x < 0 || y < 0 || width < 0 || height < 0 ||
+      x > MAX_BOUNDS_COORD || y > MAX_BOUNDS_COORD || width > MAX_BOUNDS_COORD || height > MAX_BOUNDS_COORD
+    ) {
+      throw new Error('Invalid browser bounds')
+    }
+    // `getBoundingClientRect()` in the renderer reports CSS pixels scaled by the window's UI zoom factor, while
+    // `WebContentsView.setBounds` operates in DIP coordinates relative to `window.getContentBounds()`.
+    // Clamp transient resize/DPI/zoom frames into the window content area rather than rejecting them.
+    const safeWindowWidth = Math.max(0, Math.round(windowWidth))
+    const safeWindowHeight = Math.max(0, Math.round(windowHeight))
+    const dipX = Math.round(x * zoomFactor)
+    const dipY = Math.round(y * zoomFactor)
+    const dipWidth = Math.round(width * zoomFactor)
+    const dipHeight = Math.round(height * zoomFactor)
+    const clampedX = Math.min(dipX, safeWindowWidth)
+    const clampedY = Math.min(dipY, safeWindowHeight)
+    const clampedWidth = Math.min(dipWidth, Math.max(0, safeWindowWidth - clampedX))
+    const clampedHeight = Math.min(dipHeight, Math.max(0, safeWindowHeight - clampedY))
+    const state = this.tabSessions.get(this.ownerKey(window, input.ownerKey))
+    tab.visible = input.visible === true && state?.activeTabId === input.tabId && clampedWidth >= 1 && clampedHeight >= 1
     if (tab.visible) {
       // The main process, rather than the renderer's tab-strip attributes,
       // decides which native guest is active for this owner.
@@ -334,8 +395,8 @@ export class BrowserPreviewService {
           other.view.setVisible(false)
         }
       }
+      tab.view.setBounds({ x: clampedX, y: clampedY, width: clampedWidth, height: clampedHeight })
     }
-    if (tab.visible) tab.view.setBounds({x:Math.round(x),y:Math.round(y),width:Math.round(width),height:Math.round(height)})
     tab.view.setVisible(tab.visible)
   }
   tabsFor(window: BrowserWindow, ownerKey: string): Array<{id:string;active:boolean;url:string;title:string;loading:boolean}> {
@@ -471,11 +532,11 @@ export class BrowserPreviewService {
   }
   back(window: BrowserWindow, input: {ownerKey:string;tabId:string}): void {
     const guest = this.find(window,input.ownerKey,input.tabId).view.webContents
-    if (guest.canGoBack()) guest.goBack()
+    if (guestCanGoBack(guest)) guestGoBack(guest)
   }
   forward(window: BrowserWindow, input: {ownerKey:string;tabId:string}): void {
     const guest = this.find(window,input.ownerKey,input.tabId).view.webContents
-    if (guest.canGoForward()) guest.goForward()
+    if (guestCanGoForward(guest)) guestGoForward(guest)
   }
   async captureElement(window: BrowserWindow, input: {ownerKey:string;tabId:string;rect:{x:number;y:number;width:number;height:number}}): Promise<string | null> {
     const tab = this.find(window,input.ownerKey,input.tabId)

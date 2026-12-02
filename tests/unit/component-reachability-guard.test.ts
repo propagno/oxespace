@@ -41,7 +41,13 @@ const ALLOWED_UNMOUNTED_FILES = new Set([
   'src/components/Threads/foldSummaryText.ts',
   // OXE-467: Terminal details no longer mounts the manual "Find Codex or Claude sessions" button/dialog (provider
   // session IDs are captured automatically); frozen oxe153/code/oxe165-resume-partials still tests it directly.
-  'src/components/Grid/ProviderSessionFinder.tsx'
+  'src/components/Grid/ProviderSessionFinder.tsx',
+  // OXE-590 (1.6.4): ThreadView now mounts ThreadSearchBar for transcript search; tests/ui/thread-find.test.tsx
+  // still renders ThreadFindBar directly.
+  'src/components/Threads/ThreadFindBar.tsx',
+  // OXE-590 (1.6.4): ThreadComposerForm removed the inline usage ring for a quieter composer; standalone unit tests
+  // (oxe487-prompt-cache-utility, oxechat-visual-findings) still render ThreadUsageRing directly.
+  'src/components/Threads/ThreadUsageRing.tsx'
 ])
 
 function walk(dir: string, predicate: (fullPath: string) => boolean): string[] {

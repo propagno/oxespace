@@ -1,0 +1,77 @@
+import type { CustomAgentMode } from '../../shared/types/custom-agents'
+import type { OxePersonalAgent } from '../../shared/types/oxe-agents'
+import type { ThreadConfiguration, ThreadProjectSummary, ThreadProvider } from '../../shared/types/thread'
+import type { OxePersonalAgentView } from '../store/oxe-agents.store'
+import { useThreadStore } from '../store/thread.store'
+
+export type LaunchableOxeAgent = OxePersonalAgent &
+  Partial<Pick<OxePersonalAgentView, 'slug' | 'accountId' | 'mode' | 'defaultWorkspaceId'>>
+
+function resolveProvider(provider?: string): ThreadProvider {
+  if (provider === 'codex' || provider === 'antigravity') return provider
+  return 'claude'
+}
+
+function resolveThreadMode(mode?: CustomAgentMode): ThreadConfiguration['mode'] | undefined {
+  if (mode === 'plan' || mode === 'ask') return mode
+  if (mode === 'agent') return 'default'
+  return undefined
+}
+
+function resolveAgentSlug(agent: LaunchableOxeAgent): string {
+  if (typeof agent.slug === 'string' && agent.slug.trim()) return agent.slug.trim()
+  return agent.id
+}
+
+/**
+ * Starts a standalone conversation inside the personal agent's own home (~/.oxespace/agents/<slug>),
+ * completely independent of OxeChat/OxeCode code workspaces, keeping OxeAgents Studio active.
+ */
+export async function startOxeAgentChat(options: {
+  agent: LaunchableOxeAgent
+  initialPrompt?: string
+  projects?: ThreadProjectSummary[]
+  activeProjectId?: string
+  leaveDraft?: () => void
+  openAddProject?: () => void
+}): Promise<string | null> {
+  const { agent, initialPrompt, leaveDraft } = options
+  const api = window.oxe?.thread
+  if (!api?.create) return null
+
+  const slug = resolveAgentSlug(agent)
+  const provider = resolveProvider(agent.provider)
+  let snapshot = await api.create({
+    projectId: `oxeagent:${slug}`,
+    rootPath: agent.homePath,
+    provider,
+    ...(agent.accountId ? { accountId: agent.accountId } : {})
+  })
+
+  const mode = resolveThreadMode(agent.mode)
+  const config: ThreadConfiguration = {
+    customAgentId: `personal:${slug}`,
+    ...(agent.model ? { model: agent.model } : {}),
+    ...(mode ? { mode } : {})
+  }
+  if (api.configure) {
+    try {
+      snapshot = await api.configure(snapshot.thread.id, config, snapshot.thread.configurationRevision ?? 0)
+    } catch {
+      // Keep the newly created conversation usable if optional configuration fields cannot be applied.
+    }
+  }
+
+  leaveDraft?.()
+  useThreadStore.getState().adopt(snapshot)
+  const trimmedPrompt = initialPrompt?.trim()
+  if (trimmedPrompt && api.send) {
+    await api.send(snapshot.thread.id, trimmedPrompt)
+  }
+  return snapshot.thread.id
+}
+
+export function openOxeAgentThread(threadId: string, leaveDraft?: () => void): void {
+  leaveDraft?.()
+  void useThreadStore.getState().select(threadId)
+}

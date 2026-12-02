@@ -40,6 +40,7 @@ describe('turn files edited in a worktree', () => {
     ]
     const loadFileStates = vi.fn(async (): Promise<ThreadTurnFileStatus[]> => [{ path: 'app/db/documents.py', root: '/w/repo-feat', state: 'pending', preExists: true, postExists: true }])
     render(<ThreadTurnChanges events={events} root="/w/repo" onOpen={vi.fn()} loadFileStates={loadFileStates} onUndoFile={vi.fn(async () => {})} />)
+    fireEvent.click(screen.getByRole('button', { expanded: false }))
     expect(await screen.findByRole('button', { name: 'Undo app/db/documents.py' })).toBeTruthy()
     expect(screen.getByText('repo-feat')).toBeTruthy()
     expect(screen.queryByText(/^\/w\/repo-feat\/app/)).toBeNull()

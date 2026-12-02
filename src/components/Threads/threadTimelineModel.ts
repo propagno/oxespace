@@ -1,4 +1,5 @@
 import type { ThreadEvent, ThreadRequest } from '../../../shared/types/thread'
+import { taskNotification } from '../../../shared/native-session-text'
 import { groupThreadEvents } from './ThreadActivityGroup'
 import { failedTool } from './threadTurnPresentation'
 import type { ThreadViewMode } from '../../store/thread-view-mode.store'
@@ -63,13 +64,27 @@ function withoutSpawnEcho(events: ThreadEvent[]): ThreadEvent[] {
   return echoes.length ? events.filter(event => !echoes.includes(event)) : events
 }
 
+function isTaskNotificationMessage(event: ActivityGroup | ThreadEvent): event is Extract<ThreadEvent, { type: 'message' }> {
+  return event.type === 'message' && event.role === 'user' && taskNotification(event.text) !== null
+}
+
+/** The turn's final completion event, ignoring trailing metadata; undefined if work continued after an earlier completion. */
+function turnCompletion(events: ThreadEvent[]): Extract<ThreadEvent, { type: 'completed' }> | undefined {
+  for (let index = events.length - 1; index >= 0; index--) {
+    const event = events[index]
+    if (event.type === 'turn-diff') continue
+    return event.type === 'completed' ? event : undefined
+  }
+  return undefined
+}
+
 function splitTurns(events: ThreadEvent[]): Array<{ id: string; events: ThreadEvent[] }> {
   const turns: Array<{ id: string; events: ThreadEvent[] }> = []
   for (const event of events) {
     if (HIDDEN_EVENTS.has(event.type) && event.type !== 'turn-diff') continue
     // Background shell commands are listed in the Background activity panel; as cards they split the reply.
     if (event.type === 'subagent' && event.action === 'Background command') continue
-    if (event.type === 'message' && event.role === 'user') turns.push({ id: event.id, events: [] })
+    if (event.type === 'message' && event.role === 'user' && !taskNotification(event.text)) turns.push({ id: event.id, events: [] })
     if (!turns.length) turns.push({ id: 'initial', events: [] })
     turns[turns.length - 1].events.push(event)
   }
@@ -123,7 +138,7 @@ export function summarizeThreadEvents(events: ThreadEvent[]): ThreadEventSummary
     if (event.type === 'completed') summary.lastResult = event
     else if (event.type === 'message') {
       summary.lastMessage = event
-      if (event.role === 'user') summary.lastPrompt = event
+      if (event.role === 'user' && !taskNotification(event.text)) summary.lastPrompt = event
     } else if (event.type === 'request' && event.request.state === 'pending') summary.pendingRequests.push(event.request)
   }
   return summary
@@ -132,7 +147,7 @@ export function summarizeThreadEvents(events: ThreadEvent[]): ThreadEventSummary
 /** Rows a fold never hides: what was asked, the answer, a plan (a decision stays open), and anything that still needs the person. */
 function staysVisible(row: ThreadTimelineRow, finalAnswerKey: string | undefined): boolean {
   const event = row.event
-  if (event.type === 'message') return event.role === 'user' || row.key === finalAnswerKey
+  if (event.type === 'message') return (event.role === 'user' && !taskNotification(event.text)) || row.key === finalAnswerKey
   return event.type === 'completed' || event.type === 'turn-fold' || event.type === 'plan'
 }
 
@@ -142,12 +157,12 @@ function stepCount(rows: ThreadTimelineRow[]): number {
 }
 
 /**
- * What a fold really takes away (OXE-529): tool calls and thoughts. What the agent wrote to the person is never hidden
- * unasked, and a failed action stays out of the fold, open (Claude Desktop keeps the prose; VS Code opens a failed tool).
+ * What a fold really takes away (OXE-529): tool calls, thoughts, and provider background-task notifications.
+ * What the agent wrote to the person is never hidden unasked, and a failed action stays out of the fold, open.
  */
 function foldsAway(row: ThreadTimelineRow): boolean {
   const event = row.event
-  if (event.type === 'message') return false
+  if (event.type === 'message') return isTaskNotificationMessage(event)
   if (event.type === 'activity-group') return event.events.some(item => !failedTool(item))
   if (event.type === 'tool') return !failedTool(event)
   // Lane Q: a background task that failed, stopped or still runs is news, not finished work: it stays out of the fold.
@@ -165,12 +180,12 @@ function failedPart(row: ThreadTimelineRow): ThreadTimelineRow[] {
 /**
  * Folds the intermediate rows of finished turns, so a long conversation reads as questions and answers.
  * A turn folds only when it completed successfully, has at least two tool steps (or one tool step beside
- * another hidden row), and no unresolved request; failures, interruptions and the running turn stay open.
- * `expanded` lists the turns the person opened.
+ * another hidden row, or a background-task notification), and no unresolved request; failures, interruptions
+ * and the running turn stay open. `expanded` lists the turns the person opened.
  */
 export function foldFinishedTurns(turns: ThreadTimelineTurn[], expanded: ReadonlySet<string>, unresolvedRequestIds: ReadonlySet<string> = new Set()): ThreadTimelineTurn[] {
   return turns.map(turn => {
-    const completed = turn.events.find((event): event is Extract<ThreadEvent, { type: 'completed' }> => event.type === 'completed')
+    const completed = turnCompletion(turn.events)
     if (completed?.status !== 'completed') return turn
     if (turn.events.some(event => event.type === 'request' && unresolvedRequestIds.has(event.request.id))) return turn
     const open = expanded.has(turn.id)
@@ -190,13 +205,14 @@ function foldTurn(turn: ThreadTimelineTurn, open: boolean): ThreadTimelineTurn {
   const finalAnswerKey = answers.at(-1)?.key
   // Whether a turn folds is decided as before (the intermediate answers count as work to fold)...
   const between = turn.rows.filter(row => !staysVisible(row, finalAnswerKey))
-  // One lone tool stays open. Two tools in a single group, or one tool beside another hidden row, fold.
-  if (stepCount(between) < 1 || (stepCount(between) < 2 && between.length < 2)) return turn
-  // ...but only tools and thoughts go into it (OXE-529).
+  const hasTaskNotice = between.some(row => isTaskNotificationMessage(row.event))
+  // One lone tool stays open. Two tools in a single group, one tool beside another hidden row, or a background-task notice fold.
+  if (!hasTaskNotice && (stepCount(between) < 1 || (stepCount(between) < 2 && between.length < 2))) return turn
+  // ...but only tools, thoughts and provider task notifications go into it (OXE-529).
   const hidden = turn.rows.filter(foldsAway)
   if (!hidden.length) return turn
   const work = hidden.flatMap((row): ThreadEvent[] => row.event.type === 'activity-group' ? row.event.events.filter(item => !failedTool(item))
-    : row.event.type === 'tool' || row.event.type === 'reasoning' ? [row.event] : [])
+    : row.event.type === 'tool' || row.event.type === 'reasoning' || isTaskNotificationMessage(row.event) ? [row.event] : [])
   const steps = work.filter(event => event.type === 'tool').length
   const fold: ThreadTimelineRow = { key: `${turn.id}:turn-fold`, event: { type: 'turn-fold', id: turn.id, steps, expanded: open, work } }
   // The fold sits where the work started: before the first row it holds.
@@ -209,7 +225,7 @@ function foldTurn(turn: ThreadTimelineTurn, open: boolean): ThreadTimelineTurn {
 
 /** Flat semantic rows are the unit mounted by the virtual timeline. */
 export function flattenThreadTimeline(turns: ThreadTimelineTurn[]): ThreadTimelineItem[] {
-  return turns.flatMap(turn => {
+  const raw = turns.flatMap(turn => {
     let items = flatCache.get(turn)
     if (!items) {
       items = turn.rows.map((row, index) => ({
@@ -223,63 +239,155 @@ export function flattenThreadTimeline(turns: ThreadTimelineTurn[]): ThreadTimeli
     }
     return items
   })
+  const seen = new Set<string>()
+  let hasDuplicate = false
+  for (const item of raw) {
+    if (seen.has(item.key)) { hasDuplicate = true; break }
+    seen.add(item.key)
+  }
+  if (!hasDuplicate) return raw
+  const used = new Set<string>()
+  return raw.map(item => {
+    if (!used.has(item.key)) { used.add(item.key); return item }
+    let count = 2
+    while (used.has(`${item.key}#${count}`)) count++
+    const uniqueKey = `${item.key}#${count}`
+    used.add(uniqueKey)
+    return { ...item, key: uniqueKey }
+  })
 }
 
 const flatCache = new WeakMap<ThreadTimelineTurn, ThreadTimelineItem[]>()
 
-/** A row a work run may fold: a finished thought, or finished actions; never a failure or what still runs. */
+const EXPLORE_TOOL_NAMES = new Set(['Read', 'LS', 'Grep', 'Glob', 'read_file', 'list_dir', 'grep_files'])
+
+function isPureExploreGroupRow(row: ThreadTimelineRow): boolean {
+  return row.event.type === 'activity-group' && row.event.events.length > 0 && row.event.events.every(item => EXPLORE_TOOL_NAMES.has(item.name))
+}
+
+function toolRunFoldable(item: Extract<ThreadEvent, { type: 'tool' }>): boolean {
+  return item.state !== 'running' && !failedTool(item) && item.name !== 'contextCompaction'
+}
+
+/** A row a work run may fold: a finished thought, finished actions, or a background-task notification; never a failure or what still runs. */
 function runFoldable(row: ThreadTimelineRow): boolean {
   const event = row.event
   if (event.type === 'reasoning') return event.completedAt !== undefined && Boolean(event.text.trim())
-  if (event.type === 'activity-group') return event.events.every(item => item.state !== 'running' && !failedTool(item) && item.name !== 'contextCompaction')
-  if (event.type === 'tool') return event.state !== 'running' && !failedTool(event) && !event.files?.length && event.name !== 'contextCompaction'
+  if (event.type === 'activity-group') return event.events.every(toolRunFoldable)
+  if (event.type === 'tool') return toolRunFoldable(event) && !event.files?.length
+  if (isTaskNotificationMessage(event)) return true
   return false
+}
+
+/**
+ * Splits an activity-group that mixes completed tools with running/failed tools so completed prefixes
+ * can fold while running/failed tools stay visible outside.
+ */
+function splitMixedActivityPrefix(row: ThreadTimelineRow): { prefix: ThreadTimelineRow; rest: ThreadTimelineRow } | null {
+  if (row.event.type !== 'activity-group') return null
+  const firstOpen = row.event.events.findIndex(item => !toolRunFoldable(item))
+  if (firstOpen <= 0) return null
+  const doneEvents = row.event.events.slice(0, firstOpen)
+  const restEvents = row.event.events.slice(firstOpen)
+  return {
+    prefix: { key: `${row.key}:done:${doneEvents[0].id}`, event: { type: 'activity-group', id: `${row.event.id}:done:${doneEvents[0].id}`, events: doneEvents } },
+    rest: { key: `${row.key}:rest:${restEvents[0].id}`, event: { type: 'activity-group', id: `${row.event.id}:rest:${restEvents[0].id}`, events: restEvents } }
+  }
 }
 
 const runCache = new WeakMap<ThreadTimelineTurn, { key: string; folded: ThreadTimelineTurn }>()
 
 /**
- * Lane Q, on top of OXE-529: a turn that is not folded as a whole (it still runs, or it does not fold) shows at most one
- * line of work between two things the agent wrote. A run of two or more finished thoughts and actions that the agent's
- * text closes ("Thought 9 s", "Ran 2 commands", "Thought 7 s", "Completed 1 action") becomes one fold line, the same
- * row as a finished turn's fold, opened in place. The run still at the bottom of a running turn stays open: it is live.
+ * Lane Q, on top of OXE-529: a turn that is not folded as a whole (it still runs, or it does not fold) encapsulates
+ * finished runs of two or more thoughts and actions into a single collapsible fold line — both between agent texts and
+ * during an active turn (while keeping any currently-running or failed tool visible outside the fold).
  */
 export function foldWorkRuns(turns: ThreadTimelineTurn[], expanded: ReadonlySet<string>): ThreadTimelineTurn[] {
   return turns.map(turn => {
     if (turn.rows.some(row => row.event.type === 'turn-fold')) return turn
     // A failed or stopped turn stays open as OXE-529 left it: its work is what the person reads to understand it.
-    const ended = turn.events.find((event): event is Extract<ThreadEvent, { type: 'completed' }> => event.type === 'completed')
+    const ended = turnCompletion(turn.events)
     if (ended && ended.status !== 'completed') return turn
-    const key = [...expanded].filter(id => id.startsWith(`${turn.id}:run:`)).join('\n')
+    const isRunning = !ended
+    const key = `${isRunning ? '1' : '0'}\n${[...expanded].filter(id => id.startsWith(`${turn.id}:run:`)).join('\n')}`
     const cached = runCache.get(turn)
     if (cached?.key === key) return cached.folded
-    const folded = foldTurnRuns(turn, expanded)
+    const folded = foldTurnRuns(turn, expanded, isRunning)
     runCache.set(turn, { key, folded })
     return folded
   })
 }
 
-function foldTurnRuns(turn: ThreadTimelineTurn, expanded: ReadonlySet<string>): ThreadTimelineTurn {
+function foldTurnRuns(turn: ThreadTimelineTurn, expanded: ReadonlySet<string>, isRunning: boolean): ThreadTimelineTurn {
+  const queue = [...turn.rows]
   const rows: ThreadTimelineRow[] = []
   let changed = false
-  for (let index = 0; index < turn.rows.length;) {
-    if (!runFoldable(turn.rows[index])) { rows.push(turn.rows[index++]); continue }
+  for (let index = 0; index < queue.length;) {
+    const startRow = queue[index]
+    const startSplit = runFoldable(startRow) ? null : splitMixedActivityPrefix(startRow)
+    if (!runFoldable(startRow) && !startSplit) {
+      // If a mixed activity-group starts with running/failed tools followed by completed tools, split off the open prefix
+      // so the trailing completed tools can be considered for folding.
+      if (startRow.event.type === 'activity-group') {
+        const firstDone = startRow.event.events.findIndex(toolRunFoldable)
+        if (firstDone > 0) {
+          const openEvents = startRow.event.events.slice(0, firstDone)
+          const tailEvents = startRow.event.events.slice(firstDone)
+          if (tailEvents.filter(toolRunFoldable).length >= 2) {
+            rows.push({ key: `${startRow.key}:open:${openEvents[0].id}`, event: { type: 'activity-group', id: `${startRow.event.id}:open:${openEvents[0].id}`, events: openEvents } })
+            queue.splice(index + 1, 0, { key: `${startRow.key}:tail:${tailEvents[0].id}`, event: { type: 'activity-group', id: `${startRow.event.id}:tail:${tailEvents[0].id}`, events: tailEvents } })
+            index++
+            continue
+          }
+        }
+      }
+      rows.push(queue[index++])
+      continue
+    }
+    const run: ThreadTimelineRow[] = []
     let end = index
-    while (end < turn.rows.length && runFoldable(turn.rows[end])) end++
-    const run = turn.rows.slice(index, end)
-    const closer = turn.rows[end]?.event
-    // The agent's text closes a run, and so does a background task's row: the work went on after it.
+    let splitRemainder: ThreadTimelineRow | null = null
+    if (startSplit) {
+      run.push(startSplit.prefix)
+      splitRemainder = startSplit.rest
+      end = index + 1
+    } else {
+      while (end < queue.length && runFoldable(queue[end])) run.push(queue[end++])
+      if (end < queue.length) {
+        const tailSplit = splitMixedActivityPrefix(queue[end])
+        if (tailSplit) {
+          run.push(tailSplit.prefix)
+          splitRemainder = tailSplit.rest
+          end++
+        }
+      }
+    }
+    const closer = (splitRemainder ?? queue[end])?.event
+    // The agent's text or a subagent closes a run; while a turn is actively running, completed work runs also
+    // encapsulate into one quiet collapsible line so the timeline does not sprawl with 10+ intermediate rows.
     const closed = closer?.type === 'message' ? closer.role === 'assistant' : closer?.type === 'subagent'
-    if (run.length < 2 || !closed) { rows.push(...run); index = end; continue }
+    const hasTaskNotice = run.some(row => isTaskNotificationMessage(row.event))
+    const singleExploreGroup = !closed && run.length === 1 && isPureExploreGroupRow(run[0])
+    if (singleExploreGroup || (!hasTaskNotice && run.length < 2 && stepCount(run) < 2) || (!closed && !isRunning)) {
+      rows.push(...queue.slice(index, end))
+      index = end
+      continue
+    }
     const id = `${turn.id}:run:${run[0].key}`
     const open = expanded.has(id)
-    const work = run.flatMap((row): ThreadEvent[] => row.event.type === 'activity-group' ? row.event.events : row.event.type === 'tool' || row.event.type === 'reasoning' ? [row.event] : [])
+    const work = run.flatMap((row): ThreadEvent[] => row.event.type === 'activity-group' ? row.event.events : row.event.type === 'tool' || row.event.type === 'reasoning' || isTaskNotificationMessage(row.event) ? [row.event] : [])
     const steps = work.filter(event => event.type === 'tool').length
+    const taskNotices = work.filter(isTaskNotificationMessage).length
     const thoughtMs = work.reduce((sum, event) => sum + (event.type === 'reasoning' && event.completedAt !== undefined ? Math.max(0, event.completedAt - event.startedAt) : 0), 0)
     // The fold line names what it holds; a run with nothing to name stays as it is.
-    if (!steps && thoughtMs < 1_000) { rows.push(...run); index = end; continue }
+    if (!steps && !taskNotices && thoughtMs < 1_000) {
+      rows.push(...queue.slice(index, end))
+      index = end
+      continue
+    }
     rows.push({ key: `${turn.id}:turn-fold:${run[0].key}`, event: { type: 'turn-fold', id, steps, expanded: open, work } })
     if (open) rows.push(...run)
+    if (splitRemainder) queue.splice(end, 0, splitRemainder)
     changed = true
     index = end
   }

@@ -24,6 +24,7 @@ import type { WorktreeEventBus } from './worktree-event-bus'
  * happens inline in each handler.
  */
 import { DELEGATION_TOOLS } from './delegation-tools'
+import { OXE_AGENTS_MCP_TOOLS } from './oxe-agents-mcp-tools'
 import { createHash, randomUUID } from 'node:crypto'
 import { projectIdentity } from '../services/project-identity'
 import { execGit } from '../utils/safe-git'
@@ -82,6 +83,12 @@ export interface ToolContext {
   askAndroidLifecycle?: (input: { action: 'avd_start' | 'apk_install' | 'app_launch'; device: string; target: string; owner: { kind: 'pane' | 'thread'; id: string } }) => Promise<boolean>
   /** OXE-109: opens the Android device panel in the window (IPC android:open-panel), when an agent asks for the device. */
   openAndroidPanel?(request: { workspaceId: string; serial: string }): void
+  /** Personal OxeAgents service (~/.oxespace/agents). */
+  oxeAgents?: import('../services/conversation/oxe-agents.service').OxeAgentsService
+  /** Opens a specific OxeAgent in the OxeAgents Studio tab and focuses the window. */
+  openOxeAgent?(request: import('../../../shared/types/oxe-agents').OxeAgentOpenRequest): void
+  /** Opens the Delegated Work create dialog pre-filled with a draft and focuses the window. */
+  openDelegationCreateDialog?(draft: import('../../../shared/types/delegation').DelegationCreateDraft): void
 }
 
 export interface ToolEntry {
@@ -235,6 +242,7 @@ export const TOOL_REGISTRY: ToolEntry[] = [
   ...discoveryTools(() => TOOL_REGISTRY),
   projectContext,
   ...DELEGATION_TOOLS,
+  ...OXE_AGENTS_MCP_TOOLS,
   ...THREAD_HANDOFF_TOOLS,
   ...OXEQUERY_TOOLS,
   ...GIT_TOOLS,

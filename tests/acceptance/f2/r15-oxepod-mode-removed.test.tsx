@@ -24,14 +24,14 @@ function sources(dir: string): string[] {
 afterEach(() => { cleanup() })
 
 describe('R15 · the OxePod mode leaves the mode switch', () => {
-  test('the app has no pods view and the mode switch lists OxeCode, OxeChat and OxeQuery', async () => {
+  test('the app has no pods view and the mode switch lists OxeCode, OxeChat, OxeAgents and OxeQuery', async () => {
     const { APP_VIEWS } = await import('../../../src/keyboard/keybindings')
-    expect([...APP_VIEWS]).toEqual(['code', 'thread', 'data'])
+    expect([...APP_VIEWS]).toEqual(['code', 'thread', 'agents', 'data'])
     const { ModeSwitch } = await import('../../../src/components/Navigation/ModeSwitch')
     render(<ModeSwitch mode="code" onSelect={() => undefined} />)
     await screen.findByRole('tab', { name: 'OxeCode' })
     const modes = [...document.querySelectorAll('[data-app-mode]')].map(button => button.getAttribute('aria-label'))
-    expect(modes).toEqual(['OxeCode', 'OxeChat', 'OxeQuery'])
+    expect(modes).toEqual(['OxeCode', 'OxeChat', 'OxeAgents', 'OxeQuery'])
   })
 
   test('the oxepod keybinding scope is gone', async () => {

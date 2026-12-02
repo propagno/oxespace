@@ -40,11 +40,83 @@ function codexTransport(): { spawn: () => ConversationTransport } {
   } }
 }
 
-it('names no default when project or user settings may choose another model', async () => {
+it('names no default when project or user settings may choose another model without a resolved id', async () => {
   const service = new ThreadModelService(() => 'codex', codexTransport().spawn, async () => ({ mayOverride: true }))
   const catalog = await service.list({ provider: 'codex', rootPath: '/override' } as ConversationThread)
   expect(catalog.defaultKnown).toBe(false)
   expect(catalog.defaultModel).toBeUndefined()
   expect(catalog.models.map(model => model.isDefault)).toEqual([false])
+  await service.stop()
+})
+
+it('preserves defaultKnown and resolved defaultModel when settings provide a concrete overrideModel', async () => {
+  const service = new ThreadModelService(() => 'codex', codexTransport().spawn, async () => ({ mayOverride: true, overrideModel: 'gpt-5.4-codex' }))
+  const catalog = await service.list({ provider: 'codex', rootPath: '/override-known' } as ConversationThread)
+  expect(catalog.defaultKnown).toBe(true)
+  expect(catalog.defaultModel).toBe('gpt-5.4-codex')
+  await service.stop()
+})
+
+it('marks a concrete defaultModel for Antigravity catalogs so the chip never falls back to Provider default', async () => {
+  const spawn = vi.fn((): ConversationTransport => {
+    let onData = (_chunk: Uint8Array) => {}
+    let onClose = () => {}
+    return {
+      close: async () => {},
+      write: () => {},
+      onData: cb => { onData = cb },
+      onClose: cb => {
+        onClose = cb
+        queueMicrotask(() => {
+          onData(Buffer.from('gemini-4-carbon-low\tGemini 4 Carbon (Low)\ngemini-4-carbon-medium\tGemini 4 Carbon (Medium)\nclaude-opus-5-5-high\tClaude Opus 5.5 (High)\n'))
+          onClose()
+        })
+      }
+    }
+  })
+  const service = new ThreadModelService(() => 'agy', spawn, async () => ({ mayOverride: false }))
+  const catalog = await service.list({ provider: 'antigravity', rootPath: '/agy' } as ConversationThread)
+  expect(catalog.defaultKnown).toBe(true)
+  expect(catalog.defaultModel).toBe('gemini-4-carbon')
+  expect(catalog.models.find(model => model.id === 'gemini-4-carbon')?.isDefault).toBe(true)
+  await service.stop()
+})
+
+it('exposes low/medium/high/max efforts for compatible Claude models when CLI omits supportedEffortLevels', async () => {
+  const spawn = vi.fn((): ConversationTransport => {
+    let receive = (_data: Uint8Array) => {}
+    return {
+      close: async () => {},
+      onClose: () => {},
+      onData: callback => { receive = callback },
+      write: line => {
+        const message = JSON.parse(line)
+        if (message.type !== 'control_request') return
+        queueMicrotask(() => receive(Buffer.from(JSON.stringify({
+          type: 'control_response',
+          response: {
+            request_id: message.request_id,
+            subtype: 'success',
+            response: {
+              commands: [],
+              models: [
+                { value: 'default', displayName: 'Default (recommended)', description: 'Opus 5.5' },
+                { value: 'claude-opus-5-5', displayName: 'Claude Opus 5.5', description: 'Deep reasoning' },
+                { value: 'claude-sonnet-5-5', displayName: 'Claude Sonnet 5.5', description: 'Balanced' },
+                { value: 'claude-haiku-4-5', displayName: 'Claude Haiku 4.5', description: 'Fast' }
+              ]
+            }
+          }
+        }) + '\n')))
+      }
+    }
+  })
+  const service = new ThreadModelService(() => 'claude', spawn, async () => ({ mayOverride: false }))
+  const catalog = await service.list({ provider: 'claude', rootPath: '/claude' } as ConversationThread)
+  expect(catalog.defaultModel).toBe('default')
+  expect(catalog.models.find(model => model.id === 'default')?.efforts).toEqual(['low', 'medium', 'high', 'max'])
+  expect(catalog.models.find(model => model.id === 'claude-opus-5-5')?.efforts).toEqual(['low', 'medium', 'high', 'max'])
+  expect(catalog.models.find(model => model.id === 'claude-sonnet-5-5')?.efforts).toEqual(['low', 'medium', 'high', 'max'])
+  expect(catalog.models.find(model => model.id === 'claude-haiku-4-5')?.efforts).toEqual([])
   await service.stop()
 })

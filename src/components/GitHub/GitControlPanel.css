@@ -12,7 +12,20 @@
 .git-control-heading > button { width: var(--control-sm); height: var(--control-sm); display: grid; place-items: center; }
 .git-control-group h3 { display: flex; justify-content: space-between; margin: 0 0 var(--space-1); padding: var(--space-1-5) var(--space-0-5); border-bottom: 1px solid var(--bd-subtle); font-size: var(--fs-2xs); font-weight: var(--weight-semibold); color: var(--tx-muted); }
 .git-control-group h3 span { font-variant-numeric: tabular-nums; }
-.git-control-file { min-height: 28px; }
+.git-control-file { position: relative; min-height: 28px; border-radius: var(--radius-sm); }
+.git-control-file[data-just-moved='true']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  pointer-events: none;
+  animation: oxe-flash-highlight var(--duration-slow) var(--ease-out) forwards;
+}
+:root[data-motion='reduce'] .git-control-file[data-just-moved='true']::after {
+  animation: none;
+  opacity: 0;
+}
 .git-control-file-name { flex: 1; min-width: 0; padding: 3px 5px; text-align: left; border: 0 !important; }
 .git-control-file-name span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .git-control-file-status { width: 20px; flex: none; text-align: center; color: var(--tx-muted); font-family: var(--font-mono); }

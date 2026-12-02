@@ -30,6 +30,7 @@
 .place-hunk-line[data-line-type="removed"] { background: var(--diff-del-bg); }
 .place-hunk-lineno { flex: none; min-width: 3ch; text-align: right; color: var(--tx-muted); font-variant-numeric: tabular-nums; user-select: none; }
 .place-hunk-code { flex: 1; min-width: 0; white-space: pre; }
+.places-changes[data-wrap="true"] .place-hunk-code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .place-hunk-line[data-line-type="added"] .place-hunk-code::before { content: '+'; display: inline-block; width: 2ch; color: var(--intent-success-fg); user-select: none; }
 .place-hunk-line[data-line-type="removed"] .place-hunk-code::before { content: '−'; display: inline-block; width: 2ch; color: var(--intent-danger-fg); user-select: none; }
 .place-hunk-line[data-line-type="context"] .place-hunk-code::before { content: ' '; display: inline-block; width: 2ch; user-select: none; }

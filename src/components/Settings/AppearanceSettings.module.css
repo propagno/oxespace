@@ -42,7 +42,25 @@
 .line:first-child { background: var(--accent); }
 .line:last-child { width: 60%; }
 
-/* Official kepano/obsidian-minimal color scheme cards with live swatch previews. */
+/* Signature OXESpace & classic Minimal color scheme cards with live swatch previews. */
+.schemeGroups {
+  display: grid;
+  gap: var(--space-4);
+  justify-self: stretch;
+}
+
+.schemeSubgroup {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.schemeSubgroupTitle {
+  margin: 0;
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--tx-secondary);
+}
+
 .schemes {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
@@ -121,6 +139,30 @@
   font-size: var(--fs-xs);
   font-weight: var(--weight-medium);
   color: var(--tx-primary);
+}
+
+.schemeTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.schemeGlyph {
+  flex: none;
+  color: var(--tx-accent);
+}
+
+.schemeSubtitle {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: var(--fs-2xs);
+  line-height: var(--leading-snug);
+  color: var(--tx-muted);
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* Settings › Appearance: mode, color scheme, surface, interface scale and density, one group under the other. */

@@ -103,7 +103,7 @@ const VIEWPORTS: Record<Viewport, { width: number | null; height: number | null 
 
 export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendToAgent, workspace, threadId }: WebPreviewPanelProps): ReactElement {
   const agentName = workspace.panes?.find(pane => pane.agentName)?.agentName ?? tc('agentBrowser.defaultAgent')
-  const { t } = useTranslation('code')
+  const { t, i18n: activeI18n } = useTranslation('code')
   useEffect(() => { void window.oxe?.featureUsage?.record?.('agentBrowser') }, [])
   const previewKey = threadId ? `thread:${threadId}` : workspace.id
   const [tabs, setTabs] = useState<PreviewTab[]>([])
@@ -701,13 +701,13 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
       {previewProblemCount(problems) > 0 ? (
         <div className="web-preview-problems" role="status" data-testid="preview-problems">
           <AlertCircle size={12} aria-hidden="true" />
-          <span>{t('preview.verify.problems', { count: previewProblemCount(problems) })}</span>
+          <span>{formatPreviewProblemsBanner(previewProblemCount(problems), activeI18n.language)}</span>
           <Button size="sm" variant="secondary" className="web-preview-problems-send" data-testid="preview-problems-send" onClick={() => void sendProblemsToAgent()}>{t('preview.verify.send')}</Button>
           <IconButton size="sm" variant="ghost" className="web-preview-problems-dismiss" label={t('preview.verify.dismiss')} icon={<X size={12} aria-hidden="true" />} onClick={() => setProblems(NO_PREVIEW_PROBLEMS)} />
         </div>
       ) : null}
 
-      <AgentBrowserChrome ownerKey={previewKey} tabId={activeTabId} agentName={agentName}>
+      <AgentBrowserChrome ownerKey={previewKey} tabId={activeTabId} agentName={agentName} previewUrl={url}>
       <div className="web-preview-stage" aria-busy={loading}>
         {tabs.map(tab => tab.url && !tab.error && normalizePreviewUrl(tab.url, allowExternal) && <div className="web-preview-frame-wrap" key={tab.id} style={tab.id === activeTabId ? undefined : { display: 'none' }}>
             <div
@@ -767,6 +767,12 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
       {content}
     </ToolPanel>
   )
+}
+
+/** Formats the browser problem banner with natural singular/plural wording (never "1 erro(s)"). */
+export function formatPreviewProblemsBanner(count: number, language: string): string {
+  const lng = language.toLowerCase().startsWith('pt') ? 'pt-BR' : 'en'
+  return i18n.t('agentBrowser.consoleProblems', { ns: 'code', count, lng })
 }
 
 export function normalizePreviewUrl(value: string, allowExternal = false): string | null {

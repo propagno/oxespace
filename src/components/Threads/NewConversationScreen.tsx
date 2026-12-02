@@ -1,9 +1,10 @@
-import { ArrowUp, Check, ChevronDown, FolderGit2, FolderPlus, GitBranch, Shield } from 'lucide-react'
-import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react'
+import { ArrowUp, Check, ChevronDown, FolderGit2, FolderPlus, GitBranch, History, Shield } from 'lucide-react'
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
+import { THREAD_ACCESS_LEVELS } from '../../../shared/threadAccess'
 import { THREAD_PROVIDERS, threadAgentName } from '../../../shared/threadProviders'
 import { parseThreadWorktreeError, threadWorktreeFailureAdvice, type ThreadWorktreeErrorCode } from '../../../shared/threadWorktree'
-import type { ConversationThread, ThreadApi, ThreadProvider } from '../../../shared/types/thread'
+import type { ConversationThread, ThreadApi, ThreadProvider, ThreadSnapshot } from '../../../shared/types/thread'
 import type { ThreadActiveWriter } from '../../../shared/types/thread-places'
 import { workspaceColorAttrs } from '../../../shared/workspace-color'
 import { MARK_PATH, MARK_VIEWBOX } from '../../design/brand'
@@ -15,12 +16,15 @@ import { errorText, humanizeError } from '../../utils/humanizeError'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
 import { consumePendingNewDraft, newProjectDraftKey, normalizePathForMatch } from '../Terminal/terminalToChat'
 import { consumeIsolatedNewConversationHandoff, type IsolatedNewConversationHandoff } from '../Terminal/threadDraftBridge'
+import { loadResumeData, type ThreadPanelState } from './threadCommandPanels'
 import { threadError } from './threadError'
 import { modelSourceThread, NewConversationModelPicker, type NewConversationModelChoice } from './NewConversationModelPicker'
 import { threadStarters } from './ThreadEmptyState'
 import { displayThreadTitle } from './threadTitle'
 import { readThreadWorktreePref, writeThreadWorktreePref } from './threadWorktreePref'
 import styles from './NewConversationScreen.module.css'
+
+const ThreadCommandDialog = lazy(() => import('./ThreadCommandDialog'))
 
 type Access = Awaited<ReturnType<NonNullable<ThreadApi['newConversationAccess']>>>
 interface ProjectChoice { rootPath: string; projectId: string; projectName: string }
@@ -198,6 +202,9 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
   const [chosenAgent, setChosenAgent] = useState<ThreadProvider | null>(() => initialHandoff?.provider ?? null)
   const provider: ThreadProvider | undefined = chosenAgent && installed.includes(chosenAgent) ? chosenAgent : installed[0]
   const access = useNewConversationAccess()
+  const [chosenAccess, setChosenAccess] = useState<Access | null>(null)
+  const effectiveAccess: Access | 'unreadable' | null = chosenAccess ?? access
+  const accessOverride: Access | undefined = chosenAccess !== null && chosenAccess !== access ? chosenAccess : undefined
   // OXE-538: the model and effort the first message starts with. A choice belongs to its agent and folder: changing
   // either brings back the provider's default.
   const [modelChoice, setModelChoice] = useState<{ key: string; value: NewConversationModelChoice }>({ key: '', value: {} })
@@ -211,6 +218,7 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
   const [branch, setBranch] = useState(''), [baseRef, setBaseRef] = useState('')
   const { draft, setDraft, carried } = useMessage(context?.projectId ?? projectId, context?.rootPath ?? rootPath ?? '', initialHandoff?.draft ?? '')
   const [pending, setPending] = useState(false), [error, setError] = useState('')
+  const [resumePanel, setResumePanel] = useState<ThreadPanelState | null>(null)
   // A refusal the person can act on; working in the project folder instead is offered, never done on its own.
   const [failure, setFailure] = useState<{ code: ThreadWorktreeErrorCode; detail: string } | null>(null)
   const [dismissedWarningKey, setDismissedWarningKey] = useState<string | null>(null)
@@ -255,9 +263,104 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
     }))
   }
 
+  const syntheticSnapshot = useMemo<ThreadSnapshot | null>(() => {
+    if (!context || !provider) return null
+    const now = Date.now()
+    return {
+      thread: {
+        id: '',
+        workspaceId: `thread:${context.projectId}`,
+        projectId: context.projectId,
+        rootPath: targetFolder || context.rootPath,
+        provider,
+        nativeSessionId: null,
+        title: '',
+        pinned: false,
+        status: 'idle',
+        createdAt: now,
+        updatedAt: now
+      },
+      events: []
+    }
+  }, [context, provider, targetFolder])
+
+  const openResumeDialog = async (): Promise<void> => {
+    if (!syntheticSnapshot || pending) return
+    setPending(true); setError('')
+    setResumePanel({
+      kind: 'panel',
+      surface: 'sessions',
+      title: t('commandDialog.resume'),
+      resume: { tasks: [], notice: '', nativeSessions: [], nativeNotice: '', loading: true }
+    })
+    try {
+      const resume = await loadResumeData(syntheticSnapshot.thread)
+      setResumePanel(current => current ? { kind: 'panel', surface: 'sessions', title: t('commandDialog.resume'), resume } : null)
+    } catch (cause) {
+      setResumePanel(null)
+      setError(threadError(cause))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  const runResumeCommand = async (commandText: string): Promise<void> => {
+    if (!context || !api || !provider) return
+    const target = commandText.trim().replace(/^\/resume\s+/i, '').trim()
+    if (!target) { await openResumeDialog(); return }
+    const existing = threads.find(item => item.id === target)
+    if (existing) {
+      if (api.command) {
+        const result = await api.command(existing.id, `/resume ${existing.id}`)
+        const destId = result?.threadId ?? existing.id
+        useThreadStore.getState().adopt(await api.read(destId))
+        setResumePanel(null)
+        setDraft('')
+        onCreated?.(destId)
+        return
+      }
+      useThreadStore.getState().adopt(await api.read(existing.id))
+      setResumePanel(null)
+      setDraft('')
+      onCreated?.(existing.id)
+      return
+    }
+    const created = await api.create({ projectId: context.projectId, rootPath: targetFolder || context.rootPath, provider })
+    useThreadStore.getState().adopt(created)
+    if (api.command) {
+      const result = await api.command(created.thread.id, `/resume ${target}`)
+      const destId = result?.threadId ?? created.thread.id
+      useThreadStore.getState().adopt(await api.read(destId))
+      setResumePanel(null)
+      setDraft('')
+      onCreated?.(destId)
+      return
+    }
+    setResumePanel(null)
+    setDraft('')
+    onCreated?.(created.thread.id)
+  }
+
+  const runDialogAction = async (run: () => Promise<unknown>): Promise<void> => {
+    if (pending) return
+    setPending(true); setError('')
+    try { await run() } catch (cause) { setError(threadError(cause)) } finally { setPending(false) }
+  }
+
   const start = async (useWorktree: boolean, allowDirtyBase = false): Promise<void> => {
     const text = draft.trim()
     if (!context || !api || !provider || pending || !text || (parallel && !api.createChat)) return
+    const resumeMatch = !parallel ? text.match(/^\/resume(?:\s+([\s\S]+))?$/i) : null
+    if (resumeMatch) {
+      const arg = resumeMatch[1]?.trim()
+      if (!arg) {
+        setDraft('')
+        await openResumeDialog()
+        return
+      }
+      await runDialogAction(() => runResumeCommand(`/resume ${arg}`))
+      return
+    }
     const dropCarried = carried()
     setPending(true); setError(''); setFailure(null)
     const worktree = useWorktree ? { ...(branch.trim() ? { branch: branch.trim() } : {}), ...(baseRef.trim() ? { baseRef: baseRef.trim() } : {}), ...(allowDirtyBase ? { allowDirtyBase } : {}) } : undefined
@@ -265,7 +368,7 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
     try {
       const snapshot = effectiveParentId
         ? await api.createChat!(effectiveParentId, { provider })
-        : await api.create({ projectId: context.projectId, rootPath: context.rootPath, provider, ...(worktree ? { worktree } : {}) })
+        : await api.create({ projectId: context.projectId, rootPath: context.rootPath, provider, ...(accessOverride ? { access: accessOverride } : {}), ...(worktree ? { worktree } : {}) })
       // Falling back to the project folder is a one-time answer; it does not change what is remembered.
       if (!parallel && useWorktree === inWorktree) writeThreadWorktreePref(context.projectId, inWorktree)
       threadId = snapshot.thread.id
@@ -283,10 +386,15 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
       return
     }
     // The conversation exists now; a failed send leaves the text in its composer and explains why (OXE-407). The chosen
-    // model and effort are set first (OXE-538), so the first answer already comes from them; if that fails nothing is sent.
+    // model, effort and (for parallel chats) access are set first (OXE-538), so the first answer already uses them.
     try {
-      if ((chosenModel.model || chosenModel.reasoningEffort) && api.configure) {
-        const configured = await api.configure(threadId, { ...(chosenModel.model ? { model: chosenModel.model } : {}), ...(chosenModel.reasoningEffort ? { reasoningEffort: chosenModel.reasoningEffort } : {}) }, revision)
+      const configurePatch: Record<string, unknown> = {
+        ...(chosenModel.model ? { model: chosenModel.model } : {}),
+        ...(chosenModel.reasoningEffort ? { reasoningEffort: chosenModel.reasoningEffort } : {}),
+        ...(effectiveParentId && accessOverride ? { access: accessOverride } : {})
+      }
+      if (Object.keys(configurePatch).length > 0 && api.configure) {
+        const configured = await api.configure(threadId, configurePatch, revision)
         useThreadStore.getState().adopt(configured)
       }
       await api.send(threadId, text)
@@ -311,7 +419,7 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
       </div>
       <div role="group" aria-label={t('opening.context')} className={styles.pickers}>
         <ProjectPicker choices={choices} selected={context} disabled={pending || parallel} locked={parallel} onPick={pickProject} onAdd={onAddProject} />
-        <Menu label={t('dialogs.agent')} items={installed.map(id => ({ label: threadAgentName(id), icon: id === provider ? <Check size={14} /> : undefined, onSelect: () => setChosenAgent(id) }))}
+        <Menu label={t('dialogs.agent')} items={installed.map(id => ({ label: threadAgentName(id), icon: <AgentProviderIcon provider={id} size={14} />, shortcut: id === provider ? <Check size={14} aria-hidden="true" /> : undefined, onSelect: () => setChosenAgent(id) }))}
           trigger={<Button data-ui="context-picker" data-picker-kind="select" className={cx(styles.picker, styles.selectPicker)} disabled={pending || !provider} icon={provider && <AgentProviderIcon provider={provider} size={14} />}>
             <span>{provider ? agent : t('opening.noAgent')}</span>
             <ChevronDown size={12} className={styles.chevron} aria-hidden="true" />
@@ -323,9 +431,11 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
             <span>{t('dialogs.inWorktreeShort')}</span>
             <span className={styles.toggleTrack} aria-hidden="true"><span className={styles.toggleThumb} /></span>
           </Button>}
-        <span data-ui="context-picker" data-picker-kind="status" className={cx(styles.picker, styles.statusTag)} data-access={access ?? undefined} aria-busy={access === null}>
-          <Shield size={14} aria-hidden="true" />{access === 'unreadable' ? t('opening.accessUnreadable') : access && t(`opening.access.${access}`)}
-        </span>
+        <Menu label={t('config.permissions')} items={[{ type: 'radio' as const, value: effectiveAccess && effectiveAccess !== 'unreadable' ? effectiveAccess : '', onValueChange: value => setChosenAccess(value as Access), options: THREAD_ACCESS_LEVELS.map(level => ({ value: level, label: t(`opening.access.${level}`) })) }]}
+          trigger={<Button data-ui="context-picker" data-picker-kind="select" className={cx(styles.picker, styles.selectPicker)} data-access={effectiveAccess ?? undefined} aria-busy={effectiveAccess === null} disabled={pending} icon={<Shield size={14} aria-hidden="true" />}>
+            <span>{effectiveAccess === 'unreadable' ? t('opening.accessUnreadable') : effectiveAccess && t(`opening.access.${effectiveAccess}`)}</span>
+            <ChevronDown size={12} className={styles.chevron} aria-hidden="true" />
+          </Button>} />
       </div>
       {parallel && <Notice intent="info">{t('parallel.notice')}</Notice>}
       {!parallel && !context && onAddProject && <div className={styles.unregistered}>
@@ -371,11 +481,15 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
             <span className={styles.hintItem}><Kbd>{t('opening.keyShiftEnter')}</Kbd><span>{t('opening.hintNewLine')}</span></span>
           </span>
           <span className={styles.trailing}>
-          <NewConversationModelPicker provider={provider} sourceId={modelSource} value={chosenModel} disabled={pending} onChange={value => setModelChoice({ key: modelKey, value })} />
+          {!parallel && <Button variant="ghost" size="sm" data-ui="new-conversation-resume" disabled={pending || !context || !provider} icon={<History size={14} aria-hidden="true" />} title={t('conversationActions.resume')} onClick={() => void openResumeDialog()}>{t('queue.resume')}</Button>}
+          <NewConversationModelPicker provider={provider} sourceId={modelSource} rootPath={targetFolder || context?.rootPath || rootPath} value={chosenModel} disabled={pending} onChange={value => setModelChoice({ key: modelKey, value })} />
           <IconButton type="submit" variant="primary" className={styles.sendButton} label={t('composer.send')} title={t('composer.sendTitle', { key: t('opening.keyEnter') })} icon={<ArrowUp size={16} aria-hidden="true" />} disabled={pending || !draft.trim() || !context || !api || !provider || (parallel && !api.createChat)} />
           </span>
         </div>
       </form>
+      {resumePanel && <Suspense fallback={null}>
+        <ThreadCommandDialog panel={resumePanel} snapshot={syntheticSnapshot} pending={pending} error={error} onClose={() => setResumePanel(null)} onError={setError} action={runDialogAction} runCommand={runResumeCommand} />
+      </Suspense>}
       <div className={styles.starters} role="group" aria-label={t('opening.starters')}>
         {threadStarters().map(starter => <Button key={starter.id} data-ui="starter" className={styles.starter} title={starter.prompt} disabled={pending}
           onClick={() => { setDraft(starter.prompt); requestAnimationFrame(() => textarea.current?.focus()) }}>

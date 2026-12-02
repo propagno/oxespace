@@ -274,40 +274,46 @@ export function WorktreePanelBody({ activePane, workspaceId, workspaceRootPath }
     <div className="worktree-panel-body">
       <section className="worktree-panel-active-pane" aria-label={t('worktree.activePaneSection')}>
         <div className="worktree-panel-active-row">
-          <FolderTree size={12} aria-hidden="true" />
+          <span className="worktree-panel-active-head">
+            <FolderTree size={12} aria-hidden="true" />
+            {activePane ? (
+              <>
+                <span className="worktree-panel-active-label">{t('worktree.activePane')}</span>
+                <span className="worktree-panel-active-arrow" aria-hidden="true">·</span>
+                <strong title={paneLabel ?? undefined}>{paneLabel}</strong>
+              </>
+            ) : (
+              <span className="worktree-panel-active-hint">{t('worktree.noActivePane')}</span>
+            )}
+          </span>
           {activePane ? (
-            <>
-              <span className="worktree-panel-active-label">{t('worktree.activePane')}</span>
-              <strong>{paneLabel}</strong>
-              <span className="worktree-panel-active-arrow" aria-hidden="true">·</span>
-              <span className="worktree-panel-active-worktree">
-                {activeWorktree
-                  ? <>{activeWorktree.branch ?? t('worktree.detached')} {activeWorktree.isMain ? <em>{t('worktree.mainSuffix')}</em> : null}</>
-                  : t('worktree.unknown')}
-              </span>
-            </>
-          ) : (
-            <span className="worktree-panel-active-hint">{t('worktree.noActivePane')}</span>
-          )}
+            <span className="worktree-panel-active-worktree">
+              {activeWorktree
+                ? <>{activeWorktree.branch ?? t('worktree.detached')} {activeWorktree.isMain ? <em>{t('worktree.mainSuffix')}</em> : null}</>
+                : t('worktree.unknown')}
+            </span>
+          ) : null}
         </div>
-        <Button
-          variant="ghost" size="sm" square className="worktree-panel-refresh"
-          aria-label={t('worktree.cleanup.title')}
-          title={t('worktree.cleanup.title')}
-          aria-pressed={showCleanup}
-          onClick={() => setShowCleanup((v) => !v)}
-        >
-          <Trash2 size={12} aria-hidden="true" />
-        </Button>
-        <Button
-          variant="ghost" size="sm" square className="worktree-panel-refresh"
-          aria-label={t('worktree.refresh')}
-          title={t('worktree.refresh')}
-          onClick={() => void refresh(workspaceId, workspaceRootPath)}
-          disabled={loading}
-        >
-          <RotateCw size={12} className={loading ? 'usage-spin' : ''} aria-hidden="true" />
-        </Button>
+        <div className="worktree-panel-active-actions">
+          <Button
+            variant="ghost" size="sm" square className="worktree-panel-refresh"
+            aria-label={t('worktree.cleanup.title')}
+            title={t('worktree.cleanup.title')}
+            aria-pressed={showCleanup}
+            onClick={() => setShowCleanup((v) => !v)}
+          >
+            <Trash2 size={12} aria-hidden="true" />
+          </Button>
+          <Button
+            variant="ghost" size="sm" square className="worktree-panel-refresh"
+            aria-label={t('worktree.refresh')}
+            title={t('worktree.refresh')}
+            onClick={() => void refresh(workspaceId, workspaceRootPath)}
+            disabled={loading}
+          >
+            <RotateCw size={12} className={loading ? 'usage-spin' : ''} aria-hidden="true" />
+          </Button>
+        </div>
       </section>
 
       {error || localError ? (

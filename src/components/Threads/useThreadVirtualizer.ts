@@ -51,11 +51,11 @@ export function computeThreadVirtualRange(offsets: number[], sizes: number[], vi
   return { start, end, visibleStart }
 }
 
-export function useThreadVirtualizer(keys: string[], scrollRef: RefObject<HTMLElement | null>, followingRef: MutableRefObject<boolean>, estimateSize = 132) {
+export function useThreadVirtualizer(keys: string[], scrollRef: RefObject<HTMLElement | null>, followingRef: MutableRefObject<boolean>, estimateSize = 132, listenToScroll = true) {
   const spaceRef = useRef<HTMLDivElement>(null)
   const sizesRef = useRef(new Map<string, number>())
   const measurementFrame = useRef<number | null>(null)
-  const stickToBottom = useRef(false)
+  const pendingCompensationRef = useRef(0)
   const firstVisibleRef = useRef(0)
   const [measurementVersion, setMeasurementVersion] = useState(0)
   const [viewport, setViewport] = useState({ start: 0, size: 720 })
@@ -122,19 +122,32 @@ export function useThreadVirtualizer(keys: string[], scrollRef: RefObject<HTMLEl
     const scroll = scrollRef.current
     if (!scroll) return
     updateViewport()
-    scroll.addEventListener('scroll', updateViewport, { passive: true })
+    if (listenToScroll) scroll.addEventListener('scroll', updateViewport, { passive: true })
     const unobserve = observeElementResize(scroll, updateViewport)
-    return () => { scroll.removeEventListener('scroll', updateViewport); unobserve() }
-  }, [scrollRef, updateViewport, keys.length])
+    return () => {
+      if (listenToScroll) scroll.removeEventListener('scroll', updateViewport)
+      unobserve()
+    }
+  }, [scrollRef, updateViewport, keys.length, listenToScroll])
   useLayoutEffect(() => {
-    // OXE-494: a re-measured row, or the window moving after a scroll, commits between frames. Rows leaving the window
-    // become padding of whole pixels (sizes are rounded up), so the scroll range grows a pixel or two. Following the
+    // Apply deferred scrollTop compensation atomically with the geometry commit so scrollTop and
+    // geometryRef.current stay in the exact same coordinate system (zero 1-frame unmount/jump).
+    const pendingDelta = pendingCompensationRef.current
+    pendingCompensationRef.current = 0
+    if (pendingDelta === 0 || followingRef.current) return
+    const scroll = scrollRef.current
+    if (!scroll?.clientHeight) return
+    scroll.scrollTop = Math.max(0, scroll.scrollTop + pendingDelta)
+  }, [measurementVersion, followingRef, scrollRef])
+  useLayoutEffect(() => {
+    // OXE-494: a re-measured row, or the window moving after a scroll, commits between frames. Following the
     // bottom, pin it in that same commit, as ThreadView does for a new snapshot; leaving it to the next frame's
     // ResizeObserver showed the conversation off the bottom for one frame (e2e/thread-jitter.spec.ts).
+    // The > 1.5 px deadband prevents Windows 125%/150% DPI fractional scrollHeight ping-pong.
     if (!followingRef.current) return
     const scroll = scrollRef.current
     if (!scroll?.clientHeight) return
-    if (scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight > 0) scroll.scrollTop = scroll.scrollHeight
+    if (scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight > 1.5) scroll.scrollTop = scroll.scrollHeight
   }, [measurementVersion, range.start, range.end, followingRef, scrollRef])
   useLayoutEffect(() => {
     // ThreadView restores scrollTop after this child mounts. A later content
@@ -150,23 +163,23 @@ export function useThreadVirtualizer(keys: string[], scrollRef: RefObject<HTMLEl
     // measurements while its scroll container is hidden, but allow genuinely
     // empty protocol rows to take zero space instead of the 132px estimate.
     if (!Number.isFinite(size) || !scrollRef.current?.clientHeight) return
-    const normalized = Math.max(0, Math.ceil(size))
+    const normalized = Math.max(0, Math.round(size))
+    const hasPrevious = sizesRef.current.has(key)
     const previous = sizesRef.current.get(key) ?? estimateSize
-    if (Math.abs(previous - normalized) < 1) return
+    // Ignore subpixel/1px DPI rounding jitter on already-measured rows, while still recording
+    // first measurements that happen to fall within 1px of estimateSize (e.g. 131-133px).
+    if (hasPrevious && Math.abs(previous - normalized) <= 1) return
     sizesRef.current.set(key, normalized)
-    const scroll = scrollRef.current
-    if (scroll) {
-      if (followingRef.current && scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight <= 64) stickToBottom.current = true
-      if (index < firstVisibleRef.current) scroll.scrollTop += normalized - previous
+    if (!hasPrevious && normalized === previous) return
+    // Never shift scrollTop while following the bottom: the synchronous useLayoutEffect pins once on commit.
+    // While scrolled up, defer compensation to the measurementVersion commit so scrollTop matches geometry.
+    if (!followingRef.current && index < firstVisibleRef.current) {
+      pendingCompensationRef.current += normalized - previous
     }
     if (measurementFrame.current === null) {
       measurementFrame.current = requestAnimationFrame(() => {
         measurementFrame.current = null
         setMeasurementVersion(value => value + 1)
-        if (stickToBottom.current) requestAnimationFrame(() => {
-          stickToBottom.current = false
-          if (followingRef.current && scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight
-        })
       })
     }
   }, [estimateSize, followingRef, scrollRef])
@@ -179,6 +192,7 @@ export function useThreadVirtualizer(keys: string[], scrollRef: RefObject<HTMLEl
     const scroll = scrollRef.current, space = spaceRef.current
     if (!scroll || !space || index < 0 || index >= keys.length) return
     followingRef.current = false
+    pendingCompensationRef.current = 0
     // Measured against the scroller itself: offsetTop is relative to an outer positioned ancestor.
     const spaceTop = space.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop
     scroll.scrollTop = Math.max(0, spaceTop + geometry.offsets[index] - 48)

@@ -56,7 +56,7 @@ const antigravityInteractive: [string, string][] = [
   ['grill-me', 'Align on design decisions interactively'], ['teamwork', 'Coordinate autonomous subagents'],
   ['learn', 'Save a correction or workflow convention'], ['boost', 'Deepen reasoning and verification'],
   ['new', 'Start a new conversation with the same settings'], ['clear', 'Start a new conversation with the same settings'],
-  ['resume', 'Choose a saved Antigravity session'], ['rename', 'Rename this conversation'],
+  ['resume', 'Choose a saved Antigravity session'], ['fork', 'Branch the current session'], ['rename', 'Rename this conversation'],
   ['archive', 'Archive this conversation'], ['delete', 'Delete this conversation from OXESpace; the provider session is kept'],
   ['diff', 'Inspect project changes'], ['copy', 'Show the last response to copy'], ['export', 'Show this conversation as Markdown to copy'],
   ['mention', 'Choose a file for the next message'], ['status', 'Inspect native session information'], ['usage', 'Inspect usage'],

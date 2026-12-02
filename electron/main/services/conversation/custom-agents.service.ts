@@ -29,6 +29,7 @@ import {
   type CustomAgentSource
 } from '../../../../shared/types/custom-agents'
 import type { ConversationThread, ThreadConfiguration } from '../../../../shared/types/thread'
+import { OxeAgentsService } from './oxe-agents.service'
 import { checkWorkspacePath } from './path-safety'
 
 const MODEL_PATTERN = /^[a-z0-9][a-z0-9._:/[\]-]{0,199}$/i
@@ -178,12 +179,31 @@ function readBoundedAgentFile(boundary: string, candidatePath: string): string |
   }
 }
 
+function firstNonEmptyLine(text: string): string {
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.replace(/^#+\s*/, '').trim()
+    if (trimmed) return trimmed
+  }
+  return ''
+}
+
+function normalizeAgentLookupId(raw: string): string {
+  const trimmed = raw.trim().toLowerCase()
+  if (trimmed.startsWith('personal:')) {
+    const slug = normalizeSlug(trimmed.slice('personal:'.length))
+    return slug ? `personal:${slug}` : ''
+  }
+  return normalizeSlug(trimmed)
+}
+
 export interface DiscoverCustomAgentsOptions {
   homeDir?: string
   includeUser?: boolean
+  personalAgentsDir?: string
+  includePersonal?: boolean
 }
 
-/** Discovers custom agents for `rootPath` with `.oxe` > `.github` > `.claude` > `~/.oxe` precedence. */
+/** Discovers custom agents for `rootPath` with `.oxe` > `.github` > `.claude` > `~/.oxe` > personal `~/.oxespace/agents` precedence. */
 export function discoverCustomAgents(rootPath: string, options: DiscoverCustomAgentsOptions = {}): CustomAgentDefinition[] {
   const tiers: DiscoveryTier[] = []
   if (rootPath && isAbsolute(rootPath)) {
@@ -232,12 +252,51 @@ export function discoverCustomAgents(rootPath: string, options: DiscoverCustomAg
       byId.set(parsed.id, parsed)
     }
   }
+
+  const shouldIncludePersonal = options.includePersonal !== undefined
+    ? options.includePersonal
+    : (options.personalAgentsDir !== undefined || options.includeUser !== false)
+
+  if (shouldIncludePersonal && byId.size < MAX_CUSTOM_AGENTS) {
+    try {
+      const personalDir = options.personalAgentsDir
+        ?? join(resolve(options.homeDir ?? homedir()), '.oxespace', 'agents')
+      const service = new OxeAgentsService({ rootDir: personalDir })
+      for (const agent of service.list()) {
+        if (byId.size >= MAX_CUSTOM_AGENTS) break
+        if (agent.archived) continue
+        const id = `personal:${agent.slug}`
+        if (byId.has(id)) continue
+        const mode = normalizeMode(agent.mode)
+        const model = agent.model && MODEL_PATTERN.test(agent.model) ? agent.model : undefined
+        const description = (agent.role || firstNonEmptyLine(agent.brief) || '').slice(0, 240)
+        const instructions = service.buildAgentPromptContext(agent.id)
+        byId.set(id, {
+          id,
+          name: agent.name,
+          description,
+          ...(model ? { model } : {}),
+          mode,
+          // Security: never escalate access; only clamp read-only when mode is ask.
+          ...(mode === 'ask' ? { access: 'read-only' as const } : {}),
+          handoffs: [],
+          instructions,
+          source: 'personal',
+          sourcePath: `~/.oxespace/agents/${agent.slug}`,
+          face: agent.face
+        })
+      }
+    } catch {
+      // Personal agents directory may not exist or be unreadable; ignore cleanly.
+    }
+  }
+
   return [...byId.values()]
 }
 
 export function findCustomAgent(rootPath: string, agentId: string | undefined, options?: DiscoverCustomAgentsOptions): CustomAgentDefinition | null {
   if (!agentId) return null
-  const normalized = normalizeSlug(agentId)
+  const normalized = normalizeAgentLookupId(agentId)
   if (!normalized) return null
   return discoverCustomAgents(rootPath, options).find(agent => agent.id === normalized) ?? null
 }

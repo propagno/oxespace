@@ -35,6 +35,36 @@
       "awaitingBrowser": "Conclua o login no navegador.",
       "connecting": "Conectando…",
       "disconnected": "Conecte a sua assinatura para enviar mensagens."
+    },
+    "multi": {
+      "canvasLabel": "Roteamento de contas",
+      "canvasTitle": "Troque de conta. Mantenha a conversa.",
+      "addAccount": "Adicionar conta",
+      "addAccountTitle": "Adicionar conta isolada",
+      "providerLabel": "Provedor",
+      "labelInput": "Nome da conta",
+      "labelPlaceholder": "Trabalho, Pessoal, Studio…",
+      "createAction": "Criar conta",
+      "signIn": "Entrar",
+      "defaultName": "Padrão",
+      "defaultBadge": "Padrão",
+      "setDefault": "Definir como padrão",
+      "remove": "Remover",
+      "isolatedTag": "Pasta isolada",
+      "ready": "Pronta",
+      "inThisThread": "Nesta conversa",
+      "signedOut": "Desconectada",
+      "activeThreadTarget": "Conta ativa na conversa",
+      "defaultTarget": "Rota padrão",
+      "reassurance": "Login nativo em pasta isolada — o OXESpace nunca lê seus tokens.",
+      "switchAccountAria": "Trocar conta (atual: {{label}})",
+      "switchAccountTitle": "Conta: {{label}} — clique para trocar",
+      "sameProviderGroup": "Contas {{provider}}",
+      "otherProvidersGroup": "Continuar em outro provedor",
+      "switchedTitle": "Conversa pronta em {{label}}",
+      "switchedDescription": "Resumo de continuidade preparado — seus arquivos no disco continuam intactos.",
+      "switchFailed": "Não foi possível trocar a conta desta conversa.",
+      "createdHint": "Conta \"{{label}}\" criada. Clique em Entrar para autenticar no navegador."
     }
   },
   "actionFailure": {
@@ -240,7 +270,10 @@
       "operation": "Operação",
       "hooks": "Hooks"
     },
-    "resumeHelp": "As sessões nativas aparecem pelo início e pelo modelo: IDs de terminal, painel e espaço de trabalho não são IDs de sessão do provedor."
+    "resumeHelp": "As sessões nativas aparecem pelo início e pelo modelo: IDs de terminal, painel e espaço de trabalho não são IDs de sessão do provedor.",
+    "loadingSessions": "Carregando sessões…",
+    "noSessionsTitle": "Nenhuma sessão anterior encontrada",
+    "noSessionsDescription": "Nenhuma conversa salva, sessão delegada ou sessão do {{provider}} foi encontrada neste projeto ainda."
   },
   "commands": {
     "local": {
@@ -400,7 +433,7 @@
     "placeholderNone": "Crie uma conversa para começar…",
     "placeholderSuspended": "Fechada enquanto ociosa para liberar memória. A sua próxima mensagem retoma a sessão…",
     "placeholder": "Pergunte sobre o seu projeto, ou / para comandos…",
-    "commands": "Mostrar os comandos da conversa",
+    "commands": "Comandos da conversa",
     "commandsTitle": "Comandos e skills · Ctrl+/",
     "add": "Adicionar ao prompt",
     "addTitle": "Anexar, mencionar um arquivo ou conectar ferramentas",
@@ -651,7 +684,7 @@
     "provider": "Provedor",
     "nativeSession": "Sessão nativa",
     "notObserved": "Ainda não observada",
-    "handoffRevision": "Revisão do handoff",
+    "handoffRevision": "Revisão da passagem",
     "title": "Trabalho delegado",
     "task": "Tarefa {{id}}",
     "session": "Sessão {{provider}} {{session}} · geração {{generation}}"
@@ -816,6 +849,12 @@
     "retryKeep": "Tentar de novo sem desfazer",
     "checking": "Verificando o uso…",
     "refresh": "Atualizar o uso",
+    "continueOnAccount": "Continuar em outra conta",
+    "continueOnAccountSingle": "Continuar em {{label}}",
+    "continueOnAccountMenuLabel": "Escolher outra conta para continuar",
+    "continueOnAccountToastTitle": "Conversa pronta em {{label}}",
+    "continueOnAccountToastBody": "Resumo de continuidade pronto — seus arquivos no disco continuam intactos.",
+    "continueOnAccountFailed": "Não foi possível continuar esta conversa na conta selecionada.",
     "minutes": "{{value}} min",
     "hours": "{{value}} h",
     "days": "{{value}} d",
@@ -962,7 +1001,10 @@
       "edit_other": "{{count}} edições",
       "other_one": "{{count}} outra ação",
       "other_many": "{{count}} outras ações",
-      "other_other": "{{count}} outras ações"
+      "other_other": "{{count}} outras ações",
+      "backgroundTask_one": "{{count}} tarefa em segundo plano",
+      "backgroundTask_many": "{{count}} tarefas em segundo plano",
+      "backgroundTask_other": "{{count}} tarefas em segundo plano"
     }
   },
   "grid": {
@@ -1150,13 +1192,22 @@
     },
     "needsAuth": {
       "title": "Precisam de login",
-      "hint": "Os conectores do claude.ai fazem login no claude.ai, em Settings › Connectors."
+      "hint": "Os conectores do claude.ai fazem login no claude.ai, em Configurações › Conectores.",
+      "settingsConnectors": "Configurações › Conectores"
     },
     "other": {
       "title": "Desativados ou desconhecidos"
     },
     "empty": "O provedor não informou nenhum servidor MCP para esta conversa.",
     "group": "{{title}}: {{count}}"
+  },
+  "standaloneEmpty": {
+    "heading": "O que vamos fazer hoje?",
+    "briefFallback": "Dê uma tarefa ao seu agente. A conversa fica salva aqui.",
+    "startersLabel": "Sugestões para começar",
+    "starter1": "Planejar a próxima entrega",
+    "starter2": "Resumir prioridades do dia",
+    "starter3": "Escrever um rascunho"
   },
   "message": {
     "showLess": "Mostrar menos",
@@ -1602,40 +1653,40 @@
       "total": "Em uso",
       "free": "Livre",
       "reserved": "Reservado para compactar",
-      "notItemized": "O {{provider}} informa só o total, não o que ocupa o contexto.",
-      "deferred": "Mais {{tokens}} em ferramentas carregadas só quando o agente pede.",
-      "autoCompact": "Compacta sozinho em {{tokens}}.",
-      "cost_one": "Custo estimado até agora: {{cost}} em {{count}} turno.",
-      "cost_many": "Custo estimado até agora: {{cost}} em {{count}} turnos.",
-      "cost_other": "Custo estimado até agora: {{cost}} em {{count}} turnos.",
-      "costReported_one": "Custo informado até agora: {{cost}} em {{count}} turno.",
-      "costReported_many": "Custo informado até agora: {{cost}} em {{count}} turnos.",
-      "costReported_other": "Custo informado até agora: {{cost}} em {{count}} turnos.",
-      "capturedAt": "Informado às {{time}}.",
-      "empty": "Ainda sem relatório de contexto",
-      "emptyHint": "O agente informa junto com a primeira resposta.",
+      "notItemized": "Total apenas ({{provider}})",
+      "deferred": "+{{tokens}} sob demanda",
+      "autoCompact": "Autocompacta em {{tokens}}",
+      "cost_one": "{{cost}} · {{count}} turno",
+      "cost_many": "{{cost}} · {{count}} turnos",
+      "cost_other": "{{cost}} · {{count}} turnos",
+      "costReported_one": "{{cost}} · {{count}} turno",
+      "costReported_many": "{{cost}} · {{count}} turnos",
+      "costReported_other": "{{cost}} · {{count}} turnos",
+      "capturedAt": "Às {{time}}",
+      "empty": "Sem dados de contexto",
+      "emptyHint": "Disponível após a 1ª resposta.",
       "compact": "Compactar",
-      "compactHint": "Resume a conversa até aqui para liberar contexto.",
-      "compactBusy": "Espere o agente terminar para compactar.",
-      "compactEmpty": "Ainda não há o que compactar."
+      "compactHint": "Resumir conversa para liberar contexto",
+      "compactBusy": "Aguarde terminar para compactar.",
+      "compactEmpty": "Nada para compactar."
     },
     "tools": {
       "integrated": "OXESpace (Integrado)",
-      "integratedOn": "Ativo nesta sessão",
-      "integratedOff": "Não conectado",
-      "integratedGroups": "Grupos de ferramentas do OXESpace",
-      "configure": "Configurar ferramentas",
+      "integratedOn": "Ativo",
+      "integratedOff": "Inativo",
+      "integratedGroups": "Ferramentas do OXESpace",
+      "configure": "Configurar",
       "mcp": "Servidores MCP",
-      "mcpUnknown": "O agente ainda não informou os servidores MCP. Eles aparecem quando a sessão começa.",
-      "manage": "Gerenciar servidores MCP",
-      "used": "Ferramentas usadas nesta conversa",
-      "calls_one": "{{count}} chamada",
-      "calls_many": "{{count}} chamadas",
-      "calls_other": "{{count}} chamadas",
-      "failed_one": "{{count}} falhou",
-      "failed_many": "{{count}} falharam",
-      "failed_other": "{{count}} falharam",
-      "none": "Nenhuma ferramenta usada ainda.",
+      "mcpUnknown": "Nenhum reportado",
+      "manage": "Gerenciar MCP",
+      "used": "Usadas",
+      "calls_one": "{{count}}×",
+      "calls_many": "{{count}}×",
+      "calls_other": "{{count}}×",
+      "failed_one": "{{count}} falha",
+      "failed_many": "{{count}} falhas",
+      "failed_other": "{{count}} falhas",
+      "none": "Nenhuma",
       "names": {
         "fileChange": "Edições de arquivo",
         "commandExecution": "Comandos",
@@ -1650,11 +1701,11 @@
       "summary_one": "{{count}} arquivo",
       "summary_many": "{{count}} arquivos",
       "summary_other": "{{count}} arquivos",
-      "none": "Nenhum arquivo alterado ainda.",
+      "none": "Nenhum arquivo",
       "review": "Revisar alterações",
       "previews": "Prévias",
-      "noPreviews": "Nenhuma página aberta no navegador desta conversa.",
-      "openBrowser": "Abrir o navegador"
+      "noPreviews": "Nenhuma prévia",
+      "openBrowser": "Abrir navegador"
     },
     "background": {
       "agents_one": "{{count}} agente rodando",
@@ -1663,8 +1714,8 @@
       "tasks_one": "{{count}} tarefa rodando",
       "tasks_many": "{{count}} tarefas rodando",
       "tasks_other": "{{count}} tarefas rodando",
-      "none": "Nada rodando em segundo plano.",
-      "open": "Abrir atividade em segundo plano"
+      "none": "Nenhum processo",
+      "open": "Ver atividade"
     }
   },
   "sidebar": {
@@ -2026,12 +2077,12 @@
     "tokens": "{{used}} / {{total}} tokens · {{percent}}%",
     "autoCompact": "Compactação automática perto de {{tokens}} tokens",
     "deferred": "{{name}} (adiado)",
-    "cacheWarm": "Cache de prompt aquecido · {{tokens}} em cache",
-    "cacheStale": "Cache de prompt expirou após {{minutes}} min ocioso · próximo turno reconstrói o prefixo",
-    "cacheBrokenModel": "Cache de prompt reiniciado (modelo alterado) · próximo turno reconstrói o prefixo",
-    "cacheBrokenMcp": "Cache de prompt reiniciado (ferramentas alteradas) · próximo turno reconstrói o prefixo",
-    "cacheBrokenConfig": "Cache de prompt reiniciado (configuração alterada) · próximo turno reconstrói o prefixo",
-    "cacheBrokenPrefix": "Cache de prompt caiu · próximo turno reconstrói o prefixo",
+    "cacheWarm": "Cache ativo · {{tokens}}",
+    "cacheStale": "Cache expirado ({{minutes}} min)",
+    "cacheBrokenModel": "Cache reiniciado (modelo)",
+    "cacheBrokenMcp": "Cache reiniciado (ferramentas)",
+    "cacheBrokenConfig": "Cache reiniciado (config)",
+    "cacheBrokenPrefix": "Cache reiniciado",
     "plan": "Uso do plano",
     "open": "Abrir os detalhes de uso"
   },
@@ -2052,7 +2103,7 @@
     "opening": "Abrindo a conversa…",
     "openingBody": "Carregando a conversa selecionada.",
     "welcomeTitle": "Comece sua primeira conversa",
-    "welcomeBody": "Descreva o que você quer fazer. O agente ganha sua própria branch e worktree, e tudo o que ele executa, consulta ou altera fica junto da conversa.",
+    "welcomeBody": "Descreva o que você quer fazer. Trabalhe direto na pasta do projeto ou ative uma worktree isolada, e tudo o que o agente executa, consulta ou altera fica junto da conversa.",
     "newConversation": "Nova conversa",
     "providerAccounts": "Contas dos agentes",
     "sendingMessage": "Enviando mensagem",
@@ -2197,7 +2248,7 @@
     "readOnly": "Cópia somente leitura",
     "note": "Pergunte sobre esta conversa sem alterá-la. Nada do que você perguntar aqui chega à conversa. A cópia fica enquanto você troca de conversa; ela é descartada quando você a descarta ou arquiva a conversa.",
     "crossProviderNote": "Respondendo com {{provider}} a partir de um resumo somente leitura desta conversa. Nada chega à conversa principal.",
-    "terminalNote": "Pergunte sobre a captura do terminal ativo sem escrever no terminal ou nos arquivos. Descartado ao fechar e descartar.",
+    "terminalNote": "Pergunte sobre a captura do terminal ativo sem escrever no terminal ou nos arquivos. Descartado ao fechar.",
     "terminalBadge": "Captura do terminal",
     "providerLabel": "Provedor do chat lateral",
     "providerSwitch": "Trocar provedor do chat lateral",
@@ -2913,5 +2964,13 @@
     "region": "Ações de continuação",
     "proceedFrom": "Continuar a partir de {{name}}",
     "implementPlan": "Implementar em Agente"
+  },
+  "oxeAgents": {
+    "title": "Meus Agentes",
+    "openLabel": "Abrir Meus Agentes",
+    "newAgent": "Novo agente",
+    "startChat": "Iniciar conversa",
+    "openConversation": "Abrir conversa",
+    "noProjectNotice": "Adicione um projeto primeiro para iniciar uma conversa com este agente."
   }
 }

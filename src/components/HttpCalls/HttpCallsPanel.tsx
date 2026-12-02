@@ -1,11 +1,37 @@
 import { useEffect, useState, useMemo } from 'react'
+import { Network, RotateCw, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { HttpAuditRow, HttpAuditView, HttpAuditHostSummary, HttpAuditQuery } from '../../../shared/types/http-audit'
 import { formatRowButtonLabel, formatHeaders, formatBodySize, formatResponse, formatAgentName, formatTime } from './httpCallsModel'
-import { Button } from '../../ui/Button'
+import { Button, IconButton } from '../../ui/Button'
 import { EmptyState, ErrorState } from '../../ui/Display'
 import { useThreadStore } from '../../store/thread.store'
 import './HttpCallsPanel.css'
+
+function methodTone(method: string): 'info' | 'success' | 'warning' | 'danger' | 'neutral' {
+  switch (method.toUpperCase()) {
+    case 'GET':
+    case 'HEAD':
+    case 'OPTIONS':
+      return 'info'
+    case 'POST':
+      return 'success'
+    case 'PUT':
+    case 'PATCH':
+      return 'warning'
+    case 'DELETE':
+      return 'danger'
+    default:
+      return 'neutral'
+  }
+}
+
+function statusTone(status: number): 'success' | 'info' | 'warning' | 'danger' {
+  if (status >= 500) return 'danger'
+  if (status >= 400) return 'warning'
+  if (status >= 300) return 'info'
+  return 'success'
+}
 
 export function HttpCallsPanel({ workspaceId, actor }: { workspaceId: string; actor?: string }) {
   const { t } = useTranslation('code')
@@ -16,7 +42,17 @@ export function HttpCallsPanel({ workspaceId, actor }: { workspaceId: string; ac
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [hasError, setHasError] = useState(false)
+  const [refreshTick, setRefreshTick] = useState(0)
   useEffect(() => { void window.oxe?.featureUsage?.record?.('httpCalls') }, [])
+
+  useEffect(() => {
+    const off = window.oxe?.httpAudit?.onChanged?.((event) => {
+      if (!event?.workspaceId || event.workspaceId === workspaceId) {
+        setRefreshTick((tick) => tick + 1)
+      }
+    })
+    return () => { off?.() }
+  }, [workspaceId])
 
   useEffect(() => {
     let active = true
@@ -46,7 +82,7 @@ export function HttpCallsPanel({ workspaceId, actor }: { workspaceId: string; ac
         setLoading(false)
       })
     return () => { active = false }
-  }, [workspaceId, actor, view, filter])
+  }, [workspaceId, actor, view, filter, refreshTick])
 
   const groupedHosts = useMemo(() => {
     const map = new Map<string, { host: string; production: boolean; rows: HttpAuditRow[] }>()
@@ -72,40 +108,53 @@ export function HttpCallsPanel({ workspaceId, actor }: { workspaceId: string; ac
   return (
     <div className="http-calls-panel">
       <div className="http-calls-toolbar">
-        <div role="toolbar" className="http-calls-views">
-          <button
-            type="button"
-            className="http-calls-view-btn"
-            aria-pressed={view === 'all'}
-            onClick={() => setView('all')}
-          >
-            {t('httpCalls.all')}
-          </button>
-          <button
-            type="button"
-            className="http-calls-view-btn"
-            aria-pressed={view === 'errors'}
-            onClick={() => setView('errors')}
-          >
-            {t('httpCalls.errors')}
-          </button>
-          <button
-            type="button"
-            className="http-calls-view-btn"
-            aria-pressed={view === 'flagged'}
-            onClick={() => setView('flagged')}
-          >
-            {t('httpCalls.flagged')}
-          </button>
+        <div className="http-calls-toolbar-row">
+          <div role="toolbar" className="http-calls-views">
+            <button
+              type="button"
+              className="http-calls-view-btn"
+              aria-pressed={view === 'all'}
+              onClick={() => setView('all')}
+            >
+              {t('httpCalls.all')}
+            </button>
+            <button
+              type="button"
+              className="http-calls-view-btn"
+              aria-pressed={view === 'errors'}
+              onClick={() => setView('errors')}
+            >
+              {t('httpCalls.errors')}
+            </button>
+            <button
+              type="button"
+              className="http-calls-view-btn"
+              aria-pressed={view === 'flagged'}
+              onClick={() => setView('flagged')}
+            >
+              {t('httpCalls.flagged')}
+            </button>
+          </div>
+          <IconButton
+            size="sm"
+            className="http-calls-refresh-btn"
+            label={t('background.refresh')}
+            title={t('background.refresh')}
+            icon={<RotateCw size={12} aria-hidden="true" />}
+            onClick={() => setRefreshTick((tick) => tick + 1)}
+          />
         </div>
-        <input
-          type="text"
-          className="http-calls-filter-input"
-          aria-label={filterPlaceholder}
-          placeholder={filterPlaceholder}
-          value={filter}
-          onChange={e => setFilter(e.target.value)}
-        />
+        <label className="http-calls-filter-box">
+          <Search size={13} aria-hidden="true" className="http-calls-filter-icon" />
+          <input
+            type="text"
+            className="http-calls-filter-input"
+            aria-label={filterPlaceholder}
+            placeholder={filterPlaceholder}
+            value={filter}
+            onChange={e => setFilter(e.target.value)}
+          />
+        </label>
       </div>
 
       <div className="http-calls-content">
@@ -114,11 +163,19 @@ export function HttpCallsPanel({ workspaceId, actor }: { workspaceId: string; ac
         ) : !loading && rows.length === 0 ? (
           filter.trim() || view !== 'all' ? (
             <EmptyState
-              title={t('httpCalls.emptyFiltered')}
+              icon={<Network size={18} aria-hidden="true" />}
+              title={t('panels.httpCalls')}
               actions={<Button variant="secondary" size="sm" onClick={() => { setFilter(''); setView('all') }}>{t('httpCalls.clearFilters')}</Button>}
-            />
+            >
+              {t('httpCalls.emptyFiltered')}
+            </EmptyState>
           ) : (
-            <EmptyState title={t('httpCalls.empty')} />
+            <EmptyState
+              icon={<Network size={18} aria-hidden="true" />}
+              title={t('panels.httpCalls')}
+            >
+              {t('httpCalls.empty')}
+            </EmptyState>
           )
         ) : (
           <div className="http-calls-list">
@@ -128,27 +185,43 @@ export function HttpCallsPanel({ workspaceId, actor }: { workspaceId: string; ac
                   <h4 className="http-host-heading">{group.host}</h4>
                   {group.production && <span className="http-pill-production">{t('httpCalls.production')}</span>}
                 </div>
-                {group.rows.map(row => (
-                  <button
-                    key={row.id}
-                    type="button"
-                    className={`http-call-row ${selectedId === row.id ? 'selected' : ''}`}
-                    onClick={() => setSelectedId(row.id)}
-                    aria-label={formatRowButtonLabel(row, noStatusLabel)}
-                  >
-                    <div className="http-call-row-main">
-                      <span>{row.method} {row.pathTemplate || '/'}, </span>
-                      <span>{row.status != null ? row.status : noStatusLabel}</span>
-                      <span>, {formatAgentName(row.agent)}, {formatTime(row.at)}</span>
-                    </div>
-                    {(row.plainHttpExternal || row.insecure) && (
-                      <div className="http-call-row-pills">
-                        {row.plainHttpExternal && <span className="http-pill-warning">{t('httpCalls.notEncrypted')}</span>}
-                        {row.insecure && <span className="http-pill-warning">{t('httpCalls.tlsNotChecked')}</span>}
+                {group.rows.map(row => {
+                  const method = (row.method || 'GET').toUpperCase()
+                  const path = row.pathTemplate || '/'
+                  const agentName = formatAgentName(row.agent)
+                  const time = formatTime(row.at)
+                  const meta = agentName ? `${agentName} · ${time}` : time
+                  return (
+                    <button
+                      key={row.id}
+                      type="button"
+                      className={`http-call-row ${selectedId === row.id ? 'selected' : ''}`}
+                      onClick={() => setSelectedId(row.id)}
+                      aria-label={formatRowButtonLabel(row, noStatusLabel)}
+                    >
+                      <div className="http-call-row-main">
+                        <span className="http-call-row-request">
+                          <span className={`http-method-badge tone-${methodTone(method)}`}>{method}</span>
+                          <span className="http-call-path" title={path}>{path}</span>
+                        </span>
+                        <span className="http-call-row-meta">
+                          {row.status != null ? (
+                            <span className={`http-status-badge tone-${statusTone(row.status)}`}>{row.status}</span>
+                          ) : (
+                            <span className="sr-only">{noStatusLabel}</span>
+                          )}
+                          <span className="http-call-meta-text">{meta}</span>
+                        </span>
                       </div>
-                    )}
-                  </button>
-                ))}
+                      {(row.plainHttpExternal || row.insecure) && (
+                        <div className="http-call-row-pills">
+                          {row.plainHttpExternal && <span className="http-pill-warning">{t('httpCalls.notEncrypted')}</span>}
+                          {row.insecure && <span className="http-pill-warning">{t('httpCalls.tlsNotChecked')}</span>}
+                        </div>
+                      )}
+                    </button>
+                  )
+                })}
               </section>
             ))}
           </div>

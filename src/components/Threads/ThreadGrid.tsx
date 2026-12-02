@@ -40,23 +40,43 @@ function useStableCallbacks({ onNewThread, onAccounts, onDelegations }: GridCall
 const activatePrimary = (): void => useThreadStore.getState().setActiveCell('primary')
 const activateSecondary = (): void => useThreadStore.getState().setActiveCell('secondary')
 
+function isOxeAgentThreadId(
+  id: string | null,
+  threads: readonly ConversationThread[],
+  snapshotThread?: ConversationThread | null
+): boolean {
+  if (!id) return false
+  const fromList = threads.find(thread => thread.id === id)
+  if (fromList) return fromList.projectId.startsWith('oxeagent:')
+  if (snapshotThread?.id === id) return snapshotThread.projectId.startsWith('oxeagent:')
+  return false
+}
+
 export function ThreadGrid({ onNewThread, onAccounts, onDelegations }: { onNewThread?: (draft?: string) => void; onAccounts?: () => void; onDelegations?: () => void }) {
   const { t } = useTranslation('thread')
   // OXE-510: before the first conversation's answers render (the same commit), the render worker starts warming: their
   // Markdown is drawn from the main thread a frame later and the worker boots at idle. Once per session; a no-op after.
   warmThreadRenderWorker()
-  const selectedId = useThreadStore(state => state.selectedId)
+  const storeSelectedId = useThreadStore(state => state.selectedId)
+  const snapshotThread = useThreadStore(state => state.snapshot?.thread)
   // The conversation on screen: while the next one loads (F7.2) it is still the previous one, which keeps its view
   // mounted (its scroll position, review state and project) until the next one replaces it.
-  const shownId = useThreadStore(state => state.snapshot?.thread.id ?? state.selectedId)
-  const secondaryId = useThreadStore(state => state.secondaryId)
+  const storeShownId = snapshotThread?.id ?? storeSelectedId
+  const storeSecondaryId = useThreadStore(state => state.secondaryId)
   const activeCell = useThreadStore(state => state.activeCell)
   const splitRatio = useThreadStore(state => state.splitRatio)
   const setSplitRatio = useThreadStore(state => state.setSplitRatio)
   const threads = useThreadStore(state => state.threads)
   const projects = useThreadStore(state => state.projects)
-  const primary = threads.find(thread => thread.id === shownId)
-  const secondary = threads.find(thread => thread.id === secondaryId)
+  const regularThreads = useMemo(
+    () => threads.filter(thread => !thread.projectId.startsWith('oxeagent:')),
+    [threads]
+  )
+  const selectedId = isOxeAgentThreadId(storeSelectedId, threads, snapshotThread) ? null : storeSelectedId
+  const shownId = isOxeAgentThreadId(storeShownId, threads, snapshotThread) ? selectedId : storeShownId
+  const secondaryId = isOxeAgentThreadId(storeSecondaryId, threads, snapshotThread) ? null : storeSecondaryId
+  const primary = regularThreads.find(thread => thread.id === shownId)
+  const secondary = regularThreads.find(thread => thread.id === secondaryId)
   const primaryName = projects.find(project => project.projectId === primary?.projectId)?.displayName
   const secondaryName = projects.find(project => project.projectId === secondary?.projectId)?.displayName
   const primaryWorkspace = useMemo(() => projectView(primary, primaryName), [primary, primaryName])

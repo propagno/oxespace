@@ -1,0 +1,132 @@
+:global(#ws-page-delegation.settings-general) {
+  padding: var(--space-6) var(--space-8) var(--space-12);
+  height: 100%;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+
+.root {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.card {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  min-width: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.cardDimmed {
+  background: var(--surface-sunken);
+  border-style: dashed;
+}
+
+.cardDimmed:hover,
+.cardDimmed:focus-within {
+  border-color: var(--bd-default);
+}
+
+.header {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.hint {
+  margin: 0;
+  color: var(--tx-muted);
+  font-size: var(--fs-xs);
+  line-height: var(--leading-snug);
+}
+
+.fieldGroup {
+  display: grid;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+
+.fieldLabel {
+  color: var(--tx-secondary);
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-medium);
+}
+
+.pathRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.checks {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.targetsList {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.targetRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-base);
+  min-width: 0;
+}
+
+.targetInfo {
+  display: grid;
+  gap: var(--space-1);
+  flex: 1;
+  min-width: 0;
+}
+
+.targetHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.targetName {
+  color: var(--tx-primary);
+  font-size: var(--fs-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.targetPath {
+  color: var(--tx-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.targetMeta {
+  color: var(--tx-muted);
+  font-size: var(--fs-2xs);
+}

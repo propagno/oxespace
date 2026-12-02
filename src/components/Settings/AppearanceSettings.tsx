@@ -5,13 +5,15 @@ import { useTranslation } from 'react-i18next'
 import { LANGUAGES, isLanguagePreference, resolveLanguage } from '../../../shared/i18n'
 import type { UiDensity } from '../../../shared/types/workspace'
 import { UI_SCALE_STEPS, UI_SCALE_DEFAULT } from '../../../shared/uiScale'
-import { COLOR_SCHEMES, type Appearance, type ColorScheme, type SurfaceStyle } from '../../design/mode'
+import { type Appearance, type ColorScheme, type SurfaceStyle } from '../../design/mode'
+import { getThemeIdentity } from '../../design/themeIdentity'
 import { useColorMode } from '../../design/useColorMode'
 import type { MotionPreference } from '../../design/motion'
 import { systemLocale } from '../../i18n'
 import { useNavigationPrefs } from '../../store/navigation-prefs.store'
 import { useSettingsStore } from '../../store/settings.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
+import { ThemeSignatureGlyph } from '../Branding/ThemeSignatureGlyph'
 import { Button, Card, SegmentedControl, Select } from '../../ui'
 import styles from './AppearanceSettings.module.css'
 
@@ -51,7 +53,12 @@ function ModeOptions({ labelledBy }: { labelledBy?: string }): ReactElement {
   </div>
 }
 
-/** Official kepano/obsidian-minimal color scheme picker with live swatch previews. */
+const SCHEME_GROUPS: ReadonlyArray<{ id: 'oxespace' | 'classics'; schemes: readonly ColorScheme[] }> = [
+  { id: 'oxespace', schemes: ['mandacaru', 'xingo', 'terracota', 'atalaia', 'xilogravura'] },
+  { id: 'classics', schemes: ['default', 'obsidian', 'flexoki', 'nord', 'catppuccin', 'dracula', 'gruvbox', 'solarized'] }
+]
+
+/** OXESpace signature and classic Minimal color scheme picker with live swatch previews. */
 function ColorSchemeOptions(): ReactElement {
   const { t } = useTranslation('settings')
   const colorScheme = useSettingsStore(state => state.colorScheme)
@@ -61,32 +68,48 @@ function ColorSchemeOptions(): ReactElement {
   return <section className={styles.group} aria-labelledby="appearance-scheme-title">
     <h3 id="appearance-scheme-title" className={styles.groupTitle}>{t('appearance.scheme.title')}</h3>
     <p className={styles.hint}>{t('appearance.scheme.hint')}</p>
-    <div className={styles.schemes} role="radiogroup" aria-labelledby="appearance-scheme-title">
-      {COLOR_SCHEMES.map(id => (
-        <Card
-          key={id}
-          interactive
-          padding="sm"
-          role="radio"
-          aria-checked={colorScheme === id}
-          className={styles.schemeCard}
-          onClick={() => setColorScheme(id)}
-        >
-          <div className={styles.schemePreview} data-mode={activeMode} data-surface={surfaceStyle} data-scheme={id} aria-hidden="true">
-            <span className={styles.schemeSide} />
-            <span className={styles.schemeCanvas}>
-              <span className={styles.schemeDot} />
-              <span className={styles.schemeLines}>
-                <span className={styles.schemeLine} />
-                <span className={styles.schemeLineMuted} />
-              </span>
-            </span>
+    <div className={styles.schemeGroups} role="radiogroup" aria-labelledby="appearance-scheme-title">
+      {SCHEME_GROUPS.map(group => (
+        <div key={group.id} className={styles.schemeSubgroup} data-scheme-group={group.id}>
+          <h4 className={styles.schemeSubgroupTitle}>{t(`appearance.scheme.groups.${group.id}`)}</h4>
+          <div className={styles.schemes}>
+            {group.schemes.map(id => {
+              const identity = getThemeIdentity(id)
+              const optionLabel = t(`appearance.scheme.options.${id}`)
+              return (
+                <Card
+                  key={id}
+                  interactive
+                  padding="sm"
+                  role="radio"
+                  aria-label={optionLabel}
+                  aria-checked={colorScheme === id}
+                  className={styles.schemeCard}
+                  onClick={() => setColorScheme(id)}
+                >
+                  <div className={styles.schemePreview} data-mode={activeMode} data-surface={surfaceStyle} data-scheme={id} aria-hidden="true">
+                    <span className={styles.schemeSide} />
+                    <span className={styles.schemeCanvas}>
+                      <span className={styles.schemeDot} />
+                      <span className={styles.schemeLines}>
+                        <span className={styles.schemeLine} />
+                        <span className={styles.schemeLineMuted} />
+                      </span>
+                    </span>
+                  </div>
+                  <span className={styles.schemeLabel}>
+                    <span className={styles.schemeTitle}>
+                      {identity && <ThemeSignatureGlyph scheme={identity.id} size={13} className={styles.schemeGlyph} />}
+                      <span>{optionLabel}</span>
+                    </span>
+                    {colorScheme === id && <Check size={14} aria-hidden="true" />}
+                  </span>
+                  {identity && <span className={styles.schemeSubtitle}>{identity.subtitle}</span>}
+                </Card>
+              )
+            })}
           </div>
-          <span className={styles.schemeLabel}>
-            <span>{t(`appearance.scheme.options.${id}`)}</span>
-            {colorScheme === id && <Check size={14} aria-hidden="true" />}
-          </span>
-        </Card>
+        </div>
       ))}
     </div>
   </section>

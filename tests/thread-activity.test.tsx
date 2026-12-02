@@ -45,4 +45,24 @@ describe('transcript view modes', () => {
     expect(groupThreadEvents(events as never, 'normal').map(block => block.type)).toEqual(['activity-group'])
     expect(groupThreadEvents([...events, { type: 'message', id: 'm', role: 'assistant', text: 'Done' }] as never, 'summary').map(block => block.type)).toEqual(['message'])
   })
+
+  it('strips raw <tool_use_error> XML tags and avoids rendering single-line failed command errors twice', () => {
+    const failed: Extract<ThreadEvent, { type: 'tool' }> = {
+      type: 'tool',
+      id: 'err-1',
+      name: 'Bash',
+      state: 'failed',
+      detail: 'npm test',
+      output: '<tool_use_error>File does not exist</tool_use_error>',
+      exitCode: 1
+    }
+    const { container } = render(<ThreadActivityGroup events={[failed]} mode="verbose" />)
+    expect(container.textContent).not.toContain('<tool_use_error>')
+    expect(container.textContent).not.toContain('</tool_use_error>')
+    const stepOutput = container.querySelector('[data-ui="step-output"]')
+    expect(stepOutput?.textContent).toBe('File does not exist')
+    // Diagnostic <p> must not duplicate the exact same text already shown inside [data-ui="step-output"].
+    const paragraphs = [...container.querySelectorAll('.thread-tool-diagnostic > p')].map(node => node.textContent)
+    expect(paragraphs).not.toContain('File does not exist')
+  })
 })

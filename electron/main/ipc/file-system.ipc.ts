@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { FILE_PROBE_MAX_PATHS, type FileSystemProbePathsInput } from '../../../shared/types/filesystem'
 import { IPC_CHANNELS } from '../../../shared/types/ipc'
 import { FileSystemService } from '../services/file-system.service'
-import { sameRepository } from '../services/git-common-dir'
+import { canonicalPath, sameRepository } from '../services/git-common-dir'
 import type { AppDatabase } from '../db/index'
 import {
   expectRecord,
@@ -20,8 +20,13 @@ import {
 export function workspaceRootResolver(db: AppDatabase): (workspaceId: string, requestedRoot: string) => string | null {
   return (workspaceId, requestedRoot) => {
     if (workspaceId.startsWith('thread:')) {
-      const row = db.prepare('SELECT root_path FROM thread_project_contexts WHERE project_id = ? AND root_path = ?').get(workspaceId.slice('thread:'.length), requestedRoot) as { root_path: string } | undefined
-      return row?.root_path ?? null
+      const projectId = workspaceId.slice('thread:'.length)
+      const exact = db.prepare('SELECT root_path FROM thread_project_contexts WHERE project_id = ? AND root_path = ?').get(projectId, requestedRoot) as { root_path: string } | undefined
+      if (exact) return exact.root_path
+      if (!requestedRoot || /^[\\/]{2}/.test(requestedRoot)) return null
+      const wanted = canonicalPath(requestedRoot)
+      const rows = db.prepare('SELECT root_path FROM thread_project_contexts WHERE project_id = ?').all(projectId) as Array<{ root_path: string }>
+      return rows.find(row => canonicalPath(row.root_path) === wanted)?.root_path ?? null
     }
     const row = db.prepare('SELECT root_path FROM workspaces WHERE id = ?').get(workspaceId) as { root_path: string } | undefined
     return row ? worktreeOrWorkspaceRoot(row.root_path, requestedRoot) : null
@@ -70,6 +75,7 @@ export function parseFileSystemProbePathsInput(value: unknown): FileSystemProbeP
  */
 export function worktreeOrWorkspaceRoot(workspaceRoot: string, requestedRoot: string): string {
   // A requested root on a network share or a device path is never looked at (SECURITY #510 L).
-  if (!requestedRoot || /^[\\/]{2}/.test(requestedRoot) || resolve(requestedRoot) === resolve(workspaceRoot)) return workspaceRoot
+  if (!requestedRoot || /^[\\/]{2}/.test(requestedRoot)) return workspaceRoot
+  if (resolve(requestedRoot) === resolve(workspaceRoot) || canonicalPath(requestedRoot) === canonicalPath(workspaceRoot)) return workspaceRoot
   return sameRepository(workspaceRoot, requestedRoot) ? requestedRoot : workspaceRoot
 }

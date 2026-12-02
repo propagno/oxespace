@@ -1,6 +1,7 @@
 import { createContext } from 'react'
 import { useEditorStore } from '../../store/editor.store'
 import { useThreadWorkbenchStore } from '../../store/thread-workbench.store'
+import { useUIStore } from '../../store/ui.store'
 import { detectEditorLanguage } from '../Editor/language'
 import { inlinePathExists } from './threadInlinePath'
 export { extractFenceFilename } from './threadMarkdownParse'
@@ -11,14 +12,20 @@ export const SHELL_LANGUAGES: ReadonlySet<string> = new Set([
   'bash',
   'zsh',
   'fish',
+  'ksh',
   'pwsh',
   'powershell',
   'ps1',
   'cmd',
   'bat',
   'console',
-  'shellsession'
+  'terminal',
+  'shellsession',
+  'shell-session',
+  'bash-session'
 ])
+
+export const OPEN_THREAD_PREVIEW_EVENT = 'oxe:open-thread-preview'
 
 export const DIFF_LANGUAGES: ReadonlySet<string> = new Set(['diff', 'patch'])
 
@@ -40,6 +47,7 @@ export interface CodeBlockOpenInEditorInput {
 export interface ThreadCodeBlockActions {
   onRunInTerminal?: (input: CodeBlockRunInTerminalInput) => void | Promise<void>
   onOpenInEditor?: (input: CodeBlockOpenInEditorInput) => void | Promise<void>
+  onOpenInPreview?: (url: string) => void | Promise<void>
 }
 
 export const ThreadCodeBlockActionsContext = createContext<ThreadCodeBlockActions | null>(null)
@@ -56,6 +64,46 @@ export function isShellLanguage(langId: string | null): boolean {
 
 export function isDiffLanguage(langId: string | null): boolean {
   return Boolean(langId && DIFF_LANGUAGES.has(langId.toLowerCase()))
+}
+
+const LOCAL_PREVIEW_URL_RE = /\bhttps?:\/\/(?:localhost|127\.0\.0\.1|\[::1\]|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.localhost)(?::\d{1,5})?(?:\/[^\s"'`<>)\]}]*)?/i
+
+/** True when `raw` is a safe local http(s) URL (localhost, *.localhost, 127.0.0.1, or [::1]) without credentials. */
+export function isLocalPreviewUrl(raw: string | null | undefined): boolean {
+  const value = typeof raw === 'string' ? raw.trim() : ''
+  if (!value || value.length > 2048) return false
+  let url: URL
+  try { url = new URL(value) } catch { return false }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false
+  if (url.username || url.password) return false
+  const host = url.hostname.toLowerCase()
+  return host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1' || host.endsWith('.localhost')
+}
+
+/** Extracts the first local preview URL from a snippet (e.g. dev server output or curl command), or null. */
+export function extractLocalPreviewUrl(text: string | null | undefined): string | null {
+  if (!text) return null
+  const match = LOCAL_PREVIEW_URL_RE.exec(text)
+  if (!match) return null
+  const candidate = match[0].replace(/[.,;:!?]+$/, '')
+  return isLocalPreviewUrl(candidate) ? candidate : null
+}
+
+/**
+ * Opens a local URL in the conversation's Web Preview panel (mirroring `openAgentPreview`) and dispatches
+ * `oxe:open-thread-preview` so listeners can react too.
+ */
+export function openLocalPreviewUrl(url: string, threadId?: string): boolean {
+  if (!isLocalPreviewUrl(url)) return false
+  const targetThreadId = threadId ?? useThreadWorkbenchStore.getState().focusedId ?? undefined
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(OPEN_THREAD_PREVIEW_EVENT, { detail: { url, threadId: targetThreadId } }))
+  }
+  if (targetThreadId) {
+    useUIStore.getState().setPendingWebPreview(`thread:${targetThreadId}`, url)
+    useThreadWorkbenchStore.getState().setView(targetThreadId, { panel: 'preview' })
+  }
+  return true
 }
 
 const DOLLAR_PROMPT_RE = /^\s*\$\s+/

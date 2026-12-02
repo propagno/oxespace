@@ -35,14 +35,20 @@ const MAX_TOASTS = 4
 export const REPEAT_ANNOUNCE_MS = 700
 let counter = 0
 
+/** Default auto-dismiss duration for error toasts (explicit `duration: 0` keeps them sticky). */
+export const DANGER_TOAST_DURATION_MS = 8_000
+/** Upper bound for warning toasts so transient notices do not linger indefinitely. */
+export const WARNING_TOAST_MAX_DURATION_MS = 8_000
+
 /**
- * How long a toast stays: 4 s plus about 60 ms per character of title and description, between 4 and 12 s.
- * Failures stay until dismissed. A caller's own `duration` wins.
+ * How long a toast stays: 4 s plus about 60 ms per character of title and description, between 4 and 12 s
+ * (warnings 5–8 s, errors 8 s). A caller's own `duration` (including `0` for sticky) always wins.
  */
 export function toastDuration({ title, description, intent, duration }: ToastInput): number {
   if (duration !== undefined) return Math.max(0, duration)
-  if (intent === 'danger') return 0
+  if (intent === 'danger') return DANGER_TOAST_DURATION_MS
   const characters = title.length + (description?.length ?? 0)
+  if (intent === 'warning') return Math.min(WARNING_TOAST_MAX_DURATION_MS, Math.max(5_000, 4_000 + characters * 60))
   return Math.min(12_000, Math.max(4_000, 4_000 + characters * 60))
 }
 

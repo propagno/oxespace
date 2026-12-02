@@ -100,7 +100,7 @@ describe('U6.1 · the header as a task', () => {
   test('the ⋯ menu lists the cockpit actions in order, with no teammate wording', async () => {
     const { THREAD_MORE_ACTIONS } = await load<{ THREAD_MORE_ACTIONS: ReadonlyArray<{ id: string; label: string }> }>('src/components/Threads/threadMoreActions')
     expect(THREAD_MORE_ACTIONS.map(action => action.label)).toEqual([
-      'Rename', 'Pin', 'Delegate…', 'MCP servers…', 'Larger text', 'Show every tool call', 'Details', 'Fork', 'Export', 'Archive', 'Delete…'
+      'Rename', 'Pin', 'Delegate…', 'MCP servers…', 'Text size', 'Show every tool call', 'Details', 'Fork', 'Export', 'Archive', 'Delete…'
     ])
     expect(THREAD_MORE_ACTIONS.map(action => action.label).join(' ')).not.toMatch(/teammate|colega/i)
   })

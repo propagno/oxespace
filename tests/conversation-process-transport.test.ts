@@ -6,6 +6,7 @@ import { PassThrough } from 'node:stream'
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { expect, it, vi } from 'vitest'
 import { AgentProcessTransport } from '../electron/main/services/conversation/process-transport'
+import { managedAgentProcessRegistry } from '../electron/main/services/diagnostics/agent-process-registry'
 import * as diagnostics from '../electron/main/services/runtime-diagnostics'
 import { removeTempDir } from './helpers/removeTempDir'
 
@@ -71,6 +72,32 @@ it('closing a conversation whose agent already died by a signal signals nothing 
     expect(kill).not.toHaveBeenCalled()
   } finally {
     kill.mockRestore()
+    child.stdin.destroy(); child.stdout.destroy(); child.stderr.destroy()
+  }
+})
+
+it('registers the spawned agent PID immediately and keeps it managed on stdin errors until the process actually exits', async () => {
+  const child = Object.assign(new EventEmitter(), { pid: 7788, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null, signalCode: null }) as unknown as ChildProcessWithoutNullStreams
+  vi.mocked(spawn).mockReturnValue(child)
+  const onClose = vi.fn()
+  try {
+    const transport = new AgentProcessTransport(resolve('package.json'), ['acp'], process.cwd(), undefined, {
+      managedProcess: { provider: 'antigravity', kind: 'chat', contextId: 'thread:agy-1', label: 'Agy chat' }
+    })
+    transport.onClose(onClose)
+    // Registered synchronously before the async 'spawn' event fires.
+    expect(managedAgentProcessRegistry.has(7788)).toBe(true)
+    // A transient stdin pipe error must NOT drop a still-running OS process into the external list.
+    child.stdin.emit('error', new Error('EPIPE'))
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(managedAgentProcessRegistry.has(7788)).toBe(true)
+    // Unregisters only when the child actually exits.
+    Object.defineProperty(child, 'exitCode', { value: 0 })
+    child.emit('close', 0, null)
+    expect(managedAgentProcessRegistry.has(7788)).toBe(false)
+    await transport.close()
+  } finally {
+    managedAgentProcessRegistry.unregister(7788)
     child.stdin.destroy(); child.stdout.destroy(); child.stderr.destroy()
   }
 })

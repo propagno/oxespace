@@ -16,7 +16,11 @@ import type { IncidentJournal } from '../services/diagnostics/incident-journal'
 
 /** What the B8.3 measurements read from the rest of the app; each is optional, and missing ones read as zero. */
 export interface DiagnosticsSources {
-  terminals?: { counts(): { running: number; agents: number } }
+  terminals?: {
+    counts(): { running: number; agents: number }
+    liveShellProcesses?(): readonly import('../services/diagnostics/agent-processes').ManagedShellRoot[]
+    ptyHostPid?(): number
+  }
   mcp?: { healthCounts(): { total: number; healthy: number; quarantined: number; failing: number } }
   agentProcessSampler?: DiagnosticsDependencies['agentProcessSampler']
   agentProcessRegistry?: DiagnosticsDependencies['agentProcessRegistry']
@@ -55,6 +59,11 @@ export function registerDiagnosticsIpc(
     agentProcessSampler: sources.agentProcessSampler,
     agentProcessRegistry: sources.agentProcessRegistry,
     hibernateManagedAgent: sources.hibernateManagedAgent,
+    appRootPids: () => {
+      const hostPid = sources.terminals?.ptyHostPid?.() ?? 0
+      return hostPid > 1 ? [process.pid, hostPid] : [process.pid]
+    },
+    shellRoots: sources.terminals?.liveShellProcesses ? () => sources.terminals!.liveShellProcesses!() : undefined,
     enableAgentProcesses: sources.enableAgentProcesses,
     enableIdleReaperTimer: sources.enableIdleReaperTimer,
     databaseFile: resolveAppDatabasePath(),

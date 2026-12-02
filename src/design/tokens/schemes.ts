@@ -1,6 +1,7 @@
 /**
- * Official kepano/obsidian-minimal color schemes:
- *   default, obsidian, flexoki, nord, catppuccin, dracula, gruvbox, solarized
+ * OXESpace signature OKLCH color schemes & official kepano/obsidian-minimal schemes:
+ *   OXESpace: mandacaru, xingo, terracota, atalaia, xilogravura
+ *   Classics: default, obsidian, flexoki, nord, catppuccin, dracula, gruvbox, solarized
  *
  * Each scheme synthesizes light + dark palettes (and True Black / Pure White
  * surface presets) calibrated to pass WCAG AA/AAA across every surface, fill,
@@ -45,6 +46,166 @@ interface SchemeDefinition {
 }
 
 const SCHEMES: Record<Exclude<ColorScheme, 'default'>, SchemeDefinition> = {
+  /** Mandacaru: warm mineral charcoal dark (#0B0D0C / #121614) & crisp bone-white light with Verde Caatinga accent. */
+  mandacaru: {
+    accent: { hue: 162, chroma: { light: 0.125, dark: 0.13 }, solid: { light: 0.45, dark: 0.75 } },
+    light: {
+      default: {
+        canvas: '#f9faf8', chrome: '#eff2ee', sunken: '#e6ebe5', raised: '#ffffff', overlay: '#ffffff', inverse: '#0b0d0c',
+        borderSubtle: '#e2e7e1', borderDefault: '#cdd5cc', borderStrong: '#b4bfb3', borderControl: '#6e7b71',
+        fillHover: '#ecf0eb', fillPressed: '#dfe6de', fillSelected: '#e5ece4', fillSelectedStrong: '#d5e0d4',
+        textPrimary: '#121814', textSecondary: '#3b4740', textMuted: '#47554d', textDisabled: '#7c8981'
+      },
+      pure: {
+        canvas: '#ffffff', chrome: '#ffffff', sunken: '#f5f7f5', raised: '#ffffff', overlay: '#ffffff',
+        borderSubtle: '#e7ece6', borderDefault: '#d5ddd4', borderStrong: '#bcc7bb',
+        fillHover: '#f1f5f0', fillPressed: '#e4ebe3', fillSelected: '#eaf0e9', fillSelectedStrong: '#dce5db'
+      }
+    },
+    dark: {
+      default: {
+        canvas: '#0b0d0c', chrome: '#121614', sunken: '#070908', raised: '#161b18', overlay: '#1d2420', inverse: '#f6f8f5',
+        borderSubtle: '#202823', borderDefault: '#2c3730', borderStrong: '#3c4a41', borderControl: '#708276',
+        fillHover: '#1a211d', fillPressed: '#232c27', fillSelected: '#1e2722', fillSelectedStrong: '#28342d',
+        textPrimary: '#edf2ee', textSecondary: '#b8c5bc', textMuted: '#9fafa4', textDisabled: '#6c7c72',
+        termBg: '#0b0d0c', termFg: '#edf2ee', termLine: '#2c3730'
+      },
+      pure: {
+        canvas: '#000000', chrome: '#000000', sunken: '#000000', raised: '#0e1210', overlay: '#161c18',
+        borderSubtle: '#1b221e', borderDefault: '#28322c', borderStrong: '#3a483f',
+        fillHover: '#151b18', fillPressed: '#1f2722', fillSelected: '#19211d', fillSelectedStrong: '#242f29',
+        termBg: '#000000', termLine: '#1b221e'
+      }
+    }
+  },
+  /** Xingó: deep canyon slate dark (#0A0F14 / #111922) & cool river-stone light with Ciano Velho Chico accent. */
+  xingo: {
+    accent: { hue: 192, chroma: { light: 0.11, dark: 0.115 }, solid: { light: 0.45, dark: 0.76 } },
+    light: {
+      default: {
+        canvas: '#f7fafc', chrome: '#ecf2f6', sunken: '#e2ebf0', raised: '#ffffff', overlay: '#ffffff', inverse: '#0a0f14',
+        borderSubtle: '#dee8ee', borderDefault: '#c8d6df', borderStrong: '#aebfcd', borderControl: '#6a7c89',
+        fillHover: '#e8f0f5', fillPressed: '#dae6ee', fillSelected: '#e1ebf2', fillSelectedStrong: '#d1e0ea',
+        textPrimary: '#111a22', textSecondary: '#384856', textMuted: '#455766', textDisabled: '#7b8c9a'
+      },
+      pure: {
+        canvas: '#ffffff', chrome: '#ffffff', sunken: '#f4f8fa', raised: '#ffffff', overlay: '#ffffff',
+        borderSubtle: '#e4edf2', borderDefault: '#d1dde5', borderStrong: '#b7c7d3',
+        fillHover: '#eff5f9', fillPressed: '#e2ecf2', fillSelected: '#e8f1f6', fillSelectedStrong: '#d8e5ee'
+      }
+    },
+    dark: {
+      default: {
+        canvas: '#0a0f14', chrome: '#111922', sunken: '#060a0e', raised: '#15202b', overlay: '#1c2a38', inverse: '#f4f8fb',
+        borderSubtle: '#1d2b38', borderDefault: '#283b4c', borderStrong: '#385066', borderControl: '#6f879c',
+        fillHover: '#17232f', fillPressed: '#202f3f', fillSelected: '#1b2937', fillSelectedStrong: '#253749',
+        textPrimary: '#ebf2f8', textSecondary: '#b7c7d6', textMuted: '#9db1c4', textDisabled: '#6c8094',
+        termBg: '#0a0f14', termFg: '#ebf2f8', termLine: '#283b4c'
+      },
+      pure: {
+        canvas: '#000000', chrome: '#000000', sunken: '#000000', raised: '#0d141b', overlay: '#141f2a',
+        borderSubtle: '#192530', borderDefault: '#243545', borderStrong: '#354c61',
+        fillHover: '#131d27', fillPressed: '#1c2a37', fillSelected: '#17232f', fillSelectedStrong: '#213141',
+        termBg: '#000000', termLine: '#192530'
+      }
+    }
+  },
+  /** Terracota: warm espresso/leather dark (#110E0C / #1B1613) & warm parchment light with Cobre Sertão accent. */
+  terracota: {
+    accent: { hue: 38, chroma: { light: 0.14, dark: 0.14 }, solid: { light: 0.47, dark: 0.74 } },
+    light: {
+      default: {
+        canvas: '#fbf7f2', chrome: '#f2eae0', sunken: '#e8ddd1', raised: '#fffdf9', overlay: '#ffffff', inverse: '#110e0c',
+        borderSubtle: '#e7dcd0', borderDefault: '#d5c5b4', borderStrong: '#bea994', borderControl: '#7d6e60',
+        fillHover: '#efe5d9', fillPressed: '#e3d5c5', fillSelected: '#e9dccd', fillSelectedStrong: '#dac9b6',
+        textPrimary: '#1f1712', textSecondary: '#4d3f35', textMuted: '#5a4a3f', textDisabled: '#8d7d70'
+      },
+      pure: {
+        canvas: '#ffffff', chrome: '#ffffff', sunken: '#f9f5f0', raised: '#ffffff', overlay: '#ffffff',
+        borderSubtle: '#ede5dc', borderDefault: '#ddd1c4', borderStrong: '#c6b5a3',
+        fillHover: '#f5efe8', fillPressed: '#eae0d4', fillSelected: '#f0e7dd', fillSelectedStrong: '#e3d6c8'
+      }
+    },
+    dark: {
+      default: {
+        canvas: '#110e0c', chrome: '#1b1613', sunken: '#0b0908', raised: '#221c18', overlay: '#2b231e', inverse: '#fbf7f2',
+        borderSubtle: '#2c241f', borderDefault: '#3c312a', borderStrong: '#504138', borderControl: '#8c7a6e',
+        fillHover: '#241e1a', fillPressed: '#2f2722', fillSelected: '#29221d', fillSelectedStrong: '#362d27',
+        textPrimary: '#f5ede5', textSecondary: '#ccbeb1', textMuted: '#b7a697', textDisabled: '#837366',
+        termBg: '#110e0c', termFg: '#f5ede5', termLine: '#3c312a'
+      },
+      pure: {
+        canvas: '#000000', chrome: '#000000', sunken: '#000000', raised: '#15110f', overlay: '#1f1915',
+        borderSubtle: '#251f1b', borderDefault: '#352c26', borderStrong: '#4a3d34',
+        fillHover: '#1a1512', fillPressed: '#251f1a', fillSelected: '#1f1a16', fillSelectedStrong: '#2c251f',
+        termBg: '#000000', termLine: '#251f1b'
+      }
+    }
+  },
+  /** Orla de Atalaia: editorial warm sand-paper light (#FAF7F2 / #F2EDE4) & deep marine night dark (#0C131C) with Marinho Atalaia accent. */
+  atalaia: {
+    accent: { hue: 224, chroma: { light: 0.135, dark: 0.125 }, solid: { light: 0.47, dark: 0.75 } },
+    light: {
+      default: {
+        canvas: '#faf7f2', chrome: '#f2ede4', sunken: '#e8e1d5', raised: '#fffdf9', overlay: '#ffffff', inverse: '#0c131c',
+        borderSubtle: '#e6dfd3', borderDefault: '#d4cab9', borderStrong: '#bdb19e', borderControl: '#7a7368',
+        fillHover: '#eee7dc', fillPressed: '#e2d9ca', fillSelected: '#e8e0d3', fillSelectedStrong: '#d9cfbe',
+        textPrimary: '#161b22', textSecondary: '#404854', textMuted: '#4e5662', textDisabled: '#838890'
+      },
+      pure: {
+        canvas: '#ffffff', chrome: '#ffffff', sunken: '#f8f6f1', raised: '#ffffff', overlay: '#ffffff',
+        borderSubtle: '#ece8df', borderDefault: '#dcd6c9', borderStrong: '#c5bca9',
+        fillHover: '#f4f1ea', fillPressed: '#e9e4d9', fillSelected: '#efeae1', fillSelectedStrong: '#e2dbce'
+      }
+    },
+    dark: {
+      default: {
+        canvas: '#0c131c', chrome: '#131d2b', sunken: '#080d14', raised: '#172333', overlay: '#1e2e42', inverse: '#faf7f2',
+        borderSubtle: '#203044', borderDefault: '#2c415c', borderStrong: '#3d587a', borderControl: '#758ea9',
+        fillHover: '#192637', fillPressed: '#223349', fillSelected: '#1d2d41', fillSelectedStrong: '#283d56',
+        textPrimary: '#eef3f8', textSecondary: '#bac8d8', textMuted: '#a2b3c7', textDisabled: '#6f8298',
+        termBg: '#0c131c', termFg: '#eef3f8', termLine: '#2c415c'
+      },
+      pure: {
+        canvas: '#000000', chrome: '#000000', sunken: '#000000', raised: '#0e1620', overlay: '#162230',
+        borderSubtle: '#1c2a3a', borderDefault: '#283b52', borderStrong: '#395270',
+        fillHover: '#141f2c', fillPressed: '#1e2d40', fillSelected: '#192636', fillSelectedStrong: '#23354b',
+        termBg: '#000000', termLine: '#1c2a3a'
+      }
+    }
+  },
+  /** Xilogravura: ultra-crisp woodcut high-contrast (#000000 / #0A0A09 bone ink dark & #FFFFFF / #F8F7F4 deep ink light) with mineral accent. */
+  xilogravura: {
+    accent: { hue: 215, chroma: { light: 0.055, dark: 0.055 }, solid: { light: 0.36, dark: 0.82 } },
+    light: {
+      default: {
+        canvas: '#ffffff', chrome: '#f8f7f4', sunken: '#f0eee9', raised: '#ffffff', overlay: '#ffffff', inverse: '#0a0a09',
+        borderSubtle: '#dfddd7', borderDefault: '#c5c2ba', borderStrong: '#9f9c94', borderControl: '#64625c',
+        fillHover: '#f2f0eb', fillPressed: '#e5e2db', fillSelected: '#eae8e2', fillSelectedStrong: '#dcd9d1',
+        textPrimary: '#0d0d0c', textSecondary: '#2f2e2b', textMuted: '#44433f', textDisabled: '#76746e'
+      },
+      pure: {
+        canvas: '#ffffff', chrome: '#ffffff', sunken: '#f7f6f3', raised: '#ffffff', overlay: '#ffffff',
+        borderSubtle: '#e5e3de', borderDefault: '#cbc8c0', borderStrong: '#a6a39b',
+        fillHover: '#f4f3ef', fillPressed: '#e8e6e0', fillSelected: '#eeece7', fillSelectedStrong: '#e0ddd6'
+      }
+    },
+    dark: {
+      default: {
+        canvas: '#0a0a09', chrome: '#000000', sunken: '#000000', raised: '#141412', overlay: '#1c1c19', inverse: '#f6f3ec',
+        borderSubtle: '#262623', borderDefault: '#383834', borderStrong: '#52514c', borderControl: '#8c8a83',
+        fillHover: '#191917', fillPressed: '#242420', fillSelected: '#1e1e1b', fillSelectedStrong: '#2a2a26',
+        textPrimary: '#f6f3ec', textSecondary: '#d4d0c7', textMuted: '#bab5ab', textDisabled: '#807d75',
+        termBg: '#000000', termFg: '#f6f3ec', termLine: '#383834'
+      },
+      pure: {
+        canvas: '#000000', chrome: '#000000', sunken: '#000000', raised: '#0f0f0e', overlay: '#181816',
+        borderSubtle: '#242421', borderDefault: '#363632', borderStrong: '#4f4e49',
+        fillHover: '#161614', fillPressed: '#21211e', fillSelected: '#1b1b19', fillSelectedStrong: '#272723',
+        termBg: '#000000', termLine: '#242421'
+      }
+    }
+  },
   /** Obsidian default signature Violet accent on pure Minimal surfaces. */
   obsidian: {
     accent: { hue: 294, chroma: { light: 0.19, dark: 0.16 }, solid: { light: 0.49, dark: 0.74 } }
@@ -271,8 +432,8 @@ function resolveTone(def: SchemeDefinition, mode: Mode, surface: SurfaceStyle): 
 }
 
 /**
- * Full semantic color roles for any of the 8 official Obsidian Minimal color
- * schemes in light/dark mode and Default/Pure surface style.
+ * Full semantic color roles for all 13 OXESpace signature + classic Minimal
+ * color schemes in light/dark mode and Default/Pure surface style.
  */
 export function schemeColorRoles(scheme: ColorScheme, mode: Mode, surface: SurfaceStyle = 'default'): ColorRoles {
   const base = surfaceColorRoles(mode, surface)

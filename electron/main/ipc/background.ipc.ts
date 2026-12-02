@@ -14,11 +14,13 @@ export function registerBackgroundIpc(manager: BackgroundManager): void {
       workspaceId?: unknown; workspaceRootPath?: unknown; command?: unknown; label?: unknown; paneRootPath?: unknown; confirmed?: unknown
     }
     if (typeof workspaceId !== 'string' || !workspaceId) throw new Error('workspaceId is required')
-    if (typeof workspaceRootPath !== 'string' || !workspaceRootPath) throw new Error('workspaceRootPath is required')
+    if (!workspaceId.startsWith('thread:') && (typeof workspaceRootPath !== 'string' || !workspaceRootPath)) {
+      throw new Error('workspaceRootPath is required')
+    }
     if (typeof command !== 'string' || !command.trim()) throw new Error('command is required')
     return manager.start({
       workspaceId,
-      workspaceRootPath,
+      workspaceRootPath: typeof workspaceRootPath === 'string' ? workspaceRootPath : '',
       command: command.trim(),
       label: typeof label === 'string' && label.trim() ? label.trim() : undefined,
       paneRootPath: typeof paneRootPath === 'string' && paneRootPath ? paneRootPath : null,

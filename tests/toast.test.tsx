@@ -25,10 +25,12 @@ describe('toastDuration', () => {
     expect(toastDuration({ title: 'Saved', description: 'Your query is in the library.' })).toBe(4_000 + (5 + 29) * 60)
     expect(toastDuration({ title: 'x'.repeat(500) })).toBe(12_000)
   })
-  it('keeps failures until dismissed, and a caller duration always wins', () => {
-    expect(toastDuration({ title: 'Push failed', intent: 'danger' })).toBe(0)
+  it('auto-dismisses error and warning toasts after a bounded duration, and a caller duration always wins', () => {
+    expect(toastDuration({ title: 'Push failed', intent: 'danger' })).toBe(8_000)
+    expect(toastDuration({ title: 'Missing', intent: 'warning' })).toBe(5_000)
+    expect(toastDuration({ title: 'x'.repeat(500), intent: 'warning' })).toBe(8_000)
     expect(toastDuration({ title: 'Path copied', duration: 1_500 })).toBe(1_500)
-    expect(toastDuration({ title: 'Push failed', intent: 'danger', duration: 8_000 })).toBe(8_000)
+    expect(toastDuration({ title: 'Push failed', intent: 'danger', duration: 10_000 })).toBe(10_000)
     expect(toastDuration({ title: 'Kept', duration: 0 })).toBe(0)
   })
 })

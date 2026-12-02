@@ -12,14 +12,18 @@
     "files": "Arquivos",
     "search": "Buscar nos arquivos",
     "worktrees": "Worktrees",
-    "background": "Atividade em segundo plano",
+    "background": "Tarefas em segundo plano",
     "menu": "Painéis",
     "more": "Mais painéis",
     "needsWorkspace": "Abra um workspace para usar os painéis dele",
     "httpCalls": "Chamadas HTTP",
     "android": "Dispositivo Android",
     "containers": "Contêineres",
-    "queries": "Consultas"
+    "queries": "Consultas",
+    "compact": {
+      "background": "Segundo plano",
+      "search": "Buscar"
+    }
   },
   "tools": {
     "team": {
@@ -46,7 +50,7 @@
       "detail": "Pré-visualize uma página local"
     },
     "background": {
-      "label": "Atividade em segundo plano",
+      "label": "Tarefas em segundo plano",
       "detail": "Tarefas locais e trabalho delegado"
     },
     "slash": {
@@ -159,13 +163,18 @@
     "readOnly": "Somente leitura · edite no seu editor",
     "openInEditor": "Abrir no editor",
     "noExternalEditor": "Nenhum editor externo encontrado. Escolha um em Configurações › Geral › Editor externo, ou instale o VS Code.",
-    "openExternalEditorSettings": "Editor externo"
+    "openExternalEditorSettings": "Editor externo",
+    "filterLabel": "Filtrar arquivos",
+    "filterPlaceholder": "Filtrar arquivos…",
+    "clearFilter": "Limpar filtro de arquivos",
+    "noFilterMatch": "Nenhum arquivo corresponde ao filtro"
   },
   "background": {
     "jobs_zero": "0 tarefas",
     "jobs_one": "{{count}} tarefa",
     "jobs_many": "{{count}} tarefas",
     "jobs_other": "{{count}} tarefas",
+    "delegatedCount_zero": "0 tarefas delegadas",
     "delegatedCount_one": "{{count}} tarefa delegada",
     "delegatedCount_many": "{{count}} tarefas delegadas",
     "delegatedCount_other": "{{count}} tarefas delegadas",
@@ -198,8 +207,10 @@
     "delegatedEmpty": "Nenhum trabalho delegado",
     "delegatedEmptyHint": "As tarefas delegadas a agentes neste projeto aparecem aqui. Os comandos que um agente roda ficam na conversa dele.",
     "empty": "Nenhuma tarefa",
+    "emptyInChat": "Nenhuma atividade em segundo plano",
     "emptyStatus": "Nenhuma tarefa: {{status}}",
     "emptyHint": "Rode um comando em segundo plano a partir de um terminal: pressione <strong>{{shortcut}}</strong> e digite <strong>/bg npm run build</strong>. Os comandos que um agente roda no OxeChat ficam naquela conversa.",
+    "emptyHintInChat": "Subagentes desta conversa e comandos em segundo plano deste projeto aparecem aqui. Para rodar um comando em segundo plano, abra o Terminal e digite <strong>/bg npm run build</strong>.",
     "removeFailed": "Não foi possível remover {{name}}",
     "stopFailed": "Não foi possível parar {{name}}",
     "exit": "saída {{code}}",
@@ -471,6 +482,13 @@
       "chip": "{{left}}% de contexto livre"
     }
   },
+  "commandBarZero": {
+    "quickActions": "Ações rápidas",
+    "recentConversations": "Conversas recentes",
+    "recentWorkspaces": "Workspaces recentes",
+    "openChanges": "Abrir Alterações",
+    "openTerminal": "Abrir Terminal"
+  },
   "changes": {
     "status": {
       "added": "Adicionado",
@@ -503,6 +521,7 @@
     "large": "Este diff é grande; mostrando um arquivo por vez.",
     "previousFile": "Arquivo anterior",
     "nextFile": "Próximo arquivo",
+    "wordWrap": "Quebrar linhas",
     "readFailed": "Não foi possível ler as alterações",
     "fileFailed": "Não foi possível carregar este arquivo",
     "loading": "Carregando as alterações…",
@@ -651,7 +670,7 @@
       "changes": "Alterações",
       "untracked": "Não rastreados",
       "stage": "Adicionar",
-      "unstage": "Remover do stage",
+      "unstage": "Remover das preparadas",
       "clean": "Árvore de trabalho limpa",
       "stageAll": "Adicionar tudo",
       "remote": "Ações remotas",
@@ -968,6 +987,7 @@
     "commandSucceeded": "Comando concluído com sucesso em {{duration}}",
     "commandFailed": "Comando falhou (código {{code}}) em {{duration}}",
     "commandFinished": "Comando encerrado em {{duration}}",
+    "openDetectedUrl": "Abrir {{url}} no Navegador",
     "decisionNotice": {
       "place": "Precisa de você · {{workspace}}",
       "body": "{{workspace}}: o agente parou e está esperando sua aprovação ou resposta."
@@ -1081,7 +1101,12 @@
       "working": "Trabalhando",
       "emptyNeedsYou": "Nada precisa de você agora",
       "emptyWorking": "Nada trabalhando agora",
-      "showAll": "Mostrar todos"
+      "showAll": "Mostrar todos",
+      "short": {
+        "all": "Todos",
+        "needsYou": "Para você",
+        "working": "Em curso"
+      }
     },
     "filterPlaceholder": "Filtrar…",
     "integrationGroups": "Grupos de integração",
@@ -1363,7 +1388,10 @@
       "readAge": "Lido há {{age}}",
       "reading": "Lendo…",
       "read": "Ler agora",
-      "details": "Detalhes de uso"
+      "details": "Detalhes de uso",
+      "providersConfigured_one": "{{count}} provedor monitorado",
+      "providersConfigured_many": "{{count}} provedores monitorados",
+      "providersConfigured_other": "{{count}} provedores monitorados"
     },
     "shell": {
       "copilot": "Shell do Copilot",
@@ -1492,8 +1520,8 @@
       "mcpQuarantined_one": "Abrir os servidores MCP: {{count}} em quarentena",
       "mcpQuarantined_many": "Abrir os servidores MCP: {{count}} em quarentena",
       "mcpQuarantined_other": "Abrir os servidores MCP: {{count}} em quarentena",
-      "activity": "Mostrar ou ocultar a atividade em segundo plano",
-      "activityShort": "Atividade",
+      "activity": "Mostrar ou ocultar as tarefas em segundo plano",
+      "activityShort": "Segundo plano",
       "panels": "Painéis do workspace",
       "openPanels": "Painéis abertos do workspace",
       "morePanels": "Mais painéis: {{count}}",
@@ -1693,9 +1721,9 @@
     }
   },
   "delegation": {
-    "intro": "Delegue trabalho em paralelo para uma worktree própria e uma conversa duradoura. Abra Trabalho delegado em qualquer barra lateral para criar, inspecionar e retomar tarefas.",
+    "intro": "Delegue trabalho em paralelo para uma worktree própria e uma conversa duradoura. Abra Trabalho delegado em Ctrl+K ou na Central de Atividades para criar, inspecionar e retomar tarefas.",
     "allow": "Permitir que os agentes deleguem tarefas neste projeto",
-    "privacy": "A delegação inicia uma sessão separada do Claude ou do Codex com a continuação escolhida. Seu login da assinatura e as permissões da conversa continuam valendo.",
+    "privacy": "A delegação inicia uma sessão separada do Claude, do Codex ou do Antigravity com a continuação escolhida. Seu login da assinatura e as permissões da conversa continuam valendo.",
     "manage": "Gerenciar destinos autorizados ({{count}})",
     "destinations": "Destinos autorizados",
     "destinationsIntro": "Permite que este projeto inicie tarefas em outro repositório local por 30 dias. Os dois projetos precisam ligar a delegação. Nenhum clone, push ou merge é autorizado.",
@@ -1712,6 +1740,12 @@
     "revoke": "Revogar o destino",
     "failed": "A ação de delegação falhou",
     "diagnostics": "Abrir diagnóstico e logs",
+    "activationLabel": "Ativação e permissões",
+    "pickProject": "Escolher projeto aberto…",
+    "browseFolder": "Escolher pasta…",
+    "evidenceBadgeOn": "Evidências commitadas",
+    "evidenceBadgeOff": "Somente handoff",
+    "noTargets": "Nenhum destino autorizado ainda.",
     "none": "Nenhuma tarefa delegada ainda. Peça ao agente para usar oxespace_delegate_task.",
     "origin": "Origem",
     "destination": "Destino",
@@ -1771,7 +1805,9 @@
     "removeOne": "Remover um {{name}}",
     "addAnother": "Adicionar mais um {{name}}",
     "noAgents": "Nenhum agente configurado. O workspace começa com shells padrão.",
-    "clear": "Limpar a seleção"
+    "clear": "Limpar a seleção",
+    "moreLayouts": "Mais layouts (8–16)",
+    "lessLayouts": "Menos layouts"
   },
   "mcp": {
     "connectors": {
@@ -1848,7 +1884,8 @@
         "description": "Consulte e inspecione um banco (Microsoft); também pode escrever, então conecte com um papel só de leitura"
       },
       "sqlite": {
-        "description": "Consulte um banco SQLite local"
+        "description": "Consulte um banco SQLite local",
+        "configure": "Informe o caminho do arquivo .db ou .sqlite em SQLITE_PATH. Começa em modo só leitura (MCP_DB_ACCESS=readonly)."
       },
       "mysql": {
         "description": "Inspecione esquemas e rode consultas"
@@ -2003,8 +2040,8 @@
       "confirmBody": "Os agentes já rodando perdem o acesso às ferramentas do OXESpace até os painéis reiniciarem com o token novo."
     },
     "scope": {
-      "workspace": "workspace",
-      "global": "global"
+      "workspace": "Workspace",
+      "global": "Global"
     },
     "close": "Fechar",
     "failed": "Não foi possível carregar os servidores MCP",
@@ -2012,6 +2049,9 @@
     "searchPlaceholder": "Buscar conexões",
     "installedNote": "Seus agentes se conectam a estes servidores por conta própria: o Claude Code e o Copilot CLI pelo <strong>.mcp.json</strong> na raiz do workspace, o Codex pelas configurações de inicialização. Testar verifica se o servidor responde; se o agente conectou aparece ao lado dele numa conversa do OxeChat. Reinicie a sessão do agente para aplicar as mudanças.",
     "catalogAdded": "{{name}} está ligado: agentes podem usar as ferramentas dele",
+    "catalogAddedTesting": "{{name}} adicionado — testando conexão…",
+    "catalogTestFailed": "{{name}} falhou ao iniciar",
+    "globalPathConfigure": "Em escopo global, substitua '.' pelo caminho completo da pasta.",
     "add": "Adicionar servidor MCP",
     "importOpen": "Importar do Claude Desktop, do Cursor ou do Windsurf",
     "views": "Vista dos servidores MCP",
@@ -2291,6 +2331,7 @@
     "exitedWith": "Encerrado com o código {{code}}",
     "start": "Iniciar o terminal",
     "starting": "Iniciando…",
+    "startingShell": "Iniciando terminal…",
     "startButton": "Iniciar o terminal",
     "commandPlaceholder": "Digite um comando e pressione Enter",
     "sizeLease": {
@@ -2347,13 +2388,16 @@
     "acceptance": "Critérios de aceite",
     "acceptancePlaceholder": "Testes e critérios observáveis de conclusão",
     "knowledge": "Conhecimento a transferir",
-    "knowledgeSummary_one": "{{count}} conversa · AI Memory {{memory}}",
-    "knowledgeSummary_other": "{{count}} conversas · AI Memory {{memory}}",
+    "knowledgeSummary_zero": "0 conversas",
+    "knowledgeSummary_one": "{{count}} conversa",
+    "knowledgeSummary_many": "{{count}} conversas",
+    "knowledgeSummary_other": "{{count}} conversas",
     "memoryOn": "ligada",
     "memoryOff": "desligada",
     "knowledgeHint": "Selecione conversas salvas deste projeto. As mensagens públicas mais recentes são capturadas quando você cria a delegação; saídas de ferramentas e anexos ficam de fora.",
     "loadingConversations": "Carregando conversas…",
     "noConversations": "Ainda não há conversas salvas neste projeto.",
+    "untitledConversation": "Nova conversa",
     "includeMemory": "Incluir AI Memory relevante",
     "includeMemoryHint": "Requer AI Memory ativada neste projeto. O contexto de código é incluído à parte quando disponível.",
     "evidence": "Arquivos commitados como evidência",
@@ -2366,11 +2410,12 @@
     "strategies": {
       "existing": "Existente",
       "create": "Nova branch",
-      "generated": "Gerado"
+      "generated": "Gerada"
     },
     "reference": "Referência (opcional)",
     "template": "Modelo",
-    "exactBranch": "Branch exato",
+    "templateHint": "Placeholders: {reference}, {slug}, {shortId}, {date}. Preencher Referência inclui o código automaticamente na branch gerada.",
+    "exactBranch": "Branch exata",
     "baseRef": "Ref base (opcional)",
     "baseRefPlaceholder": "Padrão do repositório",
     "reuse": "Reusar uma worktree limpa que já esteja nesta branch",
@@ -2379,6 +2424,7 @@
     "previewLabel": "Prévia da delegação",
     "previewTitle": "Prévia do checkout",
     "previewPending": "Não conferido",
+    "checkingPreview": "Verificando checkout…",
     "previewEmptyHint": "Valide a branch de destino, o commit base e o caminho da worktree isolada antes de iniciar o agente.",
     "previewRequiresBoth": "Informe um objetivo e uma branch antes.",
     "previewRequiresObjective": "Informe um objetivo antes.",
@@ -2392,7 +2438,10 @@
     "base": "Base",
     "worktree": "Worktree",
     "enableFirst": "Ative a delegação de agentes para este projeto em Configurações antes de enviar.",
-    "knowledgeSummary_many": "{{count}} conversas · AI Memory {{memory}}"
+    "enableProjectFirst": "Ative a delegação para {{project}} antes de enviar.",
+    "enableNow": "Ativar delegação agora",
+    "reuseWorktreeQuickFix": "Reusar worktree existente",
+    "createFromBaseQuickFix": "Criar nova branch a partir de {{branch}}"
   },
   "delegated": {
     "title": "Trabalho delegado",
@@ -2403,6 +2452,7 @@
     "loading": "Carregando trabalho delegado…",
     "noMatches": "Nenhuma tarefa correspondente nas páginas carregadas.",
     "empty": "Nenhum trabalho delegado neste projeto.",
+    "selectOriginToDelegate": "Selecione uma conversa ou terminal para delegar",
     "states": {
       "preparing": "preparando",
       "starting": "iniciando",
@@ -2463,8 +2513,58 @@
     "view": "Ver tarefa",
     "waitsForOne": "Aguarda: {{objective}}",
     "waitsForMany": "Aguarda: {{first}} e mais {{count}}",
-    "blocked": "Bloqueada: {{objective}} falhou"
+    "blocked": "Bloqueada: {{objective}} falhou",
+    "timelineTitle": "Linha do tempo e recibos",
+    "timeline": {
+      "receipt": "Recibo",
+      "kinds": {
+        "created": "Criada",
+        "origin-message": "Orientação enviada",
+        "agent-message": "Mensagem do agente",
+        "session-observed": "Sessão vinculada",
+        "worktree-provision": "Worktree preparada",
+        "origin-reconnected": "Origem reconectada",
+        "origin-takeover-refused": "Tomada de controle recusada",
+        "adopted": "Origem adotada",
+        "cancel": "Cancelada",
+        "resume": "Retomada",
+        "retry": "Nova tentativa",
+        "approve": "Aprovada",
+        "new-session": "Nova sessão"
+      },
+      "stages": {
+        "requested": "Solicitada",
+        "queued": "Na fila",
+        "checkout-ready": "Checkout pronto",
+        "worktree-verified": "Worktree verificada",
+        "pane-prepared": "Terminal preparado",
+        "launch-requested": "Inicialização solicitada",
+        "thread-created": "Conversa criada",
+        "execution-registered": "Execução registrada",
+        "agent-started": "Agente iniciado",
+        "submitted-for-review": "Enviada para revisão",
+        "approved": "Aprovada",
+        "cancelled": "Cancelada",
+        "failed": "Falhou",
+        "resumed": "Retomada"
+      }
+    },
+    "followUpPlaceholder": "Enviar orientação ao agente…",
+    "followUpSend": "Enviar",
+    "steps": {
+      "preparing": "Preparando",
+      "worktree": "Worktree",
+      "running": "Trabalhando",
+      "review": "Revisão",
+      "approved": "Aprovada"
+    },
+    "manageAll": "Gerenciar delegações",
+    "evidenceAllowed": "Evidências commitadas",
+    "handoffOnly": "Somente passagem",
+    "pickOpenProject": "Escolher projeto aberto…",
+    "pickFolder": "Escolher pasta…"
   },
+  "accountQuota": "{{pct}}% da cota",
   "integration": {
     "roles": {
       "fed": "Frontend (FED)",
@@ -2716,7 +2816,8 @@
     },
     "bg": {
       "hint": "Segundo plano",
-      "description": "Executa um comando em segundo plano (build, testes, watch) sem ocupar o painel."
+      "description": "Executa um comando em segundo plano (build, testes, watch) sem ocupar o painel.",
+      "startedToast": "Em segundo plano: {{command}}"
     },
     "worktree": {
       "hint": "Worktrees",
@@ -2799,6 +2900,21 @@
     "stepScrolled": "Rolou {{label}}",
     "stepScrolledPlain": "Rolou",
     "console": "Console",
+    "consoleFilter": {
+      "all": "Todos",
+      "errors": "Erros",
+      "warnings": "Avisos",
+      "info": "Info",
+      "groupLabel": "Filtrar console por nível",
+      "searchPlaceholder": "Filtrar console…",
+      "searchLabel": "Buscar no console",
+      "clearSearch": "Limpar busca",
+      "clear": "Limpar",
+      "noMatches": "Nenhuma mensagem corresponde ao filtro."
+    },
+    "consoleProblems_one": "Desde a carga da página: 1 erro no console.",
+    "consoleProblems_many": "Desde a carga da página: {{count}} erros no console.",
+    "consoleProblems_other": "Desde a carga da página: {{count}} erros no console.",
     "network": "Rede",
     "emptyLog": "Nada registrado ainda.",
     "ms": "{{ms}} ms",
@@ -2807,7 +2923,9 @@
     "downHint": "Inicie o servidor de dev e recarregue.",
     "runDev": "Rodar {{script}}",
     "noneTitle": "Nenhuma página aberta",
-    "noneHint": "Digite um endereço ou rode seu servidor de dev."
+    "noneHint": "Digite um endereço ou rode seu servidor de dev.",
+    "askAgent": "Perguntar ao agente",
+    "askAgentTitle": "Perguntar ao agente sobre este erro"
   },
   "deviceEmulation": {
     "menuLabel": "Emulação de dispositivo",

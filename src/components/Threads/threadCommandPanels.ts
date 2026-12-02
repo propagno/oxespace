@@ -9,6 +9,8 @@ export interface ThreadResumeData {
   notice: string
   nativeSessions: SessionSummary[]
   nativeNotice: string
+  /** Initial load of delegated/native session lists is still running. */
+  loading?: boolean
   /** The dialog reads the native list itself, showing each partial; set when the app streams them. */
   nativeLoading?: boolean
 }
@@ -51,6 +53,8 @@ export async function loadResumeData(thread: ConversationThread): Promise<Thread
 /** /delegations lists the project's delegated work; `/delegations <id>` shows one task. */
 export async function loadDelegationPanel(thread: ConversationThread, result: ThreadCommandResult): Promise<ThreadPanelState> {
   const t = i18n.t.bind(i18n)
+  const stateLabel = (state: DelegationTask['state']): string =>
+    t(`code:delegated.states.${state}`, { defaultValue: state })
   if (result.text) {
     let cursor: string | undefined
     let found: DelegationTask | undefined
@@ -61,7 +65,7 @@ export async function loadDelegationPanel(thread: ConversationThread, result: Th
     } while (!found && cursor)
     if (!found) throw Error(t('thread:delegations.notFound', { id: result.text }))
     return { kind: 'panel', title: found.objective, rows: [
-      { label: t('thread:delegations.taskId'), detail: found.id }, { label: t('thread:delegations.state'), detail: found.state },
+      { label: t('thread:delegations.taskId'), detail: found.id }, { label: t('thread:delegations.state'), detail: stateLabel(found.state) },
       { label: t('thread:delegations.branch'), detail: found.branch }, { label: t('thread:delegations.worktree'), detail: found.path },
       { label: t('thread:delegations.baseCommit'), detail: found.baseSha }, { label: t('thread:delegations.provider'), detail: found.nativeSession?.provider ?? found.agentProfileId },
       { label: t('thread:delegations.nativeSession'), detail: found.nativeSession?.nativeSessionId ?? t('thread:delegations.notObserved') },
@@ -70,7 +74,7 @@ export async function loadDelegationPanel(thread: ConversationThread, result: Th
   }
   const status = await window.oxe.delegation.status(thread.workspaceId, undefined, 100)
   return { ...result, title: t('thread:delegations.title'), rows: status.tasks.map(task => ({
-    label: task.objective, detail: [`${task.branch} · ${task.state}`, t('thread:delegations.task', { id: task.id }), task.path,
+    label: task.objective, detail: [`${task.branch} · ${stateLabel(task.state)}`, t('thread:delegations.task', { id: task.id }), task.path,
       ...(task.nativeSession ? [t('thread:delegations.session', { provider: task.nativeSession.provider, session: task.nativeSession.nativeSessionId, generation: task.nativeSession.generation })] : [])].join('\n'),
     ...(task.destinationThreadId ? { id: task.destinationThreadId } : {})
   })) }

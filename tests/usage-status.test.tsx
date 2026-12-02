@@ -113,7 +113,8 @@ describe('usage in the status bar', () => {
       expect(get).toHaveBeenCalledWith({ provider: 'antigravity', force: false })
       const chip = screen.getByTestId('usage-status')
       expect(chip).toHaveTextContent('Antigravity 57%')
-      expect(chip.getAttribute('title')).toContain('Antigravity (Google AI Ultra)')
+      expect(chip.getAttribute('title')).toBe('Antigravity 57% · Click for details')
+      expect(chip.getAttribute('title')).not.toContain('\n')
     })
 
     it('shows nothing while the provider has no reading', async () => {
@@ -157,10 +158,8 @@ describe('usage in the status bar', () => {
       expect(trigger).toHaveTextContent('Codex 5%')
       expect(trigger).toHaveAccessibleName('Codex 5%: Codex 5%, Claude 100%')
       expect(trigger.querySelector('[data-provider="codex"]')).toBeTruthy()
-      expect(trigger.getAttribute('title')).toContain('Codex (plus)')
-      expect(trigger.getAttribute('title')).toContain('Claude (max)')
-      expect(trigger.getAttribute('title')).toContain('13d ago')
-      expect(trigger.getAttribute('title')).not.toMatch(/resets in 0m|\b0m\b/)
+      expect(trigger.getAttribute('title')).toBe('Codex 5% · Click for details')
+      expect(trigger.getAttribute('title')).not.toContain('\n')
       expect(trigger.className).not.toMatch(/usageCritical|usageWarning/)
 
       vi.useRealTimers()
@@ -243,8 +242,8 @@ describe('usage in the status bar', () => {
 
       const trigger = screen.getByTestId('usage-status')
       expect(trigger.className).not.toMatch(/usageWarning|usageCritical/)
-      expect(trigger.getAttribute('title')).toContain('From last local session, 2h ago')
-      expect(trigger.getAttribute('title')).not.toContain('not answering now')
+      expect(trigger.getAttribute('title')).toBe('Antigravity 3% · Click for details')
+      expect(trigger.getAttribute('title')).not.toContain('\n')
 
       vi.useRealTimers()
       const clock = vi.spyOn(Date, 'now').mockReturnValue(now)

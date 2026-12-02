@@ -45,4 +45,6 @@ export function registerDelegationIpc(service: DelegationService): void {
   ipcMain.handle(IPC_CHANNELS.delegation.preview, (_event, id, objective, branchIntent) => service.preview(parseId(id), parseText(objective, 'objective', 2000), parseBranchIntent(branchIntent)))
   ipcMain.handle(IPC_CHANNELS.delegation.configure, (_event, id, enabled) => service.configure(parseId(id), expectBoolean(enabled, 'enabled')))
   ipcMain.handle(IPC_CHANNELS.delegation.control, (_event, ws, task, action) => service.control(parseId(ws), parseId(task), parseAction(action)))
+  ipcMain.handle(IPC_CHANNELS.delegation.message, (_event, ws, task, text) => service.sendUserMessage(parseId(ws), parseId(task), parseText(text, 'text', 12000)))
+  ipcMain.handle(IPC_CHANNELS.delegation.details, (_event, ws, task) => service.readDetails(parseId(ws), parseId(task)))
 }

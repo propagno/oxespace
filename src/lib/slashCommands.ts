@@ -39,21 +39,36 @@ export const SLASH_COMMANDS: SlashCommandDefinition[] = [
 
 import type { SkillDefinition } from '../../shared/types/skill'
 
+export function parseSlashInput(raw: string): { token: string; args: string } {
+  const trimmed = raw.trim().replace(/^\/+/, '')
+  if (!trimmed) return { token: '', args: '' }
+  const spaceIdx = trimmed.search(/\s/)
+  if (spaceIdx === -1) return { token: trimmed.toLowerCase(), args: '' }
+  return {
+    token: trimmed.slice(0, spaceIdx).toLowerCase(),
+    args: trimmed.slice(spaceIdx).trim()
+  }
+}
+
 export function findSlashCommand(query: string, skills: SkillDefinition[] = []): SlashCommandDefinition | null {
-  const normalized = query.trim().replace(/^\//, '').toLowerCase()
-  if (!normalized) return null
-  const builtIn = SLASH_COMMANDS.find((cmd) => cmd.id === normalized)
+  const { token } = parseSlashInput(query)
+  if (!token) return null
+  const builtIn = SLASH_COMMANDS.find((cmd) => cmd.id === token)
   if (builtIn) return builtIn
-  const skill = skills.find((s) => s.name.toLowerCase() === normalized)
+  const skill = skills.find((s) => s.name.toLowerCase() === token)
   return skill ? skillToCommand(skill) : null
 }
 
 export function filterSlashCommands(query: string, skills: SkillDefinition[] = []): SlashCommandDefinition[] {
   const merged = [...SLASH_COMMANDS, ...skills.filter((s) => !s.hidden).map(skillToCommand)]
-  const normalized = query.trim().replace(/^\//, '').toLowerCase()
-  if (!normalized) return merged
+  const { token, args } = parseSlashInput(query)
+  if (!token) return merged
+  if (args) {
+    const exact = merged.filter((cmd) => String(cmd.id).toLowerCase() === token)
+    if (exact.length > 0) return exact
+  }
   return merged.filter((cmd) =>
-    String(cmd.id).startsWith(normalized) || cmd.label.toLowerCase().includes(normalized) || cmd.description.toLowerCase().includes(normalized)
+    String(cmd.id).toLowerCase().startsWith(token) || cmd.label.toLowerCase().includes(token) || cmd.description.toLowerCase().includes(token)
   )
 }
 

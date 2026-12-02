@@ -195,11 +195,10 @@ describe('OXE-443 A1 · Lever H contiguous reattach without terminal.reset()', (
       expect(attached.truncated).toBe(false)
       expect(attached.replay).toContain('FRAME-DELTA')
 
-      // Contiguous delta reattach must not trigger a destructive bounce on same-size resize.
+      // Contiguous delta reattach must not trigger a destructive bounce or redundant resize on same-size resize.
       pty.instances[0].resize.mockClear()
       manager.resize({ paneId, cols: 120, rows: 32 })
-      expect(pty.instances[0].resize).toHaveBeenCalledTimes(1)
-      expect(pty.instances[0].resize).toHaveBeenCalledWith(120, 32)
+      expect(pty.instances[0].resize).not.toHaveBeenCalled()
 
       // Edge A1.e1: empty delta returns replay='' without truncation or bounce.
       const parkedAgain = manager.detach({ paneId, parked: true })

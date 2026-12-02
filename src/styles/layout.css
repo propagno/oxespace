@@ -253,12 +253,30 @@
 .ws-group-context-menu {
   position: fixed;
   z-index: var(--layer-tooltip);
+  width: max-content;
   min-width: 200px;
+  max-width: 240px;
   padding: var(--space-1);
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-md);
   background: var(--surface-overlay);
   box-shadow: var(--elevation-3);
+}
+
+.ws-group-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--tx-muted);
+}
+
+.ws-group-branch > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .ws-group-context-separator { height: 1px; margin: var(--space-1) 0; background: var(--bd-subtle); }
@@ -685,6 +703,28 @@
   contain: layout paint style;
 }
 
+/* OxeAgents: full-width standalone top-level surface without an app-level sidebar. */
+.app-shell.agents-shell {
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
+}
+.app-shell.agents-shell > .workspace-surface {
+  grid-column: 1 / -1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.agents-host {
+  display: flex;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .empty-state {
   flex: 1;
   display: flex;
@@ -810,6 +850,7 @@
 .workspace-topbar-action { position: relative; }
 /* OXE-365: keep 99+ and other count badges inside the 4 px topbar clearance and button gap so they never clip or invade borders. */
 .workspace-topbar-alert { position: absolute; top: -2px; right: -2px; z-index: var(--layer-raised); box-sizing: border-box; min-width: 16px; max-width: 34px; height: 14px; padding: 0 4px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-full); background: var(--intent-danger-solid); color: var(--tx-on-solid); font-size: var(--fs-2xs); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; pointer-events: none; }
+[data-ui='button'] > .workspace-topbar-alert { position: static; flex-shrink: 0; }
 .workspace-topbar-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 900px) { .workspace-topbar-action span:not(.workspace-topbar-alert) { display: none; } }
 
@@ -1023,13 +1064,13 @@
 }
 .workspace-panel-stack { display: flex; flex-direction: column; width: 100%; min-width: 0; height: 100%; overflow: hidden; background: var(--surface-canvas); }
 .workspace-panel-stack-tabs { display: flex; flex: none; gap: var(--space-0-5) var(--space-1); min-width: 0; flex-wrap: wrap; min-height: 38px; padding: var(--space-1) var(--space-1-5); border-bottom: 1px solid var(--bd-default); background: var(--surface-raised); }
-.workspace-panel-stack-tabs button { flex: 1 1 auto; text-align: center; min-height: 28px; padding: 3px 10px; border: 1px solid transparent; border-radius: var(--radius-sm); color: var(--tx-secondary); background: transparent; font: inherit; font-size: var(--fs-xs); white-space: nowrap; cursor: pointer; }
+.workspace-panel-stack-tabs button:not([data-ui]):not(.workspace-panel-stack-more) { flex: 1 1 auto; text-align: center; min-height: 28px; padding: 3px 10px; border: 1px solid transparent; border-radius: var(--radius-sm); color: var(--tx-secondary); background: transparent; font: inherit; font-size: var(--fs-xs); white-space: nowrap; cursor: pointer; }
 .workspace-panel-stack-tablist { display: contents; }
-.workspace-panel-stack-tabs button:hover { color: var(--tx-primary); background: var(--fill-hover); }
-.workspace-panel-stack-tabs button[aria-selected="true"] { color: var(--tx-primary); border-color: var(--bd-default); background: var(--fill-selected); }
-.workspace-panel-stack-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.workspace-panel-stack-content { flex: 1; width: 100%; min-width: 0; min-height: 0; overflow: hidden; }
-.workspace-panel-stack-content > * { height: 100%; }
+.workspace-panel-stack-tabs button:not([data-ui]):not(.workspace-panel-stack-more):hover { color: var(--tx-primary); background: var(--fill-hover); }
+.workspace-panel-stack-tabs button:not([data-ui]):not(.workspace-panel-stack-more)[aria-selected="true"] { color: var(--tx-primary); border-color: var(--bd-default); background: var(--fill-selected); }
+.workspace-panel-stack-tabs button:not([data-ui]):not(.workspace-panel-stack-more):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.workspace-panel-stack-content { display: flex; flex-direction: column; flex: 1; width: 100%; min-width: 0; min-height: 0; overflow: hidden; }
+.workspace-panel-stack-content > * { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; }
 .workspace-panel-stack-content > [hidden] { display: none; }
 .workspace-panel-stack-tabs .workspace-panel-stack-more { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); margin-left: auto; }
 

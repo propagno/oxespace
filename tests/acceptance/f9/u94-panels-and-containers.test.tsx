@@ -52,11 +52,11 @@ const opsCalled = (call: ReturnType<typeof mockMain>) => call.mock.calls.map(([o
 afterEach(async () => { cleanup(); await changeLanguage('en') })
 
 describe('U9.4 · The panels instead of modes', () => {
-  test('Ctrl 1–3 are the three modes, and no shortcut opens an OxePod or OxePost mode', async () => {
+  test('Ctrl 1–4 are the four modes, and no shortcut opens an OxePod or OxePost mode', async () => {
     const { KEYBINDINGS, APP_VIEWS } = await import('../../../src/keyboard/keybindings')
     const chord = (key: string) => KEYBINDINGS.filter(binding => (binding.chords as readonly string[]).includes(key)).map(binding => binding.id as string)
-    expect([chord('Mod+1'), chord('Mod+2'), chord('Mod+3')]).toEqual([['view.code'], ['view.thread'], ['view.data']])
-    expect([...chord('Mod+4'), ...chord('Mod+5')]).toEqual([])
+    expect([chord('Mod+1'), chord('Mod+2'), chord('Mod+3'), chord('Mod+4')]).toEqual([['view.code'], ['view.thread'], ['view.agents'], ['view.data']])
+    expect(chord('Mod+5')).toEqual([])
     expect(APP_VIEWS as readonly string[]).not.toContain('pods')
     expect(APP_VIEWS as readonly string[]).not.toContain('post')
   })

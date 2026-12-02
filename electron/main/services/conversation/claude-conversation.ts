@@ -44,6 +44,9 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
   private selectedModel: string | undefined
   private localPlanId = ''
   private tasks = new Map<string, Extract<ThreadEvent, { type: 'subagent' }>>()
+  private toolTasks = new Map<string, Extract<ThreadEvent, { type: 'subagent' }>>()
+  private nativeTaskIdMap = new Map<string, string>()
+  private nativeToolUseIds = new Set<string>()
   private readonly apiRetries = createApiRetryTracker(() => `claude-retry:${randomUUID()}`)
   /** A protocol interrupt is in flight: the turn's result is an interruption, not a failure. */
   private interruptRequested = false
@@ -285,7 +288,16 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
         if (event.type === 'system' && ['task_started', 'task_progress', 'task_notification', 'task_updated'].includes(String(event.subtype)) && typeof event.task_id === 'string') {
           const patch = event.subtype === 'task_updated' ? record(event.patch) : {}
           const nativeStatus = patch.status ?? event.status
-          const id = `claude-task:${this.context!.nativeSessionId}:${event.task_id}`
+          if (typeof event.tool_use_id === 'string' && event.tool_use_id) {
+            this.nativeToolUseIds.add(event.tool_use_id)
+            const toolTask = this.toolTasks.get(event.tool_use_id)
+            if (toolTask) {
+              this.nativeTaskIdMap.set(event.task_id, toolTask.id)
+              this.tasks.set(toolTask.id, toolTask)
+              this.toolTasks.delete(event.tool_use_id)
+            }
+          }
+          const id = this.nativeTaskIdMap.get(event.task_id) ?? `claude-task:${this.context!.nativeSessionId}:${event.task_id}`
           const previous = this.tasks.get(id)
           const terminal = event.subtype === 'task_notification' || ['completed', 'failed', 'stopped', 'killed'].includes(String(nativeStatus))
           // A delayed progress event must not resurrect a finished task, though unknown can recover (HML-709-2).
@@ -420,6 +432,31 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
               const files: ThreadFileChange[] = path && ['Edit', 'Write', 'MultiEdit'].includes(String(block.name)) ? [{ path, kind: 'update', source: 'tool-input', authorship: 'indeterminate', state: 'running', patch: JSON.stringify(input, null, 2) }] : []
               if (files.length) this.fileTools.set(block.id, files)
               this.emit({ type: 'tool', id: block.id, name: typeof block.name === 'string' ? block.name : 'Tool', state: 'running', detail: JSON.stringify(block.input ?? {}, null, 2).slice(0, 12000), startedAt: Date.now(), ...(files.length ? { files } : {}) })
+              const isAgentTool = block.name === 'Agent' || block.name === 'Task'
+              const isBackgroundBash = block.name === 'Bash' && input.run_in_background === true
+              if ((isAgentTool || isBackgroundBash) && !this.nativeToolUseIds.has(block.id)) {
+                const now = Date.now()
+                const promptText = (typeof input.description === 'string' && input.description.trim()
+                  ? input.description
+                  : isBackgroundBash && typeof input.command === 'string'
+                    ? input.command
+                    : typeof input.prompt === 'string'
+                      ? input.prompt
+                      : '').trim().slice(0, 2000) || undefined
+                const toolTask: Extract<ThreadEvent, { type: 'subagent' }> = {
+                  type: 'subagent',
+                  id: `claude-tool:${this.context!.nativeSessionId || 'session'}:${block.id}`,
+                  action: isBackgroundBash ? 'Background command' : 'Background agent',
+                  state: 'running',
+                  receiverThreadIds: [block.id],
+                  agents: [{ threadId: block.id, status: 'running' }],
+                  ...(promptText ? { prompt: promptText } : {}),
+                  startedAt: now,
+                  signalAt: now
+                }
+                this.toolTasks.set(block.id, toolTask)
+                this.emit(toolTask)
+              }
             }
           }
         } else if (event.type === 'user') {
@@ -430,6 +467,21 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
               const result = toolResultOutput(block.content)
               this.emit({ type: 'tool', id: block.tool_use_id, name: 'Tool result', state: block.is_error ? 'failed' : 'completed', detail: '', output: result.text, ...(result.truncated ? { outputTruncated: true } : {}), completedAt: Date.now(), ...(files ? { files } : {}) })
               this.fileTools.delete(block.tool_use_id)
+              const toolTask = this.toolTasks.get(block.tool_use_id)
+              if (toolTask && !this.nativeToolUseIds.has(block.tool_use_id)) {
+                const now = Date.now()
+                const nextState = block.is_error ? 'failed' as const : 'completed' as const
+                const message = result.text.trim().slice(0, 12_000) || undefined
+                const finished: Extract<ThreadEvent, { type: 'subagent' }> = {
+                  ...toolTask,
+                  state: nextState,
+                  agents: [{ threadId: block.tool_use_id, status: nextState, ...(message ? { message } : {}) }],
+                  signalAt: now,
+                  completedAt: now
+                }
+                this.toolTasks.delete(block.tool_use_id)
+                this.emit(finished)
+              }
               // Claude's own worktree tools move the session; the orchestrator checks the reported directory.
               const worktreeTool = this.worktreeTools.get(block.tool_use_id)
               this.worktreeTools.delete(block.tool_use_id)
@@ -579,6 +631,13 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
       const ended = { ...task, state: 'interrupted' as const, completedAt: now, signalAt: now,
         agents: task.agents.map(agent => ({ ...agent, status: 'interrupted' as const, message: agent.message || 'Ended with the agent process before it reported a result.' })) }
       this.tasks.set(id, ended)
+      this.emit(ended)
+    }
+    for (const [toolUseId, task] of [...this.toolTasks]) if (task.state === 'running') {
+      const now = Date.now()
+      const ended = { ...task, state: 'interrupted' as const, completedAt: now, signalAt: now,
+        agents: task.agents.map(agent => ({ ...agent, status: 'interrupted' as const, message: agent.message || 'Ended with the agent process before it reported a result.' })) }
+      this.toolTasks.delete(toolUseId)
       this.emit(ended)
     }
   }

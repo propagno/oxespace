@@ -197,6 +197,22 @@
 @container (max-width: 240px) {
   .pane-header .pane-intent { min-width: 0; }
 }
+/* Ultra-narrow split panes (<175px): swap "Terminal N" to compact "TN" (via data-short-title) so sibling panes never
+   collapse to identical "Ter...", while preserving full accessible name & tooltip. Below 160px drop the leading icon. */
+@container (max-width: 175px) {
+  .pane-header .pane-intent-button[data-short-title] .pane-intent-text { display: none; }
+  .pane-header .pane-intent-button[data-short-title]::before {
+    content: attr(data-short-title);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pane-header .pane-intent-edit-hint { display: none; }
+}
+@container (max-width: 160px) {
+  .pane-header .pane-provider-mark { display: none; }
+}
 
 .pane-intent {
   min-width: min(8ch, 100%);

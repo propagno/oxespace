@@ -15,6 +15,8 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
   const updateTimelineViewport = useRef<(() => void) | null>(null)
   const following = useRef(true), initialized = useRef(false), lastCount = useRef(0)
   const userScrollIntent = useRef(false)
+  const pointerHeld = useRef(false)
+  const lastScrollbarWidth = useRef<number | null>(null)
   const lastScrollDirection = useRef<'up' | 'down' | null>(null)
   const scrollIntentTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const restoreTop = useRef<number | null>(null)
@@ -25,16 +27,26 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
   visibleThread.current = selectedId
   const [showEnd, setShowEnd] = useState(false), [newMessages, setNewMessages] = useState(0), [loadingEarlier, setLoadingEarlier] = useState(false)
   const [historyFeedback, setHistoryFeedback] = useState<{ id: string; text: string; error?: boolean } | null>(null)
-  useEffect(() => () => {
-    if (restoreTimer.current) clearTimeout(restoreTimer.current)
-    if (scrollIntentTimer.current) clearTimeout(scrollIntentTimer.current)
-    // Leaving the conversation keeps where the person was, even mid-scroll.
-    if (pendingSave.current) { clearTimeout(pendingSave.current.timer); pendingSave.current.save() }
+  useEffect(() => {
+    const releasePointer = () => { pointerHeld.current = false }
+    window.addEventListener('pointerup', releasePointer)
+    window.addEventListener('pointercancel', releasePointer)
+    window.addEventListener('blur', releasePointer)
+    return () => {
+      window.removeEventListener('pointerup', releasePointer)
+      window.removeEventListener('pointercancel', releasePointer)
+      window.removeEventListener('blur', releasePointer)
+      pointerHeld.current = false
+      if (restoreTimer.current) clearTimeout(restoreTimer.current)
+      if (scrollIntentTimer.current) clearTimeout(scrollIntentTimer.current)
+      // Leaving the conversation keeps where the person was, even mid-scroll.
+      if (pendingSave.current) { clearTimeout(pendingSave.current.timer); pendingSave.current.save() }
+    }
   }, [])
 
   const cancelScrollRestore = (direction?: 'up' | 'down') => {
     userScrollIntent.current = true
-    lastScrollDirection.current = direction ?? null
+    if (direction !== undefined) lastScrollDirection.current = direction
     // Leaving the end must take effect now: while following, every resize (rows measured as they mount,
     // a streamed message) pulled the view back down, and a small scroll up shook between the two positions.
     if (direction === 'up') following.current = false
@@ -78,7 +90,9 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
       }
       initialized.current = true
       lastCount.current = snapshot.events.length
-    } else if (following.current) el.scrollTop = el.scrollHeight
+    } else if (following.current && !pointerHeld.current && el.scrollHeight - el.scrollTop - el.clientHeight > 1.5) {
+      el.scrollTop = el.scrollHeight
+    }
     if (!following.current && snapshot.events.length > lastCount.current) setNewMessages(count => count + snapshot.events.length - lastCount.current)
     lastCount.current = snapshot.events.length
     setShowEnd(!following.current)
@@ -89,12 +103,18 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
       const el = timeline.current
       if (!el?.clientHeight) return
-      el.closest<HTMLElement>('.thread-view')?.style.setProperty('--thread-scrollbar-width', `${el.offsetWidth - el.clientWidth}px`)
+      const scrollbarWidth = el.offsetWidth - el.clientWidth
+      if (scrollbarWidth !== lastScrollbarWidth.current) {
+        lastScrollbarWidth.current = scrollbarWidth
+        el.closest<HTMLElement>('.thread-view')?.style.setProperty('--thread-scrollbar-width', `${scrollbarWidth}px`)
+      }
       if (restoreTop.current !== null) {
         // Estimated virtual rows can initially clamp a saved position. Retry
         // as their real heights arrive, before persisting a provisional offset.
         el.scrollTop = restoreTop.current
-      } else if (following.current) el.scrollTop = el.scrollHeight
+      } else if (following.current && !pointerHeld.current && el.scrollHeight - el.scrollTop - el.clientHeight > 1.5) {
+        el.scrollTop = el.scrollHeight
+      }
     })
     observer?.observe(node)
     if (timeline.current) observer?.observe(timeline.current)
@@ -102,10 +122,11 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
     // commits between frames, and the ResizeObserver above only pins it in the next frame: one frame showed the
     // conversation 2 px off the bottom (e2e/thread-jitter.spec.ts). A MutationObserver runs right after that commit,
     // before the frame. Attributes are left out: hover and focus classes change often and never grow a row.
+    // The > 1.5 px deadband prevents Windows 125%/150% DPI fractional scrollHeight writes on 1s clock ticks.
     const mutations = typeof MutationObserver === 'undefined' ? null : new MutationObserver(() => {
       const el = timeline.current
-      if (!el?.clientHeight || restoreTop.current !== null || !following.current) return
-      if (el.scrollHeight - el.scrollTop - el.clientHeight > 0) el.scrollTop = el.scrollHeight
+      if (!el?.clientHeight || restoreTop.current !== null || !following.current || pointerHeld.current) return
+      if (el.scrollHeight - el.scrollTop - el.clientHeight > 1.5) el.scrollTop = el.scrollHeight
     })
     mutations?.observe(node, { childList: true, subtree: true, characterData: true })
     return () => { observer?.disconnect(); mutations?.disconnect() }
@@ -116,7 +137,7 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
     onWheel: (event: { deltaY: number }) => cancelScrollRestore(event.deltaY < 0 ? 'up' : 'down'),
     onTouchStart: () => cancelScrollRestore(),
     onTouchMove: () => cancelScrollRestore(),
-    onPointerDown: () => cancelScrollRestore(),
+    onPointerDown: () => { pointerHeld.current = true; cancelScrollRestore() },
     onPointerMove: (event: { buttons: number }) => { if (event.buttons) cancelScrollRestore() },
     onKeyDown: (event: Pick<KeyboardEvent<HTMLDivElement>, 'key' | 'target' | 'currentTarget' | 'shiftKey' | 'altKey' | 'metaKey' | 'preventDefault'>) => {
       // Home and End on the conversation itself go to its start and its end at once. Left to the browser, they were a
@@ -146,15 +167,16 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
       if (userScrollIntent.current && movedUp && !loweredToEnd) { following.current = false; lastScrollDirection.current = 'up' }
       if (el.scrollTop <= 32 && snapshot.page?.hasMore && !loadingEarlier) void loadEarlier()
       const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight <= 64
-      if (following.current && !atEnd && !userScrollIntent.current) {
-        requestAnimationFrame(() => { if (following.current && timeline.current === el) el.scrollTop = el.scrollHeight })
+      const farFromEnd = el.scrollHeight - el.scrollTop - el.clientHeight > 140
+      if (following.current && !atEnd && !userScrollIntent.current && !pointerHeld.current) {
+        requestAnimationFrame(() => { if (following.current && !pointerHeld.current && timeline.current === el) el.scrollTop = el.scrollHeight })
         return
       }
       // Measurements can shrink a long timeline until the browser clamps its
       // scrollTop near the end. That is not an intentional return to the end.
       following.current = atEnd && !(lastScrollDirection.current === 'up' && !following.current)
       if (following.current) lastScrollDirection.current = null
-      setShowEnd(!following.current); if (following.current) setNewMessages(0)
+      setShowEnd(!following.current && farFromEnd); if (following.current) setNewMessages(0)
       // Saved once the scroll settles: a store write per scroll event re-rendered its subscribers each frame.
       const threadId = snapshot.thread.id, top = el.scrollTop, follow = following.current
       if (pendingSave.current) clearTimeout(pendingSave.current.timer)

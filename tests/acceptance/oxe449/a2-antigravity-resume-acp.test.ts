@@ -183,10 +183,10 @@ describe('OXE-449 A2 · Antigravity direct ACP /resume <uuid>', () => {
     const withTranscript = await reader.read(thread, SESS_WITH_TRANSCRIPT)
     expect(withTranscript.title).toBe('OXE-449 Resume Flow')
     expect(withTranscript.events).toEqual([
-      { type: 'message', id: 'native:step-2', role: 'user', text: 'Continue implementing OXE-449' },
-      { type: 'message', id: 'native:step-3', role: 'assistant', text: 'Sure, let us inspect UsageService.' },
-      { type: 'message', id: 'native:step-5', role: 'user', text: 'Great, run the tests now' },
-      { type: 'message', id: 'native:step-6', role: 'assistant', text: 'All tests are passing.' }
+      { type: 'message', id: expect.stringMatching(/^native:step-2-\d+$/), role: 'user', text: 'Continue implementing OXE-449' },
+      { type: 'message', id: expect.stringMatching(/^native:step-3-\d+$/), role: 'assistant', text: 'Sure, let us inspect UsageService.' },
+      { type: 'message', id: expect.stringMatching(/^native:step-5-\d+$/), role: 'user', text: 'Great, run the tests now' },
+      { type: 'message', id: expect.stringMatching(/^native:step-6-\d+$/), role: 'assistant', text: 'All tests are passing.' }
     ])
     const serialized = JSON.stringify(withTranscript)
     expect(serialized).not.toContain('PRIVATE_SYSTEM_PROMPT_SECRET')

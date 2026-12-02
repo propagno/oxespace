@@ -156,18 +156,27 @@
       },
       "light": {
         "label": "Claro",
-        "hint": "Superfícies claras silenciosas no padrão Obsidian Minimal"
+        "hint": "Superfícies claras de alto contraste para leitura confortável"
       },
       "dark": {
         "label": "Escuro",
-        "hint": "Superfícies escuras silenciosas no padrão Obsidian Minimal"
+        "hint": "Superfícies escuras de alto contraste para foco contínuo"
       }
     },
     "scheme": {
       "title": "Esquema de cores",
-      "hint": "Esquemas de cores oficiais do Obsidian Minimal para os modos claro e escuro.",
+      "hint": "Paletas autorais OXESpace e esquemas clássicos calibrados para os modos claro e escuro.",
+      "groups": {
+        "oxespace": "OXESpace",
+        "classics": "Clássicos"
+      },
       "options": {
         "default": "Minimal",
+        "mandacaru": "Mandacaru",
+        "xingo": "Xingó",
+        "terracota": "Terracota",
+        "atalaia": "Orla de Atalaia",
+        "xilogravura": "Xilogravura",
         "obsidian": "Obsidian",
         "flexoki": "Flexoki",
         "nord": "Nord",
@@ -514,7 +523,7 @@
     "blink": "Cursor piscando",
     "blinkHint": "Anima o cursor nos terminais em foco",
     "resume": "Retomar sessões dos agentes",
-    "resumeHint": "Quando o OXESpace reinicia, os painéis do Claude Code e do Codex reabrem a sessão em que estavam",
+    "resumeHint": "Quando o OXESpace reinicia, os painéis de agentes de IA compatíveis reabrem a sessão em que estavam",
     "scrollback": "Histórico de rolagem",
     "lines": "{{lines}} linhas",
     "opacity": "Opacidade do fundo",
@@ -522,10 +531,10 @@
     "globalDefaults": "Padrões <strong>globais</strong>. Cada workspace pode mudá-los.",
     "agentsFullAccess": "Iniciar agentes sem pedidos de permissão",
     "agentsFullAccessOn": "Agentes iniciados em um terminal agora pulam os pedidos de permissão",
-    "agentsFullAccessHint": "Claude Code, Codex e Antigravity iniciados pelo OXESpace em um terminal rodam comandos e editam arquivos sem perguntar. Desligado: cada agente pergunta do jeito do próprio CLI. Um comando que já escolhe o modo fica com o dele.",
+    "agentsFullAccessHint": "Agentes de IA iniciados pelo OXESpace em um terminal rodam comandos e editam arquivos sem perguntar. Desligado: cada agente pergunta do jeito do próprio CLI. Um comando que já escolhe o modo fica com o dele.",
     "resumeBypass": "Retomar do mesmo jeito as sessões que ignoravam os pedidos de permissão",
     "resumeBypassOn": "Sessões retomadas agora pulam os pedidos de permissão quando já pulavam antes",
-    "resumeBypassHint": "Uma sessão do Claude Code iniciada ignorando os pedidos de permissão é retomada do mesmo jeito depois de reiniciar ou de Restaurar sessão. Desligado: ela é retomada pedindo permissão.",
+    "resumeBypassHint": "Uma sessão de agente de IA compatível iniciada ignorando os pedidos de permissão é retomada do mesmo jeito depois de reiniciar ou de Restaurar sessão. Desligado: ela é retomada pedindo permissão.",
     "quitBehavior": "Ao encerrar o OXESpace",
     "quitBehaviorHint": "Desconectar mantém os terminais do daemon PTY rodando entre reinicializações. Encerrar e parar terminais finaliza todos os processos de terminal.",
     "quitBehaviorOptions": {
@@ -535,7 +544,7 @@
   },
   "hooks": {
     "title": "Hooks de status dos agentes",
-    "callout": "Deixe o Claude Code e o Codex informarem <strong>trabalhando / aguardando / pronto</strong> por conta própria, em vez de adivinhar pela saída do terminal. Grava na configuração do próprio agente; seus hooks atuais são mantidos.",
+    "callout": "Deixe agentes de IA compatíveis informarem <strong>trabalhando / aguardando / pronto</strong> por conta própria, em vez de adivinhar pela saída do terminal. Grava na configuração do próprio agente; seus hooks atuais são mantidos.",
     "installed": "Instalado.",
     "partial": "Instalado em parte (faltando: {{missing}}).",
     "notInstalled": "Não instalado — usando a heurística da saída.",

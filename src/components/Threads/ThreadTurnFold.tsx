@@ -1,6 +1,7 @@
 import { ChevronRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ThreadEvent, ThreadTurn } from '../../../shared/types/thread'
+import { taskNotification } from '../../../shared/native-session-text'
 import { i18n } from '../../i18n'
 import { Button } from '../../ui'
 import type { ThreadTurnFold } from './threadTimelineModel'
@@ -45,11 +46,16 @@ const KINDS = ['command', 'read', 'search', 'edit', 'other'] as const
 export function turnFoldLabel(steps: number, work: readonly ThreadEvent[] = []): string {
   const thoughtMs = work.reduce((sum, event) => sum + (event.type === 'reasoning' && typeof event.startedAt === 'number' && typeof event.completedAt === 'number' ? Math.max(0, event.completedAt - event.startedAt) : 0), 0)
   const counts = new Map<string, number>()
-  for (const event of work) if (event.type === 'tool') counts.set(toolActionKind(event.name), (counts.get(toolActionKind(event.name)) ?? 0) + 1)
+  let taskNotices = 0
+  for (const event of work) {
+    if (event.type === 'tool') counts.set(toolActionKind(event.name), (counts.get(toolActionKind(event.name)) ?? 0) + 1)
+    else if (event.type === 'message' && event.role === 'user' && taskNotification(event.text)) taskNotices++
+  }
   return [
     ...(steps > 0 ? [i18n.t('thread:turnTiming.actions', { count: steps })] : []),
     ...(thoughtMs >= 1_000 ? [i18n.t('thread:fold.thought', { duration: formatTurnSeconds(Math.round(thoughtMs / 1_000)) })] : []),
-    ...KINDS.flatMap(kind => counts.get(kind) ? [i18n.t(`thread:fold.holds.${kind}`, { count: counts.get(kind) })] : [])
+    ...KINDS.flatMap(kind => counts.get(kind) ? [i18n.t(`thread:fold.holds.${kind}`, { count: counts.get(kind) })] : []),
+    ...(taskNotices > 0 ? [i18n.t('thread:fold.holds.backgroundTask', { count: taskNotices })] : [])
   ].join(' · ')
 }
 
@@ -60,7 +66,7 @@ export function turnFoldLabel(steps: number, work: readonly ThreadEvent[] = []):
 export function ThreadTurnFoldRow({ fold, onToggle }: { fold: ThreadTurnFold; turn?: ThreadTurn; events?: readonly ThreadEvent[]; onToggle: () => void }) {
   const { t } = useTranslation('thread')
   return <Button variant="ghost" size="sm" className="thread-turn-fold" aria-expanded={fold.expanded} onClick={onToggle}
-    title={fold.expanded ? t('fold.hide') : t('fold.show')} data-testid="thread-turn-fold" data-ui="turn-line">
+    title={fold.expanded ? t('fold.hide') : t('fold.show')} data-testid="thread-turn-fold" data-ui="turn-line" data-state={fold.expanded ? 'open' : 'closed'}>
     <ChevronRight size={14} aria-hidden="true" className="thread-turn-fold-chevron" />
     <span>{turnFoldLabel(fold.steps, fold.work)}</span>
   </Button>

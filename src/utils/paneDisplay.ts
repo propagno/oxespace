@@ -36,6 +36,8 @@ export interface PaneDisplayTerminalState {
   agentSource?: string | null
   /** Manifest id of the agent reported at runtime (e.g. 'claude', 'codex', 'gemini'). */
   agentName?: string | null
+  /** Live OSC 633/133 shell command state when available. */
+  shellCommand?: import('../../shared/types/ipc/terminal').ShellCommandState | null
 }
 
 export interface PaneDisplayState {
@@ -100,9 +102,36 @@ const USELESS_PATTERNS = [
   /^welcome to /i,
   // PowerShell prompts that slip through when sanitizer didn't strip the line.
   /^ps [a-z]:\\.*>\s*$/i,
-  // Common confirmation prompts that aren't intents.
-  /^(yes|no|y|n|press enter|continue\??)$/i
+  // Claude Code stale-session resume picker TUI prompts.
+  /^resume this conversation\??$/i,
+  /^this conversation has been inactive/i,
+  /\bbeen\s*inactive\s*for\b/i,
+  /^[>❯▸›]?\s*\d+\.\s*(resume this conversation|start a new conversation)/i,
+  // TUI shortcut footers, trust dialogs, spinners & model/effort chrome (never a semantic title).
+  /[\u2800-\u28FF]/,
+  /^\d+$/,
+  /enter\s*to\s*(?:confirm|select|submit|continue|accept|proceed)\b/i,
+  /esc\s*to\s*(?:cancel|close|exit|dismiss|interrupt|back)\b/i,
+  /yes,\s*i\s*trust/i,
+  /\bsigning\s+in\b/i,
+  /\bnavigate\b.*(?:select|confirm|cancel|enter|esc|↑|↓)/i,
+  /^[·•]\s*/,
+  /\bfor\s+shortcuts\b/i,
+  /\bauto\s*[·•]/i,
+  /[·•]\s*(?:low|medium|high|auto|fast|default|thinking|effort|mode|shortcuts)\b/i,
+  /^(?:gemini|claude|gpt|o[134]|sonnet|opus|haiku)\s+[\d.]+.*(?:[·•]|\b(?:high|medium|low|auto)\b)/i,
+  /^(?:shift\+tab|ctrl\+[a-z]|alt\+[a-z]|tab\s+to\s+)/i,
+  /[↑↓←→]\s*(?:to\s*)?(?:navigate|move|select|scroll)/i,
+  /^(?:bypass\s+permissions|accept\s+edits|plan\s+mode|normal\s+mode|auto-accept)/i,
+  // Common confirmation/navigation prompts that aren't intents.
+  /^(yes|no|y|n|ok|cancel|abort|confirm|navigate|retry|skip|dismiss|back|press enter|continue\??)$/i
 ]
+
+function isTuiJunkCandidate(line: string): boolean {
+  if (line.length < 3) return true
+  if (isDecorativeLine(line) || isWindowsPathOnly(line)) return true
+  return USELESS_PATTERNS.some((pattern) => pattern.test(line))
+}
 
 const CONTROL_CHAR_PATTERN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g
 
@@ -130,14 +159,75 @@ export function stripTempPastePaths(value: string): string {
   return value.replace(TEMP_PASTE_PATH_RE, ' ')
 }
 
+const EXIT_OR_CONTROL_INTENT_RE = /^(?:\/?(?:exit|quit|q|bye|logout|clear|cls))$/i
+const BARE_SHELL_PROMPT_RE = /^(?:PS\s+[A-Za-z]:\\.*>|(?:[A-Za-z]:\\[^>]*>)|[\w.-]+@[\w.-]+:[^$#%]*[$#%])\s*$/i
+
 export function sanitizeTerminalIntent(raw: string | null | undefined): string | null {
   if (!raw) return null
   const cleaned = stripTempPastePaths(stripTerminalControl(raw)).replace(/\s+/g, ' ').trim()
-  return cleaned || null
+  if (!cleaned || EXIT_OR_CONTROL_INTENT_RE.test(cleaned) || isTuiJunkCandidate(cleaned)) return null
+  return cleaned
+}
+
+function detectProviderFromCommand(raw: string | null | undefined): { label: string; key: string } | null {
+  if (!raw) return null
+  const cleaned = stripTerminalControl(raw).trim()
+  if (!cleaned) return null
+  // Only match actual CLI executable invocations (bare command or flags), never natural-language prose mentioning a provider.
+  if (/^(?:claude|claude-code)(?:\.exe|\.cmd)?(?:\s+-|\s*$)/i.test(cleaned)) return { label: 'Claude', key: 'claude' }
+  if (/^codex(?:\.exe|\.cmd)?(?:\s+-|\s*$)/i.test(cleaned)) return { label: 'Codex', key: 'codex' }
+  if (/^(?:agy|antigravity)(?:\.exe|\.cmd)?(?:\s+-|\s*$)/i.test(cleaned)) return { label: 'Antigravity', key: 'antigravity' }
+  if (/^(?:copilot(?:\.exe|\.cmd)?(?:\s+-|\s*$)|gh\s+copilot\b)/i.test(cleaned)) return { label: 'Copilot', key: 'copilot' }
+  if (/^grok(?:\.exe|\.cmd)?(?:\s+-|\s*$)/i.test(cleaned)) return { label: 'Grok', key: 'grok' }
+  if (/^(?:cursor|cursor-agent)(?:\.exe|\.cmd)?(?:\s+-|\s*$)/i.test(cleaned)) return { label: 'Cursor', key: 'cursor' }
+  return null
+}
+
+function detectProviderFromOutput(raw: string | null | undefined): { label: string; key: string } | null {
+  if (!raw) return null
+  const text = stripTerminalControl(raw)
+  if (/\bClaude\s+Code\b/i.test(text)) return { label: 'Claude', key: 'claude' }
+  if (/\bOpenAI\s+Codex\b/i.test(text)) return { label: 'Codex', key: 'codex' }
+  if (/\bGitHub\s+Copilot\s+CLI\b/i.test(text)) return { label: 'Copilot', key: 'copilot' }
+  if (/\bAntigravity\s+CLI\b/i.test(text)) return { label: 'Antigravity', key: 'antigravity' }
+  return null
+}
+
+function hasReturnedToShell(terminal: PaneDisplayTerminalState): boolean {
+  const rawIntent = terminal.lastIntent ? stripTerminalControl(terminal.lastIntent).trim() : ''
+  const activeAgentLifecycle =
+    terminal.agentState === 'working' ||
+    terminal.agentState === 'blocked' ||
+    terminal.hookState === 'working' ||
+    terminal.hookState === 'waiting'
+  if (activeAgentLifecycle) return false
+  if (rawIntent && /^\/?(?:exit|quit|logout)$/i.test(rawIntent)) return true
+  const rawOutput = terminal.lastOutput ? stripTerminalControl(terminal.lastOutput).trim() : ''
+  if (!rawOutput) return false
+  const lastLine = rawOutput.split(/\r?\n/).map(l => l.trim()).filter(Boolean).at(-1) ?? ''
+  return BARE_SHELL_PROMPT_RE.test(lastLine)
+}
+
+function resolveShellLabel(pane: WorkspacePane, shellProfileName?: string | null): string {
+  const shellId = (pane.shellProfileId ?? '').toLowerCase()
+  const shellName = shellProfileName?.trim() ?? ''
+  if (shellId.includes('powershell') || shellId.includes('pwsh') || /powershell|pwsh/i.test(shellName)) {
+    return shellName || 'PowerShell'
+  }
+  if (shellId.includes('bash') || /bash|git bash/i.test(shellName)) return shellName || 'Bash'
+  if (shellId.includes('cmd') || /^cmd$/i.test(shellName)) return shellName || 'CMD'
+  if (shellName && !/claude|codex|copilot|cursor|grok|antigravity|agy/i.test(shellName)) return shellName
+  return tc('newWorkspace.shell')
 }
 
 export function stripTerminalControl(input: string): string {
   return input
+    // ConPTY / Ink TUIs emit cursor-forward (CSI C) to render blank cells instead of literal spaces,
+    // and cursor-position / next-line (CSI H/f/E/F) to move across rows. Preserve separation so words
+    // never glue together (e.g. "beeninactivefor18h20m").
+    .replace(/\x1B\[\d*C/g, ' ')
+    .replace(/\x1B\[\d*(?:;\d*)*[Hf]/g, '\n')
+    .replace(/\x1B\[\d*[EF]/g, '\n')
     .replace(/\x1B\[[\x3C-\x3F]*[\d;]*[\x20-\x2F]*[\x40-\x7E]/g, '')
     .replace(/\x1B\][^\x07\x1B]*(?:\x07|\x1B\\)/g, '')
     .replace(/\x1B[PX^_][^\x1B]*\x1B\\/g, '')
@@ -157,9 +247,7 @@ export function sanitizeTerminalPreview(raw: string): string | null {
     .map((line) => stripTempPastePaths(line.replace(/[│┃┆┇┊┋║]/g, '|')))
     .map((line) => line.replace(/\s+/g, ' ').trim())
     .filter(Boolean)
-    .filter((line) => !isDecorativeLine(line))
-    .filter((line) => !isWindowsPathOnly(line))
-    .filter((line) => !USELESS_PATTERNS.some((pattern) => pattern.test(line)))
+    .filter((line) => !isTuiJunkCandidate(line))
 
   const useful = candidates.at(-1)
   if (!useful) return null
@@ -183,10 +271,18 @@ export function derivePaneDisplayState(input: {
   shellProfileName?: string | null
 }): PaneDisplayState {
   const { pane, workspace, terminal, profile, paneIndex, shellProfileName } = input
-  const identity = resolvePaneIdentity({ pane, profile, shellProfileName, agent: terminal.agentName })
-  // An agent runs here when the pane is bound to one, or its lifecycle or hooks report one. A plain shell is not
-  // "awaiting" anyone after a command ends, and its last command is not what it is: both are guesses made for agents.
-  const agentPane = identity.key !== 'shell' || Boolean(terminal.hookState || (terminal.agentState && terminal.agentState !== 'unknown'))
+  const returnedToShell = hasReturnedToShell(terminal)
+  const liveCommandProvider =
+    detectProviderFromCommand(terminal.lastIntent)
+    ?? detectProviderFromOutput(terminal.lastOutput)
+  const liveRuntimeAgent = terminal.agentName?.trim() ? resolveNamedAgent(terminal.agentName.trim()) : null
+  const staticIdentity = resolvePaneIdentity({ pane, profile, shellProfileName, agent: terminal.agentName })
+  const identity = returnedToShell
+    ? { label: resolveShellLabel(pane, shellProfileName), key: 'shell' }
+    : liveCommandProvider
+      ?? (liveRuntimeAgent && liveRuntimeAgent.key !== staticIdentity.key ? liveRuntimeAgent : staticIdentity)
+  // An agent runs here when the pane is bound to one, or its lifecycle or hooks report one — unless the user exited back to a bare shell.
+  const agentPane = !returnedToShell && (identity.key !== 'shell' || Boolean(terminal.hookState || (terminal.agentState && terminal.agentState !== 'unknown')))
   const rawTone = deriveStatusTone(terminal)
   const guessed = deriveStatusOrigin(terminal) === 'heuristic'
   const statusTone: PaneDisplayTone = !agentPane && guessed && rawTone === 'awaiting' ? 'idle' : rawTone
@@ -194,9 +290,16 @@ export function derivePaneDisplayState(input: {
   const branchLabel = extractBranchLabel(pane.rootPath ?? workspace.rootPath)
   const explicitTitle = pane.displayName?.trim() || null
   const sanitizedIntent = sanitizeTerminalIntent(terminal.lastIntent)
-  const intentTitle = sanitizedIntent ? compactPreview(sanitizedIntent) : null
+  const isRedundantLauncherIntent = Boolean(
+    sanitizedIntent &&
+    detectProviderFromCommand(sanitizedIntent)?.key === identity.key &&
+    sanitizedIntent.trim().split(/\s+/).length === 1
+  )
+  const intentTitle = sanitizedIntent && !isRedundantLauncherIntent ? compactPreview(sanitizedIntent) : null
   const outputTitle = terminal.lastOutput?.trim() ? sanitizeTerminalPreview(terminal.lastOutput) : null
-  const fallbackTitle = fallbackForStatus(agentPane ? statusTone : 'idle', pane, paneIndex)
+  const fallbackTitle = agentPane
+    ? (identity.key !== 'shell' ? identity.label : fallbackForStatus(statusTone, pane, paneIndex))
+    : (returnedToShell ? identity.label : fallbackForStatus('idle', pane, paneIndex))
   const title = explicitTitle ?? (agentPane ? intentTitle ?? outputTitle : null) ?? fallbackTitle
   const rootLabel = compactPathLabel(pane.rootPath ?? workspace.rootPath)
   const subtitle = `${identity.label} · ${statusLabel}`

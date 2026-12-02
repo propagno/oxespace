@@ -19,12 +19,14 @@ export const VIEW_CHUNKS = {
   // OxeChat's status bar shows the provider's usage: loaded with the view, so the view and the bar reveal in one
   // commit instead of two boundaries resolving apart (F7.3: +40 ms on the cold first content when apart).
   thread: chunk(() => Promise.all([import('../Threads/ThreadSidebar'), import('../Threads/ThreadGrid'), USAGE_CHUNK.load()])),
+  agents: chunk(() => import('../OxeAgents/OxeAgentsStudio')),
   // With each view, its catalog (src/i18n useNamespace): loaded with the chunk, the view renders at once instead of
   // suspending once more for its words after the switch (#363 CI: OxeQuery's sidebar skeleton at 128 ms).
   data: chunk(() => Promise.all([import('../OxeQuery/OxeQuerySidebar'), import('../OxeQuery/OxeQueryView'), loadNamespace('oxequery')]))
 }
 export const ThreadSidebar = lazyFrom(VIEW_CHUNKS.thread, ([sidebar]) => sidebar.ThreadSidebar)
 export const ThreadGrid = lazyFrom(VIEW_CHUNKS.thread, ([, grid]) => grid.ThreadGrid)
+export const OxeAgentsStudio = lazyFrom(VIEW_CHUNKS.agents, m => m.OxeAgentsStudio)
 const OxeQuerySidebar = lazyFrom(VIEW_CHUNKS.data, ([sidebar]) => sidebar.OxeQuerySidebar)
 const OxeQueryView = lazyFrom(VIEW_CHUNKS.data, ([, view]) => view.OxeQueryView)
 

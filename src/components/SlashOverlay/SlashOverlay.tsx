@@ -3,8 +3,8 @@ import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SlashCommandDefinition } from '../../../shared/types/slash'
 import type { SkillDefinition } from '../../../shared/types/skill'
-import { filterSlashCommands } from '../../lib/slashCommands'
-import { Button, EmptyState } from '../../ui'
+import { filterSlashCommands, findSlashCommand, parseSlashInput } from '../../lib/slashCommands'
+import { Button, EmptyState, toast } from '../../ui'
 
 interface SlashOverlayProps {
   paneId: string
@@ -47,7 +47,7 @@ export function SlashOverlay({ paneId, paneLabel, skills = [], onClose, onExecut
 
   useEffect(() => {
     const item = listRef.current?.querySelector<HTMLElement>(`[data-index="${selectedIndex}"]`)
-    item?.scrollIntoView({ block: 'nearest' })
+    item?.scrollIntoView?.({ block: 'nearest' })
   }, [selectedIndex])
 
   const runCommand = async (cmd: SlashCommandDefinition, arg: string): Promise<void> => {
@@ -55,6 +55,13 @@ export function SlashOverlay({ paneId, paneLabel, skills = [], onClose, onExecut
     setExecuting(true)
     try {
       await onExecute(cmd, arg)
+      const trimmedArg = arg.trim()
+      if (cmd.id === 'bg' && trimmedArg) {
+        toast({
+          title: t('slash.bg.startedToast', { command: trimmedArg }),
+          intent: 'info'
+        })
+      }
     } finally {
       setExecuting(false)
       onClose()
@@ -62,6 +69,11 @@ export function SlashOverlay({ paneId, paneLabel, skills = [], onClose, onExecut
   }
 
   const handleSelect = (cmd: SlashCommandDefinition): void => {
+    const { args: inlineArgs } = parseSlashInput(query)
+    if (inlineArgs) {
+      void runCommand(cmd, inlineArgs)
+      return
+    }
     if (cmd.requiresArgument) {
       setPendingCommand(cmd)
       setArgument('')
@@ -90,8 +102,12 @@ export function SlashOverlay({ paneId, paneLabel, skills = [], onClose, onExecut
       setSelectedIndex((i) => Math.max(0, i - 1))
     } else if (event.key === 'Enter') {
       event.preventDefault()
-      const cmd = filtered[selectedIndex]
-      if (cmd) handleSelect(cmd)
+      const cmd = filtered[selectedIndex] ?? findSlashCommand(query, skills)
+      if (cmd) {
+        handleSelect(cmd)
+      } else if (parseSlashInput(query).args) {
+        onClose()
+      }
     } else if (event.key === 'Escape') {
       event.preventDefault()
       onClose()
@@ -137,6 +153,9 @@ export function SlashOverlay({ paneId, paneLabel, skills = [], onClose, onExecut
               value={argument}
               onChange={(event) => setArgument(event.currentTarget.value)}
               onKeyDown={handleKeyDown}
+              spellCheck={false}
+              autoCorrect="off"
+              autoCapitalize="off"
             />
             <div className="slash-overlay-hint">
               <span>{t('slash.overlay.enterRun')}</span>
@@ -155,6 +174,9 @@ export function SlashOverlay({ paneId, paneLabel, skills = [], onClose, onExecut
                 value={query}
                 onChange={(event) => setQuery(event.currentTarget.value)}
                 onKeyDown={handleKeyDown}
+                spellCheck={false}
+                autoCorrect="off"
+                autoCapitalize="off"
               />
             </div>
 

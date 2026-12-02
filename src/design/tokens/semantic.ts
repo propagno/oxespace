@@ -20,8 +20,6 @@ export function surfaceColorRoles(mode: Mode, surface: SurfaceStyle): ColorRoles
   const accent = p.slate
   const light = mode === 'light'
   const pure = surface === 'pure'
-  // The terminal sits on Minimal dark chrome in both modes (and true black in dark OLED).
-  const terminal = palette('dark').neutral
   const ink = (l: number) => oklchToHex({ l, c: 0, h: 0 })
   // A hover tint only where a component hovers an intent background (warning, danger and info today).
   const intent = (name: 'success' | 'warning' | 'danger' | 'info', hover = true) => ({
@@ -32,35 +30,35 @@ export function surfaceColorRoles(mode: Mode, surface: SurfaceStyle): ColorRoles
     [`intent-${name}-fg`]: s(p[name], 11)
   })
 
-  // Exact kepano/obsidian-minimal surfaces:
-  // Dark Default: #262626 canvas/base, #212121 chrome, #1c1c1c sunken, #2e2e2e raised, #363636 overlay
-  // Dark Pure:    #000000 canvas/base/chrome/sunken, #111111 raised, #181818 overlay
+  // OLED / Pitch-Black Obsidian dark surfaces + crisp Minimal light surfaces:
+  // Dark Default: #050507 canvas/base, #0e0f12 chrome/sidebar, #030305 sunken, #141519 raised, #1a1b20 overlay
+  // Dark Pure:    #000000 canvas/base/chrome/sunken, #0e0f12 raised, #16171c overlay
   // Light Default:#ffffff canvas/base/raised/overlay, #f5f5f5 chrome, #efefef sunken
   // Light Pure:   #ffffff canvas/base/chrome/raised/overlay, #fafafa sunken
-  const surfaceCanvas = light ? '#ffffff' : (pure ? '#000000' : '#262626')
-  const surfaceBase = light ? '#ffffff' : (pure ? '#000000' : '#262626')
-  const surfaceChrome = light ? (pure ? '#ffffff' : '#f5f5f5') : (pure ? '#000000' : '#212121')
-  const surfaceSunken = light ? (pure ? '#fafafa' : '#efefef') : (pure ? '#000000' : '#1c1c1c')
-  const surfaceRaised = light ? '#ffffff' : (pure ? '#111111' : '#2e2e2e')
-  const surfaceOverlay = light ? '#ffffff' : (pure ? '#181818' : '#363636')
+  const surfaceCanvas = light ? '#ffffff' : (pure ? '#000000' : '#050507')
+  const surfaceBase = light ? '#ffffff' : (pure ? '#000000' : '#050507')
+  const surfaceChrome = light ? (pure ? '#ffffff' : '#f5f5f5') : (pure ? '#000000' : '#0e0f12')
+  const surfaceSunken = light ? (pure ? '#fafafa' : '#efefef') : (pure ? '#000000' : '#030305')
+  const surfaceRaised = light ? '#ffffff' : (pure ? '#0e0f12' : '#141519')
+  const surfaceOverlay = light ? '#ffffff' : (pure ? '#16171c' : '#1a1b20')
 
-  const borderSubtle = light ? (pure ? '#e8e8e8' : '#e6e6e6') : (pure ? '#222222' : '#363636')
-  const borderDefault = light ? (pure ? '#d8d8d8' : '#d6d6d6') : (pure ? '#303030' : '#454545')
-  const borderStrong = light ? (pure ? '#c2c2c2' : '#c2c2c2') : (pure ? '#454545' : '#595959')
+  const borderSubtle = light ? (pure ? '#e8e8e8' : '#e6e6e6') : (pure ? '#1b1d24' : '#1e2028')
+  const borderDefault = light ? (pure ? '#d8d8d8' : '#d6d6d6') : (pure ? '#262933' : '#2a2d37')
+  const borderStrong = light ? (pure ? '#c2c2c2' : '#c2c2c2') : (pure ? '#383c49' : '#3b3f4c')
   const borderControlCandidates = pure
-    ? (light ? ['#8c8c8c', '#808080', '#767676'] : ['#686868', '#767676', '#858585'])
-    : (light ? ['#8c8c8c', '#808080', '#767676'] : ['#767676', '#808080', '#8c8c8c'])
+    ? (light ? ['#8c8c8c', '#808080', '#767676'] : ['#686d7b', '#767b8a', '#858a99'])
+    : (light ? ['#8c8c8c', '#808080', '#767676'] : ['#686d7b', '#767b8a', '#858a99'])
   const borderControl = borderControlCandidates.find(hex => contrast(hex, surfaceCanvas) >= 3 && contrast(hex, surfaceRaised) >= 3) ?? s(n, 11)
 
-  const fillHover = light ? (pure ? '#f2f2f2' : '#efefef') : (pure ? '#1a1a1a' : '#303030')
-  const fillPressed = light ? (pure ? '#e6e6e6' : '#dcdcdc') : (pure ? '#242424' : '#383838')
-  const fillSelected = light ? (pure ? '#eeeeee' : '#e6e6e6') : (pure ? '#1f1f1f' : '#333333')
-  const fillSelectedStrong = light ? (pure ? '#e0e0e0' : '#d6d6d6') : (pure ? '#2a2a2a' : '#3e3e3e')
+  const fillHover = light ? (pure ? '#f2f2f2' : '#efefef') : (pure ? '#16181f' : '#1c1e26')
+  const fillPressed = light ? (pure ? '#e6e6e6' : '#dcdcdc') : (pure ? '#1f222b' : '#242731')
+  const fillSelected = light ? (pure ? '#eeeeee' : '#e6e6e6') : (pure ? '#1a1d25' : '#1f222b')
+  const fillSelectedStrong = light ? (pure ? '#e0e0e0' : '#d6d6d6') : (pure ? '#252934' : '#2a2e3a')
 
-  // Soft literary text calibrated for WCAG AAA (>= 7:1 primary) and AA (>= 4.5:1 secondary & muted) on every surface and fill.
-  const textPrimary = light ? '#222222' : (pure ? '#d8d8d8' : '#d1d1d1')
-  const textSecondary = light ? '#4e4e4e' : (pure ? '#b5b5b5' : '#b8b8b8')
-  const textMuted = light ? '#575757' : (pure ? '#9e9e9e' : '#a9a9a9')
+  // Crisp near-white + cool zinc text calibrated for WCAG AAA (>= 7:1 primary) and AA (>= 4.5:1 secondary & muted) on every surface and fill.
+  const textPrimary = light ? '#222222' : (pure ? '#f4f4f6' : '#f0f1f5')
+  const textSecondary = light ? '#4e4e4e' : (pure ? '#b8bcc8' : '#b6bac6')
+  const textMuted = light ? '#575757' : (pure ? '#9a9fa9' : '#9a9fa9')
 
   return {
     // Surfaces: authentic Obsidian Minimal tonal hierarchy from sunken/chrome up to overlays.
@@ -116,10 +114,10 @@ export function surfaceColorRoles(mode: Mode, surface: SurfaceStyle): ColorRoles
     'diff-del-strong': s(p.danger, 5),
     // Terminal colors: desaturated literary hues at readable lightness for the mode.
     ...ansi(light),
-    // Terminal surface aligned to Minimal dark chrome (or true black in dark OLED).
-    'term-bg': pure && !light ? '#000000' : s(terminal, 1),
-    'term-fg': s(terminal, 12),
-    'term-line': pure && !light ? '#222222' : s(terminal, 5),
+    // Terminal surface aligned to OLED Pitch-Black Obsidian (or pure black in OLED pure).
+    'term-bg': pure && !light ? '#000000' : '#050507',
+    'term-fg': '#f0f1f5',
+    'term-line': pure && !light ? '#1b1d24' : '#1e2028',
     // "needs you" (approvals, questions, stalled agents): desaturated literary amber.
     'attn': light ? oklchToHex({ l: 0.56, c: 0.11, h: SCALE_SPECS.amber.hue }) : s(p.amber, 9),
     'attn-bg': s(p.amber, 3),

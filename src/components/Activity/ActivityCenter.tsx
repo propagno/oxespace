@@ -34,9 +34,9 @@ export function ActivityCenter({ onSelectView }: { onSelectView: (view: Activity
   const title = t('activity.title')
   const label = unread ? t('activity.unread', { count: unread }) : title
   return <Popover open={open} onOpenChange={setOpen} align="end" label={title} className={styles.panel}
-    trigger={<Button variant="ghost" size="sm" square className={styles.trigger} aria-label={label} title={withShortcut(title, 'activity.open')} data-testid="activity-bell" icon={<Bell size={14} aria-hidden="true" />}
+    trigger={<Button variant="ghost" size="sm" square={unread === 0} className={styles.trigger} aria-label={label} title={withShortcut(title, 'activity.open')} data-testid="activity-bell" icon={<Bell size={14} aria-hidden="true" />}
       onPointerEnter={preloadPanel} onFocus={preloadPanel}>
-      {unread > 0 && <span aria-hidden="true"><Badge className={styles.count} data-testid="activity-count">{unread > 9 ? '9+' : unread}</Badge></span>}
+      {unread > 0 && <Badge className={styles.count} data-testid="activity-count" aria-hidden="true">{unread > 9 ? '9+' : unread}</Badge>}
     </Button>}>
     {/* A panel that could not load says so here, with Try again; the window stays. */}
     <ErrorBoundary id="title-bar" component="ActivityPanel" compact label={title} onReset={ActivityPanel.retry}>

@@ -93,7 +93,7 @@ describe('OXE-342 · OxeQuery Ctrl+B sidebar toggle decoupled from OxeCode', () 
   test('clicking the collapse and expand controls in OxeQuerySidebar does not affect OxeCode', () => {
     const { container } = render(<OxeQuerySidebar />)
     const aside = container.querySelector('aside.oq-sidebar')!
-    const collapseBtn = within(aside).getByRole('button', { name: /collapse sidebar/i })
+    const collapseBtn = within(aside).getByRole('button', { name: /collapse (?:the )?sidebar/i })
 
     fireEvent.click(collapseBtn)
 
@@ -101,7 +101,7 @@ describe('OXE-342 · OxeQuery Ctrl+B sidebar toggle decoupled from OxeCode', () 
     expect(useUIStore.getState().collapsedSidebars).toEqual({ code: false, thread: false })
     expect(useUIStore.getState().isSidebarCollapsed).toBe(false)
 
-    const expandBtn = within(container.querySelector('aside.oq-sidebar')!).getByRole('button', { name: /expand sidebar/i })
+    const expandBtn = within(container.querySelector('aside.oq-sidebar')!).getByRole('button', { name: /expand (?:the )?sidebar/i })
     fireEvent.click(expandBtn)
 
     expect(useUIStore.getState().oxequerySidebarCollapsed).toBe(false)

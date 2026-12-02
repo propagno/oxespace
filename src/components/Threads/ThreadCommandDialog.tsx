@@ -16,7 +16,7 @@ import { ThreadSidebarRow } from './ThreadSidebarRow'
 import { PanelRow, ResumeSessionRow, ResumeTaskRow } from './ThreadResumeRows'
 import { relativeAge } from './threadAge'
 import { compactModelLabel } from './threadModelName'
-import { Button, ConfirmDialog, cx, Dialog, EmptyState, ErrorState, Spinner, TextField } from '../../ui'
+import { Button, ConfirmDialog, cx, Dialog, EmptyState, ErrorState, LoadingState, Skeleton, Spinner, TextField } from '../../ui'
 import { formatDateTime } from '../../utils/formatTime'
 import { displayThreadTitle, namedThreadTitle } from './threadTitle'
 import { localizeConfirmation } from './threadConfirmationText'
@@ -116,7 +116,17 @@ export default function ThreadCommandDialog({ panel, snapshot, pending, error, o
     : panel.surface === 'rules' && snapshot ? <ThreadPermissionsPanel threadId={snapshot.thread.id} />
     : panel.surface === 'events' && snapshot ? <ThreadEventsPanel threadId={snapshot.thread.id} />
     : panel.surface === 'spending' && snapshot ? <ThreadUsagePanel threadId={snapshot.thread.id} />
-    : panel.surface === 'sessions' ? <div className={cx('thread-resume-sections', styles.resumeSections)}>
+    : panel.surface === 'sessions' ? resume?.loading ? <div className={cx('thread-resume-sections', styles.resumeSections)} data-ui="resume-loading">
+      <LoadingState label={t('commandDialog.loadingSessions')} />
+      <Skeleton decorative lines={3} />
+    </div> : <div className={cx('thread-resume-sections', styles.resumeSections)}>
+      {!nativeLoading && !resumeQuery.trim() && savedThreads.length === 0 && filteredTasks.length === 0 && filteredNativeSessions.length === 0 && (
+        <div data-ui="resume-empty">
+          <EmptyState compact title={t('commandDialog.noSessionsTitle')}>
+            {t('commandDialog.noSessionsDescription', { provider: threadAgentName(snapshot?.thread.provider ?? 'claude') })}
+          </EmptyState>
+        </div>
+      )}
       <label className={cx('thread-resume-search', styles.search)}>{t('commandDialog.find')}<TextField aria-label={t('commandDialog.find')} type="search" autoFocus placeholder={t('commandDialog.findPlaceholder')} value={resumeQuery} onChange={event => setResumeQuery(event.target.value)} /></label>
       <section className={styles.section}><h3 className={styles.sectionHeading}>{t('commandDialog.saved')} <span className={styles.sectionCount}>({savedThreads.length})</span></h3>
         {/* OXE-533: each saved conversation is drawn as its sidebar row (provider, title, age, state), left-aligned, with

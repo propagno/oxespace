@@ -177,9 +177,9 @@ export function ThreadMessageRow({ event, turnId, turnEvents, snapshot, running,
     {event.role === 'assistant' && quickReplies.length > 0 && <div className="thread-quick-replies" aria-label={t('message.suggested')}><small>{t('message.suggestedHint')}</small><div>{quickReplies.map(option => <Button variant="secondary" size="sm" key={option.value} onClick={() => onQuickReply(option.value)}>{option.label}</Button>)}</div></div>}
     {event.role !== 'user' && event.attachments?.length ? <div className="thread-message-attachments" aria-label={t('message.attachments')}>{event.attachments.map(attachment => <span key={attachment.id}><Paperclip size={12} />{attachment.name}<small>{kilobytes(attachment.bytes)}</small></span>)}</div> : null}
     {event.role === 'user' && <PromptCardTools event={event} turnId={turnId ?? event.id} turnEvents={turnEvents} snapshot={snapshot} running={running} copied={copied} text={displayText} action={action} onCopy={onCopy} />}
-    {event.role === 'assistant' && <div className="thread-message-actions">
-      <IconButton size="sm" label={t('message.quote')} title={t('message.quote')} onClick={() => onQuote(copyText)} icon={<Quote size={14} aria-hidden="true" />} />
-      <IconButton size="sm" label={copied ? t('message.copiedLabel') : final ? t('message.copyFinal') : t('message.copyResponse')} title={copied ? t('message.copied') : final ? t('message.copyFinal') : t('message.copyResponse')} onClick={() => onCopy(event.id, copyText)} icon={copied ? <Check size={14} className="oxe-confirm" aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />} />
+    {event.role === 'assistant' && <div className="thread-message-actions" data-copied={copied ? 'true' : undefined}>
+      <IconButton size="sm" label={t('message.quote')} title={t('message.quote')} onClick={() => onQuote(copyText)} icon={<Quote size={12} strokeWidth={1.65} aria-hidden="true" />} />
+      <IconButton size="sm" label={copied ? t('message.copiedLabel') : final ? t('message.copyFinal') : t('message.copyResponse')} title={copied ? t('message.copied') : final ? t('message.copyFinal') : t('message.copyResponse')} onClick={() => onCopy(event.id, copyText)} icon={copied ? <Check size={12} strokeWidth={1.8} className="oxe-confirm" aria-hidden="true" /> : <Copy size={12} strokeWidth={1.65} aria-hidden="true" />} />
     </div>}
   </article>
 }

@@ -1,0 +1,190 @@
+/* ─── Signature Theme Visual Atmosphere ─────────────────────────────────────
+ * Whisper-subtle ambient craft (2.5%–6% opacity) for the 5 OXESpace signature
+ * themes (`mandacaru`, `xingo`, `terracota`, `atalaia`, `xilogravura`).
+ *
+ * Rules:
+ * - Semantic tokens only (zero hex/rgb/hsl/oklch literals, zero raw durations).
+ * - Preserves 100% text contrast in both light and dark modes.
+ * - Ambient layers never capture pointer events and respect `[data-motion='reduce']`.
+ */
+
+/* Decorative signature watermark anchored inside OxeChat empty states. */
+.thread-opening {
+  position: relative;
+}
+
+.thread-theme-watermark {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  pointer-events: none;
+  user-select: none;
+  opacity: 0.055;
+  color: var(--accent);
+  transition: opacity var(--duration-base) var(--ease-standard), transform var(--duration-slow) var(--ease-out);
+}
+
+:root[data-theme-easter-egg='active'] .thread-theme-watermark {
+  opacity: 0.11;
+  transform: scale(1.04);
+}
+
+/* Status bar accent hairline transition for Easter Egg feedback. */
+.app-statusbar {
+  transition:
+    color var(--duration-base) var(--ease-linear),
+    border-color var(--duration-base) var(--ease-standard),
+    box-shadow var(--duration-slow) var(--ease-out);
+}
+
+/* 1. Mandacaru — night-bloom radial glow + botanical stipple dot pattern. */
+:root[data-scheme='mandacaru'] .thread-opening,
+:root[data-scheme='mandacaru'] .thread-welcome,
+:root[data-scheme='mandacaru'] .thread-empty,
+:root[data-scheme='mandacaru'] .empty-state,
+:root[data-scheme='mandacaru'] [data-testid='new-conversation'] {
+  background-image:
+    radial-gradient(ellipse 68% 48% at 84% 10%, color-mix(in srgb, var(--accent) 6%, transparent), transparent 70%),
+    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--accent) 3.6%, transparent) 1px, transparent 0);
+  background-size: 100% 100%, 20px 20px;
+}
+
+:root[data-scheme='mandacaru'] .app-statusbar {
+  border-top-color: color-mix(in srgb, var(--accent) 26%, var(--bd-subtle));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+/* 2. Xingó — canyon sandstone-to-emerald horizon glow + layered horizontal strata. */
+:root[data-scheme='xingo'] .thread-opening,
+:root[data-scheme='xingo'] .thread-welcome,
+:root[data-scheme='xingo'] .thread-empty,
+:root[data-scheme='xingo'] .empty-state,
+:root[data-scheme='xingo'] [data-testid='new-conversation'] {
+  background-image:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--brand-sun) 4.5%, transparent) 0%,
+      color-mix(in srgb, var(--accent) 4.2%, transparent) 22%,
+      transparent 56%
+    ),
+    repeating-linear-gradient(
+      180deg,
+      transparent 0,
+      transparent 22px,
+      color-mix(in srgb, var(--accent) 3%, transparent) 22px,
+      color-mix(in srgb, var(--accent) 3%, transparent) 23px
+    );
+}
+
+:root[data-scheme='xingo'] .app-statusbar {
+  border-top-color: color-mix(in srgb, var(--accent) 28%, var(--bd-subtle));
+  background-image: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--accent) 5%, transparent),
+    transparent 38%,
+    color-mix(in srgb, var(--brand-sun) 4%, transparent)
+  );
+}
+
+/* 3. Terracota — woven clay/linen cross-texture + warm kiln-glow accent borders. */
+:root[data-scheme='terracota'] .thread-opening,
+:root[data-scheme='terracota'] .thread-welcome,
+:root[data-scheme='terracota'] .thread-empty,
+:root[data-scheme='terracota'] .empty-state,
+:root[data-scheme='terracota'] [data-testid='new-conversation'] {
+  background-image:
+    radial-gradient(ellipse 65% 42% at 50% 0%, color-mix(in srgb, var(--accent) 5.5%, transparent), transparent 72%),
+    repeating-linear-gradient(
+      45deg,
+      color-mix(in srgb, var(--accent) 2.5%, transparent) 0,
+      color-mix(in srgb, var(--accent) 2.5%, transparent) 1px,
+      transparent 1px,
+      transparent 18px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      color-mix(in srgb, var(--accent) 2.5%, transparent) 0,
+      color-mix(in srgb, var(--accent) 2.5%, transparent) 1px,
+      transparent 1px,
+      transparent 18px
+    );
+}
+
+:root[data-scheme='terracota'] .app-statusbar {
+  border-top-color: color-mix(in srgb, var(--accent) 30%, var(--bd-subtle));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+:root[data-scheme='terracota'] [data-ui='sidebar-row'][aria-current='page'],
+:root[data-scheme='terracota'] [data-ui='sidebar-row'][aria-selected='true'] {
+  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 72%, transparent);
+}
+
+/* 4. Orla de Atalaia — sunlit coastal horizon wash + sea-breeze shimmer rim. */
+:root[data-scheme='atalaia'] .thread-opening,
+:root[data-scheme='atalaia'] .thread-welcome,
+:root[data-scheme='atalaia'] .thread-empty,
+:root[data-scheme='atalaia'] .empty-state,
+:root[data-scheme='atalaia'] [data-testid='new-conversation'] {
+  background-image:
+    radial-gradient(ellipse 75% 34% at 50% -6%, color-mix(in srgb, var(--accent) 6%, transparent), transparent 72%),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--accent) 5%, transparent) 0%,
+      color-mix(in srgb, var(--brand-sun) 3%, transparent) 18%,
+      transparent 48%
+    );
+}
+
+:root[data-scheme='atalaia'] .app-statusbar {
+  border-top-color: color-mix(in srgb, var(--accent) 24%, var(--bd-subtle));
+  background-image: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--accent) 6%, transparent) 50%,
+    transparent
+  );
+}
+
+/* 5. Xilogravura — woodcut diagonal printmaking hatch + crisp editorial double hairline. */
+:root[data-scheme='xilogravura'] .thread-opening,
+:root[data-scheme='xilogravura'] .thread-welcome,
+:root[data-scheme='xilogravura'] .thread-empty,
+:root[data-scheme='xilogravura'] .empty-state,
+:root[data-scheme='xilogravura'] [data-testid='new-conversation'] {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--tx-primary) 3.2%, transparent) 0,
+    color-mix(in srgb, var(--tx-primary) 3.2%, transparent) 1px,
+    transparent 1px,
+    transparent 12px
+  );
+}
+
+:root[data-scheme='xilogravura'] .thread-opening,
+:root[data-scheme='xilogravura'] .thread-empty,
+:root[data-scheme='xilogravura'] .empty-state {
+  box-shadow: inset 0 0 0 1px var(--bd-subtle);
+  border-radius: var(--radius-md);
+}
+
+:root[data-scheme='xilogravura'] .app-statusbar {
+  border-top-color: color-mix(in srgb, var(--tx-primary) 26%, var(--bd-subtle));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--tx-primary) 8%, transparent);
+}
+
+/* Active Easter Egg celebration pulse on the status bar hairline. */
+:root[data-theme-easter-egg='active'] .app-statusbar {
+  border-top-color: color-mix(in srgb, var(--accent) 62%, var(--bd-subtle));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+/* Respect explicit Motion setting (`data-motion='reduce'`), never raw media queries. */
+:root[data-motion='reduce'] .thread-theme-watermark,
+:root[data-motion='reduce'] .app-statusbar {
+  transition: none;
+}
+
+:root[data-motion='reduce'][data-theme-easter-egg='active'] .thread-theme-watermark {
+  transform: none;
+}

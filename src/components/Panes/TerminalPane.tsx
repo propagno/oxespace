@@ -40,6 +40,7 @@ export function TerminalPane({ autoStart, pane, workspaceId, workspaceRootPath }
   // made every TerminalPane rerender whenever any other terminal produced
   // output (up to 10 updates/s per pane).
   const state = useTerminalStore((s) => s.getStatus(pane.id))
+  const hasPendingCommand = useTerminalStore((s) => Boolean(s.pendingCommands[pane.id]))
   const getStatus = useTerminalStore((s) => s.getStatus)
   const setStatus = useTerminalStore((s) => s.setStatus)
   const consumePendingCommand = useTerminalStore((s) => s.consumePendingCommand)
@@ -267,16 +268,16 @@ export function TerminalPane({ autoStart, pane, workspaceId, workspaceRootPath }
   }, [allProfiles, getStatus, pane, setPaneAgent, setLastIntent, state.agentName])
 
   useEffect(() => {
-    if (!autoStart || state.status !== 'idle') return
+    if ((!autoStart && !hasPendingCommand) || state.status !== 'idle') return
     // Restore-time race: workspaces hydrate before agent profiles. If this pane
     // has an agent binding persisted but profiles aren't loaded yet,
     // resolveAgentInfo() returns no command and terminal.service falls back to
     // shell_profile_id — which on the first pane is 'builtin-claude' and ends
     // up launching Claude instead of the persisted Copilot/Codex/etc. Wait for
     // profiles before auto-starting bound panes.
-    if (pane.agentProfileId && allProfiles.length === 0) return
+    if (pane.agentProfileId && allProfiles.length === 0 && !hasPendingCommand) return
     const frame = window.requestAnimationFrame(() => { void start() }); return () => window.cancelAnimationFrame(frame)
-  }, [autoStart, start, state.status, pane.agentProfileId, allProfiles.length])
+  }, [autoStart, hasPendingCommand, start, state.status, pane.agentProfileId, allProfiles.length])
 
   const restart = useCallback(async (): Promise<void> => {
     setStatus(pane.id, 'starting')
@@ -458,7 +459,12 @@ export function TerminalPane({ autoStart, pane, workspaceId, workspaceRootPath }
         </div>
       )}
 
-      <div className="terminal-statusbar" data-testid="terminal-statusbar">
+      <div
+        className="terminal-statusbar"
+        data-testid="terminal-statusbar"
+        data-compact={state.status === 'running' && !contextProvider && !isCopilotPane && !agentCreditsProvider ? 'true' : undefined}
+        data-open={moreOpen ? 'true' : undefined}
+      >
         <span className={`statusbar-dot ${statusDotClass}`} aria-hidden="true" />
         {/* The header says what the terminal is doing; the footer names the process only when it is not simply running. */}
         <span className={`statusbar-text${state.status === 'running' ? ' sr-only' : ''}`} data-testid="terminal-status-label">{tc(`terminalPane.status.${state.status}`)}</span>

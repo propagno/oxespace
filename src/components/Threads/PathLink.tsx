@@ -101,11 +101,12 @@ export function PathLink({ threadId, raw, turnId }: { threadId: string; raw: str
     onSelect: () => { setChoices(null); void openPlaceFile({ threadId, path: candidate.path, placeId: candidate.placeId }) }
   }))
 
+  const display = raw.trim()
   return <span className="thread-path-link">
     <a ref={link} href="#" className="path-link"
       onClick={event => { event.preventDefault(); void activate() }}
       onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void activate() } }}>
-      <code>{withPathBreaks(raw)}</code>
+      <code>{withPathBreaks(display)}</code>
     </a>
     {choices && <AnchoredMenu open onOpenChange={open => { if (!open) setChoices(null) }} label={t('pathLink.which')} items={items} returnFocus={() => link.current} />}
     {missing && <span className="thread-path-missing" role="status">

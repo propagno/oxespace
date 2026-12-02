@@ -87,14 +87,15 @@ input[type="search"] { min-height: var(--control-md); }
 .workspace-editor-title { min-width: 0; }
 .workspace-editor-title > span:first-of-type { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Right-panel tabs stay on one row; labels shorten instead of wrapping the "more" button underneath. */
-.workspace-panel-stack-tabs { flex-wrap: nowrap; overflow: hidden; }
-.workspace-panel-stack-tabs { container-type: inline-size; }
-.workspace-panel-stack-tabs [role="tab"] { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); overflow: hidden; padding-inline: var(--space-2); }
+/* Right-panel tabs stay on one row; labels shorten instead of wrapping the "more" button underneath, while keeping the active tab's close button visible. */
+.workspace-panel-stack-tabs { flex-wrap: nowrap; overflow: hidden; container-type: inline-size; }
+.workspace-panel-stack-tabs [role="tab"] { flex: 0 1 auto; min-width: 0; max-width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); overflow: hidden; padding-inline: var(--space-2) var(--space-1); }
+.workspace-panel-stack-tabs [role="tab"][aria-selected="true"] { flex: 0 0 auto; }
 .workspace-panel-stack-tabs [role="tab"] > svg { flex: none; }
 .workspace-panel-stack-tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Too narrow for words: icons, with the name in the tooltip. */
-@container (max-width: 380px) { .workspace-panel-stack-tab-label { display: none; } }
+/* Too narrow for words: inactive tabs collapse to icons while the active tab keeps its label and close button. */
+@container (max-width: 360px) { .workspace-panel-stack-tabs [role="tab"]:not([aria-selected="true"]) .workspace-panel-stack-tab-label { display: none; } }
+@container (max-width: 260px) { .workspace-panel-stack-tab-label { display: none; } }
 .workspace-panel-stack-tabs .workspace-panel-stack-more { flex: none; margin-left: 0; }
 
 /* Where two scrollbars meet, no stray square. */

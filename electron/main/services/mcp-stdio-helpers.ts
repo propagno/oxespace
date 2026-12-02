@@ -88,7 +88,10 @@ function commonExecutableDirs(env: NodeJS.ProcessEnv): string[] {
     env['ProgramFiles(x86)'] ? path.join(env['ProgramFiles(x86)']!, 'nodejs') : null,
     env.APPDATA ? path.join(env.APPDATA, 'npm') : null,
     env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, 'Programs', 'nodejs') : null,
-    env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, 'pnpm') : null
+    env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, 'pnpm') : null,
+    env.USERPROFILE ? path.join(env.USERPROFILE, '.local', 'bin') : null,
+    env.USERPROFILE ? path.join(env.USERPROFILE, '.cargo', 'bin') : null,
+    env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, 'Programs', 'uv') : null
   ].filter((entry): entry is string => Boolean(entry))
 }
 

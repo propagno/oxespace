@@ -56,11 +56,12 @@ describe('OXE-246 PM-02·8 the app menus', () => {
     expect(useSettingsStore.getState().density).toBe('comfortable')
   })
 
-  it.each([['MacIntel', 'Cmd'], ['Win32', 'Ctrl'], ['Linux x86_64', 'Ctrl']])('(b) on %s Edit shows formatChord shortcuts (%s)', async (platform, mod) => {
+  it.each([['MacIntel', 'Cmd'], ['Win32', 'Ctrl'], ['Linux x86_64', 'Ctrl']])('(b) on %s Window › Edit shows formatChord shortcuts (%s)', async (platform, mod) => {
     const menus = await menusOn(platform)
     const { formatChord } = await import('../../../src/keyboard/chords')
-    const edit = menus.find(menu => menu.id === 'edit')
-    const shortcut = (id: string): string | undefined => edit?.items.find(node => node.id === id)?.shortcut
+    const windowMenu = menus.find(menu => menu.id === 'window')
+    const edit = windowMenu?.items.find(node => node.id === 'edit')
+    const shortcut = (id: string): string | undefined => edit?.children?.find(node => node.id === id)?.shortcut
     const expected: Record<string, string> = { undo: 'Mod+Z', redo: 'Mod+Shift+Z', cut: 'Mod+X', copy: 'Mod+C', paste: 'Mod+V', 'select-all': 'Mod+A' }
     for (const [id, chord] of Object.entries(expected)) expect(shortcut(id), id).toBe(formatChord(chord))
     expect(shortcut('undo')?.startsWith(mod)).toBe(true)

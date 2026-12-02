@@ -1,9 +1,13 @@
-import { parseHttpCalls, redactCommand, statusFromOutput } from './parse'
+import { isSensitiveHeaderName, parseHttpCalls, pathTemplate, redactCommand, statusFromOutput, type HttpCall } from './parse'
 import { HttpAuditHistory } from './history'
 
 export { HTTP_AUDIT_MAX_ROWS, HTTP_AUDIT_RETENTION_DAYS, HttpAuditHistory, mapHttpAuditRow, resolveAuditActor, type HttpAuditDeps } from './history'
 
 const MAX_PENDING_STARTS = 2048
+const SHELL_TOOL_RE = /^(bash|powershell|pwsh|sh|shell|local_shell|local_shell_call|commandexecution|run_command)$/i
+const FETCH_TOOL_RE = /^(webfetch|web_fetch|fetch)$/i
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]'])
+const ENV_HOST_RE = /\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/
 
 export interface HttpAuditIngestInput {
   paneId?: string
@@ -16,6 +20,87 @@ export interface HttpAuditIngestInput {
   record: unknown
   source?: 'hook' | 'rollout'
   durationMs?: number | null
+}
+
+type AuditedHttpCall = Omit<HttpCall, 'tool'> & { tool: string }
+
+function fallbackDynamicHost(command: string): string {
+  const match = ENV_HOST_RE.exec(command)
+  return match ? match[0] : '(dynamic)'
+}
+
+function parseDirectFetchCall(toolName: string, toolInput: Record<string, unknown>): { call: AuditedHttpCall; commandForRedact: string } | null {
+  const rawUrl = typeof toolInput.url === 'string' ? toolInput.url.trim()
+    : typeof toolInput.uri === 'string' ? toolInput.uri.trim() : ''
+  if (!rawUrl) return null
+  const method = typeof toolInput.method === 'string' && toolInput.method.trim()
+    ? toolInput.method.trim().toUpperCase().slice(0, 16)
+    : 'GET'
+  const headerNames: string[] = []
+  if (toolInput.headers && typeof toolInput.headers === 'object' && !Array.isArray(toolInput.headers)) {
+    for (const key of Object.keys(toolInput.headers as Record<string, unknown>)) {
+      const clean = key.trim()
+      if (clean) headerNames.push(isSensitiveHeaderName(clean) ? `•••• (${clean})` : clean)
+    }
+  }
+  const rawBody = toolInput.body
+  const hasBody = rawBody !== undefined && rawBody !== null && rawBody !== ''
+  const bodyBytes = hasBody ? Buffer.byteLength(typeof rawBody === 'string' ? rawBody : JSON.stringify(rawBody), 'utf8') : null
+  const commandForRedact = `${method} ${rawUrl}`
+
+  if (/^\$[A-Za-z_{]/.test(rawUrl)) {
+    const slash = rawUrl.indexOf('/')
+    const path = slash >= 0 ? pathTemplate(rawUrl.slice(slash)) : '/'
+    return {
+      commandForRedact,
+      call: {
+        tool: toolName,
+        method,
+        scheme: 'https',
+        host: fallbackDynamicHost(rawUrl),
+        port: 443,
+        path,
+        queryKeys: [],
+        headerNames,
+        hasBody,
+        bodyBytes,
+        insecure: false,
+        plainHttpExternal: false
+      }
+    }
+  }
+
+  const withScheme = /^https?:\/\//i.test(rawUrl) ? rawUrl : /^[\w.-]+(:\d+)?(\/|$)/.test(rawUrl) ? `https://${rawUrl}` : null
+  if (!withScheme) return null
+  try {
+    const u = new URL(withScheme)
+    const scheme = u.protocol === 'http:' ? 'http' : 'https'
+    const host = u.hostname ? u.hostname.toLowerCase() : null
+    if (!host) return null
+    const port = u.port ? Number(u.port) : scheme === 'http' ? 80 : 443
+    const queryKeys: string[] = []
+    for (const [k] of u.searchParams) if (!queryKeys.includes(k)) queryKeys.push(k)
+    const plainHttpExternal = scheme === 'http' && !LOOPBACK_HOSTS.has(host) && !host.startsWith('127.')
+    return {
+      commandForRedact,
+      call: {
+        tool: toolName,
+        method,
+        scheme,
+        host,
+        port,
+        path: pathTemplate(u.pathname || '/'),
+        queryKeys,
+        headerNames,
+        hasBody,
+        bodyBytes,
+        insecure: false,
+        plainHttpExternal
+      }
+    }
+  } catch {
+    return null
+  }
 }
 
 /** The audit with its writer: what agents' hook events and Codex rollouts go through. */
@@ -41,19 +126,38 @@ export class HttpAuditLog extends HttpAuditHistory {
         return 0
       }
 
-      if (eventName !== 'PostToolUse' || !toolUseId) return 0
+      if ((eventName !== 'PostToolUse' && eventName !== 'PostToolUseFailure') || !toolUseId) return 0
 
       const toolName = typeof record.tool_name === 'string' ? record.tool_name.trim() : ''
-      if (!/^(bash|powershell|pwsh|sh|shell|local_shell|local_shell_call)$/i.test(toolName)) return 0
-      const shell: 'bash' | 'powershell' = /^(powershell|pwsh)$/i.test(toolName) ? 'powershell' : 'bash'
+      const isShell = SHELL_TOOL_RE.test(toolName)
+      const isFetch = !isShell && FETCH_TOOL_RE.test(toolName)
+      if (!isShell && !isFetch) return 0
 
       const toolInput = record.tool_input && typeof record.tool_input === 'object'
         ? (record.tool_input as Record<string, unknown>)
         : null
-      const command = typeof toolInput?.command === 'string' ? toolInput.command : ''
-      if (!command.trim()) return 0
+      if (!toolInput) return 0
 
-      const calls = parseHttpCalls(command, shell)
+      let shell: 'bash' | 'powershell' = /^(powershell|pwsh)$/i.test(toolName) ? 'powershell' : 'bash'
+      let command = ''
+      let calls: AuditedHttpCall[] = []
+
+      if (isFetch) {
+        const direct = parseDirectFetchCall(toolName, toolInput)
+        if (!direct) return 0
+        calls = [direct.call]
+        command = direct.commandForRedact
+      } else {
+        command = typeof toolInput.command === 'string' ? toolInput.command
+          : typeof toolInput.CommandLine === 'string' ? toolInput.CommandLine
+          : typeof toolInput.cmd === 'string' ? toolInput.cmd : ''
+        if (!command.trim()) return 0
+        calls = parseHttpCalls(command, shell)
+        if (calls.length === 0 && shell === 'bash' && /\b(?:Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b/i.test(command)) {
+          shell = 'powershell'
+          calls = parseHttpCalls(command, 'powershell')
+        }
+      }
       if (calls.length === 0) return 0
 
       let durationMs: number | null = null
@@ -94,7 +198,7 @@ export class HttpAuditLog extends HttpAuditHistory {
       let added = 0
       this.db.transaction(() => {
         calls.forEach((call, callIndex) => {
-          if (!call.host) return
+          const host = call.host?.trim() || fallbackDynamicHost(command)
           const info = stmt.run(
             at,
             actor,
@@ -107,7 +211,7 @@ export class HttpAuditLog extends HttpAuditHistory {
             call.tool,
             call.method,
             call.scheme,
-            call.host,
+            host,
             call.port,
             call.path,
             JSON.stringify(call.queryKeys),
@@ -124,6 +228,7 @@ export class HttpAuditLog extends HttpAuditHistory {
           if (info.changes > 0) added += 1
         })
       })()
+      if (added > 0) this.notifyChanged(workspaceId)
       return added
     } catch {
       return 0

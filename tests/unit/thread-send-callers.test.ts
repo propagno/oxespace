@@ -17,6 +17,8 @@ const MAY_SAY_TYPED = [
   'src/components/Threads/ThreadView.tsx'
 ]
 const CALL_SITES = [
+  // OxeAgents Studio quick-launch prompt (Onda 3): programmatic send right after binding a personal agent thread.
+  'src/app/oxeAgentsLaunch.ts send 2',
   // Read-only review with another agent (OXE-323): programmatic review prompt.
   'src/components/Changes/reviewWithAgent.ts send 2',
   // The command bar's /steer: what was typed in it.

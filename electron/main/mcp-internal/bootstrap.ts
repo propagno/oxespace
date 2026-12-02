@@ -70,6 +70,9 @@ export interface InternalMcpDeps {
   askAndroidScreenshot?: import('./tool-registry').ToolContext['askAndroidScreenshot']
   askAndroidLifecycle?: import('./tool-registry').ToolContext['askAndroidLifecycle']
   openAndroidPanel?: import('./tool-registry').ToolContext['openAndroidPanel']
+  oxeAgents?: import('./tool-registry').ToolContext['oxeAgents']
+  openOxeAgent?: import('./tool-registry').ToolContext['openOxeAgent']
+  openDelegationCreateDialog?: import('./tool-registry').ToolContext['openDelegationCreateDialog']
 }
 
 export interface InternalMcpHandle {
@@ -120,7 +123,10 @@ export function createInternalMcpHandle(deps: InternalMcpDeps): InternalMcpHandl
     androidAccess: deps.androidAccess,
     askAndroidScreenshot: deps.askAndroidScreenshot,
     askAndroidLifecycle: deps.askAndroidLifecycle,
-    openAndroidPanel: deps.openAndroidPanel
+    openAndroidPanel: deps.openAndroidPanel,
+    oxeAgents: deps.oxeAgents,
+    openOxeAgent: deps.openOxeAgent,
+    openDelegationCreateDialog: deps.openDelegationCreateDialog
   })
 
   let lastError: string | null = null

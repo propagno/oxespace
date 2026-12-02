@@ -67,7 +67,8 @@ function notEnforced(ids: readonly string[]): string[] {
 }
 type Target = { id: string; scene: string; select: string | { text: string; within?: string }; prop: string; expect: Record<string, unknown>; of?: string; attr?: string; state: string; tolerance: number; densities: string[]; themes: string[] }
 const BRD25: Array<Omit<Target, 'state' | 'tolerance' | 'densities' | 'themes'>> = [
-  { id: 'BRD-25.column.width', scene: 'chat-conversation', select: '[data-ui=chat-column]', prop: 'width', expect: { token: '--measure-chat' } },
+  // 1.6.4: reading column caps at 860px via --thread-reading-max: min(var(--measure-chat), 860px).
+  { id: 'BRD-25.column.width', scene: 'chat-conversation', select: '[data-ui=chat-column]', prop: 'width', expect: { px: 860 } },
   // OXE-441: explicit user decision supersedes AG-10 §2.1 left-axis prompt card with a right-aligned user bubble.
   { id: 'BRD-25.prompt.align', scene: 'chat-conversation', select: '[data-ui=prompt-card]', prop: 'inline-end-offset', of: '[data-ui=chat-column]', expect: { px: 0 } },
   { id: 'BRD-25.prompt.radius', scene: 'chat-conversation', select: '[data-ui=prompt-card]', prop: 'border-radius', expect: { token: '--radius-lg' } },

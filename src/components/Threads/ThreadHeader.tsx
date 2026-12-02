@@ -1,12 +1,15 @@
-import { useEffect, useRef } from 'react'
-import { Archive, Code, Download, ExternalLink, GitBranch, GitFork, Info, MoreHorizontal, Pencil, Pin, Plug, Trash2, Type, Waypoints } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Archive, ChevronDown, Code, Download, ExternalLink, GitBranch, GitFork, Info, MoreHorizontal, Pencil, Pin, Plug, Trash2, Type, Waypoints } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { IconButton, Menu, type MenuEntry } from '../../ui'
+import { Button, IconButton, Menu, type MenuEntry } from '../../ui'
+import { threadProductName } from '../../../shared/threadProviders'
+import type { ProviderAccountRecord } from '../../../shared/types/agentAuth'
 import type { ThreadActivity } from '../../../shared/types/agents'
 import type { ConversationThread } from '../../../shared/types/thread'
 import type { Workspace } from '../../../shared/types/workspace'
 import { workspaceColorAttrs } from '../../../shared/workspace-color'
-import { THREAD_FONT_DEFAULT, THREAD_FONT_MAX, useThreadPrefs } from '../../store/thread-prefs.store'
+import { useAccountStore } from '../../store/account.store'
+import { THREAD_FONT_DEFAULT, THREAD_FONT_MAX, THREAD_FONT_MIN, useThreadPrefs } from '../../store/thread-prefs.store'
 import { useThreadViewModeStore } from '../../store/thread-view-mode.store'
 import type { ThreadPanel } from '../../store/thread-workbench.store'
 import { useUIStore } from '../../store/ui.store'
@@ -16,7 +19,9 @@ import { parityState } from './parity'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
 import { ThreadCellClose } from './ThreadCellClose'
 import { CollisionChips } from './CollisionChips'
-import { THREAD_MORE_ACTION_GROUPS, THREAD_MORE_ACTIONS, type NowLineAction, type ThreadMoreActionId } from './threadMoreActions'
+import { continueThreadOnAccount, formatProviderAccountLabel, isDefaultProviderAccountId, threadAccountId } from './AccountRoutingCanvas'
+import routingStyles from './AccountRoutingCanvas.module.css'
+import { THREAD_MORE_ACTION_GROUPS, THREAD_MORE_ACTIONS, type NowLineAction, type OpenThreadInCodeTarget, type ThreadMoreActionId } from './threadMoreActions'
 import './ThreadHeaderChrome.css'
 
 /** The conversation's DockPanel each shared panel opens (the Browser is the conversation's preview). */
@@ -77,8 +82,8 @@ export function ThreadHeader({
   onImport?: () => void
   onDelegate: () => void
   onPin: () => void
-  /** Opens a folder in OxeCode: the conversation's own worktree, else its root (the project menu's handler). */
-  onOpenInCode?: (path: string) => void | Promise<void>
+  /** Opens the conversation's folder and native session in OxeCode: its own worktree, else its root. */
+  onOpenInCode?: (target: OpenThreadInCodeTarget) => void | Promise<void>
   onNowAction?: (action: NowLineAction) => void
   /** The pending request's own buttons are on screen. */
   requestInView?: boolean
@@ -89,6 +94,103 @@ export function ThreadHeader({
   const threadFontSize = useThreadPrefs(state => state.fontSize)
   const setThreadFontSize = useThreadPrefs(state => state.setFontSize)
   const viewMode = useThreadViewModeStore(state => state.mode)
+  const accounts = useAccountStore(state => state.accounts)
+  const [switchingAccount, setSwitchingAccount] = useState(false)
+  const [renamingTitle, setRenamingTitle] = useState(false)
+  const [draftTitle, setDraftTitle] = useState('')
+  const renameInputRef = useRef<HTMLInputElement>(null)
+  const commitGuardRef = useRef(false)
+  const canRenameInline = Boolean(thread && !pending)
+
+  useEffect(() => {
+    setRenamingTitle(false)
+  }, [thread?.id])
+
+  const startInlineRename = (): void => {
+    if (!canRenameInline) return
+    commitGuardRef.current = false
+    setDraftTitle(thread?.title?.trim() ?? '')
+    setRenamingTitle(true)
+    setTimeout(() => {
+      renameInputRef.current?.focus()
+      renameInputRef.current?.select()
+    }, 0)
+  }
+
+  const commitInlineRename = (restoreFocus = false): void => {
+    if (commitGuardRef.current) return
+    commitGuardRef.current = true
+    const next = draftTitle.trim()
+    setRenamingTitle(false)
+    if (next && next !== (thread?.title?.trim() ?? '')) {
+      onCommand(`/rename ${next}`)
+    }
+    if (restoreFocus) {
+      requestAnimationFrame(() => headingRef.current?.focus({ preventScroll: true, focusVisible: false } as FocusOptions))
+    }
+  }
+
+  const cancelInlineRename = (): void => {
+    commitGuardRef.current = true
+    setRenamingTitle(false)
+    requestAnimationFrame(() => headingRef.current?.focus({ preventScroll: true, focusVisible: false } as FocusOptions))
+  }
+
+  const currentAccountId = threadAccountId(thread)
+  const providerAccounts = thread ? accounts.filter(acc => acc.provider === thread.provider) : []
+  const otherProviderAccounts = thread ? accounts.filter(acc => acc.provider !== thread.provider) : []
+  const hasCustomAccount = Boolean(thread && !isDefaultProviderAccountId(currentAccountId, thread.provider))
+  const showAccountChip = Boolean(thread && (providerAccounts.length > 1 || hasCustomAccount))
+  const activeAccount = thread
+    ? providerAccounts.find(acc => acc.id === currentAccountId)
+      ?? providerAccounts.find(acc => acc.isDefault)
+      ?? providerAccounts[0]
+    : undefined
+  const activeAccountLabel = activeAccount
+    ? formatProviderAccountLabel(activeAccount, t)
+    : currentAccountId ?? t('accounts.multi.defaultName')
+
+  const handleSwitchAccount = async (target: ProviderAccountRecord): Promise<void> => {
+    if (!thread || switchingAccount) return
+    setSwitchingAccount(true)
+    try {
+      await continueThreadOnAccount({ threadId: thread.id, account: target, t, toastSource: 'header' })
+    } finally {
+      setSwitchingAccount(false)
+    }
+  }
+
+  const buildAccountMenuItems = (): MenuEntry[] => {
+    if (!thread) return []
+    const items: MenuEntry[] = []
+    if (providerAccounts.length > 0) {
+      items.push({ type: 'label', label: t('accounts.multi.sameProviderGroup', { provider: threadProductName(thread.provider) }) })
+      for (const acc of providerAccounts) {
+        const isCurrent = activeAccount ? acc.id === activeAccount.id : acc.id === currentAccountId
+        items.push({
+          type: 'check',
+          label: formatProviderAccountLabel(acc, t),
+          icon: <AgentProviderIcon provider={acc.provider} size={14} />,
+          checked: isCurrent,
+          disabled: isCurrent || pending || running || switchingAccount,
+          onSelect: () => { void handleSwitchAccount(acc) }
+        })
+      }
+    }
+    if (otherProviderAccounts.length > 0) {
+      if (items.length > 0) items.push({ type: 'separator' })
+      items.push({ type: 'label', label: t('accounts.multi.otherProvidersGroup') })
+      for (const acc of otherProviderAccounts) {
+        items.push({
+          label: `${threadProductName(acc.provider)} · ${formatProviderAccountLabel(acc, t)}`,
+          icon: <AgentProviderIcon provider={acc.provider} size={14} />,
+          disabled: pending || running || switchingAccount,
+          onSelect: () => { void handleSwitchAccount(acc) }
+        })
+      }
+    }
+    return items
+  }
 
   useEffect(() => {
     if (thread?.id && document.activeElement === document.body) {
@@ -104,7 +206,7 @@ export function ThreadHeader({
       case 'pin': return <Pin size={14} aria-hidden="true" />
       case 'delegate': return <Waypoints size={14} aria-hidden="true" />
       case 'mcp': return <Plug size={14} aria-hidden="true" />
-      case 'larger-text': return <Type size={14} aria-hidden="true" />
+      case 'text-size': return <Type size={14} aria-hidden="true" />
       // A checkable entry has no icon: its left column is the check (OXE-13).
       case 'show-every-tool-call': return undefined
       case 'details': return <Info size={14} aria-hidden="true" />
@@ -135,13 +237,36 @@ export function ThreadHeader({
           return { label: entry.label, icon: iconFor(id), disabled: pending || running, onSelect: onDelegate }
         case 'mcp':
           return { label: entry.label, icon: iconFor(id), onSelect: () => useUIStore.getState().openMcpPanel() }
-        case 'larger-text':
+        case 'text-size': {
+          const textSizeLabel = `${t('header.textSize')} · ${threadFontSize} px`
           return {
-            label: entry.label,
+            type: 'submenu',
+            label: textSizeLabel,
             icon: iconFor(id),
-            keepOpen: true,
-            onSelect: () => setThreadFontSize(threadFontSize >= THREAD_FONT_MAX ? THREAD_FONT_DEFAULT : threadFontSize + 1)
+            testId: 'thread-text-size-submenu',
+            items: [
+              {
+                label: t('header.larger'),
+                keepOpen: true,
+                disabled: threadFontSize >= THREAD_FONT_MAX,
+                onSelect: () => setThreadFontSize(Math.min(THREAD_FONT_MAX, threadFontSize + 1))
+              },
+              {
+                label: t('header.smaller'),
+                keepOpen: true,
+                disabled: threadFontSize <= THREAD_FONT_MIN,
+                onSelect: () => setThreadFontSize(Math.max(THREAD_FONT_MIN, threadFontSize - 1))
+              },
+              {
+                label: t('header.resetSize'),
+                shortcut: `${THREAD_FONT_DEFAULT} px`,
+                keepOpen: true,
+                disabled: threadFontSize === THREAD_FONT_DEFAULT,
+                onSelect: () => setThreadFontSize(THREAD_FONT_DEFAULT)
+              }
+            ]
           }
+        }
         case 'show-every-tool-call':
           return {
             type: 'check',
@@ -156,15 +281,13 @@ export function ThreadHeader({
             label: entry.label,
             icon: iconFor(id),
             disabled: pending || !forkParity.enabled,
-            // Fork is a Codex feature: the reason names where it is available, not only where it is not (BRD-21).
-            hint: !forkParity.enabled ? t('moreActions.forkCodexOnly') : undefined,
             onSelect: () => onCommand('/fork')
           }
         case 'export':
           return { label: entry.label, icon: iconFor(id), disabled: !onExport || pending, onSelect: () => onExport?.() }
-        // Archive and delete are the destructive group: last, after one separator (BRD-21).
+        // Archive is reversible (neutral); Delete is the sole destructive action, isolated last (U7 / BRD-21).
         case 'archive':
-          return { label: entry.label, icon: iconFor(id), danger: true, disabled: pending, onSelect: () => onCommand('/archive') }
+          return { label: entry.label, icon: iconFor(id), disabled: pending, onSelect: () => onCommand('/archive') }
         case 'delete':
           return { label: entry.label, icon: iconFor(id), danger: true, disabled: pending, onSelect: () => onCommand('/delete') }
       }
@@ -174,8 +297,16 @@ export function ThreadHeader({
     const openInCode: MenuEntry = {
       label: thread.ownedWorktree ? t('moreActions.openWorktreeInCode') : t('moreActions.openInCode'),
       icon: <Code size={14} aria-hidden="true" />,
-      disabled: !onOpenInCode,
-      onSelect: () => { void onOpenInCode?.(openPath) }
+      disabled: !onOpenInCode || !openPath,
+      onSelect: () => {
+        if (!openPath) return
+        void onOpenInCode?.({
+          path: openPath,
+          provider: thread.provider,
+          nativeSessionId: thread.nativeSessionId ?? null,
+          title: thread.title ?? null
+        })
+      }
     }
     const openPullRequest: MenuEntry[] = hasPullRequest && onNowAction
       ? [{ label: t('nowLine.actions.openPr'), icon: <ExternalLink size={14} aria-hidden="true" />, onSelect: () => onNowAction('open-pr') }]
@@ -218,7 +349,70 @@ export function ThreadHeader({
                 <AgentProviderIcon provider={thread.provider} size={16} />
               </span>
             )}
-            <h1 ref={headingRef} tabIndex={-1} title={heading} data-ui="chat-title">{heading}</h1>
+            {renamingTitle ? (
+              <input
+                ref={renameInputRef}
+                type="text"
+                autoFocus
+                className="thread-heading-rename-input"
+                aria-label={t('moreActions.rename')}
+                value={draftTitle}
+                placeholder={heading}
+                onChange={event => setDraftTitle(event.currentTarget.value)}
+                onKeyDown={event => {
+                  event.stopPropagation()
+                  if (event.key === 'Enter') { event.preventDefault(); commitInlineRename(true) }
+                  if (event.key === 'Escape') { event.preventDefault(); cancelInlineRename() }
+                }}
+                onBlur={() => commitInlineRename(false)}
+              />
+            ) : (
+              <h1
+                ref={headingRef}
+                tabIndex={-1}
+                data-truncate-tip
+                title={heading}
+                data-ui="chat-title"
+                className={canRenameInline ? 'is-renamable' : undefined}
+                onDoubleClick={startInlineRename}
+                onKeyDown={event => {
+                  if (canRenameInline && event.key === 'F2') { event.preventDefault(); startInlineRename() }
+                }}
+              >
+                <span className="thread-heading-title-text">{heading}</span>
+                {canRenameInline && (
+                  <span
+                    className="thread-heading-edit-hint"
+                    aria-hidden="true"
+                    onClick={event => { event.stopPropagation(); startInlineRename() }}
+                  >
+                    <Pencil size={12} />
+                  </span>
+                )}
+              </h1>
+            )}
+            {showAccountChip && (
+              <Menu
+                label={t('accounts.multi.switchAccountAria', { label: activeAccountLabel })}
+                align="start"
+                items={buildAccountMenuItems()}
+                trigger={
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className={routingStyles.headerAccountChip}
+                    data-ui="thread-account-chip"
+                    disabled={pending || running || switchingAccount}
+                    aria-label={t('accounts.multi.switchAccountAria', { label: activeAccountLabel })}
+                    title={t('accounts.multi.switchAccountTitle', { label: activeAccountLabel })}
+                  >
+                    <span className={routingStyles.headerChipDot} aria-hidden="true" />
+                    <span className={routingStyles.headerChipLabel}>{activeAccountLabel}</span>
+                    <ChevronDown size={12} aria-hidden="true" />
+                  </Button>
+                }
+              />
+            )}
             {thread?.ownedWorktree && (
               <span className="thread-heading-worktree" data-ui="chat-worktree" title={thread.ownedWorktree.path}>
                 <GitBranch size={12} aria-hidden="true" />

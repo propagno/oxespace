@@ -1,6 +1,7 @@
 import { posix, win32 } from 'node:path'
 import type {
   ThreadConfiguration,
+  ThreadEvent,
   ThreadPermissionRule,
   ThreadRequest,
   ThreadRequestPolicy,
@@ -390,4 +391,72 @@ export function detectAntigravityBackgroundHoldMs(update: Record<string, unknown
     return BACKGROUND_TRUST_MS
   }
   return 0
+}
+
+export interface AntigravitySubagentTrack {
+  id: string
+  action: 'Background agent' | 'Background command'
+  prompt?: string
+  startedAt: number
+}
+
+/**
+ * Classifies Antigravity background/subagent tool calls (`invoke_subagent`, `schedule`, `spawn_agent`,
+ * `swarm`, or daemon/background `run_command`) into normalized `subagent` thread events so OxeChat's
+ * Background activity panel tracks their live lifecycle.
+ */
+export function buildAntigravitySubagentEvent(input: {
+  sessionId: string
+  update: Record<string, unknown>
+  call: { id: string; title: string; kind: string; status: string; command: string; output: string; startedAt: number }
+  existing?: AntigravitySubagentTrack
+  now?: number
+}): { track: AntigravitySubagentTrack; event: Extract<ThreadEvent, { type: 'subagent' }> } | null {
+  const { sessionId, update, call, existing } = input
+  const rawInput = record(update.rawInput)
+  const isBackground = Boolean(existing)
+    || detectAntigravityBackgroundHoldMs(update) > 0
+    || BACKGROUND_TOOL_RE.test(call.title)
+    || BACKGROUND_TOOL_RE.test(call.kind)
+  if (!isBackground) return null
+
+  const isCommand = existing
+    ? existing.action === 'Background command'
+    : (call.kind === 'execute'
+      || /\brun_command\b/i.test(call.title)
+      || rawInput.IsDaemon === true
+      || rawInput.isDaemon === true
+      || rawInput.background === true)
+  const action: 'Background agent' | 'Background command' = isCommand ? 'Background command' : 'Background agent'
+  const state = call.status === 'completed' ? 'completed' as const
+    : call.status === 'failed' ? 'failed' as const
+      : call.status === 'cancelled' ? 'interrupted' as const
+        : 'running' as const
+  const terminal = state !== 'running'
+  const rawPrompt = text(rawInput.Role) || text(rawInput.role)
+    || text(rawInput.Prompt) || text(rawInput.prompt)
+    || text(rawInput.Description) || text(rawInput.description)
+    || text(rawInput.CommandLine) || text(rawInput.command)
+    || call.command || call.title || existing?.prompt || ''
+  const prompt = rawPrompt.trim().slice(0, 2000) || undefined
+  const now = input.now ?? Date.now()
+  const track: AntigravitySubagentTrack = existing
+    ? { ...existing, ...(prompt && !existing.prompt ? { prompt } : {}) }
+    : { id: `antigravity-task:${sessionId || 'session'}:${call.id}`, action, ...(prompt ? { prompt } : {}), startedAt: call.startedAt }
+  const message = call.output ? call.output.slice(0, 12_000) : undefined
+  return {
+    track,
+    event: {
+      type: 'subagent',
+      id: track.id,
+      action: track.action,
+      state,
+      receiverThreadIds: [call.id],
+      agents: [{ threadId: call.id, status: state, ...(message ? { message } : {}) }],
+      ...(track.prompt ? { prompt: track.prompt } : {}),
+      startedAt: track.startedAt,
+      signalAt: now,
+      ...(terminal ? { completedAt: now } : {})
+    }
+  }
 }

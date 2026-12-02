@@ -18,9 +18,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 36px;
-  padding: var(--space-1-5) 10px;
-  border-bottom: 1px solid var(--bd-default);
+  min-height: var(--bar-md);
+  padding: var(--space-1-5) var(--space-3);
+  border-bottom: 1px solid var(--bd-subtle);
 }
 
 .bg-jobs-dock-count {
@@ -31,20 +31,30 @@
 
 .bg-jobs-dock-filters {
   display: flex;
-  gap: var(--space-1);
+  flex: none;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-0-5);
+  min-width: 0;
+  max-width: 100%;
   padding: var(--space-1-5) var(--space-2);
-  border-bottom: 1px solid var(--bd-default);
+  border-bottom: 1px solid var(--bd-subtle);
   overflow-x: auto;
   scrollbar-width: none;
+}
+
+.bg-jobs-dock-filters::-webkit-scrollbar {
+  display: none;
 }
 
 .bg-jobs-dock-filter {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-0-5);
   flex: 0 0 auto;
-  padding: var(--space-1) var(--space-2);
+  padding: var(--space-0-5) var(--space-1-5);
   font-size: var(--fs-2xs);
+  white-space: nowrap;
   background: transparent;
   color: var(--tx-muted);
   border: 1px solid transparent;
@@ -69,9 +79,10 @@
 .bg-jobs-dock-filter-count {
   font-size: var(--fs-2xs);
   font-weight: var(--weight-semibold);
-  padding: 1px 5px;
+  padding: 0 var(--space-1);
   border-radius: var(--radius-full);
   background: var(--fill-pressed);
+  font-variant-numeric: tabular-nums;
 }
 
 .bg-jobs-dock-list {
@@ -263,24 +274,17 @@
   tab-size: 2;
 }
 
-.workspace-background-panel .workspace-editor-header {
-  height: 42px;
-  padding: var(--space-1-5) var(--space-2);
-}
+@container (max-width: 440px) {
+  .bg-jobs-dock-filters {
+    padding-inline: var(--space-1-5);
+  }
 
-.workspace-background-panel .workspace-editor-title {
-  height: 28px;
-  font-size: var(--fs-xs);
-}
-
-.workspace-background-panel .workspace-editor-actions {
-  height: 28px;
-  padding: 0 var(--space-1);
-}
-
-@container (max-width: 360px) {
   .bg-jobs-dock-filter {
-    padding-inline: 7px;
+    padding-inline: var(--space-1);
+  }
+
+  .bg-jobs-dock-filter-count {
+    padding: 0 var(--space-0-5);
   }
 }
 
@@ -297,6 +301,9 @@
   border-bottom: 1px solid var(--bd-subtle);
 }
 .bg-jobs-source-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   min-height: 28px;
   padding: 0 10px;
   border: 1px solid transparent;

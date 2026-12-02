@@ -501,11 +501,10 @@ describe('TerminalManager attach/detach', () => {
       expect(pty.instances[0].resize).toHaveBeenCalledWith(119, 32)
       await vi.waitFor(() => expect(pty.instances[0].resize).toHaveBeenCalledWith(120, 32))
 
-      // Subsequent untruncated same-size resize does NOT bounce again.
+      // Subsequent untruncated same-size resize does NOT bounce or issue a redundant PTY resize.
       pty.instances[0].resize.mockClear()
       manager.resize({ paneId, cols: 120, rows: 32 })
-      expect(pty.instances[0].resize).toHaveBeenCalledTimes(1)
-      expect(pty.instances[0].resize).toHaveBeenCalledWith(120, 32)
+      expect(pty.instances[0].resize).not.toHaveBeenCalled()
     } finally { manager.stopAll(); db.close() }
   })
 })

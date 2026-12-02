@@ -6,9 +6,16 @@
 .sidebar-redesign .ws-group { margin: 0; }
 .sidebar-redesign :is(button, [role="button"], [role="separator"]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 }
-/* OXE-133, OXE-433: unlayered so tighter inline padding overrides SegmentedControl's default --space-3,
-   and content-proportional sizing keeps "All / Needs you / Working" + counts unclipped at 110% zoom. */
-.sidebar-redesign .sidebar-state-filter { display: flex; margin: 0 var(--space-2) var(--space-2); }
+/* OXE-133, OXE-433, OXE-552: unlayered so tighter inline padding overrides SegmentedControl's default --space-3,
+   and container-responsive short labels keep "Todos / Precisa de você / Trabalhando" + counts unclipped when narrow. */
+.sidebar-redesign .sidebar-state-filter {
+  display: flex;
+  margin: 0 var(--space-2) var(--space-2);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  container: sidebar-state / inline-size;
+}
 .sidebar-redesign .sidebar-state-filter [role="radio"] {
   flex: 1 1 auto;
   justify-content: center;
@@ -18,5 +25,19 @@
   font-size: var(--fs-2xs);
   white-space: nowrap;
 }
+.sidebar-redesign .sidebar-state-filter [role="radio"][aria-checked='true'] {
+  background: var(--fill-selected);
+  box-shadow: none;
+}
+.sidebar-redesign .sidebar-state-filter [role="radio"][aria-checked='true']:not(:focus-visible) {
+  outline-color: transparent;
+}
 .sidebar-redesign .sidebar-state-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sidebar-redesign .sidebar-state-short { display: none; }
+@container sidebar-state (max-width: 17.5rem) {
+  .sidebar-redesign .sidebar-state-long { position: absolute; clip-path: inset(50%); white-space: nowrap; }
+  .sidebar-redesign .sidebar-state-short { display: inline; }
+  .sidebar-redesign .sidebar-state-filter [role="radio"] { padding-inline: var(--space-1); }
+}
 .sidebar-redesign .sidebar-state-count { flex-shrink: 0; color: var(--tx-muted); font-variant-numeric: tabular-nums; }
+.sidebar-redesign .sidebar-state-count[data-attention='true'] { color: var(--attn-fg); font-weight: var(--weight-medium); }

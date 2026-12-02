@@ -21,6 +21,11 @@ import type { Monaco } from '@monaco-editor/react'
 
 const SCHEME_LABELS: Record<ColorScheme, string> = {
   default: 'Minimal',
+  mandacaru: 'Mandacaru',
+  xingo: 'Xingó',
+  terracota: 'Terracota',
+  atalaia: 'Orla de Atalaia',
+  xilogravura: 'Xilogravura',
   obsidian: 'Obsidian',
   flexoki: 'Flexoki',
   nord: 'Nord',
@@ -44,7 +49,7 @@ afterEach(() => {
 })
 
 describe('OXE-468 · Pure kepano/obsidian-minimal color schemes, Settings UI & live sync', () => {
-  it('renders all 8 official Minimal color schemes in Settings › Appearance and updates data-scheme live', async () => {
+  it('renders all 13 OXESpace signature + classic Minimal color schemes grouped in Settings › Appearance and updates data-scheme live', async () => {
     render(
       <ThemeProvider>
         <AppearanceSettings global />
@@ -52,6 +57,8 @@ describe('OXE-468 · Pure kepano/obsidian-minimal color schemes, Settings UI & l
     )
 
     const group = screen.getByRole('radiogroup', { name: 'Color scheme' })
+    expect(within(group).getByRole('heading', { name: 'OXESpace' })).toBeInTheDocument()
+    expect(within(group).getByRole('heading', { name: 'Classics' })).toBeInTheDocument()
     const radios = within(group).getAllByRole('radio')
     expect(radios).toHaveLength(COLOR_SCHEMES.length)
     expect(within(group).getByRole('radio', { name: 'Minimal' })).toHaveAttribute('aria-checked', 'true')
@@ -91,7 +98,7 @@ describe('OXE-468 · Pure kepano/obsidian-minimal color schemes, Settings UI & l
     expect(colorSchemePreference(null)).toBe('default')
   })
 
-  it('notifies subscribers via onColorSchemeChange and syncs Monaco and xterm.js live across all 8 schemes', async () => {
+  it('notifies subscribers via onColorSchemeChange and syncs Monaco and xterm.js live across all 13 schemes', async () => {
     const seen: ColorScheme[] = []
     const unsubScheme = onColorSchemeChange(scheme => seen.push(scheme))
 

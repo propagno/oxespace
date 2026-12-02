@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileText, MessageSquarePlus, X } from 'lucide-react'
+import { FileText, MessageSquarePlus, WrapText, X } from 'lucide-react'
 import { Badge, Button, ConfirmDialog, IconButton, TextArea, toast } from '../../ui'
 import { Skeleton } from '../../ui/Display'
 import { i18n } from '../../i18n'
@@ -19,6 +19,29 @@ type DiffFile = GitDiff['files'][number]
 type DiffHunk = NonNullable<DiffFile['hunks']>[number]
 /** A place's diff once read; 'failed' when main could not read it. Absent while it is being read. */
 type Loaded = PlaceGroups | 'failed'
+interface PlacesCacheEntry {
+  places: ThreadPlace[]
+  capped: boolean
+  groups: Record<string, Loaded>
+  collisions: Record<string, string[]>
+}
+/** Per-bridge cache so switching side panels never flashes "0 file · +0 −0" while isolated test mocks never leak. */
+const placesCacheByBridge = new WeakMap<object, Map<string, PlacesCacheEntry>>()
+function readPlacesCache(threadId: string): PlacesCacheEntry | undefined {
+  const api = placesBridge()
+  return api ? placesCacheByBridge.get(api)?.get(threadId) : undefined
+}
+function writePlacesCache(threadId: string, entry: PlacesCacheEntry): void {
+  const api = placesBridge()
+  if (!api) return
+  let map = placesCacheByBridge.get(api)
+  if (!map) { map = new Map(); placesCacheByBridge.set(api, map) }
+  if (map.size >= 40 && !map.has(threadId)) {
+    const oldest = map.keys().next().value
+    if (oldest !== undefined) map.delete(oldest)
+  }
+  map.set(threadId, entry)
+}
 type Undo = (input: { path: string; hunk?: string; seenMtime: number }) => Promise<void>
 /** Return `false` or reject to signal delivery failure (OXE-150). */
 export type PlacesSend = (text: string) => void | boolean | Promise<void | boolean>
@@ -97,12 +120,30 @@ export function PlacesChanges(props: PlacesChangesProps): ReactElement {
   const { threadId, workspaceId, onSend, onByTurn } = props
   const { t } = useTranslation('thread')
   const { t: tc } = useTranslation('code')
-  const [places, setPlaces] = useState<ThreadPlace[] | null>(null)
-  const [capped, setCapped] = useState(false)
-  const [groups, setGroups] = useState<Record<string, Loaded>>({})
-  const [collisions, setCollisions] = useState<Record<string, string[]>>({})
+  const initialCache = readPlacesCache(threadId)
+  const [places, setPlaces] = useState<ThreadPlace[] | null>(() => initialCache?.places ?? null)
+  const [capped, setCapped] = useState(() => initialCache?.capped ?? false)
+  const [groups, setGroups] = useState<Record<string, Loaded>>(() => initialCache?.groups ?? {})
+  const [collisions, setCollisions] = useState<Record<string, string[]>>(() => initialCache?.collisions ?? {})
   const [sendingComments, setSendingComments] = useState(false)
   const [sendNotice, setSendNotice] = useState<{ kind: 'sent' | 'failed'; text: string } | null>(null)
+  const cacheRef = useRef<{ places: ThreadPlace[] | null; capped: boolean; groups: Record<string, Loaded>; collisions: Record<string, string[]> }>({
+    places: initialCache?.places ?? null,
+    capped: initialCache?.capped ?? false,
+    groups: initialCache?.groups ?? {},
+    collisions: initialCache?.collisions ?? {}
+  })
+  cacheRef.current = { places, capped, groups, collisions }
+  const prevThreadRef = useRef(threadId)
+  if (prevThreadRef.current !== threadId) {
+    prevThreadRef.current = threadId
+    const nextCache = readPlacesCache(threadId)
+    setPlaces(nextCache?.places ?? null)
+    setCapped(nextCache?.capped ?? false)
+    setGroups(nextCache?.groups ?? {})
+    setCollisions(nextCache?.collisions ?? {})
+  }
+  const [wordWrap, setWordWrap] = useState(false)
 
   const commentScope = threadCommentScope(threadId, workspaceId)
   const allComments = useDiffCommentsStore((s) => s.comments)
@@ -142,18 +183,33 @@ export function PlacesChanges(props: PlacesChangesProps): ReactElement {
     }
   }
 
-  const readDiff = useCallback(async (placeId: string): Promise<void> => {
+  const readDiff = useCallback(async (placeId: string): Promise<Loaded> => {
     const api = placesBridge()
-    if (!api?.placeDiff) return
+    if (!api?.placeDiff) return 'failed'
     try {
       const diff = await api.placeDiff(threadId, placeId)
-      setGroups(current => ({ ...current, [placeId]: placeGroups(diff) ?? 'failed' }))
+      const next: Loaded = placeGroups(diff) ?? 'failed'
+      setGroups(current => {
+        const updated = { ...current, [placeId]: next }
+        if (cacheRef.current.places) {
+          writePlacesCache(threadId, { places: cacheRef.current.places, capped: cacheRef.current.capped, groups: updated, collisions: cacheRef.current.collisions })
+        }
+        return updated
+      })
+      return next
     } catch {
-      setGroups(current => ({ ...current, [placeId]: 'failed' }))
+      setGroups(current => {
+        const updated = { ...current, [placeId]: 'failed' as const }
+        if (cacheRef.current.places) {
+          writePlacesCache(threadId, { places: cacheRef.current.places, capped: cacheRef.current.capped, groups: updated, collisions: cacheRef.current.collisions })
+        }
+        return updated
+      })
+      return 'failed'
     }
   }, [threadId])
 
-  const readCollisions = useCallback(async (): Promise<void> => {
+  const readCollisions = useCallback(async (): Promise<Record<string, string[]>> => {
     try {
       const found = await placesBridge()?.collisions?.(threadId)
       const byFile: Record<string, string[]> = {}
@@ -161,20 +217,26 @@ export function PlacesChanges(props: PlacesChangesProps): ReactElement {
         byFile[collision.file] = [...(byFile[collision.file] ?? []), ...collision.others.map(other => other.title)]
       }
       setCollisions(byFile)
+      return byFile
     } catch {
       setCollisions({})
+      return {}
     }
   }, [threadId])
 
   const readAll = useCallback(async (): Promise<void> => {
     const api = placesBridge()
     if (!api?.places) { setPlaces([]); return }
-    void readCollisions()
+    const collisionsPromise = readCollisions()
     try {
       const result = await api.places(threadId)
-      setPlaces(orderPlaces(result.places))
+      const ordered = orderPlaces(result.places)
+      setPlaces(ordered)
       setCapped(result.capped)
-      await Promise.all(result.places.map(place => readDiff(place.id)))
+      const entries = await Promise.all(ordered.map(async place => [place.id, await readDiff(place.id)] as const))
+      const nextGroups = Object.fromEntries(entries) as Record<string, Loaded>
+      const nextCollisions = await collisionsPromise
+      writePlacesCache(threadId, { places: ordered, capped: result.capped, groups: nextGroups, collisions: nextCollisions })
     } catch {
       setPlaces([])
     }
@@ -194,13 +256,23 @@ export function PlacesChanges(props: PlacesChangesProps): ReactElement {
   if (loaded && stats.files === 0 && !drifting) return <div className="places-changes"><p className="places-note">{t('places.empty')}</p>{cappedLine}</div>
   const worktree = places.some(place => place.kind === 'worktree')
   const files = t('places.files', { count: stats.files })
-  return <div className="places-changes">
+  return <div className="places-changes" data-wrap={wordWrap ? 'true' : undefined}>
     <div className="places-toolbar">
       <div className="places-view" role="radiogroup" aria-label={t('places.view.label')}>
         <Button size="sm" variant="ghost" role="radio" aria-checked="true">{t('places.view.all')}</Button>
         <Button size="sm" variant="ghost" role="radio" aria-checked="false" disabled={!onByTurn} onClick={onByTurn}>{t('places.view.byTurn')}</Button>
       </div>
       <span className="places-toolbar-actions">
+        <Button
+          size="sm"
+          variant={wordWrap ? 'secondary' : 'ghost'}
+          aria-pressed={wordWrap}
+          title={tc('changes.wordWrap')}
+          icon={<WrapText size={14} aria-hidden="true" />}
+          onClick={() => setWordWrap(value => !value)}
+        >
+          {tc('changes.wordWrap')}
+        </Button>
         {pendingComments.length > 0 ? (
           <span className="places-comments-group" role="group" aria-label={tc('changes.comments.label')}>
             <IconButton
@@ -240,12 +312,14 @@ export function PlacesChanges(props: PlacesChangesProps): ReactElement {
         ) : null}
       </div>
     ) : null}
-    <p className="places-summary">
-      {stats.places > 1 ? `${files} ${t('places.inPlaces', { count: stats.places })}` : files}
-      {' · '}<span className="places-add">+{stats.additions}</span>{' '}<span className="places-del">−{stats.deletions}</span>
-    </p>
+    {loaded || stats.files > 0 ? (
+      <p className="places-summary">
+        {stats.places > 1 ? `${files} ${t('places.inPlaces', { count: stats.places })}` : files}
+        {' · '}<span className="places-add">+{stats.additions}</span>{' '}<span className="places-del">−{stats.deletions}</span>
+      </p>
+    ) : null}
     {places.map(place => <PlaceSection key={place.id} threadId={threadId} workspaceId={workspaceId} place={place} groups={groups[place.id]}
-      collisions={collisions} onSend={onSend} lineComments={lineComments} reread={() => readDiff(place.id)} />)}
+      collisions={collisions} onSend={onSend} lineComments={lineComments} reread={async () => { await readDiff(place.id) }} />)}
     {cappedLine}
   </div>
 }

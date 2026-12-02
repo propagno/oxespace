@@ -224,7 +224,7 @@ export interface MenuRadioOption { value: string; label: string; hint?: string; 
 export type MenuEntry =
   /** keepOpen: the menu stays open after the choice (steppers such as text size). */
   /** hint: a second, quieter line under the label that says what the choice does (U7). */
-  | { type?: 'item'; label: string; hint?: string; icon?: ReactNode; shortcut?: string; onSelect: () => void; disabled?: boolean; danger?: boolean; keepOpen?: boolean }
+  | { type?: 'item'; label: string; hint?: string; icon?: ReactNode; shortcut?: ReactNode; onSelect: () => void; disabled?: boolean; danger?: boolean; keepOpen?: boolean }
   | { type: 'check'; label: string; checked: boolean; icon?: ReactNode; shortcut?: string; onSelect: () => void; disabled?: boolean }
   /** One choice out of several; the chosen option is checked. */
   | { type: 'radio'; value: string; options: MenuRadioOption[]; onValueChange: (value: string) => void }
@@ -293,8 +293,21 @@ function menuEntries(entries: MenuEntry[]): ReactNode {
       </RadixMenu.RadioItem>)}
     </RadixMenu.RadioGroup>
     if (item.type === 'check') return <RadixMenu.CheckboxItem key={index} className={styles.menuItem} checked={item.checked} disabled={item.disabled} aria-keyshortcuts={item.shortcut} onSelect={item.onSelect}>
-      {/* Left column is the check, drawn only while checked; optional icon and Kbd shortcut follow (PC-04·8, OXE-254). */}
-      <span className={styles.menuCheckSlot} aria-hidden="true"><RadixMenu.ItemIndicator className={styles.menuCheck}><Check size={14} /></RadixMenu.ItemIndicator></span>{item.icon}{item.label}{item.shortcut && <span className={styles.menuShortcut} aria-hidden="true"><Kbd>{item.shortcut}</Kbd></span>}
+      {/* Icon-led check items (like Panels) align flush with their icon and keep the check on the right; iconless checks reserve the left check slot. */}
+      {item.icon ? (
+        <>
+          {item.icon}
+          <span>{item.label}</span>
+          {item.shortcut && <span className={styles.menuShortcut} aria-hidden="true"><Kbd>{item.shortcut}</Kbd></span>}
+          <RadixMenu.ItemIndicator className={item.shortcut ? styles.menuCheck : styles.menuRadioCheck}><Check size={14} /></RadixMenu.ItemIndicator>
+        </>
+      ) : (
+        <>
+          <span className={styles.menuCheckSlot} aria-hidden="true"><RadixMenu.ItemIndicator className={styles.menuCheck}><Check size={14} /></RadixMenu.ItemIndicator></span>
+          {item.label}
+          {item.shortcut && <span className={styles.menuShortcut} aria-hidden="true"><Kbd>{item.shortcut}</Kbd></span>}
+        </>
+      )}
     </RadixMenu.CheckboxItem>
     return <MenuActionItem key={index} item={item} />
   })
@@ -311,7 +324,7 @@ function MenuActionItem({ item }: { item: MenuActionEntry }): ReactElement {
   return <RadixMenu.Item className={cx(styles.menuItem, item.danger && styles.danger)} data-danger={item.danger ? 'true' : undefined} disabled={item.disabled}
     textValue={item.hint ? item.label : undefined} aria-describedby={item.hint ? hintId : undefined}
     onSelect={event => { if (item.keepOpen) event.preventDefault(); item.onSelect() }}>
-    {item.icon}{item.hint ? <span className={styles.menuHintText}><span>{item.label}</span><small id={hintId} aria-hidden="true">{item.hint}</small></span> : item.label}{item.shortcut && <span className={styles.menuShortcut}>{item.shortcut}</span>}
+    {item.icon}{item.hint ? <span className={styles.menuHintText}><span>{item.label}</span><small id={hintId} aria-hidden="true">{item.hint}</small></span> : item.label}{item.shortcut && <span className={styles.menuShortcut} aria-hidden="true">{item.shortcut}</span>}
   </RadixMenu.Item>
 }
 
@@ -418,9 +431,42 @@ export function TooltipProvider({ children, delayDuration = 400, skipDelayDurati
 /** A short hint on hover and keyboard focus. Never the only place for information a person needs. */
 export function Tooltip({ content, children, side = 'top' }: { content: ReactNode; children: ReactElement; side?: 'top' | 'right' | 'bottom' | 'left' }): ReactElement {
   const hasTooltipProvider = useContext(TooltipProviderContext)
-  const root = <RadixTooltip.Root>
+  const [open, setOpen] = useState(false)
+  const suppressUntilLeave = useRef(false)
+  const dismiss = () => {
+    suppressUntilLeave.current = true
+    setOpen(false)
+  }
+  useEffect(() => {
+    if (!open) return
+    const closeOpen = () => setOpen(false)
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape' || event.ctrlKey || event.metaKey) setOpen(false)
+    }
+    window.addEventListener('pointerdown', closeOpen, true)
+    window.addEventListener('keydown', onKeyDown, true)
+    window.addEventListener('scroll', closeOpen, true)
+    window.addEventListener('blur', closeOpen)
+    return () => {
+      window.removeEventListener('pointerdown', closeOpen, true)
+      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('scroll', closeOpen, true)
+      window.removeEventListener('blur', closeOpen)
+    }
+  }, [open])
+  const root = <RadixTooltip.Root open={open} onOpenChange={next => {
+    if (next && suppressUntilLeave.current) return
+    setOpen(next)
+  }}>
     {/* Inside a dialog a focus-opened tooltip would take the first Escape away from the dialog, so only hover opens it there. */}
-    <RadixTooltip.Trigger asChild onFocus={event => { if (event.currentTarget.closest('[role="dialog"], [role="alertdialog"]')) event.preventDefault() }}>{children}</RadixTooltip.Trigger>
+    <RadixTooltip.Trigger asChild
+      onPointerDown={dismiss}
+      onClick={dismiss}
+      onPointerLeave={() => { suppressUntilLeave.current = false }}
+      onBlur={() => { suppressUntilLeave.current = false; setOpen(false) }}
+      onFocus={event => { if (event.currentTarget.closest('[role="dialog"], [role="alertdialog"]')) event.preventDefault() }}>
+      {children}
+    </RadixTooltip.Trigger>
     <RadixTooltip.Portal><RadixTooltip.Content className={styles.tooltip} side={side} sideOffset={6} avoidCollisions={true} collisionPadding={8}>{content}</RadixTooltip.Content></RadixTooltip.Portal>
   </RadixTooltip.Root>
   // Fallback provider only when rendered in isolation (unit tests) without an ancestor TooltipProvider.

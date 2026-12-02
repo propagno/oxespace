@@ -40,8 +40,8 @@ describe('Lane Q · one work line between two answers', () => {
     expect(open.rows.map(row => row.event.type)).toEqual(['message', 'turn-fold', 'reasoning', 'activity-group', 'reasoning', 'message'])
   })
 
-  it('the run still at the bottom of a running turn stays open, and a failure is never folded', () => {
-    expect(kinds([user('u1', 'Compare'), thought('r1', 0, 9_000), bash('b1'), thought('r2', 10_000)])).toEqual(['user', 'reasoning', 'activity-group', 'reasoning'])
+  it('encapsulates completed runs during a running turn while keeping active thoughts and failures open', () => {
+    expect(kinds([user('u1', 'Compare'), thought('r1', 0, 9_000), bash('b1'), thought('r2', 10_000)])).toEqual(['user', 'turn-fold', 'reasoning'])
     expect(kinds([user('u1', 'Compare'), thought('r1', 0, 9_000), bash('b1', 'failed', 1), thought('r2', 10_000, 12_000), answer('a1', 'The log failed.')]))
       .toEqual(['user', 'reasoning', 'activity-group', 'reasoning', 'assistant'])
   })

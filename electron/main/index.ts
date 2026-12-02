@@ -7,8 +7,6 @@ import { homedir, release, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { bootstrapCoreServices, type DelegationHandleRef } from './bootstrap/core-services'
-import { bootstrapInternalMcpAndAudit } from './bootstrap/internal-mcp-and-audit'
-import { bootstrapWorkspaceServices } from './bootstrap/workspace-services'
 import { openDatabaseWithMetadata, resolveAppDatabasePath, type AppDatabase } from './db/index'
 import { e2eMocksEnabled } from './e2e/e2e-mode'
 import { mainLanguage, systemLocale, tMain } from './i18n'
@@ -31,6 +29,7 @@ import { markAppReady, measureStartup, trackWindowStartup } from './startup-timi
 import { flushStorage } from './storage-flush'
 import { singleInstanceDisabled } from './test-switches'
 import { guardMainWindowLinks, isLoopbackHttpUrl } from './utils/external-open'
+import { endRunningHelpers } from './utils/process-tree'
 import { installCloseGuard } from './window-close-guard'
 import { messageKey, messageValues } from '../../shared/messages'
 import { IPC_CHANNELS } from '../../shared/types/ipc'
@@ -148,6 +147,7 @@ async function registerIpcHandlers(): Promise<() => void> {
         .catch(() => undefined)
     }
   }
+  const { bootstrapWorkspaceServices } = await import('./bootstrap/workspace-services')
   const workspace = await bootstrapWorkspaceServices(core)
   ipcMain.handle(IPC_CHANNELS.clipboard.saveImageToTemp, async () => {
     const item = (await clipboard.read()).find(value => value.types.includes('image/png'))
@@ -234,15 +234,23 @@ async function registerIpcHandlers(): Promise<() => void> {
   }
   core.registerDelegationIpc(delegationService)
 
+  const { bootstrapInternalMcpAndAudit } = await import('./bootstrap/internal-mcp-and-audit')
   const { internalMcp, runDataExport } = await bootstrapInternalMcpAndAudit({ core, workspace, delegationService, previousDbVersion })
   let memoryShutdownComplete = false
   let memoryShutdownStarted = false
   // OXE-500: one budget for the whole quit, and a trace that names a slow step. The sequence lives in quit-shutdown.ts,
   // loaded on demand, so the main entry keeps its size budget; if that chunk cannot load, a bare bounded quit runs.
+  const disposePtyOnQuit = (detachOnQuit: boolean): void => {
+    if (!detachOnQuit) {
+      try { core.utilityPty?.dispose() } catch { /* already gone */ }
+      try { core.ptyDaemon?.dispose() } catch { /* already gone */ }
+    }
+    endRunningHelpers()
+  }
   const runQuit = (q: typeof import('./quit-shutdown') | null, detachOnQuit: boolean, terminalsDrained: Promise<unknown>): void => {
     const storage = flushStorage(session.defaultSession)
     if (!q) {
-      const go = (): void => { if (memoryShutdownComplete) return; memoryShutdownComplete = true; app.quit(); setTimeout(() => app.exit(0), 500).unref() }
+      const go = (): void => { if (memoryShutdownComplete) return; memoryShutdownComplete = true; disposePtyOnQuit(detachOnQuit); app.quit(); setTimeout(() => { disposePtyOnQuit(detachOnQuit); app.exit(0) }, 500).unref() }
       setTimeout(go, 1500).unref()
       void Promise.allSettled([terminalsDrained, storage]).finally(go)
       return
@@ -252,14 +260,18 @@ async function registerIpcHandlers(): Promise<() => void> {
       steps: [['storage', storage], ['threads', workspace.threadManager.stop()], ['delegation', delegationService?.stop()], ['android', core.androidDevices.stopOwned()]],
       last: ['mcp', () => internalMcp.stop()],
       // The drain ends the PTY host when a terminal did not exit; here when the budget ran out before the drain did.
-      disposePtyHost: detachOnQuit ? undefined : () => core.utilityPty?.dispose(),
+      disposePtyHost: detachOnQuit ? undefined : () => disposePtyOnQuit(false),
       quitApp: () => app.quit(),
-      exitApp: code => app.exit(code),
+      exitApp: code => { disposePtyOnQuit(detachOnQuit); app.exit(code) },
       log: line => log.info(line),
       warn: line => console.warn(line),
       onComplete: () => { memoryShutdownComplete = true }
     })
   }
+  app.once('will-quit', () => {
+    const detachOnQuit = Boolean(core.ptyDaemon) && core.terminalManager.quitBehavior() === 'detach'
+    disposePtyOnQuit(detachOnQuit)
+  })
   app.on('before-quit', (event) => {
     if (memoryShutdownComplete) return
     event.preventDefault()

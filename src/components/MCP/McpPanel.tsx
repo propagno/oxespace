@@ -1,4 +1,4 @@
-import { Activity, ChevronDown, ChevronRight, Pencil, Plus, PlugZap, RotateCw, Search, ShieldAlert, ShieldCheck, Square, Trash2, Wrench, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, Pencil, Plus, PlugZap, RotateCw, Search, ShieldAlert, ShieldCheck, Square, Trash2, Wrench, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
 import { ToolPanel, Button, ConfirmDialog, EmptyState, ErrorState, IconButton, StatusSignal, Switch, TextField, Select, TextArea, toast } from '../../ui'
 import { useTranslation } from 'react-i18next'
@@ -12,6 +12,7 @@ import { firstArgPlaceholder } from './mcpArgPlaceholder'
 import { McpCatalog } from './McpCatalog'
 import { McpImportPanel } from './McpImportPanel'
 import { catalogConfig, envTemplate, type McpCatalogEntry } from './connectorCatalog'
+import { mcpFailureHints } from '../../../shared/mcpFailureHints'
 import type { ThreadMcpServerStatus } from '../../../shared/types/thread'
 import { ThreadMcpServerList } from '../Threads/ThreadMcpServerList'
 import { humanizeError } from '../../utils/humanizeError'
@@ -108,10 +109,11 @@ export function McpPanel({ workspaceId, conversationServers, onClose }: McpPanel
   // Catalog "+": servers without secrets are created right away; the rest open
   // the form pre-filled so the user can paste the token before saving.
   const handleCatalogAdd = async (entry: McpCatalogEntry): Promise<void> => {
-    if (entry.requiredEnv?.length || entry.configure) {
+    const needsGlobalPath = !workspaceId && entry.transport === 'stdio' && entry.args.includes('.')
+    if (entry.requiredEnv?.length || entry.configure || needsGlobalPath) {
       setEditingServer(null)
       setFormInitial(entry.transport === 'stdio'
-        ? { name: entry.id, command: entry.command, argsText: entry.args.join(' '), envText: envTemplate(entry), note: entry.configure, requiredEnv: entry.requiredEnv, fromCatalog: true }
+        ? { name: entry.id, command: entry.command, argsText: entry.args.join(' '), envText: envTemplate(entry), note: entry.configure ?? (needsGlobalPath ? t('mcp.globalPathConfigure') : undefined), requiredEnv: entry.requiredEnv, fromCatalog: true }
         : { name: entry.id, command: '', argsText: '', envText: envTemplate(entry), note: entry.configure, requiredEnv: entry.requiredEnv, fromCatalog: true, remote: entry })
       setCreating(true)
       return
@@ -122,10 +124,30 @@ export function McpPanel({ workspaceId, conversationServers, onClose }: McpPanel
       // server's sign-in is the agent's: it opens the browser the first time it connects.
       const config = catalogConfig(entry)
       const created = await createServer({ workspaceId, name: entry.id, transport: config.transport, config, enabled: true, trusted: true })
-      void testServer(created.id).catch(() => undefined) // progress and errors show on the row
-      // U2: a server turned on gives agents new tools; one click added it, so Undo takes it out again.
-      toast({ title: t('mcp.catalogAdded', { name: entry.id }), intent: 'info', action: { label: i18n.t('ui.undo'), run: () => void removeServer(created.id).catch(() => undefined) } })
-    } catch { /* error captured in store */ } finally { setCatalogBusyId(null) }
+      toast({ title: t('mcp.catalogAddedTesting', { name: entry.name }), intent: 'info', action: { label: i18n.t('ui.undo'), run: () => void removeServer(created.id).catch(() => undefined) } })
+      void testServer(created.id).then((tested) => {
+        if (tested?.health === 'unhealthy') {
+          const hints = mcpFailureHints({
+            message: tested.healthMessage,
+            command: config.transport === 'stdio' ? config.command : undefined,
+            env: config.transport === 'stdio' ? config.env : undefined,
+            requiredEnv: entry.requiredEnv
+          })
+          toast({ title: t('mcp.catalogTestFailed', { name: entry.name }), description: hints[0] ?? tested.healthMessage ?? undefined, intent: 'danger' })
+        }
+      }).catch((err) => {
+        const message = humanizeError(err)
+        const hints = mcpFailureHints({
+          message,
+          command: config.transport === 'stdio' ? config.command : undefined,
+          env: config.transport === 'stdio' ? config.env : undefined,
+          requiredEnv: entry.requiredEnv
+        })
+        toast({ title: t('mcp.catalogTestFailed', { name: entry.name }), description: hints[0] ?? message, intent: 'danger' })
+      })
+    } catch (err) {
+      toast({ title: t('mcp.catalogTestFailed', { name: entry.name }), description: humanizeError(err), intent: 'danger' })
+    } finally { setCatalogBusyId(null) }
   }
 
   const handleTest = async (server: McpServer): Promise<void> => {
@@ -189,7 +211,7 @@ export function McpPanel({ workspaceId, conversationServers, onClose }: McpPanel
       label={t('tools.mcp.label')} onClose={onClose}>
       <header className="mcp-panel-header">
         <div className="mcp-panel-title">
-          <Activity size={14} aria-hidden="true" />
+          <PlugZap size={14} aria-hidden="true" />
           <strong>{t('tools.mcp.label')}</strong>
           <span className="mcp-panel-scope">{workspaceId ? t('mcp.scope.workspace') : t('mcp.scope.global')}</span>
         </div>
@@ -597,7 +619,13 @@ export const MCP_TEMPLATES: Array<{
     id: 'github',
     name: 'GitHub',
     category: 'Coding',
-    fill: { name: 'github', command: 'npx', argsText: '-y mcp-remote https://api.githubcopilot.com/mcp/', envText: 'GITHUB_PERSONAL_ACCESS_TOKEN=' }
+    fill: { name: 'github', command: 'npx', argsText: '-y mcp-remote https://api.githubcopilot.com/mcp/ --header Authorization:Bearer ${GITHUB_PERSONAL_ACCESS_TOKEN}', envText: 'GITHUB_PERSONAL_ACCESS_TOKEN=' }
+  },
+  {
+    id: 'sqlite',
+    name: 'SQLite',
+    category: 'Data',
+    fill: { name: 'sqlite', command: 'npx', argsText: '-y @mitii/mcp-sqlite', envText: 'SQLITE_PATH=\nMCP_DB_ACCESS=readonly' }
   },
   {
     id: 'git',

@@ -20,10 +20,12 @@ describe('Background activity', () => {
     } as never
   })
 
-  test('separates local jobs from delegated agent work', async () => {
+  test('separates local jobs from delegated agent work and eagerly shows the delegated count badge', async () => {
     const user = userEvent.setup()
     render(<BackgroundJobsPanel workspaceId="workspace-1" />)
     expect(screen.getByText('No jobs')).toBeInTheDocument()
+    // Delegated work loads eagerly on mount and shows its count badge before clicking the tab.
+    expect(await screen.findByTestId('delegated-work-count')).toHaveTextContent('1')
     await user.click(screen.getByRole('button', { name: 'Delegated work' }))
     expect(await screen.findByText('Review the release')).toBeVisible()
     expect(screen.getByText('Checking tests.')).toBeVisible()

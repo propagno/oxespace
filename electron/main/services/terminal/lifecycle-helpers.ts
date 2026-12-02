@@ -1,0 +1,140 @@
+import { basename } from 'node:path'
+import { managedAgentProcessRegistry } from '../diagnostics/agent-process-registry'
+import { externalProviderForName } from '../diagnostics/agent-executables'
+import { killProcessTree } from '../../utils/process-tree'
+import type { StartedProcess } from './session-start'
+
+/** Bounds an async teardown step with an unreffed timeout so quit cannot hang on a stalled daemon/socket. */
+export async function raceWithTimeout(work: Promise<unknown>, timeoutMs: number, onTimeout?: () => void): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      work.catch(() => undefined),
+      new Promise<void>(resolve => {
+        timer = setTimeout(() => {
+          try { onTimeout?.() } catch { /* best effort */ }
+          resolve()
+        }, Math.max(0, timeoutMs))
+        timer.unref?.()
+      })
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+/** Last-resort termination of a lingering PTY process during quit drain. */
+export function forceKillPty(pty: StartedProcess['ptyProcess'], platform: NodeJS.Platform, graceMs: number): void {
+  const pid = pty.pid
+  if (platform !== 'win32' && Number.isInteger(pid) && pid > 1) {
+    process.kill(pid, 'SIGKILL')
+    return
+  }
+  if (platform === 'win32' && Number.isInteger(pid) && pid > 1) {
+    void killProcessTree(pid, { graceMs })
+  }
+  try { pty.kill() } catch { /* already gone */ }
+}
+
+/** Picks the oldest detached, non-parked, idle terminal session eligible for reclamation. */
+export function findReclaimableIdleSession<T extends { attached: boolean; parked?: boolean; lastActivityAt: number }>(
+  sessions: Iterable<T>,
+  size: number,
+  maxLive: number,
+  idleMs: number,
+  now = Date.now()
+): T | null {
+  if (size < maxLive) return null
+  let oldest: T | null = null
+  for (const session of sessions) {
+    // A parked view (its workspace is hidden, OXE-411) is still the person's terminal: never reclaimed.
+    if (session.attached || session.parked) continue
+    if (now - session.lastActivityAt < idleMs) continue
+    if (!oldest || session.lastActivityAt < oldest.lastActivityAt) oldest = session
+  }
+  return oldest
+}
+
+/** Collects live local terminal shell roots so agents launched inside OxeCode terminals stay OXESpace-managed. */
+export function collectLiveShellProcesses<T extends { paneId: string; pty: { pid: number } }>(
+  sessions: Iterable<T>,
+  isManagedPane: ((paneId: string) => boolean) | undefined,
+  stopPane: (paneId: string) => Promise<void>
+): Array<{ pid: number; contextId: string; kind: 'terminal' | 'delegation'; stop: () => Promise<void> }> {
+  const roots: Array<{ pid: number; contextId: string; kind: 'terminal' | 'delegation'; stop: () => Promise<void> }> = []
+  for (const session of sessions) {
+    const pid = session.pty.pid
+    if (!Number.isInteger(pid) || pid <= 1) continue
+    const kind = isManagedPane?.(session.paneId) ? 'delegation' : 'terminal'
+    const paneId = session.paneId
+    roots.push({ pid, contextId: `pane:${paneId}`, kind, stop: () => stopPane(paneId) })
+  }
+  return roots
+}
+
+export interface ManagedTerminalRegistrationOptions {
+  paneId: string
+  executable: string
+  agentCommand?: string
+  hasLaunch: boolean
+  remote: boolean
+  ptyProcess: StartedProcess['ptyProcess']
+  isManagedPane: boolean
+  isCurrentSession: () => boolean
+  stop: () => Promise<void>
+}
+
+export function unregisterManagedTerminalPid(pid: number): void {
+  managedAgentProcessRegistry.unregister(pid)
+}
+
+/**
+ * Registers a local agent-bearing terminal PTY with `managedAgentProcessRegistry`
+ * (immediately if a pid is known, or via `onSpawn` once spawned) and returns a
+ * disposer to run on exit.
+ */
+export function trackManagedTerminalAgent(options: ManagedTerminalRegistrationOptions): () => void {
+  const detectedProvider = externalProviderForName(options.agentCommand?.trim().split(/\s+/)[0] ?? options.executable)
+  const shouldRegisterAgent = !options.remote && Boolean(options.agentCommand || options.hasLaunch || detectedProvider)
+  let registeredPid: number | null = null
+  let spawnDisposable: { dispose(): void } | null = null
+
+  const register = (pid: number): void => {
+    if (!shouldRegisterAgent || pid <= 1 || registeredPid === pid) return
+    if (!options.isCurrentSession()) return
+    registeredPid = pid
+    const provider = detectedProvider ?? basename(options.executable).replace(/\.(exe|cmd|bat|ps1)$/i, '').toLowerCase()
+    const kind = options.isManagedPane ? 'delegation' : 'terminal'
+    managedAgentProcessRegistry.register({
+      rootPid: pid,
+      provider,
+      kind,
+      contextId: `pane:${options.paneId}`,
+      label: `${provider} terminal`,
+      state: 'active',
+      stop: options.stop
+    })
+  }
+
+  if (options.ptyProcess.pid > 1) {
+    register(options.ptyProcess.pid)
+  } else {
+    const spawnable = options.ptyProcess as { onSpawn?: (listener: (pid: number) => void) => { dispose(): void } }
+    if (typeof spawnable.onSpawn === 'function') {
+      spawnDisposable = spawnable.onSpawn(pid => {
+        spawnDisposable?.dispose()
+        spawnDisposable = null
+        register(pid)
+      })
+    }
+  }
+
+  return () => {
+    spawnDisposable?.dispose()
+    spawnDisposable = null
+    if (registeredPid !== null) managedAgentProcessRegistry.unregister(registeredPid)
+    if (options.ptyProcess.pid > 1 && options.ptyProcess.pid !== registeredPid) {
+      managedAgentProcessRegistry.unregister(options.ptyProcess.pid)
+    }
+  }
+}

@@ -6,6 +6,7 @@ import type { AppView } from '../../keyboard/keybindings'
 import { useSettingsStore } from '../../store/settings.store'
 import { useSkillStore } from '../../store/skill.store'
 import { useThreadStore } from '../../store/thread.store'
+import { useThreadWorkbenchStore } from '../../store/thread-workbench.store'
 import { useUIStore } from '../../store/ui.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
 import { toast } from '../../ui/Toast'
@@ -124,10 +125,27 @@ export function CommandBarHost({
         }
         return
       }
+      if (raw.startsWith('thread:')) {
+        const threadId = raw.slice('thread:'.length).trim()
+        if (threadId) {
+          selectMode('thread')
+          void useThreadStore.getState().select(threadId)
+        }
+        return
+      }
+      if (raw.startsWith('panel:')) {
+        const panel = raw.slice('panel:'.length).trim()
+        if (snapshot?.thread.id && (panel === 'changes' || panel === 'terminal')) {
+          selectMode('thread')
+          useThreadWorkbenchStore.getState().setView(snapshot.thread.id, { panel })
+        }
+        return
+      }
       const q = raw.toLowerCase()
       const openDestination = (dest: string): boolean => {
         if (dest === 'oxechat') { selectMode('thread'); return true }
         if (dest === 'oxecode') { selectMode('code'); return true }
+        if (dest === 'oxeagents') { selectMode('agents'); return true }
         if (dest === 'oxequery') { selectMode('data'); return true }
         if (dest === 'settings' || dest === i18n.t('commandBar.destinations.settings').toLowerCase()) { useUIStore.getState().openSettingsPage('general'); return true }
         if (dest === 'approvals' || dest === i18n.t('commandBar.destinations.approvals').toLowerCase()) { window.dispatchEvent(new CustomEvent(OPEN_APPROVAL_QUEUE_EVENT)); return true }
@@ -144,7 +162,7 @@ export function CommandBarHost({
         return
       }
       if (q) {
-        const prefixDest = (['oxechat', 'oxecode', 'oxequery', 'settings', 'approvals'] as const).find(d => d.startsWith(q))
+        const prefixDest = (['oxechat', 'oxecode', 'oxeagents', 'oxequery', 'settings', 'approvals'] as const).find(d => d.startsWith(q))
         if (prefixDest) openDestination(prefixDest)
       }
       return
@@ -178,6 +196,7 @@ export function CommandBarHost({
       places={places}
       placeholder={placeholder}
       initialQuery={initialQuery}
+      showZeroQuery
     />
   )
 }

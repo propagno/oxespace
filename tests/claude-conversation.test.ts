@@ -275,7 +275,7 @@ describe('Claude print conversation', () => {
     expect(f.turns[0].input).toBe('')
     expect(f.turns[0].args).toContain('--no-session-persistence')
     expect(f.turns[0].args).not.toContain('--resume')
-    expect(f.events).toContainEqual(expect.objectContaining({ type: 'model-picker', models: [{ id: 'sonnet', label: 'Sonnet', description: 'Native model', efforts: [], isDefault: false }] }))
+    expect(f.events).toContainEqual(expect.objectContaining({ type: 'model-picker', models: [{ id: 'sonnet', label: 'Sonnet', description: 'Native model', efforts: ['low', 'medium', 'high', 'max'], isDefault: false }] }))
     expect(JSON.stringify(f.events)).not.toContain('secret')
     await f.adapter.send('Continue')
     expect(f.turns[1].args).toEqual(expect.arrayContaining(['--resume', 'saved-session']))
@@ -522,6 +522,65 @@ describe('Claude steering', () => {
     f.emit(0, { type: 'result', subtype: 'success', result: 'Checks and lint pass', session_id: 'native-steer' })
     await expect(f.adapter.steer('after the end')).rejects.toThrow(/no active turn/)
     expect(f.adapter.capabilities.steering).toBe(true)
+    await f.adapter.dispose()
+  })
+
+  it('emits subagent events immediately for Agent/Task and background Bash tool_use, updating on tool_result or handing off to system/task_*', async () => {
+    const f = fixture()
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: 'native-bg', access: 'workspace-write' }, event => f.events.push(event))
+    await f.adapter.send('Run subagents')
+
+    // Case 1: Agent tool_use completed via tool_result without system/task_* events
+    f.emit(0, {
+      type: 'assistant',
+      message: {
+        id: 'm1',
+        content: [
+          { type: 'tool_use', id: 'toolu_agent', name: 'Agent', input: { description: 'Audit routes', prompt: 'Check routes' } },
+          { type: 'tool_use', id: 'toolu_bg_bash', name: 'Bash', input: { command: 'npm run watch', run_in_background: true } }
+        ]
+      }
+    })
+
+    const started = f.events.filter((e): e is Extract<ThreadEvent, { type: 'subagent' }> => e.type === 'subagent')
+    expect(started).toHaveLength(2)
+    expect(started[0]).toMatchObject({ action: 'Background agent', state: 'running', prompt: 'Audit routes' })
+    expect(started[1]).toMatchObject({ action: 'Background command', state: 'running', prompt: 'npm run watch' })
+
+    // Case 2: system/task_started adopts toolu_bg_bash using the SAME event id (no duplicate row)
+    f.emit(0, { type: 'system', subtype: 'task_started', task_id: 'bg-bash-1', tool_use_id: 'toolu_bg_bash', task_type: 'local_bash', description: 'npm run watch' })
+
+    // tool_result arrives for both: toolu_agent finishes, while toolu_bg_bash stays owned by system/task_*
+    f.emit(0, {
+      type: 'user',
+      message: {
+        content: [
+          { type: 'tool_result', tool_use_id: 'toolu_agent', content: 'All 4 routes OK' },
+          { type: 'tool_result', tool_use_id: 'toolu_bg_bash', content: 'Started in background' }
+        ]
+      }
+    })
+
+    const latestById = new Map(f.events.flatMap(e => e.type === 'subagent' ? [[e.id, e] as const] : []))
+    expect(latestById.size).toBe(2)
+    expect(latestById.get(started[0].id)).toMatchObject({
+      state: 'completed',
+      agents: [{ threadId: 'toolu_agent', status: 'completed', message: 'All 4 routes OK' }]
+    })
+    expect(latestById.get(started[1].id)).toMatchObject({
+      state: 'running',
+      receiverThreadIds: ['bg-bash-1']
+    })
+
+    // Later system/task_notification finishes bg-bash-1 on the same id
+    f.emit(0, { type: 'system', subtype: 'task_notification', task_id: 'bg-bash-1', status: 'completed', summary: 'Watcher done' })
+    const finalById = new Map(f.events.flatMap(e => e.type === 'subagent' ? [[e.id, e] as const] : []))
+    expect(finalById.size).toBe(2)
+    expect(finalById.get(started[1].id)).toMatchObject({
+      state: 'completed',
+      agents: [{ threadId: 'bg-bash-1', status: 'completed', message: 'Watcher done' }]
+    })
+
     await f.adapter.dispose()
   })
 })

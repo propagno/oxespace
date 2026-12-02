@@ -38,9 +38,9 @@ export function parseThreadPathInput(raw: unknown): { path: string; line?: numbe
   if (raw.includes(NUL)) throw new ThreadPathInputError('A path cannot contain a NUL character.')
   const text = raw.trim()
   if (!text) throw new ThreadPathInputError('A path is required.')
-  const match = /^(.+?):(\d{1,9})$/.exec(text)
+  const match = /^(.+?):(\d{1,9})(?::(\d{1,9}))?$/.exec(text)
   // `C:12` is a drive-relative path, not a line.
-  if (match && !/^[A-Za-z]$/.test(match[1]) && Number(match[2]) > 0) return { path: match[1], line: Number(match[2]) }
+  if (match && !/^[A-Za-z]$/.test(match[1]) && Number(match[2]) > 0 && (match[3] === undefined || Number(match[3]) > 0)) return { path: match[1], line: Number(match[2]) }
   return { path: text }
 }
 
@@ -119,8 +119,24 @@ export async function resolveThreadPath(input: ThreadPathContext, raw: string): 
     }
     return best?.id ?? null
   }
-  const found = (candidate: Candidate): ThreadPathResolution => ({ kind: 'found', ...candidate, ...(line !== undefined ? { line } : {}) })
-  const answer = (hits: Candidate[]): ThreadPathResolution => hits.length === 1 ? found(hits[0]) : { kind: 'ambiguous', candidates: hits }
+  const alignToPlace = (target: string, placeId: string | null): string => {
+    const place = placeId !== null ? input.places.find(entry => entry.id === placeId) : undefined
+    const anchor = place?.path ?? input.thread.rootPath
+    if (!anchor) return target
+    const full = canonicalPath(target)
+    const base = canonicalPath(anchor)
+    if (!full.startsWith(`${base}/`)) return target
+    const tail = full.slice(base.length + 1)
+    const normalizedTarget = target.replace(/\\/g, '/')
+    const suffix = normalizedTarget.length > tail.length && normalizedTarget.slice(-(tail.length + 1)).toLowerCase() === `/${tail.toLowerCase()}`
+      ? normalizedTarget.slice(-tail.length)
+      : tail
+    return join(anchor, ...suffix.split('/'))
+  }
+  const found = (candidate: Candidate): ThreadPathResolution => ({ kind: 'found', ...candidate, path: alignToPlace(candidate.path, candidate.placeId), ...(line !== undefined ? { line } : {}) })
+  const answer = (hits: Candidate[]): ThreadPathResolution => hits.length === 1
+    ? found(hits[0])
+    : { kind: 'ambiguous', candidates: hits.map(candidate => ({ ...candidate, path: alignToPlace(candidate.path, candidate.placeId) })) }
 
   if (refusedForm(path)) return { kind: 'missing', looked: [{ step: 'absolute', path }] }
   if (isAbsolute(path)) {

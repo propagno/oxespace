@@ -351,10 +351,12 @@ describe('A6 · reasoning (rows 1.1 to 1.4)', () => {
     expect(usesTok(colour, 'tx-secondary'), 'the text in --tx-secondary').toBe(true)
   })
 
-  test('interleaved: thought, tools and thought again keep their real order on the same axis', () => {
+  test('interleaved: thought, tools and thought again keep their real order on the same axis', async () => {
     view(fixture([msg('u1', 'user', 'Make refunds idempotent'), reasoning('th1', 'Look at the handler first.', 1_000, 3_000), read('r1', '/repo/src/pix/refund.ts', 3_100),
       reasoning('th2', 'The retry is in the client.', 3_400, 5_400), tool('t2', 'Bash', { detail: 'npm test', state: 'running' })], RUNNING))
     const column = one('[data-ui="chat-column"]')
+    const fold = column.querySelector<HTMLElement>('[data-ui="turn-line"]')
+    if (fold) await userEvent.click(fold.matches('button') ? fold : toggleOf(fold))
     const order = [...column.querySelectorAll<HTMLElement>('[data-ui="reasoning"], [data-ui="explore-group"], [data-ui="step"]')].map(node => node.getAttribute('data-ui') === 'reasoning' ? 'thought' : 'tools')
     expect(order.filter((value, index) => value !== order[index - 1]), 'thought, tools, thought').toEqual(expect.arrayContaining(['thought', 'tools', 'thought']))
     expect(order[0]).toBe('thought')

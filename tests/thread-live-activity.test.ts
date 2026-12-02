@@ -61,6 +61,27 @@ describe('live Thread activity', () => {
     expect(deriveThreadLiveActivity(snapshot, 3_000)).toMatchObject({ awaitingInput: true, actionableRequest: true })
   })
 
+  it('shows calm progressive phases (0-2.5s preparing, 2.5-25s analyzing) before falling back to waitingUpdate after 25s of true silence', () => {
+    const snapshot = fixture()
+    // Remove explicit activity event to simulate an active turn before the provider emits its first phase.
+    snapshot.events = [{ type: 'message', id: 'turn', role: 'user', text: 'Inspect' }]
+    expect(deriveThreadLiveActivity(snapshot, 2_100)).toMatchObject({ label: 'Preparing project context', phase: 'preparing', elapsed: '1s', stale: false })
+    expect(deriveThreadLiveActivity(snapshot, 5_000)).toMatchObject({ label: 'Analyzing request', phase: 'thinking', elapsed: '4s', stale: false })
+    expect(deriveThreadLiveActivity(snapshot, 25_000)).toMatchObject({ label: 'Analyzing request', phase: 'thinking', elapsed: '24s', stale: false })
+    expect(deriveThreadLiveActivity(snapshot, 26_500)).toMatchObject({ label: 'Waiting for the next agent update', phase: 'waiting', elapsed: '25s', stale: false })
+  })
+
+  it('flags inlineReasoningActive only when an unfinished reasoning block sits at the tail of the turn with no tool running', () => {
+    const snapshot = fixture()
+    snapshot.events = [
+      { type: 'message', id: 'turn', role: 'user', text: 'Inspect' },
+      { type: 'reasoning', id: 'r1', text: 'Checking files…', startedAt: 1_500 }
+    ]
+    expect(deriveThreadLiveActivity(snapshot, 4_000)).toMatchObject({ label: 'Analyzing request', phase: 'thinking', thinkingOnly: true, inlineReasoningActive: true })
+    snapshot.events.push({ type: 'tool', id: 't1', name: 'Read', state: 'running', detail: 'src/app.ts', startedAt: 4_000 })
+    expect(deriveThreadLiveActivity(snapshot, 5_000)).toMatchObject({ phase: 'working', inlineReasoningActive: false })
+  })
+
   it('does not show a finished turn as waiting for a provider update because a background task never reported its end', () => {
     const snapshot = fixture()
     snapshot.thread.status = 'idle'

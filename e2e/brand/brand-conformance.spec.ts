@@ -40,7 +40,7 @@ async function seedRowVariants(app: ElectronApplication, page: Page, root: strin
         { ...base, id: 'brand-work', title: 'Harden the session cookie', status: 'idle', lastTurnStatus: 'completed', ownedWorktree: { path: `${fixtureRoot}-wt`, branch: 'fix/session-cookie', projectRoot: fixtureRoot, baseSha: '0'.repeat(40), createdAt: 1 } },
         { ...base, id: 'brand-signal', title: 'Migrate to pnpm workspaces', provider: 'codex', status: 'failed', lastTurnStatus: 'failed', lastFailureCode: 'network' }
       ] : []
-      for (const w of BrowserWindow.getAllWindows()) w.webContents.send('thread:changed', { threadId: show ? 'brand-work' : 'e2e-thread' })
+      for (const w of BrowserWindow.getAllWindows()) w.webContents.send('thread:changed', { threadId: show ? 'brand-work' : 'brand-drop' })
     }, { fixtureRoot: root, show: on })
     const variants = page.locator('[data-ui=sidebar-row][data-variant="work"], [data-ui=sidebar-row][data-variant="signal"]')
     if (on) await variants.nth(1).waitFor({ timeout: 10_000 })
@@ -143,6 +143,17 @@ async function openNeedsYouQueue(app: ElectronApplication, page: Page): Promise<
 }
 
 async function measureScene(page: Page, scene: string, density: Density, theme: 'light' | 'dark'): Promise<void> {
+  // Settle any finite CSS transitions before reading computed colors so mid-transition frames never look like non-token values.
+  await page.evaluate(async () => {
+    const finite = document.getAnimations().filter(a => typeof CSSTransition !== 'undefined' && a instanceof CSSTransition)
+    if (finite.length) {
+      await Promise.race([
+        Promise.all(finite.map(a => a.finished.catch(() => undefined))),
+        new Promise<void>(resolve => setTimeout(resolve, 400))
+      ])
+    }
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  })
   const list = measures.filter(measure => measure.scene === scene && measure.densities.includes(density) && measure.themes.includes(theme))
   const found = await page.evaluate(({ list, rootSelector, tokenNames }) => {
     const root = document.querySelector(rootSelector) ?? document.body

@@ -208,8 +208,8 @@ describe('PB-01·2 · the five controls draw their edge with --bd-control', () =
   test('[css] other readers of --bd-strong do not change: the spinner ring and the token itself', () => {
     render(<Spinner label="Loading" />)
     expect(usesTok(css(screen.getByRole('status', { name: 'Loading' }), 'border'), 'bd-strong'), 'the spinner ring keeps --bd-strong').toBe(true)
-    // OXE-468: updated to authentic kepano/obsidian-minimal --ui3 strong border values (#c2c2c2 light / #595959 dark).
+    // OXE-468 / OXE-590 (1.6.4): calibrated neutral strong border values (#c2c2c2 light / #3b3f4c OLED dark).
     expect(pbRead('src/styles/tokens.generated.css')).toMatch(/--bd-strong:\s*#c2c2c2;/)
-    expect(pbRead('src/styles/tokens.generated.css')).toMatch(/--bd-strong:\s*#595959;/)
+    expect(pbRead('src/styles/tokens.generated.css')).toMatch(/--bd-strong:\s*#3b3f4c;/)
   })
 })

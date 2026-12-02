@@ -11,7 +11,28 @@ import { optimistic } from './optimistic'
 import { i18n } from '../i18n'
 import { SPLIT_RATIO_DEFAULT, clampSplitRatio } from '../components/Threads/threadGridLayout'
 import { isSameRootPath } from '../../shared/utils/path'
+import { messageFromError } from '../../shared/messages'
 import { useWorkspaceStore } from './workspace.store'
+
+function isThreadNotFoundError(cause: unknown): boolean {
+  if (messageFromError(cause)?.code === 'thread.notFound') return true
+  const text = cause instanceof Error ? cause.message : typeof cause === 'string' ? cause : ''
+  return /\bthread\.notFound\b/i.test(text)
+}
+
+function dropMissingThread(state: ThreadState, id: string): Partial<ThreadState> {
+  const { [id]: _dropped, ...snapshotCache } = state.snapshotCache
+  return {
+    selectedId: state.selectedId === id ? null : state.selectedId,
+    snapshot: state.selectedId === id ? null : state.snapshot,
+    secondaryId: state.secondaryId === id ? null : state.secondaryId,
+    activeCell: state.secondaryId === id ? 'primary' : state.activeCell,
+    threads: state.threads.filter(thread => thread.id !== id),
+    snapshotCache,
+    snapshotCacheOrder: state.snapshotCacheOrder.filter(entry => entry !== id),
+    unreadIds: state.unreadIds.filter(entry => entry !== id)
+  }
+}
 
 function currentPlatform(override?: string): string {
   if (override) return override
@@ -217,14 +238,23 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
         return { snapshot, snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order }
       })
     }
-    catch { if (version === generation) set({ errors: { ...get().errors, selection: i18n.t('thread:store.openFailed') } }) }
+    catch (cause) {
+      if (version !== generation) return
+      if (isThreadNotFoundError(cause)) { set(state => dropMissingThread(state, id)); return }
+      set({ errors: { ...get().errors, selection: i18n.t('thread:store.openFailed') } })
+    }
   },
   openSecondary: async id => {
     // The selected conversation is already on screen; a second copy beside it shows nothing new.
     if (id === get().selectedId) return
     const cached = get().snapshotCache[id]
     if (cached) { set(state => ({ secondaryId: id, activeCell: 'secondary', unreadIds: state.unreadIds.filter(value => value !== id) })); return }
-    const snapshot = await window.oxe.thread!.read(id)
+    let snapshot: ThreadSnapshot
+    try { snapshot = await window.oxe.thread!.read(id) }
+    catch (cause) {
+      if (isThreadNotFoundError(cause)) { set(state => dropMissingThread(state, id)); return }
+      throw cause
+    }
     if (!get().threads.some(thread => thread.id === id)) throw Error(i18n.t('thread:store.gone'))
     set(state => {
       const cache = cacheThreadSnapshot({ snapshots: state.snapshotCache, order: state.snapshotCacheOrder }, snapshot)
@@ -334,7 +364,7 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
             snapshot = (await import('./threadDelta')).applyThreadDelta(current, delta)
             incremental = snapshot !== null
           }
-        } catch { /* Fall back to a full read. */ }
+        } catch (cause) { if (isThreadNotFoundError(cause)) throw cause /* Fall back to a full read. */ }
       }
       snapshot ??= await window.oxe.thread!.read(id)
       const resolved = snapshot
@@ -362,7 +392,7 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
         const cache = cacheThreadSnapshot({ snapshots: state.snapshotCache, order: state.snapshotCacheOrder }, merged)
         return { threads: state.threads.map(t => t.id === id ? metadata : t), snapshot: merged, snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order }
       })
-    } catch { /* Catalog reload handles deleted workspaces. */ }
+    } catch (cause) { if (isThreadNotFoundError(cause)) set(state => dropMissingThread(state, id)) /* Catalog reload handles deleted workspaces. */ }
   },
   setDraft: (id, text) => set(state => ({ drafts: { ...state.drafts, [id]: text } })),
   addAttachment: (id, attachment) => set(state => ({ attachments: { ...state.attachments, [id]: [...(state.attachments[id] ?? []).filter(value => value.id !== attachment.id), attachment].slice(0, 8) } })),
