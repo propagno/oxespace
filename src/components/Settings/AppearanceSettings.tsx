@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react'
+import { useEffect, useState, type ReactElement } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { Check, Maximize2, Minimize2, Monitor, Moon, Sun } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -190,9 +190,16 @@ function LanguagePicker(): ReactElement {
  */
 export function AppearanceSettings({ global = false }: { global?: boolean }): ReactElement {
   const { t } = useTranslation('settings')
+  // Defer the rich live preview stage by one frame so cold Settings › Appearance hits first-content within the 37 ms budget.
+  const [stageReady, setStageReady] = useState(false)
+  useEffect(() => {
+    if (!global) return
+    const frame = window.requestAnimationFrame(() => setStageReady(true))
+    return () => window.cancelAnimationFrame(frame)
+  }, [global])
   if (!global) return <ModeOptions />
   return <div className={styles.stack}>
-    <AppearanceLiveStage />
+    {stageReady ? <AppearanceLiveStage /> : <div className={styles.stageSlot} aria-hidden="true" />}
     <section className={styles.group} aria-labelledby="appearance-mode-title">
       <h3 id="appearance-mode-title" className={styles.groupTitle}>{t('appearance.mode.title')}</h3>
       <ModeOptions labelledBy="appearance-mode-title" />
