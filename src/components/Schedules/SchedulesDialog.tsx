@@ -6,6 +6,8 @@ import { SCHEDULE_LIMITS } from '../../../shared/schedule'
 import { threadAgentName, THREAD_PROVIDERS } from '../../../shared/threadProviders'
 import type { ThreadProvider } from '../../../shared/types/thread'
 import { useThreadStore } from '../../store/thread.store'
+import { useOxeAgentsStore } from '../../store/oxe-agents.store'
+import { resolvePersonas } from '../../store/persona.store'
 import { Button, IconButton } from '../../ui/Button'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import { Badge, EmptyState, LoadingState, Notice, Tabs } from '../../ui/Display'
@@ -59,6 +61,11 @@ export function SchedulesDialog({ initialTab = 'schedules', onClose, onOpenThrea
   const { t, i18n } = useTranslation('thread')
   const ruleText = useRuleText()
   const projects = useThreadStore((state) => state.projects)
+  const personalAgents = useOxeAgentsStore((state) => state.agents)
+  const personalAgentsLoaded = useOxeAgentsStore((state) => state.loaded)
+  const loadPersonalAgents = useOxeAgentsStore((state) => state.load)
+  useEffect(() => { if (!personalAgentsLoaded) void loadPersonalAgents() }, [personalAgentsLoaded, loadPersonalAgents])
+  const personaOptions = useMemo(() => resolvePersonas(personalAgents, [], t), [personalAgents, t])
   const openProjects = useMemo(() => projects.filter((project) => !project.hidden && project.contexts.length > 0), [projects])
   const [tab, setTab] = useState<'schedules' | 'review'>(initialTab)
   const [state, setState] = useState<SchedulesState | null>(null)
@@ -207,6 +214,21 @@ export function SchedulesDialog({ initialTab = 'schedules', onClose, onOpenThrea
               value={form.provider}
               onChange={(event) => patch({ provider: event.target.value as ThreadProvider })}
               options={THREAD_PROVIDERS.map((provider) => ({ value: provider, label: threadAgentName(provider) }))}
+            />
+            <Select
+              label={t('schedules.persona')}
+              value={form.personaId ?? 'general'}
+              onChange={(event) => {
+                const chosen = personaOptions.find(item => item.id === event.target.value)
+                patch({
+                  personaId: event.target.value,
+                  ...(chosen?.provider ? { provider: chosen.provider } : {})
+                })
+              }}
+              options={personaOptions.map((persona) => ({
+                value: persona.id,
+                label: persona.id === 'general' ? t('schedules.personaDefault') : persona.name
+              }))}
             />
             <Select
               label={t('schedules.access')}

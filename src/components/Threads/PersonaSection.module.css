@@ -1,0 +1,221 @@
+/* Collapsible PERSONAS section in OxeChat sidebar + lean Persona Editor dialog. */
+.section {
+  margin-bottom: var(--space-3);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--bd-subtle);
+}
+
+.headerRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-1-5);
+}
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--tx-muted);
+  font-size: var(--fs-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.toggle:hover {
+  color: var(--tx-primary);
+}
+
+.chevron {
+  flex: none;
+  color: var(--tx-muted);
+  transition: transform var(--duration-fast) var(--ease-standard);
+}
+
+.toggle[aria-expanded='false'] .chevron {
+  transform: rotate(-90deg);
+}
+
+.list {
+  display: grid;
+  gap: var(--space-0-5);
+  margin-top: var(--space-1);
+}
+
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.item {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: var(--row-1);
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--tx-secondary);
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-medium);
+  text-align: start;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
+}
+
+.item:hover {
+  background: var(--fill-hover);
+  color: var(--tx-primary);
+}
+
+.item[aria-current='true'] {
+  border-color: var(--bd-subtle);
+  background: var(--fill-selected);
+  color: var(--tx-primary);
+}
+
+.iconWrap {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--space-4);
+  height: var(--space-4);
+  color: var(--tx-muted);
+}
+
+.item[aria-current='true'] .iconWrap {
+  color: var(--tx-accent);
+}
+
+.label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sourceTag {
+  flex: none;
+  color: var(--tx-muted);
+  font-size: var(--fs-2xs);
+  font-weight: var(--weight-regular);
+}
+
+.editBtn {
+  flex: none;
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.row:hover .editBtn,
+.row:focus-within .editBtn {
+  opacity: 1;
+}
+
+.newBtn {
+  justify-content: flex-start;
+  width: 100%;
+  margin-top: var(--space-1);
+  color: var(--tx-muted);
+  font-size: var(--fs-xs);
+}
+
+.newBtn:hover {
+  color: var(--tx-primary);
+}
+
+/* Persona Editor Dialog */
+.editorForm {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.editorGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2-5);
+}
+
+.mascotSection {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2-5);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--surface-chrome);
+}
+
+.mascotHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.skillsBox {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.skillInputRow {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.skillInputRow > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.skillChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1-5);
+}
+
+.skillChip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-0-5) var(--space-2);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-full);
+  background: var(--surface-chrome);
+  color: var(--tx-secondary);
+  font-size: var(--fs-2xs);
+}
+
+.skillRemove {
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--tx-muted);
+  cursor: pointer;
+}
+
+.skillRemove:hover {
+  color: var(--intent-danger-fg);
+}
+
+@media (max-width: 560px) {
+  .editorGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

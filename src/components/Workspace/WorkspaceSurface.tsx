@@ -1,9 +1,10 @@
 import { Suspense, memo, useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react'
 import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from 'react-resizable-panels'
-import { Activity, MoreHorizontal, Network, PanelBottom, PanelRight, PanelsTopLeft, PlugZap, Plus, X, type LucideIcon } from 'lucide-react'
+import { Activity, MoreHorizontal, Network, PanelBottom, PanelRight, PlugZap, Plus, X, type LucideIcon } from 'lucide-react'
 import { Button, IconButton, Menu, Tabs } from '../../ui'
 import { WorkbenchPanelMenu, WorkbenchPanelToggle, type WorkbenchPanelItem } from '../Workbench/WorkbenchPanelMenu'
-import { CODE_BAR_PANELS, WORKBENCH_PANELS, panelTitle } from '../Workbench/panelCatalog'
+import { CODE_BAR_PANELS, CODE_NICHE_PANELS, WORKBENCH_PANELS, panelTitle } from '../Workbench/panelCatalog'
+import { useWorkspaceToolSuggestions } from './useWorkspaceToolSuggestions'
 import { clampDockWidth, MAX_DOCK_WIDTH_PX, MIN_DOCK_WIDTH_PX } from '../Workbench/dockWidth'
 import type { AgentProfile } from '../../../shared/types/agent'
 import type { UpdateWorkspaceBackgroundStateInput, UpdateWorkspaceGitHubStateInput, UpdateWorkspaceReviewStateInput, UpdateWorkspaceWorktreeStateInput, Workspace } from '../../../shared/types/workspace'
@@ -221,6 +222,8 @@ function WorkspaceSurfaceComponent({
       if (typeof window !== 'undefined') window.removeEventListener('resize', updateViewport)
     }
   }, [])
+
+  const { suggestedNicheTools, reviewPendingCount } = useWorkspaceToolSuggestions(workspace.id, workspace.rootPath, isActive)
 
   const editorVisible = workspace.editorVisible === true
   const editorExpanded = workspace.editorExpanded === true
@@ -625,6 +628,13 @@ function WorkspaceSurfaceComponent({
       {/* The bar's icon actions are src/ui IconButtons at md (BRD-03): the name is the accessible name and the tooltip. */}
       <div className="workspace-topbar-panel-group" data-ui="panel-group" role="group" aria-label={tc('workspace.topbar.panels')}>
       {panels?.filter(item => CODE_BAR_PANELS.includes(item.id)).map(item => {
+        if (item.id === 'schedules') {
+          const sched: WorkbenchPanelItem = {
+            ...item,
+            badge: reviewPendingCount > 0 ? (reviewPendingCount > 99 ? '99+' : String(reviewPendingCount)) : undefined
+          }
+          return <WorkbenchPanelToggle key={item.id} item={sched} iconOnly className="workspace-topbar-action" />
+        }
         if (item.id !== 'changes') return <WorkbenchPanelToggle key={item.id} item={item} iconOnly className="workspace-topbar-action" />
         const counted = typeof changedFiles === 'number' && changedFiles > 0 ? changedFiles : 0
         const changes: WorkbenchPanelItem = {
@@ -635,19 +645,43 @@ function WorkspaceSurfaceComponent({
         }
         return <WorkbenchPanelToggle key={item.id} item={changes} iconOnly className="workspace-topbar-action" />
       })}
-      {/* Single Panels menu trigger in OxeCode (PC-04·8, OXE-254): carries the btn-open-tools hook and all workspace panels. */}
+      {/* Collapsible "+ Mais ferramentas" menu in OxeCode: hosts niche stack tools (HTTP, Android, Containers, Integration) + secondary panels. */}
       {panels && <WorkbenchPanelMenu
-        items={panels.some(item => item.id === 'background') ? panels : (() => {
-          const bgItem: WorkbenchPanelItem = {
-            id: 'background',
-            active: backgroundVisible,
-            onToggle: () => onUpdateBackgroundState({ workspaceId: workspace.id, backgroundPanelVisible: !backgroundVisible, backgroundPanelExpanded: false })
-          }
-          const idx = panels.findIndex(item => item.id === 'worktrees')
-          return idx >= 0 ? [...panels.slice(0, idx + 1), bgItem, ...panels.slice(idx + 1)] : [...panels, bgItem]
+        items={(() => {
+          const base = panels.filter(item => !CODE_BAR_PANELS.includes(item.id))
+          const withBg = base.some(item => item.id === 'background') ? base : [
+            ...base,
+            {
+              id: 'background' as const,
+              active: backgroundVisible,
+              onToggle: () => onUpdateBackgroundState({ workspaceId: workspace.id, backgroundPanelVisible: !backgroundVisible, backgroundPanelExpanded: false })
+            }
+          ]
+          return withBg.map(item => ({
+            ...item,
+            niche: item.niche ?? CODE_NICHE_PANELS.includes(item.id),
+            suggested: suggestedNicheTools.includes(item.id)
+          }))
         })()}
         testId="workspace-panels-menu"
-        trigger={<IconButton size="md" className="workspace-topbar-action" label={tc('panels.more')} title={tc('panels.more')} data-testid="btn-open-tools" icon={<PanelsTopLeft size={14} aria-hidden="true" />} />} />}
+        trigger={
+          <Button
+            variant="ghost"
+            size="sm"
+            className="workspace-topbar-action"
+            data-testid="btn-open-tools"
+            icon={<Plus size={12} aria-hidden="true" />}
+            title={tc('panels.moreTools')}
+          >
+            <span>{tc('panels.moreTools')}</span>
+            {suggestedNicheTools.length > 0 && (
+              <span className="workspace-topbar-alert" aria-hidden="true" data-testid="more-tools-suggested-badge">
+                {suggestedNicheTools.length}
+              </span>
+            )}
+          </Button>
+        }
+      />}
       <IconButton size="md" className="workspace-topbar-action" label={quarantinedMcp > 0 ? tc('workspace.topbar.mcpQuarantined', { count: quarantinedMcp }) : tc('workspace.topbar.mcp')} title={tc('tools.mcp.detail')} onClick={openConnections} onPointerEnter={preloadMcpPanel} onFocus={preloadMcpPanel} data-testid="workspace-topbar-mcp"
         icon={<>
           <PlugZap size={14} aria-hidden="true" />

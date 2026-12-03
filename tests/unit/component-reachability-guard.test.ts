@@ -15,7 +15,7 @@ const EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.css']
  *   owner, 13/11); frozen tests still render these components alone (f4/u44, f4/u46, f4/crf4-d, f6/u64), so they stay
  *   until those tests are released with them.
  */
-const ALLOWED_UNMOUNTED_PREFIXES = ['src/components/OxePod/', 'src/components/Threads/side/']
+const ALLOWED_UNMOUNTED_PREFIXES = ['src/components/Threads/side/']
 const ALLOWED_UNMOUNTED_FILES = new Set([
   'src/components/Approvals/approvalsMock.ts',
   'src/components/Threads/PullRequestTab.tsx',
@@ -47,7 +47,15 @@ const ALLOWED_UNMOUNTED_FILES = new Set([
   'src/components/Threads/ThreadFindBar.tsx',
   // OXE-590 (1.6.4): ThreadComposerForm removed the inline usage ring for a quieter composer; standalone unit tests
   // (oxe487-prompt-cache-utility, oxechat-visual-findings) still render ThreadUsageRing directly.
-  'src/components/Threads/ThreadUsageRing.tsx'
+  'src/components/Threads/ThreadUsageRing.tsx',
+  // v1.7 visual proposal: OxeAgents standalone 4th mode was fused into OxeChat as Personas/Presets
+  // (ThreadPersonasSection + PersonaEditorDialog + NewConversationScreen); legacy standalone Studio files stay
+  // unmounted while historical unit tests (oxe-agents-studio, onda3-oxe-agents-ui) still render OxeAgentsStudio directly.
+  'src/components/OxeAgents/AgentIdentityCard.tsx',
+  'src/components/OxeAgents/OxeAgentConfigTabs.tsx',
+  'src/components/OxeAgents/OxeAgentMemorySkillsTabs.tsx',
+  'src/components/OxeAgents/OxeAgentRoutinesTab.tsx',
+  'src/components/OxeAgents/OxeAgentsStudio.tsx'
 ])
 
 function walk(dir: string, predicate: (fullPath: string) => boolean): string[] {

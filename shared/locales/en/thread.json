@@ -458,9 +458,20 @@
     "pastedMeta": "{{lines}} lines · {{chars}} chars",
     "insertIntoMessage": "Insert into message",
     "outsideWorkspace": "outside",
+    "draftSaved": "Draft saved",
     "contextSources": {
-      "changes": "Git changes",
+      "groupCrossMode": "Cross-mode context",
+      "groupFiles": "Files (@file)",
+      "changes": "Git diff (@diff)",
       "changesHint": "Working tree diff and status",
+      "diff": "Git diff",
+      "diffHint": "Repository changes and hunks",
+      "db": "Database (OxeQuery)",
+      "dbHint": "Connected OxeQuery schemas and tables",
+      "preview": "Web Preview (Console/DOM)",
+      "previewHint": "Web Preview console errors and DOM state",
+      "container": "Container logs",
+      "containerHint": "Recent logs from running containers",
       "terminal": "Terminal output",
       "terminalHint": "Active terminal screen snapshot",
       "terminalActive": "Active terminal",
@@ -1278,7 +1289,9 @@
     "requests": "Requests",
     "browser": "Browser",
     "git": "Commit & pull request",
-    "files": "Files",
+    "files": "Editor",
+    "schedules": "Review Queue / Schedules",
+    "integration": "Integration",
     "search": "Find in files",
     "worktrees": "Worktrees",
     "background": "Background activity",
@@ -2034,6 +2047,7 @@
     "exported": "Conversation exported",
     "importFailed": "Could not import conversation.",
     "loadEarlier": "Load earlier messages",
+    "loadEarlierTurns": "Load earlier turns ({{count}} hidden)",
     "opening": "Opening conversation…",
     "openingBody": "Loading the selected conversation.",
     "welcomeTitle": "Start your first conversation",
@@ -2436,6 +2450,32 @@
     "merge": {
       "github": "Merge",
       "azure": "Complete"
+    },
+    "assistedMerge": {
+      "title": "Assisted merge",
+      "strategy": "Merge strategy",
+      "merge": "Merge",
+      "squash": "Squash",
+      "rebase": "Rebase",
+      "checksSummary": "CI: {{passed}}/{{total}} passing",
+      "checksFailing": "{{failed}} check(s) failing",
+      "checksPending": "Waiting on CI checks",
+      "confirmTitle": "Confirm {{strategy}} for {{number}}?",
+      "confirmDetail": "This will {{strategy}} {{head}} into {{base}}. Confirm that CI checks and reviews are ready.",
+      "confirmAction": "Confirm {{strategy}}",
+      "dispatched": "{{strategy}} request for {{number}} sent",
+      "prompt": "Perform a {{strategy}} of pull request {{number}} ({{head}} -> {{base}}) via CLI after verifying checks."
+    },
+    "threads": {
+      "title": "Review threads",
+      "empty": "No active review threads.",
+      "replyPlaceholder": "Reply inline…",
+      "reply": "Reply",
+      "resolve": "Resolve thread",
+      "reopen": "Reopen",
+      "resolved": "Resolved",
+      "addNote": "Add review comment",
+      "addNotePlaceholder": "Write a review comment or suggestion for this PR…"
     },
     "description": "Description",
     "summary": {
@@ -2859,9 +2899,95 @@
       "applied": "Changes from {{name}} applied to main checkout",
       "discarded": "Discarded automation worktree for {{name}}",
       "changedFiles": "Changed files",
-      "noDiff": "No file changes were recorded in this run."
+      "noDiff": "No file changes were recorded in this run.",
+      "approve": "Approve & create PR",
+      "evidence": {
+        "label": "Verification evidence",
+        "typecheck": "typecheck",
+        "tests": "tests",
+        "lint": "lint",
+        "passed": "passed",
+        "pending": "not reported",
+        "failed": "failed"
+      },
+      "loadingDiff": "Loading Monaco diff…"
     },
-    "footnote": "Schedules run only while OXESpace is open. They never run with full access or without approvals, and an agent cannot create one."
+    "footnote": "Schedules run only while OXESpace is open. They never run with full access or without approvals, and an agent cannot create one.",
+    "persona": "Persona",
+    "personaDefault": "General (default)"
+  },
+  "personas": {
+    "heading": "Personas",
+    "newPersona": "New persona",
+    "editNamed": "Edit {{name}}",
+    "sourcePersonal": "Personal persona",
+    "sourceWorkspace": "Repository agent",
+    "cockpitTitle": "How can {{persona}} help in {{folder}}?",
+    "pillPrefix": "Persona: {{name}}",
+    "briefAndSkills": "Brief & Skills ({{count}})",
+    "briefHeading": "BRIEF.md",
+    "briefEmpty": "No custom instructions configured for this persona.",
+    "skillsHeading": "Active skills",
+    "skillsEmpty": "No linked skills yet.",
+    "editAction": "Edit persona",
+    "groupPresets": "Presets",
+    "groupCustom": "Your personas",
+    "presets": {
+      "general": {
+        "name": "General",
+        "role": "Default engineering assistant",
+        "brief": "General-purpose assistant for codebase navigation, implementation, testing, and technical guidance in the current workspace."
+      },
+      "productArchitect": {
+        "name": "Product Architect",
+        "role": "Specs, scope and architectural decisions",
+        "brief": "Focus on product clarity, technical tradeoffs, module contracts, and objective acceptance criteria before writing code."
+      },
+      "prReviewer": {
+        "name": "PR Reviewer",
+        "role": "Diff audits, regressions and testing",
+        "brief": "Prioritize real bugs, behavioral regressions, test coverage gaps, security issues, and adherence to project conventions."
+      },
+      "researcher": {
+        "name": "Researcher",
+        "role": "Evidence-backed codebase investigation",
+        "brief": "Separate verified facts from inferences, cite exact files and symbols, and map risks before proposing changes."
+      }
+    },
+    "skills": {
+      "specDesign": "Spec Design",
+      "tradeoffs": "Tradeoffs",
+      "architecture": "Architecture",
+      "diffAudit": "Diff Audit",
+      "securityCheck": "Security",
+      "testCoverage": "Test Coverage",
+      "codebaseMap": "Codebase Map",
+      "evidenceTrace": "Evidence Trace"
+    },
+    "editor": {
+      "newTitle": "New persona",
+      "editTitle": "Edit persona",
+      "description": "Define BRIEF.md, skills, and an optional mascot to reuse across OxeChat conversations and routines.",
+      "nameLabel": "Name",
+      "namePlaceholder": "e.g. Frontend Architect",
+      "providerLabel": "Default engine",
+      "roleLabel": "Role / Focus",
+      "rolePlaceholder": "e.g. UX, performance and component architecture",
+      "briefLabel": "BRIEF.md (instructions)",
+      "briefPlaceholder": "Describe how this persona should reason, respond, and validate deliverables...",
+      "skillsLabel": "Skills",
+      "skillsPlaceholder": "Add a skill (e.g. a11y-audit)",
+      "addSkill": "Add",
+      "removeSkill": "Remove {{skill}}",
+      "mascotLabel": "Optional mascot",
+      "mascotToggle": "Enable visual mascot",
+      "save": "Save persona",
+      "saving": "Saving…",
+      "delete": "Delete",
+      "saved": "Persona \"{{name}}\" saved",
+      "deleted": "Persona \"{{name}}\" removed",
+      "saveFallback": "Local bridge unavailable — persona kept for this session only."
+    }
   },
   "parallel": {
     "title": "New parallel conversation in {{title}}",

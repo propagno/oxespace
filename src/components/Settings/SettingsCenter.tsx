@@ -77,7 +77,7 @@ export const APPLICATION_SETTINGS_PAGES = [
   appPage('about', ArrowUpCircle, 'About', 'Version details, release notes and open-source licenses.', ['version', 'updates', 'release', 'changelog', 'licenses'])
 ] as const
 
-export type AppSectionId = 'general' | 'appearance' | 'agents' | 'notifications' | 'keyboard' | 'terminal' | 'mcp' | 'devices' | 'git' | 'data' | 'about'
+export type AppSectionId = 'general' | 'appearance' | 'agents' | 'security' | 'mcp' | 'terminal' | 'integrations' | 'data'
 
 function appSection(id: AppSectionId, icon: LucideIcon, pages: readonly AppPage[]) {
   return {
@@ -90,21 +90,18 @@ function appSection(id: AppSectionId, icon: LucideIcon, pages: readonly AppPage[
 }
 
 /**
- * Application settings sections, in order (BRD-23 + OXE-431). A section of several pages shows them as a choice above
- * the page; every page keeps its id, so deep links and saved destinations still land.
+ * Application settings sections, consolidated to 8 focused categories (v1.7).
+ * Every underlying page keeps its id so deep links and saved destinations continue to resolve.
  */
 export const APPLICATION_SETTINGS_SECTIONS = [
-  appSection('general', Settings2, ['general']),
+  appSection('general', Settings2, ['general', 'notifications']),
   appSection('appearance', Palette, ['appearance']),
-  appSection('agents', Bot, ['providers', 'policy', 'agent-permissions']),
-  appSection('notifications', Bell, ['notifications']),
-  appSection('keyboard', Keyboard, ['keyboard']),
-  appSection('terminal', SquareTerminal, ['terminal']),
+  appSection('agents', Bot, ['providers']),
+  appSection('security', ShieldCheck, ['policy', 'agent-permissions']),
   appSection('mcp', Wrench, ['mcp']),
-  appSection('devices', Smartphone, ['devices']),
-  appSection('git', GitBranch, ['github']),
-  appSection('data', Activity, ['privacy', 'activity', 'diagnostics']),
-  appSection('about', ArrowUpCircle, ['about'])
+  appSection('terminal', SquareTerminal, ['terminal', 'keyboard']),
+  appSection('integrations', Smartphone, ['devices', 'github']),
+  appSection('data', Activity, ['privacy', 'activity', 'diagnostics', 'about'])
 ] as const
 type AppSection = typeof APPLICATION_SETTINGS_SECTIONS[number]
 

@@ -65,6 +65,14 @@
 .togglePicker[aria-checked='true'] .toggleTrack { background: var(--accent); box-shadow: none; }
 .togglePicker[aria-checked='true'] .toggleThumb { transform: translateX(var(--space-2)); background: var(--tx-on-accent); }
 .pickers .statusTag { padding-inline: var(--space-2); border: 1px solid var(--bd-subtle); background: var(--surface-sunken); color: var(--tx-muted); cursor: default; user-select: none; }
+.pickers .personaPicker { padding-inline-start: var(--space-2); padding-inline-end: var(--space-1-5); border: 1px solid var(--accent-border); background: var(--accent-soft); color: var(--tx-accent); font-weight: var(--weight-medium); }
+.pickers .personaPicker:hover:not(:disabled) { background: var(--accent-soft-hover); color: var(--tx-accent); }
+.briefPopover { display: grid; gap: var(--space-2-5); width: 34ch; max-width: 100%; }
+.briefBlock { display: grid; gap: var(--space-1); }
+.briefHeading { color: var(--tx-muted); font-size: var(--fs-2xs); font-weight: var(--weight-semibold); letter-spacing: 0.04em; text-transform: uppercase; }
+.briefText { margin: 0; color: var(--tx-secondary); font-size: var(--fs-xs); line-height: var(--leading-normal); }
+.briefSkills { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.briefFooter { display: flex; justify-content: flex-end; padding-top: var(--space-1-5); border-top: 1px solid var(--bd-subtle); }
 
 /* The project picker, and the way out for a folder that is no project. */
 .projects { display: grid; gap: var(--space-2); width: 40ch; max-width: 100%; }

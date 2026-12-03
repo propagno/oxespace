@@ -175,8 +175,14 @@
     "urlHint": "A senha da string fica no armazenamento seguro do sistema, não no registro da conexão. Colar uma string preenche os outros campos.",
     "namePlaceholder": {
       "postgres": "Postgres local",
-      "mongodb": "MongoDB local"
+      "mongodb": "MongoDB local",
+      "sqlite": "SQLite local"
     },
+    "sqliteFile": "Arquivo SQLite (.sqlite / .db)",
+    "sqliteFilePlaceholder": "./data/app.sqlite",
+    "sqliteDetectedHeading": "Bancos locais detectados no workspace",
+    "sqliteDetectedEmpty": "Nenhum arquivo .sqlite ou .db encontrado no workspace atual.",
+    "sqliteReadOnlyAgentBadge": "Somente leitura para agentes",
     "group": "Grupo",
     "noGroup": "Sem grupo",
     "color": "Cor",
@@ -1256,10 +1262,21 @@
   },
   "welcome": {
     "title": "Abra um banco de dados",
-    "text": "Conecte a um PostgreSQL ou MongoDB, ou inicie um num contêiner.",
+    "text": "Conecte a um PostgreSQL, MongoDB ou SQLite local, ou inicie um num contêiner.",
     "textSaved": "Escolha uma conexão à esquerda, ou adicione uma.",
     "newDatabase": "Novo banco local",
-    "newDatabaseTitle": "Iniciar um contêiner PostgreSQL ou MongoDB e conectar a ele"
+    "newDatabaseTitle": "Iniciar um contêiner PostgreSQL ou MongoDB e conectar a ele",
+    "enginesLabel": "Motores suportados",
+    "connectSqlite": "Abrir SQLite",
+    "localDetected": "Bancos locais detectados no workspace",
+    "readOnlyAgents": "Somente leitura (agentes)"
+  },
+  "pagination": {
+    "showing": "Mostrando {{from}}–{{to}}",
+    "showingOf": "Mostrando {{from}}–{{to}} de {{total}}",
+    "loadMoreCount": "Carregar +{{count}}",
+    "cursorActive": "Cursor ativo",
+    "allLoaded": "Todos os resultados carregados"
   },
   "contextMenu": {
     "connectionLabel": "Ações da conexão {{name}}",

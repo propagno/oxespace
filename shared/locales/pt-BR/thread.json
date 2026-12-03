@@ -467,9 +467,20 @@
     "pastedMeta": "{{lines}} linhas · {{chars}} caracteres",
     "insertIntoMessage": "Inserir na mensagem",
     "outsideWorkspace": "externo",
+    "draftSaved": "Rascunho salvo",
     "contextSources": {
-      "changes": "Alterações do Git",
+      "groupCrossMode": "Contexto cross-mode",
+      "groupFiles": "Arquivos (@arquivo)",
+      "changes": "Diff Git (@diff)",
       "changesHint": "Diff e status da árvore de trabalho",
+      "diff": "Diff Git",
+      "diffHint": "Alterações e hunks do repositório",
+      "db": "Banco de dados (OxeQuery)",
+      "dbHint": "Esquemas e tabelas conectadas no OxeQuery",
+      "preview": "Web Preview (Console/DOM)",
+      "previewHint": "Erros de console e estado do DOM do preview",
+      "container": "Logs de Contêiner",
+      "containerHint": "Saída recente dos contêineres em execução",
       "terminal": "Saída do terminal",
       "terminalHint": "Captura da tela do terminal ativo",
       "terminalActive": "Terminal ativo",
@@ -1316,7 +1327,9 @@
     "requests": "Pedidos",
     "browser": "Navegador",
     "git": "Commit e pull request",
-    "files": "Arquivos",
+    "files": "Editor",
+    "schedules": "Review Queue / Rotinas",
+    "integration": "Integração",
     "search": "Buscar nos arquivos",
     "worktrees": "Worktrees",
     "background": "Atividade em segundo plano",
@@ -2100,6 +2113,7 @@
     "exported": "Conversa exportada",
     "importFailed": "Não foi possível importar a conversa.",
     "loadEarlier": "Carregar mensagens anteriores",
+    "loadEarlierTurns": "Carregar turnos anteriores ({{count}} ocultos)",
     "opening": "Abrindo a conversa…",
     "openingBody": "Carregando a conversa selecionada.",
     "welcomeTitle": "Comece sua primeira conversa",
@@ -2513,6 +2527,32 @@
     "merge": {
       "github": "Fazer merge",
       "azure": "Concluir"
+    },
+    "assistedMerge": {
+      "title": "Merge assistido",
+      "strategy": "Estratégia de merge",
+      "merge": "Merge",
+      "squash": "Squash",
+      "rebase": "Rebase",
+      "checksSummary": "CI: {{passed}}/{{total}} aprovados",
+      "checksFailing": "{{failed}} verificação(ões) falhando",
+      "checksPending": "Aguardando verificações de CI",
+      "confirmTitle": "Confirmar {{strategy}} de {{number}}?",
+      "confirmDetail": "A ação executará {{strategy}} de {{head}} em {{base}}. Confirme se o CI e as revisões estão prontos.",
+      "confirmAction": "Confirmar {{strategy}}",
+      "dispatched": "Solicitação de {{strategy}} para {{number}} enviada",
+      "prompt": "Execute {{strategy}} do pull request {{number}} ({{head}} -> {{base}}) via CLI após confirmar os checks."
+    },
+    "threads": {
+      "title": "Conversas de revisão",
+      "empty": "Nenhuma conversa de revisão ativa.",
+      "replyPlaceholder": "Responder inline…",
+      "reply": "Responder",
+      "resolve": "Resolver conversa",
+      "reopen": "Reabrir",
+      "resolved": "Resolvida",
+      "addNote": "Novo comentário de revisão",
+      "addNotePlaceholder": "Escreva um comentário ou sugestão para este PR…"
     },
     "description": "Descrição",
     "summary": {
@@ -2951,9 +2991,95 @@
       "applied": "Alterações de {{name}} aplicadas ao checkout principal",
       "discarded": "Worktree da automação {{name}} descartada",
       "changedFiles": "Arquivos alterados",
-      "noDiff": "Nenhuma alteração de arquivo foi registrada nesta execução."
+      "noDiff": "Nenhuma alteração de arquivo foi registrada nesta execução.",
+      "approve": "Aprovar e criar PR",
+      "evidence": {
+        "label": "Evidências de verificação",
+        "typecheck": "typecheck",
+        "tests": "tests",
+        "lint": "lint",
+        "passed": "aprovado",
+        "pending": "não reportado",
+        "failed": "falhou"
+      },
+      "loadingDiff": "Carregando diff no Monaco…"
     },
-    "footnote": "Os agendamentos só rodam com o OXESpace aberto. Nunca rodam com acesso total nem sem aprovações, e um agente não consegue criar um."
+    "footnote": "Os agendamentos só rodam com o OXESpace aberto. Nunca rodam com acesso total nem sem aprovações, e um agente não consegue criar um.",
+    "persona": "Persona",
+    "personaDefault": "Geral (padrão)"
+  },
+  "personas": {
+    "heading": "Personas",
+    "newPersona": "Nova persona",
+    "editNamed": "Editar {{name}}",
+    "sourcePersonal": "Persona pessoal",
+    "sourceWorkspace": "Agente do repositório",
+    "cockpitTitle": "Como {{persona}} pode ajudar em {{folder}}?",
+    "pillPrefix": "Persona: {{name}}",
+    "briefAndSkills": "Brief & Skills ({{count}})",
+    "briefHeading": "BRIEF.md",
+    "briefEmpty": "Nenhuma instrução customizada definida para esta persona.",
+    "skillsHeading": "Skills ativas",
+    "skillsEmpty": "Nenhuma skill vinculada.",
+    "editAction": "Editar persona",
+    "groupPresets": "Presets",
+    "groupCustom": "Suas personas",
+    "presets": {
+      "general": {
+        "name": "Geral",
+        "role": "Assistente padrão de engenharia",
+        "brief": "Assistente versátil para navegação de código, implementação, testes e dúvidas técnicas no workspace atual."
+      },
+      "productArchitect": {
+        "name": "Arquiteto de Produto",
+        "role": "Specs, escopo e decisões arquiteturais",
+        "brief": "Foque em clareza de produto, tradeoffs técnicos, contratos entre módulos e critérios de aceite objetivos antes de escrever código."
+      },
+      "prReviewer": {
+        "name": "Revisor de PR",
+        "role": "Auditoria de diffs, regressões e testes",
+        "brief": "Priorize bugs reais, regressões comportamentais, lacunas de cobertura de testes, segurança e aderência aos padrões do projeto."
+      },
+      "researcher": {
+        "name": "Pesquisador",
+        "role": "Investigação com evidência no código",
+        "brief": "Separe fatos verificados de inferências, cite arquivos e símbolos exatos e mapeie riscos antes de propor alterações."
+      }
+    },
+    "skills": {
+      "specDesign": "Especificação",
+      "tradeoffs": "Tradeoffs",
+      "architecture": "Arquitetura",
+      "diffAudit": "Auditoria de Diff",
+      "securityCheck": "Segurança",
+      "testCoverage": "Testes",
+      "codebaseMap": "Mapa de Código",
+      "evidenceTrace": "Rastreio de Evidência"
+    },
+    "editor": {
+      "newTitle": "Nova persona",
+      "editTitle": "Editar persona",
+      "description": "Defina BRIEF.md, skills e um mascote opcional para reutilizar em conversas e rotinas do OxeChat.",
+      "nameLabel": "Nome",
+      "namePlaceholder": "Ex.: Arquiteto Frontend",
+      "providerLabel": "Engine padrão",
+      "roleLabel": "Papel / Especialidade",
+      "rolePlaceholder": "Ex.: UX, performance e arquitetura de componentes",
+      "briefLabel": "BRIEF.md (instruções)",
+      "briefPlaceholder": "Descreva como esta persona deve pensar, responder e validar entregas...",
+      "skillsLabel": "Skills",
+      "skillsPlaceholder": "Adicionar skill (ex.: revisão-a11y)",
+      "addSkill": "Adicionar",
+      "removeSkill": "Remover {{skill}}",
+      "mascotLabel": "Mascote opcional",
+      "mascotToggle": "Ativar mascote visual",
+      "save": "Salvar persona",
+      "saving": "Salvando…",
+      "delete": "Excluir",
+      "saved": "Persona \"{{name}}\" salva",
+      "deleted": "Persona \"{{name}}\" removida",
+      "saveFallback": "Bridge local indisponível — persona mantida apenas nesta sessão."
+    }
   },
   "parallel": {
     "title": "Nova conversa paralela em {{title}}",

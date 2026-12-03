@@ -1,9 +1,9 @@
 import { withShortcut, type KeybindingId } from '../../keyboard/keybindings'
-import { Activity, Box, Code2, Database, Info, FileCode2, FolderTree, GitCompareArrows, GitPullRequest, Globe, Network, Search, Smartphone, TerminalSquare, type LucideIcon } from 'lucide-react'
+import { Activity, Box, CalendarClock, Database, Info, FileCode2, FolderTree, GitCompareArrows, GitPullRequest, Globe, Layers, Network, Search, Smartphone, TerminalSquare, type LucideIcon } from 'lucide-react'
 import { i18n } from '../../i18n'
 
 /** The side panels Code and Thread share. One name, icon and shortcut for each, whichever mode opens it. */
-export type WorkbenchPanelId = 'session' | 'terminal' | 'changes' | 'browser' | 'git' | 'files' | 'search' | 'worktrees' | 'background' | 'httpCalls' | 'android' | 'containers' | 'queries'
+export type WorkbenchPanelId = 'session' | 'terminal' | 'changes' | 'browser' | 'git' | 'files' | 'schedules' | 'search' | 'worktrees' | 'background' | 'httpCalls' | 'android' | 'containers' | 'integration' | 'queries'
 
 export interface WorkbenchPanelMeta {
   /** Read in the interface language each time it is used; do not keep a copy. */
@@ -24,19 +24,22 @@ export const WORKBENCH_PANELS: Record<WorkbenchPanelId, WorkbenchPanelMeta> = {
   browser: panel('browser', Globe, 'code.browser'),
   git: panel('git', GitPullRequest),
   files: panel('files', FileCode2, 'code.files'),
+  schedules: panel('schedules', CalendarClock),
   search: panel('search', Search, 'code.search'),
   worktrees: panel('worktrees', FolderTree),
   background: panel('background', Activity),
   httpCalls: panel('httpCalls', Network),
   android: panel('android', Smartphone),
   containers: panel('containers', Box),
+  integration: panel('integration', Layers),
   /** Thread only: the conversation's database queries, in Mais painéis when main reports them (OXC-4). */
   queries: panel('queries', Database)
 }
 
-/** Panels shown as buttons in the bar; the rest live in the Panels menu. */
-export const CODE_BAR_PANELS: WorkbenchPanelId[] = ['changes', 'browser']
-export const CODE_MENU_PANELS: WorkbenchPanelId[] = ['git', 'files', 'search', 'worktrees', 'background', 'httpCalls', 'android', 'containers']
+/** Core engineering panels shown directly in the OxeCode bar; niche & auxiliary panels live in "+ Mais ferramentas". */
+export const CODE_BAR_PANELS: WorkbenchPanelId[] = ['changes', 'files', 'browser', 'git', 'schedules']
+export const CODE_NICHE_PANELS: WorkbenchPanelId[] = ['httpCalls', 'android', 'containers', 'integration']
+export const CODE_MENU_PANELS: WorkbenchPanelId[] = ['search', 'worktrees', 'background', ...CODE_NICHE_PANELS]
 export const THREAD_BAR_PANELS: WorkbenchPanelId[] = ['terminal', 'changes', 'browser', 'session']
 export const THREAD_MENU_PANELS: WorkbenchPanelId[] = ['git', 'files', 'search', 'background', 'httpCalls', 'containers', 'queries']
 

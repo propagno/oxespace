@@ -90,6 +90,32 @@
   padding: 0 var(--space-1);
 }
 .thread-mention-menu .thread-mention-hint { direction: ltr; margin-left: auto; }
+.thread-mention-item-wrap { display: contents; }
+.thread-mention-group-label {
+  padding: var(--space-1) var(--space-2) var(--space-0-5);
+  color: var(--tx-muted);
+  font-size: var(--fs-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.thread-draft-saved {
+  flex: none;
+  color: var(--tx-muted);
+  font-size: var(--fs-2xs);
+  white-space: nowrap;
+}
+.thread-load-earlier-wrap {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-2) 0 var(--space-1);
+}
+.thread-load-earlier-pill {
+  border-radius: var(--radius-full);
+  border: 1px solid var(--bd-subtle);
+  background: var(--surface-raised);
+  color: var(--tx-secondary);
+}
 .thread-composer footer[data-ui='composer-toolbar'] { gap: var(--space-1-5); height: var(--control-sm); min-height: var(--control-sm); flex-wrap: nowrap; }
 .thread-composer footer .thread-config-trigger.is-permissions { margin-left: 0; }
 /* OXE-338: the quiet line between the two Escapes that stop a running turn. */

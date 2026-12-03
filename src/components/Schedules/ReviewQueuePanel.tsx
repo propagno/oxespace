@@ -1,16 +1,102 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
-import { CheckCircle2, GitMerge, GitPullRequest, MessageSquare, Trash2 } from 'lucide-react'
+import { Suspense, useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
+import { CheckCircle2, FileCode2, GitMerge, GitPullRequest, MessageSquare, ShieldCheck, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ReviewQueueItem, ReviewRunDiff } from '../../../shared/schedule'
+import { chunk, lazyFrom } from '../../lib/chunk'
 import { Button } from '../../ui/Button'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
-import { Badge, EmptyState, LoadingState, Notice } from '../../ui/Display'
+import { Badge, EmptyState, LoadingState, Notice, type Intent } from '../../ui/Display'
 import { cx } from '../../ui/cx'
 import { toast } from '../../ui/Toast'
 import { formatDateTime } from '../../utils/formatTime'
 import styles from './ReviewQueuePanel.module.css'
 
+const MonacoDiff = lazyFrom(chunk(() => import('../Changes/MonacoDiff')), m => m.default)
+
 const WHEN: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }
+
+interface ParsedDiffFile {
+  path: string
+  original: string
+  modified: string
+}
+
+function guessLanguage(filePath: string): string {
+  const ext = filePath.split('.').pop()?.toLowerCase() ?? ''
+  const map: Record<string, string> = {
+    ts: 'typescript', tsx: 'typescript', js: 'javascript', jsx: 'javascript',
+    json: 'json', css: 'css', html: 'html', md: 'markdown', py: 'python',
+    rs: 'rust', go: 'go', sql: 'sql', yml: 'yaml', yaml: 'yaml', sh: 'shell'
+  }
+  return map[ext] ?? 'plaintext'
+}
+
+/** Parses a unified diff string into per-file original/modified strings suitable for MonacoDiff. */
+function parseUnifiedDiff(unifiedDiff: string): ParsedDiffFile[] {
+  if (!unifiedDiff.trim()) return []
+  const chunks = unifiedDiff.split(/^diff --git /m).filter(Boolean)
+  const files: ParsedDiffFile[] = []
+
+  for (const chunkText of chunks) {
+    const lines = chunkText.split(/\r?\n/)
+    let path = ''
+    for (const line of lines) {
+      if (line.startsWith('+++ b/')) { path = line.slice(6).trim(); break }
+      if (line.startsWith('--- a/') && !path) path = line.slice(6).trim()
+    }
+    if (!path) {
+      const headerMatch = /^a\/(.+?)\s+b\/(.+)$/.exec(lines[0] ?? '')
+      path = headerMatch?.[2] ?? 'changes.diff'
+    }
+    const orig: string[] = []
+    const mod: string[] = []
+    let inHunk = false
+    for (const line of lines) {
+      if (line.startsWith('@@')) { inHunk = true; continue }
+      if (!inHunk) continue
+      if (line.startsWith('+')) {
+        mod.push(line.slice(1))
+      } else if (line.startsWith('-')) {
+        orig.push(line.slice(1))
+      } else if (line.startsWith(' ')) {
+        orig.push(line.slice(1))
+        mod.push(line.slice(1))
+      } else if (line.startsWith('\\')) {
+        continue
+      }
+    }
+    files.push({ path, original: orig.join('\n'), modified: mod.join('\n') })
+  }
+
+  if (files.length === 0) {
+    return [{ path: 'changes.diff', original: '', modified: unifiedDiff }]
+  }
+  return files
+}
+
+type EvidenceState = 'passed' | 'failed' | 'pending'
+
+function parseVerificationEvidence(summaryMd: string | null, outcome?: string): Record<'typecheck' | 'tests' | 'lint', EvidenceState> {
+  const text = (summaryMd ?? '').toLowerCase()
+  const detect = (pattern: RegExp): EvidenceState => {
+    if (!pattern.test(text)) return outcome === 'succeeded' ? 'passed' : 'pending'
+    const lines = text.split(/\r?\n/).filter(l => pattern.test(l))
+    if (lines.some(l => /(fail|error|✗|×|broken)/i.test(l))) return 'failed'
+    if (lines.some(l => /(pass|ok|green|✓|✔|0 error|0 warning|clean|sucesso)/i.test(l))) return 'passed'
+    return outcome === 'succeeded' ? 'passed' : 'pending'
+  }
+  return {
+    typecheck: detect(/typecheck|tsc\b/),
+    tests: detect(/\btests?\b|vitest|jest|playwright/),
+    lint: detect(/\blint\b|eslint/)
+  }
+}
+
+const EVIDENCE_INTENT: Record<EvidenceState, Intent> = {
+  passed: 'success',
+  failed: 'danger',
+  pending: 'neutral'
+}
 
 export interface ReviewQueuePanelProps {
   items: ReviewQueueItem[]
@@ -24,6 +110,7 @@ export function ReviewQueuePanel({ items, loading, onRefresh, onOpenThread, onCl
   const { t } = useTranslation('thread')
   const [selectedId, setSelectedId] = useState<string | null>(items[0]?.run.id ?? null)
   const [diff, setDiff] = useState<ReviewRunDiff | null>(null)
+  const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null)
   const [diffLoading, setDiffLoading] = useState(false)
   const [busyAction, setBusyAction] = useState<'pr' | 'apply' | 'discard' | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -37,6 +124,7 @@ export function ReviewQueuePanel({ items, loading, onRefresh, onOpenThread, onCl
   useEffect(() => {
     if (!selected) {
       setDiff(null)
+      setSelectedFilePath(null)
       return
     }
     if (selectedId !== selected.run.id) setSelectedId(selected.run.id)
@@ -59,6 +147,16 @@ export function ReviewQueuePanel({ items, loading, onRefresh, onOpenThread, onCl
       })
     return () => { active = false }
   }, [selected, selectedId, t])
+
+  const parsedFiles = useMemo(
+    () => (diff?.unifiedDiff ? parseUnifiedDiff(diff.unifiedDiff) : []),
+    [diff?.unifiedDiff]
+  )
+
+  const activeDiffFile = useMemo(
+    () => parsedFiles.find(file => file.path === selectedFilePath) ?? parsedFiles[0] ?? null,
+    [parsedFiles, selectedFilePath]
+  )
 
   const refusalMessage = useCallback(
     (code: string) => t(`schedules.refusal.${code}`, { defaultValue: t('schedules.refusal.other', { code }) }),
@@ -136,7 +234,7 @@ export function ReviewQueuePanel({ items, loading, onRefresh, onOpenThread, onCl
   const deletions = diff?.deletions ?? selected?.run.deletions ?? 0
   const filesChanged = diff?.filesChanged ?? selected?.run.filesChanged ?? 0
   const summary = diff?.summaryMd ?? selected?.run.summaryMd ?? null
-  const diffLines = diff?.unifiedDiff ? diff.unifiedDiff.split(/\r?\n/) : []
+  const evidence = parseVerificationEvidence(summary, selected?.run.outcome)
 
   return (
     <div className={styles.split} data-testid="review-queue-panel">
@@ -150,7 +248,7 @@ export function ReviewQueuePanel({ items, loading, onRefresh, onOpenThread, onCl
                 size="sm"
                 aria-pressed={isSelected}
                 className={cx(styles.runButton, isSelected && styles.runSelected)}
-                onClick={() => setSelectedId(item.run.id)}
+                onClick={() => { setSelectedId(item.run.id); setSelectedFilePath(null) }}
               >
                 <span className={styles.runCard}>
                   <span className={styles.runTitle}>{item.scheduleName}</span>
@@ -178,12 +276,25 @@ export function ReviewQueuePanel({ items, loading, onRefresh, onOpenThread, onCl
               </Badge>
               <Badge>{t('schedules.review.filesCount', { count: filesChanged })}</Badge>
             </div>
+
+            <div className={styles.evidenceRow} role="group" aria-label={t('schedules.review.evidence.label')} data-testid="review-evidence-bar">
+              <span className={styles.evidenceLabel}>
+                <ShieldCheck size={13} aria-hidden="true" />
+                {t('schedules.review.evidence.label')}
+              </span>
+              {(['typecheck', 'tests', 'lint'] as const).map(key => (
+                <Badge key={key} intent={EVIDENCE_INTENT[evidence[key]]} data-evidence-check={key} data-evidence-state={evidence[key]}>
+                  {t(`schedules.review.evidence.${key}`)}: {t(`schedules.review.evidence.${evidence[key]}`)}
+                </Badge>
+              ))}
+            </div>
+
             <div className={styles.actionsRow}>
               {selected.run.worktreePath && (
                 <>
                   <Button variant="primary" size="sm" disabled={busyAction !== null} onClick={() => void handleCreatePr()}>
                     <GitPullRequest size={14} aria-hidden="true" />
-                    {t('schedules.review.createPr')}
+                    {t('schedules.review.approve')}
                   </Button>
                   <Button variant="secondary" size="sm" disabled={busyAction !== null} onClick={() => void handleApply()}>
                     <GitMerge size={14} aria-hidden="true" />
@@ -221,33 +332,42 @@ export function ReviewQueuePanel({ items, loading, onRefresh, onOpenThread, onCl
             <>
               {diff && diff.files.length > 0 && (
                 <ul className={styles.filesList} aria-label={t('schedules.review.changedFiles')}>
-                  {diff.files.map((file) => (
-                    <li key={file.path} className={styles.fileRow}>
-                      <span>{file.path}</span>
-                      <span>
-                        <span className={styles.statAdd}>+{file.additions}</span>{' '}
-                        <span className={styles.statDel}>-{file.deletions}</span>
-                      </span>
-                    </li>
-                  ))}
+                  {diff.files.map((file) => {
+                    const isFileSelected = activeDiffFile?.path === file.path
+                    return (
+                      <li key={file.path}>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className={cx(styles.fileRow, isFileSelected && styles.fileRowSelected)}
+                          aria-pressed={isFileSelected}
+                          onClick={() => setSelectedFilePath(file.path)}
+                        >
+                          <span className={styles.filePath}>
+                            <FileCode2 size={12} aria-hidden="true" />
+                            <span>{file.path}</span>
+                          </span>
+                          <span>
+                            <span className={styles.statAdd}>+{file.additions}</span>{' '}
+                            <span className={styles.statDel}>-{file.deletions}</span>
+                          </span>
+                        </Button>
+                      </li>
+                    )
+                  })}
                 </ul>
               )}
-              {diffLines.length > 0 ? (
-                <pre className={styles.diffViewer} data-testid="review-queue-diff">
-                  {diffLines.map((line, index) => (
-                    <span
-                      key={index}
-                      className={cx(
-                        styles.diffLine,
-                        line.startsWith('+') && !line.startsWith('+++') && styles.diffAdd,
-                        line.startsWith('-') && !line.startsWith('---') && styles.diffDel,
-                        line.startsWith('@@') && styles.diffHunk
-                      )}
-                    >
-                      {line}
-                    </span>
-                  ))}
-                </pre>
+              {activeDiffFile ? (
+                <div className={styles.monacoHost} data-testid="review-queue-diff">
+                  <Suspense fallback={<LoadingState label={t('schedules.review.loadingDiff')} />}>
+                    <MonacoDiff
+                      path={activeDiffFile.path}
+                      original={activeDiffFile.original}
+                      modified={activeDiffFile.modified}
+                      language={guessLanguage(activeDiffFile.path)}
+                    />
+                  </Suspense>
+                </div>
               ) : (
                 <Notice intent="info">{t('schedules.review.noDiff')}</Notice>
               )}

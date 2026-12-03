@@ -20,6 +20,7 @@ export interface ScheduleForm {
   projectId: string
   rootPath: string
   provider: ThreadProvider
+  personaId?: string
   access: Schedule['access']
   prompt: string
   kind: RuleKind
@@ -69,6 +70,7 @@ export function newScheduleForm(project: { projectId: string; rootPath: string }
     projectId: project?.projectId ?? '',
     rootPath: project?.rootPath ?? '',
     provider: 'claude',
+    personaId: 'general',
     access: 'read-only',
     prompt: '',
     kind: 'daily',

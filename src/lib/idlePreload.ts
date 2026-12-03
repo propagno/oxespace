@@ -12,7 +12,7 @@ import type { Chunk } from './chunk'
 import { scheduleIdle } from './preloadSchedule'
 import { readThreadListCache } from '../store/threadListCache'
 
-export type PreloadTarget = 'thread' | 'agents' | 'data' | 'settings'
+export type PreloadTarget = 'thread' | 'data' | 'settings'
 export type ViewSkip = 'no-recent-view' | 'device-memory-unknown' | 'low-device-memory' | 'high-memory-use' | 'on-battery' | 'code-session'
 
 interface BatteryLike { charging?: boolean }
@@ -45,7 +45,6 @@ export const HIGH_HEAP_USE = 0.7
 
 const LOADERS: Record<PreloadTarget, () => Promise<unknown>> = {
   thread: () => import('../components/Navigation/ModeViews').then(m => m.VIEW_CHUNKS.thread.load()),
-  agents: () => import('../components/Navigation/ModeViews').then(m => m.VIEW_CHUNKS.agents.load()),
   data: () => import('../components/Navigation/ModeViews').then(m => m.VIEW_CHUNKS.data.load()),
   // With Settings, the usage chip OxeChat's status bar shows: loaded at its first switch it cost the cold first
   // content ~40 ms (F7.3); loaded here it renders at once (lazyFrom). And the overlays a key opens (OXE-498).
@@ -69,8 +68,8 @@ export async function preloadOverlays(sources: ReadonlyArray<Chunk<unknown>>, id
 export function lazyView(recent: string | null): Exclude<PreloadTarget, 'settings'> | null {
   // A fresh profile (no view stored yet) warms OxeChat's Thread view, the one a first start most likely opens
   // (OXE-58 T2'); the machine checks still apply to it.
-  if (recent === null) return 'thread'
-  return recent === 'thread' || recent === 'agents' || recent === 'data' ? recent : null
+  if (recent === null || recent === 'agents') return 'thread'
+  return recent === 'thread' || recent === 'data' ? recent : null
 }
 
 /** Why the most recent view's chunks should not be preloaded on this machine right now, or null when they may. */

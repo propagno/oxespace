@@ -609,7 +609,25 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
       <div ref={timelineContent} className="thread-reading-column" data-ui="chat-column">
         {/* Zero-height sticky anchor: the strip overlays the top edge without shifting the rows below. */}
         {snapshot && <div className="thread-sticky-prompt-anchor"><ThreadPromptNavigator rows={timelineRows} scrollRef={timeline} scrollTo={scrollTo} onActiveTurnChange={setActiveTurnId} /></div>}
-        {snapshot?.page?.hasMore && <Button size="sm" className="thread-load-earlier" disabled={loadingEarlier} onClick={() => void loadEarlier()} icon={loadingEarlier ? <Spinner size="sm" decorative /> : <ArrowUp size={14} aria-hidden="true" />}>{t('view.loadEarlier')}</Button>}
+        {snapshot?.page?.hasMore && (() => {
+          const hiddenCount = Math.max(1, snapshot.page.before ?? (snapshot.page.total - snapshot.events.length))
+          return (
+            <div className="thread-load-earlier-wrap">
+              <Button
+                size="sm"
+                variant="secondary"
+                className="thread-load-earlier thread-load-earlier-pill"
+                data-ui="load-earlier-pill"
+                data-testid="thread-load-earlier-pill"
+                disabled={loadingEarlier}
+                onClick={() => void loadEarlier()}
+                icon={loadingEarlier ? <Spinner size="sm" decorative /> : <ArrowUp size={13} aria-hidden="true" />}
+              >
+                {t('view.loadEarlierTurns', { count: hiddenCount })}
+              </Button>
+            </div>
+          )
+        })()}
         {historyFeedback?.id === shownId && <p className="thread-history-feedback" role={historyFeedback.error ? 'alert' : 'status'}>{historyFeedback.text}</p>}
         {!snapshot && selectedId && <div className={cx('thread-opening', skeletonStyles.viewSkeleton)} role="status" aria-label={t('view.opening')} data-view-skeleton=""><Skeleton decorative lines={2} /><Skeleton decorative variant="block" /><Skeleton decorative lines={3} /></div>}
         {!snapshot && !selectedId && <div className="thread-welcome">

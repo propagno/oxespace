@@ -47,3 +47,45 @@
 .pr-tab-branches { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-2); }
 .pr-tab-command { padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); background: var(--surface-sunken); font-family: var(--font-mono); overflow-wrap: anywhere; }
 .pr-tab-merge { display: inline-flex; margin-left: auto; }
+.pr-assisted-merge-bar {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2-5) var(--space-3);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-chrome);
+}
+.pr-assisted-merge-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--tx-primary);
+  font-size: var(--fs-xs);
+}
+.pr-assisted-merge-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.pr-review-threads { display: grid; gap: var(--space-2); }
+.pr-thread-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.pr-thread-card {
+  display: grid;
+  gap: var(--space-1-5);
+  padding: var(--space-2-5);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-chrome);
+}
+.pr-thread-card.is-resolved { opacity: 0.72; }
+.pr-thread-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.pr-thread-author { display: inline-flex; align-items: center; gap: var(--space-1-5); font-size: var(--fs-xs); color: var(--tx-primary); }
+.pr-thread-author code { padding: 0 var(--space-1); border-radius: var(--radius-sm); background: var(--surface-sunken); color: var(--tx-muted); font-size: var(--fs-2xs); }
+.pr-thread-head-actions { display: inline-flex; align-items: center; gap: var(--space-1-5); }
+.pr-thread-body { margin: 0; color: var(--tx-secondary); font-size: var(--fs-xs); line-height: var(--leading-normal); }
+.pr-thread-replies { list-style: none; margin: 0; padding: var(--space-1) 0 0 var(--space-3); border-left: 2px solid var(--bd-subtle); display: grid; gap: var(--space-1); font-size: var(--fs-xs); color: var(--tx-secondary); }
+.pr-thread-reply-row { display: flex; align-items: center; gap: var(--space-1-5); }
+.pr-thread-reply-row > :first-child { flex: 1; min-width: 0; }

@@ -5,7 +5,7 @@ import { i18n } from '../../i18n'
 import { Badge, Button, ConfirmDialog, Dialog, EmptyState, ErrorState, IconButton, LoadingState, Menu, Notice, SegmentedControl, SidebarFilter, SidebarGroup, SidebarHeader, SidebarRow, SidebarSection, Skeleton, Spinner, Splitter, cx, TextField } from '../../ui'
 import styles from './ThreadSidebar.module.css'
 import { snippetParts, useThreadContentMatches } from '../../hooks/useThreadContentSearch'
-import { AlignJustify, Archive, ArchiveRestore, CalendarClock, Check, ChevronDown, Circle, Columns2, FolderPlus, MoreHorizontal, Pencil, Pin, Plus, Search, Sparkles, Trash2, UserRound } from 'lucide-react'
+import { AlignJustify, Archive, ArchiveRestore, CalendarClock, Check, ChevronDown, Circle, Columns2, FolderPlus, MoreHorizontal, Pencil, Pin, Plus, Search, Trash2, UserRound } from 'lucide-react'
 import type { ConversationThread, ThreadPendingRequestSummary, ThreadProjectSummary } from '../../../shared/types/thread'
 import type { SessionChanges } from '../../../shared/types/thread-session'
 import { useThreadStore } from '../../store/thread.store'
@@ -41,6 +41,7 @@ import { useSectionDrag } from './sections/useSectionDrag'
 import { groupBySection } from './sections/sectionsModel'
 import { ThreadSectionGroup, moveToSectionEntry } from './sections/ThreadSectionGroup'
 import { ThreadSectionDialogs } from './sections/ThreadSectionDialogs'
+import { ThreadPersonasSection } from './ThreadPersonasSection'
 import sectionStyles from './sections/ThreadSections.module.css'
 
 /** Threads shown per project before "Show more" (a search or the selected thread always shows). */
@@ -122,8 +123,6 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
   // The list's own density overrides the app-wide one (Settings › Appearance) once the person toggles it.
   const density = resolveDensity(useNavigationPrefs(s => s.threadDensity), useSettingsStore(s => s.density)), setDensity = useNavigationPrefs(s => s.setThreadDensity)
   const collapsed = useUIStore(s => s.collapsedSidebars.thread), toggleCollapse = useCallback(() => useUIStore.getState().toggleSidebar('thread'), [])
-  const isOxeAgentsOpen = useUIStore(s => s.isOxeAgentsOpen)
-  const toggleOxeAgents = useUIStore(s => s.toggleOxeAgents)
   const closeOxeAgents = useUIStore(s => s.closeOxeAgents)
   const [query, setQuery] = useState('')
   const search = useRef<HTMLInputElement>(null)
@@ -449,7 +448,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
       newConversationDisabled={!createTarget || unavailableProjects.includes(createTarget.id)}
       onArchived={() => { toggleCollapse(); setShowArchived(true) }} />}
     {!collapsed && <div className="nav-panel">
-      <SidebarHeader title={t('sidebar.conversations')} actions={<><SidebarHeaderActions actions={railPrimary} /><span data-ui="oxe-agents-trigger" style={{ display: 'inline-flex' }}><IconButton size="sm" data-testid="oxe-agents-trigger" label={t('oxeAgents.title')} title={t('oxeAgents.title')} aria-pressed={isOxeAgentsOpen} icon={<Sparkles size={14} aria-hidden="true" />} onClick={toggleOxeAgents} /></span>{reviewPendingCount > 0 && <Badge intent="attention" data-testid="review-queue-badge">{reviewPendingCount}</Badge>}</>} collapse={<SidebarCollapseButton mode="thread" />} />
+      <SidebarHeader title={t('sidebar.conversations')} actions={<><SidebarHeaderActions actions={railPrimary} />{reviewPendingCount > 0 && <Badge intent="attention" data-testid="review-queue-badge">{reviewPendingCount}</Badge>}</>} collapse={<SidebarCollapseButton mode="thread" />} />
       <SidebarFilter ref={search} className="thread-nav-search" icon={<Search size={14} />} hint={query ? undefined : '/'} aria-label={t('sidebar.filter')} placeholder={t('sidebar.filterPlaceholder')}
         value={query} onChange={event => setQuery(event.target.value)} onClear={() => setQuery('')} clearLabel={i18n.t('common:nav.clearSearch')} autoComplete="off" spellCheck={false}
         // Escape clears the text first (the filter does), then the state selector.
@@ -463,6 +462,12 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
           onClick={() => setStateFilter(value => value === chip.filter ? null : chip.filter)}>{t(chip.labelKey)}</Button>)}
       </div>}
       <nav ref={attachList} onKeyDown={onListKeyDown} className={cx('thread-project-list', styles.list)} aria-label={t('sidebar.projectsRegion')}>
+        <ThreadPersonasSection
+          rootPath={createTarget?.rootPath}
+          onSelectPersona={() => {
+            if (!draft && createTarget) onCreate(createTarget.id, createTarget.rootPath)
+          }}
+        />
         {coldSkeleton
           // motion.md rule 3 (OXE-343): no placeholder before 300 ms, so a list that arrives sooner never flashes one; the
           // busy aside and the block hold its place until then, and cached rows, when there are any, paint at once.

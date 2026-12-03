@@ -16,27 +16,46 @@ export interface WorkbenchPanelItem {
   title?: string
   /** A short count drawn on the button (the label already says it in full, so it is hidden from assistive technology); none when absent. */
   badge?: string
+  /** Optional hint shown inside the overflow menu (e.g. stack-detected suggestion). */
+  suggested?: boolean
+  /** Marks niche/stack-specific tools grouped under "+ More tools". */
+  niche?: boolean
 }
 
 /** Menu entries for panels: checked when open, so several can be stacked in Code. Without a workspace, a line says why it is empty. */
 export function panelMenuEntries(items: WorkbenchPanelItem[]): MenuEntry[] {
   if (!items.length) return [{ type: 'label', label: i18n.t('panels.needsWorkspace', { ns: 'code' }) }]
+  const toEntry = (item: WorkbenchPanelItem): MenuEntry => {
+    const meta = WORKBENCH_PANELS[item.id]
+    const Icon = meta.icon
+    const shortcut = meta.keybinding ? shortcutLabel(meta.keybinding) : undefined
+    const suggestedHint = item.suggested ? i18n.t('panels.suggested', { ns: 'code' }) : undefined
+    return {
+      type: 'check' as const,
+      label: item.label ?? meta.label,
+      icon: <Icon size={14} aria-hidden="true" />,
+      shortcut: suggestedHint ?? (shortcut || undefined),
+      checked: item.active,
+      disabled: item.disabled,
+      onSelect: item.onToggle
+    }
+  }
+  const nicheItems = items.filter(item => item.niche)
+  const regularItems = items.filter(item => !item.niche)
+  if (!nicheItems.length) {
+    return [
+      { type: 'label', label: i18n.t('panels.menu', { ns: 'code' }) },
+      ...regularItems.map(toEntry)
+    ]
+  }
   return [
-    { type: 'label', label: i18n.t('panels.menu', { ns: 'code' }) },
-    ...items.map(item => {
-      const meta = WORKBENCH_PANELS[item.id]
-      const Icon = meta.icon
-      const shortcut = meta.keybinding ? shortcutLabel(meta.keybinding) : undefined
-      return {
-        type: 'check' as const,
-        label: meta.label,
-        icon: <Icon size={14} aria-hidden="true" />,
-        shortcut: shortcut || undefined,
-        checked: item.active,
-        disabled: item.disabled,
-        onSelect: item.onToggle
-      }
-    })
+    ...(regularItems.length ? [
+      { type: 'label' as const, label: i18n.t('panels.coreGroup', { ns: 'code' }) },
+      ...regularItems.map(toEntry),
+      { type: 'separator' as const }
+    ] : []),
+    { type: 'label' as const, label: i18n.t('panels.nicheGroup', { ns: 'code' }) },
+    ...nicheItems.map(toEntry)
   ]
 }
 

@@ -11,7 +11,7 @@ export interface ParsedConnectionUrl {
   mongo: MongoOptions
 }
 
-const DEFAULT_PORT: Record<DatabaseEngine, number> = { postgres: 5432, mongodb: 27017 }
+const DEFAULT_PORT: Record<DatabaseEngine, number> = { postgres: 5432, mongodb: 27017, sqlite: 0 }
 
 /** Why a connection string could not be read; the dialog words it in the language on screen (oxequery `url.*`). */
 export type ConnectionUrlError = 'empty' | 'noScheme' | 'unsupported' | 'noHost' | 'severalPostgres' | 'srvOneHost' | 'badHost'
@@ -40,8 +40,24 @@ export function parseConnectionUrl(input: string): { ok: true; value: ParsedConn
   const match = /^([a-z][a-z0-9+.-]*):\/\/(.*)$/i.exec(text)
   if (!match) return { ok: false, error: 'noScheme' }
   const scheme = match[1].toLowerCase()
-  const engine: DatabaseEngine | null = scheme === 'postgres' || scheme === 'postgresql' ? 'postgres' : scheme === 'mongodb' || scheme === 'mongodb+srv' ? 'mongodb' : null
+  const engine: DatabaseEngine | null = scheme === 'postgres' || scheme === 'postgresql' ? 'postgres' : scheme === 'mongodb' || scheme === 'mongodb+srv' ? 'mongodb' : scheme === 'sqlite' || scheme === 'sqlite3' ? 'sqlite' : null
   if (!engine) return { ok: false, error: 'unsupported', scheme }
+  if (engine === 'sqlite') {
+    const filePath = decode(match[2].trim())
+    return {
+      ok: true,
+      value: {
+        engine: 'sqlite',
+        host: 'local',
+        port: 0,
+        database: filePath,
+        username: '',
+        password: '',
+        sslMode: 'disable',
+        mongo: { authSource: '', replicaSet: '', directConnection: true, srv: false, extraHosts: [] }
+      }
+    }
+  }
   const srv = scheme === 'mongodb+srv'
 
   const [rest, fragment] = match[2].split('#', 2)

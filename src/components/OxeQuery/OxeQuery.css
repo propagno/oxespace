@@ -566,6 +566,76 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 .oq-qtabs { background: var(--surface-chrome); border-bottom-color: var(--bd-subtle); }
 .oq-editor-toolbar { border-bottom: 1px solid var(--bd-subtle); background: var(--surface-base); }
 .oq-results > .oq-results-bar { min-height: var(--bar-md); border-bottom: 1px solid var(--bd-subtle); background: var(--surface-chrome); font-variant-numeric: tabular-nums; }
+.oq-pagination-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--bar-md);
+  padding: var(--space-1) var(--space-3);
+  border-top: 1px solid var(--bd-subtle);
+  background: var(--surface-chrome);
+  color: var(--tx-secondary);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.oq-pagination-range { color: var(--tx-primary); font-weight: var(--weight-medium); }
+.oq-pagination-sep { color: var(--tx-muted); }
+.oq-pagination-cursor { color: var(--tx-muted); }
+.oq-pagination-actions { display: inline-flex; align-items: center; gap: var(--space-2); margin-inline-start: auto; }
+.oq-welcome-engines { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); margin-top: var(--space-2); }
+.oq-engine-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  height: var(--control-md);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-full);
+  background: var(--surface-raised);
+  color: var(--tx-secondary);
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}
+.oq-engine-chip:hover { border-color: var(--accent-border); background: var(--fill-hover); color: var(--tx-primary); }
+.oq-sqlite-detected, .oq-welcome-sqlite {
+  display: grid;
+  gap: var(--space-2);
+  width: min(100%, 480px);
+  padding: var(--space-2-5) var(--space-3);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+}
+.oq-sqlite-detected { width: 100%; }
+.oq-sqlite-detected-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--tx-secondary);
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-semibold);
+}
+.oq-sqlite-list { display: grid; gap: var(--space-1); }
+.oq-sqlite-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-1-5) var(--space-2);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-chrome);
+  color: var(--tx-primary);
+  font-size: var(--fs-xs);
+  text-align: start;
+  cursor: pointer;
+}
+.oq-sqlite-item:hover, .oq-sqlite-item.is-selected { border-color: var(--accent-border); background: var(--fill-selected); }
+.oq-sqlite-item code { margin-inline-start: auto; color: var(--tx-muted); font-size: var(--fs-2xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .oq-agent-activity-badge { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--bd-subtle); background: var(--surface-sunken); color: var(--tx-secondary); cursor: pointer; font-variant-numeric: tabular-nums; }
 .oq-agent-activity-badge:hover { background: var(--fill-hover); color: var(--tx-primary); }
 .oq-agent-activity-badge[data-tone='attn'] { border-color: var(--attn-border); background: var(--attn-bg); color: var(--attn-fg); }
