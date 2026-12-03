@@ -380,6 +380,7 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 .oq-editor-toolbar, .oq-results-bar { flex-wrap: wrap; row-gap: 6px; }
 .oq-editor-toolbar button, .oq-results-bar button, .oq-editor-bar button, .oq-filters button, .oq-ask > button { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .oq-editor-toolbar select, .oq-results-bar select { max-width: 140px; }
+.oq-editor-toolbar > span:has(> select), .oq-results-bar > span:has(> select) { width: auto; flex: none; }
 /* The things you can open above a result share a row, and the one you open takes the whole width. */
 .oq-extras { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 2px 14px; padding: 2px 10px; }
 .oq-extras > * { flex: 0 0 auto; margin: 0; min-width: 0; }

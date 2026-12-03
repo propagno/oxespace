@@ -303,7 +303,7 @@
 /* SCROLL-PERF-FIX: avoid per-frame GPU backdrop-filter readback over scrolling virtualized content while keeping the floating capsule look. */
 .thread-view .thread-sticky-prompt-bar[data-ui='sticky-prompt-bar'] .thread-sticky-prompt {
   border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--surface-overlay) 95%, var(--surface-canvas));
+  background: var(--surface-overlay);
   box-shadow: var(--elevation-1), inset 0 1px 0 color-mix(in srgb, var(--tx-primary) 7%, transparent);
 }
 @media (prefers-reduced-transparency: reduce) {

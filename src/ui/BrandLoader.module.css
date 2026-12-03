@@ -1,11 +1,10 @@
-.loader { display: inline-grid; place-items: center; color: var(--accent); }
+.loader { display: inline-grid; place-items: center; color: var(--brand-mark); }
 .ramo { display: block; overflow: visible; }
 .trunk,
 .armLeft,
-.armRight { transform-box: fill-box; }
-.trunk { transform-origin: center bottom; animation: global(oxe-cactus-breathe) var(--duration-pulse) var(--ease-in-out) infinite; }
-.armLeft { transform-origin: right bottom; --cactus-sway: -5deg; animation: global(oxe-cactus-wave) var(--duration-pulse) var(--ease-in-out) var(--duration-fast) infinite; }
-.armRight { transform-origin: left bottom; --cactus-sway: 5deg; animation: global(oxe-cactus-wave) var(--duration-pulse) var(--ease-in-out) var(--duration-base) infinite; }
+.armRight { transform-box: fill-box; animation: global(oxe-pulse) var(--duration-pulse) var(--ease-in-out) infinite; }
+.armLeft { animation-delay: var(--duration-fast); }
+.armRight { animation-delay: var(--duration-base); }
 :global([data-motion='reduce']) .trunk,
 :global([data-motion='reduce']) .armLeft,
 :global([data-motion='reduce']) .armRight { animation: none; opacity: 0.9; }

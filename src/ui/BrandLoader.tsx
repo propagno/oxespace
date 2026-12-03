@@ -5,7 +5,8 @@ import styles from './BrandLoader.module.css'
 
 /**
  * Living Mandacaru Ramo loader for view-level waits (boot splash, reconnecting offline).
- * Trunk breathes gently while the branching arms sway from their bridge joints; stands calm under `data-motion="reduce"`.
+ * Uses the canonical `oxe-pulse` keyframe at `--duration-pulse` so it respects the brand motion contract
+ * and stands calm under `data-motion="reduce"`.
  */
 export function BrandLoader({ label = i18n.t('ui.loading'), size = 40, decorative = false }: { label?: string; size?: number; decorative?: boolean }): ReactElement {
   return <span className={styles.loader} {...(decorative ? { 'aria-hidden': true } : { role: 'status', 'aria-label': label })} data-brand-loader="">

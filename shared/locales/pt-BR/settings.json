@@ -985,8 +985,8 @@
     "unavailable": "Esta versão do OXESpace ainda não mostra isto.",
     "providers": {
       "title": "Como os motores de IA carregam ferramentas MCP",
-      "claude": "Grupos sempre ligados ficam prontos em cada turno; grupos sob demanda carregam apenas quando o agente precisa.",
-      "codex": "Todos os motores conectados respeitam estes modos: sempre ligado fica pronto no início e sob demanda economiza contexto até o uso."
+      "claude": "Grupos sempre ligados enviam as definições em toda requisição. Grupos sob demanda enviam só os nomes das ferramentas, e o Claude carrega uma definição quando a procura.",
+      "codex": "Todo grupo que não está desligado fica disponível desde o início; não há como ligar um grupo durante a sessão. O Codex não envia definições de antemão e as carrega quando precisa."
     },
     "totals": {
       "title": "Estimativa de contexto MCP por turno",

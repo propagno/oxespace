@@ -33,6 +33,7 @@ vi.mock('../../src/components/Workspace/WorkspaceSurface', () => ({ WorkspaceSur
 vi.mock('../../src/components/Workspace/NewWorkspaceModal', () => ({ NewWorkspaceModal: () => null }))
 vi.mock('../../src/components/Settings/SettingsModal', () => ({ SettingsContent: () => null }))
 vi.mock('../../src/components/Agents/AgentConfigModal', () => ({ AgentConfigModal: () => null }))
+vi.mock('../../src/components/Onboarding/NoWorkspaceStart', () => ({ NoWorkspaceStart: () => null }))
 
 type ViewProps = { threadId?: string | null; onNewThread?: (draft?: string) => void; onAccounts?: () => void; onDelegations?: () => void; onActivate?: () => void }
 const views = vi.hoisted(() => ({ renders: 0, last: null as null | ViewProps }))

@@ -134,7 +134,7 @@ describe('Settings › Tools', () => {
 
   it('explains provider-agnostic MCP loading across all connected AI engines', async () => {
     mount()
-    expect(await screen.findByTestId('tools-codex-note')).toHaveTextContent('Every connected AI engine follows these modes')
+    expect(await screen.findByTestId('tools-codex-note')).toHaveTextContent('Every group that is not off is available from the start')
     expect(screen.getByRole('note', { name: 'How AI engines load MCP tools' })).toHaveTextContent('Manage MCP servers')
   })
 
@@ -231,7 +231,7 @@ describe('Settings › Tools', () => {
     expect(await panel('Essenciais')).toBeVisible()
     expect(await panel('Tarefa delegada')).toBeVisible()
     expect(within(data).getAllByText('Não oferecido')).toHaveLength(3)
-    expect(screen.getByTestId('tools-codex-note')).toHaveTextContent('Todos os motores conectados respeitam estes modos')
+    expect(screen.getByTestId('tools-codex-note')).toHaveTextContent('Todo grupo que não está desligado fica disponível desde o início')
     expect(within(await panel('Orquestração')).getByText('≈ 13 tokens · 31 caracteres')).toBeVisible()
   })
 

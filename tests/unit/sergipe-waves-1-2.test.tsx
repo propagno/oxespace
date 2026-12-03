@@ -193,7 +193,7 @@ describe('Waves 1 & 2 · Emil Kowalski Motion Gate & Sergipe Atelier Identity', 
     expect(atmosphere).toContain('box-shadow: 3px 3px 0')
 
     const fieldCss = readCss('src/ui/Field.module.css')
-    expect(fieldCss).toContain('.segmented[data-has-thumb]::before')
+    expect(fieldCss).toContain(".segment[aria-checked='true']")
     expect(fieldCss).toContain('.switch:active:not(:disabled)::after')
 
     const motionCss = readCss('src/styles/motion.css')

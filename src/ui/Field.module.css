@@ -121,26 +121,8 @@
 .sliderValue { min-inline-size: 48px; text-align: end; font-family: var(--font-mono); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; color: var(--tx-muted); white-space: nowrap; }
 
 /* Padding is --space-0-5 so the segment radius (--radius-sm) plus it equals the track radius (--radius-md). The option fills that inset and stays at least --target-min; the 2px is the track's own border. */
-.segmented { position: relative; isolation: isolate; display: inline-flex; padding: var(--space-0-5); gap: 2px; border-radius: var(--radius-md); background: var(--surface-sunken); border: 1px solid var(--bd-subtle); }
-.segmented[data-has-thumb]::before {
-  content: '';
-  position: absolute;
-  inset-block: var(--space-0-5);
-  inset-inline-start: 0;
-  width: var(--seg-w, 0);
-  transform: translateX(var(--seg-x, 0));
-  border-radius: var(--radius-sm);
-  background: var(--surface-raised);
-  box-shadow: var(--elevation-1), inset 0 1px 0 color-mix(in srgb, var(--tx-primary) 7%, transparent);
-  outline: 1px solid var(--bd-subtle);
-  outline-offset: -1px;
-  pointer-events: none;
-  transition: transform var(--duration-base) var(--ease-out), width var(--duration-base) var(--ease-out), background var(--duration-fast) var(--ease-standard);
-}
-.segmented[data-has-thumb][data-thumb-tone='danger']::before { background: var(--intent-danger-solid); outline-color: transparent; }
-:global([data-motion='reduce']) .segmented[data-has-thumb]::before { transition: none; }
+.segmented { display: inline-flex; padding: var(--space-0-5); gap: 2px; border-radius: var(--radius-md); background: var(--surface-sunken); border: 1px solid var(--bd-subtle); }
 .segment {
-  position: relative;
   height: max(var(--target-min), calc(var(--control-md) - 2px - 2 * var(--space-0-5)));
   min-block-size: var(--target-min);
   padding: 0 var(--space-3);
@@ -160,8 +142,6 @@
 .segment:hover:not(:disabled) { color: var(--tx-primary); }
 .segment[aria-checked='true'] { background: var(--surface-raised); color: var(--tx-primary); box-shadow: var(--elevation-1); outline: 1px solid var(--bd-subtle); outline-offset: -1px; }
 .segment[aria-checked='true'][data-tone='danger'] { background: var(--intent-danger-solid); color: var(--tx-on-solid); }
-.segmented[data-has-thumb] .segment[aria-checked='true'] { background: transparent; box-shadow: none; outline-color: transparent; }
-.segmented[data-has-thumb] .segment[aria-checked='true'][data-tone='danger'] { background: transparent; color: var(--tx-on-solid); }
 .segment:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .segment:disabled { opacity: 0.5; cursor: not-allowed; }
 
@@ -214,7 +194,6 @@
   .switch:disabled::after { background: GrayText; }
 
   .segmented { border-color: CanvasText; }
-  .segmented[data-has-thumb]::before { display: none; }
   .segment { transition: none; }
   .segment:not([aria-checked='true'], :focus-visible) { outline: 1px solid ButtonText; outline-offset: -1px; }
   .segment[aria-checked='true'], .segment[aria-checked='true'][data-tone='danger'] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
