@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, type KeyboardEvent, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Sparkles } from 'lucide-react'
 import { cx } from '../../ui'
 import { displayStyles } from '../../ui/Display'
 import { describeAttention, useAttentionSummary, type AttentionCounts } from '../../hooks/useAttentionSummary'
@@ -10,11 +9,8 @@ import styles from './ModeSwitch.module.css'
 import { prefetchView, usePendingView } from '../../app/viewSwitch'
 import { OxeCodeIcon } from '../../design/icons/OxeCodeIcon'
 import { OxeChatIcon } from '../../design/icons/OxeChatIcon'
+import { OxeAgentsIcon } from '../../design/icons/OxeAgentsIcon'
 import { OxeQueryIcon } from '../../design/icons/OxeQueryIcon'
-
-const OxeAgentsIcon = ({ size = 13, className }: { size?: number; className?: string }): ReactElement => (
-  <Sparkles size={size} className={className} aria-hidden="true" />
-)
 
 // Product names, never translated.
 const MODES: Array<{ mode: NavigationMode; label: string; Icon: (props: { size?: number; className?: string }) => ReactElement }> = [
@@ -49,16 +45,16 @@ export function ModeSwitch({ mode, allowReselect, onSelect }: { mode: Navigation
     if (!list || !indicator) return
     const active = list.querySelector<HTMLElement>('[role="tab"][data-state="active"]')
     if (!active) return
-    const inset = 8
-    const width = Math.max(0, active.offsetWidth - inset * 2)
-    const x = active.offsetLeft + inset
+    const width = active.offsetWidth
+    const x = active.offsetLeft
     if (width <= 0) return
-    indicator.style.transform = `translateX(${x}px) scaleX(${width})`
+    indicator.style.transform = `translateX(${x}px)`
+    indicator.style.width = `${width}px`
     indicator.dataset.ready = 'true'
     list.dataset.slidingIndicator = 'true'
   }, [])
 
-  // Position the sliding indicator after commit (never inside useLayoutEffect with setState) so view switches
+  // Position the sliding capsule after commit (never inside useLayoutEffect with setState) so view switches
   // avoid forcing a synchronous reflow + second React render before the first painted frame.
   useEffect(() => {
     syncIndicator()
@@ -83,6 +79,11 @@ export function ModeSwitch({ mode, allowReselect, onSelect }: { mode: Navigation
     all[next]?.focus()
   }
   return <div ref={listRef} role="tablist" data-ui="tabs" className={styles.switch} aria-label={t('nav.applicationView')} data-focus-region="modes" onKeyDown={onKeyDown}>
+    <span
+      ref={indicatorRef}
+      aria-hidden="true"
+      className={styles.indicator}
+    />
     {MODES.map(item => {
       const counts = item.mode === 'code' ? attention.code : item.mode === 'thread' ? attention.thread : null
       const attentionId = counts && counts.needsYou + counts.failed + counts.working > 0 ? `mode-attention-${item.mode}` : undefined
@@ -102,11 +103,6 @@ export function ModeSwitch({ mode, allowReselect, onSelect }: { mode: Navigation
         {counts && attentionId && <Attention id={attentionId} counts={counts} scope={item.mode === 'code' ? 'code' : 'thread'} />}
       </button>
     })}
-    <span
-      ref={indicatorRef}
-      aria-hidden="true"
-      className={styles.indicator}
-    />
   </div>
 }
 

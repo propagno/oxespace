@@ -1,10 +1,11 @@
 /**
- * Visual identity, regional storytelling, and Sergipe/Nordeste Easter Eggs
+ * Visual identity, materiality, regional coordinates, and Sergipe/Nordeste Easter Eggs
  * for the 5 OXESpace signature themes.
  *
  * Pure metadata module (zero React/DOM dependencies) so both UI components
  * and tests can read canonical theme identities cleanly.
  */
+import type { SergipeMascotShape } from '../../shared/types/oxe-agents'
 
 export type SignatureThemeId = 'mandacaru' | 'xingo' | 'terracota' | 'atalaia' | 'xilogravura'
 
@@ -24,11 +25,15 @@ export interface ThemeEasterEgg {
 export interface ThemeIdentity {
   readonly id: SignatureThemeId
   readonly symbolId: SignatureThemeId
+  readonly mascotShape: SergipeMascotShape
   readonly title: string
   readonly subtitle: string
   readonly subtitleEn: string
+  readonly materiality: string
+  readonly materialityEn: string
   readonly badgeLabel: string
   readonly origin: string
+  readonly coordinates: string
   readonly easterEggs: readonly ThemeEasterEgg[]
 }
 
@@ -36,11 +41,15 @@ export const SIGNATURE_THEME_IDENTITIES: Record<SignatureThemeId, ThemeIdentity>
   mandacaru: {
     id: 'mandacaru',
     symbolId: 'mandacaru',
+    mascotShape: 'mandacaru',
     title: 'Mandacaru',
     subtitle: 'Cacto & floração do sertão',
     subtitleEn: 'Desert cactus & night bloom',
+    materiality: 'Botânico · Brilho noturno',
+    materialityEn: 'Botanical · Night bloom',
     badgeLabel: 'Sertão',
     origin: 'Caatinga · Sertão Sergipano',
+    coordinates: '10°12\'S 37°25\'W',
     easterEggs: [
       {
         pt: 'Mandacaru quando fulora na seca é sinal que o build vai passar no sertão.',
@@ -57,17 +66,29 @@ export const SIGNATURE_THEME_IDENTITIES: Record<SignatureThemeId, ThemeIdentity>
       {
         pt: 'Raiz funda, espinho sereno e arquitetura que não dobra no sol do meio-dia.',
         en: 'Deep roots, calm thorns, and architecture that never bends under the midday sun.'
+      },
+      {
+        pt: 'Barco de Fogo de Estância cruza o arame em faísca — feito pipeline verde cruzando o CI.',
+        en: 'Estância’s Barco de Fogo sparks across the wire — just like a green pipeline racing through CI.'
+      },
+      {
+        pt: 'Renda Irlandesa de Divina Pastora e mangaba gelada: precisão no detalhe e sabor de Sergipe.',
+        en: 'Divina Pastora’s IPHAN Irish lace and chilled mangaba: stitch-level precision with Sergipe soul.'
       }
     ]
   },
   xingo: {
     id: 'xingo',
     symbolId: 'xingo',
+    mascotShape: 'velho-chico',
     title: 'Xingó',
     subtitle: 'Cânions do Velho Chico',
     subtitleEn: 'São Francisco River canyons',
+    materiality: 'Mineral · Estratos & ouro',
+    materialityEn: 'Mineral · Canyon strata',
     badgeLabel: 'Xingó',
     origin: 'Canindé de São Francisco, SE',
+    coordinates: '09°37\'S 37°47\'W',
     easterEggs: [
       {
         pt: 'Cânions de Xingó · Canindé de São Francisco, SE — onde o São Francisco esculpe pedra em esmeralda.',
@@ -84,17 +105,29 @@ export const SIGNATURE_THEME_IDENTITIES: Record<SignatureThemeId, ThemeIdentity>
       {
         pt: 'Água serena entre rochas milenares: o melhor debug começa sem pressa.',
         en: 'Still water between ancient cliffs: the best debugging begins without rush.'
+      },
+      {
+        pt: 'De canoa pela Gruta do Talhado: quanto mais estreito o paredão, mais clara fica a visão.',
+        en: 'Paddling into Gruta do Talhado: the narrower the canyon walls, the clearer the path ahead.'
+      },
+      {
+        pt: 'Carranca na proa do Velho Chico afasta mau-olhado — e regressão em sexta-feira.',
+        en: 'A wooden Carranca on the São Francisco bow wards off bad omens — and Friday regressions.'
       }
     ]
   },
   terracota: {
     id: 'terracota',
     symbolId: 'terracota',
+    mascotShape: 'chapeu',
     title: 'Terracota',
     subtitle: 'Barro & cerâmica artesanal',
     subtitleEn: 'Hand-thrown clay & kiln craft',
+    materiality: 'Orgânico · Curvas de barro',
+    materialityEn: 'Organic · Sculpted clay',
     badgeLabel: 'Barro',
     origin: 'Santana do São Francisco, SE',
+    coordinates: '10°17\'S 36°36\'W',
     easterEggs: [
       {
         pt: 'Barro de Santana do São Francisco · moldado no torno, queimado com paciência.',
@@ -111,17 +144,29 @@ export const SIGNATURE_THEME_IDENTITIES: Record<SignatureThemeId, ThemeIdentity>
       {
         pt: 'Sem verniz exagerado: só terra quente, proporção honesta e peça feita pra uso diário.',
         en: 'No loud glaze: just warm earth, honest proportion, and craft made for daily work.'
+      },
+      {
+        pt: 'Moringas e panelas de barro secando na calçada de Carrapicho — selo de Indicação Geográfica de Sergipe.',
+        en: 'Clay moringas drying along Carrapicho’s sidewalks — Sergipe’s certified Geographical Indication craft.'
+      },
+      {
+        pt: 'Como os Pés-de-Barro de Beto Pezão: base firme no chão, personalidade inconfundível.',
+        en: 'Like Beto Pezão’s Pés-de-Barro sculptures: grounded footing and unmistakable personality.'
       }
     ]
   },
   atalaia: {
     id: 'atalaia',
     symbolId: 'atalaia',
+    mascotShape: 'caranguejo',
     title: 'Orla de Atalaia',
     subtitle: 'Arcos & brisa de Aracaju',
     subtitleEn: 'Aracaju arches & coastal breeze',
+    materiality: 'Costeiro · Vidro & brisa',
+    materialityEn: 'Coastal · Frosted breeze',
     badgeLabel: 'Orla',
     origin: 'Aracaju, SE',
+    coordinates: '10°59\'S 37°03\'W',
     easterEggs: [
       {
         pt: 'Arcos da Orla de Atalaia · Aracaju, SE — brisa do Atlântico, água de coco e código leve.',
@@ -138,17 +183,29 @@ export const SIGNATURE_THEME_IDENTITIES: Record<SignatureThemeId, ThemeIdentity>
       {
         pt: 'Maré mansa em Aracaju: cabeça fresca, tela clara e PR pronto pro merge.',
         en: 'Gentle tide in Aracaju: cool head, clear canvas, and a PR ready to merge.'
+      },
+      {
+        pt: 'Passarela do Caranguejo: passo de lado com precisão, sem tropeçar em nenhum edge case.',
+        en: 'Passarela do Caranguejo: nimble sideways steps without tripping on a single edge case.'
+      },
+      {
+        pt: 'Do Oceanário do Projeto Tamar ao Farol de Santa Luzia — software que guia e protege.',
+        en: 'From Projeto Tamar’s sea-turtle Oceanário to Farol de Santa Luzia — software built to guide and protect.'
       }
     ]
   },
   xilogravura: {
     id: 'xilogravura',
     symbolId: 'xilogravura',
+    mascotShape: 'renda',
     title: 'Xilogravura',
     subtitle: 'Gravura & verso de cordel',
     subtitleEn: 'Woodcut print & cordel verse',
+    materiality: 'Prensa · Cantos retos & serifa',
+    materialityEn: 'Woodcut · Sharp press & serif',
     badgeLabel: 'Cordel',
     origin: 'Imprensa de Cordel · Nordeste',
+    coordinates: '10°54\'S 37°04\'W',
     easterEggs: [
       {
         pt: 'No entalhe firme da madeira\nO bug não acha guarida\nCada linha bem talhada\nDá força pra nossa lida\nSe o teste ficar verdinho\nTem café e paz na vida.',
@@ -165,6 +222,10 @@ export const SIGNATURE_THEME_IDENTITIES: Record<SignatureThemeId, ThemeIdentity>
       {
         pt: 'Folheto preso no barbante\nBalançando ao vento bom\nCada agente no seu verso\nSem perder jamais o tom\nDe Aracaju pro mundo inteiro\nFeito à mão com muito dom.',
         en: 'Chapbooks hanging on the cordel line\nSwaying gently in the air\nEvery agent keeps its measure\nNot a wasted line to spare\nFrom Aracaju across the world\nHand-carved software built with care.'
+      },
+      {
+        pt: 'Goiva firme na umburana\nTinta preta no papel\nDa feira de Laranjeiras\nAo varal do meu cordel\nNão há bug que sobreviva\nA um código tão fiel.',
+        en: 'Steady gouge in umburana\nCrisp black ink upon the page\nFrom the fair of Laranjeiras\nTo the sunlit cordel stage\nNo stray bug can long survive\nCode crafted for the age.'
       }
     ]
   }

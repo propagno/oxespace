@@ -155,7 +155,8 @@ export function ThreadMessageRow({ event, turnId, turnEvents, snapshot, running,
   const showAvatar = event.role === 'assistant' && firstAnswerId(snapshot?.events ?? turnEvents) === event.id
   // OXE-534: a reader names who said each message, as the screen does once per conversation.
   const author = event.role === 'user' ? t('message.authorYou') : t('message.authorAgent', { agent: threadAgentName(provider) })
-  return <article className={`thread-message thread-message-${event.role}${final ? ' is-final-response' : ''}`} data-ui={event.role === 'user' ? 'prompt-card' : undefined} aria-label={author}>
+  const isStreaming = answerStreaming(event, turnEvents, running)
+  return <article className={`thread-message thread-message-${event.role}${final ? ' is-final-response' : ''}`} data-ui={event.role === 'user' ? 'prompt-card' : undefined} data-streaming={isStreaming ? 'true' : undefined} aria-label={author}>
     {showAvatar && (
       <div className="thread-agent-label">
         <span className="thread-agent-avatar" aria-hidden="true">
@@ -165,7 +166,7 @@ export function ThreadMessageRow({ event, turnId, turnEvents, snapshot, running,
       </div>
     )}
     {event.role === 'user' && event.attachments?.length ? <ul className="thread-sent-attachments" aria-label={t('message.attachments')}>{event.attachments.map(attachment => <li key={attachment.id} title={attachment.name}><ImageIcon size={14} aria-hidden="true" /><span>{attachment.name}</span><small>{kilobytes(attachment.bytes)}</small></li>)}</ul> : null}
-    <ThreadMessageBody text={displayText} role={event.role} streaming={answerStreaming(event, turnEvents, running)} />
+    <ThreadMessageBody text={displayText} role={event.role} streaming={isStreaming} />
     {event.role === 'user' && event.origin === 'execute-plan' && <p className="thread-prompt-origin">{t('plan.run')}</p>}
     {event.role === 'user' && event.context?.length ? <ul className="thread-sent-context" aria-label={t('message.context')}>{event.context.map(file => {
       const ContextIcon = file.path === '@changes' ? GitCompareArrows : file.path.startsWith('@terminal') ? TerminalSquare : file.path.startsWith('@folder:') ? Folder : file.path.startsWith('@thread:') ? MessageSquareText : FileText

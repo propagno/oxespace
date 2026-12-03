@@ -1,13 +1,13 @@
-/* Mode tabs in the title bar (BRD-09, OXE-426): the src/ui Tabs list grouped in a distinct switcher pill so it reads
-   apart from the quiet File · Edit · View · Tools · Help menu bar; each tab keeps .tab (--bar-md, 12/500). */
+/* Mode switcher in the title bar: sculpted tactile segmented capsule with a floating sliding pill. */
 .switch {
   position: relative;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
   justify-self: center;
   height: var(--bar-md);
   gap: var(--space-0-5);
-  padding: 0 var(--space-0-5);
+  padding: 0;
   border-radius: var(--radius-md);
   background: var(--surface-canvas);
   box-shadow: 0 0 0 1px var(--bd-subtle);
@@ -20,38 +20,64 @@
   }
 }
 
-/* The icon, the name and the count sit in one line, spaced by --space-1. */
-.option {
-  gap: var(--space-1);
-  border-radius: var(--radius-sm);
-  color: var(--tx-muted);
-  -webkit-app-region: no-drag;
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
-}
-.option:hover:not([data-state='active']) { background: var(--fill-hover); color: var(--tx-primary); }
-.option[data-state='active'] { background: var(--fill-selected); color: var(--tx-primary); box-shadow: none; }
-.option[data-state='active']::after { left: var(--space-2); right: var(--space-2); bottom: 0; }
-.switch[data-sliding-indicator='true'] .option[data-state='active']::after { opacity: 0; }
-
-/* Sliding active tab indicator measured via ResizeObserver; snaps cleanly under reduced motion. */
+/* Floating raised sliding capsule measured via ResizeObserver; snaps cleanly under reduced motion. */
 .indicator {
   position: absolute;
+  inset-block: 0;
   left: 0;
-  bottom: 0;
-  width: 1px;
-  height: var(--space-0-5);
-  border-radius: var(--radius-full);
-  background: var(--accent);
-  transform-origin: left center;
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow:
+    var(--elevation-1),
+    inset 0 1px 0 color-mix(in srgb, var(--tx-primary) 10%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--accent) 22%, var(--bd-subtle));
   pointer-events: none;
   opacity: 0;
-  transition: transform var(--duration-base) var(--ease-emphasized), opacity var(--duration-fast) var(--ease-out);
+  transition:
+    transform var(--duration-base) var(--ease-out),
+    width var(--duration-base) var(--ease-out),
+    opacity var(--duration-fast) var(--ease-out);
 }
 .indicator[data-ready='true'] {
   opacity: 1;
 }
+:global([data-motion='reduce']) .indicator {
+  transition: none;
+}
 
-.modeIcon { flex-shrink: 0; color: currentColor; opacity: 0.78; transition: color var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard); }
+/* The icon, the name and the count sit cleanly above the sliding capsule. */
+.option {
+  position: relative;
+  height: var(--bar-md);
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-md);
+  color: var(--tx-muted);
+  -webkit-app-region: no-drag;
+  transition: color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
+}
+.option:hover:not([data-state='active']) {
+  background: var(--fill-hover);
+  color: var(--tx-primary);
+}
+.option[data-state='active'] {
+  background: var(--fill-selected);
+  color: var(--tx-primary);
+  box-shadow: none;
+}
+.option[data-state='active']::after {
+  display: none;
+}
+.switch[data-sliding-indicator='true'] .option[data-state='active'] {
+  background: transparent;
+}
+
+.modeIcon {
+  flex-shrink: 0;
+  color: currentColor;
+  opacity: 0.72;
+  transition: color var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
+}
 .option:hover .modeIcon { opacity: 0.95; }
 .option[data-state='active'] .modeIcon { color: var(--accent); opacity: 1; }
 

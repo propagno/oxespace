@@ -82,6 +82,10 @@
   justify-self: stretch;
 }
 
+.schemeSubgroup[data-scheme-group='oxespace'] .schemes {
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+}
+
 .schemeCard {
   display: grid;
   gap: var(--space-1-5);
@@ -108,6 +112,55 @@
   background-repeat: no-repeat;
   background-size: calc(72% - var(--space-8)) var(--space-0-5), calc((72% - var(--space-8)) * 0.65) var(--space-0-5);
   background-position: calc(28% + var(--space-5)) calc(50% - var(--space-0-5) - 1px), calc(28% + var(--space-5)) calc(50% + var(--space-0-5) + 1px);
+}
+
+.schemeCard[data-signature='true'] .schemePreview {
+  height: var(--space-12);
+}
+
+.schemePreview[data-scheme='mandacaru'] {
+  background-image:
+    linear-gradient(var(--tx-primary), var(--tx-primary)),
+    linear-gradient(var(--tx-muted), var(--tx-muted)),
+    radial-gradient(ellipse 90% 80% at 85% 15%, color-mix(in srgb, var(--accent) 26%, transparent) 0%, transparent 72%);
+  background-size: calc(72% - var(--space-8)) var(--space-0-5), calc((72% - var(--space-8)) * 0.65) var(--space-0-5), 100% 100%;
+  background-position: calc(28% + var(--space-5)) calc(50% - var(--space-0-5) - 1px), calc(28% + var(--space-5)) calc(50% + var(--space-0-5) + 1px), 0 0;
+}
+
+.schemePreview[data-scheme='xingo'] {
+  background-image:
+    linear-gradient(var(--tx-primary), var(--tx-primary)),
+    linear-gradient(var(--tx-muted), var(--tx-muted)),
+    linear-gradient(180deg, color-mix(in srgb, var(--brand-sun) 22%, transparent) 0%, color-mix(in srgb, var(--accent) 18%, transparent) 46%, transparent 100%);
+  background-size: calc(72% - var(--space-8)) var(--space-0-5), calc((72% - var(--space-8)) * 0.65) var(--space-0-5), 100% 100%;
+  background-position: calc(28% + var(--space-5)) calc(50% - var(--space-0-5) - 1px), calc(28% + var(--space-5)) calc(50% + var(--space-0-5) + 1px), 0 0;
+}
+
+.schemePreview[data-scheme='terracota'] {
+  background-image:
+    linear-gradient(var(--tx-primary), var(--tx-primary)),
+    linear-gradient(var(--tx-muted), var(--tx-muted)),
+    radial-gradient(ellipse 85% 75% at 50% 0%, color-mix(in srgb, var(--accent) 24%, transparent) 0%, transparent 75%);
+  background-size: calc(72% - var(--space-8)) var(--space-0-5), calc((72% - var(--space-8)) * 0.65) var(--space-0-5), 100% 100%;
+  background-position: calc(28% + var(--space-5)) calc(50% - var(--space-0-5) - 1px), calc(28% + var(--space-5)) calc(50% + var(--space-0-5) + 1px), 0 0;
+}
+
+.schemePreview[data-scheme='atalaia'] {
+  background-image:
+    linear-gradient(var(--tx-primary), var(--tx-primary)),
+    linear-gradient(var(--tx-muted), var(--tx-muted)),
+    radial-gradient(ellipse 95% 65% at 50% -10%, color-mix(in srgb, var(--accent) 28%, transparent) 0%, transparent 76%);
+  background-size: calc(72% - var(--space-8)) var(--space-0-5), calc((72% - var(--space-8)) * 0.65) var(--space-0-5), 100% 100%;
+  background-position: calc(28% + var(--space-5)) calc(50% - var(--space-0-5) - 1px), calc(28% + var(--space-5)) calc(50% + var(--space-0-5) + 1px), 0 0;
+}
+
+.schemePreview[data-scheme='xilogravura'] {
+  background-image:
+    linear-gradient(var(--tx-primary), var(--tx-primary)),
+    linear-gradient(var(--tx-muted), var(--tx-muted)),
+    repeating-linear-gradient(-45deg, color-mix(in srgb, var(--tx-primary) 10%, transparent) 0, color-mix(in srgb, var(--tx-primary) 10%, transparent) 1px, transparent 1px, transparent 6px);
+  background-size: calc(72% - var(--space-8)) var(--space-0-5), calc((72% - var(--space-8)) * 0.65) var(--space-0-5), 100% 100%;
+  background-position: calc(28% + var(--space-5)) calc(50% - var(--space-0-5) - 1px), calc(28% + var(--space-5)) calc(50% + var(--space-0-5) + 1px), 0 0;
 }
 
 .schemePreview::before {
@@ -163,6 +216,15 @@
   overflow: hidden;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.schemeOrigin {
+  font-size: var(--fs-2xs);
+  line-height: var(--leading-snug);
+  color: var(--tx-accent);
+  opacity: 0.85;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 
 /* Settings › Appearance: mode, color scheme, surface, interface scale and density, one group under the other. */

@@ -109,19 +109,15 @@ describe('OXE-469 · Monochrome Mandacaru Ramo logo, clean Minimal icons & retir
     expect(AgentsIcon.iconName).toBe('agents')
   })
 
-  it('replaces the sprouting cactus BrandLoader with a circular Minimal spinner while keeping BrandMark Ramo geometry', () => {
+  it('renders the living Mandacaru Ramo BrandLoader and preserves BrandMark Ramo geometry', () => {
     const { container } = render(<BrandLoader label="Syncing workspace" size={32} />)
     const status = screen.getByRole('status', { name: 'Syncing workspace' })
     expect(status).toHaveAttribute('data-brand-loader', '')
     const svg = status.querySelector('svg')!
-    expect(svg.getAttribute('viewBox')).toBe('0 0 24 24')
-    expect(svg.getAttribute('stroke')).toBe('currentColor')
-    expect(svg.querySelectorAll('circle')).toHaveLength(1)
+    expect(svg.getAttribute('viewBox')).toBe('0 0 48 48')
+    expect(svg.getAttribute('fill')).toBe('currentColor')
     const loaderPaths = [...svg.querySelectorAll('path')].map(el => el.getAttribute('d') ?? '')
-    expect(loaderPaths).toHaveLength(1)
-    for (const cactusPart of [MARK_TRUNK, MARK_ARM_LEFT, MARK_ARM_RIGHT]) {
-      expect(loaderPaths).not.toContain(cactusPart)
-    }
+    expect(loaderPaths).toEqual([MARK_TRUNK, MARK_ARM_LEFT, MARK_ARM_RIGHT])
     expect(container.querySelector('[data-brand-loader]')).toBe(status)
     cleanup()
 
@@ -143,7 +139,7 @@ describe('OXE-469 · Monochrome Mandacaru Ramo logo, clean Minimal icons & retir
     render(<DesignSystemPage onClose={() => {}} />)
     const dialog = screen.getByRole('dialog', { name: 'Design system' })
     expect(dialog.textContent).not.toMatch(/caatinga/i)
-    expect(dialog).toHaveAttribute('data-scheme', 'default')
+    expect(dialog).toHaveAttribute('data-scheme', 'mandacaru')
 
     const schemeSelect = screen.getByRole('combobox', { name: 'Color scheme' }) as HTMLSelectElement
     expect([...schemeSelect.options].map(opt => opt.value)).toEqual([...COLOR_SCHEMES])

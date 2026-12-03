@@ -51,27 +51,36 @@ export function computeThreadVirtualRange(offsets: number[], sizes: number[], vi
   return { start, end, visibleStart }
 }
 
-export function useThreadVirtualizer(keys: string[], scrollRef: RefObject<HTMLElement | null>, followingRef: MutableRefObject<boolean>, estimateSize = 132, listenToScroll = true) {
+export function useThreadVirtualizer(
+  keys: string[],
+  scrollRef: RefObject<HTMLElement | null>,
+  followingRef: MutableRefObject<boolean>,
+  estimateSize: number | ((index: number) => number) = 132,
+  listenToScroll = true
+) {
   const spaceRef = useRef<HTMLDivElement>(null)
   const sizesRef = useRef(new Map<string, number>())
   const measurementFrame = useRef<number | null>(null)
+  // SCROLL-PERF-FIX: coalesce bursty wheel/trackpad scroll events into one viewport check per animation frame.
+  const scrollFrame = useRef<number | null>(null)
   const pendingCompensationRef = useRef(0)
   const firstVisibleRef = useRef(0)
   const [measurementVersion, setMeasurementVersion] = useState(0)
   const [viewport, setViewport] = useState({ start: 0, size: 720 })
+  const estimateAt = useCallback((index: number) => (typeof estimateSize === 'function' ? estimateSize(index) : estimateSize), [estimateSize])
   const geometry = useMemo(() => {
     const offsets = new Array<number>(keys.length)
     const sizes = new Array<number>(keys.length)
     let total = 0
     for (let index = 0; index < keys.length; index++) {
       offsets[index] = total
-      sizes[index] = sizesRef.current.get(keys[index]) ?? estimateSize
+      sizes[index] = sizesRef.current.get(keys[index]) ?? estimateAt(index)
       total += sizes[index]
     }
     return { offsets, sizes, total }
   // Sizes live in a ref; this version invalidates their cached geometry.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [keys, estimateSize, measurementVersion])
+  }, [keys, estimateAt, measurementVersion])
   // OXE-551: a long conversation opens at its end. Its first window used to be the first screen of rows (viewport 0): those
   // rendered (and parsed their Markdown) for nothing in the opening commit, then the scroll to the end rendered the last
   // ones. Following, the first rows that arrive are windowed from the end instead; a restored position moves it later.
@@ -118,17 +127,29 @@ export function useThreadVirtualizer(keys: string[], scrollRef: RefObject<HTMLEl
       return next.size === current.size && before.start === after.start && before.end === after.end && before.visibleStart === after.visibleStart ? current : next
     })
   }, [scrollRef])
+  // SCROLL-PERF-FIX: throttle scroll/resize DOM bursts to rAF while keeping direct updateViewport() calls synchronous.
+  const scheduleViewportUpdate = useCallback(() => {
+    if (typeof requestAnimationFrame === 'undefined') {
+      updateViewport()
+      return
+    }
+    if (scrollFrame.current !== null) return
+    scrollFrame.current = requestAnimationFrame(() => {
+      scrollFrame.current = null
+      updateViewport()
+    })
+  }, [updateViewport])
   useLayoutEffect(() => {
     const scroll = scrollRef.current
     if (!scroll) return
     updateViewport()
-    if (listenToScroll) scroll.addEventListener('scroll', updateViewport, { passive: true })
-    const unobserve = observeElementResize(scroll, updateViewport)
+    if (listenToScroll) scroll.addEventListener('scroll', scheduleViewportUpdate, { passive: true })
+    const unobserve = observeElementResize(scroll, scheduleViewportUpdate)
     return () => {
-      if (listenToScroll) scroll.removeEventListener('scroll', updateViewport)
+      if (listenToScroll) scroll.removeEventListener('scroll', scheduleViewportUpdate)
       unobserve()
     }
-  }, [scrollRef, updateViewport, keys.length, listenToScroll])
+  }, [scrollRef, scheduleViewportUpdate, updateViewport, keys.length, listenToScroll])
   useLayoutEffect(() => {
     // Apply deferred scrollTop compensation atomically with the geometry commit so scrollTop and
     // geometryRef.current stay in the exact same coordinate system (zero 1-frame unmount/jump).
@@ -157,24 +178,32 @@ export function useThreadVirtualizer(keys: string[], scrollRef: RefObject<HTMLEl
   }, [updateViewport, keys.length, geometry.total])
   useLayoutEffect(() => () => {
     if (measurementFrame.current !== null && typeof cancelAnimationFrame !== 'undefined') cancelAnimationFrame(measurementFrame.current)
+    if (scrollFrame.current !== null && typeof cancelAnimationFrame !== 'undefined') cancelAnimationFrame(scrollFrame.current)
   }, [])
-  const measure = useCallback((key: string, index: number, size: number) => {
+  const measure = useCallback((key: string, index: number, size: number, sync = false) => {
     // A mounted Thread stays in the DOM while Code is visible. Do not replace
     // measurements while its scroll container is hidden, but allow genuinely
-    // empty protocol rows to take zero space instead of the 132px estimate.
-    if (!Number.isFinite(size) || !scrollRef.current?.clientHeight) return
+    // empty protocol rows to take zero space instead of the estimate.
+    const scroll = scrollRef.current
+    if (!Number.isFinite(size) || !scroll?.clientHeight) return
     const normalized = Math.max(0, Math.round(size))
     const hasPrevious = sizesRef.current.has(key)
-    const previous = sizesRef.current.get(key) ?? estimateSize
+    const previous = sizesRef.current.get(key) ?? estimateAt(index)
     // Ignore subpixel/1px DPI rounding jitter on already-measured rows, while still recording
     // first measurements that happen to fall within 1px of estimateSize (e.g. 131-133px).
     if (hasPrevious && Math.abs(previous - normalized) <= 1) return
     sizesRef.current.set(key, normalized)
     if (!hasPrevious && normalized === previous) return
-    // Never shift scrollTop while following the bottom: the synchronous useLayoutEffect pins once on commit.
-    // While scrolled up, defer compensation to the measurementVersion commit so scrollTop matches geometry.
+    const delta = normalized - previous
+    // SCROLL-PERF-FIX (anti-tremedeira): when an unmeasured row mounts above the visible viewport during upward
+    // scroll, its real DOM height pushes visible rows down immediately before paint. Compensating scrollTop
+    // synchronously inside mount useLayoutEffect (sync=true) prevents the 1-frame downward snap/rebound shake.
     if (!followingRef.current && index < firstVisibleRef.current) {
-      pendingCompensationRef.current += normalized - previous
+      if (sync) {
+        scroll.scrollTop = Math.max(0, scroll.scrollTop + delta)
+      } else {
+        pendingCompensationRef.current += delta
+      }
     }
     if (measurementFrame.current === null) {
       measurementFrame.current = requestAnimationFrame(() => {
@@ -182,7 +211,7 @@ export function useThreadVirtualizer(keys: string[], scrollRef: RefObject<HTMLEl
         setMeasurementVersion(value => value + 1)
       })
     }
-  }, [estimateSize, followingRef, scrollRef])
+  }, [estimateAt, followingRef, scrollRef])
   const items = useMemo(() => keys.slice(range.start, range.end).map((key, offset) => {
     const index = range.start + offset
     return { index, key, start: geometry.offsets[index], size: geometry.sizes[index] } satisfies ThreadVirtualItem

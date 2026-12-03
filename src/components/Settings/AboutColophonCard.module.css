@@ -1,0 +1,63 @@
+.card {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--bd-subtle));
+  border-radius: var(--radius-lg);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--accent) 8%, var(--surface-raised)) 0%,
+    var(--surface-raised) 65%
+  );
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.markBtn {
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--bd-subtle));
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  color: var(--tx-accent);
+  flex: none;
+}
+
+.copy {
+  display: grid;
+  gap: var(--space-0-5);
+  min-width: 0;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-sm);
+  color: var(--tx-primary);
+}
+
+.origin {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--tx-muted);
+}
+
+.verse {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: 2px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--tx-secondary);
+  font-family: var(--font-editorial);
+  font-size: var(--fs-xs);
+  line-height: var(--leading-normal);
+  white-space: pre-line;
+}

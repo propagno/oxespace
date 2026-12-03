@@ -19,6 +19,8 @@ import { applyWithUndo, Button, EmptyState, Meter, SegmentedControl, SettingRow,
 import { UpdatePreferences } from './UpdatePreferences'; import { SettingsPageTitle, SettingsSection as SettingsCard } from '../../ui/Settings'
 import { humanizeError } from '../../utils/humanizeError'
 import { ToolsSettings } from './ToolsSettings'; import { DataSettings } from './DataSettings'; import { AgentProcessesSection } from './AgentProcessesSection'
+import { TerminalLiveLab } from './TerminalLiveLab'
+import { AboutColophonCard } from './AboutColophonCard'
 export interface SettingsModalProps {
   agentProfiles: AgentProfile[]
   agentReadiness: AgentReadiness[]
@@ -148,6 +150,21 @@ function DiagnosticsSettingsSection(): ReactElement {
             {warning > 0 ? <span className="diagnostics-badge tone-warning">{warningText}</span> : null}
             {snapshot && failing === 0 && warning === 0 ? <span className="diagnostics-badge tone-ok">{t('diagnostics.healthy')}</span> : null}
           </div>
+          {snapshot && snapshot.checks.length > 0 ? (() => {
+            const healthy = Math.max(0, snapshot.checks.length - failing - warning)
+            const healthPct = Math.round((healthy / snapshot.checks.length) * 100)
+            const healthIntent = failing > 0 ? 'danger' : warning > 0 ? 'warning' : 'success'
+            return (
+              <div className="diagnostics-health-bar">
+                <Meter
+                  label={t('liveStudios.doctor.label')}
+                  value={healthPct}
+                  intent={healthIntent}
+                  detail={`${healthy}/${snapshot.checks.length}`}
+                />
+              </div>
+            )
+          })() : null}
         </div>
 
         <div className="diagnostics-checks" data-testid="diagnostics-checks">
@@ -522,8 +539,6 @@ function ProvidersSettingsSection({
 }
 
 const CURSOR_STYLES: TerminalCursorStyle[] = ['block', 'bar', 'underline']
-/** What the preview prints: shell output, the same in every language. */
-const PREVIEW_SAMPLE = { cwd: '~/project', branch: 'main', command: ' npm run dev', output: 'ready in 312 ms' }
 
 const FONT_PRESETS = [
   TERMINAL_PREFS_DEFAULTS.fontFamily,
@@ -539,41 +554,6 @@ const FONT_PRESETS = [
   'Liberation Mono, monospace',
   'monospace'
 ]
-
-function TerminalPreview({ prefs }: { prefs: TerminalPrefs }): ReactElement {
-  const sampleSize = prefs.fontSize
-  const { t } = useTranslation('settings')
-  return (
-    <div className="settings-term-preview" aria-hidden="true">
-      <div className="settings-term-preview-chrome">
-        <em>{t('terminal.preview')}</em>
-      </div>
-      <div
-        className="settings-term-preview-body" data-mode="dark"
-        style={{
-          fontFamily: prefs.fontFamily,
-          fontSize: sampleSize,
-          lineHeight: prefs.lineHeight,
-          letterSpacing: prefs.letterSpacing,
-          opacity: Math.max(0.75, prefs.backgroundOpacity)
-        }}
-      >
-        <div><span className="accent">{PREVIEW_SAMPLE.cwd}</span> <span className="muted">{PREVIEW_SAMPLE.branch}</span></div>
-        <div><span className="accent">❯</span>{PREVIEW_SAMPLE.command}</div>
-        <div className="muted">
-          {PREVIEW_SAMPLE.output}
-          <span
-            className={`settings-term-cursor cursor-${prefs.cursorStyle}${prefs.cursorBlink ? ' blink' : ''}`}
-          />
-        </div>
-      </div>
-      <div className="settings-term-preview-meta">
-        {prefs.fontFamily.split(',')[0]} · {prefs.fontSize}px · {prefs.cursorStyle}
-        {prefs.backgroundOpacity < 1 ? ` · ${Math.round(prefs.backgroundOpacity * 100)}%` : ''}
-      </div>
-    </div>
-  )
-}
 
 function AppearanceSettingsSection(): ReactElement {
   const { t } = useTranslation('settings')
@@ -613,7 +593,7 @@ function TerminalSettingsSection(): ReactElement {
       />
 
       <div className="settings-content-body settings-form">
-        <TerminalPreview prefs={global} />
+        <TerminalLiveLab prefs={global} onApplyPreset={setGlobal} />
 
         <div className="settings-form-group">
           <h3 className="settings-form-group-title">{t('terminal.font')}</h3>
@@ -977,6 +957,7 @@ function UpdatesSettingsSection(): ReactElement {
       />
 
       <div className="settings-content-body settings-form settings-updates-form">
+        <AboutColophonCard />
         <h3 className="settings-update-group-label">{t('updates.group')}</h3>
         <div className="settings-update-group">
           <article

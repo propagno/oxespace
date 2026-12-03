@@ -215,7 +215,7 @@ export async function bootstrapCoreServices({ db, rootExists, delegationRef }: C
         ...executions.register(input),
         [pathKey]: nextPath,
         ...(hookPort ? { OXESPACE_AGENT_HOOK_PORT: String(hookPort) } : {}),
-        ...(meta ? { OXESPACE_MCP_PORT: String(meta.port), OXESPACE_MCP_TOKEN: meta.token } : {})
+        ...(meta ? { OXESPACE_MCP_PORT: String(meta.port), OXESPACE_MCP_TOKEN: meta.token, OXESPACE_MCP_BRIDGE: join(binDir, 'oxespace-mcp.cjs') } : {})
       }
     },
     agentMcpArgs: (executable, args, workspaceId) => codeAgentMcpLaunch(db, providerForExecutable(executable), join(app.getPath('userData'), 'bin', 'oxespace-mcp.cjs'), workspaceId, args),

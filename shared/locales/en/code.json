@@ -2819,6 +2819,8 @@
     "stepFilledNoValue": "Filled {{label}}",
     "stepScrolled": "Scrolled {{label}}",
     "stepScrolledPlain": "Scrolled",
+    "stepPressedKey": "Pressed {{key}}",
+    "stepUploadedFile": "Uploaded {{file}}",
     "console": "Console",
     "consoleFilter": {
       "all": "All",

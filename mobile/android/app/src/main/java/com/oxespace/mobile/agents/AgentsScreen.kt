@@ -147,7 +147,8 @@ private fun Chip(label: String, count: Int?, selected: Boolean, sun: Boolean, on
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(label, style = MaterialTheme.typography.labelLarge, color = Oxe.colors.textPrimary, maxLines = 1)
-            val countColor = if (sun) Oxe.colors.attn else Oxe.colors.textSecondary
+            // Use attnFg (text-grade contrast >= 6.5:1) instead of attn icon token across all 6 light themes.
+            val countColor = if (sun) Oxe.colors.attnFg else Oxe.colors.textSecondary
             if (count != null) Text("$count", style = MaterialTheme.typography.labelLarge, color = countColor, maxLines = 1)
         }
     }

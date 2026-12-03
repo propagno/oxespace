@@ -1,8 +1,25 @@
 .identity { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-4); }
 .identity p { margin: 0; }
-.name { font-family: var(--font-display); font-stretch: var(--stretch-title); font-size: var(--fs-xl); font-weight: var(--weight-bold); line-height: var(--leading-tight); }
+.markTrigger { height: auto; min-width: 0; padding: 0; border-radius: var(--radius-xl); }
+.name { font-family: var(--font-display); font-stretch: var(--stretch-title); font-size: var(--fs-xl); font-weight: var(--weight-bold); letter-spacing: -0.02em; line-height: var(--leading-tight); }
 .version { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-1); color: var(--tx-secondary); font-size: var(--fs-sm); }
 .tagline { margin-top: var(--space-1); color: var(--tx-muted); font-size: var(--fs-sm); }
+
+.colophonVerse {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  transition: opacity var(--duration-base) var(--ease-out), translate var(--duration-base) var(--ease-out);
+}
+@starting-style { .colophonVerse { opacity: 0; translate: 0 var(--motion-shift); } }
+.colophonGlyph { flex: none; margin-top: var(--space-0-5); color: var(--tx-accent); }
+.colophonOrigin { display: block; font-size: var(--fs-2xs); font-weight: var(--weight-semibold); color: var(--tx-accent); }
+.colophonText { margin: var(--space-0-5) 0 0; font-size: var(--fs-xs); line-height: var(--leading-snug); color: var(--tx-primary); white-space: pre-line; }
 
 .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-1) var(--space-4); margin: 0 0 var(--space-4); font-size: var(--fs-sm); }
 .facts > div { display: contents; }

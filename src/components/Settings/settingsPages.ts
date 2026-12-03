@@ -1,5 +1,6 @@
 // Settings' pages, one lazy chunk (preloaded at idle): the frame in SettingsCenter.tsx opens at once and fills in.
 export { SettingsContent } from './SettingsModal'
+export { DataSettings } from './DataSettings'
 export { WorkspaceSettingsModal } from '../Workspace/WorkspaceSettingsModal'
 export { PolicySettings } from './PolicySettings'
 export { AgentPermissionsSettings } from './AgentPermissionsSettings'

@@ -15,6 +15,7 @@ import type { Workspace } from '../../../shared/types/workspace'
 import type { ThreadAttachment } from '../../../shared/types/thread'
 import { useGitBranch } from '../../hooks/useGitBranch'
 import { ThreadEmptyState, threadStarters } from './ThreadEmptyState'
+import { SergipeModeStage } from '../Branding/SergipeModeStage'
 import { useWorkspaceStore } from '../../store/workspace.store'
 import { useThreadStore } from '../../store/thread.store'
 import { validAttachment } from './composerRecovery'
@@ -56,6 +57,8 @@ import { ThreadSearchBar } from './ThreadSearchBar'
 import { ThreadAnnouncer } from './ThreadAnnouncer'
 import { ThreadTimelineEntry } from './ThreadTimelineEntry'
 import { requestThreadOpenInCode } from './threadMoreActions'
+import './ThreadWorkbench.css'
+import './ThreadView.css'
 import { ThreadComposerForm, type ThreadComposerCommandsHandle } from './ThreadComposerForm'
 import { ThreadHandoffBar } from './ThreadHandoffBar'
 import { resolveHandoffConfiguration, useCustomAgents } from './useCustomAgents'
@@ -68,6 +71,8 @@ import { ThreadDockQueue, ThreadDockRequests } from './ThreadDockRequests'
 import { ThreadDockPlan } from './ThreadDockPlan'
 import { ThreadDockChanges } from './ThreadDockChanges'
 import { ThreadPromptNavigator } from './ThreadPromptNavigator'
+import { ThreadTurnMinimap } from './ThreadTurnMinimap'
+import type { ThreadTimelineItem } from './threadTimelineModel'
 import { useThreadScrollAnchor } from './useThreadScrollAnchor'
 import { isAccountUnavailable, threadError } from './threadError'
 import { startLiveText } from './threadLiveText'
@@ -89,8 +94,6 @@ import { useThreadWorktreeFinishStore } from '../../store/thread-worktree-finish
 import type { CodeBlockRunRequest } from './codeBlockRun'
 import { openCodeBlockInEditor, ThreadCodeBlockActionsContext, type ThreadCodeBlockActions } from './threadCodeBlockActions'
 import { i18n } from '../../i18n'
-import './ThreadWorkbench.css'
-import './ThreadView.css'
 import { formatClock, formatNumber } from '../../utils/formatTime'
 import { openExternalLink } from '../../lib/externalLinks'
 
@@ -106,6 +109,26 @@ const DEFAULT_AGENT_STARTER_KEYS = [
   'standaloneEmpty.starter2',
   'standaloneEmpty.starter3'
 ] as const
+
+/**
+ * SCROLL-PERF-FIX: content-aware row height estimator for the timeline virtualizer.
+ * Using a flat 132px estimate for every row caused 400-800px deltas whenever tall code/table
+ * responses mounted during upward scroll. Estimating from event kind & text structure sharply
+ * reduces height-compensation churn and scrollbar jump before real measurements settle.
+ */
+function estimateTimelineRowSize(row: ThreadTimelineItem): number {
+  const ev = row.event
+  if (ev.type === 'turn-fold' || ev.type === 'completed') return 44
+  if (ev.type === 'tool' || ev.type === 'reasoning' || ev.type === 'activity-group') return 52
+  if (ev.type === 'message') {
+    if (ev.role === 'user') return Math.min(260, 68 + Math.ceil(ev.text.length / 72) * 22)
+    const fences = (ev.text.match(/```/g)?.length ?? 0) / 2
+    const tableLines = ev.text.split('\n').filter(line => line.startsWith('|')).length
+    const lines = Math.max(2, Math.ceil(ev.text.length / 92))
+    return Math.min(760, Math.round(76 + lines * 22 + fences * 150 + tableLines * 26))
+  }
+  return 132
+}
 
 export function ThreadView({ workspace, threadId, active = true, cell, standaloneAgent, onActivate, onCloseCell, onNewThread, onAccounts, onDelegations }: { workspace?: Workspace; threadId?: string | null; active?: boolean; cell?: 'primary' | 'secondary'; standaloneAgent?: ThreadStandaloneAgent; onActivate?: () => void; onCloseCell?: () => void; onNewThread?: (draft?: string) => void; onAccounts?: () => void; onDelegations?: () => void }) {
   const { t } = useTranslation('thread')
@@ -140,6 +163,7 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null)
   const [delegationOpen, setDelegationOpen] = useState(false)
   const [runRequest, setRunRequest] = useState<CodeBlockRunRequest | null>(null)
+  const [activeTurnId, setActiveTurnId] = useState<string | null>(null)
   const [prOfThread, setPrOfThread] = useState<{ threadId: string; url: string | null } | null>(null)
   const textarea = useRef<HTMLTextAreaElement>(null), fileInput = useRef<HTMLInputElement>(null), actionInFlight = useRef(false)
   const commandsRef = useRef<ThreadComposerCommandsHandle | null>(null)
@@ -580,9 +604,11 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
       onDelegate={() => setDelegationOpen(true)} onPin={() => { if (snapshot) void action(() => api!.pin(snapshot.thread.id, !snapshot.thread.pinned)) }} />}
     {finding && <ThreadSearchBar rows={timelineRows} events={events} scrollRoot={timeline} scrollTo={scrollTo} focusToken={findFocusToken} onClose={() => { setFinding(false); requestAnimationFrame(() => textarea.current?.focus()) }} />}
     <div ref={timeline} className="thread-timeline" role="region" tabIndex={0} aria-label={t('view.history')} {...timelineProps}>
+      {!snapshot && !selectedId && <SergipeModeStage modeLabel="OxeChat" hideBadge />}
+      {snapshot && <ThreadTurnMinimap rows={timelineRows} activeTurnId={activeTurnId} scrollTo={scrollTo} />}
       <div ref={timelineContent} className="thread-reading-column" data-ui="chat-column">
         {/* Zero-height sticky anchor: the strip overlays the top edge without shifting the rows below. */}
-        {snapshot && <div className="thread-sticky-prompt-anchor"><ThreadPromptNavigator rows={timelineRows} scrollRef={timeline} scrollTo={scrollTo} /></div>}
+        {snapshot && <div className="thread-sticky-prompt-anchor"><ThreadPromptNavigator rows={timelineRows} scrollRef={timeline} scrollTo={scrollTo} onActiveTurnChange={setActiveTurnId} /></div>}
         {snapshot?.page?.hasMore && <Button size="sm" className="thread-load-earlier" disabled={loadingEarlier} onClick={() => void loadEarlier()} icon={loadingEarlier ? <Spinner size="sm" decorative /> : <ArrowUp size={14} aria-hidden="true" />}>{t('view.loadEarlier')}</Button>}
         {historyFeedback?.id === shownId && <p className="thread-history-feedback" role={historyFeedback.error ? 'alert' : 'status'}>{historyFeedback.text}</p>}
         {!snapshot && selectedId && <div className={cx('thread-opening', skeletonStyles.viewSkeleton)} role="status" aria-label={t('view.opening')} data-view-skeleton=""><Skeleton decorative lines={2} /><Skeleton decorative variant="block" /><Skeleton decorative lines={3} /></div>}
@@ -593,11 +619,11 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
           <div className="thread-welcome-actions">
             {onNewThread && <Button variant="primary" icon={<MessageSquarePlus size={14} />} onClick={() => onNewThread()}>{t('view.newConversation')}</Button>}
           </div>
-          {onNewThread && <div className="thread-opening-starters">
+          {onNewThread && workspace && <div className="thread-opening-starters">
             {threadStarters().map(starter => <Button key={starter.id} variant="secondary" className="thread-opening-starter" onClick={() => onNewThread(starter.prompt)}><strong>{starter.label}</strong><span>{starter.prompt}</span></Button>)}
           </div>}
         </div>}
-        <ThreadTimelineWindow key={snapshot?.thread.id ?? 'empty'} rows={timelineRows} scrollRef={timeline} followingRef={timelineFollowing} onViewportUpdateRef={updateTimelineViewport} scrollToRef={scrollToRow}>{row => <ThreadTimelineEntry row={row} snapshot={snapshot} viewMode={viewMode} running={running} pending={pending} pendingRequests={pendingRequests}
+        <ThreadTimelineWindow key={snapshot?.thread.id ?? 'empty'} rows={timelineRows} scrollRef={timeline} followingRef={timelineFollowing} onViewportUpdateRef={updateTimelineViewport} scrollToRef={scrollToRow} estimateRowSize={estimateTimelineRowSize}>{row => <ThreadTimelineEntry row={row} snapshot={snapshot} viewMode={viewMode} running={running} pending={pending} pendingRequests={pendingRequests}
           lastResult={lastResult} lastMessageId={lastConversationMessage?.id} quickReplies={quickReplies} copiedMessageId={copiedMessageId} action={action} runCommand={runCommand}
           onCopy={(id, text) => void copyMessage(id, text)} onPermissions={() => setOpenControl('permissions')} onReconnect={onAccounts} onResend={resendPrompt && (() => void action(() => api!.send(snapshot!.thread.id, resendPrompt.text, resendPrompt.attachments?.map(attachment => attachment.id) ?? [])))} onQuote={text => appendToConversation(quoteMarkdown(text))} onDraft={appendToConversation}
           onQuickReply={value => { useThreadStore.getState().setDraft(snapshot!.thread.id, value); requestAnimationFrame(() => textarea.current?.focus()) }} onToggleFold={toggleFold} />}</ThreadTimelineWindow>

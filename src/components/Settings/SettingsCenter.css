@@ -4,6 +4,7 @@
 .settings-center { position: fixed; inset: 0; z-index: var(--layer-overlay); display: grid; grid-template-columns: var(--settings-navigation-width, 248px) minmax(0, 1fr); min-width: 0; min-height: 0; overflow: hidden; background: var(--surface-canvas); color: var(--tx-primary); }
 .settings-center-nav { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; min-height: 0; padding: 0 var(--space-3) var(--space-3); border-right: 1px solid var(--bd-subtle); background: var(--surface-chrome); }
 .settings-center-title { display: flex; align-items: center; gap: var(--space-2); height: var(--chrome-h); min-height: var(--chrome-h); margin: 0 -12px; padding: 0 var(--chrome-inset); border-bottom: 1px solid var(--bd-subtle); font-size: var(--fs-sm); font-weight: var(--weight-semibold); letter-spacing: -.15px; }
+.settings-center-title > h2 { display: inline-flex; align-items: center; gap: var(--space-2); margin: 0; font: inherit; letter-spacing: inherit; }
 .settings-center-title svg { color: var(--tx-muted); }
 .settings-search { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-lg); padding: 0 var(--space-2); border: 1px solid var(--bd-subtle); border-radius: var(--radius-sm); color: var(--tx-muted); background: var(--surface-base); }
 .settings-search input { width: 100%; min-width: 0; padding: 0; border: 0; outline: none; color: var(--tx-primary); background: transparent; font-size: var(--fs-xs); }
@@ -245,4 +246,18 @@
 .settings-center > .settings-center-nav { border-right: 1px solid var(--bd-subtle); background: var(--surface-chrome); }
 /* The scrim still takes clicks outside the dialog, but no longer dims the title bar that stays in view. */
 .settings-center-overlay { background: transparent; }
+
+/* Live Peek, customized counter pill, inline search action, Git cockpit header, and Oxe Doctor meter. */
+.settings-center { transition: opacity var(--duration-fast) var(--ease-standard); }
+.settings-center[data-peeking='true'] { opacity: 0.14; }
+.settings-custom-pill { margin-left: auto; padding: 1px var(--space-1-5); border-radius: var(--radius-full); background: var(--accent-soft); color: var(--tx-accent); font-family: var(--font-mono); font-size: var(--fs-2xs); font-weight: var(--weight-semibold); }
+.settings-quick-inline { display: flex; }
+.settings-quick-inline > button { width: 100%; justify-content: center; }
+.settings-git-header { display: flex; flex-wrap: nowrap; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
+.settings-git-header > div { flex: 1 1 0; min-width: 0; }
+.settings-git-header > button { flex: none; margin-top: 2px; }
+.settings-git-header p { margin: var(--space-1) 0 0; color: var(--tx-muted); font-size: var(--fs-xs); }
+.settings-peek-btn { flex: none; }
+.diagnostics-health-bar { flex-basis: 100%; margin-top: var(--space-1); }
+:root[data-motion='reduce'] .settings-center { transition: none; }
 }

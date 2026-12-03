@@ -341,7 +341,10 @@ const ALLOWED_FS_IMPORTS = new Set([
   // with realpath containment checks; never touches workspace paths.
   'electron/main/services/conversation/provider-accounts.service.ts',
   // OXE-590 (1.6.4): existsSync check only to verify whether a delegated task's worktree directory is still present on disk.
-  'electron/main/services/delegation/delegation-application.service.ts'
+  'electron/main/services/delegation/delegation-application.service.ts',
+  // OXE-590 (1.6.5): ApprovalCenter-gated Web Preview uploadFile validates canonical realpath containment and regular-file
+  // stat strictly inside the active workspace root, blocking symlinks/traversal/sensitive dotfiles; never reads or writes contents.
+  'electron/main/services/browser-preview/preview-automation.ts'
 ])
 
 describe('workspace fs allowlist', () => {

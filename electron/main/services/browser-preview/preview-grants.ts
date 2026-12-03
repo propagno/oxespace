@@ -27,7 +27,8 @@ export interface PreviewGrantRequest {
   /** The element label or field name the action targets; never a fill value. */
   label?: string
 }
-export type PreviewGrantAsk = (request: PreviewGrantRequest) => Promise<boolean>
+export type PreviewGrantDecision = boolean | 'session'
+export type PreviewGrantAsk = (request: PreviewGrantRequest) => Promise<PreviewGrantDecision>
 
 export interface PreviewGrant {
   previewSessionId: string
@@ -109,16 +110,25 @@ export class PreviewGrants {
       const target = judgePreviewUrl(input.target ?? '')
       if (target.kind === 'refused') return false
       if (target.kind !== 'loopback') {
-        return this.askOnce(input, { origin: target.origin, url: target.href, scope: 'action' })
+        return (await this.askOnce(input, { origin: target.origin, url: target.href, scope: 'action' })) !== false
       }
+    }
+    if (input.action === 'uploadFile') {
+      // File uploads always ask per action with the exact file name; never reuse or create a session grant.
+      return (await this.askOnce(input, { origin: current.origin, url: current.href, scope: 'action' })) !== false
     }
     if (current.kind === 'loopback') {
       if (this.grants.get(input.previewSessionId)?.has(current.origin)) return true
-      const allowed = await this.askOnce(input, { origin: current.origin, url: current.href, scope: 'session' })
-      if (allowed) this.keep(input.previewSessionId, current.origin)
-      return allowed
+      const decision = await this.askOnce(input, { origin: current.origin, url: current.href, scope: 'session' })
+      if (decision !== false) this.keep(input.previewSessionId, current.origin)
+      return decision !== false
     }
-    return this.askOnce(input, { origin: current.origin, url: current.href, scope: 'action' })
+    if (this.grants.get(input.previewSessionId)?.has(current.origin)) return true
+    const decision = await this.askOnce(input, { origin: current.origin, url: current.href, scope: 'action' })
+    // External origins remember a session grant ONLY when the person explicitly chose the origin-session option
+    // ('session'). Plain `true` remains single-action (preserves A49). Navigating away or clicking End revokes it.
+    if (decision === 'session') this.keep(input.previewSessionId, current.origin)
+    return decision !== false
   }
 
   /**
@@ -131,10 +141,10 @@ export class PreviewGrants {
     if (to.kind === 'loopback') return true
     const from = judgePreviewUrl(input.from)
     if (from.kind !== 'loopback') return true
-    return this.askOnce(
+    return (await this.askOnce(
       { previewSessionId: input.previewSessionId, action: 'navigate', ask: input.ask },
       { origin: to.origin, url: to.href, scope: 'action' }
-    )
+    )) !== false
   }
 
   /** Whether a page-driven move leaves a granted loopback origin for an external origin: decided synchronously. */
@@ -174,21 +184,22 @@ export class PreviewGrants {
   private async askOnce(
     input: { previewSessionId: string; action: string; label?: string; ask: PreviewGrantAsk },
     request: { origin: string; url: string; scope: PreviewGrantScope }
-  ): Promise<boolean> {
-    let allowed = false
+  ): Promise<PreviewGrantDecision> {
+    let decision: PreviewGrantDecision = false
     try {
-      allowed = (await input.ask({
+      const raw = await input.ask({
         previewSessionId: input.previewSessionId,
         origin: request.origin,
         action: input.action,
         url: request.url,
         scope: request.scope,
         ...(input.label !== undefined ? { label: input.label } : {})
-      })) === true
+      })
+      decision = raw === 'session' ? 'session' : raw === true
     } finally {
-      this.audit?.record({ action: 'preview-grant', target: request.origin, outcome: allowed ? 'ok' : 'refused' })
+      this.audit?.record({ action: 'preview-grant', target: request.origin, outcome: decision !== false ? 'ok' : 'refused' })
     }
-    return allowed
+    return decision
   }
 }
 

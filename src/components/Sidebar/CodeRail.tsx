@@ -1,9 +1,13 @@
 import type { ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Plus, Sun } from 'lucide-react'
+import { Moon, Plus, Settings, Sun } from 'lucide-react'
 import { IconButton } from '../../ui'
 import { SidebarCollapseButton } from './SidebarCollapseButton'
 import { workspaceColorAttrs } from '../../../shared/workspace-color'
+import { useUIStore } from '../../store/ui.store'
+import { useSettingsStore } from '../../store/settings.store'
+import { useColorMode } from '../../design/useColorMode'
+import { runThemeTransition } from '../../design/themeTransition'
 
 export interface CodeRailWorkspace {
   id: string
@@ -29,6 +33,12 @@ export function CodeRail({
   onNewWorkspace
 }: CodeRailProps): ReactElement {
   const { t } = useTranslation('code')
+  const { t: tCommon } = useTranslation()
+  const openSettings = useUIStore(state => state.toggleSettings)
+  const mode = useColorMode()
+  const setAppearance = useSettingsStore(state => state.setAppearance)
+  const nextMode = mode === 'dark' ? 'light' : 'dark'
+  const themeLabel = nextMode === 'light' ? tCommon('nav.switchToLight') : tCommon('nav.switchToDark')
   const newWorkspaceLabel = t('sidebar.newWorkspace')
   return (
     <div className="nav-rail" data-collapsed data-mode="code">
@@ -58,6 +68,26 @@ export function CodeRail({
           )
         })}
       </nav>
+      <footer className="sidebar-rail-footer">
+        <IconButton
+          size="lg"
+          variant="ghost"
+          label={themeLabel}
+          title={themeLabel}
+          data-testid="code-rail-theme"
+          onClick={event => runThemeTransition(() => setAppearance(nextMode), event)}
+          icon={mode === 'dark' ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
+        />
+        <IconButton
+          size="lg"
+          variant="ghost"
+          label={tCommon('nav.openSettings')}
+          title={tCommon('nav.settings')}
+          data-testid="code-rail-settings"
+          onClick={openSettings}
+          icon={<Settings size={16} aria-hidden="true" />}
+        />
+      </footer>
       <IconButton
         size="lg"
         label={newWorkspaceLabel}

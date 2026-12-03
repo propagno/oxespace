@@ -4,6 +4,12 @@ import { Trans, useTranslation } from 'react-i18next'
 import type { AgentProvider } from '../../../shared/types/agent'
 import { Button, cx, StatusSignal, type SignalState } from '../../ui'
 import { OxeMark } from '../Brand/OxeLogo'
+import { ThemeSignatureGlyph } from '../Branding/ThemeSignatureGlyph'
+import { SergipeHorizonBackdrop } from '../Branding/SergipeHorizonBackdrop'
+import { isSignatureTheme, SIGNATURE_THEME_IDENTITIES, SIGNATURE_THEME_IDS } from '../../design/themeIdentity'
+import { runThemeTransition } from '../../design/themeTransition'
+import { useColorScheme } from '../../design/useColorMode'
+import { useSettingsStore } from '../../store/settings.store'
 import { PROVIDER_INSTALL_DOCS } from '../Settings/providerInstallDocs'
 import { openInstallDocs } from './AgentCliOnboarding'
 import styles from './FirstRun.module.css'
@@ -54,7 +60,7 @@ const AGENT_SIGNAL: Record<FirstRunAgentStatus, SignalState> = {
 function Step({ index, state, children }: { index: number; state: FirstRunStepState; children: ReactNode }): ReactElement {
   return (
     <li className={styles.step} data-ui="first-run-step" data-state={state} aria-current={state === 'current' ? 'step' : undefined}>
-      <span className={styles.stepNum} data-ui="first-run-step-num" aria-hidden="true">{state === 'done' ? <Check size={13} /> : index}</span>
+      <span className={styles.stepNum} data-ui="first-run-step-num" aria-hidden="true">{state === 'done' ? <Check size={13} className="oxe-confirm" /> : index}</span>
       <div className={styles.body}>{children}</div>
     </li>
   )
@@ -76,6 +82,10 @@ export function FirstRun({
   const hasReadyAgent = agents.some(agent => agent.status === 'ready')
   const isSigningIn = agents.some(agent => agent.status === 'signing-in')
   const wasWaitingForSignIn = useRef(false)
+  const domScheme = useColorScheme()
+  const colorScheme = useSettingsStore(state => state.colorScheme)
+  const setColorScheme = useSettingsStore(state => state.setColorScheme)
+  const activeScheme = isSignatureTheme(domScheme) ? domScheme : colorScheme
 
   // Local "time to first answer" (diagnostics, never sent): the clock starts when the first run appears, and
   // firstAnswer.ts records the first agent answer, in OxeChat or in an OxeCode pane.
@@ -102,10 +112,33 @@ export function FirstRun({
 
   return (
     <section className={styles.screen} data-testid="first-run">
+      {isSignatureTheme(activeScheme) && <SergipeHorizonBackdrop scheme={activeScheme} />}
       <div className={styles.inner}>
         <header className={styles.hero}>
           <OxeMark size={40} tile />
           <h1 className={styles.heroTitle} data-ui="first-run-title">{t('firstRun.v2.heroTitle')}</h1>
+          <div className={styles.themeStrip} role="radiogroup" aria-label={t('firstRun.v2.themeLabel')} data-ui="first-run-themes">
+            {SIGNATURE_THEME_IDS.map(id => {
+              const identity = SIGNATURE_THEME_IDENTITIES[id]
+              const selected = activeScheme === id
+              return (
+                <Button
+                  key={id}
+                  variant="ghost"
+                  size="sm"
+                  role="radio"
+                  aria-checked={selected}
+                  data-theme-pill={id}
+                  className={cx(styles.themePill, selected && styles.themePillActive)}
+                  onClick={event => runThemeTransition(() => setColorScheme(id), event)}
+                  title={`${identity.title} · ${identity.origin}`}
+                >
+                  <ThemeSignatureGlyph scheme={id} size={13} blooming={selected} />
+                  <span>{identity.title}</span>
+                </Button>
+              )
+            })}
+          </div>
         </header>
 
         <ol className={styles.steps}>

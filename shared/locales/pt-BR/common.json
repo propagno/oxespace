@@ -381,7 +381,7 @@
     "ready_many": "{{names}} estão prontos",
     "ready_other": "{{names}} estão prontos",
     "readyBoth": "O OxeCode e o OxeChat podem usá-lo.",
-    "readyCodeOnly": "O OxeCode consegue rodá-lo. O OxeChat precisa do Claude Code ou do Codex.",
+    "readyCodeOnly": "O OxeCode consegue rodá-lo. O OxeChat usa seus motores de IA conectados.",
     "checking": "Procurando as CLIs de agentes…",
     "checkingDetail": "Procurando os comandos no seu PATH.",
     "partial_one": "{{names}} foi encontrado, mas não está pronto",
@@ -389,7 +389,7 @@
     "partial_other": "{{names}} foram encontrados, mas não estão prontos",
     "partialDetail": "Abra as configurações de Agentes para ver o que falta.",
     "none": "Nenhuma CLI de agente encontrada",
-    "noneDetail": "O OXESpace roda os agentes como CLIs locais. Instale o Claude Code ou o Codex, confira se o comando está no PATH e verifique de novo.",
+    "noneDetail": "O OXESpace roda os agentes como CLIs locais. Instale um motor suportado, confira o PATH e verifique de novo.",
     "unchecked": "CLIs de agentes ainda não verificadas",
     "uncheckedDetail": "Verifique quais CLIs de agentes estão instaladas nesta máquina."
   },
@@ -432,7 +432,7 @@
     "hide": "Ocultar este guia",
     "agents": "CLIs de agentes",
     "signIn": "Entrar",
-    "signInHint": "O Claude Code e o Codex usam a sua própria assinatura. O OXESpace verifica o login assim que uma pasta é aberta; você também pode entrar por um terminal com o próprio agente.",
+    "signInHint": "Cada motor de IA usa a sua própria assinatura local. O login é verificado ao abrir uma pasta.",
     "skip": "Pular por enquanto",
     "folder": "Primeira pasta e primeira resposta",
     "firstAnswer": "Primeira resposta {{duration}} depois que você começou. Isso fica neste computador.",
@@ -461,7 +461,8 @@
       "newConversation": "Nova conversa",
       "waitsForAgent": "Abre quando um agente estiver conectado",
       "openAlone": "Ou abra o <code>OxeCode</code> ou o <query>OxeQuery</query> sozinhos",
-      "heroTitle": "Agentes que trabalham no seu código e mostram cada passo"
+      "heroTitle": "Agentes que trabalham no seu código e mostram cada passo",
+      "themeLabel": "Atmosfera de Sergipe"
     }
   },
   "usage": {
@@ -939,7 +940,7 @@
       "linearDetail": "Issues, quadros e worktree a partir de uma issue",
       "balanceDetail": "Restaurar tamanhos iguais em cada divisão",
       "splitLayoutDetail": "Painéis redimensionáveis recursivos (ligado por padrão)",
-      "usageDetail": "Cotas e renovações do Claude, Codex e Copilot",
+      "usageDetail": "Cotas e renovações dos motores de IA conectados",
       "designSystemDetail": "Tokens e componentes no claro e no escuro",
       "appearanceDetail": "Vale para o aplicativo inteiro",
       "densityDetail": "Densidade do workspace",
@@ -1015,7 +1016,8 @@
     "system": "Sistema",
     "loading": "Lendo os detalhes da versão",
     "unavailable": "Os detalhes da versão não estão disponíveis nesta versão.",
-    "license": "Código aberto sob a licença MIT.",
+    "license": "Desenhado e construído em Sergipe · Código aberto sob a licença MIT.",
+    "easterEggHint": "Clique no Mandacaru para um verso de Sergipe",
     "links": "Links",
     "link": {
       "repository": "Código-fonte",

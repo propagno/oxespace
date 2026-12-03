@@ -333,7 +333,7 @@ export function ThreadHeader({
   }
 
   // A conversation gets its title from its first message; until then its title is empty and the heading said nothing.
-  const heading = thread?.title?.trim() || (thread ? t('view.newConversation') : t('header.projectConversations'))
+  const heading = thread?.title?.trim() || (thread ? t('view.newConversation') : workspace ? t('header.projectConversations') : 'OxeChat')
 
   return (
     <header className="thread-heading" data-ui="chat-header" {...(workspace ? workspaceColorAttrs(workspace) : {})}>

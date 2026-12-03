@@ -1,7 +1,8 @@
-import { useEffect, type ReactElement, type ReactNode } from 'react'
+import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
+import { Copy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useSkillStore } from '../../store/skill.store'
-import { Badge, EmptyState, ErrorState, LoadingState, Panel } from '../../ui'
+import { Badge, copyText, EmptyState, ErrorState, IconButton, LoadingState, Panel, TextField } from '../../ui'
 import styles from './ToolsSettings.module.css'
 
 const CODE_TOKEN_RE = /(~\/\.oxe\/skills|\.oxe\/skills|(?<=\s)\/(?=\.))/g
@@ -14,8 +15,7 @@ function renderWithCode(text: string): ReactNode {
 }
 
 /**
- * Settings › Tools, "MCP servers and skills" (R12, DESIGN M5 08/11): the skills agents can run, read only. Each is a
- * Markdown file in ~/.oxe/skills (user) or the project's .oxe/skills (workspace), and is run from the command bar.
+ * Settings › MCP and Skills › Skills tab: scannable cards with slash-command copy and quick filter.
  */
 export function SkillsList(): ReactElement {
   const { t } = useTranslation('settings')
@@ -24,20 +24,51 @@ export function SkillsList(): ReactElement {
   const loading = useSkillStore((s) => s.loading)
   const error = useSkillStore((s) => s.error)
   const refresh = useSkillStore((s) => s.refresh)
-  // The app keeps the list current (startup, workspace switch, file changes); it is read here only if nothing has been yet.
+  const [filter, setFilter] = useState('')
   const canRead = typeof window.oxe?.skill?.list === 'function'
   useEffect(() => { if (!loaded && canRead) void refresh() }, [loaded, canRead, refresh])
   const title = t('tools.skillsList.title')
-  return <Panel className={styles.group} label={title} title={title}>
-    <p className={styles.hint}>{renderWithCode(t('tools.skillsList.intro'))}</p>
+  const needle = filter.trim().toLowerCase()
+  const visible = needle
+    ? skills.filter(skill => `${skill.name} ${skill.description ?? ''}`.toLowerCase().includes(needle))
+    : skills
+
+  return <Panel className={styles.group} label={title} title={title} actions={skills.length > 0 ? <Badge intent="info">{skills.length}</Badge> : undefined}>
+    <div className={styles.skillsToolbar}>
+      <p className={styles.hint}>{renderWithCode(t('tools.skillsList.intro'))}</p>
+      {skills.length > 3 && (
+        <TextField
+          className={styles.skillsFilter}
+          aria-label={title}
+          placeholder={t('liveStudios.skills.filterPlaceholder')}
+          value={filter}
+          onChange={e => setFilter(e.currentTarget.value)}
+        />
+      )}
+    </div>
     {error ? <ErrorState compact title={t('tools.skillsList.loadFailed')} message={error} onRetry={canRead ? () => void refresh() : undefined} />
       : !loaded && loading ? <LoadingState label={t('tools.skillsList.loading')} />
-        : skills.length ? <ul className={styles.list} aria-label={title}>
-          {skills.map((skill) => <li key={`${skill.source}:${skill.name}`} className={styles.rule}>
-            <code className={styles.toolName} title={skill.filePath}>{skill.name}</code>
-            <Badge>{t(`tools.skillsList.scope.${skill.source}`)}</Badge>
-            <span className={styles.ruleNote}>{skill.description || t('tools.skillsList.noDescription')}</span>
-          </li>)}
+        : visible.length ? <ul className={styles.skillsGrid} aria-label={title}>
+          {visible.map((skill) => {
+            const cmd = `/skill ${skill.name}`
+            return <li key={`${skill.source}:${skill.name}`} className={styles.skillCard}>
+              <div className={styles.skillHead}>
+                <code className={styles.toolName} title={skill.filePath}>{skill.name}</code>
+                <span className={styles.skillActions}>
+                  <Badge>{t(`tools.skillsList.scope.${skill.source}`)}</Badge>
+                  <IconButton
+                    size="sm"
+                    variant="ghost"
+                    label={cmd}
+                    title={cmd}
+                    icon={<Copy size={12} aria-hidden="true" />}
+                    onClick={() => void copyText(cmd, skill.name, `${cmd}`)}
+                  />
+                </span>
+              </div>
+              <p className={styles.skillDesc}>{skill.description || t('tools.skillsList.noDescription')}</p>
+            </li>
+          })}
         </ul>
           : <EmptyState compact title={t('tools.skillsList.empty')}>{renderWithCode(t('tools.skillsList.emptyBody'))}</EmptyState>}
   </Panel>

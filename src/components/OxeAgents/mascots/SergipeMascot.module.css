@@ -24,14 +24,10 @@
   transition: transform var(--duration-base) var(--ease-out), opacity var(--duration-fast) var(--ease-out);
 }
 
-.root[data-state='idle'] .body {
-  animation: global(oxe-cactus-breathe) calc(var(--duration-pulse) * 2.5) var(--ease-in-out) infinite;
-}
-
+/* Calm at rest: no slow persistent idle loops (vestibular & focus restraint). Motion activates only during live work. */
+.root[data-state='idle'] .body,
 .root[data-state='idle'] .eyes {
-  --pulse-opacity: 0.72;
-  --pulse-scale: 0.94;
-  animation: global(oxe-pulse) calc(var(--duration-blink) * 3) var(--ease-in-out) infinite;
+  animation: none;
 }
 
 .root[data-state='thinking'] .body {

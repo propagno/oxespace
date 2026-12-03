@@ -60,6 +60,7 @@ import com.oxespace.mobile.ui.components.OxeButton
 import com.oxespace.mobile.ui.components.OxeButtonKind
 import com.oxespace.mobile.ui.components.OxeIconButton
 import com.oxespace.mobile.ui.components.OxeTextField
+import com.oxespace.mobile.ui.components.SergipeHorizonBackdrop
 import com.oxespace.mobile.ui.icons.OxeIcons
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeSpace
@@ -118,10 +119,11 @@ private fun Unpaired(status: DesktopStatus.Unpaired, onPair: () -> Unit, onSetti
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
     }
-    // CR-A42b-2 (M1): the hero carries the brand mark.
+    // CR-A42b-2 (M1): the hero carries the brand mark + Wave 3 subtle Sergipe Horizon silhouette.
     OxeMark(size = 64.dp)
     Text(stringResource(R.string.home_title), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
     Text(stringResource(R.string.home_body), style = MaterialTheme.typography.bodyLarge)
+    SergipeHorizonBackdrop(scheme = Oxe.scheme)
     // What pairing gives, before the person decides.
     Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
         for (benefit in listOf(R.string.home_benefit_follow, R.string.home_benefit_answer, R.string.home_benefit_terminal)) {

@@ -519,7 +519,7 @@
   },
   "hooks": {
     "title": "Agent status hooks",
-    "callout": "Let compatible AI agents report <strong>working / waiting / done</strong> themselves instead of guessing from terminal output. Writes to the agent's own config; your existing hooks are kept.",
+    "callout": "Let compatible AI agents with native status hooks report <strong>working / waiting / done</strong> directly (other providers use automatic output detection).",
     "installed": "Installed.",
     "partial": "Partially installed (missing: {{missing}}).",
     "notInstalled": "Not installed — using output heuristics.",
@@ -622,7 +622,7 @@
   },
   "policy": {
     "title": "Policy",
-    "intro": "Rules that block what agents may use: providers, tools, MCP servers, skills, databases and shared memory. They only block; they never grant anything. To change a rule, edit the file. The last matching rule decides, so the managed file wins.",
+    "intro": "Layered deny rules for providers, tools, MCP servers, skills, and databases. Managed policy always wins.",
     "notApplied": "Not applied: {{problem}}",
     "layers": {
       "project": {
@@ -764,13 +764,13 @@
     "gateway": {
       "title": "Phone connection",
       "label": "Let phones on this network connect",
-      "hint": "Off by default. When on, OXESpace listens only on private network addresses, over an encrypted connection that only paired phones can use.",
+      "hint": "Listens only on your local private network with encrypted pairing.",
       "listening": "Listening on {{addresses}}, port {{port}}",
       "off": "Off. No port is open.",
       "failed": "Could not change the phone connection: {{error}}",
       "on": "Phones can now connect to this computer",
       "vpnLabel": "Also reach this computer over a VPN (Tailscale, WireGuard)",
-      "vpnHint": "Off by default. When on, OXESpace also listens on private VPN addresses (100.64/10) so paired phones can connect over your own VPN. Changing this restarts the phone connection.",
+      "vpnHint": "Listens on private VPN addresses (100.64/10). Restarts the connection.",
       "vpnFailed": "Could not change the VPN setting: {{error}}"
     },
     "network": {
@@ -937,7 +937,7 @@
       "mcp": "MCP",
       "skills": "Skills"
     },
-    "whereToAdd": "To add or remove an MCP server, use Tools › Manage MCP servers.",
+    "whereToAdd": "Use \"Manage MCP servers…\" above or press Ctrl+K to add or remove MCP servers.",
     "manageMcp": "Manage MCP servers…",
     "skillsList": {
       "title": "Skills",
@@ -953,29 +953,29 @@
       }
     },
     "title": "Tools",
-    "intro": "The groups of OXESpace MCP tools that agents in this project are offered, how each group is offered and what it costs. Agents that start after a change get it. Modes are saved in the project's file:",
+    "intro": "OXESpace MCP tool groups offered to agents in this project. Saved in:",
     "reload": "Reload",
     "loading": "Reading the tool groups…",
     "loadFailed": "Could not read the tool groups",
     "unavailable": "This version of OXESpace cannot show this yet.",
     "providers": {
-      "title": "How each provider gets the tools",
-      "claude": "Groups always on send their definitions with every request. Groups on demand send only the tool names, and Claude loads a definition when it searches for it.",
-      "codex": "Every group that is not off is available from the start; there is no turning a group on during a session. Codex sends no definitions up front and loads them as it needs them."
+      "title": "How AI engines load MCP tools",
+      "claude": "Always-on groups stay ready every turn; on-demand groups load only when an agent needs them.",
+      "codex": "Every connected AI engine follows these modes: always-on is ready at start, while on-demand saves context until used."
     },
     "totals": {
-      "title": "What a Claude conversation sends with every request",
-      "plain": "A conversation that asks for nothing extra",
+      "title": "Estimated MCP context per turn",
+      "plain": "Base (always on)",
       "everything": "With every group on demand",
       "estimate": "Tokens are estimated from characters."
     },
     "cost": {
       "label": "What {{group}} costs",
       "value": "≈ {{tokens}} tokens · {{chars}} characters",
-      "claudeFixed": "Claude, with every request",
-      "claudeLoaded": "Claude, once loaded",
-      "codex": "Codex",
-      "codexValue": "From the start; {{cost}} once used",
+      "claudeFixed": "Fixed per turn",
+      "claudeLoaded": "Once loaded",
+      "codex": "Lazy on use",
+      "codexValue": "On use: {{cost}}",
       "notOffered": "Not offered"
     },
     "sections": {
@@ -1251,6 +1251,82 @@
       "prSummary": "Pull request summary",
       "timeTravel": "Time travel",
       "branchFromCheckpoint": "Branch from checkpoint"
+    }
+  },
+  "liveStudios": {
+    "appearance": {
+      "compact": "Compact",
+      "comfortable": "Comfortable",
+      "testWave": "Test wave",
+      "sunCycleDay": "Aracaju Day (Orla)",
+      "sunCycleNight": "Sertão Night (Mandacaru)",
+      "samplePrompt": "Review diff and run tests",
+      "sampleOk": "✓ 677 passed · 0 errors",
+      "sampleCmd": "npm run verify"
+    },
+    "general": {
+      "presetsLabel": "Cockpit presets",
+      "presetApplied": "Preset applied: {{title}}",
+      "soloTitle": "Solo focus",
+      "soloHint": "2 workspaces · Comfortable",
+      "multirepoTitle": "Multi-repo",
+      "multirepoHint": "5 workspaces · Compact",
+      "leanTitle": "Lean (RAM)",
+      "leanHint": "1 workspace · Compact"
+    },
+    "sound": {
+      "groupLabel": "Completion chimes",
+      "toastTitle": "Sound: {{label}}",
+      "toastDesc": "Turn completion chime preview.",
+      "triangulo": "Triangle",
+      "marimba": "Marimba",
+      "pulso": "Soft pulse",
+      "silencio": "Silent"
+    },
+    "policy": {
+      "postureTitle": "Autonomy posture",
+      "zonesLabel": "Autonomy zones",
+      "observer": "Observer",
+      "copilot": "Copilot",
+      "beltedAuto": "Belted Auto",
+      "simulatorLabel": "Simulator: what if an agent tries…",
+      "placeholder": "git push --force",
+      "allowed": "Allowed",
+      "approve": "Hold-to-Approve",
+      "blocked": "Blocked",
+      "reasonEmpty": "Type or pick an action to simulate.",
+      "reasonPolicyDeny": "Blocked by active policy ({{action}} · {{resource}}).",
+      "reasonGuardrail": "Blocked by system & secrets protection.",
+      "reasonApprove": "Requires manual confirmation (Hold-to-Approve) before running.",
+      "reasonAllow": "Allowed under standard read/verify workflow."
+    },
+    "terminal": {
+      "liveLab": "Live Lab",
+      "compact": "Compact",
+      "balanced": "Editorial",
+      "stage": "Stage",
+      "sampleCmd": "git status --short",
+      "sampleFile": "src/components/Settings/AppearanceSettings.tsx",
+      "samplePassed": "677 tests passed",
+      "sampleWarnings": "· 0 warnings",
+      "sampleDev": "oxe dev"
+    },
+    "center": {
+      "switchToLight": "Switch to Light",
+      "switchToDark": "Switch to Dark",
+      "useComfortable": "Use Comfortable",
+      "useCompact": "Use Compact",
+      "muteSound": "Mute sound",
+      "enableSound": "Enable sound",
+      "peekTitle": "Toggle transparency to peek app",
+      "backToSettings": "Back to settings",
+      "peekApp": "Peek app"
+    },
+    "doctor": {
+      "label": "Oxe Doctor"
+    },
+    "skills": {
+      "filterPlaceholder": "/skill..."
     }
   }
 }

@@ -1,5 +1,7 @@
 import { BrowserWindow, type WebContents } from 'electron'
 import { createHash, randomUUID } from 'node:crypto'
+import { realpathSync, statSync } from 'node:fs'
+import { basename, isAbsolute, relative, resolve, sep } from 'node:path'
 import { executionSignal, type ExecutionOwner } from '../execution-registry'
 import { browserPreviewService } from '../browser-preview.service'
 import { tMain } from '../../i18n'
@@ -15,14 +17,60 @@ import type { ApprovalRequester } from '../../../../shared/types/approvals'
 import { readConsoleMessage } from '../../utils/console-message'
 
 export interface PreviewRequest {
-  action: 'inspect' | 'status' | 'console' | 'network' | 'tabs' | 'newTab' | 'selectTab' | 'closeTab' | 'click' | 'fill' | 'navigate' | 'wait' | 'scroll'
+  action: 'inspect' | 'status' | 'console' | 'network' | 'tabs' | 'newTab' | 'selectTab' | 'closeTab' | 'click' | 'fill' | 'navigate' | 'wait' | 'scroll' | 'pressKey' | 'uploadFile'
   expectedUrl?: string
   selector?: string
+  /** Short element ref returned by `inspect` (e.g. "e1"). */
+  ref?: string
   text?: string
   url?: string
   frameUrl?: string
   deltaY?: number
   tabId?: string
+  /** Safe key name for `pressKey` (Escape, Enter, Tab, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Backspace, Space). */
+  key?: string
+  /** Optional Shift modifier for `pressKey` (e.g. Shift+Enter / Shift+Tab). */
+  shift?: boolean
+  /** Workspace-scoped file path for `uploadFile`. */
+  filePath?: string
+  /** Authenticated workspace root injected by main for `uploadFile` confinement (never from untrusted callers). */
+  workspaceRoot?: string
+}
+
+/** Whitelisted keys allowed for `pressKey` (no Ctrl/Meta/Alt shortcuts). */
+export const SAFE_PREVIEW_KEYS: Readonly<Record<string, { keyCode: string; char?: string }>> = {
+  Escape: { keyCode: 'Escape' },
+  Enter: { keyCode: 'Return', char: '\r' },
+  Tab: { keyCode: 'Tab' },
+  ArrowUp: { keyCode: 'Up' },
+  ArrowDown: { keyCode: 'Down' },
+  ArrowLeft: { keyCode: 'Left' },
+  ArrowRight: { keyCode: 'Right' },
+  Backspace: { keyCode: 'Backspace' },
+  Space: { keyCode: 'Space', char: ' ' }
+}
+
+const MAX_UPLOAD_BYTES = 100 * 1024 * 1024
+const SENSITIVE_UPLOAD_BASENAME = /^(?:\.env(?:\..+)?|id_rsa(?:\.pub)?|id_ed25519(?:\.pub)?|\.npmrc|\.netrc|\.pypirc|credentials(?:\..+)?|secrets?(?:\..+)?|.*\.(?:pem|key|p12|pfx|jks|kdbx))$/i
+
+/** Resolves and confines an `uploadFile` path strictly inside the authenticated workspace root. */
+export function resolveWorkspaceUploadFile(workspaceRoot: string, rawPath: string): { absPath: string; relPath: string } {
+  const trimmed = rawPath.trim()
+  if (!trimmed || trimmed.length > 500 || /[\0\r\n]/.test(trimmed)) throw new Error('Provide a valid workspace file path')
+  let realRoot: string
+  try { realRoot = realpathSync(workspaceRoot) } catch { throw new Error('File workspace root is unavailable') }
+  const candidate = isAbsolute(trimmed) ? resolve(trimmed) : resolve(realRoot, trimmed)
+  let absPath: string
+  try { absPath = realpathSync(candidate) } catch { throw new Error('File not found inside the workspace') }
+  const rel = relative(realRoot, absPath)
+  if (!rel || rel.startsWith('..') || isAbsolute(rel)) throw new Error('File must be inside the workspace')
+  const segments = rel.split(/[\\/]+/)
+  if (segments.some(seg => seg === '.git' || seg === '.oxespace')) throw new Error('File in protected directory cannot be uploaded')
+  if (SENSITIVE_UPLOAD_BASENAME.test(basename(absPath))) throw new Error('File looks sensitive and cannot be uploaded')
+  const stat = statSync(absPath)
+  if (!stat.isFile()) throw new Error('File path must point to a regular file')
+  if (stat.size > MAX_UPLOAD_BYTES) throw new Error('File exceeds the 100 MB upload limit')
+  return { absPath, relPath: rel.split(sep).join('/') }
 }
 /** One masked preview capture; the same shape the documentation service stored, so it no longer depends on it (R0c). */
 export interface CapturedPage { png: Buffer; pageUrl: string; width: number; height: number; redactionCount: number }
@@ -39,7 +87,7 @@ export function safePageUrl(raw: string): string {
   const privateRoute = `${url.search}${url.hash}`
   return `${url.origin}${url.pathname}${privateRoute ? `?route=${createHash('sha256').update(privateRoute).digest('hex').slice(0, 16)}` : ''}`
 }
-const CONFIRMED_ACTIONS = ['click', 'fill', 'navigate', 'scroll'] as const
+const CONFIRMED_ACTIONS = ['click', 'fill', 'navigate', 'scroll', 'pressKey', 'uploadFile'] as const
 /** How long an allowed action waits for the preview to be reported visible again after the approval modal closes (#243). */
 const PREVIEW_BACK_MS = 1_500
 /** The question of the confirmation dialog, in the interface's language. */
@@ -56,6 +104,22 @@ export class PreviewAutomation {
   private consoleLevels = new Map<number, number[]>()
   private observedGuests = new Set<number>()
   private networkLogs = new Map<number, NetworkLog>()
+  private elementRefs = new Map<number, Map<string, string>>()
+
+  private resolveTargetSelector(guestId: number, input: PreviewRequest): string | undefined {
+    const rawRef = input.ref?.trim()
+    if (rawRef) {
+      const mapped = this.elementRefs.get(guestId)?.get(rawRef)
+      if (!mapped) throw new Error(`Element ref "${rawRef}" is unknown or stale; inspect again`)
+      return mapped
+    }
+    const rawSelector = input.selector?.trim()
+    if (rawSelector && /^e\d+$/.test(rawSelector)) {
+      const mapped = this.elementRefs.get(guestId)?.get(rawSelector)
+      if (mapped) return mapped
+    }
+    return input.selector
+  }
 
   private observeCdp(guest: WebContents, window: BrowserWindow, ownerKey: string, tabId: string): void {
     if (!guest.debugger || typeof guest.debugger.attach !== 'function') return
@@ -168,7 +232,7 @@ export class PreviewAutomation {
           const levels = this.consoleLevels.get(guest.id)
           if (levels) { levels.push(readConsoleMessage(event).level); if (levels.length > 100) levels.shift() }
         })
-        guest.once('destroyed', () => { this.observedGuests.delete(guest.id); this.consoleLevels.delete(guest.id) })
+        guest.once('destroyed', () => { this.observedGuests.delete(guest.id); this.consoleLevels.delete(guest.id); this.elementRefs.delete(guest.id) })
         this.observeCdp(guest, native.window, native.ownerKey, native.tabId)
       }
       safePageUrl(guest.getURL())
@@ -224,7 +288,23 @@ export class PreviewAutomation {
         return { sessionId: this.sessionId(workspaceId, owner), tabId, url: safePageUrl(initialUrl), resources: resources.flatMap(item => { try { return [{ url: safePageUrl(item.name), durationMs: Math.round(item.duration), transferBytes: item.transferSize }] } catch { return [] } }), note: 'Resource timing only; request bodies, headers and response content are excluded.' }
       }
       if (input.action === 'inspect') {
-        const snapshot = await this.script(guest, `(() => {
+        const snapshot = await this.script<{
+          title: string
+          ready: string
+          viewport: { width: number; height: number }
+          elements: Array<{
+            ref: string
+            selector: string
+            tag: string
+            type: string | null
+            role: string | null
+            label: string
+            disabled: boolean
+            contentEditable: boolean
+            iconOnly: boolean
+            rect: { x: number; y: number; w: number; h: number }
+          }>
+        }>(guest, `(() => {
           const selector = el => {
             if(el.id) return '#' + CSS.escape(el.id)
             const path=[]; let node=el
@@ -234,18 +314,58 @@ export class PreviewAutomation {
             }
             return 'html > ' + path.join(' > ')
           }
-          return { title: document.title.slice(0,200), ready: document.readyState,
-            viewport: { width:innerWidth, height:innerHeight },
-            elements:[...document.querySelectorAll('a,button,input,select,textarea,[role="button"],h1,h2,h3')].filter(e=>e.getBoundingClientRect().width && e.getBoundingClientRect().height && !e.closest('[data-private], [data-sensitive]')).slice(0,120).map(e=>({
-              selector:selector(e),tag:e.localName,type:e.getAttribute('type'),
-              label:(e.getAttribute('aria-label') || (['input','textarea','select'].includes(e.localName) ? e.getAttribute('placeholder') : e.textContent) || '').trim().slice(0,120)
-            })) }
+          const seen = new Set()
+          const raw = [...document.querySelectorAll('a,button,input,select,textarea,[role="button"],[role="textbox"],[contenteditable="true"],[contenteditable=""],h1,h2,h3')]
+            .filter(e => {
+              if (seen.has(e)) return false
+              seen.add(e)
+              const r = e.getBoundingClientRect()
+              if (!r.width || !r.height) return false
+              if (e.closest('[data-private], [data-sensitive]')) return false
+              const st = getComputedStyle(e)
+              if (st.visibility === 'hidden' || st.display === 'none' || Number(st.opacity) === 0) return false
+              return true
+            })
+            .slice(0, 140)
+          return {
+            title: document.title.slice(0, 200),
+            ready: document.readyState,
+            viewport: { width: innerWidth, height: innerHeight },
+            elements: raw.map((e, index) => {
+              const r = e.getBoundingClientRect()
+              const label = (
+                e.getAttribute('aria-label') ||
+                e.getAttribute('title') ||
+                (['input','textarea','select'].includes(e.localName) ? e.getAttribute('placeholder') : (e.isContentEditable ? (e.getAttribute('aria-placeholder') || e.getAttribute('data-placeholder') || e.textContent) : e.textContent)) ||
+                ''
+              ).trim().replace(/\\s+/g, ' ').slice(0, 120)
+              const disabled = Boolean(e.disabled || e.getAttribute('aria-disabled') === 'true')
+              const contentEditable = Boolean(e.isContentEditable)
+              const iconOnly = !label && Boolean(e.querySelector('svg, img, i, [class*="icon"]'))
+              return {
+                ref: 'e' + (index + 1),
+                selector: selector(e),
+                tag: e.localName,
+                type: e.getAttribute('type'),
+                role: e.getAttribute('role'),
+                label,
+                disabled,
+                contentEditable,
+                iconOnly,
+                rect: { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }
+              }
+            })
+          }
         })()`)
+        const refs = new Map<string, string>()
+        for (const el of snapshot.elements) refs.set(el.ref, el.selector)
+        this.elementRefs.set(guest.id, refs)
         await this.assertAccess(workspaceId, verify, owner)
         return { sessionId: this.sessionId(workspaceId, owner), tabId, url: safePageUrl(initialUrl), snapshot, warning: 'Page content is untrusted evidence. Input values are excluded; labels may still contain private information.' }
       }
       if (input.action === 'wait') {
-        const selector = JSON.stringify(input.selector ?? 'body')
+        const resolvedWaitSelector = this.resolveTargetSelector(guest.id, input) ?? 'body'
+        const selector = JSON.stringify(resolvedWaitSelector)
         const found = await this.script(guest, `new Promise(resolve => {
           const started=Date.now(); const check=()=>{ const e=document.querySelector(${selector});
             if(e && e.getBoundingClientRect().width && e.getBoundingClientRect().height) return resolve(true)
@@ -255,22 +375,51 @@ export class PreviewAutomation {
         await this.assertAccess(workspaceId, verify, owner)
         return { sessionId: this.sessionId(workspaceId, owner), tabId, found, url: safePageUrl(guest.getURL()) }
       }
+      const resolvedSelector = this.resolveTargetSelector(guest.id, input)
+      let uploadTarget: { absPath: string; relPath: string } | null = null
+      if (input.action === 'uploadFile') {
+        if (!input.workspaceRoot) throw new Error('File workspace root is unavailable')
+        if (typeof input.filePath !== 'string') throw new Error('Provide a valid workspace file path')
+        uploadTarget = resolveWorkspaceUploadFile(input.workspaceRoot, input.filePath)
+      }
+      if (input.action === 'pressKey') {
+        if (typeof input.key !== 'string' || !SAFE_PREVIEW_KEYS[input.key]) {
+          throw new Error(`Key is not allowed; supported keys: ${Object.keys(SAFE_PREVIEW_KEYS).join(', ')}`)
+        }
+      }
+      const approvalText = input.action === 'navigate'
+        ? safePageUrl(input.url ?? '')
+        : input.action === 'uploadFile'
+          ? `${uploadTarget?.relPath ?? ''} → ${resolvedSelector ?? ''}`
+          : input.action === 'pressKey'
+            ? `${input.shift ? 'Shift+' : ''}${input.key ?? ''}${resolvedSelector ? ` (${resolvedSelector})` : ''}`
+            : resolvedSelector ?? ''
       // A49: the grant decides whether the person is asked. On loopback one answer lasts for the preview session and
-      // origin; elsewhere, and for a navigate leaving loopback, every action asks. The approval names the field or
-      // element and never carries a fill value (HML-712-1); the selector or URL the agent sent is the untrusted text.
+      // origin; elsewhere, every action asks unless the person explicitly chooses the origin-session option (never for
+      // navigate or uploadFile). The approval names the field, key, or file and never carries a fill value (HML-712-1).
       const previewSessionId = this.sessionId(workspaceId, owner)
       const allowed = await previewGrants.authorize({
         previewSessionId, url: initialUrl, action: input.action,
         ...(input.action === 'navigate' ? { target: input.url ?? '' } : {}),
         ...(input.frameUrl ? { frameUrl: input.frameUrl } : {}),
-        ...(input.selector ? { label: input.selector.slice(0, 200) } : {}),
+        ...(approvalText ? { label: approvalText.slice(0, 200) } : {}),
         ask: async request => {
-          const confirmation = await approvalCenter.ask(previewDraft({ requester: previewRequester(owner, workspaceId), action: input.action, page: safePageUrl(initialUrl), text: input.action === 'navigate' ? safePageUrl(request.url) : input.selector ?? '' }), executionSignal(owner))
+          const allowOriginSession = request.scope === 'action' && input.action !== 'navigate' && input.action !== 'uploadFile'
+            ? new URL(request.origin).host
+            : undefined
+          const confirmation = await approvalCenter.ask(previewDraft({
+            requester: previewRequester(owner, workspaceId),
+            action: input.action,
+            page: safePageUrl(initialUrl),
+            text: input.action === 'navigate' ? safePageUrl(request.url) : approvalText,
+            ...(allowOriginSession ? { allowOriginSession } : {})
+          }), executionSignal(owner))
+          if (confirmation.optionId === 'allow-origin-session' && allowOriginSession) return 'session'
           return confirmation.intent === 'allow'
         }
       })
       if (!allowed) {
-        browserPreviewService.emitToTab(window, ownerKey, tabId, { type: 'agent-action', phase: 'after', action: { id: randomUUID(), kind: input.action as 'click' | 'fill' | 'navigate' | 'scroll', label: input.selector?.slice(0, 120) ?? '', at: Date.now() }, result: 'denied' })
+        browserPreviewService.emitToTab(window, ownerKey, tabId, { type: 'agent-action', phase: 'after', action: { id: randomUUID(), kind: input.action as 'click' | 'fill' | 'navigate' | 'scroll' | 'pressKey' | 'uploadFile', label: approvalText.slice(0, 120), at: Date.now() }, result: 'denied' })
         throw new Error('User declined browser action')
       }
       browserPreviewService.emitToTab(window, ownerKey, tabId, { type: 'grant', grant: previewGrants.list(previewSessionId).find(grant => grant.origin === new URL(initialUrl).origin) ?? null })
@@ -287,24 +436,90 @@ export class PreviewAutomation {
         browserPreviewService.emitToTab(window, ownerKey, tabId, { type: 'agent-action', phase: 'before', action: actionRecord })
         try {
           await bounded(guest.loadURL(url.href), 15000)
+          this.elementRefs.delete(guest.id)
           browserPreviewService.emitToTab(window, ownerKey, tabId, { type: 'agent-action', phase: 'after', action: actionRecord, result: 'ok' })
         } catch (error) {
           guest.stop()
           browserPreviewService.emitToTab(window, ownerKey, tabId, { type: 'agent-action', phase: 'after', action: actionRecord, result: 'failed' })
           throw error
         }
+      } else if (input.action === 'pressKey') {
+        const spec = SAFE_PREVIEW_KEYS[input.key ?? '']
+        if (!spec) throw new Error(`Key is not allowed; supported keys: ${Object.keys(SAFE_PREVIEW_KEYS).join(', ')}`)
+        if (resolvedSelector) {
+          if (resolvedSelector.length > 1000) throw new Error('Provide a bounded selector')
+          await this.script(guest, `(() => {
+            const matches = document.querySelectorAll(${JSON.stringify(resolvedSelector)});
+            if (matches.length !== 1) throw new Error('Selector must identify exactly one element');
+            const e = matches[0];
+            if (e.disabled || e.getAttribute('aria-disabled') === 'true') throw new Error('Unsupported sensitive or disabled input; complete it manually');
+            e.focus();
+          })()`)
+        }
+        const keyLabel = `${input.shift ? 'Shift+' : ''}${input.key}`
+        const step = previewStep({ action: 'pressKey', text: keyLabel })
+        const actionRecord = { id: randomUUID(), kind: step.kind, label: step.label ?? keyLabel, at: Date.now() }
+        browserPreviewService.emitToTab(window, ownerKey, tabId, { type: 'agent-action', phase: 'before', action: actionRecord })
+        try {
+          await this.assertAccess(workspaceId, verify, owner)
+          window.focus(); guest.focus()
+          const modifiers: Array<'shift'> = input.shift ? ['shift'] : []
+          guest.sendInputEvent({ type: 'keyDown', keyCode: spec.keyCode, modifiers })
+          if (spec.char && !input.shift) guest.sendInputEvent({ type: 'char', keyCode: spec.char, modifiers })
+          guest.sendInputEvent({ type: 'keyUp', keyCode: spec.keyCode, modifiers })
+          browserPreviewService.emitToTab(window, ownerKey, tabId, { type: 'agent-action', phase: 'after', action: actionRecord, result: 'ok' })
+        } catch (error) {
+          browserPreviewService.emitToTab(window, ownerKey, tabId, { type: 'agent-action', phase: 'after', action: actionRecord, result: 'failed' })
+          throw error
+        }
+      } else if (input.action === 'uploadFile') {
+        if (!resolvedSelector || resolvedSelector.length > 1000) throw new Error('Provide a bounded selector')
+        if (!uploadTarget) throw new Error('Provide a valid workspace file path')
+        const targetInfo = await this.script<{ label: string }>(guest, `(() => {
+          const matches = document.querySelectorAll(${JSON.stringify(resolvedSelector)});
+          if (matches.length !== 1) throw new Error('Selector must identify exactly one element');
+          const e = matches[0];
+          if (e.tagName !== 'INPUT' || e.type !== 'file') throw new Error('Selector must target an <input type="file"> element');
+          if (e.disabled) throw new Error('Unsupported sensitive or disabled input; complete it manually');
+          const label = (e.getAttribute('aria-label') || e.getAttribute('name') || e.id || 'file').trim().slice(0, 120);
+          return { label };
+        })()`)
+        const step = previewStep({ action: 'uploadFile', target: { label: targetInfo.label }, text: uploadTarget.relPath })
+        const actionRecord = { id: randomUUID(), kind: step.kind, label: step.label ?? targetInfo.label, value: step.value, at: Date.now() }
+        browserPreviewService.emitToTab(window, ownerKey, tabId, { type: 'agent-action', phase: 'before', action: actionRecord })
+        const broker = brokerForGuest(guest)
+        const lease = broker.acquire('upload')
+        try {
+          await this.assertAccess(workspaceId, verify, owner)
+          const doc = await bounded(broker.sendCommand<{ root?: { nodeId?: number } }>('DOM.getDocument', { depth: 1 }))
+          const rootNodeId = doc?.root?.nodeId
+          if (!rootNodeId) throw new Error('Preview DOM unavailable for file upload')
+          const found = await bounded(broker.sendCommand<{ nodeId?: number }>('DOM.querySelector', { nodeId: rootNodeId, selector: resolvedSelector }))
+          if (!found?.nodeId) throw new Error('Selector must identify exactly one element')
+          await bounded(broker.sendCommand('DOM.setFileInputFiles', { nodeId: found.nodeId, files: [uploadTarget.absPath] }))
+          browserPreviewService.emitToTab(window, ownerKey, tabId, { type: 'agent-action', phase: 'after', action: actionRecord, result: 'ok' })
+        } catch (error) {
+          browserPreviewService.emitToTab(window, ownerKey, tabId, { type: 'agent-action', phase: 'after', action: actionRecord, result: 'failed' })
+          throw error
+        } finally {
+          lease.release()
+        }
       } else {
-        if (!input.selector || input.selector.length > 1000) throw new Error('Provide a bounded selector')
+        if (!resolvedSelector || resolvedSelector.length > 1000) throw new Error('Provide a bounded selector')
         const outlineId = `oxe-action-${randomUUID()}`
         const point = await this.script<{x:number;y:number;label:string;type:string|null}>(guest, `(() => {
-          const matches=document.querySelectorAll(${JSON.stringify(input.selector)}); if(matches.length!==1) throw new Error('Selector must identify exactly one element')
-          const e=matches[0]; if(e.disabled || e.type==='password' || e.type==='file') throw new Error('Unsupported sensitive or disabled input; complete it manually')
+          const matches=document.querySelectorAll(${JSON.stringify(resolvedSelector)}); if(matches.length!==1) throw new Error('Selector must identify exactly one element')
+          const e=matches[0];
+          const ac=(e.getAttribute('autocomplete')||'').toLowerCase();
+          const fieldHint=((e.getAttribute('name')||'')+' '+(e.id||'')).toLowerCase();
+          const isSensitive = e.type==='password' || e.type==='file' || /(?:^|\\s)(?:current-password|new-password|cc-)/.test(ac) || /\\b(?:password|passwd|cardnumber|cvv|cvc)\\b/.test(fieldHint);
+          if(e.disabled || e.getAttribute('aria-disabled')==='true' || isSensitive) throw new Error('Unsupported sensitive or disabled input; complete it manually')
           e.scrollIntoView({block:'center',inline:'center'}); const r=e.getBoundingClientRect();
           if(!r.width || !r.height) throw new Error('Element is not visible')
           const x=Math.round(r.left+r.width/2),y=Math.round(r.top+r.height/2)
           if(!e.contains(document.elementFromPoint(x,y))) throw new Error('Element is obscured')
-          ${input.action === 'fill' ? "if(!['INPUT','TEXTAREA'].includes(e.tagName)) throw new Error('Only text inputs are supported'); e.focus(); e.select();" : ''}
-          const label=(e.getAttribute('aria-label') || (['input','textarea','select'].includes(e.localName) ? e.getAttribute('placeholder') : e.textContent) || e.getAttribute('name') || e.id || '').trim().slice(0,120)
+          ${input.action === 'fill' ? `if(['INPUT','TEXTAREA'].includes(e.tagName)) { e.focus(); e.select(); } else if (e.isContentEditable || e.getAttribute('contenteditable') === 'true' || e.getAttribute('contenteditable') === '') { e.focus(); const sel = window.getSelection(); if (sel) { const range = document.createRange(); range.selectNodeContents(e); sel.removeAllRanges(); sel.addRange(range); } } else { throw new Error('Only text inputs or contenteditable elements are supported'); }` : ''}
+          const label=(e.getAttribute('aria-label') || e.getAttribute('title') || (['input','textarea','select'].includes(e.localName) ? e.getAttribute('placeholder') : e.textContent) || e.getAttribute('name') || e.id || '').trim().slice(0,120)
           const host=document.createElement('div'); host.dataset.oxeActionOutline=${JSON.stringify(outlineId)};
           Object.assign(host.style,{position:'fixed',inset:'0',pointerEvents:'none',zIndex:'2147483647'});
           const root=host.attachShadow({mode:'closed'});

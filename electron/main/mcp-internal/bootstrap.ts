@@ -23,6 +23,7 @@ import { WebPreviewBus } from './web-preview-bus'
 import { WorktreeEventBus } from './worktree-event-bus'
 import { pruneToolOutputs } from './tool-result-bound'
 import { auditJsonl } from '../services/audit-export'
+import { ensureAntigravityMcpBridge } from '../services/mcp-sync.service'
 
 /**
  * Lifecycle for the internal "oxespace" MCP server.
@@ -141,6 +142,7 @@ export function createInternalMcpHandle(deps: InternalMcpDeps): InternalMcpHandl
       const meta = loadOrCreateMeta(deps.db)
       // 1. Materialize bridge and local `oxe` CLI shims — needs to exist before the DB row references it.
       bridgePath = await ensureBridgeScript()
+      ensureAntigravityMcpBridge(bridgePath)
       await ensureOxeCliScripts().catch((err) => {
         // eslint-disable-next-line no-console
         console.warn('[internal-mcp] oxe CLI materialization skipped:', err instanceof Error ? err.message : String(err))

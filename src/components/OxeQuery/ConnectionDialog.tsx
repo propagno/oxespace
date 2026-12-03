@@ -297,26 +297,25 @@ function ConnectionForm({ editing, draft }: { editing: OxeQueryConnection | null
     }}>
     <form ref={formRef} id="oq-connection-form" className="oq-scope oq-dialog-form" onSubmit={event => void submit(event)}>
       {!editing && (
-        <ContainerPicker
-          source={source}
-          onSourceChange={setSource}
-          selectedId={selectedContainerId}
-          onSelect={handleSelectContainer}
-        />
-      )}
-
-      {!editing && (
-        <SegmentedControl<DatabaseEngine>
-          label={t('newDatabase.engine')}
-          className="oq-engine-choice"
-          value={engine}
-          onChange={chooseEngine}
-          options={ENGINES.map(({ id, name: label, Icon }) => ({
-            value: id,
-            label,
-            icon: <Icon size={14} aria-hidden="true" />
-          }))}
-        />
+        <div className="oq-dialog-top-row">
+          <ContainerPicker
+            source={source}
+            onSourceChange={setSource}
+            selectedId={selectedContainerId}
+            onSelect={handleSelectContainer}
+          />
+          <SegmentedControl<DatabaseEngine>
+            label={t('newDatabase.engine')}
+            className="oq-engine-choice"
+            value={engine}
+            onChange={chooseEngine}
+            options={ENGINES.map(({ id, name: label, Icon }) => ({
+              value: id,
+              label,
+              icon: <Icon size={14} aria-hidden="true" />
+            }))}
+          />
+        </div>
       )}
 
       <div className="oq-connect-by"><span>{t('form.mode')}</span>

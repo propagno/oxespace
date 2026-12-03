@@ -54,7 +54,8 @@ const SCHEMES: Record<Exclude<ColorScheme, 'default'>, SchemeDefinition> = {
         canvas: '#f9faf8', chrome: '#eff2ee', sunken: '#e6ebe5', raised: '#ffffff', overlay: '#ffffff', inverse: '#0b0d0c',
         borderSubtle: '#e2e7e1', borderDefault: '#cdd5cc', borderStrong: '#b4bfb3', borderControl: '#6e7b71',
         fillHover: '#ecf0eb', fillPressed: '#dfe6de', fillSelected: '#e5ece4', fillSelectedStrong: '#d5e0d4',
-        textPrimary: '#121814', textSecondary: '#3b4740', textMuted: '#47554d', textDisabled: '#7c8981'
+        textPrimary: '#121814', textSecondary: '#3b4740', textMuted: '#47554d', textDisabled: '#7c8981',
+        termBg: '#171d1a', termFg: '#edf2ee', termLine: '#2c3730'
       },
       pure: {
         canvas: '#ffffff', chrome: '#ffffff', sunken: '#f5f7f5', raised: '#ffffff', overlay: '#ffffff',
@@ -86,7 +87,8 @@ const SCHEMES: Record<Exclude<ColorScheme, 'default'>, SchemeDefinition> = {
         canvas: '#f7fafc', chrome: '#ecf2f6', sunken: '#e2ebf0', raised: '#ffffff', overlay: '#ffffff', inverse: '#0a0f14',
         borderSubtle: '#dee8ee', borderDefault: '#c8d6df', borderStrong: '#aebfcd', borderControl: '#6a7c89',
         fillHover: '#e8f0f5', fillPressed: '#dae6ee', fillSelected: '#e1ebf2', fillSelectedStrong: '#d1e0ea',
-        textPrimary: '#111a22', textSecondary: '#384856', textMuted: '#455766', textDisabled: '#7b8c9a'
+        textPrimary: '#111a22', textSecondary: '#384856', textMuted: '#455766', textDisabled: '#7b8c9a',
+        termBg: '#16202a', termFg: '#ebf2f8', termLine: '#283b4c'
       },
       pure: {
         canvas: '#ffffff', chrome: '#ffffff', sunken: '#f4f8fa', raised: '#ffffff', overlay: '#ffffff',
@@ -118,7 +120,8 @@ const SCHEMES: Record<Exclude<ColorScheme, 'default'>, SchemeDefinition> = {
         canvas: '#fbf7f2', chrome: '#f2eae0', sunken: '#e8ddd1', raised: '#fffdf9', overlay: '#ffffff', inverse: '#110e0c',
         borderSubtle: '#e7dcd0', borderDefault: '#d5c5b4', borderStrong: '#bea994', borderControl: '#7d6e60',
         fillHover: '#efe5d9', fillPressed: '#e3d5c5', fillSelected: '#e9dccd', fillSelectedStrong: '#dac9b6',
-        textPrimary: '#1f1712', textSecondary: '#4d3f35', textMuted: '#5a4a3f', textDisabled: '#8d7d70'
+        textPrimary: '#1f1712', textSecondary: '#4d3f35', textMuted: '#5a4a3f', textDisabled: '#8d7d70',
+        termBg: '#221c18', termFg: '#f5ede5', termLine: '#3c312a'
       },
       pure: {
         canvas: '#ffffff', chrome: '#ffffff', sunken: '#f9f5f0', raised: '#ffffff', overlay: '#ffffff',
@@ -150,7 +153,8 @@ const SCHEMES: Record<Exclude<ColorScheme, 'default'>, SchemeDefinition> = {
         canvas: '#faf7f2', chrome: '#f2ede4', sunken: '#e8e1d5', raised: '#fffdf9', overlay: '#ffffff', inverse: '#0c131c',
         borderSubtle: '#e6dfd3', borderDefault: '#d4cab9', borderStrong: '#bdb19e', borderControl: '#7a7368',
         fillHover: '#eee7dc', fillPressed: '#e2d9ca', fillSelected: '#e8e0d3', fillSelectedStrong: '#d9cfbe',
-        textPrimary: '#161b22', textSecondary: '#404854', textMuted: '#4e5662', textDisabled: '#838890'
+        textPrimary: '#161b22', textSecondary: '#404854', textMuted: '#4e5662', textDisabled: '#838890',
+        termBg: '#162230', termFg: '#eef3f8', termLine: '#2c415c'
       },
       pure: {
         canvas: '#ffffff', chrome: '#ffffff', sunken: '#f8f6f1', raised: '#ffffff', overlay: '#ffffff',
@@ -174,15 +178,16 @@ const SCHEMES: Record<Exclude<ColorScheme, 'default'>, SchemeDefinition> = {
       }
     }
   },
-  /** Xilogravura: ultra-crisp woodcut high-contrast (#000000 / #0A0A09 bone ink dark & #FFFFFF / #F8F7F4 deep ink light) with mineral accent. */
+  /** Xilogravura: ultra-crisp woodcut high-contrast (#000000 / #0A0A09 bone ink dark & #FFFFFF / #F8F7F4 deep ink light) with authentic bone/charcoal press accent. */
   xilogravura: {
-    accent: { hue: 215, chroma: { light: 0.055, dark: 0.055 }, solid: { light: 0.36, dark: 0.82 } },
+    accent: { hue: 68, chroma: { light: 0.025, dark: 0.028 }, solid: { light: 0.24, dark: 0.88 } },
     light: {
       default: {
         canvas: '#ffffff', chrome: '#f8f7f4', sunken: '#f0eee9', raised: '#ffffff', overlay: '#ffffff', inverse: '#0a0a09',
         borderSubtle: '#dfddd7', borderDefault: '#c5c2ba', borderStrong: '#9f9c94', borderControl: '#64625c',
         fillHover: '#f2f0eb', fillPressed: '#e5e2db', fillSelected: '#eae8e2', fillSelectedStrong: '#dcd9d1',
-        textPrimary: '#0d0d0c', textSecondary: '#2f2e2b', textMuted: '#44433f', textDisabled: '#76746e'
+        textPrimary: '#0d0d0c', textSecondary: '#2f2e2b', textMuted: '#44433f', textDisabled: '#76746e',
+        termBg: '#1d1c1a', termFg: '#f6f3ec', termLine: '#383834'
       },
       pure: {
         canvas: '#ffffff', chrome: '#ffffff', sunken: '#f7f6f3', raised: '#ffffff', overlay: '#ffffff',
@@ -483,11 +488,12 @@ export function schemeColorRoles(scheme: ColorScheme, mode: Mode, surface: Surfa
     roles['syn-pun'] = tone.textSecondary
   }
 
-  // Terminal inherits the scheme's dark ink canvas in both modes (and pure black in dark OLED).
+  // Terminal uses elevated charcoal ink in light mode when provided, or inherits dark ink canvas (pure black in OLED).
   const darkTone = resolveTone(def, 'dark', !light && pure ? 'pure' : 'default')
-  if (darkTone?.termBg) roles['term-bg'] = darkTone.termBg
-  if (darkTone?.termFg) roles['term-fg'] = darkTone.termFg
-  if (darkTone?.termLine) roles['term-line'] = darkTone.termLine
+  const termTone = light && tone?.termBg ? tone : darkTone
+  if (termTone?.termBg) roles['term-bg'] = termTone.termBg
+  if (termTone?.termFg) roles['term-fg'] = termTone.termFg
+  if (termTone?.termLine) roles['term-line'] = termTone.termLine
 
   // 3. Guarantee WCAG AA contrast for accent, link, syntax, ANSI & workspace tokens on tinted surfaces.
   const allSurfaces = [

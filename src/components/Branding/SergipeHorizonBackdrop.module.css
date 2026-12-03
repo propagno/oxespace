@@ -1,0 +1,125 @@
+.backdrop {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  height: min(220px, 34%);
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+  color: var(--accent);
+  opacity: 0.34;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, black 42%, black 100%);
+  mask-image: linear-gradient(180deg, transparent 0%, black 42%, black 100%);
+  transition: opacity var(--duration-slow) var(--ease-out);
+}
+
+:global(:root[data-theme-easter-egg='active']) .backdrop {
+  opacity: 0.66;
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ── Sergipe Horizon Easter Egg Actors (pure CSS transitions, zero extra keyframes) ── */
+.mandacaruBloom {
+  opacity: 0.42;
+  transition: opacity var(--duration-slow) var(--ease-out), filter var(--duration-slow) var(--ease-out);
+}
+
+:global(:root[data-mode='dark']) .mandacaruBloom {
+  opacity: 0.72;
+}
+
+:global(:root[data-theme-easter-egg='active']) .mandacaruBloom {
+  opacity: 1;
+  filter: drop-shadow(0 0 6px var(--accent));
+}
+
+.barcoDeFogo {
+  opacity: 0.24;
+  transform: translateX(-18px);
+  transition: transform var(--duration-slow) var(--ease-out), opacity var(--duration-slow) var(--ease-out);
+}
+
+:global(:root[data-theme-easter-egg='active']) .barcoDeFogo {
+  opacity: 0.92;
+  transform: translateX(24px);
+}
+
+.xingoCanoe {
+  opacity: 0.68;
+  transform: translateX(0);
+  transition: transform var(--duration-slow) var(--ease-out), opacity var(--duration-slow) var(--ease-out);
+}
+
+:global(:root[data-theme-easter-egg='active']) .xingoCanoe {
+  opacity: 1;
+  transform: translateX(62px);
+}
+
+.carrapichoPottery {
+  opacity: 0.68;
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  transition: transform var(--duration-slow) var(--ease-out), opacity var(--duration-slow) var(--ease-out);
+}
+
+:global(:root[data-theme-easter-egg='active']) .carrapichoPottery {
+  opacity: 1;
+  transform: scale(1.06);
+}
+
+.atalaiaBeacon {
+  opacity: 0.22;
+  transition: opacity var(--duration-slow) var(--ease-out);
+}
+
+:global(:root[data-theme-easter-egg='active']) .atalaiaBeacon {
+  opacity: 0.95;
+}
+
+.atalaiaCrab {
+  opacity: 0.66;
+  transform: translateX(0);
+  transition: transform var(--duration-slow) var(--ease-out), opacity var(--duration-slow) var(--ease-out);
+}
+
+:global(:root[data-theme-easter-egg='active']) .atalaiaCrab {
+  opacity: 1;
+  transform: translateX(52px);
+}
+
+.cordelVaral {
+  opacity: 0.66;
+  transition: opacity var(--duration-slow) var(--ease-out);
+}
+
+.cordelFolhetos {
+  transform-box: fill-box;
+  transform-origin: top center;
+  transition: transform var(--duration-slow) var(--ease-out);
+}
+
+:global(:root[data-theme-easter-egg='active']) .cordelVaral {
+  opacity: 1;
+}
+
+:global(:root[data-theme-easter-egg='active']) .cordelFolhetos {
+  transform: rotate(-2.4deg) translateY(-2px);
+}
+
+:global(:root[data-motion='reduce']) .backdrop,
+:global(:root[data-motion='reduce']) .mandacaruBloom,
+:global(:root[data-motion='reduce']) .barcoDeFogo,
+:global(:root[data-motion='reduce']) .xingoCanoe,
+:global(:root[data-motion='reduce']) .carrapichoPottery,
+:global(:root[data-motion='reduce']) .atalaiaBeacon,
+:global(:root[data-motion='reduce']) .atalaiaCrab,
+:global(:root[data-motion='reduce']) .cordelVaral,
+:global(:root[data-motion='reduce']) .cordelFolhetos {
+  transition: none;
+  transform: none;
+}

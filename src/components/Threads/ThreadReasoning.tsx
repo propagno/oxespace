@@ -195,7 +195,7 @@ export function ThreadReasoning({ event, running, thinkingStyle }: ThreadReasoni
           }}
         >
           {(!streaming || !open) && <ChevronRight size={12} aria-hidden="true" className="thread-reasoning-chevron" />}
-          <span className="thread-reasoning-label">{reasoningLabel(event, streaming)}</span>
+          <span className={streaming ? 'thread-reasoning-label oxe-text-shimmer' : 'thread-reasoning-label'}>{reasoningLabel(event, streaming)}</span>
           {streaming && activeHeading && (
             <>
               <span className="thread-reasoning-sep" aria-hidden="true">·</span>

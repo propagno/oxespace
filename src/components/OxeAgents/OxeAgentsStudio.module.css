@@ -113,23 +113,38 @@
 .featuredStage {
   display: flex;
   flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--bd-subtle);
+  background: var(--surface-raised);
+  box-shadow: var(--elevation-1), inset 0 1px 0 color-mix(in srgb, var(--tx-primary) 6%, transparent);
+}
+
+.featuredTop {
+  display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-4) var(--space-4) var(--space-3);
-  border-bottom: 1px solid var(--bd-subtle);
-  background: var(--surface-sunken);
-  text-align: center;
+  min-width: 0;
 }
 
 .featuredMascotHalo {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--space-2);
-  border-radius: var(--radius-xl);
-  border: 1px solid var(--bd-subtle);
-  background: var(--surface-base);
-  box-shadow: var(--elevation-1);
+  padding: var(--space-1-5);
+  border-radius: var(--radius-lg);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--bd-subtle));
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface-base));
+  flex-shrink: 0;
+}
+
+.featuredIdentity {
+  display: grid;
+  gap: var(--space-0-5);
+  min-width: 0;
+  flex: 1;
 }
 
 .featuredName {
@@ -142,6 +157,77 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.featuredEngine {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--fs-2xs);
+  color: var(--tx-muted);
+}
+
+.featuredBrief {
+  margin: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: var(--fs-2xs);
+  line-height: var(--leading-snug);
+  color: var(--tx-secondary);
+}
+
+.featuredCapabilities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--bd-subtle);
+}
+
+.capChip {
+  flex: 1 1 auto;
+  height: var(--control-sm);
+  padding: 0 var(--space-1-5);
+  gap: var(--space-1);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-base);
+  color: var(--tx-secondary);
+  font-size: var(--fs-2xs);
+}
+
+.capChip:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--tx-accent);
+}
+
+.capChipActive {
+  border-color: var(--accent-border);
+  background: var(--fill-selected);
+  color: var(--tx-accent);
+}
+
+.capCount {
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-full);
+  background: var(--accent-soft);
+  color: var(--tx-accent);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+}
+
+.rosterSectionLabel {
+  display: flex;
+  align-items: center;
+  padding: var(--space-1) var(--space-3) 0;
+  font-size: var(--fs-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--tx-muted);
 }
 
 .rosterList {
@@ -319,7 +405,8 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-5);
+  min-height: calc(var(--bar-lg) + var(--space-2));
+  padding: var(--space-1-5) var(--space-4);
   border-bottom: 1px solid var(--bd-subtle);
   background: var(--surface-base);
   flex-shrink: 0;
@@ -328,13 +415,14 @@
 .workspaceIdentity {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
+  flex-shrink: 0;
   min-width: 0;
 }
 
 .workspaceTitle {
   margin: 0;
-  font-size: var(--fs-md);
+  font-size: var(--fs-sm);
   font-weight: var(--weight-semibold);
   color: var(--tx-primary);
   line-height: var(--leading-tight);
@@ -344,9 +432,9 @@
 }
 
 .workspaceSubtitle {
-  font-size: var(--fs-xs);
+  font-size: var(--fs-2xs);
   color: var(--tx-muted);
-  line-height: var(--leading-snug);
+  line-height: var(--leading-tight);
 }
 
 .workspaceActions,
@@ -357,17 +445,19 @@
   flex-shrink: 0;
 }
 
-/* ── Chat Tab Bar ─────────────────────────────────────────────────────────── */
+/* ── Integrated Pill Tab Strip inside Studio Header ───────────────────────── */
 
 .agentTabBar {
   display: flex;
   align-items: center;
+  flex: 1;
+  min-width: 0;
   gap: var(--space-1);
-  padding: 0 var(--space-5);
-  border-bottom: 1px solid var(--bd-subtle);
-  background: var(--surface-base);
+  padding-inline-start: var(--space-3);
+  border-inline-start: 1px solid var(--bd-subtle);
+  background: transparent;
   overflow-x: auto;
-  flex-shrink: 0;
+  scrollbar-width: none;
 }
 
 .agentTabItem {
@@ -376,19 +466,21 @@
   align-items: center;
   flex-shrink: 0;
   max-width: 240px;
-  border-radius: 0;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  transition: background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
 }
 
 .agentTabItem[data-active='true'] {
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--bd-subtle));
   background: var(--fill-selected);
-  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-  box-shadow: inset 0 -2px 0 var(--accent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--tx-primary) 7%, transparent);
 }
 
 .agentTab {
-  height: var(--control-md);
+  height: var(--control-sm);
   padding: 0 var(--space-2);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   color: var(--tx-muted);
   font-size: var(--fs-xs);
   gap: var(--space-1-5);
@@ -637,14 +729,54 @@
   gap: var(--space-5);
 }
 
-.configShell,
-.createCard {
+.configShell {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
   width: 100%;
   max-width: var(--measure-prose);
   margin: 0 auto;
+}
+
+.createCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: var(--measure-chat);
+  margin: auto;
+}
+
+.createSplit {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+
+.createVisualCol {
+  padding: var(--space-4);
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--bd-subtle);
+  background: var(--surface-raised);
+  box-shadow: var(--elevation-1);
+}
+
+.createFormCol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--bd-subtle);
+  background: var(--surface-raised);
+  box-shadow: var(--elevation-1);
+}
+
+@media (max-width: 960px) {
+  .createSplit {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* Studio form controls: strictly scoped to Settings/Create forms so embedded ThreadView composer stays 100% identical to OxeChat */

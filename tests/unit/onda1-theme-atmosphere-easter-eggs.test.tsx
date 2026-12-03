@@ -169,20 +169,31 @@ describe('Onda 1 · Signature theme identity, glyphs, atmosphere & Sergipe/Norde
     expect(within(empty).getAllByRole('button')).toHaveLength(4)
   })
 
-  it('shows each signature theme glyph and poetic subtitle on its AppearanceSettings card', () => {
-    render(<AppearanceSettings global />)
-    const group = screen.getByRole('radiogroup', { name: 'Color scheme' })
+  it('shows each signature theme glyph and localized poetic subtitle on its AppearanceSettings card', async () => {
+    await changeLanguage('en')
+    const { unmount } = render(<AppearanceSettings global />)
+    const enGroup = screen.getByRole('radiogroup', { name: 'Color scheme' })
 
     for (const id of SIGNATURE_THEME_IDS) {
       const identity = SIGNATURE_THEME_IDENTITIES[id]
-      const radio = within(group).getByRole('radio', { name: identity.title })
+      const radio = within(enGroup).getByRole('radio', { name: identity.title })
       expect(radio.querySelector(`svg[data-theme-glyph="${id}"]`)).not.toBeNull()
-      expect(radio).toHaveTextContent(identity.subtitle)
+      expect(radio).toHaveTextContent(identity.subtitleEn)
     }
 
     // Classic card has no signature glyph.
-    const minimalRadio = within(group).getByRole('radio', { name: 'Minimal' })
+    const minimalRadio = within(enGroup).getByRole('radio', { name: 'Minimal' })
     expect(minimalRadio.querySelector('svg[data-theme-glyph]')).toBeNull()
+    unmount()
+
+    await changeLanguage('pt-BR')
+    render(<AppearanceSettings global />)
+    const ptGroup = screen.getByRole('radiogroup', { name: /Esquema de cores/i })
+    for (const id of SIGNATURE_THEME_IDS) {
+      const identity = SIGNATURE_THEME_IDENTITIES[id]
+      const radio = within(ptGroup).getByRole('radio', { name: identity.title })
+      expect(radio).toHaveTextContent(identity.subtitle)
+    }
   })
 
   it('declares token-only atmosphere rules for all 5 signature themes and reduced motion in theme-atmosphere.css', () => {

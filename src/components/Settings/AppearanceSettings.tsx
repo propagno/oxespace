@@ -7,6 +7,7 @@ import type { UiDensity } from '../../../shared/types/workspace'
 import { UI_SCALE_STEPS, UI_SCALE_DEFAULT } from '../../../shared/uiScale'
 import { type Appearance, type ColorScheme, type SurfaceStyle } from '../../design/mode'
 import { getThemeIdentity } from '../../design/themeIdentity'
+import { runThemeTransition } from '../../design/themeTransition'
 import { useColorMode } from '../../design/useColorMode'
 import type { MotionPreference } from '../../design/motion'
 import { systemLocale } from '../../i18n'
@@ -15,6 +16,7 @@ import { useSettingsStore } from '../../store/settings.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
 import { ThemeSignatureGlyph } from '../Branding/ThemeSignatureGlyph'
 import { Button, Card, SegmentedControl, Select } from '../../ui'
+import { AppearanceLiveStage } from './AppearanceLiveStage'
 import styles from './AppearanceSettings.module.css'
 
 const MODES: Array<{ id: Appearance; icon: typeof Sun }> = [
@@ -45,7 +47,7 @@ function ModeOptions({ labelledBy }: { labelledBy?: string }): ReactElement {
   const surfaceStyle = useSettingsStore(state => state.surfaceStyle)
   const colorScheme = useSettingsStore(state => state.colorScheme)
   return <div className={styles.options} role="radiogroup" aria-labelledby={labelledBy} aria-label={labelledBy ? undefined : t('appearance.title')}>
-    {MODES.map(({ id, icon: Icon }) => <button key={id} type="button" role="radio" aria-checked={appearance === id} className={styles.option} onClick={() => setAppearance(id)}>
+    {MODES.map(({ id, icon: Icon }) => <button key={id} type="button" role="radio" aria-checked={appearance === id} className={styles.option} onClick={event => runThemeTransition(() => setAppearance(id), event)}>
       <Preview mode={id} surface={surfaceStyle} scheme={colorScheme} />
       <span className={styles.label}><Icon size={14} aria-hidden="true" />{t(`appearance.mode.${id}.label`)}{appearance === id && <Check size={14} aria-hidden="true" />}</span>
       <span className={styles.hint}>{t(`appearance.mode.${id}.hint`)}</span>
@@ -60,7 +62,8 @@ const SCHEME_GROUPS: ReadonlyArray<{ id: 'oxespace' | 'classics'; schemes: reado
 
 /** OXESpace signature and classic Minimal color scheme picker with live swatch previews. */
 function ColorSchemeOptions(): ReactElement {
-  const { t } = useTranslation('settings')
+  const { t, i18n } = useTranslation('settings')
+  const isEnglish = i18n.language.toLowerCase().startsWith('en')
   const colorScheme = useSettingsStore(state => state.colorScheme)
   const setColorScheme = useSettingsStore(state => state.setColorScheme)
   const surfaceStyle = useSettingsStore(state => state.surfaceStyle)
@@ -85,17 +88,19 @@ function ColorSchemeOptions(): ReactElement {
                   aria-label={optionLabel}
                   aria-checked={colorScheme === id}
                   className={styles.schemeCard}
-                  onClick={() => setColorScheme(id)}
+                  data-signature={identity ? 'true' : undefined}
+                  onClick={event => runThemeTransition(() => setColorScheme(id), event)}
                 >
                   <div className={styles.schemePreview} data-mode={activeMode} data-surface={surfaceStyle} data-scheme={id} aria-hidden="true" />
                   <span className={styles.schemeLabel}>
                     <span className={styles.schemeTitle}>
-                      {identity && <ThemeSignatureGlyph scheme={identity.id} size={13} className={styles.schemeGlyph} />}
+                      {identity && <ThemeSignatureGlyph scheme={identity.id} size={14} blooming={colorScheme === id} className={styles.schemeGlyph} />}
                       <span>{optionLabel}</span>
                     </span>
-                    {colorScheme === id && <Check size={14} aria-hidden="true" />}
+                    {colorScheme === id && <Check size={14} className="oxe-confirm" aria-hidden="true" />}
                   </span>
-                  {identity && <span className={styles.schemeSubtitle}>{identity.subtitle}</span>}
+                  {identity && <span className={styles.schemeSubtitle}>{isEnglish ? identity.subtitleEn : identity.subtitle}</span>}
+                  {identity && <span className={styles.schemeOrigin}>{identity.origin}</span>}
                 </Card>
               )
             })}
@@ -187,6 +192,7 @@ export function AppearanceSettings({ global = false }: { global?: boolean }): Re
   const { t } = useTranslation('settings')
   if (!global) return <ModeOptions />
   return <div className={styles.stack}>
+    <AppearanceLiveStage />
     <section className={styles.group} aria-labelledby="appearance-mode-title">
       <h3 id="appearance-mode-title" className={styles.groupTitle}>{t('appearance.mode.title')}</h3>
       <ModeOptions labelledBy="appearance-mode-title" />

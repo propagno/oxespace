@@ -6,6 +6,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import android.graphics.Color as AndroidColor
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -43,6 +45,7 @@ import com.oxespace.mobile.ui.live.TerminalScreen
 import com.oxespace.mobile.ui.live.ThreadScreen
 import com.oxespace.mobile.ui.pairing.CameraWithPermission
 import com.oxespace.mobile.ui.pairing.PairingScreen
+import com.oxespace.mobile.ui.theme.OxeColorSchemeId
 import com.oxespace.mobile.ui.theme.OxeTheme
 import com.oxespace.mobile.settings.PhonePreferences
 import com.oxespace.mobile.settings.ThemeChoice
@@ -65,20 +68,41 @@ class MainActivity : ComponentActivity() {
     private val phonePrefs by lazy { getSharedPreferences(PHONE_PREFS, MODE_PRIVATE) }
     private val preferences by lazy { PhonePreferences(SharedPreferenceStore(phonePrefs)) }
 
-    /** The theme the person chose; follows a change made on the Settings screen at once. */
+    /** The theme & Sergipe palette the person chose; follows changes made on Settings at once. */
     private var theme by mutableStateOf(ThemeChoice.SYSTEM)
-    private val themeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> theme = preferences.theme }
+    private var colorScheme by mutableStateOf(OxeColorSchemeId.MANDACARU)
+    private val themeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null || key == "theme" || key == "color_scheme") {
+            theme = preferences.theme
+            colorScheme = preferences.colorScheme
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         theme = preferences.theme
+        colorScheme = preferences.colorScheme
         phonePrefs.registerOnSharedPreferenceChangeListener(themeListener)
         enableEdgeToEdge()
         CaptureForHomologation.read(intent.getBooleanExtra(CaptureForHomologation.EXTRA, false))
         readNotificationTap(intent)
         readPairLink(intent)
         setContent {
-            OxeTheme(darkTheme = darkThemeFor(theme, isSystemInDarkTheme())) {
+            val isDark = darkThemeFor(theme, isSystemInDarkTheme())
+            // Sync system status/navigation bar icon contrast whenever the user toggles Light/Dark manually.
+            DisposableEffect(isDark) {
+                val style = if (isDark) {
+                    SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                }
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                onDispose {}
+            }
+            OxeTheme(
+                darkTheme = isDark,
+                colorScheme = colorScheme,
+            ) {
                 var showPairing by rememberSaveable { mutableStateOf(false) }
                 val status by session.status.collectAsStateWithLifecycle()
                 val link = pairLink

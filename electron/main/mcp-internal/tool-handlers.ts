@@ -494,7 +494,7 @@ async function captureWebPreview(args: unknown, ctx: ToolContext): Promise<Inter
   return { content, isError: false }
 }
 
-const PREVIEW_ACTIONS = ['inspect', 'status', 'console', 'network', 'tabs', 'newTab', 'selectTab', 'closeTab', 'click', 'fill', 'navigate', 'wait', 'scroll']
+const PREVIEW_ACTIONS = ['inspect', 'status', 'console', 'network', 'tabs', 'newTab', 'selectTab', 'closeTab', 'click', 'fill', 'navigate', 'wait', 'scroll', 'pressKey', 'uploadFile']
 
 async function deviceScreenshot(args: unknown, ctx: ToolContext): Promise<InternalMcpToolCallResult> {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return errorResult('Arguments must be an object.')
@@ -539,7 +539,8 @@ async function deviceScreenshot(args: unknown, ctx: ToolContext): Promise<Intern
   }
   return { content: [{ type: 'image', data: shot.png, mimeType: 'image/png' }], isError: false }
 }
-const PREVIEW_ARGUMENTS = new Set(['action', 'expectedUrl', 'selector', 'text', 'url', 'tabId', 'deltaY'])
+const PREVIEW_ARGUMENTS = new Set(['action', 'expectedUrl', 'selector', 'ref', 'text', 'url', 'tabId', 'deltaY', 'key', 'shift', 'filePath'])
+const SAFE_PREVIEW_ERROR_PATTERN = /^(Invalid |Live workspace|Open this workspace|User declined|Preview |Inspect the current|Operation in progress|Selector |Element |Only text inputs|Unsupported |Provide a |Text exceeds|Scroll delta|Enable External|External preview|File |Key )/
 
 /** oxespace_preview_interact: drives the opted-in browser session. R0c moved its automation to services/browser-preview; R9 keeps it. */
 async function previewInteract(args: unknown, ctx: ToolContext): Promise<InternalMcpToolCallResult> {
@@ -553,11 +554,14 @@ async function previewInteract(args: unknown, ctx: ToolContext): Promise<Interna
     const verify = (): void => { ctx.executions!.authenticate(ctx.executionId, ctx.executionToken, ctx.workspaceId) }
     const service = await ctx.documentation()
     verify()
-    const result = await service.preview.run(execution.workspaceId, input as unknown as PreviewRequest, verify, execution.owner)
+    const request = input.action === 'uploadFile'
+      ? { ...(input as unknown as PreviewRequest), workspaceRoot: execution.cwd }
+      : (input as unknown as PreviewRequest)
+    const result = await service.preview.run(execution.workspaceId, request, verify, execution.owner)
     return { content: [{ type: 'text', text: JSON.stringify({ schemaVersion: 1, status: 'ok', data: result }) }] }
   } catch (error) {
     // Never include fill values, page errors, tokens or stack traces.
-    const message = error instanceof Error && /^(Invalid |Live workspace|Open this workspace|User declined|Preview |Inspect the current|Operation in progress)/.test(error.message) ? error.message : 'Preview action failed. Verify scope, permission, preview and request parameters.'
+    const message = error instanceof Error && SAFE_PREVIEW_ERROR_PATTERN.test(error.message) ? error.message : 'Preview action failed. Verify scope, permission, preview and request parameters.'
     return { isError: true, content: [{ type: 'text', text: JSON.stringify({ schemaVersion: 1, status: 'error', error: { code: 'PREVIEW_ACTION_FAILED', message } }) }] }
   }
 }

@@ -1,4 +1,4 @@
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, Sparkles } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ThreadEvent, ThreadTurn } from '../../../shared/types/thread'
 import { taskNotification } from '../../../shared/native-session-text'
@@ -67,7 +67,8 @@ export function ThreadTurnFoldRow({ fold, onToggle }: { fold: ThreadTurnFold; tu
   const { t } = useTranslation('thread')
   return <Button variant="ghost" size="sm" className="thread-turn-fold" aria-expanded={fold.expanded} onClick={onToggle}
     title={fold.expanded ? t('fold.hide') : t('fold.show')} data-testid="thread-turn-fold" data-ui="turn-line" data-state={fold.expanded ? 'open' : 'closed'}>
-    <ChevronRight size={14} aria-hidden="true" className="thread-turn-fold-chevron" />
+    <Sparkles size={12} aria-hidden="true" className="thread-turn-fold-spark" />
     <span>{turnFoldLabel(fold.steps, fold.work)}</span>
+    <ChevronRight size={13} aria-hidden="true" className="thread-turn-fold-chevron" />
   </Button>
 }

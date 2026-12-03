@@ -1,5 +1,5 @@
 import { ChevronDown } from 'lucide-react'
-import { forwardRef, useId, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent, type ReactElement, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
+import { forwardRef, useId, useLayoutEffect, useRef, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent, type ReactElement, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import { cx } from './cx'
 import styles from './Field.module.css'
 
@@ -184,10 +184,29 @@ export interface SegmentedControlProps<T extends string> {
 
 /** A few mutually exclusive choices shown side by side; arrow keys move between them. Each option is a 24 px target at least. */
 export function SegmentedControl<T extends string>({ value, onChange, options, label, className, disabled = false }: SegmentedControlProps<T>): ReactElement {
+  const groupRef = useRef<HTMLDivElement>(null)
   const enabled = options.filter(option => !option.disabled)
   const keys = radioKeys(enabled, onChange)
   const move = (event: KeyboardEvent<HTMLButtonElement>, index: number): void => { const at = enabled.indexOf(options[index]); if (at >= 0) keys(event, at) }
-  return <div data-ui="segmented-control" role="radiogroup" aria-label={label} aria-disabled={disabled || undefined} className={cx(styles.segmented, className)}>
+  useLayoutEffect(() => {
+    const el = groupRef.current
+    if (!el) return
+    const sync = (): void => {
+      const a = el.querySelector<HTMLElement>('[aria-checked="true"]')
+      const ok = !!a && a.offsetWidth > 0
+      el.toggleAttribute('data-has-thumb', ok)
+      if (!ok) return
+      el.style.setProperty('--seg-x', `${a.offsetLeft}px`)
+      el.style.setProperty('--seg-w', `${a.offsetWidth}px`)
+      el.dataset.thumbTone = a.dataset.tone ?? ''
+    }
+    sync()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(sync)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [value, options])
+  return <div ref={groupRef} data-ui="segmented-control" role="radiogroup" aria-label={label} aria-disabled={disabled || undefined} className={cx(styles.segmented, className)}>
     {options.map((option, index) => <button key={option.value} type="button" data-ui="segmented-option" role="radio" data-value={option.value} data-tone={option.tone} aria-checked={option.value === value} tabIndex={(value === null ? option === enabled[0] : option.value === value) ? 0 : -1} disabled={disabled || option.disabled}
       className={styles.segment} onClick={() => onChange(option.value)} onKeyDown={event => move(event, index)}>{option.icon}{option.label}</button>)}
   </div>

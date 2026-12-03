@@ -22,6 +22,8 @@ import {
   type Intent
 } from '../../ui'
 import { DEFAULT_AGENT_FACE, MascotFacePicker, SergipeMascot } from './mascots'
+import { AgentIdentityCard } from './AgentIdentityCard'
+import { SergipeModeStage } from '../Branding/SergipeModeStage'
 import { OxeAgentConfigTabs, type OxeAgentConfigTab } from './OxeAgentConfigTabs'
 import styles from './OxeAgentsStudio.module.css'
 
@@ -489,7 +491,8 @@ export function OxeAgentsStudio({
   if (agents.length === 0 && !creatingMode) {
     return (
       <div className={styles.studio} data-testid="oxe-agents-studio">
-        <div className={styles.emptyCanvas}>
+        <div className={cx(styles.emptyCanvas, 'empty-state')}>
+          <SergipeModeStage mascot="mandacaru" modeLabel="OxeAgents" hideBadge />
           {onClose && (
             <div className={styles.emptyCloseWrap}>
               <IconButton icon={<X size={15} />} label="Fechar estúdio" onClick={onClose} />
@@ -499,7 +502,7 @@ export function OxeAgentsStudio({
             <div className={styles.emptyMascotHalo}>
               <SergipeMascot face={DEFAULT_AGENT_FACE} size={56} state="idle" locale="pt-BR" />
             </div>
-            <h2 className={styles.emptyHeroTitle}>Criar seu primeiro agente de rotina</h2>
+            <h2 className={cx(styles.emptyHeroTitle, 'sergipe-editorial-heading')}>Criar seu primeiro agente de rotina</h2>
             <p className={styles.emptyHeroText}>
               Escolha uma carinha com a qual você se identifique, defina as instruções da sua rotina diária, memória e skills — e converse com ele usando qualquer motor de IA.
             </p>
@@ -546,17 +549,22 @@ export function OxeAgentsStudio({
             />
           </div>
 
-          <div className={styles.featuredStage} data-testid="featured-mascot-stage">
-            <div className={styles.featuredMascotHalo}>
-              <SergipeMascot
-                face={activeAgent.face}
-                size={44}
-                state={activeState}
-                label={activeAgent.name}
-                locale="pt-BR"
-              />
-            </div>
-            <p className={styles.featuredName}>{activeAgent.name}</p>
+          <AgentIdentityCard
+            agent={activeAgent}
+            provider={activeProvider}
+            providerName={providerLabel(activeAgent.provider)}
+            state={activeState}
+            skills={skillsByAgent[activeAgent.id] ?? []}
+            viewMode={viewMode}
+            configTab={configTab}
+            onToggleTab={tab => {
+              setConfigTab(tab)
+              setViewMode(viewMode === 'settings' && configTab === tab ? 'chat' : 'settings')
+            }}
+          />
+
+          <div className={styles.rosterSectionLabel}>
+            <span>{agents.length === 1 ? 'Ativo' : `Todos (${agents.length})`}</span>
           </div>
 
           <nav className={styles.rosterList} aria-label="Lista de agentes">
@@ -645,52 +653,58 @@ export function OxeAgentsStudio({
               >
                 {error && <Notice intent="danger">{error}</Notice>}
 
-                <MascotFacePicker
-                  value={createFace}
-                  onChange={setCreateFace}
-                  agentName={createName}
-                  locale="pt-BR"
-                />
+                <div className={styles.createSplit}>
+                  <div className={styles.createVisualCol}>
+                    <MascotFacePicker
+                      value={createFace}
+                      onChange={setCreateFace}
+                      agentName={createName}
+                      locale="pt-BR"
+                    />
+                  </div>
 
-                <TextField
-                  label="Nome do agente"
-                  value={createName}
-                  onChange={event => setCreateName(event.currentTarget.value)}
-                  placeholder="Ex.: Cafuné Matinal, Guardião de PRs…"
-                />
+                  <div className={styles.createFormCol}>
+                    <TextField
+                      label="Nome do agente"
+                      value={createName}
+                      onChange={event => setCreateName(event.currentTarget.value)}
+                      placeholder="Ex.: Cafuné Matinal, Guardião de PRs…"
+                    />
 
-                <div className={styles.sectionBlock}>
-                  <SectionLabel as="span">Motor de IA</SectionLabel>
-                  <SegmentedControl
-                    label="Motor de IA"
-                    value={createProvider}
-                    options={PROVIDER_OPTIONS}
-                    onChange={setCreateProvider}
-                  />
-                </div>
+                    <div className={styles.sectionBlock}>
+                      <SectionLabel as="span">Motor de IA</SectionLabel>
+                      <SegmentedControl
+                        label="Motor de IA"
+                        value={createProvider}
+                        options={PROVIDER_OPTIONS}
+                        onChange={setCreateProvider}
+                      />
+                    </div>
 
-                <TextArea
-                  label="Brief (Rotina e personalidade)"
-                  hint="Você poderá ajustar memória e skills logo após criar."
-                  rows={4}
-                  value={createBrief}
-                  onChange={event => setCreateBrief(event.currentTarget.value)}
-                  placeholder="Conte o que este agente faz na sua rotina diária e como ele deve responder…"
-                />
+                    <TextArea
+                      label="Brief (Rotina e personalidade)"
+                      hint="Você poderá ajustar memória e skills logo após criar."
+                      rows={5}
+                      value={createBrief}
+                      onChange={event => setCreateBrief(event.currentTarget.value)}
+                      placeholder="Conte o que este agente faz na sua rotina diária e como ele deve responder…"
+                    />
 
-                <div className={styles.configFooter}>
-                  <Button variant="ghost" size="sm" onClick={() => setCreatingMode(false)}>
-                    Cancelar
-                  </Button>
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    size="sm"
-                    loading={submittingCreate}
-                    disabled={!createName.trim()}
-                  >
-                    Criar agente
-                  </Button>
+                    <div className={styles.configFooter}>
+                      <Button variant="ghost" size="sm" onClick={() => setCreatingMode(false)}>
+                        Cancelar
+                      </Button>
+                      <Button
+                        type="submit"
+                        variant="primary"
+                        size="md"
+                        loading={submittingCreate}
+                        disabled={!createName.trim()}
+                      >
+                        Criar agente
+                      </Button>
+                    </div>
+                  </div>
                 </div>
               </form>
             </div>
@@ -700,7 +714,7 @@ export function OxeAgentsStudio({
             <header className={styles.workspaceHeader}>
               <div className={styles.workspaceIdentity}>
                 <span className={styles.mascotStatusWrap}>
-                  <SergipeMascot face={activeAgent.face} size={32} state={activeState} decorative />
+                  <SergipeMascot face={activeAgent.face} size={28} state={activeState} decorative />
                   <span
                     className={cx(styles.mascotDot, styles.mascotDotHeader, dotToneClass(activeState))}
                     aria-hidden="true"
@@ -713,6 +727,71 @@ export function OxeAgentsStudio({
                   </span>
                 </div>
               </div>
+
+              {viewMode === 'chat' && (
+                <div className={styles.agentTabBar} role="tablist" aria-label="Conversas do agente">
+                  {activeThreads.map(thread => {
+                    const isActiveTab = !isFreshChatActive && activeChatThread?.id === thread.id
+                    const title = thread.title?.trim() || 'Nova conversa'
+                    return (
+                      <div
+                        key={thread.id}
+                        className={styles.agentTabItem}
+                        data-active={isActiveTab ? 'true' : undefined}
+                      >
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          role="tab"
+                          className={styles.agentTab}
+                          aria-selected={isActiveTab}
+                          onClick={() => handleOpenAgentTab(thread.id)}
+                        >
+                          {thread.status === 'running' ? (
+                            <span className={cx(styles.tabDot, styles.dotWorking)} aria-hidden="true" />
+                          ) : thread.status === 'approval' ? (
+                            <span className={cx(styles.tabDot, styles.dotNeedsYou)} aria-hidden="true" />
+                          ) : null}
+                          <span className={styles.threadTabTitle}>{title}</span>
+                        </Button>
+                        <IconButton
+                          size="sm"
+                          className={styles.agentTabClose}
+                          label={`Fechar conversa ${title}`}
+                          icon={<X size={11} />}
+                          onClick={event => {
+                            event.stopPropagation()
+                            void handleCloseThreadTab(thread.id)
+                          }}
+                        />
+                      </div>
+                    )
+                  })}
+                  {showVirtualNewTab && (
+                    <div
+                      className={styles.agentTabItem}
+                      data-active={isFreshChatActive ? 'true' : undefined}
+                    >
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        role="tab"
+                        className={styles.agentTab}
+                        aria-selected={isFreshChatActive}
+                        onClick={handleStartFreshDraft}
+                      >
+                        <span className={styles.threadTabTitle}>Nova conversa</span>
+                      </Button>
+                    </div>
+                  )}
+                  <IconButton
+                    size="sm"
+                    label="Nova conversa"
+                    icon={<Plus size={13} />}
+                    onClick={handleStartFreshDraft}
+                  />
+                </div>
+              )}
 
               <div className={styles.workspaceActions}>
                 {viewMode === 'settings' ? (
@@ -755,71 +834,6 @@ export function OxeAgentsStudio({
                 )}
               </div>
             </header>
-
-            {viewMode === 'chat' && (
-              <div className={styles.agentTabBar} role="tablist" aria-label="Conversas do agente">
-                {activeThreads.map(thread => {
-                  const isActiveTab = !isFreshChatActive && activeChatThread?.id === thread.id
-                  const title = thread.title?.trim() || 'Nova conversa'
-                  return (
-                    <div
-                      key={thread.id}
-                      className={styles.agentTabItem}
-                      data-active={isActiveTab ? 'true' : undefined}
-                    >
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        role="tab"
-                        className={styles.agentTab}
-                        aria-selected={isActiveTab}
-                        onClick={() => handleOpenAgentTab(thread.id)}
-                      >
-                        {thread.status === 'running' ? (
-                          <span className={cx(styles.tabDot, styles.dotWorking)} aria-hidden="true" />
-                        ) : thread.status === 'approval' ? (
-                          <span className={cx(styles.tabDot, styles.dotNeedsYou)} aria-hidden="true" />
-                        ) : null}
-                        <span className={styles.threadTabTitle}>{title}</span>
-                      </Button>
-                      <IconButton
-                        size="sm"
-                        className={styles.agentTabClose}
-                        label={`Fechar conversa ${title}`}
-                        icon={<X size={11} />}
-                        onClick={event => {
-                          event.stopPropagation()
-                          void handleCloseThreadTab(thread.id)
-                        }}
-                      />
-                    </div>
-                  )
-                })}
-                {showVirtualNewTab && (
-                  <div
-                    className={styles.agentTabItem}
-                    data-active={isFreshChatActive ? 'true' : undefined}
-                  >
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      role="tab"
-                      className={styles.agentTab}
-                      aria-selected={isFreshChatActive}
-                      onClick={handleStartFreshDraft}
-                    >
-                      <span className={styles.threadTabTitle}>Nova conversa</span>
-                    </Button>
-                  </div>
-                )}
-                <IconButton
-                  size="sm"
-                  label="Nova conversa"
-                  icon={<Plus size={13} />}
-                  onClick={handleStartFreshDraft}
-                />
-              </div>
-            )}
 
             {viewMode === 'settings' ? (
               <div className={styles.workspaceBody}>

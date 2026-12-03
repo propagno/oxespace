@@ -10,6 +10,11 @@ function isHoldKey(key: string): boolean {
 }
 
 function prefersReducedMotion(): boolean {
+  if (typeof document !== 'undefined') {
+    const mode = document.documentElement.dataset.motion
+    if (mode === 'reduce') return true
+    if (mode === 'full') return false
+  }
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
   return Boolean(window.matchMedia('(prefers-reduced-motion: reduce)')?.matches)
 }
@@ -115,8 +120,9 @@ export function HoldToApprove({
     <div className={styles.holdWrap}>
       <Button
         variant="danger"
+        className={styles.holdButton}
         disabled={disabled}
-        data-holding={holding || undefined}
+        data-holding={holding ? 'true' : undefined}
         onPointerDown={handlePointerDown}
         onPointerUp={cancelHold}
         onPointerCancel={cancelHold}
@@ -125,8 +131,11 @@ export function HoldToApprove({
         onKeyUp={handleKeyUp}
         onBlur={cancelHold}
       >
-        {label}
-        {shortcut ? <kbd aria-hidden="true" className={styles.kbdHint}>{shortcut}</kbd> : null}
+        <span className={styles.holdFill} aria-hidden="true" />
+        <span className={styles.holdLabel}>
+          {label}
+          {shortcut ? <kbd aria-hidden="true" className={styles.kbdHint}>{shortcut}</kbd> : null}
+        </span>
       </Button>
       {countdown ? <span aria-live="off" className={styles.holdCountdown}>{countdown}</span> : null}
     </div>

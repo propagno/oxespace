@@ -2,6 +2,7 @@ import type { ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SegmentedControl, SettingRow, SettingsSection, Switch } from '../../ui'
 import { NOTIFICATION_TRIGGER_MODES, useSettingsStore, type NotificationTriggerMode } from '../../store/settings.store'
+import { NotificationSoundStudio } from './NotificationSoundStudio'
 
 /** Settings › Notifications: separate granular controls for approval prompts vs turn completion (OXE-479). */
 export function NotificationModesSetting(): ReactElement {
@@ -50,5 +51,6 @@ export function FinishSoundSetting(): ReactElement {
   return <SettingsSection title={t('notifications.sound.title')}>
     <SettingRow label={t('notifications.sound.label')} description={t('notifications.sound.hint')}
       control={<Switch checked={finishSound} onChange={setFinishSound} ariaLabel={t('notifications.sound.label')} />} />
+    <NotificationSoundStudio enabled={finishSound} onEnableChange={setFinishSound} />
   </SettingsSection>
 }

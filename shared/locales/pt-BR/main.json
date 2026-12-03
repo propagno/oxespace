@@ -34,6 +34,8 @@
         "fill": "Permitir que o agente digite em um campo do Navegador?",
         "navigate": "Permitir que o agente abra outra página no Navegador?",
         "scroll": "Permitir que o agente role a página no Navegador?",
+        "pressKey": "Permitir que o agente pressione uma tecla no Navegador?",
+        "uploadFile": "Permitir que o agente envie um arquivo do workspace no Navegador?",
         "other": "Permitir que o agente execute \"{{action}}\" no Navegador?"
       },
       "actionDetail": "Página: {{page}}\nAlvo: {{target}}\nIsso pode alterar dados reais do sistema. Valores de texto não ficam no histórico de operações."
@@ -387,6 +389,8 @@
           "fill": "Quer digitar num campo do Navegador",
           "navigate": "Quer abrir outra página no Navegador",
           "scroll": "Quer rolar a página no Navegador",
+          "pressKey": "Quer pressionar uma tecla no Navegador",
+          "uploadFile": "Quer enviar um arquivo do workspace no Navegador",
           "other": "Quer {{action}} no Navegador"
         },
         "crash": "O app continua funcionando, mas seu estado não é mais garantido. Reinicie para ficar seguro.",
@@ -416,6 +420,7 @@
         "allowOnce": "Permitir uma vez",
         "allowSessionReads": "Permitir leituras nesta conexão nesta execução",
         "allowSessionWorkspaceReads": "Permitir leituras deste workspace nesta sessão",
+        "allowOriginSession": "Permitir em {{origin}} nesta sessão",
         "closeTab": "Fechar aba",
         "restart": "Reiniciar",
         "keepWorking": "Continuar trabalhando",
