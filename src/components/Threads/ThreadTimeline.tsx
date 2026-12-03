@@ -3,17 +3,19 @@ import { observeElementResize } from './sharedResizeObserver'
 import { useThreadVirtualizer, type ThreadVirtualItem } from './useThreadVirtualizer'
 
 // SCROLL-PERF-FIX: memoize mounted virtual rows so shifting the scroll window by 1 row never re-reconciles
-// the other 15+ already-mounted Markdown/code/table rows. Pass sync=true on mount measurement to avoid 1-frame shake.
+// the other 15+ already-mounted Markdown/code/table rows. Receiving renderRow directly (not via ref) guarantees
+// that ThreadView state updates (e.g. account reconnect / onResend, copied state) re-render mounted rows immediately,
+// while pure scroll updates inside ThreadTimelineWindow keep the same renderRow reference and skip reconciliation.
 const MeasuredTimelineRow = memo(function MeasuredTimelineRow<T>({
   item,
   row,
   onMeasure,
-  renderRowRef
+  renderRow
 }: {
   item: ThreadVirtualItem
   row: T
   onMeasure: (key: string, index: number, size: number, sync?: boolean) => void
-  renderRowRef: MutableRefObject<(row: T, index: number) => ReactNode>
+  renderRow: (row: T, index: number) => ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -23,12 +25,12 @@ const MeasuredTimelineRow = memo(function MeasuredTimelineRow<T>({
     const onResize = () => onMeasure(item.key, item.index, node.getBoundingClientRect().height, false)
     return observeElementResize(node, onResize)
   }, [item.index, item.key, onMeasure])
-  return <div ref={ref} className="thread-virtual-row" data-thread-row={item.key} data-row-index={item.index}>{renderRowRef.current(row, item.index)}</div>
+  return <div ref={ref} className="thread-virtual-row" data-thread-row={item.key} data-row-index={item.index}>{renderRow(row, item.index)}</div>
 }) as <T>(props: {
   item: ThreadVirtualItem
   row: T
   onMeasure: (key: string, index: number, size: number, sync?: boolean) => void
-  renderRowRef: MutableRefObject<(row: T, index: number) => ReactNode>
+  renderRow: (row: T, index: number) => ReactNode
 }) => ReactNode
 
 export function ThreadTimelineWindow<T extends { key: string }>({ rows, scrollRef, followingRef, onViewportUpdateRef, scrollToRef, estimateRowSize, children }: {
@@ -45,8 +47,6 @@ export function ThreadTimelineWindow<T extends { key: string }>({ rows, scrollRe
   const keysRef = useRef<string[]>([])
   const rowsRef = useRef(rows)
   rowsRef.current = rows
-  const renderRowRef = useRef(children)
-  renderRowRef.current = children
   const keys = useMemo(() => {
     const prev = keysRef.current
     if (prev.length === rows.length && rows.every((row, index) => row.key === prev[index])) return prev
@@ -70,6 +70,6 @@ export function ThreadTimelineWindow<T extends { key: string }>({ rows, scrollRe
     return () => { scrollToRef.current = null }
   }, [scrollToRef, virtual.scrollToIndex])
   return <div ref={virtual.spaceRef} className="thread-virtual-space" style={{ paddingTop: virtual.paddingTop, paddingBottom: virtual.paddingBottom }} data-mounted-rows={virtual.mountedCount} data-total-rows={rows.length}>
-    {virtual.items.map(item => <MeasuredTimelineRow key={item.key} item={item} row={rows[item.index]} onMeasure={virtual.measure} renderRowRef={renderRowRef} />)}
+    {virtual.items.map(item => <MeasuredTimelineRow key={item.key} item={item} row={rows[item.index]} onMeasure={virtual.measure} renderRow={children} />)}
   </div>
 }

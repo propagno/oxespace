@@ -519,7 +519,7 @@
   },
   "hooks": {
     "title": "Agent status hooks",
-    "callout": "Let engines with native status hooks report <strong>working / waiting / done</strong> directly (other providers use automatic output detection).",
+    "callout": "Let compatible AI agents with native status hooks report <strong>working / waiting / done</strong> directly (other providers use automatic output detection).",
     "installed": "Installed.",
     "partial": "Partially installed (missing: {{missing}}).",
     "notInstalled": "Not installed — using output heuristics.",

@@ -55,7 +55,7 @@
 .pickers .selectPicker:hover:not(:disabled) { border-color: var(--bd-subtle); background: var(--fill-hover); color: var(--tx-primary); }
 .chevron { flex: none; color: var(--tx-muted); transition: transform var(--duration-fast) var(--ease-standard); }
 .selectPicker[data-state='open'] .chevron { transform: rotate(180deg); }
-.pickers .togglePicker { padding-inline-start: var(--space-2); padding-inline-end: var(--space-1-5); border: 1px solid transparent; background: transparent; color: var(--tx-secondary); }
+.pickers .togglePicker { padding-inline-start: var(--space-2); padding-inline-end: var(--space-1-5); border: 1px solid var(--bd-control); background: var(--surface-raised); color: var(--tx-secondary); }
 .pickers .togglePicker:hover:not(:disabled) { border-color: var(--bd-subtle); background: var(--fill-hover); color: var(--tx-primary); }
 .pickers .togglePicker[aria-checked='true'] { border-color: var(--accent-border); background: var(--accent-soft); color: var(--tx-accent); }
 .pickers .togglePicker[aria-checked='true']:hover:not(:disabled) { background: var(--accent-soft-hover); }
@@ -86,8 +86,11 @@
 .collisionNotice > div { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .collisionNotice > div > div:last-child { margin-top: 0; }
 
-/* The composer inside the Cockpit: keeps radius token for BRD-05 conformance and spatial morph name. */
-.composer { display: grid; gap: var(--space-2); padding: var(--space-3); border: 0; border-radius: var(--radius-xl); background: transparent; color: var(--tx-primary); box-shadow: none; }
+/* The composer inside the Cockpit: keeps shell border/shadow/focus tokens for BRD-05 conformance and spatial morph name. */
+.composer { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--bd-subtle); border-radius: var(--radius-xl); background: var(--surface-raised); color: var(--tx-primary); box-shadow: var(--elevation-2); transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-base) var(--ease-out); }
+.composer:focus-within { border-color: var(--accent-border); box-shadow: var(--elevation-2), 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+.cockpit > .composer { border-color: transparent; box-shadow: none; }
+.cockpit > .composer:focus-within { border-color: transparent; box-shadow: none; }
 :global(:root[data-motion='full']) .composer { view-transition-name: oxe-composer-shell; }
 .message { display: block; width: 100%; min-height: calc(var(--control-md) * 2 + var(--space-4)); max-height: 36vh; padding: var(--space-1) var(--space-1) 0; overflow-y: auto; resize: none; field-sizing: content; border: 0; background: transparent; color: var(--tx-primary); font: inherit; font-size: var(--fs-sm); line-height: var(--leading-normal); }
 .message::placeholder { color: var(--tx-muted); }
@@ -116,7 +119,7 @@
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--surface-chrome) 76%, transparent);
+  background: var(--surface-chrome);
   color: var(--tx-primary);
   text-align: start;
   white-space: normal;

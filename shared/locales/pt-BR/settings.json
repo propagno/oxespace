@@ -962,7 +962,7 @@
       "mcp": "MCP",
       "skills": "Skills"
     },
-    "whereToAdd": "Use \"Gerenciar servidores MCP…\" acima ou pressione Ctrl+K para conectar ou remover servidores.",
+    "whereToAdd": "Para conectar ou remover servidores MCP, use Ferramentas › Gerenciar servidores MCP ou pressione Ctrl+K.",
     "manageMcp": "Gerenciar servidores MCP…",
     "skillsList": {
       "title": "Skills",

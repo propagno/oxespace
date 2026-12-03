@@ -10,14 +10,14 @@ export interface CdpEvent {
 }
 
 export interface PreviewStepInput {
-  action: 'navigate' | 'click' | 'fill' | 'scroll'
+  action: 'navigate' | 'click' | 'fill' | 'scroll' | 'pressKey' | 'uploadFile'
   url?: string
   target?: { label: string; type?: string | null } | null
   text?: string
 }
 
 export interface PreviewStep {
-  kind: 'navigate' | 'click' | 'fill' | 'scroll'
+  kind: 'navigate' | 'click' | 'fill' | 'scroll' | 'pressKey' | 'uploadFile'
   label: string | null
   value?: string
 }
@@ -284,6 +284,14 @@ export function previewStep(input: PreviewStepInput): PreviewStep {
       ? '••••'
       : redactSecrets(input.text ?? '').slice(0, MAX_FILL_CHARS)
     return { kind: 'fill', label: input.target?.label ?? '', value }
+  }
+
+  if (input.action === 'pressKey') {
+    return { kind: 'pressKey', label: input.text ?? '' }
+  }
+
+  if (input.action === 'uploadFile') {
+    return { kind: 'uploadFile', label: input.target?.label ?? '', value: input.text ?? '' }
   }
 
   return { kind: 'scroll', label: input.target?.label ?? null }

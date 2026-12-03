@@ -417,17 +417,21 @@ export const TOOL_REGISTRY: ToolEntry[] = [
   {
     descriptor: {
       name: 'oxespace_preview_interact',
-      description: 'Inspect, diagnose and manage the opted-in browser session. Page mutations need consent and expectedUrl.',
+      description: 'Inspect, diagnose and drive the opted-in browser session. inspect returns short refs (e1, e2...), disabled state, contentEditable flag, icon-only buttons, and rects. fill supports inputs, textareas, and contenteditable editors. pressKey sends whitelisted navigation/confirmation keys. uploadFile uploads a workspace-scoped file with explicit per-file consent. Page mutations need consent and expectedUrl.',
       inputSchema: {
         type: 'object',
         properties: {
-          action: { enum: ['inspect', 'status', 'console', 'network', 'tabs', 'newTab', 'selectTab', 'closeTab', 'click', 'fill', 'navigate', 'wait', 'scroll'] },
+          action: { enum: ['inspect', 'status', 'console', 'network', 'tabs', 'newTab', 'selectTab', 'closeTab', 'click', 'fill', 'navigate', 'wait', 'scroll', 'pressKey', 'uploadFile'] },
           expectedUrl: { type: 'string' },
-          selector: { type: 'string' },
+          selector: { type: 'string', description: 'Unique CSS selector or short ref from inspect (e.g. "e1").' },
+          ref: { type: 'string', description: 'Short element ref returned by inspect (e.g. "e1").' },
           text: { type: 'string' },
           url: { type: 'string' },
           tabId: { type: 'string' },
-          deltaY: { type: 'number', minimum: -2000, maximum: 2000 }
+          deltaY: { type: 'number', minimum: -2000, maximum: 2000 },
+          key: { type: 'string', enum: ['Escape', 'Enter', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace', 'Space'] },
+          shift: { type: 'boolean', description: 'Optional Shift modifier for pressKey.' },
+          filePath: { type: 'string', description: 'Workspace-relative or workspace-contained file path for uploadFile.' }
         },
         required: ['action'],
         additionalProperties: false

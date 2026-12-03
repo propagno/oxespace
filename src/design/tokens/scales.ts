@@ -62,4 +62,4 @@ export const MOTION = {
 } as const
 
 /** What reduced motion changes: transitions become instant, nothing travels, and the spinner turns slowly. */
-export const REDUCED_MOTION = { 'duration-fast': '0ms', 'duration-base': '0ms', 'duration-slow': '0ms', 'duration-pulse': '0ms', 'duration-hold': '0ms', 'duration-spin': '2.4s', 'motion-shift': '0px' } as const
+export const REDUCED_MOTION = { 'duration-fast': '0ms', 'duration-base': '0ms', 'duration-slow': '0ms', 'duration-spin': '2.4s', 'motion-shift': '0px' } as const

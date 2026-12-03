@@ -61,7 +61,6 @@
   font-size: var(--fs-display);
   font-stretch: var(--stretch-display);
   font-weight: var(--weight-bold);
-  letter-spacing: -0.025em;
   line-height: var(--leading-tight);
   text-wrap: balance;
   color: var(--tx-primary);

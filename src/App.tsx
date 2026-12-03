@@ -77,10 +77,10 @@ const AgentHooksPromptHost = lazyFrom(chunk(() => import('./components/AgentSess
 import './components/Threads/ThreadView.css'
 import { AppStatusBar } from './components/Workspace/AppStatusBar'
 const SchedulesHost = lazyFrom(chunk(() => import('./components/Schedules/SchedulesHost')), m => m.SchedulesHost)
-import { NextAttentionHost } from './components/Attention/NextAttentionHost'
+const NextAttentionHost = lazyFrom(chunk(() => import('./components/Attention/NextAttentionHost')), m => m.NextAttentionHost)
 import { registerAttentionSummaryLoad } from './store/activity.feed'
 import { isUsageProvider } from './components/Workspace/usageProviders'
-import { UpdateChips } from './app/UpdateChips'
+const UpdateChips = lazyFrom(chunk(() => import('./app/UpdateChips')), m => m.UpdateChips)
 import { syncThreadChanges } from './app/threadChangeSync'
 import { useAgentStore } from './store/agent.store'
 // The editor's store is not in the entry (OXE-105): it arrives with the first editor, or right after first paint.
@@ -730,7 +730,7 @@ export function App(): ReactElement {
       <header className={cx('workbench-titlebar', titleBar.bar)} aria-label={t('app.workbench')}>
         <div className={titleBar.brand}><OxeLogo size={16} />{!IS_MAC && <Suspense fallback={null}><AppMenuBar context={{ actions: commandActions, applicationView, setApplicationView: selectMode, openSettings: () => { if (!isSettingsOpen) toggleSettings() }, addThreadProject: () => setThreadProjectOpen(true), newThread, openCommandMenu, openContainers: () => setContainersOpen(v => !v), version: appVersion }} /></Suspense>}</div>
         <ModeSwitch mode={showFirstRun ? 'thread' : applicationView} allowReselect={showFirstRun} onSelect={selectMode} />
-        <div className={titleBar.trailing}><CommandBarTrigger onOpen={() => setCommandBarOpen(true)} /><Suspense fallback={null}><ThemeQuickSwitcher /></Suspense><NeedsYouPill /><ActivityCenter onSelectView={selectMode} />{/* No Settings button in the title bar (1.5.2, user): it is in every sidebar's footer, in the menu bar and on Ctrl+,. */}<UpdateChips /></div>
+        <div className={titleBar.trailing}><CommandBarTrigger onOpen={() => setCommandBarOpen(true)} /><Suspense fallback={null}><ThemeQuickSwitcher /></Suspense><NeedsYouPill /><ActivityCenter onSelectView={selectMode} />{/* No Settings button in the title bar (1.5.2, user): it is in every sidebar's footer, in the menu bar and on Ctrl+,. */}<Suspense fallback={null}><UpdateChips /></Suspense></div>
       </header>
       <Suspense fallback={null}><RemovedFeaturesBand /></Suspense>
       {delegationNotice && !delegatedWorkOpen && !isSettingsOpen && !isWorkspaceSettingsOpen && <Suspense fallback={null}><DelegationNotice onView={() => { setDelegationTarget(delegationNotice.taskId ? { workspaceId: delegationNotice.workspaceId, taskId: delegationNotice.taskId } : null); setDelegatedWorkOpen(true); setDelegationNotice(null) }} onDismiss={() => setDelegationNotice(null)} /></Suspense>}
@@ -986,8 +986,7 @@ export function App(): ReactElement {
       </Suspense>
       </ErrorBoundary>
       </main>
-      <NextAttentionHost selectView={selectMode} />
-      <Suspense fallback={null}><RemotePairingHost /><McpUiLaunchHost /></Suspense>
+      <Suspense fallback={null}><NextAttentionHost selectView={selectMode} /><RemotePairingHost /><McpUiLaunchHost /></Suspense>
       <Toaster />
       </TooltipProvider>
     </ThemeProvider>

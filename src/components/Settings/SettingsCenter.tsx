@@ -10,7 +10,7 @@ import { SETTINGS_PAGES } from '../Workspace/workspaceSettingsPages'
 import { ErrorBoundary } from '../common/ErrorBoundary'
 import { chunk, lazyFrom } from '../../lib/chunk'
 import type { ShellProfile, UpdateWorkspaceSettingsInput, Workspace } from '../../../shared/types/workspace'
-import { DataSettings } from './DataSettings'
+import { GeneralSettingsPage } from './GeneralSettingsPage'
 import { RISKY_SETTING_ROWS } from './riskyRows'
 import './SettingsCenter.css'
 import { useUIStore } from '../../store/ui.store'
@@ -31,7 +31,7 @@ import { UI_SCALE_DEFAULT } from '../../../shared/uiScale'
  */
 export const SETTINGS_CHUNK = chunk(() => import('./settingsPages'))
 const SettingsContent = lazyFrom(SETTINGS_CHUNK, module => module.SettingsContent)
-const GeneralSettingsPage = lazyFrom(SETTINGS_CHUNK, module => module.GeneralSettingsPage)
+const DataSettings = lazyFrom(SETTINGS_CHUNK, module => module.DataSettings)
 const WorkspaceSettingsModal = lazyFrom(SETTINGS_CHUNK, module => module.WorkspaceSettingsModal)
 const PolicySettings = lazyFrom(SETTINGS_CHUNK, module => module.PolicySettings)
 const AgentPermissionsSettings = lazyFrom(SETTINGS_CHUNK, module => module.AgentPermissionsSettings)
@@ -39,7 +39,7 @@ const KeyboardSettings = lazyFrom(SETTINGS_CHUNK, module => module.KeyboardSetti
 const DevicesSettings = lazyFrom(SETTINGS_CHUNK, module => module.DevicesSettings)
 const GitHubIntegrationSettings = lazyFrom(SETTINGS_CHUNK, module => module.GitHubIntegrationSettings)
 const DelegationScopeSettings = lazyFrom(SETTINGS_CHUNK, module => module.DelegationScopeSettings)
-const retryPages = (): void => { for (const page of [SettingsContent, GeneralSettingsPage, WorkspaceSettingsModal, PolicySettings, AgentPermissionsSettings, KeyboardSettings, DevicesSettings, GitHubIntegrationSettings, DelegationScopeSettings]) page.retry() }
+const retryPages = (): void => { for (const page of [SettingsContent, DataSettings, WorkspaceSettingsModal, PolicySettings, AgentPermissionsSettings, KeyboardSettings, DevicesSettings, GitHubIntegrationSettings, DelegationScopeSettings]) page.retry() }
 
 export type AppPage = 'general' | 'appearance' | 'providers' | 'policy' | 'agent-permissions' | 'notifications' | 'keyboard' | 'terminal' | 'mcp' | 'devices' | 'github' | 'privacy' | 'activity' | 'diagnostics' | 'about'
 export type SettingsDestination = { scope: 'application'; page: AppPage } | { scope: 'workspace'; workspaceId: string; page: typeof SETTINGS_PAGES[number]['id'] }
@@ -352,18 +352,16 @@ export function SettingsCenter(props: SettingsModalProps & {
       </aside>
       <main className="settings-center-main">
         <header className="settings-center-toolbar">
-          <Button
-            size="sm"
+          <IconButton
             variant={peeking ? 'secondary' : 'ghost'}
             className="settings-peek-btn"
             data-testid="settings-peek-btn"
             aria-pressed={peeking}
-            onClick={() => setPeeking(p => !p)}
+            label={peeking ? t('liveStudios.center.backToSettings') : t('liveStudios.center.peekApp')}
             title={t('liveStudios.center.peekTitle')}
-          >
-            <Eye size={14} aria-hidden="true" />
-            <span>{peeking ? t('liveStudios.center.backToSettings') : t('liveStudios.center.peekApp')}</span>
-          </Button>
+            icon={<Eye size={16} aria-hidden="true" />}
+            onClick={() => setPeeking(p => !p)}
+          />
           <IconButton variant="ghost" className="settings-center-close" label={t('center.close')} title={t('center.closeTitle')} icon={<X size={16} aria-hidden="true" />} onClick={close} />
         </header>
         <div ref={content} role="region" aria-label={t('center.title')} tabIndex={0} className={`settings-center-content${destination.scope === 'workspace' ? ' is-workspace' : ''}`}><ErrorBoundary id="settings-page" component="SettingsCenter" compact label={t('center.title')} onReset={retryPages}><Suspense fallback={<Skeleton lines={6} label={t('center.title')} />}>

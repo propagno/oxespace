@@ -94,6 +94,10 @@
   pointer-events: none;
   animation: oxe-flash-highlight var(--duration-slow) var(--ease-out) forwards;
 }
+:root[data-motion='reduce'] {
+  --duration-pulse: 0ms;
+  --duration-hold: 0ms;
+}
 :root[data-motion='reduce'] .oxe-flash-highlight::after {
   animation: none;
   opacity: 0;

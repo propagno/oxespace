@@ -28,7 +28,7 @@
 
 .stack {
   display: grid;
-  gap: var(--space-2-5);
+  gap: var(--space-2);
 }
 
 .gatewayGrid {
@@ -52,7 +52,7 @@
   gap: var(--space-1-5);
   width: fit-content;
   margin: 0;
-  padding: var(--space-0-5) var(--space-2-5);
+  padding: var(--space-0-5) var(--space-2);
   border: 1px solid transparent;
   border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--surface-sunken) 78%, transparent);
@@ -206,7 +206,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-2-5) var(--space-3);
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-md);
   background: var(--surface-raised);

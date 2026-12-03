@@ -68,14 +68,6 @@ export function CodeRail({
           )
         })}
       </nav>
-      <IconButton
-        size="lg"
-        label={newWorkspaceLabel}
-        title={newWorkspaceLabel}
-        data-testid="btn-new-workspace"
-        onClick={onNewWorkspace}
-        icon={<Plus size={16} aria-hidden="true" />}
-      />
       <footer className="sidebar-rail-footer">
         <IconButton
           size="lg"
@@ -96,6 +88,14 @@ export function CodeRail({
           icon={<Settings size={16} aria-hidden="true" />}
         />
       </footer>
+      <IconButton
+        size="lg"
+        label={newWorkspaceLabel}
+        title={newWorkspaceLabel}
+        data-testid="btn-new-workspace"
+        onClick={onNewWorkspace}
+        icon={<Plus size={16} aria-hidden="true" />}
+      />
     </div>
   )
 }

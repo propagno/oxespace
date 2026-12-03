@@ -34,6 +34,8 @@
         "fill": "Allow the agent to type into a field in the Browser?",
         "navigate": "Allow the agent to open another page in the Browser?",
         "scroll": "Allow the agent to scroll in the Browser?",
+        "pressKey": "Allow the agent to press a key in the Browser?",
+        "uploadFile": "Allow the agent to upload a workspace file in the Browser?",
         "other": "Allow the agent to {{action}} in the Browser?"
       },
       "actionDetail": "Page: {{page}}\nTarget: {{target}}\nThis may change real system data. Text values are not recorded in the operation history."
@@ -386,6 +388,8 @@
           "fill": "Wants to type into a field in the Browser",
           "navigate": "Wants to open another page in the Browser",
           "scroll": "Wants to scroll in the Browser",
+          "pressKey": "Wants to press a key in the Browser",
+          "uploadFile": "Wants to upload a workspace file in the Browser",
           "other": "Wants to {{action}} in the Browser"
         },
         "crash": "The app keeps running, but its state is no longer certain. Restart it to be safe.",
@@ -415,6 +419,7 @@
         "allowOnce": "Allow once",
         "allowSessionReads": "Allow reads on this connection for this run",
         "allowSessionWorkspaceReads": "Allow reads from this workspace for this session",
+        "allowOriginSession": "Allow on {{origin}} this session",
         "closeTab": "Close tab",
         "restart": "Restart",
         "keepWorking": "Keep working",

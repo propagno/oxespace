@@ -245,7 +245,7 @@
   left: calc(-1 * var(--thread-gutter, 24px));
   padding: var(--space-2) var(--thread-gutter, 24px) var(--space-2);
   background: var(--surface-canvas);
-  border-bottom: 0;
+  border-bottom: 1px solid var(--bd-subtle);
   overflow: visible;
 }
 .thread-sticky-prompt-bar::after {
@@ -259,7 +259,7 @@
   pointer-events: none;
 }
 .thread-sticky-prompt-bar[data-ui='sticky-prompt-bar']::after {
-  height: var(--space-7);
+  height: var(--space-6);
 }
 /* Scoped specificity beats Button.module.css ghost rules while preserving BRD-04.button.height (--control-md). */
 .thread-view .thread-sticky-prompt-bar .thread-sticky-prompt {

@@ -866,11 +866,11 @@ function NotificationsSettingsSection(): ReactElement {
           />
         </SettingsCard>
 
-        <FinishSoundSetting />
-
         <NotificationModesSetting />
 
         <AgentHooksSetting />
+
+        <FinishSoundSetting />
       </div>
     </section>
   )

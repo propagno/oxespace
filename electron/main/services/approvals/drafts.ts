@@ -48,17 +48,22 @@ export function brokerDraft(request: ApprovalPresentation & { text: string; risk
 }
 
 /** A preview automation step. The selector or URL the agent sent is its text; the page is the target. */
-export function previewDraft(input: { requester: ApprovalRequester; action: string; page: string; text: string }): ApprovalDraft {
+export function previewDraft(input: { requester: ApprovalRequester; action: string; page: string; text: string; allowOriginSession?: string }): ApprovalDraft {
   const summary = input.action === 'closeTab' ? mainMessage('approvals.summary.preview.closeTab', {})
     : input.action === 'click' ? mainMessage('approvals.summary.preview.click', {})
       : input.action === 'fill' ? mainMessage('approvals.summary.preview.fill', {})
         : input.action === 'navigate' ? mainMessage('approvals.summary.preview.navigate', {})
           : input.action === 'scroll' ? mainMessage('approvals.summary.preview.scroll', {})
-            : mainMessage('approvals.summary.preview.other', { action: input.action })
+            : input.action === 'pressKey' ? mainMessage('approvals.summary.preview.pressKey', {})
+              : input.action === 'uploadFile' ? mainMessage('approvals.summary.preview.uploadFile', {})
+                : mainMessage('approvals.summary.preview.other', { action: input.action })
   const allow = input.action === 'closeTab' ? { id: 'close-tab', label: mainMessage('approvals.option.closeTab', {}), intent: 'allow' as const } : ALLOW_ONCE
+  const sessionOption: ApprovalOption[] = input.allowOriginSession
+    ? [{ id: 'allow-origin-session', label: mainMessage('approvals.option.allowOriginSession', { origin: input.allowOriginSession }), intent: 'allow' }]
+    : []
   return {
     kind: 'preview-automation', requester: input.requester, risk: 'medium', title: mainMessage('approvals.title.previewAutomation', {}), summary,
-    target: input.page, appNotes: [], text: input.text, options: [DENY, allow], defaultOptionId: DENY.id
+    target: input.page, appNotes: [], text: input.text, options: [DENY, allow, ...sessionOption], defaultOptionId: DENY.id
   }
 }
 

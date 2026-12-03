@@ -48,28 +48,35 @@ export function GeneralSettingsPage(): ReactElement {
       <SettingsPageTitle>{t('general.title')}</SettingsPageTitle>
       <p>{t('general.description')}</p>
 
-      <div className={styles.presets} role="group" aria-label={t('liveStudios.general.presetsLabel')} data-testid="general-cockpit-presets">
-        {COCKPIT_PRESETS.map(preset => {
-          const Icon = preset.icon
-          const active = cap === preset.cap && density === preset.density
-          return (
-            <Card
-              key={preset.id}
-              interactive
-              padding="sm"
-              className={styles.presetCard}
-              data-active={active ? 'true' : undefined}
-              onClick={() => applyPreset(preset)}
-            >
-              <span className={styles.presetHead}>
-                <Icon size={14} aria-hidden="true" />
-                <strong>{t(preset.titleKey)}</strong>
-              </span>
-              <span className={styles.presetHint}>{t(preset.hintKey)}</span>
-            </Card>
-          )
-        })}
-      </div>
+      <SettingsGroup title={t('liveStudios.general.presetsLabel')}>
+        <SettingRow
+          label={t('liveStudios.general.presetsLabel')}
+          control={
+            <div className={styles.presets} role="group" aria-label={t('liveStudios.general.presetsLabel')} data-testid="general-cockpit-presets">
+              {COCKPIT_PRESETS.map(preset => {
+                const Icon = preset.icon
+                const active = cap === preset.cap && density === preset.density
+                return (
+                  <Card
+                    key={preset.id}
+                    interactive
+                    padding="sm"
+                    className={styles.presetCard}
+                    data-active={active ? 'true' : undefined}
+                    onClick={() => applyPreset(preset)}
+                  >
+                    <span className={styles.presetHead}>
+                      <Icon size={14} aria-hidden="true" />
+                      <strong>{t(preset.titleKey)}</strong>
+                    </span>
+                    <span className={styles.presetHint}>{t(preset.hintKey)}</span>
+                  </Card>
+                )
+              })}
+            </div>
+          }
+        />
+      </SettingsGroup>
 
       <SettingsGroup title={t('general.navigation')}>
         <SettingRow

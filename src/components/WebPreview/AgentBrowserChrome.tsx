@@ -224,6 +224,8 @@ export function AgentBrowserChrome({ ownerKey, tabId, agentName, previewUrl = nu
         ? t('agentBrowser.stepFilled', { label: step.label, value: step.value })
         : t('agentBrowser.stepFilledNoValue', { label: step.label })
     }
+    if (step.kind === 'pressKey') return t('agentBrowser.stepPressedKey', { key: step.label })
+    if (step.kind === 'uploadFile') return t('agentBrowser.stepUploadedFile', { file: step.value ?? step.label })
     return step.label
       ? t('agentBrowser.stepScrolled', { label: step.label })
       : t('agentBrowser.stepScrolledPlain')

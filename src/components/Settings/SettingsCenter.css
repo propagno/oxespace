@@ -256,6 +256,7 @@
 .settings-git-header > div { flex: 1 1 0; min-width: 0; }
 .settings-git-header > button { flex: none; margin-top: 2px; }
 .settings-git-header p { margin: var(--space-1) 0 0; color: var(--tx-muted); font-size: var(--fs-xs); }
+.settings-peek-btn { flex: none; }
 .diagnostics-health-bar { flex-basis: 100%; margin-top: var(--space-1); }
 :root[data-motion='reduce'] .settings-center { transition: none; }
 }

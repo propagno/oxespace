@@ -10,7 +10,7 @@
   box-shadow: none;
 }
 .thread-composer-shell {
-  border: 1px solid color-mix(in srgb, var(--accent) 16%, var(--bd-subtle));
+  border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-xl);
   background: var(--surface-raised);
   box-shadow: var(--elevation-2), inset 0 1px 0 color-mix(in srgb, var(--tx-primary) 7%, transparent);
@@ -21,7 +21,7 @@
 }
 .thread-composer-shell:focus-within {
   border-color: var(--accent-border);
-  box-shadow: var(--elevation-3), inset 0 1px 0 color-mix(in srgb, var(--accent) 26%, transparent), 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+  box-shadow: var(--elevation-2), 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 /* Semantic mode/risk top hairline rim scoped to the input surface so docked working-set files never look errored. */
 .thread-composer[data-ui='composer']:has([data-mode='plan'][aria-pressed='true']) .thread-composer-shell:not(:has(.thread-dock-changes)) {

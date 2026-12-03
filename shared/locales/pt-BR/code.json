@@ -2899,6 +2899,8 @@
     "stepFilledNoValue": "Preencheu {{label}}",
     "stepScrolled": "Rolou {{label}}",
     "stepScrolledPlain": "Rolou",
+    "stepPressedKey": "Pressionou {{key}}",
+    "stepUploadedFile": "Enviou {{file}}",
     "console": "Console",
     "consoleFilter": {
       "all": "Todos",

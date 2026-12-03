@@ -18,6 +18,7 @@ export function agentMcpArguments(provider: string, bridge: string, plan?: Param
   if (provider === 'claude') return ['--mcp-config', JSON.stringify({ mcpServers: { 'oxespace-delegation': { command: 'node', args } } })]
   if (provider === 'codex') return ['-c', 'mcp_servers.oxespace-delegation.command="node"', '-c', `mcp_servers.oxespace-delegation.args=${JSON.stringify(args)}`,
     '-c', `mcp_servers.oxespace-delegation.env_vars=${JSON.stringify(forwarded)}`]
+  if (provider === 'antigravity' || provider === 'agy') return ['--settings', JSON.stringify({ mcpServers: { 'oxespace-delegation': { command: 'node', args } } })]
   return []
 }
 /**
@@ -37,13 +38,20 @@ export async function codeAgentMcpLaunch(db: AppDatabase, provider: string, brid
   // The accepted modes (B7.4); a launch is a review point, so a change whose request ended unanswered is asked again.
   const modes = effectiveToolModes(root)
   if (root) acceptedConfig()?.reviewPoint([toolConfigSubject(root), ...(policyStore()?.subjects(root) ?? [])].filter(subject => subject !== null))
+  const isAntigravity = provider === 'antigravity' || provider === 'agy'
   const search = provider === 'claude' || provider === 'codex' ? toolSearchEnvironment(provider, source) : {}
-  // Other agents read the workspace's .mcp.json and get no bridge arguments here; the plan only matters for these two.
-  const plan = sessionToolPlan(provider === 'claude' || provider === 'codex' ? usesToolSearch(provider, { ...source, ...search }) : false, { code: true }, modes, provider === 'codex' ? { provider } : undefined)
+  // Other agents read the workspace's .mcp.json and get no bridge arguments here; the plan only matters for these providers.
+  const plan = sessionToolPlan(
+    provider === 'claude' || provider === 'codex' ? usesToolSearch(provider, { ...source, ...search }) : isAntigravity,
+    { code: true },
+    modes,
+    provider === 'codex' ? { provider } : undefined
+  )
   const own = agentMcpArguments(provider, bridge, plan)
-  // Claude Code also loads the workspace's .mcp.json entry; with this launch's token, that entry lists nothing (one
-  // server). A fresh token per launch, so a claude this agent starts itself keeps its tools (oxespace-mcp.cjs).
-  if (provider === 'claude') return { args: [...own, ...args], env: { ...search, [PANE_BRIDGE_ENV]: randomUUID() } }
+  // Claude Code also loads the workspace's .mcp.json entry, and Antigravity CLI loads ~/.gemini/config/mcp_config.json;
+  // with this launch's token, that --project-entry bridge steps aside (one OXESpace server). A fresh token per launch,
+  // so a sub-agent started later keeps its tools (oxespace-mcp.cjs).
+  if (provider === 'claude' || isAntigravity) return { args: [...own, ...args], env: { ...search, [PANE_BRIDGE_ENV]: randomUUID() } }
   if (provider !== 'codex') return { args: [...own, ...args], env: search }
   try {
     const managed = readManagedMcp(db, workspaceId)
@@ -80,5 +88,6 @@ export function delegationBootstrap(task: DelegationTask, systemPrompt = ''): st
   return `You are handling OXESpace delegation ${task.id}. First call oxespace_delegation_context with taskId ${task.id}, then oxespace_delegation_update with state accepted and a short summary. Follow its objective and acceptance criteria. Persist progress with oxespace_delegation_checkpoint and check oxespace_delegation_inbox at milestones. Send questions with oxespace_delegation_message. Submit a verified result and tests using state review. Do not create recursive delegations.\n${systemPrompt.slice(0,2000)}`
 }
 export function providerForExecutable(executable: string): string {
-  return basename(executable).replace(/\.(exe|cmd|bat|ps1)$/i,'').toLowerCase()
+  const name = basename(executable).replace(/\.(exe|cmd|bat|ps1)$/i, '').toLowerCase()
+  return name === 'agy' ? 'antigravity' : name
 }

@@ -2344,8 +2344,6 @@
   --duration-fast: 0ms;
   --duration-base: 0ms;
   --duration-slow: 0ms;
-  --duration-pulse: 0ms;
-  --duration-hold: 0ms;
   --duration-spin: 2.4s;
   --motion-shift: 0px;
 }
@@ -2355,8 +2353,6 @@
     --duration-fast: 0ms;
     --duration-base: 0ms;
     --duration-slow: 0ms;
-    --duration-pulse: 0ms;
-    --duration-hold: 0ms;
     --duration-spin: 2.4s;
     --motion-shift: 0px;
   }

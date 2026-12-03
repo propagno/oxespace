@@ -425,6 +425,8 @@ export interface MessageParams extends PlaceMessageParams, WorktreeTemplateMessa
   'approvals.summary.preview.fill': Record<string, never>
   'approvals.summary.preview.navigate': Record<string, never>
   'approvals.summary.preview.scroll': Record<string, never>
+  'approvals.summary.preview.pressKey': Record<string, never>
+  'approvals.summary.preview.uploadFile': Record<string, never>
   'approvals.summary.preview.other': { action: string }
   'approvals.summary.crash': Record<string, never>
   /** The app's name for who asks: the agent's provider and the pane's position, never the pane's chosen name. */
@@ -444,6 +446,7 @@ export interface MessageParams extends PlaceMessageParams, WorktreeTemplateMessa
   'approvals.option.allowOnce': Record<string, never>
   'approvals.option.allowSessionReads': Record<string, never>
   'approvals.option.allowSessionWorkspaceReads': Record<string, never>
+  'approvals.option.allowOriginSession': { origin: string }
   'approvals.option.closeTab': Record<string, never>
   'approvals.option.restart': Record<string, never>
   'approvals.option.keepWorking': Record<string, never>
@@ -835,6 +838,8 @@ export const MESSAGE_CODES = [
   'approvals.summary.preview.fill',
   'approvals.summary.preview.navigate',
   'approvals.summary.preview.scroll',
+  'approvals.summary.preview.pressKey',
+  'approvals.summary.preview.uploadFile',
   'approvals.summary.preview.other',
   'approvals.summary.crash',
   'approvals.requester.pane',
@@ -849,6 +854,7 @@ export const MESSAGE_CODES = [
   'approvals.option.allowOnce',
   'approvals.option.allowSessionReads',
   'approvals.option.allowSessionWorkspaceReads',
+  'approvals.option.allowOriginSession',
   'approvals.option.closeTab',
   'approvals.option.restart',
   'approvals.option.keepWorking',

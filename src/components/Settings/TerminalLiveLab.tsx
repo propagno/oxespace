@@ -38,9 +38,10 @@ export function TerminalLiveLab({
   return (
     <div className={styles.lab} data-testid="terminal-live-lab">
       <div className={styles.bar}>
+        <div className="settings-term-preview-chrome">
+          <em>{t('terminal.preview')}</em>
+        </div>
         <div className={styles.barTitle}>
-          <span className={styles.dot} aria-hidden="true" />
-          <strong>{t('liveStudios.terminal.liveLab')}</strong>
           <span className={styles.meta}>{prefs.fontFamily.split(',')[0]} · {prefs.fontSize}px</span>
         </div>
         <div className={styles.presets}>

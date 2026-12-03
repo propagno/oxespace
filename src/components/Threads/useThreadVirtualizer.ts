@@ -111,7 +111,7 @@ export function useThreadVirtualizer(
   // scrollTop. Using the mounted range start here lets those rows move the
   // reader's anchor while they settle from estimates to their real height.
   firstVisibleRef.current = range.visibleStart
-  const updateViewportNow = useCallback(() => {
+  const updateViewport = useCallback(() => {
     const scroll = scrollRef.current, space = spaceRef.current
     // display:none reports a zero viewport/scroll position. Preserve the last
     // visible window until Code switches back to Thread and layout is usable.
@@ -127,29 +127,29 @@ export function useThreadVirtualizer(
       return next.size === current.size && before.start === after.start && before.end === after.end && before.visibleStart === after.visibleStart ? current : next
     })
   }, [scrollRef])
-  // SCROLL-PERF-FIX: throttle scroll-driven viewport updates to rAF so high-DPI wheels never thrash layout mid-frame.
-  const updateViewport = useCallback(() => {
+  // SCROLL-PERF-FIX: throttle scroll/resize DOM bursts to rAF while keeping direct updateViewport() calls synchronous.
+  const scheduleViewportUpdate = useCallback(() => {
     if (typeof requestAnimationFrame === 'undefined') {
-      updateViewportNow()
+      updateViewport()
       return
     }
     if (scrollFrame.current !== null) return
     scrollFrame.current = requestAnimationFrame(() => {
       scrollFrame.current = null
-      updateViewportNow()
+      updateViewport()
     })
-  }, [updateViewportNow])
+  }, [updateViewport])
   useLayoutEffect(() => {
     const scroll = scrollRef.current
     if (!scroll) return
-    updateViewportNow()
-    if (listenToScroll) scroll.addEventListener('scroll', updateViewport, { passive: true })
-    const unobserve = observeElementResize(scroll, updateViewport)
+    updateViewport()
+    if (listenToScroll) scroll.addEventListener('scroll', scheduleViewportUpdate, { passive: true })
+    const unobserve = observeElementResize(scroll, scheduleViewportUpdate)
     return () => {
-      if (listenToScroll) scroll.removeEventListener('scroll', updateViewport)
+      if (listenToScroll) scroll.removeEventListener('scroll', scheduleViewportUpdate)
       unobserve()
     }
-  }, [scrollRef, updateViewport, updateViewportNow, keys.length, listenToScroll])
+  }, [scrollRef, scheduleViewportUpdate, updateViewport, keys.length, listenToScroll])
   useLayoutEffect(() => {
     // Apply deferred scrollTop compensation atomically with the geometry commit so scrollTop and
     // geometryRef.current stay in the exact same coordinate system (zero 1-frame unmount/jump).
@@ -225,8 +225,8 @@ export function useThreadVirtualizer(
     // Measured against the scroller itself: offsetTop is relative to an outer positioned ancestor.
     const spaceTop = space.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop
     scroll.scrollTop = Math.max(0, spaceTop + geometry.offsets[index] - 48)
-    updateViewportNow()
-  }, [followingRef, geometry, keys.length, scrollRef, updateViewportNow])
+    updateViewport()
+  }, [followingRef, geometry, keys.length, scrollRef, updateViewport])
   return { spaceRef, updateViewport, scrollToIndex, totalSize: geometry.total, paddingTop: geometry.offsets[range.start] ?? geometry.total,
     paddingBottom: geometry.total - (geometry.offsets[range.end] ?? geometry.total), items, measure, mountedCount: items.length }
 }

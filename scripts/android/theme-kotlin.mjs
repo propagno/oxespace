@@ -144,7 +144,8 @@ export function themeKotlin(tokens) {
   )
   for (const [name, easingValue] of easings) out.push(`        val ${camelName(name)}: Easing = ${easing(easingValue)}`)
   out.push('    }', '}', '')
-  for (const [name, overrides] of [['StandardOxeMotion', {}], ['ReducedOxeMotion', tokens.REDUCED_MOTION]]) {
+  const androidReducedMotion = { ...tokens.REDUCED_MOTION, 'duration-pulse': '0ms', 'duration-hold': '0ms' }
+  for (const [name, overrides] of [['StandardOxeMotion', {}], ['ReducedOxeMotion', androidReducedMotion]]) {
     out.push(`val ${name} = OxeMotion(`, ...durations.map(([key, value]) => `    ${camelName(key)} = ${milliseconds(overrides[key] ?? value)},`), ')', '')
   }
   return `${out.join('\n').trimEnd()}\n`

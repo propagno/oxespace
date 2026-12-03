@@ -258,6 +258,46 @@ function approveProjectServersInClaude(approvals: readonly ClaudeApproval[]): vo
   }
 }
 
+/**
+ * Registers the OXESpace internal MCP stdio bridge in Antigravity CLI's global
+ * `~/.gemini/config/mcp_config.json` when Antigravity is installed (`~/.gemini/config`
+ * exists). Never serializes port or token: the bridge inherits live credentials from
+ * the OXESpace terminal environment and cleanly reports zero tools outside OXESpace.
+ */
+export function ensureAntigravityMcpBridge(bridgePath: string, homeDir = homedir()): boolean {
+  const configDir = join(homeDir, '.gemini', 'config')
+  if (!existsSync(configDir)) return false
+  const configPath = join(configDir, 'mcp_config.json')
+  let doc: Record<string, unknown> = {}
+  if (existsSync(configPath)) {
+    const parsed = readJsonSafe(configPath)
+    if (!isRecord(parsed)) return false
+    doc = { ...parsed }
+  }
+  const existingServers = isRecord(doc.mcpServers) ? { ...(doc.mcpServers as Record<string, unknown>) } : {}
+  const desired = { command: 'node', args: [bridgePath, PROJECT_ENTRY_FLAG] }
+  const current = existingServers.oxespace
+  if (
+    isRecord(current) &&
+    current.command === desired.command &&
+    Array.isArray(current.args) &&
+    current.args.length === desired.args.length &&
+    current.args.every((arg, i) => arg === desired.args[i])
+  ) {
+    return false
+  }
+  existingServers.oxespace = desired
+  doc.mcpServers = existingServers
+  try {
+    const tmp = `${configPath}.oxespace.tmp`
+    writeFileSync(tmp, JSON.stringify(doc, null, 2) + '\n', 'utf8')
+    renameSync(tmp, configPath)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** The stored arguments without a plan already in them, so the plan written is always the current one. */
 function withoutPlanFlags(args: readonly string[]): string[] {
   const out: string[] = []
