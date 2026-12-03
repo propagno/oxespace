@@ -295,6 +295,6 @@ describe('AgentHookInstaller', () => {
     const hook = doc.hooks.PostToolUse[0].hooks[0] as Record<string, unknown>
     expect(hook.type).toBe('command')
     expect(hook.args).toBeUndefined()
-    expect(hook.command).toBe(`"node" "${winInstaller.scriptPath}" claude-code`)
+    expect(hook.command).toBe(`node "${winInstaller.scriptPath}" claude-code`)
   })
 })
