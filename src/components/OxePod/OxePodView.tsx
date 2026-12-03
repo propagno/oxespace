@@ -4,6 +4,7 @@ import { Trans, useTranslation } from 'react-i18next'
 import { Boxes, RefreshCw } from 'lucide-react'
 import type { ContainerEngineInfo } from '../../../shared/types/oxepod'
 import { Button, EmptyState, ErrorState, LoadingState } from '../../ui'
+import { SergipeModeStage } from '../Branding/SergipeModeStage'
 import { loadOxeQueryCatalog } from '../OxeQuery/catalog'
 import { ContainerDetail } from './ContainerDetail'
 import { ResourcesPanel } from './ResourcesPanel'
@@ -51,8 +52,8 @@ export function OxePodView({ active }: { active: boolean }): ReactElement {
   else if (view === 'activity') body = <Suspense fallback={<LoadingState label={t('activity.loading')} />}><div className={styles.activity}><ActivityPanel active={active} scope="containers" /></div></Suspense>
   else if (error && containers.length === 0) body = <EngineProblem message={error} engines={engines} loading={loading} onRetry={() => void refresh()} />
   else if (container) body = <ContainerDetail key={container.id} container={container} engine={engine} active={active} />
-  else body = <div className={styles.center}>{loading && containers.length === 0 ? <LoadingState label={t('view.loading')} />
-    : <EmptyState icon={<Boxes size={22} aria-hidden="true" />} title={t('view.emptyTitle')}>{t('view.emptyText')}</EmptyState>}</div>
+  else body = <div className={`${styles.center} oxepod-stage`}>{loading && containers.length === 0 ? <LoadingState label={t('view.loading')} />
+    : <><SergipeModeStage mascot="pirambu" modeLabel="OxePod" /><EmptyState icon={<Boxes size={22} aria-hidden="true" />} title={t('view.emptyTitle')}>{t('view.emptyText')}</EmptyState></>}</div>
 
   return <div className={styles.view} aria-label="OxePod">
     {remote && <p className={styles.banner} role="note"><Trans t={t} i18nKey="view.remoteContext" values={{ where: remote }} components={{ strong: <strong /> }} /></p>}

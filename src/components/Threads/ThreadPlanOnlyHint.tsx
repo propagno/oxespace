@@ -18,6 +18,6 @@ export function ThreadPlanOnlyHint({ agent, onChangeAccess }: { agent: string; o
   const { t } = useTranslation('thread')
   return <div className="thread-plan-only-hint" role="note" data-testid="plan-only-hint">
     <span>{t('planOnly.hint', { agent })}</span>
-    <Button size="sm" variant="ghost" onClick={onChangeAccess}>{t('planOnly.changeAccess')}</Button>
+    <Button size="sm" variant="secondary" onClick={onChangeAccess}>{t('planOnly.changeAccess')}</Button>
   </div>
 }

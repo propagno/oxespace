@@ -41,6 +41,7 @@ import com.oxespace.mobile.ui.theme.OxeFonts
 import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeSpace
 import com.oxespace.mobile.ui.theme.OxeType
+import com.oxespace.mobile.ui.theme.oxeColorsFor
 
 /*
  * 1.5.0 F10 CR-A42b-2 (M2). Tests: ScreensMatchHandoffTest, the Pairing goldens.
@@ -147,12 +148,17 @@ val LocalViewfinderGuides = staticCompositionLocalOf<(Boolean) -> Unit> { {} }
 /** The camera in a dark square, with the corner guides and the scan line; [warning] when the last code was wrong. */
 @Composable
 fun Viewfinder(warning: Boolean, modifier: Modifier = Modifier, camera: @Composable (Modifier) -> Unit) {
-    val colors = Oxe.colors
-    val guide = if (warning) colors.intentWarningSolid else colors.accent
+    val activeScheme = Oxe.scheme
+    // Viewfinder always sits on a dark termBg surface: resolve guides & inner controls from the scheme's dark palette
+    // so Xilogravura Light / Sergipe Light guides never drop below WCAG 3:1 contrast.
+    val darkColors = remember(activeScheme) { oxeColorsFor(activeScheme, dark = true) }
+    val guide = if (warning) darkColors.intentWarningSolid else darkColors.accent
     var guides by remember { mutableStateOf(true) }
     val setGuides = remember { { shown: Boolean -> guides = shown } }
-    Box(modifier.clip(RoundedCornerShape(OxeRadius.xl)).background(colors.termBg)) {
-        CompositionLocalProvider(LocalViewfinderGuides provides setGuides) { camera(Modifier.fillMaxSize()) }
+    Box(modifier.clip(RoundedCornerShape(OxeRadius.xl)).background(Oxe.colors.termBg)) {
+        CompositionLocalProvider(LocalViewfinderGuides provides setGuides) {
+            camera(Modifier.fillMaxSize())
+        }
         if (guides) Canvas(Modifier.fillMaxSize().padding(16.dp).semantics { }) {
             val len = size.minDimension * 0.18f
             val w = 4.dp.toPx()
@@ -169,6 +175,6 @@ fun Viewfinder(warning: Boolean, modifier: Modifier = Modifier, camera: @Composa
             // The scan line, steady across the middle: it shows where to hold the code.
             drawLine(guide.copy(alpha = 0.7f), Offset(len / 2, size.height / 2), Offset(size.width - len / 2, size.height / 2), 2.dp.toPx(), StrokeCap.Round)
         }
-        if (warning) Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(10.dp).background(colors.intentWarningSolid, CircleShape))
+        if (warning) Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(10.dp).background(darkColors.intentWarningSolid, CircleShape))
     }
 }

@@ -11,8 +11,8 @@
 .thread-inline-evidence p, .thread-inline-evidence > div[role="alert"] { padding: 10px 12px; color: var(--tx-muted); font-size: var(--fs-2xs); }
 .thread-inline-evidence pre { padding: 12px; font: 11px/1.7 var(--font-mono); overflow: auto; }
 .thread-turn-timing { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0; font-size: var(--fs-2xs); color: var(--tx-muted); }
-/* Plan mode in a Read only conversation: what it takes to run the plan, under the turn that wrote it. */
-.thread-plan-only-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 8px; font-size: var(--fs-xs); color: var(--tx-secondary); }
+/* Plan mode in a Read only conversation: clear subtle system callout under the turn that wrote it. */
+.thread-plan-only-hint { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5) var(--space-3); margin: var(--space-2) 0 var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid color-mix(in srgb, var(--intent-warning-border) 72%, var(--bd-subtle)); border-radius: var(--radius-md); background: color-mix(in srgb, var(--intent-warning-bg) 42%, var(--surface-raised)); font-size: var(--fs-xs); color: var(--tx-secondary); }
 .thread-turn-outcome { display: inline-flex; align-items: center; gap: 5px; color: var(--tx-primary); font-weight: 600; }
 .thread-turn-timing.is-completed .thread-turn-outcome svg { color: var(--intent-success-solid); }
 .thread-turn-timing.is-failed .thread-turn-outcome, .thread-turn-timing.is-failed .thread-turn-outcome svg { color: var(--intent-danger-fg); }
@@ -175,12 +175,16 @@
 .thread-subagent-result p { max-height: 280px; overflow: auto; line-height: 1.45; }
 .thread-review-scrim { display: none; }
 .thread-review-accessible-title { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.thread-workbench.is-drawer > .thread-review-host { position: absolute; top: 0; right: 0; bottom: 0; z-index: calc(var(--layer-sticky) + 10); border-left: 1px solid var(--bd-default); box-shadow: var(--elevation-3); }
-.thread-workbench.is-drawer > .thread-review-scrim { display: block; position: absolute; inset: 0; z-index: calc(var(--layer-sticky) + 9); padding: 0; border: 0; border-radius: 0; background: color-mix(in srgb, var(--surface-sunken) 33%, transparent); }
+.thread-workbench.is-drawer > .thread-review-host { position: absolute; top: 0; right: 0; bottom: 0; z-index: calc(var(--layer-sticky) + 10); border-left: 1px solid var(--bd-default); box-shadow: var(--elevation-3); transition: opacity var(--duration-base) var(--ease-drawer), translate var(--duration-base) var(--ease-drawer); }
+.thread-workbench.is-drawer > .thread-review-scrim { display: block; position: absolute; inset: 0; z-index: calc(var(--layer-sticky) + 9); padding: 0; border: 0; border-radius: 0; background: color-mix(in srgb, var(--surface-sunken) 33%, transparent); transition: opacity var(--duration-base) var(--ease-standard); }
+@starting-style {
+  .thread-workbench.is-drawer > .thread-review-host { opacity: 0; translate: var(--space-4) 0; }
+  .thread-workbench.is-drawer > .thread-review-scrim { opacity: 0; }
+}
 .thread-workbench .thread-reading-column { width: min(100%, calc(var(--thread-canvas-max) + 2 * var(--thread-gutter))); max-width: none; padding-inline: var(--thread-gutter); }
 .thread-workbench .thread-composer-column { width: min(100%, var(--thread-canvas-max)); max-width: none; }
-/* Keep the jump-to-latest button cleanly above the composer/working-set without overlapping the last answer line. */
-.thread-workbench .thread-composer-column .thread-scroll-end { bottom: calc(100% + var(--space-4)); right: var(--space-1); box-shadow: var(--elevation-1); }
+/* Keep the jump-to-latest button centered cleanly above the composer fade so it never clips table Status columns. */
+.thread-workbench .thread-composer-column .thread-scroll-end { bottom: calc(100% + var(--space-4)); left: 50%; right: auto; transform: translateX(-50%); box-shadow: var(--elevation-1); }
 .thread-change-summary .thread-change-confirm { display: inline-flex; gap: 6px; }
 .thread-change-summary .thread-change-view.is-danger { border-color: var(--intent-danger-solid); color: var(--intent-danger-solid); }
 
@@ -239,9 +243,9 @@
   top: 0;
   right: calc(-1 * var(--thread-gutter, 24px));
   left: calc(-1 * var(--thread-gutter, 24px));
-  padding: var(--space-1-5) var(--thread-gutter, 24px) var(--space-2);
+  padding: var(--space-2) var(--thread-gutter, 24px) var(--space-2);
   background: var(--surface-canvas);
-  border-bottom: 1px solid var(--bd-subtle);
+  border-bottom: 0;
   overflow: visible;
 }
 .thread-sticky-prompt-bar::after {
@@ -249,10 +253,13 @@
   position: absolute;
   left: 0;
   right: 0;
-  top: calc(100% + 1px);
+  top: 100%;
   height: var(--space-5);
-  background: linear-gradient(to bottom, var(--surface-canvas), transparent);
+  background: linear-gradient(to bottom, var(--surface-canvas) 0%, color-mix(in srgb, var(--surface-canvas) 72%, transparent) 45%, transparent 100%);
   pointer-events: none;
+}
+.thread-sticky-prompt-bar[data-ui='sticky-prompt-bar']::after {
+  height: var(--space-7);
 }
 /* Scoped specificity beats Button.module.css ghost rules while preserving BRD-04.button.height (--control-md). */
 .thread-view .thread-sticky-prompt-bar .thread-sticky-prompt {
@@ -292,6 +299,28 @@
 .thread-view .thread-sticky-prompt-bar .thread-sticky-prompt:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
+}
+/* SCROLL-PERF-FIX: avoid per-frame GPU backdrop-filter readback over scrolling virtualized content while keeping the floating capsule look. */
+.thread-view .thread-sticky-prompt-bar[data-ui='sticky-prompt-bar'] .thread-sticky-prompt {
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--surface-overlay) 95%, var(--surface-canvas));
+  box-shadow: var(--elevation-1), inset 0 1px 0 color-mix(in srgb, var(--tx-primary) 7%, transparent);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .thread-view .thread-sticky-prompt-bar[data-ui='sticky-prompt-bar'] .thread-sticky-prompt {
+    background: var(--surface-chrome);
+  }
+}
+.thread-sticky-prompt-counter {
+  flex: none;
+  margin-left: auto;
+  padding: 1px var(--space-1-5);
+  border-radius: var(--radius-full);
+  background: var(--surface-sunken);
+  color: var(--tx-muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Files the agent changed that are not reviewed yet, docked snugly onto the top edge of the composer. */

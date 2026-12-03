@@ -4,6 +4,7 @@ import { Database, Plus, X } from 'lucide-react'
 import { AnchoredMenu } from '../../ui'
 import { EmptyState } from '../../ui/Display'
 import { Button, IconButton } from '../../ui/Button'
+import { SergipeModeStage } from '../Branding/SergipeModeStage'
 import { ConnectionDialog } from './ConnectionDialog'
 import { ActivityPanel } from './ActivityPanel'
 import { MongoWorkbench } from './MongoWorkbench'
@@ -63,7 +64,7 @@ export function OxeQueryView({ active }: { active: boolean }): ReactElement {
       </div>}
     </div>}
     <div className="oq-panels">
-      {tabs.length === 0 && <div className="oq-panel oq-welcome"><EmptyState icon={<Database size={22} aria-hidden="true" />} title={t('welcome.title')}
+      {tabs.length === 0 && <div className="oq-panel oq-welcome"><SergipeModeStage mascot="velho-chico" modeLabel="OxeQuery" /><EmptyState icon={<Database size={22} aria-hidden="true" />} title={t('welcome.title')}
         actions={<>
           <Button variant="primary" icon={<Plus size={13} aria-hidden="true" />} data-oq-action="newConnection" onClick={() => useOxeQueryStore.getState().openDialog(null)}>{t('connections.new')}</Button>
           <Button icon={<Database size={13} aria-hidden="true" />} title={t('welcome.newDatabaseTitle')} onClick={() => useOxeQueryStore.getState().setNewDatabaseOpen(true)}>{t('welcome.newDatabase')}</Button>

@@ -1581,14 +1581,14 @@
     "ready": "A memória está pronta. Configure os agentes e abra um terminal novo.",
     "notStarted": "Configurações salvas, mas o serviço não iniciou. Confira o executável e a URL do serviço local e aplique de novo.",
     "apply": "Aplicar as configurações de memória",
-    "configureAgents": "Configurar Claude / Codex",
+    "configureAgents": "Configurar agentes de IA",
     "restored": "Runtime e snapshot anteriores restaurados. Os dados gravados depois da atualização ficam guardados à parte na pasta de atualização do runtime.",
     "restore": "Restaurar o runtime anterior",
     "next": {
       "dirty": "Alterações não aplicadas. Aplique as configurações de memória antes de configurar os agentes.",
       "start": "Para começar: baixe o runtime, marque Ligada e aplique as configurações.",
       "notReady": "O serviço precisa estar pronto antes de configurar os agentes. Veja o erro acima e aplique de novo.",
-      "ready": "Configure Claude / Codex, depois abra terminais novos de agentes e aprove os hooks e as ferramentas MCP deles."
+      "ready": "Configure seus agentes de IA, depois abra terminais novos e aprove hooks e ferramentas MCP."
     },
     "project_one": "Projeto: {{id}} · {{count}} sessão conectada",
     "project_many": "Projeto: {{id}} · {{count}} sessões conectadas",
@@ -2753,9 +2753,9 @@
     "pasted_many": "{{count}} comentários colados no agente. Pressione Enter para enviar."
   },
   "sessions": {
-    "loadFailed": "Não foi possível carregar todas as sessões. Verifique se o Codex e o Claude estão instalados.",
+    "loadFailed": "Não foi possível carregar todas as sessões. Verifique se as CLIs dos seus agentes estão instaladas.",
     "copyFailed": "Não foi possível copiar o ID da sessão.",
-    "title": "Sessões do Codex e do Claude",
+    "title": "Sessões dos agentes",
     "description": "Conversas nativas salvas neste diretório. Identifique a sessão pelo início da conversa e pelo horário.",
     "identityNote": "IDs de terminal (PTY), painel e workspace não retomam uma conversa do provedor. Um terminal pode ter aberto várias sessões nativas.",
     "search": "Buscar sessões nativas",
@@ -2772,7 +2772,7 @@
     "copyCommandLabel": "Copiar o comando para retomar {{session}}",
     "copyCommand": "Copiar comando",
     "noMatch": "Nenhuma sessão corresponde à busca.",
-    "none": "Nenhuma sessão do Codex ou do Claude encontrada neste diretório.",
+    "none": "Nenhuma sessão de agente encontrada neste diretório.",
     "contentResults": "Resultados no conteúdo das conversas",
     "inContent": "No conteúdo das conversas:",
     "inContentIndexing": "No conteúdo das conversas (indexação em andamento):",

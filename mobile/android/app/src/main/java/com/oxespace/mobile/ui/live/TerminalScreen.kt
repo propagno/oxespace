@@ -116,7 +116,11 @@ import com.oxespace.mobile.approval.PresenceGate
 import com.oxespace.mobile.approval.PresenceReason
 import com.oxespace.mobile.session.Watched
 import com.oxespace.mobile.ui.SecureScreen
+import androidx.compose.runtime.CompositionLocalProvider
 import com.oxespace.mobile.ui.theme.DarkOxeColors
+import com.oxespace.mobile.ui.theme.LocalOxeColors
+import com.oxespace.mobile.ui.theme.OxeColorSchemeId
+import com.oxespace.mobile.ui.theme.oxeColorsFor
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeColors
 import com.oxespace.mobile.ui.theme.OxeSpace
@@ -318,23 +322,29 @@ fun TerminalScreen(pane: RemotePane, watched: Watched<TerminalBuffer>, commands:
                         modifier = Modifier.padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space2),
                     )
                 }
-                // The terminal is dark in light mode too, like the desktop's: its surface and its palette are the dark tokens.
-                Box(Modifier.fillMaxSize().background(DarkOxeColors.termBg)) {
-                    TerminalLines(
-                        lines = lines,
-                        cols = watched.store.cols,
-                        cursor = cursor,
-                        list = list,
-                        fontSize = size.sp.sp,
-                        colors = DarkOxeColors,
-                        onGrid = { fits -> grid = fits },
-                        onCopyLine = { line -> copyText(terminalLineText(line)) },
-                    )
-                    // OXE-384: scrolled up while output continues — one tap jumps back to the bottom and resumes following.
-                    if (shouldShowLatestChip(follow, list.canScrollForward)) {
-                        LatestChip(Modifier.align(Alignment.BottomCenter).padding(bottom = OxeSpace.space3)) {
-                            follow = true
-                            scope.launch { if (lines.isNotEmpty()) list.animateScrollToItem(lines.lastIndex) }
+                // Wave 3/4 parity: use the active Sergipe scheme's termBg (soft charcoal in light mode, deep ink in dark)
+                // paired with the scheme's dark ANSI ramp so terminal text & overlays always maintain WCAG AAA contrast.
+                val activeScheme = Oxe.scheme
+                val terminalPalette = remember(activeScheme) { oxeColorsFor(activeScheme, dark = true) }
+                val terminalBg = if (activeScheme == OxeColorSchemeId.DEFAULT) DarkOxeColors.termBg else Oxe.colors.termBg
+                Box(Modifier.fillMaxSize().background(terminalBg)) {
+                    CompositionLocalProvider(LocalOxeColors provides terminalPalette) {
+                        TerminalLines(
+                            lines = lines,
+                            cols = watched.store.cols,
+                            cursor = cursor,
+                            list = list,
+                            fontSize = size.sp.sp,
+                            colors = terminalPalette,
+                            onGrid = { fits -> grid = fits },
+                            onCopyLine = { line -> copyText(terminalLineText(line)) },
+                        )
+                        // OXE-384: scrolled up while output continues — one tap jumps back to the bottom and resumes following.
+                        if (shouldShowLatestChip(follow, list.canScrollForward)) {
+                            LatestChip(Modifier.align(Alignment.BottomCenter).padding(bottom = OxeSpace.space3)) {
+                                follow = true
+                                scope.launch { if (lines.isNotEmpty()) list.animateScrollToItem(lines.lastIndex) }
+                            }
                         }
                     }
                 }

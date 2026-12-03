@@ -2880,5 +2880,9 @@
     "startChat": "Start conversation",
     "openConversation": "Open conversation",
     "noProjectNotice": "Add a project first to start a conversation with this agent."
+  },
+  "minimap": {
+    "navLabel": "Turn navigation",
+    "jumpTo": "Jump to turn {{turn}}: {{label}}"
   }
 }

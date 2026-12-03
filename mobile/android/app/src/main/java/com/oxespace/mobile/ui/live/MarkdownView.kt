@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,6 +48,7 @@ import com.oxespace.mobile.ui.components.OxeButton
 import com.oxespace.mobile.ui.components.OxeButtonKind
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeCodeStyle
+import com.oxespace.mobile.ui.theme.OxeColorSchemeId
 import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeSpace
 import com.oxespace.mobile.ui.theme.OxeType
@@ -66,14 +68,26 @@ internal fun MarkdownText(text: String, truncated: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
         for (block in blocks) {
             when (block) {
-                is MdBlock.Heading -> Text(
-                    markdownSpans(block.spans),
-                    style = headingStyle(block.level),
-                    modifier = Modifier.semantics { heading() },
-                )
+                is MdBlock.Heading -> Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
+                    Text(
+                        markdownSpans(block.spans),
+                        style = headingStyle(block.level),
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    if (block.level == 2) {
+                        HorizontalDivider(
+                            thickness = 1.dp,
+                            color = Oxe.colors.accent.copy(alpha = 0.20f),
+                        )
+                    }
+                }
                 is MdBlock.Paragraph -> Text(markdownSpans(block.spans), style = MaterialTheme.typography.bodyLarge)
                 is MdBlock.Bullet -> Row(horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
-                    Text(block.marker, style = MaterialTheme.typography.bodyLarge, color = Oxe.colors.textSecondary)
+                    Text(
+                        block.marker,
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = OxeType.weightSemibold),
+                        color = Oxe.colors.textAccent,
+                    )
                     Text(markdownSpans(block.spans), style = MaterialTheme.typography.bodyLarge)
                 }
                 is MdBlock.Code -> CodeBlock(block.text)
@@ -97,7 +111,16 @@ private fun headingStyle(level: Int): TextStyle {
 
 @Composable
 private fun markdownSpans(spans: List<MdSpan>): AnnotatedString {
-    val code = SpanStyle(fontFamily = OxeCodeStyle.fontFamily, fontSize = OxeCodeStyle.fontSize, background = Oxe.colors.surfaceSunken)
+    // Wave 4 editorial parity with desktop OxeChat: warm syntax-tinted inline code, monochrome ink on Xilogravura.
+    val isXilo = Oxe.scheme == OxeColorSchemeId.XILOGRAVURA
+    val codeFg = if (isXilo) Oxe.colors.textPrimary else Oxe.colors.synStr
+    val codeBg = if (isXilo) Oxe.colors.textPrimary.copy(alpha = 0.09f) else Oxe.colors.synStr.copy(alpha = 0.11f)
+    val code = SpanStyle(
+        fontFamily = OxeCodeStyle.fontFamily,
+        fontSize = OxeCodeStyle.fontSize,
+        color = codeFg,
+        background = codeBg,
+    )
     val link = TextLinkStyles(style = SpanStyle(color = Oxe.colors.textAccent, textDecoration = TextDecoration.Underline))
     return buildAnnotatedString {
         for (span in spans) {

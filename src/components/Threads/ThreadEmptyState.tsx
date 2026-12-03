@@ -48,9 +48,11 @@ export function ThreadEmptyState({ thread, branch, onStarter }: { thread: Conver
   const storeScheme = useSettingsStore(state => state.colorScheme)
   const activeScheme = domScheme !== 'default' ? domScheme : storeScheme
   return <section className="thread-opening" aria-label={t('opening.label')} data-testid="thread-empty">
-    {isSignatureTheme(activeScheme) && <ThemeSignatureGlyph scheme={activeScheme} size={96} className="thread-theme-watermark" />}
+    {isSignatureTheme(activeScheme) && <ThemeSignatureGlyph scheme={activeScheme} size={148} className="thread-theme-watermark" />}
     <div className="thread-opening-hero">
-      <svg className="thread-opening-mark" viewBox={MARK_VIEWBOX} width={28} height={28} aria-hidden="true" focusable="false"><path d={MARK_PATH} fill="currentColor" /></svg>
+      <span className="thread-opening-medallion" aria-hidden="true">
+        <svg className="thread-opening-mark" viewBox={MARK_VIEWBOX} width={26} height={26} aria-hidden="true" focusable="false"><path d={MARK_PATH} fill="currentColor" /></svg>
+      </span>
       {/* A worktree of its own is named by its branch in the title: its folder carries a random suffix nobody chose. */}
       <h2 data-ui="new-conversation-title" className={styles.title}>{t('opening.title', { agent, folder: thread.ownedWorktree?.branch ?? folder })}</h2>
     </div>

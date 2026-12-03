@@ -1,0 +1,138 @@
+.stage {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--bd-default);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+}
+
+.topBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.topMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  font-size: var(--fs-xs);
+  color: var(--tx-primary);
+}
+
+.glyph {
+  color: var(--tx-accent);
+  flex: none;
+}
+
+.topActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
+}
+
+.miniWindow {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--surface-canvas);
+}
+
+.miniSidebar {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1-5);
+  padding: var(--space-2-5);
+  background: var(--surface-chrome);
+  border-right: 1px solid var(--bd-subtle);
+}
+
+.miniPillActive {
+  height: 10px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 42%, var(--surface-raised));
+}
+
+.miniPill {
+  height: 8px;
+  width: 82%;
+  border-radius: var(--radius-sm);
+  background: var(--bd-default);
+}
+
+.miniPillShort {
+  height: 8px;
+  width: 58%;
+  border-radius: var(--radius-sm);
+  background: var(--bd-subtle);
+}
+
+.miniMain {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2-5);
+}
+
+.miniChat {
+  display: grid;
+  gap: var(--space-1-5);
+}
+
+.miniUserBubble {
+  justify-self: end;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--bd-subtle));
+  background: var(--accent-soft);
+  color: var(--tx-primary);
+  font-size: var(--fs-2xs);
+}
+
+.miniDiff {
+  display: grid;
+  gap: var(--space-0-5);
+  padding: var(--space-1-5) var(--space-2);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+}
+
+.diffAdd {
+  color: var(--tx-accent);
+}
+
+.diffOk {
+  color: var(--intent-success-fg);
+}
+
+.miniTerm {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  padding: var(--space-1-5) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--term-bg);
+  color: var(--term-fg);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+}
+
+.termPrompt {
+  color: var(--tx-accent);
+  font-weight: var(--weight-semibold);
+}
+
+.termCursor {
+  display: inline-block;
+  width: 6px;
+  height: 11px;
+  background: var(--accent);
+}

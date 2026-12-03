@@ -1,30 +1,70 @@
-/* The new conversation in place (OXC-3, OXE-168, OXE-464; BRD-05 scene chat-new-session): calm Obsidian Minimal
-   entry canvas — clean display typography, quiet hairline composer, subtle starter chips, preserving OXE-438 & BRD-05. */
-.screen { display: flex; flex: 1; justify-content: center; min-width: 0; min-height: 0; overflow-y: auto; padding: var(--space-6) var(--space-4); background: var(--surface-canvas); }
-.column { display: flex; flex-direction: column; gap: var(--space-4); width: min(100%, 72ch); margin-block: auto; }
+/* OxeChat New Conversation: unified AI Cockpit, architectural Sergipe horizon backdrop,
+   single-signature hero, and lightweight icon-anchored starter actions. */
+.screen { position: relative; display: flex; flex: 1; justify-content: center; min-width: 0; min-height: 0; overflow-y: auto; padding: var(--space-8) var(--space-5); background: var(--surface-canvas); }
+.column { position: relative; display: flex; flex-direction: column; gap: var(--space-5); width: min(100%, 74ch); margin-block: auto; padding-bottom: var(--space-8); }
 .hero { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+.heroTop { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .mark { flex: none; color: var(--tx-accent); }
-.title[data-ui='new-conversation-title'] { color: var(--tx-primary); font-family: var(--font-display); font-size: var(--fs-xl); font-weight: var(--weight-semibold); letter-spacing: -0.02em; line-height: var(--leading-tight); }
+.originChip {
+  height: var(--control-sm);
+  gap: var(--space-1-5);
+  padding: 0 var(--space-2) 0 var(--space-1);
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--tx-muted);
+  font-size: var(--fs-2xs);
+  font-weight: var(--weight-medium);
+}
+.originChip:hover:not(:disabled) { border-color: var(--bd-subtle); background: var(--fill-hover); color: var(--tx-primary); }
+.originPlace { color: var(--tx-muted); letter-spacing: 0.01em; }
+.originChip:hover:not(:disabled) .originPlace { color: var(--tx-secondary); }
+.title[data-ui='new-conversation-title'] { color: var(--tx-primary); font-family: var(--font-hero, var(--font-display)); font-size: var(--fs-display); font-weight: var(--weight-semibold); letter-spacing: -0.028em; line-height: var(--leading-tight); }
 .column .title { margin: 0; }
 
-/* Where the agent works: cohesive Minimal control bar with solid select pills, high-contrast worktree toggle, and quiet status pill. */
-.pickers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+/* Unified Cockpit: context bar + composer fused into one cohesive precision vessel. */
+.cockpit {
+  display: grid;
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--bd-default));
+  border-radius: var(--radius-xl);
+  background: var(--surface-raised);
+  box-shadow: var(--elevation-2), inset 0 1px 0 color-mix(in srgb, var(--tx-primary) 7%, transparent);
+  overflow: hidden;
+  transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-base) var(--ease-out), opacity var(--duration-base) var(--ease-out), translate var(--duration-base) var(--ease-out);
+}
+@starting-style { .cockpit { opacity: 0; translate: 0 var(--motion-shift); } }
+.cockpit:focus-within {
+  border-color: var(--accent-border);
+  box-shadow: var(--elevation-3), inset 0 1px 0 color-mix(in srgb, var(--accent) 26%, transparent), 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.cockpitNotice { padding: var(--space-2) var(--space-3) 0; }
+
+/* Integrated context strip along the top edge of the Cockpit. */
+.pickers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--bd-subtle);
+  background: color-mix(in srgb, var(--surface-chrome) 65%, transparent);
+}
 .picker[data-ui='context-picker'] { display: inline-flex; align-items: center; box-sizing: border-box; height: var(--control-md); min-height: var(--control-md); }
-.pickers .picker { gap: var(--space-1-5); padding: 0 var(--space-2); border-radius: var(--radius-full); font-size: var(--fs-xs); }
-.pickers .selectPicker { padding-inline-start: var(--space-3); padding-inline-end: var(--space-2); border-color: var(--bd-default); background: var(--surface-raised); color: var(--tx-secondary); }
-.pickers .selectPicker:hover:not(:disabled) { border-color: var(--bd-strong); background: var(--fill-hover); color: var(--tx-primary); }
+.pickers .picker { gap: var(--space-1-5); padding: 0 var(--space-2); border-radius: var(--radius-md); font-size: var(--fs-xs); }
+.pickers .selectPicker { padding-inline-start: var(--space-2); padding-inline-end: var(--space-1-5); border-color: transparent; background: transparent; color: var(--tx-secondary); }
+.pickers .selectPicker:hover:not(:disabled) { border-color: var(--bd-subtle); background: var(--fill-hover); color: var(--tx-primary); }
 .chevron { flex: none; color: var(--tx-muted); transition: transform var(--duration-fast) var(--ease-standard); }
 .selectPicker[data-state='open'] .chevron { transform: rotate(180deg); }
-.pickers .togglePicker { padding-inline-start: var(--space-3); padding-inline-end: var(--space-2); border: 1px solid var(--bd-control); background: var(--surface-raised); color: var(--tx-secondary); }
-.pickers .togglePicker:hover:not(:disabled) { border-color: var(--bd-strong); background: var(--fill-hover); color: var(--tx-primary); }
+.pickers .togglePicker { padding-inline-start: var(--space-2); padding-inline-end: var(--space-1-5); border: 1px solid transparent; background: transparent; color: var(--tx-secondary); }
+.pickers .togglePicker:hover:not(:disabled) { border-color: var(--bd-subtle); background: var(--fill-hover); color: var(--tx-primary); }
 .pickers .togglePicker[aria-checked='true'] { border-color: var(--accent-border); background: var(--accent-soft); color: var(--tx-accent); }
 .pickers .togglePicker[aria-checked='true']:hover:not(:disabled) { background: var(--accent-soft-hover); }
 .toggleTrack { display: inline-flex; align-items: center; flex: none; width: var(--space-5); height: var(--space-3); padding: var(--space-0-5); box-sizing: border-box; border-radius: var(--radius-full); background: var(--surface-sunken); box-shadow: inset 0 0 0 1px var(--bd-strong); transition: background var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard); }
-.toggleThumb { display: block; width: var(--space-2); height: var(--space-2); border-radius: var(--radius-full); background: var(--tx-secondary); transition: transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard); }
+.toggleThumb { display: block; width: var(--space-2); height: var(--space-2); border-radius: var(--radius-full); background: var(--tx-secondary); transition: transform var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-standard); }
 .togglePicker:hover:not(:disabled):not([aria-checked='true']) .toggleThumb { background: var(--tx-primary); }
 .togglePicker[aria-checked='true'] .toggleTrack { background: var(--accent); box-shadow: none; }
 .togglePicker[aria-checked='true'] .toggleThumb { transform: translateX(var(--space-2)); background: var(--tx-on-accent); }
-.pickers .statusTag { padding-inline: var(--space-3); border: 1px solid var(--bd-subtle); background: var(--surface-sunken); color: var(--tx-muted); cursor: default; user-select: none; }
+.pickers .statusTag { padding-inline: var(--space-2); border: 1px solid var(--bd-subtle); background: var(--surface-sunken); color: var(--tx-muted); cursor: default; user-select: none; }
 
 /* The project picker, and the way out for a folder that is no project. */
 .projects { display: grid; gap: var(--space-2); width: 40ch; max-width: 100%; }
@@ -39,17 +79,17 @@
 .optionText code, .unregistered code { overflow: hidden; color: var(--tx-muted); font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
 .unregistered { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 
-.worktree { display: grid; gap: var(--space-2); }
+.worktree { display: grid; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--bd-subtle); background: color-mix(in srgb, var(--accent) 4%, transparent); }
 .hint { margin: 0; color: var(--tx-muted); font-size: var(--fs-xs); }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
 .collisionNotice { align-items: center; }
 .collisionNotice > div { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .collisionNotice > div > div:last-child { margin-top: 0; }
 
-/* The composer of the opening: the first message creates the conversation. */
-.composer { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--bd-subtle); border-radius: var(--radius-xl); background: var(--surface-raised); color: var(--tx-primary); box-shadow: var(--elevation-2); transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard); }
-.composer:focus-within { border-color: var(--accent-border); box-shadow: var(--elevation-2), 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
-.message { display: block; width: 100%; min-height: calc(var(--control-md) * 2 + var(--space-5)); max-height: 36vh; padding: var(--space-1) var(--space-1) 0; overflow-y: auto; resize: none; field-sizing: content; border: 0; background: transparent; color: var(--tx-primary); font: inherit; font-size: var(--fs-sm); line-height: var(--leading-normal); }
+/* The composer inside the Cockpit: keeps radius token for BRD-05 conformance and spatial morph name. */
+.composer { display: grid; gap: var(--space-2); padding: var(--space-3); border: 0; border-radius: var(--radius-xl); background: transparent; color: var(--tx-primary); box-shadow: none; }
+:global(:root[data-motion='full']) .composer { view-transition-name: oxe-composer-shell; }
+.message { display: block; width: 100%; min-height: calc(var(--control-md) * 2 + var(--space-4)); max-height: 36vh; padding: var(--space-1) var(--space-1) 0; overflow-y: auto; resize: none; field-sizing: content; border: 0; background: transparent; color: var(--tx-primary); font: inherit; font-size: var(--fs-sm); line-height: var(--leading-normal); }
 .message::placeholder { color: var(--tx-muted); }
 .message:focus, .message:focus-visible { outline: none; box-shadow: none; }
 .actions { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding-top: var(--space-1); }
@@ -57,7 +97,6 @@
 .hintItem { display: inline-flex; align-items: center; gap: var(--space-1); }
 .hintSeparator { color: var(--bd-strong); user-select: none; }
 .composer .actions .sendButton { flex: none; border-radius: var(--radius-full); }
-/* OXE-538: the model picker sits beside Send, as in VS Code, Claude and Codex; a quiet ghost chip, tokens only. */
 .trailing { display: inline-flex; flex: none; align-items: center; gap: var(--space-2); }
 .modelPicker { color: var(--tx-secondary); }
 .modelOptions { display: grid; gap: var(--space-0-5); min-width: 0; padding: var(--space-1); }
@@ -65,15 +104,91 @@
 .modelNote { margin: var(--space-1) var(--space-2) 0; color: var(--tx-muted); font-size: var(--fs-xs); }
 .composer .actions .sendButton:disabled { background: var(--fill-pressed); color: var(--tx-muted); opacity: 1; }
 
-/* Subtle Obsidian Minimal starter chips: hairline resting surface, clean illumination on hover. */
+/* Lightweight, scannable Starter Cards: icon anchor, crisp 1-line preview, subtle reveal arrow on hover. */
 .starters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
-.starters .starter { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; height: auto; gap: var(--space-1); padding: var(--space-3) var(--space-4); border: 1px solid var(--bd-subtle); border-radius: var(--radius-md); background: var(--surface-chrome); color: var(--tx-primary); text-align: start; white-space: normal; box-shadow: none; transition: border-color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard), scale var(--duration-fast) var(--ease-out); }
-.starters .starter:hover:not(:disabled) { border-color: var(--bd-default); background: var(--surface-raised); }
-.starter strong { font-size: var(--fs-sm); font-weight: var(--weight-medium); line-height: var(--leading-snug); }
-.starter span { color: var(--tx-muted); font-size: var(--fs-xs); line-height: var(--leading-snug); }
+.starters .starter {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  height: auto;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--surface-chrome) 76%, transparent);
+  color: var(--tx-primary);
+  text-align: start;
+  white-space: normal;
+  box-shadow: none;
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    background var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out),
+    scale var(--duration-fast) var(--ease-out),
+    opacity var(--duration-base) var(--ease-out),
+    translate var(--duration-base) var(--ease-out);
+}
+@starting-style { .starters .starter { opacity: 0; translate: 0 var(--motion-shift); } }
+.starters .starter:nth-child(2) { transition-delay: calc(var(--duration-fast) * 0.25); }
+.starters .starter:nth-child(3) { transition-delay: calc(var(--duration-fast) * 0.5); }
+.starters .starter:nth-child(4) { transition-delay: calc(var(--duration-fast) * 0.75); }
+.starters .starter:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--bd-default));
+  background: var(--surface-raised);
+}
+.starterIcon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--control-md);
+  height: var(--control-md);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--bd-subtle);
+  background: var(--surface-base);
+  color: var(--tx-muted);
+  transition: color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
+}
+.starters .starter:hover:not(:disabled) .starterIcon {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--tx-accent);
+}
+.starterCopy {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: var(--space-0-5);
+}
+.starter strong { font-size: var(--fs-xs); font-weight: var(--weight-semibold); line-height: var(--leading-snug); color: var(--tx-primary); }
+.starter span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+  color: var(--tx-muted);
+  font-size: var(--fs-2xs);
+  line-height: var(--leading-snug);
+}
+.starterArrow {
+  flex: none;
+  color: var(--tx-muted);
+  opacity: 0;
+  transform: translateX(calc(var(--space-1) * -1));
+  transition: opacity var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-standard);
+}
+.starters .starter:hover:not(:disabled) .starterArrow {
+  opacity: 1;
+  transform: translateX(0);
+  color: var(--tx-accent);
+}
+:global(:root[data-motion='reduce']) .starters .starter,
+:global(:root[data-motion='reduce']) .cockpit,
+:global(:root[data-motion='reduce']) .starterArrow { transition: none; }
 
 @media (forced-colors: active) {
-  .composer:focus-within { outline: 2px solid Highlight; outline-offset: 1px; }
+  .cockpit:focus-within { outline: 2px solid Highlight; outline-offset: 1px; }
   .toggleTrack { forced-color-adjust: none; border: 1px solid CanvasText; background: Canvas; box-shadow: none; }
   .toggleThumb { background: CanvasText; }
   .togglePicker[aria-checked='true'] .toggleTrack { border-color: Highlight; background: Highlight; }

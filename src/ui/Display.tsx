@@ -260,10 +260,15 @@ export function Tabs<T extends string>({ value, onChange, tabs, label, className
   </RadixTabs.Root>
 }
 
-/** A measured amount against a limit, such as context or quota. Turns warning at 75% and danger at 90%. */
-export function Meter({ label, value, max = 100, detail }: { label: ReactNode; value: number; max?: number; detail?: ReactNode }): ReactElement {
+/**
+ * A measured amount against a limit (default `auto`: turns warning at 75% and danger at 90%),
+ * or an explicit semantic `intent` (e.g. health meters where 100% is `success`, never red danger).
+ */
+export function Meter({ label, value, max = 100, detail, intent = 'auto' }: { label: ReactNode; value: number; max?: number; detail?: ReactNode; intent?: 'auto' | 'success' | 'warning' | 'danger' }): ReactElement {
   const ratio = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0
-  const tone = ratio >= 0.9 ? styles.danger : ratio >= 0.75 ? styles.warning : undefined
+  const tone = intent === 'auto'
+    ? (ratio >= 0.9 ? styles.danger : ratio >= 0.75 ? styles.warning : undefined)
+    : intent === 'success' ? styles.success : intent === 'warning' ? styles.warning : styles.danger
   return <div className={styles.meter}>
     <div className={styles.meterHead}><span>{label}</span><span>{detail ?? `${Math.round(ratio * 100)}%`}</span></div>
     {/* A meter's value stays within its range (ARIA): past the limit it is full, and `detail` says by how much. */}

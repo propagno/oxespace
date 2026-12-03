@@ -2,7 +2,11 @@ import { useEffect, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Bug, Copy, ExternalLink } from 'lucide-react'
 import type { AppAbout } from '../../../shared/types/app'
+import { formatThemeEasterEgg, isSignatureTheme, SIGNATURE_THEME_IDENTITIES, type SignatureThemeId } from '../../design/themeIdentity'
+import { useColorScheme } from '../../design/useColorMode'
+import { useSettingsStore } from '../../store/settings.store'
 import { OxeMark } from '../Brand/OxeLogo'
+import { ThemeSignatureGlyph } from '../Branding/ThemeSignatureGlyph'
 import { OPEN_REPORT_PROBLEM_EVENT } from '../Diagnostics/ReportProblemHost'
 import { Badge, Button, copyText, Dialog, Notice, Skeleton } from '../../ui'
 import { formatDateTime } from '../../utils/formatTime'
@@ -38,9 +42,19 @@ const open = (url: string): void => { void openExternalLink(url, { source: 'app'
 
 /** About OXESpace: the version and channel, what the build is made of, the license and where to read more. */
 export function AboutDialog({ onClose }: { onClose: () => void }): ReactElement {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [about, setAbout] = useState<AppAbout | null>(null)
   const [unavailable, setUnavailable] = useState(false)
+  const [verseIndex, setVerseIndex] = useState<number | null>(null)
+  const domScheme = useColorScheme()
+  const storeScheme = useSettingsStore(state => state.colorScheme)
+  const resolvedScheme = isSignatureTheme(domScheme) ? domScheme : storeScheme
+  const activeSignature: SignatureThemeId = isSignatureTheme(resolvedScheme) ? resolvedScheme : 'mandacaru'
+  const signatureIdentity = SIGNATURE_THEME_IDENTITIES[activeSignature]
+  const verse = verseIndex !== null
+    ? formatThemeEasterEgg(signatureIdentity.easterEggs[verseIndex % signatureIdentity.easterEggs.length], i18n.language)
+    : null
+  const cycleVerse = (): void => setVerseIndex(prev => (prev === null ? 0 : prev + 1))
   useEffect(() => {
     let alive = true
     const read = window.oxe?.app?.about
@@ -65,13 +79,31 @@ export function AboutDialog({ onClose }: { onClose: () => void }): ReactElement 
       <Button variant="primary" onClick={onClose}>{t('ui.close')}</Button>
     </>}>
     <div className={styles.identity}>
-      <OxeMark size={56} tile />
+      <Button
+        variant="ghost"
+        className={styles.markTrigger}
+        onClick={cycleVerse}
+        aria-label={t('about.easterEggHint')}
+        title={t('about.easterEggHint')}
+        data-ui="about-mark-trigger"
+      >
+        <OxeMark size={56} tile />
+      </Button>
       <div>
         <p className={styles.name}>OXESpace</p>
         <p className={styles.version}>{t('about.versionLine', { version })} {about && <Badge intent={about.channel === 'stable' ? 'success' : about.channel === 'beta' ? 'warning' : 'neutral'}>{t(`about.channel.${about.channel}`)}</Badge>}</p>
         <p className={styles.tagline}>{t('about.tagline')}</p>
       </div>
     </div>
+    {verse && (
+      <div className={styles.colophonVerse} data-ui="about-sergipe-verse">
+        <ThemeSignatureGlyph scheme={activeSignature} size={16} blooming className={styles.colophonGlyph} />
+        <div>
+          <span className={styles.colophonOrigin}>{signatureIdentity.title} · {signatureIdentity.origin}</span>
+          <p className={styles.colophonText}>{verse}</p>
+        </div>
+      </div>
+    )}
     {!about && !unavailable && <Skeleton lines={4} label={t('about.loading')} />}
     {unavailable && <Notice intent="info">{t('about.unavailable')}</Notice>}
     {rows.length > 0 && <dl className={styles.facts}>{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}

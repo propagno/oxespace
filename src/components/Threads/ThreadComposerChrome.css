@@ -10,15 +10,33 @@
   box-shadow: none;
 }
 .thread-composer-shell {
-  border: 1px solid var(--bd-subtle);
+  border: 1px solid color-mix(in srgb, var(--accent) 16%, var(--bd-subtle));
   border-radius: var(--radius-xl);
   background: var(--surface-raised);
-  box-shadow: var(--elevation-2);
-  transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
+  box-shadow: var(--elevation-2), inset 0 1px 0 color-mix(in srgb, var(--tx-primary) 7%, transparent);
+  transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-base) var(--ease-out), background var(--duration-fast) var(--ease-standard);
+}
+:root[data-motion='full'] .thread-host:not(.thread-host-hidden) .thread-composer-shell {
+  view-transition-name: oxe-composer-shell;
 }
 .thread-composer-shell:focus-within {
   border-color: var(--accent-border);
-  box-shadow: var(--elevation-2), 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: var(--elevation-3), inset 0 1px 0 color-mix(in srgb, var(--accent) 26%, transparent), 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+/* Semantic mode/risk top hairline rim scoped to the input surface so docked working-set files never look errored. */
+.thread-composer[data-ui='composer']:has([data-mode='plan'][aria-pressed='true']) .thread-composer-shell:not(:has(.thread-dock-changes)) {
+  border-top-color: var(--intent-warning-border);
+  box-shadow: var(--elevation-2), inset 0 2px 0 color-mix(in srgb, var(--intent-warning-solid) 65%, transparent);
+}
+.thread-composer[data-ui='composer']:has([data-mode='plan'][aria-pressed='true']) .thread-composer-shell:has(.thread-dock-changes) .thread-composer-input-row {
+  border-top: 2px solid color-mix(in srgb, var(--intent-warning-solid) 65%, transparent);
+}
+.thread-composer[data-ui='composer']:has(.is-permissions[data-access='full-access']) .thread-composer-shell:not(:has(.thread-dock-changes)) {
+  border-top-color: var(--intent-danger-border);
+  box-shadow: var(--elevation-2), inset 0 2px 0 color-mix(in srgb, var(--intent-danger-solid) 55%, transparent);
+}
+.thread-composer[data-ui='composer']:has(.is-permissions[data-access='full-access']) .thread-composer-shell:has(.thread-dock-changes) .thread-composer-input-row {
+  border-top: 2px solid color-mix(in srgb, var(--intent-danger-solid) 55%, transparent);
 }
 /* OXE-478: quiet Obsidian Minimal hairline dropzone highlight when dragging files or folders over the composer. */
 .thread-composer[data-ui='composer'][data-drop-active='true'] .thread-composer-shell {

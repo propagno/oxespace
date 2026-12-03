@@ -271,6 +271,35 @@
   gap: var(--space-2);
 }
 
+/* Asymmetric hold-to-confirm fill: linear while deciding (1.2s), crisp ease-out snap-back on release. */
+.holdButton {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.holdFill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--tx-on-solid) 24%, transparent);
+  clip-path: inset(0 100% 0 0);
+  pointer-events: none;
+  transition: clip-path var(--duration-fast) var(--ease-out);
+}
+
+:global([data-motion='full']) .holdButton[data-holding='true'] .holdFill {
+  clip-path: inset(0 0 0 0);
+  transition: clip-path var(--duration-hold) var(--ease-linear);
+}
+
+.holdLabel {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
 .holdCountdown {
   color: var(--intent-danger-fg);
   font-family: var(--font-mono);
@@ -312,6 +341,14 @@
   background: var(--surface-overlay, var(--surface-raised));
   color: var(--tx-primary);
   box-shadow: var(--elevation-3);
+  transition: opacity var(--duration-base) var(--ease-out), translate var(--duration-base) var(--ease-out);
+}
+
+@starting-style {
+  .toast {
+    opacity: 0;
+    translate: 0 var(--motion-shift);
+  }
 }
 
 .toastHeader {

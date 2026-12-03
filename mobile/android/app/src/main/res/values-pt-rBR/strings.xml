@@ -245,6 +245,8 @@
     <string name="request_truncated_question">Parte desta pergunta não coube no celular. Responda no computador, onde dá para ler tudo.</string>
     <string name="request_where">Onde</string>
     <string name="settings_about_app">OXESpace para Android</string>
+    <string name="settings_about_colophon_origin">Feito em Sergipe, Brasil</string>
+    <string name="settings_about_colophon_tap">Toque para um verso sergipano</string>
     <string name="settings_about_same_wifi">Funciona enquanto este celular e o seu computador estão na mesma Wi-Fi.</string>
     <string name="settings_about_title">Sobre</string>
     <string name="settings_about_version">Versão %1$s</string>
@@ -270,6 +272,13 @@
     <string name="settings_computer_unpair">Desparear este celular</string>
     <string name="settings_theme_dark">Escuro</string>
     <string name="settings_theme_light">Claro</string>
+    <string name="settings_theme_palette_label">Paleta Sergipana</string>
+    <string name="settings_theme_scheme_atalaia">Atalaia</string>
+    <string name="settings_theme_scheme_default">Minimal</string>
+    <string name="settings_theme_scheme_mandacaru">Mandacaru</string>
+    <string name="settings_theme_scheme_terracota">Terracota</string>
+    <string name="settings_theme_scheme_xilogravura">Xilogravura</string>
+    <string name="settings_theme_scheme_xingo">Xingó</string>
     <string name="settings_theme_system">Sistema</string>
     <string name="settings_theme_title">Aparência</string>
     <string name="settings_title">Configurações</string>

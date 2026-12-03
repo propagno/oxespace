@@ -461,7 +461,16 @@
       "title": "Aparência",
       "system": "Sistema",
       "light": "Claro",
-      "dark": "Escuro"
+      "dark": "Escuro",
+      "paletteLabel": "Paleta Sergipana",
+      "scheme": {
+        "mandacaru": "Mandacaru",
+        "xingo": "Xingó",
+        "terracota": "Terracota",
+        "atalaia": "Atalaia",
+        "xilogravura": "Xilogravura",
+        "default": "Minimal"
+      }
     },
     "alerts": {
       "title": "Notificações",
@@ -481,7 +490,9 @@
       "title": "Sobre",
       "app": "OXESpace para Android",
       "version": "Versão {{version}}",
-      "sameWifi": "Funciona enquanto este celular e o seu computador estão na mesma Wi-Fi."
+      "sameWifi": "Funciona enquanto este celular e o seu computador estão na mesma Wi-Fi.",
+      "colophonOrigin": "Feito em Sergipe, Brasil",
+      "colophonTap": "Toque para um verso sergipano"
     },
     "answers": {
       "title": "Respostas",

@@ -1,8 +1,106 @@
-/* Settings › Devices: the phone gateway, pairing by QR, paired phones and what a phone may do. */
-.page { display: grid; gap: var(--space-4); }
-.intro { margin: 0; color: var(--tx-secondary); font-size: var(--fs-sm); }
-.stack { display: grid; gap: var(--space-3); }
-.meta { margin: 0; color: var(--tx-muted); font-size: var(--fs-xs); }
+/* Settings › Devices: Bridge Studio layout, scannable status pills, 2-col QR + identity, and compact permission chips. */
+.heroHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.statusStrip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
+}
+
+.page {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.intro {
+  margin: var(--space-1) 0 0;
+  color: var(--tx-muted);
+  font-size: var(--fs-xs);
+  line-height: var(--leading-normal);
+}
+
+.stack {
+  display: grid;
+  gap: var(--space-2-5);
+}
+
+.gatewayGrid {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.gatewayRow {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.gatewayDivider {
+  height: 1px;
+  background: var(--bd-subtle);
+}
+
+.endpointChip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  width: fit-content;
+  margin: 0;
+  padding: var(--space-0-5) var(--space-2-5);
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--surface-sunken) 78%, transparent);
+  color: var(--tx-muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  overflow-wrap: anywhere;
+}
+
+.endpointChip::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--tx-muted);
+  flex: none;
+}
+
+.endpointChip[data-online='true'] {
+  border-color: var(--intent-success-border);
+  background: var(--intent-success-bg);
+  color: var(--intent-success-fg);
+}
+
+.endpointChip[data-online='true']::before {
+  background: var(--intent-success-solid);
+}
+
+.studioSplit {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.sideCol {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.meta {
+  margin: 0;
+  color: var(--tx-muted);
+  font-size: var(--fs-xs);
+  line-height: var(--leading-normal);
+}
+
 .note {
   margin: 0;
   padding: var(--space-2) var(--space-3);
@@ -10,28 +108,82 @@
   border-radius: var(--radius-md);
   background: var(--intent-info-bg);
   color: var(--intent-info-fg);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-xs);
 }
-.row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2); }
-.row > :first-child { flex: 1 1 220px; }
-.actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
-/* Pairing: the QR next to its text alternative. */
-.offer { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: flex-start; }
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.row > :first-child {
+  flex: 1 1 200px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* Pairing: QR with crisp countdown bar. */
+.offer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: flex-start;
+}
+
 .qr {
   /* design-lint-disable — scanners need dark modules on a light ground in either mode, so the QR keeps fixed colors. */
   background: #ffffff;
   color: #000000;
   /* design-lint-enable */
-  width: 200px;
-  height: 200px;
+  width: 172px;
+  height: 172px;
   flex: none;
   border-radius: var(--radius-md);
   border: 1px solid var(--bd-subtle);
 }
-.details { display: grid; gap: var(--space-2); margin: 0; min-width: 0; flex: 1 1 240px; }
-.details dt { color: var(--tx-muted); font-size: var(--fs-xs); }
-.details dd { margin: 0; font-family: var(--font-mono); font-size: var(--fs-sm); color: var(--tx-primary); overflow-wrap: anywhere; }
+
+.details {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.details dt {
+  color: var(--tx-muted);
+  font-size: var(--fs-2xs);
+}
+
+.details dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--tx-primary);
+  overflow-wrap: anywhere;
+}
+
+.expiryBar {
+  height: 4px;
+  border-radius: var(--radius-full);
+  background: var(--surface-sunken);
+  overflow: hidden;
+  margin-top: var(--space-1);
+}
+
+.expiryFill {
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  transition: width var(--duration-base) var(--ease-linear);
+}
+
 .verification {
   font-family: var(--font-mono);
   font-size: var(--fs-lg);
@@ -41,26 +193,120 @@
 }
 
 /* Paired phones. */
-.list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
 .device {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2-5) var(--space-3);
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-md);
   background: var(--surface-raised);
 }
-.deviceText { display: grid; gap: var(--space-1); flex: 1 1 200px; min-width: 0; }
-.deviceName { display: flex; align-items: center; gap: var(--space-2); font-size: var(--fs-sm); font-weight: var(--weight-medium); color: var(--tx-primary); overflow-wrap: anywhere; }
 
-/* What a phone can and cannot do. */
-.scope { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space-4); }
-.scope h3 { margin: 0 0 var(--space-2); font-size: var(--fs-sm); font-weight: var(--weight-semibold); color: var(--tx-primary); }
-.scope ul { margin: 0; padding-left: var(--space-4); display: grid; gap: var(--space-1); font-size: var(--fs-sm); color: var(--tx-secondary); }
+.deviceText {
+  display: grid;
+  gap: var(--space-0-5);
+  flex: 1 1 200px;
+  min-width: 0;
+}
 
-/* 1.4.3 P1: the exact PowerShell line Allow or Remove runs, shown before the person confirms. */
+.deviceName {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-sm);
+  font-weight: var(--weight-medium);
+  color: var(--tx-primary);
+  overflow-wrap: anywhere;
+}
+
+/* Scannable 2-column visual permission chips (replaces 20-line bullet wall). */
+.scope {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.scopeCol {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+
+.scopeHeading {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  margin: 0;
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--tx-primary);
+}
+
+.scopeCol[data-tone='allow'] .scopeHeading svg {
+  color: var(--intent-success-fg);
+}
+
+.scopeCol[data-tone='deny'] .scopeHeading svg {
+  color: var(--tx-muted);
+}
+
+.chipList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.scopeChip {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--tx-secondary);
+  font-size: var(--fs-2xs);
+  line-height: var(--leading-snug);
+}
+
+.scopeCol[data-tone='allow'] .scopeChip {
+  border-color: color-mix(in srgb, var(--accent) 24%, var(--bd-subtle));
+}
+
+.scopeCol[data-tone='deny'] .scopeChip {
+  color: var(--tx-muted);
+  background: transparent;
+}
+
+.scopeNote {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--space-1-5);
+  margin: var(--space-1) 0 0;
+  color: var(--tx-muted);
+  font-size: var(--fs-2xs);
+  line-height: var(--leading-normal);
+}
+
+.scopeNote svg {
+  flex: none;
+  margin-top: 2px;
+}
+
 .command {
   margin: 0;
   padding: var(--space-2) var(--space-3);
@@ -72,4 +318,15 @@
   font-size: var(--fs-xs);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .studioSplit,
+  .scope {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+:global(:root[data-motion='reduce']) .expiryFill {
+  transition: none;
 }

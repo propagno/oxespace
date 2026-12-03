@@ -528,7 +528,7 @@ private fun TurnBar(row: TimelineRow.TurnBar, onToggle: () -> Unit) {
     )
     val state = stringResource(if (row.open) R.string.thread_step_expanded else R.string.thread_step_collapsed)
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable(role = Role.Button, onClick = onToggle)
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onToggle)
             .semantics { stateDescription = state },
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -695,7 +695,7 @@ private fun Composer(
                     onClick = { scope.launch { send(outgoingFor(unsent, text, steer)) } },
                     enabled = !busy && typed && enabled,
                     colors = IconButtonDefaults.filledIconButtonColors(containerColor = Oxe.colors.accent, contentColor = Oxe.colors.textOnAccent),
-                    modifier = Modifier.size(40.dp),
+                    modifier = Modifier.size(48.dp),
                 ) { Icon(ImageVector.vectorResource(R.drawable.ic_send), contentDescription = stringResource(R.string.composer_send)) }
             }
         }

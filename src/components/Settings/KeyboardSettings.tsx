@@ -1,7 +1,7 @@
-import { useEffect, useState, type ReactElement } from 'react'
+import { useEffect, useMemo, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { RichText } from '../../i18n/RichText'
-import { Button, applyWithUndo } from '../../ui'
+import { Button, SegmentedControl, applyWithUndo } from '../../ui'
 import { eventToChord } from '../../keyboard/chords'
 import {
   KEYBINDINGS, chordsFor, conflictsFor, conflictsWith, isOverridden, type Keybinding, type KeybindingId, type KeybindingScope
@@ -9,6 +9,7 @@ import {
 import { bindingLabel, scopeLabel } from '../../keyboard/labels'
 import { useSettingsStore } from '../../store/settings.store'
 import { KeyChords } from '../Keyboard/KeyChord'
+import { KeyboardVisualMap, primaryKeyOfChord } from './KeyboardVisualMap'
 import styles from '../Keyboard/Keyboard.module.css'
 
 const SCOPES: KeybindingScope[] = ['global', 'code', 'terminal', 'thread', 'oxequery']
@@ -19,9 +20,12 @@ export function KeyboardSettings(): ReactElement {
   const setOverride = useSettingsStore(state => state.setKeybindingOverride)
   const resetAll = useSettingsStore(state => state.resetKeybindings)
   const [capturing, setCapturing] = useState<KeybindingId | null>(null)
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  const [scopeFilter, setScopeFilter] = useState<'all' | KeybindingScope>('all')
   /** The last shortcut pressed for the row being changed that another command already uses. */
   const [refused, setRefused] = useState<{ id: KeybindingId; text: string } | null>(null)
-  const { t } = useTranslation('settings')
+  const { t, i18n } = useTranslation('settings')
+  const isPt = i18n.language.toLowerCase().startsWith('pt')
 
   useEffect(() => {
     if (!capturing) return
@@ -47,7 +51,27 @@ export function KeyboardSettings(): ReactElement {
     return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [capturing, setOverride, t])
 
-  const groups = SCOPES.map(scope => ({ scope, bindings: (KEYBINDINGS as readonly Keybinding[]).filter(binding => binding.scope === scope) }))
+  const keyCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const binding of KEYBINDINGS as readonly Keybinding[]) {
+      for (const chord of chordsFor(binding.id as KeybindingId)) {
+        const key = primaryKeyOfChord(chord)
+        if (key) counts.set(key, (counts.get(key) ?? 0) + 1)
+      }
+    }
+    return counts
+  }, [overrides])
+
+  const groups = SCOPES
+    .filter(scope => scopeFilter === 'all' || scopeFilter === scope)
+    .map(scope => ({
+      scope,
+      bindings: (KEYBINDINGS as readonly Keybinding[]).filter(binding => {
+        if (binding.scope !== scope) return false
+        if (!selectedKey) return true
+        return chordsFor(binding.id as KeybindingId).some(chord => primaryKeyOfChord(chord) === selectedKey)
+      })
+    }))
     .filter(group => group.bindings.length > 0)
   const handleResetAll = async (): Promise<void> => {
     const previous = { ...useSettingsStore.getState().keybindingOverrides }
@@ -62,6 +86,16 @@ export function KeyboardSettings(): ReactElement {
 
   return <section className="settings-general" data-testid="keyboard-settings"><h2>{t('keyboard.title')}</h2>
     <p><RichText text={t('keyboard.intro')} /></p>
+    <KeyboardVisualMap keyCounts={keyCounts} selectedKey={selectedKey} onSelectKey={setSelectedKey} />
+    <SegmentedControl<'all' | KeybindingScope>
+      label={isPt ? 'Escopo de atalhos' : 'Shortcut scope'}
+      value={scopeFilter}
+      onChange={setScopeFilter}
+      options={[
+        { value: 'all', label: isPt ? 'Todos' : 'All' },
+        ...SCOPES.map(scope => ({ value: scope, label: scopeLabel(scope) }))
+      ]}
+    />
     {groups.map(group => <div key={group.scope}>
       <h3>{scopeLabel(group.scope)}</h3>
       <div className="settings-general-card">

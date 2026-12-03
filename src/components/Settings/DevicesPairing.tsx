@@ -87,7 +87,12 @@ export function DevicesPairing({ canPair, blockedReason, onOffer }: { canPair: b
           {/* QR only (1.4): the certificate pin travels only in the QR, so the address and code are not offered for typing. */}
           <div><dt>{t('devices.pairing.fingerprint')}</dt><dd data-testid="devices-pairing-fingerprint">{groupFingerprint(parsed.qr.fp)}</dd>
             <dd className={styles.meta}>{t('devices.pairing.fingerprintHint')}</dd></div>
-          {!expired ? <div><dt className={styles.meta} aria-live="off">{t('devices.pairing.expiresIn', { time: remaining(offer.expiresAt - now) })}</dt></div> : null}
+          {!expired ? <div>
+            <dt className={styles.meta} aria-live="off">{t('devices.pairing.expiresIn', { time: remaining(offer.expiresAt - now) })}</dt>
+            <dd className={styles.expiryBar} aria-hidden="true">
+              <div className={styles.expiryFill} style={{ width: `${Math.max(4, Math.min(100, Math.round(((offer.expiresAt - now) / 120_000) * 100)))}%` }} />
+            </dd>
+          </div> : null}
         </dl>
       </div> : null}
       <div className={styles.actions}>

@@ -6,7 +6,7 @@
   box-shadow: none;
   color: var(--tx-primary);
   padding: var(--space-4);
-  transition: background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
+  transition: background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), scale var(--duration-fast) var(--ease-out);
 }
 
 .card:where([data-surface='sunken']) {
@@ -42,6 +42,10 @@
 .interactive:active:not(:disabled) {
   background: var(--fill-pressed);
   border-color: var(--bd-strong);
+}
+
+:global([data-motion='full']) .interactive:active:not(:disabled) {
+  scale: 0.985;
 }
 
 .interactive:focus-visible {

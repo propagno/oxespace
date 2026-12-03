@@ -1,4 +1,4 @@
-import { Search } from 'lucide-react'
+import { Command, FolderOpen, MessageSquare, Search, Sparkles, Terminal } from 'lucide-react'
 import { THREAD_PROVIDERS, threadAgentName } from '../../../shared/threadProviders'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import { createPortal } from 'react-dom'
@@ -118,6 +118,22 @@ function workspaceTier(name: string, q: string): number {
   if (lower === q) return 0
   if (lower.startsWith(q)) return 1
   return 2
+}
+
+function renderOptionIcon(item: BarOption, groupKey: string): ReactElement {
+  if (groupKey === 'agents' || item.key.startsWith('agent-') || item.key.startsWith('skill-')) {
+    return <Sparkles size={13} aria-hidden="true" className={styles.optionIcon} />
+  }
+  if (groupKey === 'workspaces' || groupKey === 'recent-workspaces' || item.key.startsWith('ws-') || item.key.startsWith('recent-ws-')) {
+    return <FolderOpen size={13} aria-hidden="true" className={styles.optionIcon} />
+  }
+  if (groupKey === 'open-beside' || item.key.includes('thread') || item.key.includes('chat')) {
+    return <MessageSquare size={13} aria-hidden="true" className={styles.optionIcon} />
+  }
+  if (item.key.includes('terminal') || item.primary.startsWith('/')) {
+    return <Terminal size={13} aria-hidden="true" className={styles.optionIcon} />
+  }
+  return <Command size={13} aria-hidden="true" className={styles.optionIcon} />
 }
 
 export function CommandBar({ open, onOpenChange, context, onRun, actions, places, workspaces: givenWorkspaces, placeholder, initialQuery = '', showZeroQuery }: CommandBarProps): ReactElement | null {
@@ -929,6 +945,7 @@ export function CommandBar({ open, onOpenChange, context, onRun, actions, places
                       onClick={() => submitCurrent(item)}
                     >
                       <div className={styles.optionMain}>
+                        {renderOptionIcon(item, group.key)}
                         <span className={styles.optionPrimary} data-part="title">{item.primary}</span>
                         {item.secondary ? <span className={styles.optionSecondary}>{item.secondary}</span> : null}
                       </div>

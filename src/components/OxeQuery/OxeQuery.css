@@ -59,8 +59,8 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 .oq-badge[data-policy='true'] { color: var(--intent-danger-fg); }
 /* The table list's width is dragged with the splitter beside it. */
 .oq-tree { display: flex; flex-direction: column; width: var(--oq-tree-width, 200px); flex-shrink: 0; min-height: 0; padding: 8px 0 0; border-right: 1px solid var(--bd-subtle); background: var(--surface-base); font-size: var(--fs-xs); }
-.oq-welcome { align-items: center; justify-content: center; padding: 32px 24px; }
-.oq-welcome > * { max-width: 480px; margin: 0 auto; }
+.oq-welcome { flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); padding: 32px 24px; }
+.oq-welcome > :not([data-ui='sergipe-horizon']) { max-width: 480px; margin: 0 auto; }
 .oq-tree > p { margin: 4px 8px; }
 .oq-tree-head { display: flex; align-items: center; gap: 4px; padding: 0 8px 6px; }
 .oq-tree-search { display: flex; flex: 1; align-items: center; gap: var(--space-1-5); min-width: 0; padding: 0 var(--space-2); border: 1px solid var(--bd-subtle); border-radius: var(--radius-sm); color: var(--tx-muted); background: var(--surface-base, transparent); }
@@ -416,6 +416,8 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 .oq-library li > button:first-child { align-items: flex-start; text-align: left; }
 .oq-library li > button:first-child strong { font-weight: 600; }
 .oq-dialog-form { display: flex; flex-direction: column; gap: 10px; }
+.oq-dialog-top-row { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
+.oq-dialog-top-row > .oq-engine-choice { align-self: flex-start; }
 
 /* ── Control foundation ────────────────────────────────────────────────────
    One look for every control in OxeQuery, the same as src/ui (24 px dense height, --bd-strong, --fill-hover).
@@ -538,7 +540,7 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 .oq-array ol { margin: 6px 0 0; padding-left: 28px; }
 .oq-array li.is-null { color: var(--tx-muted); font-style: italic; }
 
-.oq-welcome { align-items: center; justify-content: center; padding: 24px; }
+.oq-welcome { flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); padding: 24px; }
 
 /* ── G12 Cockpit visual parity: active connection card, env pills, tab bar & SQL workbench chrome ── */
 .oq-active-conn { display: grid; gap: 4px; margin: 0 4px; padding: 8px 10px; border: 1px solid var(--bd-subtle); border-radius: var(--radius-md); background: var(--surface-raised); }

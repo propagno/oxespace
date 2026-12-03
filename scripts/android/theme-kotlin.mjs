@@ -47,7 +47,13 @@ const dp = value => {
 }
 
 /**
- * @param {{ colorRoles: (mode: 'light' | 'dark') => Record<string, string>, IDENTITY: { provider: Record<string, string>, avatar: readonly string[] }, SPACE: Record<string, string>, RADIUS: Record<string, string>, TEXT: Record<string, number>, WEIGHT: Record<string, number>, LEADING: Record<string, number>, MOTION: Record<string, string>, REDUCED_MOTION: Record<string, string> }} tokens
+ * Signature Sergipe palettes exported from the desktop's schemes.ts alongside the neutral default.
+ * Keeping the order aligned with desktop Settings › Appearance.
+ */
+export const ANDROID_COLOR_SCHEMES = ['mandacaru', 'xingo', 'terracota', 'atalaia', 'xilogravura']
+
+/**
+ * @param {{ colorRoles: (mode: 'light' | 'dark') => Record<string, string>, schemeColorRoles?: (scheme: string, mode: 'light' | 'dark', surface?: 'default' | 'pure') => Record<string, string>, IDENTITY: { provider: Record<string, string>, avatar: readonly string[] }, SPACE: Record<string, string>, RADIUS: Record<string, string>, TEXT: Record<string, number>, WEIGHT: Record<string, number>, LEADING: Record<string, number>, MOTION: Record<string, string>, REDUCED_MOTION: Record<string, string> }} tokens
  */
 export function themeKotlin(tokens) {
   const light = tokens.colorRoles('light')
@@ -73,6 +79,33 @@ export function themeKotlin(tokens) {
   out.push(...roles.map(role => `    val ${camelName(role)}: Color,`), ')', '')
   for (const [name, values] of [['LightOxeColors', light], ['DarkOxeColors', dark]]) {
     out.push(`val ${name} = OxeColors(`, ...roles.map(role => `    ${camelName(role)} = ${kotlinColor(values[role])},`), ')', '')
+  }
+
+  if (typeof tokens.schemeColorRoles === 'function') {
+    const schemeEnumEntries = ['DEFAULT', ...ANDROID_COLOR_SCHEMES.map(id => id.toUpperCase())]
+    out.push(
+      '/** Signature Sergipe color schemes + Minimal default, synchronized 1:1 with desktop schemes.ts. */',
+      `enum class OxeColorSchemeId { ${schemeEnumEntries.join(', ')} }`,
+      ''
+    )
+    for (const id of ANDROID_COLOR_SCHEMES) {
+      const cap = id.charAt(0).toUpperCase() + id.slice(1)
+      for (const [suffix, mode] of [['Light', 'light'], ['Dark', 'dark']]) {
+        const values = tokens.schemeColorRoles(id, mode, 'default')
+        out.push(`val ${cap}${suffix}OxeColors = OxeColors(`, ...roles.map(role => `    ${camelName(role)} = ${kotlinColor(values[role])},`), ')', '')
+      }
+    }
+    out.push(
+      '/** Resolves the exact light or dark palette for a chosen Sergipe or Minimal scheme. */',
+      'fun oxeColorsFor(scheme: OxeColorSchemeId, dark: Boolean): OxeColors = when (scheme) {',
+      '    OxeColorSchemeId.DEFAULT -> if (dark) DarkOxeColors else LightOxeColors',
+      ...ANDROID_COLOR_SCHEMES.map(id => {
+        const cap = id.charAt(0).toUpperCase() + id.slice(1)
+        return `    OxeColorSchemeId.${id.toUpperCase()} -> if (dark) ${cap}DarkOxeColors else ${cap}LightOxeColors`
+      }),
+      '}',
+      ''
+    )
   }
 
   out.push('/** Colors that mean the same in both modes: providers, avatars and the app icon. */', 'object OxeIdentity {')

@@ -1,3 +1,4 @@
+/* Keyboard-initiated (Ctrl+K, 100+/day): instant open/close with zero animation delay. */
 .scrim {
   position: fixed;
   inset: 0;
@@ -7,13 +8,6 @@
   align-items: flex-start;
   justify-content: center;
   padding-top: 11vh;
-  transition: opacity var(--duration-fast) var(--ease-out);
-}
-
-@starting-style {
-  .scrim {
-    opacity: 0;
-  }
 }
 
 .surface {
@@ -29,14 +23,6 @@
   border-radius: var(--radius-lg);
   box-shadow: var(--elevation-3);
   overflow: hidden;
-  transition: opacity var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out);
-}
-
-@starting-style {
-  .surface {
-    opacity: 0;
-    transform: translateY(calc(-1 * var(--motion-shift))) scale(0.985);
-  }
 }
 
 .inputRow {
@@ -49,11 +35,10 @@
   transition: border-color var(--duration-fast) var(--ease-standard);
 }
 
-/* The field has no ring of its own; its row shows the focus. The border's colour fades in, so the inset line, which
-   does not, is what is there the moment focus arrives. */
+/* Calm focus cue: subtle accent border blend without a harsh 2px solid rule. */
 .inputRow:focus-within {
-  border-bottom-color: var(--bd-focus);
-  box-shadow: inset 0 -1px 0 var(--bd-focus);
+  border-bottom-color: color-mix(in srgb, var(--accent) 44%, var(--bd-default));
+  background: color-mix(in srgb, var(--surface-raised) 60%, var(--surface-base));
 }
 
 .inputIcon {
@@ -181,15 +166,31 @@
 
 .optionMain {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-2);
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
 }
 
+.optionIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: var(--tx-muted);
+}
+
+.option[aria-selected='true'] .optionIcon {
+  color: var(--tx-accent);
+}
+
 .optionPrimary {
   flex: 0 1 auto;
+  flex-shrink: 0;
+  max-width: 66%;
   min-width: 0;
   font-size: var(--fs-sm);
   font-weight: var(--weight-medium);

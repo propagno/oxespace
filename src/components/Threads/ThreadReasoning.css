@@ -84,6 +84,13 @@
   border-radius: var(--radius-full);
   background: var(--accent);
   flex-shrink: 0;
+  --pulse-opacity: 0.35;
+  --pulse-scale: 1.18;
+  animation: oxe-pulse var(--duration-pulse) var(--ease-in-out) infinite;
+}
+
+:root[data-motion='reduce'] .thread-reasoning-pulse {
+  animation: none;
 }
 
 /* Bounded 160px auto-scrolling streaming preview with subtle top/bottom edge fade. */

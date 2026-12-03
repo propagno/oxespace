@@ -234,7 +234,7 @@ export function ThreadLiveActivity({ snapshot, onStop }: { snapshot: ThreadSnaps
   return <section className={`thread-live-activity${activity.stale ? ' is-stale' : ''}${activity.awaitingInput ? ' is-awaiting-input' : ''}${activity.reconnecting ? ' is-reconnecting' : ''}`} data-ui="live-activity" data-mode={viewMode} data-phase={activity.phase} aria-label={t('live.label')}>
     <div className="thread-live-activity-main">
       {activity.stale || activity.awaitingInput ? <AlertCircle size={14} aria-hidden="true" /> : <OxeMotionMark size={16} phase={activity.phase === 'waiting' ? 'thinking' : activity.phase} />}
-      <span role="status"><strong title={backgroundOnly ? `${primaryLabel} · ${t('live.backgroundReported')}` : primaryLabel}>{primaryLabel}</strong>
+      <span role="status"><strong className={!activity.stale && !activity.awaitingInput ? 'oxe-text-shimmer' : undefined} title={backgroundOnly ? `${primaryLabel} · ${t('live.backgroundReported')}` : primaryLabel}>{primaryLabel}</strong>
         {/* Always surface a continuous live ticking clock beside the OXESpace motion mark so silent thinking periods never look frozen and tool transitions never jump backward. */}
         {liveDuration && <span className="thread-live-activity-tool"> · {liveDuration}</span>}
         {activity.slowTool && !activity.stale && <span className="thread-live-activity-slow" title={t('live.slowTitle')}>{t('live.slow')}</span>}</span>

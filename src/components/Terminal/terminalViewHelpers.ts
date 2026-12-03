@@ -152,7 +152,7 @@ const TERMINAL_SCHEME_FALLBACKS: Record<ColorScheme, TerminalSchemeFallback> = {
   xingo: { bg: '#0a0f14', fg: '#ebf2f8', accent: '#3fc8c4', selection: '#253749', selectionInactive: '#1b2937', pureSelection: '#213141', pureSelectionInactive: '#17232f' },
   terracota: { bg: '#110e0c', fg: '#f5ede5', accent: '#f58967', selection: '#362d27', selectionInactive: '#29221d', pureSelection: '#2c251f', pureSelectionInactive: '#1f1a16' },
   atalaia: { bg: '#0c131c', fg: '#eef3f8', accent: '#3bbee8', selection: '#283d56', selectionInactive: '#1d2d41', pureSelection: '#23354b', pureSelectionInactive: '#192636' },
-  xilogravura: { bg: '#000000', fg: '#f6f3ec', accent: '#9cceda', selection: '#2a2a26', selectionInactive: '#1e1e1b', pureSelection: '#272723', pureSelectionInactive: '#1b1b19' },
+  xilogravura: { bg: '#000000', fg: '#f6f3ec', accent: '#e4d5c4', selection: '#2a2a26', selectionInactive: '#1e1e1b', pureSelection: '#272723', pureSelectionInactive: '#1b1b19' },
   obsidian: { bg: '#050507', fg: '#f0f1f5', accent: '#b196ff', selection: '#2a2e3a', selectionInactive: '#1f222b', pureSelection: '#252934', pureSelectionInactive: '#1a1d25' },
   flexoki: { bg: '#100f0f', fg: '#cecdc3', accent: '#55b8ab', selection: '#32312f', selectionInactive: '#262524', pureSelection: '#2a2927', pureSelectionInactive: '#1e1d1c' },
   nord: { bg: '#272c36', fg: '#eceff4', accent: '#79b1e0', selection: '#434c5e', selectionInactive: '#394150', pureSelection: '#2a303e', pureSelectionInactive: '#1e232e' },

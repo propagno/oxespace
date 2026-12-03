@@ -1,5 +1,12 @@
-.loader { display: inline-grid; place-items: center; color: var(--brand-mark); }
-.spinner { display: block; animation: global(oxe-spin) var(--duration-spin) var(--ease-linear) infinite; }
-.track { opacity: 0.2; }
-.arc { opacity: 0.85; }
+.loader { display: inline-grid; place-items: center; color: var(--accent); }
+.ramo { display: block; overflow: visible; }
+.trunk,
+.armLeft,
+.armRight { transform-box: fill-box; }
+.trunk { transform-origin: center bottom; animation: global(oxe-cactus-breathe) var(--duration-pulse) var(--ease-in-out) infinite; }
+.armLeft { transform-origin: right bottom; --cactus-sway: -5deg; animation: global(oxe-cactus-wave) var(--duration-pulse) var(--ease-in-out) var(--duration-fast) infinite; }
+.armRight { transform-origin: left bottom; --cactus-sway: 5deg; animation: global(oxe-cactus-wave) var(--duration-pulse) var(--ease-in-out) var(--duration-base) infinite; }
+:global([data-motion='reduce']) .trunk,
+:global([data-motion='reduce']) .armLeft,
+:global([data-motion='reduce']) .armRight { animation: none; opacity: 0.9; }
 .still { flex: none; display: block; color: var(--brand-mark); }

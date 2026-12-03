@@ -749,7 +749,7 @@
     "pickerFailed": "Não foi possível abrir o seletor de pastas.",
     "choosing": "Escolhendo…",
     "browse": "Procurar",
-    "addHint": "O projeto vai aparecer na barra lateral do OxeChat. Você escolhe entre Claude e Codex ao criar uma conversa."
+    "addHint": "O projeto aparece na barra lateral do OxeChat. Você escolhe o motor de IA ao criar cada conversa."
   },
   "dockChanges": {
     "undoFailed": "Não foi possível desfazer esta alteração.",
@@ -779,7 +779,7 @@
   },
   "errors": {
     "action": "Não foi possível concluir a ação.",
-    "accountUnavailable": "O OXESpace não conseguiu falar com o Claude Code ou o Codex para verificar sua conta. Confira se a CLI está instalada e conectada e tente de novo."
+    "accountUnavailable": "O OXESpace não conseguiu falar com a CLI do agente para verificar sua conta. Confira se ela está instalada e conectada."
   },
   "events": {
     "loadFailed": "Não foi possível carregar os eventos",
@@ -2972,5 +2972,9 @@
     "startChat": "Iniciar conversa",
     "openConversation": "Abrir conversa",
     "noProjectNotice": "Adicione um projeto primeiro para iniciar uma conversa com este agente."
+  },
+  "minimap": {
+    "navLabel": "Navegação de turnos",
+    "jumpTo": "Ir para turno {{turn}}: {{label}}"
   }
 }

@@ -12,12 +12,13 @@ body {
   background: var(--surface-canvas);
 }
 
-/* Desktop slim scrollbars (Playground parity D4): eliminates bulky OS 16px grey bars across the app */
+/* Desktop slim scrollbars: borderless 6px WebKit scrollbars (no native Windows ▴/▾ arrows) + dark-safe terminal thumb. */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--bd-strong) 45%, transparent); border-radius: var(--radius-full); transition: background var(--duration-fast) var(--ease-standard); }
 ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--tx-muted) 80%, transparent); }
-* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--bd-strong) 45%, transparent) transparent; }
+.xterm-viewport::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--term-fg) 22%, transparent); }
+.xterm-viewport::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--term-fg) 42%, transparent); }
 body {
 }
 
@@ -40,7 +41,7 @@ body {
      surface instead of every region being split by a 1px divider. */
   padding: 0;
   column-gap: 0;
-  background: var(--surface-base);
+  background: var(--surface-chrome);
 }
 .app-shell.sidebar-collapsed {
   grid-template-columns: var(--sidebar-w-collapsed) minmax(0, 1fr);
@@ -54,7 +55,20 @@ body {
 .app-update-popover p { margin: var(--space-2) 0 var(--space-3); color: var(--tx-secondary); font-size: var(--fs-xs); line-height: 1.5; }
 .app-update-popover a { display: inline-flex; align-items: center; gap: var(--space-1-5); color: var(--accent); }
 .app-shell > :is(.sidebar, .thread-navigation) { grid-column: 1; grid-row: 2; }
-.app-shell > .workspace-surface { grid-column: 2; grid-row: 2; min-height: 0; overflow: hidden; border: 0; border-radius: 0; background: var(--surface-base); }
+.app-shell > .workspace-surface {
+  grid-column: 2;
+  grid-row: 2;
+  min-height: 0;
+  overflow: hidden;
+  border-top: 1px solid var(--bd-subtle);
+  border-left: 1px solid var(--bd-subtle);
+  border-top-left-radius: var(--radius-lg);
+  background: var(--surface-base);
+}
+.app-shell:is(.first-run-shell, .agents-shell) > .workspace-surface {
+  border-left: 0;
+  border-top-left-radius: 0;
+}
 /* Reduced motion: data-motion='reduce' comes from Settings › Appearance (System follows the operating system).
    Busy indicators (any *spin* class) are left out: a frozen spinner reads as a hang. The one spin slows down through --duration-spin.
    No transitions at all, not a tiny duration: transition-property defaults to `all`, so any duration above 0 starts a

@@ -1,4 +1,4 @@
-import { cpSync, existsSync, readFileSync, readdirSync } from 'node:fs'
+import { cpSync, existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import react from '@vitejs/plugin-react'
@@ -18,6 +18,11 @@ const PACKAGE = JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf
 
 /** True under `electron-vite dev`; `build` and `preview` set it to 'production'. */
 const DEV_SERVER = process.env.NODE_ENV_ELECTRON_VITE === 'development'
+
+/** Allow serving font/asset files when `node_modules` is symlinked/junctioned from a parent worktree. */
+const REAL_NODE_MODULES = existsSync(resolve(__dirname, 'node_modules'))
+  ? realpathSync(resolve(__dirname, 'node_modules'))
+  : resolve(__dirname, 'node_modules')
 
 /** decode-named-character-reference's pure-JS entry: its `browser` one runs `document.createElement` on import. */
 const DOM_FREE_CHARACTER_REFERENCE = resolve(__dirname, 'node_modules/decode-named-character-reference/index.js')
@@ -214,6 +219,11 @@ export default defineConfig({
     // The installed version, for Settings › About (OXE-213); never a literal.
     define: { __APP_VERSION__: JSON.stringify(PACKAGE.version) },
     root: '.',
+    server: {
+      fs: {
+        allow: [__dirname, REAL_NODE_MODULES]
+      }
+    },
     worker: {
       format: 'es',
       plugins: () => [

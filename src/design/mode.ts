@@ -17,6 +17,7 @@ export type { ColorScheme, SurfaceStyle }
 
 const SETTINGS_KEY = 'oxe-settings'
 const COLOR_SCHEME_SET = new Set<string>(COLOR_SCHEMES)
+export const DEFAULT_COLOR_SCHEME: ColorScheme = 'mandacaru'
 
 export function systemMode(): ColorMode {
   return typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
@@ -83,7 +84,7 @@ export function onSurfaceStyleChange(listener: (surface: SurfaceStyle) => void):
 }
 
 export function colorSchemePreference(value: unknown): ColorScheme {
-  return typeof value === 'string' && COLOR_SCHEME_SET.has(value) ? (value as ColorScheme) : 'default'
+  return typeof value === 'string' && COLOR_SCHEME_SET.has(value) ? (value as ColorScheme) : DEFAULT_COLOR_SCHEME
 }
 
 export function currentColorScheme(): ColorScheme {
@@ -103,7 +104,7 @@ export function savedColorScheme(): ColorScheme {
     const raw = window.localStorage.getItem(SETTINGS_KEY)
     const value = raw ? (JSON.parse(raw) as { state?: { colorScheme?: unknown } }).state?.colorScheme : undefined
     return colorSchemePreference(value)
-  } catch { return 'default' }
+  } catch { return DEFAULT_COLOR_SCHEME }
 }
 
 /** Calls `listener` whenever `data-scheme` changes; returns the unsubscribe function. */

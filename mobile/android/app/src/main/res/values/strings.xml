@@ -242,6 +242,8 @@
     <string name="request_truncated_question">Part of this question didn\'t fit on the phone. Answer it on your computer, where you can read all of it.</string>
     <string name="request_where">Where</string>
     <string name="settings_about_app">OXESpace for Android</string>
+    <string name="settings_about_colophon_origin">Crafted in Sergipe, Brazil</string>
+    <string name="settings_about_colophon_tap">Tap for a Sergipe verse</string>
     <string name="settings_about_same_wifi">Works while this phone and your computer are on the same Wi-Fi.</string>
     <string name="settings_about_title">About</string>
     <string name="settings_about_version">Version %1$s</string>
@@ -267,6 +269,13 @@
     <string name="settings_computer_unpair">Unpair this phone</string>
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_palette_label">Sergipe palette</string>
+    <string name="settings_theme_scheme_atalaia">Atalaia</string>
+    <string name="settings_theme_scheme_default">Minimal</string>
+    <string name="settings_theme_scheme_mandacaru">Mandacaru</string>
+    <string name="settings_theme_scheme_terracota">Terracota</string>
+    <string name="settings_theme_scheme_xilogravura">Xilogravura</string>
+    <string name="settings_theme_scheme_xingo">Xingó</string>
     <string name="settings_theme_system">System</string>
     <string name="settings_theme_title">Appearance</string>
     <string name="settings_title">Settings</string>

@@ -119,7 +119,7 @@ describe('Settings › Tools', () => {
     // On demand, Claude's fixed cost is the names; loaded and Codex are the definitions (numbers straight from the contract).
     expect(within(orchestration).getByText('≈ 13 tokens · 31 characters')).toBeVisible()
     expect(within(orchestration).getByText('≈ 417 tokens · 1,000 characters')).toBeVisible()
-    expect(within(orchestration).getByText('From the start; ≈ 417 tokens · 1,000 characters once used')).toBeVisible()
+    expect(within(orchestration).getByText('On use: ≈ 417 tokens · 1,000 characters')).toBeVisible()
     const core = await panel('Core tools')
     expect(within(core).getAllByText('≈ 834 tokens · 2,000 characters')).toHaveLength(2)
     expect(within(core).queryByRole('radiogroup')).toBeNull()
@@ -132,10 +132,10 @@ describe('Settings › Tools', () => {
     }
   })
 
-  it('says per provider how tools are offered, Codex having every group not off from the start', async () => {
+  it('explains provider-agnostic MCP loading across all connected AI engines', async () => {
     mount()
-    expect(await screen.findByTestId('tools-codex-note')).toHaveTextContent('Codex Every group that is not off is available from the start; there is no turning a group on during a session.')
-    expect(screen.getByRole('note', { name: 'How each provider gets the tools' })).toHaveTextContent('Claude Groups always on send their definitions with every request.')
+    expect(await screen.findByTestId('tools-codex-note')).toHaveTextContent('Every connected AI engine follows these modes')
+    expect(screen.getByRole('note', { name: 'How AI engines load MCP tools' })).toHaveTextContent('Manage MCP servers')
   })
 
   it('turns a group on in the project through the contract and shows the new mode', async () => {
@@ -231,7 +231,7 @@ describe('Settings › Tools', () => {
     expect(await panel('Essenciais')).toBeVisible()
     expect(await panel('Tarefa delegada')).toBeVisible()
     expect(within(data).getAllByText('Não oferecido')).toHaveLength(3)
-    expect(screen.getByTestId('tools-codex-note')).toHaveTextContent('Todo grupo que não está desligado fica disponível desde o início')
+    expect(screen.getByTestId('tools-codex-note')).toHaveTextContent('Todos os motores conectados respeitam estes modos')
     expect(within(await panel('Orquestração')).getByText('≈ 13 tokens · 31 caracteres')).toBeVisible()
   })
 

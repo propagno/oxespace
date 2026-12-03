@@ -167,10 +167,9 @@ describe('Onda 1 · NewWorkspaceModal focus-within & smooth layout disclosure', 
 })
 
 describe('Onda 1 · Spatial motion across ModeSwitch, Overlays & GitControlPanel', () => {
-  it('defines crisp @starting-style entrance for CommandBar and SlashOverlay', () => {
+  it('keeps keyboard-triggered CommandBar instant (0ms) and defines crisp @starting-style entrance for SlashOverlay', () => {
     const cmdCss = readCss('src/components/CommandBar/CommandBar.module.css')
-    expect(cmdCss).toMatch(/@starting-style\s*\{[\s\S]*?\.surface\s*\{[^}]*scale\(0\.985\)/)
-    expect(cmdCss).toMatch(/transition:[^;]*var\(--duration-fast\)\s+var\(--ease-out\)/)
+    expect(cmdCss).not.toMatch(/@starting-style/)
 
     const compCss = readCss('src/styles/components.css')
     expect(compCss).toMatch(/@starting-style\s*\{\s*\.slash-overlay\s*\{[^}]*scale\(0\.985\)/)

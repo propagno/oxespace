@@ -1,4 +1,4 @@
-import { ArrowUp, Check, ChevronDown, FolderGit2, FolderPlus, GitBranch, History, Shield } from 'lucide-react'
+import { ArrowRight, ArrowUp, Bug, Check, ChevronDown, Compass, FolderGit2, FolderPlus, GitBranch, GitPullRequestDraft, History, Shield, Sparkles } from 'lucide-react'
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { THREAD_ACCESS_LEVELS } from '../../../shared/threadAccess'
@@ -8,12 +8,19 @@ import type { ConversationThread, ThreadApi, ThreadProvider, ThreadSnapshot } fr
 import type { ThreadActiveWriter } from '../../../shared/types/thread-places'
 import { workspaceColorAttrs } from '../../../shared/workspace-color'
 import { MARK_PATH, MARK_VIEWBOX } from '../../design/brand'
+import { formatThemeEasterEgg, getThemeIdentity, isSignatureTheme } from '../../design/themeIdentity'
+import { runSpatialTransition } from '../../design/themeTransition'
+import { i18n } from '../../i18n'
+import { useColorScheme } from '../../design/useColorMode'
+import { useSettingsStore } from '../../store/settings.store'
 import { useThreadStore } from '../../store/thread.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
 import { useNewConversationTarget } from '../../store/new-conversation-target.store'
 import { Button, ErrorState, IconButton, Kbd, Menu, Notice, Popover, TextField, cx, toast } from '../../ui'
 import { errorText, humanizeError } from '../../utils/humanizeError'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
+import { SergipeHorizonBackdrop } from '../Branding/SergipeHorizonBackdrop'
+import { SergipeMascot } from '../OxeAgents/mascots'
 import { consumePendingNewDraft, newProjectDraftKey, normalizePathForMatch } from '../Terminal/terminalToChat'
 import { consumeIsolatedNewConversationHandoff, type IsolatedNewConversationHandoff } from '../Terminal/threadDraftBridge'
 import { loadResumeData, type ThreadPanelState } from './threadCommandPanels'
@@ -30,6 +37,12 @@ type Access = Awaited<ReturnType<NonNullable<ThreadApi['newConversationAccess']>
 interface ProjectChoice { rootPath: string; projectId: string; projectName: string }
 
 const folderName = (path: string): string => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path
+const STARTER_ICONS = {
+  tour: Compass,
+  review: GitPullRequestDraft,
+  bugs: Bug,
+  next: Sparkles
+} as const
 
 /** What new conversations start with (Settings › Access): null until read, and never guessed when the read fails. */
 function useNewConversationAccess(): Access | 'unreadable' | null {
@@ -406,95 +419,140 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
       toast({ title: reason, intent: 'warning' })
     }
     setPending(false)
-    onCreated?.(threadId)
+    runSpatialTransition(() => onCreated?.(threadId))
   }
   const advice = failure ? threadWorktreeFailureAdvice(failure.code) : null
   const pickProject = (choice: ProjectChoice): void => { setPicked(choice.rootPath); setChosenWorktree(null); setFailure(null); setDismissedWarningKey(null) }
+  const domScheme = useColorScheme()
+  const storeScheme = useSettingsStore(state => state.colorScheme)
+  const activeScheme = isSignatureTheme(domScheme) ? domScheme : storeScheme
+  const activeIdentity = getThemeIdentity(activeScheme)
+  const [mascotSmiling, setMascotSmiling] = useState(false)
+  const verseIndexRef = useRef(0)
+
+  const handleOriginClick = (): void => {
+    if (!activeIdentity) return
+    const egg = activeIdentity.easterEggs[verseIndexRef.current % activeIdentity.easterEggs.length]
+    verseIndexRef.current += 1
+    setMascotSmiling(true)
+    window.setTimeout(() => setMascotSmiling(false), 1400)
+    toast({ title: `${activeIdentity.title} · ${activeIdentity.origin}`, description: formatThemeEasterEgg(egg, i18n.language), intent: 'info' })
+  }
 
   return <section className={styles.screen} aria-labelledby={titleId} data-testid="new-conversation">
+    {isSignatureTheme(activeScheme) && <SergipeHorizonBackdrop scheme={activeScheme} />}
     <div className={styles.column}>
       <div className={styles.hero}>
-        <svg className={styles.mark} viewBox={MARK_VIEWBOX} width={28} height={28} aria-hidden="true" focusable="false"><path d={MARK_PATH} fill="currentColor" /></svg>
+        <div className={styles.heroTop}>
+          <svg className={styles.mark} viewBox={MARK_VIEWBOX} width={20} height={20} aria-hidden="true" focusable="false"><path d={MARK_PATH} fill="currentColor" /></svg>
+          {activeIdentity && (
+            <Button
+              variant="ghost"
+              size="sm"
+              data-ui="sergipe-origin-chip"
+              className={styles.originChip}
+              onClick={handleOriginClick}
+              onMouseEnter={() => setMascotSmiling(true)}
+              onMouseLeave={() => setMascotSmiling(false)}
+              title={`${activeIdentity.title} · ${activeIdentity.origin}`}
+            >
+              <SergipeMascot face={{ shape: activeIdentity.mascotShape }} size={16} state={mascotSmiling ? 'done' : 'idle'} decorative />
+              <span className={styles.originPlace}>{activeIdentity.origin}</span>
+            </Button>
+          )}
+        </div>
         <h2 id={titleId} data-ui="new-conversation-title" className={styles.title}>{parallel ? t('parallel.title', { title: displayThreadTitle(parent?.title) }) : t('opening.title', { agent, folder })}</h2>
       </div>
-      <div role="group" aria-label={t('opening.context')} className={styles.pickers}>
-        <ProjectPicker choices={choices} selected={context} disabled={pending || parallel} locked={parallel} onPick={pickProject} onAdd={onAddProject} />
-        <Menu label={t('dialogs.agent')} items={installed.map(id => ({ label: threadAgentName(id), icon: <AgentProviderIcon provider={id} size={14} />, shortcut: id === provider ? <Check size={14} aria-hidden="true" /> : undefined, onSelect: () => setChosenAgent(id) }))}
-          trigger={<Button data-ui="context-picker" data-picker-kind="select" className={cx(styles.picker, styles.selectPicker)} disabled={pending || !provider} icon={provider && <AgentProviderIcon provider={provider} size={14} />}>
-            <span>{provider ? agent : t('opening.noAgent')}</span>
-            <ChevronDown size={12} className={styles.chevron} aria-hidden="true" />
-          </Button>} />
-        {parallel
-          ? <span data-ui="context-picker" data-picker-kind="status" className={cx(styles.picker, styles.statusTag)} data-locked="true"><GitBranch size={14} aria-hidden="true" />{t('parallel.locked')}</span>
-          : <Button data-ui="context-picker" data-picker-kind="toggle" variant="ghost" className={cx(styles.picker, styles.togglePicker)} role="switch" aria-checked={inWorktree} aria-label={t('dialogs.inWorktree')} disabled={pending}
-            icon={<GitBranch size={14} aria-hidden="true" />} onClick={() => { setChosenWorktree(!inWorktree); setFailure(null) }}>
-            <span>{t('dialogs.inWorktreeShort')}</span>
-            <span className={styles.toggleTrack} aria-hidden="true"><span className={styles.toggleThumb} /></span>
-          </Button>}
-        <Menu label={t('config.permissions')} items={[{ type: 'radio' as const, value: effectiveAccess && effectiveAccess !== 'unreadable' ? effectiveAccess : '', onValueChange: value => setChosenAccess(value as Access), options: THREAD_ACCESS_LEVELS.map(level => ({ value: level, label: t(`opening.access.${level}`) })) }]}
-          trigger={<Button data-ui="context-picker" data-picker-kind="select" className={cx(styles.picker, styles.selectPicker)} data-access={effectiveAccess ?? undefined} aria-busy={effectiveAccess === null} disabled={pending} icon={<Shield size={14} aria-hidden="true" />}>
-            <span>{effectiveAccess === 'unreadable' ? t('opening.accessUnreadable') : effectiveAccess && t(`opening.access.${effectiveAccess}`)}</span>
-            <ChevronDown size={12} className={styles.chevron} aria-hidden="true" />
-          </Button>} />
-      </div>
-      {parallel && <Notice intent="info">{t('parallel.notice')}</Notice>}
-      {!parallel && !context && onAddProject && <div className={styles.unregistered}>
-        {rootPath && <code>{rootPath}</code>}
-        <Button icon={<FolderPlus size={14} aria-hidden="true" />} onClick={onAddProject}>{t('dialogs.add')}</Button>
-      </div>}
-      {inWorktree && <div className={styles.worktree}>
-        <p className={styles.hint}>{t('dialogs.inWorktreeHint')}</p>
-        <div className={styles.fields}>
-          <TextField label={t('dialogs.branch')} mono value={branch} placeholder={t('dialogs.branchPlaceholder')} onChange={event => setBranch(event.target.value)} disabled={pending} />
-          <TextField label={t('dialogs.startFrom')} mono value={baseRef} placeholder={t('dialogs.startFromPlaceholder')} onChange={event => setBaseRef(event.target.value)} disabled={pending} />
+      <div className={styles.cockpit} data-ui="composer-cockpit">
+        <div role="group" aria-label={t('opening.context')} className={styles.pickers}>
+          <ProjectPicker choices={choices} selected={context} disabled={pending || parallel} locked={parallel} onPick={pickProject} onAdd={onAddProject} />
+          <Menu label={t('dialogs.agent')} items={installed.map(id => ({ label: threadAgentName(id), icon: <AgentProviderIcon provider={id} size={14} />, shortcut: id === provider ? <Check size={14} aria-hidden="true" /> : undefined, onSelect: () => setChosenAgent(id) }))}
+            trigger={<Button data-ui="context-picker" data-picker-kind="select" className={cx(styles.picker, styles.selectPicker)} disabled={pending || !provider} icon={provider && <AgentProviderIcon provider={provider} size={14} />}>
+              <span>{provider ? agent : t('opening.noAgent')}</span>
+              <ChevronDown size={12} className={styles.chevron} aria-hidden="true" />
+            </Button>} />
+          {parallel
+            ? <span data-ui="context-picker" data-picker-kind="status" className={cx(styles.picker, styles.statusTag)} data-locked="true"><GitBranch size={14} aria-hidden="true" />{t('parallel.locked')}</span>
+            : <Button data-ui="context-picker" data-picker-kind="toggle" variant="ghost" className={cx(styles.picker, styles.togglePicker)} role="switch" aria-checked={inWorktree} aria-label={t('dialogs.inWorktree')} disabled={pending}
+              icon={<GitBranch size={14} aria-hidden="true" />} onClick={() => { setChosenWorktree(!inWorktree); setFailure(null) }}>
+              <span>{t('dialogs.inWorktreeShort')}</span>
+              <span className={styles.toggleTrack} aria-hidden="true"><span className={styles.toggleThumb} /></span>
+            </Button>}
+          <Menu label={t('config.permissions')} items={[{ type: 'radio' as const, value: effectiveAccess && effectiveAccess !== 'unreadable' ? effectiveAccess : '', onValueChange: value => setChosenAccess(value as Access), options: THREAD_ACCESS_LEVELS.map(level => ({ value: level, label: t(`opening.access.${level}`) })) }]}
+            trigger={<Button data-ui="context-picker" data-picker-kind="select" className={cx(styles.picker, styles.selectPicker)} data-access={effectiveAccess ?? undefined} aria-busy={effectiveAccess === null} disabled={pending} icon={<Shield size={14} aria-hidden="true" />}>
+              <span>{effectiveAccess === 'unreadable' ? t('opening.accessUnreadable') : effectiveAccess && t(`opening.access.${effectiveAccess}`)}</span>
+              <ChevronDown size={12} className={styles.chevron} aria-hidden="true" />
+            </Button>} />
         </div>
-      </div>}
-      {error && <ErrorState compact title={error} />}
-      {failure && advice && <Notice intent={advice.canContinue ? 'warning' : 'danger'}
-        title={t(`dialogs.worktreeError.${failure.code}`, { branch: branch.trim(), base: baseRef.trim(), detail: failure.detail })}
-        actions={<>
-          {advice.canContinue && <Button size="sm" disabled={pending} onClick={() => void start(true, true)}>{t('dialogs.worktreeContinue')}</Button>}
-          <Button size="sm" disabled={pending} onClick={() => void start(false)}>{t('dialogs.worktreeUseProject')}</Button>
+        {parallel && <div className={styles.cockpitNotice}><Notice intent="info">{t('parallel.notice')}</Notice></div>}
+        {!parallel && !context && onAddProject && <div className={cx(styles.unregistered, styles.cockpitNotice)}>
+          {rootPath && <code>{rootPath}</code>}
+          <Button icon={<FolderPlus size={14} aria-hidden="true" />} onClick={onAddProject}>{t('dialogs.add')}</Button>
+        </div>}
+        {inWorktree && <div className={styles.worktree}>
+          <p className={styles.hint}>{t('dialogs.inWorktreeHint')}</p>
+          <div className={styles.fields}>
+            <TextField label={t('dialogs.branch')} mono value={branch} placeholder={t('dialogs.branchPlaceholder')} onChange={event => setBranch(event.target.value)} disabled={pending} />
+            <TextField label={t('dialogs.startFrom')} mono value={baseRef} placeholder={t('dialogs.startFromPlaceholder')} onChange={event => setBaseRef(event.target.value)} disabled={pending} />
+          </div>
+        </div>}
+        {error && <div className={styles.cockpitNotice}><ErrorState compact title={error} /></div>}
+        {failure && advice && <div className={styles.cockpitNotice}><Notice intent={advice.canContinue ? 'warning' : 'danger'}
+          title={t(`dialogs.worktreeError.${failure.code}`, { branch: branch.trim(), base: baseRef.trim(), detail: failure.detail })}
+          actions={<>
+            {advice.canContinue && <Button size="sm" disabled={pending} onClick={() => void start(true, true)}>{t('dialogs.worktreeContinue')}</Button>}
+            <Button size="sm" disabled={pending} onClick={() => void start(false)}>{t('dialogs.worktreeUseProject')}</Button>
+          </>}>
+          {t(`dialogs.worktreeAdvice.${failure.code}`)}
+        </Notice></div>}
+        {showFolderWarning && <div className={styles.cockpitNotice}><Notice intent="warning" className={styles.collisionNotice} actions={<>
+          <Button size="sm" variant="primary" disabled={pending} onClick={() => { setChosenWorktree(true); setFailure(null) }}>{t('collision.createWorktree')}</Button>
+          <Button size="sm" variant="ghost" disabled={pending} onClick={() => setDismissedWarningKey(warningKey)}>{t('collision.continueHere')}</Button>
         </>}>
-        {t(`dialogs.worktreeAdvice.${failure.code}`)}
-      </Notice>}
-      {showFolderWarning && <Notice intent="warning" className={styles.collisionNotice} actions={<>
-        <Button size="sm" variant="primary" disabled={pending} onClick={() => { setChosenWorktree(true); setFailure(null) }}>{t('collision.createWorktree')}</Button>
-        <Button size="sm" variant="ghost" disabled={pending} onClick={() => setDismissedWarningKey(warningKey)}>{t('collision.continueHere')}</Button>
-      </>}>
-        {t('collision.editingFolder', { conversation: displayThreadTitle(activeWriters[0]?.title), interpolation: { escapeValue: false } })}
-      </Notice>}
-      {showParallelWarning && <Notice intent="warning" className={styles.collisionNotice} actions={<>
-        <Button size="sm" variant="primary" disabled={pending} onClick={openIsolated}>{t('collision.openIsolated')}</Button>
-        <Button size="sm" variant="ghost" disabled={pending} onClick={() => setDismissedWarningKey(warningKey)}>{t('collision.continueHere')}</Button>
-      </>}>
-        {t('collision.parallelEditing')}
-      </Notice>}
-      <form data-ui="composer" className={styles.composer} aria-busy={pending} onSubmit={event => { event.preventDefault(); void start(inWorktree) }}>
-        <textarea ref={textarea} data-thread-composer="true" className={styles.message} rows={3} aria-label={t('composer.message')} placeholder={t('opening.label')} value={draft} disabled={pending} autoFocus
-          onChange={event => setDraft(event.target.value)}
-          onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void start(inWorktree) } }} />
-        <div className={styles.actions}>
-          <span className={styles.composerHint} data-ui="composer-hint">
-            <span className={styles.hintItem}><Kbd>{t('opening.keyEnter')}</Kbd><span>{t('opening.hintSend')}</span></span>
-            <span className={styles.hintSeparator} aria-hidden="true">·</span>
-            <span className={styles.hintItem}><Kbd>{t('opening.keyShiftEnter')}</Kbd><span>{t('opening.hintNewLine')}</span></span>
-          </span>
-          <span className={styles.trailing}>
-          {!parallel && <Button variant="ghost" size="sm" data-ui="new-conversation-resume" disabled={pending || !context || !provider} icon={<History size={14} aria-hidden="true" />} title={t('conversationActions.resume')} onClick={() => void openResumeDialog()}>{t('queue.resume')}</Button>}
-          <NewConversationModelPicker provider={provider} sourceId={modelSource} rootPath={targetFolder || context?.rootPath || rootPath} value={chosenModel} disabled={pending} onChange={value => setModelChoice({ key: modelKey, value })} />
-          <IconButton type="submit" variant="primary" className={styles.sendButton} label={t('composer.send')} title={t('composer.sendTitle', { key: t('opening.keyEnter') })} icon={<ArrowUp size={16} aria-hidden="true" />} disabled={pending || !draft.trim() || !context || !api || !provider || (parallel && !api.createChat)} />
-          </span>
-        </div>
-      </form>
+          {t('collision.editingFolder', { conversation: displayThreadTitle(activeWriters[0]?.title), interpolation: { escapeValue: false } })}
+        </Notice></div>}
+        {showParallelWarning && <div className={styles.cockpitNotice}><Notice intent="warning" className={styles.collisionNotice} actions={<>
+          <Button size="sm" variant="primary" disabled={pending} onClick={openIsolated}>{t('collision.openIsolated')}</Button>
+          <Button size="sm" variant="ghost" disabled={pending} onClick={() => setDismissedWarningKey(warningKey)}>{t('collision.continueHere')}</Button>
+        </>}>
+          {t('collision.parallelEditing')}
+        </Notice></div>}
+        <form data-ui="composer" className={styles.composer} aria-busy={pending} onSubmit={event => { event.preventDefault(); void start(inWorktree) }}>
+          <textarea ref={textarea} data-thread-composer="true" className={styles.message} rows={3} aria-label={t('composer.message')} placeholder={t('opening.label')} value={draft} disabled={pending} autoFocus
+            onChange={event => setDraft(event.target.value)}
+            onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void start(inWorktree) } }} />
+          <div className={styles.actions}>
+            <span className={styles.composerHint} data-ui="composer-hint">
+              <span className={styles.hintItem}><Kbd>{t('opening.keyEnter')}</Kbd><span>{t('opening.hintSend')}</span></span>
+              <span className={styles.hintSeparator} aria-hidden="true">·</span>
+              <span className={styles.hintItem}><Kbd>{t('opening.keyShiftEnter')}</Kbd><span>{t('opening.hintNewLine')}</span></span>
+            </span>
+            <span className={styles.trailing}>
+            {!parallel && <Button variant="ghost" size="sm" data-ui="new-conversation-resume" disabled={pending || !context || !provider} icon={<History size={14} aria-hidden="true" />} title={t('conversationActions.resume')} onClick={() => void openResumeDialog()}>{t('queue.resume')}</Button>}
+            <NewConversationModelPicker provider={provider} sourceId={modelSource} rootPath={targetFolder || context?.rootPath || rootPath} value={chosenModel} disabled={pending} onChange={value => setModelChoice({ key: modelKey, value })} />
+            <IconButton type="submit" variant="primary" className={styles.sendButton} label={t('composer.send')} title={t('composer.sendTitle', { key: t('opening.keyEnter') })} icon={<ArrowUp size={16} aria-hidden="true" />} disabled={pending || !draft.trim() || !context || !api || !provider || (parallel && !api.createChat)} />
+            </span>
+          </div>
+        </form>
+      </div>
       {resumePanel && <Suspense fallback={null}>
         <ThreadCommandDialog panel={resumePanel} snapshot={syntheticSnapshot} pending={pending} error={error} onClose={() => setResumePanel(null)} onError={setError} action={runDialogAction} runCommand={runResumeCommand} />
       </Suspense>}
       <div className={styles.starters} role="group" aria-label={t('opening.starters')}>
-        {threadStarters().map(starter => <Button key={starter.id} data-ui="starter" className={styles.starter} title={starter.prompt} disabled={pending}
-          onClick={() => { setDraft(starter.prompt); requestAnimationFrame(() => textarea.current?.focus()) }}>
-          <strong>{starter.label}</strong><span>{starter.prompt}</span>
-        </Button>)}
+        {threadStarters().map(starter => {
+          const StarterIcon = STARTER_ICONS[starter.id]
+          return (
+            <Button key={starter.id} data-ui="starter" className={styles.starter} title={starter.prompt} disabled={pending}
+              onClick={() => { setDraft(starter.prompt); requestAnimationFrame(() => textarea.current?.focus()) }}>
+              <span className={styles.starterIcon} aria-hidden="true"><StarterIcon size={14} /></span>
+              <span className={styles.starterCopy}>
+                <strong>{starter.label}</strong>
+                <span>{starter.prompt}</span>
+              </span>
+              <ArrowRight size={13} className={styles.starterArrow} aria-hidden="true" />
+            </Button>
+          )
+        })}
       </div>
     </div>
   </section>

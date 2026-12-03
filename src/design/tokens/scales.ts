@@ -53,12 +53,13 @@ export const LAYER = { raised: 1, sticky: 10, dropdown: 100, overlay: 200, modal
  * stopping, so a busy indicator never reads as a hang.
  */
 export const MOTION = {
-  'duration-fast': '120ms', 'duration-base': '200ms', 'duration-slow': '320ms',
+  'duration-fast': '120ms', 'duration-base': '200ms', 'duration-slow': '320ms', 'duration-hold': '1200ms',
   'duration-spin': '800ms', 'duration-pulse': '1.6s', 'duration-shimmer': '1.4s', 'duration-blink': '1.1s',
   'motion-shift': '6px',
   'ease-standard': 'cubic-bezier(0.2, 0, 0, 1)', 'ease-emphasized': 'cubic-bezier(0.3, 0, 0, 1.2)',
-  'ease-out': 'cubic-bezier(0.22, 1, 0.36, 1)', 'ease-in-out': 'cubic-bezier(0.4, 0, 0.6, 1)', 'ease-linear': 'linear'
+  'ease-out': 'cubic-bezier(0.23, 1, 0.32, 1)', 'ease-in-out': 'cubic-bezier(0.77, 0, 0.175, 1)',
+  'ease-drawer': 'cubic-bezier(0.32, 0.72, 0, 1)', 'ease-linear': 'linear'
 } as const
 
 /** What reduced motion changes: transitions become instant, nothing travels, and the spinner turns slowly. */
-export const REDUCED_MOTION = { 'duration-fast': '0ms', 'duration-base': '0ms', 'duration-slow': '0ms', 'duration-spin': '2.4s', 'motion-shift': '0px' } as const
+export const REDUCED_MOTION = { 'duration-fast': '0ms', 'duration-base': '0ms', 'duration-slow': '0ms', 'duration-pulse': '0ms', 'duration-hold': '0ms', 'duration-spin': '2.4s', 'motion-shift': '0px' } as const

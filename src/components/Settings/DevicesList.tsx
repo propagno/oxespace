@@ -55,7 +55,8 @@ export function DevicesList({ devices, maxDevices }: { devices: RemoteDevice[]; 
           <div className={styles.deviceText}>
             <span className={styles.deviceName}>{device.name}</span>
             <span className={styles.meta}>
-              {t('devices.list.paired', { date: formatDateTime(device.pairedAt) })} · {device.lastSeenAt === null ? t('devices.list.neverSeen') : t('devices.list.lastSeen', { date: formatDateTime(device.lastSeenAt) })}
+              {device.pairedAt > 0 ? `${t('devices.list.paired', { date: formatDateTime(device.pairedAt) })} · ` : ''}
+              {device.lastSeenAt === null || device.lastSeenAt <= 0 ? t('devices.list.neverSeen') : t('devices.list.lastSeen', { date: formatDateTime(device.lastSeenAt) })}
             </span>
           </div>
           <IconButton label={t('devices.list.rename', { name: device.name })} icon={<Pencil size={14} aria-hidden="true" />} size="sm"

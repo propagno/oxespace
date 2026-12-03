@@ -1,0 +1,50 @@
+.watermark {
+  top: var(--space-4);
+  right: var(--space-5);
+}
+
+.stageBadgeWrap {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  margin-bottom: var(--space-2);
+}
+
+.stageBadge {
+  height: var(--control-md);
+  gap: var(--space-1-5);
+  padding: 0 var(--space-3) 0 var(--space-1-5);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--bd-subtle));
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface-raised));
+  color: var(--tx-secondary);
+  font-size: var(--fs-2xs);
+  font-weight: var(--weight-medium);
+}
+
+.stageBadge:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--tx-primary);
+}
+
+.modeTag {
+  color: var(--tx-accent);
+  font-weight: var(--weight-semibold);
+}
+
+.coords {
+  font-family: var(--font-mono);
+  color: var(--tx-muted);
+  letter-spacing: 0.03em;
+}
+
+.sep {
+  color: var(--bd-strong);
+}
+
+.materiality {
+  font-family: var(--font-editorial, var(--font-display));
+  font-style: italic;
+  color: var(--tx-secondary);
+}

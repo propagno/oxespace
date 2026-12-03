@@ -245,4 +245,17 @@
 .settings-center > .settings-center-nav { border-right: 1px solid var(--bd-subtle); background: var(--surface-chrome); }
 /* The scrim still takes clicks outside the dialog, but no longer dims the title bar that stays in view. */
 .settings-center-overlay { background: transparent; }
+
+/* Live Peek, customized counter pill, inline search action, Git cockpit header, and Oxe Doctor meter. */
+.settings-center { transition: opacity var(--duration-fast) var(--ease-standard); }
+.settings-center[data-peeking='true'] { opacity: 0.14; }
+.settings-custom-pill { margin-left: auto; padding: 1px var(--space-1-5); border-radius: var(--radius-full); background: var(--accent-soft); color: var(--tx-accent); font-family: var(--font-mono); font-size: var(--fs-2xs); font-weight: var(--weight-semibold); }
+.settings-quick-inline { display: flex; }
+.settings-quick-inline > button { width: 100%; justify-content: center; }
+.settings-git-header { display: flex; flex-wrap: nowrap; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
+.settings-git-header > div { flex: 1 1 0; min-width: 0; }
+.settings-git-header > button { flex: none; margin-top: 2px; }
+.settings-git-header p { margin: var(--space-1) 0 0; color: var(--tx-muted); font-size: var(--fs-xs); }
+.diagnostics-health-bar { flex-basis: 100%; margin-top: var(--space-1); }
+:root[data-motion='reduce'] .settings-center { transition: none; }
 }

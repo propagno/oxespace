@@ -448,7 +448,16 @@
       "title": "Appearance",
       "system": "System",
       "light": "Light",
-      "dark": "Dark"
+      "dark": "Dark",
+      "paletteLabel": "Sergipe palette",
+      "scheme": {
+        "mandacaru": "Mandacaru",
+        "xingo": "Xingó",
+        "terracota": "Terracota",
+        "atalaia": "Atalaia",
+        "xilogravura": "Xilogravura",
+        "default": "Minimal"
+      }
     },
     "alerts": {
       "title": "Notifications",
@@ -468,7 +477,9 @@
       "title": "About",
       "app": "OXESpace for Android",
       "version": "Version {{version}}",
-      "sameWifi": "Works while this phone and your computer are on the same Wi-Fi."
+      "sameWifi": "Works while this phone and your computer are on the same Wi-Fi.",
+      "colophonOrigin": "Crafted in Sergipe, Brazil",
+      "colophonTap": "Tap for a Sergipe verse"
     },
     "answers": {
       "title": "Answers",

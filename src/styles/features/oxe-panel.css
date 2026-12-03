@@ -45,9 +45,13 @@
 .terminal-view .xterm-viewport {
   background-color: transparent !important;
   /* Keep wheel/trackpad targets on the viewport (not lost on host padding).
-     xterm 6 draws its own scrollbar slider (scrollbarSlider*), so forcing a
-     legacy native overflow-y: auto scrollbar would conflict with it. */
+     xterm 6 draws its own scrollbar slider (scrollbarSlider*), so disable the
+     native Windows scrollbar (and its light-mode stepper arrows) on xterm. */
+  scrollbar-width: none !important;
   overscroll-behavior: contain;
+}
+.terminal-view .xterm-viewport::-webkit-scrollbar {
+  display: none;
 }
 .terminal-view .xterm-screen {
   max-width: 100%;

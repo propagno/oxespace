@@ -40,9 +40,14 @@
 .oxe-press { transition: scale var(--duration-fast) var(--ease-out); }
 :root[data-motion='full'] .oxe-press:active:not(:disabled) { scale: 0.94; }
 
-/* A confirmation (copied, approved): the check pops in once. */
-.oxe-confirm { transition: opacity var(--duration-fast) var(--ease-out), scale var(--duration-base) var(--ease-emphasized); }
-@starting-style { .oxe-confirm { opacity: 0; scale: 0.6; } }
+/* A confirmation (copied, approved): blends cleanly from subtle scale + soft blur rather than popping from near-zero. */
+.oxe-confirm {
+  transition:
+    opacity var(--duration-fast) var(--ease-out),
+    scale var(--duration-base) var(--ease-out),
+    filter var(--duration-base) var(--ease-out);
+}
+@starting-style { .oxe-confirm { opacity: 0; scale: 0.92; filter: blur(2px); } }
 
 /* Active thinking/working verb: subtle directional light sweep across the text. */
 .oxe-text-shimmer {
@@ -92,4 +97,24 @@
 :root[data-motion='reduce'] .oxe-flash-highlight::after {
   animation: none;
   opacity: 0;
+}
+
+/* Native View Transition morph for theme/mode switches (bypassed under reduced motion). */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--duration-slow);
+  animation-timing-function: var(--ease-out);
+}
+
+/* Liquid radial clip-path wipe from the exact click coordinates. */
+:root[data-theme-wipe='radial']::view-transition-old(root),
+:root[data-theme-wipe='radial']::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+/* Spatial composer morph: New Conversation hero composer glides smoothly down into the active chat dock. */
+::view-transition-group(oxe-composer-shell) {
+  animation-duration: var(--duration-slow);
+  animation-timing-function: var(--ease-drawer);
 }

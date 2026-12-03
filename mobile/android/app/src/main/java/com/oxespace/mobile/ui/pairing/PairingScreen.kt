@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -57,10 +58,12 @@ import com.oxespace.mobile.pairing.PairingFailure
 import com.oxespace.mobile.pairing.PairingState
 import com.oxespace.mobile.protocol.pairing.PairingQrProblem
 import com.oxespace.mobile.ui.SecureScreen
+import com.oxespace.mobile.ui.theme.LocalOxeColors
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeSpace
 import com.oxespace.mobile.ui.theme.OxeTheme
+import com.oxespace.mobile.ui.theme.oxeColorsFor
 import com.oxespace.mobile.ui.components.CodeBoxes
 import com.oxespace.mobile.ui.components.Notice
 import com.oxespace.mobile.ui.components.PairingStepper
@@ -280,25 +283,30 @@ fun CameraWithPermission(description: String, onText: (String) -> Unit, modifier
         QrScanner(description, onText, modifier)
         return
     }
-    // A7 (OXE-381): the explanation sits on the viewfinder's dark ground in both themes: light text, 16 dp in from its edge.
-    Column(
-        modifier = modifier.padding(OxeSpace.space4),
-        verticalArrangement = Arrangement.spacedBy(OxeSpace.space3, Alignment.CenterVertically),
-    ) {
-        Text(
-            stringResource(if (asked) R.string.pairing_camera_denied else R.string.pairing_camera_needed),
-            style = MaterialTheme.typography.bodyLarge,
-            color = Oxe.colors.termFg,
-        )
-        if (asked) {
-            OxeButton(
-                stringResource(R.string.pairing_open_settings),
-                onClick = { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))) },
-                modifier = Modifier.fillMaxWidth(),
-                kind = OxeButtonKind.SECONDARY,
+    // A7 (OXE-381): the explanation sits on the viewfinder's dark ground in both themes: use the scheme's dark palette
+    // for inner buttons too so Xilogravura Light / Sergipe Light never drop below WCAG contrast against termBg.
+    val activeScheme = Oxe.scheme
+    val darkColors = remember(activeScheme) { oxeColorsFor(activeScheme, dark = true) }
+    CompositionLocalProvider(LocalOxeColors provides darkColors) {
+        Column(
+            modifier = modifier.padding(OxeSpace.space4),
+            verticalArrangement = Arrangement.spacedBy(OxeSpace.space3, Alignment.CenterVertically),
+        ) {
+            Text(
+                stringResource(if (asked) R.string.pairing_camera_denied else R.string.pairing_camera_needed),
+                style = MaterialTheme.typography.bodyLarge,
+                color = Oxe.colors.termFg,
             )
-        } else {
-            OxeButton(stringResource(R.string.pairing_allow_camera), onClick = { launcher.launch(Manifest.permission.CAMERA) }, modifier = Modifier.fillMaxWidth())
+            if (asked) {
+                OxeButton(
+                    stringResource(R.string.pairing_open_settings),
+                    onClick = { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))) },
+                    modifier = Modifier.fillMaxWidth(),
+                    kind = OxeButtonKind.SECONDARY,
+                )
+            } else {
+                OxeButton(stringResource(R.string.pairing_allow_camera), onClick = { launcher.launch(Manifest.permission.CAMERA) }, modifier = Modifier.fillMaxWidth())
+            }
         }
     }
 }

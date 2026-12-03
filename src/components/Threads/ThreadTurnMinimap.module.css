@@ -1,0 +1,63 @@
+.rail {
+  position: sticky;
+  top: 50%;
+  float: right;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+  margin-right: calc(-1 * var(--space-4));
+  transform: translateY(-50%);
+  z-index: var(--layer-raised);
+  max-height: 56vh;
+  overflow-y: auto;
+  scrollbar-width: none;
+  opacity: 0.72;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.rail:hover,
+.rail:focus-within {
+  opacity: 1;
+}
+
+.tickBtn {
+  min-width: 24px;
+  width: 24px;
+  min-height: 14px;
+  height: 14px;
+  padding: 0 var(--space-1);
+  justify-content: flex-end;
+}
+
+.tick {
+  display: block;
+  width: 7px;
+  height: 2px;
+  border-radius: var(--radius-full);
+  background: var(--tx-muted);
+  transition: width var(--duration-fast) var(--ease-out), height var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-standard);
+}
+
+.tickBtn[data-active='true'] .tick {
+  width: 16px;
+  height: 3px;
+  background: var(--accent);
+}
+
+.tickBtn:hover .tick,
+.tickBtn:focus-visible .tick {
+  width: 18px;
+  background: var(--accent);
+}
+
+@container (max-width: 960px) {
+  .rail {
+    display: none;
+  }
+}
+
+:global(:root[data-motion='reduce']) .rail,
+:global(:root[data-motion='reduce']) .tick {
+  transition: none;
+}

@@ -454,7 +454,8 @@
       "newConversation": "New conversation",
       "waitsForAgent": "Opens once an agent is connected",
       "openAlone": "Or open <code>OxeCode</code> or <query>OxeQuery</query> on their own",
-      "heroTitle": "Agents that work in your code and show every step"
+      "heroTitle": "Agents that work in your code and show every step",
+      "themeLabel": "Sergipe atmosphere"
     }
   },
   "usage": {
@@ -928,7 +929,7 @@
       "linearDetail": "Issues, boards and worktree from issue",
       "balanceDetail": "Restore equal sizes within each split",
       "splitLayoutDetail": "Recursive resizable panes (default on)",
-      "usageDetail": "Claude, Codex & Copilot quota + resets",
+      "usageDetail": "Connected AI engine quotas & resets",
       "designSystemDetail": "Tokens and components in light and dark",
       "appearanceDetail": "Applies to the whole application",
       "densityDetail": "Workspace density",
@@ -1003,7 +1004,8 @@
     "system": "System",
     "loading": "Reading the build details",
     "unavailable": "The build details are not available in this version.",
-    "license": "Open source under the MIT license.",
+    "license": "Crafted in Sergipe, Brazil · Open source under the MIT license.",
+    "easterEggHint": "Click the Mandacaru for a Sergipe note",
     "links": "Links",
     "link": {
       "repository": "Source code",

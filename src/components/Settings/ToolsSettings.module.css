@@ -1,4 +1,4 @@
-/* Settings › MCP and Skills: tabbed MCP tool groups, rules, policy and Skills. */
+/* Settings › MCP and Skills: calm scannable 2-col capability cards, crisp token pills, searchable Skills grid. */
 .page { display: grid; gap: var(--space-3); min-width: 0; }
 .header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
 .headerActions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); flex-shrink: 0; }
@@ -9,25 +9,35 @@
 .hint { margin: 0; font-size: var(--fs-xs); color: var(--tx-muted); line-height: var(--leading-normal); }
 .sectionTitle { margin: var(--space-2) 0 0; font-size: var(--fs-sm); font-weight: var(--weight-semibold); color: var(--tx-primary); }
 
-.providers {
+.compactBanner {
   display: grid;
   gap: var(--space-1);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2-5) var(--space-3);
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-md);
   background: var(--surface-sunken);
-  color: var(--tx-secondary);
-  font-size: var(--fs-xs);
 }
-.providers p { margin: 0; line-height: var(--leading-normal); }
-.providers strong { color: var(--tx-primary); font-weight: var(--weight-medium); }
+
+.bannerLine {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--tx-primary);
+  font-weight: var(--weight-medium);
+}
+
+.bannerSub {
+  margin: 0;
+  font-size: var(--fs-2xs);
+  color: var(--tx-muted);
+  line-height: var(--leading-normal);
+}
 
 .status { margin: 0; font-size: var(--fs-xs); color: var(--intent-success-fg); }
 
 .totalsWrap {
   display: grid;
   gap: var(--space-1);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2-5) var(--space-3);
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-md);
   background: var(--surface-raised);
@@ -36,24 +46,28 @@
 .totals > div { display: grid; gap: var(--space-0); min-width: 0; }
 .totals dt { font-size: var(--fs-2xs); color: var(--tx-muted); }
 .totals dd { margin: 0; font-size: var(--fs-xs); font-weight: var(--weight-medium); color: var(--tx-primary); font-variant-numeric: tabular-nums; }
-.estimate { margin: 0; font-size: var(--fs-2xs); color: var(--tx-muted); }
 
 .costs {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: var(--space-2) var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: var(--space-1-5) var(--space-2);
   margin: 0;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-2-5);
   border-radius: var(--radius-sm);
   background: var(--surface-sunken);
 }
 .costs > div { display: grid; gap: var(--space-0); min-width: 0; }
 .costs dt { font-size: var(--fs-2xs); color: var(--tx-muted); }
-.costs dd { margin: 0; font-size: var(--fs-xs); color: var(--tx-primary); font-variant-numeric: tabular-nums; }
+.costs dd { margin: 0; font-size: var(--fs-2xs); color: var(--tx-primary); font-variant-numeric: tabular-nums; }
 
-.groups { display: grid; gap: var(--space-3); }
+.groupsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: var(--space-3);
+}
 .group { min-width: 0; }
 .description { margin: 0 0 var(--space-2); font-size: var(--fs-xs); color: var(--tx-secondary); line-height: var(--leading-normal); }
+.toolCount { color: var(--tx-muted); }
 .mode { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
 .mode > .hint { flex-basis: 100%; }
 
@@ -72,21 +86,78 @@
 .rulesSummary::-webkit-details-marker { display: none; }
 .rulesSummary:hover { color: var(--tx-primary); }
 .rulesSummary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-sm); }
-.rules > ul, .list { display: grid; gap: var(--space-1); margin: var(--space-2) 0 0; padding: 0; list-style: none; }
+.rules > ul, .list { display: grid; gap: var(--space-1-5); margin: var(--space-2) 0 0; padding: 0; list-style: none; }
 
 .rule, .policyRule {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-1) var(--space-2);
-  padding: var(--space-1) 0;
+  padding: var(--space-1-5) 0;
   border-top: 1px solid var(--bd-subtle);
 }
 .policyRule { grid-template-columns: auto minmax(0, 1fr); }
-.ruleSelect { min-width: 160px; }
-.ruleNote { grid-column: 1 / -1; font-size: var(--fs-xs); color: var(--tx-muted); }
+.ruleSelect { min-width: 150px; }
+.ruleNote { grid-column: 1 / -1; font-size: var(--fs-2xs); color: var(--tx-muted); }
+
+/* Skills cards */
+.skillsToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.skillsFilter {
+  min-width: 180px;
+  flex: 0 1 240px;
+}
+
+.skillsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.skillCard {
+  display: grid;
+  gap: var(--space-1-5);
+  padding: var(--space-2-5) var(--space-3);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+
+.skillHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.skillActions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+}
+
+.skillDesc {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--tx-secondary);
+  line-height: var(--leading-normal);
+}
 
 @media (max-width: 640px) {
+  .groupsGrid,
+  .skillsGrid { grid-template-columns: minmax(0, 1fr); }
   .rule { grid-template-columns: minmax(0, 1fr); }
   .ruleSelect { min-width: 0; width: 100%; }
 }

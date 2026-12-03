@@ -1,4 +1,5 @@
 .screen {
+  position: relative;
   flex: 1;
   min-height: 0;
   width: 100%;
@@ -11,7 +12,13 @@
   color: var(--tx-primary);
 }
 
+.watermark {
+  top: var(--space-6);
+  right: var(--space-6);
+}
+
 .inner {
+  position: relative;
   width: min(760px, 100%);
   display: flex;
   flex-direction: column;
@@ -25,17 +32,56 @@
   gap: var(--space-3);
 }
 
+.themeStrip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
+  margin-top: var(--space-1);
+}
+
+.themePill {
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-full);
+  background: var(--surface-raised);
+  color: var(--tx-secondary);
+}
+
+.themePillActive {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--tx-accent);
+}
+
 /* BRD-12 / PU-03·5: the display title is --fs-display in --font-display at --stretch-display, bold, tight leading,
-   balanced wrap and no tracking (the type scale sets it), measured by the conformance run. */
+   optical negative tracking for large display size, and balanced wrap. */
 .heroTitle {
   margin: 0;
   font-family: var(--font-display);
   font-size: var(--fs-display);
   font-stretch: var(--stretch-display);
   font-weight: var(--weight-bold);
+  letter-spacing: -0.025em;
   line-height: var(--leading-tight);
   text-wrap: balance;
   color: var(--tx-primary);
+}
+
+/* Rare/first-time delight choreography: non-uniform shrinking stagger (Lead → Support → Steps), never blocking interaction. */
+:global([data-motion='full']) .hero {
+  animation: global(oxe-settle-in) var(--duration-base) var(--ease-out) both;
+}
+
+:global([data-motion='full']) .step:nth-child(1) {
+  animation: global(oxe-settle-in) var(--duration-base) var(--ease-out) calc(var(--duration-fast) * 0.35) both;
+}
+
+:global([data-motion='full']) .step:nth-child(2) {
+  animation: global(oxe-settle-in) var(--duration-base) var(--ease-out) calc(var(--duration-fast) * 0.65) both;
+}
+
+:global([data-motion='full']) .step:nth-child(3) {
+  animation: global(oxe-settle-in) var(--duration-base) var(--ease-out) calc(var(--duration-fast) * 0.9) both;
 }
 
 @media (max-width: 960px) {

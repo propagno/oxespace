@@ -40,7 +40,7 @@ afterEach(() => {
   act(() => {
     useSettingsStore.getState().setAppearance('system')
     useSettingsStore.getState().setSurfaceStyle('default')
-    useSettingsStore.getState().setColorScheme('default')
+    useSettingsStore.getState().setColorScheme('mandacaru')
   })
   window.localStorage.removeItem('oxe-settings')
   delete document.documentElement.dataset.mode
@@ -61,8 +61,8 @@ describe('OXE-468 · Pure kepano/obsidian-minimal color schemes, Settings UI & l
     expect(within(group).getByRole('heading', { name: 'Classics' })).toBeInTheDocument()
     const radios = within(group).getAllByRole('radio')
     expect(radios).toHaveLength(COLOR_SCHEMES.length)
-    expect(within(group).getByRole('radio', { name: 'Minimal' })).toHaveAttribute('aria-checked', 'true')
-    expect(document.documentElement.dataset.scheme).toBe('default')
+    expect(within(group).getByRole('radio', { name: 'Mandacaru' })).toHaveAttribute('aria-checked', 'true')
+    expect(document.documentElement.dataset.scheme).toBe('mandacaru')
 
     for (const id of COLOR_SCHEMES) {
       const radio = within(group).getByRole('radio', { name: SCHEME_LABELS[id] })
@@ -81,21 +81,24 @@ describe('OXE-468 · Pure kepano/obsidian-minimal color schemes, Settings UI & l
     expect(useSettingsStore.persist.getOptions().version).toBeGreaterThanOrEqual(10)
     const migrate = useSettingsStore.persist.getOptions().migrate!
     const fromV9 = await migrate({ appearance: 'dark', surfaceStyle: 'pure' }, 9) as { colorScheme: ColorScheme; surfaceStyle: string }
-    expect(fromV9.colorScheme).toBe('default')
+    expect(fromV9.colorScheme).toBe('mandacaru')
     expect(fromV9.surfaceStyle).toBe('pure')
 
     const fromInvalid = await migrate({ colorScheme: 'mandacaru-legacy' }, 9) as { colorScheme: ColorScheme }
-    expect(fromInvalid.colorScheme).toBe('default')
+    expect(fromInvalid.colorScheme).toBe('mandacaru')
+
+    const fromDefault = await migrate({ colorScheme: 'default' }, 11) as { colorScheme: ColorScheme }
+    expect(fromDefault.colorScheme).toBe('default')
 
     const fromNord = await migrate({ colorScheme: 'nord' }, 9) as { colorScheme: ColorScheme }
     expect(fromNord.colorScheme).toBe('nord')
 
-    window.localStorage.setItem('oxe-settings', JSON.stringify({ state: { colorScheme: 'flexoki' }, version: 10 }))
+    window.localStorage.setItem('oxe-settings', JSON.stringify({ state: { colorScheme: 'flexoki' }, version: 12 }))
     expect(savedColorScheme()).toBe('flexoki')
-    window.localStorage.setItem('oxe-settings', JSON.stringify({ state: { colorScheme: 'bogus' }, version: 10 }))
-    expect(savedColorScheme()).toBe('default')
+    window.localStorage.setItem('oxe-settings', JSON.stringify({ state: { colorScheme: 'bogus' }, version: 12 }))
+    expect(savedColorScheme()).toBe('mandacaru')
     expect(colorSchemePreference('solarized')).toBe('solarized')
-    expect(colorSchemePreference(null)).toBe('default')
+    expect(colorSchemePreference(null)).toBe('mandacaru')
   })
 
   it('notifies subscribers via onColorSchemeChange and syncs Monaco and xterm.js live across all 13 schemes', async () => {

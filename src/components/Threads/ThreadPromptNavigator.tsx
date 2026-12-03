@@ -55,15 +55,19 @@ export function formatStickyPrompt(text: string): string {
  * conversation, it is shown in a strip there; clicking it scrolls back to it. Alt+Up and Alt+Down move to
  * the previous or next prompt from the conversation, the composer included (see ownsPromptKeys).
  */
-export function ThreadPromptNavigator({ rows, scrollRef, scrollTo }: {
+export function ThreadPromptNavigator({ rows, scrollRef, scrollTo, onActiveTurnChange }: {
   rows: ThreadTimelineItem[]
   scrollRef: RefObject<HTMLElement | null>
   scrollTo: (index: number) => void
+  /** SCROLL-PERF-FIX: share the single rAF turn-in-view scan with ThreadTurnMinimap to eliminate duplicate DOM queries. */
+  onActiveTurnChange?: (turnId: string | null) => void
 }) {
   const { t } = useTranslation('thread')
   const [inView, setInView] = useState<{ turnId: string; hidden: boolean } | null>(null)
   const rowsRef = useRef(rows)
   rowsRef.current = rows
+  const onActiveTurnChangeRef = useRef(onActiveTurnChange)
+  onActiveTurnChangeRef.current = onActiveTurnChange
   const turnsKey = useMemo(() => {
     let signature = ''
     let lastTurnId = ''
@@ -89,8 +93,17 @@ export function ThreadPromptNavigator({ rows, scrollRef, scrollTo }: {
       // (48 px below the edge, see useThreadVirtualizer.scrollToIndex); a sliver of the previous turn above it
       // does not count, or Alt+Down would land on the prompt already in view.
       const line = top + READING_LINE_PX
-      const first = [...scroller.querySelectorAll<HTMLElement>('[data-turn-id]')].find(node => node.getBoundingClientRect().bottom > line)
+      // SCROLL-PERF-FIX: iterate NodeList directly without allocating an array via [...querySelectorAll] on every scroll frame.
+      const nodes = scroller.querySelectorAll<HTMLElement>('[data-turn-id]')
+      let first: HTMLElement | undefined
+      for (let i = 0; i < nodes.length; i++) {
+        if (nodes[i].getBoundingClientRect().bottom > line) {
+          first = nodes[i]
+          break
+        }
+      }
       const turnId = first?.dataset.turnId
+      onActiveTurnChangeRef.current?.(turnId ?? null)
       if (!turnId) { setInView(null); return }
       const promptNode = scroller.querySelector<HTMLElement>(`[data-turn-id="${CSS.escape(turnId)}"].is-turn-start`)
       const hidden = !promptNode || promptNode.getBoundingClientRect().bottom < top + 4
@@ -129,6 +142,7 @@ export function ThreadPromptNavigator({ rows, scrollRef, scrollTo }: {
 
   const prompt = current >= 0 ? rows[current].event : undefined
   if (!inView?.hidden || prompt?.type !== 'message') return null
+  const turnPos = prompts.indexOf(current)
   return (
     <div className="thread-sticky-prompt-bar" data-ui="sticky-prompt-bar">
       <Button
@@ -141,6 +155,9 @@ export function ThreadPromptNavigator({ rows, scrollRef, scrollTo }: {
         icon={<CornerUpLeft size={13} aria-hidden="true" />}
       >
         <span>{formatStickyPrompt(prompt.text)}</span>
+        {turnPos >= 0 && prompts.length > 1 ? (
+          <small className="thread-sticky-prompt-counter" aria-hidden="true">{turnPos + 1} / {prompts.length}</small>
+        ) : null}
       </Button>
     </div>
   )

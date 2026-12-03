@@ -544,7 +544,7 @@
   },
   "hooks": {
     "title": "Hooks de status dos agentes",
-    "callout": "Deixe agentes de IA compatíveis informarem <strong>trabalhando / aguardando / pronto</strong> por conta própria, em vez de adivinhar pela saída do terminal. Grava na configuração do próprio agente; seus hooks atuais são mantidos.",
+    "callout": "Permite que motores com hooks nativos informem <strong>trabalhando / aguardando / pronto</strong> direto ao OXESpace (demais provedores usam detecção automática).",
     "installed": "Instalado.",
     "partial": "Instalado em parte (faltando: {{missing}}).",
     "notInstalled": "Não instalado — usando a heurística da saída.",
@@ -647,7 +647,7 @@
   },
   "policy": {
     "title": "Política",
-    "intro": "Regras que bloqueiam o que os agentes podem usar: provedores, ferramentas, servidores MCP, skills, bancos de dados e memória compartilhada. Elas só bloqueiam; nunca liberam nada. Para mudar uma regra, edite o arquivo. A última regra que se aplica decide, então o arquivo gerenciado prevalece.",
+    "intro": "Regras de bloqueio em camadas para provedores, ferramentas, MCP, skills e bancos. A camada gerenciada prevalece.",
     "notApplied": "Não aplicado: {{problem}}",
     "layers": {
       "project": {
@@ -783,19 +783,19 @@
   },
   "devices": {
     "title": "Celular e dispositivos",
-    "intro": "Use o OXESpace pelo seu celular Android na mesma rede: acompanhe conversas, responda pedidos e veja terminais. O celular fala só com este computador, pela sua rede local, nunca pela internet.",
+    "intro": "Espelhe conversas, aprovações e terminais no Android pela sua rede local.",
     "loadFailed": "Não foi possível ler a conexão com o celular.",
     "unavailable": "A conexão com o celular não está disponível nesta versão.",
     "gateway": {
       "title": "Conexão com o celular",
       "label": "Permitir que celulares desta rede se conectem",
-      "hint": "Desligada por padrão. Ligada, o OXESpace escuta só em endereços de rede privada, por uma conexão criptografada que só celulares pareados podem usar.",
+      "hint": "Escuta apenas na rede privada local, com criptografia para celulares pareados.",
       "listening": "Escutando em {{addresses}}, porta {{port}}",
       "off": "Desligada. Nenhuma porta aberta.",
       "failed": "Não foi possível mudar a conexão com o celular: {{error}}",
       "on": "Celulares agora podem se conectar a este computador",
       "vpnLabel": "Também alcançar este computador por uma VPN (Tailscale, WireGuard)",
-      "vpnHint": "Desligada por padrão. Ligada, o OXESpace também escuta em endereços privados de VPN (100.64/10) para que celulares pareados se conectem pela sua própria VPN. Mudar isso reinicia a conexão com o celular.",
+      "vpnHint": "Escuta em endereços privados de VPN (100.64/10). Reinicia a conexão.",
       "vpnFailed": "Não foi possível mudar a opção de VPN: {{error}}"
     },
     "network": {
@@ -853,7 +853,7 @@
     "name": {
       "title": "Nome deste computador",
       "label": "Nome que os celulares veem",
-      "hint": "Aparece no celular quando ele se conecta. O nome de rede do seu computador nunca é enviado.",
+      "hint": "Exibido no app Android ao conectar.",
       "save": "Salvar nome",
       "reset": "Usar \"{{name}}\"",
       "saved": "Os celulares vão ver \"{{name}}\"",
@@ -863,7 +863,7 @@
     },
     "pairing": {
       "title": "Parear um celular",
-      "hint": "Abra o OXESpace no celular e escaneie o código. Cada código vale uma vez e dura dois minutos.",
+      "hint": "Escaneie no app OXESpace. Código de uso único (2 min).",
       "start": "Mostrar código de pareamento",
       "needsGateway": "Ligue primeiro a conexão com o celular.",
       "full": "Você chegou a {{max}} celulares. Remova um para parear outro.",
@@ -909,8 +909,8 @@
     },
     "typing": {
       "title": "Digitação nos terminais",
-      "none": "Os celulares não podem digitar em nenhum terminal. Para permitir em um terminal, abra o menu ⋯ dele e escolha \"Permitir digitar pelo celular\". Desliga de novo quando o OXESpace reinicia.",
-      "some": "Terminais em que um celular pode digitar: {{count}}. Desliga de novo quando o OXESpace reinicia.",
+      "none": "Nenhum terminal liberado para digitação remota (habilite no menu ⋯ do painel).",
+      "some": "Terminais em que um celular pode digitar: {{count}}. Desliga ao reiniciar.",
       "stopAll": "Parar a digitação pelo celular em todos",
       "failed": "Não foi possível parar a digitação pelo celular: {{error}}"
     },
@@ -918,7 +918,7 @@
       "title": "O que um celular pode fazer",
       "can": "Pelo celular",
       "cannot": "Só neste computador",
-      "deskOnly": "Pedidos que só este computador pode responder (ações protegidas, permissões e perguntas secretas) ficam aqui.",
+      "deskOnly": "Ações sensíveis (segredos, políticas e banco) ficam sempre neste computador.",
       "subscriptions": {
         "workspaces": "Ver workspaces e painéis",
         "threads": "Ver conversas",
@@ -962,7 +962,7 @@
       "mcp": "MCP",
       "skills": "Skills"
     },
-    "whereToAdd": "Para adicionar ou remover um servidor MCP, use Ferramentas › Gerenciar servidores MCP.",
+    "whereToAdd": "Use \"Gerenciar servidores MCP…\" acima ou pressione Ctrl+K para conectar ou remover servidores.",
     "manageMcp": "Gerenciar servidores MCP…",
     "skillsList": {
       "title": "Skills",
@@ -978,29 +978,29 @@
       }
     },
     "title": "Ferramentas",
-    "intro": "Os grupos de ferramentas MCP do OXESpace oferecidos aos agentes deste projeto, como cada grupo é oferecido e quanto custa. Os agentes que começarem depois de uma mudança já a recebem. Os modos ficam no arquivo do projeto:",
+    "intro": "Grupos de ferramentas MCP oferecidos aos agentes deste projeto. Modos salvos em:",
     "reload": "Recarregar",
     "loading": "Lendo os grupos de ferramentas…",
     "loadFailed": "Não foi possível ler os grupos de ferramentas",
     "unavailable": "Esta versão do OXESpace ainda não mostra isto.",
     "providers": {
-      "title": "Como cada provedor recebe as ferramentas",
-      "claude": "Grupos sempre ligados enviam as definições em toda requisição. Grupos sob demanda enviam só os nomes das ferramentas, e o Claude carrega uma definição quando a procura.",
-      "codex": "Todo grupo que não está desligado fica disponível desde o início; não há como ligar um grupo durante a sessão. O Codex não envia definições de antemão e as carrega quando precisa."
+      "title": "Como os motores de IA carregam ferramentas MCP",
+      "claude": "Grupos sempre ligados ficam prontos em cada turno; grupos sob demanda carregam apenas quando o agente precisa.",
+      "codex": "Todos os motores conectados respeitam estes modos: sempre ligado fica pronto no início e sob demanda economiza contexto até o uso."
     },
     "totals": {
-      "title": "O que uma conversa do Claude envia em toda requisição",
-      "plain": "Uma conversa que não pede nada a mais",
+      "title": "Estimativa de contexto MCP por turno",
+      "plain": "Base (sempre ligados)",
       "everything": "Com todos os grupos sob demanda",
-      "estimate": "Os tokens são estimados a partir dos caracteres."
+      "estimate": "Tokens estimados a partir dos caracteres."
     },
     "cost": {
       "label": "Quanto custa {{group}}",
       "value": "≈ {{tokens}} tokens · {{chars}} caracteres",
-      "claudeFixed": "Claude, em toda requisição",
-      "claudeLoaded": "Claude, depois de carregado",
-      "codex": "Codex",
-      "codexValue": "Desde o início; {{cost}} quando usado",
+      "claudeFixed": "Fixo por turno",
+      "claudeLoaded": "Após carregar",
+      "codex": "Carregamento sob uso",
+      "codexValue": "No uso: {{cost}}",
       "notOffered": "Não oferecido"
     },
     "sections": {
@@ -1279,6 +1279,82 @@
       "prSummary": "Resumo de pull request",
       "timeTravel": "Viagem no tempo",
       "branchFromCheckpoint": "Branch a partir de checkpoint"
+    }
+  },
+  "liveStudios": {
+    "appearance": {
+      "compact": "Compacto",
+      "comfortable": "Confortável",
+      "testWave": "Testar onda",
+      "sunCycleDay": "Sol de Aracaju (Orla)",
+      "sunCycleNight": "Noite no Sertão (Mandacaru)",
+      "samplePrompt": "Revisar diff e rodar testes",
+      "sampleOk": "✓ 677 passaram · 0 erros",
+      "sampleCmd": "npm run verify"
+    },
+    "general": {
+      "presetsLabel": "Perfis de cockpit",
+      "presetApplied": "Perfil aplicado: {{title}}",
+      "soloTitle": "Foco solo",
+      "soloHint": "2 workspaces · Confortável",
+      "multirepoTitle": "Multi-repo",
+      "multirepoHint": "5 workspaces · Compacto",
+      "leanTitle": "Leve (RAM)",
+      "leanHint": "1 workspace · Compacto"
+    },
+    "sound": {
+      "groupLabel": "Timbres de conclusão",
+      "toastTitle": "Som: {{label}}",
+      "toastDesc": "Prévia de conclusão de turno.",
+      "triangulo": "Triângulo",
+      "marimba": "Marimba",
+      "pulso": "Pulso sutil",
+      "silencio": "Silêncio"
+    },
+    "policy": {
+      "postureTitle": "Postura de autonomia",
+      "zonesLabel": "Zonas de autonomia",
+      "observer": "Observador",
+      "copilot": "Copiloto",
+      "beltedAuto": "Autônomo c/ cinto",
+      "simulatorLabel": "Simulador: e se um agente tentar…",
+      "placeholder": "git push --force",
+      "allowed": "Permitido",
+      "approve": "Hold-to-Approve",
+      "blocked": "Bloqueado",
+      "reasonEmpty": "Digite ou escolha uma ação para simular.",
+      "reasonPolicyDeny": "Bloqueado pela política ativa ({{action}} · {{resource}}).",
+      "reasonGuardrail": "Bloqueado por proteção de sistema e segredos.",
+      "reasonApprove": "Exige confirmação manual (Hold-to-Approve) antes de executar.",
+      "reasonAllow": "Permitido em fluxo normal de leitura/verificação."
+    },
+    "terminal": {
+      "liveLab": "Laboratório ao vivo",
+      "compact": "Compacto",
+      "balanced": "Editorial",
+      "stage": "Apresentação",
+      "sampleCmd": "git status --short",
+      "sampleFile": "src/components/Settings/AppearanceSettings.tsx",
+      "samplePassed": "677 testes passaram",
+      "sampleWarnings": "· 0 avisos",
+      "sampleDev": "oxe dev"
+    },
+    "center": {
+      "switchToLight": "Alternar p/ Claro",
+      "switchToDark": "Alternar p/ Escuro",
+      "useComfortable": "Usar Confortável",
+      "useCompact": "Usar Compacto",
+      "muteSound": "Silenciar som",
+      "enableSound": "Ativar som",
+      "peekTitle": "Alternar transparência para espiar o app",
+      "backToSettings": "Voltar às opções",
+      "peekApp": "Espiar app"
+    },
+    "doctor": {
+      "label": "Oxe Doctor"
+    },
+    "skills": {
+      "filterPlaceholder": "/skill..."
     }
   }
 }
