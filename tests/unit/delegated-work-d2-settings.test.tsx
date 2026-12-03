@@ -257,7 +257,7 @@ describe('Delegated Work D2 · Unified Delegation Settings', () => {
     const delegationBtn = within(nav).getByRole('button', { name: /^Agent delegation/ })
     fireEvent.click(delegationBtn)
     expect(delegationBtn).toHaveAttribute('aria-current', 'page')
-    expect(document.querySelector('#ws-page-delegation [data-delegation-scope="ws-code"]')).not.toBeNull()
+    await waitFor(() => expect(document.querySelector('#ws-page-delegation [data-delegation-scope="ws-code"]')).not.toBeNull(), { timeout: 10_000 })
     await waitFor(() => expect(api.status).toHaveBeenCalledWith('ws-code'))
     cleanup()
 

@@ -26,7 +26,7 @@ vi.mock('../../src/components/Navigation/ModeViews', async importOriginal => {
     useEffect(() => { mounts.grid++ }, [])
     return <div data-testid="conversation" />
   }
-  return { ...actual, VIEW_CHUNKS: { ...actual.VIEW_CHUNKS, thread: ready }, ThreadGrid: Object.assign(Grid, { retry: () => undefined }), ThreadSidebar: () => null }
+  return { ...actual, VIEW_CHUNKS: { ...actual.VIEW_CHUNKS, thread: ready }, NEW_CONVERSATION_CHUNK: ready, ThreadGrid: Object.assign(Grid, { retry: () => undefined }), ThreadSidebar: () => null }
 })
 vi.mock('../../src/components/Sidebar/Sidebar', () => ({ Sidebar: () => <aside data-testid="sidebar" /> }))
 vi.mock('../../src/components/Workspace/WorkspaceSurface', () => ({ WorkspaceSurface: () => <div data-testid="surface" /> }))
