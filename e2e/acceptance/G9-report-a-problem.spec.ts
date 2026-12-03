@@ -33,10 +33,11 @@ for (const locale of ['en-US', 'pt-BR'] as const) {
       expect.soft(await app.evaluate(() => (globalThis as Record<string, unknown>).opened), 'nothing is sent or opened by itself').toEqual([])
       await page.keyboard.press('Escape')
       await expect.soft(report, 'Escape closes it').toHaveCount(0)
-      // By keyboard: focus OXESpace, open it with Enter, arrow to the item.
+      // By keyboard: focus OXESpace, open it with Enter, wait for the menu to render, then arrow to the item.
       await button.focus(); await page.keyboard.press('Enter')
       const item = page.getByRole('menuitem', { name: en ? /Report a problem/ : /Relatar um problema/ }).first()
-      for (let i = 0; i < 12 && !(await item.evaluate(e => e === document.activeElement).catch(() => false)); i++) await page.keyboard.press('ArrowDown')
+      await expect(item, 'OXESpace menu opens by keyboard').toBeVisible({ timeout: 5_000 })
+      for (let i = 0; i < 20 && !(await item.evaluate(e => e === document.activeElement || e.hasAttribute('data-highlighted')).catch(() => false)); i++) await page.keyboard.press('ArrowDown')
       await page.keyboard.press('Enter')
       await expect.soft(report, 'by keyboard too').toBeVisible({ timeout: 10_000 })
     } finally { await quitReal(app) }
