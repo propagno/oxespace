@@ -146,7 +146,13 @@ export function TitleTooltips(): ReactElement | null {
       ['keydown', (e) => { lastWasKey = true; if ((e as KeyboardEvent).key !== 'Tab') restore() }],
       ['focusin', (e) => { if (lastWasKey) { const t = titled(e.target); if (t) begin(t, 'keyboard') } }],
       ['focusout', (e) => leave((e as FocusEvent).relatedTarget)],
-      ['scroll', restore],
+      ['scroll', (e) => {
+        if (!current) return
+        const target = e.target
+        if (target === document || target === document.documentElement || (target instanceof Node && target.contains(current))) {
+          restore()
+        }
+      }],
       ['visibilitychange', restore]
     ]
     const winListeners: Array<[keyof WindowEventMap, EventListener]> = [

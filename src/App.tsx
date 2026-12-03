@@ -77,7 +77,7 @@ import { AgentHooksPromptHost } from './components/AgentSessions/AgentHooksPromp
 import './components/Threads/ThreadView.css'
 import { AppStatusBar } from './components/Workspace/AppStatusBar'
 const SchedulesHost = lazyFrom(chunk(() => import('./components/Schedules/SchedulesHost')), m => m.SchedulesHost)
-const NextAttentionHost = lazyFrom(chunk(() => import('./components/Attention/NextAttentionHost')), m => m.NextAttentionHost)
+import { NextAttentionHost } from './components/Attention/NextAttentionHost'
 import { registerAttentionSummaryLoad } from './store/activity.feed'
 import { isUsageProvider } from './components/Workspace/usageProviders'
 const UpdateChips = lazyFrom(chunk(() => import('./app/UpdateChips')), m => m.UpdateChips)
@@ -986,7 +986,8 @@ export function App(): ReactElement {
       </Suspense>
       </ErrorBoundary>
       </main>
-      <Suspense fallback={null}><NextAttentionHost selectView={selectMode} /><RemotePairingHost /><McpUiLaunchHost /></Suspense>
+      <NextAttentionHost selectView={selectMode} />
+      <Suspense fallback={null}><RemotePairingHost /><McpUiLaunchHost /></Suspense>
       <Toaster />
       </TooltipProvider>
     </ThemeProvider>
