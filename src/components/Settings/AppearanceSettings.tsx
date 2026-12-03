@@ -33,7 +33,7 @@ const DENSITY_ICONS: Record<UiDensity, ReactElement> = {
 }
 
 function Preview({ mode, surface, scheme }: { mode: Appearance; surface: SurfaceStyle; scheme: ColorScheme }): ReactElement {
-  const half = (tone: 'light' | 'dark') => <div className={styles.half} data-mode={tone} data-surface={surface} data-scheme={scheme}><div className={styles.side} /><div className={styles.body}><span className={styles.line} /><span className={styles.line} /></div></div>
+  const half = (tone: 'light' | 'dark') => <div className={styles.half} data-mode={tone} data-surface={surface} data-scheme={scheme} />
   return <div className={styles.preview} data-preview={mode} aria-hidden="true">{mode === 'system' ? <>{half('light')}{half('dark')}</> : half(mode)}</div>
 }
 
@@ -87,16 +87,7 @@ function ColorSchemeOptions(): ReactElement {
                   className={styles.schemeCard}
                   onClick={() => setColorScheme(id)}
                 >
-                  <div className={styles.schemePreview} data-mode={activeMode} data-surface={surfaceStyle} data-scheme={id} aria-hidden="true">
-                    <span className={styles.schemeSide} />
-                    <span className={styles.schemeCanvas}>
-                      <span className={styles.schemeDot} />
-                      <span className={styles.schemeLines}>
-                        <span className={styles.schemeLine} />
-                        <span className={styles.schemeLineMuted} />
-                      </span>
-                    </span>
-                  </div>
+                  <div className={styles.schemePreview} data-mode={activeMode} data-surface={surfaceStyle} data-scheme={id} aria-hidden="true" />
                   <span className={styles.schemeLabel}>
                     <span className={styles.schemeTitle}>
                       {identity && <ThemeSignatureGlyph scheme={identity.id} size={13} className={styles.schemeGlyph} />}

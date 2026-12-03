@@ -10,8 +10,8 @@ import { launchReal, openRepo, quitReal, realProfile } from './real-app'
  *   it, `allow` refused on a confirm-level tool, and an unreadable policy.json refused with nothing written.
  * - #286 (F25 caveat 3) quarantine: a trusted stdio server whose config is edited is quarantined, and what the app
  *   remembers as trusted holds the env KEYS and no secret, from env, flags or a URL argument.
- * - #173 (F1) containers with no reachable engine: since 1.5.0 the OxePod mode is the Containers panel (Tools ›
- *   Containers, #754), which says the engine by name and offers what to do (Try again, or How to install), no page error.
+ * - #173 (F1) containers with no reachable engine: since 1.5.0 the OxePod mode is the Containers panel (Window ›
+ *   Containers, moved from Tools in 1.6.4), which says the engine by name and offers what to do (Try again, or How to install), no page error.
  */
 type Rule = { server: string; tool: string; decision: string; source: string; editable: boolean; allowedDecisions: string[]; confirmLevel: boolean; scope: string | null }
 const oxe = <T>(page: Page, expression: string) => page.evaluate(expression) as Promise<T>
@@ -138,7 +138,7 @@ test('#173 Containers with no reachable engine: the panel names the engine and s
   page.on('pageerror', e => errors.push(e.message))
   try {
     await app.evaluate(({ dialog }) => { dialog.showMessageBox = (() => new Promise(() => undefined)) as typeof dialog.showMessageBox; dialog.showMessageBoxSync = (() => 0) as typeof dialog.showMessageBoxSync })
-    await page.locator('.app-menubar-inline').getByRole('button', { name: 'Tools' }).click()
+    await page.locator('.app-menubar-inline').getByRole('button', { name: 'Window' }).click()
     await page.getByRole('menuitem', { name: 'Containers' }).click()
     const notice = page.locator('.containers-panel-notice').first()
     await expect(notice, 'the panel explains the engine problem').toBeVisible({ timeout: 20_000 })

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
+import { useCallback, useEffect, useRef, type KeyboardEvent, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Sparkles } from 'lucide-react'
 import { cx } from '../../ui'
@@ -38,30 +38,40 @@ export function ModeSwitch({ mode, allowReselect, onSelect }: { mode: Navigation
   const { t } = useTranslation()
   const attention = useAttentionSummary()
   const listRef = useRef<HTMLDivElement>(null)
+  const indicatorRef = useRef<HTMLSpanElement>(null)
   const shown = pending ?? mode
-  const [indicator, setIndicator] = useState<{ x: number; width: number; ready: boolean }>({ x: 0, width: 0, ready: false })
   const go = (next: NavigationMode) => () => { if (allowReselect || next !== shown) onSelect(next) }
   useKeybindings({ 'view.code': go('code'), 'view.thread': go('thread'), 'view.agents': go('agents'), 'view.data': go('data') })
 
-  useLayoutEffect(() => {
+  const syncIndicator = useCallback(() => {
     const list = listRef.current
-    if (!list) return
-    const measure = () => {
-      const active = list.querySelector<HTMLElement>('[role="tab"][data-state="active"]')
-      if (!active) return
-      const inset = 8
-      const width = Math.max(0, active.offsetWidth - inset * 2)
-      const x = active.offsetLeft + inset
-      if (width <= 0) return
-      setIndicator(prev => (prev.ready && prev.x === x && prev.width === width ? prev : { x, width, ready: true }))
-    }
-    measure()
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(measure)
+    const indicator = indicatorRef.current
+    if (!list || !indicator) return
+    const active = list.querySelector<HTMLElement>('[role="tab"][data-state="active"]')
+    if (!active) return
+    const inset = 8
+    const width = Math.max(0, active.offsetWidth - inset * 2)
+    const x = active.offsetLeft + inset
+    if (width <= 0) return
+    indicator.style.transform = `translateX(${x}px) scaleX(${width})`
+    indicator.dataset.ready = 'true'
+    list.dataset.slidingIndicator = 'true'
+  }, [])
+
+  // Position the sliding indicator after commit (never inside useLayoutEffect with setState) so view switches
+  // avoid forcing a synchronous reflow + second React render before the first painted frame.
+  useEffect(() => {
+    syncIndicator()
+  }, [shown, attention.code.needsYou, attention.thread.needsYou, syncIndicator])
+
+  useEffect(() => {
+    const list = listRef.current
+    if (!list || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(syncIndicator)
     observer.observe(list)
     for (const tab of list.querySelectorAll<HTMLElement>('[role="tab"]')) observer.observe(tab)
     return () => observer.disconnect()
-  }, [shown, attention.code.needsYou, attention.thread.needsYou])
+  }, [syncIndicator])
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!MOVE_KEYS.has(event.key)) return
@@ -72,7 +82,7 @@ export function ModeSwitch({ mode, allowReselect, onSelect }: { mode: Navigation
     event.preventDefault()
     all[next]?.focus()
   }
-  return <div ref={listRef} role="tablist" data-ui="tabs" data-sliding-indicator={indicator.ready ? 'true' : undefined} className={styles.switch} aria-label={t('nav.applicationView')} data-focus-region="modes" onKeyDown={onKeyDown}>
+  return <div ref={listRef} role="tablist" data-ui="tabs" className={styles.switch} aria-label={t('nav.applicationView')} data-focus-region="modes" onKeyDown={onKeyDown}>
     {MODES.map(item => {
       const counts = item.mode === 'code' ? attention.code : item.mode === 'thread' ? attention.thread : null
       const attentionId = counts && counts.needsYou + counts.failed + counts.working > 0 ? `mode-attention-${item.mode}` : undefined
@@ -93,10 +103,9 @@ export function ModeSwitch({ mode, allowReselect, onSelect }: { mode: Navigation
       </button>
     })}
     <span
+      ref={indicatorRef}
       aria-hidden="true"
       className={styles.indicator}
-      data-ready={indicator.ready ? 'true' : undefined}
-      style={indicator.ready ? { transform: `translateX(${indicator.x}px) scaleX(${indicator.width})` } : undefined}
     />
   </div>
 }

@@ -24,8 +24,10 @@ export const VIEW_CHUNKS = {
   // suspending once more for its words after the switch (#363 CI: OxeQuery's sidebar skeleton at 128 ms).
   data: chunk(() => Promise.all([import('../OxeQuery/OxeQuerySidebar'), import('../OxeQuery/OxeQueryView'), loadNamespace('oxequery')]))
 }
+export const NEW_CONVERSATION_CHUNK = chunk(() => import('../Threads/NewConversationScreen'))
 export const ThreadSidebar = lazyFrom(VIEW_CHUNKS.thread, ([sidebar]) => sidebar.ThreadSidebar)
 export const ThreadGrid = lazyFrom(VIEW_CHUNKS.thread, ([, grid]) => grid.ThreadGrid)
+export const NewConversationScreen = lazyFrom(NEW_CONVERSATION_CHUNK, screen => screen.NewConversationScreen)
 export const OxeAgentsStudio = lazyFrom(VIEW_CHUNKS.agents, m => m.OxeAgentsStudio)
 const OxeQuerySidebar = lazyFrom(VIEW_CHUNKS.data, ([sidebar]) => sidebar.OxeQuerySidebar)
 const OxeQueryView = lazyFrom(VIEW_CHUNKS.data, ([, view]) => view.OxeQueryView)

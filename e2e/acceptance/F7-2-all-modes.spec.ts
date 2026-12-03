@@ -9,8 +9,8 @@ import { launchReal, openRepo, quitReal, realProfile } from './real-app'
  * - with reduced motion, no fade.
  * #363's own spec (f7-2-view-switch) covers the OxeQuery cold switch frame by frame, keys in flight and the slow CPU.
  */
-// The OxePod mode left in 1.5.0 (#754: containers are a panel); the three modes are the ones the title bar has.
-const MODES = [['thread', 'Control+2'], ['data', 'Control+3'], ['code', 'Control+1']] as const
+// The four modes in the title bar (1.6.4 added OxeAgents on Control+3, shifting OxeQuery to Control+4).
+const MODES = [['thread', 'Control+2'], ['agents', 'Control+3'], ['data', 'Control+4'], ['code', 'Control+1']] as const
 type Sample = { t: number; pressed: boolean; oldUp: boolean; newUp: boolean; skeleton: boolean; brand: boolean; dimmed: boolean; fading: boolean }
 
 async function switchTo(page: Page, from: string, to: string, how: 'click' | string) {
@@ -44,10 +44,10 @@ async function switchTo(page: Page, from: string, to: string, how: 'click' | str
       }
       requestAnimationFrame(sample)
     }
-    // Armed on the digit's keydown (Ctrl+N selects on the digit), never on the Control key a frame earlier (FE on #450).
+    // Armed on the digit's keydown (Ctrl+N selects on the digit) and on click (ModeSwitch selects on click), never on Control/pointerdown a frame earlier (FE on #450).
     const onKey = (e: KeyboardEvent) => { if (/^[1-9]$/.test(e.key) || /^Digit[1-9]$/.test(e.code)) { document.removeEventListener('keydown', onKey, true); start() } }
     document.addEventListener('keydown', onKey, true)
-    document.querySelector(`button[data-app-mode="${to}"]`)?.addEventListener('pointerdown', start, { capture: true, once: true })
+    document.querySelector(`button[data-app-mode="${to}"]`)?.addEventListener('click', start, { capture: true, once: true })
   }, { from, to })
   if (how === 'click') await page.locator(`button[data-app-mode="${to}"]`).first().click()
   else await page.keyboard.press(how)
