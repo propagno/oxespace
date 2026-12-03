@@ -73,7 +73,7 @@ const NoWorkspaceStart = lazyFrom(NO_WORKSPACE_START_CHUNK, (m) => m.NoWorkspace
 // same commit (OXE-39).
 const MCP_HOST_CHUNK = chunk(() => import('./components/MCP/McpHost'))
 const McpPanelHost = lazyFrom(MCP_HOST_CHUNK, (m) => m.McpPanelHost)
-const AgentHooksPromptHost = lazyFrom(chunk(() => import('./components/AgentSessions/AgentHooksPromptHost')), m => m.AgentHooksPromptHost)
+import { AgentHooksPromptHost } from './components/AgentSessions/AgentHooksPromptHost'
 import './components/Threads/ThreadView.css'
 import { AppStatusBar } from './components/Workspace/AppStatusBar'
 const SchedulesHost = lazyFrom(chunk(() => import('./components/Schedules/SchedulesHost')), m => m.SchedulesHost)
@@ -777,7 +777,7 @@ export function App(): ReactElement {
         ) : activeWorkspace || applicationView !== 'code' ? (
           <>
             <DataHosts view={applicationView} />
-            <Suspense fallback={null}><AgentHooksPromptHost /></Suspense>
+            <AgentHooksPromptHost />
             {hasOpenedThread && <div className={applicationView === 'thread' ? 'thread-host' : 'thread-host thread-host-hidden'} data-view="thread" style={{ display: 'flex', flex: 1, minHeight: 0 }} aria-hidden={applicationView !== 'thread'}><ErrorBoundary id="conversations" label={t('app.boundary.conversations')} onReset={ThreadGrid.retry}><Suspense fallback={<ViewSkeleton name="OxeChat" />}>{activeDraftProjectId !== undefined ? <NewConversationScreen key={`${activeDraftProjectId ?? ''}:${threadDraft.rootPath ?? ''}:${threadDraft.parentId ?? ''}`} projectId={activeDraftProjectId ?? ''} rootPath={threadDraft.rootPath} parentThreadId={threadDraft.parentId} onAddProject={() => setThreadProjectOpen(true)} onCreated={threadDraft.leave} /> : <ThreadGrid onNewThread={newThread} onAccounts={openThreadAccounts} onDelegations={() => setDelegatedWorkOpen(true)} />}</Suspense></ErrorBoundary></div>}
             {applicationView === 'agents' && <div className="agents-host" data-view="agents" style={{ display: 'flex', flex: 1, minHeight: 0 }}><ErrorBoundary id="mode-view" component="OxeAgents" label="OxeAgents" onReset={OxeAgentsStudio.retry}><Suspense fallback={<ViewSkeleton name="OxeAgents" />}><OxeAgentsStudio onStartChat={(agent, initialPrompt) => loadOxeAgentsLaunch().then(m => m.startOxeAgentChat({ agent, initialPrompt, leaveDraft: threadDraft.leave }))} onOpenThread={id => { void loadOxeAgentsLaunch().then(m => m.openOxeAgentThread(id, threadDraft.leave)) }} onAccounts={openThreadAccounts} /></Suspense></ErrorBoundary></div>}
             {workspaces

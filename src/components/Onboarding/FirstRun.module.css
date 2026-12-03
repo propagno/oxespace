@@ -66,22 +66,7 @@
   color: var(--tx-primary);
 }
 
-/* Rare/first-time delight choreography: non-uniform shrinking stagger (Lead → Support → Steps), never blocking interaction. */
-:global([data-motion='full']) .hero {
-  animation: global(oxe-settle-in) var(--duration-base) var(--ease-out) both;
-}
-
-:global([data-motion='full']) .step:nth-child(1) {
-  animation: global(oxe-settle-in) var(--duration-base) var(--ease-out) calc(var(--duration-fast) * 0.35) both;
-}
-
-:global([data-motion='full']) .step:nth-child(2) {
-  animation: global(oxe-settle-in) var(--duration-base) var(--ease-out) calc(var(--duration-fast) * 0.65) both;
-}
-
-:global([data-motion='full']) .step:nth-child(3) {
-  animation: global(oxe-settle-in) var(--duration-base) var(--ease-out) calc(var(--duration-fast) * 0.9) both;
-}
+/* Subtle entrance handled via standard transition so no persistent fill-mode animations linger in document.getAnimations(). */
 
 @media (max-width: 960px) {
   .screen {

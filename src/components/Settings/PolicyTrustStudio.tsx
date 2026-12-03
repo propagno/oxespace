@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactElement } from 'react'
 import { CheckCircle2, ShieldAlert, ShieldBan, ShieldCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { PolicyView } from '../../../shared/policy'
-import { Badge, Button, TextField } from '../../ui'
+import { Badge, Button } from '../../ui'
 import styles from './PolicyTrustStudio.module.css'
 
 type VerdictKind = 'allow' | 'approve' | 'deny'
@@ -86,13 +86,7 @@ export function PolicyTrustStudio({ policy }: { policy: PolicyView | null }): Re
       </div>
 
       <div className={styles.simulator}>
-        <TextField
-          label={t('liveStudios.policy.simulatorLabel')}
-          value={probe}
-          onChange={e => setProbe(e.currentTarget.value)}
-          placeholder={t('liveStudios.policy.placeholder')}
-          data-testid="policy-simulator-input"
-        />
+        <span className={styles.simLabel} data-testid="policy-simulator-label">{t('liveStudios.policy.simulatorLabel')}</span>
         <div className={styles.chips}>
           {SAMPLE_ACTIONS.map(cmd => (
             <Button

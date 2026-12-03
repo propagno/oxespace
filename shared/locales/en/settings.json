@@ -960,8 +960,8 @@
     "unavailable": "This version of OXESpace cannot show this yet.",
     "providers": {
       "title": "How AI engines load MCP tools",
-      "claude": "Always-on groups stay ready every turn; on-demand groups load only when an agent needs them.",
-      "codex": "Every connected AI engine follows these modes: always-on is ready at start, while on-demand saves context until used."
+      "claude": "Groups always on send their definitions with every request. Groups on demand send only the tool names, and Claude loads a definition when it searches for it.",
+      "codex": "Every group that is not off is available from the start; there is no turning a group on during a session. Codex sends no definitions up front and loads them as it needs them."
     },
     "totals": {
       "title": "Estimated MCP context per turn",
