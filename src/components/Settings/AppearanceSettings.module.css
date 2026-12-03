@@ -15,6 +15,7 @@
   text-align: left;
   font: inherit;
   cursor: pointer;
+  contain: layout style paint;
   transition: border-color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
 }
 
@@ -33,14 +34,27 @@
   overflow: hidden;
   display: grid;
   grid-template-columns: 1fr;
+  contain: layout style paint;
 }
 .preview[data-preview='system'] { grid-template-columns: 1fr 1fr; }
-.half { display: grid; grid-template-columns: 30% 1fr; background: var(--surface-canvas); }
-.side { background: var(--surface-chrome); border-right: 1px solid var(--bd-subtle); }
-.body { display: grid; align-content: end; gap: var(--space-1); padding: var(--space-2); }
-.line { height: var(--space-1); border-radius: var(--radius-full); background: var(--bd-strong); }
-.line:first-child { background: var(--accent); }
-.line:last-child { width: 60%; }
+.half {
+  position: relative;
+  background-color: var(--surface-canvas);
+  background-image:
+    linear-gradient(var(--accent), var(--accent)),
+    linear-gradient(var(--bd-strong), var(--bd-strong));
+  background-repeat: no-repeat;
+  background-size: calc(70% - var(--space-4)) var(--space-1), calc((70% - var(--space-4)) * 0.6) var(--space-1);
+  background-position: calc(30% + var(--space-2)) calc(100% - var(--space-2) - var(--space-1) - var(--space-1)), calc(30% + var(--space-2)) calc(100% - var(--space-2));
+}
+.half::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 30%;
+  background: var(--surface-chrome);
+  border-right: 1px solid var(--bd-subtle);
+}
 
 /* Signature OXESpace & classic Minimal color scheme cards with live swatch previews. */
 .schemeGroups {
@@ -72,6 +86,7 @@
   display: grid;
   gap: var(--space-1-5);
   padding: var(--space-2);
+  contain: layout style paint;
 }
 
 .schemeCard[aria-checked='true'] {
@@ -80,55 +95,40 @@
 }
 
 .schemePreview {
+  position: relative;
   height: var(--bar-lg);
   border-radius: var(--radius-md);
   border: 1px solid var(--bd-subtle);
   overflow: hidden;
-  display: grid;
-  grid-template-columns: 28% 1fr;
+  contain: layout style paint;
+  background-color: var(--surface-canvas);
+  background-image:
+    linear-gradient(var(--tx-primary), var(--tx-primary)),
+    linear-gradient(var(--tx-muted), var(--tx-muted));
+  background-repeat: no-repeat;
+  background-size: calc(72% - var(--space-8)) var(--space-0-5), calc((72% - var(--space-8)) * 0.65) var(--space-0-5);
+  background-position: calc(28% + var(--space-5)) calc(50% - var(--space-0-5) - 1px), calc(28% + var(--space-5)) calc(50% + var(--space-0-5) + 1px);
 }
 
-.schemeSide {
-  display: block;
+.schemePreview::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 28%;
   background: var(--surface-chrome);
   border-right: 1px solid var(--bd-subtle);
 }
 
-.schemeCanvas {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  padding: 0 var(--space-2);
-  background: var(--surface-canvas);
-}
-
-.schemeDot {
+.schemePreview::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: calc(28% + var(--space-2));
   width: var(--space-2);
   height: var(--space-2);
+  transform: translateY(-50%);
   border-radius: var(--radius-full);
   background: var(--accent);
-  flex-shrink: 0;
-}
-
-.schemeLines {
-  display: grid;
-  gap: var(--space-1);
-  flex: 1;
-}
-
-.schemeLine {
-  display: block;
-  height: var(--space-0-5);
-  border-radius: var(--radius-full);
-  background: var(--tx-primary);
-}
-
-.schemeLineMuted {
-  display: block;
-  height: var(--space-0-5);
-  width: 65%;
-  border-radius: var(--radius-full);
-  background: var(--tx-muted);
 }
 
 .schemeLabel {
@@ -167,7 +167,7 @@
 
 /* Settings › Appearance: mode, color scheme, surface, interface scale and density, one group under the other. */
 .stack { display: grid; gap: var(--space-6); }
-.group { display: grid; gap: var(--space-2); justify-items: start; }
+.group { display: grid; gap: var(--space-2); justify-items: start; contain: layout style; }
 .group > .options { justify-self: stretch; }
 .groupTitle { margin: 0; font-size: var(--fs-sm); font-weight: var(--weight-semibold); color: var(--tx-primary); }
 .override { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--fs-xs); color: var(--tx-secondary); }

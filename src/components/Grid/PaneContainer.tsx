@@ -9,7 +9,7 @@ import { useWorkspaceStore } from '../../store/workspace.store'
 import { formatPortChip } from '../Terminal/localPortDetector'
 import { workspaceColorAttrs } from '../../../shared/workspace-color'
 import { derivePaneDisplayState, resolvePaneIdentity } from '../../utils/paneDisplay'
-import { EnableResumeMenuItem, PaneHooksNotice, PaneResumeMarker, StartFreshMenuItem, usePaneResume } from '../AgentSessions/PaneResume'
+import { EnableResumeMenuItem, PaneHooksNotice, PaneResumeMarker, PaneResumeOutcome, StartFreshMenuItem, usePaneResume } from '../AgentSessions/PaneResume'
 import { PaneContent } from '../Panes/PaneContent'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
 import { PaneBranchBadge } from '../Panes/PaneBranchBadge'
@@ -631,6 +631,7 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
 
             {capturedAgentSession ? (
               <>
+                <span className="terminal-session-id-label">{tc('agentResume.details.label')}</span>
                 <div className="terminal-resume-command-row">
                   <code className="terminal-resume-command" title={capturedAgentSession.resumeCommand}>{capturedAgentSession.resumeCommand}</code>
                   <Button
@@ -672,6 +673,8 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
                 </span>
               </div>
             ) : null}
+
+            <PaneResumeOutcome resume={sessionDetails?.agentResume ?? resume} />
 
             <div className="terminal-context-strip">
               <span className="terminal-context-label">{tc('workspace.shell.directory')}</span>

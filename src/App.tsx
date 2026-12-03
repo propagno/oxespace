@@ -5,7 +5,7 @@ import type { ThreadCommandContext } from './commands/thread.commands'
 import { useDeferredModule } from './app/useDeferredModule'
 import { firstRunGate } from './app/firstRunGate'
 import { useFirstRunLaunch } from './app/useFirstRunLaunch'
-import { DataHosts, DataSidebar, isDataView, OxeAgentsStudio, ThreadGrid, ThreadSidebar, ThreadSidebarBoundary, useModeActions, ViewSkeleton } from './components/Navigation/ModeViews'
+import { DataHosts, DataSidebar, isDataView, NewConversationScreen, OxeAgentsStudio, ThreadGrid, ThreadSidebar, ThreadSidebarBoundary, useModeActions, ViewSkeleton } from './components/Navigation/ModeViews'
 import { useViewSwitch } from './app/viewSwitch'; import { useOpenThreadListener } from './app/openThread'
 import { setShownView } from './app/shownView'
 import { hasRememberedAppView, rememberAppView, startAppView } from './app/startView'
@@ -47,7 +47,6 @@ const AgentConfigModal = lazyFrom(chunk(() => import('./components/Agents/AgentC
 const DesignSystemPage = lazyFrom(chunk(() => import('./components/DesignSystem/DesignSystemPage')), (m) => m.DesignSystemPage)
 const DelegatedWorkDialog = lazyFrom(chunk(() => import('./components/Delegation/DelegatedWorkDialog')), m => m.DelegatedWorkDialog)
 const ProviderAccountsPanel = lazyFrom(chunk(() => import('./components/Threads/ProviderAccountsPanel')), m => m.ProviderAccountsPanel)
-const NewConversationScreen = lazyFrom(chunk(() => import('./components/Threads/NewConversationScreen')), m => m.NewConversationScreen)
 const AddThreadProjectDialog = lazyFrom(chunk(() => import('./components/Threads/ThreadDialogs')), m => m.AddThreadProjectDialog)
 const SlashOverlay = lazyFrom(chunk(() => import('./components/SlashOverlay/SlashOverlay')), m => m.SlashOverlay)
 const ContainersPanel = lazyFrom(chunk(() => import('./components/Containers/ContainersPanel')), (m) => m.ContainersPanel)

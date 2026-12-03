@@ -117,6 +117,35 @@ export function EnableResumeMenuItem({ agent, onDone }: { agent: ResumeAgent; on
 export const middleCut = (id: string): string => id.length > 20 ? `${id.slice(0, 8)}…${id.slice(-8)}` : id
 
 /**
+ * Resume outcome row inside Terminal Details (F32 on B17): explains whether the pane resumed its earlier session,
+ * started fresh by choice, or could not resume a saved session (with main's localized reason and saved id).
+ */
+export function PaneResumeOutcome({ resume }: { resume?: PaneAgentResume }): ReactElement | null {
+  if (!resume || resume.outcome === 'nothingRecorded') return null
+  const missed = resume.outcome === 'notResumed' && !startedFresh(resume) ? resume : null
+  if (missed) {
+    return (
+      <div className="terminal-context-strip" data-testid="pane-agent-session-missed">
+        <span className="terminal-context-label">{tc('agentResume.details.state')}</span>
+        <span className="terminal-provider-session-meta">
+          {tc('agentResume.details.savedNotResumed', { reason: formatMainMessage(missed.message) })}{' '}
+          <code title={missed.sessionId}>{middleCut(missed.sessionId)}</code>
+        </span>
+      </div>
+    )
+  }
+  const state = resume.outcome === 'resumed'
+    ? [tc('agentResume.details.resumed'), resume.note ? formatMainMessage(resume.note) : ''].filter(Boolean).join('. ')
+    : tc('agentResume.details.startedFresh')
+  return (
+    <div className="terminal-context-strip" data-testid="pane-agent-session-state">
+      <span className="terminal-context-label">{tc('agentResume.details.state')}</span>
+      <span className="terminal-provider-session-meta">{state}</span>
+    </div>
+  )
+}
+
+/**
  * "Agent session" in the pane's Details (F32 on B17): the native Claude Code or Codex session the pane is in, where
  * OXESpace learned it, what became of the earlier one at start, and "Copy resume command" with main's own command.
  * Without a session (`notFound`) it says why.

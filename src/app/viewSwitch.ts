@@ -20,21 +20,41 @@ export const VIEW_NAMES: Record<AppView, string> = { code: 'OxeCode', thread: 'O
 
 /** The chunks the lazy views load from; OxeCode is in the entry. Read lazily so this module stays out of their way. */
 let viewChunks: Partial<Record<AppView, Chunk<unknown>>> | null = null
+let newConversationChunk: Chunk<unknown> | null = null
+/** When OxeChat has no conversations yet, App mounts NewConversationScreen directly instead of ThreadGrid. */
+function needsNewConversation(): boolean {
+  const { selectedId, threads } = useThreadStore.getState()
+  return !selectedId && !threads.some(item => !item.archived)
+}
 async function chunkOf(view: AppView): Promise<Chunk<unknown> | undefined> {
   if (view === 'code') return undefined
-  viewChunks ??= (await import('../components/Navigation/ModeViews')).VIEW_CHUNKS
+  if (!viewChunks) {
+    const modeViews = await import('../components/Navigation/ModeViews')
+    viewChunks = modeViews.VIEW_CHUNKS
+    newConversationChunk = modeViews.NEW_CONVERSATION_CHUNK ?? null
+  }
   return viewChunks[view]
+}
+async function loadView(view: AppView): Promise<void> {
+  const main = await chunkOf(view)
+  if (view === 'thread' && needsNewConversation() && newConversationChunk) {
+    await Promise.all([main?.load(), newConversationChunk.load()])
+    return
+  }
+  await main?.load()
 }
 /** The chunk when it is already known and loaded, so a warm switch commits in the same task as the click. */
 function readyNow(view: AppView): boolean {
   if (view === 'code') return true
-  return Boolean(viewChunks?.[view]?.get())
+  if (!viewChunks?.[view]?.get()) return false
+  if (view === 'thread' && needsNewConversation() && newConversationChunk && !newConversationChunk.get()) return false
+  return true
 }
 
 /** Starts loading a view's chunk (hover, focus); a failure is left for the switch itself to show. */
 export function prefetchView(view: AppView): void {
   // After the frame: parsing a view's chunk holds the main thread, and the press that may follow must paint first.
-  afterPaint(() => { void chunkOf(view).then(chunk => chunk?.load()).catch(() => undefined) })
+  afterPaint(() => { void loadView(view).catch(() => undefined) })
 }
 
 /** Runs `task` once the next frame has painted (#363 CI: a chunk loaded in the click left nothing painted for 1.7 s on a slow CPU). */
@@ -129,7 +149,7 @@ export function useViewSwitch(current: AppView, commit: (view: AppView) => void)
       if (target.current !== view) return
       if (readyNow(view)) { finish(view); return }
       // A failed load commits too: the view's error boundary says what went wrong, with Try again.
-      void chunkOf(view).then(chunk => chunk?.load()).then(() => finish(view), () => finish(view))
+      void loadView(view).then(() => finish(view), () => finish(view))
     })
   }, [current, finish])
 
