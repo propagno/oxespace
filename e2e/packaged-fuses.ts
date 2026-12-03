@@ -386,7 +386,7 @@ export function registerPackagedFuses({ platform, label }: PackagedFusesOptions)
         const ran = JSON.parse(readFileSync(out, 'utf8')) as Array<{ agent: string; form: string; code: number; stdout: string }>
         console.log('[b13-t5]', JSON.stringify(ran.map(({ agent, form, code, stdout }) => ({ agent, form, code, stdout }))))
         expect(ran.map(({ agent, form, code, stdout }) => ({ agent, form, code, stdout }))).toEqual([
-          { agent: 'claude-code', form: platform === 'win32' ? 'exec' : 'sh', code: 0, stdout: '{}' },
+          { agent: 'claude-code', form: platform === 'win32' ? 'powershell' : 'sh', code: 0, stdout: '{}' },
           { agent: 'codex', form: platform === 'win32' ? 'powershell' : 'sh', code: 0, stdout: '{}' }
         ])
         await expect.poll(async () => page.evaluate(id => ((window as unknown as { __b13Hooks: Array<{ paneId: string; agent: string; state: string }> }).__b13Hooks)

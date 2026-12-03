@@ -85,10 +85,10 @@ export class AgentHookInstaller {
   private handler(agent: AgentHookAgent): Record<string, unknown> {
     const script = this.scriptPath
     // Claude Code takes a single `command` string on all platforms (separate `args` is ignored on Windows);
-    // Codex gets a PowerShell command string on Windows; POSIX takes a sh command string.
+    // keep `node` unquoted so it runs identically in PowerShell, cmd.exe, and POSIX shells.
     if (this.platform === 'win32' && agent === 'claude-code') {
       const escapedScript = script.replace(/"/g, '\\"')
-      return { type: 'command', command: `"node" "${escapedScript}" ${agent}` }
+      return { type: 'command', command: `node "${escapedScript}" ${agent}` }
     }
     const prefix = this.platform === 'win32' ? '& ' : ''
     return { type: 'command', command: `${prefix}node ${quote(script, this.platform)} ${agent}` }
