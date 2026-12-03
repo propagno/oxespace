@@ -318,11 +318,13 @@ export function SettingsCenter(props: SettingsModalProps & {
       }}
       onPointerDownOutside={event => event.preventDefault()}>
       <aside className="settings-center-nav">
-        <ModalTitle className="settings-center-title">
-          <Settings size={16} />
-          <span>{t('center.title')}</span>
-          {customCount > 0 ? <span className="settings-custom-pill" data-testid="settings-custom-count">{customCount}</span> : null}
-        </ModalTitle>
+        <div className="settings-center-title">
+          <ModalTitle>
+            <Settings size={16} aria-hidden="true" />
+            <span>{t('center.title')}</span>
+          </ModalTitle>
+          {customCount > 0 ? <span className="settings-custom-pill" data-testid="settings-custom-count" aria-hidden="true">{customCount}</span> : null}
+        </div>
         {scopeWorkspace ? <div className="settings-scope-select" data-ui="settings-scope">
           <SegmentedControl<Scope> label={t('center.scope')} value={scope} onChange={chooseScope}
             options={[{ value: 'app', label: t('center.scopeApp') }, { value: 'workspace', label: scopeWorkspace.name }]} />

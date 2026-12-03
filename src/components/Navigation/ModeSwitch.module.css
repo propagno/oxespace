@@ -7,7 +7,7 @@
   justify-self: center;
   height: var(--bar-md);
   gap: var(--space-0-5);
-  padding: var(--space-0-5);
+  padding: 0;
   border-radius: var(--radius-md);
   background: var(--surface-canvas);
   box-shadow: 0 0 0 1px var(--bd-subtle);
@@ -23,7 +23,7 @@
 /* Floating raised sliding capsule measured via ResizeObserver; snaps cleanly under reduced motion. */
 .indicator {
   position: absolute;
-  inset-block: var(--space-0-5);
+  inset-block: 0;
   left: 0;
   border-radius: var(--radius-md);
   background: var(--surface-raised);
@@ -48,7 +48,7 @@
 /* The icon, the name and the count sit cleanly above the sliding capsule. */
 .option {
   position: relative;
-  height: calc(var(--bar-md) - var(--space-1));
+  height: var(--bar-md);
   gap: var(--space-1);
   padding: 0 var(--space-2);
   border-radius: var(--radius-md);

@@ -62,11 +62,16 @@
 }
 
 .count {
-  color: var(--tx-muted);
+  color: var(--tx-secondary);
   font-size: var(--fs-2xs);
   font-weight: var(--weight-regular);
   line-height: 1;
-  opacity: 0.82;
+  opacity: 1;
+}
+
+.keyCap[data-bound='true']:not([data-active='true']) .count {
+  color: var(--tx-accent);
+  opacity: 1;
 }
 
 .keyCap[data-active='true'] .count {

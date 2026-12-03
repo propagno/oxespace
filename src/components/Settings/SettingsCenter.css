@@ -4,6 +4,7 @@
 .settings-center { position: fixed; inset: 0; z-index: var(--layer-overlay); display: grid; grid-template-columns: var(--settings-navigation-width, 248px) minmax(0, 1fr); min-width: 0; min-height: 0; overflow: hidden; background: var(--surface-canvas); color: var(--tx-primary); }
 .settings-center-nav { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; min-height: 0; padding: 0 var(--space-3) var(--space-3); border-right: 1px solid var(--bd-subtle); background: var(--surface-chrome); }
 .settings-center-title { display: flex; align-items: center; gap: var(--space-2); height: var(--chrome-h); min-height: var(--chrome-h); margin: 0 -12px; padding: 0 var(--chrome-inset); border-bottom: 1px solid var(--bd-subtle); font-size: var(--fs-sm); font-weight: var(--weight-semibold); letter-spacing: -.15px; }
+.settings-center-title > h2 { display: inline-flex; align-items: center; gap: var(--space-2); margin: 0; font: inherit; letter-spacing: inherit; }
 .settings-center-title svg { color: var(--tx-muted); }
 .settings-search { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-lg); padding: 0 var(--space-2); border: 1px solid var(--bd-subtle); border-radius: var(--radius-sm); color: var(--tx-muted); background: var(--surface-base); }
 .settings-search input { width: 100%; min-width: 0; padding: 0; border: 0; outline: none; color: var(--tx-primary); background: transparent; font-size: var(--fs-xs); }

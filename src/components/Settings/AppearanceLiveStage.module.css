@@ -126,7 +126,7 @@
 }
 
 .termPrompt {
-  color: var(--tx-accent);
+  color: var(--term-fg);
   font-weight: var(--weight-semibold);
 }
 

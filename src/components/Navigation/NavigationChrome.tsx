@@ -4,14 +4,8 @@ import { Moon, PanelLeft, Settings, Sun, type LucideIcon } from 'lucide-react'
 import { useUIStore } from '../../store/ui.store'
 import { useSettingsStore } from '../../store/settings.store'
 import { useColorMode } from '../../design/useColorMode'
+import { runThemeTransition } from '../../design/themeTransition'
 import './NavigationChrome.css'
-
-const triggerThemeTransition = (apply: () => void, event?: { clientX: number; clientY: number }): void => {
-  void import('../../design/themeTransition').then(
-    ({ runThemeTransition }) => runThemeTransition(apply, event),
-    () => apply()
-  )
-}
 import { cx, IconButton, Menu, SidebarFooter as UiSidebarFooter, type MenuEntry } from '../../ui'
 import styles from './NavigationRail.module.css'
 
@@ -53,7 +47,7 @@ function ThemeButton() {
   const { t } = useTranslation()
   const next = mode === 'dark' ? 'light' : 'dark'
   const label = next === 'light' ? t('nav.switchToLight') : t('nav.switchToDark')
-  return <button type="button" className={cx('nav-rail-btn', styles.button)} aria-label={label} title={label} onClick={event => triggerThemeTransition(() => setAppearance(next), event)}>
+  return <button type="button" className={cx('nav-rail-btn', styles.button)} aria-label={label} title={label} onClick={event => runThemeTransition(() => setAppearance(next), event)}>
     {mode === 'dark' ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}</button>
 }
 
@@ -104,7 +98,7 @@ export function SidebarFooterBar({ context, onToggle, className }: { context?: R
   return <UiSidebarFooter className={footerClass}>
     {context ? <ActionIconButton action={context} size="md" iconSize={17} /> : null}
     <span className={styles.spacer} />
-    <IconButton size="md" label={themeLabel} title={themeLabel} icon={mode === 'dark' ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />} onClick={event => triggerThemeTransition(() => setAppearance(next), event)} />
+    <IconButton size="md" label={themeLabel} title={themeLabel} icon={mode === 'dark' ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />} onClick={event => runThemeTransition(() => setAppearance(next), event)} />
     <IconButton size="md" label={t('nav.openSettings')} title={t('nav.settings')} icon={<Settings size={17} aria-hidden="true" />} onClick={openSettings} />
     {onToggle ? <IconButton size="md" label={t('nav.collapseSidebar')} title={t('nav.collapseSidebar')} icon={<PanelLeft size={17} aria-hidden="true" />} onClick={onToggle} /> : null}
   </UiSidebarFooter>

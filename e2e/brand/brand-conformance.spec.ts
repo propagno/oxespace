@@ -309,6 +309,18 @@ test.describe.serial('brand conformance (OXE-149)', () => {
           // OXE-552 (CR-S1, PO 29/11): one row of each variant in the scene. The conversation is calm (one line, row1) and
           // its parallel chat a child; a worktree conversation (work) and a failed one (signal) are two lines (row2).
           await seedRowVariants(app, page, workspaceRoot, true)
+          // Move the pointer away and let finite CSS transitions settle so sidebar groups and icon buttons read final
+          // token colors instead of mid-transition hover alpha interpolations.
+          await page.mouse.move(0, 0)
+          await page.evaluate(async () => {
+            await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+            const finite = document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity)
+            await Promise.race([
+              Promise.all(finite.map(a => a.finished.catch(() => undefined))),
+              new Promise<void>(resolve => setTimeout(resolve, 500))
+            ])
+            await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+          })
           await measureScene(page, 'chat-conversation', density, theme)
           await seedRowVariants(app, page, workspaceRoot, false)
           // OxeChat's approved target (15/11): a request waiting in the conversation and on its sidebar row, and the

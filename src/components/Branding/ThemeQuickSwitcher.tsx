@@ -13,7 +13,7 @@ import { runThemeTransition } from '../../design/themeTransition'
 import { useColorMode, useColorScheme } from '../../design/useColorMode'
 import { useSettingsStore } from '../../store/settings.store'
 import { Button, cx, Popover, toast } from '../../ui'
-import { SergipeMascot } from '../OxeAgents/mascots'
+import { SergipeMascot } from '../OxeAgents/mascots/SergipeMascot'
 import { ThemeSignatureGlyph } from './ThemeSignatureGlyph'
 import styles from './ThemeQuickSwitcher.module.css'
 

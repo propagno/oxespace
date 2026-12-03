@@ -61,21 +61,21 @@
 }
 
 .prompt {
-  color: var(--tx-accent);
+  color: var(--term-fg);
   font-weight: var(--weight-semibold);
 }
 
 .added {
-  color: var(--intent-warning-fg);
+  color: color-mix(in srgb, var(--intent-warning-fg) 25%, var(--term-fg));
 }
 
 .ok {
-  color: var(--intent-success-fg);
+  color: color-mix(in srgb, var(--intent-success-fg) 25%, var(--term-fg));
   font-weight: var(--weight-semibold);
 }
 
 .dim {
-  color: var(--tx-muted);
+  color: color-mix(in srgb, var(--term-fg) 78%, var(--term-bg));
 }
 
 .cursor {

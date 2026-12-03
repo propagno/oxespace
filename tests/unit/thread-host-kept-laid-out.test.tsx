@@ -26,7 +26,7 @@ vi.mock('../../src/components/Navigation/ModeViews', async importOriginal => {
     useEffect(() => { mounts.grid++ }, [])
     return <div data-testid="conversation" />
   }
-  return { ...actual, VIEW_CHUNKS: { ...actual.VIEW_CHUNKS, thread: ready }, NEW_CONVERSATION_CHUNK: ready, ThreadGrid: Object.assign(Grid, { retry: () => undefined }), ThreadSidebar: () => null }
+  return { ...actual, VIEW_CHUNKS: { ...actual.VIEW_CHUNKS, thread: ready }, NEW_CONVERSATION_CHUNK: ready, NewConversationScreen: () => <div data-testid="new-conversation" />, ThreadGrid: Object.assign(Grid, { retry: () => undefined }), ThreadSidebar: () => null }
 })
 vi.mock('../../src/components/Sidebar/Sidebar', () => ({ Sidebar: () => <aside data-testid="sidebar" /> }))
 vi.mock('../../src/components/Workspace/WorkspaceSurface', () => ({ WorkspaceSurface: () => <div data-testid="surface" /> }))
@@ -79,7 +79,14 @@ describe('OXE-547 · switching back to OxeChat', () => {
     usePaneLayoutStore.setState({ trees: {} })
     useUIStore.setState({ activePaneId: 'pane-1', splitLayoutEnabled: true })
   })
-  afterEach(() => { cleanup() })
+  afterEach(async () => {
+    cleanup()
+    await Promise.all([
+      import('../../src/components/Branding/ThemeQuickSwitcher'),
+      import('../../src/components/Attention/NextAttentionHost'),
+      import('../../src/app/UpdateChips')
+    ]).catch(() => undefined)
+  })
 
   test('the hidden OxeChat host keeps its layout instead of display none', async () => {
     render(<App />)
