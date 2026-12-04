@@ -615,7 +615,8 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
 
   async configure(configuration: ThreadConfiguration): Promise<void> {
     const current = this.connection
-    if (!current || this.busy || this.disposed) throw Error('Finish the active turn before applying configuration')
+    if (this.busy) throw Error('Finish the active turn before applying configuration')
+    if (!current || this.disposed) throw Error('Antigravity adapter is not connected')
     this.access = this.options.sideChat ? 'read-only' : (configuration.access ?? this.access)
     this.approvalPolicy = this.options.sideChat ? 'on-request' : (configuration.approvalPolicy ?? this.approvalPolicy)
     this.mode = this.options.sideChat ? 'default' : (configuration.mode ?? this.mode)

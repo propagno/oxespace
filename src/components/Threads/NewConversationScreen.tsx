@@ -338,7 +338,7 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
       onCreated?.(existing.id)
       return
     }
-    const created = await api.create({ projectId: context.projectId, rootPath: targetFolder || context.rootPath, provider })
+    const created = await api.create({ projectId: context.projectId, rootPath: targetFolder || context.rootPath, provider, ...(accessOverride ? { access: accessOverride } : {}) })
     if (api.command) {
       try {
         const result = await api.command(created.thread.id, `/resume ${target}`)

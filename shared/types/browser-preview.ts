@@ -62,7 +62,7 @@ export interface BrowserPreviewGrant {
 
 export interface BrowserPreviewAgentAction {
   id: string
-  kind: 'click' | 'fill' | 'navigate' | 'scroll' | 'pressKey' | 'uploadFile'
+  kind: 'click' | 'hover' | 'fill' | 'navigate' | 'scroll' | 'pressKey' | 'uploadFile'
   label: string
   value?: string
   at: number

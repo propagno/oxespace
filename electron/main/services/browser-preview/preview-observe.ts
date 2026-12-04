@@ -10,14 +10,14 @@ export interface CdpEvent {
 }
 
 export interface PreviewStepInput {
-  action: 'navigate' | 'click' | 'fill' | 'scroll' | 'pressKey' | 'uploadFile'
+  action: 'navigate' | 'click' | 'hover' | 'fill' | 'scroll' | 'pressKey' | 'uploadFile'
   url?: string
   target?: { label: string; type?: string | null } | null
   text?: string
 }
 
 export interface PreviewStep {
-  kind: 'navigate' | 'click' | 'fill' | 'scroll' | 'pressKey' | 'uploadFile'
+  kind: 'navigate' | 'click' | 'hover' | 'fill' | 'scroll' | 'pressKey' | 'uploadFile'
   label: string | null
   value?: string
 }
@@ -276,6 +276,10 @@ export function previewStep(input: PreviewStepInput): PreviewStep {
 
   if (input.action === 'click') {
     return { kind: 'click', label: input.target?.label ?? '' }
+  }
+
+  if (input.action === 'hover') {
+    return { kind: 'hover', label: input.target?.label ?? '' }
   }
 
   if (input.action === 'fill') {

@@ -494,7 +494,7 @@ async function captureWebPreview(args: unknown, ctx: ToolContext): Promise<Inter
   return { content, isError: false }
 }
 
-const PREVIEW_ACTIONS = ['inspect', 'status', 'console', 'network', 'downloads', 'tabs', 'newTab', 'selectTab', 'closeTab', 'click', 'fill', 'navigate', 'wait', 'scroll', 'pressKey', 'uploadFile']
+const PREVIEW_ACTIONS = ['inspect', 'status', 'console', 'network', 'downloads', 'tabs', 'newTab', 'selectTab', 'closeTab', 'click', 'hover', 'fill', 'navigate', 'wait', 'scroll', 'pressKey', 'uploadFile']
 
 async function deviceScreenshot(args: unknown, ctx: ToolContext): Promise<InternalMcpToolCallResult> {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return errorResult('Arguments must be an object.')

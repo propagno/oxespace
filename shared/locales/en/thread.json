@@ -1193,6 +1193,7 @@
     "suggested": "Suggested replies",
     "suggestedHint": "Choose a reply to review before sending",
     "quote": "Quote in reply",
+    "forkFromHere": "Fork from here",
     "copiedLabel": "Message copied",
     "copyFinal": "Copy final response",
     "copyResponse": "Copy response",

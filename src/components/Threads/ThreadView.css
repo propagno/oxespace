@@ -69,14 +69,17 @@
 .thread-message-actions { display: flex; justify-content: flex-end; gap: var(--space-1); margin-top: var(--space-2); }
 .thread-view .thread-message-actions button { display: inline-flex; justify-content: center; width: var(--control-md); height: var(--control-md); padding: 0; color: var(--tx-muted); background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm); }
 .thread-view .thread-message-actions button:hover, .thread-view .thread-message-actions button:focus-visible { color: var(--tx-primary); background: var(--fill-hover); border-color: var(--bd-subtle); }
-/* Assistant answers span the full centered reading column; Quote and Copy stay hidden at rest below the answer and reveal on hover/focus without shifting layout. */
+/* Assistant answers span the full centered reading column; compact footer (Copy, Fork, relative timestamp with exact date/time tooltip) sits cleanly out of flow below without shifting layout. */
 .thread-message-assistant { position: relative; min-width: 0; max-width: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
-.thread-message-assistant .thread-message-actions { position: absolute; left: calc(var(--space-1) * -1); top: 100%; justify-content: flex-start; align-items: center; gap: var(--space-0-5); margin-top: 0; padding-top: var(--space-0-5); border-radius: var(--radius-sm); background: transparent; opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard); }
-/* The closing answer of a turn reads as clean prose on the canvas, with compact hover micro-actions below. */
+.thread-message-assistant .thread-message-actions { position: absolute; left: calc(var(--space-1) * -1); top: 100%; justify-content: flex-start; align-items: center; gap: var(--space-1); margin-top: 0; padding-top: var(--space-1); border-radius: var(--radius-sm); background: transparent; opacity: 0.72; transition: opacity var(--duration-fast) var(--ease-standard); }
+/* The closing answer of a turn reads as clean prose on the canvas, with compact footer actions below. */
 .thread-message-assistant.is-final-response { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .thread-view .thread-message-assistant .thread-message-actions button { width: var(--control-sm); min-width: var(--control-sm); height: var(--control-sm); min-height: var(--control-sm); padding: 0; border: 0; border-radius: var(--radius-sm); color: var(--tx-muted); background: transparent; }
 .thread-view .thread-message-assistant .thread-message-actions button:hover,
 .thread-view .thread-message-assistant .thread-message-actions button:focus-visible { color: var(--tx-primary); background: var(--fill-hover); border-color: transparent; }
+.thread-message-timestamp { margin-left: var(--space-1); color: var(--tx-muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: default; user-select: none; }
+.thread-message-timestamp:hover,
+.thread-message-timestamp:focus-visible { color: var(--tx-secondary); outline: none; }
 .thread-message-assistant:hover .thread-message-actions,
 .thread-message-assistant:focus-within .thread-message-actions,
 .thread-message-assistant .thread-message-actions[data-copied="true"] { opacity: 1; pointer-events: auto; }
