@@ -66,7 +66,7 @@ export interface PreviewNavigationInput {
   ask: PreviewGrantAsk
 }
 
-const READ_ACTIONS = new Set(['inspect', 'status', 'console', 'network'])
+const READ_ACTIONS = new Set(['inspect', 'status', 'console', 'network', 'downloads'])
 const LOOPBACK_V4 = /^127(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/
 const PLAIN_ASCII = /^[\x21-\x7e]+$/
 

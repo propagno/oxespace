@@ -234,14 +234,20 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
     lastAccessByTab.current.clear()
     readyTabs.current.clear()
     lastDesignMode.current = null
-    void window.oxe.browserPreview.session({ownerKey:previewKey,action:'open'}).then(session => {
-      if (cancelled) return
-      activeUrlRef.current = session.tabs.find(tab => tab.id === session.activeTabId)?.url ?? null
-      const initial = hydratedRef.current !== previewKey
-      if (initial) hydratedRef.current = previewKey
-      applySession(session, initial)
-    }).catch(error => { if (!cancelled) setCaptureNotice(humanizeError(error, tc('preview.error.tabs'))) })
-    return () => { cancelled = true }
+    const syncSession = (): void => {
+      void window.oxe.browserPreview.session({ownerKey:previewKey,action:'open'}).then(session => {
+        if (cancelled) return
+        activeUrlRef.current = session.tabs.find(tab => tab.id === session.activeTabId)?.url ?? null
+        const initial = hydratedRef.current !== previewKey
+        if (initial) hydratedRef.current = previewKey
+        applySession(session, initial)
+      }).catch(error => { if (!cancelled) setCaptureNotice(humanizeError(error, tc('preview.error.tabs'))) })
+    }
+    syncSession()
+    // Reconcile authoritative main-process agentAccess whenever the window regains focus (prevents stale checked UI).
+    const onFocus = (): void => { syncSession() }
+    window.addEventListener('focus', onFocus)
+    return () => { cancelled = true; window.removeEventListener('focus', onFocus) }
   },[previewKey,applySession])
   const setDraftUrl = (value: string): void => updateTab(activeTabId, tab => ({ ...tab, draftUrl: value }))
   const normalizedUrl = useMemo(() => normalizePreviewUrl(draftUrl, allowExternal), [draftUrl, allowExternal])
@@ -324,6 +330,12 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
       }
       // Main took agent access away (T43): show it off; turning it on asks the person again.
       if (event.type === 'access') { if (event.agentAccess === false) { lastAccessByTab.current.clear(); setAgentAutomation(false) } return }
+      if (event.type === 'download' && event.download) {
+        if (event.download.state === 'completed') {
+          setCaptureNotice(`${event.download.filename} → ${event.download.savePath}`)
+        }
+        return
+      }
       if (event.type === 'navigation' && event.url) {
         if (event.tabId === activeTabId) activeUrlRef.current = event.url
         updateTab(event.tabId, tab => ({...tab,draftUrl:event.url!,url:event.url!,error:null,canGoBack:event.canGoBack === true,canGoForward:event.canGoForward === true}))
@@ -657,9 +669,14 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
       <PreviewApprovalInline owner={approvalOwner} />
       {consentOpen && <ConfirmDialog title={t('preview.access.title')} confirmLabel={t('preview.access.allow')} onCancel={() => setConsentOpen(false)}
         onConfirm={() => {
-          // The one grant main accepts (T43): the effect's re-sends below can keep or lower access, never raise it.
-          void Promise.resolve(window.oxe.browserPreview.setAccess({ownerKey:previewKey,tabId:activeTabId,agentAccess:true,allowExternal,grant:true,...(autoVerifyChoice !== null ? { autoVerify: autoVerifyChoice } : {})})).catch(() => {})
-          setAgentAutomation(true); setConsentOpen(false)
+          // The one grant main accepts (T43): await main's authoritative reply so the checkbox never desyncs from the grant.
+          setConsentOpen(false)
+          void Promise.resolve(window.oxe.browserPreview.setAccess({ownerKey:previewKey,tabId:activeTabId,agentAccess:true,allowExternal,grant:true,...(autoVerifyChoice !== null ? { autoVerify: autoVerifyChoice } : {})}))
+            .then(result => {
+              const granted = result ? result.agentAccess !== false : true
+              setAgentAutomation(granted)
+            })
+            .catch(() => { setAgentAutomation(false) })
         }}
         description={t('preview.access.body')} />}
       <div className="web-preview-agent-access">

@@ -28,7 +28,6 @@ import { NeedsYouPill } from './components/Navigation/NeedsYouPill'
 const RemovedFeaturesBand = lazyFrom(chunk(() => import('./components/Updates/RemovedFeaturesBand')), m => m.RemovedFeaturesBand)
 import { ActivityCenter } from './components/Activity/ActivityCenter'
 import { CommandBarTrigger } from './components/CommandBar/CommandBarTrigger'
-const ThemeQuickSwitcher = lazyFrom(chunk(() => import('./components/Branding/ThemeQuickSwitcher')), m => m.ThemeQuickSwitcher)
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from 'react'
 import { resolveAccountWorkspaceId, useAppThread, useCommandSnapshot, useThreadDraft } from './app/useAppThread'
@@ -730,7 +729,7 @@ export function App(): ReactElement {
       <header className={cx('workbench-titlebar', titleBar.bar)} aria-label={t('app.workbench')}>
         <div className={titleBar.brand}><OxeLogo size={16} />{!IS_MAC && <Suspense fallback={null}><AppMenuBar context={{ actions: commandActions, applicationView, setApplicationView: selectMode, openSettings: () => { if (!isSettingsOpen) toggleSettings() }, addThreadProject: () => setThreadProjectOpen(true), newThread, openCommandMenu, openContainers: () => setContainersOpen(v => !v), version: appVersion }} /></Suspense>}</div>
         <ModeSwitch mode={showFirstRun ? 'thread' : applicationView} allowReselect={showFirstRun} onSelect={selectMode} />
-        <div className={titleBar.trailing}><CommandBarTrigger onOpen={() => setCommandBarOpen(true)} /><Suspense fallback={null}><ThemeQuickSwitcher /></Suspense><NeedsYouPill /><ActivityCenter onSelectView={selectMode} />{/* No Settings button in the title bar (1.5.2, user): it is in every sidebar's footer, in the menu bar and on Ctrl+,. */}<Suspense fallback={null}><UpdateChips /></Suspense></div>
+        <div className={titleBar.trailing}><CommandBarTrigger onOpen={() => setCommandBarOpen(true)} /><NeedsYouPill /><ActivityCenter onSelectView={selectMode} />{/* No Settings button in the title bar (1.5.2, user): it is in every sidebar's footer, in the menu bar and on Ctrl+,. */}<Suspense fallback={null}><UpdateChips /></Suspense></div>
       </header>
       <Suspense fallback={null}><RemovedFeaturesBand /></Suspense>
       {delegationNotice && !delegatedWorkOpen && !isSettingsOpen && !isWorkspaceSettingsOpen && <Suspense fallback={null}><DelegationNotice onView={() => { setDelegationTarget(delegationNotice.taskId ? { workspaceId: delegationNotice.workspaceId, taskId: delegationNotice.taskId } : null); setDelegatedWorkOpen(true); setDelegationNotice(null) }} onDismiss={() => setDelegationNotice(null)} /></Suspense>}

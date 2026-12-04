@@ -51,6 +51,17 @@ describe('a covered preview with access waits, nothing else does (#243)', () => 
     expect(s.coveredWithAccess('other')).toBe(false)
     expect(s.coveredWithAccess('ws', { kind: 'thread', id: 't1' })).toBe(false)
   })
+
+  it('parallel workspace hidden in background (backgroundActive=true) stays reachable by its own agent while keeping modal-covered null', () => {
+    const { s, tab } = service([{ tabId: 'a', visible: true, agentAccess: true }])
+    const activeTab = tab('a') as { agentAccess: boolean; visible: boolean; backgroundActive?: boolean; view?: { setVisible: ReturnType<typeof vi.fn> } }
+    activeTab.view = { setVisible: vi.fn(), webContents: { isDestroyed: () => false, id: 'a' } } as never
+    s.bounds(window as never, { ownerKey: 'ws', tabId: 'a', x: 0, y: 0, width: 0, height: 0, visible: false, backgroundActive: true })
+    expect(s.activeFor('ws')?.tabId).toBe('a')
+    // Covered by a modal (backgroundActive absent/false) still blocks activeFor
+    s.bounds(window as never, { ownerKey: 'ws', tabId: 'a', x: 0, y: 0, width: 0, height: 0, visible: false })
+    expect(s.activeFor('ws')).toBeNull()
+  })
 })
 
 describe('WebPreview bounds zoom scaling and benign ERR_CACHE_MISS filtering', () => {

@@ -2,7 +2,7 @@ import { Sparkles, WifiOff } from 'lucide-react'
 import { Suspense, useEffect, useMemo, useState, type ReactElement } from 'react'
 import { useOxeAgentsStore } from '../../store/oxe-agents.store'
 import { useConnectivity } from '../../hooks/useConnectivity'
-import { chunk, lazyFrom } from '../../lib/chunk'
+import { lazyFrom } from '../../lib/chunk'
 import { USAGE_CHUNK } from './usageChunk'
 import { USAGE_PROVIDERS, type UsageProvider } from './usageProviders'
 import { cx } from '../../ui'
@@ -11,7 +11,6 @@ import { i18n } from '../../i18n'
 
 const tc = i18n.getFixedT(null, 'code')
 const UsageStatus = lazyFrom(USAGE_CHUNK, module => module.UsageStatus)
-const ThemeEasterEggBadge = lazyFrom(chunk(() => import('../Branding/ThemeEasterEggBadge')), module => module.ThemeEasterEggBadge)
 
 function inferProvider(value: string | null | undefined): UsageProvider | null {
   const normalized = value?.trim().toLowerCase()
@@ -66,7 +65,6 @@ export function AgentStatusBarContent({ docked, agentLabel, agentPath, usageProv
         </span>
       </div>
       <div className={styles.group}>
-        <Suspense fallback={null}><ThemeEasterEggBadge /></Suspense>
         {offline ? <span className={cx(styles.item, styles.offline)} role="status" title={i18n.t('ui.offline.message')} data-testid="offline-indicator"><WifiOff size={12} aria-hidden="true" />{i18n.t('ui.offline.title')}</span> : null}
         {settled ? <Suspense fallback={null}><UsageStatus activeProvider={provider} /></Suspense> : null}
       </div>

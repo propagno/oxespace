@@ -417,14 +417,16 @@ export const TOOL_REGISTRY: ToolEntry[] = [
   {
     descriptor: {
       name: 'oxespace_preview_interact',
-      description: 'Inspect, diagnose and drive the opted-in browser session. inspect returns short refs (e1, e2...), disabled state, contentEditable flag, icon-only buttons, and rects. fill supports inputs, textareas, and contenteditable editors. pressKey sends whitelisted navigation/confirmation keys. uploadFile uploads a workspace-scoped file with explicit per-file consent. Page mutations need consent and expectedUrl.',
+      description: 'Inspect, diagnose and drive the opted-in browser session. inspect returns short refs (e1, e2...), disabled state, contentEditable flag, icon-only buttons, clickable media cards, and rects. click accepts selector/ref or viewport {x, y}. fill supports inputs, textareas, and contenteditable editors. pressKey sends whitelisted navigation/confirmation keys. uploadFile uploads a workspace-scoped file via hidden <input type="file"> or dynamic File Chooser trigger button. downloads lists saved download paths.',
       inputSchema: {
         type: 'object',
         properties: {
-          action: { enum: ['inspect', 'status', 'console', 'network', 'tabs', 'newTab', 'selectTab', 'closeTab', 'click', 'fill', 'navigate', 'wait', 'scroll', 'pressKey', 'uploadFile'] },
+          action: { enum: ['inspect', 'status', 'console', 'network', 'downloads', 'tabs', 'newTab', 'selectTab', 'closeTab', 'click', 'fill', 'navigate', 'wait', 'scroll', 'pressKey', 'uploadFile'] },
           expectedUrl: { type: 'string' },
           selector: { type: 'string', description: 'Unique CSS selector or short ref from inspect (e.g. "e1").' },
           ref: { type: 'string', description: 'Short element ref returned by inspect (e.g. "e1").' },
+          x: { type: 'number', description: 'Optional viewport X coordinate for click or uploadFile trigger.' },
+          y: { type: 'number', description: 'Optional viewport Y coordinate for click or uploadFile trigger.' },
           text: { type: 'string' },
           url: { type: 'string' },
           tabId: { type: 'string' },

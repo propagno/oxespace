@@ -45,7 +45,6 @@ describe('App editor close guard', () => {
     await Promise.all([
       import('../../src/components/Workspace/usageChunk').then(module => module.USAGE_CHUNK.load()),
       import('../../src/app/codeSidebar').then(module => module.CODE_SIDEBAR_CHUNK.load()),
-      import('../../src/components/Branding/ThemeQuickSwitcher'),
       import('../../src/components/Attention/NextAttentionHost'),
       import('../../src/app/UpdateChips')
     ]).catch(() => undefined)

@@ -20,6 +20,8 @@ export interface BrowserPreviewBounds {
   width: number
   height: number
   visible: boolean
+  /** True when the preview is hidden only because the user switched to another workspace/view in parallel (not covered by a modal or closed). */
+  backgroundActive?: boolean
 }
 
 export interface BrowserPreviewTabState {
@@ -83,11 +85,24 @@ export interface BrowserPreviewNetworkRow {
   errorText?: string
 }
 
+export interface BrowserPreviewDownload {
+  id: string
+  filename: string
+  savePath: string
+  url: string
+  mimeType: string
+  totalBytes: number
+  receivedBytes: number
+  state: 'progressing' | 'completed' | 'cancelled' | 'interrupted'
+  startedAt: number
+  completedAt: number | null
+}
+
 export interface BrowserPreviewEvent {
   ownerKey: string
   tabId: string
   /** `page-error`: an error the page wrote to its console (a failed request is one), heard without an agent attached; `row` is a console row. */
-  type: 'ready' | 'navigation' | 'loading' | 'title' | 'failed' | 'grab' | 'cancel' | 'session' | 'access' | 'grant' | 'agent-action' | 'console' | 'network' | 'broker' | 'page-error'
+  type: 'ready' | 'navigation' | 'loading' | 'title' | 'failed' | 'grab' | 'cancel' | 'session' | 'access' | 'grant' | 'agent-action' | 'console' | 'network' | 'broker' | 'page-error' | 'download'
   session?: BrowserPreviewSessionState
   url?: string
   title?: string
@@ -104,6 +119,7 @@ export interface BrowserPreviewEvent {
   action?: BrowserPreviewAgentAction
   result?: 'ok' | 'denied' | 'failed'
   row?: BrowserPreviewConsoleRow | BrowserPreviewNetworkRow
+  download?: BrowserPreviewDownload
   at?: number
   attached?: boolean
   devToolsOpen?: boolean

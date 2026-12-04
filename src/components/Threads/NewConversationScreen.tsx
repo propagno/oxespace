@@ -339,16 +339,26 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
       return
     }
     const created = await api.create({ projectId: context.projectId, rootPath: targetFolder || context.rootPath, provider })
-    useThreadStore.getState().adopt(created)
     if (api.command) {
-      const result = await api.command(created.thread.id, `/resume ${target}`)
-      const destId = result?.threadId ?? created.thread.id
-      useThreadStore.getState().adopt(await api.read(destId))
-      setResumePanel(null)
-      setDraft('')
-      onCreated?.(destId)
-      return
+      try {
+        const result = await api.command(created.thread.id, `/resume ${target}`)
+        const destId = result?.threadId ?? created.thread.id
+        if (destId !== created.thread.id) {
+          await api.command(created.thread.id, '/delete confirm').catch(() => {})
+        }
+        useThreadStore.getState().adopt(await api.read(destId))
+        if (destId !== created.thread.id) void useThreadStore.getState().load().catch(() => {})
+        setResumePanel(null)
+        setDraft('')
+        onCreated?.(destId)
+        return
+      } catch (cause) {
+        await api.command(created.thread.id, '/delete confirm').catch(() => {})
+        void useThreadStore.getState().load().catch(() => {})
+        throw cause
+      }
     }
+    useThreadStore.getState().adopt(created)
     setResumePanel(null)
     setDraft('')
     onCreated?.(created.thread.id)

@@ -9,9 +9,10 @@ import { redactSecrets } from '../../../shared/secrets'
 import { isInternalElectronConsoleMessage, maskPreviewUrl } from './browser-preview/preview-observe'
 import { setPreviewNoteSource } from './conversation/preview-note'
 import { DESIGN_MODE_CHANNELS, type DesignGrabPayload } from '../../../shared/types/design-mode'
-import type { BrowserPreviewBounds, BrowserPreviewEvent, BrowserPreviewMount, BrowserPreviewMountResult, BrowserPreviewSessionArtifact, BrowserPreviewSessionState } from '../../../shared/types/browser-preview'
+import type { BrowserPreviewBounds, BrowserPreviewDownload, BrowserPreviewEvent, BrowserPreviewMount, BrowserPreviewMountResult, BrowserPreviewSessionArtifact, BrowserPreviewSessionState } from '../../../shared/types/browser-preview'
 import type { ExecutionOwner } from './execution-registry'
 import { guestProbeWebPreferences, previewSessionFor, securePreviewGuest } from './browser-preview-security'
+import { setPreviewDownloadObserver } from './browser-preview/preview-downloads'
 import { trustPreviewGuest } from '../ipc/ipc-sender-guard'
 import { mainMessage } from '../../../shared/messages'
 import { approvalCenter } from './approvals'
@@ -34,6 +35,8 @@ interface BrowserTab {
   /** With agent access on: the agent is told to check this page after it edits (the Browser's "Auto-verify"). */
   autoVerify: boolean
   visible: boolean
+  /** True when hidden only because another workspace/view is active in parallel (not covered by a dialog). */
+  backgroundActive?: boolean
   lease: string
   defaultUserAgent?: string
   emulationLease?: DebuggerLease
@@ -87,9 +90,27 @@ export class BrowserPreviewService {
   private tabSessions = new Map<string, BrowserPreviewSessionState>()
   private watchedSessions = new WeakSet<Session>()
   /** The agent access main lets each owner have (T43); a tab follows its owner. */
-  private agentGrants = new Map<string, {granted: boolean; ownerKey: string; workspaceId?: string}>()
+  private agentGrants = new Map<string, {granted: boolean; autonomous?: boolean; ownerKey: string; workspaceId?: string}>()
+  /** Safe downloads captured from preview sessions, keyed by ownerKey (bounded ring buffer). */
+  private downloadsByOwner = new Map<string, BrowserPreviewDownload[]>()
   /** Per-owner preview preferences preserved across tab close / chat switches while the window stays open (OXE-442). */
   private ownerSettings = new Map<string, BrowserOwnerSettings>()
+  recordDownload(ownerWebContentsId: number | undefined, record: BrowserPreviewDownload): void {
+    const tab = this.findByWebContentsId(ownerWebContentsId)
+    if (!tab) return
+    const list = this.downloadsByOwner.get(tab.ownerKey) ?? []
+    const existingIndex = list.findIndex(item => item.id === record.id)
+    if (existingIndex >= 0) list[existingIndex] = record
+    else {
+      list.push(record)
+      if (list.length > 50) list.shift()
+    }
+    this.downloadsByOwner.set(tab.ownerKey, list)
+    this.emit(tab, { type: 'download', download: record, at: Date.now() })
+  }
+  downloadsFor(ownerKey: string): BrowserPreviewDownload[] {
+    return (this.downloadsByOwner.get(ownerKey) ?? []).map(item => ({ ...item }))
+  }
   private key(window: BrowserWindow, ownerKey: string, tabId: string): string { return `${window.id}:${ownerKey}:${tabId}` }
   private ownerKey(window: BrowserWindow, ownerKey: string): string { return `${window.id}:${ownerKey}` }
   private settingsFor(window: BrowserWindow, ownerKey: string): BrowserOwnerSettings {
@@ -357,9 +378,11 @@ export class BrowserPreviewService {
     const tab = this.find(window, input.ownerKey, input.tabId)
     if (input.visible === false) {
       tab.visible = false
+      tab.backgroundActive = input.backgroundActive === true
       tab.view.setVisible(false)
       return
     }
+    tab.backgroundActive = false
     const { width: windowWidth, height: windowHeight } = window.getContentBounds()
     const rawZoom = typeof window.webContents?.getZoomFactor === 'function' ? window.webContents.getZoomFactor() : 1
     const zoomFactor = Number.isFinite(rawZoom) && rawZoom > 0 ? rawZoom : 1
@@ -448,6 +471,11 @@ export class BrowserPreviewService {
   }
   /** Whether main lets agents drive this owner's preview in this window (T43). */
   hasAgentAccess(window: BrowserWindow, ownerKey: string): boolean { return this.agentGrants.get(this.ownerKey(window,ownerKey))?.granted === true }
+  /** Whether the person explicitly opted into autonomous agent execution via the Agent access checkbox. */
+  isAutonomousAccess(window: BrowserWindow, ownerKey: string): boolean {
+    const entry = this.agentGrants.get(this.ownerKey(window, ownerKey))
+    return Boolean(entry?.granted && entry?.autonomous)
+  }
   /**
    * Main takes agent access away (an approval that blocks the window, a policy): it holds until the person grants it
    * again. It clears the grants of owners with no open tab too, so reopening the panel does not bring access back; a
@@ -471,7 +499,9 @@ export class BrowserPreviewService {
     const key = this.ownerKey(window,ownerKey)
     const known = this.agentGrants.get(key)
     const next = requested && (grant || known?.granted === true)
-    this.agentGrants.set(key,{granted:next,ownerKey,workspaceId:workspaceId ?? known?.workspaceId})
+    const autonomous = next && (grant || known?.autonomous === true)
+    const resolvedWorkspaceId = workspaceId ?? known?.workspaceId ?? (ownerKey.startsWith('thread:') ? undefined : ownerKey)
+    this.agentGrants.set(key,{granted:next,autonomous,ownerKey,workspaceId:resolvedWorkspaceId})
     for (const tab of this.tabs.values()) if (tab.window === window && tab.ownerKey === ownerKey) tab.agentAccess = next
     if (!next) previewGrants.endSession(this.sessionId(ownerKey))
     return next
@@ -623,9 +653,19 @@ export class BrowserPreviewService {
   }
   activeFor(workspaceId: string, owner?: ExecutionOwner): {guest:WebContents;window:BrowserWindow;external:boolean;tabId:string;sessionId:string;ownerKey:string} | null {
     const { ownerKey, tabs } = this.agentTabs(workspaceId, owner)
-    const matches = tabs.filter(tab => tab.visible)
-    if (matches.length !== 1) return null
-    const tab = matches[0]
+    const visibleMatches = tabs.filter(tab => tab.visible)
+    if (visibleMatches.length === 1) {
+      const tab = visibleMatches[0]
+      return {guest:tab.view.webContents,window:tab.window,external:tab.allowExternal,tabId:tab.tabId,sessionId:this.sessionId(ownerKey),ownerKey}
+    }
+    if (visibleMatches.length > 1) return null
+    // Parallel workspace execution: when the user switched to another workspace (not covered by a dialog),
+    // keep the opted-in active tab reachable so agents can finish work in parallel.
+    const backgroundMatches = tabs.filter(
+      tab => tab.backgroundActive === true && this.tabSessions.get(this.ownerKey(tab.window, tab.ownerKey))?.activeTabId === tab.tabId
+    )
+    if (backgroundMatches.length !== 1) return null
+    const tab = backgroundMatches[0]
     return {guest:tab.view.webContents,window:tab.window,external:tab.allowExternal,tabId:tab.tabId,sessionId:this.sessionId(ownerKey),ownerKey}
   }
 
@@ -661,5 +701,8 @@ export class BrowserPreviewService {
 const DESIGN_PROBE_TIMEOUT_MS = 800
 
 export const browserPreviewService = new BrowserPreviewService()
+setPreviewDownloadObserver((webContentsId, record) => {
+  browserPreviewService.recordDownload(webContentsId, record)
+})
 // The conversation asks this once the Browser has been used; before that there is no page to check.
 setPreviewNoteSource(threadId => browserPreviewService.autoVerifyNote(threadId))

@@ -40,10 +40,12 @@ describe('browser preview hardening', () => {
     expect(source).toMatch(/params\.src\s*=\s*'about:blank'/)
   })
 
-  test('keeps the preview session unprivileged: no permissions, downloads or referrer', () => {
+  test('keeps the preview session unprivileged: no permissions, hardened downloads and no referrer', () => {
     expect(security).toMatch(/previewSession\.setPermissionRequestHandler\(.*callback\(false\)/)
     expect(security).toMatch(/previewSession\.setPermissionCheckHandler\(\(\)\s*=>\s*false\)/)
-    expect(security).toMatch(/previewSession\.on\('will-download',\s*event\s*=>\s*event\.preventDefault\(\)\)/)
+    expect(security).toContain("previewSession.on('will-download'")
+    expect(security).toContain('isBlockedDownloadExtension(safeName)')
+    expect(security).toContain('allocateDownloadPath(downloadsDir, safeName)')
     expect(security).toContain('delete requestHeaders.Referer')
   })
 

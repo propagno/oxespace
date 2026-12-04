@@ -54,7 +54,7 @@ export function NativePreviewHost({ mount, active, zoom, device }: { mount: Brow
   useEffect(() => {
     if (!mounted) return
     const api = window.oxe.browserPreview
-    type BoundsPayload = { ownerKey: string; tabId: string; x: number; y: number; width: number; height: number; visible: boolean }
+    type BoundsPayload = { ownerKey: string; tabId: string; x: number; y: number; width: number; height: number; visible: boolean; backgroundActive?: boolean }
     let frame = 0
     let timer: ReturnType<typeof setTimeout> | undefined
     let coalesceTimer: ReturnType<typeof setTimeout> | undefined
@@ -88,6 +88,7 @@ export function NativePreviewHost({ mount, active, zoom, device }: { mount: Brow
       const rect = element.getBoundingClientRect()
       const panel = element.closest('.web-preview-panel')
       const hiddenByAncestor = Boolean(element.closest('[hidden]'))
+      const hiddenByWorkspace = Boolean(element.closest('.workspace-host-hidden, .thread-host-hidden'))
       const hasZeroRect = !Number.isFinite(rect.width) || !Number.isFinite(rect.height) || rect.width <= 0 || rect.height <= 0
       const covered = [...document.querySelectorAll('[role="dialog"]')].some(dialog => dialog !== panel && !dialog.contains(element) && dialog.getBoundingClientRect().width > 0)
       const elementVisible = !hiddenByAncestor && !hasZeroRect && (typeof element.checkVisibility === 'function' ? element.checkVisibility() : true)
@@ -95,7 +96,8 @@ export function NativePreviewHost({ mount, active, zoom, device }: { mount: Brow
       const viewportHeight = Math.max(0, Math.floor(window.innerHeight))
       let next: BoundsPayload
       if (!active || covered || !elementVisible || viewportWidth <= 0 || viewportHeight <= 0) {
-        next = { ownerKey, tabId, x: 0, y: 0, width: 0, height: 0, visible: false }
+        const backgroundActive = Boolean(active && !covered && hiddenByWorkspace)
+        next = { ownerKey, tabId, x: 0, y: 0, width: 0, height: 0, visible: false, ...(backgroundActive ? { backgroundActive: true } : {}) }
       } else {
         // Clamp and round outgoing coordinates against the viewport so transient frames never exceed window bounds (#243).
         const x = Math.min(viewportWidth, Math.round(Math.max(0, rect.x)))
