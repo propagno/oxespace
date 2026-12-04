@@ -73,7 +73,7 @@
 .thread-message-assistant { position: relative; min-width: 0; max-width: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .thread-message-assistant:not(:has(.thread-message-actions)) { margin-bottom: var(--space-3); }
 .thread-message-assistant:has(.thread-message-actions) { padding-bottom: calc(var(--control-sm) + var(--space-2)); }
-.thread-message-assistant .thread-message-actions { position: absolute; left: calc(var(--space-1-5) * -1); bottom: 0; justify-content: flex-start; align-items: center; gap: 0; margin-top: 0; border-radius: var(--radius-sm); background: transparent; opacity: 1; transition: opacity var(--duration-fast) var(--ease-standard); }
+.thread-message-assistant .thread-message-actions { position: absolute; left: calc(var(--space-1-5) * -1); bottom: 0; justify-content: flex-start; align-items: center; gap: 0; margin-top: 0; border-radius: var(--radius-sm); background: transparent; opacity: 0; pointer-events: none; transition: opacity var(--duration-fast) var(--ease-standard); }
 /* The closing answer of a turn reads as clean prose on the canvas, keeping the reserved footer space below. */
 .thread-message-assistant.is-final-response { border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .thread-view .thread-message-assistant .thread-message-actions button { width: var(--control-sm); min-width: var(--control-sm); height: var(--control-sm); min-height: var(--control-sm); padding: 0; border: 0; border-radius: var(--radius-sm); color: var(--tx-secondary); background: transparent; }
