@@ -98,6 +98,8 @@
 .thread-delivery-note button { flex: none; white-space: nowrap; margin-left: auto; padding: 2px 8px; border: 1px solid var(--bd-default); border-radius: var(--radius-sm); background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .thread-delivery-note button:disabled { opacity: 0.5; cursor: default; }
 .thread-long-prompt-preview { margin: 0; color: var(--tx-primary); line-height: 1.55; }
+.thread-pasted-message { display: flex; flex-direction: column; gap: var(--space-2); }
+.thread-pasted-block-meta { display: inline-flex; align-items: center; gap: 5px; margin-bottom: 4px; color: var(--tx-secondary); font-size: var(--fs-2xs); font-weight: 500; }
 .thread-view .thread-long-prompt > button { margin-top: 8px; padding: 3px 0; color: var(--tx-secondary); font-size: var(--fs-2xs); }
 .thread-view .thread-long-prompt > button:hover { color: var(--tx-primary); background: transparent; }
 .thread-agent-label { display: flex; align-items: center; gap: 7px; margin-bottom: 8px; font-size: var(--fs-2xs); color: var(--tx-secondary); }
@@ -636,7 +638,7 @@
 
 /* What the user sent: a quiet bubble, attachments as chips above the text, no action buttons. */
 /* Your messages sit on the accent tint, rounded except toward the edge they come from. */
-.thread-message-user > .thread-markdown, .thread-message-user > .thread-long-prompt { color: var(--tx-primary); }
+.thread-message-user > .thread-markdown, .thread-message-user > .thread-long-prompt, .thread-message-user > .thread-pasted-message { color: var(--tx-primary); }
 .thread-sent-attachments, .thread-sent-context { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .thread-sent-attachments li, .thread-sent-context li { display: inline-flex; align-items: center; gap: 6px; max-width: min(280px, 100%); height: 26px; padding: 0 9px; border: 1px solid var(--bd-default); border-radius: var(--radius-full); background: var(--surface-canvas); color: var(--tx-secondary); font-size: var(--fs-xs); }
 .thread-sent-attachments li svg, .thread-sent-context li svg { flex: none; color: var(--tx-muted); }

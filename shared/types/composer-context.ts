@@ -275,6 +275,47 @@ export function composerContentLength(draft: string, items: readonly ComposerCon
   return composeMessageWithContext(draft, items).length
 }
 
+export interface ParsedPastedTextBlock {
+  lineCount: number
+  charCount: number
+  content: string
+}
+
+export interface ParsedUserPrompt {
+  text: string
+  pastedBlocks: ParsedPastedTextBlock[]
+}
+
+const PASTED_TEXT_BLOCK_RE = /<pasted_text\s+lines="(\d+)"\s+chars="(\d+)">\r?\n([\s\S]*?)\r?\n<\/pasted_text>/g
+
+/**
+ * Extracts serialized `<pasted_text lines="..." chars="...">` blocks from a user message so
+ * the chat timeline renders clean prompt text and pasted-content cards instead of raw XML tags.
+ */
+export function parsePastedTextBlocks(raw: string): ParsedUserPrompt {
+  if (!raw.includes('<pasted_text')) return { text: raw, pastedBlocks: [] }
+  const pastedBlocks: ParsedPastedTextBlock[] = []
+  const stripped = raw.replace(PASTED_TEXT_BLOCK_RE, (_match, lines: string, chars: string, content: string) => {
+    pastedBlocks.push({
+      lineCount: Number(lines) || countTextLines(content),
+      charCount: Number(chars) || content.length,
+      content
+    })
+    return ''
+  })
+  if (pastedBlocks.length === 0) return { text: raw, pastedBlocks: [] }
+  return {
+    text: stripped.replace(/\n{3,}/g, '\n\n').trim(),
+    pastedBlocks
+  }
+}
+
+/** Removes `<pasted_text>` XML wrappers while preserving the inner pasted content for copy/export. */
+export function stripPastedTextWrappers(raw: string): string {
+  if (!raw.includes('<pasted_text')) return raw
+  return raw.replace(PASTED_TEXT_BLOCK_RE, (_match, _lines: string, _chars: string, content: string) => content)
+}
+
 /** Extracts sorted unique ancestor directories from a tracked file list (always includes '.' when non-empty). */
 export function extractWorkspaceFolders(files: readonly string[]): string[] {
   const seen = new Set<string>()

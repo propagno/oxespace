@@ -56,9 +56,11 @@ const host = (): HTMLElement => {
 /** The declarations of one rule of src/styles/layout.css, which the entry loads. */
 function layoutRule(selector: string): Record<string, string> {
   const css = readFileSync(join(process.cwd(), 'src', 'styles', 'layout.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-  const start = css.indexOf(`${selector} {`)
+  const start = css.indexOf(selector)
   if (start < 0) return {}
-  const body = css.slice(css.indexOf('{', start) + 1, css.indexOf('}', start))
+  const brace = css.indexOf('{', start)
+  if (brace < 0) return {}
+  const body = css.slice(brace + 1, css.indexOf('}', brace))
   return Object.fromEntries(body.split(';').map(line => line.split(':').map(part => part.trim())).filter(([name, value]) => name && value))
 }
 
