@@ -71,19 +71,19 @@
 .thread-view .thread-message-actions button:hover, .thread-view .thread-message-actions button:focus-visible { color: var(--tx-primary); background: var(--fill-hover); border-color: var(--bd-subtle); }
 /* Assistant answers span the full centered reading column; compact footer (Copy, Fork, relative timestamp with exact date/time tooltip) sits cleanly out of flow below without shifting layout. */
 .thread-message-assistant { position: relative; min-width: 0; max-width: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
-.thread-message-assistant .thread-message-actions { position: absolute; left: calc(var(--space-1) * -1); top: 100%; justify-content: flex-start; align-items: center; gap: var(--space-1); margin-top: 0; padding-top: var(--space-1); border-radius: var(--radius-sm); background: transparent; opacity: 0.72; transition: opacity var(--duration-fast) var(--ease-standard); }
+.thread-message-assistant .thread-message-actions { position: absolute; left: calc(var(--space-1) * -1); top: 100%; justify-content: flex-start; align-items: center; gap: var(--space-1); margin-top: 0; padding-top: var(--space-1); border-radius: var(--radius-sm); background: transparent; opacity: 1; transition: opacity var(--duration-fast) var(--ease-standard); }
 /* The closing answer of a turn reads as clean prose on the canvas, with compact footer actions below. */
 .thread-message-assistant.is-final-response { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
-.thread-view .thread-message-assistant .thread-message-actions button { width: var(--control-sm); min-width: var(--control-sm); height: var(--control-sm); min-height: var(--control-sm); padding: 0; border: 0; border-radius: var(--radius-sm); color: var(--tx-muted); background: transparent; }
+.thread-view .thread-message-assistant .thread-message-actions button { width: var(--control-sm); min-width: var(--control-sm); height: var(--control-sm); min-height: var(--control-sm); padding: 0; border: 0; border-radius: var(--radius-sm); color: var(--tx-secondary); background: transparent; }
 .thread-view .thread-message-assistant .thread-message-actions button:hover,
 .thread-view .thread-message-assistant .thread-message-actions button:focus-visible { color: var(--tx-primary); background: var(--fill-hover); border-color: transparent; }
-.thread-message-timestamp { margin-left: var(--space-1); color: var(--tx-muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: default; user-select: none; }
+.thread-message-timestamp { margin-left: var(--space-1); color: var(--tx-secondary); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: default; user-select: none; }
 .thread-message-timestamp:hover,
-.thread-message-timestamp:focus-visible { color: var(--tx-secondary); outline: none; }
+.thread-message-timestamp:focus-visible { color: var(--tx-primary); }
 .thread-message-assistant:hover .thread-message-actions,
 .thread-message-assistant:focus-within .thread-message-actions,
 .thread-message-assistant .thread-message-actions[data-copied="true"] { opacity: 1; pointer-events: auto; }
-@media (hover: none) { .thread-message-assistant .thread-message-actions { opacity: 0.72; pointer-events: auto; } }
+@media (hover: none) { .thread-message-assistant .thread-message-actions { opacity: 1; pointer-events: auto; } }
 .thread-message-assistant > :is(.thread-agent-label, .thread-markdown, .thread-long-prompt, .thread-message-attachments) { max-width: var(--thread-prose-max); }
 .thread-message-assistant > .thread-markdown { color: var(--tx-primary); }
 .thread-message-assistant :not(pre) > code { overflow-wrap: anywhere; }
