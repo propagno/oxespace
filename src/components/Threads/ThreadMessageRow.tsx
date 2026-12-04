@@ -57,7 +57,7 @@ function PastedTextBlock({ block }: { block: ParsedPastedTextBlock }) {
   const [expanded, setExpanded] = useState(false)
   const preview = block.content.replace(/\s+/g, ' ').trim()
   const truncated = preview.length > 240
-  return <div className="thread-long-prompt thread-pasted-block" data-testid="thread-pasted-block">
+  return <div className="thread-long-prompt" data-testid="thread-pasted-block">
     <div className="thread-pasted-block-meta" title={t('composer.pastedMeta', { lines: formatNumber(block.lineCount), chars: formatNumber(block.charCount) })}>
       <FileText size={12} aria-hidden="true" />
       <span>{t('composer.pastedTextChip', { count: block.lineCount })}</span>
