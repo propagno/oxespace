@@ -42,7 +42,7 @@ export interface ActivityItem {
 
 /** Live state of one pane or conversation, as the mode switch badge counts it. */
 export type LiveAttention = 'needs-you' | 'failed' | 'working'
-export type LiveScope = 'code' | 'thread'
+export type LiveScope = 'code' | 'thread' | 'agents'
 
 export interface AttentionCounts {
   /** Waiting for a person: an approval, a question, or an agent that stopped for input. */
@@ -55,6 +55,7 @@ export interface AttentionCounts {
 export interface AttentionSummary {
   code: AttentionCounts
   thread: AttentionCounts
+  agents?: AttentionCounts
 }
 
 /** When a pane or conversation entered "needs you" (Date.now()), and a number that is new for every wait. */
@@ -86,8 +87,8 @@ interface ActivityState {
 }
 
 const key = (item: Pick<ActivityItem, 'source' | 'id'>): string => `${item.source}:${item.id}`
-const EMPTY_LIVE = (): ActivityState['live'] => ({ code: {}, thread: {} })
-const EMPTY_WAITING = (): ActivityState['waiting'] => ({ code: {}, thread: {} })
+const EMPTY_LIVE = (): ActivityState['live'] => ({ code: {}, thread: {}, agents: {} })
+const EMPTY_WAITING = (): ActivityState['waiting'] => ({ code: {}, thread: {}, agents: {} })
 /** Never reset: a wait keeps its number, so a new wait is told apart from an old one with the same subject. */
 let waitSeq = 0
 
@@ -274,8 +275,14 @@ function count(entries: Record<string, LiveAttention>): AttentionCounts {
 }
 
 /** The mode switch's counts, from the live state alone. */
-export function summarizeAttention(live: ActivityState['live']): AttentionSummary {
-  return { code: count(live.code), thread: count(live.thread) }
+export function summarizeAttention(
+  live: Pick<ActivityState['live'], 'code' | 'thread'> & Partial<Pick<ActivityState['live'], 'agents'>>
+): AttentionSummary {
+  return {
+    code: count(live.code),
+    thread: count(live.thread),
+    ...(live.agents ? { agents: count(live.agents) } : {})
+  }
 }
 
 export function unreadActivityCount(items: ActivityItem[]): number {
