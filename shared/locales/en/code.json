@@ -7,7 +7,7 @@
     "changesCount_other": "Changes, {{count}} files",
     "changesCountTitle": "Counts the files git reports changed in {{folder}}",
     "browser": "Browser",
-    "git": "GitHub / PR",
+    "git": "Git",
     "files": "Editor",
     "schedules": "Review Queue / Schedules",
     "search": "Find in files",
@@ -1238,9 +1238,9 @@
       "this": "this panel"
     },
     "git": {
-      "github": "GitHub features",
-      "local": "Local Git · any remote",
-      "back": "Back to Git control"
+      "github": "Remote & PRs",
+      "local": "Local",
+      "back": "Local"
     },
     "review": {
       "back": "Back to Changes",

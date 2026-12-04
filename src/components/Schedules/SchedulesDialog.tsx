@@ -217,7 +217,7 @@ export function SchedulesDialog({ initialTab = 'schedules', onClose, onOpenThrea
             />
             <Select
               label={t('schedules.persona')}
-              value={form.personaId ?? 'general'}
+              value={form.personaId ?? ''}
               onChange={(event) => {
                 const chosen = personaOptions.find(item => item.id === event.target.value)
                 patch({
@@ -225,10 +225,13 @@ export function SchedulesDialog({ initialTab = 'schedules', onClose, onOpenThrea
                   ...(chosen?.provider ? { provider: chosen.provider } : {})
                 })
               }}
-              options={personaOptions.map((persona) => ({
-                value: persona.id,
-                label: persona.id === 'general' ? t('schedules.personaDefault') : persona.name
-              }))}
+              options={[
+                { value: '', label: t('schedules.personaDefault') },
+                ...personaOptions.map((persona) => ({
+                  value: persona.id,
+                  label: persona.name
+                }))
+              ]}
             />
             <Select
               label={t('schedules.access')}

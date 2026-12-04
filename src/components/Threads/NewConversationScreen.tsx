@@ -1,4 +1,4 @@
-import { ArrowRight, ArrowUp, BookOpen, Bot, Bug, Check, ChevronDown, Compass, FolderGit2, FolderPlus, GitBranch, GitPullRequest, GitPullRequestDraft, History, Pencil, Plus, Search, Shield, Sparkles } from 'lucide-react'
+import { ArrowRight, ArrowUp, BookOpen, Bot, Bug, Check, ChevronDown, Compass, FolderGit2, FolderPlus, GitBranch, GitPullRequestDraft, History, Pencil, Plus, Shield, Sparkles } from 'lucide-react'
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { THREAD_ACCESS_LEVELS } from '../../../shared/threadAccess'
@@ -258,16 +258,12 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
   const openPersonaEditor = usePersonaStore(state => state.openPersonaEditor)
   useEffect(() => { if (!personalAgentsLoaded) void loadPersonalAgents() }, [personalAgentsLoaded, loadPersonalAgents])
   const personas = useMemo(() => resolvePersonas(personalAgents, customAgents, t), [personalAgents, customAgents, t])
-  const activePersona: ResolvedPersona = useMemo(
-    () => personas.find(item => item.id === activePersonaId) ?? personas[0],
+  const activePersona: ResolvedPersona | null = useMemo(
+    () => (activePersonaId ? personas.find(item => item.id === activePersonaId) ?? null : null),
     [personas, activePersonaId]
   )
-  const renderPersonaIcon = (persona: ResolvedPersona): ReactElement => {
-    if (persona.face?.shape) return <SergipeMascot face={persona.face} size={14} state="idle" decorative />
-    if (persona.builtinId === 'product-architect') return <Compass size={14} aria-hidden="true" />
-    if (persona.builtinId === 'pr-reviewer') return <GitPullRequest size={14} aria-hidden="true" />
-    if (persona.builtinId === 'researcher') return <Search size={14} aria-hidden="true" />
-    if (persona.builtinId === 'general') return <Sparkles size={14} aria-hidden="true" />
+  const renderPersonaIcon = (persona: ResolvedPersona | null): ReactElement => {
+    if (persona?.face?.shape) return <SergipeMascot face={persona.face} size={14} state="idle" decorative />
     return <Bot size={14} aria-hidden="true" />
   }
   // OXE-563: the status bar shows the folder the picker shows, from this one value, while the screen is open.
@@ -492,7 +488,7 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
         <h2 id={titleId} data-ui="new-conversation-title" className={styles.title}>
           {parallel
             ? t('parallel.title', { title: displayThreadTitle(parent?.title) })
-            : activePersona && activePersona.id !== 'general'
+            : activePersona
               ? t('personas.cockpitTitle', { persona: activePersona.name, folder })
               : t('opening.title', { agent, folder })}
         </h2>
@@ -502,20 +498,17 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
           <Menu
             label={t('personas.heading')}
             items={[
-              { type: 'label' as const, label: t('personas.groupPresets') },
-              ...personas.filter(p => p.source === 'builtin').map(p => ({
-                label: p.name,
-                icon: renderPersonaIcon(p),
-                shortcut: p.id === activePersona?.id ? <Check size={14} aria-hidden="true" /> : undefined,
-                onSelect: () => {
-                  selectPersona(p.id)
-                  if (p.provider && installed.includes(p.provider)) setChosenAgent(p.provider)
-                }
-              })),
-              ...(personas.some(p => p.source !== 'builtin') ? [
-                { type: 'separator' as const },
+              ...(activePersona ? [
+                {
+                  label: t('personas.noneOption'),
+                  icon: <Bot size={14} aria-hidden="true" />,
+                  onSelect: () => selectPersona('')
+                },
+                { type: 'separator' as const }
+              ] : []),
+              ...(personas.length > 0 ? [
                 { type: 'label' as const, label: t('personas.groupCustom') },
-                ...personas.filter(p => p.source !== 'builtin').map(p => ({
+                ...personas.map(p => ({
                   label: p.name,
                   icon: renderPersonaIcon(p),
                   shortcut: p.id === activePersona?.id ? <Check size={14} aria-hidden="true" /> : undefined,
@@ -523,9 +516,9 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
                     selectPersona(p.id)
                     if (p.provider && installed.includes(p.provider)) setChosenAgent(p.provider)
                   }
-                }))
+                })),
+                { type: 'separator' as const }
               ] : []),
-              { type: 'separator' as const },
               {
                 label: t('personas.newPersona'),
                 icon: <Plus size={14} aria-hidden="true" />,
@@ -533,8 +526,15 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
               }
             ]}
             trigger={
-              <Button data-ui="context-picker" data-picker-kind="select" data-testid="cockpit-persona-picker" className={cx(styles.picker, styles.personaPicker)} disabled={pending} icon={renderPersonaIcon(activePersona)}>
-                <span>{t('personas.pillPrefix', { name: activePersona?.name ?? t('personas.presets.general.name') })}</span>
+              <Button
+                data-ui="context-picker"
+                data-picker-kind="select"
+                data-testid="cockpit-persona-picker"
+                className={cx(styles.picker, activePersona ? styles.personaPicker : styles.selectPicker)}
+                disabled={pending}
+                icon={renderPersonaIcon(activePersona)}
+              >
+                <span>{activePersona ? t('personas.pillPrefix', { name: activePersona.name }) : t('personas.noAgent')}</span>
                 <ChevronDown size={12} className={styles.chevron} aria-hidden="true" />
               </Button>
             }
@@ -557,41 +557,43 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
               <span>{effectiveAccess === 'unreadable' ? t('opening.accessUnreadable') : effectiveAccess && t(`opening.access.${effectiveAccess}`)}</span>
               <ChevronDown size={12} className={styles.chevron} aria-hidden="true" />
             </Button>} />
-          <Popover
-            label={t('personas.briefAndSkills', { count: activePersona?.skills.length ?? 0 })}
-            trigger={
-              <Button data-ui="context-picker" data-picker-kind="select" data-testid="cockpit-brief-popover" className={cx(styles.picker, styles.selectPicker)} disabled={pending} icon={<BookOpen size={14} aria-hidden="true" />}>
-                <span>{t('personas.briefAndSkills', { count: activePersona?.skills.length ?? 0 })}</span>
-              </Button>
-            }
-          >
-            <div className={styles.briefPopover}>
-              <div className={styles.briefBlock}>
-                <strong className={styles.briefHeading}>{t('personas.briefHeading')}</strong>
-                <p className={styles.briefText}>{activePersona?.brief || t('personas.briefEmpty')}</p>
-              </div>
-              <div className={styles.briefBlock}>
-                <strong className={styles.briefHeading}>{t('personas.skillsHeading')}</strong>
-                {activePersona?.skills.length ? (
-                  <div className={styles.briefSkills}>
-                    {activePersona.skills.map(skill => <Badge key={skill} intent="neutral">{skill}</Badge>)}
-                  </div>
-                ) : (
-                  <p className={styles.briefText}>{t('personas.skillsEmpty')}</p>
-                )}
-              </div>
-              <div className={styles.briefFooter}>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  icon={activePersona?.personalAgent ? <Pencil size={13} aria-hidden="true" /> : <Plus size={13} aria-hidden="true" />}
-                  onClick={() => openPersonaEditor(activePersona?.personalAgent?.id ?? null)}
-                >
-                  {activePersona?.personalAgent ? t('personas.editAction') : t('personas.newPersona')}
+          {activePersona && (
+            <Popover
+              label={t('personas.briefAndSkills', { count: activePersona.skills.length })}
+              trigger={
+                <Button data-ui="context-picker" data-picker-kind="select" data-testid="cockpit-brief-popover" className={cx(styles.picker, styles.selectPicker)} disabled={pending} icon={<BookOpen size={14} aria-hidden="true" />}>
+                  <span>{t('personas.briefAndSkills', { count: activePersona.skills.length })}</span>
                 </Button>
+              }
+            >
+              <div className={styles.briefPopover}>
+                <div className={styles.briefBlock}>
+                  <strong className={styles.briefHeading}>{t('personas.briefHeading')}</strong>
+                  <p className={styles.briefText}>{activePersona.brief || t('personas.briefEmpty')}</p>
+                </div>
+                <div className={styles.briefBlock}>
+                  <strong className={styles.briefHeading}>{t('personas.skillsHeading')}</strong>
+                  {activePersona.skills.length ? (
+                    <div className={styles.briefSkills}>
+                      {activePersona.skills.map(skill => <Badge key={skill} intent="neutral">{skill}</Badge>)}
+                    </div>
+                  ) : (
+                    <p className={styles.briefText}>{t('personas.skillsEmpty')}</p>
+                  )}
+                </div>
+                <div className={styles.briefFooter}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon={activePersona.personalAgent ? <Pencil size={13} aria-hidden="true" /> : <Plus size={13} aria-hidden="true" />}
+                    onClick={() => openPersonaEditor(activePersona.personalAgent?.id ?? null)}
+                  >
+                    {activePersona.personalAgent ? t('personas.editAction') : t('personas.newPersona')}
+                  </Button>
+                </div>
               </div>
-            </div>
-          </Popover>
+            </Popover>
+          )}
         </div>
         {parallel && <div className={styles.cockpitNotice}><Notice intent="info">{t('parallel.notice')}</Notice></div>}
         {!parallel && !context && onAddProject && <div className={cx(styles.unregistered, styles.cockpitNotice)}>

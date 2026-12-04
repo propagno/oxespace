@@ -1,8 +1,8 @@
-/* Collapsible PERSONAS section in OxeChat sidebar + lean Persona Editor dialog. */
+/* Collapsible AGENTS section in OxeChat sidebar + Agent Studio configuration dialog. */
 .section {
-  margin-bottom: var(--space-3);
-  padding-bottom: var(--space-2);
-  border-bottom: 1px solid var(--bd-subtle);
+  flex: none;
+  padding: var(--space-2) var(--space-2) var(--space-1-5);
+  border-top: 1px solid var(--bd-subtle);
 }
 
 .headerRow {
@@ -36,7 +36,7 @@
 .chevron {
   flex: none;
   color: var(--tx-muted);
-  transition: transform var(--duration-fast) var(--ease-standard);
+  transition: transform var(--duration-fast) var(--ease-out);
 }
 
 .toggle[aria-expanded='false'] .chevron {
@@ -47,6 +47,31 @@
   display: grid;
   gap: var(--space-0-5);
   margin-top: var(--space-1);
+  max-height: 28vh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--bd-default) transparent;
+}
+
+.emptyState {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+}
+
+.emptyText {
+  color: var(--tx-muted);
+  font-size: var(--fs-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.emptyAction {
+  flex: none;
+  color: var(--tx-accent);
 }
 
 .row {
@@ -73,7 +98,7 @@
   font-weight: var(--weight-medium);
   text-align: start;
   cursor: pointer;
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
+  transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
 }
 
 .item:hover {
@@ -118,7 +143,7 @@
 .editBtn {
   flex: none;
   opacity: 0;
-  transition: opacity var(--duration-fast) var(--ease-standard);
+  transition: opacity var(--duration-fast) var(--ease-out);
 }
 
 .row:hover .editBtn,
@@ -126,47 +151,317 @@
   opacity: 1;
 }
 
-/* Persona Editor Dialog */
-.editorForm {
-  display: grid;
-  gap: var(--space-3);
+/* ── Agent Studio Modal ─────────────────────────────────────────────────────── */
+
+.studioShell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
 }
 
-.editorGrid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.studioHero {
+  display: flex;
+  align-items: center;
   gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-xl);
+  background: var(--surface-chrome);
 }
 
-.studioTabs {
-  margin-bottom: var(--space-1);
+.studioAvatar {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--surface-base);
+  color: var(--tx-accent);
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out);
+}
+
+.studioAvatar:hover {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.studioAvatar:active {
+  transform: scale(0.97);
+}
+
+.studioIdentity {
+  display: grid;
+  gap: var(--space-1);
+  flex: 1;
+  min-width: 0;
+}
+
+.studioIdentityTop {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.studioName {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--tx-primary);
+  font-size: var(--fs-md);
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.015em;
+  line-height: var(--leading-tight);
+}
+
+.engineBadge {
+  flex-shrink: 0;
+  gap: var(--space-1);
+}
+
+.studioRole {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--tx-secondary);
+  font-size: var(--fs-xs);
+  line-height: var(--leading-snug);
+}
+
+.studioMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
+  color: var(--tx-muted);
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.studioPath {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  color: var(--tx-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Underline Studio Tab Navigation */
+.studioNav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  border-bottom: 1px solid var(--bd-subtle);
+  overflow-x: auto;
+}
+
+.studioTab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  height: 36px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  background: transparent;
+  color: var(--tx-muted);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out);
+}
+
+.studioTab::after {
+  content: '';
+  position: absolute;
+  left: var(--space-2);
+  right: var(--space-2);
+  bottom: 0;
+  height: 2px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  opacity: 0;
+  transform: scaleX(0.6);
+  transition: opacity var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out);
+}
+
+.studioTab:hover {
+  color: var(--tx-primary);
+  background: var(--fill-hover);
+}
+
+.studioTab:active {
+  transform: scale(0.98);
+}
+
+.studioTabActive {
+  color: var(--tx-primary);
+  font-weight: var(--weight-semibold);
+}
+
+.studioTabActive::after {
+  opacity: 1;
+  transform: scaleX(1);
+}
+
+.studioTabCount {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-full);
+  background: var(--surface-sunken);
+  color: var(--tx-muted);
+  font-size: var(--fs-2xs);
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.studioTabActive .studioTabCount {
+  background: var(--accent-soft);
+  color: var(--tx-accent);
+}
+
+.studioPanel {
+  min-height: 360px;
+  min-width: 0;
 }
 
 .studioTabBody {
   min-width: 0;
 }
 
-.mascotSection {
+/* General Tab */
+.generalStack {
   display: grid;
-  gap: var(--space-2);
-  padding: var(--space-3);
+  gap: var(--space-3);
+}
+
+.formCard {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-lg);
   background: var(--surface-chrome);
 }
 
-.mascotHeader {
+.cardHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.cardHeaderText {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.cardHint {
+  margin: 0;
+  color: var(--tx-muted);
+  font-size: var(--fs-2xs);
+  line-height: var(--leading-snug);
+}
+
+.charCounter {
+  color: var(--tx-muted);
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.editorGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+/* Mascot Tab */
+.mascotPane {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.mascotToggleCard {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--surface-chrome);
 }
 
-.skillsBox {
+.mascotToggleCopy {
   display: grid;
-  gap: var(--space-2);
+  gap: var(--space-0-5);
+  min-width: 0;
 }
 
+.mascotPickerWrap {
+  padding: var(--space-4);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--surface-chrome);
+}
+
+.mascotDisabledState {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: var(--space-2);
+  padding: var(--space-8) var(--space-4);
+  border: 1px dashed var(--bd-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--surface-chrome);
+  color: var(--tx-muted);
+}
+
+.mascotDisabledState strong {
+  color: var(--tx-primary);
+  font-size: var(--fs-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.mascotDisabledState p {
+  margin: 0;
+  max-width: 44ch;
+  font-size: var(--fs-xs);
+  line-height: var(--leading-normal);
+}
+
+.mascotDisabledIcon {
+  display: inline-grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--bd-subtle);
+  background: var(--surface-base);
+  color: var(--tx-muted);
+}
+
+/* Initial skills (create flow) */
 .skillInputRow {
   display: flex;
   align-items: flex-end;
@@ -191,7 +486,7 @@
   padding: var(--space-0-5) var(--space-2);
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-full);
-  background: var(--surface-chrome);
+  background: var(--surface-base);
   color: var(--tx-secondary);
   font-size: var(--fs-2xs);
 }
@@ -210,8 +505,29 @@
   color: var(--intent-danger-fg);
 }
 
+/* Subtle danger action aligned to the left of the dialog footer */
+.deleteGhostBtn {
+  color: var(--intent-danger-fg);
+}
+
+.deleteGhostBtn:hover:not(:disabled) {
+  background: var(--intent-danger-bg);
+  color: var(--intent-danger-fg);
+}
+
 @media (max-width: 560px) {
   .editorGrid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chevron,
+  .item,
+  .editBtn,
+  .studioAvatar,
+  .studioTab,
+  .studioTab::after {
+    transition: none;
   }
 }

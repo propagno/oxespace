@@ -462,12 +462,6 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
           onClick={() => setStateFilter(value => value === chip.filter ? null : chip.filter)}>{t(chip.labelKey)}</Button>)}
       </div>}
       <nav ref={attachList} onKeyDown={onListKeyDown} className={cx('thread-project-list', styles.list)} aria-label={t('sidebar.projectsRegion')}>
-        <ThreadPersonasSection
-          rootPath={createTarget?.rootPath}
-          onSelectPersona={() => {
-            if (!draft && createTarget) onCreate(createTarget.id, createTarget.rootPath)
-          }}
-        />
         {coldSkeleton
           // motion.md rule 3 (OXE-343): no placeholder before 300 ms, so a list that arrives sooner never flashes one; the
           // busy aside and the block hold its place until then, and cached rows, when there are any, paint at once.
@@ -570,6 +564,12 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
           )}</div>}
         </section>}
       </nav>
+      <ThreadPersonasSection
+        rootPath={createTarget?.rootPath}
+        onSelectPersona={() => {
+          if (!draft && createTarget) onCreate(createTarget.id, createTarget.rootPath)
+        }}
+      />
       <SidebarFooterBar className="nav-rail-footer" context={railContext} />
     </div>}
     {projectSettingsId && projects.find(project => project.projectId === projectSettingsId) &&

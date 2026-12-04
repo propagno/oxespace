@@ -1,5 +1,5 @@
 import { useEffect, useMemo, type ReactElement } from 'react'
-import { Bot, ChevronDown, Compass, GitPullRequest, Pencil, Plus, Search, Sparkles } from 'lucide-react'
+import { Bot, ChevronDown, Pencil, Plus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useOxeAgentsStore } from '../../store/oxe-agents.store'
 import { resolvePersonas, usePersonaStore, type ResolvedPersona } from '../../store/persona.store'
@@ -12,28 +12,17 @@ import styles from './PersonaSection.module.css'
 
 export interface ThreadPersonasSectionProps {
   rootPath?: string
-  onSelectPersona?: (persona: ResolvedPersona) => void
+  onSelectPersona?: (persona: ResolvedPersona | null) => void
 }
 
-function PersonaIcon({ persona }: { persona: ResolvedPersona }): ReactElement {
+function AgentIcon({ persona }: { persona: ResolvedPersona }): ReactElement {
   if (persona.face?.shape) {
     return <SergipeMascot face={persona.face} size={15} state="idle" decorative />
   }
-  switch (persona.builtinId) {
-    case 'product-architect':
-      return <Compass size={14} aria-hidden="true" />
-    case 'pr-reviewer':
-      return <GitPullRequest size={14} aria-hidden="true" />
-    case 'researcher':
-      return <Search size={14} aria-hidden="true" />
-    case 'general':
-      return <Sparkles size={14} aria-hidden="true" />
-    default:
-      return <Bot size={14} aria-hidden="true" />
-  }
+  return <Bot size={14} aria-hidden="true" />
 }
 
-/** Collapsible PERSONAS section in the OxeChat sidebar uniting presets, ~/.oxespace/agents/ and workspace custom agents. */
+/** Collapsible AGENTS section in the OxeChat sidebar uniting ~/.oxespace/agents/ and workspace custom agents. */
 export function ThreadPersonasSection({ rootPath, onSelectPersona }: ThreadPersonasSectionProps): ReactElement {
   const { t } = useTranslation('thread')
   const personalAgents = useOxeAgentsStore(state => state.agents)
@@ -100,43 +89,63 @@ export function ThreadPersonasSection({ rootPath, onSelectPersona }: ThreadPerso
 
       {expanded && (
         <div className={styles.list} role="list">
-          {personas.map(persona => {
-            const active = persona.id === activePersonaId
-            return (
-              <div key={persona.id} className={styles.row} role="listitem">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className={styles.item}
-                  aria-current={active ? 'true' : undefined}
-                  data-persona-id={persona.id}
-                  title={persona.role ? `${persona.name} — ${persona.role}` : persona.name}
-                  onClick={() => {
-                    selectPersona(persona.id)
-                    onSelectPersona?.(persona)
-                  }}
-                >
-                  <span className={styles.iconWrap} aria-hidden="true">
-                    <PersonaIcon persona={persona} />
-                  </span>
-                  <span className={styles.label}>{persona.name}</span>
-                  {persona.source === 'workspace' && (
-                    <span className={styles.sourceTag}>.oxe</span>
-                  )}
-                </Button>
-                {persona.personalAgent && (
-                  <IconButton
+          {personas.length === 0 ? (
+            <div className={styles.emptyState}>
+              <span className={styles.emptyText}>{t('personas.emptySidebar')}</span>
+              <Button
+                size="sm"
+                variant="ghost"
+                className={styles.emptyAction}
+                icon={<Plus size={12} aria-hidden="true" />}
+                onClick={() => openPersonaEditor(null)}
+              >
+                {t('personas.newPersona')}
+              </Button>
+            </div>
+          ) : (
+            personas.map(persona => {
+              const active = persona.id === activePersonaId
+              return (
+                <div key={persona.id} className={styles.row} role="listitem">
+                  <Button
+                    variant="ghost"
                     size="sm"
-                    className={styles.editBtn}
-                    label={t('personas.editNamed', { name: persona.name })}
-                    title={t('personas.editNamed', { name: persona.name })}
-                    icon={<Pencil size={12} aria-hidden="true" />}
-                    onClick={() => openPersonaEditor(persona.personalAgent!.id)}
-                  />
-                )}
-              </div>
-            )
-          })}
+                    className={styles.item}
+                    aria-current={active ? 'true' : undefined}
+                    data-persona-id={persona.id}
+                    title={persona.role ? `${persona.name} — ${persona.role}` : persona.name}
+                    onClick={() => {
+                      if (active) {
+                        selectPersona('')
+                        onSelectPersona?.(null)
+                      } else {
+                        selectPersona(persona.id)
+                        onSelectPersona?.(persona)
+                      }
+                    }}
+                  >
+                    <span className={styles.iconWrap} aria-hidden="true">
+                      <AgentIcon persona={persona} />
+                    </span>
+                    <span className={styles.label}>{persona.name}</span>
+                    {persona.source === 'workspace' && (
+                      <span className={styles.sourceTag}>.oxe</span>
+                    )}
+                  </Button>
+                  {persona.personalAgent && (
+                    <IconButton
+                      size="sm"
+                      className={styles.editBtn}
+                      label={t('personas.editNamed', { name: persona.name })}
+                      title={t('personas.editNamed', { name: persona.name })}
+                      icon={<Pencil size={12} aria-hidden="true" />}
+                      onClick={() => openPersonaEditor(persona.personalAgent!.id)}
+                    />
+                  )}
+                </div>
+              )
+            })
+          )}
         </div>
       )}
 

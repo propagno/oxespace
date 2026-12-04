@@ -21,7 +21,7 @@
       "mcp": { "label": "MCP & Skills", "hint": "MCP servers, tool rules and agent skills" },
       "terminal": { "label": "Terminal & Shortcuts", "hint": "Font, cursor, scrollback and keyboard shortcuts" },
       "integrations": { "label": "Devices & Integrations", "hint": "Phone, Android and Git/GitHub integration" },
-      "data": { "label": "Data, Diagnostics & About", "hint": "Usage, activity, diagnostics and version" },
+      "data": { "label": "Data & System", "hint": "Usage, activity, diagnostics and version" },
       "notifications": { "label": "Notifications", "hint": "Desktop alerts and sounds" },
       "keyboard": { "label": "Keyboard", "hint": "Shortcuts and key bindings" },
       "devices": { "label": "Phone and devices", "hint": "Phones and paired devices" },

@@ -8,7 +8,7 @@
     "changesCount_other": "Alterações, {{count}} arquivos",
     "changesCountTitle": "Conta os arquivos que o git aponta como alterados em {{folder}}",
     "browser": "Navegador",
-    "git": "GitHub / PR",
+    "git": "Git",
     "files": "Editor",
     "schedules": "Review Queue / Rotinas",
     "search": "Buscar nos arquivos",
@@ -696,9 +696,9 @@
       "message": "Mensagem do commit",
       "messagePlaceholder": "Descreva suas alterações",
       "draft": "Rascunho a partir da conversa",
-      "commit_one": "Commit de {{count}} preparada",
-      "commit_many": "Commit de {{count}} preparadas",
-      "commit_other": "Commit de {{count}} preparadas",
+      "commit_one": "Commit ({{count}})",
+      "commit_many": "Commit ({{count}})",
+      "commit_other": "Commit ({{count}})",
       "pr": "Pull request",
       "prFailed": "O pull request não foi criado.",
       "prCreated": "Pull request criado.",
@@ -1289,9 +1289,9 @@
       "this": "este painel"
     },
     "git": {
-      "github": "Recursos do GitHub",
-      "local": "Git local · qualquer remoto",
-      "back": "Voltar ao controle do Git"
+      "github": "Remoto & PRs",
+      "local": "Local",
+      "back": "Local"
     },
     "review": {
       "back": "Voltar às Alterações",
