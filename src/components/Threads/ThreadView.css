@@ -69,8 +69,10 @@
 .thread-message-actions { display: flex; justify-content: flex-end; gap: var(--space-1); margin-top: var(--space-2); }
 .thread-view .thread-message-actions button { display: inline-flex; justify-content: center; width: var(--control-md); height: var(--control-md); padding: 0; color: var(--tx-muted); background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm); }
 .thread-view .thread-message-actions button:hover, .thread-view .thread-message-actions button:focus-visible { color: var(--tx-primary); background: var(--fill-hover); border-color: var(--bd-subtle); }
-/* Assistant answers span the full centered reading column; reserve bottom room inside the article so the out-of-flow footer (Copy, Fork, relative timestamp with exact date/time tooltip) never collides with the next message or shifts layout. */
-.thread-message-assistant { position: relative; min-width: 0; max-width: 100%; padding: 0 0 calc(var(--control-sm) + var(--space-2)); border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+/* Assistant answers span the full centered reading column; mid-turn commentary stays compact without a footer, while final answers reserve bottom room inside the article so the out-of-flow footer (Copy, Fork, relative timestamp with exact date/time tooltip) never collides with the next element or shifts layout. */
+.thread-message-assistant { position: relative; min-width: 0; max-width: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.thread-message-assistant:not(:has(.thread-message-actions)) { margin-bottom: var(--space-3); }
+.thread-message-assistant:has(.thread-message-actions) { padding-bottom: calc(var(--control-sm) + var(--space-2)); }
 .thread-message-assistant .thread-message-actions { position: absolute; left: calc(var(--space-1-5) * -1); bottom: 0; justify-content: flex-start; align-items: center; gap: 0; margin-top: 0; border-radius: var(--radius-sm); background: transparent; opacity: 1; transition: opacity var(--duration-fast) var(--ease-standard); }
 /* The closing answer of a turn reads as clean prose on the canvas, keeping the reserved footer space below. */
 .thread-message-assistant.is-final-response { border: 0; border-radius: 0; background: transparent; box-shadow: none; }

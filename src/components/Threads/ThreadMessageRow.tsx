@@ -33,16 +33,22 @@ function firstAnswerId(events: readonly ThreadEvent[]): string | null {
 
 const kilobytes = (bytes: number): string => i18n.t('thread:message.kilobytes', { size: formatNumber(Math.ceil(bytes / 1024)) })
 
-/** The answer still arriving: this is the turn's latest assistant message, and the turn runs. */
+/** The answer still arriving: this is the trailing assistant message of an active turn, with no later work or reply after it. */
 export function answerStreaming(event: Extract<ThreadEvent, { type: 'message' }>, turnEvents: ThreadEvent[], running: boolean): boolean {
   if (!running || event.role !== 'assistant') return false
   // OXE-511: a turn that has finished streams no more. While the next turn ran, its last answer was drawn as a
   // streaming one (blocks it had never cached, plain for a worker round trip): the earlier answer shrank and grew back
   // by 5 px on Enter, 0.030 of the turn's layout shift (probe-163, first turn).
   if (turnEvents.some(item => item.type === 'completed')) return false
-  let latest: string | undefined
-  for (const item of turnEvents) if (item.type === 'message' && item.role === 'assistant') latest = item.id
-  return latest === event.id
+  const index = turnEvents.findIndex(item => item.type === 'message' && item.id === event.id)
+  if (index === -1) return false
+  for (let i = index + 1; i < turnEvents.length; i++) {
+    const next = turnEvents[i]
+    if (next.type === 'message' || next.type === 'tool' || next.type === 'reasoning' || next.type === 'subagent' || next.type === 'request' || next.type === 'approval') {
+      return false
+    }
+  }
+  return true
 }
 
 export function ThreadMessageBody({ text, role, streaming = false }: { text: string; role: 'user' | 'assistant'; streaming?: boolean }) {
@@ -158,6 +164,13 @@ export function ThreadMessageRow({ event, turnId, turnEvents, snapshot, running,
   // OXE-534: a reader names who said each message, as the screen does once per conversation.
   const author = event.role === 'user' ? t('message.authorYou') : t('message.authorAgent', { agent: threadAgentName(provider) })
   const isStreaming = answerStreaming(event, turnEvents, running)
+  const turnHasCompleted = turnEvents.some(item => item.type === 'completed')
+  const eventIndex = event.role === 'assistant' ? turnEvents.findIndex(item => item.type === 'message' && item.id === event.id) : -1
+  const followedByWorkOrReply = eventIndex !== -1 && turnEvents.slice(eventIndex + 1).some(item =>
+    item.type === 'tool' || item.type === 'subagent' || item.type === 'request' || item.type === 'approval' || (item.type === 'message' && item.role === 'assistant')
+  )
+  // Show the footer (Copy, Fork, timestamp) only on the final assistant answer of a finished turn (or imported idle history without a completed marker), never on mid-turn progress commentary.
+  const showFooter = event.role === 'assistant' && !isStreaming && (final || (!running && !turnHasCompleted && !followedByWorkOrReply))
   const turnRecord = turnId ? snapshot?.turns?.find(item => item.id === turnId) : undefined
   const messageTimeMs = turnRecord?.completedAt ?? turnRecord?.startedAt ?? snapshot?.thread.updatedAt
   const relativeTime = messageTimeMs ? formatRelative(messageTimeMs).replace(/^(\p{L})/u, char => char.toUpperCase()) : ''
@@ -186,7 +199,7 @@ export function ThreadMessageRow({ event, turnId, turnEvents, snapshot, running,
     {event.role === 'assistant' && quickReplies.length > 0 && <div className="thread-quick-replies" aria-label={t('message.suggested')}><small>{t('message.suggestedHint')}</small><div>{quickReplies.map(option => <Button variant="secondary" size="sm" key={option.value} onClick={() => onQuickReply(option.value)}>{option.label}</Button>)}</div></div>}
     {event.role !== 'user' && event.attachments?.length ? <div className="thread-message-attachments" aria-label={t('message.attachments')}>{event.attachments.map(attachment => <span key={attachment.id}><Paperclip size={12} />{attachment.name}<small>{kilobytes(attachment.bytes)}</small></span>)}</div> : null}
     {event.role === 'user' && <PromptCardTools event={event} turnId={turnId ?? event.id} turnEvents={turnEvents} snapshot={snapshot} running={running} copied={copied} text={displayText} action={action} onCopy={onCopy} />}
-    {event.role === 'assistant' && !isStreaming && <div className="thread-message-actions" data-copied={copied ? 'true' : undefined}>
+    {showFooter && <div className="thread-message-actions" data-copied={copied ? 'true' : undefined}>
       <IconButton data-action="copy" size="sm" label={copied ? t('message.copiedLabel') : final ? t('message.copyFinal') : t('message.copyResponse')} title={copied ? t('message.copied') : final ? t('message.copyFinal') : t('message.copyResponse')} onClick={() => onCopy(event.id, copyText)} icon={copied ? <Check size={14} strokeWidth={1.8} className="oxe-confirm" aria-hidden="true" /> : <Copy size={14} strokeWidth={1.65} aria-hidden="true" />} />
       {onFork && <IconButton data-action="fork" size="sm" label={t('message.forkFromHere')} title={t('message.forkFromHere')} disabled={running || pending} onClick={onFork} icon={<Split size={14} strokeWidth={1.65} className="thread-message-fork-icon" aria-hidden="true" />} />}
       {relativeTime && messageTimeMs !== undefined && (
