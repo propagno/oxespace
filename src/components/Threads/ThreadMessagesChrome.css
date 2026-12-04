@@ -79,7 +79,7 @@
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--tx-on-accent) 18%, transparent), 0 0 28px color-mix(in srgb, var(--accent) 20%, transparent);
 }
 .thread-opening-mark { color: var(--tx-accent); flex: none; }
-.thread-view .thread-message-user > :is(.thread-markdown, .thread-long-prompt) {
+.thread-view .thread-message-user > :is(.thread-markdown, .thread-long-prompt, .thread-pasted-message) {
   color: var(--tx-primary);
   font-weight: var(--weight-regular);
   line-height: 1.55;

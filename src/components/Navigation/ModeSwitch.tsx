@@ -58,7 +58,7 @@ export function ModeSwitch({ mode, allowReselect, onSelect }: { mode: Navigation
   // avoid forcing a synchronous reflow + second React render before the first painted frame.
   useEffect(() => {
     syncIndicator()
-  }, [shown, attention.code.needsYou, attention.thread.needsYou, syncIndicator])
+  }, [shown, attention.code.needsYou, attention.thread.needsYou, attention.agents?.needsYou, syncIndicator])
 
   useEffect(() => {
     const list = listRef.current
@@ -85,7 +85,13 @@ export function ModeSwitch({ mode, allowReselect, onSelect }: { mode: Navigation
       className={styles.indicator}
     />
     {MODES.map(item => {
-      const counts = item.mode === 'code' ? attention.code : item.mode === 'thread' ? attention.thread : null
+      const counts = item.mode === 'code'
+        ? attention.code
+        : item.mode === 'thread'
+          ? attention.thread
+          : item.mode === 'agents'
+            ? (attention.agents ?? null)
+            : null
       const attentionId = counts && counts.needsYou + counts.failed + counts.working > 0 ? `mode-attention-${item.mode}` : undefined
       const selected = shown === item.mode
       const ModeIcon = item.Icon

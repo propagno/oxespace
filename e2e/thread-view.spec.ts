@@ -978,7 +978,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await expect(latestResponse.getByRole('button', { name: 'Copy final response' })).toBeVisible()
     await expect(page.locator('.thread-virtual-turn.is-turn-end').last().locator('.thread-turn-timing')).toContainText('Finished')
     await page.screenshot({ path: 'test-results/thread-message-actions.png' })
-    await latestResponse.getByRole('button', { name: 'Copy final response' }).click()
+    await latestResponse.hover(); await latestResponse.getByRole('button', { name: 'Copy final response' }).click()
     await expect.poll(() => page.evaluate(() => window.oxe.clipboard.readText())).toContain('A detailed response to verify the conversation history.')
     await page.setViewportSize({ width: 900, height: 600 })
     await page.evaluate(() => window.oxe.thread!.send('e2e-thread', 'Long command fixture'))

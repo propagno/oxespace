@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { threadAgentName } from '../../../shared/threadProviders'
-import { Check, Clock3, Copy, FileText, Folder, GitCompareArrows, GitFork, Image as ImageIcon, MessageSquareText, Paperclip, Pencil, TerminalSquare } from 'lucide-react'
+import { Check, Clock3, Copy, FileText, Folder, GitCompareArrows, Image as ImageIcon, MessageSquareText, Paperclip, Pencil, Split, TerminalSquare } from 'lucide-react'
 import { Button, Checkbox, IconButton, TextArea, Tooltip } from '../../ui'
 import { editablePrompt } from '../../../shared/threadPromptEdit'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '../../i18n'
 import { formatDateTime, formatNumber, formatRelative } from '../../utils/formatTime'
 import type { ThreadEvent, ThreadSnapshot } from '../../../shared/types/thread'
+import { parsePastedTextBlocks, stripPastedTextWrappers, type ParsedPastedTextBlock } from '../../../shared/types/composer-context'
 import { formatNativeUserText, taskNoticeState, taskNotification, taskNotificationId } from '../../../shared/native-session-text'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
 import { ThreadMarkdown } from './ThreadMarkdown'
@@ -33,21 +34,56 @@ function firstAnswerId(events: readonly ThreadEvent[]): string | null {
 
 const kilobytes = (bytes: number): string => i18n.t('thread:message.kilobytes', { size: formatNumber(Math.ceil(bytes / 1024)) })
 
-/** The answer still arriving: this is the turn's latest assistant message, and the turn runs. */
+/** The answer still arriving: this is the trailing assistant message of an active turn, with no later work or reply after it. */
 export function answerStreaming(event: Extract<ThreadEvent, { type: 'message' }>, turnEvents: ThreadEvent[], running: boolean): boolean {
   if (!running || event.role !== 'assistant') return false
   // OXE-511: a turn that has finished streams no more. While the next turn ran, its last answer was drawn as a
   // streaming one (blocks it had never cached, plain for a worker round trip): the earlier answer shrank and grew back
   // by 5 px on Enter, 0.030 of the turn's layout shift (probe-163, first turn).
   if (turnEvents.some(item => item.type === 'completed')) return false
-  let latest: string | undefined
-  for (const item of turnEvents) if (item.type === 'message' && item.role === 'assistant') latest = item.id
-  return latest === event.id
+  const index = turnEvents.findIndex(item => item.type === 'message' && item.id === event.id)
+  if (index === -1) return false
+  for (let i = index + 1; i < turnEvents.length; i++) {
+    const next = turnEvents[i]
+    if (next.type === 'message' || next.type === 'tool' || next.type === 'reasoning' || next.type === 'subagent' || next.type === 'request' || next.type === 'approval') {
+      return false
+    }
+  }
+  return true
+}
+
+function PastedTextBlock({ block }: { block: ParsedPastedTextBlock }) {
+  const { t } = useTranslation('thread')
+  const [expanded, setExpanded] = useState(false)
+  const preview = block.content.replace(/\s+/g, ' ').trim()
+  const truncated = preview.length > 240
+  return <div className="thread-long-prompt" data-testid="thread-pasted-block">
+    <div className="thread-pasted-block-meta" title={t('composer.pastedMeta', { lines: formatNumber(block.lineCount), chars: formatNumber(block.charCount) })}>
+      <FileText size={12} aria-hidden="true" />
+      <span>{t('composer.pastedTextChip', { count: block.lineCount })}</span>
+    </div>
+    {expanded
+      ? <ThreadMarkdown text={block.content} streaming={false} />
+      : <p className="thread-long-prompt-preview">{truncated ? `${preview.slice(0, 240).trimEnd()}…` : preview}</p>}
+    <Button variant="ghost" size="sm" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? t('message.showLess') : t('message.showFull')}</Button>
+  </div>
 }
 
 export function ThreadMessageBody({ text, role, streaming = false }: { text: string; role: 'user' | 'assistant'; streaming?: boolean }) {
   const { t } = useTranslation('thread')
   const [expanded, setExpanded] = useState(false)
+  const parsed = role === 'user' ? parsePastedTextBlocks(text) : null
+  if (parsed && parsed.pastedBlocks.length > 0) {
+    const bodyText = parsed.text
+    const longBody = bodyText.length > 800 || bodyText.split('\n').length > 12
+    return <div className="thread-pasted-message">
+      {bodyText ? (longBody ? <div className="thread-long-prompt">
+        {expanded ? <ThreadMarkdown text={bodyText} streaming={streaming} /> : <p className="thread-long-prompt-preview">{bodyText.replace(/\s+/g, ' ').slice(0, 240).trimEnd()}…</p>}
+        <Button variant="ghost" size="sm" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? t('message.showLess') : t('message.showFull')}</Button>
+      </div> : <ThreadMarkdown text={bodyText} streaming={streaming} />) : null}
+      {parsed.pastedBlocks.map((block, index) => <PastedTextBlock key={index} block={block} />)}
+    </div>
+  }
   const longPrompt = role === 'user' && (text.length > 800 || text.split('\n').length > 12)
   if (!longPrompt) return <ThreadMarkdown text={text} streaming={streaming} />
   return <div className="thread-long-prompt">
@@ -151,13 +187,21 @@ export function ThreadMessageRow({ event, turnId, turnEvents, snapshot, running,
   }
   const displayText = event.role === 'user' && event.id.startsWith('native:') ? formatNativeUserText(event.text) : event.text
   if (!displayText && !event.historicalQuestions?.length) return null
-  const copyText = event.historicalQuestions?.length ? [displayText, t('message.recovered'), ...event.historicalQuestions.flatMap(question => [question.title, ...(question.options ?? []).map(option => `- ${option}`)])].filter(Boolean).join('\n\n') : displayText
+  const cleanCopySource = event.role === 'user' ? stripPastedTextWrappers(displayText) : displayText
+  const copyText = event.historicalQuestions?.length ? [cleanCopySource, t('message.recovered'), ...event.historicalQuestions.flatMap(question => [question.title, ...(question.options ?? []).map(option => `- ${option}`)])].filter(Boolean).join('\n\n') : cleanCopySource
   const final = event.role === 'assistant' && threadTurnPresentation(turnEvents).finalMessageId === event.id
   const provider = snapshot?.thread.provider ?? 'claude'
   const showAvatar = event.role === 'assistant' && firstAnswerId(snapshot?.events ?? turnEvents) === event.id
   // OXE-534: a reader names who said each message, as the screen does once per conversation.
   const author = event.role === 'user' ? t('message.authorYou') : t('message.authorAgent', { agent: threadAgentName(provider) })
   const isStreaming = answerStreaming(event, turnEvents, running)
+  const turnHasCompleted = turnEvents.some(item => item.type === 'completed')
+  const eventIndex = event.role === 'assistant' ? turnEvents.findIndex(item => item.type === 'message' && item.id === event.id) : -1
+  const followedByWorkOrReply = eventIndex !== -1 && turnEvents.slice(eventIndex + 1).some(item =>
+    item.type === 'tool' || item.type === 'subagent' || item.type === 'request' || item.type === 'approval' || (item.type === 'message' && item.role === 'assistant')
+  )
+  // Show the footer (Copy, Fork, timestamp) only on the final assistant answer of a finished turn (or imported idle history without a completed marker), never on mid-turn progress commentary.
+  const showFooter = event.role === 'assistant' && !isStreaming && (final || (!running && !turnHasCompleted && !followedByWorkOrReply))
   const turnRecord = turnId ? snapshot?.turns?.find(item => item.id === turnId) : undefined
   const messageTimeMs = turnRecord?.completedAt ?? turnRecord?.startedAt ?? snapshot?.thread.updatedAt
   const relativeTime = messageTimeMs ? formatRelative(messageTimeMs).replace(/^(\p{L})/u, char => char.toUpperCase()) : ''
@@ -185,10 +229,10 @@ export function ThreadMessageRow({ event, turnId, turnEvents, snapshot, running,
     {event.historicalQuestions?.length ? <ThreadHistoricalQuestions questions={event.historicalQuestions} /> : null}
     {event.role === 'assistant' && quickReplies.length > 0 && <div className="thread-quick-replies" aria-label={t('message.suggested')}><small>{t('message.suggestedHint')}</small><div>{quickReplies.map(option => <Button variant="secondary" size="sm" key={option.value} onClick={() => onQuickReply(option.value)}>{option.label}</Button>)}</div></div>}
     {event.role !== 'user' && event.attachments?.length ? <div className="thread-message-attachments" aria-label={t('message.attachments')}>{event.attachments.map(attachment => <span key={attachment.id}><Paperclip size={12} />{attachment.name}<small>{kilobytes(attachment.bytes)}</small></span>)}</div> : null}
-    {event.role === 'user' && <PromptCardTools event={event} turnId={turnId ?? event.id} turnEvents={turnEvents} snapshot={snapshot} running={running} copied={copied} text={displayText} action={action} onCopy={onCopy} />}
-    {event.role === 'assistant' && !isStreaming && <div className="thread-message-actions" data-copied={copied ? 'true' : undefined}>
+    {event.role === 'user' && <PromptCardTools event={event} turnId={turnId ?? event.id} turnEvents={turnEvents} snapshot={snapshot} running={running} copied={copied} text={cleanCopySource} action={action} onCopy={onCopy} />}
+    {showFooter && <div className="thread-message-actions" data-copied={copied ? 'true' : undefined}>
       <IconButton data-action="copy" size="sm" label={copied ? t('message.copiedLabel') : final ? t('message.copyFinal') : t('message.copyResponse')} title={copied ? t('message.copied') : final ? t('message.copyFinal') : t('message.copyResponse')} onClick={() => onCopy(event.id, copyText)} icon={copied ? <Check size={14} strokeWidth={1.8} className="oxe-confirm" aria-hidden="true" /> : <Copy size={14} strokeWidth={1.65} aria-hidden="true" />} />
-      {onFork && <IconButton data-action="fork" size="sm" label={t('message.forkFromHere')} title={t('message.forkFromHere')} disabled={running || pending} onClick={onFork} icon={<GitFork size={14} strokeWidth={1.65} aria-hidden="true" />} />}
+      {onFork && <IconButton data-action="fork" size="sm" label={t('message.forkFromHere')} title={t('message.forkFromHere')} disabled={running || pending} onClick={onFork} icon={<Split size={14} strokeWidth={1.65} className="thread-message-fork-icon" aria-hidden="true" />} />}
       {relativeTime && messageTimeMs !== undefined && (
         <Tooltip content={exactDateTime} side="top">
           <time className="thread-message-timestamp" dateTime={new Date(messageTimeMs).toISOString()} tabIndex={0}>{relativeTime}</time>

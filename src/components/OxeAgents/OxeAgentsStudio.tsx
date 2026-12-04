@@ -28,6 +28,7 @@ import { OxeAgentConfigTabs, type OxeAgentConfigTab } from './OxeAgentConfigTabs
 import styles from './OxeAgentsStudio.module.css'
 
 export interface OxeAgentsStudioProps {
+  active?: boolean
   onStartChat: (agent: OxePersonalAgent, initialPrompt?: string) => Promise<string | null | void> | string | null | void
   onOpenThread?: (threadId: string) => void
   onAccounts?: () => void
@@ -168,6 +169,7 @@ function latestUpdatedThread(list: readonly ConversationThread[]): ConversationT
 }
 
 export function OxeAgentsStudio({
+  active = true,
   onStartChat,
   onOpenThread,
   onAccounts,
@@ -288,8 +290,12 @@ export function OxeAgentsStudio({
     [activeAgent, starterPrompts]
   )
 
-  // Ensure the active conversation snapshot is loaded when opening an agent with existing threads.
+  // Ensure the active conversation snapshot is loaded when OxeAgents is visible and has an existing thread.
   useEffect(() => {
+    if (!active) {
+      lastOpenedThreadRef.current = null
+      return
+    }
     if (viewMode !== 'chat' || creatingMode || composingFresh || !activeChatThread) return
     if (lastOpenedThreadRef.current === activeChatThread.id) return
     if (selectedThreadId === activeChatThread.id) {
@@ -298,7 +304,7 @@ export function OxeAgentsStudio({
     }
     lastOpenedThreadRef.current = activeChatThread.id
     onOpenThread?.(activeChatThread.id)
-  }, [viewMode, creatingMode, composingFresh, activeChatThread, selectedThreadId, onOpenThread])
+  }, [active, viewMode, creatingMode, composingFresh, activeChatThread, selectedThreadId, onOpenThread])
 
   const openCreateForm = (): void => {
     setCreateName('')

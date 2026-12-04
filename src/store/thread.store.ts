@@ -20,10 +20,15 @@ function isThreadNotFoundError(cause: unknown): boolean {
   return /\bthread\.notFound\b/i.test(text)
 }
 
+function isOxeAgentThread(thread?: { projectId?: string } | null): boolean {
+  return Boolean(thread?.projectId?.startsWith('oxeagent:'))
+}
+
 function dropMissingThread(state: ThreadState, id: string): Partial<ThreadState> {
   const { [id]: _dropped, ...snapshotCache } = state.snapshotCache
   return {
     selectedId: state.selectedId === id ? null : state.selectedId,
+    lastRegularSelectedId: state.lastRegularSelectedId === id ? null : state.lastRegularSelectedId,
     snapshot: state.selectedId === id ? null : state.snapshot,
     secondaryId: state.secondaryId === id ? null : state.secondaryId,
     activeCell: state.secondaryId === id ? 'primary' : state.activeCell,
@@ -51,7 +56,7 @@ function matchCodeWorkspace(
 ): { projectId: string | null; thread: ConversationThread | null } {
   const hidden = new Set(hiddenProjects)
   const matchedProject = projects.find(project => !hidden.has(project.projectId) && project.contexts.some(ctx => isSameRootPath(ctx.rootPath, rootPath, platform)))
-  const visible = threads.filter(thread => !thread.archived && !hidden.has(thread.projectId))
+  const visible = threads.filter(thread => !thread.archived && !hidden.has(thread.projectId) && !isOxeAgentThread(thread))
   const matchedThread = visible.find(thread =>
     (matchedProject && thread.projectId === matchedProject.projectId) || isSameRootPath(thread.rootPath, rootPath, platform)
   ) ?? null
@@ -63,7 +68,7 @@ const storedDrafts = loadStoredDrafts()
 
 interface ThreadState {
   threads: ConversationThread[]; projects: ThreadProjectSummary[]; unavailableProjects: string[]
-  selectedId: string | null; snapshot: ThreadSnapshot | null
+  selectedId: string | null; lastRegularSelectedId: string | null; snapshot: ThreadSnapshot | null
   secondaryId: string | null; activeCell: 'primary' | 'secondary'
   snapshotCache: Record<string, ThreadSnapshot>; snapshotCacheOrder: string[]
   drafts: Record<string, string>; scrollPositions: Record<string, { top: number; following: boolean }>
@@ -82,6 +87,8 @@ interface ThreadState {
   /** Project matched by the latest OxeCode -> OxeChat sync (used as default target until another thread is picked). */
   syncedProjectId: string | null
   syncActiveCodeWorkspace: (rootPath: string | null, platform?: string) => Promise<boolean>
+  /** Restores the last non-OxeAgent conversation when returning to OxeChat from OxeAgents or another surface. */
+  restoreRegularSelection: () => Promise<boolean>
   markUnread: (id: string) => void
   markRead: (id: string) => void
   /** A deleted conversation leaves the cached list at once, before the list reloads. */
@@ -143,12 +150,14 @@ export const CONVERSATION_SKELETON_AFTER_MS = 300
 let generation = 0, catalogGeneration = 0, projectGeneration = 0, prefetchedList: Promise<ConversationThread[]> | null = null
 export function warmThreadList(): void { if (!prefetchedList && catalogGeneration === 0 && !useThreadStore.getState().listLoaded && window.oxe?.thread?.list) prefetchedList = window.oxe.thread.list().catch(err => { prefetchedList = null; throw err }) }
 export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
-  threads: [], projects: [], projectsState: 'pending', unavailableProjects: [], selectedId: null, snapshot: null, secondaryId: null, activeCell: 'primary', splitRatio: SPLIT_RATIO_DEFAULT, snapshotCache: {}, snapshotCacheOrder: [], drafts: storedDrafts.drafts, attachments: {}, previewElements: {}, contextItems: {}, scrollPositions: {}, expanded: {}, errors: {}, loading: false, listLoaded: false, hiddenProjects: [], unreadIds: [], syncedCodeRootPath: null, pendingCodeRootPath: null, syncedProjectId: null,
+  threads: [], projects: [], projectsState: 'pending', unavailableProjects: [], selectedId: null, lastRegularSelectedId: null, snapshot: null, secondaryId: null, activeCell: 'primary', splitRatio: SPLIT_RATIO_DEFAULT, snapshotCache: {}, snapshotCacheOrder: [], drafts: storedDrafts.drafts, attachments: {}, previewElements: {}, contextItems: {}, scrollPositions: {}, expanded: {}, errors: {}, loading: false, listLoaded: false, hiddenProjects: [], unreadIds: [], syncedCodeRootPath: null, pendingCodeRootPath: null, syncedProjectId: null,
   syncActiveCodeWorkspace: async (rootPath, platformOverride) => {
     if (!rootPath?.trim()) return false
     const platform = currentPlatform(platformOverride)
     const state = get()
-    if (state.syncedCodeRootPath && isSameRootPath(state.syncedCodeRootPath, rootPath, platform) && state.selectedId !== null) return false
+    const existingCurrent = state.threads.find(thread => thread.id === state.selectedId)
+    const hasRegularSelection = Boolean(existingCurrent && !existingCurrent.archived && !isOxeAgentThread(existingCurrent))
+    if (state.syncedCodeRootPath && isSameRootPath(state.syncedCodeRootPath, rootPath, platform) && hasRegularSelection) return false
     if (!state.listLoaded && state.threads.length === 0 && state.projects.length === 0) {
       set({ pendingCodeRootPath: rootPath })
       return false
@@ -166,10 +175,36 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
       ...(projectId ? { expanded: { ...current.expanded, [projectId]: true } } : {})
     }))
     const currentThread = get().threads.find(thread => thread.id === get().selectedId)
-    const alreadyInProject = Boolean(currentThread && !currentThread.archived && (
+    const alreadyInProject = Boolean(currentThread && !currentThread.archived && !isOxeAgentThread(currentThread) && (
       (projectId && currentThread.projectId === projectId) || isSameRootPath(currentThread.rootPath, rootPath, platform)
     ))
     if (!alreadyInProject && matched.thread) await get().select(matched.thread.id)
+    return true
+  },
+  restoreRegularSelection: async () => {
+    const state = get()
+    const current = state.selectedId ? state.threads.find(thread => thread.id === state.selectedId) : undefined
+    const currentSnapshot = state.snapshot?.thread
+    const currentIsRegular = Boolean(
+      state.selectedId && (
+        (current && !current.archived && !isOxeAgentThread(current)) ||
+        (!current && currentSnapshot?.id === state.selectedId && !currentSnapshot.archived && !isOxeAgentThread(currentSnapshot))
+      )
+    )
+    if (currentIsRegular) return false
+    const hidden = new Set(state.hiddenProjects)
+    const visibleRegular = state.threads.filter(thread => !thread.archived && !hidden.has(thread.projectId) && !isOxeAgentThread(thread))
+    let target = state.lastRegularSelectedId
+      ? visibleRegular.find(thread => thread.id === state.lastRegularSelectedId)
+      : undefined
+    if (!target) {
+      const wsState = useWorkspaceStore.getState()
+      const activeRoot = wsState.workspaces.find(workspace => workspace.id === wsState.activeWorkspaceId)?.rootPath
+      if (activeRoot) target = matchCodeWorkspace(state.projects, state.threads, state.hiddenProjects, activeRoot, currentPlatform()).thread ?? undefined
+    }
+    target ??= visibleRegular[0]
+    if (!target) return false
+    await get().select(target.id, false)
     return true
   },
   markUnread: id => set(state => ({ unreadIds: [...new Set([...state.unreadIds, id])] })),
@@ -227,7 +262,8 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
     set(state => {
       const target = id ? state.threads.find(thread => thread.id === id) : null
       const keepSynced = !id || (target && target.projectId === state.syncedProjectId)
-      return { selectedId: id, snapshot: keep ? state.snapshot : cached, syncedProjectId: keepSynced ? state.syncedProjectId : null, unreadIds: id && markRead ? state.unreadIds.filter(value => value !== id) : state.unreadIds, errors: Object.fromEntries(Object.entries(state.errors).filter(([key]) => key !== 'selection')),
+      const nextRegularSelectedId = id && target && !isOxeAgentThread(target) ? id : state.lastRegularSelectedId
+      return { selectedId: id, lastRegularSelectedId: nextRegularSelectedId, snapshot: keep ? state.snapshot : cached, syncedProjectId: keepSynced ? state.syncedProjectId : null, unreadIds: id && markRead ? state.unreadIds.filter(value => value !== id) : state.unreadIds, errors: Object.fromEntries(Object.entries(state.errors).filter(([key]) => key !== 'selection')),
         ...(state.secondaryId === id ? { secondaryId: null, activeCell: 'primary' as const } : {}) }
     })
     if (!id) return
@@ -235,7 +271,8 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
       const snapshot = await window.oxe.thread!.read(id)
       if (version === generation) set(state => {
         const cache = cacheThreadSnapshot({ snapshots: state.snapshotCache, order: state.snapshotCacheOrder }, snapshot)
-        return { snapshot, snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order }
+        const nextRegularSelectedId = !isOxeAgentThread(snapshot.thread) ? snapshot.thread.id : state.lastRegularSelectedId
+        return { snapshot, lastRegularSelectedId: nextRegularSelectedId, snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order }
       })
     }
     catch (cause) {
@@ -420,15 +457,16 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
   toggle: id => set(state => ({ expanded: { ...state.expanded, [id]: !(state.expanded[id] ?? true) } })),
   adopt: snapshot => { ++generation; ++catalogGeneration; prefetchedList = null; set(state => {
     const cache = cacheThreadSnapshot({ snapshots: state.snapshotCache, order: state.snapshotCacheOrder }, snapshot)
-    return { snapshot, selectedId: snapshot.thread.id, syncedProjectId: state.syncedProjectId === snapshot.thread.projectId ? state.syncedProjectId : null, secondaryId: state.secondaryId === snapshot.thread.id ? null : state.secondaryId, activeCell: state.secondaryId === snapshot.thread.id || !state.secondaryId ? 'primary' as const : state.activeCell, unreadIds: state.unreadIds.filter(id => id !== snapshot.thread.id), snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order, hiddenProjects: state.hiddenProjects.filter(id => id !== snapshot.thread.projectId), threads: [snapshot.thread, ...state.threads.filter(t => t.id !== snapshot.thread.id)], loading: false }
+    return { snapshot, selectedId: snapshot.thread.id, lastRegularSelectedId: !isOxeAgentThread(snapshot.thread) ? snapshot.thread.id : state.lastRegularSelectedId, syncedProjectId: state.syncedProjectId === snapshot.thread.projectId ? state.syncedProjectId : null, secondaryId: state.secondaryId === snapshot.thread.id ? null : state.secondaryId, activeCell: state.secondaryId === snapshot.thread.id || !state.secondaryId ? 'primary' as const : state.activeCell, unreadIds: state.unreadIds.filter(id => id !== snapshot.thread.id), snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order, hiddenProjects: state.hiddenProjects.filter(id => id !== snapshot.thread.projectId), threads: [snapshot.thread, ...state.threads.filter(t => t.id !== snapshot.thread.id)], loading: false }
   }) },
   updateSnapshot: snapshot => set(state => {
     const cache = cacheThreadSnapshot({ snapshots: state.snapshotCache, order: state.snapshotCacheOrder }, snapshot)
     return { ...(state.selectedId === snapshot.thread.id ? { snapshot } : {}), snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order, threads: state.threads.map(thread => thread.id === snapshot.thread.id ? snapshot.thread : thread) }
   })
-}), { name: 'oxe.thread-navigation', partialize: state => ({ selectedId: state.selectedId, secondaryId: state.secondaryId, splitRatio: state.splitRatio, activeCell: state.activeCell, expanded: state.expanded, hiddenProjects: state.hiddenProjects, unreadIds: state.unreadIds }), merge: (saved, current) => {
-  const value = saved as { selectedId?: unknown; secondaryId?: unknown; splitRatio?: unknown; activeCell?: unknown; expanded?: Record<string, unknown>; hiddenProjects?: unknown; unreadIds?: unknown } | null
+}), { name: 'oxe.thread-navigation', partialize: state => ({ selectedId: state.selectedId, lastRegularSelectedId: state.lastRegularSelectedId, secondaryId: state.secondaryId, splitRatio: state.splitRatio, activeCell: state.activeCell, expanded: state.expanded, hiddenProjects: state.hiddenProjects, unreadIds: state.unreadIds }), merge: (saved, current) => {
+  const value = saved as { selectedId?: unknown; lastRegularSelectedId?: unknown; secondaryId?: unknown; splitRatio?: unknown; activeCell?: unknown; expanded?: Record<string, unknown>; hiddenProjects?: unknown; unreadIds?: unknown } | null
   return { ...current, selectedId: typeof value?.selectedId === 'string' ? value.selectedId : null,
+    lastRegularSelectedId: typeof value?.lastRegularSelectedId === 'string' ? value.lastRegularSelectedId : null,
     secondaryId: typeof value?.secondaryId === 'string' ? value.secondaryId : null,
     // Whatever was saved, the layout read back is one the screen can show.
     splitRatio: typeof value?.splitRatio === 'number' ? clampSplitRatio(value.splitRatio) : SPLIT_RATIO_DEFAULT,

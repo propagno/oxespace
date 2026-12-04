@@ -127,10 +127,20 @@ export function useViewSwitch(current: AppView, commit: (view: AppView) => void)
     target.current = null
     arrived.current = view
     setPendingView(null)
-    if (currentRef.current === 'code' && view === 'thread') {
-      const { workspaces, activeWorkspaceId } = useWorkspaceStore.getState()
-      const activeWorkspace = workspaces.find(workspace => workspace.id === activeWorkspaceId)
-      if (activeWorkspace?.rootPath) void useThreadStore.getState().syncActiveCodeWorkspace(activeWorkspace.rootPath)
+    if (view === 'thread') {
+      if (currentRef.current === 'code') {
+        const { workspaces, activeWorkspaceId } = useWorkspaceStore.getState()
+        const activeWorkspace = workspaces.find(workspace => workspace.id === activeWorkspaceId)
+        if (activeWorkspace?.rootPath) {
+          void useThreadStore.getState().syncActiveCodeWorkspace(activeWorkspace.rootPath).then(synced => {
+            if (!synced) return useThreadStore.getState().restoreRegularSelection()
+          })
+        } else {
+          void useThreadStore.getState().restoreRegularSelection()
+        }
+      } else {
+        void useThreadStore.getState().restoreRegularSelection()
+      }
     }
     latestCommit.current(view)
   }, [])
