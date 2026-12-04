@@ -47,7 +47,11 @@ const ALLOWED_UNMOUNTED_FILES = new Set([
   'src/components/Threads/ThreadFindBar.tsx',
   // OXE-590 (1.6.4): ThreadComposerForm removed the inline usage ring for a quieter composer; standalone unit tests
   // (oxe487-prompt-cache-utility, oxechat-visual-findings) still render ThreadUsageRing directly.
-  'src/components/Threads/ThreadUsageRing.tsx'
+  'src/components/Threads/ThreadUsageRing.tsx',
+  // 1.6.6: ThemeQuickSwitcher (title bar) and ThemeEasterEggBadge (status bar) removed so theme switching lives
+  // cleanly in Settings -> Appearance; standalone unit tests still exercise both components directly.
+  'src/components/Branding/ThemeQuickSwitcher.tsx',
+  'src/components/Branding/ThemeEasterEggBadge.tsx'
 ])
 
 function walk(dir: string, predicate: (fullPath: string) => boolean): string[] {

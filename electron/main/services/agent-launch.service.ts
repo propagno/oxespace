@@ -18,7 +18,9 @@ export function agentMcpArguments(provider: string, bridge: string, plan?: Param
   if (provider === 'claude') return ['--mcp-config', JSON.stringify({ mcpServers: { 'oxespace-delegation': { command: 'node', args } } })]
   if (provider === 'codex') return ['-c', 'mcp_servers.oxespace-delegation.command="node"', '-c', `mcp_servers.oxespace-delegation.args=${JSON.stringify(args)}`,
     '-c', `mcp_servers.oxespace-delegation.env_vars=${JSON.stringify(forwarded)}`]
-  if (provider === 'antigravity' || provider === 'agy') return ['--settings', JSON.stringify({ mcpServers: { 'oxespace-delegation': { command: 'node', args } } })]
+  // Antigravity CLI (`agy`) rejects `mcpServers` inside `--settings`; it loads the OXESpace MCP
+  // bridge from `~/.gemini/config/mcp_config.json` (synced by `ensureAntigravityMcpBridge`) and
+  // inherits live OXESPACE_MCP_* env vars from the terminal session.
   return []
 }
 /**
@@ -48,10 +50,11 @@ export async function codeAgentMcpLaunch(db: AppDatabase, provider: string, brid
     provider === 'codex' ? { provider } : undefined
   )
   const own = agentMcpArguments(provider, bridge, plan)
-  // Claude Code also loads the workspace's .mcp.json entry, and Antigravity CLI loads ~/.gemini/config/mcp_config.json;
-  // with this launch's token, that --project-entry bridge steps aside (one OXESpace server). A fresh token per launch,
-  // so a sub-agent started later keeps its tools (oxespace-mcp.cjs).
-  if (provider === 'claude' || isAntigravity) return { args: [...own, ...args], env: { ...search, [PANE_BRIDGE_ENV]: randomUUID() } }
+  // Claude Code also loads the workspace's .mcp.json entry; with this launch's token, that
+  // --project-entry bridge steps aside (one OXESpace server). Antigravity CLI relies on the
+  // ~/.gemini/config/mcp_config.json --project-entry bridge directly, so it must NOT set
+  // PANE_BRIDGE_ENV (otherwise that bridge would step aside leaving zero OXESpace tools).
+  if (provider === 'claude') return { args: [...own, ...args], env: { ...search, [PANE_BRIDGE_ENV]: randomUUID() } }
   if (provider !== 'codex') return { args: [...own, ...args], env: search }
   try {
     const managed = readManagedMcp(db, workspaceId)

@@ -270,9 +270,14 @@ export function ensureAntigravityMcpBridge(bridgePath: string, homeDir = homedir
   const configPath = join(configDir, 'mcp_config.json')
   let doc: Record<string, unknown> = {}
   if (existsSync(configPath)) {
-    const parsed = readJsonSafe(configPath)
-    if (!isRecord(parsed)) return false
-    doc = { ...parsed }
+    let raw: string
+    try { raw = readFileSync(configPath, 'utf8') } catch { return false }
+    if (raw.trim().length > 0) {
+      let parsed: unknown
+      try { parsed = JSON.parse(raw) } catch { return false }
+      if (!isRecord(parsed)) return false
+      doc = { ...parsed }
+    }
   }
   const existingServers = isRecord(doc.mcpServers) ? { ...(doc.mcpServers as Record<string, unknown>) } : {}
   const desired = { command: 'node', args: [bridgePath, PROJECT_ENTRY_FLAG] }

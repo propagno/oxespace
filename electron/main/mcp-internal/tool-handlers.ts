@@ -494,7 +494,7 @@ async function captureWebPreview(args: unknown, ctx: ToolContext): Promise<Inter
   return { content, isError: false }
 }
 
-const PREVIEW_ACTIONS = ['inspect', 'status', 'console', 'network', 'tabs', 'newTab', 'selectTab', 'closeTab', 'click', 'fill', 'navigate', 'wait', 'scroll', 'pressKey', 'uploadFile']
+const PREVIEW_ACTIONS = ['inspect', 'status', 'console', 'network', 'downloads', 'tabs', 'newTab', 'selectTab', 'closeTab', 'click', 'fill', 'navigate', 'wait', 'scroll', 'pressKey', 'uploadFile']
 
 async function deviceScreenshot(args: unknown, ctx: ToolContext): Promise<InternalMcpToolCallResult> {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return errorResult('Arguments must be an object.')
@@ -539,8 +539,8 @@ async function deviceScreenshot(args: unknown, ctx: ToolContext): Promise<Intern
   }
   return { content: [{ type: 'image', data: shot.png, mimeType: 'image/png' }], isError: false }
 }
-const PREVIEW_ARGUMENTS = new Set(['action', 'expectedUrl', 'selector', 'ref', 'text', 'url', 'tabId', 'deltaY', 'key', 'shift', 'filePath'])
-const SAFE_PREVIEW_ERROR_PATTERN = /^(Invalid |Live workspace|Open this workspace|User declined|Preview |Inspect the current|Operation in progress|Selector |Element |Only text inputs|Unsupported |Provide a |Text exceeds|Scroll delta|Enable External|External preview|File |Key )/
+const PREVIEW_ARGUMENTS = new Set(['action', 'expectedUrl', 'selector', 'ref', 'x', 'y', 'text', 'url', 'tabId', 'deltaY', 'key', 'shift', 'filePath'])
+const SAFE_PREVIEW_ERROR_PATTERN = /^(Invalid |Live workspace|Open this workspace|User declined|Preview |Inspect the current|Operation in progress|Selector |Element |Only text inputs|Unsupported |Provide a |Text exceeds|Scroll delta|Enable External|External preview|File |Key |No matching |Coordinates )/
 
 /** oxespace_preview_interact: drives the opted-in browser session. R0c moved its automation to services/browser-preview; R9 keeps it. */
 async function previewInteract(args: unknown, ctx: ToolContext): Promise<InternalMcpToolCallResult> {

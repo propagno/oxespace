@@ -83,7 +83,6 @@ describe('OXE-547 · switching back to OxeChat', () => {
   afterEach(async () => {
     cleanup()
     await Promise.all([
-      import('../../src/components/Branding/ThemeQuickSwitcher'),
       import('../../src/components/Attention/NextAttentionHost'),
       import('../../src/app/UpdateChips')
     ]).catch(() => undefined)

@@ -344,7 +344,10 @@ const ALLOWED_FS_IMPORTS = new Set([
   'electron/main/services/delegation/delegation-application.service.ts',
   // OXE-590 (1.6.5): ApprovalCenter-gated Web Preview uploadFile validates canonical realpath containment and regular-file
   // stat strictly inside the active workspace root, blocking symlinks/traversal/sensitive dotfiles; never reads or writes contents.
-  'electron/main/services/browser-preview/preview-automation.ts'
+  'electron/main/services/browser-preview/preview-automation.ts',
+  // OXE-590 (1.6.6): Web Preview will-download handler ensures app.getPath('downloads') exists and probes existsSync
+  // for collision-free sanitized basenames inside Downloads only (blocking executable extensions); never touches workspace files.
+  'electron/main/services/browser-preview-security.ts'
 ])
 
 describe('workspace fs allowlist', () => {

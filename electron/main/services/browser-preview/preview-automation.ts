@@ -17,11 +17,15 @@ import type { ApprovalRequester } from '../../../../shared/types/approvals'
 import { readConsoleMessage } from '../../utils/console-message'
 
 export interface PreviewRequest {
-  action: 'inspect' | 'status' | 'console' | 'network' | 'tabs' | 'newTab' | 'selectTab' | 'closeTab' | 'click' | 'fill' | 'navigate' | 'wait' | 'scroll' | 'pressKey' | 'uploadFile'
+  action: 'inspect' | 'status' | 'console' | 'network' | 'downloads' | 'tabs' | 'newTab' | 'selectTab' | 'closeTab' | 'click' | 'fill' | 'navigate' | 'wait' | 'scroll' | 'pressKey' | 'uploadFile'
   expectedUrl?: string
   selector?: string
   /** Short element ref returned by `inspect` (e.g. "e1"). */
   ref?: string
+  /** Optional viewport X coordinate for `click` or `uploadFile` trigger. */
+  x?: number
+  /** Optional viewport Y coordinate for `click` or `uploadFile` trigger. */
+  y?: number
   text?: string
   url?: string
   frameUrl?: string
@@ -166,7 +170,12 @@ export class PreviewAutomation {
     for (const window of BrowserWindow.getAllWindows()) {
       if (window.isDestroyed()) continue
       const found = await bounded(window.webContents.executeJavaScript(`(() => {
-        const panels = [...document.querySelectorAll('.web-preview-panel[data-browser-owner]')].filter(e => e.dataset.browserOwner === ${JSON.stringify(key)} && e.dataset.agentAutomation === 'true' && e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0)
+        const panels = [...document.querySelectorAll('.web-preview-panel[data-browser-owner]')].filter(e => {
+          if (e.dataset.browserOwner !== ${JSON.stringify(key)} || e.dataset.agentAutomation !== 'true') return false
+          const r = e.getBoundingClientRect()
+          if (r.width > 0 && r.height > 0) return true
+          return Boolean(e.closest('.workspace-host-hidden, .thread-host-hidden'))
+        })
         return panels.length === 1
       })()`)).catch(() => false)
       // Main is the authority (T43): the window's flag shows the panel, main's grant lets the agent in.
@@ -257,16 +266,28 @@ export class PreviewAutomation {
     }
     finally { this.locks.delete(target.guest.id) }
   }
-  private async script<T>(guest: WebContents, source: string): Promise<T> {
+  private async script<T>(guest: WebContents, source: string, timeout = 8000): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined
-    try { return await Promise.race([guest.executeJavaScriptInIsolatedWorld(999, [{ code: source }]) as Promise<T>, new Promise<never>((_,reject) => { timer=setTimeout(()=>reject(new Error('Preview script timed out')),8000) })]) }
+    try { return await Promise.race([guest.executeJavaScriptInIsolatedWorld(999, [{ code: source }]) as Promise<T>, new Promise<never>((_,reject) => { timer=setTimeout(()=>reject(new Error('Preview script timed out')),timeout) })]) }
     finally { clearTimeout(timer) }
+  }
+  /** Runs an isolated-world script catching errors inside the guest so validation errors never pollute the page's console. */
+  private async checkedScript<T>(guest: WebContents, body: string, timeout = 8000): Promise<T> {
+    const wrapped = `(() => { try { return { __oxeOk: true, value: (() => { ${body} })() }; } catch (err) { return { __oxeOk: false, error: err && err.message ? String(err.message) : String(err) }; } })()`
+    const res = await this.script<{ __oxeOk: true; value: T } | { __oxeOk: false; error: string }>(guest, wrapped, timeout)
+    if (!res || typeof res !== 'object' || !('__oxeOk' in res)) throw new Error('Preview script returned an invalid result')
+    if (!res.__oxeOk) throw new Error(res.error || 'Preview action failed')
+    return res.value
   }
   async run(workspaceId: string, input: PreviewRequest, verify: () => void, owner?: ExecutionOwner): Promise<unknown> {
     if (['tabs','newTab','selectTab','closeTab'].includes(input.action)) return this.manageTabs(workspaceId, input, verify, owner)
     return this.exclusive(workspaceId, verify, async (guest, window, external, tabId, ownerKey) => {
       const initialUrl = guest.getURL()
-      if (!['inspect','status','console','network'].includes(input.action) && (!input.expectedUrl || safePageUrl(initialUrl) !== input.expectedUrl)) throw new Error('Inspect the current page and provide its exact reported URL first')
+      if (!['inspect','status','console','network','downloads'].includes(input.action) && (!input.expectedUrl || safePageUrl(initialUrl) !== input.expectedUrl)) throw new Error('Inspect the current page and provide its exact reported URL first')
+      if (input.action === 'downloads') {
+        await this.assertAccess(workspaceId, verify, owner)
+        return { sessionId: this.sessionId(workspaceId, owner), tabId, downloads: browserPreviewService.downloadsFor(ownerKey) }
+      }
       if (input.action === 'status') {
         await this.assertAccess(workspaceId, verify, owner)
         const canGoBack = typeof guest.navigationHistory?.canGoBack === 'function'
@@ -315,18 +336,34 @@ export class PreviewAutomation {
             return 'html > ' + path.join(' > ')
           }
           const seen = new Set()
-          const raw = [...document.querySelectorAll('a,button,input,select,textarea,[role="button"],[role="textbox"],[contenteditable="true"],[contenteditable=""],h1,h2,h3')]
+          const vw = Math.max(1, innerWidth), vh = Math.max(1, innerHeight)
+          const visibleOk = e => {
+            if (seen.has(e)) return false
+            const r = e.getBoundingClientRect()
+            if (!r.width || !r.height) return false
+            if (e.closest('[data-private], [data-sensitive]')) return false
+            const st = getComputedStyle(e)
+            if (st.visibility === 'hidden' || st.display === 'none' || Number(st.opacity) === 0) return false
+            return true
+          }
+          const primary = [...document.querySelectorAll('a,button,input,select,textarea,[role="button"],[role="textbox"],[role="option"],[role="menuitem"],[role="tab"],[role="gridcell"],[contenteditable="true"],[contenteditable=""],[tabindex]:not([tabindex="-1"]),[onclick],h1,h2,h3')]
+            .filter(e => { if (!visibleOk(e)) return false; seen.add(e); return true })
+          const cards = [...document.querySelectorAll('img,video,div,li,article,figure')]
             .filter(e => {
-              if (seen.has(e)) return false
-              seen.add(e)
+              if (!visibleOk(e)) return false
               const r = e.getBoundingClientRect()
-              if (!r.width || !r.height) return false
-              if (e.closest('[data-private], [data-sensitive]')) return false
-              const st = getComputedStyle(e)
-              if (st.visibility === 'hidden' || st.display === 'none' || Number(st.opacity) === 0) return false
+              if (r.width < 24 || r.height < 24) return false
+              if (r.width * r.height > vw * vh * 0.7) return false
+              const isMedia = e.localName === 'img' || e.localName === 'video'
+              const pointer = getComputedStyle(e).cursor === 'pointer'
+              if (!pointer && !(isMedia && r.width >= 48 && r.height >= 48)) return false
+              if (!isMedia && e.querySelector('a,button,[role="button"]')) return false
+              let p = e.parentElement
+              while (p) { if (seen.has(p)) return false; p = p.parentElement }
+              seen.add(e)
               return true
             })
-            .slice(0, 140)
+          const raw = [...primary, ...cards].slice(0, 180)
           return {
             title: document.title.slice(0, 200),
             ready: document.readyState,
@@ -336,12 +373,13 @@ export class PreviewAutomation {
               const label = (
                 e.getAttribute('aria-label') ||
                 e.getAttribute('title') ||
+                e.getAttribute('alt') ||
                 (['input','textarea','select'].includes(e.localName) ? e.getAttribute('placeholder') : (e.isContentEditable ? (e.getAttribute('aria-placeholder') || e.getAttribute('data-placeholder') || e.textContent) : e.textContent)) ||
                 ''
               ).trim().replace(/\\s+/g, ' ').slice(0, 120)
               const disabled = Boolean(e.disabled || e.getAttribute('aria-disabled') === 'true')
               const contentEditable = Boolean(e.isContentEditable)
-              const iconOnly = !label && Boolean(e.querySelector('svg, img, i, [class*="icon"]'))
+              const iconOnly = !label && Boolean(e.localName === 'img' || e.localName === 'video' || e.querySelector('svg, img, video, i, [class*="icon"]'))
               return {
                 ref: 'e' + (index + 1),
                 selector: selector(e),
@@ -387,18 +425,20 @@ export class PreviewAutomation {
           throw new Error(`Key is not allowed; supported keys: ${Object.keys(SAFE_PREVIEW_KEYS).join(', ')}`)
         }
       }
+      const hasCoords = typeof input.x === 'number' && typeof input.y === 'number'
       const approvalText = input.action === 'navigate'
         ? safePageUrl(input.url ?? '')
         : input.action === 'uploadFile'
-          ? `${uploadTarget?.relPath ?? ''} → ${resolvedSelector ?? ''}`
+          ? `${uploadTarget?.relPath ?? ''} → ${resolvedSelector ?? (hasCoords ? `(${Math.round(input.x!)}, ${Math.round(input.y!)})` : 'file input')}`
           : input.action === 'pressKey'
             ? `${input.shift ? 'Shift+' : ''}${input.key ?? ''}${resolvedSelector ? ` (${resolvedSelector})` : ''}`
-            : resolvedSelector ?? ''
-      // A49: the grant decides whether the person is asked. On loopback one answer lasts for the preview session and
-      // origin; elsewhere, every action asks unless the person explicitly chooses the origin-session option (never for
-      // navigate or uploadFile). The approval names the field, key, or file and never carries a fill value (HML-712-1).
+            : resolvedSelector ?? (hasCoords ? `(${Math.round(input.x!)}, ${Math.round(input.y!)})` : '')
+      // When the person explicitly turned on the Agent access checkbox for this workspace/tab,
+      // allow autonomous execution (still strictly enforcing sensitive-field blocks, workspace upload
+      // confinement, http(s)-only URLs, and External opt-in). Otherwise use PreviewGrants A49.
       const previewSessionId = this.sessionId(workspaceId, owner)
-      const allowed = await previewGrants.authorize({
+      const autonomous = browserPreviewService.isAutonomousAccess(window, ownerKey)
+      const allowed = autonomous ? true : await previewGrants.authorize({
         previewSessionId, url: initialUrl, action: input.action,
         ...(input.action === 'navigate' ? { target: input.url ?? '' } : {}),
         ...(input.frameUrl ? { frameUrl: input.frameUrl } : {}),
@@ -448,13 +488,14 @@ export class PreviewAutomation {
         if (!spec) throw new Error(`Key is not allowed; supported keys: ${Object.keys(SAFE_PREVIEW_KEYS).join(', ')}`)
         if (resolvedSelector) {
           if (resolvedSelector.length > 1000) throw new Error('Provide a bounded selector')
-          await this.script(guest, `(() => {
+          await this.checkedScript(guest, `
             const matches = document.querySelectorAll(${JSON.stringify(resolvedSelector)});
             if (matches.length !== 1) throw new Error('Selector must identify exactly one element');
             const e = matches[0];
             if (e.disabled || e.getAttribute('aria-disabled') === 'true') throw new Error('Unsupported sensitive or disabled input; complete it manually');
             e.focus();
-          })()`)
+            return true;
+          `)
         }
         const keyLabel = `${input.shift ? 'Shift+' : ''}${input.key}`
         const step = previewStep({ action: 'pressKey', text: keyLabel })
@@ -462,7 +503,7 @@ export class PreviewAutomation {
         browserPreviewService.emitToTab(window, ownerKey, tabId, { type: 'agent-action', phase: 'before', action: actionRecord })
         try {
           await this.assertAccess(workspaceId, verify, owner)
-          window.focus(); guest.focus()
+          guest.focus()
           const modifiers: Array<'shift'> = input.shift ? ['shift'] : []
           guest.sendInputEvent({ type: 'keyDown', keyCode: spec.keyCode, modifiers })
           if (spec.char && !input.shift) guest.sendInputEvent({ type: 'char', keyCode: spec.char, modifiers })
@@ -473,61 +514,139 @@ export class PreviewAutomation {
           throw error
         }
       } else if (input.action === 'uploadFile') {
-        if (!resolvedSelector || resolvedSelector.length > 1000) throw new Error('Provide a bounded selector')
         if (!uploadTarget) throw new Error('Provide a valid workspace file path')
-        const targetInfo = await this.script<{ label: string }>(guest, `(() => {
-          const matches = document.querySelectorAll(${JSON.stringify(resolvedSelector)});
-          if (matches.length !== 1) throw new Error('Selector must identify exactly one element');
-          const e = matches[0];
-          if (e.tagName !== 'INPUT' || e.type !== 'file') throw new Error('Selector must target an <input type="file"> element');
-          if (e.disabled) throw new Error('Unsupported sensitive or disabled input; complete it manually');
-          const label = (e.getAttribute('aria-label') || e.getAttribute('name') || e.id || 'file').trim().slice(0, 120);
-          return { label };
-        })()`)
+        if (!resolvedSelector && !hasCoords) throw new Error('Provide a bounded selector, ref, or viewport coordinates')
+        if (resolvedSelector && resolvedSelector.length > 1000) throw new Error('Provide a bounded selector')
+        const targetInfo = resolvedSelector
+          ? await this.checkedScript<{ kind: 'file-input' | 'trigger'; label: string; x?: number; y?: number }>(guest, `
+            const matches = document.querySelectorAll(${JSON.stringify(resolvedSelector)});
+            if (matches.length === 0) throw new Error('No matching <input type="file"> or upload trigger found');
+            if (matches.length !== 1) throw new Error('Selector must identify exactly one element');
+            const e = matches[0];
+            if (e.disabled || e.getAttribute('aria-disabled') === 'true') throw new Error('Unsupported sensitive or disabled input; complete it manually');
+            const label = (e.getAttribute('aria-label') || e.getAttribute('title') || e.getAttribute('name') || e.textContent || e.id || 'file').trim().slice(0, 120);
+            if (e.tagName === 'INPUT' && e.type === 'file') return { kind: 'file-input', label };
+            e.scrollIntoView({ block: 'center', inline: 'center' });
+            const r = e.getBoundingClientRect();
+            if (!r.width || !r.height) throw new Error('Element is not visible');
+            return { kind: 'trigger', label, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+          `)
+          : await this.checkedScript<{ kind: 'trigger'; label: string; x: number; y: number }>(guest, `
+            const x = ${Math.round(input.x!)}, y = ${Math.round(input.y!)};
+            if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) throw new Error('Coordinates must be within the visible viewport');
+            const e = document.elementFromPoint(x, y);
+            if (!e) throw new Error('Element is not visible');
+            if (e.closest('[data-private], [data-sensitive]') || e.disabled || e.getAttribute('aria-disabled') === 'true') throw new Error('Unsupported sensitive or disabled input; complete it manually');
+            const label = (e.getAttribute('aria-label') || e.getAttribute('title') || e.textContent || 'upload').trim().slice(0, 120);
+            return { kind: 'trigger', label, x, y };
+          `)
         const step = previewStep({ action: 'uploadFile', target: { label: targetInfo.label }, text: uploadTarget.relPath })
         const actionRecord = { id: randomUUID(), kind: step.kind, label: step.label ?? targetInfo.label, value: step.value, at: Date.now() }
         browserPreviewService.emitToTab(window, ownerKey, tabId, { type: 'agent-action', phase: 'before', action: actionRecord })
         const broker = brokerForGuest(guest)
         const lease = broker.acquire('upload')
+        let interceptEnabled = false
+        const chooserRef: { off?: () => void } = {}
         try {
           await this.assertAccess(workspaceId, verify, owner)
-          const doc = await bounded(broker.sendCommand<{ root?: { nodeId?: number } }>('DOM.getDocument', { depth: 1 }))
-          const rootNodeId = doc?.root?.nodeId
-          if (!rootNodeId) throw new Error('Preview DOM unavailable for file upload')
-          const found = await bounded(broker.sendCommand<{ nodeId?: number }>('DOM.querySelector', { nodeId: rootNodeId, selector: resolvedSelector }))
-          if (!found?.nodeId) throw new Error('Selector must identify exactly one element')
-          await bounded(broker.sendCommand('DOM.setFileInputFiles', { nodeId: found.nodeId, files: [uploadTarget.absPath] }))
+          await bounded(broker.sendCommand('DOM.enable'))
+          if (targetInfo.kind === 'file-input' && resolvedSelector) {
+            // Support hidden <input type="file"> (display: none / width: 0) via Runtime.evaluate -> DOM.requestNode.
+            const evalRes = await bounded(broker.sendCommand<{ result?: { objectId?: string } }>('Runtime.evaluate', {
+              expression: `document.querySelector(${JSON.stringify(resolvedSelector)})`,
+              returnByValue: false
+            }))
+            const objectId = evalRes?.result?.objectId
+            if (objectId) {
+              const reqNode = await bounded(broker.sendCommand<{ nodeId?: number }>('DOM.requestNode', { objectId }))
+              if (!reqNode?.nodeId) throw new Error('No matching <input type="file"> found')
+              await bounded(broker.sendCommand('DOM.setFileInputFiles', { nodeId: reqNode.nodeId, files: [uploadTarget.absPath] }))
+            } else {
+              const doc = await bounded(broker.sendCommand<{ root?: { nodeId?: number } }>('DOM.getDocument', { depth: -1, pierce: true }))
+              const rootNodeId = doc?.root?.nodeId
+              if (!rootNodeId) throw new Error('Preview DOM unavailable for file upload')
+              const found = await bounded(broker.sendCommand<{ nodeId?: number }>('DOM.querySelector', { nodeId: rootNodeId, selector: resolvedSelector }))
+              if (!found?.nodeId) throw new Error('No matching <input type="file"> found')
+              await bounded(broker.sendCommand('DOM.setFileInputFiles', { nodeId: found.nodeId, files: [uploadTarget.absPath] }))
+            }
+          } else {
+            // Dynamic upload trigger (e.g., Angular/React button creating an ephemeral <input type="file"> on click):
+            // intercept the native file chooser via CDP and supply the approved workspace file directly.
+            await bounded(broker.sendCommand('Page.enable'))
+            await bounded(broker.sendCommand('Page.setInterceptFileChooserDialog', { enabled: true }))
+            interceptEnabled = true
+            const chooserPromise = new Promise<{ backendNodeId?: number }>((resolveChooser, rejectChooser) => {
+              const timer = setTimeout(() => rejectChooser(new Error('File chooser did not open after clicking trigger element')), 4500)
+              chooserRef.off = broker.onMessage((method, params) => {
+                if (method !== 'Page.fileChooserOpened') return
+                clearTimeout(timer)
+                chooserRef.off?.(); chooserRef.off = undefined
+                resolveChooser({ backendNodeId: typeof params.backendNodeId === 'number' ? params.backendNodeId : undefined })
+              })
+            })
+            guest.focus()
+            guest.sendInputEvent({ type: 'mouseDown', x: targetInfo.x!, y: targetInfo.y!, button: 'left', clickCount: 1 })
+            guest.sendInputEvent({ type: 'mouseUp', x: targetInfo.x!, y: targetInfo.y!, button: 'left', clickCount: 1 })
+            const chooser = await chooserPromise
+            if (!chooser.backendNodeId) throw new Error('File chooser did not provide an input node')
+            await bounded(broker.sendCommand('DOM.setFileInputFiles', { backendNodeId: chooser.backendNodeId, files: [uploadTarget.absPath] }))
+          }
           browserPreviewService.emitToTab(window, ownerKey, tabId, { type: 'agent-action', phase: 'after', action: actionRecord, result: 'ok' })
         } catch (error) {
           browserPreviewService.emitToTab(window, ownerKey, tabId, { type: 'agent-action', phase: 'after', action: actionRecord, result: 'failed' })
           throw error
         } finally {
+          chooserRef.off?.()
+          if (interceptEnabled) {
+            await broker.sendCommand('Page.setInterceptFileChooserDialog', { enabled: false }).catch(() => {})
+          }
           lease.release()
         }
       } else {
-        if (!resolvedSelector || resolvedSelector.length > 1000) throw new Error('Provide a bounded selector')
+        const useCoordsClick = input.action === 'click' && !resolvedSelector && hasCoords
+        if (!useCoordsClick && (!resolvedSelector || resolvedSelector.length > 1000)) throw new Error('Provide a bounded selector')
         const outlineId = `oxe-action-${randomUUID()}`
-        const point = await this.script<{x:number;y:number;label:string;type:string|null}>(guest, `(() => {
-          const matches=document.querySelectorAll(${JSON.stringify(resolvedSelector)}); if(matches.length!==1) throw new Error('Selector must identify exactly one element')
-          const e=matches[0];
-          const ac=(e.getAttribute('autocomplete')||'').toLowerCase();
-          const fieldHint=((e.getAttribute('name')||'')+' '+(e.id||'')).toLowerCase();
-          const isSensitive = e.type==='password' || e.type==='file' || /(?:^|\\s)(?:current-password|new-password|cc-)/.test(ac) || /\\b(?:password|passwd|cardnumber|cvv|cvc)\\b/.test(fieldHint);
-          if(e.disabled || e.getAttribute('aria-disabled')==='true' || isSensitive) throw new Error('Unsupported sensitive or disabled input; complete it manually')
-          e.scrollIntoView({block:'center',inline:'center'}); const r=e.getBoundingClientRect();
-          if(!r.width || !r.height) throw new Error('Element is not visible')
-          const x=Math.round(r.left+r.width/2),y=Math.round(r.top+r.height/2)
-          if(!e.contains(document.elementFromPoint(x,y))) throw new Error('Element is obscured')
-          ${input.action === 'fill' ? `if(['INPUT','TEXTAREA'].includes(e.tagName)) { e.focus(); e.select(); } else if (e.isContentEditable || e.getAttribute('contenteditable') === 'true' || e.getAttribute('contenteditable') === '') { e.focus(); const sel = window.getSelection(); if (sel) { const range = document.createRange(); range.selectNodeContents(e); sel.removeAllRanges(); sel.addRange(range); } } else { throw new Error('Only text inputs or contenteditable elements are supported'); }` : ''}
-          const label=(e.getAttribute('aria-label') || e.getAttribute('title') || (['input','textarea','select'].includes(e.localName) ? e.getAttribute('placeholder') : e.textContent) || e.getAttribute('name') || e.id || '').trim().slice(0,120)
-          const host=document.createElement('div'); host.dataset.oxeActionOutline=${JSON.stringify(outlineId)};
-          Object.assign(host.style,{position:'fixed',inset:'0',pointerEvents:'none',zIndex:'2147483647'});
-          const root=host.attachShadow({mode:'closed'});
-          const ring=document.createElement('div');
-          Object.assign(ring.style,{position:'fixed',left:(r.left-2)+'px',top:(r.top-2)+'px',width:(r.width+4)+'px',height:(r.height+4)+'px',border:'2px solid #3b82f6',borderRadius:'4px',boxSizing:'border-box',pointerEvents:'none'});
-          root.appendChild(ring); document.documentElement.appendChild(host);
-          return {x,y,label,type:e.getAttribute('type')}
-        })()`)
+        const point = useCoordsClick
+          ? await this.checkedScript<{x:number;y:number;label:string;type:string|null}>(guest, `
+            const x = ${Math.round(input.x!)}, y = ${Math.round(input.y!)};
+            if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) throw new Error('Coordinates must be within the visible viewport');
+            const e = document.elementFromPoint(x, y);
+            if (!e) throw new Error('Element is not visible');
+            if (e.closest('[data-private], [data-sensitive]')) throw new Error('Unsupported sensitive or disabled input; complete it manually');
+            const ac = (e.getAttribute('autocomplete') || '').toLowerCase();
+            const fieldHint = ((e.getAttribute('name') || '') + ' ' + (e.id || '')).toLowerCase();
+            const isSensitive = e.type === 'password' || /(?:^|\\s)(?:current-password|new-password|cc-)/.test(ac) || /\\b(?:password|passwd|cardnumber|cvv|cvc)\\b/.test(fieldHint);
+            if (e.disabled || e.getAttribute('aria-disabled') === 'true' || isSensitive) throw new Error('Unsupported sensitive or disabled input; complete it manually');
+            const label = (e.getAttribute('aria-label') || e.getAttribute('title') || e.getAttribute('alt') || e.textContent || e.localName || '').trim().slice(0, 120);
+            const host = document.createElement('div'); host.dataset.oxeActionOutline = ${JSON.stringify(outlineId)};
+            Object.assign(host.style, { position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: '2147483647' });
+            const root = host.attachShadow({ mode: 'closed' });
+            const ring = document.createElement('div');
+            Object.assign(ring.style, { position: 'fixed', left: (x - 10) + 'px', top: (y - 10) + 'px', width: '20px', height: '20px', border: '2px solid #3b82f6', borderRadius: '9999px', boxSizing: 'border-box', pointerEvents: 'none' });
+            root.appendChild(ring); document.documentElement.appendChild(host);
+            return { x, y, label, type: e.getAttribute('type') };
+          `)
+          : await this.checkedScript<{x:number;y:number;label:string;type:string|null}>(guest, `
+            const matches=document.querySelectorAll(${JSON.stringify(resolvedSelector)}); if(matches.length!==1) throw new Error('Selector must identify exactly one element')
+            const e=matches[0];
+            const ac=(e.getAttribute('autocomplete')||'').toLowerCase();
+            const fieldHint=((e.getAttribute('name')||'')+' '+(e.id||'')).toLowerCase();
+            const isSensitive = e.type==='password' || e.type==='file' || /(?:^|\\s)(?:current-password|new-password|cc-)/.test(ac) || /\\b(?:password|passwd|cardnumber|cvv|cvc)\\b/.test(fieldHint);
+            if(e.disabled || e.getAttribute('aria-disabled')==='true' || isSensitive) throw new Error('Unsupported sensitive or disabled input; complete it manually')
+            e.scrollIntoView({block:'center',inline:'center'}); const r=e.getBoundingClientRect();
+            if(!r.width || !r.height) throw new Error('Element is not visible')
+            const x=Math.round(r.left+r.width/2),y=Math.round(r.top+r.height/2)
+            if(!e.contains(document.elementFromPoint(x,y))) throw new Error('Element is obscured')
+            ${input.action === 'fill' ? `if(['INPUT','TEXTAREA'].includes(e.tagName)) { e.focus(); e.select(); } else if (e.isContentEditable || e.getAttribute('contenteditable') === 'true' || e.getAttribute('contenteditable') === '') { e.focus(); const sel = window.getSelection(); if (sel) { const range = document.createRange(); range.selectNodeContents(e); sel.removeAllRanges(); sel.addRange(range); } } else { throw new Error('Only text inputs or contenteditable elements are supported'); }` : ''}
+            const label=(e.getAttribute('aria-label') || e.getAttribute('title') || (['input','textarea','select'].includes(e.localName) ? e.getAttribute('placeholder') : e.textContent) || e.getAttribute('name') || e.id || '').trim().slice(0,120)
+            const host=document.createElement('div'); host.dataset.oxeActionOutline=${JSON.stringify(outlineId)};
+            Object.assign(host.style,{position:'fixed',inset:'0',pointerEvents:'none',zIndex:'2147483647'});
+            const root=host.attachShadow({mode:'closed'});
+            const ring=document.createElement('div');
+            Object.assign(ring.style,{position:'fixed',left:(r.left-2)+'px',top:(r.top-2)+'px',width:(r.width+4)+'px',height:(r.height+4)+'px',border:'2px solid #3b82f6',borderRadius:'4px',boxSizing:'border-box',pointerEvents:'none'});
+            root.appendChild(ring); document.documentElement.appendChild(host);
+            return {x,y,label,type:e.getAttribute('type')}
+          `)
         const actionKind = input.action as 'click' | 'fill' | 'scroll'
         const step = previewStep({ action: actionKind, target: { label: point.label, type: point.type }, text: input.text })
         const actionRecord = { id: randomUUID(), kind: step.kind, label: step.label ?? '', ...(step.value !== undefined ? { value: step.value } : {}), at: Date.now() }
@@ -544,7 +663,7 @@ export class PreviewAutomation {
             await guest.insertText(input.text)
           } else if (input.action === 'click') {
             await this.assertAccess(workspaceId, verify, owner)
-            window.focus(); guest.focus()
+            guest.focus()
             guest.sendInputEvent({ type: 'mouseDown', x: point.x, y: point.y, button: 'left', clickCount: 1 })
             guest.sendInputEvent({ type: 'mouseUp', x: point.x, y: point.y, button: 'left', clickCount: 1 })
           } else throw new Error('Unsupported action')
@@ -562,7 +681,7 @@ export class PreviewAutomation {
     }, owner)
   }
   async capture(workspaceId: string, options: ScreenshotOptions, verify: () => void, owner?: ExecutionOwner): Promise<CapturedPage> {
-    return this.exclusive(workspaceId, verify, async guest => {
+    const attemptCapture = (): Promise<CapturedPage> => this.exclusive(workspaceId, verify, async guest => {
       if (guest.isLoading()) throw new Error('Wait for preview loading to complete')
       const broker = brokerForGuest(guest)
       if (broker.state().devToolsOpen) throw new MainMessageError(mainMessage('preview.capture.devtools', {}), "Close the browser's DevTools to let the agent capture.")
@@ -571,9 +690,10 @@ export class PreviewAutomation {
       if (![redact, highlight].every(items => Array.isArray(items) && items.length <= 30 && items.every(s => typeof s === 'string' && s.length <= 1000))) throw new Error('Invalid screenshot selectors')
       const lease = broker.acquire('capture')
       try {
-        const info = await this.script<{x:number;y:number;width:number;height:number;redactionCount:number}>(guest, `(() => {
+        const info = await this.checkedScript<{x:number;y:number;width:number;height:number;redactionCount:number}>(guest, `
           const marker=${JSON.stringify(marker)}, o=${JSON.stringify(options)}
           const overlay=(e, mask, label)=>{const r=e.getBoundingClientRect(); if(!r.width||!r.height)return false;
+            if(r.bottom<0||r.top>innerHeight||r.right<0||r.left>innerWidth)return false;
             const d=document.createElement('div');d.dataset.oxeCapture=marker;
             Object.assign(d.style,{position:'absolute',left:(r.left+scrollX)+'px',top:(r.top+scrollY)+'px',width:r.width+'px',height:r.height+'px',zIndex:'2147483647',pointerEvents:'none',boxSizing:'border-box',background:mask?'#111':'transparent',border:mask?'0':'3px solid #e33',color:'#fff',font:'bold 18px sans-serif'});
             if(label)d.textContent=label;document.documentElement.appendChild(d);return true}
@@ -584,11 +704,12 @@ export class PreviewAutomation {
           let rect={x:scrollX,y:scrollY,width:innerWidth,height:innerHeight}
           if(o.mode==='element'){const es=document.querySelectorAll(o.selector||'');if(es.length!==1)throw new Error('Capture target ambiguous');const r=es[0].getBoundingClientRect();rect={x:r.left+scrollX,y:r.top+scrollY,width:r.width,height:r.height}}
           return {...rect,redactionCount:count}
-        })()`)
+        `)
         const viewport = await this.script<{x:number;y:number;width:number;height:number}>(guest, '({x:scrollX,y:scrollY,width:innerWidth,height:innerHeight})')
         if (info.x < viewport.x || info.y < viewport.y || info.x + info.width > viewport.x + viewport.width || info.y + info.height > viewport.y + viewport.height) throw new Error('Preview capture must fit the visible viewport; scroll or split the step')
         if (info.width < 1 || info.height < 1 || info.width > 4096 || info.height > 16000 || info.width * info.height > 24000000) throw new Error('Capture too large; use viewport or element mode')
-        await this.script(guest, 'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+        // Bounded settle: Chromium throttles requestAnimationFrame on background workspaces and heavy video/WebGL pages.
+        await this.script(guest, 'new Promise(resolve => { let done = false; const finish = () => { if (!done) { done = true; resolve(true); } }; setTimeout(finish, 150); requestAnimationFrame(() => requestAnimationFrame(finish)); })', 3000)
         const { data } = await bounded(broker.capture({ format: 'png', fromSurface: true, captureBeyondViewport: false, clip: { x:info.x,y:info.y,width:info.width,height:info.height,scale:1 } }), 15000)
         await this.assertAccess(workspaceId, verify, owner)
         if (guest.getURL() !== url) throw new Error('Page navigated during capture; retry after inspecting')
@@ -596,9 +717,19 @@ export class PreviewAutomation {
       } finally {
         lease.release()
         if (!guest.isDestroyed()) {
-          await this.script(guest, `document.querySelectorAll('[data-oxe-capture="${marker}"]').forEach(e=>e.remove())`).catch(() => {})
+          await this.script(guest, `document.querySelectorAll('[data-oxe-capture="${marker}"]').forEach(e=>e.remove())`, 3000).catch(() => {})
         }
       }
     }, owner)
+    try {
+      return await attemptCapture()
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : ''
+      if (msg.includes('Preview script timed out') || msg.includes('Preview operation timed out')) {
+        await new Promise(resolve => setTimeout(resolve, 250))
+        return attemptCapture()
+      }
+      throw error
+    }
   }
 }

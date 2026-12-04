@@ -90,4 +90,20 @@ describe('NewConversationScreen direct /resume support', () => {
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
     expect(api.create).not.toHaveBeenCalled()
   })
+
+  it('cleans up the temporary conversation when /resume <uuid> imports a native session into a different thread', async () => {
+    const onCreated = vi.fn()
+    api.command.mockImplementation(async (_id: string, cmd: string) => {
+      if (cmd.startsWith('/resume ')) return { kind: 'navigate', threadId: 'thread-imported' }
+      return { kind: 'applied' }
+    })
+    render(<NewConversationScreen projectId="p" onCreated={onCreated} />)
+    const box = screen.getByRole('textbox')
+    fireEvent.change(box, { target: { value: '/resume 22222222-2222-4222-8222-222222222222' } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith('thread-imported'))
+    expect(api.command).toHaveBeenCalledWith('thread-new', '/resume 22222222-2222-4222-8222-222222222222')
+    expect(api.command).toHaveBeenCalledWith('thread-new', '/delete confirm')
+  })
 })
