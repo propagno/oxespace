@@ -857,7 +857,7 @@ export class ThreadOrchestrator {
         const adapter = this.adapters.get(id)
         const mcpChanged = JSON.stringify(before.disabledMcpTools ?? []) !== JSON.stringify(configuration.disabledMcpTools ?? [])
         if (adapter && (!adapter.configure || mcpChanged)) { this.adapters.delete(id); await adapter.dispose().catch(() => {}) }
-        else await adapter?.configure?.(effectiveAdapterConfiguration(snapshot.thread, configuration))
+        else if (adapter?.configure) { await adapter.configure(effectiveAdapterConfiguration(snapshot.thread, configuration)).catch(async (error: unknown) => { if (!/Finish the active turn before applying configuration|not connected|disposed/i.test(error instanceof Error ? error.message : '')) throw error; this.adapters.delete(id); await adapter.dispose().catch(() => {}) }) }
         snapshot = this.read(id)
         updateThreadPromptCacheOnConfig(snapshot.thread, before, configuration, Date.now())
         Object.assign(snapshot.thread, configuration)

@@ -51,6 +51,8 @@ export const SLOW_TOOL_MIN_MS = 30_000
 export const CALM_PHASE_PREPARING_MS = 2_500
 /** Calm silent window during which an active turn shows purposeful preparing/analyzing phases instead of anxious waiting copy. */
 export const CALM_PHASE_SILENCE_MS = 25_000
+/** Antigravity naturally spends longer thinking/running batched commands between ACP frames; avoid premature stall alarms. */
+export const ANTIGRAVITY_STALE_MS = 10 * 60_000
 
 /** The median run of earlier calls of the same tool in this conversation; null when there are none. */
 export function usualToolRun(events: ThreadEvent[], name: string): number | null {
@@ -119,7 +121,8 @@ export function deriveThreadLiveActivity(snapshot: ThreadSnapshot, now: number, 
   const signalAgeMs = now - (lastSignal ?? startedAt)
   const turnElapsedMs = Math.max(0, now - startedAt)
   const lastToolCompletedAt = tools.reduce((latest, tool) => (tool.completedAt !== undefined && tool.completedAt > latest ? tool.completedAt : latest), startedAt)
-  const lastActivityAt = Math.max(startedAt, lastSignal ?? startedAt, activity?.at ?? startedAt, lastToolCompletedAt)
+  const lastToolStartedAt = tools.reduce((latest, tool) => (tool.startedAt !== undefined && tool.startedAt > latest ? tool.startedAt : latest), startedAt)
+  const lastActivityAt = Math.max(startedAt, lastSignal ?? startedAt, activity?.at ?? startedAt, lastToolCompletedAt, lastToolStartedAt)
   const quietMs = Math.max(0, now - lastActivityAt)
   const lastVisibleEvent = [...events].reverse().find(event => VISIBLE_TAIL_EVENTS.has(event.type))
   const inlineReasoningActive = Boolean(
@@ -178,7 +181,10 @@ export function deriveThreadLiveActivity(snapshot: ThreadSnapshot, now: number, 
   const toolRunMs = !awaitingInput && runningTool?.startedAt !== undefined ? now - runningTool.startedAt : undefined
   const usual = runningTool ? usualToolRun(snapshot.events, runningTool.name) : null
   const slowTool = toolRunMs !== undefined && toolRunMs >= Math.max(SLOW_TOOL_MIN_MS, (usual ?? 0) * 3)
-  const stale = turnRunning && signalAgeMs >= 60_000 && (!awaitingInput || !actionableRequest)
+  const isAntigravity = thread.provider === 'antigravity'
+  const stale = turnRunning
+    && (!awaitingInput || !actionableRequest)
+    && (isAntigravity ? (!runningTool && quietMs >= ANTIGRAVITY_STALE_MS) : signalAgeMs >= 60_000)
   return {
     label,
     phase: stale ? 'waiting' : phase,

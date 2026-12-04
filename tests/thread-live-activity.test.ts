@@ -91,4 +91,19 @@ describe('live Thread activity', () => {
     expect(deriveThreadLiveActivity(snapshot, 5_000 + 20 * 60_000)).toMatchObject({ label: 'Waiting for 1 background task', stale: false, elapsed: '20m 00s' })
     expect(deriveThreadLiveActivity(snapshot, 5_000 + 3 * hour)).toBeNull()
   })
+
+  it('gives Antigravity a calm patience window and avoids premature stall warnings while a tool runs', () => {
+    const snapshot = fixture()
+    snapshot.thread.provider = 'antigravity'
+    snapshot.events = [
+      { type: 'message', id: 'turn', role: 'user', text: 'Run checks' },
+      { type: 'tool', id: 'cmd', name: 'commandExecution', state: 'running', detail: 'npm run typecheck', startedAt: 10_000 }
+    ]
+    // 5 minutes into an active Antigravity command: never marks stale
+    expect(deriveThreadLiveActivity(snapshot, 5 * 60_000)).toMatchObject({ stale: false, phase: 'working' })
+    // Even without a running tool, Antigravity waits 10 minutes of silence before flagging stale
+    snapshot.events = [{ type: 'message', id: 'turn', role: 'user', text: 'Think deeply' }]
+    expect(deriveThreadLiveActivity(snapshot, 5 * 60_000)).toMatchObject({ stale: false })
+    expect(deriveThreadLiveActivity(snapshot, 11 * 60_000)).toMatchObject({ stale: true })
+  })
 })

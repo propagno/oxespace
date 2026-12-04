@@ -97,6 +97,7 @@ export async function runThreadCommand(host: CommandHost, id: string, text: stri
       const imported = host.create({ workspaceId: thread.workspaceId, projectId: thread.projectId, rootPath: thread.rootPath, provider: thread.provider, agentProfileId: thread.agentProfileId })
       imported.thread.nativeSessionId = argument
       imported.thread.title = history.title || `Recovered ${thread.provider} session`
+      if (thread.access) imported.thread.access = thread.access
       imported.events = history.events
       imported.thread.nativeHistoryCursor = history.cursor
       imported.thread.cliNotice = history.truncated ? PARTIAL_NATIVE_HISTORY_NOTICE : undefined

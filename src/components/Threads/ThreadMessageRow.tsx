@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { threadAgentName } from '../../../shared/threadProviders'
-import { Check, Clock3, Copy, FileText, Folder, GitCompareArrows, Image as ImageIcon, MessageSquareText, Paperclip, Pencil, Quote, TerminalSquare } from 'lucide-react'
-import { Button, Checkbox, IconButton, TextArea } from '../../ui'
+import { Check, Clock3, Copy, FileText, Folder, GitCompareArrows, GitFork, Image as ImageIcon, MessageSquareText, Paperclip, Pencil, TerminalSquare } from 'lucide-react'
+import { Button, Checkbox, IconButton, TextArea, Tooltip } from '../../ui'
 import { editablePrompt } from '../../../shared/threadPromptEdit'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '../../i18n'
-import { formatNumber } from '../../utils/formatTime'
+import { formatDateTime, formatNumber, formatRelative } from '../../utils/formatTime'
 import type { ThreadEvent, ThreadSnapshot } from '../../../shared/types/thread'
 import { formatNativeUserText, taskNoticeState, taskNotification, taskNotificationId } from '../../../shared/native-session-text'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
@@ -118,7 +118,7 @@ function PromptCardTools({ event, turnId, turnEvents, snapshot, running, copied,
 }
 
 /** One user or assistant message of the timeline, with its attachments, delivery state and actions. */
-export function ThreadMessageRow({ event, turnId, turnEvents, snapshot, running, pending, copied, quickReplies, action, onCopy, onQuickReply, onQuote }: {
+export function ThreadMessageRow({ event, turnId, turnEvents, snapshot, running, pending, copied, quickReplies, action, onCopy, onQuickReply, onFork }: {
   event: Extract<ThreadEvent, { type: 'message' }>
   /** The turn this message belongs to (the prompt's turn shares its id). */
   turnId?: string
@@ -132,8 +132,10 @@ export function ThreadMessageRow({ event, turnId, turnEvents, snapshot, running,
   action: (run: () => Promise<unknown>) => Promise<void>
   onCopy: (id: string, text: string) => void
   onQuickReply: (value: string) => void
-  /** Adds the text to the composer as a Markdown quote. */
-  onQuote: (text: string) => void
+  /** Adds the text to the composer as a Markdown quote (optional; right-click menu also quotes). */
+  onQuote?: (text: string) => void
+  /** Forks the conversation from this point. */
+  onFork?: () => void
 }) {
   const { t } = useTranslation('thread')
   const api = window.oxe?.thread
@@ -156,6 +158,12 @@ export function ThreadMessageRow({ event, turnId, turnEvents, snapshot, running,
   // OXE-534: a reader names who said each message, as the screen does once per conversation.
   const author = event.role === 'user' ? t('message.authorYou') : t('message.authorAgent', { agent: threadAgentName(provider) })
   const isStreaming = answerStreaming(event, turnEvents, running)
+  const turnRecord = turnId ? snapshot?.turns?.find(item => item.id === turnId) : undefined
+  const messageTimeMs = turnRecord?.completedAt ?? turnRecord?.startedAt ?? snapshot?.thread.updatedAt
+  const relativeTime = messageTimeMs ? formatRelative(messageTimeMs).replace(/^(\p{L})/u, char => char.toUpperCase()) : ''
+  const exactDateTime = messageTimeMs
+    ? formatDateTime(messageTimeMs, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : ''
   return <article className={`thread-message thread-message-${event.role}${final ? ' is-final-response' : ''}`} data-ui={event.role === 'user' ? 'prompt-card' : undefined} data-streaming={isStreaming ? 'true' : undefined} aria-label={author}>
     {showAvatar && (
       <div className="thread-agent-label">
@@ -178,9 +186,14 @@ export function ThreadMessageRow({ event, turnId, turnEvents, snapshot, running,
     {event.role === 'assistant' && quickReplies.length > 0 && <div className="thread-quick-replies" aria-label={t('message.suggested')}><small>{t('message.suggestedHint')}</small><div>{quickReplies.map(option => <Button variant="secondary" size="sm" key={option.value} onClick={() => onQuickReply(option.value)}>{option.label}</Button>)}</div></div>}
     {event.role !== 'user' && event.attachments?.length ? <div className="thread-message-attachments" aria-label={t('message.attachments')}>{event.attachments.map(attachment => <span key={attachment.id}><Paperclip size={12} />{attachment.name}<small>{kilobytes(attachment.bytes)}</small></span>)}</div> : null}
     {event.role === 'user' && <PromptCardTools event={event} turnId={turnId ?? event.id} turnEvents={turnEvents} snapshot={snapshot} running={running} copied={copied} text={displayText} action={action} onCopy={onCopy} />}
-    {event.role === 'assistant' && <div className="thread-message-actions" data-copied={copied ? 'true' : undefined}>
-      <IconButton size="sm" label={t('message.quote')} title={t('message.quote')} onClick={() => onQuote(copyText)} icon={<Quote size={12} strokeWidth={1.65} aria-hidden="true" />} />
-      <IconButton size="sm" label={copied ? t('message.copiedLabel') : final ? t('message.copyFinal') : t('message.copyResponse')} title={copied ? t('message.copied') : final ? t('message.copyFinal') : t('message.copyResponse')} onClick={() => onCopy(event.id, copyText)} icon={copied ? <Check size={12} strokeWidth={1.8} className="oxe-confirm" aria-hidden="true" /> : <Copy size={12} strokeWidth={1.65} aria-hidden="true" />} />
+    {event.role === 'assistant' && !isStreaming && <div className="thread-message-actions" data-copied={copied ? 'true' : undefined}>
+      <IconButton data-action="copy" size="sm" label={copied ? t('message.copiedLabel') : final ? t('message.copyFinal') : t('message.copyResponse')} title={copied ? t('message.copied') : final ? t('message.copyFinal') : t('message.copyResponse')} onClick={() => onCopy(event.id, copyText)} icon={copied ? <Check size={14} strokeWidth={1.8} className="oxe-confirm" aria-hidden="true" /> : <Copy size={14} strokeWidth={1.65} aria-hidden="true" />} />
+      {onFork && <IconButton data-action="fork" size="sm" label={t('message.forkFromHere')} title={t('message.forkFromHere')} disabled={running || pending} onClick={onFork} icon={<GitFork size={14} strokeWidth={1.65} aria-hidden="true" />} />}
+      {relativeTime && messageTimeMs !== undefined && (
+        <Tooltip content={exactDateTime} side="top">
+          <time className="thread-message-timestamp" dateTime={new Date(messageTimeMs).toISOString()} tabIndex={0}>{relativeTime}</time>
+        </Tooltip>
+      )}
     </div>}
   </article>
 }
