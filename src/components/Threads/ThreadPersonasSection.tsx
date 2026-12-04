@@ -137,16 +137,6 @@ export function ThreadPersonasSection({ rootPath, onSelectPersona }: ThreadPerso
               </div>
             )
           })}
-          <Button
-            size="sm"
-            variant="ghost"
-            className={styles.newBtn}
-            data-testid="new-persona-btn"
-            icon={<Plus size={13} aria-hidden="true" />}
-            onClick={() => openPersonaEditor(null)}
-          >
-            {t('personas.newPersona')}
-          </Button>
         </div>
       )}
 

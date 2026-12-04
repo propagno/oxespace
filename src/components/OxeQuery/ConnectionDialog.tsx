@@ -337,7 +337,7 @@ function ConnectionForm({ editing, draft }: { editing: OxeQueryConnection | null
         <SegmentedControl label={t('form.connectBy')} value={mode} onChange={switchMode} options={[{ value: 'host', label: t('form.host') }, { value: 'url', label: t('form.url') }]} />
       </div>}
 
-      {engine === 'sqlite' && (
+      {engine === 'sqlite' && detectedSqliteFiles.length > 0 && (
         <section className="oq-sqlite-detected" data-testid="oq-sqlite-detected">
           <div className="oq-sqlite-detected-head">
             <span>{t('form.sqliteDetectedHeading')}</span>
@@ -346,31 +346,27 @@ function ConnectionForm({ editing, draft }: { editing: OxeQueryConnection | null
               {t('form.sqliteReadOnlyAgentBadge')}
             </Badge>
           </div>
-          {detectedSqliteFiles.length > 0 ? (
-            <div className="oq-sqlite-list">
-              {detectedSqliteFiles.map(file => (
-                <Button
-                  key={file.relativePath}
-                  variant="ghost"
-                  size="sm"
-                  className={`oq-sqlite-item${database === file.fullPath ? ' is-selected' : ''}`}
-                  icon={<HardDrive size={13} aria-hidden="true" />}
-                  onClick={() => {
-                    setDatabase(file.fullPath)
-                    setHost('local')
-                    setPort('0')
-                    setReadOnly(true)
-                    setName(current => current || file.name)
-                  }}
-                >
-                  <strong>{file.name}</strong>
-                  <code>{file.relativePath}</code>
-                </Button>
-              ))}
-            </div>
-          ) : (
-            <p className="oq-muted">{t('form.sqliteDetectedEmpty')}</p>
-          )}
+          <div className="oq-sqlite-list">
+            {detectedSqliteFiles.map(file => (
+              <Button
+                key={file.relativePath}
+                variant="ghost"
+                size="sm"
+                className={`oq-sqlite-item${database === file.fullPath ? ' is-selected' : ''}`}
+                icon={<HardDrive size={13} aria-hidden="true" />}
+                onClick={() => {
+                  setDatabase(file.fullPath)
+                  setHost('local')
+                  setPort('0')
+                  setReadOnly(true)
+                  setName(current => current || file.name)
+                }}
+              >
+                <strong>{file.name}</strong>
+                <code>{file.relativePath}</code>
+              </Button>
+            ))}
+          </div>
         </section>
       )}
 

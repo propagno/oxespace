@@ -69,13 +69,12 @@ export function OxeQueryView({ active }: { active: boolean }): ReactElement {
       {tabs.length === 0 && <div className="oq-panel oq-welcome"><SergipeModeStage mascot="velho-chico" modeLabel="OxeQuery" /><EmptyState icon={<Database size={22} aria-hidden="true" />} title={t('welcome.title')}
         actions={<>
           <Button variant="primary" icon={<Plus size={13} aria-hidden="true" />} data-oq-action="newConnection" onClick={() => useOxeQueryStore.getState().openDialog(null)}>{t('connections.new')}</Button>
-          <Button icon={<HardDrive size={13} aria-hidden="true" />} data-testid="oq-welcome-sqlite-btn" onClick={() => useOxeQueryStore.getState().openDialog(null, { engine: 'sqlite', name: 'SQLite', host: 'local', port: 0, database: '', username: '' })}>{t('welcome.connectSqlite')}</Button>
           <Button icon={<Database size={13} aria-hidden="true" />} title={t('welcome.newDatabaseTitle')} onClick={() => useOxeQueryStore.getState().setNewDatabaseOpen(true)}>{t('welcome.newDatabase')}</Button>
         </>}>{connections.length ? t('welcome.textSaved') : t('welcome.text')}</EmptyState>
         <div className="oq-welcome-engines" role="group" aria-label={t('welcome.enginesLabel')} data-testid="oq-welcome-engines">
           <Button variant="ghost" size="sm" className="oq-engine-chip" icon={<Database size={13} aria-hidden="true" />} onClick={() => useOxeQueryStore.getState().openDialog(null, { engine: 'postgres', name: 'PostgreSQL', host: '127.0.0.1', port: 5432, database: '', username: '' })}>PostgreSQL</Button>
           <Button variant="ghost" size="sm" className="oq-engine-chip" icon={<Leaf size={13} aria-hidden="true" />} onClick={() => useOxeQueryStore.getState().openDialog(null, { engine: 'mongodb', name: 'MongoDB', host: '127.0.0.1', port: 27017, database: '', username: '' })}>MongoDB</Button>
-          <Button variant="ghost" size="sm" className="oq-engine-chip" icon={<HardDrive size={13} aria-hidden="true" />} onClick={() => useOxeQueryStore.getState().openDialog(null, { engine: 'sqlite', name: 'SQLite', host: 'local', port: 0, database: '', username: '' })}>SQLite</Button>
+          <Button variant="ghost" size="sm" className="oq-engine-chip" data-testid="oq-welcome-sqlite-btn" icon={<HardDrive size={13} aria-hidden="true" />} onClick={() => useOxeQueryStore.getState().openDialog(null, { engine: 'sqlite', name: 'SQLite', host: 'local', port: 0, database: '', username: '' })}>SQLite</Button>
         </div>
         {detectedSqliteFiles.length > 0 && (
           <section className="oq-welcome-sqlite" data-testid="oq-welcome-local-dbs">

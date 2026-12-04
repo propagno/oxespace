@@ -126,18 +126,6 @@
   opacity: 1;
 }
 
-.newBtn {
-  justify-content: flex-start;
-  width: 100%;
-  margin-top: var(--space-1);
-  color: var(--tx-muted);
-  font-size: var(--fs-xs);
-}
-
-.newBtn:hover {
-  color: var(--tx-primary);
-}
-
 /* Persona Editor Dialog */
 .editorForm {
   display: grid;
@@ -147,13 +135,21 @@
 .editorGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-2-5);
+  gap: var(--space-3);
+}
+
+.studioTabs {
+  margin-bottom: var(--space-1);
+}
+
+.studioTabBody {
+  min-width: 0;
 }
 
 .mascotSection {
   display: grid;
   gap: var(--space-2);
-  padding: var(--space-2-5);
+  padding: var(--space-3);
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-lg);
   background: var(--surface-chrome);

@@ -3078,7 +3078,15 @@
       "delete": "Excluir",
       "saved": "Persona \"{{name}}\" salva",
       "deleted": "Persona \"{{name}}\" removida",
-      "saveFallback": "Bridge local indisponível — persona mantida apenas nesta sessão."
+      "saveFallback": "Bridge local indisponível — persona mantida apenas nesta sessão.",
+      "close": "Fechar",
+      "tabsLabel": "Seções da persona",
+      "tabs": {
+        "general": "Geral",
+        "memory": "Memória",
+        "skills": "Skills",
+        "routines": "Rotinas"
+      }
     }
   },
   "parallel": {

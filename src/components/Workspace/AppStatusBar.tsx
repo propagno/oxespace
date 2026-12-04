@@ -9,7 +9,6 @@ import { USAGE_CHUNK } from './usageChunk'
 import { USAGE_PROVIDERS, type UsageProvider } from './usageProviders'
 // Usage reads the provider's quota after first paint; OxeChat's view chunk loads it too (usageChunk.ts).
 const UsageStatus = lazyFrom(USAGE_CHUNK, module => module.UsageStatus)
-const ThemeEasterEggBadge = lazyFrom(chunk(() => import('../Branding/ThemeEasterEggBadge')), module => module.ThemeEasterEggBadge)
 const AgentStatusBarContent = lazyFrom(chunk(() => import('./AgentStatusBarContent')), module => module.AgentStatusBarContent)
 import { useConnectivity } from '../../hooks/useConnectivity'
 import { cx } from '../../ui'
@@ -135,7 +134,6 @@ export function AppStatusBar({
         ) : null}
       </div>
       <div className={styles.group}>
-        <Suspense fallback={null}><ThemeEasterEggBadge /></Suspense>
         {offline ? <span className={cx(styles.item, styles.offline)} role="status" title={i18n.t('ui.offline.message')} data-testid="offline-indicator"><WifiOff size={12} aria-hidden="true" />{i18n.t('ui.offline.title')}</span> : null}
         {settled ? <Suspense fallback={null}>
           <UsageStatus activeProvider={provider} />

@@ -6,9 +6,13 @@ import { THREAD_PROVIDERS, threadAgentName } from '../../../shared/threadProvide
 import type { ThreadProvider } from '../../../shared/types/thread'
 import { useOxeAgentsStore, type OxePersonalAgentView } from '../../store/oxe-agents.store'
 import { usePersonaStore } from '../../store/persona.store'
-import { Button, Dialog, IconButton, SectionLabel, Select, Switch, TextArea, TextField, toast } from '../../ui'
+import { Button, Dialog, IconButton, SectionLabel, SegmentedControl, Select, Switch, TextArea, TextField, toast } from '../../ui'
 import { DEFAULT_AGENT_FACE, MascotFacePicker } from '../OxeAgents/mascots'
+import { OxeAgentMemoryTab, OxeAgentSkillsTab } from '../OxeAgents/OxeAgentMemorySkillsTabs'
+import { OxeAgentRoutinesTab } from '../OxeAgents/OxeAgentRoutinesTab'
 import styles from './PersonaSection.module.css'
+
+type PersonaStudioTab = 'general' | 'memory' | 'skills' | 'routines'
 
 export interface PersonaEditorDialogProps {
   open: boolean
@@ -18,12 +22,14 @@ export interface PersonaEditorDialogProps {
 
 export function PersonaEditorDialog({ open, editingAgent, onClose }: PersonaEditorDialogProps): ReactElement | null {
   const { t, i18n } = useTranslation('thread')
+  const liveAgent = useOxeAgentsStore(state => (editingAgent ? state.agents.find(item => item.id === editingAgent.id) ?? editingAgent : null))
   const createAgent = useOxeAgentsStore(state => state.create)
   const updateAgent = useOxeAgentsStore(state => state.update)
   const removeAgent = useOxeAgentsStore(state => state.remove)
   const saveSkill = useOxeAgentsStore(state => state.saveSkill)
   const selectPersona = usePersonaStore(state => state.selectPersona)
 
+  const [tab, setTab] = useState<PersonaStudioTab>('general')
   const [name, setName] = useState('')
   const [role, setRole] = useState('')
   const [brief, setBrief] = useState('')
@@ -34,20 +40,26 @@ export function PersonaEditorDialog({ open, editingAgent, onClose }: PersonaEdit
   const [skillDraft, setSkillDraft] = useState('')
   const [saving, setSaving] = useState(false)
 
+  const editingAgentId = editingAgent?.id ?? null
+
   useEffect(() => {
     if (!open) return
-    if (editingAgent) {
-      setName(editingAgent.name)
-      setRole(editingAgent.role ?? '')
-      setBrief(editingAgent.brief || editingAgent.instructions || '')
+    setTab('general')
+    const initial = editingAgentId
+      ? useOxeAgentsStore.getState().agents.find(item => item.id === editingAgentId) ?? editingAgent
+      : null
+    if (initial) {
+      setName(initial.name)
+      setRole(initial.role ?? '')
+      setBrief(initial.brief || initial.instructions || '')
       setProvider(
-        editingAgent.provider === 'codex' || editingAgent.provider === 'antigravity'
-          ? editingAgent.provider
+        initial.provider === 'codex' || initial.provider === 'antigravity'
+          ? initial.provider
           : 'claude'
       )
-      setUseMascot(Boolean(editingAgent.face?.shape))
-      setFace(editingAgent.face ?? DEFAULT_AGENT_FACE)
-      setSkills(editingAgent.skills.map(skill => skill.name))
+      setUseMascot(Boolean(initial.face?.shape))
+      setFace(initial.face ?? DEFAULT_AGENT_FACE)
+      setSkills(initial.skills.map(skill => skill.name))
     } else {
       setName('')
       setRole('')
@@ -58,11 +70,16 @@ export function PersonaEditorDialog({ open, editingAgent, onClose }: PersonaEdit
       setSkills([])
     }
     setSkillDraft('')
-  }, [open, editingAgent])
+    // Only reset form + tab when opening or switching to a different agent ID,
+    // never when Memory/Skills tabs refresh the same agent in the store.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, editingAgentId])
 
   if (!open) return null
 
   const locale = i18n.language?.toLowerCase().startsWith('pt') ? 'pt-BR' : 'en'
+  const showStudioTabs = Boolean(liveAgent)
+  const isGeneralTab = !showStudioTabs || tab === 'general'
 
   const addSkill = (): void => {
     const trimmed = skillDraft.trim()
@@ -88,10 +105,12 @@ export function PersonaEditorDialog({ open, editingAgent, onClose }: PersonaEdit
         ? await updateAgent(editingAgent.id, payload)
         : await createAgent(payload)
       if (saved) {
-        const existingNames = new Set(saved.skills.map(s => s.name))
-        for (const skillName of skills) {
-          if (!existingNames.has(skillName)) {
-            await saveSkill(saved.id, { name: skillName, description: '', body: '', enabled: true })
+        if (!editingAgent) {
+          const existingNames = new Set(saved.skills.map(s => s.name))
+          for (const skillName of skills) {
+            if (!existingNames.has(skillName)) {
+              await saveSkill(saved.id, { name: skillName, description: '', body: '', enabled: true })
+            }
           }
         }
         selectPersona(`personal:${saved.id}`)
@@ -120,116 +139,162 @@ export function PersonaEditorDialog({ open, editingAgent, onClose }: PersonaEdit
 
   return (
     <Dialog
-      size="md"
+      size={showStudioTabs ? 'lg' : 'md'}
       testId="persona-editor-dialog"
-      title={editingAgent ? t('personas.editor.editTitle') : t('personas.editor.newTitle')}
+      title={liveAgent ? liveAgent.name : t('personas.editor.newTitle')}
       description={t('personas.editor.description')}
       onClose={onClose}
       footer={
-        <>
-          {editingAgent && (
-            <Button variant="danger" size="sm" icon={<Trash2 size={14} aria-hidden="true" />} disabled={saving} onClick={() => void handleDelete()}>
-              {t('personas.editor.delete')}
+        isGeneralTab ? (
+          <>
+            {editingAgent && (
+              <Button variant="danger" size="sm" icon={<Trash2 size={14} aria-hidden="true" />} disabled={saving} onClick={() => void handleDelete()}>
+                {t('personas.editor.delete')}
+              </Button>
+            )}
+            <Button variant="ghost" disabled={saving} onClick={onClose}>
+              {t('common.cancel')}
             </Button>
-          )}
-          <Button variant="ghost" disabled={saving} onClick={onClose}>
-            {t('common.cancel')}
+            <Button variant="primary" disabled={saving || !name.trim()} onClick={() => void handleSave()}>
+              {saving ? t('personas.editor.saving') : t('personas.editor.save')}
+            </Button>
+          </>
+        ) : (
+          <Button variant="secondary" onClick={onClose}>
+            {t('personas.editor.close')}
           </Button>
-          <Button variant="primary" disabled={saving || !name.trim()} onClick={() => void handleSave()}>
-            {saving ? t('personas.editor.saving') : t('personas.editor.save')}
-          </Button>
-        </>
+        )
       }
     >
       <div className={styles.editorForm}>
-        <div className={styles.editorGrid}>
-          <TextField
-            label={t('personas.editor.nameLabel')}
-            placeholder={t('personas.editor.namePlaceholder')}
-            value={name}
-            maxLength={60}
-            onChange={event => setName(event.target.value)}
-            autoFocus
-          />
-          <Select
-            label={t('personas.editor.providerLabel')}
-            value={provider}
-            onChange={event => setProvider(event.target.value as ThreadProvider)}
-            options={THREAD_PROVIDERS.map(id => ({ value: id, label: threadAgentName(id) }))}
-          />
-        </div>
-
-        <TextField
-          label={t('personas.editor.roleLabel')}
-          placeholder={t('personas.editor.rolePlaceholder')}
-          value={role}
-          maxLength={100}
-          onChange={event => setRole(event.target.value)}
-        />
-
-        <TextArea
-          label={t('personas.editor.briefLabel')}
-          placeholder={t('personas.editor.briefPlaceholder')}
-          rows={5}
-          value={brief}
-          onChange={event => setBrief(event.target.value)}
-        />
-
-        <div className={styles.skillsBox}>
-          <div className={styles.skillInputRow}>
-            <TextField
-              label={t('personas.editor.skillsLabel')}
-              placeholder={t('personas.editor.skillsPlaceholder')}
-              value={skillDraft}
-              onChange={event => setSkillDraft(event.target.value)}
-              onKeyDown={event => {
-                if (event.key === 'Enter') {
-                  event.preventDefault()
-                  addSkill()
-                }
-              }}
+        {showStudioTabs && (
+          <div className={styles.studioTabs}>
+            <SegmentedControl<PersonaStudioTab>
+              label={t('personas.editor.tabsLabel')}
+              value={tab}
+              onChange={setTab}
+              options={[
+                { value: 'general', label: t('personas.editor.tabs.general') },
+                { value: 'memory', label: t('personas.editor.tabs.memory') },
+                { value: 'skills', label: t('personas.editor.tabs.skills') },
+                { value: 'routines', label: t('personas.editor.tabs.routines') }
+              ]}
             />
-            <Button size="sm" variant="secondary" icon={<Plus size={14} aria-hidden="true" />} disabled={!skillDraft.trim()} onClick={addSkill}>
-              {t('personas.editor.addSkill')}
-            </Button>
           </div>
-          {skills.length > 0 && (
-            <div className={styles.skillChips}>
-              {skills.map(skill => (
-                <span key={skill} className={styles.skillChip}>
-                  <span>{skill}</span>
-                  <IconButton
-                    size="sm"
-                    variant="ghost"
-                    className={styles.skillRemove}
-                    label={t('personas.editor.removeSkill', { skill })}
-                    icon={<X size={11} aria-hidden="true" />}
-                    onClick={() => setSkills(prev => prev.filter(item => item !== skill))}
-                  />
-                </span>
-              ))}
+        )}
+
+        {isGeneralTab && (
+          <>
+            <div className={styles.editorGrid}>
+              <TextField
+                label={t('personas.editor.nameLabel')}
+                placeholder={t('personas.editor.namePlaceholder')}
+                value={name}
+                maxLength={60}
+                onChange={event => setName(event.target.value)}
+                autoFocus
+              />
+              <Select
+                label={t('personas.editor.providerLabel')}
+                value={provider}
+                onChange={event => setProvider(event.target.value as ThreadProvider)}
+                options={THREAD_PROVIDERS.map(id => ({ value: id, label: threadAgentName(id) }))}
+              />
             </div>
-          )}
-        </div>
 
-        <div className={styles.mascotSection}>
-          <div className={styles.mascotHeader}>
-            <SectionLabel as="span">{t('personas.editor.mascotLabel')}</SectionLabel>
-            <Switch
-              checked={useMascot}
-              onChange={setUseMascot}
-              ariaLabel={t('personas.editor.mascotToggle')}
+            <TextField
+              label={t('personas.editor.roleLabel')}
+              placeholder={t('personas.editor.rolePlaceholder')}
+              value={role}
+              maxLength={100}
+              onChange={event => setRole(event.target.value)}
             />
+
+            <TextArea
+              label={t('personas.editor.briefLabel')}
+              placeholder={t('personas.editor.briefPlaceholder')}
+              rows={5}
+              value={brief}
+              onChange={event => setBrief(event.target.value)}
+            />
+
+            {!editingAgent && (
+              <div className={styles.skillsBox}>
+                <div className={styles.skillInputRow}>
+                  <TextField
+                    label={t('personas.editor.skillsLabel')}
+                    placeholder={t('personas.editor.skillsPlaceholder')}
+                    value={skillDraft}
+                    onChange={event => setSkillDraft(event.target.value)}
+                    onKeyDown={event => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault()
+                        addSkill()
+                      }
+                    }}
+                  />
+                  <Button size="sm" variant="secondary" icon={<Plus size={14} aria-hidden="true" />} disabled={!skillDraft.trim()} onClick={addSkill}>
+                    {t('personas.editor.addSkill')}
+                  </Button>
+                </div>
+                {skills.length > 0 && (
+                  <div className={styles.skillChips}>
+                    {skills.map(skill => (
+                      <span key={skill} className={styles.skillChip}>
+                        <span>{skill}</span>
+                        <IconButton
+                          size="sm"
+                          variant="ghost"
+                          className={styles.skillRemove}
+                          label={t('personas.editor.removeSkill', { skill })}
+                          icon={<X size={11} aria-hidden="true" />}
+                          onClick={() => setSkills(prev => prev.filter(item => item !== skill))}
+                        />
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className={styles.mascotSection}>
+              <div className={styles.mascotHeader}>
+                <SectionLabel as="span">{t('personas.editor.mascotLabel')}</SectionLabel>
+                <Switch
+                  checked={useMascot}
+                  onChange={setUseMascot}
+                  ariaLabel={t('personas.editor.mascotToggle')}
+                />
+              </div>
+              {useMascot && (
+                <MascotFacePicker
+                  value={face}
+                  onChange={setFace}
+                  agentName={name}
+                  locale={locale}
+                />
+              )}
+            </div>
+          </>
+        )}
+
+        {liveAgent && tab === 'memory' && (
+          <div className={styles.studioTabBody}>
+            <OxeAgentMemoryTab agent={liveAgent} />
           </div>
-          {useMascot && (
-            <MascotFacePicker
-              value={face}
-              onChange={setFace}
-              agentName={name}
-              locale={locale}
-            />
-          )}
-        </div>
+        )}
+
+        {liveAgent && tab === 'skills' && (
+          <div className={styles.studioTabBody}>
+            <OxeAgentSkillsTab agent={liveAgent} />
+          </div>
+        )}
+
+        {liveAgent && tab === 'routines' && (
+          <div className={styles.studioTabBody}>
+            <OxeAgentRoutinesTab agent={liveAgent} />
+          </div>
+        )}
       </div>
     </Dialog>
   )

@@ -104,16 +104,32 @@ export function resolvePersonas(
       personalAgent: agent
     }))
 
-  const workspace: ResolvedPersona[] = customAgents.map(agent => ({
-    id: `workspace:${agent.id}`,
-    name: agent.name,
-    role: agent.description || t('personas.sourceWorkspace'),
-    brief: agent.instructions || '',
-    skills: agent.handoffs.map(handoff => handoff.label),
-    source: 'workspace' as const,
-    customAgentId: agent.id,
-    model: agent.model
-  }))
+  const personalKeys = new Set<string>()
+  for (const agent of personalAgents) {
+    if (agent.archived) continue
+    personalKeys.add(agent.id.toLowerCase())
+    personalKeys.add(`personal:${agent.id.toLowerCase()}`)
+    if (agent.slug) {
+      personalKeys.add(agent.slug.toLowerCase())
+      personalKeys.add(`personal:${agent.slug.toLowerCase()}`)
+    }
+  }
+
+  const workspace: ResolvedPersona[] = customAgents
+    .filter(agent => {
+      const normalizedId = agent.id.toLowerCase()
+      return !normalizedId.startsWith('personal:') && !personalKeys.has(normalizedId)
+    })
+    .map(agent => ({
+      id: `workspace:${agent.id}`,
+      name: agent.name,
+      role: agent.description || t('personas.sourceWorkspace'),
+      brief: agent.instructions || '',
+      skills: agent.handoffs.map(handoff => handoff.label),
+      source: 'workspace' as const,
+      customAgentId: agent.id,
+      model: agent.model
+    }))
 
   return [...builtins, ...personal, ...workspace]
 }

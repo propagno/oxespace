@@ -647,22 +647,13 @@ function WorkspaceSurfaceComponent({
       })}
       {/* Collapsible "+ Mais ferramentas" menu in OxeCode: hosts niche stack tools (HTTP, Android, Containers, Integration) + secondary panels. */}
       {panels && <WorkbenchPanelMenu
-        items={(() => {
-          const base = panels.filter(item => !CODE_BAR_PANELS.includes(item.id))
-          const withBg = base.some(item => item.id === 'background') ? base : [
-            ...base,
-            {
-              id: 'background' as const,
-              active: backgroundVisible,
-              onToggle: () => onUpdateBackgroundState({ workspaceId: workspace.id, backgroundPanelVisible: !backgroundVisible, backgroundPanelExpanded: false })
-            }
-          ]
-          return withBg.map(item => ({
+        items={panels
+          .filter(item => !CODE_BAR_PANELS.includes(item.id) && item.id !== 'background')
+          .map(item => ({
             ...item,
             niche: item.niche ?? CODE_NICHE_PANELS.includes(item.id),
             suggested: suggestedNicheTools.includes(item.id)
-          }))
-        })()}
+          }))}
         testId="workspace-panels-menu"
         trigger={
           <Button
@@ -675,7 +666,7 @@ function WorkspaceSurfaceComponent({
           >
             <span>{tc('panels.moreTools')}</span>
             {suggestedNicheTools.length > 0 && (
-              <span className="workspace-topbar-alert" aria-hidden="true" data-testid="more-tools-suggested-badge">
+              <span className="workspace-topbar-suggest" aria-hidden="true" data-testid="more-tools-suggested-badge">
                 {suggestedNicheTools.length}
               </span>
             )}

@@ -2986,7 +2986,15 @@
       "delete": "Delete",
       "saved": "Persona \"{{name}}\" saved",
       "deleted": "Persona \"{{name}}\" removed",
-      "saveFallback": "Local bridge unavailable — persona kept for this session only."
+      "saveFallback": "Local bridge unavailable — persona kept for this session only.",
+      "close": "Close",
+      "tabsLabel": "Persona sections",
+      "tabs": {
+        "general": "General",
+        "memory": "Memory",
+        "skills": "Skills",
+        "routines": "Routines"
+      }
     }
   },
   "parallel": {

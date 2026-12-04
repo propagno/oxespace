@@ -581,7 +581,12 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
                 )}
               </div>
               <div className={styles.briefFooter}>
-                <Button size="sm" variant="ghost" icon={<Pencil size={13} aria-hidden="true" />} onClick={() => openPersonaEditor(activePersona?.personalAgent?.id ?? null)}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={activePersona?.personalAgent ? <Pencil size={13} aria-hidden="true" /> : <Plus size={13} aria-hidden="true" />}
+                  onClick={() => openPersonaEditor(activePersona?.personalAgent?.id ?? null)}
+                >
                   {activePersona?.personalAgent ? t('personas.editAction') : t('personas.newPersona')}
                 </Button>
               </div>
