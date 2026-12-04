@@ -112,11 +112,12 @@ export function App(): ReactElement {
   const [delegatedWorkOpen, setDelegatedWorkOpen] = useState(false)
   const [delegationTarget, setDelegationTarget] = useState<{ workspaceId: string; taskId: string } | null>(null)
   const [hasOpenedThread, setHasOpenedThread] = useState(() => applicationView === 'thread')
+  const [hasOpenedAgents, setHasOpenedAgents] = useState(() => applicationView === 'agents')
   const [firstRunExited, setFirstRunExited] = useState(false)
   const firstRunDismissed = useNavigationPrefs(state => state.firstRun.dismissed)
   const firstRunLaunch = useFirstRunLaunch()
   // The view switches when the next view is ready; until then the current one stays and the button is busy (F7.2).
-  const viewSwitch = useViewSwitch(applicationView, mode => { setFirstRunExited(true); if (mode === 'thread') setHasOpenedThread(true); rememberAppView(mode); setApplicationView(mode) })
+  const viewSwitch = useViewSwitch(applicationView, mode => { setFirstRunExited(true); if (mode === 'thread') setHasOpenedThread(true); if (mode === 'agents') setHasOpenedAgents(true); rememberAppView(mode); setApplicationView(mode) })
   const rawSelectMode = viewSwitch.select
   const selectMode = useCallback((mode: AppView) => {
     if (mode !== 'agents') useUIStore.getState().closeOxeAgents()
@@ -124,7 +125,7 @@ export function App(): ReactElement {
     // Choosing the view on screen while another is still on its way cancels that switch: the latest choice wins. Returning
     // early here dropped the click, and the pending switch then committed (OxeChat then OxeCode within ~300 ms landed in
     // OxeChat; OXE-103, the e2e that kept failing on thread-view.spec.ts:310).
-    if (mode === applicationView) { setFirstRunExited(true); if (mode === 'thread') setHasOpenedThread(true); rememberAppView(mode) }
+    if (mode === applicationView) { setFirstRunExited(true); if (mode === 'thread') setHasOpenedThread(true); if (mode === 'agents') setHasOpenedAgents(true); rememberAppView(mode) }
     rawSelectMode(mode)
   }, [applicationView, hasOpenedThread, rawSelectMode])
   useModeActions(selectMode); useOpenThreadListener(selectMode)
@@ -778,7 +779,7 @@ export function App(): ReactElement {
             <DataHosts view={applicationView} />
             <AgentHooksPromptHost />
             {hasOpenedThread && <div className={applicationView === 'thread' ? 'thread-host' : 'thread-host thread-host-hidden'} data-view="thread" style={{ display: 'flex', flex: 1, minHeight: 0 }} aria-hidden={applicationView !== 'thread'}><ErrorBoundary id="conversations" label={t('app.boundary.conversations')} onReset={ThreadGrid.retry}><Suspense fallback={<ViewSkeleton name="OxeChat" />}>{activeDraftProjectId !== undefined ? <NewConversationScreen key={`${activeDraftProjectId ?? ''}:${threadDraft.rootPath ?? ''}:${threadDraft.parentId ?? ''}`} projectId={activeDraftProjectId ?? ''} rootPath={threadDraft.rootPath} parentThreadId={threadDraft.parentId} onAddProject={() => setThreadProjectOpen(true)} onCreated={threadDraft.leave} /> : <ThreadGrid onNewThread={newThread} onAccounts={openThreadAccounts} onDelegations={() => setDelegatedWorkOpen(true)} />}</Suspense></ErrorBoundary></div>}
-            {applicationView === 'agents' && <div className="agents-host" data-view="agents" style={{ display: 'flex', flex: 1, minHeight: 0 }}><ErrorBoundary id="mode-view" component="OxeAgents" label="OxeAgents" onReset={OxeAgentsStudio.retry}><Suspense fallback={<ViewSkeleton name="OxeAgents" />}><OxeAgentsStudio onStartChat={(agent, initialPrompt) => loadOxeAgentsLaunch().then(m => m.startOxeAgentChat({ agent, initialPrompt, leaveDraft: threadDraft.leave }))} onOpenThread={id => { void loadOxeAgentsLaunch().then(m => m.openOxeAgentThread(id, threadDraft.leave)) }} onAccounts={openThreadAccounts} /></Suspense></ErrorBoundary></div>}
+            {hasOpenedAgents && <div className={applicationView === 'agents' ? 'agents-host' : 'agents-host agents-host-hidden'} data-view="agents" style={{ display: 'flex', flex: 1, minHeight: 0 }} aria-hidden={applicationView !== 'agents'}><ErrorBoundary id="mode-view" component="OxeAgents" label="OxeAgents" onReset={OxeAgentsStudio.retry}><Suspense fallback={<ViewSkeleton name="OxeAgents" />}><OxeAgentsStudio active={applicationView === 'agents'} onStartChat={(agent, initialPrompt) => loadOxeAgentsLaunch().then(m => m.startOxeAgentChat({ agent, initialPrompt, leaveDraft: threadDraft.leave }))} onOpenThread={id => { void loadOxeAgentsLaunch().then(m => m.openOxeAgentThread(id, threadDraft.leave)) }} onAccounts={openThreadAccounts} /></Suspense></ErrorBoundary></div>}
             {workspaces
               .filter((ws) => ws.id === activeWorkspaceId || visitedWorkspaceIds.includes(ws.id))
               .map((ws) => {

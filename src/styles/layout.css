@@ -694,7 +694,8 @@
    which threw away the conversation's style, layout and scroll position, so each return rebuilt them and its resize
    observers re-rendered the conversation. Out of the flow at the size it has on screen: the surface less the docked
    24 px status bar. */
-.thread-host.thread-host-hidden {
+.thread-host.thread-host-hidden,
+.agents-host.agents-host-hidden {
   position: absolute;
   inset: 0 0 var(--bar-sm);
   visibility: hidden;
