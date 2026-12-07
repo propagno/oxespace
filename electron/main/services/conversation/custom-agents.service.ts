@@ -203,6 +203,13 @@ export interface DiscoverCustomAgentsOptions {
   includePersonal?: boolean
 }
 
+const CUSTOM_AGENTS_CACHE_TTL_MS = 5_000
+const customAgentsCache = new Map<string, { stamp: string; expiresAt: number; agents: CustomAgentDefinition[] }>()
+
+function dirStamp(dir: string): string {
+  try { return String(statSync(dir).mtimeMs) } catch { return '0' }
+}
+
 /** Discovers custom agents for `rootPath` with `.oxe` > `.github` > `.claude` > `~/.oxe` > personal `~/.oxespace/agents` precedence. */
 export function discoverCustomAgents(rootPath: string, options: DiscoverCustomAgentsOptions = {}): CustomAgentDefinition[] {
   const tiers: DiscoveryTier[] = []
@@ -224,6 +231,14 @@ export function discoverCustomAgents(rootPath: string, options: DiscoverCustomAg
       labelPrefix: '~/.oxe/agents'
     })
   }
+  const personalDir = options.includePersonal !== false
+    ? (options.personalAgentsDir ?? join(resolve(options.homeDir ?? homedir()), '.oxespace', 'agents'))
+    : ''
+  const cacheKey = `${rootPath}\0${options.homeDir ?? ''}\0${options.includeUser !== false}\0${personalDir}`
+  const stamp = `${tiers.map(t => dirStamp(t.dir)).join('|')}|${personalDir ? dirStamp(personalDir) : ''}`
+  const now = Date.now()
+  const cached = customAgentsCache.get(cacheKey)
+  if (cached && cached.expiresAt > now && cached.stamp === stamp) return cached.agents
 
   const byId = new Map<string, CustomAgentDefinition>()
   for (const tier of tiers) {
@@ -291,7 +306,13 @@ export function discoverCustomAgents(rootPath: string, options: DiscoverCustomAg
     }
   }
 
-  return [...byId.values()]
+  const result = [...byId.values()]
+  if (customAgentsCache.size >= 32) {
+    const oldest = customAgentsCache.keys().next().value
+    if (oldest !== undefined) customAgentsCache.delete(oldest)
+  }
+  customAgentsCache.set(cacheKey, { stamp, expiresAt: now + CUSTOM_AGENTS_CACHE_TTL_MS, agents: result })
+  return result
 }
 
 export function findCustomAgent(rootPath: string, agentId: string | undefined, options?: DiscoverCustomAgentsOptions): CustomAgentDefinition | null {

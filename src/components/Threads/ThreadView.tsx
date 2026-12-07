@@ -8,11 +8,12 @@ import { useMcpPickerStore } from '../../store/mcp-picker.store'
 import { threadProductName, THREAD_PROVIDERS } from '../../../shared/threadProviders'
 import skeletonStyles from '../Navigation/ModeViews.module.css'
 import { useTranslation } from 'react-i18next'
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, ArrowDown, ArrowUp, MessageSquarePlus, TerminalSquare, Image as ImageIcon } from 'lucide-react'
 import { blocksThreadInput } from '../../../shared/threadHistoryNotice'
 import type { Workspace } from '../../../shared/types/workspace'
-import type { ThreadAttachment } from '../../../shared/types/thread'
+import type { ThreadAttachment, ThreadTurn } from '../../../shared/types/thread'
+import { taskNotification } from '../../../shared/native-session-text'
 import { useGitBranch } from '../../hooks/useGitBranch'
 import { ThreadEmptyState, threadStarters } from './ThreadEmptyState'
 import { SergipeModeStage } from '../Branding/SergipeModeStage'
@@ -53,7 +54,7 @@ import { useThreadToolTabs } from './useThreadToolTabs'
 import { useCompactFeedback } from './useCompactFeedback'
 import type { NowLineAction } from './threadMoreActions'
 import { useThreadShortcuts } from './useThreadShortcuts'
-import { ThreadSearchBar } from './ThreadSearchBar'
+const ThreadSearchBar = lazyFrom(chunk(() => import('./ThreadSearchBar')), module => module.ThreadSearchBar)
 import { ThreadAnnouncer } from './ThreadAnnouncer'
 import { ThreadTimelineEntry } from './ThreadTimelineEntry'
 import { requestThreadOpenInCode } from './threadMoreActions'
@@ -63,9 +64,9 @@ import { ThreadComposerForm, type ThreadComposerCommandsHandle } from './ThreadC
 import { ThreadHandoffBar } from './ThreadHandoffBar'
 import { resolveHandoffConfiguration, useCustomAgents } from './useCustomAgents'
 import { planOnlyTurn } from './ThreadPlanOnlyHint'
-import { executePlanPrompt, planExecution } from '../../../shared/threadPlanExecution'
+import { executePlanPrompt, hasActiveBackgroundWork, planExecution } from '../../../shared/threadPlanExecution'
 import type { CustomAgentHandoff } from '../../../shared/types/custom-agents'
-import { ThreadSideChat } from './side/ThreadSideChat'
+const ThreadSideChat = lazyFrom(chunk(() => import('./side/ThreadSideChat')), module => module.ThreadSideChat)
 import { askSideChat, openSideChatWithDraft, showSideChat, toggleSideChat, useSideChatStore } from './side/sideChatStore'
 import { ThreadDockQueue, ThreadDockRequests } from './ThreadDockRequests'
 import { ThreadDockPlan } from './ThreadDockPlan'
@@ -88,7 +89,7 @@ const ThreadCommandDialog = lazyFrom(THREAD_COMMAND_DIALOG_CHUNK, module => modu
 const ThreadReviewHost = lazyFrom(THREAD_REVIEW_HOST_CHUNK, module => module.default)
 // OXE-539: the confirmation before a code block reaches a terminal, in a chunk of its own.
 const CodeBlockRunConfirm = lazyFrom(chunk(() => import('./CodeBlockRunConfirm')), module => module.default)
-import { DelegationCreateDialog } from '../Delegation/DelegationCreateDialog'
+const DelegationCreateDialog = lazyFrom(chunk(() => import('../Delegation/DelegationCreateDialog')), module => module.DelegationCreateDialog)
 import { changeSummary, threadChanges, threadWorkingRoot } from './threadChanges'
 import { useThreadWorktreeFinishStore } from '../../store/thread-worktree-finish.store'
 import type { CodeBlockRunRequest } from './codeBlockRun'
@@ -292,6 +293,28 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
     return foldWorkRuns(foldFinishedTurns(built, expandedFolds, new Set(pendingRequestKey ? pendingRequestKey.split('\n') : [])), expandedFolds)
   }, [buildTimeline, events, viewMode, finding, foldCompletedTurns, expandedFolds, pendingRequestKey])
   const timelineRows = useMemo(() => flattenThreadTimeline(turns), [turns])
+  // Precompute effective turn durations (combining trailing continuation turns) once per structural change, not per 60fps text delta.
+  const eventsRef = useRef(events)
+  useLayoutEffect(() => { eventsRef.current = events })
+  const effectiveTurnById = useMemo(() => {
+    const map = new Map<string, ThreadTurn>()
+    const rawTurns = snapshot?.turns
+    if (!rawTurns?.length) return map
+    const currentEvents = eventsRef.current
+    const userIds = new Set(currentEvents.flatMap(ev => ev.type === 'message' && ev.role === 'user' && !taskNotification(ev.text) ? [ev.id] : []))
+    for (let index = 0; index < rawTurns.length; index++) {
+      const base = rawTurns[index]
+      let completedAt = base.completedAt
+      let status = base.status
+      for (let next = index + 1; next < rawTurns.length; next++) {
+        if (userIds.has(rawTurns[next].id)) break
+        if (rawTurns[next].completedAt !== undefined) completedAt = rawTurns[next].completedAt
+        status = rawTurns[next].status
+      }
+      map.set(base.id, completedAt === base.completedAt && status === base.status ? base : { ...base, status, completedAt })
+    }
+    return map
+  }, [snapshot?.turns, events.length, summary.lastPrompt?.id])
   const pendingMessage = useMemo(() => outgoing && shownThreadId === outgoing.threadId && !events.some(event => event.type === 'message' && event.role === 'user' && event.text === outgoing.text && !outgoing.knownEvents.has(event.id)) ? outgoing : null, [outgoing, shownThreadId, events])
   const { lastResult, lastMessage: lastConversationMessage, lastPrompt } = summary
   const idle = snapshot?.thread.status === 'idle'
@@ -472,7 +495,7 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
       if (sent) requestAnimationFrame(scrollEnd)
     })
   }
-  const composerState = deriveThreadComposerState(snapshot?.thread, pending)
+  const composerState = useMemo(() => deriveThreadComposerState(snapshot?.thread, pending), [snapshot?.thread, pending])
   const returnFromCli = async () => {
     if (!snapshot) return
     if (api?.recover) await api.recover(snapshot.thread.id)
@@ -488,8 +511,16 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
   // against its base; in a shared folder, only the files the conversation's turns changed (tool evidence).
   const ownWorktreePath = snapshot?.thread.ownedWorktree?.path
   const worktreeFiles = useOwnWorktreeFileCount(snapshot?.thread.id, ownWorktreePath)
-  const changeRoots = useMemo(() => snapshot ? [threadWorkingRoot(snapshot.thread), snapshot.thread.rootPath] : [], [snapshot])
-  const turnFiles = useMemo(() => changeSummary(threadChanges(events), changeRoots).files, [events, changeRoots])
+  const threadRootPath = snapshot?.thread.rootPath
+  const threadWorkingRootPath = snapshot ? threadWorkingRoot(snapshot.thread) : undefined
+  const changeRoots = useMemo(
+    () => (threadWorkingRootPath && threadRootPath ? [threadWorkingRootPath, threadRootPath] : []),
+    [threadWorkingRootPath, threadRootPath]
+  )
+  const turnFiles = useMemo(
+    () => (ownWorktreePath ? 0 : changeSummary(threadChanges(events), changeRoots).files),
+    [ownWorktreePath, events, changeRoots]
+  )
   const changesCount = ownWorktreePath ? worktreeFiles ?? 0 : turnFiles
   // The tool tabs main lists (read again on every push) open from Mais painéis: the conversation has no tab row (A27).
   const toolTabs = useThreadToolTabs(snapshot?.thread.id)
@@ -513,7 +544,7 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
     [customAgents, desiredCustomAgentId]
   )
   const handoffBar = useMemo(() => {
-    if (!snapshot || running || pendingRequests.length > 0 || pendingMessage) return null
+    if (!snapshot || running || hasActiveBackgroundWork(snapshot) || pendingRequests.length > 0 || pendingMessage) return null
     if (lastResult?.type !== 'completed' || lastResult.status !== 'completed') return null
     const latestTurn = turns.at(-1)
     const latestTurnId = latestTurn?.id
@@ -590,19 +621,97 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
       }
     }
   }, [actionsThreadId, actionsWorkspaceId, actionsWorkingRoot])
+  const handlersRef = useRef({ action, runCommand, copyMessage, appendToConversation, handleNowAction, togglePanel, submitTurn: send, stopTurn, handleSlashSideChat, handleAskInSideChat, uploadFiles, removeAttachment, snapshot })
+  useLayoutEffect(() => {
+    handlersRef.current = { action, runCommand, copyMessage, appendToConversation, handleNowAction, togglePanel, submitTurn: send, stopTurn, handleSlashSideChat, handleAskInSideChat, uploadFiles, removeAttachment, snapshot }
+  })
+  const stableAction = useCallback((run: () => Promise<unknown>) => handlersRef.current.action(run), [])
+  const stableRunCommand = useCallback((cmd: string) => handlersRef.current.runCommand(cmd), [])
+  const handleCopyMessage = useCallback((id: string, text: string) => { void handlersRef.current.copyMessage(id, text) }, [])
+  const handleOpenPermissions = useCallback(() => setOpenControl('permissions'), [])
+  const handleQuote = useCallback((text: string) => handlersRef.current.appendToConversation(quoteMarkdown(text)), [])
+  const stableAppend = useCallback((text: string) => handlersRef.current.appendToConversation(text), [])
+  const stableNowAction = useCallback((act: NowLineAction) => handlersRef.current.handleNowAction(act), [])
+  const stableTogglePanel = useCallback((p: Parameters<typeof togglePanel>[0]) => handlersRef.current.togglePanel(p), [])
+  const stableHeaderCommand = useCallback((command: string) => { void handlersRef.current.action(async () => { setPanel(null); await handlersRef.current.runCommand(command) }) }, [])
+  const stableHeaderDelegate = useCallback(() => setDelegationOpen(true), [])
+  const stableHeaderPin = useCallback(() => { const s = handlersRef.current.snapshot; if (s && api) void handlersRef.current.action(() => api.pin(s.thread.id, !s.thread.pinned)) }, [api])
+  const stableHeaderExport = useMemo(() => (snapshot?.thread.id && api?.exportPortable
+    ? () => void handlersRef.current.action(async () => { const s = handlersRef.current.snapshot; if (!s) return; const path = await api.exportPortable!(s.thread.id); if (path) setPanel({ kind: 'panel', title: t('view.exported'), text: path }) })
+    : undefined), [snapshot?.thread.id, api, t])
+  const stableHeaderImport = useMemo(() => (snapshot?.thread.id && api?.importPortable
+    ? () => { const s = handlersRef.current.snapshot; if (!s) return; setPending(true); setError(''); void api.importPortable!(s.thread.id).then(imported => { if (imported) useThreadStore.getState().adopt(imported) }).catch(cause => setError(humanizeError(cause, t('view.importFailed')))).finally(() => setPending(false)) }
+    : undefined), [snapshot?.thread.id, api, t])
+  const stableSend = useCallback((...args: Parameters<typeof send>) => handlersRef.current.submitTurn(...args), [])
+  const stableStopTurn = useCallback(() => handlersRef.current.stopTurn(), [])
+  const stableSlashSideChat = useCallback((...args: Parameters<typeof handleSlashSideChat>) => handlersRef.current.handleSlashSideChat(...args), [])
+  const stableAskInSideChat = useCallback((...args: Parameters<typeof handleAskInSideChat>) => handlersRef.current.handleAskInSideChat(...args), [])
+  const stableComposerRunCommand = useCallback((text: string) => { void handlersRef.current.action(() => handlersRef.current.runCommand(text)) }, [])
+  const stableUpload = useCallback((files: File[]) => { void handlersRef.current.uploadFiles(files) }, [])
+  const stableRemoveAttachment = useCallback((attachmentId: string) => { void handlersRef.current.removeAttachment(attachmentId) }, [])
+  const stableRemovePreviewElement = useCallback((elementId: string) => { const s = handlersRef.current.snapshot; if (s) useThreadStore.getState().removePreviewElement(s.thread.id, elementId) }, [])
+  const stableControlClosed = useCallback(() => setOpenControl(null), [])
+  const handleQuickReply = useCallback((value: string) => {
+    const id = snapshot?.thread.id
+    if (!id) return
+    useThreadStore.getState().setDraft(id, value)
+    requestAnimationFrame(() => textarea.current?.focus())
+  }, [snapshot?.thread.id])
+  const handleResend = useMemo(() => (resendPrompt && snapshot?.thread.id && api
+    ? () => { const s = handlersRef.current.snapshot; if (s) void handlersRef.current.action(() => api.send(s.thread.id, resendPrompt.text, resendPrompt.attachments?.map(attachment => attachment.id) ?? [])) }
+    : undefined), [resendPrompt, snapshot?.thread.id, api])
+  const renderTimelineRow = useCallback((row: ThreadTimelineItem) => {
+    const store = useThreadStore.getState()
+    const currentSnapshot = shownId
+      ? (store.snapshot?.thread.id === shownId ? store.snapshot : store.snapshotCache[shownId] ?? null)
+      : store.snapshot
+    return (
+      <ThreadTimelineEntry
+        row={row}
+        snapshot={currentSnapshot}
+        effectiveTurn={effectiveTurnById.get(row.turnId)}
+        viewMode={viewMode}
+        running={running}
+        pending={pending}
+        pendingRequests={pendingRequests}
+        lastResult={lastResult}
+        lastMessageId={lastConversationMessage?.id}
+        quickReplies={quickReplies}
+        copiedMessageId={copiedMessageId}
+        action={stableAction}
+        runCommand={stableRunCommand}
+        onCopy={handleCopyMessage}
+        onPermissions={handleOpenPermissions}
+        onReconnect={onAccounts}
+        onResend={handleResend}
+        onQuote={handleQuote}
+        onDraft={stableAppend}
+        onQuickReply={handleQuickReply}
+        onToggleFold={toggleFold}
+      />
+    )
+  }, [shownId, effectiveTurnById, viewMode, running, pending, pendingRequests, lastResult, lastConversationMessage?.id, quickReplies, copiedMessageId, stableAction, stableRunCommand, handleCopyMessage, handleOpenPermissions, onAccounts, handleResend, handleQuote, stableAppend, handleQuickReply, toggleFold])
+  const handlePrStatus = useCallback((pr: Parameters<typeof onPrStatus>[0]) => {
+    const threadId = snapshot?.thread.id
+    if (threadId) {
+      const nextUrl = pr?.url ?? null
+      setPrOfThread(current => (pr ? (current?.threadId === threadId && current.url === nextUrl ? current : { threadId, url: nextUrl }) : (current === null ? current : null)))
+    }
+    onPrStatus(pr)
+  }, [snapshot?.thread.id, onPrStatus])
   // Esc first gives a maximized panel its place back, then closes it; Ctrl+F / Cmd+F opens transcript search.
   return <div ref={workbench} className={`thread-workbench${drawer ? ' is-drawer' : ''}${active ? ' is-active-cell' : ''}${reviewMaximized ? ' is-review-maximized' : ''}`} onPointerDown={onActivate} onKeyDown={event => { if (active && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f' && !(event.target instanceof Element && event.target.closest('.monaco-editor'))) { event.preventDefault(); event.stopPropagation(); openFind(); return } if (event.key === 'Escape' && review?.panel && !panel && !commandsRef.current?.isOpen() && !openControl && event.target instanceof Element && event.target.closest('.thread-review-host')) { event.preventDefault(); if (reviewMaximized) useThreadWorkbenchStore.getState().setMaximized(null); else { closeReview(); returnFocusFromPanel() } } }}>
     <ThreadCodeBlockActionsContext.Provider value={codeBlockActions}>
     <section className="thread-view" aria-label={t('view.region')} style={{ '--thread-reader-font-size': `${threadFontSize}px` } as React.CSSProperties}>
     <ThreadContextMenu onQuote={text => appendToConversation(quoteMarkdown(text))} />
     {!standaloneAgent && <ThreadHeader thread={snapshot?.thread} workspace={workspace} branch={branch?.branch ?? undefined} pending={pending} running={running} activePanel={review?.panel} changesCount={changesCount} toolPanels={toolPanels} cell={cell}
-      hasPullRequest={hasPullRequest} onNowAction={handleNowAction}
-      onTogglePanel={togglePanel} onCloseCell={onCloseCell} onOpenInCode={requestThreadOpenInCode}
-      onCommand={command => void action(async () => { setPanel(null); await runCommand(command) })}
-      onExport={snapshot && api?.exportPortable ? () => void action(async () => { const path = await api.exportPortable!(snapshot.thread.id); if (path) setPanel({ kind: 'panel', title: t('view.exported'), text: path }) }) : undefined}
-      onImport={snapshot && api?.importPortable ? () => { setPending(true); setError(''); void api.importPortable!(snapshot.thread.id).then(imported => { if (imported) useThreadStore.getState().adopt(imported) }).catch(cause => setError(humanizeError(cause, t('view.importFailed')))).finally(() => setPending(false)) } : undefined}
-      onDelegate={() => setDelegationOpen(true)} onPin={() => { if (snapshot) void action(() => api!.pin(snapshot.thread.id, !snapshot.thread.pinned)) }} />}
-    {finding && <ThreadSearchBar rows={timelineRows} events={events} scrollRoot={timeline} scrollTo={scrollTo} focusToken={findFocusToken} onClose={() => { setFinding(false); requestAnimationFrame(() => textarea.current?.focus()) }} />}
+      hasPullRequest={hasPullRequest} onNowAction={stableNowAction}
+      onTogglePanel={stableTogglePanel} onCloseCell={onCloseCell} onOpenInCode={requestThreadOpenInCode}
+      onCommand={stableHeaderCommand}
+      onExport={stableHeaderExport}
+      onImport={stableHeaderImport}
+      onDelegate={stableHeaderDelegate} onPin={stableHeaderPin} />}
+    {finding && <Suspense fallback={null}><ThreadSearchBar rows={timelineRows} events={events} scrollRoot={timeline} scrollTo={scrollTo} focusToken={findFocusToken} onClose={() => { setFinding(false); requestAnimationFrame(() => textarea.current?.focus()) }} /></Suspense>}
     <div ref={timeline} className="thread-timeline" role="region" tabIndex={0} aria-label={t('view.history')} {...timelineProps}>
       {!snapshot && !selectedId && <SergipeModeStage modeLabel="OxeChat" hideBadge />}
       {snapshot && <ThreadTurnMinimap rows={timelineRows} activeTurnId={activeTurnId} scrollTo={scrollTo} />}
@@ -623,10 +732,7 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
             {threadStarters().map(starter => <Button key={starter.id} variant="secondary" className="thread-opening-starter" onClick={() => onNewThread(starter.prompt)}><strong>{starter.label}</strong><span>{starter.prompt}</span></Button>)}
           </div>}
         </div>}
-        <ThreadTimelineWindow key={snapshot?.thread.id ?? 'empty'} rows={timelineRows} scrollRef={timeline} followingRef={timelineFollowing} onViewportUpdateRef={updateTimelineViewport} scrollToRef={scrollToRow} estimateRowSize={estimateTimelineRowSize}>{row => <ThreadTimelineEntry row={row} snapshot={snapshot} viewMode={viewMode} running={running} pending={pending} pendingRequests={pendingRequests}
-          lastResult={lastResult} lastMessageId={lastConversationMessage?.id} quickReplies={quickReplies} copiedMessageId={copiedMessageId} action={action} runCommand={runCommand}
-          onCopy={(id, text) => void copyMessage(id, text)} onPermissions={() => setOpenControl('permissions')} onReconnect={onAccounts} onResend={resendPrompt && (() => void action(() => api!.send(snapshot!.thread.id, resendPrompt.text, resendPrompt.attachments?.map(attachment => attachment.id) ?? [])))} onQuote={text => appendToConversation(quoteMarkdown(text))} onDraft={appendToConversation}
-          onQuickReply={value => { useThreadStore.getState().setDraft(snapshot!.thread.id, value); requestAnimationFrame(() => textarea.current?.focus()) }} onToggleFold={toggleFold} />}</ThreadTimelineWindow>
+        <ThreadTimelineWindow key={snapshot?.thread.id ?? 'empty'} rows={timelineRows} scrollRef={timeline} followingRef={timelineFollowing} onViewportUpdateRef={updateTimelineViewport} scrollToRef={scrollToRow} estimateRowSize={estimateTimelineRowSize}>{renderTimelineRow}</ThreadTimelineWindow>
         {pendingMessage && <article className="thread-message thread-message-user thread-message-outgoing" aria-label={t('view.sendingMessage')}>{pendingMessage.attachments.length > 0 && <ul className="thread-sent-attachments" aria-label={t('view.attachments')}>{pendingMessage.attachments.map(attachment => <li key={attachment.id} title={attachment.name}><ImageIcon size={14} aria-hidden="true" /><span>{attachment.name}</span><small>{t('view.kilobytes', { size: formatNumber(Math.ceil(attachment.bytes / 1024)) })}</small></li>)}</ul>}<ThreadMessageBody text={pendingMessage.text} role="user" /><small className="thread-message-outgoing-status">{t('view.sending')}</small></article>}
         {snapshot && !pendingMessage && !snapshot.page?.hasMore && !lastPrompt && snapshot.thread.status === 'idle'
           && (standaloneAgent ? (
@@ -673,20 +779,20 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
         <Button size="sm" variant="ghost" onClick={() => { setError(''); setErrorDetail('') }}>{t('view.dismissError')}</Button></>} /></div>}
       {snapshot && <ThreadDockPlan events={snapshot.events} />}
       {snapshot && <ThreadDockQueue snapshot={snapshot} pending={pending} textarea={textarea} action={action} />}
-      {snapshot && !standaloneAgent && <PrStatusBar key={snapshot.thread.id} workspaceId={snapshot.thread.workspaceId} rootPath={snapshot.thread.rootPath} onFix={appendToConversation} onStatus={pr => { setPrOfThread(pr ? { threadId: snapshot.thread.id, url: pr.url ?? null } : null); onPrStatus(pr) }} />}
+      {snapshot && !standaloneAgent && <PrStatusBar key={snapshot.thread.id} workspaceId={snapshot.thread.workspaceId} rootPath={snapshot.thread.rootPath} onFix={appendToConversation} onStatus={handlePrStatus} />}
       <ThreadComposerForm snapshot={snapshot} pending={pending} running={running} active={active} composerState={composerState} textarea={textarea} fileInput={fileInput} commandsRef={commandsRef} customAgents={customAgents}
         workingSet={snapshot ? <ThreadDockChanges snapshot={snapshot} running={running} onViewChanges={path => useThreadWorkbenchStore.getState().setView(snapshot.thread.id, { panel: 'changes', ...(path ? { selection: path } : {}) })} /> : undefined}
-        openControl={openControl} onControlClosed={() => setOpenControl(null)} onError={setError} onSend={send} onRunAction={action} onRunCommand={text => { void action(() => runCommand(text)) }} onSideChat={handleSlashSideChat} onAskInSideChat={handleAskInSideChat} onNewThread={onNewThread} onAccounts={onAccounts}
-        onUpload={files => void uploadFiles(files)} onRemoveAttachment={attachmentId => void removeAttachment(attachmentId)} onRemovePreviewElement={elementId => { if (snapshot) useThreadStore.getState().removePreviewElement(snapshot.thread.id, elementId) }} onInterrupt={stopTurn} />
+        openControl={openControl} onControlClosed={stableControlClosed} onError={setError} onSend={stableSend} onRunAction={stableAction} onRunCommand={stableComposerRunCommand} onSideChat={stableSlashSideChat} onAskInSideChat={stableAskInSideChat} onNewThread={onNewThread} onAccounts={onAccounts}
+        onUpload={stableUpload} onRemoveAttachment={stableRemoveAttachment} onRemovePreviewElement={stableRemovePreviewElement} onInterrupt={stableStopTurn} />
     </div></div>}
     {runRequest && <Suspense fallback={null}><CodeBlockRunConfirm request={runRequest} onClose={() => setRunRequest(null)} onFailed={() => toast({ title: i18n.t('thread:markdown.runFailed'), intent: 'danger' })} /></Suspense>}
     {panel && <Suspense fallback={null}><ThreadCommandDialog key={`${panel.surface ?? panel.kind}:${panel.title ?? ''}`} panel={panel} snapshot={snapshot} pending={pending} error={error} onError={setError} action={action} runCommand={runCommand} onDelegations={onDelegations}
       onClose={() => { setPanel(null); requestAnimationFrame(() => textarea.current?.focus()) }} /></Suspense>}
-    {delegationOpen && snapshot && <DelegationCreateDialog thread={snapshot.thread} onClose={() => setDelegationOpen(false)} />}
+    {delegationOpen && snapshot && <Suspense fallback={null}><DelegationCreateDialog thread={snapshot.thread} onClose={() => setDelegationOpen(false)} /></Suspense>}
   </section>
     </ThreadCodeBlockActionsContext.Provider>
     {snapshot && sideChatOpen && (
-      <ThreadSideChat
+      <Suspense fallback={null}><ThreadSideChat
         key={snapshot.thread.id}
         threadId={snapshot.thread.id}
         defaultProvider={snapshot.thread.provider}
@@ -694,7 +800,7 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
         shortcutId="thread.sideChat"
         onClose={() => showSideChat(snapshot.thread.id, false)}
         onLeave={() => { requestAnimationFrame(() => textarea.current?.focus()) }}
-      />
+      /></Suspense>
     )}
     {snapshot && review?.panel && <Suspense fallback={null}><ThreadReviewHost snapshot={snapshot} workspace={workspace} panel={review.panel} drawer={drawer} availableWidth={availableWidth} workbench={workbench}
       onClose={() => { closeReview(); if (!drawer) returnFocusFromPanel() }} onReturnFocus={returnFocusFromPanel} onSendToConversation={appendToConversation} onCompact={api?.command ? () => void action(() => runCommand('/compact')) : undefined} /></Suspense>}

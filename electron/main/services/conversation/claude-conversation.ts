@@ -304,7 +304,12 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
           if (!terminal && previous && previous.state !== 'running' && previous.state !== 'unknown') return
           const status = nativeStatus === 'completed' ? 'completed' : nativeStatus === 'failed' ? 'failed' : ['stopped', 'killed'].includes(String(nativeStatus)) ? 'interrupted' : 'unknown'
           const state = terminal ? status : 'running'
-          const description = typeof event.description === 'string' ? event.description.slice(0, 2000) : previous?.prompt
+          const rawDescription = typeof event.description === 'string' ? event.description.trim().slice(0, 2000) : ''
+          // Preserve the task's original title across `task_progress` updates so the row never freezes on
+          // "Running ..." after completion and `withoutSpawnEcho` stays matched to the spawning Agent tool.
+          const description = event.subtype === 'task_progress'
+            ? (previous?.prompt || rawDescription || undefined)
+            : (event.subtype === 'task_started' ? (rawDescription || previous?.prompt) : (previous?.prompt || rawDescription || undefined))
           // A finished task's own result (2.1.3xx: `result.content`) is its answer; `summary` may only repeat its description.
           const result = event.subtype === 'task_notification' && Array.isArray(record(event.result).content) ? toolResultText(record(event.result).content, 12000).trim() : ''
           const message = result || (typeof event.summary === 'string' && event.summary ? event.summary.slice(0, 12000) : previous?.agents[0]?.message)
@@ -320,8 +325,8 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
           this.emit(task)
           return
         }
-        // Child output is owned by its task, not the parent conversation turn.
-        if (typeof event.parent_tool_use_id === 'string' && ['assistant', 'stream_event', 'result'].includes(String(event.type))) return
+        // Child output (including tool_result `user` frames) is owned by its task, not the parent conversation turn.
+        if (typeof event.parent_tool_use_id === 'string' && ['assistant', 'user', 'stream_event', 'result'].includes(String(event.type))) return
         if (event.type === 'control_cancel_request' && typeof event.request_id === 'string') {
           if (this.approvals.delete(event.request_id)) this.emit({ type: 'request-resolved', id: event.request_id, state: 'cancelled', resolution: 'unknown', resolvedAt: Date.now() })
           return
@@ -400,7 +405,6 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
           if (streamed.type === 'content_block_delta' && record(streamed.delta).type === 'text_delta' && typeof record(streamed.delta).text === 'string') {
             if (!this.streamMessageId) this.streamMessageId = randomUUID()
             this.emit({ type: 'delta', id: this.streamMessageId, text: String(record(streamed.delta).text) })
-            this.emit({ type: 'activity', id: `claude:${this.localPlanId}:text`, phase: 'responding', at: Date.now() })
           }
           if (streamed.type === 'content_block_start') {
             const block = record(streamed.content_block)

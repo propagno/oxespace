@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import type { ThreadEvent, ThreadFileChange, ThreadSnapshot } from '../../../../shared/types/thread'
 import { splitThreadPatch } from '../../../../shared/threadPatch'
 import { canonicalPath } from '../git-common-dir'
@@ -71,10 +73,13 @@ export class ThreadTurnTracker {
     if (roots.has(key)) return
     roots.add(key)
     this.roots.set(id, { turnId, roots })
+    const statusOutput = baseline && existsSync(join(root, '.git'))
+      ? await execGit(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all'], { maxBuffer: 16 * 1024 * 1024, timeout: 15000 }).then(result => result.stdout, () => undefined)
+      : undefined
     const [checkpointId, state] = await Promise.all([
       // No checkpoint means this turn cannot be undone; say so in diagnostics instead of dropping the reason.
-      this.checkpoints.begin({ threadId: id, turnId, rootPath: root, label }).catch((error: unknown) => { recordRuntime('checkpoint-failed', { thread: id, turn: turnId, state: error instanceof Error ? error.message.slice(0, 200) : 'unknown' }); return undefined }),
-      baseline ? this.workingState(root) : Promise.resolve(undefined)
+      this.checkpoints.begin({ threadId: id, turnId, rootPath: root, label, ...(statusOutput !== undefined ? { statusOutput } : {}) }).catch((error: unknown) => { recordRuntime('checkpoint-failed', { thread: id, turn: turnId, state: error instanceof Error ? error.message.slice(0, 200) : 'unknown' }); return undefined }),
+      baseline ? this.workingState(root, statusOutput) : Promise.resolve(undefined)
     ])
     // The turn may have finished while these reads ran (a move reported right before completion). Its records
     // were already finalized, so this late pair must not leak into the next turn.
@@ -93,9 +98,14 @@ export class ThreadTurnTracker {
       if (turnId && this.roots.get(id)?.turnId === turnId) this.roots.delete(id)
       try {
         const checkpointIds = turnId ? this.checkpointIds.get(turnId) ?? [] : []
+        const baselines = captureDiff ? (this.baselines.get(id) ?? []) : []
+        const primaryRoot = baselines.length === 1 && checkpointIds.length === 1 ? baselines[0].root : undefined
+        const sharedStatus = primaryRoot
+          ? await execGit(primaryRoot, ['status', '--porcelain=v1', '-z', '--untracked-files=all'], { maxBuffer: 16 * 1024 * 1024, timeout: 15000 }).then(r => r.stdout).catch(() => undefined)
+          : undefined
         await boundedFinalize(Promise.all([
-          captureDiff ? this.captureDiff(id, status, turnId) : Promise.resolve(),
-          (async () => { for (const checkpointId of checkpointIds) await this.checkpoints.finalize(checkpointId) })()
+          captureDiff ? this.captureDiff(id, status, turnId, primaryRoot, sharedStatus) : Promise.resolve(),
+          (async () => { for (const checkpointId of checkpointIds) await this.checkpoints.finalize(checkpointId, sharedStatus) })()
         ]))
       } finally {
         if (turnId) this.checkpointIds.delete(turnId)
@@ -108,19 +118,19 @@ export class ThreadTurnTracker {
   }
 
   /** The working tree of one checkout: its diff against HEAD and its untracked files. Undefined outside a repository. */
-  async workingState(rootPath: string): Promise<WorkingState | undefined> {
+  async workingState(rootPath: string, precomputedStatus?: string): Promise<WorkingState | undefined> {
     const run = async (args: string[]) => (await execGit(rootPath, args, { maxBuffer: 16 * 1024 * 1024, timeout: 15000 })).stdout
     try {
       const [patch, status] = await Promise.all([
         run(['--no-pager', 'diff', '--no-ext-diff', '--no-textconv', '--binary', 'HEAD', '--']),
-        run(['status', '--porcelain=v1', '-z', '--untracked-files=all'])
+        precomputedStatus !== undefined ? Promise.resolve(precomputedStatus) : run(['status', '--porcelain=v1', '-z', '--untracked-files=all'])
       ])
       const untracked = new Set(status.split('\0').flatMap(entry => entry.startsWith('?? ') ? [entry.slice(3)] : []))
       return { patch, untracked }
     } catch { return undefined }
   }
 
-  private async captureDiff(id: string, status: TurnEnd, turnId?: string): Promise<void> {
+  private async captureDiff(id: string, status: TurnEnd, turnId?: string, sharedRoot?: string, sharedStatus?: string): Promise<void> {
     const baselines = this.baselines.get(id) ?? []
     this.baselines.delete(id)
     try {
@@ -131,7 +141,7 @@ export class ThreadTurnTracker {
       const files: ThreadFileChange[] = []
       // Every checkout the turn worked in: its root, and any worktree it moved into during the turn.
       for (const before of baselines) {
-        const after = await this.workingState(before.root)
+        const after = await this.workingState(before.root, before.root === sharedRoot ? sharedStatus : undefined)
         if (after === undefined || (after.patch === before.patch && ![...after.untracked].some(path => !before.untracked.has(path)))) continue
         const previous = new Map(splitThreadPatch(before.patch).map(file => [file.path, file.patch]))
         files.push(...splitThreadPatch(after.patch)

@@ -73,6 +73,8 @@ export class ThreadPlaceObserver {
 
   private audit(): PersonActionAudit { return (this.personAuditLog ??= new PersonActionAudit(this.deps.db)) }
 
+  private placeFileCountStmt?: ReturnType<AppDatabase['prepare']>
+
   /**
    * OXE-413 · How many files the conversation wrote, from the bookkeeping alone: no git, no drift read. For the readers
    * that run on every change (the tool tabs, the agent summary): places() reads each place's HEAD and branch, and the
@@ -80,7 +82,8 @@ export class ThreadPlaceObserver {
    * read point, never a watcher.
    */
   placeFileCount(id: string): number {
-    return (this.deps.db.prepare('SELECT COUNT(*) AS n FROM thread_place_writes WHERE thread_id = ?').get(id) as { n: number } | undefined)?.n ?? 0
+    this.placeFileCountStmt ??= this.deps.db.prepare('SELECT COUNT(*) AS n FROM thread_place_writes WHERE thread_id = ?')
+    return (this.placeFileCountStmt.get(id) as { n: number } | undefined)?.n ?? 0
   }
 
   /** Where this conversation worked: its root, then each worktree, checkout and outside folder the evidence named. */

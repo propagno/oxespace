@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { Archive, ChevronDown, Code, Download, ExternalLink, GitBranch, GitFork, Info, MoreHorizontal, Pencil, Pin, Plug, Trash2, Type, Waypoints } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button, IconButton, Menu, type MenuEntry } from '../../ui'
@@ -42,7 +42,7 @@ function changesBadge(count: number): string | undefined {
  * workspace?.name · access line and the NowLine strip are no longer drawn here: the sidebar and the composer say them,
  * the request and failure cards own their actions.
  */
-export function ThreadHeader({
+export const ThreadHeader = memo(function ThreadHeader({
   thread,
   workspace,
   pending,
@@ -447,4 +447,4 @@ export function ThreadHeader({
       </div>
     </header>
   )
-}
+})

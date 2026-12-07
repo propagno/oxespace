@@ -43,12 +43,13 @@ const activateSecondary = (): void => useThreadStore.getState().setActiveCell('s
 function isOxeAgentThreadId(
   id: string | null,
   threads: readonly ConversationThread[],
-  snapshotThread?: ConversationThread | null
+  snapshotThreadId?: string | null,
+  snapshotThreadProjectId?: string | null
 ): boolean {
   if (!id) return false
   const fromList = threads.find(thread => thread.id === id)
   if (fromList) return fromList.projectId.startsWith('oxeagent:')
-  if (snapshotThread?.id === id) return snapshotThread.projectId.startsWith('oxeagent:')
+  if (snapshotThreadId === id && snapshotThreadProjectId) return snapshotThreadProjectId.startsWith('oxeagent:')
   return false
 }
 
@@ -58,10 +59,11 @@ export function ThreadGrid({ onNewThread, onAccounts, onDelegations }: { onNewTh
   // Markdown is drawn from the main thread a frame later and the worker boots at idle. Once per session; a no-op after.
   warmThreadRenderWorker()
   const storeSelectedId = useThreadStore(state => state.selectedId)
-  const snapshotThread = useThreadStore(state => state.snapshot?.thread)
+  const snapshotThreadId = useThreadStore(state => state.snapshot?.thread.id ?? null)
+  const snapshotThreadProjectId = useThreadStore(state => state.snapshot?.thread.projectId ?? null)
   // The conversation on screen: while the next one loads (F7.2) it is still the previous one, which keeps its view
   // mounted (its scroll position, review state and project) until the next one replaces it.
-  const storeShownId = snapshotThread?.id ?? storeSelectedId
+  const storeShownId = snapshotThreadId ?? storeSelectedId
   const storeSecondaryId = useThreadStore(state => state.secondaryId)
   const activeCell = useThreadStore(state => state.activeCell)
   const splitRatio = useThreadStore(state => state.splitRatio)
@@ -72,9 +74,9 @@ export function ThreadGrid({ onNewThread, onAccounts, onDelegations }: { onNewTh
     () => threads.filter(thread => !thread.projectId.startsWith('oxeagent:')),
     [threads]
   )
-  const selectedId = isOxeAgentThreadId(storeSelectedId, threads, snapshotThread) ? null : storeSelectedId
-  const shownId = isOxeAgentThreadId(storeShownId, threads, snapshotThread) ? selectedId : storeShownId
-  const secondaryId = isOxeAgentThreadId(storeSecondaryId, threads, snapshotThread) ? null : storeSecondaryId
+  const selectedId = isOxeAgentThreadId(storeSelectedId, threads, snapshotThreadId, snapshotThreadProjectId) ? null : storeSelectedId
+  const shownId = isOxeAgentThreadId(storeShownId, threads, snapshotThreadId, snapshotThreadProjectId) ? selectedId : storeShownId
+  const secondaryId = isOxeAgentThreadId(storeSecondaryId, threads, snapshotThreadId, snapshotThreadProjectId) ? null : storeSecondaryId
   const primary = regularThreads.find(thread => thread.id === shownId)
   const secondary = regularThreads.find(thread => thread.id === secondaryId)
   const primaryName = projects.find(project => project.projectId === primary?.projectId)?.displayName

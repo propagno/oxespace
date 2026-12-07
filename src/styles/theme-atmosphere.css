@@ -297,7 +297,11 @@
 }
 
 :root[data-scheme='atalaia'] .thread-composer-shell,
-:root[data-scheme='atalaia'] [data-ui='composer-cockpit'],
+:root[data-scheme='atalaia'] [data-ui='composer-cockpit'] {
+  /* SCROLL-PERF-FIX: avoid GPU backdrop-filter readback over the virtualized scrolling timeline. */
+  background: color-mix(in srgb, var(--surface-raised) 96%, transparent);
+}
+
 :root[data-scheme='atalaia'] [data-toast] {
   background: color-mix(in srgb, var(--surface-raised) 82%, transparent);
   backdrop-filter: blur(16px) saturate(1.3);

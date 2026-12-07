@@ -1,4 +1,4 @@
-import { useId, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode } from 'react'
+import { memo, useId, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Pin } from 'lucide-react'
 import { i18n } from '../../i18n'
@@ -27,7 +27,7 @@ type DragRowProps = ReturnType<ReturnType<typeof useSectionDrag>['rowProps']>
  * delegated child (`child`, OXC-5 / OXE-346) is one line under its parent, inside a sibling role="group" outside
  * [data-thread-row]. Outside the list (/resume, `listed` false) the row is the resume variant, with every fact on line 2.
  */
-export function ThreadSidebarRow({ thread, selected, unread, child = false, changes, request, time, snippet, dragProps, actions, actionCount = 0, extraMeta = [], listed = true, onSelect, onMenu, onOpenRequest, onAnswered }: {
+export const ThreadSidebarRow = memo(function ThreadSidebarRow({ thread, selected, unread, child = false, changes, request, time, snippet, dragProps, actions, actionCount = 0, extraMeta = [], listed = true, onSelect, onMenu, onOpenRequest, onAnswered }: {
   thread: ConversationThread
   /** A parallel or delegated child conversation, drawn under its parent's row (OXE-170, OXE-346). */
   child?: boolean
@@ -107,4 +107,4 @@ export function ThreadSidebarRow({ thread, selected, unread, child = false, chan
     {/* Last, so the mini card stays the row's next sibling; aria-describedby reads it wherever it is. */}
     <span id={descriptionId} className="sr-only" data-ui="row-state">{description}</span>
   </div>
-}
+})

@@ -57,7 +57,10 @@ export function CommandBarHost({
   const storeWorkspaces = useWorkspaceStore(state => state.workspaces)
   const workspaces: readonly Workspace[] = givenWorkspaces ?? storeWorkspaces
   const setActiveWorkspace = useWorkspaceStore(state => state.setActiveWorkspace)
-  const snapshot = useThreadStore(state => state.snapshot)
+  const threadId = useThreadStore(state => state.snapshot?.thread.id)
+  const threadWorkspaceId = useThreadStore(state => state.snapshot?.thread.workspaceId)
+  const threadProjectId = useThreadStore(state => state.snapshot?.thread.projectId)
+  const threadRootPath = useThreadStore(state => state.snapshot?.thread.rootPath)
   const projects = useThreadStore(state => state.projects)
   const contributed = useContributedCommands()
   const [requests, setRequests] = useState<CommandRequestItem[]>([])
@@ -82,19 +85,19 @@ export function CommandBarHost({
 
   const context = useMemo<CommandContext>(() => {
     const workspaceId = applicationView === 'thread'
-      ? (snapshot?.thread.workspaceId ?? activeWorkspace?.id ?? '')
-      : (activeWorkspace?.id ?? snapshot?.thread.workspaceId ?? '')
+      ? (threadWorkspaceId ?? activeWorkspace?.id ?? '')
+      : (activeWorkspace?.id ?? threadWorkspaceId ?? '')
     const pane = activePane
       ? { id: activePane.id, agent: Boolean(activePane.agentProfileId || activePane.agentName) }
       : undefined
     return {
       workspaceId,
-      threadId: snapshot?.thread.id,
+      threadId,
       pane,
       enabledSkills: skills.map(s => s.name),
       requests
     }
-  }, [activePane, activeWorkspace?.id, applicationView, requests, skills, snapshot?.thread.id, snapshot?.thread.workspaceId])
+  }, [activePane, activeWorkspace?.id, applicationView, requests, skills, threadId, threadWorkspaceId])
 
   const handleRun = useCallback((parsed: ParsedCommandLine) => {
     if (parsed.kind === 'command') {
@@ -135,9 +138,9 @@ export function CommandBarHost({
       }
       if (raw.startsWith('panel:')) {
         const panel = raw.slice('panel:'.length).trim()
-        if (snapshot?.thread.id && (panel === 'changes' || panel === 'terminal')) {
+        if (threadId && (panel === 'changes' || panel === 'terminal')) {
           selectMode('thread')
-          useThreadWorkbenchStore.getState().setView(snapshot.thread.id, { panel })
+          useThreadWorkbenchStore.getState().setView(threadId, { panel })
         }
         return
       }
@@ -172,8 +175,8 @@ export function CommandBarHost({
       selectMode('thread')
       const threadApi = window.oxe?.thread
       if (!threadApi) return
-      const project = projects.find(p => p.projectId === snapshot?.thread.projectId) ?? projects.find(p => !p.hidden)
-      const rootPath = snapshot?.thread.rootPath ?? project?.contexts[0]?.rootPath ?? activeWorkspace?.rootPath
+      const project = projects.find(p => p.projectId === threadProjectId) ?? projects.find(p => !p.hidden)
+      const rootPath = threadRootPath ?? project?.contexts[0]?.rootPath ?? activeWorkspace?.rootPath
       const projectId = project?.projectId ?? activeWorkspace?.id
       if (!projectId || !rootPath) return
       void threadApi.create({ projectId, rootPath, provider: parsed.provider }).then(created => {
@@ -183,7 +186,7 @@ export function CommandBarHost({
         }
       })
     }
-  }, [activeWorkspace, onNewConversation, onNewTerminal, onSelectWorkspace, projects, selectMode, setActiveWorkspace, snapshot?.thread.projectId, snapshot?.thread.rootPath, workspaces])
+  }, [activeWorkspace, onNewConversation, onNewTerminal, onSelectWorkspace, projects, selectMode, setActiveWorkspace, threadId, threadProjectId, threadRootPath, workspaces])
 
   return (
     <CommandBar

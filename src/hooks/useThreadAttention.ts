@@ -77,7 +77,8 @@ export function useThreadAttention(applicationView: import('../keyboard/keybindi
       seeded = true
     }
 
-    const schedule = (): void => {
+    const schedule = (event?: { threadId?: string; status?: ThreadStatus }): void => {
+      if (seeded && event?.threadId && event.status === 'running' && known.get(event.threadId) === 'running') return
       if (timer) return
       timer = setTimeout(() => { timer = undefined; void evaluate() }, SETTLE_MS)
     }

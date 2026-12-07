@@ -20,6 +20,7 @@ import { ThreadMcpServerList } from './ThreadMcpServerList'
 import { ThreadIntegratedTools } from './ThreadIntegratedTools'
 import { changeSummary, threadChanges, threadFileLabel, threadWorkingRoot } from './threadChanges'
 import { sessionBackground, sessionContext, sessionToolUse } from './threadSessionModel'
+import { computeTurnWaterfall, formatWaterfallMs } from './turnWaterfall'
 import styles from './ThreadSessionPanel.module.css'
 
 /** How many tools, files and pages a section lists before it says how many more there are. */
@@ -168,6 +169,16 @@ export function SessionContextSection({ snapshot, running, onCompact }: SessionS
   const cacheStatus = evaluatePromptCacheStatus(thread.promptCache, now)
   const cacheHint = formatPromptCacheHint(cacheStatus, t)
   const cost = thread.costReport
+  const waterfall = useMemo(() => computeTurnWaterfall(snapshot.events, snapshot.turns?.at(-1)), [snapshot.events, snapshot.turns])
+  const waterfallParts = waterfall
+    ? [
+        ...(waterfall.prepMs !== undefined ? [t('sessionPanel.context.waterfallPrep', { time: formatWaterfallMs(waterfall.prepMs) })] : []),
+        ...(waterfall.connectMs !== undefined ? [t('sessionPanel.context.waterfallConnect', { time: formatWaterfallMs(waterfall.connectMs) })] : []),
+        ...(waterfall.ttftMs !== undefined ? [t('sessionPanel.context.waterfallTtft', { time: formatWaterfallMs(waterfall.ttftMs) })] : []),
+        ...(waterfall.toolsMs !== undefined ? [t('sessionPanel.context.waterfallTools', { time: formatWaterfallMs(waterfall.toolsMs) })] : []),
+        ...(waterfall.totalMs !== undefined ? [t('sessionPanel.context.waterfallTotal', { time: formatWaterfallMs(waterfall.totalMs) })] : [])
+      ].join(' · ')
+    : ''
   const compactBlocked = running ? t('sessionPanel.context.compactBusy') : !context?.used ? t('sessionPanel.context.compactEmpty') : ''
   const compactButton = onCompact && <div className={styles.actions}>
     <Button size="sm" disabled={Boolean(compactBlocked)} title={compactBlocked || t('sessionPanel.context.compactHint')} onClick={onCompact}>{t('sessionPanel.context.compact')}</Button>
@@ -216,6 +227,7 @@ export function SessionContextSection({ snapshot, running, onCompact }: SessionS
     {context.autoCompactAt !== undefined && <p className={styles.note}>{t('sessionPanel.context.autoCompact', { tokens: compactTokens(context.autoCompactAt) })}</p>}
     {cacheHint && <p className={styles.note} data-testid="session-prompt-cache-status" data-cache-state={cacheStatus.kind}>{cacheHint}</p>}
     {cost && cost.turns > 0 && <p className={styles.note}>{t(cost.source === 'codex-token-usage' || cost.source === 'antigravity-usage' ? 'sessionPanel.context.cost' : 'sessionPanel.context.costReported', { cost: formatThreadCost(cost.totalUsd), count: cost.turns })}</p>}
+    {waterfallParts && <p className={styles.note} data-testid="session-turn-waterfall">{t('sessionPanel.context.waterfall', { parts: waterfallParts })}</p>}
     <p className={styles.note}>{t('sessionPanel.context.capturedAt', { time: formatClock(context.capturedAt, { hour: '2-digit', minute: '2-digit' }) })}</p>
     </div>
     {compactButton}

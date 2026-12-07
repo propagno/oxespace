@@ -98,16 +98,30 @@ export function threadToolList(roles: ThreadToolRoles = {}, optIn: readonly stri
 
 interface RoleDatabase { prepare(sql: string): { get(...params: unknown[]): unknown } }
 
+const ROLE_CACHE_TTL_MS = 30_000
+const roleCacheByDb = new WeakMap<RoleDatabase, Map<string, { roles: ThreadToolRoles; expiresAt: number }>>()
+
 /** Team membership, a delegation or Work task this conversation runs, or a Work run it supervises. */
 export function threadToolRoles(db: RoleDatabase, threadId: string): ThreadToolRoles {
+  const now = Date.now()
+  let perDb = roleCacheByDb.get(db)
+  if (!perDb) { perDb = new Map(); roleCacheByDb.set(db, perDb) }
+  const cached = perDb.get(threadId)
+  if (cached && cached.expiresAt > now) return cached.roles
   const has = (sql: string): boolean => { try { return Boolean(db.prepare(sql).get(threadId)) } catch { return false } }
-  return {
+  const roles: ThreadToolRoles = {
     team: has(`SELECT 1 FROM agent_team_execution_links l JOIN agent_team_members m ON m.id=l.member_id
       WHERE l.owner_kind='thread' AND l.owner_id=? AND m.archived=0 LIMIT 1`),
     worker: has("SELECT 1 FROM delegations WHERE json_extract(payload, '$.destinationThreadId')=? LIMIT 1")
       || has('SELECT 1 FROM work_tasks WHERE thread_id=? LIMIT 1')
       || has('SELECT 1 FROM work_runs WHERE supervisor_thread_id=? LIMIT 1')
   }
+  if (perDb.size >= 256) {
+    const oldest = perDb.keys().next().value
+    if (oldest !== undefined) perDb.delete(oldest)
+  }
+  perDb.set(threadId, { roles, expiresAt: now + ROLE_CACHE_TTL_MS })
+  return roles
 }
 
 /**

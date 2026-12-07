@@ -411,13 +411,17 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
         const snapshot = resolved
         // Keep sidebar order stable during a streamed turn.
         const metadata = snapshot.thread.status === 'running' || snapshot.thread.status === 'approval' ? { ...snapshot.thread, updatedAt: previous.updatedAt } : snapshot.thread
+        const sidebarSame = previous.title === metadata.title && previous.status === metadata.status && previous.pinned === metadata.pinned && previous.archived === metadata.archived && previous.updatedAt === metadata.updatedAt && previous.lastTurnStatus === metadata.lastTurnStatus && previous.model === metadata.model && previous.mode === metadata.mode && previous.background?.running === metadata.background?.running && previous.ownedWorktree?.branch === metadata.ownedWorktree?.branch && previous.projectId === metadata.projectId && previous.rootPath === metadata.rootPath && previous.cliActive === metadata.cliActive
+        const nextThreads = sidebarSame ? state.threads : state.threads.map(t => t.id === id ? metadata : t)
         if (version !== generation || state.selectedId !== id || !state.snapshot || state.snapshot.thread.id !== id) {
+          const keepInCache = state.selectedId === id || state.secondaryId === id || Boolean(state.snapshotCache[id])
+          if (!keepInCache) return nextThreads === state.threads ? state : { threads: nextThreads }
           const cache = cacheThreadSnapshot({ snapshots: state.snapshotCache, order: state.snapshotCacheOrder }, snapshot)
-          return { threads: state.threads.map(t => t.id === id ? metadata : t), snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order }
+          return { threads: nextThreads, snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order }
         }
         if (incremental) {
           const cache = cacheThreadSnapshot({ snapshots: state.snapshotCache, order: state.snapshotCacheOrder }, snapshot)
-          return { threads: state.threads.map(t => t.id === id ? metadata : t), snapshot, snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order }
+          return { threads: nextThreads, snapshot, snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order }
         }
         const previousSnapshot = state.snapshot
         const oldTotal = previousSnapshot.page?.total ?? previousSnapshot.events.length
@@ -427,7 +431,7 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
         const prefixCount = newTotal >= oldTotal ? Math.max(0, Math.min(previousSnapshot.events.length, newStart - oldStart)) : 0
         const merged: ThreadSnapshot = prefixCount > 0 ? { ...snapshot, events: [...previousSnapshot.events.slice(0, prefixCount), ...snapshot.events], page: { ...(previousSnapshot.page?.before !== undefined ? { before: previousSnapshot.page.before } : oldStart > 0 ? { before: oldStart } : {}), hasMore: previousSnapshot.page?.hasMore ?? oldStart > 0, total: newTotal } } : snapshot
         const cache = cacheThreadSnapshot({ snapshots: state.snapshotCache, order: state.snapshotCacheOrder }, merged)
-        return { threads: state.threads.map(t => t.id === id ? metadata : t), snapshot: merged, snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order }
+        return { threads: nextThreads, snapshot: merged, snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order }
       })
     } catch (cause) { if (isThreadNotFoundError(cause)) set(state => dropMissingThread(state, id)) /* Catalog reload handles deleted workspaces. */ }
   },

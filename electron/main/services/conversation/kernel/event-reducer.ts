@@ -173,14 +173,25 @@ export function reduceThreadEvent(snapshot: ThreadSnapshot, event: ThreadEvent, 
     else after.push({ kind: 'drain' })
     after.push({ kind: 'refresh-context' })
   } else if (event.type === 'delta') {
-    const existingIndex = snapshot.events.findIndex(value => value.type === 'message' && value.role === 'assistant' && value.id === event.id)
+    let existingIndex = -1
+    for (let i = snapshot.events.length - 1; i >= 0; i--) {
+      const value = snapshot.events[i]
+      if (value.type === 'message' && value.role === 'assistant' && value.id === event.id) { existingIndex = i; break }
+    }
     const existing = existingIndex >= 0 ? snapshot.events[existingIndex] : undefined
     if (existing?.type === 'message') existing.text = (existing.text + event.text).slice(0, 256 * 1024)
     else snapshot.events.push({ type: 'message', id: event.id, role: 'assistant', text: event.text.slice(0, 256 * 1024) })
     eventsFrom = existingIndex >= 0 ? Math.min(eventsFrom, existingIndex) : eventsFrom
   } else {
     if (event.type === 'approval' || event.type === 'request') snapshot.thread.status = 'approval'
-    const index = snapshot.events.findIndex(value => 'id' in value && value.id === (event as { id?: string }).id && value.type === event.type)
+    const targetId = (event as { id?: string }).id
+    let index = -1
+    if (targetId !== undefined) {
+      for (let i = snapshot.events.length - 1; i >= 0; i--) {
+        const value = snapshot.events[i]
+        if ('id' in value && value.id === targetId && value.type === event.type) { index = i; break }
+      }
+    }
     if (index >= 0) {
       const previous = snapshot.events[index]
       snapshot.events[index] = event.type === 'tool' && previous.type === 'tool'

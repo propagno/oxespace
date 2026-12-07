@@ -87,6 +87,7 @@ function openAndMigrate(databasePath: string): OpenedDatabase {
   const db = new Database(databasePath)
   try {
     db.pragma('journal_mode = WAL')
+    db.pragma('synchronous = NORMAL')
     db.pragma('foreign_keys = ON')
     // Back up before an upgrade so a bad migration or corruption can't silently
     // lose every workspace. Only when an existing DB is actually behind.
@@ -619,6 +620,9 @@ export function runMigrations(db: AppDatabase, fresh?: FreshMigrationTransaction
   if (startingVersion < 113) db.transaction(() => db.exec(readMigration('113_pane_agent_sessions_antigravity.sql')))()
   if (startingVersion < 114) db.transaction(() => db.exec(readMigration('114_delegation_session_bindings_antigravity.sql')))()
   if (startingVersion < 115) db.transaction(() => db.exec(readMigration('115_provider_accounts.sql')))()
+  if (hasTable(db, 'conversation_operations')) {
+    db.exec('CREATE INDEX IF NOT EXISTS idx_conversation_operations_thread_kind_created ON conversation_operations(thread_id, kind, created_at DESC)')
+  }
 }
 
 /** Rebuild the parent without cascading its children or rewriting their IDs. */

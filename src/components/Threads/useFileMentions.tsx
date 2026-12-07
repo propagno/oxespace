@@ -21,6 +21,8 @@ const MENTION = /(^|\s)@([^\s@]*)$/
 const MAX_RESULTS = 8
 const MAX_PICKER_RESULTS = 8
 const TERMINAL_MENTION_TAG = '@terminal'
+const EMPTY_MENTION_THREADS: ConversationThread[] = []
+const EMPTY_MENTION_PANES: ReturnType<typeof useTerminalStore.getState>['panes'] = {}
 
 export type ContextSourceKey = 'changes' | 'terminal' | 'folder' | 'thread'
 
@@ -172,8 +174,8 @@ export function useFileMentions({ workspaceId, rootPath, threadId, projectId, dr
     () => (fetched?.key === key ? fetched.files : cachedHit?.files ?? []),
     [fetched, key, cachedHit]
   )
-  const threads = useThreadStore(state => state.threads)
-  const terminalPanes = useTerminalStore(state => state.panes)
+  const threads = useThreadStore(state => (hasMention ? state.threads : EMPTY_MENTION_THREADS))
+  const terminalPanes = useTerminalStore(state => (hasMention ? state.panes : EMPTY_MENTION_PANES))
   const { mode, subQuery } = mention ? parseSubmode(mention.query) : { mode: 'root' as const, subQuery: '' }
   const selected = selection.query === mentionQuery ? selection.index : 0
   const setSelected = (next: number | ((current: number) => number)): void => {

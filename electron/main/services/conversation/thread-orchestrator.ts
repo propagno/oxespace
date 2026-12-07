@@ -76,11 +76,11 @@ export class ThreadOrchestrator {
     listeners.add(listener); this.changeListeners.set(id, listeners)
     return () => { listeners.delete(listener); if (!listeners.size) this.changeListeners.delete(id) }
   }
-  private changed(id: string): void {
-    this.notifyChanged(id)
+  private changed(id: string, thread?: ConversationThread): void {
+    this.notifyChanged(id, thread)
     for (const listener of [...this.changeListeners.get(id) ?? [], ...this.changeListeners.get('*') ?? []]) listener(id)
   }
-  private readonly history: ThreadHistory
+  private readonly threadExistsStmt: ReturnType<AppDatabase['prepare']>; private readonly history: ThreadHistory
   /** Full snapshots are retained only for active main-process work. Renderer reads stay paginated. */
   private readonly snapshots: ThreadSnapshotCache = new ThreadSnapshotCache(id => this.busy.has(id) || this.starting.has(id) || this.finalizing.has(id) || this.configuring.has(id) || this.observations.has(id) || this.nativePageLoads.has(id) || this.deltas.has(id))
   /** Deltas batched for the history and sent to the window every frame (thread-delta-stream.ts, OXE-520). */
@@ -134,7 +134,7 @@ export class ThreadOrchestrator {
   private readonly retentionSweep: ReturnType<typeof setInterval>
   constructor(private readonly db: AppDatabase,
     private readonly factory: (thread: ConversationThread, extraEnv?: Record<string, string>) => Promise<AgentConversationAdapter>,
-    private readonly notifyChanged: (threadId: string) => void,
+    private readonly notifyChanged: (threadId: string, thread?: ConversationThread) => void,
     private readonly preflight?: (thread: ConversationThread) => Promise<void>,
     private readonly commandService?: {
       list(thread: ConversationThread, forceRefresh?: boolean): Promise<ThreadCommandCatalog>
@@ -145,7 +145,7 @@ export class ThreadOrchestrator {
     private readonly attachmentStore?: ThreadAttachmentStore,
     private readonly stateReader?: { observe(thread: ConversationThread, nativeTurnId?: string): Promise<import('../../../../shared/types/thread').ThreadProviderObservation>; recover?(thread: ConversationThread, nativeTurnId?: string): Promise<NativeStateResult>; stop(): Promise<void> },
     private readonly memoryEvent?: (snapshot: ThreadSnapshot, event: ThreadEvent) => void) {
-    this.history = new ThreadHistory(db)
+    this.threadExistsStmt = db.prepare('SELECT 1 FROM conversation_threads WHERE id = ?'); this.history = new ThreadHistory(db)
     this.exports = new ThreadExportService((threadId, artifactId) => this.history.artifact(threadId, artifactId))
     this.checkpoints = new ThreadCheckpointService(db)
     this.turns = new ThreadTurnTracker(this.checkpoints, id => this.read(id), (id, event) => this.event(id, event))
@@ -255,7 +255,7 @@ export class ThreadOrchestrator {
     })()
     this.snapshots.set(snapshot.thread.id, snapshot)
     this.trimSnapshots()
-    this.changed(snapshot.thread.id)
+    this.changed(snapshot.thread.id, snapshot.thread)
     return snapshot
   }
 
@@ -263,7 +263,7 @@ export class ThreadOrchestrator {
     this.deltas.flush(id)
     const cached = this.snapshots.get(id)
     if (cached) {
-      if (this.db.prepare('SELECT 1 FROM conversation_threads WHERE id = ?').get(id)) {
+      if (this.threadExistsStmt.get(id)) {
         this.snapshots.touch(id)
         return cached
       }
@@ -290,13 +290,11 @@ export class ThreadOrchestrator {
 
   /** Tool names and thread metadata without caching full history in memory. */
   readToolSummary(id: string): { thread: ConversationThread; tools: Array<{ id: string; name: string }> } {
-    this.deltas.flush(id)
     if (!this.snapshots.has(id)) return { thread: this.readThread(id), tools: this.history.readToolNames(id) }
     const snap = this.read(id)
     return { thread: snap.thread, tools: snap.events.filter((e): e is Extract<ThreadEvent, { type: 'tool' }> => e.type === 'tool' && e.name !== 'Tool result').map(e => ({ id: e.id, name: e.name })) }
   }
   readBackgroundSource(id: string): { thread: ConversationThread; events: ThreadEvent[] } {
-    this.deltas.flush(id)
     return this.snapshots.has(id) ? { thread: this.read(id).thread, events: this.read(id).events } : { thread: this.readThread(id), events: this.history.readBackgroundEvents(id) }
   }
   /** In-memory state of a conversation that no longer exists. */
@@ -335,7 +333,6 @@ export class ThreadOrchestrator {
 
   /** Incremental counterpart of readForRenderer; a reset tells the caller to reread the window. */
   readSinceForRenderer(id: string, cursor: import('../../../../shared/types/thread').ThreadSyncCursor): import('../../../../shared/types/thread').ThreadDelta {
-    this.deltas.flush(id)
     const delta = this.history.readSince(id, cursor)
     if (delta.ok && !delta.thread.lastTurnStatus) delta.thread.lastTurnStatus = delta.turns.at(-1)?.status
     return delta
@@ -595,15 +592,17 @@ export class ThreadOrchestrator {
       this.placeActions.dropThread(id)
       // A15 read point: the turn's begin.
       this.placeObserver.queuePlaceRead(id)
-      // Publish the accepted prompt before repository snapshots or agent startup can block the UI.
-      // Both reads must finish before the agent can modify files, but they are independent.
-      // In the checkout the conversation works in: a worktree it moved into, else its own root.
+      // Overlap repository baseline/checkpoint with adapter connection once preflight settles.
+      const connecting = checking
+        ? checking.then(err => err ? undefined : this.connectAdapter(id, snapshot.thread, false))
+        : this.connectAdapter(id, snapshot.thread, false)
+      connecting.catch(() => undefined)
       const [refused, lateBrief] = await Promise.all([checking, briefing, this.turns.begin(id, turnId, workingRootOf(snapshot.thread), text.trim().slice(0, 80))])
       if (refused) throw preflightFailure(refused) // after the window's answer: the turn fails, on authentication when that was it
       if (accepted && lateBrief) { input = { ...input, text: input.text + briefBlock(lateBrief) }; const held = this.read(id), at = briefOnPrompt(held.events, turnId, lateBrief); if (at >= 0) this.save(held, { eventsFrom: at }) }
       this.launches.check(id)
       this.event(id, { type: 'activity', id: `activity:${turnId}:connecting`, phase: 'connecting', at: Date.now() })
-      const adapter = await this.connectAdapter(id, snapshot.thread, false)
+      const adapter = (await connecting) ?? await this.connectAdapter(id, snapshot.thread, false)
       this.launches.check(id)
       this.history.transitionOperation(id, operation.id, 'sent')
       if (attachments.length) await adapter.send(input.text, input.skill, attachments)
@@ -965,7 +964,7 @@ export class ThreadOrchestrator {
     if (this.stopping) return
     this.lastActivity.set(id, Date.now())
     if (event.type === 'delta') {
-      if (!this.deltas.has(id) && !this.db.prepare('SELECT 1 FROM conversation_threads WHERE id = ?').get(id)) { this.applyEvent(id, event); return }
+      if (!this.deltas.has(id) && !this.threadExistsStmt.get(id)) { this.applyEvent(id, event); return }
       this.deltas.push(id, event, generation)
       return
     }
@@ -1155,7 +1154,7 @@ export class ThreadOrchestrator {
     else this.history.persistFrom(snapshot, options.eventsFrom ?? 0, options.operationId)
     this.snapshots.delete(snapshot.thread.id); this.snapshots.set(snapshot.thread.id, snapshot)
     this.trimSnapshots()
-    this.changed(snapshot.thread.id)
+    this.changed(snapshot.thread.id, snapshot.thread)
   }
 
   private resolveAttachments(id: string, attachmentIds: string[]): Promise<import('../../../../shared/types/thread').ThreadAttachment[]> {

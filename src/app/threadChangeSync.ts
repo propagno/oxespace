@@ -18,7 +18,13 @@ export function syncThreadChanges(): () => void {
     timer = undefined
     if (active && changed.size) timer = setTimeout(() => { void flush() }, THREAD_CHANGE_BATCH_MS)
   }
-  const unsubscribe = window.oxe?.thread?.onChanged(event => {
+  const unsubscribe = window.oxe?.thread?.onChanged((event: { threadId: string; status?: string }) => {
+    const state = useThreadStore.getState()
+    const isVisible = event.threadId === state.selectedId || event.threadId === state.secondaryId || event.threadId === state.snapshot?.thread.id
+    if (!isVisible && event.status === 'running') {
+      const known = state.threads.find(thread => thread.id === event.threadId)
+      if (known?.status === 'running') return
+    }
     changed.add(event.threadId)
     if (!timer) timer = setTimeout(() => { void flush() }, THREAD_CHANGE_BATCH_MS)
   })

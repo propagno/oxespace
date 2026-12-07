@@ -118,19 +118,22 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
     })
     observer?.observe(node)
     if (timeline.current) observer?.observe(timeline.current)
+    return () => { observer?.disconnect() }
+  }, [])
+  useEffect(() => {
+    const node = content.current
+    if (!node || showEnd || typeof MutationObserver === 'undefined') return
     // OXE-494: content a row swaps in after it mounted (the markdown worker's result replacing the plain first render)
     // commits between frames, and the ResizeObserver above only pins it in the next frame: one frame showed the
-    // conversation 2 px off the bottom (e2e/thread-jitter.spec.ts). A MutationObserver runs right after that commit,
-    // before the frame. Attributes are left out: hover and focus classes change often and never grow a row.
-    // The > 1.5 px deadband prevents Windows 125%/150% DPI fractional scrollHeight writes on 1s clock ticks.
-    const mutations = typeof MutationObserver === 'undefined' ? null : new MutationObserver(() => {
+    // conversation 2 px off the bottom (e2e/thread-jitter.spec.ts). Disconnected when scrolled up (showEnd=true).
+    const mutations = new MutationObserver(() => {
       const el = timeline.current
       if (!el?.clientHeight || restoreTop.current !== null || !following.current || pointerHeld.current) return
       if (el.scrollHeight - el.scrollTop - el.clientHeight > 1.5) el.scrollTop = el.scrollHeight
     })
-    mutations?.observe(node, { childList: true, subtree: true, characterData: true })
-    return () => { observer?.disconnect(); mutations?.disconnect() }
-  }, [])
+    mutations.observe(node, { childList: true, subtree: true, characterData: true })
+    return () => { mutations.disconnect() }
+  }, [showEnd])
 
   /** Handlers for the scrolling timeline element. */
   const timelineProps = {

@@ -60,6 +60,12 @@ export function useThreadVirtualizer(
 ) {
   const spaceRef = useRef<HTMLDivElement>(null)
   const sizesRef = useRef(new Map<string, number>())
+  const estimatesRef = useRef(new Map<string, number>())
+  const estimateSizeRef = useRef(estimateSize)
+  if (estimateSizeRef.current !== estimateSize) {
+    estimateSizeRef.current = estimateSize
+    estimatesRef.current.clear()
+  }
   const measurementFrame = useRef<number | null>(null)
   // SCROLL-PERF-FIX: coalesce bursty wheel/trackpad scroll events into one viewport check per animation frame.
   const scrollFrame = useRef<number | null>(null)
@@ -67,14 +73,25 @@ export function useThreadVirtualizer(
   const firstVisibleRef = useRef(0)
   const [measurementVersion, setMeasurementVersion] = useState(0)
   const [viewport, setViewport] = useState({ start: 0, size: 720 })
-  const estimateAt = useCallback((index: number) => (typeof estimateSize === 'function' ? estimateSize(index) : estimateSize), [estimateSize])
+  const estimateAt = useCallback((index: number, key?: string) => {
+    if (typeof estimateSize !== 'function') return estimateSize
+    if (key !== undefined) {
+      const cached = estimatesRef.current.get(key)
+      if (cached !== undefined) return cached
+      const computed = estimateSize(index)
+      estimatesRef.current.set(key, computed)
+      return computed
+    }
+    return estimateSize(index)
+  }, [estimateSize])
   const geometry = useMemo(() => {
     const offsets = new Array<number>(keys.length)
     const sizes = new Array<number>(keys.length)
     let total = 0
     for (let index = 0; index < keys.length; index++) {
       offsets[index] = total
-      sizes[index] = sizesRef.current.get(keys[index]) ?? estimateAt(index)
+      const key = keys[index]
+      sizes[index] = sizesRef.current.get(key) ?? estimateAt(index, key)
       total += sizes[index]
     }
     return { offsets, sizes, total }
@@ -149,7 +166,10 @@ export function useThreadVirtualizer(
       if (listenToScroll) scroll.removeEventListener('scroll', scheduleViewportUpdate)
       unobserve()
     }
-  }, [scrollRef, scheduleViewportUpdate, updateViewport, keys.length, listenToScroll])
+  }, [scrollRef, scheduleViewportUpdate, updateViewport, listenToScroll])
+  useLayoutEffect(() => {
+    updateViewport()
+  }, [keys.length, updateViewport])
   useLayoutEffect(() => {
     // Apply deferred scrollTop compensation atomically with the geometry commit so scrollTop and
     // geometryRef.current stay in the exact same coordinate system (zero 1-frame unmount/jump).
@@ -188,7 +208,7 @@ export function useThreadVirtualizer(
     if (!Number.isFinite(size) || !scroll?.clientHeight) return
     const normalized = Math.max(0, Math.round(size))
     const hasPrevious = sizesRef.current.has(key)
-    const previous = sizesRef.current.get(key) ?? estimateAt(index)
+    const previous = sizesRef.current.get(key) ?? estimateAt(index, key)
     // Ignore subpixel/1px DPI rounding jitter on already-measured rows, while still recording
     // first measurements that happen to fall within 1px of estimateSize (e.g. 131-133px).
     if (hasPrevious && Math.abs(previous - normalized) <= 1) return
@@ -227,6 +247,6 @@ export function useThreadVirtualizer(
     scroll.scrollTop = Math.max(0, spaceTop + geometry.offsets[index] - 48)
     updateViewport()
   }, [followingRef, geometry, keys.length, scrollRef, updateViewport])
-  return { spaceRef, updateViewport, scrollToIndex, totalSize: geometry.total, paddingTop: geometry.offsets[range.start] ?? geometry.total,
+  return { spaceRef, updateViewport, scheduleViewportUpdate, scrollToIndex, totalSize: geometry.total, paddingTop: geometry.offsets[range.start] ?? geometry.total,
     paddingBottom: geometry.total - (geometry.offsets[range.end] ?? geometry.total), items, measure, mountedCount: items.length }
 }

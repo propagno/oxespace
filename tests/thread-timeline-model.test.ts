@@ -89,17 +89,58 @@ describe('folding finished turns', () => {
     expect(keys).toContain('ask:plan:plan-1')
   })
 
-  it('keeps a failed action out of the fold, in its own row, and the fold holds the rest (OXE-529)', () => {
+  it('folds failed actions inside the pill and counts them in the fold label so failures never leak out of the conversation rhythm', () => {
     const failed: ThreadEvent = { type: 'tool', id: 'bad', name: 'Bash', state: 'failed', detail: 'npm test', exitCode: 1, turnId: 't' }
     const exitOnly: ThreadEvent = { type: 'tool', id: 'exit', name: 'Bash', state: 'completed', detail: 'npm run lint', exitCode: 2, turnId: 't' }
     const folded = foldFinishedTurns(buildThreadTimeline(turn('ask', [tool('a'), failed, tool('b'), exitOnly], [answer, { type: 'completed', status: 'completed' }]), 'normal'), new Set())
     const rows = folded[0].rows
     const fold = rows.find(row => row.event.type === 'turn-fold')!.event as { steps: number; work: ThreadEvent[] }
-    expect(fold.steps).toBe(2)
-    expect(fold.work.map(event => event.type === 'tool' ? event.id : '')).toEqual(['a', 'b'])
+    expect(fold.steps).toBe(4)
+    expect(fold.work.map(event => event.type === 'tool' ? event.id : '')).toEqual(['a', 'bad', 'b', 'exit'])
+    expect(turnFoldLabel(fold.steps, fold.work)).toBe('4 actions · 2 commands · 2 reads · 2 failed')
     const outside = rows.flatMap(row => row.event.type === 'activity-group' ? row.event.events.map(event => event.id) : [])
-    expect(outside).toEqual(['bad', 'exit'])
+    expect(outside).toEqual([])
     expect(rows.at(-2)?.event).toMatchObject({ type: 'message', id: 'answer' })
+  })
+
+  it('preserves per-segment pills between intermediate commentary messages even after the turn finishes', () => {
+    const cmd = (id: string, state: 'completed' | 'failed' = 'completed'): ThreadEvent => ({ type: 'tool', id, name: 'Bash', state, detail: `cmd ${id}`, turnId: 't' })
+    const thought = (id: string, ms: number): ThreadEvent => ({ type: 'reasoning', id, text: 'Thinking', startedAt: 0, completedAt: ms })
+    const events = turn('ask', [
+      thought('th-0', 3_000),
+      { type: 'message', id: 'm1', role: 'assistant', text: 'First commentary.' },
+      tool('r1'),
+      cmd('c1', 'failed'),
+      { type: 'message', id: 'm2', role: 'assistant', text: 'Recovered and continuing.' },
+      cmd('c2')
+    ], [answer, { type: 'completed', status: 'completed' }])
+    const rows = foldWorkRuns(foldFinishedTurns(buildThreadTimeline(events, 'normal'), new Set()), new Set())[0].rows
+    expect(rows.map(r => r.event.type === 'message' ? r.event.id : r.event.type)).toEqual([
+      'ask', 'turn-fold', 'm1', 'turn-fold', 'm2', 'turn-fold', 'answer', 'completed'
+    ])
+    const folds = rows.flatMap(r => r.event.type === 'turn-fold' ? [r.event] : [])
+    expect(turnFoldLabel(folds[0].steps, folds[0].work)).toBe('Thought 3s')
+    expect(turnFoldLabel(folds[1].steps, folds[1].work)).toBe('2 actions · 1 command · 1 read · 1 failed')
+    expect(turnFoldLabel(folds[2].steps, folds[2].work)).toBe('1 action · 1 command')
+  })
+
+  it('omits redundant "N other actions" when every action in a fold is uncategorized', () => {
+    const otherTools: ThreadEvent[] = [
+      { type: 'tool', id: 'o1', name: 'Tool result', state: 'completed', detail: '' },
+      { type: 'tool', id: 'o2', name: 'Tool result', state: 'completed', detail: '' }
+    ]
+    expect(turnFoldLabel(2, otherTools)).toBe('2 actions')
+  })
+
+  it('deduplicates Agent spawn echoes by tool id even after subagent prompt text diverges', () => {
+    const events: ThreadEvent[] = [
+      { type: 'message', id: 'u1', role: 'user', text: 'Explore' },
+      { type: 'tool', id: 'toolu_1', name: 'Agent', state: 'completed', detail: JSON.stringify({ description: 'OXESpace agents & providers' }) },
+      { type: 'subagent', id: 'claude-tool:s1:toolu_1', action: 'Background agent', state: 'running', receiverThreadIds: ['task-1'], agents: [{ threadId: 'task-1', status: 'running' }], prompt: 'Searching for providers...' },
+      { type: 'message', id: 'a1', role: 'assistant', text: 'Running in parallel.' }
+    ]
+    const rowTypes = buildThreadTimeline(events, 'normal')[0].rows.map(r => r.event.type)
+    expect(rowTypes).toEqual(['message', 'subagent', 'message'])
   })
 
   it('names what the fold holds, after the count of actions (OXE-529)', () => {
@@ -139,7 +180,7 @@ describe('folding finished turns', () => {
     expect((folded[0].rows.find(row => row.event.type === 'turn-fold')!.event as { steps: number }).steps).toBe(2)
   })
 
-  it('encapsulates completed intermediate thoughts and tools during an active running turn while keeping running and failed tools visible', () => {
+  it('encapsulates completed and failed intermediate thoughts and tools during an active running turn while keeping currently-running tools visible', () => {
     const thought1: ThreadEvent = { type: 'reasoning', id: 'th-1', text: 'Inspecting files', startedAt: 0, completedAt: 2_000 }
     const thought2: ThreadEvent = { type: 'reasoning', id: 'th-2', text: 'Checking command output', startedAt: 3_000, completedAt: 5_000 }
     const cmd: ThreadEvent = { type: 'tool', id: 'cmd-1', name: 'Bash', state: 'completed', detail: 'git status', turnId: 't' }
@@ -153,11 +194,14 @@ describe('folding finished turns', () => {
       new Set()
     )
     const rows = folded[0].rows
-    // Completed thoughts + reads + bash are encapsulated into one collapsible turn-fold while active.
-    const fold = rows.find(row => row.event.type === 'turn-fold')
-    expect(fold).toBeDefined()
+    // Completed and failed thoughts + reads + bash are encapsulated into one collapsible turn-fold while active.
+    const fold = rows.find(row => row.event.type === 'turn-fold')?.event
+    expect(fold?.type).toBe('turn-fold')
+    if (fold?.type === 'turn-fold') {
+      expect(turnFoldLabel(fold.steps, fold.work)).toContain('1 failed')
+    }
     expect(rows.some(row => row.event.type === 'reasoning')).toBe(false)
-    // Failed and currently-running tools remain visible outside the fold.
+    // Only currently-running tools remain visible outside the fold.
     const visibleToolIds = rows.flatMap(row =>
       row.event.type === 'activity-group'
         ? row.event.events.map(e => e.id)
@@ -165,8 +209,7 @@ describe('folding finished turns', () => {
           ? [row.event.id]
           : []
     )
-    expect(visibleToolIds).toContain('cmd-bad')
-    expect(visibleToolIds).toContain('cmd-2')
+    expect(visibleToolIds).toEqual(['cmd-2'])
   })
 
   it('folds a single merged activity-group of 2+ completed tools and splits mixed completed prefixes from running/failed tools', () => {

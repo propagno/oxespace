@@ -22,7 +22,11 @@ const MeasuredTimelineRow = memo(function MeasuredTimelineRow<T>({
     const node = ref.current
     if (!node) return
     onMeasure(item.key, item.index, node.getBoundingClientRect().height, true)
-    const onResize = () => onMeasure(item.key, item.index, node.getBoundingClientRect().height, false)
+    const onResize = (entry: ResizeObserverEntry) => {
+      const box = Array.isArray(entry.borderBoxSize) ? entry.borderBoxSize[0] : entry.borderBoxSize
+      const height = box?.blockSize ?? entry.contentRect?.height ?? node.getBoundingClientRect().height
+      onMeasure(item.key, item.index, height, false)
+    }
     return observeElementResize(node, onResize)
   }, [item.index, item.key, onMeasure])
   return <div ref={ref} className="thread-virtual-row" data-thread-row={item.key} data-row-index={item.index}>{renderRow(row, item.index)}</div>
@@ -61,9 +65,9 @@ export function ThreadTimelineWindow<T extends { key: string }>({ rows, scrollRe
   const virtual = useThreadVirtualizer(keys, scrollRef, followingRef, estimateRowSize ? estimateAt : 132, !onViewportUpdateRef)
   useLayoutEffect(() => {
     if (!onViewportUpdateRef) return
-    onViewportUpdateRef.current = virtual.updateViewport
+    onViewportUpdateRef.current = virtual.scheduleViewportUpdate
     return () => { onViewportUpdateRef.current = null }
-  }, [onViewportUpdateRef, virtual.updateViewport])
+  }, [onViewportUpdateRef, virtual.scheduleViewportUpdate])
   useLayoutEffect(() => {
     if (!scrollToRef) return
     scrollToRef.current = virtual.scrollToIndex

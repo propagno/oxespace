@@ -296,7 +296,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
   const archived = useMemo(() => threads.filter(thread => !isStandaloneAgentThread(thread) && thread.archived && !hiddenProjects.includes(thread.projectId)
     && (`${displayThreadTitle(thread.title)} ${thread.provider} ${thread.rootPath} ${projects.find(project => project.projectId === thread.projectId)?.displayName ?? ''}`.toLowerCase().includes(query.toLowerCase()) || contentHit(thread)))
     .sort((a, b) => b.updatedAt - a.updatedAt), [threads, projects, hiddenProjects, query, contentHit])
-  const pinned = threads.filter(t => !isStandaloneAgentThread(t) && t.pinned && matches(t, projects.find(p => p.projectId === t.projectId)?.displayName ?? '')).sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id))
+  const pinned = useMemo(() => threads.filter(t => !isStandaloneAgentThread(t) && t.pinned && matches(t, projects.find(p => p.projectId === t.projectId)?.displayName ?? '')).sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id)), [threads, projects, hiddenProjects, query, textMatches, matchesSelectedStates])
   const removedProjects = useMemo(() => hiddenProjects
     .map(id => projects.find(item => item.projectId === id))
     .filter((project): project is ThreadProjectSummary => Boolean(project)), [hiddenProjects, projects])
@@ -425,25 +425,31 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
     { id: 'schedules', label: reviewPendingCount > 0 ? t('schedules.titleWithReview', { count: reviewPendingCount }) : t('schedules.title'), icon: CalendarClock, onClick: () => useUIStore.getState().openSchedules(reviewPendingCount > 0 ? 'review' : 'schedules') }
   ]
   const railContext: RailAction = { id: 'accounts', label: t('sidebar.accounts'), ariaLabel: t('sidebar.agentAccounts'), icon: UserRound, onClick: onAccounts }
+  const railConversations = useMemo(() => {
+    if (!collapsed) return []
+    const colorByRoot = new Map<string, number | null>()
+    for (const w of workspaces) colorByRoot.set(w.rootPath, w.color ?? null)
+    return threads
+      .filter(thread => !thread.archived && !hiddenProjects.includes(thread.projectId))
+      .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt)
+      .map(thread => {
+        const navStatus = threadNavigationStatus(thread)
+        return {
+          id: thread.id,
+          title: displayThreadTitle(thread.title),
+          needsYou: navStatus.kind === 'attention',
+          current: thread.id === selectedId,
+          status: navStatus.kind,
+          provider: thread.provider,
+          projectId: thread.projectId,
+          color: colorByRoot.get(thread.rootPath) ?? null
+        }
+      })
+  }, [collapsed, threads, hiddenProjects, workspaces, selectedId])
   return <aside className={`thread-navigation${collapsed ? ' thread-navigation-collapsed' : ''}`} style={active ? undefined : { display: 'none' }} aria-hidden={active ? undefined : true} data-density={density} data-list-source={listSource} aria-busy={coldSkeleton ? true : undefined} aria-label={t('sidebar.region')}>
     {!collapsed && <Splitter edge orientation="vertical" label={t('sidebar.width')} value={width} min={SIDEBAR_MIN_WIDTH} max={SIDEBAR_MAX_WIDTH} defaultValue={SIDEBAR_WIDTH} step={SIDEBAR_RESIZE_STEP} onChange={setWidth} />}
     {collapsed && <ThreadRail
-      conversations={threads.filter(thread => !thread.archived && !hiddenProjects.includes(thread.projectId))
-        .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt)
-        .map(thread => {
-          const navStatus = threadNavigationStatus(thread)
-          const matchedColor = workspaces.find(w => w.rootPath === thread.rootPath)?.color ?? null
-          return {
-            id: thread.id,
-            title: displayThreadTitle(thread.title),
-            needsYou: navStatus.kind === 'attention',
-            current: thread.id === selectedId,
-            status: navStatus.kind,
-            provider: thread.provider,
-            projectId: thread.projectId,
-            color: matchedColor
-          }
-        })}
+      conversations={railConversations}
       onSelect={id => { closeOxeAgents(); void select(id) }}
       onNewConversation={() => { closeOxeAgents(); if (createTarget) onCreate(createTarget.id, createTarget.rootPath) }}
       newConversationDisabled={!createTarget || unavailableProjects.includes(createTarget.id)}

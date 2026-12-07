@@ -200,6 +200,11 @@ export function OxeAgentsStudio({
   const [launchingChat, setLaunchingChat] = useState(false)
   const lastOpenedThreadRef = useRef<string | null>(null)
   const quickPromptRef = useRef<HTMLTextAreaElement | null>(null)
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
 
   useEffect(() => {
     const el = quickPromptRef.current
@@ -399,9 +404,8 @@ export function OxeAgentsStudio({
     if (!pendingLaunch) return
     const req = consumePendingLaunch()
     if (!req) return
-    let cancelled = false
     void load().then(() => {
-      if (cancelled) return
+      if (!mountedRef.current) return
       const currentAgents = useOxeAgentsStore.getState().agents
       const needle = req.slug.trim().toLowerCase()
       const target = currentAgents.find(
@@ -436,7 +440,6 @@ export function OxeAgentsStudio({
       setViewMode('chat')
       setQuickPrompt('')
     })
-    return () => { cancelled = true }
   }, [pendingLaunch, consumePendingLaunch, load, select])
 
   const handleCreateSubmit = async (event: FormEvent): Promise<void> => {

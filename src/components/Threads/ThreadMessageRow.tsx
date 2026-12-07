@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { threadAgentName } from '../../../shared/threadProviders'
 import { Check, Clock3, Copy, FileText, Folder, GitCompareArrows, Image as ImageIcon, MessageSquareText, Paperclip, Pencil, Split, TerminalSquare } from 'lucide-react'
 import { Button, Checkbox, IconButton, TextArea, Tooltip } from '../../ui'
@@ -154,7 +154,7 @@ function PromptCardTools({ event, turnId, turnEvents, snapshot, running, copied,
 }
 
 /** One user or assistant message of the timeline, with its attachments, delivery state and actions. */
-export function ThreadMessageRow({ event, turnId, turnEvents, snapshot, running, pending, copied, quickReplies, action, onCopy, onQuickReply, onFork }: {
+export const ThreadMessageRow = memo(function ThreadMessageRow({ event, turnId, turnEvents, snapshot, running, pending, copied, quickReplies, action, onCopy, onQuickReply, onFork }: {
   event: Extract<ThreadEvent, { type: 'message' }>
   /** The turn this message belongs to (the prompt's turn shares its id). */
   turnId?: string
@@ -240,4 +240,4 @@ export function ThreadMessageRow({ event, turnId, turnEvents, snapshot, running,
       )}
     </div>}
   </article>
-}
+})

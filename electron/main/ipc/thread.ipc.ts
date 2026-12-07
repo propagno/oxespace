@@ -695,6 +695,11 @@ function registerThreadCockpitIpc(manager: Promise<ThreadManager>, background?: 
     if (watchers.size >= 64) { const [oldest, stop] = [...watchers][0]; stop(); watchers.delete(oldest) }
     watchers.set(id, watchBackground({ source: () => source(service, id), onChange: () => push(IPC_CHANNELS.thread.backgroundChanged, id) }))
   }
+  const setBounded = (map: Map<string, string>, key: string, value: string): void => {
+    map.delete(key)
+    map.set(key, value)
+    if (map.size > 64) { const oldest = map.keys().next().value; if (oldest !== undefined) map.delete(oldest) }
+  }
   const changed = (service: ThreadManager, id: string): void => {
     if (pending.has(id)) return
     pending.set(id, setTimeout(() => {
@@ -702,11 +707,11 @@ function registerThreadCockpitIpc(manager: Promise<ThreadManager>, background?: 
       void (async () => {
         const tabs = JSON.stringify(await toolTabs(service, id))
         if (lastTabs.has(id) && lastTabs.get(id) !== tabs) push(IPC_CHANNELS.thread.toolTabsChanged, id)
-        lastTabs.set(id, tabs)
+        setBounded(lastTabs, id, tabs)
         if (!watchers.has(id)) return
         const shells = JSON.stringify(backgroundShells(source(service, id)))
         if (lastShells.get(id) !== shells) push(IPC_CHANNELS.thread.backgroundChanged, id)
-        lastShells.set(id, shells)
+        setBounded(lastShells, id, shells)
         watch(service, id)
       })().catch(() => undefined)
     }, 250))
