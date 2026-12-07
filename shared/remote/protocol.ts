@@ -23,6 +23,8 @@ export const REMOTE_LIMITS = {
   maxFrameBytes: 64 * 1024,
   /** Deepest nesting of objects and arrays a frame may have, so no later recursive step can overflow the stack. */
   maxFrameDepth: 64,
+  /** Front D2: most names a phone lists in `auth.features`. */
+  maxPhoneFeatures: 16,
   /** Open subscriptions per connection. */
   maxSubscriptions: 32,
   /** Commands per device per minute before `rate-limited`. */
@@ -51,8 +53,14 @@ export const REMOTE_LIMITS = {
 export const REMOTE_FRAME_TYPES = ['hello', 'auth', 'subscribe', 'unsubscribe', 'event', 'snapshot', 'command', 'ack', 'error'] as const
 export type RemoteFrameType = typeof REMOTE_FRAME_TYPES[number]
 
-/** What the phone can watch. Terminal output is read-only slices of the pane's ring buffer, by sequence. */
-export const REMOTE_SUBSCRIPTIONS = ['workspaces', 'threads', 'thread', 'pendingRequests', 'terminal', 'jobs', 'delegations', 'agents', 'paneConversation'] as const
+/**
+ * What the phone can watch. Terminal output is read-only slices of the pane's ring buffer, by sequence. Front C/D2:
+ * `channels` and `channel` answer only a phone that listed `channels.read` in `auth.features` (`forbidden` otherwise);
+ * they are read-only, and while the Channels beta is off the list says `enabled: false`.
+ */
+export const REMOTE_SUBSCRIPTIONS = ['workspaces', 'threads', 'thread', 'pendingRequests', 'terminal', 'jobs', 'delegations', 'agents', 'paneConversation', 'channels', 'channel'] as const
+/** Front C/D2: the phone feature the channel topics need. */
+export const REMOTE_CHANNELS_FEATURE = 'channels.read'
 export type RemoteSubscription = typeof REMOTE_SUBSCRIPTIONS[number]
 
 /**
@@ -128,6 +136,19 @@ export interface RemoteAuthFrame extends FrameBase<'auth'> {
   id: string
   accessToken?: string
   refresh?: { deviceId: string; nonce: string; signature: string }
+  /**
+   * Front D2: what this phone supports beyond the version (`REMOTE_PHONE_FEATURES`). Sent only to a desktop whose hello
+   * lists `REMOTE_CLIENT_FEATURES_FEATURE`: an older desktop refuses an unknown key as malformed. A desktop ignores a
+   * name it does not know, so a newer phone never breaks it; it uses a feature only when the phone listed it.
+   */
+  features?: string[]
+  /**
+   * Front D3 (`auth.pop.v1`): with `accessToken`, the device key's signature over `popSigningInput(fp, deviceId,
+   * nonce, accessToken)`, `nonce` being this connection's `hello.challenge`; DER in base64url, as a refresh. Sent only to
+   * a desktop whose hello lists `auth.pop.v1`. Once a phone listed `auth.pop.v1`, that desktop refuses its token
+   * without a valid proof, so a copied token is useless on another connection.
+   */
+  proof?: string
 }
 
 /** `ack.result` of an `auth`: a fresh access token whose validity the desktop computed. */
@@ -291,6 +312,13 @@ export const REMOTE_PAIRING_SCHEME = 'oxespace'
 export const REMOTE_PAIRING_PATH = '/pair'
 /** The WebSocket endpoint, on the same pinned TLS port. */
 export const REMOTE_WS_PATH = '/v1/ws'
+/** Front D2: in the desktop's hello, it reads `auth.features`; a phone sends them only then. */
+export const REMOTE_CLIENT_FEATURES_FEATURE = 'client.features'
+/**
+ * Front D2: what a phone may announce in `auth.features`: proof of possession bound to the connection, an encrypted
+ * offline cache, read-only channels. Negotiated both ways, so neither side needs a new protocol version.
+ */
+export const REMOTE_PHONE_FEATURES = ['auth.pop.v1', 'cache.offline', 'channels.read'] as const
 
 /** What the QR carries. `fp` is the SHA-256 of the certificate's DER, as 64 lowercase hex characters. */
 export interface RemotePairingQr {
@@ -412,6 +440,14 @@ export function refreshSigningInput(fp: string, deviceId: string, nonce: string)
   return `oxespace-refresh:1:${fp}:${deviceId}:${nonce}`
 }
 
+/**
+ * Front D3: the exact text an access token's proof signs (UTF-8). Bound to this desktop's certificate, the device, this
+ * connection's challenge and the token itself; the token never leaves the TLS connection, only the signature does.
+ */
+export function popSigningInput(fp: string, deviceId: string, nonce: string, accessToken: string): string {
+  return `oxespace-pop:1:${fp}:${deviceId}:${nonce}:${accessToken}`
+}
+
 /** Crockford base32: no I, L, O or U, so the code reads aloud without confusion. */
 const VERIFICATION_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 
@@ -447,7 +483,11 @@ export const REMOTE_TEXT_LIMITS = {
   /** Items per page of a conversation snapshot. */
   threadPage: 50,
   /** Characters of a delegation's objective. */
-  objective: 500
+  objective: 500,
+  /** Front C: characters of one channel message sent to the phone. */
+  channelText: 4_000,
+  /** Front C: channel events in a snapshot. */
+  channelPage: 50
 } as const
 
 // ---- workspaces: snapshot and every event carry the whole list (it is small) ---------------------------------------
@@ -767,3 +807,27 @@ export interface RemoteCommandArgs {
   'terminal.resize': RemoteTerminalResizeArgs
   'terminal.release': RemoteTerminalReleaseArgs
 }
+
+// ---- channels (front C, read-only; only with `channels.read`) ----------------------------------------------------
+/** A member as the phone shows it: its name, provider and whether it leads or is working now. No model, account or thread. */
+export interface RemoteChannelMember { label: string; provider: string; lead: boolean; busy: boolean }
+/** One channel of a workspace; the purpose and names redacted like any free text. */
+export interface RemoteChannel { id: string; workspaceId: string; name: string; purpose: string; members: RemoteChannelMember[]; openTasks: number; lastSeq: number; updatedAt: number }
+/** Snapshot and every event of `channels`: the whole list. `enabled` is false while the beta is off on the desktop. */
+export interface RemoteChannelsData { enabled: boolean; channels: RemoteChannel[] }
+/** One line of a channel: who wrote it (`label` for a member or an agent), redacted and cut to `channelText`. */
+export interface RemoteChannelEvent {
+  seq: number
+  kind: 'message' | 'assigned' | 'result' | 'failed' | 'interrupted' | 'cancelled' | 'transferred' | 'note'
+  from: 'person' | 'member' | 'agent' | 'system'
+  label?: string
+  text: string
+  truncated?: boolean
+  /** A note's reason, a code the phone words itself. */
+  code?: string
+  createdAt: number
+}
+/** Snapshot of `channel` (target: the channel id): the newest events, oldest first. */
+export interface RemoteChannelSnapshot { channel: { id: string; name: string; purpose: string }; events: RemoteChannelEvent[]; hasMore: boolean }
+/** Event of `channel`: what was appended since the cursor, oldest first. */
+export interface RemoteChannelEvents { events: RemoteChannelEvent[] }

@@ -80,8 +80,10 @@ export class ThreadDelegationHost {
     if (!current.nativeSessionId && manager.read(threadId).events.some(event => event.type === 'message' && event.role === 'user')) {
       throw new Error('BOOTSTRAP_OUTCOME_UNKNOWN: inspect the preserved conversation before starting a new session')
     }
-    if (!current.nativeSessionId) await manager.send(threadId, delegationBootstrap(task, this.profile?.(task.agentProfileId).systemPrompt))
-    else await manager.send(threadId, `Resume OXESpace delegation ${task.id} from its persisted context and checkpoints. Do not repeat completed work. Check oxespace_delegation_inbox before continuing.`)
+    // OXESpace writes these prompts; the requester's words arrive through the fenced delegation tools.
+    const system = { author: { kind: 'system', source: 'delegation' } } as const
+    if (!current.nativeSessionId) await manager.send(threadId, delegationBootstrap(task, this.profile?.(task.agentProfileId).systemPrompt), [], system)
+    else await manager.send(threadId, `Resume OXESpace delegation ${task.id} from its persisted context and checkpoints. Do not repeat completed work. Check oxespace_delegation_inbox before continuing.`, [], system)
     const nativeSessionId = await this.awaitSession(manager, threadId)
     const execution = this.executions.forOwner({ kind: 'thread', id: threadId })
     if (!execution) throw new Error('Thread execution registration failed')

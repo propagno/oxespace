@@ -1,5 +1,7 @@
 package com.oxespace.mobile.protocol.session
 
+import com.oxespace.mobile.protocol.REMOTE_CLIENT_FEATURES_FEATURE
+import com.oxespace.mobile.protocol.REMOTE_PHONE_FEATURES
 import com.oxespace.mobile.protocol.REMOTE_PROTOCOL_VERSION
 import com.oxespace.mobile.protocol.RemoteAckFrame
 import com.oxespace.mobile.protocol.RemoteAuthFrame
@@ -10,6 +12,7 @@ import com.oxespace.mobile.protocol.RemoteFrame
 import com.oxespace.mobile.protocol.RemoteFrames
 import com.oxespace.mobile.protocol.RemoteHelloFrame
 import com.oxespace.mobile.protocol.RemoteLimits
+import com.oxespace.mobile.protocol.pairing.popSigningInput
 import com.oxespace.mobile.protocol.pairing.refreshSigningInput
 import java.util.Base64
 import kotlinx.serialization.SerializationException
@@ -67,6 +70,11 @@ class SessionProtocol(
     private val now: () -> Long,
     private val newId: () -> String,
     private val reuseMarginMs: Long = 30_000,
+    /**
+     * Front D2: what this phone supports beyond the version (names from REMOTE_PHONE_FEATURES). Sent in `auth` only to a
+     * desktop whose hello lists REMOTE_CLIENT_FEATURES_FEATURE: an older desktop refuses an unknown key as malformed.
+     */
+    private val clientFeatures: Set<String> = emptySet(),
 ) {
     var state: SessionState = SessionState.Opening
         private set
@@ -174,7 +182,11 @@ class SessionProtocol(
         val id = newId()
         pendingAuth = id
         pendingWithToken = true
-        return RemoteAuthFrame(id = id, accessToken = value)
+        // Front D3: to a desktop that asks for it, the token goes with a proof of the device key bound to this connection.
+        val proof = if (POP in features && POP in clientFeatures) {
+            base64Url(sign(popSigningInput(fingerprint, deviceId, checkNotNull(challenge), value).toByteArray(Charsets.UTF_8)))
+        } else null
+        return RemoteAuthFrame(id = id, accessToken = value, features = announced(), proof = proof)
     }
 
     private fun refreshFrame(): RemoteAuthFrame {
@@ -183,7 +195,13 @@ class SessionProtocol(
         val id = newId()
         pendingAuth = id
         pendingWithToken = false
-        return RemoteAuthFrame(id = id, refresh = RemoteAuthFrame.Refresh(deviceId, nonce, base64Url(signature)))
+        return RemoteAuthFrame(id = id, refresh = RemoteAuthFrame.Refresh(deviceId, nonce, base64Url(signature)), features = announced())
+    }
+
+    /** The phone's features, only for a desktop that reads them and only names it knows; null leaves the key out. */
+    private fun announced(): List<String>? {
+        if (REMOTE_CLIENT_FEATURES_FEATURE !in features) return null
+        return clientFeatures.filter { it in REMOTE_PHONE_FEATURES }.sorted().take(RemoteLimits.MAX_PHONE_FEATURES).takeIf { it.isNotEmpty() }
     }
 
     private fun end(reason: SessionEnd): List<RemoteFrame> {
@@ -197,6 +215,7 @@ class SessionProtocol(
     private companion object {
         /** isHelloChallenge: 32 bytes in base64url without padding. */
         val CHALLENGE = Regex("^[A-Za-z0-9_-]{43}$")
+        const val POP = "auth.pop.v1"
         const val RENEW_AHEAD_MS = 3 * 60_000L
     }
 }

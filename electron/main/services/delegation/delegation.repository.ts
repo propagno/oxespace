@@ -84,12 +84,22 @@ export class DelegationRepository {
     }
   }
 
+  /** Active delegations, plus running channel tasks (Channels beta): the 12 / project's 4 limits hold for both together. */
   activeCount(project?: string): number {
     const states = "'preparing','starting','accepted','blocked'"
     const row = project
       ? this.db.prepare(`SELECT COUNT(*) AS count FROM delegation_task_index WHERE project = ? AND state IN (${states})`).get(project)
       : this.db.prepare(`SELECT COUNT(*) AS count FROM delegation_task_index WHERE state IN (${states})`).get()
-    return (row as { count: number }).count
+    return (row as { count: number }).count + this.channelRunning(project)
+  }
+
+  private channelRunning(project?: string): number {
+    try {
+      const row = project
+        ? this.db.prepare("SELECT COUNT(*) AS count FROM channel_tasks t JOIN channels c ON c.id = t.channel_id WHERE t.state = 'running' AND c.delegation_project = ?").get(project)
+        : this.db.prepare("SELECT COUNT(*) AS count FROM channel_tasks WHERE state = 'running'").get()
+      return (row as { count: number }).count
+    } catch { return 0 } // a database from before the channels migration
   }
 
   forExecution(executionId: string): DelegationTask[] {

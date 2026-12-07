@@ -69,6 +69,7 @@ export function createOxeApi(
       models: (id, refresh) => ipc.invoke(IPC_CHANNELS.thread.models, id, refresh) as Promise<import('../../shared/types/thread').ThreadModelCatalog>,
       providerModels: (provider, rootPath, refresh) => ipc.invoke(IPC_CHANNELS.thread.providerModels, provider, rootPath, refresh) as Promise<import('../../shared/types/thread').ThreadModelCatalog>,
       configure: (id, configuration, revision) => ipc.invoke(IPC_CHANNELS.thread.configure, id, configuration, revision) as Promise<import('../../shared/types/thread').ThreadSnapshot>,
+      setBackupModels: (id, backups) => ipc.invoke(IPC_CHANNELS.thread.setBackupModels, id, backups) as Promise<import('../../shared/types/thread').ThreadSnapshot>,
       command: (id, text) => ipc.invoke(IPC_CHANNELS.thread.command, id, text) as Promise<import('../../shared/types/thread').ThreadCommandResult>,
       observe: id => ipc.invoke(IPC_CHANNELS.thread.observe, id) as Promise<import('../../shared/types/thread').ThreadProviderObservation>,
       recover: id => ipc.invoke(IPC_CHANNELS.thread.recover, id) as Promise<void>,
@@ -117,6 +118,8 @@ export function createOxeApi(
       setAutoApproveReads: (enabled) => ipc.invoke(IPC_CHANNELS.thread.setAutoApproveReads, enabled) as Promise<boolean>,
       idleSuspendMinutes: () => ipc.invoke(IPC_CHANNELS.thread.idleSuspendMinutes) as Promise<number>,
       setIdleSuspendMinutes: (minutes) => ipc.invoke(IPC_CHANNELS.thread.setIdleSuspendMinutes, minutes) as Promise<number>,
+      accountPool: () => ipc.invoke(IPC_CHANNELS.thread.accountPool) as Promise<import('../../shared/types/thread').AccountPoolStrategy>,
+      setAccountPool: (strategy) => ipc.invoke(IPC_CHANNELS.thread.setAccountPool, strategy) as Promise<import('../../shared/types/thread').AccountPoolStrategy>,
       newConversationAccess: () => ipc.invoke(IPC_CHANNELS.thread.newConversationAccess) as Promise<import('../../shared/threadAccess').ThreadAccess>,
       setNewConversationAccess: (access) => ipc.invoke(IPC_CHANNELS.thread.setNewConversationAccess, access) as Promise<import('../../shared/threadAccess').ThreadAccess>,
       shellCheck: (command) => ipc.invoke(IPC_CHANNELS.thread.shellCheck, command) as Promise<import('../../shared/types/thread').ThreadShellCheck>,
@@ -290,7 +293,7 @@ export function createOxeApi(
       onChanged: listener => subscribe<import('../../shared/types/remote').RemoteChange>(ipc, IPC_CHANNELS.remote.changed, listener),
       onPairingFailed: listener => subscribe<import('../../shared/messages').MainMessage>(ipc, IPC_CHANNELS.remote.pairingFailed, listener),
       setEnabled: input => ipc.invoke(IPC_CHANNELS.remote.setEnabled, input) as Promise<import('../../shared/types/remote').RemoteGatewayStatus>,
-      startPairing: () => ipc.invoke(IPC_CHANNELS.remote.startPairing) as Promise<import('../../shared/types/remote').RemotePairingOffer>,
+      startPairing: input => (input ? ipc.invoke(IPC_CHANNELS.remote.startPairing, input) : ipc.invoke(IPC_CHANNELS.remote.startPairing)) as Promise<import('../../shared/types/remote').RemotePairingOffer>,
       cancelPairing: () => ipc.invoke(IPC_CHANNELS.remote.cancelPairing) as Promise<void>,
       answerPairing: input => ipc.invoke(IPC_CHANNELS.remote.answerPairing, input) as Promise<void>,
       revoke: input => ipc.invoke(IPC_CHANNELS.remote.revoke, input) as Promise<void>,
@@ -301,7 +304,8 @@ export function createOxeApi(
       setAllowVpn: input => ipc.invoke(IPC_CHANNELS.remote.setAllowVpn, input) as Promise<import('../../shared/types/remote').RemoteGatewayStatus>,
       firewallStatus: () => ipc.invoke(IPC_CHANNELS.remote.firewallStatus) as Promise<import('../../shared/types/remote').RemoteFirewallStatus>,
       firewallRepair: () => ipc.invoke(IPC_CHANNELS.remote.firewallRepair) as Promise<import('../../shared/types/remote').RemoteFirewallChange>,
-      firewallUndo: () => ipc.invoke(IPC_CHANNELS.remote.firewallUndo) as Promise<import('../../shared/types/remote').RemoteFirewallChange>
+      firewallUndo: () => ipc.invoke(IPC_CHANNELS.remote.firewallUndo) as Promise<import('../../shared/types/remote').RemoteFirewallChange>,
+      vpnDiagnostics: () => ipc.invoke(IPC_CHANNELS.remote.vpnDiagnostics) as Promise<import('../../shared/types/remote').RemoteVpnDiagnostics>
     },
     agentHooks: {
       status: () => ipc.invoke(IPC_CHANNELS.agentHooks.status) as Promise<import('../../shared/types/agent-hooks').AgentHooksStatus[]>,
@@ -545,6 +549,9 @@ export function createOxeApi(
     },
     oxeAgents: bind<NonNullable<OxeApi['oxeAgents']>>(IPC_CHANNELS.oxeAgents, {
       onOpenAgent: sub<import('../../shared/types/oxe-agents').OxeAgentOpenRequest>(IPC_CHANNELS.oxeAgents.onOpenAgent)
+    }),
+    channel: bind<NonNullable<OxeApi['channel']>>(IPC_CHANNELS.channel, {
+      onChanged: sub<string>(IPC_CHANNELS.channel.changed)
     })
   }
 }

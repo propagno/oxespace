@@ -218,7 +218,8 @@
       },
       "pairing": {
         "failed": "$t(remotePairingFailure.{{reason}})",
-        "limit": "Este computador já tem {{max}} dispositivos pareados. Remova um antes de parear outro."
+        "limit": "Este computador já tem {{max}} dispositivos pareados. Remova um antes de parear outro.",
+        "noVpn": "A conexão ainda não está acessível pela VPN. Ative a opção de VPN e confira se a VPN está conectada."
       },
       "gateway": {
         "offline": "Ligue a conexão antes de parear um celular."

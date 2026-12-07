@@ -183,7 +183,8 @@ export const THREAD_HANDOFF_TOOLS: ToolEntry[] = [
       const manager = await ctx.threads
       const author = manager.read(originId)
       try {
-        await manager.send(threadId, message)
+        // The destination's model reads this as a teammate's request, never as the person's (see teammate-envelope).
+        await manager.send(threadId, message, [], { author: { kind: 'agent', label: author.thread.title, threadId: originId, provider: author.thread.provider } })
         ctx.db.prepare("UPDATE mcp_thread_handoff_sends SET state = 'submitted', updated_at = ? WHERE destination_thread_id = ? AND request_key = ?")
           .run(Date.now(), threadId, requestKey)
         recordTrail(ctx.db, threadId, 'send', author, 'submitted')

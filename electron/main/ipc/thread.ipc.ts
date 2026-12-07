@@ -1,4 +1,6 @@
 import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { setAccountPoolSource } from '../services/conversation/provider-account-pool'
+import { readAccountPoolStrategy, writeAccountPoolStrategy } from '../services/conversation/account-pool-setting'
 import { openExternalOrRecord } from '../utils/external-open'
 import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -156,6 +158,14 @@ export function registerThreadIpc(
   providerAccounts?: ProviderAccountsService
 ): { stop(): Promise<void>; manager: Promise<ThreadManager>; projects: ThreadProjectService } {
   const accountsRegistry = providerAccounts ?? new ProviderAccountsService(db)
+  // B4: the account pool reads the setting and the provider's accounts, the effective default first as `null`.
+  setAccountPoolSource({
+    strategy: () => readAccountPoolStrategy(db),
+    accounts: provider => {
+      const effective = accountsRegistry.getDefault(provider).id
+      return [null, ...accountsRegistry.list(provider).map(account => account.id).filter(id => id !== effective)]
+    }
+  })
   // The folder an account scope runs in: the pane's own root when it has one, else the workspace's.
   const workspaceCwd = (workspaceId: string, paneId?: string | null): string => {
     const ws = db.prepare('SELECT root_path FROM workspaces WHERE id = ?').get(workspaceId) as { root_path: string } | undefined
@@ -396,6 +406,8 @@ export function registerThreadIpc(
   ipcMain.handle(IPC_CHANNELS.thread.command, (event, id: unknown, text: unknown) => manager.then(service => service.command(string(id), string(text))))
   ipcMain.handle(IPC_CHANNELS.thread.observe, (event, id) => manager.then(service => service.observe(string(id))))
   ipcMain.handle(IPC_CHANNELS.thread.recover, (event, id: unknown) => manager.then(service => service.recover(string(id))))
+  // The list is validated in main (provider, bounded strings, at most 8, no duplicate, not the conversation's own model).
+  ipcMain.handle(IPC_CHANNELS.thread.setBackupModels, async (_event, id: unknown, backups: unknown) => (await manager).setBackupModels(string(id), backups))
   ipcMain.handle(IPC_CHANNELS.thread.configure, async (event, id: unknown, input: unknown, revision: unknown) => {
     if (!input || typeof input !== 'object' || !Number.isSafeInteger(revision) || Number(revision) < 0) throw Error('Invalid configuration')
     const value = input as Record<string, unknown>
@@ -522,6 +534,8 @@ export function registerThreadIpc(
     return manager.then(service => service.setAutoApproveReads(enabled))
   })
   ipcMain.handle(IPC_CHANNELS.thread.idleSuspendMinutes, event => manager.then(service => service.idleSuspendMinutes()))
+  ipcMain.handle(IPC_CHANNELS.thread.accountPool, () => readAccountPoolStrategy(db))
+  ipcMain.handle(IPC_CHANNELS.thread.setAccountPool, (_event, strategy: unknown) => writeAccountPoolStrategy(db, strategy))
   ipcMain.handle(IPC_CHANNELS.thread.newConversationAccess, event => manager.then(service => service.newConversationAccess()))
   ipcMain.handle(IPC_CHANNELS.thread.setNewConversationAccess, (event, access: unknown) => manager.then(service => service.setNewConversationAccess(access)))
   ipcMain.handle(IPC_CHANNELS.thread.setIdleSuspendMinutes, (event, minutes: unknown) => {

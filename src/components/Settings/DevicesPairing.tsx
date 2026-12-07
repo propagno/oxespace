@@ -24,12 +24,15 @@ const remaining = (ms: number): string => {
  * withdraws the code, unless a phone is already asking.
  * F9-1: a failed attempt (`remote:pairing-failed`) says why here, and the code stops waiting.
  */
-export function DevicesPairing({ canPair, blockedReason, onOffer }: { canPair: boolean; blockedReason: string | null
+export function DevicesPairing({ canPair, blockedReason, onOffer, vpnPairing = false }: { canPair: boolean; blockedReason: string | null
   /** A pairing code is on screen: the firewall check reads again (1.4.3 P1). */
-  onOffer?: () => void }): ReactElement {
+  onOffer?: () => void
+  /** Front D1: the gateway listens on a VPN, so a QR may name its address for a phone away from the LAN. */
+  vpnPairing?: boolean }): ReactElement {
   const { t } = useTranslation('settings')
   const failure = useRemoteStore(state => state.failure)
   const [offer, setOffer] = useState<RemotePairingOffer | null>(null)
+  const [via, setVia] = useState<'lan' | 'vpn'>('lan')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [now, setNow] = useState(() => Date.now())
@@ -60,11 +63,11 @@ export function DevicesPairing({ canPair, blockedReason, onOffer }: { canPair: b
   }, [parsed, offer])
   const expired = !!offer && now >= offer.expiresAt
 
-  const start = async (): Promise<void> => {
+  const start = async (target: 'lan' | 'vpn' = 'lan'): Promise<void> => {
     const api = remoteApi()
     if (!api) return
     setBusy(true); setError(''); useRemoteStore.getState().clearFailure()
-    try { const next = await api.startPairing(); setNow(Date.now()); setOffer(next); onOffer?.() } catch (cause) { setError(t('devices.pairing.failed', { error: errorText(cause) })) } finally { setBusy(false) }
+    try { const next = await (target === 'vpn' ? api.startPairing({ via: 'vpn' }) : api.startPairing()); setNow(Date.now()); setVia(target); setOffer(next); onOffer?.() } catch (cause) { setError(t('devices.pairing.failed', { error: errorText(cause) })) } finally { setBusy(false) }
   }
   const cancel = async (): Promise<void> => {
     setOffer(null)
@@ -77,6 +80,7 @@ export function DevicesPairing({ canPair, blockedReason, onOffer }: { canPair: b
       {error ? <ErrorState compact title={error} /> : null}
       {failure ? <Notice intent="warning" title={formatMainMessage(failure)} /> : null}
       {offer && parsed && !parsed.ok ? <ErrorState compact title={t('devices.pairing.unreadable')} /> : null}
+      {offer && parsed?.ok && via === 'vpn' ? <p className={styles.meta} data-testid="devices-pairing-via-vpn">{t('devices.vpn.pairingNote', { address: parsed.qr.host })}</p> : null}
       {offer && parsed?.ok && path ? <div className={styles.offer} data-testid="devices-pairing-offer">
         {expired ? <p className={styles.note} role="status">{t('devices.pairing.expired')}</p>
           : <svg className={styles.qr} viewBox={`0 0 ${path.size} ${path.size}`} role="img" aria-labelledby={captionId} shapeRendering="crispEdges" data-testid="devices-pairing-qr">
@@ -98,6 +102,9 @@ export function DevicesPairing({ canPair, blockedReason, onOffer }: { canPair: b
       <div className={styles.actions}>
         {!offer || expired ? <Button variant="primary" icon={<QrCode size={14} aria-hidden="true" />} loading={busy} disabled={!canPair || busy} onClick={() => void start()}>
           {offer ? t('devices.pairing.newCode') : t('devices.pairing.start')}
+        </Button> : null}
+        {(!offer || expired) && vpnPairing ? <Button loading={busy} disabled={!canPair || busy} onClick={() => void start('vpn')} data-testid="devices-pairing-vpn">
+          {t('devices.vpn.pairAction')}
         </Button> : null}
         {offer ? <Button onClick={() => void cancel()}>{t('devices.pairing.cancel')}</Button> : null}
       </div>

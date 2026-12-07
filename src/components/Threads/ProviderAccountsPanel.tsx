@@ -10,6 +10,7 @@ import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
 import { Badge, Button, Dialog, Notice, Select, Spinner, TextField } from '../../ui'
 import { humanizeError } from '../../utils/humanizeError'
 import { accountContext, accountMessage } from './accountMessages'
+import { AccountPoolSetting } from './AccountPoolSetting'
 import { AccountRoutingCanvas, formatProviderAccountLabel } from './AccountRoutingCanvas'
 import routingStyles from './AccountRoutingCanvas.module.css'
 
@@ -343,6 +344,7 @@ export function ProviderAccountsPanel({ workspaceId, onClose }: { workspaceId: s
             </div>
           )
         })}
+        <AccountPoolSetting />
         <p className="thread-account-note">{t('accounts.note')}</p>
       </div>
     </Dialog>

@@ -50,6 +50,7 @@
       "notPairing": "That isn't an OXESpace pairing code. Point the camera at the code in Settings › Devices.",
       "unsupportedVersion": "This code comes from a different version of OXESpace. Update the app or OXESpace on your computer.",
       "publicHost": "This code points outside your local network. OXESpace only pairs on the same Wi-Fi.",
+      "vpnHost": "This code points to your computer over a VPN. Turn on the VPN on this phone and Settings › Connect over a VPN, then scan again.",
       "malformed": "This code can't be read. Show a new one on your computer and try again."
     },
     "contactingTitle": "Contacting {{desktop}}…",
@@ -113,6 +114,29 @@
     "menu": "More options",
     "jobs": "Background jobs",
     "delegations": "Delegations",
+    "channels": "Channels (beta)",
+    "channel": {
+      "readOnly": "Read only. Write in this channel on the desktop.",
+      "lead": "lead",
+      "busy": "working",
+      "openTasks_one": "{{count}} open task",
+      "openTasks_other": "{{count}} open tasks",
+      "person": "You",
+      "system": "OXESpace",
+      "gone": "This channel is no longer available on {{desktop}}.",
+      "empty": "No messages yet.",
+      "older": "Older messages are on the desktop.",
+      "truncated": "(cut)",
+      "kind": {
+        "assigned": "assigned",
+        "result": "result",
+        "failed": "failed",
+        "interrupted": "interrupted",
+        "cancelled": "cancelled",
+        "transferred": "handed over",
+        "note": "note"
+      }
+    },
     "job": {
       "pending": "Starting",
       "running": "Running",
@@ -195,6 +219,7 @@
     "truncated": "Shortened on the phone; the full text is on the computer.",
     "unknownItems_one": "{{count}} item from a newer OXESpace isn't shown.",
     "unknownItems_other": "{{count}} items from a newer OXESpace aren't shown.",
+    "offlineCopy": "Saved copy from {{time}}. Reconnecting to the computer…",
     "loadOlder": "Load earlier",
     "latest": "Latest ↓",
     "answerLabel": "Agent's answer",

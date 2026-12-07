@@ -144,6 +144,8 @@ fun ThreadScreen(
     // SECURITY #236: the conversation shows each tool's command and output in full, so it keeps out of Recents too.
     SecureScreen()
     val tick by watched.changes.collectAsStateWithLifecycle()
+    // Front D4: a saved copy is on screen until the desktop's own snapshot replaces it.
+    val cachedAt = remember(tick) { watched.cachedAt }
     val timeline = watched.store
     val header = timeline.header
     val entries = remember(tick) { timeline.items }
@@ -254,6 +256,10 @@ fun ThreadScreen(
         bottomBar = {
             Column(Modifier.background(Oxe.colors.surfaceCanvas).navigationBarsPadding().imePadding().padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space2), verticalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
                 message?.let { Notice(NoticeIntent.WARNING, title = stringResource(it), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+                cachedAt?.let { savedAt ->
+                    val time = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(savedAt))
+                    Notice(NoticeIntent.INFO, title = stringResource(R.string.thread_offline_copy, time), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                }
                 header?.let { QueuedPreview(it.queuedPreview, it.queued) }
                 Composer(
                     threadId = threadId,
@@ -269,7 +275,7 @@ fun ThreadScreen(
             }
         },
     ) { padding ->
-        if (!watched.loaded) {
+        if (!watched.loaded && cachedAt == null) {
             ConversationSkeleton(Modifier.padding(padding), skeletonAfterMs)
             return@Scaffold
         }

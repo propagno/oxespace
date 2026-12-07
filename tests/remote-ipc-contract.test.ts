@@ -9,7 +9,7 @@ import {
 } from '../shared/types/remote'
 
 
-const ACTIONS = ['setEnabled', 'startPairing', 'cancelPairing', 'answerPairing', 'revoke', 'rename', 'setDesktopName', 'setPhoneWrite', 'setPhoneHidden', 'setAllowVpn', 'firewallStatus', 'firewallRepair', 'firewallUndo'] as const
+const ACTIONS = ['setEnabled', 'startPairing', 'cancelPairing', 'answerPairing', 'revoke', 'rename', 'setDesktopName', 'setPhoneWrite', 'setPhoneHidden', 'setAllowVpn', 'firewallStatus', 'firewallRepair', 'firewallUndo', 'vpnDiagnostics'] as const
 
 describe('Settings › Devices contract (remote.*)', () => {
   it('uses stable channel names', () => {
@@ -17,7 +17,7 @@ describe('Settings › Devices contract (remote.*)', () => {
       status: 'remote:status', devices: 'remote:devices', changed: 'remote:changed', setEnabled: 'remote:set-enabled', startPairing: 'remote:start-pairing',
       cancelPairing: 'remote:cancel-pairing', answerPairing: 'remote:answer-pairing', revoke: 'remote:revoke', rename: 'remote:rename',
       setDesktopName: 'remote:set-desktop-name', setPhoneWrite: 'remote:set-phone-write', setPhoneHidden: 'remote:set-phone-hidden', setAllowVpn: 'remote:set-allow-vpn', pairingFailed: 'remote:pairing-failed',
-      firewallStatus: 'remote:firewall-status', firewallRepair: 'remote:firewall-repair', firewallUndo: 'remote:firewall-undo'
+      firewallStatus: 'remote:firewall-status', firewallRepair: 'remote:firewall-repair', firewallUndo: 'remote:firewall-undo', vpnDiagnostics: 'remote:vpn-diagnostics'
     })
   })
 
@@ -45,6 +45,7 @@ describe('Settings › Devices contract (remote.*)', () => {
     await remote.devices()
     await remote.setEnabled({ enabled: true, port: 47_321 })
     await remote.startPairing()
+    await remote.startPairing({ via: 'vpn' })
     await remote.cancelPairing()
     await remote.answerPairing({ promptId: 'p', accept: true })
     await remote.revoke({ deviceId: 'd' })
@@ -56,20 +57,23 @@ describe('Settings › Devices contract (remote.*)', () => {
     await remote.firewallStatus!()
     await remote.firewallRepair!()
     await remote.firewallUndo!()
+    await remote.vpnDiagnostics!()
     expect(vi.mocked(ipc.invoke).mock.calls).toEqual([
       [IPC_CHANNELS.remote.status], [IPC_CHANNELS.remote.devices], [IPC_CHANNELS.remote.setEnabled, { enabled: true, port: 47_321 }],
-      [IPC_CHANNELS.remote.startPairing], [IPC_CHANNELS.remote.cancelPairing], [IPC_CHANNELS.remote.answerPairing, { promptId: 'p', accept: true }],
+      [IPC_CHANNELS.remote.startPairing], [IPC_CHANNELS.remote.startPairing, { via: 'vpn' }], [IPC_CHANNELS.remote.cancelPairing], [IPC_CHANNELS.remote.answerPairing, { promptId: 'p', accept: true }],
       [IPC_CHANNELS.remote.revoke, { deviceId: 'd' }], [IPC_CHANNELS.remote.rename, { deviceId: 'd', name: 'Phone' }],
       [IPC_CHANNELS.remote.setDesktopName, { name: 'Estudos' }],
       [IPC_CHANNELS.remote.setPhoneWrite, { paneId: 'p1', allowed: true }],
       [IPC_CHANNELS.remote.setPhoneHidden, { paneId: 'p1', hidden: true }],
       [IPC_CHANNELS.remote.setAllowVpn, { allowed: true }],
       // 1.4.3 P1: no input at all; main reads the port and the program itself.
-      [IPC_CHANNELS.remote.firewallStatus], [IPC_CHANNELS.remote.firewallRepair], [IPC_CHANNELS.remote.firewallUndo]
+      [IPC_CHANNELS.remote.firewallStatus], [IPC_CHANNELS.remote.firewallRepair], [IPC_CHANNELS.remote.firewallUndo],
+      // Front D1: read only, no input.
+      [IPC_CHANNELS.remote.vpnDiagnostics]
     ])
     remote.onChanged(vi.fn())
     expect(ipc.on).toHaveBeenCalledWith(IPC_CHANNELS.remote.changed, expect.any(Function))
-    expect(Object.keys(remote).sort()).toEqual(['answerPairing', 'cancelPairing', 'devices', 'firewallRepair', 'firewallStatus', 'firewallUndo', 'onChanged', 'onPairingFailed', 'rename', 'revoke', 'setAllowVpn', 'setDesktopName', 'setEnabled', 'setPhoneHidden', 'setPhoneWrite', 'startPairing', 'status'])
+    expect(Object.keys(remote).sort()).toEqual(['answerPairing', 'cancelPairing', 'devices', 'firewallRepair', 'firewallStatus', 'firewallUndo', 'onChanged', 'onPairingFailed', 'rename', 'revoke', 'setAllowVpn', 'setDesktopName', 'setEnabled', 'setPhoneHidden', 'setPhoneWrite', 'startPairing', 'status', 'vpnDiagnostics'])
   })
 
   it('hands a failed pairing to the window as a C3 message, and stops when unsubscribed', () => {

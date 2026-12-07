@@ -75,6 +75,28 @@
     <string name="live_agent_state_unknown">Não confirmado</string>
     <string name="live_agent_state_working">Trabalhando</string>
     <string name="live_back">Voltar</string>
+    <string name="live_channel_busy">trabalhando</string>
+    <string name="live_channel_empty">Nenhuma mensagem ainda.</string>
+    <string name="live_channel_gone">Este canal não está mais disponível em %1$s.</string>
+    <string name="live_channel_kind_assigned">atribuído</string>
+    <string name="live_channel_kind_cancelled">cancelado</string>
+    <string name="live_channel_kind_failed">falhou</string>
+    <string name="live_channel_kind_interrupted">interrompido</string>
+    <string name="live_channel_kind_note">aviso</string>
+    <string name="live_channel_kind_result">resultado</string>
+    <string name="live_channel_kind_transferred">repassado</string>
+    <string name="live_channel_lead">líder</string>
+    <string name="live_channel_older">As mensagens mais antigas estão no desktop.</string>
+    <plurals name="live_channel_open_tasks">
+        <item quantity="one">%1$d tarefa aberta</item>
+        <item quantity="other">%1$d tarefas abertas</item>
+        <item quantity="many">%1$d tarefas abertas</item>
+    </plurals>
+    <string name="live_channel_person">Você</string>
+    <string name="live_channel_read_only">Só leitura. Escreva neste canal no desktop.</string>
+    <string name="live_channel_system">OXESpace</string>
+    <string name="live_channel_truncated">(cortado)</string>
+    <string name="live_channels">Canais (beta)</string>
     <string name="live_connected_hint">Conectado · mesma Wi-Fi</string>
     <string name="live_delegations">Delegações</string>
     <string name="live_delegation_state_accepted">Aceita</string>
@@ -159,6 +181,7 @@
     <string name="pairing_bad_code_not_pairing">Esse não é um código de pareamento do OXESpace. Aponte a câmera para o código em Configurações › Dispositivos.</string>
     <string name="pairing_bad_code_public_host">Esse código aponta para fora da sua rede local. O OXESpace só pareia na mesma Wi-Fi.</string>
     <string name="pairing_bad_code_unsupported_version">Esse código vem de outra versão do OXESpace. Atualize o app ou o OXESpace no computador.</string>
+    <string name="pairing_bad_code_vpn_host">Esse código aponta para o seu computador por uma VPN. Ligue a VPN neste celular e Configurações › Conectar por VPN, e leia de novo.</string>
     <string name="pairing_camera_denied">O acesso à câmera está desligado para o OXESpace. Ligue nas configurações do celular para ler o código de pareamento.</string>
     <string name="pairing_camera_description">Imagem da câmera para ler o código de pareamento</string>
     <string name="pairing_camera_needed">A câmera lê o código de pareamento na tela do computador. Nada do que ela vê sai do celular.</string>
@@ -393,6 +416,7 @@
         <item quantity="other">+%1$d outros</item>
         <item quantity="many">+%1$d outros</item>
     </plurals>
+    <string name="thread_offline_copy">Cópia salva de %1$s. Reconectando ao computador…</string>
     <string name="thread_plan_progress">Plano · %1$s de %2$s</string>
     <string name="thread_request_state_cancelled">cancelado</string>
     <string name="thread_request_state_expired">expirou</string>

@@ -1,0 +1,61 @@
+// C6 · Channels (beta) in the window.
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ChannelsHost, OPEN_CHANNELS_EVENT } from '../src/components/Channels/ChannelsHost'
+import { ChannelsDialog } from '../src/components/Channels/ChannelsDialog'
+import { useThreadStore } from '../src/store/thread.store'
+import type { Channel, ChannelView } from '../shared/types/channel'
+
+const channel: Channel = { id: 'c1', workspaceId: 'w', projectId: 'p', rootPath: '/p', name: 'release', purpose: '', leadMemberId: 'm1', createdAt: 1,
+  members: [{ id: 'm1', channelId: 'c1', label: 'Ana', provider: 'claude', createdAt: 1 }, { id: 'm2', channelId: 'c1', label: 'Rui', provider: 'codex', createdAt: 1 }] }
+const view: ChannelView = { channel, tasks: [{ id: 't1', channelId: 'c1', rootRequestSeq: 1, assigneeMemberId: 'm2', text: '@Rui tests', kind: 'work', resultPosted: false, author: { kind: 'person' }, state: 'running', revision: 1, createdAt: 1, updatedAt: 1 }],
+  events: [
+    { seq: 1, channelId: 'c1', kind: 'message', author: { kind: 'person' }, text: '@Rui run the tests', createdAt: 1 },
+    { seq: 2, channelId: 'c1', kind: 'result', author: { kind: 'member', memberId: 'm1', label: 'Ana' }, text: 'All green', createdAt: 2 },
+    { seq: 3, channelId: 'c1', kind: 'note', author: { kind: 'system' }, text: '', code: 'channelLeadRequired', createdAt: 3 },
+    { seq: 4, channelId: 'c1', kind: 'transferred', author: { kind: 'member', memberId: 'm1', label: 'Ana' }, text: '@Rui', createdAt: 4 },
+    { seq: 5, channelId: 'c1', kind: 'note', author: { kind: 'system' }, text: '', code: 'delegationLimit', createdAt: 5 }
+  ] }
+const stub = (channelApi: object | undefined) => { Object.defineProperty(window, 'oxe', { value: { channel: channelApi }, configurable: true, writable: true }) }
+afterEach(() => { cleanup(); useThreadStore.setState({ snapshot: null } as never) })
+
+describe('channels beta', () => {
+  it('shows nothing and listens to nothing while the beta is off', async () => {
+    const state = vi.fn(async () => ({ enabled: false }))
+    stub({ state })
+    const { container } = render(<ChannelsHost />)
+    await waitFor(() => expect(state).toHaveBeenCalled())
+    act(() => { window.dispatchEvent(new CustomEvent(OPEN_CHANNELS_EVENT)) })
+    expect(container).toBeEmptyDOMElement()
+    expect(screen.queryByTestId('channels-dialog')).toBeNull()
+  })
+
+  it('opens from the palette event when the beta is on', async () => {
+    stub({ state: vi.fn(async () => ({ enabled: true })), list: vi.fn(async () => []), read: vi.fn(), onChanged: vi.fn(() => () => {}) })
+    render(<ChannelsHost />)
+    await waitFor(() => expect(window.oxe.channel?.state).toHaveBeenCalled())
+    await act(async () => { await Promise.resolve() })
+    act(() => { window.dispatchEvent(new CustomEvent(OPEN_CHANNELS_EVENT)) })
+    expect(await screen.findByTestId('channels-dialog')).toBeInTheDocument()
+  })
+
+  it('lists the project channels, shows who said what and sends the person text', async () => {
+    useThreadStore.setState({ snapshot: { thread: { id: 'x', workspaceId: 'w', projectId: 'p', rootPath: '/p' } } } as never)
+    const send = vi.fn(async () => ({ seq: 4, taskIds: ['t2'] }))
+    const cancel = vi.fn(async () => {})
+    stub({ list: vi.fn(async () => [channel, { ...channel, id: 'other', projectId: 'q', name: 'elsewhere' }]), read: vi.fn(async () => view), send, cancel, onChanged: vi.fn(() => () => {}) })
+    render(<ChannelsDialog onClose={() => {}} />)
+    expect(await screen.findByText('All green')).toBeInTheDocument()
+    expect(screen.queryByText('elsewhere')).toBeNull() // another project's channel
+    expect(screen.getByText('Nobody was picked: write @Name or choose a lead.')).toBeInTheDocument()
+    expect(screen.getByText('@Rui is working')).toBeInTheDocument()
+    expect(screen.getByText('@Ana handed the task to @Rui.')).toBeInTheDocument()
+    expect(screen.getByText(/reached their limit of active tasks/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel task' }))
+    expect(cancel).toHaveBeenCalledWith('c1', 't1')
+    await userEvent.type(screen.getByLabelText('Message'), '@Ana review')
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(send).toHaveBeenCalledWith('c1', '@Ana review')
+  })
+})

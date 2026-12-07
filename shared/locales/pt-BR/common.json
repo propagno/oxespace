@@ -818,7 +818,8 @@
         "events": "Mostrar os eventos da conversa",
         "rules": "Mostrar as regras de aprovação",
         "undo-last-turn": "Desfazer as alterações de arquivo do último turno",
-        "accounts": "Gerenciar as contas dos agentes"
+        "accounts": "Gerenciar as contas dos agentes",
+        "channels": "Abrir canais (beta)"
       },
       "new-workspace": "Criar um workspace…",
       "workspace-settings": "Abrir as configurações do workspace",
