@@ -74,9 +74,10 @@ test('Settings stays usable in short windows and renders updater states', async 
     await settings.getByRole('searchbox', { name: 'Search settings' }).fill('health')
     const nav = settings.getByRole('navigation', { name: 'Settings categories' })
     await expect(nav.getByRole('button')).toHaveCount(1)
-    await expect(nav.getByRole('button', { name: /^Data & diagnostics/ })).toBeVisible()
+    await expect(nav.getByRole('button', { name: /^Data & System/ })).toBeVisible()
     await settings.getByRole('searchbox', { name: 'Search settings' }).clear()
-    await nav.getByRole('button', { name: /^About/ }).click()
+    await nav.getByRole('button', { name: /^Data & System/ }).click()
+    await settings.getByRole('radiogroup', { name: 'Pages in this section' }).getByRole('radio', { name: 'About', exact: true }).click()
     // How the app updates is the person's choice, and it is saved.
     const updateMode = settings.getByRole('radiogroup', { name: 'How OXESpace updates' })
     await expect(updateMode.getByRole('radio', { name: 'Automatic' })).toHaveAttribute('aria-checked', 'true')
