@@ -289,7 +289,7 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
   const timelineRows = useMemo(() => flattenThreadTimeline(turns), [turns])
   // Precompute effective turn durations (combining trailing continuation turns) once per structural change, not per 60fps text delta.
   const eventsRef = useRef(events)
-  useLayoutEffect(() => { eventsRef.current = events })
+  eventsRef.current = events
   const effectiveTurnById = useMemo(() => {
     const map = new Map<string, ThreadTurn>()
     const rawTurns = snapshot?.turns

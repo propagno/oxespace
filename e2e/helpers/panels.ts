@@ -5,8 +5,9 @@ export type PanelLabel = 'Changes' | 'Browser' | 'Commit & pull request' | 'File
 
 /** Opens or closes a Code panel through the workspace bar toggle or the single Panels menu. */
 export async function togglePanel(page: Page, label: PanelLabel): Promise<void> {
-  if (label === 'Changes' || label === 'Browser') {
-    const barButton = page.locator('[data-ui="panel-group"]').getByRole('button', { name: label === 'Changes' ? /^Changes\b/ : /^Browser$/ }).first()
+  if (label === 'Changes' || label === 'Browser' || label === 'Files' || label === 'Commit & pull request') {
+    const matcher = label === 'Changes' ? /^Changes\b/ : new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)
+    const barButton = page.locator('[data-ui="panel-group"], .workspace-topbar-actions').getByRole('button', { name: matcher }).first()
     if (await barButton.isVisible().catch(() => false)) {
       await barButton.click()
       return

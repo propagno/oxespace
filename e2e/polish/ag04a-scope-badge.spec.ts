@@ -6,6 +6,7 @@ import { expect, test } from '@playwright/test'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { launchApp, layoutAtWidth, openDemoWorkspace } from '../helpers/launch'
+import { togglePanel } from '../helpers/panels'
 
 test('AG-04a in the app: a folder without git is named by its folder in the scope badge', async () => {
   test.setTimeout(180_000)
@@ -14,8 +15,7 @@ test('AG-04a in the app: a folder without git is named by its folder in the scop
     expect(existsSync(join(workspaceRoot, '.git')), 'the demo folder has no git').toBe(false)
     await layoutAtWidth(app, page, 1440, 900)
     await openDemoWorkspace(page, workspaceRoot)
-    await page.getByTestId('btn-open-tools').click()
-    await page.getByRole('menu', { name: 'Panels' }).getByRole('menuitemcheckbox', { name: /^Changes$/ }).click()
+    await togglePanel(page, 'Changes')
     const badge = page.getByTestId('panel-scope-badge').first()
     await expect(badge).toBeVisible()
     await expect(badge).toContainText('demo-repo')

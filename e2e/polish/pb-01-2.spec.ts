@@ -85,6 +85,11 @@ function backdropOf(target: Locator): Promise<string> {
 async function openSettingsPage(page: Page, id: string): Promise<void> {
   await openSettings(page)
   const nav = page.getByRole('navigation', { name: cat('settings', 'center.categories') })
+  if (id === 'notifications') {
+    await nav.getByRole('button', { name: new RegExp(`^${cat('settings', 'center.sections.general.label')}\\b`) }).first().click()
+    await page.getByRole('radiogroup', { name: cat('settings', 'center.sectionPages') }).getByRole('radio', { name: cat('settings', 'center.pages.notifications.label'), exact: true }).click()
+    return
+  }
   await nav.getByRole('button', { name: new RegExp(`^${cat('settings', `center.pages.${id}.label`)}\\b`) }).first().click()
 }
 

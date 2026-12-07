@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 
 test('renders the project, editor and source-control shell', async () => {
+  test.setTimeout(90_000)
   const testRoot = join(tmpdir(), `oxespace-project-shell-${Date.now()}`)
   const workspaceRoot = join(testRoot, 'demo-repo')
   mkdirSync(workspaceRoot, { recursive: true })

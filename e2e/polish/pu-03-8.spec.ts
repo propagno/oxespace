@@ -17,7 +17,8 @@ test('PU-03·8 in the app: disconnected GitHub panel and Integrations page copy 
 
     await page.getByRole('button', { name: /Open settings/i }).first().click()
     const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
-    await dialog.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: /^Git\b/i }).click()
+    await dialog.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: /^Devices & Integrations\b/ }).click()
+    await dialog.getByRole('radiogroup', { name: 'Pages in this section' }).getByRole('radio', { name: 'GitHub', exact: true }).click()
 
     const ghPage = page.getByTestId('settings-github-page')
     await expect(ghPage).toBeVisible()

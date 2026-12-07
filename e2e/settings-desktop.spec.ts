@@ -26,8 +26,8 @@ test('Settings stays usable in short windows and renders updater states', async 
     await settings.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: /^Agents/ }).click()
     await expect(settings.getByTestId('provider-contract-claude')).toHaveText('Newer than checked')
     await expect(settings.getByTestId('provider-contract-claude')).toHaveAttribute('title', /newer than 2\.1\.306/)
-    // BRD-23 (OXE-100): the nav lists sections; Diagnostics is a page of Data & diagnostics.
-    const categories = [['general', 'General'], ['providers', 'Agents & permissions'], ['terminal', 'Terminal'], ['notifications', 'Notifications'], ['about', 'About'], ['diagnostics', 'Data & diagnostics', 'Diagnostics']]
+    // v1.7: the nav lists 8 sections; Notifications, About and Diagnostics live inside General and Data & System.
+    const categories = [['general', 'General'], ['providers', 'Agents & Accounts'], ['terminal', 'Terminal & Shortcuts'], ['notifications', 'General', 'Notifications'], ['about', 'Data & System', 'About'], ['diagnostics', 'Data & System', 'Diagnostics']]
     for (const width of [1440, 1280, 900, 600]) {
       await page.setViewportSize({ width, height: width === 1440 ? 900 : width === 1280 ? 720 : 600 })
       if (width === 600) {

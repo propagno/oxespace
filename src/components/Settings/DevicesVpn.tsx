@@ -27,8 +27,8 @@ export function DevicesVpn({ allowVpn, listening, refreshKey = 0, onChange }: { 
     try {
       const next = await diagnose()
       if (seq !== seqRef.current) return
-      setResult(next)
-      onChange?.(next.canPairOverVpn)
+      setResult(next ?? null)
+      onChange?.(Boolean(next?.canPairOverVpn))
     } catch {
       if (seq !== seqRef.current) return
       onChange?.(false)
@@ -43,8 +43,8 @@ export function DevicesVpn({ allowVpn, listening, refreshKey = 0, onChange }: { 
     const seq = ++seqRef.current
     diagnose().then(next => {
       if (seq !== seqRef.current) return
-      setResult(next)
-      onChange?.(next.canPairOverVpn)
+      setResult(next ?? null)
+      onChange?.(Boolean(next?.canPairOverVpn))
     }, () => {
       if (seq !== seqRef.current) return
       setResult(null)

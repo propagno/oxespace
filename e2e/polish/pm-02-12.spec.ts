@@ -11,7 +11,7 @@ test('PM-02·12 in the app: the collapsed rail switches the theme', async () => 
   const { app, page } = await launchApp({ appearance: 'light', env: { OXESPACE_E2E_MOCK_NATIVE: '0' } })
   try {
     await layoutAtWidth(app, page, 1440, 900)
-    await page.keyboard.press('Control+4')
+    await page.keyboard.press('Control+3')
     await page.getByRole('button', { name: /^Collapse (the )?sidebar/ }).first().click()
     const rail = page.locator('.nav-rail[data-collapsed]')
     await expect(rail).toBeVisible()

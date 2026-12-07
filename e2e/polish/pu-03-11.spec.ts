@@ -25,7 +25,8 @@ test('PU-03·11 in the app: About shows the installed version, the status bar no
     await openSettings(page)
     const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
     await dialog.waitFor()
-    await dialog.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: /^About/ }).click()
+    await dialog.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: /^Data & System\b/ }).click()
+    await dialog.getByRole('radiogroup', { name: 'Pages in this section' }).getByRole('radio', { name: 'About', exact: true }).click()
     await expect(dialog.getByText(`v${VERSION}`, { exact: true }).first()).toBeVisible()
   } finally {
     await app.close()

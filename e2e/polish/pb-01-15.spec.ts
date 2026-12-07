@@ -85,7 +85,7 @@ function backdropOf(target: Locator): Promise<string> {
 }
 
 const SETTINGS_PAGE_SECTION: Record<string, string> = {
-  devices: 'devices',
+  devices: 'integrations',
 }
 
 /** Opens Settings and one of its pages by the page's name in the catalog (settings center.pages.<id>.label). */

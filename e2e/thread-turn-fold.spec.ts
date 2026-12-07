@@ -47,9 +47,11 @@ test('assistant text written mid-turn stays visible after the turn folds', async
   const { app, page } = await open()
   try {
     const timeline = page.locator('.thread-timeline')
-    const fold = page.getByTestId('thread-turn-fold')
-    await expect(fold).toHaveAttribute('aria-expanded', 'false')
-    // Both messages, in the order they arrived; only the thought and the tools went into the fold.
+    const folds = page.getByTestId('thread-turn-fold')
+    await expect(folds).toHaveCount(2)
+    await expect(folds.nth(0)).toHaveAttribute('aria-expanded', 'false')
+    await expect(folds.nth(1)).toHaveAttribute('aria-expanded', 'false')
+    // Both messages, in the order they arrived; only the thought and the tools went into their segment folds.
     const mid = timeline.locator('.thread-message-assistant').filter({ hasText: MID })
     const final = timeline.locator('.thread-message-assistant').filter({ hasText: FINAL })
     await expect(mid).toBeVisible()
@@ -58,9 +60,10 @@ test('assistant text written mid-turn stays visible after the turn folds', async
     await expect(timeline.locator('[data-ui="reasoning"]')).toHaveCount(0)
     await expect(timeline.locator('[data-ui="explore-group"]')).toHaveCount(0)
     await expect(timeline.locator('[data-ui="step"]').filter({ hasText: 'npm run typecheck' })).toHaveCount(0)
-    // Opened, the fold gives the thought and the tools back, and the messages stay where they were.
-    await fold.click()
+    // Opened, the folds give the thought and the tools back, and the messages stay where they were.
+    await folds.nth(0).click()
     await expect(timeline.locator('[data-ui="reasoning"]')).toHaveCount(1)
+    await folds.nth(1).click()
     await expect(timeline.locator('[data-ui="step"]').filter({ hasText: 'npm run typecheck' })).toBeVisible()
     await expect(mid).toBeVisible()
   } finally {
@@ -73,8 +76,11 @@ test('a failed command is shown expanded with its output', async () => {
   const { app, page } = await open()
   try {
     const timeline = page.locator('.thread-timeline')
-    await expect(page.getByTestId('thread-turn-fold')).toHaveAttribute('aria-expanded', 'false')
-    // Normal: the failed command is its own row outside the closed fold, open, with its last lines and exit code.
+    const workFold = page.getByTestId('thread-turn-fold').nth(1)
+    await expect(workFold).toHaveAttribute('aria-expanded', 'false')
+    await expect(workFold).toHaveAttribute('data-has-failure', 'true')
+    await workFold.click()
+    // Normal: once opened, the failed command is open with its last lines and exit code.
     const failed = timeline.locator('[data-ui="step"][data-state="failed"]')
     await expect(failed).toHaveCount(1)
     await expect(failed).toHaveAttribute('data-open', 'true')
@@ -100,8 +106,11 @@ test('the folded group names what it holds', async () => {
   test.setTimeout(150_000)
   const { app, page } = await open()
   try {
-    // Three actions in the fold (the failed one is outside it): a thought of 6 s, one command and two reads.
-    await expect(page.getByTestId('thread-turn-fold')).toHaveText('3 actions · Thought 6s · 1 command · 2 reads')
+    // Per-segment pills (v1.7): the thought before mid-turn text and the 4 actions (including 1 failed) after it.
+    const folds = page.getByTestId('thread-turn-fold')
+    await expect(folds).toHaveCount(2)
+    await expect(folds.nth(0)).toHaveText('Thought 6s')
+    await expect(folds.nth(1)).toHaveText('4 actions · 2 commands · 2 reads · 1 failed')
   } finally {
     await app.close()
   }

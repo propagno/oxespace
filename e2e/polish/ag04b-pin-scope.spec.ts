@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { launchApp, layoutAtWidth, openDemoWorkspace } from '../helpers/launch'
+import { togglePanel } from '../helpers/panels'
 
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8' })
 
@@ -32,8 +33,7 @@ test('AG-04b in the app: the pin keeps the worktree being read', async () => {
     await page.reload()
     await page.waitForSelector('[data-testid="pane-container"]')
     await page.locator(`[data-testid="pane-container"][data-pane-id="${panes[1]}"]`).click()
-    await page.getByTestId('btn-open-tools').click()
-    await page.getByRole('menu', { name: 'Panels' }).getByRole('menuitemcheckbox', { name: /^Changes$/ }).click()
+    await togglePanel(page, 'Changes')
     const badge = page.getByTestId('panel-scope-badge').first()
     await expect(badge).toContainText('hotfix/pix')
     await badge.click()

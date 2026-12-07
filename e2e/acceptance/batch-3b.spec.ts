@@ -52,7 +52,7 @@ test('#210 Settings › Tools on the real app: what the page sets reaches the ag
     // CR OXE-296 (17/11) + OXE-431 (26/11, user-approved): Tools (MCP servers and skills) lives in top-level App › MCP and Skills.
     const appScope = modal.getByRole('radiogroup', { name: 'Settings scope' }).getByRole('radio', { name: 'App' })
     if (await appScope.count()) await appScope.click()
-    await modal.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: /^MCP and Skills/ }).click()
+    await modal.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: /^MCP & Skills/ }).click()
     const tools = modal.getByTestId('tools-settings')
     await expect(tools).toBeVisible({ timeout: 10_000 })
     return tools
@@ -194,10 +194,10 @@ test('#176 Settings states, #414 the cold switch to OxeChat, and the 1.4.0 notes
     }
     // CR OXE-296 (17/11) + OXE-431 (26/11, user-approved): Phone and devices is top-level; Updates lives under About.
     for (const [section, subpage, key] of [
-      ['Phone and devices', null, 'devices'],
-      ['About', null, 'updates'],
+      ['Devices & Integrations', 'Phone and devices', 'devices'],
+      ['Data & System', 'About', 'updates'],
       ['Appearance', null, 'appearance'],
-      ['Keyboard', null, 'keyboard']
+      ['Terminal & Shortcuts', 'Keyboard', 'keyboard']
     ] as const) {
       const button = nav.getByRole('button', { name: new RegExp(`^${section}`) })
       if (!(await button.count())) { out[key] = 'missing'; continue }
