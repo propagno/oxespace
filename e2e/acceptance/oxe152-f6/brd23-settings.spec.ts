@@ -7,9 +7,9 @@ import { expect, test } from '@playwright/test'
 import { launchApp, layoutAtWidth, openDemoWorkspace } from '../../helpers/launch'
 import { openSettings } from '../../helpers/settings'
 
-const SECTIONS = ['General', 'Appearance', 'Agents & permissions', 'Notifications', 'Keyboard', 'Terminal', 'MCP and Skills', 'Phone and devices', 'Git', 'Data & diagnostics', 'About']
+const SECTIONS = ['General', 'Appearance', 'Agents & Accounts', 'Security & Permissions', 'MCP & Skills', 'Terminal & Shortcuts', 'Devices & Integrations', 'Data & System']
 
-test('BRD-23 in the app: 11 sections and the App / workspace selector', async () => {
+test('BRD-23 in the app: 8 sections and the App / workspace selector', async () => {
   test.setTimeout(180_000)
   const { app, page, workspaceRoot } = await launchApp({ appearance: 'light', env: { OXESPACE_E2E_MOCK_NATIVE: '0' } })
   try {
