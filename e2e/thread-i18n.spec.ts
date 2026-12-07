@@ -17,7 +17,7 @@ test('Thread main flow in Brazilian Portuguese', async () => {
     await modeButton(page, 'thread').click()
 
     const sidebar = page.getByRole('complementary', { name: 'Barra lateral do OxeChat' })
-    await expect(sidebar.getByText('Conversas', { exact: true })).toBeVisible()
+    await expect(sidebar.getByText('Conversas', { exact: true }).first()).toBeVisible()
     await sidebar.getByRole('button', { name: 'Nova conversa em repo', exact: true }).click()
     await sendOpeningMessage(app, page)
     await expect(page.getByRole('region', { name: 'Começar a conversa' })).toBeVisible()

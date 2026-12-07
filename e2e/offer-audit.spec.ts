@@ -40,7 +40,7 @@ const SELF_RESTORING = new Set(['toggle-sidebar', 'toggle-split-layout', 'maximi
 const SETTINGS_LABELS: Record<string, string> = {
   general: 'General', providers: 'Agents', appearance: 'Appearance', terminal: 'Terminal', keyboard: 'Keyboard',
   notifications: 'Notifications', about: 'About', policy: 'Approvals and safety', 'agent-permissions': 'What agents can do', devices: 'Phone and devices',
-  privacy: 'Data and privacy', mcp: 'MCP and Skills', activity: 'Agent activity', diagnostics: 'Diagnostics'
+  privacy: 'Data and privacy', mcp: 'MCP & Skills', activity: 'Agent activity', diagnostics: 'Diagnostics'
 }
 
 /** What each palette command visibly does. Exact ids first, then id prefixes. */
@@ -380,7 +380,7 @@ test.describe('offer audit', () => {
         'Window/Toggle background activity panel': testId('workspace-background-panel'),
         'Window/Toggle HTTP calls panel': testId('workspace-http-calls-panel'),
         'Window/Toggle Android panel': testId('workspace-android-panel'),
-        'Window/Containers': testId('workspace-containers-panel')
+        'Window/Containers / OxePod': testId('workspace-containers-panel')
       }
       const SUBMENUS: Record<string, ((label: string) => Check) | 'native'> = {
         // Menu items say the palette's action: "Use the light theme", "Use compact density", "Use 2 panes".

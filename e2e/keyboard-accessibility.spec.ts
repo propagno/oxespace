@@ -39,7 +39,7 @@ test('primary Code navigation works by keyboard and restores focus after dialogs
     await tools.focus()
     await expect(tools).toBeFocused()
     await page.keyboard.press('Enter')
-    const menu = page.getByRole('menu', { name: 'Panels' })
+    const menu = page.getByRole('menu', { name: /Panels|More tools/ })
     await expect(menu).toBeVisible()
     expect(await page.evaluate(() => document.activeElement?.closest('[role="menu"]') !== null)).toBe(true)
     await page.keyboard.press('Escape')

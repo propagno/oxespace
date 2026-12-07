@@ -52,7 +52,7 @@ test('#210 Settings › Tools on the real app: what the page sets reaches the ag
     // CR OXE-296 (17/11) + OXE-431 (26/11, user-approved): Tools (MCP servers and skills) lives in top-level App › MCP and Skills.
     const appScope = modal.getByRole('radiogroup', { name: 'Settings scope' }).getByRole('radio', { name: 'App' })
     if (await appScope.count()) await appScope.click()
-    await modal.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: /^MCP and Skills/ }).click()
+    await modal.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: /^MCP & Skills/ }).click()
     const tools = modal.getByTestId('tools-settings')
     await expect(tools).toBeVisible({ timeout: 10_000 })
     return tools
@@ -194,10 +194,10 @@ test('#176 Settings states, #414 the cold switch to OxeChat, and the 1.4.0 notes
     }
     // CR OXE-296 (17/11) + OXE-431 (26/11, user-approved): Phone and devices is top-level; Updates lives under About.
     for (const [section, subpage, key] of [
-      ['Phone and devices', null, 'devices'],
-      ['About', null, 'updates'],
+      ['Devices & Integrations', 'Phone and devices', 'devices'],
+      ['Data & System', 'About', 'updates'],
       ['Appearance', null, 'appearance'],
-      ['Keyboard', null, 'keyboard']
+      ['Terminal & Shortcuts', 'Keyboard', 'keyboard']
     ] as const) {
       const button = nav.getByRole('button', { name: new RegExp(`^${section}`) })
       if (!(await button.count())) { out[key] = 'missing'; continue }
@@ -218,7 +218,7 @@ test('#176 Settings states, #414 the cold switch to OxeChat, and the 1.4.0 notes
     expect.soft(out.threadColdMs as number, 'OxeChat cold switch').toBeLessThan(1_500)
     expect.soft(out.activity, 'Activity bell opens the activity center (CR OXE-296: Ctrl+Shift+A moved to approvals queue)').toBe(true)
     expect.soft(JSON.stringify([out.menu, out.helpMenu, out.paletteReport]), 'Help › Report a problem').toMatch(/Report a problem/)
-    expect.soft(out.categories, 'Settings › Keyboard exists').toContain('Keyboard')
+    expect.soft(out.categories, 'Settings › Terminal & Shortcuts exists').toContain('Terminal & Shortcuts')
     expect.soft(String(out.devices), 'phone connection off by default').toMatch(/off|Turn on|not on/i)
     expect.soft(String(out.updates), 'beta versions can be chosen').toMatch(/beta/i)
     expect.soft(String(out.appearance).match(/Motion.{0,200}/)?.[0] ?? 'no Motion', 'motion System/Reduced/Full').toMatch(/System.*Reduced.*Full/)

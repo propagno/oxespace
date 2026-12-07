@@ -135,7 +135,12 @@ const settingsDialog = (page: Page) => page.getByRole('dialog', { name: 'Setting
 async function openSettings(page: Page, category: 'Appearance' | 'About'): Promise<Locator> {
   const settings = settingsDialog(page)
   if (!await settings.isVisible()) await openSettingsDialog(page)
-  await settings.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: new RegExp(`^${category}`) }).click()
+  if (category === 'About') {
+    await settings.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: /^Data & System\b/ }).click()
+    await settings.getByRole('radiogroup', { name: 'Pages in this section' }).getByRole('radio', { name: 'About', exact: true }).click()
+  } else {
+    await settings.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: new RegExp(`^${category}`) }).click()
+  }
   await expect(settings.getByRole('heading', { name: category, exact: true }).first()).toBeVisible()
   return settings
 }

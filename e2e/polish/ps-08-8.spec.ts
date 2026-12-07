@@ -25,7 +25,8 @@ test('PS-08·8 in the app: the test notification is asked and its button does no
     const dialog = page.getByRole('dialog', { name: 'Configurações' })
     await expect(dialog).toBeVisible()
     const nav = dialog.getByRole('navigation', { name: 'Categorias das configurações' })
-    await nav.getByRole('button', { name: /^Notificações\b/ }).first().click()
+    await nav.getByRole('button', { name: /^Geral\b/ }).first().click()
+    await dialog.getByRole('radiogroup', { name: 'Páginas desta seção' }).getByRole('radio', { name: 'Notificações', exact: true }).click()
 
     const button = dialog.getByTestId('btn-test-notification')
     await expect(button).toBeVisible()

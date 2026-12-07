@@ -9,8 +9,8 @@ import { launchReal, openRepo, quitReal, realProfile } from './real-app'
  * - with reduced motion, no fade.
  * #363's own spec (f7-2-view-switch) covers the OxeQuery cold switch frame by frame, keys in flight and the slow CPU.
  */
-// The four modes in the title bar (1.6.4 added OxeAgents on Control+3, shifting OxeQuery to Control+4).
-const MODES = [['thread', 'Control+2'], ['agents', 'Control+3'], ['data', 'Control+4'], ['code', 'Control+1']] as const
+// The three top-level modes in the title bar (v1.7 moved OxeAgents inside OxeChat, putting OxeQuery on Control+3).
+const MODES = [['thread', 'Control+2'], ['data', 'Control+3'], ['code', 'Control+1']] as const
 type Sample = { t: number; pressed: boolean; oldUp: boolean; newUp: boolean; skeleton: boolean; brand: boolean; dimmed: boolean; fading: boolean }
 
 async function switchTo(page: Page, from: string, to: string, how: 'click' | string) {
