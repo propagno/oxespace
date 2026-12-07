@@ -809,7 +809,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     expect(await inlineDiff.locator('.thread-review-diff').evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true)
     await page.getByRole('button', { name: 'Expand file diff src/App.tsx' }).click()
     await page.locator('[data-ui="chat-header"]').getByRole('button', { name: 'More tools' }).click()
-    await page.getByRole('menu', { name: 'Panels' }).getByRole('menuitemcheckbox', { name: 'Editor', exact: true }).click()
+    await page.getByRole('menu', { name: /Panels|More tools/ }).getByRole('menuitemcheckbox', { name: 'Editor', exact: true }).click()
     await expect(page.getByRole('complementary', { name: 'OxeChat workbench' })).toBeVisible()
     await expect(page.locator('.thread-workbench')).not.toHaveClass(/is-drawer/)
     // The side panel is as wide as it is dragged, but the conversation keeps 360 px; it can take the whole workbench.

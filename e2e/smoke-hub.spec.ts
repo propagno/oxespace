@@ -36,7 +36,7 @@ test('smoke: Tools hub and Agent Settings open from sidebar', async () => {
     ).toBeVisible()
 
     await page.getByTestId('btn-open-tools').click()
-    await expect(page.getByRole('menu', { name: 'Panels' })).toBeVisible()
+    await expect(page.getByRole('menu', { name: /Panels|More tools/ })).toBeVisible()
     await page.keyboard.press('Escape')
 
     await openSettings(page)

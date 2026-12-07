@@ -356,7 +356,7 @@ export function Menu({ trigger, items, align = 'start', label, testId, side, ope
   return <RadixMenu.Root modal={false} open={open} onOpenChange={onOpenChange}>
     <RadixMenu.Trigger asChild>{trigger}</RadixMenu.Trigger>
     <RadixMenu.Portal>
-      <RadixMenu.Content className={cx(styles.floating, styles.menu)} align={align} side={side} sideOffset={6} collisionPadding={CHROME_COLLISION} aria-labelledby={label ? undefined : undefined} aria-label={label} data-testid={testId}
+      <RadixMenu.Content className={cx(styles.floating, styles.menu)} align={align} side={side} sideOffset={6} collisionPadding={CHROME_COLLISION} aria-label={label} data-testid={testId}
         onFocusOutside={event => event.preventDefault()}
         // An item that opened a dialog already moved focus there: closing must not pull it back to the trigger.
         onCloseAutoFocus={event => { if (focusMovedOn()) event.preventDefault() }}>
