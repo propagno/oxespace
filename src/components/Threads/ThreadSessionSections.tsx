@@ -188,6 +188,7 @@ export function SessionContextSection({ snapshot, running, onCompact }: SessionS
   if (!context) return <>
     <p className={styles.emptyLine}>{t('sessionPanel.context.empty')}</p>
     <p className={styles.emptyHint}>{t('sessionPanel.context.emptyHint')}</p>
+    {waterfallParts && <div className={styles.notes}><p className={styles.note} data-testid="session-turn-waterfall">{t('sessionPanel.context.waterfall', { parts: waterfallParts })}</p></div>}
     {compactButton}
   </>
   const segments = [

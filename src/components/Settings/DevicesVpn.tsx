@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import { AlertTriangle, Check, Circle } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { RemoteVpnDiagnostics } from '../../../shared/types/remote'
@@ -11,33 +11,53 @@ import styles from './DevicesSettings.module.css'
  * WireGuard, ZeroTier). Read only: each step says what is done and what to do next; the switches and the firewall
  * repair stay where they are. Hidden in an app without the read (`vpnDiagnostics` is optional) or when it fails.
  */
-export function DevicesVpn({ allowVpn, listening, onChange }: { allowVpn: boolean; listening: boolean
+export function DevicesVpn({ allowVpn, listening, refreshKey = 0, onChange }: { allowVpn: boolean; listening: boolean; refreshKey?: number
   /** Whether a pairing QR can name the VPN address. */
   onChange?: (canPairOverVpn: boolean) => void }): ReactElement | null {
   const { t } = useTranslation('settings')
   const [result, setResult] = useState<RemoteVpnDiagnostics | null>(null)
   const [checking, setChecking] = useState(false)
+  const seqRef = useRef(0)
 
   const read = useCallback(async (): Promise<void> => {
     const diagnose = remoteApi()?.vpnDiagnostics
     if (!diagnose) return
+    const seq = ++seqRef.current
     setChecking(true)
-    try { const next = await diagnose(); setResult(next); onChange?.(next.canPairOverVpn) } catch { setResult(null); onChange?.(false) } finally { setChecking(false) }
+    try {
+      const next = await diagnose()
+      if (seq !== seqRef.current) return
+      setResult(next)
+      onChange?.(next.canPairOverVpn)
+    } catch {
+      if (seq !== seqRef.current) return
+      onChange?.(false)
+    } finally {
+      if (seq === seqRef.current) setChecking(false)
+    }
   }, [onChange])
-  // Again whenever the opt-in or the listener changes: both move the steps.
+  // Again whenever the opt-in, listener, or firewall rule changes: all move the steps.
   useEffect(() => {
     const diagnose = remoteApi()?.vpnDiagnostics
     if (!diagnose) return
-    let live = true
-    diagnose().then(next => { if (live) { setResult(next); onChange?.(next.canPairOverVpn) } }, () => { if (live) { setResult(null); onChange?.(false) } })
-    return () => { live = false }
-  }, [onChange, allowVpn, listening])
+    const seq = ++seqRef.current
+    diagnose().then(next => {
+      if (seq !== seqRef.current) return
+      setResult(next)
+      onChange?.(next.canPairOverVpn)
+    }, () => {
+      if (seq !== seqRef.current) return
+      setResult(null)
+      onChange?.(false)
+    })
+    return () => { seqRef.current += 1 }
+  }, [onChange, allowVpn, listening, refreshKey])
 
   if (!result) return null
   return <Panel title={t('devices.vpn.title')} label={t('devices.vpn.title')}>
     <div className={styles.stack} data-testid="devices-vpn">
       <p className={styles.meta}>{t('devices.vpn.intro')}</p>
-      <ol className={styles.stack} aria-label={t('devices.vpn.title')}>
+      <ol className={styles.vpnSteps} aria-label={t('devices.vpn.title')}>
         {result.steps.map(step => {
           const current = step.id === result.next
           const Icon = step.state === 'done' ? Check : step.state === 'warning' ? AlertTriangle : Circle

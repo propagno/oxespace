@@ -152,14 +152,14 @@ export function ThreadConfigurationBar({ thread, narrow = false, compact = false
     {thread.provider === 'codex' && <p className="thread-config-hint">{t('config.codexHint')}</p>}
   </div>
   return <div className="thread-configuration" aria-label={t('config.label')}>
-    {narrow ? <Popover open={opened === 'turn-settings'} onOpenChange={open => { if (open) setOpened('turn-settings'); else if (!proposedAccess && !proposedNetwork && !proposedNever && !proposedHooks) close() }}
+    {narrow ? <><Popover open={opened === 'turn-settings'} onOpenChange={open => { if (open) setOpened('turn-settings'); else if (!proposedAccess && !proposedNetwork && !proposedNever && !proposedHooks) close() }}
       side="top" sideOffset={10} label={t('config.turnSettings')} className="thread-config-popover"
       trigger={<Button ref={accessTrigger} type="button" variant="ghost" size="sm" className="thread-config-trigger thread-chip is-model is-turn-settings" data-access={desired.access ?? 'read-only'} data-pending={pendingChange || undefined}
         aria-label={t('config.turnSettings')} disabled={saving} title={`${t('config.turnSettings')}: ${modelText} · ${accessText}`}>
         <i className="thread-chip-dot" data-provider={thread.provider} aria-hidden="true" /><span className="thread-chip-text">{visibleModelText}</span>{desired.access === 'full-access' && <ShieldAlert size={13} className="thread-chip-access-indicator" aria-hidden="true" />}{saving ? <Spinner size="sm" label={t('config.saving')} /> : <ChevronDown size={12} aria-hidden="true" />}</Button>}>
       <header>{t('config.turnSettings')}<IconButton size="sm" label={t('config.refreshModels')} title={t('config.refreshModels')} onClick={() => setRefresh(value => value + 1)} disabled={loading} icon={<RefreshCw size={14} aria-hidden="true" />} /></header>
       <div className="thread-config-scroll"><p className="thread-config-section-label">{t('config.chip.model')}</p>{modelContent}{effortOptions.length > 0 && <><p className="thread-config-section-label">{t('config.chip.effort')}</p>{effortContent}</>}{permissionsContent}</div>
-    </Popover> : <>
+    </Popover><FailoverChip thread={thread} /></> : <>
       {selector('model', t('config.selectModel'), visibleModelText, unifiedModelPopover, false, undefined, undefined, modelText, true)}
       <FailoverChip thread={thread} />
       {effortOptions.length > 0 && selector('effort', t('config.selectEffort'), effortText, effortContent)}

@@ -115,13 +115,13 @@ export function DevicesSettings(): ReactElement {
           {status.error ? <div data-testid="devices-gateway-error"><ErrorState compact title={formatMainMessage(status.error)} /></div> : null}
           {toggleError ? <ErrorState compact title={toggleError} /> : null}
           {vpnError ? <ErrorState compact title={vpnError} /> : null}
-          <DevicesFirewall listening={listening} pairingKey={String(pairingRound)}
+          <DevicesFirewall listening={listening} pairingKey={String(pairingRound)} onStatusChange={() => setPairingRound(round => round + 1)}
             publicFallback={status.network?.category === 'public' ? <div data-testid="devices-network-public"><Notice intent="warning" title={t('devices.network.publicTitle', { network: status.network.interfaceName })}>
               <p>{t('devices.network.publicBody')}</p></Notice></div> : null} />
         </div>
       </Panel>
 
-      <DevicesVpn allowVpn={Boolean(status.allowVpn)} listening={listening} onChange={setVpnPairing} />
+      <DevicesVpn allowVpn={Boolean(status.allowVpn)} listening={listening} refreshKey={pairingRound} onChange={setVpnPairing} />
 
       <div className={styles.studioSplit}>
         <DevicesPairing canPair={!blockedReason} blockedReason={blockedReason} onOffer={() => setPairingRound(round => round + 1)} vpnPairing={vpnPairing} />

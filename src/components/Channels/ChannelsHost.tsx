@@ -29,7 +29,7 @@ export function ChannelsHost(): ReactElement | null {
     // Again in the new language when it changes, like the other palette sources.
     const register = (): void => {
       unregister()
-      unregister = registerCommands('channels', [{ id: 'thread.channels', icon: Hash, ...commandText('OxeChat', 'thread.channels', { keywords: ['channels', 'team', 'agents', 'room'] }),
+      unregister = registerCommands('channels', [{ id: 'thread.channels', icon: Hash, ...commandText('OxeChat', 'thread.channels', { keywords: ['channels', 'canais', 'team', 'equipe', 'agents', 'agentes', 'room', 'sala'] }),
         run: () => { requestAnimationFrame(() => window.dispatchEvent(new CustomEvent(OPEN_CHANNELS_EVENT))) } }])
     }
     register()

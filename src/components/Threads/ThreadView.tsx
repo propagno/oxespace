@@ -703,11 +703,19 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
     }
     return undefined
   }, [personalAgentMeta?.face?.color, snapshot?.thread.customAgentId, personalAgents])
+  const handleViewChanges = useCallback((path?: string) => {
+    const s = handlersRef.current.snapshot
+    if (s) useThreadWorkbenchStore.getState().setView(s.thread.id, { panel: 'changes', ...(path ? { selection: path } : {}) })
+  }, [])
+  const workingSetNode = useMemo(
+    () => (snapshot ? <ThreadDockChanges snapshot={snapshot} running={running} onViewChanges={handleViewChanges} /> : undefined),
+    [snapshot, running, handleViewChanges]
+  )
   // Esc first gives a maximized panel its place back, then closes it; Ctrl+F / Cmd+F opens transcript search.
   return <div ref={workbench} className={`thread-workbench${drawer ? ' is-drawer' : ''}${active ? ' is-active-cell' : ''}${reviewMaximized ? ' is-review-maximized' : ''}`} onPointerDown={onActivate} onKeyDown={event => { if (active && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f' && !(event.target instanceof Element && event.target.closest('.monaco-editor'))) { event.preventDefault(); event.stopPropagation(); openFind(); return } if (event.key === 'Escape' && review?.panel && !panel && !commandsRef.current?.isOpen() && !openControl && event.target instanceof Element && event.target.closest('.thread-review-host')) { event.preventDefault(); if (reviewMaximized) useThreadWorkbenchStore.getState().setMaximized(null); else { closeReview(); returnFocusFromPanel() } } }}>
     <ThreadCodeBlockActionsContext.Provider value={codeBlockActions}>
     <section className="thread-view" aria-label={t('view.region')} data-agent-tinted={agentTint ? 'true' : undefined} style={{ '--thread-reader-font-size': `${threadFontSize}px`, ...(agentTint ? { '--agent-tint': agentTint } : {}) } as React.CSSProperties}>
-    <ThreadContextMenu onQuote={text => appendToConversation(quoteMarkdown(text))} />
+    <ThreadContextMenu onQuote={handleQuote} />
     {!hideHeader && <ThreadHeader thread={snapshot?.thread} workspace={workspace} branch={branch?.branch ?? undefined} pending={pending} running={running} activePanel={review?.panel} changesCount={changesCount} toolPanels={toolPanels} cell={cell}
       hasPullRequest={hasPullRequest} personalSpace={isPersonalAgentThread} onNowAction={stableNowAction}
       onTogglePanel={stableTogglePanel} onCloseCell={onCloseCell} onOpenInCode={requestThreadOpenInCode}
@@ -787,7 +795,7 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
       {snapshot && <ThreadDockQueue snapshot={snapshot} pending={pending} textarea={textarea} action={action} />}
       {snapshot && !isPersonalAgentThread && <PrStatusBar key={snapshot.thread.id} workspaceId={snapshot.thread.workspaceId} rootPath={snapshot.thread.rootPath} onFix={appendToConversation} onStatus={handlePrStatus} />}
       <ThreadComposerForm snapshot={snapshot} pending={pending} running={running} active={active} composerState={composerState} textarea={textarea} fileInput={fileInput} commandsRef={commandsRef} customAgents={customAgents}
-        workingSet={snapshot ? <ThreadDockChanges snapshot={snapshot} running={running} onViewChanges={path => useThreadWorkbenchStore.getState().setView(snapshot.thread.id, { panel: 'changes', ...(path ? { selection: path } : {}) })} /> : undefined}
+        workingSet={workingSetNode}
         openControl={openControl} onControlClosed={stableControlClosed} onError={setError} onSend={stableSend} onRunAction={stableAction} onRunCommand={stableComposerRunCommand} onSideChat={stableSlashSideChat} onAskInSideChat={stableAskInSideChat} onNewThread={onNewThread} onAccounts={onAccounts}
         onUpload={stableUpload} onRemoveAttachment={stableRemoveAttachment} onRemovePreviewElement={stableRemovePreviewElement} onInterrupt={stableStopTurn} />
     </div></div>}

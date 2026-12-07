@@ -29,7 +29,7 @@ export function BackupModelsEditor({ thread, onConfigured, onError }: { thread: 
   useEffect(() => {
     let live = true
     if (!api?.providerModels) return
-    api.providerModels(provider, thread.rootPath).then(value => { if (live) { setCatalog(value); setModel(value.models[0]?.id ?? '') } }, () => { if (live) setCatalog({ models: [] }) })
+    api.providerModels(provider, thread.rootPath).then(value => { if (live) { setCatalog(value); setModel(value.models[0]?.id ?? '') } }, () => { if (live) { setCatalog({ models: [] }); setModel('') } })
     return () => { live = false }
   }, [api, provider, thread.rootPath])
 
@@ -53,7 +53,7 @@ export function BackupModelsEditor({ thread, onConfigured, onError }: { thread: 
         <IconButton size="sm" label={t('backup.down')} icon={<ArrowDown size={12} aria-hidden="true" />} disabled={saving || index === backups.length - 1} onClick={() => move(index, 1)} />
         <IconButton size="sm" label={t('backup.remove', { model: label(choice) })} icon={<X size={12} aria-hidden="true" />} disabled={saving} onClick={() => void save(backups.filter((_, at) => at !== index))} />
       </li>)}
-    </ol> : <p className="thread-config-hint">{t('backup.none')}</p>}
+    </ol> : <p className="thread-backup-empty">{t('backup.none')}</p>}
     <div className="thread-backup-add">
       <Select aria-label={t('backup.provider')} value={provider} onChange={event => setProvider(event.target.value as ThreadProvider)}
         options={THREAD_PROVIDERS.map(value => ({ value, label: threadProductName(value) }))} />
@@ -71,5 +71,5 @@ export function FailoverChip({ thread }: { thread: ConversationThread }) {
   if (!state?.active || !state.original) return null
   const back = state.returnAt ? new Date(state.returnAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null
   const text = back ? t('backup.usingUntil', { model: label(state.active), time: back }) : t('backup.using', { model: label(state.active) })
-  return <Badge intent="warning" title={t('backup.chipTitle', { original: label(state.original) })} icon={<LifeBuoy size={12} />} data-testid="thread-failover-chip">{text}</Badge>
+  return <Badge intent="warning" className="thread-failover-chip" title={t('backup.chipTitle', { original: label(state.original) })} icon={<LifeBuoy size={12} />} data-testid="thread-failover-chip">{text}</Badge>
 }

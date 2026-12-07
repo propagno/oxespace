@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, Check, ChevronDown, Download, FileCode2, GitBranch, Minus, Plus, RefreshCw, Sparkles, Upload } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { GitControlFile, GitControlStatus } from '../../../shared/types/git'
@@ -35,7 +35,7 @@ function fileStatusCode(file: GitControlFile): { code: string; tone: 'added' | '
   return { code, tone: 'modified' }
 }
 
-function FileGroup({
+const FileGroup = memo(function FileGroup({
   id,
   title,
   files,
@@ -110,7 +110,7 @@ function FileGroup({
       </div>
     </section>
   )
-}
+})
 
 /**
  * The last status each folder's panel read (OXE-501): a panel opened again shows it at once and reads git again
@@ -137,6 +137,9 @@ export function GitControlPanel({ workspaceId, rootPath, onOpenFile, draft }: Pr
   const [justMovedPath, setJustMovedPath] = useState<string | null>(null)
   const request = useRef(0)
   const movedTimerRef = useRef<number | null>(null)
+  const lastRefreshAtRef = useRef(0)
+  const busyRef = useRef(false)
+  busyRef.current = busy
   const cancelPending = useCallback(() => { request.current++ }, [])
   const markMoved = useCallback((path: string) => {
     if (movedTimerRef.current !== null) window.clearTimeout(movedTimerRef.current)
@@ -149,16 +152,17 @@ export function GitControlPanel({ workspaceId, rootPath, onOpenFile, draft }: Pr
   useEffect(() => () => {
     if (movedTimerRef.current !== null) window.clearTimeout(movedTimerRef.current)
   }, [])
-  const input = { workspaceId, rootPath }
-  const openFile = (path: string) => {
+  const input = useMemo(() => ({ workspaceId, rootPath }), [workspaceId, rootPath])
+  const openFile = useCallback((path: string) => {
     if (onOpenFile) { onOpenFile(path); return }
     const workspace = useWorkspaceStore.getState().workspaces.find(item => item.id === workspaceId)
     if (!workspace) return
     void useWorkspaceStore.getState().updateEditorState({ workspaceId, editorVisible: true, editorExpanded: false, editorWidthPercent: workspace.editorWidthPercent ?? 48 })
     void useEditorStore.getState().openFile({ workspaceId, rootPath, relativePath: path })
-  }
+  }, [onOpenFile, workspaceId, rootPath])
   const refresh = useCallback(async () => {
     if (document.visibilityState === 'hidden') return
+    lastRefreshAtRef.current = Date.now()
     const generation = ++request.current
     setRefreshing(true)
     try {
@@ -173,24 +177,60 @@ export function GitControlPanel({ workspaceId, rootPath, onOpenFile, draft }: Pr
     setStatus(lastStatusByRoot.get(rootPath) ?? null); setError('')
     void refresh()
     const timer = window.setInterval(() => void refresh(), 60_000)
-    const wake = () => void refresh()
+    const wake = () => {
+      if (Date.now() - lastRefreshAtRef.current < 2_000) return
+      void refresh()
+    }
     window.addEventListener('focus', wake); document.addEventListener('visibilitychange', wake)
     return () => { cancelPending(); clearInterval(timer); window.removeEventListener('focus', wake); document.removeEventListener('visibilitychange', wake) }
   }, [refresh, cancelPending, rootPath])
-  const mutate = async (operation: () => Promise<unknown>, movedPath?: string) => {
-    if (busy) return
+  const mutate = useCallback(async (operation: () => Promise<unknown>, movedPath?: string) => {
+    if (busyRef.current) return
+    busyRef.current = true
     setBusy(true); setError('')
     try { await operation(); await refresh(); if (movedPath) markMoved(movedPath) }
     catch (cause) { setError(humanizeError(cause)) }
-    finally { setBusy(false) }
-  }
+    finally { busyRef.current = false; setBusy(false) }
+  }, [refresh, markMoved])
   const files = status?.files ?? []
-  const staged = files.filter(file => file.staged && !file.conflicted)
-  const changed = files.filter(file => file.unstaged && !file.untracked && !file.conflicted)
-  const untracked = files.filter(file => file.untracked)
-  const conflicts = files.filter(file => file.conflicted)
+  const { staged, changed, untracked, conflicts } = useMemo(() => {
+    const nextStaged: GitControlFile[] = []
+    const nextChanged: GitControlFile[] = []
+    const nextUntracked: GitControlFile[] = []
+    const nextConflicts: GitControlFile[] = []
+    for (const file of status?.files ?? []) {
+      if (file.conflicted) {
+        nextConflicts.push(file)
+        continue
+      }
+      if (file.staged) nextStaged.push(file)
+      if (file.untracked) nextUntracked.push(file)
+      else if (file.unstaged) nextChanged.push(file)
+    }
+    return { staged: nextStaged, changed: nextChanged, untracked: nextUntracked, conflicts: nextConflicts }
+  }, [status?.files])
   const hasUnstaged = changed.length > 0 || untracked.length > 0
   const hasCommittableContext = staged.length > 0 || hasUnstaged
+  const handleStageFile = useCallback((path: string) => {
+    void mutate(() => window.oxe.github.stageFile({ ...input, path }), path)
+  }, [mutate, input])
+  const handleUnstageFile = useCallback((path: string) => {
+    void mutate(() => window.oxe.github.unstageFile({ ...input, path }), path)
+  }, [mutate, input])
+  const handleStageAll = useCallback(() => {
+    void mutate(() => window.oxe.github.stageAll(input))
+  }, [mutate, input])
+  const stagedRef = useRef(staged)
+  stagedRef.current = staged
+  const handleUnstageAll = useCallback(() => {
+    const paths = stagedRef.current.map(file => file.path)
+    if (!paths.length) return
+    void mutate(async () => {
+      for (const path of paths) {
+        await window.oxe.github.unstageFile({ ...input, path })
+      }
+    })
+  }, [mutate, input])
 
   const submitCommit = (): void => {
     if (busy || !staged.length || !message.trim()) return
@@ -241,6 +281,16 @@ export function GitControlPanel({ workspaceId, rootPath, onOpenFile, draft }: Pr
                 icon={<Download size={13} aria-hidden="true" />}
                 onClick={() => void mutate(() => window.oxe.github.fetch(input))}
               />
+              {status.upstream && status.behind > 0 && (
+                <IconButton
+                  size="sm"
+                  label={t('git.control.pull')}
+                  title={t('git.control.pull')}
+                  disabled={busy}
+                  icon={<ArrowDown size={13} aria-hidden="true" />}
+                  onClick={() => void mutate(() => window.oxe.github.pullFfOnly(input))}
+                />
+              )}
               <IconButton
                 size="sm"
                 label={t('git.control.push')}
@@ -279,9 +329,11 @@ export function GitControlPanel({ workspaceId, rootPath, onOpenFile, draft }: Pr
               files={staged}
               action={t('git.control.unstage')}
               actionKind="unstage"
+              bulkActionLabel={staged.length > 0 ? t('git.control.unstageAll') : undefined}
               justMovedPath={justMovedPath}
               busy={busy}
-              onAction={path => void mutate(() => window.oxe.github.unstageFile({ ...input, path }), path)}
+              onAction={handleUnstageFile}
+              onBulkAction={handleUnstageAll}
               onOpenFile={openFile}
             />
 
@@ -294,8 +346,8 @@ export function GitControlPanel({ workspaceId, rootPath, onOpenFile, draft }: Pr
               bulkActionLabel={hasUnstaged ? t('git.control.stageAll') : undefined}
               justMovedPath={justMovedPath}
               busy={busy}
-              onAction={path => void mutate(() => window.oxe.github.stageFile({ ...input, path }), path)}
-              onBulkAction={() => void mutate(() => window.oxe.github.stageAll(input))}
+              onAction={handleStageFile}
+              onBulkAction={handleStageAll}
               onOpenFile={openFile}
             />
 
@@ -308,8 +360,8 @@ export function GitControlPanel({ workspaceId, rootPath, onOpenFile, draft }: Pr
               bulkActionLabel={!changed.length && untracked.length > 0 ? t('git.control.stageAll') : undefined}
               justMovedPath={justMovedPath}
               busy={busy}
-              onAction={path => void mutate(() => window.oxe.github.stageFile({ ...input, path }), path)}
-              onBulkAction={() => void mutate(() => window.oxe.github.stageAll(input))}
+              onAction={handleStageFile}
+              onBulkAction={handleStageAll}
               onOpenFile={openFile}
             />
 

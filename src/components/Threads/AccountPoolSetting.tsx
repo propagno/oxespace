@@ -15,6 +15,7 @@ export function AccountPoolSetting() {
   const { t } = useTranslation('thread')
   const api = window.oxe?.thread
   const [value, setValue] = useState<AccountPoolStrategy | null>(null)
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -26,13 +27,15 @@ export function AccountPoolSetting() {
 
   if (!api?.setAccountPool || value === null) return null
   const change = async (next: AccountPoolStrategy) => {
+    if (saving) return
     const before = value
     setValue(next)
     setError('')
-    try { setValue(await api.setAccountPool!(next)) } catch (cause) { setValue(before); setError(humanizeError(cause, t('accounts.pool.failed'))) }
+    setSaving(true)
+    try { setValue(await api.setAccountPool!(next)) } catch (cause) { setValue(before); setError(humanizeError(cause, t('accounts.pool.failed'))) } finally { setSaving(false) }
   }
   return <div className="thread-account-pool" data-testid="account-pool-setting">
-    <Select label={t('accounts.pool.label')} value={value} onChange={event => void change(event.target.value as AccountPoolStrategy)}
+    <Select label={t('accounts.pool.label')} value={value} disabled={saving} onChange={event => void change(event.target.value as AccountPoolStrategy)}
       options={STRATEGIES.map(strategy => ({ value: strategy, label: t(`accounts.pool.${strategy}`) }))} />
     <p className="thread-config-hint">{t(`accounts.pool.${value}Hint`)}</p>
     {error && <Notice intent="danger">{error}</Notice>}
