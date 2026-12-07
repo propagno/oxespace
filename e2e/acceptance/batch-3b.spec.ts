@@ -218,7 +218,7 @@ test('#176 Settings states, #414 the cold switch to OxeChat, and the 1.4.0 notes
     expect.soft(out.threadColdMs as number, 'OxeChat cold switch').toBeLessThan(1_500)
     expect.soft(out.activity, 'Activity bell opens the activity center (CR OXE-296: Ctrl+Shift+A moved to approvals queue)').toBe(true)
     expect.soft(JSON.stringify([out.menu, out.helpMenu, out.paletteReport]), 'Help › Report a problem').toMatch(/Report a problem/)
-    expect.soft(out.categories, 'Settings › Keyboard exists').toContain('Keyboard')
+    expect.soft(out.categories, 'Settings › Terminal & Shortcuts exists').toContain('Terminal & Shortcuts')
     expect.soft(String(out.devices), 'phone connection off by default').toMatch(/off|Turn on|not on/i)
     expect.soft(String(out.updates), 'beta versions can be chosen').toMatch(/beta/i)
     expect.soft(String(out.appearance).match(/Motion.{0,200}/)?.[0] ?? 'no Motion', 'motion System/Reduced/Full').toMatch(/System.*Reduced.*Full/)
