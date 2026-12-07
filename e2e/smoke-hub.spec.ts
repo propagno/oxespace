@@ -41,7 +41,7 @@ test('smoke: Tools hub and Agent Settings open from sidebar', async () => {
 
     await openSettings(page)
     await expect(page.locator('.settings-center')).toBeVisible()
-    await openSettingsPage(page, 'Data & diagnostics', 'Diagnostics')
+    await openSettingsPage(page, 'Data & System', 'Diagnostics')
     await expect(page.getByRole('heading', { name: 'Diagnostics' })).toBeVisible()
     await expect(page.getByTestId('diagnostics-checks')).toContainText('Renderer sandbox')
 

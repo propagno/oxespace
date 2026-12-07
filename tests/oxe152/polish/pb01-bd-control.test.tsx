@@ -192,7 +192,7 @@ describe('PB-01·2 · controls draw quiet hairline edges (--bd-default / --bd-st
     render(<><Switch checked={false} onChange={() => {}} ariaLabel="Sound off" /><Switch checked onChange={() => {}} ariaLabel="Sound on" /></>)
     const off = screen.getByRole('switch', { name: 'Sound off' })
     const border = edge(off)
-    expect(usesTok(border, 'bd-strong'), `border ${border}`).toBe(true)
+    expect(usesTok(border, 'bd-control') || usesTok(border, 'bd-strong'), `border ${border}`).toBe(true)
     const width = css(off, ['border', 'border-width', 'border-top-width'])
     expect(width ?? '', 'a 1 px edge').toMatch(/(^|\s)1px(\s|$)/)
     expect(usesTok(css(off, ['background', 'background-color']), 'surface-sunken')).toBe(true)

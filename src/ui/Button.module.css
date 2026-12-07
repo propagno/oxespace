@@ -59,7 +59,7 @@
 
 /* Secondary: calm elevated pill surface with a quiet hairline border (no harsh white wireframes in dark mode). */
 .button:where([data-variant='secondary']) {
-  background: color-mix(in srgb, var(--tx-primary) 5%, var(--surface-raised));
+  background: var(--surface-raised);
   color: var(--tx-primary);
   border-color: var(--bd-default);
 }

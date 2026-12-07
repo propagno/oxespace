@@ -20,7 +20,7 @@ export function ChannelsHost(): ReactElement | null {
     const api = window.oxe?.channel
     if (!api) return
     let live = true
-    api.state().then(state => { if (live) setEnabled(state.enabled) }, () => {})
+    api.state().then(state => { if (live) setEnabled(Boolean(state?.enabled)) }, () => {})
     return () => { live = false }
   }, [])
   useEffect(() => {

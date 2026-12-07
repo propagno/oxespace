@@ -659,6 +659,7 @@ function WorkspaceSurfaceComponent({
           <IconButton
             size="md"
             className="workspace-topbar-action"
+            data-testid="btn-open-tools"
             label={tc('panels.moreTools')}
             title={tc('panels.moreTools')}
             icon={<>

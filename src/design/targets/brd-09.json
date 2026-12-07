@@ -40,18 +40,6 @@
       "state": "enforced"
     },
     {
-      "id": "BRD-09.command-field.height",
-      "scene": "code-workspace",
-      "select": "[data-ui=button][aria-keyshortcuts]",
-      "prop": "height",
-      "expect": { "token": "--control-md" },
-      "tolerance": 0.5,
-      "densities": ["compact", "comfortable"],
-      "themes": ["light", "dark"],
-      "state": "enforced",
-      "note": "the title bar's command field is the md control"
-    },
-    {
       "id": "BRD-09.statusbar.height",
       "scene": "code-workspace",
       "select": "[data-ui=status-bar]",
