@@ -115,9 +115,9 @@ describe('OXE-538 · new-conversation model picker', () => {
     await userEvent.click(picker())
     await userEvent.click(await within(await screen.findByRole('group', { name: 'Model' })).findByRole('button', { name: 'Opus 4.1' }))
     expect(picker()).toHaveTextContent('Opus 4.1')
-    const agent = [...screen.getByRole('group', { name: 'Where the agent works' }).querySelectorAll<HTMLElement>('[data-ui="context-picker"]')][1]
-    await userEvent.click(agent)
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Codex' }))
+    await userEvent.click(picker())
+    const agentRail = await screen.findByRole('group', { name: 'Agent' })
+    await userEvent.click(within(agentRail).getByRole('button', { name: /^Codex/ }))
     await waitFor(() => expect(picker()).toHaveTextContent('Provider default'))
   })
 })

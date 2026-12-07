@@ -82,15 +82,15 @@ export function NewConversationModelPicker({ provider, installedProviders, onPro
   const filteredModels = (catalog?.models ?? []).filter(item => !query.trim() || `${item.label} ${item.id}`.toLowerCase().includes(query.trim().toLowerCase()))
   const activeQuota = provider ? summarizeProviderQuota(byProviderCredits[provider], isPt) : { usedPct: null, tone: 'none' as const, label: '' }
 
-  return <Popover label={t('opening.modelLabel')} open={open} side="top" onOpenChange={next => { setOpen(next); if (!next) setQuery(''); else load() }}
+  return <Popover label={t('opening.modelLabel')} open={open} side="top" onOpenChange={next => { setOpen(next); if (!next) setQuery('') }}
     trigger={<Button variant="ghost" size="sm" data-ui="new-conversation-model" className={styles.modelPicker} disabled={disabled || !provider}
       aria-label={`${t('opening.modelLabel')}: ${fullTriggerLabel}`}>
       <SwapLabel text={fullTriggerLabel} />
       <ChevronDown size={12} aria-hidden="true" />
     </Button>}>
-    <div className={popoverStyles.shell} role="group" aria-label={t('opening.modelLabel')}>
+    <div className={popoverStyles.shell}>
       {onProviderChange && (
-        <div className={popoverStyles.rail} aria-label={t('dialogs.agent')}>
+        <div className={popoverStyles.rail} role="group" aria-label={t('dialogs.agent')}>
           {railProviders.map(item => {
             const isCurrent = item === provider
             const quota = summarizeProviderQuota(byProviderCredits[item], isPt)
@@ -112,7 +112,7 @@ export function NewConversationModelPicker({ provider, installedProviders, onPro
           })}
         </div>
       )}
-      <div className={popoverStyles.pane}>
+      <div className={popoverStyles.pane} role="group" aria-label={t('opening.modelLabel')}>
         {provider && (
           <div className={popoverStyles.paneHead}>
             <div className={popoverStyles.paneTitle}>
