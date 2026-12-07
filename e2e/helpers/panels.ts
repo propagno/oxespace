@@ -14,7 +14,7 @@ export async function togglePanel(page: Page, label: PanelLabel): Promise<void> 
         : new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)
   if (label === 'Changes' || label === 'Browser' || label === 'Files' || label === 'Commit & pull request') {
     const barButton = page.locator('[data-ui="panel-group"], .workspace-topbar-actions').getByRole('button', { name: matcher }).first()
-    if (await barButton.isVisible().catch(() => false)) {
+    if (await barButton.waitFor({ state: 'visible', timeout: 5_000 }).then(() => true, () => false)) {
       await barButton.click()
       return
     }
