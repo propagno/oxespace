@@ -6,14 +6,16 @@ export type PanelLabel = 'Changes' | 'Browser' | 'Commit & pull request' | 'File
 /** Opens or closes a Code panel through the workspace bar toggle or the single Panels menu. */
 export async function togglePanel(page: Page, label: PanelLabel): Promise<void> {
   if (label === 'Changes' || label === 'Browser' || label === 'Files' || label === 'Commit & pull request') {
-    const matcher = label === 'Changes' ? /^Changes\b/ : new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)
+    const matcher = label === 'Changes' ? /^Changes\b/ : label === 'Commit & pull request' ? /^(Commit & pull request|Git)$/ : new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)
     const barButton = page.locator('[data-ui="panel-group"], .workspace-topbar-actions').getByRole('button', { name: matcher }).first()
     if (await barButton.isVisible().catch(() => false)) {
       await barButton.click()
       return
     }
   }
-  const item = page.getByRole('menuitemcheckbox', { name: label, exact: true })
+  const item = label === 'Commit & pull request'
+    ? page.getByRole('menuitemcheckbox', { name: /^(Commit & pull request|Git)$/ })
+    : page.getByRole('menuitemcheckbox', { name: label, exact: true })
   const trigger = page.locator('[data-testid="btn-open-tools"]:visible, [data-ui="panel-group"] button[aria-label="More panels"]:visible').first()
   // A click that lands while the previous menu is still closing does not open a new one; open it again then.
   for (let attempt = 0; attempt < 3; attempt++) {
