@@ -21,7 +21,7 @@ test('opens in Brazilian Portuguese on a Portuguese system and switches to Engli
     await expect(settings.getByRole('heading', { name: 'Agentes', exact: true })).toBeVisible()
     await expect(settings.getByTestId('btn-discover-agents')).toHaveAccessibleName('Verificar agentes')
     await categories.getByRole('button', { name: /^Dados & Sistema/ }).click()
-    await settings.getByRole('tab', { name: 'Sobre', exact: true }).click()
+    await settings.getByRole('radio', { name: 'Sobre', exact: true }).click()
     await expect(settings.getByRole('button', { name: 'Procurar atualizações', exact: true })).toBeVisible()
     await categories.getByRole('button', { name: /^Aparência/ }).click()
     await expect(settings.getByRole('heading', { name: 'Aparência', exact: true })).toBeVisible()

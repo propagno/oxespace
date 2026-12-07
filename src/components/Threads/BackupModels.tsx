@@ -29,7 +29,12 @@ export function BackupModelsEditor({ thread, onConfigured, onError }: { thread: 
   useEffect(() => {
     let live = true
     if (!api?.providerModels) return
-    api.providerModels(provider, thread.rootPath).then(value => { if (live) { setCatalog(value); setModel(value.models[0]?.id ?? '') } }, () => { if (live) { setCatalog({ models: [] }); setModel('') } })
+    api.providerModels(provider, thread.rootPath).then(value => {
+      if (!live) return
+      const next = Array.isArray(value?.models) ? value : { models: [] }
+      setCatalog(next)
+      setModel(next.models[0]?.id ?? '')
+    }, () => { if (live) { setCatalog({ models: [] }); setModel('') } })
     return () => { live = false }
   }, [api, provider, thread.rootPath])
 
@@ -58,7 +63,7 @@ export function BackupModelsEditor({ thread, onConfigured, onError }: { thread: 
       <Select aria-label={t('backup.provider')} value={provider} onChange={event => setProvider(event.target.value as ThreadProvider)}
         options={THREAD_PROVIDERS.map(value => ({ value, label: threadProductName(value) }))} />
       <Select aria-label={t('backup.model')} value={model} onChange={event => setModel(event.target.value)}
-        options={[{ value: '', label: t('backup.providerDefault') }, ...catalog.models.map(value => ({ value: value.id, label: value.label }))]} />
+        options={[{ value: '', label: t('backup.providerDefault') }, ...(catalog?.models ?? []).map(value => ({ value: value.id, label: value.label }))]} />
       <Button size="sm" variant="secondary" icon={<Plus size={12} aria-hidden="true" />} disabled={saving || !canAdd} onClick={() => void save([...backups, candidate])}>{t('backup.add')}</Button>
     </div>
   </section>
