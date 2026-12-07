@@ -86,10 +86,14 @@ test('a failed command is shown expanded with its output', async () => {
     await expect(failed).toHaveAttribute('data-open', 'true')
     await expect(failed.locator('[data-ui="step-output"]')).toContainText(FAIL_TAIL)
     await expect(failed.locator('[data-ui="step-exit"]')).toHaveText('Exit code 1')
-    // Verbose and Summary (Ctrl+O): the failure is open there too.
+    // Verbose and Summary (Ctrl+O): the failure is open there too (expand its segment fold in Summary if collapsed).
     for (const view of ['verbose', 'summary']) {
       await timeline.focus()
       await page.keyboard.press('Control+o')
+      if (view === 'summary') {
+        const failedFold = timeline.locator('[data-testid="thread-turn-fold"][data-has-failure="true"][aria-expanded="false"]').first()
+        if (await failedFold.isVisible().catch(() => false)) await failedFold.click()
+      }
       const exit = timeline.locator('[data-ui="step-exit"]').filter({ hasText: 'Exit code 1' })
       await expect(exit, `${view}: the exit code is on screen`).toBeVisible()
       await expect(timeline.locator('[data-ui="step-output"]').filter({ hasText: FAIL_TAIL }).first(), `${view}: the end of the output`).toBeVisible()
