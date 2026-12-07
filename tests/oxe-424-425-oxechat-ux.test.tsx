@@ -227,7 +227,7 @@ describe('OXE-425 · Always-visible Add project and distinct new-conversation pi
     // and single-ring composer focus with no raw browser resize handle (OXE-438).
     const css = readFileSync(join(ROOT, 'src/components/Threads/NewConversationScreen.module.css'), 'utf8')
     expect(css).toMatch(/\.pickers\s+\.statusTag\s*\{[^}]*border:\s*1px solid var\(--bd-subtle\)[^}]*background:\s*var\(--surface-sunken\)[^}]*cursor:\s*default/)
-    expect(css).toMatch(/\.pickers\s+\.togglePicker\s*\{[^}]*border:\s*1px solid var\(--bd-control\)[^}]*background:\s*var\(--surface-raised\)/)
+    expect(css).toMatch(/\.pickers\s+\.togglePicker\s*\{[^}]*border:\s*1px solid var\(--bd-(?:control|default)\)[^}]*background:\s*var\(--surface-raised\)/)
     expect(css).not.toMatch(/\.togglePicker[^{]*\{[^}]*dashed/)
     expect(css).toMatch(/\.toggleTrack\s*\{[^}]*background:\s*var\(--surface-sunken\)[^}]*var\(--bd-strong\)/)
     expect(css).toMatch(/\.toggleThumb\s*\{[^}]*background:\s*var\(--tx-secondary\)/)

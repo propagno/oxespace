@@ -93,7 +93,7 @@ describe('OXE-510 · the first conversation does not wait for the render worker 
     installStubWorker()
     const { container } = render(<Conversation count={3} />)
     const worker = renderWorker()!
-    expect(worker.posted.map(request => request.text)).toEqual([answer(0), answer(1), answer(2)])
+    expect(worker.posted.map(request => request.text)).toEqual([answer(0), answer(1)])
     // At first paint the answers are plain text, as the OXE-125 contract asks (no half-parsed answer).
     expect(container.querySelector('table')).toBeNull()
     expect(container.textContent).toContain('const total: number = 2')

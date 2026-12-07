@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react'
 import type { AgentCreditsSnapshot } from '../../../shared/types/agentCredits'
+import { i18n } from '../../i18n'
 import styles from './ThreadModelPopover.module.css'
 
 export interface ProviderQuotaSummary {
@@ -8,7 +9,7 @@ export interface ProviderQuotaSummary {
   label: string
 }
 
-export function summarizeProviderQuota(snapshot?: AgentCreditsSnapshot | null, isPt = true): ProviderQuotaSummary {
+export function summarizeProviderQuota(snapshot?: AgentCreditsSnapshot | null, _isPt = true): ProviderQuotaSummary {
   if (!snapshot || !snapshot.installed || !snapshot.windows.length) {
     return { usedPct: null, tone: 'none', label: '' }
   }
@@ -16,7 +17,7 @@ export function summarizeProviderQuota(snapshot?: AgentCreditsSnapshot | null, i
   const clamped = Math.max(0, Math.min(100, peak))
   const remaining = 100 - clamped
   const tone = clamped >= 90 ? 'danger' : clamped >= 72 ? 'warn' : 'ok'
-  return { usedPct: clamped, tone, label: isPt ? `${remaining}% disponível` : `${remaining}% left` }
+  return { usedPct: clamped, tone, label: i18n.t('common:quota.remaining', { remaining, defaultValue: `${remaining}% left` }) }
 }
 
 /**

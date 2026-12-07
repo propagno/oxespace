@@ -53,7 +53,7 @@ export function BackupModelsEditor({ thread, onConfigured, onError }: { thread: 
         <IconButton size="sm" label={t('backup.down')} icon={<ArrowDown size={12} aria-hidden="true" />} disabled={saving || index === backups.length - 1} onClick={() => move(index, 1)} />
         <IconButton size="sm" label={t('backup.remove', { model: label(choice) })} icon={<X size={12} aria-hidden="true" />} disabled={saving} onClick={() => void save(backups.filter((_, at) => at !== index))} />
       </li>)}
-    </ol> : <p className="thread-backup-empty">{t('backup.none')}</p>}
+    </ol> : <p className="thread-backup-none">{t('backup.none')}</p>}
     <div className="thread-backup-add">
       <Select aria-label={t('backup.provider')} value={provider} onChange={event => setProvider(event.target.value as ThreadProvider)}
         options={THREAD_PROVIDERS.map(value => ({ value, label: threadProductName(value) }))} />

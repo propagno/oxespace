@@ -47,7 +47,7 @@ describe('PC-04·8 · single panels menu trigger with icon and Kbd shortcut (OXE
     const items = CODE_MENU_PANELS.map(id => ({ id, active: id === 'git', onToggle: vi.fn() }))
 
     render(<WorkbenchPanelMenu items={items} testId="workspace-panels-menu" />)
-    await user.click(screen.getByRole('button', { name: 'More panels' }))
+    await user.click(screen.getByRole('button', { name: 'More tools' }))
 
     const menu = await screen.findByTestId('workspace-panels-menu')
     for (const id of CODE_MENU_PANELS) {

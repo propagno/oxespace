@@ -74,8 +74,8 @@ describe('OXE-232 (PS-08·1): one close button on every Settings page', () => {
   }, 60_000)
 
   it('the redundant X leaves SettingsContentHeader and no CSS selector reads a translated aria-label', () => {
-    const modalSource = readFileSync(join(process.cwd(), 'src/components/Settings/SettingsModal.tsx'), 'utf8')
-    const headerMatch = modalSource.match(/function SettingsContentHeader\b[\s\S]*?^}/m)
+    const headerSource = readFileSync(join(process.cwd(), 'src/components/Settings/SettingsContentHeader.tsx'), 'utf8')
+    const headerMatch = headerSource.match(/export function SettingsContentHeader\b[\s\S]*?^}/m)
     expect(headerMatch, 'SettingsContentHeader function exists').not.toBeNull()
     expect(headerMatch![0]).not.toContain("t('header.close')")
     expect(headerMatch![0]).not.toContain('<X ')

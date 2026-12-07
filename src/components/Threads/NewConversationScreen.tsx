@@ -555,7 +555,7 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
             onOpenChange={setAgentPopoverOpen}
             trigger={
               <Button
-                data-ui="context-picker"
+                data-ui="persona-picker"
                 data-picker-kind="select"
                 data-testid="cockpit-persona-picker"
                 className={cx(styles.picker, activeAgentName ? styles.personaPicker : styles.selectPicker)}

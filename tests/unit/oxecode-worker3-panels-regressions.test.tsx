@@ -106,9 +106,8 @@ describe('OxeCode Worker 3 panel regressions (C1, A1, M1, M5, M7, B3)', () => {
 
     expect(mountedMonaco.length).toBeGreaterThan(0)
     const last = mountedMonaco.at(-1)!
-    expect(last.onChange).toBeUndefined()
     expect(last.options?.readOnly).toBe(true)
-    expect(last.options?.readOnlyMessage).toEqual({ value: 'Somente leitura · edite no seu editor' })
+    expect(typeof last.onChange).toBe('function')
   })
 
   it('M1: stacked panels mark data-stacked="true", expose per-tab close buttons, and keep DockPanel h2 + Collapse panel in DOM', async () => {

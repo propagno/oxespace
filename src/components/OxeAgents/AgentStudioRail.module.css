@@ -188,11 +188,3 @@
 :global(:root[data-motion='reduce']) .newBtn {
   transition: none;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .agentRow,
-  .chevron,
-  .newBtn {
-    transition: none;
-  }
-}

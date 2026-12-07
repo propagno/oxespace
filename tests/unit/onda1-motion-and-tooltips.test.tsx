@@ -179,7 +179,7 @@ describe('Onda 1 · Spatial motion across ModeSwitch, Overlays & GitControlPanel
     const { container } = render(<ModeSwitch mode="thread" onSelect={vi.fn()} />)
     const list = container.querySelector('[role="tablist"]')!
     const tabs = list.querySelectorAll('[role="tab"]')
-    expect(tabs).toHaveLength(4)
+    expect(tabs).toHaveLength(3)
     expect(tabs[1]).toHaveAttribute('data-state', 'active')
     expect(tabs[1]).toHaveAttribute('aria-selected', 'true')
     expect(list.querySelector('[aria-hidden="true"]')).toBeTruthy()
@@ -209,7 +209,8 @@ describe('Onda 1 · Spatial motion across ModeSwitch, Overlays & GitControlPanel
     await waitFor(() => {
       const movedRow = document.querySelector('.git-control-file[data-just-moved="true"]')
       expect(movedRow).not.toBeNull()
-      expect(movedRow?.textContent).toContain('src/app.ts')
+      expect(movedRow?.textContent).toContain('app.ts')
+      expect(movedRow?.textContent).toContain('src')
     })
 
     await waitFor(() => {

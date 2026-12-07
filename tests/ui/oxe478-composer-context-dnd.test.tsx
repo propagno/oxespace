@@ -471,13 +471,13 @@ describe('OXE-478 · OxeChat Composer Context & Drag-and-Drop', () => {
       const menu = await screen.findByRole('menu')
       const labels = within(menu).getAllByRole('menuitem').map(el => el.textContent?.trim() ?? '')
 
-      expect(labels.some(text => text.startsWith('Git changes'))).toBe(true)
+      expect(labels.some(text => text.startsWith('Git diff'))).toBe(true)
       expect(labels.some(text => text.startsWith('Terminal output'))).toBe(true)
       expect(labels.some(text => text.startsWith('Folder'))).toBe(true)
       expect(labels.some(text => text.startsWith('Conversation'))).toBe(true)
 
-      // Selecting Git changes from + Context immediately creates the @changes chip.
-      await user.click(within(menu).getAllByRole('menuitem').find(el => (el.textContent ?? '').startsWith('Git changes'))!)
+      // Selecting Git diff from + Context immediately creates the @changes chip.
+      await user.click(within(menu).getAllByRole('menuitem').find(el => (el.textContent ?? '').startsWith('Git diff'))!)
       expect(screen.getByTestId('composer-context-chip')).toHaveAttribute('data-context-kind', 'changes')
 
       // Selecting Folder from + Context opens the inline folder picker cleanly.

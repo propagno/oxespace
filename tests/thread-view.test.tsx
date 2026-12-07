@@ -45,10 +45,10 @@ describe('Thread workspace UI', () => {
     f.snapshot.page = { before: 0, hasMore: true, total: 0 }
     f.api.history = vi.fn().mockRejectedValueOnce(Error('Native history changed; reopen the session history')).mockResolvedValue({ events: [], before: 0, hasMore: true, total: 0 })
     render(<ThreadView workspace={f.workspace} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Load earlier messages' }))
+    await userEvent.click(screen.getByTestId('thread-load-earlier-pill'))
     expect(await screen.findByText('Native history changed; reopen the session history')).toBeVisible()
     expect(screen.getByRole('textbox', { name: 'Message', exact: true })).toBeEnabled()
-    await userEvent.click(screen.getByRole('button', { name: 'Load earlier messages' }))
+    await userEvent.click(screen.getByTestId('thread-load-earlier-pill'))
     expect(await screen.findByText('No public messages in this section. Continue loading earlier messages if available.')).toBeVisible()
     expect(screen.queryByText('Native history changed; reopen the session history')).not.toBeInTheDocument()
   })

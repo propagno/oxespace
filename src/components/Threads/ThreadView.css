@@ -610,7 +610,7 @@
 .thread-config-popover .thread-config-section-label { margin: 8px 0 2px; padding: 0 8px; font-size: var(--fs-xs); font-weight: var(--weight-semibold); color: var(--tx-secondary); }
 .thread-config-popover .thread-config-hint { margin: 8px 0 2px; padding: 8px; border-top: 1px solid var(--bd-default); font-size: var(--fs-2xs); color: var(--tx-muted); }
 .thread-config-popover .thread-backup-models { display: grid; gap: 4px; }
-.thread-config-popover .thread-backup-empty { margin: 2px 0; padding: 0 8px; font-size: var(--fs-2xs); color: var(--tx-muted); }
+.thread-config-popover .thread-backup-none { margin: 2px 0; padding: 0 8px; font-size: var(--fs-2xs); color: var(--tx-muted); }
 .thread-config-popover .thread-backup-list { display: grid; gap: 2px; margin: 4px 0; padding: 0; list-style: none; }
 .thread-config-popover .thread-backup-list li { display: flex; align-items: center; gap: 2px; font-size: var(--fs-xs); }
 .thread-config-popover .thread-backup-list li > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }

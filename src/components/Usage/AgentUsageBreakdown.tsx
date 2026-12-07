@@ -30,7 +30,7 @@ interface AgentBreakdownRow {
  * Computes live stats from OxeAgents + ThreadStore with tabular figures and signature tint bars.
  */
 export function AgentUsageBreakdown(): ReactElement {
-  const { i18n } = useTranslation()
+  const { t, i18n } = useTranslation()
   const isPt = i18n.language === 'pt-BR'
   const agents = useOxeAgentsStore(state => state.agents)
   const threads = useThreadStore(state => state.threads)
@@ -90,11 +90,9 @@ export function AgentUsageBreakdown(): ReactElement {
     return (
       <EmptyState
         compact
-        title={isPt ? 'Nenhum agente ou conversa registrada ainda' : 'No agents or conversations recorded yet'}
+        title={t('usage.agents.emptyTitle', { defaultValue: 'No agents or conversations recorded yet' })}
       >
-        {isPt
-          ? 'Crie um agente em OxeChat › Agentes para acompanhar a participação de cada um aqui.'
-          : 'Create an agent in OxeChat › Agents to track each agent’s activity here.'}
+        {t('usage.agents.emptyHint', { defaultValue: 'Create an agent in OxeChat › Agents to track each agent’s activity here.' })}
       </EmptyState>
     )
   }

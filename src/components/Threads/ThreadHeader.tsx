@@ -103,7 +103,7 @@ export const ThreadHeader = memo(function ThreadHeader({
   const personalAgents = useOxeAgentsStore(state => state.agents)
   const linkedPersonalAgent = useMemo(() => {
     if (!thread) return null
-    const slug = thread.projectId.startsWith('oxeagent:')
+    const slug = thread.projectId?.startsWith('oxeagent:')
       ? thread.projectId.slice('oxeagent:'.length)
       : thread.customAgentId?.startsWith('personal:')
         ? thread.customAgentId.slice('personal:'.length)
@@ -409,8 +409,9 @@ export const ThreadHeader = memo(function ThreadHeader({
               </h1>
             )}
             {linkedPersonalAgent && (
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="sm"
                 className="thread-heading-agent-pill"
                 data-testid="thread-header-agent-pill"
                 style={{ '--agent-pill-tint': linkedPersonalAgent.face.color } as CSSProperties}
@@ -419,7 +420,7 @@ export const ThreadHeader = memo(function ThreadHeader({
               >
                 <SergipeMascot face={linkedPersonalAgent.face} size={15} state={linkedAgentLiveState} decorative />
                 <span>{linkedPersonalAgent.name}</span>
-              </button>
+              </Button>
             )}
             {showAccountChip && (
               <Menu

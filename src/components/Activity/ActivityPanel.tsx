@@ -72,35 +72,37 @@ export function ActivityPanel({ onClose, onSelectView }: { onClose: () => void; 
 
     {items.length > 0 && (
       <div className={styles.filterBar} role="tablist" aria-label={t('activity.title')}>
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="sm"
           role="tab"
           aria-selected={filter === 'all'}
           className={styles.filterChip}
           onClick={() => setFilter('all')}
         >
-          <span>{isPt ? 'Todas' : 'All'}</span>
+          <span>{t('activity.filter.all', { defaultValue: 'All' })}</span>
           <span className={styles.filterCount}>{items.length}</span>
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
           role="tab"
           aria-selected={filter === 'unread'}
           className={styles.filterChip}
           onClick={() => setFilter('unread')}
         >
-          <span>{isPt ? 'Não lidas' : 'Unread'}</span>
+          <span>{t('activity.filter.unread', { defaultValue: 'Unread' })}</span>
           <span className={styles.filterCount}>{unread}</span>
-        </button>
+        </Button>
       </div>
     )}
 
     <div className={styles.body} data-testid="activity-center">
       {groups.length === 0
         ? filter === 'unread' && items.length > 0
-          ? <EmptyState compact icon={<CheckCheck size={16} />} title={isPt ? 'Tudo em dia' : 'All caught up'}>
+          ? <EmptyState compact icon={<CheckCheck size={16} />} title={t('activity.allCaughtUp', { defaultValue: 'All caught up' })}>
               <Button variant="ghost" size="sm" onClick={() => setFilter('all')}>
-                {isPt ? 'Ver histórico completo' : 'View all activity'}
+                {t('activity.viewAll', { defaultValue: 'View all activity' })}
               </Button>
             </EmptyState>
           : <EmptyState compact icon={<Bell size={16} />} title={t('activityCenter.nothingWaiting')}>{t('activity.emptyHint')}</EmptyState>
@@ -149,8 +151,9 @@ function ActivityRow({ item, onOpen }: { item: ActivityItem; onOpen: (item: Acti
   const place = item.place?.project ? `${item.place.project} · ${modeName}` : null
   const tone = signalTone(item)
   return (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
+      size="sm"
       className={cx(styles.item, !item.read && styles.unread)}
       data-tone={tone}
       onClick={() => onOpen(item)}
@@ -178,6 +181,6 @@ function ActivityRow({ item, onOpen }: { item: ActivityItem; onOpen: (item: Acti
         )}
       </span>
       <ChevronRight size={13} className={styles.rowChevron} aria-hidden="true" />
-    </button>
+    </Button>
   )
 }

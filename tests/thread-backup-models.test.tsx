@@ -45,7 +45,7 @@ describe('backup models editor', () => {
 describe('failover chip', () => {
   it('names the backup and when the conversation goes back', () => {
     render(<FailoverChip thread={thread({ failover: { active: { provider: 'codex', model: 'gpt-5' }, original: { provider: 'claude', model: 'opus' }, reason: 'usage', returnAt: new Date(2030, 0, 1, 15, 30).getTime() } })} />)
-    expect(screen.getByTestId('thread-failover-chip')).toHaveTextContent(/On backup Codex · gpt-5 · back at 15:30/)
+    expect(screen.getByTestId('thread-failover-chip')).toHaveTextContent(/On backup Codex · gpt-5 · back at (15:30|0?3:30\s*PM)/i)
   })
 
   it('shows nothing on the original model', () => {

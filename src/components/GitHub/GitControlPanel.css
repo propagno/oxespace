@@ -133,7 +133,7 @@
   scrollbar-color: var(--bd-default) transparent;
 }
 
-.git-control-empty {
+.git-control-clean {
   margin: auto 0;
 }
 
@@ -296,8 +296,8 @@
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: 24px;
-  height: 24px;
+  width: var(--control-sm);
+  height: var(--control-sm);
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);

@@ -96,9 +96,10 @@ export function NewConversationModelPicker({ provider, installedProviders, onPro
             const quota = summarizeProviderQuota(byProviderCredits[item], isPt)
             const tip = quota.label ? `${threadAgentName(item)} · ${quota.label}` : threadAgentName(item)
             return (
-              <button
+              <Button
                 key={item}
-                type="button"
+                variant="ghost"
+                size="sm"
                 className={popoverStyles.railBtn}
                 aria-pressed={isCurrent}
                 title={tip}
@@ -107,7 +108,7 @@ export function NewConversationModelPicker({ provider, installedProviders, onPro
               >
                 <ProviderQuotaRing usedPct={quota.usedPct} tone={quota.tone} size={30} />
                 <AgentProviderIcon provider={item} size={15} />
-              </button>
+              </Button>
             )
           })}
         </div>
@@ -143,16 +144,17 @@ export function NewConversationModelPicker({ provider, installedProviders, onPro
             <span className={popoverStyles.effortLabel}>{t('config.chip.effort')}</span>
             <div className={popoverStyles.effortPills} role="group" aria-label={t('config.selectEffort')}>
               {efforts.map(effort => (
-                <button
+                <Button
                   key={effort}
-                  type="button"
+                  variant="ghost"
+                  size="sm"
                   className={popoverStyles.effortPill}
                   aria-pressed={value.reasoningEffort === effort}
                   data-effort={effort}
                   onClick={() => pick({ ...value, reasoningEffort: effort })}
                 >
                   {effortLabel(t, effort)}
-                </button>
+                </Button>
               ))}
             </div>
           </div>

@@ -29,7 +29,7 @@ describe('OXE-264 · PP-05·8 Git panel tokens, --font-mono and no duplicate Fil
     const combined = `${gitControlCss}\n${githubCss}`
 
     expect(combined).not.toMatch(/font-family:\s*monospace\b/)
-    expect(gitControlCss).toMatch(/\.git-control-heading\s+strong\s*\{[^}]*font-family:\s*var\(--font-mono\)/)
+    expect(gitControlCss).toMatch(/\.git-control-branch-name\s*\{[^}]*font-family:\s*var\(--font-mono\)/)
     expect(gitControlCss).toMatch(/\.git-control-file-status\s*\{[^}]*font-family:\s*var\(--font-mono\)/)
 
     expect(gitControlCss).not.toMatch(/\b(26|27)px\b/)

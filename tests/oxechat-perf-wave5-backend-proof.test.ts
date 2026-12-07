@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -112,6 +112,8 @@ describe('OxeChat Waves 5-7 Backend Performance Proofs', () => {
 
       // Adding a new file updates directory mtime -> immediate cache invalidation
       writeFileSync(join(agentsDir, 'beta.md'), '---\nname: Beta\n---\nInstructions B\n')
+      const nextTime = new Date(Date.now() + 2_000)
+      utimesSync(agentsDir, nextTime, nextTime)
       const updated = discoverCustomAgents(dir, { includeUser: false, includePersonal: false })
       expect(updated.map(a => a.name).sort()).toEqual(['Alpha', 'Beta'])
     } finally {

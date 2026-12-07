@@ -656,21 +656,20 @@ function WorkspaceSurfaceComponent({
           }))}
         testId="workspace-panels-menu"
         trigger={
-          <Button
-            variant="ghost"
-            size="sm"
+          <IconButton
+            size="md"
             className="workspace-topbar-action"
-            data-testid="btn-open-tools"
-            icon={<Plus size={12} aria-hidden="true" />}
+            label={tc('panels.moreTools')}
             title={tc('panels.moreTools')}
-          >
-            <span>{tc('panels.moreTools')}</span>
-            {suggestedNicheTools.length > 0 && (
-              <span className="workspace-topbar-suggest" aria-hidden="true" data-testid="more-tools-suggested-badge">
-                {suggestedNicheTools.length}
-              </span>
-            )}
-          </Button>
+            icon={<>
+              <Plus size={14} aria-hidden="true" />
+              {suggestedNicheTools.length > 0 && (
+                <span className="workspace-topbar-suggest" aria-hidden="true" data-testid="more-tools-suggested-badge">
+                  {suggestedNicheTools.length}
+                </span>
+              )}
+            </>}
+          />
         }
       />}
       <IconButton size="md" className="workspace-topbar-action" label={quarantinedMcp > 0 ? tc('workspace.topbar.mcpQuarantined', { count: quarantinedMcp }) : tc('workspace.topbar.mcp')} title={tc('tools.mcp.detail')} onClick={openConnections} onPointerEnter={preloadMcpPanel} onFocus={preloadMcpPanel} data-testid="workspace-topbar-mcp"

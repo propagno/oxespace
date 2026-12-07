@@ -296,7 +296,7 @@ describe('Group C #7 · Short smart stacked dock tab labels + single-panel Arqui
 
     const tabs = Array.from(container.querySelectorAll<HTMLElement>('.workspace-panel-stack-tablist [role="tab"]'))
     expect(tabs).toHaveLength(4)
-    const gitTab = tabs.find(el => el.getAttribute('aria-label')?.includes('Commit e pull request'))
+    const gitTab = tabs.find(el => el.getAttribute('aria-label')?.includes('Git'))
     const bgTab = tabs.find(el => el.getAttribute('aria-label') === 'Tarefas em segundo plano')
     const searchTab = tabs.find(el => el.getAttribute('aria-label') === 'Buscar nos arquivos')
     expect(gitTab?.getAttribute('aria-label')).toContain('Git')
@@ -338,12 +338,12 @@ describe('Group C #7 · Short smart stacked dock tab labels + single-panel Arqui
         onToggleExpanded={vi.fn()}
       />
     )
-    expect(container.querySelector('[data-ui="dock-panel"] > header h2')?.textContent).toBe('Arquivos')
+    expect(container.querySelector('[data-ui="dock-panel"] > header h2')?.textContent).toBe('Editor')
     expect(container.querySelector('.editor-sidebar-title')).toBeNull()
 
     cleanup()
     const standalone = render(<EditorPane workspaceId="ws-ed" rootPath="C:/repo" />)
-    expect(standalone.container.querySelector('.editor-sidebar-title')?.textContent).toBe('Arquivos')
+    expect(standalone.container.querySelector('.editor-sidebar-title')?.textContent).toBe('Editor')
   })
 })
 

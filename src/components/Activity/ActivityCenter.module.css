@@ -19,7 +19,7 @@
   border: 1px solid var(--bd-subtle);
   background: var(--fill-selected);
   color: var(--tx-primary);
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: var(--weight-semibold);
   font-variant-numeric: tabular-nums;
   line-height: 1;
@@ -168,11 +168,9 @@
 
 .groupTitle {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: var(--weight-semibold);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--tx-muted);
+  color: var(--tx-secondary);
 }
 
 .groupCount {

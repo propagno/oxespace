@@ -75,7 +75,7 @@
   box-sizing: border-box;
   width: 40px;
   height: 24px;
-  border: 1px solid var(--bd-strong);
+  border: 1px solid var(--bd-control);
   border-radius: var(--radius-full);
   background: var(--surface-sunken);
   cursor: pointer;

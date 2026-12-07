@@ -366,7 +366,7 @@ export function GitControlPanel({ workspaceId, rootPath, onOpenFile, draft }: Pr
             />
 
             {!files.length && (
-              <div className="git-control-empty">
+              <div className="git-control-clean">
                 <EmptyState compact icon={<Check size={16} />} title={t('git.control.clean')} />
               </div>
             )}

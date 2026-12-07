@@ -365,9 +365,10 @@ export function AgentStudioCanvas({
             <>
               <div className={styles.tabBar} role="tablist" aria-label={t('oxeAgents.canvas.tabsLabel')}>
                 {tabs.map(tab => (
-                  <button
+                  <Button
                     key={tab.id}
-                    type="button"
+                    variant="ghost"
+                    size="sm"
                     role="tab"
                     aria-selected={activeTab === tab.id}
                     className={styles.tabBtn}
@@ -380,7 +381,7 @@ export function AgentStudioCanvas({
                         {tab.count}
                       </Badge>
                     )}
-                  </button>
+                  </Button>
                 ))}
               </div>
 

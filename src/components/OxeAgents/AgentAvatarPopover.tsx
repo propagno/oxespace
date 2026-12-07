@@ -2,7 +2,7 @@ import { useState, type CSSProperties, type ReactElement } from 'react'
 import { Check, Pencil, Shuffle } from 'lucide-react'
 import { MASCOT_EYE_STYLES, type AgentFaceConfig, type MascotEyeStyle, type MascotState, type SergipeMascotShape } from '../../../shared/types/oxe-agents'
 import { useOxeAgentsStore, type OxePersonalAgentView } from '../../store/oxe-agents.store'
-import { IconButton, Popover } from '../../ui'
+import { Button, IconButton, Popover } from '../../ui'
 import { MASCOT_PALETTE, SERGIPE_MASCOTS, SergipeMascot, resolveAgentFace, type MascotLocale } from './mascots'
 import styles from './AgentAvatarPopover.module.css'
 
@@ -54,8 +54,9 @@ export function AgentAvatarPopover({ agent, liveState, locale }: AgentAvatarPopo
       sideOffset={8}
       label={label}
       trigger={
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="sm"
           className={styles.trigger}
           style={{ '--agent-halo-tint': face.color } as CSSProperties}
           aria-label={label}
@@ -74,7 +75,7 @@ export function AgentAvatarPopover({ agent, liveState, locale }: AgentAvatarPopo
           <span className={styles.editBadge} aria-hidden="true">
             <Pencil size={10} />
           </span>
-        </button>
+        </Button>
       }
     >
       <div className={styles.panel} data-testid="agent-avatar-popover">
@@ -94,9 +95,10 @@ export function AgentAvatarPopover({ agent, liveState, locale }: AgentAvatarPopo
             {SERGIPE_MASCOTS.map(item => {
               const selected = face.shape === item.id
               return (
-                <button
+                <Button
                   key={item.id}
-                  type="button"
+                  variant="ghost"
+                  size="sm"
                   role="radio"
                   aria-checked={selected}
                   className={styles.shapeCell}
@@ -110,7 +112,7 @@ export function AgentAvatarPopover({ agent, liveState, locale }: AgentAvatarPopo
                     decorative
                   />
                   <span className={styles.shapeName}>{item.name[locale]}</span>
-                </button>
+                </Button>
               )
             })}
           </div>
@@ -122,9 +124,10 @@ export function AgentAvatarPopover({ agent, liveState, locale }: AgentAvatarPopo
             {MASCOT_EYE_STYLES.map(eyeStyle => {
               const selected = face.eyeStyle === eyeStyle
               return (
-                <button
+                <Button
                   key={eyeStyle}
-                  type="button"
+                  variant="ghost"
+                  size="sm"
                   role="radio"
                   aria-checked={selected}
                   className={styles.eyeCell}
@@ -137,7 +140,7 @@ export function AgentAvatarPopover({ agent, liveState, locale }: AgentAvatarPopo
                     decorative
                   />
                   <span>{EYE_LABELS[eyeStyle][locale]}</span>
-                </button>
+                </Button>
               )
             })}
           </div>
@@ -149,9 +152,10 @@ export function AgentAvatarPopover({ agent, liveState, locale }: AgentAvatarPopo
             {MASCOT_PALETTE.map(swatch => {
               const selected = face.color.toLowerCase() === swatch.hex.toLowerCase()
               return (
-                <button
+                <Button
                   key={swatch.hex}
-                  type="button"
+                  variant="ghost"
+                  size="sm"
                   role="radio"
                   aria-checked={selected}
                   aria-label={swatch.name[locale]}
@@ -161,7 +165,7 @@ export function AgentAvatarPopover({ agent, liveState, locale }: AgentAvatarPopo
                   onClick={() => commitFace({ color: swatch.hex })}
                 >
                   {selected && <Check size={12} strokeWidth={2.6} aria-hidden="true" />}
-                </button>
+                </Button>
               )
             })}
           </div>

@@ -54,9 +54,10 @@ export function AgentConversationsList({
       <SectionLabel as="h3">{t('oxeAgents.canvas.conversationsTitle', { name: agent.name })}</SectionLabel>
       <div className={styles.convList}>
         {conversations.map(thread => (
-          <button
+          <Button
             key={thread.id}
-            type="button"
+            variant="ghost"
+            size="sm"
             className={styles.convRow}
             onClick={() => onOpenConversation(thread.id)}
           >
@@ -67,7 +68,7 @@ export function AgentConversationsList({
               {thread.status === 'approval' && <Badge intent="attention">{t('oxeAgents.status.needsYou')}</Badge>}
             </span>
             <span className={styles.convAge}>{formatRelativeTimePt(thread.updatedAt)}</span>
-          </button>
+          </Button>
         ))}
       </div>
     </section>

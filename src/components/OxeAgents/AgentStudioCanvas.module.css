@@ -605,7 +605,7 @@
   color: var(--tx-secondary);
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
-  line-height: var(--leading-relaxed);
+  line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 420px;
@@ -641,13 +641,4 @@
 :global(:root[data-motion='reduce']) .capSummaryRow,
 :global(:root[data-motion='reduce']) .convRow {
   transition: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tabBtn,
-  .scopeOption,
-  .capSummaryRow,
-  .convRow {
-    transition: none;
-  }
 }

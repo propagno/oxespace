@@ -238,26 +238,29 @@ describe('Onda 3C · ui.store, ThreadSidebar trigger & launch wiring', () => {
       unreadIds: []
     } as never)
 
+    useUIStore.setState({ threadSidebarTab: 'conversations', isOxeAgentsOpen: false })
     const onCreate = vi.fn()
     render(<ThreadSidebar onCreate={onCreate} />)
     await waitFor(() => expect(screen.getByText('Ship release')).toBeInTheDocument())
 
-    const triggerWrap = document.querySelector<HTMLElement>('[data-ui="oxe-agents-trigger"]')
-    expect(triggerWrap).not.toBeNull()
-    const triggerButton = screen.getByRole('button', { name: tt('oxeAgents.title') })
-    expect(triggerButton).toHaveAttribute('data-ui', 'icon-button')
-    expect(triggerButton).toHaveAttribute('aria-pressed', 'false')
+    const agentsTab = screen.getByRole('radio', { name: /Agents|Agentes/i })
+    expect(agentsTab).toHaveAttribute('aria-checked', 'false')
 
-    fireEvent.click(triggerButton)
-    expect(useUIStore.getState().isOxeAgentsOpen).toBe(true)
-    expect(triggerButton).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(agentsTab)
+    expect(useUIStore.getState().threadSidebarTab).toBe('agents')
+    expect(agentsTab).toHaveAttribute('aria-checked', 'true')
 
-    // Selecting a conversation automatically closes OxeAgents Studio
+    const conversationsTab = screen.getByRole('radio', { name: /Conversations|Conversas/i })
+    fireEvent.click(conversationsTab)
+    expect(useUIStore.getState().threadSidebarTab).toBe('conversations')
+
+    // Selecting a conversation keeps OxeAgents Studio closed
     fireEvent.click(screen.getByText('Ship release'))
     expect(useUIStore.getState().isOxeAgentsOpen).toBe(false)
 
     // Re-open and verify creating a new conversation closes OxeAgents Studio
     useUIStore.getState().openOxeAgents()
+    fireEvent.click(conversationsTab)
     fireEvent.click(screen.getByRole('button', { name: tt('view.newConversation') }))
     expect(onCreate).toHaveBeenCalledWith('p1', '/repos/p1')
     expect(useUIStore.getState().isOxeAgentsOpen).toBe(false)

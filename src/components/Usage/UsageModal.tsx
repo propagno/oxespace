@@ -181,12 +181,12 @@ export function UsageModal({ open, onOpenChange }: UsageModalProps): ReactElemen
     footer={<span className={styles.footnote}>{t('usage.footnote')}</span>}>
     <div className={styles.toolbar}>
       <SegmentedControl
-        label={isPt ? 'Visualização de uso' : 'Usage view'}
+        label={t('usage.viewLabel', { defaultValue: 'Usage view' })}
         value={tab}
         onChange={setTab}
         options={[
-          { value: 'providers', label: isPt ? 'Provedores' : 'Providers' },
-          { value: 'agents', label: isPt ? 'Por agente' : 'By agent' }
+          { value: 'providers', label: t('usage.tab.providers', { defaultValue: 'Providers' }) },
+          { value: 'agents', label: t('usage.tab.agents', { defaultValue: 'By agent' }) }
         ]}
       />
       <div className={styles.toolbarRight}>

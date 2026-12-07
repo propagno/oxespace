@@ -39,7 +39,7 @@ describe('OXE-426 / OXE-470 · title bar balanced 3-zone layout and ModeSwitch s
     render(<ModeSwitch mode="code" onSelect={() => undefined} />)
     const list = screen.getByRole('tablist')
     expect(list).toHaveAttribute('data-ui', 'tabs')
-    expect(within(list).getAllByRole('tab')).toHaveLength(4)
+    expect(within(list).getAllByRole('tab')).toHaveLength(3)
   })
 })
 

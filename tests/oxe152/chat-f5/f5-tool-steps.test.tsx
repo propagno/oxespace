@@ -25,7 +25,7 @@
 //   done, failed → failed) and a curved [data-ui=subagent-connector] (an svg path) from the parent; the background strip
 //   (ThreadBackgroundShells) reads "Running · port 5173" / "Rodando · porta 5173" when the shell's output names a local
 //   address with a port (localhost or 127.0.0.1), else "Running".
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { useAccountStore } from '../../../src/store/account.store'
@@ -264,7 +264,13 @@ const tool = (id: string, name: string, over: Record<string, unknown> = {}) => (
 const done = (status: 'completed' | 'failed' | 'interrupted' = 'completed', over: Record<string, unknown> = {}) => ({ type: 'completed', status, ...over })
 const tt = (key: string, options: Record<string, unknown> = {}): string => i18n.t(key, { ns: 'thread', ...options }) as string
 const RUNNING = { status: 'running' as const, turns: [{ id: 'u1', sequence: 1, status: 'running', configuration: {} }] }
-const view = (f: ReturnType<typeof fixture>) => render(<ThreadView workspace={f.workspace} />)
+const view = (f: ReturnType<typeof fixture>) => {
+  const rendered = render(<ThreadView workspace={f.workspace} />)
+  for (const fold of document.querySelectorAll<HTMLButtonElement>('[data-testid="thread-turn-fold"][data-state="closed"]')) {
+    fireEvent.click(fold)
+  }
+  return rendered
+}
 const steps = (kind?: string): HTMLElement[] => {
   const found = [...document.querySelectorAll<HTMLElement>(`[data-ui="step"]${kind ? `[data-kind="${kind}"]` : ''}`)]
   expect(found.length, `a [data-ui=step]${kind ? `[data-kind=${kind}]` : ''} in the conversation`).toBeGreaterThan(0)
