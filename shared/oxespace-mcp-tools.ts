@@ -71,6 +71,9 @@ export const OXESPACE_MCP_TOOLS: Record<string, OxespaceToolSpec> = {
   // Threads
   oxespace_threads: { kind: 'read', label: 'Threads', argKeys: ['action', 'threadId', 'query'] },
   oxespace_thread_read: { kind: 'read', label: 'Read thread', argKeys: ['threadId', 'id'] },
+  oxespace_channels: { kind: 'read', label: 'Channels', argKeys: ['action', 'channelId'] },
+  oxespace_channels_change: { kind: 'run', label: 'Post in channel', argKeys: ['action', 'channelId'] },
+  oxespace_channel_work: { kind: 'run', label: 'Channel work', argKeys: ['action', 'member', 'taskId'] },
   oxespace_thread_create: { kind: 'run', label: 'Create thread', argKeys: ['title', 'prompt', 'provider'] },
   oxespace_thread_send: { kind: 'run', label: 'Send to thread', argKeys: ['threadId', 'message', 'prompt'] },
   oxespace_threads_change: { kind: 'edit', label: 'Threads', argKeys: ['action', 'threadId', 'title'] },

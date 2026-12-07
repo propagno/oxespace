@@ -28,10 +28,11 @@ import { defaultRouteAddress, interfaceOf, networkCategories } from './network-p
 import { PAIRING_PROMPT_TIMEOUT_MS, PairingDesk } from './pairing'
 import { RemoteStore, TooManyDevicesError, type DeviceRecord } from './store'
 import { parseAllowVpnInput, remoteVpnAllowed, setRemoteVpnAllowed } from './vpn-setting'
+import { findVpnAdapter, pairingHost, parsePairingInput } from './vpn-diagnostics'
 import { createTopics } from './topics'
 import { desktopOsName } from './os-name'
 import { paneConversationsFor, paneConversationTopic, type PaneConversationSource } from './pane-conversation'
-import { AccessTokens, readDevicePublicKey, sameSecret, verifyRefreshSignature } from './tokens'
+import { AccessTokens, readDevicePublicKey, sameSecret, tokenProofAccepted, verifyRefreshSignature } from './tokens'
 import { frameSocket, refuseUpgrade, upgradeRefusal, WS_CLOSE } from './websocket'
 
 /**
@@ -166,6 +167,8 @@ export class RemoteGateway implements ConnectionHost {
   private readonly conversations: PaneConversationSource | undefined
   /** Signs access tokens. Made at each launch and kept only in memory: a restart ends every access token, never a pairing. */
   private readonly tokenKey = randomBytes(32)
+  /** Front D3: devices that listed `auth.pop.v1` while this gateway runs; their tokens need a proof (tokens die with it). */
+  private readonly popDevices = new Set<string>()
   /** `ws` with compression off and the C5 frame cap; it never listens itself, upgrades are handed to it. */
   private readonly websockets = new WebSocketServer({ noServer: true, maxPayload: REMOTE_LIMITS.maxFrameBytes, perMessageDeflate: false, clientTracking: false })
 
@@ -288,9 +291,12 @@ export class RemoteGateway implements ConnectionHost {
     })
   }
 
-  startPairing(): RemotePairingOffer {
-    const running = this.running
+  startPairing(value?: unknown): RemotePairingOffer {
+    const via = parsePairingInput(value), running = this.running
     if (!running) throw new MainMessageError(mainMessage('remote.gateway.offline', {}), 'Turn the gateway on first')
+    // Front D1: `via: 'vpn'` names the VPN address, for a phone away from the LAN; checked before a code is made.
+    const host = pairingHost(running.addresses, via, via === 'vpn' ? findVpnAdapter((this.deps.interfaces ?? networkInterfaces)())?.address ?? null : null)
+    if (!host) throw new MainMessageError(mainMessage('remote.pairing.noVpn', {}), 'Not listening on a VPN')
     if (this.store.activeCount() >= REMOTE_LIMITS.maxDevices) {
       throw new MainMessageError(mainMessage('remote.pairing.limit', { max: REMOTE_LIMITS.maxDevices }), 'Too many devices')
     }
@@ -299,7 +305,6 @@ export class RemoteGateway implements ConnectionHost {
     this.watchOffer(expiresAt)
     // The profile can change while the gateway runs (another Wi-Fi); read it again, then tell the window.
     this.refreshNetwork()
-    const host = running.addresses[0].address
     // `exp` only tells the phone how long the code lasts; PairingDesk still decides whether it is valid.
     return { uri: pairingUri({ v: REMOTE_PROTOCOL_VERSION, host, port: running.port, fp: running.fingerprint, code, name: this.desktopName, exp: expiresAt }), expiresAt }
   }
@@ -714,7 +719,7 @@ export class RemoteGateway implements ConnectionHost {
     const outcome = this.check(running, frame, challenge)
     if (!outcome.ok) this.auditAuthFailure(outcome.code, address, 'deviceId' in outcome ? outcome.deviceId : undefined)
     // The pairing was used: it no longer lapses.
-    else this.forgetUnused(outcome.deviceId)
+    else { this.forgetUnused(outcome.deviceId); if (frame.features?.includes('auth.pop.v1')) this.popDevices.add(outcome.deviceId) }
     return outcome.ok ? outcome : { ok: false, code: outcome.code, ...('reason' in outcome && outcome.reason ? { reason: outcome.reason } : {}) }
   }
 
@@ -727,6 +732,7 @@ export class RemoteGateway implements ConnectionHost {
       // Still `revoked` on the wire (a 1.4.2 phone reads it as before); the reason lets a newer phone say "pair again" (T96).
       if (this.lapsed(device.deviceId)) return { ok: false, code: 'revoked', deviceId: device.deviceId, reason: 'pairing-lapsed' }
       if (device.revoked) return this.revokedAnswer(device)
+      if (!tokenProofAccepted({ publicKeySpki: device.publicKey, fingerprint: running.fingerprint, deviceId: device.deviceId, nonce: challenge, accessToken: frame.accessToken, proof: frame.proof, required: this.popDevices.has(device.deviceId) })) return { ok: false, code: 'unauthenticated', deviceId: device.deviceId }
       // The same token back, with what is left of it: an access token never extends itself.
       return { ok: true, deviceId: device.deviceId, expiresAt: token.expiresAt, result: { accessToken: frame.accessToken, expiresInMs: token.expiresAt - this.now(), ...signedInDetails(device) } }
     }

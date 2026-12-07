@@ -281,9 +281,9 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
       'thread.executePlan', 'thread.editPrompt']
   },
   'thread.project_admin': {
-    label: 'Add, relink or hide Thread projects; idle suspension; the access a new conversation starts with; shell check',
+    label: 'Add, relink or hide Thread projects; idle suspension; the access a new conversation starts with; shell check; backup models and the account pool',
     excluded: 'The person\'s settings.',
-    ipc: ['thread.addProject', 'thread.relinkProject', 'thread.setProjectHidden', 'thread.idleSuspendMinutes', 'thread.setIdleSuspendMinutes', 'thread.newConversationAccess', 'thread.setNewConversationAccess', 'thread.shellCheck']
+    ipc: ['thread.addProject', 'thread.relinkProject', 'thread.setProjectHidden', 'thread.idleSuspendMinutes', 'thread.setIdleSuspendMinutes', 'thread.newConversationAccess', 'thread.setNewConversationAccess', 'thread.shellCheck', 'thread.setBackupModels', 'thread.accountPool', 'thread.setAccountPool']
   },
   'thread.sections': {
     label: 'Sections of the conversation list (F13)',
@@ -456,11 +456,21 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
     tools: { oxespace_diagnostics: 'read' },
     ipc: ['diagnostics.incidents']
   },
+  'channels.use': {
+    label: 'Channels (beta): list, read and post in a channel of the project',
+    tools: { oxespace_channels: 'read', oxespace_channels_change: 'write', oxespace_channel_work: 'write' },
+    ipc: ['channel.state', 'channel.list', 'channel.read', 'channel.send']
+  },
+  'channels.admin': {
+    label: 'Channels (beta): create, rename, archive, choose members and the lead, cancel the task of a member',
+    excluded: 'The person sets up who works in a channel; agents post into channels that exist.',
+    ipc: ['channel.create', 'channel.update', 'channel.addMember', 'channel.removeMember', 'channel.setLead', 'channel.archive', 'channel.cancel']
+  },
   'remote.devices_read': { label: 'Remote gateway status and paired phones', excluded: 'The person\'s devices, shown in Settings › Devices; agents have no use for them.', ipc: ['remote.status', 'remote.devices'] },
   'remote.gateway_admin': {
-    label: 'Turn the remote gateway on or off, pair, answer, revoke or rename a phone, name the desktop, let a phone type into a pane, keep a pane off the phone, allow private VPN addresses',
+    label: 'Turn the remote gateway on or off, pair, answer, revoke or rename a phone, name the desktop, let a phone type into a pane, keep a pane off the phone, allow private VPN addresses, check the guided VPN steps',
     forbidden: 'Opens a network surface and grants device access.',
-    ipc: ['remote.setEnabled', 'remote.startPairing', 'remote.cancelPairing', 'remote.answerPairing', 'remote.revoke', 'remote.rename', 'remote.setDesktopName', 'remote.setPhoneWrite', 'remote.setPhoneHidden', 'remote.setAllowVpn', 'remote.firewallStatus', 'remote.firewallRepair', 'remote.firewallUndo']
+    ipc: ['remote.setEnabled', 'remote.startPairing', 'remote.cancelPairing', 'remote.answerPairing', 'remote.revoke', 'remote.rename', 'remote.setDesktopName', 'remote.setPhoneWrite', 'remote.setPhoneHidden', 'remote.setAllowVpn', 'remote.firewallStatus', 'remote.firewallRepair', 'remote.firewallUndo', 'remote.vpnDiagnostics']
   },
   'mcp.tool_rules_admin': { label: 'Choose, per MCP tool, to run it without asking, ask, or block it', forbidden: 'Approvals and access stay with the person.', ipc: ['mcpInternal.setToolRule'] },
   'settings.data_export': {

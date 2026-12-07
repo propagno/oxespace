@@ -171,7 +171,8 @@ describe('OXE-490 · Antigravity cross-provider MCP discoverability and UX', () 
     const sent = await callDomain('oxespace_threads_change', { action: 'send', threadId: 't-agy', text: 'Oi Antigravity!' }, rwCtx)
     expect(sent).toMatchObject({ ok: true, result: { sent: true } })
     expect(asked).toHaveLength(1)
-    expect(send).toHaveBeenCalledWith('t-agy', 'Oi Antigravity!')
+    // Text one agent sends to another goes as that agent's (author), never as the person's.
+    expect(send).toHaveBeenCalledWith('t-agy', 'Oi Antigravity!', [], expect.objectContaining({ author: expect.objectContaining({ kind: 'agent', provider: 'claude' }) }))
   })
 
   it('supports antigravity in oxespace_usage (credits & context), oxespace_skills_change, and oxespace_agents_change model flags', async () => {

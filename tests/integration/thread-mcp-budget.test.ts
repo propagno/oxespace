@@ -36,10 +36,11 @@ describe('Thread MCP token budget', () => {
     expect(threadToolList()).toEqual([...THREAD_TOOL_GROUPS.core])
     expect(threadToolList({ team: true })).toEqual(expect.arrayContaining([...THREAD_TOOL_GROUPS.team]))
     expect(threadToolList({ team: true })).not.toContain('oxespace_delegation_update')
+    expect(threadToolList({ channel: true })).toEqual([...THREAD_TOOL_GROUPS.core, 'oxespace_channel_work'])
     expect(threadToolList({ worker: true })).toEqual(expect.arrayContaining([...THREAD_TOOL_GROUPS.worker]))
     expect(threadToolList({}, ['data', 'unknown'])).toEqual(expect.arrayContaining([...THREAD_TOOL_GROUPS.data]))
     expect(threadToolList({}, ['data'])).not.toContain('oxespace_delegate_task')
-    const everything = threadToolList({ team: true, worker: true }, OPTIONAL_THREAD_TOOL_GROUPS)
+    const everything = threadToolList({ team: true, worker: true, channel: true }, OPTIONAL_THREAD_TOOL_GROUPS)
     expect(new Set(everything)).toEqual(new Set(THREAD_MCP_TOOLS))
     expect(new Set(everything).size).toBe(everything.length)
   })
@@ -58,13 +59,14 @@ describe('Thread MCP token budget', () => {
   it('finds a conversation’s roles in the database', () => {
     const db = openInMemoryDatabase()
     try {
-      expect(threadToolRoles(db, 'plain')).toEqual({ team: false, worker: false })
-      expect(threadToolRoles({ prepare: () => { throw Error('no such table') } }, 'plain')).toEqual({ team: false, worker: false })
+      expect(threadToolRoles(db, 'plain')).toEqual({ team: false, worker: false, channel: false })
+      expect(threadToolRoles({ prepare: () => { throw Error('no such table') } }, 'plain')).toEqual({ team: false, worker: false, channel: false })
       const answers = (match: string) => ({ prepare: (sql: string) => ({ get: () => sql.includes(match) ? { 1: 1 } : undefined }) })
-      expect(threadToolRoles(answers('agent_team_execution_links'), 'member')).toEqual({ team: true, worker: false })
-      expect(threadToolRoles(answers('destinationThreadId'), 'delegated')).toEqual({ team: false, worker: true })
-      expect(threadToolRoles(answers('FROM work_tasks'), 'task')).toEqual({ team: false, worker: true })
-      expect(threadToolRoles(answers('supervisor_thread_id'), 'supervisor')).toEqual({ team: false, worker: true })
+      expect(threadToolRoles(answers('agent_team_execution_links'), 'member')).toEqual({ team: true, worker: false, channel: false })
+      expect(threadToolRoles(answers('destinationThreadId'), 'delegated')).toEqual({ team: false, worker: true, channel: false })
+      expect(threadToolRoles(answers('FROM work_tasks'), 'task')).toEqual({ team: false, worker: true, channel: false })
+      expect(threadToolRoles(answers('supervisor_thread_id'), 'supervisor')).toEqual({ team: false, worker: true, channel: false })
+      expect(threadToolRoles(answers('FROM channel_members'), 'lane')).toEqual({ team: false, worker: false, channel: true })
     } finally { db.close() }
   })
 

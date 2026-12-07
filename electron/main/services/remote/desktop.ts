@@ -8,6 +8,7 @@ import type {
   ConversationThread, ThreadDelta, ThreadHistoryPage, ThreadPendingRefusal, ThreadRequest, ThreadRequestResponse, ThreadSnapshot, ThreadSyncCursor
 } from '../../../../shared/types/thread'
 import type { DesktopImpactLanguage } from './impact-summary'
+import type { Channel, ChannelView } from '../../../../shared/types/channel'
 
 /**
  * What the gateway may read from and do on the desktop (B9 · M4–M5), and nothing more. The gateway is given this
@@ -30,6 +31,12 @@ export interface RemoteJobRow { id: string; workspaceId: string; label: string; 
 export interface RemoteDelegationRow { id: string; workspaceId: string; objective: string; state: string; error?: string; branch?: string; destinationThreadId?: string; updatedAt: number }
 export interface RemotePendingRow { thread: ConversationThread; request: ThreadRequest }
 export interface RemoteTerminalRead { session: string; seq: number; data: string; truncated: boolean; /** The pane's size, for the P4 screen snapshot. */ cols?: number; rows?: number }
+/** Front C/D2: the Channels beta as the phone may read it; nothing here writes. */
+export interface RemoteChannelsRead {
+  list(workspaceId: string): Channel[]
+  read(id: string, after?: number): ChannelView
+  onChanged(listener: (channelId: string) => void): () => void
+}
 export type RemoteRespondOutcome = { ok: true; resolution: string } | { ok: false; refusal: ThreadPendingRefusal }
 
 export interface RemoteDesktop {
@@ -69,6 +76,8 @@ export interface RemoteDesktop {
   messageText(message: MainMessage): string
   /** Current desktop language for desktop-authored impact summaries (OXE-164); defaults to English when omitted. */
   language?(): DesktopImpactLanguage
+  /** Front C/D2: the channels, read-only; null while the beta is off. */
+  channels?(): RemoteChannelsRead | null
 }
 
 // ---- The production adapter --------------------------------------------------------------------------------------
@@ -103,7 +112,10 @@ export interface RemoteAgentsHost {
   text(message: MainMessage): string
 }
 
-export interface RemoteDesktopHosts { db: AppDatabase; threads: RemoteThreadHost; terminals: RemoteTerminalHost; agentState: RemoteAgentStateHost; agents?: RemoteAgentsHost; language?: () => DesktopImpactLanguage }
+export interface RemoteDesktopHosts { db: AppDatabase; threads: RemoteThreadHost; terminals: RemoteTerminalHost; agentState: RemoteAgentStateHost; agents?: RemoteAgentsHost; language?: () => DesktopImpactLanguage
+  /** Front C/D2: the channels, given by the app (this folder never imports the channel service); null while the beta is off. */
+  channels?: () => RemoteChannelsRead | null
+}
 
 /** Without the read model (tests, a failed start): every source unavailable, never an empty "nothing running". */
 const NO_AGENTS = (): AgentsOverview => ({
@@ -151,6 +163,7 @@ export function createRemoteDesktop(hosts: RemoteDesktopHosts): RemoteDesktop {
         }))
     },
     threads: () => threads.list(),
+    channels: () => hosts.channels?.() ?? null,
     // The journal's own read of what waits for approval, the same the activity center uses.
     pendingRequests: () => history.pendingRequestRows(LIST_LIMIT),
     readThread: id => threads.readThread(id),

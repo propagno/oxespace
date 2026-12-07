@@ -15,7 +15,7 @@ describe('Settings › Tools contract (F10)', () => {
   it('names the same groups the Thread runtime offers, and the same configurable ones', () => {
     expect([...MCP_TOOL_GROUP_IDS].sort()).toEqual(Object.keys(MCP_TOOL_GROUPS).sort())
     expect([...CONFIGURABLE_MCP_TOOL_GROUPS].sort()).toEqual([...OPTIONAL_THREAD_TOOL_GROUPS].sort())
-    for (const fixed of ['core', 'team', 'worker', 'code']) expect(CONFIGURABLE_MCP_TOOL_GROUPS as readonly string[]).not.toContain(fixed)
+    for (const fixed of ['core', 'team', 'worker', 'channel', 'code']) expect(CONFIGURABLE_MCP_TOOL_GROUPS as readonly string[]).not.toContain(fixed)
     expect(MCP_TOOL_GROUP_MODES).toEqual(['always', 'on-demand', 'off'])
   })
 

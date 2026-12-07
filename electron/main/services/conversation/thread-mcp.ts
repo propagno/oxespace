@@ -28,6 +28,8 @@ export const THREAD_TOOL_GROUPS = {
   core: ['oxespace_capabilities', 'oxespace_project_context'],
   /** A team member's conversation. */
   team: [],
+  /** A channel member's conversation (Channels beta): its work tool, answering only while it has a running task. */
+  channel: ['oxespace_channel_work'],
   /** A conversation that runs a delegation or an Agent Work task, or supervises a Work run. */
   worker: ['oxespace_execution_context', 'oxespace_delegation_context', 'oxespace_delegation_update', 'oxespace_delegation_checkpoint',
     'oxespace_delegation_message', 'oxespace_delegation_inbox', 'oxespace_delegation_acknowledge', 'oxespace_delegation_result',
@@ -37,7 +39,7 @@ export const THREAD_TOOL_GROUPS = {
     'oxespace_delegation_open', 'oxespace_delegate_task', 'oxespace_delegation_status', 'oxespace_delegation_inbox', 'oxespace_delegation_result', 'oxespace_delegation_control',
     'oxespace_work_plan', 'oxespace_work_status', 'oxespace_work_result', 'oxespace_work_message', 'oxespace_work_cancel',
     'oxespace_oxeagents', 'oxespace_oxeagent_open',
-    'oxespace_thread_create', 'oxespace_thread_send', 'oxespace_thread_read', 'oxespace_quality_check'],
+    'oxespace_thread_create', 'oxespace_thread_send', 'oxespace_thread_read', 'oxespace_quality_check', 'oxespace_channels', 'oxespace_channels_change'],
   /** Database and container access; every data read and change is approved by a person inside OxeQuery. */
   data: ['oxespace_db_connections', 'oxespace_db_describe', 'oxespace_db_query', 'oxespace_mongo_find', 'oxespace_mongo_aggregate',
     'oxespace_db_execute', 'oxespace_mongo_write', 'oxespace_containers_list', 'oxespace_container_logs', 'oxespace_container_action',
@@ -87,11 +89,11 @@ export const THREAD_MCP_TOOLS: string[] = [...new Set(Object.values(THREAD_TOOL_
 export { THREAD_READ_ONLY_MCP_TOOLS } from './read-only-mcp-tools'
 
 /** The role a conversation has when it starts, which decides the groups it needs. */
-export interface ThreadToolRoles { team?: boolean; worker?: boolean }
+export interface ThreadToolRoles { team?: boolean; worker?: boolean; channel?: boolean }
 
 /** The tools a conversation gets: core, the groups of its roles, and the groups its project turned on. */
 export function threadToolList(roles: ThreadToolRoles = {}, optIn: readonly string[] = []): string[] {
-  const groups: ThreadToolGroup[] = ['core', ...(roles.team ? ['team' as const] : []), ...(roles.worker ? ['worker' as const] : []),
+  const groups: ThreadToolGroup[] = ['core', ...(roles.team ? ['team' as const] : []), ...(roles.worker ? ['worker' as const] : []), ...(roles.channel ? ['channel' as const] : []),
     ...OPTIONAL_THREAD_TOOL_GROUPS.filter(group => optIn.includes(group))]
   return [...new Set(groups.flatMap(group => THREAD_TOOL_GROUPS[group]))]
 }
@@ -114,7 +116,8 @@ export function threadToolRoles(db: RoleDatabase, threadId: string): ThreadToolR
       WHERE l.owner_kind='thread' AND l.owner_id=? AND m.archived=0 LIMIT 1`),
     worker: has("SELECT 1 FROM delegations WHERE json_extract(payload, '$.destinationThreadId')=? LIMIT 1")
       || has('SELECT 1 FROM work_tasks WHERE thread_id=? LIMIT 1')
-      || has('SELECT 1 FROM work_runs WHERE supervisor_thread_id=? LIMIT 1')
+      || has('SELECT 1 FROM work_runs WHERE supervisor_thread_id=? LIMIT 1'),
+    channel: has('SELECT 1 FROM channel_members WHERE thread_id=? LIMIT 1')
   }
   if (perDb.size >= 256) {
     const oldest = perDb.keys().next().value
@@ -206,7 +209,9 @@ const DELEGATED_WORKER_COORDINATION_TOOLS = [
 
 function readOnlyToolsForSession(tools: readonly string[], roles?: ThreadToolRoles): string[] {
   const isWorker = roles?.worker ?? (tools !== THREAD_MCP_TOOLS && tools.includes('oxespace_delegation_context'))
-  const allowed = isWorker ? [...THREAD_READ_ONLY_MCP_TOOLS, ...DELEGATED_WORKER_COORDINATION_TOOLS] : THREAD_READ_ONLY_MCP_TOOLS
+  // A channel member works read-only; its channel tool only talks to the channel, never writes to the project.
+  const channel = roles?.channel ? ['oxespace_channel_work'] : []
+  const allowed = isWorker ? [...THREAD_READ_ONLY_MCP_TOOLS, ...DELEGATED_WORKER_COORDINATION_TOOLS, ...channel] : [...THREAD_READ_ONLY_MCP_TOOLS, ...channel]
   return [...new Set(allowed)].filter(tool => tools.includes(tool))
 }
 

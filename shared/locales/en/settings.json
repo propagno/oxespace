@@ -773,6 +773,20 @@
       "vpnHint": "Listens on private VPN addresses (100.64/10). Restarts the connection.",
       "vpnFailed": "Could not change the VPN setting: {{error}}"
     },
+    "vpn": {
+      "title": "Reach this computer away from home",
+      "intro": "Use your own VPN, such as Tailscale or WireGuard, on this computer and on the phone. OXESpace adds no server of its own: the phone talks to this computer through your VPN, with the same pairing and encryption.",
+      "checkAgain": "Check again",
+      "pairAction": "Pair over the VPN",
+      "pairingNote": "This code points to the VPN address {{address}}. Turn on the VPN and “Connect over a VPN” on the phone before scanning.",
+      "steps": {
+        "install": { "title": "Install a VPN", "todo": "No VPN was found on this computer. Install Tailscale or WireGuard here and on the phone, and sign in to the same network on both.", "done": "Found {{name}} at {{address}}." },
+        "allow": { "title": "Allow the VPN in OXESpace", "todo": "Turn on “Also reach this computer over a VPN” above.", "done": "The VPN option is on." },
+        "listen": { "title": "Listen on the VPN", "todo": "Turn on the phone connection with the VPN connected, so OXESpace listens on its address.", "done": "Listening on {{address}}, port {{port}}." },
+        "firewall": { "title": "Let the VPN through the firewall", "todo": "Windows Firewall doesn't let phones in yet. Use Allow in the firewall notice above.", "done": "The firewall lets the VPN reach OXESpace.", "public": "Windows calls the VPN network Public, so the Private-only rule doesn't cover it. Set the VPN network to Private in Windows Settings › Network & internet.", "blocked": "A Block rule in Windows Defender Firewall stops connections over the VPN. OXESpace never removes it." },
+        "pair": { "title": "Pair the phone over the VPN", "todo": "Once the steps above are done, use “Pair over the VPN” below." }
+      }
+    },
     "network": {
       "publicTitle": "Windows calls “{{network}}” a Public network, so phones can’t reach this computer",
       "publicBody": "Mark this Wi-Fi as Private in Windows Settings › Network & internet › Wi-Fi › this network › Network profile type. Or allow OXESpace on public networks in Windows Defender Firewall › Allow an app through the firewall. Only do that on a network you trust."
@@ -903,7 +917,9 @@
         "jobs": "See background jobs",
         "delegations": "See delegations",
         "agents": "See every agent and what needs you",
-        "paneConversation": "Read a terminal agent's conversation (read only)"
+        "paneConversation": "Read a terminal agent's conversation (read only)",
+        "channels": "See channels (read only, when the phone supports it)",
+        "channel": "Read a channel (read only)"
       },
       "commands": {
         "threadSend": "Send a message to a conversation",
@@ -1020,6 +1036,10 @@
       "worker": {
         "name": "Delegated task",
         "description": "A conversation that runs a delegated task or an Agent Work task: context, updates, checkpoints and the result."
+      },
+      "channel": {
+        "name": "Channel member",
+        "description": "A channel member's own conversation (Channels beta): read the channel, hand work to other members, ask them a short question and post its result."
       },
       "code": {
         "name": "OxeCode terminal",

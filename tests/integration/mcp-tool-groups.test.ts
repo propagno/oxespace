@@ -56,7 +56,7 @@ describe('Settings › Tools (F10)', () => {
     expect(report.oxeYaml).toBe('missing')
     expect(report.groups.map(group => [group.id, group.mode, group.source, group.configurable])).toEqual([
       ['core', 'always', 'default', false], ['orchestration', 'on-demand', 'default', true], ['data', 'on-demand', 'default', true],
-      ['docs', 'on-demand', 'default', true], ['preview', 'always', 'default', true], ['android', 'on-demand', 'default', true], ['app', 'on-demand', 'default', true], ['team', 'always', 'role', false], ['worker', 'always', 'role', false], ['code', 'always', 'role', false]
+      ['docs', 'on-demand', 'default', true], ['preview', 'always', 'default', true], ['android', 'on-demand', 'default', true], ['app', 'on-demand', 'default', true], ['team', 'always', 'role', false], ['worker', 'always', 'role', false], ['channel', 'always', 'role', false], ['code', 'always', 'role', false]
     ])
     // docs holds nothing since OXE-108 moved the previews to preview.
     expect(report.groups.find(group => group.id === 'docs')?.tools).toEqual([])

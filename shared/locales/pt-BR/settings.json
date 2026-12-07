@@ -798,6 +798,20 @@
       "vpnHint": "Escuta em endereços privados de VPN (100.64/10). Reinicia a conexão.",
       "vpnFailed": "Não foi possível mudar a opção de VPN: {{error}}"
     },
+    "vpn": {
+      "title": "Acessar este computador fora de casa",
+      "intro": "Use a sua própria VPN, como Tailscale ou WireGuard, neste computador e no celular. O OXESpace não adiciona nenhum servidor: o celular fala com este computador pela sua VPN, com o mesmo pareamento e a mesma criptografia.",
+      "checkAgain": "Verificar de novo",
+      "pairAction": "Parear pela VPN",
+      "pairingNote": "Este código aponta para o endereço da VPN {{address}}. Ligue a VPN e a opção “Conectar por VPN” no celular antes de escanear.",
+      "steps": {
+        "install": { "title": "Instalar uma VPN", "todo": "Nenhuma VPN foi encontrada neste computador. Instale Tailscale ou WireGuard aqui e no celular, e entre na mesma rede nos dois.", "done": "{{name}} encontrada em {{address}}." },
+        "allow": { "title": "Permitir a VPN no OXESpace", "todo": "Ative “Também alcançar este computador por uma VPN” acima.", "done": "A opção de VPN está ativa." },
+        "listen": { "title": "Escutar na VPN", "todo": "Ligue a conexão com o celular com a VPN conectada, para o OXESpace escutar no endereço dela.", "done": "Escutando em {{address}}, porta {{port}}." },
+        "firewall": { "title": "Liberar a VPN no firewall", "todo": "O Firewall do Windows ainda não deixa celulares entrarem. Use Permitir no aviso de firewall acima.", "done": "O firewall deixa a VPN chegar ao OXESpace.", "public": "O Windows considera a rede da VPN Pública, então a regra só para redes Privadas não a cobre. Defina a rede da VPN como Privada em Configurações do Windows › Rede e Internet.", "blocked": "Uma regra de Bloqueio no Firewall do Windows Defender impede conexões pela VPN. O OXESpace nunca a remove." },
+        "pair": { "title": "Parear o celular pela VPN", "todo": "Quando os passos acima estiverem prontos, use “Parear pela VPN” abaixo." }
+      }
+    },
     "network": {
       "publicTitle": "O Windows considera “{{network}}” uma rede Pública, então os celulares não alcançam este computador",
       "publicBody": "Marque este Wi-Fi como Privado em Configurações do Windows › Rede e Internet › Wi-Fi › esta rede › Tipo de perfil de rede. Ou permita o OXESpace em redes públicas no Firewall do Windows Defender › Permitir um aplicativo pelo firewall. Faça isso só em uma rede confiável."
@@ -928,7 +942,9 @@
         "jobs": "Ver tarefas em segundo plano",
         "delegations": "Ver delegações",
         "agents": "Ver todos os agentes e o que precisa de você",
-        "paneConversation": "Ler a conversa de um agente no terminal (só leitura)"
+        "paneConversation": "Ler a conversa de um agente no terminal (só leitura)",
+        "channels": "Ver canais (só leitura, quando o celular suporta)",
+        "channel": "Ler um canal (só leitura)"
       },
       "commands": {
         "threadSend": "Enviar uma mensagem a uma conversa",
@@ -1045,6 +1061,10 @@
       "worker": {
         "name": "Tarefa delegada",
         "description": "Uma conversa que executa uma tarefa delegada ou do Trabalho dos agentes: contexto, atualizações, checkpoints e o resultado."
+      },
+      "channel": {
+        "name": "Membro de canal",
+        "description": "A conversa própria de um membro de canal (Canais beta): ler o canal, passar trabalho a outros membros, fazer-lhes uma pergunta curta e postar o resultado."
       },
       "code": {
         "name": "Terminal OxeCode",

@@ -10,6 +10,7 @@ import { remoteApi, useRemoteGateway, useRemoteStore } from '../../store/remote.
 import { DevicesFirewall } from './DevicesFirewall'
 import { DevicesList } from './DevicesList'
 import { DevicesPairing } from './DevicesPairing'
+import { DevicesVpn } from './DevicesVpn'
 import styles from './DevicesSettings.module.css'
 
 /** Set once the person has read the firewall explanation; it is shown before the first time the connection turns on. */
@@ -41,6 +42,7 @@ export function DevicesSettings(): ReactElement {
   const [toggling, setToggling] = useState(false)
   const [toggleError, setToggleError] = useState('')
   const [vpnToggling, setVpnToggling] = useState(false)
+  const [vpnPairing, setVpnPairing] = useState(false)
   const [vpnError, setVpnError] = useState('')
   const [firewallOpen, setFirewallOpen] = useState(false)
   const [pairingRound, setPairingRound] = useState(0)
@@ -119,8 +121,10 @@ export function DevicesSettings(): ReactElement {
         </div>
       </Panel>
 
+      <DevicesVpn allowVpn={Boolean(status.allowVpn)} listening={listening} onChange={setVpnPairing} />
+
       <div className={styles.studioSplit}>
-        <DevicesPairing canPair={!blockedReason} blockedReason={blockedReason} onOffer={() => setPairingRound(round => round + 1)} />
+        <DevicesPairing canPair={!blockedReason} blockedReason={blockedReason} onOffer={() => setPairingRound(round => round + 1)} vpnPairing={vpnPairing} />
         <div className={styles.sideCol}>
           <DesktopName current={status.desktopName} />
           <PhoneTyping panes={status.phoneWritePanes} />

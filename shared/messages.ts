@@ -383,6 +383,8 @@ export interface MessageParams extends PlaceMessageParams, WorktreeTemplateMessa
   'remote.gateway.offline': Record<string, never>
   /** Pairing another phone would pass the device limit. */
   'remote.pairing.limit': { max: number }
+  /** A pairing over the VPN was asked for while the gateway does not listen on one (front D1). */
+  'remote.pairing.noVpn': Record<string, never>
   /** No paired device has this id (revoked, or never paired). */
   'remote.device.notFound': Record<string, never>
   /** A device name that is empty, longer than `max` or has control characters. */
@@ -820,7 +822,7 @@ export const MESSAGE_CODES = [
   'remote.storage.unavailable',
   'remote.pairing.failed',
   'remote.gateway.offline',
-  'remote.pairing.limit',
+  'remote.pairing.limit', 'remote.pairing.noVpn',
   'remote.device.notFound', 'remote.device.invalidName', 'remote.device.reservedName',
   'remote.desktop.invalidName', 'remote.desktop.reservedName', 'remote.pane.invalid',
   'workspace.root.empty', 'workspace.root.notAbsolute', 'workspace.root.notFound',

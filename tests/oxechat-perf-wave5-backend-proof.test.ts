@@ -137,8 +137,8 @@ describe('OxeChat Waves 5-7 Backend Performance Proofs', () => {
       for (let i = 0; i < 50; i++) {
         threadToolRoles(fakeDb, 't-role-cache')
       }
-      // 4 queries on first call, 0 on the next 49 calls
-      expect(prepare).toHaveBeenCalledTimes(4)
+      // 5 queries on first call (team + worker×3 + channel), 0 on the next 49 calls
+      expect(prepare).toHaveBeenCalledTimes(5)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

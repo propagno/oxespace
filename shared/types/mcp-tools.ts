@@ -9,7 +9,7 @@ import type { MessageCode } from '../messages'
  * The groups. `team` and `worker` follow the conversation's role; `code` is the Code terminal's own, always on there and
  * never offered to an OxeChat conversation.
  */
-export const MCP_TOOL_GROUP_IDS = ['core', 'orchestration', 'data', 'docs', 'preview', 'android', 'app', 'team', 'worker', 'code'] as const
+export const MCP_TOOL_GROUP_IDS = ['core', 'orchestration', 'data', 'docs', 'preview', 'android', 'app', 'team', 'worker', 'channel', 'code'] as const
 export type McpToolGroupId = typeof MCP_TOOL_GROUP_IDS[number]
 
 /**

@@ -6,6 +6,7 @@ import type { ConversationThread, ThreadConfiguration, ThreadModelCatalog, Threa
 import { Button, ConfirmDialog, EmptyState, ErrorState, IconButton, LoadingState, Popover, Spinner, TextField } from '../../ui'
 import { humanizeError } from '../../utils/humanizeError'
 import { compactModelLabel, modelChipName, resolveActiveModelId } from './threadModelName'
+import { BackupModelsEditor, FailoverChip } from './BackupModels'
 
 const modelCatalogCache = new Map<string, ThreadModelCatalog>()
 
@@ -70,6 +71,7 @@ export function ThreadConfigurationBar({ thread, narrow = false, compact = false
   const modelContent = <>
     {catalog.models.length > 8 && <TextField aria-label={t('config.filterModels')} placeholder={t('config.searchModels')} value={query} onChange={event => setQuery(event.target.value)} />}
     {error ? <ErrorState compact title={error} onRetry={() => setRefresh(value => value + 1)} retryLabel={t('common.tryAgain')} /> : loading ? <LoadingState label={t('config.loadingModels')} /> : !catalog.models.length ? <EmptyState compact title={t('config.noModels')} /> : <div className="thread-config-options">{catalog.models.filter(value => `${value.label} ${value.id}`.toLowerCase().includes(query.toLowerCase())).map(value => <Button variant="ghost" size="sm" key={value.id} aria-pressed={modelId === value.id} onClick={() => void apply({ model: value.id, ...(effort && value.efforts.includes(effort) ? { reasoningEffort: effort } : value.defaultEffort ? { reasoningEffort: value.defaultEffort } : {}) })}><span><strong>{value.label}</strong>{' '}<small>{value.description}</small></span>{modelId === value.id && <Check size={14} aria-hidden="true" />}</Button>)}</div>}
+    <BackupModelsEditor thread={thread} onConfigured={onConfigured} onError={onError} />
   </>
   const effortContent = <div className="thread-config-options">{effortOptions.map(value => <Button variant="ghost" size="sm" key={value} aria-pressed={effort === value} onClick={() => void apply({ ...(model ? { model: model.id } : {}), reasoningEffort: value })}><span>{effortLabel(t, value)}</span>{effort === value && <Check size={14} aria-hidden="true" />}</Button>)}</div>
   const permissionsContent = <div className="thread-config-options">
@@ -94,6 +96,7 @@ export function ThreadConfigurationBar({ thread, narrow = false, compact = false
       <div className="thread-config-scroll"><p className="thread-config-section-label">{t('config.chip.model')}</p>{modelContent}{effortOptions.length > 0 && <><p className="thread-config-section-label">{t('config.chip.effort')}</p>{effortContent}</>}{permissionsContent}</div>
     </Popover> : <>
       {selector('model', t('config.selectModel'), visibleModelText, modelContent, false, undefined, undefined, modelText)}
+      <FailoverChip thread={thread} />
       {effortOptions.length > 0 && selector('effort', t('config.selectEffort'), effortText, effortContent)}
       {selector('permissions', t('config.permissions'), accessText, permissionsContent, false, thread.provider === 'codex' && desired.access !== 'read-only' && desired.approvalPolicy === 'never' ? t('config.never') : undefined, accessIcon)}
     </>}

@@ -22,6 +22,9 @@ const TITLED = new Set<string>(['authentication', 'usage', 'rate-limit', 'contex
  * The main process explains a failure in English, one wording per code; shown in the interface language. A message
  * it does not recognise (an older saved failure) stays as saved.
  */
+/** Failures a backup model would have taken over (provider-failover.ts FAILOVER_CODES, sign-in aside: that is the account). */
+const BACKUP_HINT_CODES: ReadonlySet<string> = new Set(['usage', 'rate-limit', 'server', 'network'])
+
 export function failureMessage(failure: Pick<ThreadFailure, 'code' | 'message'>): string {
   if (failure.code === 'configuration' && failure.message.startsWith('This model is not available')) return i18n.t('thread:failure.message.model')
   if (failure.code === 'unknown' && failure.message === 'The agent could not finish this turn.') return i18n.t('thread:failure.couldNotFinish')
@@ -75,7 +78,7 @@ export function ThreadUsageDetails({ usage, provider }: { usage: ThreadUsage; pr
   </section>
 }
 
-export function ThreadFailureCard({ event, latest, current = latest, threadId, provider, accountId, refreshUsage, onRetry, hasChanges, onCompact, onPermissions, onReconnect, onResend, disabled }: {
+export function ThreadFailureCard({ event, latest, current = latest, threadId, provider, accountId, refreshUsage, onRetry, hasChanges, onCompact, onPermissions, onReconnect, onResend, disabled, backupCount }: {
   event: Extract<ThreadEvent, { type: 'completed' }>; latest: boolean
   /** The failure the conversation stands on: the last result, with no turn running since. An older one is history. */
   current?: boolean
@@ -97,6 +100,8 @@ export function ThreadFailureCard({ event, latest, current = latest, threadId, p
   /** A failed sign-in, only once the account is connected again: sends the last prompt again. */
   onResend?: () => void
   disabled?: boolean
+  /** B1: how many backup models the conversation has; with none, a limit or an outage suggests adding them. Unknown hides it. */
+  backupCount?: number
 }) {
   const { t } = useTranslation('thread')
   const accounts = useAccountStore(state => state.accounts)
@@ -177,6 +182,7 @@ export function ThreadFailureCard({ event, latest, current = latest, threadId, p
       {!usage && QUOTA_CODES.has(code ?? '') && <p className="thread-failure-note">{failure?.usageUnavailable ? t('failure.usageUnavailable') : refreshUsage && failure ? t('failure.checkingUsage') : t('failure.notRecorded')}</p>}
       {usage && failure?.usageUnavailable && !currentUsage && <p className="thread-failure-note">{t('failure.staleUsage')}</p>}
       {refreshError && <ErrorState compact title={refreshError} />}
+      {current && backupCount === 0 && BACKUP_HINT_CODES.has(code ?? '') && <p className="thread-failure-note" data-ui="failure-backup-hint">{t('backup.failureHint')}</p>}
       {/* The card is a failed sign-in's one owner (no strip above the composer, AG-11 6.2), so its way back is here: Reconnect
           opens the agent accounts. Signed out it offers no retry; connected again, Try again resends the last prompt.
           Only the current failure announces and offers them: an older one is history (LOGIN A, OXE-388). */}

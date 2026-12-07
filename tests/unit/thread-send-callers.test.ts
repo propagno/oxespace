@@ -26,6 +26,9 @@ const CALL_SITES = [
   // The command bar's "agent: text": what was typed in it.
   'src/components/CommandBar/CommandBarHost.tsx send 1',
   'src/components/CommandBar/CommandBarHost.tsx sendTyped 1',
+  // Front C · Channels (beta): the channel API's own send (`channel:send`), not thread send; the channel service routes
+  // the text to members inside its envelope, and it never takes the typed path that may run a desktop command.
+  'src/components/Channels/ChannelsDialog.tsx send 1',
   // The new conversation screen's opening message (OXE-168): send, right after the conversation is created.
   'src/components/Threads/NewConversationScreen.tsx send 1',
   // Delivery note and failure card: stored text.

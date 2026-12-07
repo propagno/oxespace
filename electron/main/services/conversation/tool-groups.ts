@@ -58,7 +58,7 @@ export function sessionToolPlan(
   modes: ProjectToolModes,
   options?: SessionToolPlanOptions
 ): SessionToolPlan {
-  const groups: (keyof typeof MCP_TOOL_GROUPS)[] = ['core', ...(roles.team ? ['team' as const] : []), ...(roles.worker ? ['worker' as const] : [])]
+  const groups: (keyof typeof MCP_TOOL_GROUPS)[] = ['core', ...(roles.team ? ['team' as const] : []), ...(roles.worker ? ['worker' as const] : []), ...(roles.channel ? ['channel' as const] : [])]
   const enableable: SessionToolPlan['enableable'] = {}
   // A Code terminal starts with its panes, terminal, scripts and jobs; its other tools follow tool search or wait (T8).
   const code: string[] = roles.code ? [...CODE_START_TOOLS, ...(toolSearch ? CODE_ON_DEMAND_TOOLS : [])] : []

@@ -603,6 +603,11 @@
 .thread-config-popover .thread-access-directory { margin: 2px 0 6px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--tx-muted); }
 .thread-config-popover .thread-config-section-label { margin: 8px 0 2px; padding: 0 8px; font-size: var(--fs-xs); font-weight: var(--weight-semibold); color: var(--tx-secondary); }
 .thread-config-popover .thread-config-hint { margin: 8px 0 2px; padding: 8px; border-top: 1px solid var(--bd-default); font-size: var(--fs-2xs); color: var(--tx-muted); }
+.thread-config-popover .thread-backup-models { display: grid; gap: 4px; }
+.thread-config-popover .thread-backup-list { display: grid; gap: 2px; margin: 4px 0; padding: 0; list-style: none; }
+.thread-config-popover .thread-backup-list li { display: flex; align-items: center; gap: 2px; font-size: var(--fs-xs); }
+.thread-config-popover .thread-backup-list li > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-config-popover .thread-backup-add { display: grid; grid-template-columns: 1fr 1fr auto; gap: 4px; align-items: center; margin-top: 4px; }
 .thread-config-popover .thread-config-switch { width: 100%; height: auto; min-height: var(--control-sm); justify-content: space-between; text-align: left; white-space: normal; line-height: 1.35; }
 .thread-config-switch strong, .thread-config-switch small { display: block; }
 .thread-config-switch strong { font-weight: 500; }
@@ -707,3 +712,8 @@
 /* A background task's end, as Claude Code reports it to the agent: a note, not a message from the person. */
 .thread-task-notice { display: flex; align-items: center; gap: 6px; max-width: min(100%, var(--thread-prose-max)); margin: 6px 0; color: var(--tx-muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 .thread-task-notice > svg { flex: none; }
+
+.thread-account-pool {
+  display: grid;
+  gap: var(--space-1);
+}

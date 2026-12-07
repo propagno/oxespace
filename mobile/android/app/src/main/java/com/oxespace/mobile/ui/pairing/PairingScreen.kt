@@ -329,6 +329,7 @@ private fun badCodeText(problem: PairingQrProblem): Int = when (problem) {
     PairingQrProblem.NOT_PAIRING -> R.string.pairing_bad_code_not_pairing
     PairingQrProblem.UNSUPPORTED_VERSION -> R.string.pairing_bad_code_unsupported_version
     PairingQrProblem.PUBLIC_HOST -> R.string.pairing_bad_code_public_host
+    PairingQrProblem.VPN_HOST -> R.string.pairing_bad_code_vpn_host
     PairingQrProblem.MALFORMED -> R.string.pairing_bad_code_malformed
 }
 
