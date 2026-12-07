@@ -469,8 +469,14 @@ function keepInlineImages(url: string, key: string): string {
   return key === 'src' && inlineImageSource(url) ? url : defaultUrlTransform(url)
 }
 
+const sanitizedTreeCache = new WeakMap<ThreadHastRoot, ThreadHastRoot>()
+
 function renderHastTree(tree: ThreadHastRoot, components: Components): ReactNode {
-  const safeTree = sanitizeThreadHast(tree, keepInlineImages)
+  let safeTree = sanitizedTreeCache.get(tree)
+  if (!safeTree) {
+    safeTree = sanitizeThreadHast(tree, keepInlineImages)
+    sanitizedTreeCache.set(tree, safeTree)
+  }
   return toJsxRuntime(safeTree as unknown as Parameters<typeof toJsxRuntime>[0], {
     Fragment,
     components: components as unknown as Parameters<typeof toJsxRuntime>[1]['components'],
@@ -519,9 +525,38 @@ const StableMarkdownBlock = memo(SettledMarkdownContent)
 
 const CLOSED_MATH_BLOCK_RE = /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([^\n]+?\\\)|```math\b/
 
+const LARGE_TAIL_THRESHOLD = 2_048
+const LARGE_TAIL_THROTTLE_MS = 50
+
+/** Throttles synchronous Markdown re-parsing only when a single unclosed tail grows large (e.g. long code block or table). */
+function useThrottledStreamingTail(tail: string): string {
+  const [throttled, setThrottled] = useState(tail)
+  const lastAtRef = useRef(0)
+  const effective = tail.length <= LARGE_TAIL_THRESHOLD ? tail : throttled
+  useEffect(() => {
+    if (tail.length <= LARGE_TAIL_THRESHOLD) {
+      lastAtRef.current = performance.now()
+      return
+    }
+    const elapsed = performance.now() - lastAtRef.current
+    if (elapsed >= LARGE_TAIL_THROTTLE_MS) {
+      lastAtRef.current = performance.now()
+      setThrottled(tail)
+      return
+    }
+    const timer = setTimeout(() => {
+      lastAtRef.current = performance.now()
+      setThrottled(tail)
+    }, LARGE_TAIL_THROTTLE_MS - elapsed)
+    return () => clearTimeout(timer)
+  }, [tail])
+  return effective
+}
+
 function StreamingMarkdownContent({ text, components }: { text: string; components: Components }): ReactElement {
   const { stableBlocks, activeTail } = useMemo(() => splitStreamingMarkdownBlocks(text), [text])
-  const tailTree = useMemo(() => (activeTail ? parseThreadMarkdownSync(activeTail) : null), [activeTail])
+  const parsedTail = useThrottledStreamingTail(activeTail)
+  const tailTree = useMemo(() => (parsedTail ? parseThreadMarkdownSync(parsedTail) : null), [parsedTail])
   const tailContent = useMemo(() => (tailTree ? renderHastTree(tailTree, components) : null), [tailTree, components])
 
   // OXE-511: a block that closes while the answer streams goes to the worker; until its tree arrives it is drawn with
@@ -580,7 +615,7 @@ function useSettledTree(text: string, ask: boolean): boolean {
  * the sanitized hast tree through React (`hast-util-to-jsx-runtime`). Streaming answers split completed top-level
  * blocks into memoized worker/LRU blocks and parse only the active tail synchronously on the main thread.
  */
-export function ThreadMarkdown({ text, threadId, turnId, streaming = false, className }: { text: string; threadId?: string; turnId?: string; streaming?: boolean; className?: string }) {
+export const ThreadMarkdown = memo(function ThreadMarkdown({ text, threadId, turnId, streaming = false, className }: { text: string; threadId?: string; turnId?: string; streaming?: boolean; className?: string }) {
   const { t } = useTranslation('thread')
   const streamed = useRef(false)
   if (streaming) streamed.current = true
@@ -620,7 +655,7 @@ export function ThreadMarkdown({ text, threadId, turnId, streaming = false, clas
     <div className={className ? `thread-markdown ${className}` : 'thread-markdown'}>
       {asStream
         ? <StreamingMarkdownContent text={text} components={components} />
-        : <SettledMarkdownContent text={text} components={components} />}
+        : <StableMarkdownBlock text={text} components={components} />}
     </div>
   </StreamingContext.Provider>
-}
+})

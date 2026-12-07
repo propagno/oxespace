@@ -108,6 +108,23 @@ describe('Claude print conversation', () => {
     await f.adapter.dispose()
   })
 
+  it('drops child subagent user tool_result frames and preserves original task title across task_progress updates', async () => {
+    const f = fixture()
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: 'native', access: 'workspace-write' }, event => f.events.push(event))
+    await f.adapter.send('Explore in parallel')
+    f.emit(0, { type: 'assistant', message: { id: 'm1', content: [{ type: 'tool_use', id: 'toolu_agent', name: 'Agent', input: { description: 'OXESpace phone-desktop connectivity', prompt: 'Check mobile' } }] } })
+    f.emit(0, { type: 'system', subtype: 'task_started', task_id: 'task-1', tool_use_id: 'toolu_agent', description: 'OXESpace phone-desktop connectivity', task_type: 'local_agent', uuid: 'u1' })
+    f.emit(0, { type: 'assistant', parent_tool_use_id: 'toolu_agent', message: { id: 'child-a1', content: [{ type: 'tool_use', id: 'child_tool_1', name: 'Grep', input: { pattern: 'foo' } }] } })
+    f.emit(0, { type: 'user', parent_tool_use_id: 'toolu_agent', message: { content: [{ type: 'tool_result', tool_use_id: 'child_tool_1', content: 'matches' }] } })
+    f.emit(0, { type: 'system', subtype: 'task_progress', task_id: 'task-1', tool_use_id: 'toolu_agent', description: 'Running Check Android backoff use', uuid: 'u2' })
+    f.emit(0, { type: 'system', subtype: 'task_notification', task_id: 'task-1', tool_use_id: 'toolu_agent', status: 'completed', summary: 'Done mapping mobile', uuid: 'u3' })
+    expect(f.events.filter(event => event.type === 'tool' && event.id === 'child_tool_1')).toHaveLength(0)
+    expect(f.events.filter(event => event.type === 'tool' && event.name === 'Tool result')).toHaveLength(0)
+    const finalTask = latestTasks(f.events).find(task => task.receiverThreadIds[0] === 'task-1')
+    expect(finalTask).toMatchObject({ state: 'completed', prompt: 'OXESpace phone-desktop connectivity' })
+    await f.adapter.dispose()
+  })
+
   it('ends a running background task when the turn is stopped by ending the process', async () => {
     const f = fixture()
     await f.adapter.start({ rootPath: '/project', nativeSessionId: 'native' }, event => f.events.push(event))

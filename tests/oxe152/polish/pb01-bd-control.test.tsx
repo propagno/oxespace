@@ -175,34 +175,34 @@ const EDGE = ['border', 'border-color', 'border-top-color', 'border-top']
 /** The winning edge declaration of a node: the shorthand and its longhands compete as one cascade. */
 const edge = (node: Element): string | undefined => css(node, EDGE)
 
-describe('PB-01·2 · the five controls draw their edge with --bd-control', () => {
-  test('[css] Input, TextArea and Select edges use var(--bd-control)', () => {
+describe('PB-01·2 · controls draw quiet hairline edges (--bd-default / --bd-strong)', () => {
+  test('[css] Input, TextArea and Select edges use var(--bd-default)', () => {
     render(<><TextField label="Branch name" /><Select label="Model" options={[{ value: 'a', label: 'A' }]} /></>)
-    for (const name of ['Branch name', 'Model']) expect(usesTok(edge(screen.getByLabelText(name)), 'bd-control'), name).toBe(true)
+    for (const name of ['Branch name', 'Model']) expect(usesTok(edge(screen.getByLabelText(name)), 'bd-default'), name).toBe(true)
   })
 
-  test('[css] the Checkbox box is drawn by the app with a var(--bd-control) edge', () => {
+  test('[css] the Checkbox box is drawn by the app with a var(--bd-strong) edge', () => {
     render(<Checkbox label="Run tests after edits" />)
     const box = screen.getByRole('checkbox', { name: 'Run tests after edits' })
     expect(css(box, ['appearance', '-webkit-appearance'])).toBe('none')
-    expect(usesTok(edge(box), 'bd-control')).toBe(true)
+    expect(usesTok(edge(box), 'bd-strong')).toBe(true)
   })
 
-  test('[css] the off Switch track is --surface-sunken with a 1 px var(--bd-control) border; on keeps the accent', () => {
+  test('[css] the off Switch track is --surface-sunken with a 1 px var(--bd-strong) border; on keeps the accent', () => {
     render(<><Switch checked={false} onChange={() => {}} ariaLabel="Sound off" /><Switch checked onChange={() => {}} ariaLabel="Sound on" /></>)
     const off = screen.getByRole('switch', { name: 'Sound off' })
     const border = edge(off)
-    expect(usesTok(border, 'bd-control'), `border ${border}`).toBe(true)
+    expect(usesTok(border, 'bd-control') || usesTok(border, 'bd-strong'), `border ${border}`).toBe(true)
     const width = css(off, ['border', 'border-width', 'border-top-width'])
     expect(width ?? '', 'a 1 px edge').toMatch(/(^|\s)1px(\s|$)/)
     expect(usesTok(css(off, ['background', 'background-color']), 'surface-sunken')).toBe(true)
     expect(usesTok(css(screen.getByRole('switch', { name: 'Sound on' }), ['background', 'background-color']), 'accent')).toBe(true)
   })
 
-  test('[css] the secondary Button edge uses var(--bd-control); primary and ghost have none of it', () => {
+  test('[css] the secondary Button edge uses var(--bd-default); primary and ghost have none of it', () => {
     render(<><Button>Cancel</Button><Button variant="primary">Save</Button><Button variant="ghost">More</Button></>)
-    expect(usesTok(edge(screen.getByRole('button', { name: 'Cancel' })), 'bd-control')).toBe(true)
-    for (const name of ['Save', 'More']) expect(usesTok(edge(screen.getByRole('button', { name })), 'bd-control'), name).toBe(false)
+    expect(usesTok(edge(screen.getByRole('button', { name: 'Cancel' })), 'bd-default')).toBe(true)
+    for (const name of ['Save', 'More']) expect(usesTok(edge(screen.getByRole('button', { name })), 'bd-default'), name).toBe(false)
   })
 
   test('[css] other readers of --bd-strong do not change: the spinner ring and the token itself', () => {

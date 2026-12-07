@@ -6,6 +6,7 @@ import { i18n } from '../../i18n'
 import { Button } from '../../ui'
 import type { ThreadTurnFold } from './threadTimelineModel'
 import { toolActionKind } from './ThreadActivityGroup'
+import { failedTool } from './threadTurnPresentation'
 
 /** `65 s` → `1m 5s`, the same wording as the turn footer and the reasoning label. */
 export function formatTurnSeconds(seconds: number): string {
@@ -47,15 +48,20 @@ export function turnFoldLabel(steps: number, work: readonly ThreadEvent[] = []):
   const thoughtMs = work.reduce((sum, event) => sum + (event.type === 'reasoning' && typeof event.startedAt === 'number' && typeof event.completedAt === 'number' ? Math.max(0, event.completedAt - event.startedAt) : 0), 0)
   const counts = new Map<string, number>()
   let taskNotices = 0
+  let failed = 0
   for (const event of work) {
-    if (event.type === 'tool') counts.set(toolActionKind(event.name), (counts.get(toolActionKind(event.name)) ?? 0) + 1)
-    else if (event.type === 'message' && event.role === 'user' && taskNotification(event.text)) taskNotices++
+    if (event.type === 'tool') {
+      counts.set(toolActionKind(event.name), (counts.get(toolActionKind(event.name)) ?? 0) + 1)
+      if (failedTool(event)) failed++
+    } else if (event.type === 'message' && event.role === 'user' && taskNotification(event.text)) taskNotices++
   }
+  const onlyOther = counts.size === 1 && counts.get('other') === steps && steps > 0
   return [
     ...(steps > 0 ? [i18n.t('thread:turnTiming.actions', { count: steps })] : []),
     ...(thoughtMs >= 1_000 ? [i18n.t('thread:fold.thought', { duration: formatTurnSeconds(Math.round(thoughtMs / 1_000)) })] : []),
-    ...KINDS.flatMap(kind => counts.get(kind) ? [i18n.t(`thread:fold.holds.${kind}`, { count: counts.get(kind) })] : []),
-    ...(taskNotices > 0 ? [i18n.t('thread:fold.holds.backgroundTask', { count: taskNotices })] : [])
+    ...(onlyOther ? [] : KINDS.flatMap(kind => counts.get(kind) ? [i18n.t(`thread:fold.holds.${kind}`, { count: counts.get(kind) })] : [])),
+    ...(taskNotices > 0 ? [i18n.t('thread:fold.holds.backgroundTask', { count: taskNotices })] : []),
+    ...(failed > 0 ? [i18n.t('thread:fold.failed', { count: failed })] : [])
   ].join(' · ')
 }
 
@@ -65,8 +71,9 @@ export function turnFoldLabel(steps: number, work: readonly ThreadEvent[] = []):
  */
 export function ThreadTurnFoldRow({ fold, onToggle }: { fold: ThreadTurnFold; turn?: ThreadTurn; events?: readonly ThreadEvent[]; onToggle: () => void }) {
   const { t } = useTranslation('thread')
+  const hasFailure = Boolean(fold.work?.some(event => event.type === 'tool' && failedTool(event)))
   return <Button variant="ghost" size="sm" className="thread-turn-fold" aria-expanded={fold.expanded} onClick={onToggle}
-    title={fold.expanded ? t('fold.hide') : t('fold.show')} data-testid="thread-turn-fold" data-ui="turn-line" data-state={fold.expanded ? 'open' : 'closed'}>
+    title={fold.expanded ? t('fold.hide') : t('fold.show')} data-testid="thread-turn-fold" data-ui="turn-line" data-state={fold.expanded ? 'open' : 'closed'} data-has-failure={hasFailure ? 'true' : undefined}>
     <Sparkles size={12} aria-hidden="true" className="thread-turn-fold-spark" />
     <span>{turnFoldLabel(fold.steps, fold.work)}</span>
     <ChevronRight size={13} aria-hidden="true" className="thread-turn-fold-chevron" />

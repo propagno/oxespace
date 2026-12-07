@@ -45,17 +45,17 @@ class VpnWiringTest {
 
     @Test
     fun pairingQrEnforcesCgnatBoundariesAndVpnOptIn() {
-        // Default (LAN-only): CGNAT addresses are refused as PUBLIC_HOST.
-        assertEquals(PairingQrRead.Refused(PairingQrProblem.PUBLIC_HOST), PairingQrs.read(qr("100.64.0.1")))
-        assertEquals(PairingQrRead.Refused(PairingQrProblem.PUBLIC_HOST), PairingQrs.read(qr("100.127.255.254")))
+        // Default (LAN-only): CGNAT addresses are refused as VPN_HOST, which tells the person to turn the VPN on.
+        assertEquals(PairingQrRead.Refused(PairingQrProblem.VPN_HOST), PairingQrs.read(qr("100.64.0.1")))
+        assertEquals(PairingQrRead.Refused(PairingQrProblem.VPN_HOST), PairingQrs.read(qr("100.127.255.254")))
 
         val vpnOff: (String) -> Boolean = { LanAddress.isReachable(it, vpnAllowed = false, onVpn = true) }
         val noVpn: (String) -> Boolean = { LanAddress.isReachable(it, vpnAllowed = true, onVpn = false) }
         val vpnActive: (String) -> Boolean = { LanAddress.isReachable(it, vpnAllowed = true, onVpn = true) }
 
         // Opt-in OFF or not on TRANSPORT_VPN: CGNAT refused.
-        assertEquals(PairingQrRead.Refused(PairingQrProblem.PUBLIC_HOST), PairingQrs.read(qr("100.64.0.1"), vpnOff))
-        assertEquals(PairingQrRead.Refused(PairingQrProblem.PUBLIC_HOST), PairingQrs.read(qr("100.64.0.1"), noVpn))
+        assertEquals(PairingQrRead.Refused(PairingQrProblem.VPN_HOST), PairingQrs.read(qr("100.64.0.1"), vpnOff))
+        assertEquals(PairingQrRead.Refused(PairingQrProblem.VPN_HOST), PairingQrs.read(qr("100.64.0.1"), noVpn))
 
         // Opt-in ON and on TRANSPORT_VPN: 100.64.0.0/10 boundaries accepted, adjacent/public refused.
         assertTrue(PairingQrs.read(qr("100.64.0.1"), vpnActive) is PairingQrRead.Ok)

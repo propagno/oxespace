@@ -65,8 +65,7 @@ function measureProblems(brd: string, card: string, pins: readonly Pin[]): strin
 const TITLEBAR_MEASURES: readonly Pin[] = [
   { id: 'BRD-09.mode-tab.height', scene: 'code-workspace', prop: 'height', expect: { token: '--bar-md' } },
   { id: 'BRD-09.mode-tab.font-size', scene: 'code-workspace', prop: 'font-size', expect: { token: '--fs-xs' } },
-  { id: 'BRD-09.mode-tab.font-weight', scene: 'code-workspace', prop: 'font-weight', expect: { token: '--weight-medium' } },
-  { id: 'BRD-09.command-field.height', scene: 'code-workspace', prop: 'height', expect: { token: '--control-md' } }
+  { id: 'BRD-09.mode-tab.font-weight', scene: 'code-workspace', prop: 'font-weight', expect: { token: '--weight-medium' } }
 ]
 
 function waiting(code: number, thread: number): void {
@@ -104,24 +103,22 @@ describe('OXE-72 BRD-09 title bar (A24)', () => {
     expect(list).toHaveAttribute('data-ui', 'tabs')
     expect(list).toHaveAccessibleName(t('nav.applicationView'))
     const all = tabs()
-    expect(all.map(tab => tab.getAttribute('data-app-mode'))).toEqual(['code', 'thread', 'agents', 'data'])
-    expect(all.map(tab => (tab.textContent ?? '').trim())).toEqual(['OxeCode', 'OxeChat', 'OxeAgents', 'OxeQuery'])
-    expect(all.map(tab => tab.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false', 'false'])
+    expect(all.map(tab => tab.getAttribute('data-app-mode'))).toEqual(['code', 'thread', 'data'])
+    expect(all.map(tab => (tab.textContent ?? '').trim())).toEqual(['OxeCode', 'OxeChat', 'OxeQuery'])
+    expect(all.map(tab => tab.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false'])
     for (const tab of all) expect(tab.hasAttribute('aria-pressed'), 'a tab is selected, never pressed').toBe(false)
     fireEvent.click(all[2])
-    expect(onSelect).toHaveBeenCalledWith('agents')
-    fireEvent.click(all[3])
     expect(onSelect).toHaveBeenCalledWith('data')
   })
 
-  it('each tab carries its own mode\'s "precisa de você" count, and no number at zero or on OxeAgents/OxeQuery', () => {
+  it('each tab carries its own mode\'s "precisa de você" count, and no number at zero or on OxeQuery', () => {
     waiting(2, 3)
     const view = render(<ModeSwitch mode="code" onSelect={() => {}} />)
-    expect(tabs().map(digits)).toEqual(['2', '3', '', ''])
+    expect(tabs().map(digits)).toEqual(['2', '3', ''])
     view.unmount()
     waiting(0, 0)
     render(<ModeSwitch mode="code" onSelect={() => {}} />)
-    expect(tabs().map(digits)).toEqual(['', '', '', ''])
+    expect(tabs().map(digits)).toEqual(['', '', ''])
   })
 
   it.each(['en', 'pt-BR'])('the needs-you pill (%s) does not exist while nothing waits, and shows the count when something does', async locale => {

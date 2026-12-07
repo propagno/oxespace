@@ -1,7 +1,6 @@
 import type { ThreadEvent, ThreadRequest } from '../../../shared/types/thread'
 import { taskNotification } from '../../../shared/native-session-text'
 import { groupThreadEvents } from './ThreadActivityGroup'
-import { failedTool } from './threadTurnPresentation'
 import type { ThreadViewMode } from '../../store/thread-view-mode.store'
 
 /**
@@ -58,9 +57,15 @@ function spawnDescription(detail: string): string | undefined {
  * repo" above "Analyze the repo · running"). The task's row stays; the call that started it goes, unless it failed.
  */
 function withoutSpawnEcho(events: ThreadEvent[]): ThreadEvent[] {
-  const tasks = new Set(events.flatMap(event => event.type === 'subagent' && event.prompt?.trim() ? [event.prompt.replace(/\s+/g, ' ').trim()] : []))
-  if (!tasks.size) return events
-  const echoes = events.filter(event => event.type === 'tool' && SPAWN_TOOLS.has(event.name) && event.state !== 'failed' && tasks.has(spawnDescription(event.detail) ?? ''))
+  const subagents = events.filter((event): event is Extract<ThreadEvent, { type: 'subagent' }> => event.type === 'subagent')
+  if (!subagents.length) return events
+  const tasks = new Set(subagents.flatMap(event => event.prompt?.trim() ? [event.prompt.replace(/\s+/g, ' ').trim()] : []))
+  const taskIds = new Set(subagents.flatMap(event => event.receiverThreadIds))
+  const echoes = events.filter(event => {
+    if (event.type !== 'tool' || !SPAWN_TOOLS.has(event.name) || event.state === 'failed') return false
+    if (taskIds.has(event.id) || subagents.some(sub => sub.id.endsWith(`:${event.id}`))) return true
+    return tasks.has(spawnDescription(event.detail) ?? '')
+  })
   return echoes.length ? events.filter(event => !echoes.includes(event)) : events
 }
 
@@ -157,24 +162,28 @@ function stepCount(rows: ThreadTimelineRow[]): number {
 }
 
 /**
- * What a fold really takes away (OXE-529): tool calls, thoughts, and provider background-task notifications.
- * What the agent wrote to the person is never hidden unasked, and a failed action stays out of the fold, open.
+ * What a fold really takes away (OXE-529): tool calls (including failed ones so the timeline stays clean),
+ * thoughts, and provider background-task notifications. What the agent wrote to the person is never hidden unasked.
  */
 function foldsAway(row: ThreadTimelineRow): boolean {
   const event = row.event
   if (event.type === 'message') return isTaskNotificationMessage(event)
-  if (event.type === 'activity-group') return event.events.some(item => !failedTool(item))
-  if (event.type === 'tool') return !failedTool(event)
+  if (event.type === 'activity-group') return event.events.some(item => item.state !== 'running' && item.name !== 'contextCompaction')
+  if (event.type === 'tool') return event.state !== 'running' && event.name !== 'contextCompaction'
   // Lane Q: a background task that failed, stopped or still runs is news, not finished work: it stays out of the fold.
   if (event.type === 'subagent') return event.state === 'completed'
   return !staysVisible(row, undefined)
 }
 
-/** A group's failed actions, as a row of their own outside the fold. */
-function failedPart(row: ThreadTimelineRow): ThreadTimelineRow[] {
-  if (row.event.type !== 'activity-group') return []
-  const failed = row.event.events.filter(failedTool)
-  return failed.length ? [{ key: `${row.key}:failed`, event: { type: 'activity-group', id: `${row.event.id}:failed`, events: failed } }] : []
+/** True when a finished turn has foldable work both before and after an intermediate assistant commentary message. */
+function hasInterleavedAssistantWork(turn: ThreadTimelineTurn): boolean {
+  const answers = turn.rows.filter(row => row.event.type === 'message' && row.event.role === 'assistant')
+  if (answers.length < 2) return false
+  const intermediate = answers.slice(0, -1)
+  return intermediate.some(msg => {
+    const idx = turn.rows.indexOf(msg)
+    return turn.rows.slice(0, idx).some(foldsAway) && turn.rows.slice(idx + 1).some(foldsAway)
+  })
 }
 
 /**
@@ -188,6 +197,8 @@ export function foldFinishedTurns(turns: ThreadTimelineTurn[], expanded: Readonl
     const completed = turnCompletion(turn.events)
     if (completed?.status !== 'completed') return turn
     if (turn.events.some(event => event.type === 'request' && unresolvedRequestIds.has(event.request.id))) return turn
+    // Preserve per-segment pills between intermediate commentary messages (handled by foldWorkRuns).
+    if (hasInterleavedAssistantWork(turn)) return turn
     const open = expanded.has(turn.id)
     // Turn objects are immutable; one the builder reused folds the same way as before.
     const cached = foldCache.get(turn)
@@ -211,7 +222,7 @@ function foldTurn(turn: ThreadTimelineTurn, open: boolean): ThreadTimelineTurn {
   // ...but only tools, thoughts and provider task notifications go into it (OXE-529).
   const hidden = turn.rows.filter(foldsAway)
   if (!hidden.length) return turn
-  const work = hidden.flatMap((row): ThreadEvent[] => row.event.type === 'activity-group' ? row.event.events.filter(item => !failedTool(item))
+  const work = hidden.flatMap((row): ThreadEvent[] => row.event.type === 'activity-group' ? row.event.events.filter(item => item.state !== 'running' && item.name !== 'contextCompaction')
     : row.event.type === 'tool' || row.event.type === 'reasoning' || isTaskNotificationMessage(row.event) ? [row.event] : [])
   const steps = work.filter(event => event.type === 'tool').length
   const fold: ThreadTimelineRow = { key: `${turn.id}:turn-fold`, event: { type: 'turn-fold', id: turn.id, steps, expanded: open, work } }
@@ -219,7 +230,7 @@ function foldTurn(turn: ThreadTimelineTurn, open: boolean): ThreadTimelineTurn {
   const firstHidden = turn.rows.indexOf(hidden[0])
   const rows = open
     ? [...turn.rows.slice(0, firstHidden), fold, ...turn.rows.slice(firstHidden)]
-    : [...turn.rows.slice(0, firstHidden), fold, ...turn.rows.slice(firstHidden).flatMap(row => foldsAway(row) ? failedPart(row) : [row])]
+    : [...turn.rows.slice(0, firstHidden), fold, ...turn.rows.slice(firstHidden).filter(row => !foldsAway(row))]
   return { ...turn, rows }
 }
 
@@ -266,10 +277,10 @@ function isPureExploreGroupRow(row: ThreadTimelineRow): boolean {
 }
 
 function toolRunFoldable(item: Extract<ThreadEvent, { type: 'tool' }>): boolean {
-  return item.state !== 'running' && !failedTool(item) && item.name !== 'contextCompaction'
+  return item.state !== 'running' && item.name !== 'contextCompaction'
 }
 
-/** A row a work run may fold: a finished thought, finished actions, or a background-task notification; never a failure or what still runs. */
+/** A row a work run may fold: a finished thought, finished actions (including failed ones), or a background-task notification; never what still runs. */
 function runFoldable(row: ThreadTimelineRow): boolean {
   const event = row.event
   if (event.type === 'reasoning') return event.completedAt !== undefined && Boolean(event.text.trim())
@@ -363,12 +374,14 @@ function foldTurnRuns(turn: ThreadTimelineTurn, expanded: ReadonlySet<string>, i
       }
     }
     const closer = (splitRemainder ?? queue[end])?.event
-    // The agent's text or a subagent closes a run; while a turn is actively running, completed work runs also
-    // encapsulate into one quiet collapsible line so the timeline does not sprawl with 10+ intermediate rows.
-    const closed = closer?.type === 'message' ? closer.role === 'assistant' : closer?.type === 'subagent'
+    // The agent's text, a subagent, or turn completion closes a run; while a turn is actively running, completed work
+    // runs also encapsulate into one quiet collapsible pill so the timeline never sprawls with intermediate rows.
+    const closed = closer?.type === 'message'
+      ? closer.role === 'assistant'
+      : closer?.type === 'subagent' || closer?.type === 'completed'
     const hasTaskNotice = run.some(row => isTaskNotificationMessage(row.event))
     const singleExploreGroup = !closed && run.length === 1 && isPureExploreGroupRow(run[0])
-    if (singleExploreGroup || (!hasTaskNotice && run.length < 2 && stepCount(run) < 2) || (!closed && !isRunning)) {
+    if (singleExploreGroup || (!closed && !isRunning) || (!closed && !hasTaskNotice && run.length < 2 && stepCount(run) < 2)) {
       rows.push(...queue.slice(index, end))
       index = end
       continue

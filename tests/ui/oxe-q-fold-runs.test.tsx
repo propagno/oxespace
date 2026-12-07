@@ -40,10 +40,12 @@ describe('Lane Q · one work line between two answers', () => {
     expect(open.rows.map(row => row.event.type)).toEqual(['message', 'turn-fold', 'reasoning', 'activity-group', 'reasoning', 'message'])
   })
 
-  it('encapsulates completed runs during a running turn while keeping active thoughts and failures open', () => {
+  it('encapsulates completed runs and failed intermediate actions during a running turn while keeping active thoughts open', () => {
     expect(kinds([user('u1', 'Compare'), thought('r1', 0, 9_000), bash('b1'), thought('r2', 10_000)])).toEqual(['user', 'turn-fold', 'reasoning'])
-    expect(kinds([user('u1', 'Compare'), thought('r1', 0, 9_000), bash('b1', 'failed', 1), thought('r2', 10_000, 12_000), answer('a1', 'The log failed.')]))
-      .toEqual(['user', 'reasoning', 'activity-group', 'reasoning', 'assistant'])
+    const failedRun = [user('u1', 'Compare'), thought('r1', 0, 9_000), bash('b1', 'failed', 1), thought('r2', 10_000, 12_000), answer('a1', 'The log failed.')]
+    expect(kinds(failedRun)).toEqual(['user', 'turn-fold', 'assistant'])
+    const fold = turnOf(failedRun).rows[1].event
+    expect(fold.type === 'turn-fold' && turnFoldLabel(fold.steps, fold.work)).toBe('1 action · Thought 11s · 1 command · 1 failed')
   })
 
   it('a failed or stopped turn keeps its work open, as OXE-529 left it', () => {

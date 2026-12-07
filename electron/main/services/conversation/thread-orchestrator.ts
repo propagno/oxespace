@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { AppDatabase } from '../../db'
-import type { AgentConversationAdapter, ConversationThread, ThreadAgentInput, ThreadCommandCatalog, ThreadEvent, ThreadSnapshot, ThreadRequest, ThreadRequestResponse, ThreadQueuedInput, ThreadContextReport, ThreadAuditEntry, ThreadFileHunk, ThreadPermissionRule, ThreadUsageSummary, ThreadDebugPage, ThreadModelCatalog, ThreadConfiguration, ThreadCommandResult } from '../../../../shared/types/thread'
+import type { AgentConversationAdapter, ConversationThread, ThreadAgentInput, ThreadCommandCatalog, ThreadEvent, ThreadSnapshot, ThreadRequest, ThreadRequestResponse, ThreadQueuedInput, ThreadContextReport, ThreadAuditEntry, ThreadFailure, ThreadFileHunk, ThreadPermissionRule, ThreadUsageSummary, ThreadDebugPage, ThreadModelCatalog, ThreadConfiguration, ThreadCommandResult } from '../../../../shared/types/thread'
 import type { ThreadNativeCli } from './thread-cli'
 import { backgroundSummary } from '../../../../shared/threadBackground'
 import type { ThreadModelService } from './thread-models'
@@ -8,11 +8,13 @@ import { hasDesktopCommand } from '../../../../shared/threadDesktopCommands'
 import { blocksThreadInput, PARTIAL_NATIVE_HISTORY_NOTICE } from '../../../../shared/threadHistoryNotice'
 import { formatNativeUserText, taskNotification } from '../../../../shared/native-session-text'
 import { assertThreadMessage, THREAD_PROMPT_MAX_CHARS } from '../../../../shared/threadLimits'
-import { assertThreadSend, type ThreadSendOrigin } from './thread-send-origin'
+import { assertThreadSend, originAuthor, type ThreadSendOrigin } from './thread-send-origin'
+import { wrapTeammateText } from './teammate-envelope'
 import { idleSuspendMinutes, setIdleSuspendMinutes, suspendIdle, type IdleHost } from './thread-idle'
 import { newConversationAccess, setNewConversationAccess } from './thread-defaults'
 import type { ThreadAccess } from '../../../../shared/threadAccess'
 import { ThreadAgentError, threadFailure } from './thread-failure'
+import { failoverMove, returnMove, setBackupModels } from './provider-failover'
 import { ThreadHistory, type ThreadHistoryWriteOptions } from './thread-history'
 import { ThreadSnapshotCache } from './thread-snapshot-cache'
 import { ThreadDeltaStream } from './thread-delta-stream'
@@ -45,8 +47,7 @@ import { ThreadPermissionStore } from './thread-permissions'
 import { requestSubject, ThreadPolicy } from './thread-policy'
 import { ThreadUsageLedger, turnSteps } from './thread-usage'
 import { recordRuntime } from '../runtime-diagnostics'
-import { hasUnconfirmedTurnTools, recoverPublicTurn } from './thread-result-recovery'
-import type { NativeStateResult } from './codex-state-reader'
+import { observeThread, type ObserveHost, type ThreadStateReader } from './thread-observe'
 import { ThreadPlaceStore } from './thread-places'
 import { ThreadPlaceObserver } from './thread-place-observer'
 import { ThreadPlaceActions } from './thread-place-actions'
@@ -76,11 +77,11 @@ export class ThreadOrchestrator {
     listeners.add(listener); this.changeListeners.set(id, listeners)
     return () => { listeners.delete(listener); if (!listeners.size) this.changeListeners.delete(id) }
   }
-  private changed(id: string): void {
-    this.notifyChanged(id)
+  private changed(id: string, thread?: ConversationThread): void {
+    this.notifyChanged(id, thread)
     for (const listener of [...this.changeListeners.get(id) ?? [], ...this.changeListeners.get('*') ?? []]) listener(id)
   }
-  private readonly history: ThreadHistory
+  private readonly threadExistsStmt: ReturnType<AppDatabase['prepare']>; private readonly history: ThreadHistory
   /** Full snapshots are retained only for active main-process work. Renderer reads stay paginated. */
   private readonly snapshots: ThreadSnapshotCache = new ThreadSnapshotCache(id => this.busy.has(id) || this.starting.has(id) || this.finalizing.has(id) || this.configuring.has(id) || this.observations.has(id) || this.nativePageLoads.has(id) || this.deltas.has(id))
   /** Deltas batched for the history and sent to the window every frame (thread-delta-stream.ts, OXE-520). */
@@ -134,7 +135,7 @@ export class ThreadOrchestrator {
   private readonly retentionSweep: ReturnType<typeof setInterval>
   constructor(private readonly db: AppDatabase,
     private readonly factory: (thread: ConversationThread, extraEnv?: Record<string, string>) => Promise<AgentConversationAdapter>,
-    private readonly notifyChanged: (threadId: string) => void,
+    private readonly notifyChanged: (threadId: string, thread?: ConversationThread) => void,
     private readonly preflight?: (thread: ConversationThread) => Promise<void>,
     private readonly commandService?: {
       list(thread: ConversationThread, forceRefresh?: boolean): Promise<ThreadCommandCatalog>
@@ -143,9 +144,9 @@ export class ThreadOrchestrator {
     }, private readonly nativeCli?: Pick<ThreadNativeCli, 'read'> & Partial<Pick<ThreadNativeCli, 'closeHistoryReader'>>,
     private readonly modelService?: Pick<ThreadModelService, 'list' | 'stop'>,
     private readonly attachmentStore?: ThreadAttachmentStore,
-    private readonly stateReader?: { observe(thread: ConversationThread, nativeTurnId?: string): Promise<import('../../../../shared/types/thread').ThreadProviderObservation>; recover?(thread: ConversationThread, nativeTurnId?: string): Promise<NativeStateResult>; stop(): Promise<void> },
+    private readonly stateReader?: ThreadStateReader,
     private readonly memoryEvent?: (snapshot: ThreadSnapshot, event: ThreadEvent) => void) {
-    this.history = new ThreadHistory(db)
+    this.threadExistsStmt = db.prepare('SELECT 1 FROM conversation_threads WHERE id = ?'); this.history = new ThreadHistory(db)
     this.exports = new ThreadExportService((threadId, artifactId) => this.history.artifact(threadId, artifactId))
     this.checkpoints = new ThreadCheckpointService(db)
     this.turns = new ThreadTurnTracker(this.checkpoints, id => this.read(id), (id, event) => this.event(id, event))
@@ -255,7 +256,7 @@ export class ThreadOrchestrator {
     })()
     this.snapshots.set(snapshot.thread.id, snapshot)
     this.trimSnapshots()
-    this.changed(snapshot.thread.id)
+    this.changed(snapshot.thread.id, snapshot.thread)
     return snapshot
   }
 
@@ -263,7 +264,7 @@ export class ThreadOrchestrator {
     this.deltas.flush(id)
     const cached = this.snapshots.get(id)
     if (cached) {
-      if (this.db.prepare('SELECT 1 FROM conversation_threads WHERE id = ?').get(id)) {
+      if (this.threadExistsStmt.get(id)) {
         this.snapshots.touch(id)
         return cached
       }
@@ -290,13 +291,11 @@ export class ThreadOrchestrator {
 
   /** Tool names and thread metadata without caching full history in memory. */
   readToolSummary(id: string): { thread: ConversationThread; tools: Array<{ id: string; name: string }> } {
-    this.deltas.flush(id)
     if (!this.snapshots.has(id)) return { thread: this.readThread(id), tools: this.history.readToolNames(id) }
     const snap = this.read(id)
     return { thread: snap.thread, tools: snap.events.filter((e): e is Extract<ThreadEvent, { type: 'tool' }> => e.type === 'tool' && e.name !== 'Tool result').map(e => ({ id: e.id, name: e.name })) }
   }
   readBackgroundSource(id: string): { thread: ConversationThread; events: ThreadEvent[] } {
-    this.deltas.flush(id)
     return this.snapshots.has(id) ? { thread: this.read(id).thread, events: this.read(id).events } : { thread: this.readThread(id), events: this.history.readBackgroundEvents(id) }
   }
   /** In-memory state of a conversation that no longer exists. */
@@ -335,7 +334,6 @@ export class ThreadOrchestrator {
 
   /** Incremental counterpart of readForRenderer; a reset tells the caller to reread the window. */
   readSinceForRenderer(id: string, cursor: import('../../../../shared/types/thread').ThreadSyncCursor): import('../../../../shared/types/thread').ThreadDelta {
-    this.deltas.flush(id)
     const delta = this.history.readSince(id, cursor)
     if (delta.ok && !delta.thread.lastTurnStatus) delta.thread.lastTurnStatus = delta.turns.at(-1)?.status
     return delta
@@ -390,71 +388,25 @@ export class ThreadOrchestrator {
     if (this.stopping) throw Error('Thread service is shutting down')
     const pending = this.observations.get(id)
     if (pending) return pending
-    const snapshot = this.read(id), adapter = this.adapters.get(id)
-    const generation = snapshot.thread.generation, nativeSessionId = snapshot.thread.nativeSessionId, rootPath = snapshot.thread.rootPath
-    const nativeTurnId = snapshot.turns?.at(-1)?.nativeId, localTurnId = snapshot.turns?.at(-1)?.id
-    const operation = (async () => {
-      const connected = Boolean(adapter?.observe && snapshot.thread.connection?.state !== 'closed')
-      const liveRecovery = Boolean(connected && adapter?.commitRecoveredTurn && this.busy.has(id) && snapshot.thread.status === 'running' && !this.requests.list(id, generation ?? 1).length)
-      const canRecover = liveRecovery || !this.busy.has(id) && (snapshot.turns?.at(-1)?.status !== 'completed' || hasUnconfirmedTurnTools(snapshot))
-      let result: NativeStateResult = connected
-        ? await adapter!.observe!(nativeTurnId)
-        : canRecover && this.stateReader?.recover ? await this.stateReader.recover({ ...snapshot.thread }, nativeTurnId)
-        : this.stateReader ? await this.stateReader.observe({ ...snapshot.thread }, nativeTurnId)
-        : { state: 'unknown', observedAt: Date.now(), source: 'unavailable', detail: 'No connected provider supports a state query for this conversation. The execution outcome remains unconfirmed.', messageCode: { code: 'thread.observe.unsupported', params: {} } }
-      if (connected && canRecover && this.stateReader?.recover && ['completed', 'failed'].includes(result.state)) {
-        const recovered = await this.stateReader.recover({ ...snapshot.thread }, nativeTurnId)
-        const confirmed = await adapter!.observe!(nativeTurnId)
-        // An intervening execution or conflicting provider result must not be
-        // overwritten by a passive journal snapshot.
-        if (confirmed.state === recovered.state && confirmed.nativeTurnId === nativeTurnId) result = recovered
-        else result = { ...confirmed, state: 'unknown', detail: 'Provider state changed during recovery. The local conversation was preserved; check again.', messageCode: { code: 'thread.observe.changed', params: {} } }
-      }
-      if (this.stopping) throw Error('Thread service is shutting down')
-      const current = this.read(id)
-      if (current.thread.generation !== generation || current.thread.nativeSessionId !== nativeSessionId || current.thread.rootPath !== rootPath || current.turns?.at(-1)?.nativeId !== nativeTurnId || current.turns?.at(-1)?.id !== localTurnId) throw Error('The conversation changed during this check. Check its current state again.')
-      const { recoveredMessages: _messages, recoveredItems: _items, ...observation } = result
-      const recoverLive = liveRecovery && this.busy.has(id) && current.thread.status === 'running' && !this.requests.list(id, generation ?? 1).length
-      const recovered = canRecover && (!this.busy.has(id) || recoverLive) && (!connected || this.adapters.get(id) === adapter && current.thread.connection?.state !== 'closed') ? recoverPublicTurn(current, result, recoverLive) : undefined
-      if (recovered) {
-        observation.detail = 'The public response and available tool evidence were recovered without resending input. Tool results without individual evidence remain unknown; queued messages were not sent.'
-        recovered.thread.providerObservation = observation
-        const persist = () => this.db.transaction(() => {
-          const turn = recovered.turns!.at(-1)!
-          if (turn.operationId) this.history.reconcileOperation(id, turn.operationId, nativeTurnId!, turn.status as 'completed' | 'failed', recoverLive)
-          this.history.persistFrom(recovered, 0)
-        })()
-        if (recoverLive) {
-          if (!adapter!.commitRecoveredTurn!(nativeTurnId!, result.state as 'completed' | 'failed', persist)) {
-            observation.state = 'unknown'
-            observation.detail = 'The live provider changed before recovery could be committed. No input was resent.'
-            current.thread.providerObservation = observation
-            this.save(current, { eventsFrom: current.events.length })
-            return observation
-          }
-          this.busy.delete(id)
-        } else persist()
-        this.snapshots.set(id, recovered)
-        if (recoverLive) {
-          const turn = recovered.turns!.at(-1)!
-          const captureDiff = this.turns.hasBaseline(id)
-          if (captureDiff || this.turns.hasCheckpoints(turn.id)) {
-            this.finalizing.add(id)
-            const task = this.finalizeTurnThenDrain(id, turn.status as 'completed' | 'failed', turn.id, captureDiff, false)
-            this.finalizationTasks.add(task)
-            void task.finally(() => this.finalizationTasks.delete(task)).catch(() => {})
-          }
-          if (turn.status === 'completed' && turn.attachmentIds?.length) void this.releaseAttachments(id, turn.attachmentIds)
-        }
-        this.changed(id)
-      } else {
-        current.thread.providerObservation = observation
-        this.save(current, { eventsFrom: current.events.length })
-      }
-      return observation
-    })()
+    const operation = observeThread(this.observeHost(), id)
     this.observations.set(id, operation)
     try { return await operation } finally { if (this.observations.get(id) === operation) this.observations.delete(id) }
+  }
+  private observeHost(): ObserveHost {
+    return { isStopping: () => this.stopping, read: id => this.read(id), adapter: id => this.adapters.get(id), stateReader: this.stateReader,
+      isBusy: id => this.busy.has(id), release: id => { this.busy.delete(id) }, openRequests: (id, generation) => this.requests.list(id, generation).length,
+      transaction: write => this.db.transaction(write)(), history: this.history, save: (snapshot, options) => this.save(snapshot, options),
+      cache: (id, snapshot) => { this.snapshots.set(id, snapshot) }, changed: id => this.changed(id),
+      finalizeRecovered: (id, turn) => {
+        const captureDiff = this.turns.hasBaseline(id)
+        if (captureDiff || this.turns.hasCheckpoints(turn.id)) {
+          this.finalizing.add(id)
+          const task = this.finalizeTurnThenDrain(id, turn.status as 'completed' | 'failed', turn.id, captureDiff, false)
+          this.finalizationTasks.add(task)
+          void task.finally(() => this.finalizationTasks.delete(task)).catch(() => {})
+        }
+        if (turn.status === 'completed' && turn.attachmentIds?.length) void this.releaseAttachments(id, turn.attachmentIds)
+      } }
   }
 
   importPortable(targetId: string, input: string): ThreadSnapshot {
@@ -517,16 +469,18 @@ export class ThreadOrchestrator {
   private async sendReserved(id: string, text: string, attachmentIds: string[], queue: boolean, origin?: ThreadSendOrigin, accepted?: () => void): Promise<void> {
     const attachments = attachmentIds.length ? await this.resolveAttachments(id, attachmentIds) : []
     recordRuntime('turn-submit', { thread: id, kind: 'thread' })
+    const author = originAuthor(origin)
     if (queue) {
       const snapshot = this.read(id), adapter = this.adapters.get(id)
       const operation = this.history.beginOperation({ threadId: id, generation: snapshot.thread.generation ?? 1, kind: 'queue' })
       const item: ThreadQueuedInput = { id: randomUUID(), operationId: operation.id, text, attachmentIds,
         ...(attachments.length ? { attachments: attachments.map(({ path: _path, ...attachment }) => attachment) } : {}),
         configuration: turnConfiguration(snapshot.thread),
-        createdAt: Date.now(), state: 'queued', ...(origin === 'window' ? { origin } : {}) }
+        createdAt: Date.now(), state: 'queued', ...(origin === 'window' ? { origin } : {}), ...(author ? { author } : {}) }
       try {
         if (this.busy.has(id) && adapter?.enqueue) {
-          item.nativeId = await adapter.enqueue(item, attachments)
+          // A provider that holds the queue itself gets the text the model reads: a teammate's stays enveloped.
+          item.nativeId = await adapter.enqueue(author ? { ...item, text: wrapTeammateText(author, item.text) } : item, attachments)
           if (item.nativeId) this.history.transitionOperation(id, operation.id, 'acknowledged')
         }
       } catch (error) {
@@ -543,6 +497,7 @@ export class ThreadOrchestrator {
       await this.command(id, text)
       return
     }
+    this.failOver(id, undefined, true)
     const deferred = this.read(id).thread.pendingConfiguration
     if (deferred) await this.configure(id, deferred, this.read(id).thread.configurationRevision ?? 0)
     let snapshot = this.read(id)
@@ -557,6 +512,8 @@ export class ThreadOrchestrator {
       if (input.nativeCli) {
         throw Error('This command does not have an integrated OxeChat handler yet.')
       }
+      // Another agent's words reach the model as a teammate's request, never as the person's (slash commands stay commands).
+      if (author && !text.trim().startsWith('/')) input = { ...input, text: wrapTeammateText(author, input.text) }
       if (snapshot.thread.cliNotice && blocksThreadInput(snapshot.thread)) throw Error(snapshot.thread.cliNotice)
       assertThreadMessage(input.text, THREAD_PROMPT_MAX_CHARS)
       // OXE-577: the window's send does not wait for the account check (a cold one is a ~1.7 s CLI); the agent waits for it.
@@ -584,7 +541,7 @@ export class ThreadOrchestrator {
     const turnId = randomUUID()
     const operation = this.history.beginOperation({ threadId: id, turnId, generation: snapshot.thread.generation ?? 1, kind: 'turn' })
     const eventsFrom = snapshot.events.length
-    snapshot.events.push({ type: 'message', id: turnId, role: 'user', text, ...(attachments.length ? { attachments: attachments.map(({ path: _path, ...attachment }) => attachment) } : {}), ...(mentioned.files.length ? { context: mentioned.files } : {}), ...(brief ? { brief } : {}), ...(origin === 'execute-plan' ? { origin } : {}) })
+    snapshot.events.push({ type: 'message', id: turnId, role: 'user', text, ...(attachments.length ? { attachments: attachments.map(({ path: _path, ...attachment }) => attachment) } : {}), ...(mentioned.files.length ? { context: mentioned.files } : {}), ...(brief ? { brief } : {}), ...(origin === 'execute-plan' ? { origin } : {}), ...(author ? { author } : {}) })
     snapshot.turns ??= []
     snapshot.turns.push({ id: turnId, operationId: operation.id, sequence: snapshot.turns.length + 1, startedAt: Date.now(), status: 'running', configuration: turnConfiguration(snapshot.thread), ...(attachmentIds.length ? { attachmentIds: [...attachmentIds] } : {}) })
     snapshot.events.push({ type: 'activity', id: `activity:${turnId}:preparing`, phase: 'preparing', at: Date.now() })
@@ -595,15 +552,17 @@ export class ThreadOrchestrator {
       this.placeActions.dropThread(id)
       // A15 read point: the turn's begin.
       this.placeObserver.queuePlaceRead(id)
-      // Publish the accepted prompt before repository snapshots or agent startup can block the UI.
-      // Both reads must finish before the agent can modify files, but they are independent.
-      // In the checkout the conversation works in: a worktree it moved into, else its own root.
+      // Overlap repository baseline/checkpoint with adapter connection once preflight settles.
+      const connecting = checking
+        ? checking.then(err => err ? undefined : this.connectAdapter(id, snapshot.thread, false))
+        : this.connectAdapter(id, snapshot.thread, false)
+      connecting.catch(() => undefined)
       const [refused, lateBrief] = await Promise.all([checking, briefing, this.turns.begin(id, turnId, workingRootOf(snapshot.thread), text.trim().slice(0, 80))])
       if (refused) throw preflightFailure(refused) // after the window's answer: the turn fails, on authentication when that was it
       if (accepted && lateBrief) { input = { ...input, text: input.text + briefBlock(lateBrief) }; const held = this.read(id), at = briefOnPrompt(held.events, turnId, lateBrief); if (at >= 0) this.save(held, { eventsFrom: at }) }
       this.launches.check(id)
       this.event(id, { type: 'activity', id: `activity:${turnId}:connecting`, phase: 'connecting', at: Date.now() })
-      const adapter = await this.connectAdapter(id, snapshot.thread, false)
+      const adapter = (await connecting) ?? await this.connectAdapter(id, snapshot.thread, false)
       this.launches.check(id)
       this.history.transitionOperation(id, operation.id, 'sent')
       if (attachments.length) await adapter.send(input.text, input.skill, attachments)
@@ -733,11 +692,12 @@ export class ThreadOrchestrator {
     if (!this.busy.has(id) || !adapter?.steer) throw Error('This provider cannot steer the current turn')
     const attachments = await this.resolveAttachments(id, attachmentIds)
     const mentioned = text.trim().startsWith('/') ? { block: '', files: [] } : await resolveMentionContext(workingRootOf(snapshot.thread), text, this.contextOptions(id)).catch(() => ({ block: '', files: [] }))
-    await adapter.steer(text + (mentioned.block || ''), attachments)
+    const author = originAuthor(origin)
+    await adapter.steer(wrapTeammateText(author, text) + (mentioned.block || ''), attachments)
     const turn = snapshot.turns?.at(-1)
     if (turn && attachmentIds.length) turn.attachmentIds = [...new Set([...(turn.attachmentIds ?? []), ...attachmentIds])]
     const eventsFrom = snapshot.events.length
-    snapshot.events.push({ type: 'message', id: randomUUID(), role: 'user', text, ...(attachments.length ? { attachments: attachments.map(({ path: _path, ...attachment }) => attachment) } : {}), ...(mentioned.files.length ? { context: mentioned.files } : {}) })
+    snapshot.events.push({ type: 'message', id: randomUUID(), role: 'user', text, ...(attachments.length ? { attachments: attachments.map(({ path: _path, ...attachment }) => attachment) } : {}), ...(mentioned.files.length ? { context: mentioned.files } : {}), ...(author ? { author } : {}) })
     this.save(snapshot, { eventsFrom, ...(turn?.operationId ? { operationId: turn.operationId } : {}) })
   }
 
@@ -862,6 +822,8 @@ export class ThreadOrchestrator {
         updateThreadPromptCacheOnConfig(snapshot.thread, before, configuration, Date.now())
         Object.assign(snapshot.thread, configuration)
         if (!configuration.disabledMcpTools) delete snapshot.thread.disabledMcpTools; delete snapshot.thread.pendingConfiguration
+        // A model or account the person picks is where the conversation stays: no automatic return from a backup.
+        if (input.model !== undefined || input.accountId !== undefined) delete snapshot.thread.failover
       }
       snapshot.thread.configurationRevision = revision + 1
       this.save(snapshot, { eventsFrom: snapshot.events.length })
@@ -965,7 +927,7 @@ export class ThreadOrchestrator {
     if (this.stopping) return
     this.lastActivity.set(id, Date.now())
     if (event.type === 'delta') {
-      if (!this.deltas.has(id) && !this.db.prepare('SELECT 1 FROM conversation_threads WHERE id = ?').get(id)) { this.applyEvent(id, event); return }
+      if (!this.deltas.has(id) && !this.threadExistsStmt.get(id)) { this.applyEvent(id, event); return }
       this.deltas.push(id, event, generation)
       return
     }
@@ -1084,6 +1046,9 @@ export class ThreadOrchestrator {
     this.runEffects(id, snapshot, event, result.before)
     if (save) this.save(snapshot, save)
     this.runEffects(id, snapshot, event, result.after)
+    // Before the queue drains (a microtask the effects just scheduled): a turn the provider refused before it did
+    // any work moves to a backup model and runs again first.
+    if (event.type === 'completed' && event.status === 'failed') this.failOver(id, event.failure)
     if (event.type === 'request' && event.request.policy && event.request.policy.decision !== 'ask' && this.adapters.get(id)?.respondRequest) {
       // After the adapter has finished announcing the request (Claude emits `approval` right after it).
       const request = event.request
@@ -1092,6 +1057,28 @@ export class ThreadOrchestrator {
   }
 
   private applyPolicy(id: string, request: ThreadRequest): Promise<void> { return this.policy.apply(id, request) }
+
+  /** Sets the ordered backup models of a conversation (at most 8). An empty list turns failover off. */
+  setBackupModels(id: string, value: unknown): ThreadSnapshot {
+    const snapshot = this.read(id)
+    setBackupModels(snapshot.thread, value)
+    this.save(snapshot, { eventsFrom: snapshot.events.length })
+    return snapshot
+  }
+
+  /** Moves a conversation to a backup after a refused turn, or back to its original choice before the next turn. */
+  private failOver(id: string, failure?: ThreadFailure, back = false): void {
+    let snapshot: ThreadSnapshot
+    try { snapshot = this.read(id) } catch { return }
+    const move = back ? returnMove(snapshot) : failoverMove(snapshot, failure)
+    if (!move) return
+    // The next start runs on the new provider, account or model: the old process goes.
+    const adapter = this.adapters.get(id)
+    this.adapters.delete(id)
+    void adapter?.dispose().catch(() => {})
+    this.save(move.snapshot, { eventsFrom: move.eventsFrom })
+    recordRuntime('model-switch', { thread: id, kind: move.kind, state: move.state })
+  }
 
   /** Records a decision; auditing never interrupts the action it describes. */
   private audit(id: string, entry: Omit<ThreadAuditEntry, 'id' | 'at' | 'threadId' | 'projectRoot'>): void { this.policy.audit(id, entry) }
@@ -1155,7 +1142,7 @@ export class ThreadOrchestrator {
     else this.history.persistFrom(snapshot, options.eventsFrom ?? 0, options.operationId)
     this.snapshots.delete(snapshot.thread.id); this.snapshots.set(snapshot.thread.id, snapshot)
     this.trimSnapshots()
-    this.changed(snapshot.thread.id)
+    this.changed(snapshot.thread.id, snapshot.thread)
   }
 
   private resolveAttachments(id: string, attachmentIds: string[]): Promise<import('../../../../shared/types/thread').ThreadAttachment[]> {

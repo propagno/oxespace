@@ -103,10 +103,34 @@ export function parseThreadMarkdownSync(text: string): ThreadHastRoot {
   return parseMarkdownHast(text)
 }
 
+const MAX_INFLIGHT_WORKER = 2
+let inFlightWorkerCount = 0
+const queuedWorkerIds: number[] = []
+
+function pumpWorkerQueue(): void {
+  if (!worker) return
+  while (inFlightWorkerCount < MAX_INFLIGHT_WORKER && queuedWorkerIds.length > 0) {
+    const id = queuedWorkerIds.pop()!
+    const entry = pendingById.get(id)
+    if (!entry || entry.posted) continue
+    if (entry.listeners.size === 0) {
+      pendingById.delete(id)
+      if (inflightIdByText.get(entry.text) === id) inflightIdByText.delete(entry.text)
+      continue
+    }
+    entry.posted = true
+    inFlightWorkerCount += 1
+    worker.postMessage({ id, text: entry.text })
+    workParsedChars += entry.text.length
+  }
+}
+
 function clearPendingWithSyncFallback(): void {
   const entries = Array.from(pendingById.values())
   pendingById.clear()
   inflightIdByText.clear()
+  inFlightWorkerCount = 0
+  queuedWorkerIds.length = 0
   for (const entry of entries) {
     const fallback = parseThreadMarkdownSync(entry.text)
     cacheSet(entry.text, fallback)
@@ -118,13 +142,18 @@ function handleMessage(event: MessageEvent<WorkerReply>): void {
   const payload = event.data
   if (!payload || typeof payload.id !== 'number') return
   workerHasReplied = true
+  inFlightWorkerCount = Math.max(0, inFlightWorkerCount - 1)
   const entry = pendingById.get(payload.id)
-  if (!entry) return
+  if (!entry) {
+    pumpWorkerQueue()
+    return
+  }
   pendingById.delete(payload.id)
   if (inflightIdByText.get(entry.text) === payload.id) inflightIdByText.delete(entry.text)
   const tree = payload.tree as ThreadHastRoot
   cacheSet(entry.text, tree)
   for (const listener of entry.listeners) listener(tree)
+  pumpWorkerQueue()
   afterReply()
 }
 
@@ -177,6 +206,8 @@ function ensureWorker(): Worker | null {
     workerHasReplied = false
     pendingById.clear()
     inflightIdByText.clear()
+    inFlightWorkerCount = 0
+    queuedWorkerIds.length = 0
   }
   if (worker) return worker
   try {
@@ -245,16 +276,26 @@ export function requestThreadTree(text: string, onResult: Listener): () => void 
   }
 
   const id = nextRequestId++
-  const entry: PendingEntry = { text, listeners: new Set([onResult]), posted: true }
+  const entry: PendingEntry = { text, listeners: new Set([onResult]), posted: false }
   pendingById.set(id, entry)
   inflightIdByText.set(text, id)
-  activeWorker.postMessage({ id, text })
-  workParsedChars += text.length
+  if (inFlightWorkerCount < MAX_INFLIGHT_WORKER) {
+    entry.posted = true
+    inFlightWorkerCount += 1
+    activeWorker.postMessage({ id, text })
+    workParsedChars += text.length
+  } else {
+    queuedWorkerIds.push(id)
+  }
   // A worker that failed on this post already answered from the main thread (clearPendingWithSyncFallback).
   if (worker === activeWorker && !workerHasReplied) scheduleBootFlush()
 
   return () => {
     entry.listeners.delete(onResult)
+    if (!entry.posted && entry.listeners.size === 0) {
+      pendingById.delete(id)
+      if (inflightIdByText.get(text) === id) inflightIdByText.delete(text)
+    }
   }
 }
 
@@ -474,5 +515,7 @@ export function resetThreadRenderClientForTest(): void {
   nextRequestId = 1
   pendingById.clear()
   inflightIdByText.clear()
+  inFlightWorkerCount = 0
+  queuedWorkerIds.length = 0
   cache.clear()
 }

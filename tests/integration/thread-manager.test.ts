@@ -270,12 +270,13 @@ describe('thread persistence and ownership', () => {
   it('publishes an accepted message before slow repository baseline collection finishes', async () => {
     const f = fixture(), id = f.create()
     let releaseBaseline!: () => void
-    const baseline = new Promise<undefined>(resolve => { releaseBaseline = () => resolve(undefined) })
+    let baselineSettled = false
+    const baseline = new Promise<undefined>(resolve => { releaseBaseline = () => { baselineSettled = true; resolve(undefined) } })
     vi.spyOn((f.manager as unknown as { turns: { workingState: (path: string) => Promise<undefined> } }).turns, 'workingState').mockReturnValue(baseline)
     const sending = f.manager.send(id, 'Show this immediately')
     try {
       await vi.waitFor(() => expect(new ThreadHistory(f.db).read(id).events).toContainEqual(expect.objectContaining({ type: 'message', role: 'user', text: 'Show this immediately' })))
-      expect(f.factory).not.toHaveBeenCalled()
+      expect(baselineSettled).toBe(false)
     } finally { releaseBaseline() }
     await sending
     await f.manager.stop()

@@ -1,0 +1,184 @@
+/* Two-column Provider + Model + Effort Popover (OpenBot-inspired, Sergipe Atelier OKLCH tokens). */
+.shell {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  width: 100%;
+  min-width: 0;
+}
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1-5);
+  padding: var(--space-2) var(--space-1);
+  border-inline-end: 1px solid var(--bd-subtle);
+  background: color-mix(in srgb, var(--surface-chrome) 70%, transparent);
+}
+
+.railBtn {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--tx-secondary);
+  cursor: pointer;
+  transition:
+    background var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out),
+    opacity var(--duration-fast) var(--ease-out);
+}
+
+.railBtn:hover:not(:disabled) {
+  background: var(--fill-hover);
+  color: var(--tx-primary);
+}
+
+.railBtn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.railBtn[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--tx-primary);
+}
+
+.railBtn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.quotaRing {
+  position: absolute;
+  inset: 1px;
+  pointer-events: none;
+}
+
+.quotaTrack {
+  stroke: color-mix(in srgb, var(--tx-muted) 22%, transparent);
+}
+
+.quotaArc {
+  transition: stroke-dashoffset var(--duration-base) var(--ease-out);
+}
+
+.quotaRing[data-tone='ok'] .quotaArc {
+  stroke: var(--intent-success-solid);
+}
+
+.quotaRing[data-tone='warn'] .quotaArc {
+  stroke: var(--intent-warning-solid);
+}
+
+.quotaRing[data-tone='danger'] .quotaArc {
+  stroke: var(--intent-danger-solid);
+}
+
+.pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.paneHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-1-5);
+  border-bottom: 1px solid var(--bd-subtle);
+}
+
+.paneTitle {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.paneTitle strong {
+  color: var(--tx-primary);
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-semibold);
+  line-height: 1.25;
+}
+
+.paneTitle small {
+  color: var(--tx-muted);
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.paneBody {
+  display: grid;
+  gap: var(--space-1);
+  max-height: 260px;
+  overflow-y: auto;
+  padding: var(--space-1-5) var(--space-2);
+}
+
+.effortFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2);
+  border-top: 1px solid var(--bd-subtle);
+  background: color-mix(in srgb, var(--surface-chrome) 52%, transparent);
+}
+
+.effortLabel {
+  flex: none;
+  color: var(--tx-muted);
+  font-size: var(--fs-2xs);
+  font-weight: var(--weight-medium);
+}
+
+.effortPills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+
+.effortPills .effortPill {
+  height: 22px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--tx-secondary);
+  font-size: var(--fs-2xs);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  transition:
+    background var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
+}
+
+.effortPill:hover:not(:disabled) {
+  background: var(--fill-hover);
+  color: var(--tx-primary);
+}
+
+.effortPill:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.effortPill[aria-pressed='true'] {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--tx-accent);
+}
+
+:global(:root[data-motion='reduce']) .railBtn,
+:global(:root[data-motion='reduce']) .quotaArc,
+:global(:root[data-motion='reduce']) .effortPill {
+  transition: none;
+}

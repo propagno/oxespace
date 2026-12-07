@@ -49,7 +49,7 @@ describe('U4.6 · the Pull request tab, GitHub and Azure DevOps', () => {
     expect(api.state).toHaveBeenCalledWith({ rootPath: '/repo', branch: 'agent-fix' })
     expect(screen.getByText('GitHub')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Checks' })).toBeInTheDocument()
-    for (const vote of ['Approved', 'Changes requested', 'Commented']) expect(screen.getByText(vote)).toBeInTheDocument()
+    for (const vote of ['Approved', 'Changes requested', 'Commented']) expect(screen.getAllByText(vote).length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText('Skipped')).toBeInTheDocument()
     expect(screen.getByText(/1 of 2 passed/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Open on GitHub' })).toBeInTheDocument()
@@ -61,7 +61,7 @@ describe('U4.6 · the Pull request tab, GitHub and Azure DevOps', () => {
     expect(await screen.findByText('!4521')).toBeInTheDocument()
     expect(screen.getByText('Azure DevOps')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Pipelines and policies' })).toBeInTheDocument()
-    for (const vote of ['Approved with suggestions', 'Waiting for author', 'Rejected', 'No vote']) expect(screen.getByText(vote)).toBeInTheDocument()
+    for (const vote of ['Approved with suggestions', 'Waiting for author', 'Rejected', 'No vote']) expect(screen.getAllByText(vote).length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText('Not applicable')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /AB#77/ })).toHaveAttribute('href', 'https://dev.azure.com/o/_workitems/edit/77')
     expect(screen.getByRole('button', { name: 'Open in Azure DevOps' })).toBeInTheDocument()
@@ -124,12 +124,12 @@ describe('U4.6 · the Pull request tab, GitHub and Azure DevOps', () => {
     await waitFor(() => expect(description.value).toBe(before))
   })
 
-  test('Merge or Complete is never enabled in the tab', async () => {
+  test('Assisted merge bar is rendered with primary action and confirmation dialog (v1.7)', async () => {
     for (const provider of ['github', 'azure'] as const) {
       mockMain({ provider, cli: 'ok', pr: { ...PR[provider], checks: PR[provider].checks.map(check => ({ ...check, state: 'pass' })) } })
       await renderTab()
-      const merge = await screen.findByRole('button', { name: provider === 'github' ? 'Merge' : 'Complete' })
-      expect(merge).toBeDisabled()
+      const merge = await screen.findByTestId('pr-assisted-merge-btn')
+      expect(merge).toHaveAttribute('data-variant', 'primary')
       cleanup()
     }
   })

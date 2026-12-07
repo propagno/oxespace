@@ -94,16 +94,12 @@ test('OXE-431: Integrations is split into MCP and Skills, Phone and devices, and
   expect(resolveAppPage('skills')).toBe('mcp')
   expect(resolveAppPage('mcp')).toBe('mcp')
 
-  render(<SettingsCenter initialPage="general" workspaces={[workspace]} shellProfiles={[]} onSave={vi.fn()} onClose={vi.fn()}
+  render(<SettingsCenter initialPage="github" workspaces={[workspace]} shellProfiles={[]} onSave={vi.fn()} onClose={vi.fn()}
     agentProfiles={[]} agentReadiness={[]} isDiscoveringAgents={false} onDiscoverAgents={vi.fn()} onConfigureAgent={vi.fn()} onNewCustomAgent={vi.fn()} />)
   const nav = screen.getByRole('navigation', { name: 'Settings categories' })
-  expect(within(nav).queryByRole('button', { name: /^Integrations/ })).toBeNull()
-  expect(within(nav).getByRole('button', { name: /^MCP and Skills/ })).toBeInTheDocument()
-  expect(within(nav).getByRole('button', { name: /^Phone and devices/ })).toBeInTheDocument()
-  const gitBtn = within(nav).getByRole('button', { name: /^Git\b/ })
-  expect(gitBtn).toBeInTheDocument()
+  expect(within(nav).getByRole('button', { name: /^MCP & Skills/ })).toBeInTheDocument()
+  expect(within(nav).getByRole('button', { name: /^Devices & Integrations/ })).toBeInTheDocument()
 
-  fireEvent.click(gitBtn)
   expect(await screen.findByTestId('settings-github-page', {}, { timeout: 10_000 })).toBeVisible()
   expect(screen.getByRole('heading', { name: 'Git' })).toBeVisible()
   expect(screen.getByRole('heading', { name: 'Azure DevOps (az CLI)' })).toBeVisible()

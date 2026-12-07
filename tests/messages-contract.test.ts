@@ -265,6 +265,7 @@ const PARAMETERS: Record<MessageCode, string[]> = {
   'remote.pairing.failed': ['reason'],
   'remote.gateway.offline': [],
   'remote.pairing.limit': ['max'],
+  'remote.pairing.noVpn': [],
   'remote.device.notFound': [],
   'remote.device.invalidName': ['max'],
   'remote.device.reservedName': [],

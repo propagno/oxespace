@@ -6,7 +6,7 @@
   min-block-size: max(var(--target-min), var(--search-h));
   block-size: var(--search-h);
   padding-inline: var(--space-2) var(--space-0-5);
-  border: 1px solid var(--bd-control);
+  border: 1px solid var(--bd-default);
   border-radius: var(--radius-sm);
   background: var(--surface-base);
   color: var(--tx-primary);
@@ -18,7 +18,7 @@
 }
 
 .root:hover:not([data-disabled='true']) {
-  border-color: var(--tx-muted);
+  border-color: var(--bd-strong);
 }
 
 .root:focus-within {

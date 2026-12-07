@@ -31,7 +31,7 @@ export async function toolGroupsReport(rootPath: string | null): Promise<McpTool
     return {
       id, tools, configurable,
       mode: project?.mode ?? 'always',
-      source: id === 'team' || id === 'worker' || id === 'code' ? 'role' : project?.source ?? 'default',
+      source: id === 'team' || id === 'worker' || id === 'channel' || id === 'code' ? 'role' : project?.source ?? 'default',
       cost: { claude: { loaded: cost(loaded), deferred: cost(toolNameChars(tools)) }, codex: { loaded: cost(loaded) } }
     }
   })

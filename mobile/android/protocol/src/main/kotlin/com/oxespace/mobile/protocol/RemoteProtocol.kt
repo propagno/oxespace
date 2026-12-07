@@ -28,6 +28,8 @@ object RemoteLimits {
     const val MAX_FRAME_BYTES: Int = 65536
     /** Deepest nesting of objects and arrays a frame may have, so no later recursive step can overflow the stack. */
     const val MAX_FRAME_DEPTH: Int = 64
+    /** Front D2: most names a phone lists in `auth.features`. */
+    const val MAX_PHONE_FEATURES: Int = 16
     /** Open subscriptions per connection. */
     const val MAX_SUBSCRIPTIONS: Int = 32
     /** Commands per device per minute before `rate-limited`. */
@@ -64,6 +66,10 @@ object RemoteTextLimits {
     const val THREAD_PAGE: Int = 50
     /** Characters of a delegation's objective. */
     const val OBJECTIVE: Int = 500
+    /** Front C: characters of one channel message sent to the phone. */
+    const val CHANNEL_TEXT: Int = 4000
+    /** Front C: channel events in a snapshot. */
+    const val CHANNEL_PAGE: Int = 50
 }
 
 object RemoteDiffLimits {
@@ -102,7 +108,11 @@ enum class RemoteFrameType(val wire: String) {
     }
 }
 
-/** What the phone can watch. Terminal output is read-only slices of the pane's ring buffer, by sequence. */
+/**
+ * What the phone can watch. Terminal output is read-only slices of the pane's ring buffer, by sequence. Front C/D2:
+ * `channels` and `channel` answer only a phone that listed `channels.read` in `auth.features` (`forbidden` otherwise);
+ * they are read-only, and while the Channels beta is off the list says `enabled: false`.
+ */
 @Serializable
 enum class RemoteSubscription(val wire: String) {
     @SerialName("workspaces") WORKSPACES("workspaces"),
@@ -114,6 +124,8 @@ enum class RemoteSubscription(val wire: String) {
     @SerialName("delegations") DELEGATIONS("delegations"),
     @SerialName("agents") AGENTS("agents"),
     @SerialName("paneConversation") PANE_CONVERSATION("paneConversation"),
+    @SerialName("channels") CHANNELS("channels"),
+    @SerialName("channel") CHANNEL("channel"),
     ;
 
     companion object {
@@ -253,12 +265,18 @@ enum class RemoteAgentSource(val wire: String) {
     }
 }
 
+/** Front C/D2: the phone feature the channel topics need. */
+const val REMOTE_CHANNELS_FEATURE: String = "channels.read"
+
 const val REMOTE_PAIRING_SCHEME: String = "oxespace"
 
 const val REMOTE_PAIRING_PATH: String = "/pair"
 
 /** The WebSocket endpoint, on the same pinned TLS port. */
 const val REMOTE_WS_PATH: String = "/v1/ws"
+
+/** Front D2: in the desktop's hello, it reads `auth.features`; a phone sends them only then. */
+const val REMOTE_CLIENT_FEATURES_FEATURE: String = "client.features"
 
 /** Never a command, a subscription or an argument of the remote protocol. */
 val REMOTE_FORBIDDEN: Set<String> = setOf(
@@ -281,6 +299,16 @@ val REMOTE_CLIENT_FRAMES: Set<RemoteFrameType> = setOf(
     RemoteFrameType.SUBSCRIBE,
     RemoteFrameType.UNSUBSCRIBE,
     RemoteFrameType.COMMAND,
+)
+
+/**
+ * Front D2: what a phone may announce in `auth.features`: proof of possession bound to the connection, an encrypted
+ * offline cache, read-only channels. Negotiated both ways, so neither side needs a new protocol version.
+ */
+val REMOTE_PHONE_FEATURES: Set<String> = setOf(
+    "auth.pop.v1",
+    "cache.offline",
+    "channels.read",
 )
 
 /**
@@ -353,6 +381,19 @@ data class RemoteAuthFrame(
     val id: String,
     val accessToken: String? = null,
     val refresh: Refresh? = null,
+    /**
+     * Front D2: what this phone supports beyond the version (`REMOTE_PHONE_FEATURES`). Sent only to a desktop whose hello
+     * lists `REMOTE_CLIENT_FEATURES_FEATURE`: an older desktop refuses an unknown key as malformed. A desktop ignores a
+     * name it does not know, so a newer phone never breaks it; it uses a feature only when the phone listed it.
+     */
+    val features: List<String>? = null,
+    /**
+     * Front D3 (`auth.pop.v1`): with `accessToken`, the device key's signature over `popSigningInput(fp, deviceId,
+     * nonce, accessToken)`, `nonce` being this connection's `hello.challenge`; DER in base64url, as a refresh. Sent only to
+     * a desktop whose hello lists `auth.pop.v1`. Once a phone listed `auth.pop.v1`, that desktop refuses its token
+     * without a valid proof, so a copied token is useless on another connection.
+     */
+    val proof: String? = null,
 ) : RemoteFrame {
     @Serializable
     data class Refresh(
@@ -976,6 +1017,70 @@ data class RemotePaneConversationPage(
 @Serializable
 data class RemotePaneConversationEvent(
     val changed: Boolean,
+)
+
+/** A member as the phone shows it: its name, provider and whether it leads or is working now. No model, account or thread. */
+@Serializable
+data class RemoteChannelMember(
+    val label: String,
+    val provider: String,
+    val lead: Boolean,
+    val busy: Boolean,
+)
+
+/** One channel of a workspace; the purpose and names redacted like any free text. */
+@Serializable
+data class RemoteChannel(
+    val id: String,
+    val workspaceId: String,
+    val name: String,
+    val purpose: String,
+    val members: List<RemoteChannelMember>,
+    val openTasks: Long,
+    val lastSeq: Long,
+    val updatedAt: Long,
+)
+
+/** Snapshot and every event of `channels`: the whole list. `enabled` is false while the beta is off on the desktop. */
+@Serializable
+data class RemoteChannelsData(
+    val enabled: Boolean,
+    val channels: List<RemoteChannel>,
+)
+
+/** One line of a channel: who wrote it (`label` for a member or an agent), redacted and cut to `channelText`. */
+@Serializable
+data class RemoteChannelEvent(
+    val seq: Long,
+    val kind: String,
+    val from: String,
+    val label: String? = null,
+    val text: String,
+    val truncated: Boolean? = null,
+    /** A note's reason, a code the phone words itself. */
+    val code: String? = null,
+    val createdAt: Long,
+)
+
+/** Snapshot of `channel` (target: the channel id): the newest events, oldest first. */
+@Serializable
+data class RemoteChannelSnapshot(
+    val channel: Channel,
+    val events: List<RemoteChannelEvent>,
+    val hasMore: Boolean,
+) {
+    @Serializable
+    data class Channel(
+        val id: String,
+        val name: String,
+        val purpose: String,
+    )
+}
+
+/** Event of `channel`: what was appended since the cursor, oldest first. */
+@Serializable
+data class RemoteChannelEvents(
+    val events: List<RemoteChannelEvent>,
 )
 
 /**

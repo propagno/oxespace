@@ -23,29 +23,51 @@ export function startLiveText(frame: (run: () => void) => unknown = run => windo
 
 function runLiveText(frame: (run: () => void) => unknown, cancelFrame: (handle: unknown) => void): () => void {
   const tails = new Map<string, LiveTails>(), ours = new WeakSet<ThreadEvent>()
-  let pending: unknown, produced: ThreadSnapshot | null = null
+  let pending: unknown
+  const produced = new Map<string, ThreadSnapshot>()
+  const applyFor = (target: ThreadSnapshot | undefined): ThreadSnapshot | null => {
+    if (!target) return null
+    const id = target.thread.id
+    const live = tails.get(id)
+    if (!live) return null
+    if (target.thread.status !== 'running') { tails.delete(id); return null }
+    const { snapshot: next, settled } = applyTails(target, live, ours)
+    for (const settledId of settled) live.delete(settledId)
+    if (!live.size) tails.delete(id)
+    return next
+  }
   const paint = (fromFrame: boolean): void => {
     if (fromFrame) pending = undefined
-    const snapshot = useThreadStore.getState().snapshot
-    const live = snapshot ? tails.get(snapshot.thread.id) : undefined
-    if (!snapshot || !live) return
-    // A conversation that is no longer running has all of its text in main's own write.
-    if (snapshot.thread.status !== 'running') { tails.delete(snapshot.thread.id); return }
-    const { snapshot: next, settled } = applyTails(snapshot, live, ours)
-    for (const id of settled) live.delete(id)
-    if (!live.size) tails.delete(snapshot.thread.id)
-    if (next) { produced = next; useThreadStore.setState({ snapshot: next }) }
+    const state = useThreadStore.getState()
+    const nextPrimary = applyFor(state.snapshot ?? undefined)
+    const secondaryId = state.secondaryId
+    const secondarySnap = secondaryId && secondaryId !== state.snapshot?.thread.id ? state.snapshotCache[secondaryId] : undefined
+    const nextSecondary = applyFor(secondarySnap)
+    if (!nextPrimary && !nextSecondary) return
+    if (nextPrimary) produced.set(nextPrimary.thread.id, nextPrimary)
+    if (nextSecondary) produced.set(nextSecondary.thread.id, nextSecondary)
+    useThreadStore.setState(current => ({
+      ...(nextPrimary ? { snapshot: nextPrimary } : {}),
+      ...(nextSecondary ? { snapshotCache: { ...current.snapshotCache, [nextSecondary.thread.id]: nextSecondary } } : {})
+    }))
   }
   const unsubscribeStream = window.oxe?.thread?.onStream?.((event: ThreadStreamEvent) => {
-    if (useThreadStore.getState().snapshot?.thread.id !== event.threadId) return
+    const state = useThreadStore.getState()
+    const primaryId = state.snapshot?.thread.id
+    const secondaryId = state.secondaryId
+    if (event.threadId !== primaryId && event.threadId !== secondaryId) return
     const live = tails.get(event.threadId) ?? new Map()
     for (const chunk of event.chunks) extendTail(live, chunk)
-    tails.clear(); tails.set(event.threadId, live)
+    for (const id of [...tails.keys()]) if (id !== primaryId && id !== secondaryId) tails.delete(id)
+    tails.set(event.threadId, live)
     if (pending === undefined) pending = frame(() => paint(true))
   })
   // A read of main that holds less than what was streamed is extended at once, so the text never moves back.
   const unsubscribeStore = useThreadStore.subscribe(state => {
-    if (state.snapshot && state.snapshot !== produced && tails.has(state.snapshot.thread.id)) paint(false)
+    const primaryNeeds = Boolean(state.snapshot && state.snapshot !== produced.get(state.snapshot.thread.id) && tails.has(state.snapshot.thread.id))
+    const secSnap = state.secondaryId ? state.snapshotCache[state.secondaryId] : undefined
+    const secondaryNeeds = Boolean(secSnap && secSnap !== produced.get(secSnap.thread.id) && tails.has(secSnap.thread.id))
+    if (primaryNeeds || secondaryNeeds) paint(false)
   })
   return () => { unsubscribeStream?.(); unsubscribeStore(); if (pending !== undefined) cancelFrame(pending) }
 }

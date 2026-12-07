@@ -1,0 +1,24 @@
+.root {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+
+.steady,
+.entering {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entering {
+  animation: oxe-settle-in var(--duration-base) var(--ease-out) both;
+}
+
+:global(:root[data-motion='reduce']) .entering {
+  animation: none;
+}

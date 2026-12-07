@@ -23,13 +23,13 @@ describe('U8.1 · CR-F8-Triad start screen & triad consolidation', () => {
     expect(initialAppView('agora')).toBe('thread')
     expect(initialAppView('code')).toBe('code')
     expect(initialAppView('thread')).toBe('thread')
-    expect(initialAppView('agents')).toBe('agents')
+    expect(initialAppView('agents')).toBe('thread')
     expect(initialAppView('data')).toBe('data')
   })
 
-  test("AppView stays strictly ('code' | 'thread' | 'agents' | 'data'), with no standalone Agora view, no .agora-b title-bar button, and Mod+Shift+G unbound", async () => {
+  test("AppView stays strictly ('code' | 'thread' | 'data'), with no standalone Agora view, no .agora-b title-bar button, and Mod+Shift+G unbound", async () => {
     const { APP_VIEWS, KEYBINDINGS } = await import('../../../src/keyboard/keybindings')
-    expect([...APP_VIEWS]).toEqual(['code', 'thread', 'agents', 'data'])
+    expect([...APP_VIEWS]).toEqual(['code', 'thread', 'data'])
     expect(existsSync(join(process.cwd(), 'src/components/Agora/Agora.tsx'))).toBe(false)
     expect(Object.keys(KEYBINDINGS).some(id => /agora/i.test(id))).toBe(false)
     expect(Object.values(KEYBINDINGS).some(entry => /Mod\+Shift\+G/i.test((entry as { default?: string }).default ?? ''))).toBe(false)

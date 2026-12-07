@@ -265,10 +265,11 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     const modesInfo = record(session.modes)
     this.nativeMode = text(modesInfo.currentModeId)
     this.availableModes = list(modesInfo.availableModes).map(value => text(record(value).id)).filter(Boolean)
-    if (this.model) await this.request(rpc, 'session/set_config_option', { sessionId: this.sessionId, configId: 'model', value: this.model })
-    // A model without reasoning levels refuses the option; the conversation then reports no effort.
-    if (this.effort) await this.request(rpc, 'session/set_config_option', { sessionId: this.sessionId, configId: 'thought_level', value: this.effort }).catch(() => { this.effort = '' })
-    await this.applyMode(rpc)
+    await Promise.all([
+      this.model ? this.request(rpc, 'session/set_config_option', { sessionId: this.sessionId, configId: 'model', value: this.model }) : Promise.resolve(),
+      this.effort ? this.request(rpc, 'session/set_config_option', { sessionId: this.sessionId, configId: 'thought_level', value: this.effort }).catch(() => { this.effort = '' }) : Promise.resolve(),
+      this.applyMode(rpc)
+    ])
   }
 
   private async applyMode(rpc: AgentRpcPeer): Promise<void> {
@@ -526,7 +527,7 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
 
   private hasRunningTools(): boolean {
     for (const tool of this.tools.values()) {
-      if (tool.status !== 'completed' && tool.status !== 'failed') return true
+      if (tool.status !== 'completed' && tool.status !== 'failed' && tool.status !== 'cancelled') return true
     }
     return false
   }
@@ -849,12 +850,12 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
   }
 
   private toolEvent(call: ToolCall): ThreadEvent {
-    const state = call.status === 'completed' ? 'completed' as const : call.status === 'failed' ? 'failed' as const : 'running' as const
+    const state = call.status === 'completed' ? 'completed' as const : call.status === 'failed' || call.status === 'cancelled' ? 'failed' as const : 'running' as const
     const file = ANTIGRAVITY_FILE_KINDS.has(call.kind)
     const paths = [...new Set([...call.diffs.map(diff => diff.path), ...call.paths])]
     const files: ThreadFileChange[] = file ? paths.slice(0, 100).map(path => ({ path, kind: call.kind === 'delete' ? 'delete' as const : call.kind === 'move' ? 'rename' as const : call.diffs.some(diff => diff.path === path && diff.added) ? 'add' as const : 'update' as const,
       source: 'tool-input' as const, authorship: 'indeterminate' as const, state })) : []
-    const name = call.kind === 'execute' ? 'commandExecution' : file ? 'fileChange' : call.kind === 'read' ? 'Read' : call.kind === 'search' ? 'Grep' : call.title.slice(0, 80) || call.kind
+    const name = call.kind === 'execute' ? 'commandExecution' : file ? 'fileChange' : call.kind === 'read' ? 'Read' : call.kind === 'list' ? 'LS' : call.kind === 'search' ? 'Grep' : call.title.slice(0, 80) || call.kind
     return { type: 'tool', id: call.id, name, state, detail: (call.kind === 'execute' ? call.command || call.title : file ? paths.join('\n') || call.title : call.title || paths.join('\n')).slice(0, 65_536),
       ...(call.output ? { output: call.output } : {}), turnId: this.turn, ...(files.length ? { files } : {}),
       ...(state === 'running' ? { startedAt: call.startedAt } : { startedAt: call.startedAt, completedAt: Date.now() }) }
@@ -992,7 +993,7 @@ function errorText(error: unknown): string {
 
 /** The shell line of an `execute` call: a string, or an argv list. */
 function commandText(input: Record<string, unknown>): string {
-  const value = input.command ?? input.cmd
+  const value = input.command ?? input.cmd ?? input.CommandLine ?? input.commandLine
   const head = typeof value === 'string' ? [value] : Array.isArray(value) ? value : []
   const args = Array.isArray(input.args) ? input.args : []
   return [...head, ...args].filter((part): part is string => typeof part === 'string').join(' ').slice(0, 12_000)

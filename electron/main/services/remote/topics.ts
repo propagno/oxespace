@@ -12,6 +12,7 @@ import { fitItem, FRAME_BUDGET, pageList, splitText } from './frames'
 import { clean, TerminalWindow } from './text'
 import { buildTerminalSnapshot } from './terminal-snapshot'
 import { onDesktopWorkspacesChanged } from './desktop-changes'
+import { createChannelTopics } from './channel-topics'
 
 /**
  * The M4 topics. Each subscription sends a snapshot first (in pages when it is over a frame), then events, and every
@@ -610,6 +611,7 @@ export function createTopics(options: TopicOptions): Omit<Record<RemoteSubscript
       code: 'd', field: 'delegations', id: item => item.id, watch: polled(pollMs),
       read: () => { const roots = desktop.roots(); return desktop.delegations().map(row => toDelegation(row, roots)) }
     }, debounceMs),
-    agents: new AgentsTopic(desktop, new AgentRevisions((options.now ?? Date.now)()), pollMs, debounceMs, phoneHidden, options.onWorkspacesChanged)
+    agents: new AgentsTopic(desktop, new AgentRevisions((options.now ?? Date.now)()), pollMs, debounceMs, phoneHidden, options.onWorkspacesChanged),
+    ...createChannelTopics(desktop, pollMs, debounceMs)
   }
 }

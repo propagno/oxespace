@@ -1,6 +1,6 @@
 import Editor from '@monaco-editor/react'
 import { Suspense, useEffect, useMemo, useRef, useState, useCallback, type ReactElement } from 'react'
-import { Code2, Eye, GitCompareArrows } from 'lucide-react'
+import { Code2, Eye, GitCompareArrows, Pencil, RotateCcw, Save } from 'lucide-react'
 import { openInChanges } from '../../store/changes-request.store'
 import { WORKBENCH_PANELS } from '../Workbench/panelCatalog'
 import type { editor as monacoEditor } from 'monaco-editor'
@@ -18,7 +18,7 @@ import { Button } from '../../ui/Button'
 import { EditorTabs } from './EditorTabs'
 import { FileBrowser } from './FileBrowser'
 import { useTranslation } from 'react-i18next'
-import { EmptyState, ErrorState, LoadingState, SearchInput } from '../../ui'
+import { EmptyState, ErrorState, LoadingState, SearchInput, toast } from '../../ui'
 import { humanizeError } from '../../utils/humanizeError'
 import { chunk, lazyFrom } from '../../lib/chunk'
 
@@ -189,6 +189,9 @@ export function EditorPane({ hideSidebarTitle = false, rootPath, workspaceId }: 
     return !path || path !== active[workspaceId] || previewKind(path) !== 'markdown'
   })
   const [showNoEditorNote, setShowNoEditorNote] = useState(false)
+  const [quickEditMode, setQuickEditMode] = useState(false)
+  const [draftByPath, setDraftByPath] = useState<Record<string, string>>({})
+  const [savingFile, setSavingFile] = useState(false)
 
   useEffect(() => {
     window.localStorage.setItem('oxe.editor-tree-width', String(treeWidth))
@@ -288,16 +291,58 @@ export function EditorPane({ hideSidebarTitle = false, rootPath, workspaceId }: 
     useEditorStore.getState().clearReveal(workspaceId, reveal.seq)
   }, [reveal, file, editorReady, workspaceId])
 
+  const activePath = file?.relativePath ?? null
+  const activeDraft = activePath !== null && activePath in draftByPath ? draftByPath[activePath] : file?.content ?? ''
+  const isDirty = Boolean(activePath && file && activePath in draftByPath && draftByPath[activePath] !== file.content)
+
+  const handleSaveQuickEdit = useCallback(async (): Promise<void> => {
+    if (!activePath || !file || !isDirty || savingFile) return
+    const nextContent = draftByPath[activePath]
+    if (typeof nextContent !== 'string') return
+    setSavingFile(true)
+    try {
+      const fsApi = window.oxe?.fs as { writeFile?: (input: { workspaceId: string; rootPath: string; relativePath: string; content: string }) => Promise<unknown> } | undefined
+      if (typeof fsApi?.writeFile === 'function') {
+        await fsApi.writeFile({ workspaceId, rootPath, relativePath: activePath, content: nextContent })
+        setDraftByPath(prev => {
+          const copy = { ...prev }
+          delete copy[activePath]
+          return copy
+        })
+        void openFile({ workspaceId, rootPath, relativePath: activePath })
+        toast({ intent: 'success', title: t('editor.savedToast', { file: activePath }) })
+      } else {
+        toast({ intent: 'warning', title: t('editor.saveUnavailableToast') })
+      }
+    } catch (error) {
+      toast({ intent: 'danger', title: humanizeError(error) })
+    } finally {
+      setSavingFile(false)
+    }
+  }, [activePath, draftByPath, file, isDirty, openFile, rootPath, savingFile, t, workspaceId])
+
+  const handleDiscardQuickEdit = useCallback((): void => {
+    if (!activePath) return
+    setDraftByPath(prev => {
+      if (!(activePath in prev)) return prev
+      const copy = { ...prev }
+      delete copy[activePath]
+      return copy
+    })
+    toast({ intent: 'info', title: t('editor.discardedToast') })
+  }, [activePath, t])
+
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && file) {
         event.preventDefault()
+        if (quickEditMode && isDirty) void handleSaveQuickEdit()
       }
     }
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [file])
+  }, [file, quickEditMode, isDirty, handleSaveQuickEdit])
 
   useEffect(() => {
     const element = monacoHostRef.current
@@ -358,7 +403,6 @@ export function EditorPane({ hideSidebarTitle = false, rootPath, workspaceId }: 
     void openFile({ workspaceId, rootPath, relativePath })
   }
 
-  const activePath = file?.relativePath ?? null
   const activeKind = activePath ? previewKind(activePath) : null
   const binaryFile = activePath && activeKind && isBinaryPreview(activeKind)
     ? { relativePath: activePath, kind: activeKind }
@@ -369,7 +413,14 @@ export function EditorPane({ hideSidebarTitle = false, rootPath, workspaceId }: 
     const next = state.reveal[workspaceId]
     if (next && next !== previous.reveal[workspaceId] && previewKind(next.relativePath) === 'markdown') setShowRendered(false)
   }), [workspaceId])
-  const emptyDirtyPaths = useMemo(() => new Set<string>(), [])
+  const dirtyPaths = useMemo(() => {
+    const set = new Set<string>()
+    for (const [pathKey, content] of Object.entries(draftByPath)) {
+      const disk = workspaceFiles[pathKey]?.content
+      if (disk !== undefined && content !== disk) set.add(pathKey)
+    }
+    return set
+  }, [draftByPath, workspaceFiles])
 
   return (
     <div className="editor-pane" ref={paneRef}>
@@ -435,7 +486,7 @@ export function EditorPane({ hideSidebarTitle = false, rootPath, workspaceId }: 
         <EditorTabs
           tabs={tabs}
           activePath={activePath}
-          dirtyPaths={emptyDirtyPaths}
+          dirtyPaths={dirtyPaths}
           onActivate={handleOpenFile}
           onClose={(relativePath) => closeTab(workspaceId, relativePath)}
           onCloseOthers={(relativePath) => closeOtherTabs(workspaceId, relativePath)}
@@ -444,15 +495,52 @@ export function EditorPane({ hideSidebarTitle = false, rootPath, workspaceId }: 
           pathScope={{ workspaceId, rootPath }}
         />
         <header className="editor-toolbar">
-          <span className="editor-path">{activePath ?? t('editor.noFile')}</span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span className="editor-path">
+            {activePath ?? t('editor.noFile')}
+            {isDirty ? <span aria-label={t('editor.unsavedIndicator')} data-testid="editor-dirty-dot"> •</span> : null}
+          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             {activePath && !file?.virtual && (
               <>
-                <span className="editor-readonly-notice">
-                  {t('editor.readOnly', { defaultValue: 'Read only · edit in your editor' })}
-                </span>
+                <Button
+                  variant={quickEditMode ? 'secondary' : 'ghost'}
+                  size="sm"
+                  aria-pressed={quickEditMode}
+                  data-testid="editor-quick-edit-toggle"
+                  icon={<Pencil size={12} aria-hidden="true" />}
+                  onClick={() => {
+                    if (isMarkdown && showRendered && !quickEditMode) setShowRendered(false)
+                    setQuickEditMode(value => !value)
+                  }}
+                >
+                  {quickEditMode ? t('editor.quickEditActive') : t('editor.quickEdit')}
+                </Button>
+                {isDirty && (
+                  <>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={savingFile}
+                      data-testid="editor-quick-edit-save"
+                      icon={<Save size={12} aria-hidden="true" />}
+                      onClick={() => void handleSaveQuickEdit()}
+                    >
+                      {t('editor.save')}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={savingFile}
+                      data-testid="editor-quick-edit-discard"
+                      icon={<RotateCcw size={12} aria-hidden="true" />}
+                      onClick={handleDiscardQuickEdit}
+                    >
+                      {t('editor.discard')}
+                    </Button>
+                  </>
+                )}
                 <Button variant="secondary" size="sm" onClick={() => void handleOpenInEditor()}>
-                  {t('editor.openInEditor', { defaultValue: 'Open in editor' })}
+                  {t('editor.openInEditor', { defaultValue: 'Open in IDE' })}
                 </Button>
               </>
             )}
@@ -503,14 +591,18 @@ export function EditorPane({ hideSidebarTitle = false, rootPath, workspaceId }: 
             </div>
           ) : null}
           {!binaryFile && file && !(isMarkdown && showRendered) ? (
-            <div className="editor-monaco-host" ref={monacoHostRef} data-read-only-editor="">
+            <div className="editor-monaco-host" ref={monacoHostRef} data-read-only-editor={quickEditMode ? undefined : ''}>
               <Editor
                 height={editorHeight}
                 width={editorWidth}
                 theme={MONACO_THEME}
                 language={file.language}
-                value={file.content}
+                value={activeDraft}
                 loading={<LoadingState label={t('editor.loadingEditor')} />}
+                onChange={(nextValue) => {
+                  if (!quickEditMode || !activePath || nextValue === undefined) return
+                  setDraftByPath(prev => ({ ...prev, [activePath]: nextValue }))
+                }}
                 options={{
                   minimap: { enabled: false },
                   fontSize: 13,
@@ -522,7 +614,7 @@ export function EditorPane({ hideSidebarTitle = false, rootPath, workspaceId }: 
                     horizontal: 'visible',
                     vertical: 'visible'
                   },
-                  readOnly: true,
+                  readOnly: !quickEditMode,
                   readOnlyMessage: { value: t('editor.readOnly') }
                 }}
                 onMount={(editor) => {

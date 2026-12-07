@@ -5,6 +5,7 @@ import { i18n } from '../../i18n'
 import { Button } from '../../ui'
 import { OxeMotionMark } from '../Brand/OxeLogo'
 import type { ThreadEvent, ThreadSnapshot } from '../../../shared/types/thread'
+import { taskNotification } from '../../../shared/native-session-text'
 import { useThreadStateCheck } from './useThreadStateCheck'
 import { threadToolSummary } from '../../../shared/threadToolSummary'
 import { useThreadViewModeStore } from '../../store/thread-view-mode.store'
@@ -108,7 +109,7 @@ export function deriveThreadLiveActivity(snapshot: ThreadSnapshot, now: number, 
   let startIndex = -1
   for (let index = snapshot.events.length - 1; index >= 0; index--) {
     const event = snapshot.events[index]
-    if (event.type === 'message' && event.role === 'user') { startIndex = index; break }
+    if (event.type === 'message' && event.role === 'user' && !taskNotification(event.text)) { startIndex = index; break }
   }
   const events = snapshot.events.slice(Math.max(0, startIndex))
   const tools = events.filter((event): event is Tool => event.type === 'tool')
@@ -158,6 +159,9 @@ export function deriveThreadLiveActivity(snapshot: ThreadSnapshot, now: number, 
   } else if (activity?.phase === 'preparing') {
     label = t('thread:live.preparing')
     phase = 'preparing'
+  } else if (activity?.phase === 'connecting' && activity.summary) {
+    label = activity.summary
+    phase = 'waiting'
   } else if (connection?.state === 'starting' || activity?.phase === 'connecting' && connection?.state !== 'connected') {
     label = t('thread:live.connecting')
     phase = 'preparing'

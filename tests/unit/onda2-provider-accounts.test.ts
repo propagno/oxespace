@@ -68,9 +68,9 @@ describe('Onda 2A — ProviderAccountsService & Migration 115', () => {
     removeTempDir(accountsRoot)
   })
 
-  it('migrates database to version 115 and exposes virtual default accounts per provider', () => {
-    expect(LATEST_DB_VERSION).toBe(115)
-    expect(db.pragma('user_version', { simple: true })).toBe(115)
+  it('migrates database to latest schema (>= 115) and exposes virtual default accounts per provider', () => {
+    expect(LATEST_DB_VERSION).toBeGreaterThanOrEqual(115)
+    expect(db.pragma('user_version', { simple: true })).toBe(LATEST_DB_VERSION)
 
     const all = service.list()
     expect(all.map(a => a.id)).toEqual(['default:claude', 'default:codex', 'default:antigravity'])

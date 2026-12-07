@@ -122,8 +122,22 @@ export function ApprovalsHost(): ReactElement | null {
   const openedThreadId = useOpenRequest(state => state.threadId)
   /** The opened request already sent to OxeChat (OXE-332): once per opening, not on every snapshot refresh. */
   const sentToThread = useRef<string | null>(null)
-  const snapshot = useThreadStore(state => state.snapshot)
-  const snapshotCache = useThreadStore(state => state.snapshotCache)
+  const pendingApprovalSig = useThreadStore(state => {
+    let sig = ''
+    const seen = new Set<string>()
+    const visit = (snap: typeof state.snapshot | undefined) => {
+      if (!snap || seen.has(snap.thread.id)) return
+      seen.add(snap.thread.id)
+      for (const ev of snap.events) {
+        if (ev.type === 'request' && ev.request.kind === 'approval' && ev.request.state === 'pending') {
+          sig += `${snap.thread.id}:${ev.request.id}|`
+        }
+      }
+    }
+    visit(state.snapshot)
+    for (const snap of Object.values(state.snapshotCache)) visit(snap)
+    return sig
+  })
   const selectedThreadId = useThreadStore(state => state.selectedId)
   const secondaryThreadId = useThreadStore(state => state.secondaryId)
 
@@ -141,10 +155,11 @@ export function ApprovalsHost(): ReactElement | null {
     return ids
   }, [selectedThreadId, secondaryThreadId])
 
-  const openedTarget = useMemo(
-    () => findPendingThreadApproval(openedRequestId, snapshot, snapshotCache),
-    [openedRequestId, snapshot, snapshotCache]
-  )
+  const openedTarget = useMemo(() => {
+    if (!openedRequestId && !pendingApprovalSig) return null
+    const { snapshot, snapshotCache } = useThreadStore.getState()
+    return findPendingThreadApproval(openedRequestId, snapshot, snapshotCache)
+  }, [openedRequestId, pendingApprovalSig])
   const needsImpactPreview = Boolean(openedTarget?.request.impact && !openedTarget.request.impact.reversible)
   // OXE-332: a request whose conversation is not cached loads it (select reads it); the request shows once it arrives.
   const hasOpenedTarget = Boolean(openedTarget)
@@ -153,10 +168,11 @@ export function ApprovalsHost(): ReactElement | null {
     if (!hasOpenedTarget && openedThreadId) void useThreadStore.getState().select(openedThreadId)
   }, [openedRequestId, openedThreadId, hasOpenedTarget])
 
-  const toastTarget = useMemo(
-    () => findBackgroundToastApproval(snapshot, snapshotCache, visibleThreadIds, dismissedToastIds, openedRequestId),
-    [snapshot, snapshotCache, visibleThreadIds, dismissedToastIds, openedRequestId]
-  )
+  const toastTarget = useMemo(() => {
+    if (!pendingApprovalSig) return null
+    const { snapshot, snapshotCache } = useThreadStore.getState()
+    return findBackgroundToastApproval(snapshot, snapshotCache, visibleThreadIds, dismissedToastIds, openedRequestId)
+  }, [pendingApprovalSig, visibleThreadIds, dismissedToastIds, openedRequestId])
   const [approvalsQueueLength, setApprovalsQueueLength] = useState<number | null>(null)
   const hasToastTarget = Boolean(toastTarget)
   useEffect(() => {
@@ -182,6 +198,7 @@ export function ApprovalsHost(): ReactElement | null {
   }, [hasToastTarget])
   const queuedCount = useMemo(() => {
     if (!toastTarget || approvalsQueueLength === null) return 0
+    const { snapshot, snapshotCache } = useThreadStore.getState()
     let pending = approvalsQueueLength
     for (const snap of collectSnapshots(snapshot, snapshotCache).values()) {
       for (const event of snap.events) {
@@ -189,7 +206,7 @@ export function ApprovalsHost(): ReactElement | null {
       }
     }
     return Math.max(0, pending - 1)
-  }, [toastTarget, approvalsQueueLength, snapshot, snapshotCache])
+  }, [toastTarget, approvalsQueueLength, pendingApprovalSig])
   const needsBranchLookup = Boolean(toastTarget && !toastTarget.ownedWorktreeBranch)
   const gitBranchStatus = useGitBranch(
     toastTarget?.workspaceId ?? '',

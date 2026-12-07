@@ -3,6 +3,15 @@ import type { CustomAgentDefinition } from './custom-agents'
 export type { CustomAgentDefinition, CustomAgentHandoff, CustomAgentMode, CustomAgentSource } from './custom-agents'
 /** Conversation identity is distinct from native session, memory run and pane IDs. */
 export type ThreadProvider = 'claude' | 'codex' | 'antigravity'
+
+/**
+ * Who wrote a `user` message that the person did not type. Absent means the person (the window, the phone, a stored
+ * prompt sent again). `agent` is another conversation speaking through OXESpace tools: its text reaches the model
+ * inside a teammate envelope and can never act with the person's authority. `system` is text OXESpace itself wrote.
+ */
+export type MessageAuthor =
+  | { kind: 'agent'; label: string; threadId?: string; provider?: ThreadProvider }
+  | { kind: 'system'; source: 'delegation' }
 export type ThreadStatus = 'idle' | 'running' | 'approval' | 'interrupted' | 'failed'
 export type ThreadOperationState = 'created' | 'sent' | 'acknowledged' | 'running' | 'completed' | 'failed' | 'cancelled' | 'unknown'
 export type ThreadOperationKind = 'turn' | 'queue' | 'request' | 'configuration' | 'command' | 'recovery'
@@ -106,6 +115,22 @@ export interface ThreadCapabilityManifest {
 }
 export interface ThreadUsageWindow { label: string; usedPercent: number; resetsAt?: number; windowMinutes?: number }
 export interface ThreadUsage { windows: ThreadUsageWindow[]; checkedAt: number }
+/** One provider, account and model a conversation can run on. An absent model is the provider's default. */
+export interface ThreadModelChoice { provider: ThreadProvider; model?: string; accountId?: string | null; reasoningEffort?: string }
+/** B4 · account pool: `fillFirst` fills accounts in order, `spread` evens them out. */
+export type AccountPoolStrategy = 'off' | 'fillFirst' | 'spread'
+export interface ThreadFailoverState {
+  /** The backup the conversation runs on now, and the choice it left. */
+  active?: ThreadModelChoice
+  original?: ThreadModelChoice
+  reason?: 'usage' | 'provider-error'
+  /** When a usage limit move goes back to `original`. */
+  returnAt?: number
+  /** Choices that failed recently and are passed over until `until`. */
+  cooldowns?: { key: string; until: number }[]
+  /** The message being retried and the choices already tried for it: each runs it at most once. */
+  retry?: { hash: string; tried: string[]; at: number }
+}
 export interface ThreadFailure { id: string; occurredAt: number; code: 'authentication' | 'usage' | 'rate-limit' | 'context' | 'budget' | 'server' | 'network' | 'sandbox' | 'configuration' | 'session-busy' | 'unknown'; message: string; detail?: string; providerCode?: string; httpStatus?: number; usage?: ThreadUsage; usageUnavailable?: boolean }
 export interface ThreadCommandResult { kind: 'applied' | 'panel' | 'navigate' | 'confirm'; confirm?: import('../threadConfirmations').ThreadConfirmation; title?: string; text?: string; externalUrl?: string; surface?: 'model' | 'effort' | 'permissions' | 'accounts' | 'commands' | 'sessions' | 'rename' | 'settings' | 'delegations' | 'changes' | 'rules' | 'spending' | 'work' | 'events'; threadId?: string; usage?: ThreadUsage; rows?: { label: string; detail?: string; id?: string; turnId?: string }[] }
 /** Resolved in the main process; skill paths are never accepted from the renderer. */
@@ -357,6 +382,8 @@ export interface ThreadQueuedInput {
   configuration?: ThreadConfiguration
   /** Set by main when the person's window queued it: the only items that may run a desktop command when they drain. */
   origin?: 'window'
+  /** Set when an agent or OXESpace queued it; it keeps its envelope when it drains. */
+  author?: MessageAuthor
   createdAt: number
   state: 'queued' | 'sending' | 'failed' | 'unknown'
   error?: string
@@ -513,6 +540,10 @@ export interface ConversationThread {
   cliNotice?: string
   model?: string
   reasoningEffort?: string
+  /** Ordered models to move to when the provider refuses a turn before it did any work (see provider-failover). At most 8. */
+  backupModels?: ThreadModelChoice[]
+  /** Set while the conversation runs on a backup model, and the failures that led there. */
+  failover?: ThreadFailoverState
   access?: ThreadConfiguration['access']
   networkAccess?: boolean
   approvalPolicy?: ThreadConfiguration['approvalPolicy']
@@ -577,7 +608,7 @@ export type ThreadEvent =
   | { type: 'connection-closed'; at: number }
   | { type: 'turn-accepted'; nativeTurnId: string; at: number }
   | { type: 'activity'; id: string; phase: 'preparing' | 'connecting' | 'reasoning' | 'responding'; at: number; summary?: string }
-  | { type: 'message'; id: string; role: 'user' | 'assistant'; text: string; historicalQuestions?: { title: string; options: string[] | null }[]; attachments?: Omit<ThreadAttachment, 'path'>[]; context?: { path: string; bytes: number; truncated?: boolean }[]; brief?: string; /** Set when the prompt came from Run plan (OXE-167). */ origin?: 'execute-plan' }
+  | { type: 'message'; id: string; role: 'user' | 'assistant'; text: string; historicalQuestions?: { title: string; options: string[] | null }[]; attachments?: Omit<ThreadAttachment, 'path'>[]; context?: { path: string; bytes: number; truncated?: boolean }[]; brief?: string; /** Set when the prompt came from Run plan (OXE-167). */ origin?: 'execute-plan'; /** Set when an agent or OXESpace wrote it, not the person. */ author?: MessageAuthor }
   | { type: 'delta'; id: string; text: string }
   /** The agent's visible reasoning (Claude thinking, Codex summaries), re-emitted whole as it grows. */
   | { type: 'reasoning'; id: string; text: string; startedAt: number; completedAt?: number }
@@ -775,6 +806,8 @@ export interface ThreadApi {
   models?(id: string, refresh?: boolean): Promise<ThreadModelCatalog>
   providerModels?(provider: ThreadProvider, rootPath?: string, refresh?: boolean): Promise<ThreadModelCatalog>
   configure?(id: string, configuration: ThreadConfiguration, revision: number): Promise<ThreadSnapshot>
+  /** Ordered backup models (at most 8); an empty list turns automatic failover off for the conversation. */
+  setBackupModels?(id: string, backups: ThreadModelChoice[]): Promise<ThreadSnapshot>
   command?(id: string, text: string): Promise<ThreadCommandResult>
   recover?(id: string): Promise<void>
   observe?(id: string): Promise<ThreadProviderObservation>
@@ -842,6 +875,9 @@ export interface ThreadApi {
   /** Minutes without activity after which a conversation's agent process is closed; 0 never closes it. */
   idleSuspendMinutes?(): Promise<number>
   setIdleSuspendMinutes?(minutes: number): Promise<number>
+  /** B4: how a provider's accounts share the work (off by default). */
+  accountPool?(): Promise<AccountPoolStrategy>
+  setAccountPool?(strategy: AccountPoolStrategy): Promise<AccountPoolStrategy>
   /** The access a conversation the person creates starts with (Settings > Agents). */
   newConversationAccess?(): Promise<NonNullable<ThreadConfiguration['access']>>
   setNewConversationAccess?(access: NonNullable<ThreadConfiguration['access']>): Promise<NonNullable<ThreadConfiguration['access']>>

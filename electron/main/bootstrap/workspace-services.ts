@@ -303,6 +303,8 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
     agentProfileId => delegationAgents.list().find(profile => profile.agentProfileId === agentProfileId) ?? {},
     async rootPath => (await new (await import('../services/conversation/thread-projects')).ThreadProjectService(db).add(rootPath)).projectId
   )
+  // Front C · Channels (beta, off by default): members work in their own conversations through the same manager.
+  ;(await import('../ipc/channel.ipc')).registerChannelIpc(db, threadManager.manager)
 
   return {
     createInternalMcpHandle,

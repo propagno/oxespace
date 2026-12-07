@@ -51,6 +51,7 @@
       "notPairing": "Esse não é um código de pareamento do OXESpace. Aponte a câmera para o código em Configurações › Dispositivos.",
       "unsupportedVersion": "Esse código vem de outra versão do OXESpace. Atualize o app ou o OXESpace no computador.",
       "publicHost": "Esse código aponta para fora da sua rede local. O OXESpace só pareia na mesma Wi-Fi.",
+      "vpnHost": "Esse código aponta para o seu computador por uma VPN. Ligue a VPN neste celular e Configurações › Conectar por VPN, e leia de novo.",
       "malformed": "Não foi possível ler esse código. Mostre um novo no computador e tente de novo."
     },
     "contactingTitle": "Conectando a {{desktop}}…",
@@ -115,6 +116,30 @@
     "menu": "Mais opções",
     "jobs": "Tarefas em segundo plano",
     "delegations": "Delegações",
+    "channels": "Canais (beta)",
+    "channel": {
+      "readOnly": "Só leitura. Escreva neste canal no desktop.",
+      "lead": "líder",
+      "busy": "trabalhando",
+      "openTasks_one": "{{count}} tarefa aberta",
+      "openTasks_other": "{{count}} tarefas abertas",
+      "openTasks_many": "{{count}} tarefas abertas",
+      "person": "Você",
+      "system": "OXESpace",
+      "gone": "Este canal não está mais disponível em {{desktop}}.",
+      "empty": "Nenhuma mensagem ainda.",
+      "older": "As mensagens mais antigas estão no desktop.",
+      "truncated": "(cortado)",
+      "kind": {
+        "assigned": "atribuído",
+        "result": "resultado",
+        "failed": "falhou",
+        "interrupted": "interrompido",
+        "cancelled": "cancelado",
+        "transferred": "repassado",
+        "note": "aviso"
+      }
+    },
     "job": {
       "pending": "Iniciando",
       "running": "Rodando",
@@ -199,6 +224,7 @@
     "unknownItems_one": "{{count}} item de um OXESpace mais novo não aparece.",
     "unknownItems_other": "{{count}} itens de um OXESpace mais novo não aparecem.",
     "unknownItems_many": "{{count}} itens de um OXESpace mais novo não aparecem.",
+    "offlineCopy": "Cópia salva de {{time}}. Reconectando ao computador…",
     "loadOlder": "Carregar anteriores",
     "latest": "Mais recentes ↓",
     "answerLabel": "Resposta do agente",

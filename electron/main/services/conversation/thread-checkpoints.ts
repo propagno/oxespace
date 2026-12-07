@@ -63,23 +63,29 @@ interface CheckpointFileRow {
 export class ThreadCheckpointService {
   constructor(private readonly db: AppDatabase) {}
 
-  async begin(input: { threadId: string; turnId: string; rootPath: string; label?: string }): Promise<string> {
+  async begin(input: { threadId: string; turnId: string; rootPath: string; label?: string; statusOutput?: string }): Promise<string> {
     const root = await canonicalRoot(input.rootPath)
     const id = randomUUID(), createdAt = Date.now()
-    const baseCommit = await gitText(root, ['rev-parse', '--verify', 'HEAD']).catch(() => '')
-    const beforePaths = await statusPaths(root)
+    const [baseCommit, beforePaths] = await Promise.all([
+      gitText(root, ['rev-parse', '--verify', 'HEAD']).catch(() => ''),
+      input.statusOutput !== undefined ? Promise.resolve(parseStatusPaths(input.statusOutput)) : statusPaths(root)
+    ])
     if (beforePaths.size > MAX_CHECKPOINT_FILES) {
       throw Error(`Checkpoint skipped: ${beforePaths.size} modified files exceed the ${MAX_CHECKPOINT_FILES}-file safety limit`)
     }
     const deadline = Date.now() + CHECKPOINT_WORK_BUDGET_MS
     let bytes = 0
     const images = new Map<string, FileImage>()
-    for (const path of beforePaths) {
+    const pathList = [...beforePaths]
+    for (let offset = 0; offset < pathList.length; offset += 8) {
       if (Date.now() > deadline) throw Error('Checkpoint capture exceeded the time budget')
-      const image = await readImage(root, path)
-      bytes += image.content?.byteLength ?? 0
-      if (bytes > CHECKPOINT_LIMIT) throw Error('Checkpoint exceeds the 32 MiB safety limit')
-      images.set(path, image)
+      const batch = pathList.slice(offset, offset + 8)
+      const results = await Promise.all(batch.map(path => readImage(root, path).then(image => ({ path, image }))))
+      for (const { path, image } of results) {
+        bytes += image.content?.byteLength ?? 0
+        if (bytes > CHECKPOINT_LIMIT) throw Error('Checkpoint exceeds the 32 MiB safety limit')
+        images.set(path, image)
+      }
     }
     this.db.transaction(() => {
       this.db.prepare(`INSERT INTO conversation_checkpoints
@@ -94,13 +100,16 @@ export class ThreadCheckpointService {
     return id
   }
 
-  async finalize(checkpointId: string): Promise<ThreadCheckpointSummary> {
+  async finalize(checkpointId: string, precomputedStatus?: string): Promise<ThreadCheckpointSummary> {
     const checkpoint = this.row(checkpointId)
     if (checkpoint.state !== 'open') return this.summary(checkpoint)
     try {
       const root = await canonicalRoot(checkpoint.root_path)
       const paths = new Set<string>(JSON.parse((this.db.prepare('SELECT before_paths_json FROM conversation_checkpoints WHERE id = ?').get(checkpointId) as { before_paths_json: string }).before_paths_json))
-      const [status, diff] = await Promise.all([statusPaths(root), checkpoint.base_commit ? gitNameDiff(root, checkpoint.base_commit) : Promise.resolve([])])
+      const [status, diff] = await Promise.all([
+        precomputedStatus !== undefined ? Promise.resolve(parseStatusPaths(precomputedStatus)) : statusPaths(root),
+        checkpoint.base_commit ? gitNameDiff(root, checkpoint.base_commit) : Promise.resolve([])
+      ])
       for (const path of status) paths.add(path)
       for (const path of diff) paths.add(path)
       if (paths.size > MAX_CHECKPOINT_FILES) {
@@ -111,15 +120,23 @@ export class ThreadCheckpointService {
       const existing = new Map((this.db.prepare('SELECT path, pre_exists, pre_content, pre_hash, post_exists, post_hash FROM conversation_checkpoint_files WHERE checkpoint_id = ?').all(checkpointId) as CheckpointFileRow[]).map(row => [row.path, row]))
       const files: Array<{ path: string; pre: FileImage; post: FileImage }> = []
       let bytes = [...existing.values()].reduce((sum, row) => sum + (row.pre_content?.byteLength ?? 0), 0)
-      for (const path of paths) {
+      const pathList = [...paths]
+      const CONCURRENCY = 8
+      for (let i = 0; i < pathList.length; i += CONCURRENCY) {
         if (Date.now() > deadline) throw Error('Checkpoint finalization exceeded the time budget')
-        const prior = existing.get(path)
-        const post = await readImage(root, path)
-        const pre = prior ? imageFromRow(prior, 'pre') : checkpoint.base_commit ? await gitImage(root, checkpoint.base_commit, path, post) : { exists: false }
-        if (!pre.exists && !post.exists) continue
-        bytes += prior ? 0 : pre.content?.byteLength ?? 0
-        if (bytes > CHECKPOINT_LIMIT) throw Error('Checkpoint exceeds the 32 MiB safety limit')
-        files.push({ path, pre, post })
+        const batch = pathList.slice(i, i + CONCURRENCY)
+        const resolved = await Promise.all(batch.map(async path => {
+          const prior = existing.get(path)
+          const post = await readImage(root, path)
+          const pre = prior ? imageFromRow(prior, 'pre') : checkpoint.base_commit ? await gitImage(root, checkpoint.base_commit, path, post) : { exists: false }
+          return { path, prior, pre, post }
+        }))
+        for (const { path, prior, pre, post } of resolved) {
+          if (!pre.exists && !post.exists) continue
+          bytes += prior ? 0 : pre.content?.byteLength ?? 0
+          if (bytes > CHECKPOINT_LIMIT) throw Error('Checkpoint exceeds the 32 MiB safety limit')
+          files.push({ path, pre, post })
+        }
       }
       this.db.transaction(() => {
         if (this.row(checkpointId).state !== 'open') return
@@ -410,9 +427,8 @@ function hunkId(path: string, hunk: LineHunk): string {
 function matches(a: FileImage, b: FileImage): boolean { return a.exists === b.exists && (!a.exists || a.hash === b.hash) }
 function errorMessage(error: unknown): string { return error instanceof Error ? error.message : String(error) }
 
-async function statusPaths(root: string): Promise<Set<string>> {
-  const output = await gitBuffer(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all'])
-  const records = output.toString('utf8').split('\0').filter(Boolean), paths = new Set<string>()
+function parseStatusPaths(raw: string): Set<string> {
+  const records = raw.split('\0').filter(Boolean), paths = new Set<string>()
   for (let index = 0; index < records.length; index++) {
     const record = records[index]
     if (record.length < 4) continue
@@ -420,6 +436,11 @@ async function statusPaths(root: string): Promise<Set<string>> {
     if (/[RC]/.test(record.slice(0, 2)) && records[index + 1]) paths.add(safeRelative(records[++index]))
   }
   return paths
+}
+
+async function statusPaths(root: string): Promise<Set<string>> {
+  const output = await gitBuffer(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all'])
+  return parseStatusPaths(output.toString('utf8'))
 }
 
 async function gitNameDiff(root: string, baseCommit: string): Promise<Set<string>> {

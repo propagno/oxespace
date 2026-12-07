@@ -62,9 +62,24 @@ export class AgentsReadModel {
    * reads again.
    */
   private readonly journals = new Map<string, { epoch: string; revision: number; bySeq: Map<number, ThreadEvent>; events: ThreadEvent[]; turns: ThreadTurn[] }>()
+  private readonly statements = new Map<string, { all(...params: unknown[]): unknown[] }>()
+  private preparedWith: AgentsReadModelDeps['db']['prepare'] | null = null
 
   constructor(private readonly deps: AgentsReadModelDeps) {
     this.seen = new AgentSeenStore(deps.db)
+  }
+
+  private prepare(sql: string): { all(...params: unknown[]): unknown[] } {
+    if (this.preparedWith !== this.deps.db.prepare) {
+      this.statements.clear()
+      this.preparedWith = this.deps.db.prepare
+    }
+    let stmt = this.statements.get(sql)
+    if (!stmt) {
+      stmt = this.deps.db.prepare(sql) as { all(...params: unknown[]): unknown[] }
+      this.statements.set(sql, stmt)
+    }
+    return stmt
   }
 
   overview(): AgentsOverview {
@@ -131,18 +146,20 @@ export class AgentsReadModel {
   private threads(seen: Map<string, number>): AgentRow[] {
     const requests = new Map<string, ThreadPendingRequestSummary[]>()
     for (const request of this.deps.threadRequests()) requests.set(request.threadId, [...requests.get(request.threadId) ?? [], request])
-    const rows = this.deps.db.prepare(`SELECT id, data_json, events_json, history_version, epoch, revision FROM conversation_threads
+    const rows = this.prepare(`SELECT id, data_json, events_json, history_version, epoch, revision FROM conversation_threads
       WHERE COALESCE(json_extract(data_json, '$.archived'), 0) = 0
       ORDER BY json_extract(data_json, '$.updatedAt') DESC LIMIT ?`).all(SOURCE_LIMIT) as JournalRow[]
-    const eventStmt = this.deps.db.prepare('SELECT seq, data_json FROM conversation_events WHERE thread_id = ? ORDER BY seq DESC LIMIT 200')
-    const sinceStmt = this.deps.db.prepare('SELECT seq, data_json FROM conversation_events WHERE thread_id = ? AND rev > ? ORDER BY seq')
-    const turnStmt = this.deps.db.prepare("SELECT data_json FROM conversation_turns WHERE thread_id = ? ORDER BY json_extract(data_json, '$.sequence')")
-    for (const id of [...this.journals.keys()]) if (!rows.some(row => row.id === id)) this.journals.delete(id)
-    let countWrites: ((id: string) => number) | null = null
+    const eventStmt = this.prepare('SELECT seq, data_json FROM conversation_events WHERE thread_id = ? ORDER BY seq DESC LIMIT 200')
+    const sinceStmt = this.prepare('SELECT seq, data_json FROM conversation_events WHERE thread_id = ? AND rev > ? ORDER BY seq')
+    const turnStmt = this.prepare("SELECT data_json FROM conversation_turns WHERE thread_id = ? ORDER BY json_extract(data_json, '$.sequence')")
+    const rowIds = new Set(rows.map(row => row.id))
+    for (const id of [...this.journals.keys()]) if (!rowIds.has(id)) this.journals.delete(id)
+    const writeCounts = new Map<string, number>()
     try {
-      const writeStmt = this.deps.db.prepare('SELECT COUNT(*) AS n FROM thread_place_writes WHERE thread_id = ?')
-      countWrites = (id: string) => (writeStmt.get(id) as { n: number } | undefined)?.n ?? 0
-    } catch { countWrites = null }
+      for (const entry of this.prepare('SELECT thread_id, COUNT(*) AS n FROM thread_place_writes GROUP BY thread_id').all() as Array<{ thread_id: string; n: number }>) {
+        writeCounts.set(entry.thread_id, entry.n)
+      }
+    } catch { /* optional table in minimal fixtures */ }
     const now = this.now()
     return rows.flatMap(row => {
       let thread: ConversationThread & { turns?: ThreadTurn[] }
@@ -160,7 +177,7 @@ export class AgentsReadModel {
       const activityRequests: ThreadRequest[] = storedRequests.length
         ? storedRequests
         : pending.map(req => ({ id: req.requestId, nativeId: req.requestId, nativeMethod: 'request', kind: req.kind, title: '', generation: req.generation, createdAt: req.createdAt, state: 'pending' as const }))
-      const changedFiles = countWrites ? countWrites(row.id) : 0
+      const changedFiles = writeCounts.get(row.id) ?? 0
       const activity = threadActivity({ thread, events, requests: activityRequests, turns, changedFiles, now })
       return [{
         kind: 'thread' as const, id: row.id, state, provider: provider(thread.provider), mode: 'thread' as const,
@@ -193,7 +210,11 @@ export class AgentsReadModel {
       return { events: this.readEvents(row, eventStmt), turns: this.readTurns(row.id, inline, turnStmt) }
     }
     const known = this.journals.get(row.id)
-    if (known && known.epoch === row.epoch && known.revision === row.revision) return known
+    if (known && known.epoch === row.epoch && known.revision === row.revision) {
+      this.journals.delete(row.id)
+      this.journals.set(row.id, known)
+      return known
+    }
     const parse = (entries: { seq: number; data_json: string }[], into: Map<number, ThreadEvent>): void => {
       for (const entry of entries) { try { into.set(entry.seq, JSON.parse(entry.data_json) as ThreadEvent) } catch { into.delete(entry.seq) } }
     }
@@ -208,7 +229,13 @@ export class AgentsReadModel {
     }
     const events = [...bySeq.keys()].sort((a, b) => a - b).map(seq => bySeq.get(seq)!)
     const entry = { epoch: row.epoch, revision: row.revision, bySeq, events, turns: this.readTurns(row.id, inline, turnStmt) }
+    this.journals.delete(row.id)
     this.journals.set(row.id, entry)
+    while (this.journals.size > 32) {
+      const oldest = this.journals.keys().next().value
+      if (oldest === undefined) break
+      this.journals.delete(oldest)
+    }
     return entry
   }
 
@@ -233,7 +260,7 @@ export class AgentsReadModel {
   }
 
   private delegations(seen: Map<string, number>): AgentRow[] {
-    const rows = this.deps.db.prepare(`SELECT d.id, d.payload, i.state, i.updated_at FROM delegations d
+    const rows = this.prepare(`SELECT d.id, d.payload, i.state, i.updated_at FROM delegations d
       LEFT JOIN delegation_task_index i ON i.task_id = d.id
       ORDER BY COALESCE(i.updated_at, 0) DESC LIMIT ?`).all(SOURCE_LIMIT) as { id: string; payload: string; state: string | null; updated_at: number | null }[]
     return rows.flatMap(row => {
@@ -255,7 +282,7 @@ export class AgentsReadModel {
   }
 
   private work(seen: Map<string, number>): AgentRow[] {
-    const rows = this.deps.db.prepare('SELECT id, supervisor_thread_id, workspace_id, title, status, updated_at FROM work_runs ORDER BY updated_at DESC LIMIT ?')
+    const rows = this.prepare('SELECT id, supervisor_thread_id, workspace_id, title, status, updated_at FROM work_runs ORDER BY updated_at DESC LIMIT ?')
       .all(SOURCE_LIMIT) as { id: string; supervisor_thread_id: string; workspace_id: string; title: string; status: WorkRunStatus; updated_at: number }[]
     return rows.map(row => {
       const seenAt = seen.get(AgentSeenStore.key('work', row.id)) ?? null

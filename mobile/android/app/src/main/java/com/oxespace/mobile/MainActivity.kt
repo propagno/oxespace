@@ -39,6 +39,7 @@ import com.oxespace.mobile.ui.LocalNetworkAccess
 import com.oxespace.mobile.ui.LocalNetworkGate
 import com.oxespace.mobile.ui.LocalNetworkScreen
 import com.oxespace.mobile.ui.live.AskForNotifications
+import com.oxespace.mobile.ui.live.ChannelScreen
 import com.oxespace.mobile.ui.live.LiveHome
 import com.oxespace.mobile.ui.live.RequestScreen
 import com.oxespace.mobile.ui.live.TerminalScreen
@@ -194,6 +195,8 @@ class MainActivity : ComponentActivity() {
         val presence = remember { PresenceGate(KeystorePresence(applicationContext)) }
         var threadId by rememberSaveable { mutableStateOf<String?>(null) }
         var paneId by rememberSaveable { mutableStateOf<String?>(null) }
+        var channelId by rememberSaveable { mutableStateOf<String?>(null) }
+        var channelName by rememberSaveable { mutableStateOf<String?>(null) }
         var requestKey by rememberSaveable { mutableStateOf<String?>(null) }
         val requests by live.pendingRequests.items.collectAsStateWithLifecycle()
         var askingAddress by rememberSaveable { mutableStateOf(false) }
@@ -262,6 +265,13 @@ class MainActivity : ComponentActivity() {
                     onBack = { threadId = null },
                 )
             }
+            channelId != null -> {
+                val openChannel = channelId!!
+                val store = remember(openChannel) { live.openChannel(openChannel) }
+                DisposableEffect(openChannel) { onDispose { live.closeChannel(openChannel) } }
+                BackHandler { channelId = null }
+                ChannelScreen(store, knownName = channelName, desktopName = name, onBack = { channelId = null })
+            }
             openPane != null -> {
                 val watched = live.openTerminal(openPane.id)
                 // A46: the pane agent's conversation, followed only when the desktop says the pane has one.
@@ -284,6 +294,7 @@ class MainActivity : ComponentActivity() {
                 onOpenThread = { threadId = it },
                 onOpenRequest = { requestKey = "${it.threadId}/${it.requestId}" },
                 onOpenTerminal = { paneId = it.id },
+                onOpenChannel = { channelName = it.name; channelId = it.id },
                 onEnterAddress = { askingAddress = true },
                 onUnpair = session::unpair,
                 onSettings = { settingsOpen = true },

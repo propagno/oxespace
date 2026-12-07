@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactElement } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Smile, Trash2 } from 'lucide-react'
 import type { AgentFaceConfig } from '../../../shared/types/oxe-agents'
 import type { ThreadProvider } from '../../../shared/types/thread'
@@ -51,6 +52,8 @@ export function OxeAgentConfigTabs({
   onTabChange,
   onDeleted
 }: OxeAgentConfigTabsProps): ReactElement {
+  const { t, i18n } = useTranslation('thread')
+  const locale = i18n.language === 'pt-BR' ? 'pt-BR' : 'en'
   const [internalTab, setInternalTab] = useState<OxeAgentConfigTab>('settings')
   const currentTab = activeTab ?? internalTab
   const setTab = (next: OxeAgentConfigTab): void => {
@@ -197,7 +200,7 @@ export function OxeAgentConfigTabs({
 
   return (
     <div className={styles.configShell} data-testid="oxe-agent-config-tabs">
-      <div className={styles.configTabList} role="tablist" aria-label="Configurações do agente">
+      <div className={styles.configTabList} role="tablist" aria-label={t('oxeAgents.config.tabsLabel')}>
         <Button
           variant="ghost"
           size="sm"
@@ -206,7 +209,7 @@ export function OxeAgentConfigTabs({
           className={styles.configTabButton}
           onClick={() => setTab('settings')}
         >
-          Configurações
+          {t('oxeAgents.config.tabSettings')}
         </Button>
         <Button
           variant="ghost"
@@ -216,7 +219,7 @@ export function OxeAgentConfigTabs({
           className={styles.configTabButton}
           onClick={() => setTab('memory')}
         >
-          <span>Memória</span>
+          <span>{t('oxeAgents.canvas.tabMemory')}</span>
           <Badge intent="neutral">{memoryCount}</Badge>
         </Button>
         <Button
@@ -227,7 +230,7 @@ export function OxeAgentConfigTabs({
           className={styles.configTabButton}
           onClick={() => setTab('skills')}
         >
-          <span>Skills</span>
+          <span>{t('oxeAgents.canvas.tabSkills')}</span>
           <Badge intent="neutral">{skillsCount}</Badge>
         </Button>
         <Button
@@ -238,7 +241,7 @@ export function OxeAgentConfigTabs({
           className={styles.configTabButton}
           onClick={() => setTab('routines')}
         >
-          <span>Rotinas</span>
+          <span>{t('oxeAgents.canvas.tabRoutines')}</span>
           <Badge intent="neutral">{routinesCount}</Badge>
         </Button>
       </div>
@@ -251,10 +254,10 @@ export function OxeAgentConfigTabs({
             </div>
             <div className={styles.identityNameField}>
               <TextField
-                label="Nome"
+                label={t('oxeAgents.identity.nameLabel')}
                 value={name}
                 onChange={event => { setName(event.currentTarget.value); setSavedNotice(false) }}
-                placeholder="Nome do agente"
+                placeholder={t('oxeAgents.identity.namePlaceholder')}
               />
             </div>
             <Button
@@ -264,7 +267,7 @@ export function OxeAgentConfigTabs({
               aria-expanded={facePickerOpen}
               onClick={() => setFacePickerOpen(open => !open)}
             >
-              Trocar carinha
+              {t('oxeAgents.identity.changeFace')}
             </Button>
           </div>
 
@@ -274,15 +277,15 @@ export function OxeAgentConfigTabs({
                 value={face}
                 onChange={next => { setFace(next); setSavedNotice(false) }}
                 agentName={name}
-                locale="pt-BR"
+                locale={locale}
               />
             </div>
           )}
 
           <div className={styles.sectionBlock}>
-            <SectionLabel as="span">Motor de IA</SectionLabel>
+            <SectionLabel as="span">{t('oxeAgents.execution.engineLabel')}</SectionLabel>
             <SegmentedControl
-              label="Motor de IA"
+              label={t('oxeAgents.execution.engineLabel')}
               value={provider}
               options={PROVIDER_OPTIONS}
               onChange={next => { handleProviderChange(next); setSavedNotice(false) }}
@@ -291,11 +294,11 @@ export function OxeAgentConfigTabs({
 
           <div className={styles.fieldGridTwo}>
             <Select
-              label="Conta (opcional)"
+              label={t('oxeAgents.execution.accountLabel')}
               value={accountId}
               onChange={event => { setAccountId(event.currentTarget.value); setSavedNotice(false) }}
               options={[
-                { value: '', label: 'Conta padrão do motor' },
+                { value: '', label: t('oxeAgents.execution.accountDefault') },
                 ...providerAccounts.map(acc => ({
                   value: acc.id,
                   label: acc.email ? `${acc.label} (${acc.email})` : acc.label
@@ -303,28 +306,28 @@ export function OxeAgentConfigTabs({
               ]}
             />
             <TextField
-              label="Modelo (opcional)"
+              label={t('oxeAgents.execution.modelLabel')}
               mono
               value={model}
               onChange={event => { setModel(event.currentTarget.value); setSavedNotice(false) }}
-              placeholder="Ex.: claude-sonnet-4-5"
+              placeholder={t('oxeAgents.execution.modelPlaceholder')}
             />
           </div>
 
           <TextArea
-            label="Brief (Rotina e personalidade)"
-            hint="Salvo em BRIEF.md na pasta do agente e aplicado no início de cada conversa."
+            label={t('oxeAgents.identity.briefLabel')}
+            hint={t('oxeAgents.identity.briefHint')}
             rows={6}
             value={brief}
             onChange={event => { setBrief(event.currentTarget.value); setSavedNotice(false) }}
-            placeholder="Descreva a rotina diária, tom de voz, prioridades e limites deste agente…"
+            placeholder={t('oxeAgents.identity.briefPlaceholder')}
           />
 
           <div className={styles.homePathRow}>
             <div className={styles.homePathMeta}>
-              <span className={styles.homePathLabel}>Pasta do agente</span>
+              <span className={styles.homePathLabel}>{t('oxeAgents.identity.homePathLabel')}</span>
               <span className={styles.homePathHint}>
-                Espaço próprio para conversas, memória e skills deste agente.
+                {t('oxeAgents.identity.homePathHint')}
               </span>
             </div>
             <code className={styles.homePathCode}>{`~/.oxespace/agents/${agent.slug}`}</code>
@@ -338,10 +341,10 @@ export function OxeAgentConfigTabs({
               className={styles.dangerGhostButton}
               onClick={() => setConfirmDelete(true)}
             >
-              Excluir agente
+              {t('oxeAgents.identity.deleteAgent')}
             </Button>
             <div className={styles.footerRight}>
-              {savedNotice && <span className={styles.savedNote}>Salvo</span>}
+              {savedNotice && <span className={styles.savedNote}>{t('oxeAgents.identity.saved')}</span>}
               {settingsDirty && (
                 <Button
                   variant="ghost"
@@ -349,7 +352,7 @@ export function OxeAgentConfigTabs({
                   disabled={savingSettings}
                   onClick={handleRevertSettings}
                 >
-                  Reverter
+                  {t('oxeAgents.identity.revert')}
                 </Button>
               )}
               <Button
@@ -359,7 +362,7 @@ export function OxeAgentConfigTabs({
                 loading={savingSettings}
                 disabled={!settingsDirty || !name.trim()}
               >
-                Salvar
+                {t('oxeAgents.identity.save')}
               </Button>
             </div>
           </div>
@@ -372,10 +375,10 @@ export function OxeAgentConfigTabs({
 
       {confirmDelete && (
         <ConfirmDialog
-          title={`Excluir "${agent.name}"?`}
-          description={`A pasta ~/.oxespace/agents/${agent.slug}, notas de memória e skills serão removidas permanentemente.`}
-          confirmLabel="Excluir agente"
-          cancelLabel="Cancelar"
+          title={t('oxeAgents.identity.deleteTitle', { name: agent.name })}
+          description={t('oxeAgents.identity.deleteDescription', { slug: agent.slug })}
+          confirmLabel={t('oxeAgents.identity.deleteAgent')}
+          cancelLabel={t('common.cancel')}
           danger
           busy={deleting}
           onConfirm={() => { void handleDeleteConfirm() }}

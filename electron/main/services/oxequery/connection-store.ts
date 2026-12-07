@@ -27,7 +27,7 @@ interface Row {
 
 export class ConnectionInputError extends Error {}
 
-const ENGINES = new Set<DatabaseEngine>(['postgres', 'mongodb'])
+const ENGINES = new Set<DatabaseEngine>(['postgres', 'mongodb', 'sqlite'])
 const SSL = new Set<SslMode>(['disable', 'prefer', 'require', 'verify-ca', 'verify-full'])
 const ENVIRONMENTS = new Set<ConnectionEnvironment>(['local', 'dev', 'prod'])
 const AGENT = new Set<AgentAccess>(['off', 'read', 'write'])

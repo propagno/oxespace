@@ -1,5 +1,27 @@
 /* The OxeChat sidebar (BRD-02, OXE-166) on the src/ui sidebar anatomy, OxeCode's mould. This file only places what the
    primitives leave to the caller: a conversation row's two lines, its mini card, its hover actions and the groups. */
+/* ── Top-level sidebar tab switcher (Conversas | Agentes) ── */
+.sidebarModeSwitch {
+  display: flex;
+  margin: 0 var(--space-2) var(--space-2);
+}
+.sidebarModeSwitch [role='radio'] {
+  flex: 1 1 0;
+  justify-content: center;
+  gap: var(--space-1-5);
+}
+.tabLiveDot {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+}
+.tabLiveDot[data-attention='true'] {
+  background: var(--attn);
+}
+
 /* ── State selector under the filter (OXE-133, OXE-433): content-proportional so labels and counts never clip at 110% ── */
 /* OXE-552: a quiet segmented control, no box: the chosen option is the list's selected fill, and only a waiting count
    (Needs you above zero) takes the attention colour. */
@@ -57,6 +79,8 @@
 .glyph { display: inline-flex; align-items: center; vertical-align: middle; }
 .glyph svg { display: block; flex-shrink: 0; }
 .item :global(.agent-provider-icon) { border-radius: var(--radius-xs); }
+.rowTitleWrap { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; max-width: 100%; }
+.rowAgentIcon { display: inline-flex; align-items: center; flex-shrink: 0; opacity: 0.9; }
 .title { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tx-secondary); font-size: var(--fs-sm); font-weight: var(--weight-medium); transition: color var(--duration-fast) var(--ease-standard); }
 .row:hover .title, .row:focus-within .title, .item[aria-current='page'] .title, .item[aria-current='true'] .title, .unread .title { color: var(--tx-primary); }
 .item[aria-current='page'] .title, .item[aria-current='true'] .title { font-weight: var(--weight-medium); }
@@ -94,6 +118,14 @@
 .snippet mark { background: var(--accent-soft); color: var(--tx-primary); border-radius: var(--radius-sm); padding: 0 1px; }
 
 .showMore { justify-content: flex-start; width: 100%; padding-inline-start: var(--space-5); color: var(--tx-muted); }
+
+/* ── Agents section (oxeagent:* conversations, visually separated below workspace projects) ── */
+.personalSpaceSection { margin-top: var(--space-4); }
+.group ~ .personalSpaceSection {
+  margin-top: var(--space-5);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--bd-subtle);
+}
 
 /* ── Archived and removed projects ── */
 .archivedSection { margin-top: var(--space-3); }

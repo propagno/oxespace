@@ -197,15 +197,11 @@ describe('A12 · the composer bar (AG-10 §2.5)', () => {
     for (const label of [tt('composer.mention'), tt('composer.attach'), tt('composer.commands'), tt('moreActions.mcp')]) expect(items.some(item => item.startsWith(label)), `${label} in ${items.join(' | ')}`).toBe(true)
   })
 
-  test('the dedicated effort popover holds the efforts separate from the model popover', async () => {
+  test('the unified 2-column model popover includes the reasoning effort pills', async () => {
     view(fixture([]))
     const toolbar = one('[data-ui="composer-toolbar"]')
     const model = startsWith(controls(toolbar), tt('config.chip.model'))[0]
     await userEvent.click(model)
-    expect(screen.queryByRole('button', { name: /^(High|Alto)$/ })).not.toBeInTheDocument()
-    await userEvent.keyboard('{Escape}')
-    const effort = startsWith(controls(toolbar), tt('config.chip.effort'))[0]
-    await userEvent.click(effort)
     expect(await screen.findByRole('button', { name: /^(High|Alto)$/ })).toBeInTheDocument()
   })
 

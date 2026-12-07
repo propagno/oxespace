@@ -24,6 +24,7 @@ import type { WorktreeEventBus } from './worktree-event-bus'
  * happens inline in each handler.
  */
 import { DELEGATION_TOOLS } from './delegation-tools'
+import { CHANNEL_TOOLS } from './channel-tools'
 import { OXE_AGENTS_MCP_TOOLS } from './oxe-agents-mcp-tools'
 import { createHash, randomUUID } from 'node:crypto'
 import { projectIdentity } from '../services/project-identity'
@@ -242,6 +243,7 @@ export const TOOL_REGISTRY: ToolEntry[] = [
   ...discoveryTools(() => TOOL_REGISTRY),
   projectContext,
   ...DELEGATION_TOOLS,
+  ...CHANNEL_TOOLS,
   ...OXE_AGENTS_MCP_TOOLS,
   ...THREAD_HANDOFF_TOOLS,
   ...OXEQUERY_TOOLS,

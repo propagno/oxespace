@@ -4,6 +4,8 @@ import { assertThreadMessage } from '../../../../shared/threadLimits'
 import { MainMessageError } from '../../ipc/main-message-error'
 import { turnConfiguration } from './kernel/turn-configuration'
 import type { ThreadHistoryWriteOptions } from './thread-history'
+import type { ThreadSendOrigin } from './thread-send-origin'
+import { wrapTeammateText } from './teammate-envelope'
 
 /** What the message queue needs from the orchestrator, and nothing more. */
 export interface QueueHost {
@@ -27,7 +29,7 @@ export interface QueueHost {
   /** Starts checkpoint and baseline tracking for a turn in the thread's working checkout. */
   beginTurn(id: string, turnId: string, thread: ConversationThread, label: string, baseline: boolean): Promise<void>
   /** `origin` is the one recorded when the item was queued; an item without one is not the window's. */
-  send(id: string, text: string, attachmentIds: string[], origin?: 'window'): Promise<void>
+  send(id: string, text: string, attachmentIds: string[], origin?: ThreadSendOrigin): Promise<void>
   interrupt(id: string): Promise<void>
 }
 
@@ -40,7 +42,7 @@ export async function updateQueued(host: QueueHost, id: string, itemId: string, 
   if (!item || item.state !== 'queued') throw Error('Queued input is unavailable')
   item.text = text
   const adapter = host.adapter(id)
-  if (item.nativeId && adapter?.updateQueued) await adapter.updateQueued(item.nativeId, item, await host.resolveAttachments(id, item.attachmentIds ?? []))
+  if (item.nativeId && adapter?.updateQueued) await adapter.updateQueued(item.nativeId, item.author ? { ...item, text: wrapTeammateText(item.author, item.text) } : item, await host.resolveAttachments(id, item.attachmentIds ?? []))
   savePlain(host, snapshot)
 }
 
@@ -106,7 +108,7 @@ export async function steerQueued(host: QueueHost, id: string, itemId: string): 
   }
   const attachmentIds = item.attachmentIds ?? []
   const attachments = attachmentIds.length ? await host.resolveAttachments(id, attachmentIds) : []
-  await adapter.steer(item.text, attachments)
+  await adapter.steer(wrapTeammateText(item.author, item.text), attachments)
   if (item.nativeId && adapter.deleteQueued) await adapter.deleteQueued(item.nativeId).catch(() => {})
   const latest = host.read(id)
   latest.thread.queue = latest.thread.queue?.filter(value => value.id !== itemId)
@@ -115,7 +117,7 @@ export async function steerQueued(host: QueueHost, id: string, itemId: string): 
   const turn = latest.turns?.at(-1)
   if (turn && attachmentIds.length) turn.attachmentIds = [...new Set([...(turn.attachmentIds ?? []), ...attachmentIds])]
   const eventsFrom = latest.events.length
-  latest.events.push({ type: 'message', id: item.id, role: 'user', text: item.text, ...(attachments.length ? { attachments: attachments.map(({ path: _path, ...attachment }) => attachment) } : {}) })
+  latest.events.push({ type: 'message', id: item.id, role: 'user', text: item.text, ...(attachments.length ? { attachments: attachments.map(({ path: _path, ...attachment }) => attachment) } : {}), ...(item.author ? { author: item.author } : {}) })
   host.save(latest, { eventsFrom, ...(turn?.operationId ? { operationId: turn.operationId } : {}) })
 }
 
@@ -155,7 +157,7 @@ export async function drainQueue(host: QueueHost, id: string): Promise<void> {
       latest.thread.status = 'running'
       delete latest.thread.providerObservation
       const attachments = await host.resolveAttachments(id, item.attachmentIds ?? [])
-      latest.events.push({ type: 'message', id: item.id, role: 'user', text: item.text, ...(attachments.length ? { attachments: attachments.map(({ path: _path, ...attachment }) => attachment) } : {}) })
+      latest.events.push({ type: 'message', id: item.id, role: 'user', text: item.text, ...(attachments.length ? { attachments: attachments.map(({ path: _path, ...attachment }) => attachment) } : {}), ...(item.author ? { author: item.author } : {}) })
       latest.turns ??= []
       latest.turns.push({ id: item.id, ...(item.operationId ? { operationId: item.operationId } : {}), sequence: latest.turns.length + 1, startedAt: Date.now(), status: 'running', configuration: turnConfiguration(latest.thread), ...(item.attachmentIds?.length ? { attachmentIds: [...item.attachmentIds] } : {}) })
       await host.beginTurn(id, item.id, latest.thread, item.text.trim().slice(0, 80), false)
@@ -167,7 +169,7 @@ export async function drainQueue(host: QueueHost, id: string): Promise<void> {
       latest.thread.queue = latest.thread.queue?.filter(value => value.id !== item.id)
       if (item.operationId) host.transitionOperation(id, item.operationId, 'completed')
       savePlain(host, latest)
-      await host.send(id, item.text, item.attachmentIds ?? [], item.origin)
+      await host.send(id, item.text, item.attachmentIds ?? [], item.origin ?? (item.author ? { author: item.author } : undefined))
     }
   } catch (error) {
     const latest = host.read(id)

@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, powerSaveBlocker } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { AppDatabase } from '../../db'
@@ -45,6 +45,30 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
   const broadcast = (channel: string, event: unknown) => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send(channel, event) }
   const commands = new ThreadCommandService(executable)
   const cli = new ThreadNativeCli(executable, { historyReader: new NativeHistoryWorkerClient(join(app.getAppPath(), 'out', 'main', 'native-history-worker.js'), executable) })
+  const activePowerGuardThreads = new Set<string>()
+  let powerBlockerId: number | null = null
+  const releasePowerGuard = (): void => {
+    activePowerGuardThreads.clear()
+    if (powerBlockerId !== null) {
+      try { if (powerSaveBlocker.isStarted(powerBlockerId)) powerSaveBlocker.stop(powerBlockerId) } catch { /* ignore */ }
+      powerBlockerId = null
+    }
+  }
+  app.once?.('will-quit', releasePowerGuard)
+  const syncPowerGuard = (threadId: string, isBusy: boolean): void => {
+    if (isBusy) {
+      activePowerGuardThreads.add(threadId)
+      if (powerBlockerId === null) {
+        try { powerBlockerId = powerSaveBlocker.start('prevent-app-suspension') } catch { powerBlockerId = null }
+      }
+    } else {
+      activePowerGuardThreads.delete(threadId)
+      if (activePowerGuardThreads.size === 0 && powerBlockerId !== null) {
+        try { if (powerSaveBlocker.isStarted(powerBlockerId)) powerSaveBlocker.stop(powerBlockerId) } catch { /* ignore */ }
+        powerBlockerId = null
+      }
+    }
+  }
   return new ThreadManager(db, async (thread, extraEnv) => {
     const profile = resolveProfile(thread)
     if (!profile) throw new Error('Configure the agent in Agent Settings')
@@ -91,17 +115,20 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
           : new CodexConversationAdapter(transport(['app-server', '--listen', 'stdio://'], thread.rootPath))
       return bindThreadMcp(adapter, () => mcp.end(thread.id, executionId))
     } catch (error) { if (executionId) mcp.end(thread.id, executionId); throw error }
-  }, threadId => {
-    const row = db.prepare('SELECT data_json FROM conversation_threads WHERE id = ?').get(threadId) as { data_json: string } | undefined
-    if (row) {
-      const parsed = JSON.parse(row.data_json) as import('../../../../shared/types/thread').ConversationThread
+  }, (threadId, thread) => {
+    const parsed = thread ?? (() => {
+      const row = db.prepare('SELECT data_json FROM conversation_threads WHERE id = ?').get(threadId) as { data_json: string } | undefined
+      return row ? JSON.parse(row.data_json) as import('../../../../shared/types/thread').ConversationThread : undefined
+    })()
+    if (parsed) {
       mcp.observed?.(parsed)
       const isBusy = parsed.status === 'running' || parsed.status === 'approval'
+      syncPowerGuard(threadId, isBusy)
       managedAgentProcessRegistry.markContextState(`thread:${threadId}`, isBusy ? 'active' : 'idle', Date.now(), {
         nativeSessionId: parsed.nativeSessionId ?? null
       })
     }
-    for (const window of BrowserWindow.getAllWindows()) window.webContents.send(IPC_CHANNELS.thread.changed, { threadId })
+    for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send(IPC_CHANNELS.thread.changed, { threadId, ...(parsed ? { status: parsed.status } : {}) })
     notifyAgentsChanged()
   }, thread => accounts.requireSubscription({ provider: thread.provider, workspaceId: thread.workspaceId, threadId: thread.id, ...(thread.accountId !== undefined ? { accountId: thread.accountId } : {}) }), commands, cli, modelService ?? new ThreadModelService(executable), new ThreadAttachmentStore(join(app.getPath('userData'), 'thread-attachments')), new CodexStateReader(executable), (snapshot, event) => {
     // OXE-515: the account is checked before a turn only when its cached answer is old, or a turn failed on authentication.

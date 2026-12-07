@@ -20,7 +20,7 @@ test('BRD-09 in the app: mode tabs with the needs-you count, the pill only when 
     await openDemoWorkspace(page, workspaceRoot)
     const tabs = page.locator('[data-ui="tabs"][role="tablist"]').filter({ has: page.locator('[data-app-mode]') })
     await expect(tabs).toHaveCount(1)
-    await expect(tabs.getByRole('tab')).toHaveCount(4)
+    await expect(tabs.getByRole('tab')).toHaveCount(3)
     await expect(tabs.locator('[data-app-mode="code"]')).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByTestId('needs-you-pill')).toHaveCount(0)
     await expect(page.getByText('Nothing waiting')).toHaveCount(0)

@@ -64,8 +64,13 @@ async function reach(surface: string, found: Violation[], page: Page, open: () =
 }
 
 async function openTool(page: Page, name: RegExp): Promise<void> {
+  const barBtn = page.locator('[data-ui="panel-group"]').getByRole('button', { name }).first()
+  if (await barBtn.isVisible().catch(() => false)) {
+    await barBtn.click()
+    return
+  }
   await page.getByTestId('btn-open-tools').click()
-  await page.getByRole('menu', { name: 'Panels' }).getByRole('menuitemcheckbox', { name }).click()
+  await page.getByRole('menu', { name: /Panels|More tools/ }).getByRole('menuitemcheckbox', { name }).click()
 }
 
 for (const theme of THEMES) {
@@ -94,7 +99,7 @@ for (const theme of THEMES) {
       await record(await scanSurface(page, `${theme}/workspace`), found)
 
       await page.getByTestId('btn-open-tools').click()
-      await expect(page.getByRole('menu', { name: 'Panels' })).toBeVisible()
+      await expect(page.getByRole('menu', { name: /Panels|More tools/ })).toBeVisible()
       await record(await scanSurface(page, `${theme}/tools-menu`), found)
       await page.keyboard.press('Escape')
 

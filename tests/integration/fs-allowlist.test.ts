@@ -73,6 +73,8 @@ const ALLOWED_FS_IMPORTS = new Set([
   // they canonicalize the Thread root, reject traversal/symlinks, hash every
   // postimage and restore through temp+rename without destructive Git calls.
   'electron/main/services/conversation/thread-checkpoints.ts',
+  // Checks existsSync(join(root, '.git')) before running git working-tree baselines; never reads or writes files.
+  'electron/main/services/conversation/thread-turns.ts',
   // F4 places (A13): checks that an evidence path's folder exists and walks it
   // for links (lstat/stat/exists only). It never reads or writes file content.
   'electron/main/services/conversation/thread-places.ts',

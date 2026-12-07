@@ -128,7 +128,11 @@ export function scheduleThreadRunner(
       await service.command(threadId, `/rename ${schedule.name}`)
       await service.configure(
         threadId,
-        { access: schedule.access, ...(schedule.model ? { model: schedule.model } : {}) },
+        {
+          access: schedule.access,
+          ...(schedule.model ? { model: schedule.model } : {}),
+          ...(schedule.customAgentId ? { customAgentId: schedule.customAgentId } : {})
+        },
         service.read(threadId).thread.configurationRevision ?? 0
       )
       await service.send(threadId, schedule.prompt)

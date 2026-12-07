@@ -14,6 +14,8 @@ import { useResolvedTerminalPrefs } from '../../store/terminal-prefs.store'
 import { TerminalView } from '../Terminal/TerminalView'
 import { sharedWarmWebglPool } from '../Terminal/webglPool'
 import { GitHubAuthCommandRow } from './GitHubAuthCommandRow'
+import { GitHubPrList } from './GitHubPrList'
+import { GitHubPrDetail } from './GitHubPrDetail'
 import { GITHUB_PANEL_TABS as TABS, buildStatusHeadline, describeSyncState } from './githubPanelModel'
 import { humanizeError } from '../../utils/humanizeError'
 import { RichText } from '../../i18n/RichText'
@@ -768,7 +770,7 @@ function BranchesTab({ branches, status, onCheckout, onCreate, onRefresh }: {
 
 // ─── Pull Requests ─────────────────────────────────────────────────────────
 
-function PullRequestsTab({ prs, status, loading, input, onCreate, onRefresh }: {
+function PullRequestsTab({ prs, status, input, onRefresh }: {
   prs: GitHubPullRequest[]
   status: GitHubWorkspaceStatus | null
   loading: boolean
@@ -779,8 +781,6 @@ function PullRequestsTab({ prs, status, loading, input, onCreate, onRefresh }: {
   const [selected, setSelected] = useState<GitHubPullRequest | null>(null)
   const [filter, setFilter] = useState<'open' | 'closed' | 'all'>('open')
   const [localPrs, setLocalPrs] = useState<GitHubPullRequest[] | null>(null)
-  const repoName = status?.repository?.fullName
-  const detected = status?.repository?.detected
   const displayPrs = localPrs ?? prs
   const filtered = filter === 'all' ? displayPrs : displayPrs.filter((pr) => pr.state.toLowerCase() === filter)
 
@@ -795,87 +795,18 @@ function PullRequestsTab({ prs, status, loading, input, onCreate, onRefresh }: {
   }
 
   if (selected) {
-    return (
-      <div className="github-tab-layout">
-        <div className="github-tab-scroll">
-          <div className="github-detail-header-row">
-            <Button variant="ghost" size="sm" square aria-label={tc('github.back')} onClick={() => setSelected(null)}><ArrowLeft size={14} aria-hidden="true" /></Button>
-            <span className="github-detail-title">#{selected.number} {selected.title}</span>
-          </div>
-          <div className="github-tab-sep" />
-          <div className="github-pr-meta-row">
-            <span className={`github-pr-state-badge ${selected.state.toLowerCase()}`}>{tc(`github.prs.state.${selected.state.toLowerCase() === 'merged' ? 'merged' : selected.state.toLowerCase() === 'closed' ? 'closed' : 'open'}`)}</span>
-            <span className="github-pr-branches-text">{selected.headRefName ?? '?'} {'→'} {selected.baseRefName ?? 'main'}</span>
-          </div>
-          {selected.author ? <div className="github-detail-line">{tc('github.author')} <strong>{selected.author}</strong></div> : null}
-          {selected.createdAt ? <div className="github-detail-line">{tc('github.created')} <strong>{formatDate(selected.createdAt)}</strong></div> : null}
-          {selected.body ? (
-            <div className="github-detail-body-card">
-              <pre className="github-detail-body-text">{selected.body}</pre>
-            </div>
-          ) : null}
-        </div>
-        <div className="github-detail-footer">
-          {selected.headRefName ? (
-            <Button variant="ghost" size="sm" data-testid="github-pr-open-in-changes"
-              title={tc('github.prs.compareTitle', { base: selected.baseRefName ?? 'main', head: selected.headRefName, panel: WORKBENCH_PANELS.changes.label })}
-              onClick={() => openInChanges(input.workspaceId, { base: selected.baseRefName ?? 'main', head: selected.headRefName ?? undefined })}>
-              {tc('github.prs.viewIn', { panel: WORKBENCH_PANELS.changes.label })} <GitCompareArrows size={12} aria-hidden="true" />
-            </Button>
-          ) : null}
-          {selected.url ? (
-            <Button variant="ghost" size="sm" onClick={() => void openExternalLink(selected.url ?? '', { source: 'github' })}>
-              {tc('github.viewOnGitHub')} <ExternalLink size={12} aria-hidden="true" />
-            </Button>
-          ) : null}
-        </div>
-      </div>
-    )
+    return <GitHubPrDetail pr={selected} workspaceId={input.workspaceId} onBack={() => setSelected(null)} />
   }
 
   return (
-    <div className="github-tab-layout">
-      <div className="github-tab-scroll">
-        <div className="github-tab-header">
-          <div className="github-tab-header-title"><span>{tc('github.prs.title')}</span></div>
-          <div className="github-tab-header-actions">
-            <Button variant="ghost" size="sm" square title={tc('github.refresh')} aria-label={tc('github.refresh')} onClick={onRefresh}><RefreshCw size={14} aria-hidden="true" /></Button>
-            <Button variant="secondary" size="sm" disabled={!repoName} title={tc('github.prs.newTitle')} onClick={() => repoName && void openExternalLink(`https://github.com/${repoName}/compare`, { source: 'github' })}>{tc('github.prs.new')}</Button>
-          </div>
-        </div>
-        <div className="github-tab-sep" />
-
-        {repoName ? (
-          <div className="github-repo-badge">
-            <Link2 size={14} aria-hidden="true" />
-            <span>{repoName}</span>
-            {detected ? <span className="github-detected">{tc('github.detected')}</span> : null}
-          </div>
-        ) : null}
-
-        <div className="github-filter-tabs">
-          {(['open', 'closed', 'all'] as const).map((f) => (
-            <button key={f} type="button" className={`github-filter-tab${filter === f ? ' active' : ''}`} aria-pressed={filter === f} onClick={() => void changeFilter(f)}>
-              {tc(`github.prs.filter.${f}`)}
-            </button>
-          ))}
-        </div>
-
-        <div className="github-list">
-          {filtered.map((pr) => (
-            <button key={pr.number} type="button" className="github-pr-row" onClick={() => setSelected(pr)}>
-              <GitPullRequest size={14} className="github-pr-icon" aria-hidden="true" />
-              <div className="github-pr-info">
-                <strong>#{pr.number} {pr.title}</strong>
-                <span>{pr.headRefName ?? '?'} {'→'} {pr.baseRefName ?? 'main'}</span>
-              </div>
-              <span className="github-pr-author-name">{pr.author ?? ''}</span>
-            </button>
-          ))}
-          {filtered.length === 0 ? <EmptyState compact title={tc('github.prs.none')} /> : null}
-        </div>
-      </div>
-    </div>
+    <GitHubPrList
+      prs={filtered}
+      filter={filter}
+      status={status}
+      onChangeFilter={next => void changeFilter(next)}
+      onSelect={setSelected}
+      onRefresh={onRefresh}
+    />
   )
 }
 

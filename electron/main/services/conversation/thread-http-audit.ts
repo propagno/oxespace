@@ -109,10 +109,24 @@ export function attachThreadHttpAudit(
   httpAudit: Pick<HttpAuditLog, 'ingest'>
 ): () => void {
   const seenToolIds = new Set<string>()
+  const lastState = new Map<string, { len: number; hasPendingTool: boolean }>()
   return service.subscribe('*', (threadId) => {
     try {
       const { thread, events } = service.readBackgroundSource(threadId)
+      const prev = lastState.get(threadId)
+      const tail = events.length ? events[events.length - 1] : undefined
+      if (prev && events.length === prev.len && !prev.hasPendingTool && tail?.type !== 'tool') return
       ingestThreadToolEvents(thread, events, httpAudit, seenToolIds)
+      let hasPendingTool = false
+      for (let i = events.length - 1; i >= 0; i--) {
+        const ev = events[i]
+        if (ev.type === 'tool' && ev.state === 'running') { hasPendingTool = true; break }
+      }
+      if (lastState.size > 64) {
+        const oldest = lastState.keys().next().value
+        if (oldest !== undefined) lastState.delete(oldest)
+      }
+      lastState.set(threadId, { len: events.length, hasPendingTool })
     } catch {
       /* fail-open: audit must never disrupt conversation flow */
     }

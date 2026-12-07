@@ -45,6 +45,12 @@ log.transports.file.sync = false
 log.hooks.push(redactLogMessage)
 log.transports.console.level = false // the file already keeps the diagnostic; not duplicated into Linux syslog
 
+// Keep agent UI, streaming, and background IPC responsive when another fullscreen/game window has focus
+// (prevents Windows/Chromium from demoting the renderer process to Priority 4 / Idle / EcoQoS).
+app.commandLine.appendSwitch('disable-background-timer-throttling')
+app.commandLine.appendSwitch('disable-renderer-backgrounding')
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
+
 // Local crash capture: minidumps in <userData>/Crashpad on a renderer/GPU/main crash; uploadToServer:false keeps
 // them on-device (privacy). Must be called before `app` is ready.
 try {
@@ -401,6 +407,7 @@ function createMainWindow(): BrowserWindow {
       sandbox: true,
       // No <webview> (B12): the Browser preview and Design Mode run in a main-process WebContentsView.
       webviewTag: false, // the will-attach-webview handler below stays as a backstop
+      backgroundThrottling: false,
       zoomFactor: savedUiScale(),
       // A sandboxed preload cannot ask app.getLocale() or os.release(), so the default interface language and Windows build travel as arguments.
       additionalArguments: [

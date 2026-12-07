@@ -105,7 +105,7 @@ export class ThreadHistory {
     return (this.prepare(`SELECT data_json,
       (SELECT json_extract(turn.data_json, '$.status') FROM conversation_turns turn
        WHERE turn.thread_id = conversation_threads.id
-       ORDER BY CAST(json_extract(turn.data_json, '$.sequence') AS INTEGER) DESC LIMIT 1) AS last_turn_status,
+       ORDER BY json_extract(turn.data_json, '$.sequence') DESC LIMIT 1) AS last_turn_status,
       (SELECT handoff.origin_thread_id FROM mcp_thread_handoffs handoff
        WHERE handoff.destination_thread_id = conversation_threads.id
        ORDER BY handoff.created_at ASC LIMIT 1) AS handoff_origin_id
@@ -419,15 +419,18 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
       const stamp = this.prepare('SELECT epoch, revision FROM conversation_threads WHERE id = ?').get(snapshot.thread.id) as { epoch: string | null; revision: number } | undefined
       const revision = (stamp?.revision ?? 0) + 1
       const eventsFrom = Math.max(0, Math.min(options.eventsFrom ?? 0, snapshot.events.length))
-      let bytes = (this.prepare('SELECT COALESCE(SUM(bytes), 0) AS bytes FROM conversation_artifacts WHERE thread_id = ?').get(snapshot.thread.id) as { bytes: number }).bytes
-      const previous = new Map((this.prepare('SELECT seq, data_json FROM conversation_events WHERE thread_id = ? AND seq >= ?').all(snapshot.thread.id, eventsFrom) as { seq: number; data_json: string }[]).map(row => [row.seq, row.data_json]))
-      const envelopes = new Map((this.prepare('SELECT seq, event_id, operation_id, created_at FROM conversation_event_envelopes WHERE thread_id = ? AND seq >= ?').all(snapshot.thread.id, eventsFrom) as { seq: number; event_id: string; operation_id: string | null; created_at: number }[]).map(row => [row.seq, row]))
-      let turnId = eventsFrom > 0
+      const pending = snapshot.events.slice(eventsFrom)
+      const needsArtifacts = pending.some(event => (event.type === 'tool' || event.type === 'turn-diff') && event.files?.some(file => file.patch !== undefined))
+      let bytes = needsArtifacts
+        ? (this.prepare('SELECT COALESCE(SUM(bytes), 0) AS bytes FROM conversation_artifacts WHERE thread_id = ?').get(snapshot.thread.id) as { bytes: number }).bytes
+        : 0
+      const previous = pending.length ? new Map((this.prepare('SELECT seq, data_json FROM conversation_events WHERE thread_id = ? AND seq >= ?').all(snapshot.thread.id, eventsFrom) as { seq: number; data_json: string }[]).map(row => [row.seq, row.data_json])) : new Map<number, string>()
+      const envelopes = pending.length ? new Map((this.prepare('SELECT seq, event_id, operation_id, created_at FROM conversation_event_envelopes WHERE thread_id = ? AND seq >= ?').all(snapshot.thread.id, eventsFrom) as { seq: number; event_id: string; operation_id: string | null; created_at: number }[]).map(row => [row.seq, row])) : new Map<number, { seq: number; event_id: string; operation_id: string | null; created_at: number }>()
+      let turnId = eventsFrom > 0 && pending.length
         ? ((this.prepare('SELECT turn_id FROM conversation_events WHERE thread_id = ? AND seq < ? ORDER BY seq DESC LIMIT 1').get(snapshot.thread.id, eventsFrom) as { turn_id: string | null } | undefined)?.turn_id ?? null)
         : null
       // One statement per write, not one per event: preparing ~2,000 of them blocked the main process ~20 ms when /resume
       // imported a long native session (OXE-157).
-      const pending = snapshot.events.slice(eventsFrom)
       const upsertEvent = pending.length ? this.prepare('INSERT INTO conversation_events (thread_id, seq, turn_id, data_json, rev) VALUES (?, ?, ?, ?, ?) ON CONFLICT(thread_id, seq) DO UPDATE SET turn_id = excluded.turn_id, data_json = excluded.data_json, rev = excluded.rev') : null
       const upsertEnvelope = pending.length ? this.prepare(`INSERT INTO conversation_event_envelopes (thread_id, seq, event_id, operation_id, turn_id, generation, schema_version, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -451,10 +454,13 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
           return { ...metadata, artifactId: id, truncated, ...(metadata.source !== 'tool-input' && parsed.hunks.length && !truncated ? { additions: parsed.additions, deletions: parsed.deletions } : {}) }
         })
         const data = JSON.stringify(event)
-        if (previous.get(seq) !== data) upsertEvent!.run(snapshot.thread.id, seq, turnId, data, revision)
+        const changed = previous.get(seq) !== data
+        if (changed) upsertEvent!.run(snapshot.thread.id, seq, turnId, data, revision)
         const existing = envelopes.get(seq)
-        const envelope = createThreadEventEnvelope({ payload: event, threadId: snapshot.thread.id, sequence: seq, generation: snapshot.thread.generation ?? 1, eventId: existing?.event_id, operationId: options.operationId ?? existing?.operation_id ?? undefined, turnId: turnId ?? undefined, createdAt: existing?.created_at })
-        upsertEnvelope!.run(snapshot.thread.id, seq, envelope.eventId, envelope.operationId ?? null, envelope.turnId ?? null, envelope.generation, envelope.schemaVersion, envelope.createdAt, envelope.updatedAt)
+        if (changed || !existing) {
+          const envelope = createThreadEventEnvelope({ payload: event, threadId: snapshot.thread.id, sequence: seq, generation: snapshot.thread.generation ?? 1, eventId: existing?.event_id, operationId: options.operationId ?? existing?.operation_id ?? undefined, turnId: turnId ?? undefined, createdAt: existing?.created_at })
+          upsertEnvelope!.run(snapshot.thread.id, seq, envelope.eventId, envelope.operationId ?? null, envelope.turnId ?? null, envelope.generation, envelope.schemaVersion, envelope.createdAt, envelope.updatedAt)
+        }
       })
       // Removing events (rewind, recovery) cannot be expressed as a delta.
       const truncated = this.prepare('DELETE FROM conversation_events WHERE thread_id = ? AND seq >= ?').run(snapshot.thread.id, snapshot.events.length).changes > 0

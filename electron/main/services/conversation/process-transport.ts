@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { existsSync, realpathSync } from 'node:fs'
+import { constants as osConstants, setPriority } from 'node:os'
 import { delimiter, dirname, extname, isAbsolute, join, relative, resolve as resolvePath, sep } from 'node:path'
 import type { ConversationTransport } from './codex-conversation'
 import { recordRuntime, type RuntimeDetail } from '../runtime-diagnostics'
@@ -34,27 +35,40 @@ function envValue(env: NodeJS.ProcessEnv, name: string): string | undefined {
  * its package ships, never to `process.execPath` with ELECTRON_RUN_AS_NODE: the packaged app has the RunAsNode fuse
  * off (B13), and the shim itself spawns a child without windowsHide. No result carries ELECTRON_RUN_AS_NODE.
  */
+const resolvedCommandCache = new Map<string, { found: string; expiresAt: number }>()
+const COMMAND_CACHE_TTL_MS = 30_000
+
 export function conversationCommand(command: string, args: string[], env: NodeJS.ProcessEnv = process.env,
   platform = process.platform, arch = process.arch,
   appExecutable: string | undefined = process.versions.electron ? process.execPath : undefined): { executable: string; args: string[]; env: NodeJS.ProcessEnv } {
   if (!command || /[\r\n\0]/.test(command)) throw new Error('Invalid agent executable')
   command = command.replace(/^"(.*)"$/, '$1')
-  const searchDirs = (envValue(env, 'PATH') ?? '').split(delimiter).filter(Boolean)
-  if (platform === 'win32') {
-    const localAppData = envValue(env, 'LOCALAPPDATA')
-    const appData = envValue(env, 'APPDATA')
-    for (const extra of [
-      localAppData ? join(localAppData, 'agy', 'bin') : null,
-      appData ? join(appData, 'npm') : null,
-      localAppData ? join(localAppData, 'Programs') : null
-    ]) {
-      if (extra && !searchDirs.some(dir => dir.toLowerCase() === extra.toLowerCase())) searchDirs.push(extra)
+  const pathEnv = envValue(env, 'PATH') ?? ''
+  const cacheKey = `${platform}\0${command}\0${pathEnv}`
+  const cached = resolvedCommandCache.get(cacheKey)
+  let found = cached && Date.now() < cached.expiresAt && existsSync(cached.found) ? cached.found : undefined
+  if (!found) {
+    const searchDirs = pathEnv.split(delimiter).filter(Boolean)
+    if (platform === 'win32') {
+      const localAppData = envValue(env, 'LOCALAPPDATA')
+      const appData = envValue(env, 'APPDATA')
+      for (const extra of [
+        localAppData ? join(localAppData, 'agy', 'bin') : null,
+        appData ? join(appData, 'npm') : null,
+        localAppData ? join(localAppData, 'Programs') : null
+      ]) {
+        if (extra && !searchDirs.some(dir => dir.toLowerCase() === extra.toLowerCase())) searchDirs.push(extra)
+      }
+    }
+    const paths = command.includes('/') || command.includes('\\') ? [command] :
+      searchDirs.flatMap(path =>
+        platform === 'win32' && !extname(command) ? [join(path, command + '.exe'), join(path, command + '.cmd'), join(path, command)] : [join(path, command)])
+    found = paths.find(path => existsSync(path))
+    if (found) {
+      if (resolvedCommandCache.size > 64) resolvedCommandCache.clear()
+      resolvedCommandCache.set(cacheKey, { found, expiresAt: Date.now() + COMMAND_CACHE_TTL_MS })
     }
   }
-  const paths = command.includes('/') || command.includes('\\') ? [command] :
-    searchDirs.flatMap(path =>
-      platform === 'win32' && !extname(command) ? [join(path, command + '.exe'), join(path, command + '.cmd'), join(path, command)] : [join(path, command)])
-  const found = paths.find(path => existsSync(path))
   if (!found) throw new Error('Agent executable was not found')
   // The app's own binary is not an agent: run as one it would need RunAsNode, which the packaged app has off.
   if (appExecutable && samePath(found, appExecutable, platform)) throw new MainRefusal('thread.agent.scriptUnsupported', {})
@@ -161,6 +175,9 @@ export class AgentProcessTransport implements ConversationTransport {
     this.provider = agentName(command)
     this.registerManagedProcess()
     this.child.once('spawn', () => {
+      if (this.child.pid) {
+        try { setPriority(this.child.pid, osConstants.priority.PRIORITY_NORMAL) } catch { /* ignore */ }
+      }
       recordRuntime('process-start', { ...diagnosticContext, kind: 'thread', pid: this.child.pid, parentPid: process.pid, executable: resolved.executable })
       this.registerManagedProcess()
     })

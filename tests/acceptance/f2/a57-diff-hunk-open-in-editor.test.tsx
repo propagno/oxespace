@@ -48,7 +48,7 @@ describe('A57 · every diff hunk has Open in editor', () => {
     const onOpen = vi.fn()
     const { HunkOpenMenu } = await load<{ HunkOpenMenu: (props: { targets: Array<{ line: number }>; onOpen: (line: number) => void }) => JSX.Element }>('src/components/Changes/HunkOpenMenu')
     render(<HunkOpenMenu targets={[{ line: 41 }, { line: 88 }]} onOpen={onOpen} />)
-    await userEvent.click(screen.getByRole('button', { name: /^Open in editor/ }))
+    await userEvent.click(screen.getByRole('button', { name: /^Open in (editor|IDE)/ }))
     const items = await screen.findAllByRole('menuitem')
     expect(items.map(item => item.getAttribute('aria-label') ?? item.textContent?.trim())).toEqual(['Open in editor at line 41', 'Open in editor at line 88'])
     expect(items.map(item => item.textContent?.trim())).toEqual(['Line 41', 'Line 88'])

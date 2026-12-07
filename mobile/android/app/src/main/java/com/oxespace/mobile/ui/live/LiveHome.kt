@@ -113,6 +113,8 @@ fun LiveHome(
     initialTab: LiveTab = LiveTab.REQUESTS,
     /** The phone's own Settings (T-P1.7), one tap on the header's gear (OXE-102 CA-1). */
     onSettings: () -> Unit = {},
+    /** Front C/D2: a channel from the Tasks tab, read-only. */
+    onOpenChannel: (com.oxespace.mobile.protocol.RemoteChannel) -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(initialTab) }
     val threads by live.threads.threads.collectAsStateWithLifecycle()
@@ -120,6 +122,8 @@ fun LiveHome(
     val workspaces by live.workspaces.items.collectAsStateWithLifecycle()
     val jobs by live.jobs.items.collectAsStateWithLifecycle()
     val delegations by live.delegations.items.collectAsStateWithLifecycle()
+    val channelsState by live.channels.state.collectAsStateWithLifecycle()
+    val channels = (channelsState as? com.oxespace.mobile.protocol.live.ChannelsState.On)?.channels.orEmpty()
     var menu by rememberSaveable { mutableStateOf(false) }
     var confirmingUnpair by rememberSaveable { mutableStateOf(false) }
     if (confirmingUnpair) UnpairDialog(desktopName, onConfirm = { confirmingUnpair = false; onUnpair() }, onDismiss = { confirmingUnpair = false })
@@ -246,7 +250,7 @@ fun LiveHome(
                 }
             }
             LiveTab.TERMINALS -> ListOrEmpty(workspaces.filter { it.panes.isNotEmpty() }, stringResource(R.string.live_empty_terminals), content) { WorkspacePanes(it, onOpenTerminal) }
-            LiveTab.TASKS -> Tasks(jobs, delegations, content)
+            LiveTab.TASKS -> Tasks(jobs, delegations, content, channels, onOpenChannel)
             LiveTab.AGENTS -> {
                 val agents = remember(live) { AgentsViewModel(live) }
                 AgentsScreen(agents, desktopName, content) { target ->
@@ -365,12 +369,30 @@ private fun WorkspacePanes(workspace: RemoteWorkspace, onOpen: (RemotePane) -> U
 }
 
 @Composable
-private fun Tasks(jobs: List<RemoteJob>, delegations: List<RemoteDelegation>, modifier: Modifier) {
-    if (jobs.isEmpty() && delegations.isEmpty()) {
+private fun Tasks(
+    jobs: List<RemoteJob>,
+    delegations: List<RemoteDelegation>,
+    modifier: Modifier,
+    channels: List<com.oxespace.mobile.protocol.RemoteChannel> = emptyList(),
+    onOpenChannel: (com.oxespace.mobile.protocol.RemoteChannel) -> Unit = {},
+) {
+    if (jobs.isEmpty() && delegations.isEmpty() && channels.isEmpty()) {
         EmptyState(title = stringResource(R.string.live_empty_title), text = stringResource(R.string.live_empty_tasks), modifier = modifier)
         return
     }
     LazyColumn(modifier, contentPadding = PaddingValues(vertical = OxeSpace.space2)) {
+        // Front C/D2: the desktop's channels first (only with the beta on there), each opening read-only.
+        if (channels.isNotEmpty()) item { Section(stringResource(R.string.live_channels)) }
+        items(channels, key = { "channel:" + it.id }) { channel ->
+            Column(Modifier.fillMaxWidth().heightIn(min = Row).clickable(role = Role.Button) { onOpenChannel(channel) }.padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3)) {
+                Text(displaySafe(channel.name, 80), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val lead = stringResource(R.string.live_channel_lead)
+                val busy = stringResource(R.string.live_channel_busy)
+                val members = channel.members.joinToString(", ") { member -> displaySafe(member.label, 40) + listOfNotNull(lead.takeIf { member.lead }, busy.takeIf { member.busy }).joinToString("") { " · $it" } }
+                val open = if (channel.openTasks > 0) " — " + pluralStringResource(R.plurals.live_channel_open_tasks, channel.openTasks.toInt(), channel.openTasks.toInt()) else ""
+                Text(members + open, style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
         if (jobs.isNotEmpty()) item { Section(stringResource(R.string.live_jobs)) }
         items(jobs) { job ->
             Column(Modifier.fillMaxWidth().heightIn(min = Row).padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3)) {

@@ -18,11 +18,11 @@ afterEach(async () => { await changeLanguage('en') })
 describe('Code mode in both languages', () => {
   it('names panels, tools and tabs in the language on screen, without keeping a stale copy', async () => {
     expect(WORKBENCH_PANELS.changes.label).toBe('Changes')
-    expect(TOOL_CATALOG.find(tool => tool.id === 'github')?.label).toBe('Commit & pull request')
+    expect(TOOL_CATALOG.find(tool => tool.id === 'github')?.label).toBe('Git')
     expect(GITHUB_PANEL_TABS.find(tab => tab.id === 'settings')?.label).toBe('Settings')
     await changeLanguage('pt-BR')
     expect(WORKBENCH_PANELS.changes.label).toBe('Alterações')
-    expect(TOOL_CATALOG.find(tool => tool.id === 'github')?.label).toBe('Commit e pull request')
+    expect(TOOL_CATALOG.find(tool => tool.id === 'github')?.label).toBe('Git')
     expect(TOOL_CATALOG.find(tool => tool.id === 'mcp')?.detail).toBe('Servidores e conectores que seus agentes usam')
     expect(GITHUB_PANEL_TABS.find(tab => tab.id === 'settings')?.label).toBe('Configurações')
     expect(WORKSPACE_DENSITIES.map(density => density.label)).toEqual(['Padrão do app', 'Compacta', 'Confortável'])

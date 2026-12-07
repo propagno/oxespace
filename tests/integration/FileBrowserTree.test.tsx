@@ -37,7 +37,7 @@ describe('FileBrowser as an ARIA tree', () => {
   test('exposes a labelled tree inside the files landmark, with level, position and size on every row', () => {
     renderTree()
     expect(screen.getByRole('navigation', { name: 'Workspace files' })).toBeInTheDocument()
-    expect(screen.getByRole('tree', { name: 'Files' })).toBeInTheDocument()
+    expect(screen.getByRole('tree', { name: 'Editor' })).toBeInTheDocument()
     const src = row('src')
     expect(src).toHaveAttribute('aria-level', '1')
     expect(src).toHaveAttribute('aria-posinset', '1')

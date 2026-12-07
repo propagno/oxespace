@@ -169,8 +169,14 @@
     "urlHint": "The password in the string is kept in the system's secure storage, not in the connection record. Pasting a string fills in the other settings.",
     "namePlaceholder": {
       "postgres": "Local Postgres",
-      "mongodb": "Local MongoDB"
+      "mongodb": "Local MongoDB",
+      "sqlite": "Local SQLite"
     },
+    "sqliteFile": "SQLite database file (.sqlite / .db)",
+    "sqliteFilePlaceholder": "./data/app.sqlite",
+    "sqliteDetectedHeading": "Local databases detected in workspace",
+    "sqliteDetectedEmpty": "No .sqlite or .db files found in the active workspace.",
+    "sqliteReadOnlyAgentBadge": "Read-only for agents",
     "group": "Group",
     "noGroup": "No group",
     "color": "Color",
@@ -1211,10 +1217,21 @@
   },
   "welcome": {
     "title": "Open a database",
-    "text": "Connect to PostgreSQL or MongoDB, or start one in a container.",
+    "text": "Connect to PostgreSQL, MongoDB, or local SQLite, or start one in a container.",
     "textSaved": "Choose a connection on the left, or add one.",
     "newDatabase": "New local database",
-    "newDatabaseTitle": "Start a PostgreSQL or MongoDB container and connect to it"
+    "newDatabaseTitle": "Start a PostgreSQL or MongoDB container and connect to it",
+    "enginesLabel": "Supported engines",
+    "connectSqlite": "Open SQLite",
+    "localDetected": "Local databases detected in workspace",
+    "readOnlyAgents": "Read-only (agents)"
+  },
+  "pagination": {
+    "showing": "Showing {{from}}–{{to}}",
+    "showingOf": "Showing {{from}}–{{to}} of {{total}}",
+    "loadMoreCount": "Load +{{count}}",
+    "cursorActive": "Cursor active",
+    "allLoaded": "All results loaded"
   },
   "contextMenu": {
     "connectionLabel": "Connection actions for {{name}}",

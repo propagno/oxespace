@@ -17,16 +17,10 @@
   border-radius: var(--radius-lg);
   background: var(--surface-raised);
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--tx-primary) 8%, transparent);
-  transition: opacity var(--duration-base) var(--ease-out), translate var(--duration-base) var(--ease-out);
 }
-@starting-style {
-  .thread-view .thread-message-user {
-    opacity: 0;
-    translate: 0 var(--motion-shift);
-  }
-}
-:root[data-motion='reduce'] .thread-view .thread-message-user {
-  transition: none;
+.thread-view[data-agent-tinted='true'] .thread-message-user {
+  border-color: color-mix(in srgb, var(--agent-tint) 28%, var(--bd-subtle));
+  background: color-mix(in srgb, var(--agent-tint) 11%, var(--surface-raised));
 }
 .thread-view .thread-message-user:has(.thread-prompt-editor) {
   width: 100%;
@@ -78,6 +72,11 @@
   background: color-mix(in srgb, var(--accent) 13%, var(--surface-raised));
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--tx-on-accent) 18%, transparent), 0 0 28px color-mix(in srgb, var(--accent) 20%, transparent);
 }
+.thread-view[data-agent-tinted='true'] .thread-opening-medallion {
+  border-color: color-mix(in srgb, var(--agent-tint) 42%, var(--bd-subtle));
+  background: color-mix(in srgb, var(--agent-tint) 14%, var(--surface-raised));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--tx-on-accent) 18%, transparent), 0 0 28px color-mix(in srgb, var(--agent-tint) 22%, transparent);
+}
 .thread-opening-mark { color: var(--tx-accent); flex: none; }
 .thread-view .thread-message-user > :is(.thread-markdown, .thread-long-prompt, .thread-pasted-message) {
   color: var(--tx-primary);
@@ -111,16 +110,6 @@
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  transition: opacity var(--duration-base) var(--ease-out), translate var(--duration-base) var(--ease-out);
-}
-@starting-style {
-  .thread-message-assistant {
-    opacity: 0;
-    translate: 0 var(--motion-shift);
-  }
-}
-:root[data-motion='reduce'] .thread-message-assistant {
-  transition: none;
 }
 
 .thread-message-assistant > .thread-markdown {

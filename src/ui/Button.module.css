@@ -57,10 +57,20 @@
   box-shadow: none;
 }
 
-/* Secondary: clean Minimal hairline outline on quiet base surface (no heavy raised slab), keeping --bd-control for 3:1 contrast and non-transparent affordance fill. */
-.button:where([data-variant='secondary']) { background: var(--surface-base); color: var(--tx-primary); border-color: var(--bd-control); }
-.button:where([data-variant='secondary']):hover:not(:disabled) { background: var(--fill-hover); border-color: var(--tx-muted); }
-.button:where([data-variant='secondary']):active:not(:disabled) { background: var(--fill-pressed); border-color: var(--tx-muted); }
+/* Secondary: calm elevated pill surface with a quiet hairline border (no harsh white wireframes in dark mode). */
+.button:where([data-variant='secondary']) {
+  background: var(--surface-raised);
+  color: var(--tx-primary);
+  border-color: var(--bd-default);
+}
+.button:where([data-variant='secondary']):hover:not(:disabled) {
+  background: var(--fill-hover);
+  border-color: var(--bd-strong);
+}
+.button:where([data-variant='secondary']):active:not(:disabled) {
+  background: var(--fill-pressed);
+  border-color: var(--bd-strong);
+}
 
 /* Ghost: truly weightless at rest; icon-only ghost buttons rest in muted ink and illuminate on hover/active. */
 .button:where([data-variant='ghost']) { background: transparent; color: var(--tx-secondary); }

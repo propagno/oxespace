@@ -1,13 +1,15 @@
 import { create } from 'zustand'
 import type { CustomAgentMode } from '../../shared/types/custom-agents'
-import type {
-  AgentFaceConfig,
-  OxeAgentCreateInput,
-  OxeAgentMemoryState,
-  OxeAgentOpenRequest,
-  OxeAgentSkillSummary,
-  OxeAgentUpdateInput,
-  OxePersonalAgent
+import {
+  resolveAgentWorkspaceScope,
+  type AgentFaceConfig,
+  type OxeAgentCreateInput,
+  type OxeAgentMemoryState,
+  type OxeAgentOpenRequest,
+  type OxeAgentSkillSummary,
+  type OxeAgentUpdateInput,
+  type OxeAgentWorkspaceScope,
+  type OxePersonalAgent
 } from '../../shared/types/oxe-agents'
 import { DEFAULT_AGENT_FACE, resolveAgentFace } from '../components/OxeAgents/mascots'
 
@@ -33,6 +35,7 @@ export interface OxePersonalAgentView extends OxePersonalAgent {
   brief: string
   accountId?: string
   mode?: CustomAgentMode
+  workspaceScope: OxeAgentWorkspaceScope
   defaultWorkspaceId?: string
   memoryCount: number
   skillsCount: number
@@ -45,6 +48,7 @@ export interface OxeAgentStoreCreateInput extends OxeAgentCreateInput {
   brief?: string
   accountId?: string
   mode?: CustomAgentMode
+  workspaceScope?: OxeAgentWorkspaceScope
   defaultWorkspaceId?: string
   aboutYou?: string
   notes?: string[]
@@ -54,6 +58,7 @@ export interface OxeAgentStoreUpdateInput extends OxeAgentUpdateInput {
   brief?: string
   accountId?: string | null
   mode?: CustomAgentMode
+  workspaceScope?: OxeAgentWorkspaceScope
   defaultWorkspaceId?: string | null
   lastUsedAt?: string | null
 }
@@ -181,6 +186,7 @@ export function normalizeAgent(
     ...(raw.model ? { model: raw.model } : {}),
     ...(typeof raw.homePath === 'string' && raw.homePath ? { homePath: raw.homePath } : {}),
     mode: raw.mode ?? 'agent',
+    workspaceScope: resolveAgentWorkspaceScope(raw.workspaceScope, raw.defaultWorkspaceId),
     ...(raw.defaultWorkspaceId ? { defaultWorkspaceId: raw.defaultWorkspaceId } : {}),
     ...(raw.workspaceIds ? { workspaceIds: raw.workspaceIds } : {}),
     skills,
@@ -226,11 +232,13 @@ export interface OxeAgentsStoreState {
   loaded: boolean
   error: string | null
   selectedId: string | null
+  composerAgentId: string
   memoryByAgent: Record<string, OxeAgentMemoryDetails>
   skillsByAgent: Record<string, OxeAgentSkillDetail[]>
   pendingLaunch: OxeAgentOpenRequest | null
   setPendingLaunch: (req: OxeAgentOpenRequest | null) => void
   consumePendingLaunch: () => OxeAgentOpenRequest | null
+  setComposerAgentId: (id: string | null) => void
   load: () => Promise<void>
   select: (id: string | null) => void
   create: (input: OxeAgentStoreCreateInput) => Promise<OxePersonalAgentView | null>
@@ -252,6 +260,7 @@ const INITIAL_STATE = {
   loaded: false,
   error: null as string | null,
   selectedId: null as string | null,
+  composerAgentId: '',
   memoryByAgent: {} as Record<string, OxeAgentMemoryDetails>,
   skillsByAgent: {} as Record<string, OxeAgentSkillDetail[]>,
   pendingLaunch: null as OxeAgentOpenRequest | null
@@ -263,6 +272,8 @@ export const useOxeAgentsStore = create<OxeAgentsStoreState>((set, get) => ({
   reset: () => set({ ...INITIAL_STATE }),
 
   select: id => set({ selectedId: id }),
+
+  setComposerAgentId: id => set({ composerAgentId: id ?? '' }),
 
   setPendingLaunch: req => set({ pendingLaunch: req }),
 

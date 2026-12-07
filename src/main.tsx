@@ -10,6 +10,7 @@ import { ShortcutGuideHost } from './components/Keyboard/ShortcutGuideHost'
 import { TerminalFocusHost } from './components/Keyboard/TerminalFocusHost'
 import { ReportProblemHost } from './components/Diagnostics/ReportProblemHost'
 import { AboutHost } from './components/About/AboutHost'
+import { ChannelsHost } from './components/Channels/ChannelsHost'
 import { WhatsNewHost } from './components/Updates/whatsNew'
 import { ApprovalsHost } from './components/Approvals/ApprovalsHost'
 import { StartupInteractiveMark } from './lib/startupTiming'
@@ -82,6 +83,7 @@ void Promise.all([initI18n().catch(error => console.error('[i18n] could not star
         <ErrorBoundary id="host" component="TerminalFocusHost" fallback={null}><TerminalFocusHost /></ErrorBoundary>
         <ErrorBoundary id="host" component="ReportProblemHost" fallback={null}><ReportProblemHost /></ErrorBoundary>
         <ErrorBoundary id="host" component="AboutHost" fallback={null}><AboutHost /></ErrorBoundary>
+        <ErrorBoundary id="host" component="ChannelsHost" fallback={null}><ChannelsHost /></ErrorBoundary>
         <ErrorBoundary id="host" component="WhatsNewHost" fallback={null}><WhatsNewHost /></ErrorBoundary>
         {/* Approval requests from main, in the window instead of a native dialog (F18). Its window loads at idle. */}
         <ErrorBoundary id="approvals" component="ApprovalsHost" fallback={null}><ApprovalsHost /></ErrorBoundary>

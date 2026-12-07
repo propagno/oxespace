@@ -70,7 +70,7 @@
 .failed { color: var(--intent-danger-fg); }
 .added { color: var(--intent-success-fg); }
 .removed { color: var(--intent-danger-fg); }
-.note { margin: var(--space-1-5) 0 0; font-size: var(--fs-2xs); color: var(--tx-muted); }
+.note { margin: var(--space-1-5) 0 0; font-size: var(--fs-2xs); color: var(--tx-muted); font-variant-numeric: tabular-nums; }
 .notes { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--bd-subtle); }
 .notes .note { margin: 0; color: var(--tx-muted); line-height: var(--leading-snug); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); font-size: var(--fs-xs); }

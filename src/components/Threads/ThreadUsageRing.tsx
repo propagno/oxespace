@@ -73,7 +73,7 @@ export function ThreadUsageRing({ provider, idle, threadId, context, promptCache
   const cacheHint = formatPromptCacheHint(cacheStatus, t)
   const cacheAlert = cacheStatus.kind === 'stale' || cacheStatus.kind === 'broken'
   const label = cacheAlert && cacheHint ? `${baseLabel} · ${cacheHint}` : baseLabel
-  const high = report ? percent >= 85 : percent >= 90
+  const high = report ? (percent >= 85 || report.usedTokens >= 180_000) : percent >= 90
   const visible = report?.categories.filter(category => category.kind === 'used' || category.kind === 'deferred') ?? []
   // OXE-379: /compact in one click from the context it frees. Claude and Codex run it; Antigravity's is not verified.
   const canCompact = Boolean(threadId && provider !== 'antigravity' && window.oxe?.thread?.command)

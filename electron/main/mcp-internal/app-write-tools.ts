@@ -6,7 +6,7 @@ import {
   parseGitHubCreateCheckpointInput, parseGitHubCreatePullRequestInput, parseGitHubCreateReleaseInput, parseGitHubFileInput,
   parseGitHubRestoreCheckpointInput, parseGitHubWorkflowRunInput, parseTaskCreateInput, parseTaskReorderInput, parseTaskUpdateInput
 } from '../ipc/validation'
-import type { ConversationThread } from '../../../shared/types/thread'
+import type { ConversationThread, MessageAuthor } from '../../../shared/types/thread'
 import type { Task } from '../../../shared/types/task'
 import { lazy } from './app-settings-tools'
 import { displayKey, execGit } from '../utils/safe-git'
@@ -171,6 +171,13 @@ async function targetThread(args: Args, scope: ActionScope, ctx: ToolContext): P
   return { thread, owned }
 }
 
+/** The author of a send or steer: always an agent here, even after a person approved it, since the agent wrote the text. */
+async function callerAuthor(scope: ActionScope, ctx: ToolContext): Promise<{ author: MessageAuthor }> {
+  const owner = scope.owner
+  const self = owner?.kind === 'thread' && ctx.threads ? (await ctx.threads).list().find(thread => thread.id === owner.id) : undefined
+  return { author: self ? { kind: 'agent', label: self.title, threadId: self.id, provider: self.provider } : { kind: 'agent', label: owner?.kind === 'pane' ? 'an agent in a terminal' : 'another agent' } }
+}
+
 const ownedNote = 'A person approves unless the Thread was created by the caller (oxespace_thread_create or Agent Work).'
 
 function ownedOrAsk(verb: (thread: ConversationThread, args: Args) => { summary: string; text: string; notes?: MainMessage[] }) {
@@ -185,12 +192,12 @@ const THREADS_CHANGE = domainTool('oxespace_threads_change', 'Communicate with a
     level: 'confirm', description: 'Send a message (queued if the Thread is working).', approvalNote: ownedNote,
     properties: { threadId: { type: 'string', maxLength: 200 }, text: { type: 'string', minLength: 1, maxLength: 20_000 } }, required: ['threadId', 'text'],
     confirm: ownedOrAsk((thread, args) => ({ summary: `send a message to "${thread.title}"`, text: text(args, 'text', 20_000), notes: [mainMessage('approvals.note.thread.actsOnMessage', {})] })),
-    run: async (args, scope, ctx) => { const { thread } = await targetThread(args, scope, ctx); await (await ctx.threads!).send(thread.id, text(args, 'text', 20_000)); return { sent: true } }
+    run: async (args, scope, ctx) => { const { thread } = await targetThread(args, scope, ctx); await (await ctx.threads!).send(thread.id, text(args, 'text', 20_000), [], await callerAuthor(scope, ctx)); return { sent: true } }
   },
   steer: {
     level: 'confirm', description: 'Add guidance to the running turn.', approvalNote: ownedNote, required: ['threadId', 'text'],
     confirm: ownedOrAsk((thread, args) => ({ summary: `steer "${thread.title}"`, text: text(args, 'text', 20_000) })),
-    run: async (args, scope, ctx) => { const { thread } = await targetThread(args, scope, ctx); await (await ctx.threads!).steer(thread.id, text(args, 'text', 20_000)); return { steered: true } }
+    run: async (args, scope, ctx) => { const { thread } = await targetThread(args, scope, ctx); await (await ctx.threads!).steer(thread.id, text(args, 'text', 20_000), [], await callerAuthor(scope, ctx)); return { steered: true } }
   },
   interrupt: {
     level: 'confirm', description: 'Stop the running turn.', approvalNote: ownedNote, required: ['threadId'],

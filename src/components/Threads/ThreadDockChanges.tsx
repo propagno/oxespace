@@ -1,5 +1,5 @@
 import { Check, ChevronDown, Undo2 } from 'lucide-react'
-import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, ConfirmDialog, ErrorState, IconButton, Spinner } from '../../ui'
 import type { ThreadSnapshot } from '../../../shared/types/thread'
@@ -127,8 +127,10 @@ export function ThreadDockChanges({ snapshot, running, onViewChanges }: { snapsh
   const finished = (snapshot.turns ?? []).filter(turn => turn.status !== 'running').slice(-TURNS_CHECKED).map(turn => turn.id)
   const finishedKey = finished.join('|')
 
+  const loadSeqRef = useRef(0)
   const load = useCallback(async (): Promise<void> => {
     if (!api?.turnFiles || running) return
+    const seq = ++loadSeqRef.current
     const turnIds = finishedKey ? finishedKey.split('|') : []
     const rootPath = threadWorkingRoot(snapshot.thread)
     const gitSummaryPromise = snapshot.thread.workspaceId && rootPath && typeof window.oxe?.git?.getDiffSummary === 'function'
@@ -138,6 +140,7 @@ export function ThreadDockChanges({ snapshot, running, onViewChanges }: { snapsh
       Promise.all(turnIds.map(turnId => api.turnFiles!(threadId, turnId).then(files => ({ turnId, files }), () => ({ turnId, files: [] })))),
       gitSummaryPromise
     ])
+    if (seq !== loadSeqRef.current) return
     const gitDiff = new Map<string, { additions: number; deletions: number }>()
     for (const file of gitSummary?.files ?? []) {
       gitDiff.set(changePathKey(file.path, roots), { additions: file.additions, deletions: file.deletions })
@@ -145,7 +148,11 @@ export function ThreadDockChanges({ snapshot, running, onViewChanges }: { snapsh
     setChanges(pendingChanges(results, readKept(threadId), { gitDiff, eventDeltas, roots }))
   }, [api, running, finishedKey, threadId, snapshot.thread, roots, eventDeltas])
 
-  useEffect(() => { void load() }, [load, snapshot.thread.updatedAt])
+  useEffect(() => {
+    if (running) return
+    const timer = setTimeout(() => { void load() }, 150)
+    return () => { clearTimeout(timer); loadSeqRef.current++ }
+  }, [load, running])
 
   if (!changes.length || running) return null
   const keep = (selected: PendingChange[]): void => {

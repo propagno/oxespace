@@ -25,6 +25,10 @@
 .thread-view { --thread-canvas-max: min(var(--measure-chat), 760px); --thread-reading-max: min(var(--measure-chat), 860px); --thread-prose-max: 100%; --thread-editorial-max: 100%; --thread-code-font-size: calc(var(--thread-reader-font-size, 15px) - 1px); --thread-gutter: 24px; container-type: size; flex: 1; display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; width: 100%; overflow: hidden; overflow: clip; background: var(--surface-canvas); color: var(--tx-primary); }
 /* Cockpit display header layout is governed by ThreadHeaderChrome.css. */
 .thread-heading-context { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-2xs); color: var(--tx-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-heading-agent-pill { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; max-width: 210px; height: 24px; padding: 0 9px 0 6px; border: 1px solid color-mix(in srgb, var(--agent-pill-tint, var(--accent)) 32%, var(--bd-subtle)) !important; border-radius: var(--radius-full) !important; background: color-mix(in srgb, var(--agent-pill-tint, var(--accent)) 11%, var(--surface-raised)) !important; color: var(--tx-primary) !important; font-size: var(--fs-xs) !important; font-weight: var(--weight-medium); cursor: pointer; transition: border-color var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out); }
+.thread-heading-agent-pill:hover { border-color: color-mix(in srgb, var(--agent-pill-tint, var(--accent)) 54%, var(--bd-default)) !important; background: color-mix(in srgb, var(--agent-pill-tint, var(--accent)) 18%, var(--surface-raised)) !important; }
+.thread-heading-agent-pill:active { transform: scale(0.97); }
+.thread-heading-agent-pill span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-heading-context svg { flex-shrink: 0; }
 /* The provider moved into another worktree: the branch shown is that worktree's. */
 .thread-heading-context[data-moved='true'] { color: var(--accent); }
@@ -334,13 +338,14 @@
 .thread-queue-pause { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 10px; border-top: 1px solid var(--bd-default); color: var(--intent-warning-fg); font-size: var(--fs-xs); }
 .thread-queue-pause > span { flex: 1 1 100%; }
 .thread-queue-pause button { padding: 3px 8px; border: 1px solid var(--bd-default); border-radius: var(--radius-sm); color: var(--tx-primary); background: transparent; font: inherit; }
-.thread-queue-item { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 7px 8px 7px 10px; border-top: 1px solid var(--bd-default); font-size: var(--fs-xs); }
+.thread-queue-item { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 8px 7px 10px; border-top: 1px solid var(--bd-subtle); font-size: var(--fs-xs); }
 .thread-queue-item > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-queue-item > span, .thread-queue-item > input { flex: 1; min-width: 0; }
 .thread-queue-item > input { padding: 5px 7px; border: 1px solid var(--bd-default); border-radius: var(--radius-sm); color: var(--tx-primary); background: var(--surface-base); font: inherit; }
 .thread-queue-item > small { flex-shrink: 0; color: var(--tx-muted); }
 .thread-queue-item > p { order: 2; flex-basis: 100%; display: flex; align-items: center; gap: 6px; margin: 2px 0 0; color: var(--intent-warning-fg); font-size: var(--fs-2xs); }
-.thread-queue-item button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; color: var(--tx-muted); }
+.thread-queue-item button[data-ui='icon-button'] { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; color: var(--tx-muted); }
+.thread-queue-item button:not([data-ui='icon-button']) { flex-shrink: 0; }
 .thread-attachments { display: flex; flex-wrap: wrap; gap: var(--space-1-5); margin-bottom: var(--space-2); }
 .thread-attachments > div { display: inline-flex; align-items: center; gap: var(--space-1-5); max-width: 240px; padding: var(--space-1) var(--space-2); border: 1px solid var(--bd-subtle); border-radius: var(--radius-md); background: var(--surface-sunken); font-size: var(--fs-2xs); }
 .thread-message-attachments { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
@@ -410,6 +415,7 @@
 .thread-config-trigger span { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-config-trigger:disabled { opacity: .55; }
 .thread-config-popover { z-index: var(--layer-dropdown); width: min(300px, calc(100vw - 32px)); display: flex; flex-direction: column; max-height: min(460px, var(--radix-popover-content-available-height)); overflow: hidden; padding: 0; border: 1px solid var(--bd-default); border-radius: var(--radius-xl); background: var(--surface-overlay); color: var(--tx-primary); box-shadow: var(--elevation-4); font-size: var(--fs-sm); }
+.thread-config-popover:has([data-testid='unified-model-popover']) { width: min(356px, calc(100vw - 32px)); }
 .thread-config-popover header { flex: none; display: flex; align-items: center; justify-content: space-between; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--bd-subtle); color: var(--tx-secondary); font-size: var(--fs-xs); font-weight: var(--weight-medium); }
 .thread-config-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-1-5) var(--space-1-5) var(--space-3); scroll-padding-bottom: var(--space-3); display: flex; flex-direction: column; gap: var(--space-1); }
 .thread-config-options { display: flex; flex-direction: column; gap: 1px; }
@@ -603,6 +609,16 @@
 .thread-config-popover .thread-access-directory { margin: 2px 0 6px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--tx-muted); }
 .thread-config-popover .thread-config-section-label { margin: 8px 0 2px; padding: 0 8px; font-size: var(--fs-xs); font-weight: var(--weight-semibold); color: var(--tx-secondary); }
 .thread-config-popover .thread-config-hint { margin: 8px 0 2px; padding: 8px; border-top: 1px solid var(--bd-default); font-size: var(--fs-2xs); color: var(--tx-muted); }
+.thread-config-popover .thread-backup-models { display: grid; gap: 4px; }
+.thread-config-popover .thread-backup-none { margin: 2px 0; padding: 0 8px; font-size: var(--fs-2xs); color: var(--tx-muted); }
+.thread-config-popover .thread-backup-list { display: grid; gap: 2px; margin: 4px 0; padding: 0; list-style: none; }
+.thread-config-popover .thread-backup-list li { display: flex; align-items: center; gap: 2px; font-size: var(--fs-xs); }
+.thread-config-popover .thread-backup-list li > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.thread-config-popover .thread-backup-list li > button { flex: none; padding: 4px; }
+.thread-config-popover .thread-backup-add { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 4px; align-items: center; margin-top: 4px; }
+.thread-config-popover .thread-backup-add > button { border: 1px solid var(--bd-control); background: var(--surface-raised); white-space: nowrap; }
+.thread-account-pool { display: grid; gap: 6px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--bd-subtle); }
+.thread-account-pool .thread-config-hint { margin: 0; font-size: var(--fs-xs); color: var(--tx-muted); line-height: 1.45; }
 .thread-config-popover .thread-config-switch { width: 100%; height: auto; min-height: var(--control-sm); justify-content: space-between; text-align: left; white-space: normal; line-height: 1.35; }
 .thread-config-switch strong, .thread-config-switch small { display: block; }
 .thread-config-switch strong { font-weight: 500; }
@@ -707,3 +723,12 @@
 /* A background task's end, as Claude Code reports it to the agent: a note, not a message from the person. */
 .thread-task-notice { display: flex; align-items: center; gap: 6px; max-width: min(100%, var(--thread-prose-max)); margin: 6px 0; color: var(--tx-muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 .thread-task-notice > svg { flex: none; }
+
+.thread-account-pool {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.thread-failover-chip {
+  font-variant-numeric: tabular-nums;
+}

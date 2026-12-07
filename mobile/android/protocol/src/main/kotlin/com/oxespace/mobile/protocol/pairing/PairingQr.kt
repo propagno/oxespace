@@ -29,6 +29,8 @@ enum class PairingQrProblem {
     UNSUPPORTED_VERSION,
     /** The address isn't on the local network. */
     PUBLIC_HOST,
+    /** A VPN address (100.64/10) while this phone does not connect over a VPN: its opt-in is off or no VPN is up. */
+    VPN_HOST,
     /** A field is missing or out of shape. */
     MALFORMED,
 }
@@ -72,7 +74,9 @@ object PairingQrs {
         val version = fields["v"]?.toIntOrNull() ?: return PairingQrRead.Refused(PairingQrProblem.MALFORMED)
         if (version != REMOTE_PROTOCOL_VERSION) return PairingQrRead.Refused(PairingQrProblem.UNSUPPORTED_VERSION)
         val address = fields["host"]?.takeIf { host.matches(it) } ?: return PairingQrRead.Refused(PairingQrProblem.MALFORMED)
-        if (!hostAllowed(address)) return PairingQrRead.Refused(PairingQrProblem.PUBLIC_HOST)
+        if (!hostAllowed(address)) {
+            return PairingQrRead.Refused(if (LanAddress.isCgnat(address)) PairingQrProblem.VPN_HOST else PairingQrProblem.PUBLIC_HOST)
+        }
         val port = fields["port"]?.toIntOrNull()?.takeIf { it in 1..65535 } ?: return PairingQrRead.Refused(PairingQrProblem.MALFORMED)
         val pin = fields["fp"]?.takeIf { fingerprint.matches(it) } ?: return PairingQrRead.Refused(PairingQrProblem.MALFORMED)
         val oneTimeCode = fields["code"]?.takeIf { code.matches(it) } ?: return PairingQrRead.Refused(PairingQrProblem.MALFORMED)

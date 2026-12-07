@@ -69,7 +69,7 @@ export const APPLICATION_SETTINGS_PAGES = [
   appPage('keyboard', Keyboard, 'Keyboard', 'Keyboard shortcuts and custom chords.', ['shortcuts', 'keybindings', 'chords', 'hotkeys']),
   appPage('terminal', SquareTerminal, 'Terminal', 'Default shell, scrollback buffer and font overrides.', ['shell', 'scrollback', 'cursor', 'powershell', 'bash', 'zsh']),
   appPage('mcp', Wrench, 'MCP servers and skills', 'Connected MCP servers, custom tools and agent skills.', ['mcp', 'tools', 'skills', 'servers', 'oxe.yaml']),
-  appPage('devices', Smartphone, 'Phone and devices', 'Linked mobile devices and companion app connections.', ['phone', 'mobile', 'android', 'mirror', 'qr', 'network', 'pairing']),
+  appPage('devices', Smartphone, 'Phone and devices', 'Linked mobile devices and companion app connections.', ['phone', 'mobile', 'android', 'mirror', 'qr', 'network', 'pairing', 'vpn', 'tailscale', 'wireguard', 'remote']),
   appPage('github', GitBranch, 'GitHub', 'GitHub CLI authentication and pull request integration.', ['github', 'gh', 'azure', 'azure devops', 'az', 'auth', 'login', 'git', 'pr', 'pull request']),
   appPage('privacy', Lock, 'Data and privacy', 'Usage count and data export', ['export', 'privacy', 'usage', 'count']),
   appPage('activity', History, 'Agent activity', 'What agents changed through OXESpace, and what you decided.', ['audit', 'outgoing', 'proxy', 'hosts', 'network', 'changes', 'containers']),
@@ -77,7 +77,7 @@ export const APPLICATION_SETTINGS_PAGES = [
   appPage('about', ArrowUpCircle, 'About', 'Version details, release notes and open-source licenses.', ['version', 'updates', 'release', 'changelog', 'licenses'])
 ] as const
 
-export type AppSectionId = 'general' | 'appearance' | 'agents' | 'notifications' | 'keyboard' | 'terminal' | 'mcp' | 'devices' | 'git' | 'data' | 'about'
+export type AppSectionId = 'general' | 'appearance' | 'agents' | 'security' | 'mcp' | 'terminal' | 'integrations' | 'data'
 
 function appSection(id: AppSectionId, icon: LucideIcon, pages: readonly AppPage[]) {
   return {
@@ -90,21 +90,18 @@ function appSection(id: AppSectionId, icon: LucideIcon, pages: readonly AppPage[
 }
 
 /**
- * Application settings sections, in order (BRD-23 + OXE-431). A section of several pages shows them as a choice above
- * the page; every page keeps its id, so deep links and saved destinations still land.
+ * Application settings sections, consolidated to 8 focused categories (v1.7).
+ * Every underlying page keeps its id so deep links and saved destinations continue to resolve.
  */
 export const APPLICATION_SETTINGS_SECTIONS = [
-  appSection('general', Settings2, ['general']),
+  appSection('general', Settings2, ['general', 'notifications']),
   appSection('appearance', Palette, ['appearance']),
-  appSection('agents', Bot, ['providers', 'policy', 'agent-permissions']),
-  appSection('notifications', Bell, ['notifications']),
-  appSection('keyboard', Keyboard, ['keyboard']),
-  appSection('terminal', SquareTerminal, ['terminal']),
+  appSection('agents', Bot, ['providers']),
+  appSection('security', ShieldCheck, ['policy', 'agent-permissions']),
   appSection('mcp', Wrench, ['mcp']),
-  appSection('devices', Smartphone, ['devices']),
-  appSection('git', GitBranch, ['github']),
-  appSection('data', Activity, ['privacy', 'activity', 'diagnostics']),
-  appSection('about', ArrowUpCircle, ['about'])
+  appSection('terminal', SquareTerminal, ['terminal', 'keyboard']),
+  appSection('integrations', Smartphone, ['devices', 'github']),
+  appSection('data', Activity, ['privacy', 'activity', 'diagnostics', 'about'])
 ] as const
 type AppSection = typeof APPLICATION_SETTINGS_SECTIONS[number]
 
@@ -271,13 +268,17 @@ export function SettingsCenter(props: SettingsModalProps & {
       onSelect: () => go({ scope: 'workspace', workspaceId: scopeWorkspace.id, page: page.id }),
       badge: 0
     }))
-    : APPLICATION_SETTINGS_SECTIONS.filter(section => matchesSection(section, query)).map(section => ({
-      key: `app-${section.id}`,
-      entry: { id: section.id, label: section.label, hint: section.hint, icon: section.icon },
-      current: currentSection?.id === section.id,
-      onSelect: () => { if (currentSection?.id !== section.id) go({ scope: 'application', page: section.pages[0] }) },
-      badge: sectionBadge(section)
-    }))
+    : APPLICATION_SETTINGS_SECTIONS.filter(section => matchesSection(section, query)).map(section => {
+      const matchedPage = query.trim() ? section.pages.find(page => matchesPage(appPageOf(page), query)) : undefined
+      const targetPage = matchedPage ?? section.pages[0]
+      return {
+        key: `app-${section.id}`,
+        entry: { id: section.id, label: section.label, hint: section.hint, icon: section.icon },
+        current: currentSection?.id === section.id,
+        onSelect: () => { if (currentSection?.id !== section.id || (matchedPage && destination.scope === 'application' && destination.page !== targetPage)) go({ scope: 'application', page: targetPage }) },
+        badge: sectionBadge(section)
+      }
+    })
   const caption = scope === 'workspace' && scopeWorkspace ? t('center.workspaceNamed', { name: scopeWorkspace.name }) : t('center.application')
   const renderNavButton = ({ key, entry: { icon: Icon, ...page }, current, onSelect, badge }: Entry): ReactElement => (
     <button

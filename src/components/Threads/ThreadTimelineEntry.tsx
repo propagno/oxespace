@@ -1,11 +1,12 @@
-import { useRef, useState } from 'react'
+import { memo, useMemo, useRef, useState } from 'react'
 import { AlertCircle, Check, ChevronDown } from 'lucide-react'
 import { threadAgentName } from '../../../shared/threadProviders'
 import { planExecution } from '../../../shared/threadPlanExecution'
+import { BACKGROUND_TRUST_MS } from '../../../shared/threadBackground'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '../../i18n'
 import { Button, Spinner, toast } from '../../ui'
-import type { ThreadEvent, ThreadRequest, ThreadSnapshot } from '../../../shared/types/thread'
+import type { ThreadEvent, ThreadRequest, ThreadSnapshot, ThreadTurn } from '../../../shared/types/thread'
 import type { ThreadViewMode } from '../../store/thread-view-mode.store'
 import { useThreadStore } from '../../store/thread.store'
 import { useThreadWorkbenchStore } from '../../store/thread-workbench.store'
@@ -98,9 +99,12 @@ function ThreadStoppedLine({ text, onContinue, onEdit, disabled }: { text: strin
 }
 
 /** One virtual row of the conversation, plus the turn's changes and timing after its last row. */
-export function ThreadTimelineEntry({ row, snapshot, viewMode, running, pending, pendingRequests, lastResult, lastMessageId, quickReplies, copiedMessageId, action, runCommand, onCopy, onQuickReply, onQuote, onDraft, onPermissions, onReconnect, onResend, onToggleFold }: {
+const EMPTY_QUICK_REPLIES: { label: string; value: string }[] = []
+
+export const ThreadTimelineEntry = memo(function ThreadTimelineEntry({ row, snapshot, effectiveTurn, viewMode, running, pending, pendingRequests, lastResult, lastMessageId, quickReplies, copiedMessageId, action, runCommand, onCopy, onQuickReply, onQuote, onDraft, onPermissions, onReconnect, onResend, onToggleFold }: {
   row: ThreadTimelineItem
   snapshot: ThreadSnapshot | null
+  effectiveTurn?: ThreadTurn
   viewMode: ThreadViewMode
   running: boolean
   pending: boolean
@@ -137,12 +141,12 @@ export function ThreadTimelineEntry({ row, snapshot, viewMode, running, pending,
   }
   // F33: inline code paths in the agent's text open where the agent worked (T70: the turn's folder, the worktree it
   // moved into, then the project root), and say where they looked when none has the file.
-  const pathScope: PathScope | null = snapshot ? {
+  const pathScope = useMemo<PathScope | null>(() => (snapshot ? {
     workspaceId: snapshot.thread.workspaceId,
     rootPath: snapshot.thread.rootPath,
     roots: inlinePathRoots(snapshot.thread),
     openInOxespace: (path, text) => void openInlinePath(snapshot, turnEvents, path.line, text)
-  } : null
+  } : null), [snapshot, turnEvents])
   const body = (() => {
     if (event.type === 'turn-fold') return <ThreadTurnFoldRow key={key} fold={event} turn={snapshot?.turns?.find(value => value.id === turnId)} events={turnEvents} onToggle={() => onToggleFold?.(event.id)} />
     if (event.type === 'activity-group') {
@@ -168,7 +172,7 @@ export function ThreadTimelineEntry({ row, snapshot, viewMode, running, pending,
       awaitingYou={event.state === 'running' && Boolean(snapshot?.events.some(value => value.type === 'request' && value.request.state === 'pending' && value.request.taskId !== undefined && event.receiverThreadIds.includes(value.request.taskId)))} onStop={snapshot?.thread.capabilities?.features.subagentLifecycle?.enabled && api?.stopTask && event.receiverThreadIds[0] ? () => void action(() => api.stopTask!(snapshot.thread.id, event.receiverThreadIds[0])) : undefined} />
     if (event.type === 'tool' && event.files?.length) return <ThreadFileActivity key={key} event={event} root={snapshot?.thread.rootPath ?? ''} roots={[snapshot?.thread.observedLocation?.checkoutRoot]} threadId={snapshot!.thread.id} workspaceId={snapshot?.thread.workspaceId} onOpen={openFile} />
     if (event.type === 'message') return <PathScopeContext.Provider key={key} value={pathScope}><ThreadMessageRow event={event} turnEvents={turnEvents} snapshot={snapshot} running={running} pending={pending} copied={copiedMessageId === event.id} action={action} onCopy={onCopy} turnId={turnId}
-      quickReplies={event.id === lastMessageId ? quickReplies : []} onQuickReply={onQuickReply} onQuote={onQuote} onFork={snapshot && !running ? () => void action(() => runCommand('/fork')) : undefined} /></PathScopeContext.Provider>
+      quickReplies={event.id === lastMessageId ? quickReplies : EMPTY_QUICK_REPLIES} onQuickReply={onQuickReply} onQuote={onQuote} onFork={snapshot && !running ? () => void action(() => runCommand('/fork')) : undefined} /></PathScopeContext.Provider>
     if (event.type === 'tool' && event.name === 'contextCompaction') return <div key={key} className="thread-compaction-divider" data-ui="compaction-divider" role="separator">{t('timeline.contextCompacted')}</div>
     if (event.type === 'tool') return <details key={key} className="thread-tool"><summary><ChevronDown size={12} />{event.state === 'running' ? <Spinner size="sm" decorative /> : event.state === 'failed' ? <AlertCircle size={12} /> : <Check size={12} />}{event.name}<small>{t(`activity.state.${event.state === 'running' || event.state === 'failed' || event.state === 'unknown' ? event.state : 'completed'}`)}</small></summary>{event.detail && <pre>{event.detail}</pre>}</details>
     if (event.type === 'request') {
@@ -181,7 +185,7 @@ export function ThreadTimelineEntry({ row, snapshot, viewMode, running, pending,
       const unresolved = snapshot?.thread.status === 'approval' && !snapshot.events.some(e => e.type === 'approval-resolved' && e.id === event.id)
       return <details key={key} className="thread-approval" open={Boolean(unresolved)}><summary><AlertCircle size={14} />{event.title}</summary><ThreadApprovalDetails command={event.detail} /* A legacy saved approval carries no structure: read as a command, never from its title (FE-M-11). */ />{unresolved && <div className="thread-approval-actions"><Button size="sm" variant="primary" disabled={pending} onClick={() => void action(() => api!.approve(snapshot!.thread.id, event.id, 'accept'))}>{t('timeline.approve')}</Button><Button size="sm" variant="secondary" disabled={pending} onClick={() => void action(() => api!.approve(snapshot!.thread.id, event.id, 'decline'))}>{t('timeline.decline')}</Button></div>}</details>
     }
-    if (event.type === 'completed') return event.status === 'failed' ? <ThreadFailureCard key={key} event={event} latest={event === lastResult} current={event === lastResult && !running} threadId={snapshot?.thread.id} provider={snapshot?.thread.provider} accountId={threadAccountId(snapshot?.thread)} disabled={pending} onCompact={() => void action(() => runCommand('/compact'))} onPermissions={onPermissions} onReconnect={onReconnect} onResend={event === lastResult ? onResend : undefined} onRetry={(() => {
+    if (event.type === 'completed') return event.status === 'failed' ? <ThreadFailureCard key={key} event={event} latest={event === lastResult} current={event === lastResult && !running} threadId={snapshot?.thread.id} provider={snapshot?.thread.provider} accountId={threadAccountId(snapshot?.thread)} backupCount={snapshot ? snapshot.thread.backupModels?.length ?? 0 : undefined} disabled={pending} onCompact={() => void action(() => runCommand('/compact'))} onPermissions={onPermissions} onReconnect={onReconnect} onResend={event === lastResult ? onResend : undefined} onRetry={(() => {
       const prompt = turnEvents.find(value => value.type === 'message' && value.role === 'user')
       if (prompt?.type !== 'message') return undefined
       // The orchestrator can undo the failed turn's files first; older builds only resend.
@@ -200,7 +204,10 @@ export function ThreadTimelineEntry({ row, snapshot, viewMode, running, pending,
       })() : undefined} disabled={pending} /> : null
     return null
   })()
-  const finished = lastInTurn && turnEvents.some(value => value.type === 'completed')
+  const now = Date.now()
+  const hasRunningBackground = turnEvents.some(value => value.type === 'subagent' && value.state === 'running' && (value.startedAt === undefined || now - value.startedAt < BACKGROUND_TRUST_MS))
+  const finished = lastInTurn && !hasRunningBackground && turnEvents.some(value => value.type === 'completed')
+  const resolvedTurn = effectiveTurn ?? snapshot?.turns?.find(value => value.id === turnId)
   const workReveal = event.type === 'activity-group' || event.type === 'tool' || event.type === 'reasoning' || event.type === 'subagent'
   return <section className={`thread-turn thread-virtual-turn${firstInTurn ? ' is-turn-start' : ''}${lastInTurn ? ' is-turn-end' : ''}`} data-ui="turn" data-turn-id={turnId} data-turn-start={firstInTurn ? '' : undefined} data-work-reveal={workReveal ? 'true' : undefined}>{body}
     {finished && <div className="thread-turn-footer" data-ui="turn-footer">
@@ -208,9 +215,32 @@ export function ThreadTimelineEntry({ row, snapshot, viewMode, running, pending,
         loadHunks={snapshot && turnId && api?.turnFileHunks ? path => api.turnFileHunks!(snapshot.thread.id, turnId, path) : undefined}
         onUndoHunk={snapshot && !running && turnId && api?.undoTurnHunk ? async (path, hunkId) => { await api.undoTurnHunk!(snapshot.thread.id, turnId, path, hunkId); await useThreadStore.getState().refresh(snapshot.thread.id) } : undefined}
         onComment={onDraft} />
-      <ThreadTurnTiming turn={snapshot?.turns?.find(value => value.id === turnId)} events={turnEvents} />
+      <ThreadTurnTiming turn={resolvedTurn} events={turnEvents} />
     </div>}
     {finished && !running && planOnlyTurn(snapshot, turnId) && <ThreadPlanOnlyHint agent={threadAgentName(snapshot!.thread.provider)} onChangeAccess={onPermissions} />}
     {lastInTurn && snapshot && showRunPlan(snapshot, turnId, turnEvents) && <RunPlanButton threadId={snapshot.thread.id} turnId={turnId} />}
   </section>
-}
+}, (prev, next) => {
+  if (prev.row !== next.row) {
+    // Even if flattenThreadTimeline rebuilt wrapper objects, skip settled rows whose event & turn metadata are identical.
+    if (
+      prev.row.key !== next.row.key ||
+      prev.row.turnId !== next.row.turnId ||
+      prev.row.firstInTurn !== next.row.firstInTurn ||
+      prev.row.lastInTurn !== next.row.lastInTurn ||
+      prev.row.event !== next.row.event ||
+      prev.row.turnEvents !== next.row.turnEvents
+    ) return false
+  }
+  if (prev.effectiveTurn !== next.effectiveTurn) return false
+  if (prev.viewMode !== next.viewMode || prev.running !== next.running || prev.pending !== next.pending) return false
+  if (prev.pendingRequests !== next.pendingRequests || prev.lastResult !== next.lastResult || prev.lastMessageId !== next.lastMessageId) return false
+  const evId = next.row.event.type === 'message' ? next.row.event.id : undefined
+  if (prev.copiedMessageId !== next.copiedMessageId && (prev.copiedMessageId === evId || next.copiedMessageId === evId)) return false
+  if (evId && evId === next.lastMessageId && prev.quickReplies !== next.quickReplies) return false
+  if (prev.snapshot?.thread !== next.snapshot?.thread) return false
+  // Rows that inspect snapshot.events directly (subagent pending request check, legacy approval, or lastInTurn plan button) re-render on snapshot change.
+  const needsFullSnap = next.row.event.type === 'subagent' || next.row.event.type === 'approval' || (next.row.lastInTurn && next.running)
+  if (needsFullSnap && prev.snapshot !== next.snapshot) return false
+  return prev.onResend === next.onResend && prev.onToggleFold === next.onToggleFold
+})

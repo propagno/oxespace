@@ -313,6 +313,7 @@ function segmentTools(events: Tool[]): Array<{ kind: 'explore' | 'other'; events
 
 export function ThreadActivityGroup({ events, mode = 'verbose', rootPath = '', threadId, onResolveInterrupted, onDraft }: { events: Tool[]; mode?: ThreadViewMode; rootPath?: string; threadId?: string; onResolveInterrupted?: ResolveInterrupted; onDraft?: (text: string) => void }) {
   const { t } = useTranslation('thread')
+  const autoExpandFailures = useThreadPrefs(store => store.autoExpandFailures)
   const running = events.some(event => event.state === 'running'), failures = events.filter(event => event.state === 'failed').length, unconfirmed = events.filter(event => event.state === 'unknown').length
   if (mode === 'normal') {
     return <>{segmentTools(events).map(part => part.kind === 'explore'
@@ -323,14 +324,13 @@ export function ThreadActivityGroup({ events, mode = 'verbose', rootPath = '', t
   const reading = events.every(event => ['Read', 'Glob', 'Grep'].includes(event.name))
   if (events.length === 1) {
     const event = events[0]
-    // OXE-529: a failed action opens by itself in every view.
-    return <details className={`thread-activity-single${failedTool(event) ? ' has-failure' : ''}`} open={failedCommand(event) || undefined}>
+    return <details className={`thread-activity-single${failedTool(event) ? ' has-failure' : ''}`} open={(autoExpandFailures && failedCommand(event)) || undefined}>
       <summary>{event.state === 'running' ? <Spinner size="sm" decorative /> : event.state === 'failed' ? <CircleAlert size={14} /> : event.state === 'unknown' ? <CircleHelp size={14} /> : <TerminalSquare size={14} />}
         <span>{mode === 'verbose' ? toolName(event.name) : summarizeActivity([event])}{mode === 'verbose' && <small>{toolSummary(event)}</small>}</span>{event.state === 'running' && event.startedAt !== undefined && <RunningFor startedAt={event.startedAt} />}<ChevronDown size={14} /></summary>
       <ThreadToolDiagnostic event={event} onResolve={onResolveInterrupted} />
     </details>
   }
-  return <details className={`thread-activity-group${failures ? ' has-failure' : ''}`} open={events.some(failedCommand) || undefined}>
+  return <details className={`thread-activity-group${failures ? ' has-failure' : ''}`} open={(autoExpandFailures && events.some(failedCommand)) || undefined}>
     <summary>{running ? <Spinner size="sm" decorative /> : failures ? <CircleAlert size={14} /> : unconfirmed ? <CircleHelp size={14} /> : <Check size={14} />}{mode === 'verbose'
       ? <span>{t(running ? 'activity.running' : failures ? 'activity.attention' : unconfirmed ? 'activity.verify' : commands ? 'activity.ranCommands' : reading ? 'activity.explored' : 'activity.completedActions')}<small>{t('activity.count', { count: events.length })}{failures ? t('activity.failedCount', { count: failures }) : ''}{unconfirmed ? t('activity.unconfirmedCount', { count: unconfirmed }) : ''}</small></span>
       : <span>{summarizeActivity(events)}{running ? '…' : ''}{(failures > 0 || unconfirmed > 0) && <small>{failures ? t('activity.failedCount', { count: failures }) : ''}{unconfirmed ? t('activity.unconfirmedCount', { count: unconfirmed }) : ''}</small>}</span>}<ChevronDown size={14} /></summary>
@@ -344,7 +344,8 @@ export function ThreadActivityGroup({ events, mode = 'verbose', rootPath = '', t
 
 function ActivityItem({ event, onResolve }: { event: Tool; onResolve?: ResolveInterrupted }) {
   const { t } = useTranslation('thread')
-  return <details className="thread-activity-item" open={failedCommand(event) || undefined}>
+  const autoExpandFailures = useThreadPrefs(store => store.autoExpandFailures)
+  return <details className="thread-activity-item" open={(autoExpandFailures && failedCommand(event)) || undefined}>
     <summary><TerminalSquare size={14} /><span>{toolName(event.name)}<small>{toolSummary(event)}</small></span><span className="thread-activity-state">{t(`activity.state.${event.state === 'running' || event.state === 'failed' || event.state === 'unknown' ? event.state : 'completed'}`)}</span></summary>
     <ThreadToolDiagnostic event={event} onResolve={onResolve} />
   </details>
