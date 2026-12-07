@@ -1,19 +1,36 @@
-import { FolderGit2, GitBranch, Shield, Sparkles } from 'lucide-react'
+import { ArrowRight, Bot, FolderGit2, GitBranch, Shield, Sparkles } from 'lucide-react'
 import { threadAgentName } from '../../../shared/threadProviders'
 import { useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { ConversationThread } from '../../../shared/types/thread'
+import type { ConversationThread, ThreadProvider } from '../../../shared/types/thread'
+import type { AgentFaceConfig } from '../../../shared/types/oxe-agents'
 import { i18n } from '../../i18n'
 import { MARK_PATH, MARK_VIEWBOX } from '../../design/brand'
 import { isSignatureTheme } from '../../design/themeIdentity'
 import { useColorScheme } from '../../design/useColorMode'
 import { useSettingsStore } from '../../store/settings.store'
 import { ThemeSignatureGlyph } from '../Branding/ThemeSignatureGlyph'
+import { SergipeMascot } from '../OxeAgents/mascots'
+import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
 import { WorktreeCreationNotices } from '../Worktree/WorktreeCreationNotices'
-import { Button } from '../../ui'
+import { Button, cx } from '../../ui'
 import styles from './NewConversationScreen.module.css'
 
 const STARTERS = ['tour', 'review', 'bugs', 'next'] as const
+const DEFAULT_AGENT_STARTER_KEYS = [
+  'standaloneEmpty.starter1',
+  'standaloneEmpty.starter2',
+  'standaloneEmpty.starter3'
+] as const
+
+export interface StandaloneAgentEmptyInfo {
+  name: string
+  brief?: string
+  provider?: string
+  model?: string
+  face?: AgentFaceConfig
+  starters?: string[]
+}
 
 /** A conversation whose worktree notices the person dismissed; a per-window convenience, the notices stay in its data. */
 const noticesDismissedKey = (threadId: string): string => `oxe-worktree-notices-dismissed:${threadId}`
@@ -69,4 +86,87 @@ export function ThreadEmptyState({ thread, branch, onStarter }: { thread: Conver
       </Button>)}
     </div>
   </section>
+}
+
+/**
+ * Opening stage for a personal agent conversation (`oxeagent:<slug>`), aligned visually with
+ * ThreadEmptyState & NewConversationScreen: medallion + SergipeMascot, editorial hero title,
+ * calm 65ch brief, context metadata chips, and lightweight icon-anchored starter cards.
+ */
+export function StandaloneAgentEmptyState({
+  agent,
+  thread,
+  onStarter
+}: {
+  agent: StandaloneAgentEmptyInfo
+  thread: ConversationThread
+  onStarter: (prompt: string) => void
+}): ReactElement {
+  const { t } = useTranslation('thread')
+  const domScheme = useColorScheme()
+  const storeScheme = useSettingsStore(state => state.colorScheme)
+  const activeScheme = domScheme !== 'default' ? domScheme : storeScheme
+  const provider = (agent.provider ?? thread.provider) as ThreadProvider | undefined
+  const model = agent.model ?? thread.model ?? undefined
+  const starters = (
+    agent.starters && agent.starters.length > 0
+      ? agent.starters
+      : DEFAULT_AGENT_STARTER_KEYS.map(key => t(key))
+  ).slice(0, 4)
+
+  return (
+    <section className="thread-opening" aria-label={agent.name} data-testid="standalone-agent-empty">
+      {isSignatureTheme(activeScheme) && <ThemeSignatureGlyph scheme={activeScheme} size={148} className="thread-theme-watermark" />}
+      <div className="thread-opening-hero">
+        <span className="thread-opening-medallion" aria-hidden="true">
+          {agent.face?.shape ? (
+            <SergipeMascot face={agent.face} size={26} state="idle" interactive decorative />
+          ) : (
+            <Bot size={22} className="thread-opening-mark" aria-hidden="true" />
+          )}
+        </span>
+        <h2 data-ui="new-conversation-title" className={styles.title}>{agent.name}</h2>
+      </div>
+      <p className={styles.agentEmptyBrief}>
+        {agent.brief?.trim() || t('standaloneEmpty.briefFallback')}
+      </p>
+      <ul className="thread-opening-context" aria-label={t('opening.context')}>
+        {provider && (
+          <li data-ui="context-picker" className={styles.picker}>
+            <AgentProviderIcon provider={provider} size={13} />
+            {threadAgentName(provider)}
+          </li>
+        )}
+        <li data-ui="context-picker" className={styles.picker}>
+          <Shield size={13} aria-hidden="true" />
+          {t(`opening.access.${thread.access ?? 'read-only'}`)}
+        </li>
+        {model && (
+          <li data-ui="context-picker" className={styles.picker}>
+            <Sparkles size={13} aria-hidden="true" />
+            {model}
+          </li>
+        )}
+      </ul>
+      <div className={cx(styles.starters, styles.agentStarters)} role="group" aria-label={t('standaloneEmpty.startersLabel')}>
+        {starters.map((starter, index) => (
+          <Button
+            key={`${index}-${starter}`}
+            data-ui="starter"
+            className={styles.starter}
+            title={starter}
+            onClick={() => onStarter(starter)}
+          >
+            <span className={styles.starterIcon} aria-hidden="true">
+              <Sparkles size={14} />
+            </span>
+            <span className={styles.starterCopy}>
+              <strong>{starter}</strong>
+            </span>
+            <ArrowRight size={14} className={styles.starterArrow} aria-hidden="true" />
+          </Button>
+        ))}
+      </div>
+    </section>
+  )
 }

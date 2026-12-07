@@ -33,7 +33,7 @@ export function resolveAccountWorkspaceId(
 export function useAppThread(): AppThread | null {
   return useThreadStore(useShallow(state => {
     const thread = state.snapshot?.thread
-    if (!thread || thread.projectId.startsWith('oxeagent:')) return null
+    if (!thread) return null
     return { id: thread.id, projectId: thread.projectId, workspaceId: thread.workspaceId, rootPath: thread.rootPath, provider: thread.provider, mcpServers: thread.mcpServers }
   }))
 }

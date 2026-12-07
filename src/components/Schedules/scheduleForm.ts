@@ -20,7 +20,7 @@ export interface ScheduleForm {
   projectId: string
   rootPath: string
   provider: ThreadProvider
-  personaId?: string
+  customAgentId?: string
   access: Schedule['access']
   prompt: string
   kind: RuleKind
@@ -70,7 +70,7 @@ export function newScheduleForm(project: { projectId: string; rootPath: string }
     projectId: project?.projectId ?? '',
     rootPath: project?.rootPath ?? '',
     provider: 'claude',
-    personaId: 'general',
+    customAgentId: '',
     access: 'read-only',
     prompt: '',
     kind: 'daily',
@@ -96,6 +96,7 @@ export function formOf(schedule: Schedule, now: number): ScheduleForm {
     id: schedule.id,
     name: schedule.name,
     provider: schedule.provider,
+    customAgentId: schedule.customAgentId ?? '',
     access: schedule.access,
     prompt: schedule.prompt,
     catchUp: schedule.catchUp,
@@ -147,6 +148,7 @@ export function inputOf(form: ScheduleForm, now: number, confirmedWrite: boolean
     projectId: form.projectId,
     rootPath: form.rootPath,
     provider: form.provider,
+    ...(form.customAgentId?.trim() ? { customAgentId: form.customAgentId.trim() } : { customAgentId: null }),
     access: form.access,
     prompt: form.prompt,
     rule: ruleOf(form, now),

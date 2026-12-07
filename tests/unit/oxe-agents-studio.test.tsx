@@ -5,6 +5,7 @@ import type { Schedule, ScheduleInput } from '../../shared/schedule'
 import type { SchedulesApi } from '../../shared/types/schedules-api'
 import type { ConversationThread, ThreadSnapshot } from '../../shared/types/thread'
 import { useAppThread } from '../../src/app/useAppThread'
+import { changeLanguage } from '../../src/i18n'
 import { OxeAgentsStudio } from '../../src/components/OxeAgents/OxeAgentsStudio'
 import { ThreadGrid } from '../../src/components/Threads/ThreadGrid'
 import { ThreadView } from '../../src/components/Threads/ThreadView'
@@ -201,7 +202,8 @@ function makeThread(overrides: Partial<ConversationThread> = {}): ConversationTh
 describe('OxeAgents Studio Redesign & P1/P2 Fixes', () => {
   let bridgeCtx: ReturnType<typeof createInMemoryOxeAgentsBridge>
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    await changeLanguage('pt-BR')
     __resetGitBranchCacheForTests()
     bridgeCtx = createInMemoryOxeAgentsBridge()
     ;(window as unknown as { oxe?: Record<string, unknown> }).oxe = {
@@ -234,8 +236,9 @@ describe('OxeAgents Studio Redesign & P1/P2 Fixes', () => {
     })
   })
 
-  afterEach(() => {
+  afterEach(async () => {
     cleanup()
+    await changeLanguage('en')
     vi.restoreAllMocks()
     __resetGitBranchCacheForTests()
     useOxeAgentsStore.getState().reset()
@@ -454,19 +457,39 @@ describe('OxeAgents Studio Redesign & P1/P2 Fixes', () => {
 
     expect(container.querySelector('.thread-header')).toBeNull()
     expect(screen.getByTestId('standalone-agent-empty')).toBeTruthy()
-    expect(screen.getByText(/What shall we work on today\?|O que vamos fazer hoje\?/)).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Cafuné Matinal' })).toBeTruthy()
     expect(screen.getByText('Planejar a próxima entrega')).toBeTruthy()
     expect(screen.queryByText(/alterações não commitadas|compilar e executar/i)).toBeNull()
     expect(getBranch).not.toHaveBeenCalled()
     expect(getPrStatus).not.toHaveBeenCalled()
   })
 
-  test('useAppThread and ThreadGrid isolate oxeagent:* threads so OxeChat never leaks personal agent chats or status', () => {
+  test('useAppThread and ThreadGrid render oxeagent:* personal space threads cleanly without git/PR polling', () => {
+    const getBranch = vi.fn(async () => ({ branch: 'main', detached: false, shortSha: 'abc1234', error: null }))
+    const getPrStatus = vi.fn(async () => null)
+    ;(window as unknown as { oxe?: Record<string, unknown> }).oxe = {
+      oxeAgents: bridgeCtx.bridge,
+      git: { getBranch },
+      github: { getPullRequestStatus: getPrStatus },
+      thread: { commands: vi.fn(async () => ({ commands: [] })), send: vi.fn(async () => undefined) }
+    }
+
+    const agent = normalizeAgent({
+      id: 'a-qa-personal',
+      slug: 'qa-arquiteto',
+      name: 'QA Arquiteto',
+      provider: 'codex',
+      brief: 'Auditar qualidade e contratos do sistema.',
+      homePath: '/home/user/.oxespace/agents/qa-arquiteto'
+    })
+    useOxeAgentsStore.setState({ agents: [agent], selectedId: agent.id, loaded: true })
+
     const agentThread = makeThread({
-      id: 't-agent-leak',
+      id: 't-agent-personal',
       projectId: 'oxeagent:qa-arquiteto',
       rootPath: '/home/user/.oxespace/agents/qa-arquiteto',
-      title: 'Auditoria pessoal'
+      title: 'Auditoria pessoal',
+      customAgentId: 'personal:qa-arquiteto'
     })
     const agentSnapshot: ThreadSnapshot = { thread: agentThread, events: [] }
     useThreadStore.setState({
@@ -477,11 +500,15 @@ describe('OxeAgents Studio Redesign & P1/P2 Fixes', () => {
     })
 
     const { result } = renderHook(() => useAppThread())
-    expect(result.current).toBeNull()
+    expect(result.current?.id).toBe('t-agent-personal')
+    expect(result.current?.projectId).toBe('oxeagent:qa-arquiteto')
 
     render(<ThreadGrid />)
-    expect(screen.queryByText('Auditoria pessoal')).toBeNull()
-    expect(screen.queryByTestId('thread-empty')).toBeNull()
+    expect(screen.getByText('Auditoria pessoal')).toBeTruthy()
+    expect(screen.getByTestId('standalone-agent-empty')).toBeTruthy()
+    expect(screen.getByText('Auditar qualidade e contratos do sistema.')).toBeTruthy()
+    expect(getBranch).not.toHaveBeenCalled()
+    expect(getPrStatus).not.toHaveBeenCalled()
 
     // Regular project thread still surfaces normally in useAppThread
     const regularThread = makeThread({

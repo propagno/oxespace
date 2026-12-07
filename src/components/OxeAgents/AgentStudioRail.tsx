@@ -1,0 +1,246 @@
+import { useEffect, useMemo, useState, type ReactElement } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Bot, ChevronDown, Plus, Search } from 'lucide-react'
+import { resolveAgentWorkspaceScope, type MascotState } from '../../../shared/types/oxe-agents'
+import type { CustomAgentSource } from '../../../shared/types/custom-agents'
+import type { ConversationThread } from '../../../shared/types/thread'
+import { i18n } from '../../i18n'
+import { useOxeAgentsStore, type OxePersonalAgentView } from '../../store/oxe-agents.store'
+import { useThreadStore } from '../../store/thread.store'
+import { useUIStore } from '../../store/ui.store'
+import { useWorkspaceStore } from '../../store/workspace.store'
+import { Badge, Button, SidebarFilter, SidebarGroup, SidebarSection } from '../../ui'
+import { useCustomAgents } from '../Threads/useCustomAgents'
+import { SergipeMascot } from './mascots'
+import styles from './AgentStudioRail.module.css'
+
+const PROVIDER_LABELS: Record<string, string> = {
+  claude: 'Claude',
+  codex: 'Codex',
+  antigravity: 'Antigravity'
+}
+
+const SOURCE_LABELS: Record<CustomAgentSource, string> = {
+  oxe: '.oxe',
+  claude: '.claude',
+  github: '.github',
+  user: '~/.oxe',
+  personal: 'pessoal'
+}
+
+function providerLabel(provider?: string): string {
+  return (provider && PROVIDER_LABELS[provider]) || 'Claude'
+}
+
+export function derivePersonalAgentLiveState(
+  agent: OxePersonalAgentView,
+  threads: readonly ConversationThread[]
+): MascotState {
+  const customId = `personal:${agent.slug}`
+  const projectKey = `oxeagent:${agent.slug}`
+  let working = false
+  for (const thread of threads) {
+    if (thread.archived) continue
+    if (thread.customAgentId !== customId && thread.projectId !== projectKey) continue
+    if (thread.status === 'approval') return 'needs-you'
+    if (thread.status === 'running') working = true
+  }
+  if (working) return 'working'
+  return agent.state ?? 'idle'
+}
+
+export interface AgentStudioRailProps {
+  activeRootPath?: string
+}
+
+export function AgentStudioRail({ activeRootPath }: AgentStudioRailProps): ReactElement {
+  const { t } = useTranslation('thread')
+  const agents = useOxeAgentsStore(state => state.agents)
+  const loaded = useOxeAgentsStore(state => state.loaded)
+  const loading = useOxeAgentsStore(state => state.loading)
+  const load = useOxeAgentsStore(state => state.load)
+  const selectPersonal = useOxeAgentsStore(state => state.select)
+  const selectedPersonalId = useOxeAgentsStore(state => state.selectedId)
+
+  const threads = useThreadStore(state => state.threads)
+  const projects = useThreadStore(state => state.projects)
+  const workspaces = useWorkspaceStore(state => state.workspaces)
+
+  const studioTarget = useUIStore(state => state.studioTarget)
+  const setStudioTarget = useUIStore(state => state.setStudioTarget)
+
+  const [query, setQuery] = useState('')
+  const [workspaceOpen, setWorkspaceOpen] = useState(true)
+
+  useEffect(() => {
+    if (!loaded && !loading) void load()
+  }, [loaded, loading, load])
+
+  const allCustomAgents = useCustomAgents(activeRootPath)
+  const workspaceAgents = useMemo(
+    () => allCustomAgents.filter(agent => agent.source !== 'personal'),
+    [allCustomAgents]
+  )
+
+  const trimmed = query.trim().toLowerCase()
+
+  const filteredPersonal = useMemo(() => {
+    if (!trimmed) return agents
+    return agents.filter(agent =>
+      `${agent.name} ${agent.role} ${agent.provider ?? ''} ${agent.slug}`.toLowerCase().includes(trimmed)
+    )
+  }, [agents, trimmed])
+
+  const filteredWorkspace = useMemo(() => {
+    if (!trimmed) return workspaceAgents
+    return workspaceAgents.filter(agent =>
+      `${agent.name} ${agent.description} ${agent.source} ${agent.id}`.toLowerCase().includes(trimmed)
+    )
+  }, [workspaceAgents, trimmed])
+
+  const resolveScopeSublabel = (agent: OxePersonalAgentView): string => {
+    const scope = resolveAgentWorkspaceScope(agent.workspaceScope, agent.defaultWorkspaceId)
+    if (scope === 'fixed' && agent.defaultWorkspaceId) {
+      const proj = projects.find(item => item.projectId === agent.defaultWorkspaceId)
+      if (proj) return proj.displayName
+      const ws = workspaces.find(item => item.id === agent.defaultWorkspaceId)
+      if (ws) return ws.name
+    }
+    if (scope === 'active') return t('oxeAgents.sidebar.scopeActiveShort')
+    return t('oxeAgents.sidebar.scopePersonalShort')
+  }
+
+  const effectiveSelectedPersonalId =
+    studioTarget?.kind === 'personal'
+      ? studioTarget.id
+      : studioTarget === null
+        ? (selectedPersonalId ?? agents[0]?.id ?? null)
+        : null
+
+  return (
+    <div className={styles.rail} data-testid="agent-studio-rail">
+      <SidebarFilter
+        className="thread-nav-search"
+        icon={<Search size={14} />}
+        aria-label={t('oxeAgents.sidebar.filterLabel')}
+        placeholder={t('oxeAgents.sidebar.filterPlaceholder')}
+        value={query}
+        onChange={event => setQuery(event.target.value)}
+        onClear={() => setQuery('')}
+        clearLabel={i18n.t('common:nav.clearSearch')}
+        autoComplete="off"
+        spellCheck={false}
+      />
+
+      <nav className={styles.list} aria-label={t('oxeAgents.sidebar.agentsTab')}>
+        <section className={styles.section} aria-label={t('oxeAgents.sidebar.myAgents')}>
+          <SidebarSection label={t('oxeAgents.sidebar.myAgents')} />
+          {filteredPersonal.length === 0 ? (
+            <p className={styles.emptyNote}>
+              {trimmed ? t('oxeAgents.sidebar.emptyFiltered') : t('oxeAgents.sidebar.emptyPersonal')}
+            </p>
+          ) : (
+            <div className={styles.rows}>
+              {filteredPersonal.map(agent => {
+                const liveState = derivePersonalAgentLiveState(agent, threads)
+                const isSelected = effectiveSelectedPersonalId === agent.id
+                const dotTone =
+                  liveState === 'needs-you'
+                    ? 'needs-you'
+                    : liveState === 'working' || liveState === 'thinking'
+                      ? 'working'
+                      : liveState === 'done'
+                        ? 'done'
+                        : 'idle'
+                const sublabel = `${providerLabel(agent.provider)} · ${resolveScopeSublabel(agent)}`
+
+                return (
+                  <button
+                    key={agent.id}
+                    type="button"
+                    className={styles.agentRow}
+                    data-testid={`rail-personal-agent-${agent.slug}`}
+                    aria-current={isSelected ? 'true' : undefined}
+                    onClick={() => {
+                      selectPersonal(agent.id)
+                      setStudioTarget({ kind: 'personal', id: agent.id })
+                    }}
+                  >
+                    <span className={styles.avatarWrap}>
+                      <SergipeMascot face={agent.face} size={20} state={liveState} decorative />
+                      {dotTone !== 'idle' && (
+                        <span className={styles.statusDot} data-tone={dotTone} aria-hidden="true" />
+                      )}
+                    </span>
+                    <span className={styles.rowCopy}>
+                      <span className={styles.rowName}>{agent.name}</span>
+                      <span className={styles.rowSub}>{sublabel}</span>
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </section>
+
+        {workspaceAgents.length > 0 && (
+          <section className={styles.section} aria-label={t('oxeAgents.sidebar.workspaceAgents')}>
+            <SidebarGroup
+              className={styles.workspaceGroup}
+              aria-expanded={trimmed ? true : workspaceOpen}
+              lead={<ChevronDown size={12} className={styles.chevron} aria-hidden="true" />}
+              title={t('oxeAgents.sidebar.workspaceAgents')}
+              meta={<span className={styles.count}>{filteredWorkspace.length}</span>}
+              onSelect={() => setWorkspaceOpen(open => !open)}
+            />
+            {(trimmed || workspaceOpen) && (
+              <div className={styles.rows}>
+                {filteredWorkspace.length === 0 ? (
+                  <p className={styles.emptyNote}>{t('oxeAgents.sidebar.emptyFiltered')}</p>
+                ) : (
+                  filteredWorkspace.map(agent => {
+                    const isSelected = studioTarget?.kind === 'workspace' && studioTarget.id === agent.id
+                    return (
+                      <button
+                        key={agent.id}
+                        type="button"
+                        className={styles.agentRow}
+                        data-testid={`rail-workspace-agent-${agent.id}`}
+                        aria-current={isSelected ? 'true' : undefined}
+                        onClick={() => setStudioTarget({ kind: 'workspace', id: agent.id })}
+                      >
+                        <span className={styles.avatarWrap}>
+                          <Bot size={15} aria-hidden="true" />
+                        </span>
+                        <span className={styles.rowCopy}>
+                          <span className={styles.rowName}>{agent.name}</span>
+                          {agent.description && <span className={styles.rowSub}>{agent.description}</span>}
+                        </span>
+                        <Badge intent="neutral" className={styles.sourceTag}>
+                          {SOURCE_LABELS[agent.source]}
+                        </Badge>
+                      </button>
+                    )
+                  })
+                )}
+              </div>
+            )}
+          </section>
+        )}
+      </nav>
+
+      <div className={styles.footer}>
+        <Button
+          variant="secondary"
+          size="sm"
+          className={styles.newBtn}
+          data-testid="rail-new-agent-button"
+          icon={<Plus size={14} aria-hidden="true" />}
+          onClick={() => setStudioTarget({ kind: 'create' })}
+        >
+          {t('oxeAgents.newAgent')}
+        </Button>
+      </div>
+    </div>
+  )
+}

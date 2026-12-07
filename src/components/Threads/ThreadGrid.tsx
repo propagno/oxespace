@@ -3,9 +3,11 @@ import { useTranslation } from 'react-i18next'
 import type { Workspace } from '../../../shared/types/workspace'
 import type { ConversationThread } from '../../../shared/types/thread'
 import { i18n } from '../../i18n'
+import { useOxeAgentsStore, type OxeAgentSkillDetail, type OxePersonalAgentView } from '../../store/oxe-agents.store'
 import { useThreadStore } from '../../store/thread.store'
 import { Splitter } from '../../ui'
-import { ThreadView } from './ThreadView'
+import { deriveAgentStarterPrompts } from '../OxeAgents/OxeAgentsStudio'
+import { ThreadView, type ThreadStandaloneAgent } from './ThreadView'
 import { ErrorBoundary } from '../common/ErrorBoundary'
 import { recoverComposer } from './composerRecovery'
 import { SPLIT_RATIO_DEFAULT, SPLIT_RATIO_MAX, SPLIT_RATIO_MIN } from './threadGridLayout'
@@ -40,16 +42,46 @@ function useStableCallbacks({ onNewThread, onAccounts, onDelegations }: GridCall
 const activatePrimary = (): void => useThreadStore.getState().setActiveCell('primary')
 const activateSecondary = (): void => useThreadStore.getState().setActiveCell('secondary')
 
-function isOxeAgentThreadId(
-  id: string | null,
-  threads: readonly ConversationThread[],
-  snapshotThread?: ConversationThread | null
-): boolean {
-  if (!id) return false
-  const fromList = threads.find(thread => thread.id === id)
-  if (fromList) return fromList.projectId.startsWith('oxeagent:')
-  if (snapshotThread?.id === id) return snapshotThread.projectId.startsWith('oxeagent:')
-  return false
+function summarizeAgentBrief(agent: Pick<OxePersonalAgentView, 'role' | 'brief'>): string | undefined {
+  const rawBrief = agent.brief.trim()
+  if (rawBrief.length > 0 && rawBrief.length <= 220 && !/^#+\s/m.test(rawBrief)) {
+    return rawBrief
+  }
+  const role = agent.role.trim()
+  if (role) return role
+  if (!rawBrief) return undefined
+  const plain = rawBrief
+    .replace(/^#+\s+/gm, '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return plain.length > 200 ? `${plain.slice(0, 197).trimEnd()}…` : plain
+}
+
+function resolveStandaloneAgent(
+  thread: ConversationThread | undefined,
+  agents: readonly OxePersonalAgentView[],
+  skillsByAgent: Record<string, OxeAgentSkillDetail[]>
+): ThreadStandaloneAgent | undefined {
+  if (!thread || !thread.projectId.startsWith('oxeagent:')) return undefined
+  const slug = thread.projectId.slice('oxeagent:'.length)
+  const matched = agents.find(agent => agent.slug === slug || agent.id === slug)
+  if (!matched) {
+    return {
+      name: slug || i18n.t('thread:sidebar.personalSpace'),
+      provider: thread.provider
+    }
+  }
+  const skills = skillsByAgent[matched.id] ?? matched.skills
+  return {
+    name: matched.name,
+    brief: summarizeAgentBrief(matched),
+    provider: matched.provider ?? thread.provider,
+    model: matched.model ?? thread.model ?? undefined,
+    face: matched.face,
+    starters: deriveAgentStarterPrompts(matched, skills)
+  }
 }
 
 export function ThreadGrid({ onNewThread, onAccounts, onDelegations }: { onNewThread?: (draft?: string) => void; onAccounts?: () => void; onDelegations?: () => void }) {
@@ -57,28 +89,42 @@ export function ThreadGrid({ onNewThread, onAccounts, onDelegations }: { onNewTh
   // OXE-510: before the first conversation's answers render (the same commit), the render worker starts warming: their
   // Markdown is drawn from the main thread a frame later and the worker boots at idle. Once per session; a no-op after.
   warmThreadRenderWorker()
-  const storeSelectedId = useThreadStore(state => state.selectedId)
+  const selectedId = useThreadStore(state => state.selectedId)
   const snapshotThread = useThreadStore(state => state.snapshot?.thread)
   // The conversation on screen: while the next one loads (F7.2) it is still the previous one, which keeps its view
   // mounted (its scroll position, review state and project) until the next one replaces it.
-  const storeShownId = snapshotThread?.id ?? storeSelectedId
-  const storeSecondaryId = useThreadStore(state => state.secondaryId)
+  const shownId = snapshotThread?.id ?? selectedId
+  const secondaryId = useThreadStore(state => state.secondaryId)
   const activeCell = useThreadStore(state => state.activeCell)
   const splitRatio = useThreadStore(state => state.splitRatio)
   const setSplitRatio = useThreadStore(state => state.setSplitRatio)
   const threads = useThreadStore(state => state.threads)
   const projects = useThreadStore(state => state.projects)
-  const regularThreads = useMemo(
-    () => threads.filter(thread => !thread.projectId.startsWith('oxeagent:')),
-    [threads]
+  const personalAgents = useOxeAgentsStore(state => state.agents)
+  const personalAgentsLoaded = useOxeAgentsStore(state => state.loaded)
+  const personalAgentsLoading = useOxeAgentsStore(state => state.loading)
+  const loadPersonalAgents = useOxeAgentsStore(state => state.load)
+  const skillsByAgent = useOxeAgentsStore(state => state.skillsByAgent)
+  const primary = threads.find(thread => thread.id === shownId) ?? (snapshotThread?.id === shownId ? snapshotThread : undefined)
+  const secondary = threads.find(thread => thread.id === secondaryId)
+  const hasPersonalOpen = Boolean(primary?.projectId.startsWith('oxeagent:') || secondary?.projectId.startsWith('oxeagent:'))
+  useEffect(() => {
+    if (hasPersonalOpen && !personalAgentsLoaded && !personalAgentsLoading) void loadPersonalAgents()
+  }, [hasPersonalOpen, personalAgentsLoaded, personalAgentsLoading, loadPersonalAgents])
+  const primaryStandalone = useMemo(
+    () => resolveStandaloneAgent(primary, personalAgents, skillsByAgent),
+    [primary, personalAgents, skillsByAgent]
   )
-  const selectedId = isOxeAgentThreadId(storeSelectedId, threads, snapshotThread) ? null : storeSelectedId
-  const shownId = isOxeAgentThreadId(storeShownId, threads, snapshotThread) ? selectedId : storeShownId
-  const secondaryId = isOxeAgentThreadId(storeSecondaryId, threads, snapshotThread) ? null : storeSecondaryId
-  const primary = regularThreads.find(thread => thread.id === shownId)
-  const secondary = regularThreads.find(thread => thread.id === secondaryId)
-  const primaryName = projects.find(project => project.projectId === primary?.projectId)?.displayName
-  const secondaryName = projects.find(project => project.projectId === secondary?.projectId)?.displayName
+  const secondaryStandalone = useMemo(
+    () => resolveStandaloneAgent(secondary, personalAgents, skillsByAgent),
+    [secondary, personalAgents, skillsByAgent]
+  )
+  const primaryName = primary?.projectId.startsWith('oxeagent:')
+    ? (primaryStandalone?.name ?? t('sidebar.personalSpace'))
+    : projects.find(project => project.projectId === primary?.projectId)?.displayName
+  const secondaryName = secondary?.projectId.startsWith('oxeagent:')
+    ? (secondaryStandalone?.name ?? t('sidebar.personalSpace'))
+    : projects.find(project => project.projectId === secondary?.projectId)?.displayName
   const primaryWorkspace = useMemo(() => projectView(primary, primaryName), [primary, primaryName])
   const secondaryWorkspace = useMemo(() => projectView(secondary, secondaryName), [secondary, secondaryName])
   const callbacks = useStableCallbacks({ onNewThread, onAccounts, onDelegations })
@@ -115,12 +161,12 @@ export function ThreadGrid({ onNewThread, onAccounts, onDelegations }: { onNewTh
   return <div ref={gridRef} className={`thread-grid${split ? ' is-split' : ''}`} style={style} role="group" aria-label={split ? t('grid.split') : t('grid.single')}
       onPointerDownCapture={split ? measure : undefined}>
     <div className={`thread-cell${activeCell === 'primary' ? ' is-active' : ''}`}>
-      <ErrorBoundary key={shownId ?? 'empty-primary'} id="conversations" label={i18n.t('app.boundary.conversations')} onReset={recoverComposer}><ConversationView threadId={selectedId} workspace={primaryWorkspace} active={!secondaryId || activeCell === 'primary'} cell={secondaryId ? 'primary' : undefined} onActivate={activatePrimary} {...callbacks} /></ErrorBoundary>
+      <ErrorBoundary key={shownId ?? 'empty-primary'} id="conversations" label={i18n.t('app.boundary.conversations')} onReset={recoverComposer}><ConversationView threadId={selectedId} workspace={primaryWorkspace} standaloneAgent={primaryStandalone} active={!secondaryId || activeCell === 'primary'} cell={secondaryId ? 'primary' : undefined} onActivate={activatePrimary} {...callbacks} /></ErrorBoundary>
     </div>
     {secondaryId && <Splitter className="thread-split-handle" orientation="vertical" label={t('grid.resize')} value={splitRatio} min={SPLIT_RATIO_MIN} max={SPLIT_RATIO_MAX}
       defaultValue={SPLIT_RATIO_DEFAULT} step={SPLIT_RATIO_STEP} unit={unit} onChange={setSplitRatio} />}
     {secondaryId && <div className={`thread-cell${activeCell === 'secondary' ? ' is-active' : ''}`}>
-      <ErrorBoundary key={secondaryId} id="conversations" label={i18n.t('app.boundary.conversations')} onReset={recoverComposer}><ConversationView threadId={secondaryId} workspace={secondaryWorkspace} active={activeCell === 'secondary'} cell="secondary" onActivate={activateSecondary} {...callbacks} /></ErrorBoundary>
+      <ErrorBoundary key={secondaryId} id="conversations" label={i18n.t('app.boundary.conversations')} onReset={recoverComposer}><ConversationView threadId={secondaryId} workspace={secondaryWorkspace} standaloneAgent={secondaryStandalone} active={activeCell === 'secondary'} cell="secondary" onActivate={activateSecondary} {...callbacks} /></ErrorBoundary>
     </div>}
   </div>
 }

@@ -7,7 +7,6 @@ import { threadAgentName, THREAD_PROVIDERS } from '../../../shared/threadProvide
 import type { ThreadProvider } from '../../../shared/types/thread'
 import { useThreadStore } from '../../store/thread.store'
 import { useOxeAgentsStore } from '../../store/oxe-agents.store'
-import { resolvePersonas } from '../../store/persona.store'
 import { Button, IconButton } from '../../ui/Button'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import { Badge, EmptyState, LoadingState, Notice, Tabs } from '../../ui/Display'
@@ -65,7 +64,14 @@ export function SchedulesDialog({ initialTab = 'schedules', onClose, onOpenThrea
   const personalAgentsLoaded = useOxeAgentsStore((state) => state.loaded)
   const loadPersonalAgents = useOxeAgentsStore((state) => state.load)
   useEffect(() => { if (!personalAgentsLoaded) void loadPersonalAgents() }, [personalAgentsLoaded, loadPersonalAgents])
-  const personaOptions = useMemo(() => resolvePersonas(personalAgents, [], t), [personalAgents, t])
+  const agentOptions = useMemo(
+    () => personalAgents.filter(item => !item.archived).map(item => ({
+      id: `personal:${item.slug}`,
+      name: item.name,
+      provider: item.provider === 'codex' || item.provider === 'antigravity' ? item.provider : item.provider === 'claude' ? 'claude' : undefined
+    })),
+    [personalAgents]
+  )
   const openProjects = useMemo(() => projects.filter((project) => !project.hidden && project.contexts.length > 0), [projects])
   const [tab, setTab] = useState<'schedules' | 'review'>(initialTab)
   const [state, setState] = useState<SchedulesState | null>(null)
@@ -217,19 +223,23 @@ export function SchedulesDialog({ initialTab = 'schedules', onClose, onOpenThrea
             />
             <Select
               label={t('schedules.persona')}
-              value={form.personaId ?? ''}
+              value={form.customAgentId ?? ''}
               onChange={(event) => {
-                const chosen = personaOptions.find(item => item.id === event.target.value)
+                const chosen = agentOptions.find(item => item.id === event.target.value)
+                const nextProvider =
+                  chosen?.provider === 'claude' || chosen?.provider === 'codex' || chosen?.provider === 'antigravity'
+                    ? chosen.provider
+                    : undefined
                 patch({
-                  personaId: event.target.value,
-                  ...(chosen?.provider ? { provider: chosen.provider } : {})
+                  customAgentId: event.target.value,
+                  ...(nextProvider ? { provider: nextProvider } : {})
                 })
               }}
               options={[
                 { value: '', label: t('schedules.personaDefault') },
-                ...personaOptions.map((persona) => ({
-                  value: persona.id,
-                  label: persona.name
+                ...agentOptions.map((agent) => ({
+                  value: agent.id,
+                  label: agent.name
                 }))
               ]}
             />

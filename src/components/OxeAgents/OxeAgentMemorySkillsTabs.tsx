@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactElement } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Pencil, Plus, Trash2, X } from 'lucide-react'
 import {
   DEFAULT_OXE_AGENT_MEMORY_MAX_TOKENS,
@@ -24,6 +25,7 @@ export function formatTokenBudget(maxTokens: number): string {
 }
 
 export function OxeAgentMemoryTab({ agent }: { agent: OxePersonalAgentView }): ReactElement {
+  const { t } = useTranslation('thread')
   const memoryFromStore = useOxeAgentsStore(state => state.memoryByAgent[agent.id])
   const loadMemory = useOxeAgentsStore(state => state.loadMemory)
   const addMemoryNote = useOxeAgentsStore(state => state.addMemoryNote)
@@ -84,7 +86,7 @@ export function OxeAgentMemoryTab({ agent }: { agent: OxePersonalAgentView }): R
   return (
     <div className={styles.configPanel} data-testid="oxe-agent-memory-tab">
       <div className={styles.memoryHeader}>
-        <div className={styles.memorySubTabs} role="tablist" aria-label="Seções de memória">
+        <div className={styles.memorySubTabs} role="tablist" aria-label={t('oxeAgents.memory.sectionsLabel')}>
           <Button
             variant="ghost"
             size="sm"
@@ -93,7 +95,7 @@ export function OxeAgentMemoryTab({ agent }: { agent: OxePersonalAgentView }): R
             className={styles.memorySubTab}
             onClick={() => { setRawMode(false); setSubTab('notes') }}
           >
-            {`Notas (${memory.notes.length})`}
+            {t('oxeAgents.memory.notesTab', { count: memory.notes.length })}
           </Button>
           <Button
             variant="ghost"
@@ -103,19 +105,19 @@ export function OxeAgentMemoryTab({ agent }: { agent: OxePersonalAgentView }): R
             className={styles.memorySubTab}
             onClick={() => { setRawMode(false); setSubTab('about') }}
           >
-            Sobre você
+            {t('oxeAgents.memory.aboutTab')}
           </Button>
         </div>
 
         <div className={styles.memoryControls}>
           <div className={styles.budgetBox}>
             <span className={styles.budgetText} data-testid="memory-budget-label">
-              {`${estimatedTokens} de ${formatTokenBudget(maxTokens)}`}
+              {t('oxeAgents.memory.budgetLabel', { used: estimatedTokens, max: formatTokenBudget(maxTokens) })}
             </span>
             <div
               className={styles.budgetTrack}
               role="meter"
-              aria-label="Orçamento de memória"
+              aria-label={t('oxeAgents.memory.budgetAria')}
               aria-valuemin={0}
               aria-valuemax={maxTokens}
               aria-valuenow={Math.min(maxTokens, estimatedTokens)}
@@ -139,7 +141,7 @@ export function OxeAgentMemoryTab({ agent }: { agent: OxePersonalAgentView }): R
             aria-pressed={rawMode}
             onClick={() => setRawMode(prev => !prev)}
           >
-            Markdown
+            {t('oxeAgents.memory.markdownToggle')}
           </Button>
         </div>
       </div>
@@ -147,8 +149,8 @@ export function OxeAgentMemoryTab({ agent }: { agent: OxePersonalAgentView }): R
       {!rawMode && subTab === 'notes' && (
         <>
           {memory.notes.length === 0 ? (
-            <EmptyState compact title="Nenhuma nota salva ainda">
-              Adicione lembretes, preferências ou contexto recorrente para este agente.
+            <EmptyState compact title={t('oxeAgents.memory.emptyTitle')}>
+              {t('oxeAgents.memory.emptyBody')}
             </EmptyState>
           ) : (
             <ul className={styles.notesList}>
@@ -157,7 +159,7 @@ export function OxeAgentMemoryTab({ agent }: { agent: OxePersonalAgentView }): R
                   <span className={styles.noteText}>{note}</span>
                   <IconButton
                     size="sm"
-                    label={`Remover nota ${index + 1}`}
+                    label={t('oxeAgents.memory.removeNote', { index: index + 1 })}
                     icon={<X size={14} />}
                     onClick={() => { void removeMemoryNote(agent.id, index) }}
                   />
@@ -169,8 +171,8 @@ export function OxeAgentMemoryTab({ agent }: { agent: OxePersonalAgentView }): R
           <form className={styles.addNoteForm} onSubmit={event => { void handleAddNote(event) }}>
             <div className={styles.addNoteInput}>
               <TextField
-                aria-label="Nova nota de memória"
-                placeholder="Algo que este agente deve lembrar…"
+                aria-label={t('oxeAgents.memory.newNoteLabel')}
+                placeholder={t('oxeAgents.memory.newNotePlaceholder')}
                 value={noteDraft}
                 onChange={event => setNoteDraft(event.currentTarget.value)}
               />
@@ -182,7 +184,7 @@ export function OxeAgentMemoryTab({ agent }: { agent: OxePersonalAgentView }): R
               loading={addingNote}
               disabled={!noteDraft.trim()}
             >
-              Adicionar nota
+              {t('oxeAgents.memory.addNote')}
             </Button>
           </form>
         </>
@@ -191,15 +193,15 @@ export function OxeAgentMemoryTab({ agent }: { agent: OxePersonalAgentView }): R
       {!rawMode && subTab === 'about' && (
         <>
           <TextArea
-            label="Sobre você"
-            hint="Preferências pessoais, fuso horário, estilo de escrita ou contexto fixo."
+            label={t('oxeAgents.memory.aboutTab')}
+            hint={t('oxeAgents.memory.aboutHint')}
             rows={7}
             value={aboutDraft}
             onChange={event => setAboutDraft(event.currentTarget.value)}
-            placeholder="Conte ao agente como você gosta de trabalhar…"
+            placeholder={t('oxeAgents.memory.aboutPlaceholder')}
           />
           <div className={styles.configFooter}>
-            <span className={styles.skillsHint}>Salvo em memory/about-you.md</span>
+            <span className={styles.skillsHint}>{t('oxeAgents.memory.savedInAbout')}</span>
             <Button
               variant="primary"
               size="sm"
@@ -207,7 +209,7 @@ export function OxeAgentMemoryTab({ agent }: { agent: OxePersonalAgentView }): R
               disabled={!dirty}
               onClick={() => { void handleSave() }}
             >
-              Salvar memória
+              {t('oxeAgents.memory.saveMemory')}
             </Button>
           </div>
         </>
@@ -230,7 +232,7 @@ export function OxeAgentMemoryTab({ agent }: { agent: OxePersonalAgentView }): R
             onChange={event => setAboutDraft(event.currentTarget.value)}
           />
           <div className={styles.configFooter}>
-            <span className={styles.skillsHint}>Edição direta dos arquivos Markdown de memória.</span>
+            <span className={styles.skillsHint}>{t('oxeAgents.memory.rawHint')}</span>
             <Button
               variant="primary"
               size="sm"
@@ -238,7 +240,7 @@ export function OxeAgentMemoryTab({ agent }: { agent: OxePersonalAgentView }): R
               disabled={!dirty}
               onClick={() => { void handleSave() }}
             >
-              Salvar memória
+              {t('oxeAgents.memory.saveMemory')}
             </Button>
           </div>
         </>
@@ -248,6 +250,7 @@ export function OxeAgentMemoryTab({ agent }: { agent: OxePersonalAgentView }): R
 }
 
 export function OxeAgentSkillsTab({ agent }: { agent: OxePersonalAgentView }): ReactElement {
+  const { t } = useTranslation('thread')
   const skillsFromStore = useOxeAgentsStore(state => state.skillsByAgent[agent.id])
   const loadSkills = useOxeAgentsStore(state => state.loadSkills)
   const saveSkill = useOxeAgentsStore(state => state.saveSkill)
@@ -312,34 +315,34 @@ export function OxeAgentSkillsTab({ agent }: { agent: OxePersonalAgentView }): R
     <div className={styles.configPanel} data-testid="oxe-agent-skills-tab">
       <div className={styles.skillsHeader}>
         <p className={styles.skillsHint}>
-          Skills ficam na pasta do agente. Ele as lê no início de cada conversa.
+          {t('oxeAgents.skills.hint')}
         </p>
         <Button variant="secondary" size="sm" icon={<Plus size={14} />} onClick={openNewForm}>
-          Nova skill
+          {t('oxeAgents.skills.newSkill')}
         </Button>
       </div>
 
       {formOpen && (
         <form className={styles.skillFormCard} onSubmit={event => { void handleSave(event) }}>
-          <SectionLabel as="h4">{editingSlug ? 'Editar skill' : 'Nova skill'}</SectionLabel>
+          <SectionLabel as="h4">{editingSlug ? t('oxeAgents.skills.editSkill') : t('oxeAgents.skills.newSkill')}</SectionLabel>
           <TextField
-            label="Nome da skill"
+            label={t('oxeAgents.skills.nameLabel')}
             value={name}
             onChange={event => setName(event.currentTarget.value)}
-            placeholder="Ex.: Resumo matinal"
+            placeholder={t('oxeAgents.skills.namePlaceholder')}
           />
           <TextField
-            label="Descrição"
+            label={t('oxeAgents.skills.descLabel')}
             value={description}
             onChange={event => setDescription(event.currentTarget.value)}
-            placeholder="Quando e como esta skill deve ser aplicada"
+            placeholder={t('oxeAgents.skills.descPlaceholder')}
           />
           <TextArea
-            label="Instruções (SKILL.md)"
+            label={t('oxeAgents.skills.bodyLabel')}
             rows={5}
             value={body}
             onChange={event => setBody(event.currentTarget.value)}
-            placeholder="Passos, formato esperado ou checklist…"
+            placeholder={t('oxeAgents.skills.bodyPlaceholder')}
           />
           <div className={styles.configFooter}>
             <Button
@@ -347,18 +350,18 @@ export function OxeAgentSkillsTab({ agent }: { agent: OxePersonalAgentView }): R
               size="sm"
               onClick={() => { setFormOpen(false); setEditingSlug(undefined) }}
             >
-              Cancelar
+              {t('common.cancel')}
             </Button>
             <Button type="submit" variant="primary" size="sm" loading={saving} disabled={!name.trim()}>
-              Salvar skill
+              {t('oxeAgents.skills.saveSkill')}
             </Button>
           </div>
         </form>
       )}
 
       {skills.length === 0 && !formOpen ? (
-        <EmptyState compact title="Nenhuma skill adicionada">
-          Crie procedimentos reutilizáveis em SKILL.md para padronizar suas rotinas.
+        <EmptyState compact title={t('oxeAgents.skills.emptyTitle')}>
+          {t('oxeAgents.skills.emptyBody')}
         </EmptyState>
       ) : (
         <div className={styles.skillCardList}>
@@ -368,20 +371,20 @@ export function OxeAgentSkillsTab({ agent }: { agent: OxePersonalAgentView }): R
                 <div className={styles.skillCardTop}>
                   <span className={styles.skillName}>{skill.name}</span>
                   <Badge intent="neutral">SKILL.md</Badge>
-                  {!skill.enabled && <Badge intent="warning">Pausada</Badge>}
+                  {!skill.enabled && <Badge intent="warning">{t('oxeAgents.skills.paused')}</Badge>}
                 </div>
                 {skill.description && <p className={styles.skillDesc}>{skill.description}</p>}
               </div>
               <div className={styles.skillActions}>
                 <IconButton
                   size="sm"
-                  label={`Editar skill ${skill.name}`}
+                  label={t('oxeAgents.skills.editAria', { name: skill.name })}
                   icon={<Pencil size={14} />}
                   onClick={() => openEditForm(skill)}
                 />
                 <IconButton
                   size="sm"
-                  label={`Remover skill ${skill.name}`}
+                  label={t('oxeAgents.skills.removeAria', { name: skill.name })}
                   icon={<Trash2 size={14} />}
                   onClick={() => { void deleteSkill(agent.id, skill.slug) }}
                 />

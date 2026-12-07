@@ -25,6 +25,18 @@ export const MASCOT_STATES = ['idle', 'thinking', 'working', 'needs-you', 'done'
 
 export type MascotState = (typeof MASCOT_STATES)[number]
 
+export const OXE_AGENT_WORKSPACE_SCOPES = ['active', 'fixed', 'personal'] as const
+
+export type OxeAgentWorkspaceScope = (typeof OXE_AGENT_WORKSPACE_SCOPES)[number]
+
+export function resolveAgentWorkspaceScope(
+  scope?: OxeAgentWorkspaceScope | string | null,
+  defaultWorkspaceId?: string | null
+): OxeAgentWorkspaceScope {
+  if (scope === 'active' || scope === 'fixed' || scope === 'personal') return scope
+  return defaultWorkspaceId?.trim() ? 'fixed' : 'personal'
+}
+
 export interface AgentFaceConfig {
   shape: SergipeMascotShape
   /** Vibrant hex color applied to the geometric silhouette (e.g. `#14B88A`). */
@@ -66,6 +78,8 @@ export interface OxePersonalAgent {
   model?: string
   /** Canonical home directory on disk (~/.oxespace/agents/<slug>). */
   homePath?: string
+  /** Execution workspace scope: follow active OxeChat project, pinned workspace, or personal home. */
+  workspaceScope?: OxeAgentWorkspaceScope
   /** Optional bound workspace IDs. */
   workspaceIds?: string[]
   /** Skills attached to this personal agent. */
@@ -88,6 +102,7 @@ export interface OxeAgentCreateInput {
   face?: Partial<AgentFaceConfig>
   provider?: string
   model?: string
+  workspaceScope?: OxeAgentWorkspaceScope
   workspaceIds?: string[]
   skills?: OxeAgentSkillSummary[]
   pinned?: boolean
@@ -100,6 +115,7 @@ export interface OxeAgentUpdateInput {
   face?: Partial<AgentFaceConfig>
   provider?: string | null
   model?: string | null
+  workspaceScope?: OxeAgentWorkspaceScope
   workspaceIds?: string[]
   skills?: OxeAgentSkillSummary[]
   memory?: Partial<OxeAgentMemoryState>

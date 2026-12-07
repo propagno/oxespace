@@ -2,6 +2,12 @@ import { create } from 'zustand'
 import { holdFocusForPalette } from '../lib/paletteFocus'
 
 export type SidebarMode = 'code' | 'thread'
+export type ThreadSidebarTab = 'conversations' | 'agents'
+export type AgentStudioTarget =
+  | { kind: 'personal'; id: string }
+  | { kind: 'workspace'; id: string }
+  | { kind: 'create' }
+  | null
 
 function restoredCollapsedSidebars(): Record<SidebarMode, boolean> {
   try {
@@ -93,6 +99,12 @@ interface UIState {
   schedulesInitialTab: 'schedules' | 'review'
   /** Personal OxeAgents Studio surface inside OxeChat. */
   isOxeAgentsOpen: boolean
+  /** Active top-level tab inside the OxeChat sidebar (`Conversas | Agentes`). */
+  threadSidebarTab: ThreadSidebarTab
+  /** Active selection rendered inside AgentStudioCanvas. */
+  studioTarget: AgentStudioTarget
+  /** Preserved regular OxeChat conversation id while inspecting Agents. */
+  lastRegularSelectedId: string | null
   /** F2 experimental: render the recursive split-tree layout instead of the grid. */
   splitLayoutEnabled: boolean
   /** Web Preview is workspace-owned. Keeping this keyed prevents opening or
@@ -148,6 +160,10 @@ interface UIState {
   toggleSettings: () => void
   toggleSidebar: (mode?: SidebarMode) => void
   toggleOxeQuerySidebar: () => void
+  setThreadSidebarTab: (tab: ThreadSidebarTab) => void
+  setStudioTarget: (target: AgentStudioTarget) => void
+  setLastRegularSelectedId: (id: string | null) => void
+  openAgentInStudio: (target?: AgentStudioTarget) => void
 }
 
 export const useUIStore = create<UIState>((set, get) => ({
@@ -172,6 +188,9 @@ export const useUIStore = create<UIState>((set, get) => ({
   isSchedulesOpen: false,
   schedulesInitialTab: 'schedules',
   isOxeAgentsOpen: false,
+  threadSidebarTab: 'conversations',
+  studioTarget: null,
+  lastRegularSelectedId: null,
   splitLayoutEnabled: true,
   webPreviewOpenByWorkspace: {},
   pendingWebPreviewByWorkspace: {},
@@ -203,9 +222,19 @@ export const useUIStore = create<UIState>((set, get) => ({
   openUsage: () => set({ isUsageOpen: true }),
   openSchedules: (tab = 'schedules') => set({ isSchedulesOpen: true, schedulesInitialTab: tab }),
   closeSchedules: () => set({ isSchedulesOpen: false, schedulesInitialTab: 'schedules' }),
-  openOxeAgents: () => set({ isOxeAgentsOpen: true }),
+  openOxeAgents: () => set({ isOxeAgentsOpen: true, threadSidebarTab: 'agents' }),
   closeOxeAgents: () => set({ isOxeAgentsOpen: false }),
-  toggleOxeAgents: () => set((s) => ({ isOxeAgentsOpen: !s.isOxeAgentsOpen })),
+  toggleOxeAgents: () => set((s) => ({
+    isOxeAgentsOpen: !s.isOxeAgentsOpen,
+    threadSidebarTab: s.threadSidebarTab === 'agents' ? 'conversations' : 'agents'
+  })),
+  setThreadSidebarTab: (tab) => set({ threadSidebarTab: tab }),
+  setStudioTarget: (target) => set({ studioTarget: target }),
+  setLastRegularSelectedId: (id) => set({ lastRegularSelectedId: id }),
+  openAgentInStudio: (target) => set((state) => ({
+    threadSidebarTab: 'agents',
+    studioTarget: target !== undefined ? target : state.studioTarget
+  })),
   closeUsage: () => set({ isUsageOpen: false }),
   toggleSplitLayout: () => set((s) => ({ splitLayoutEnabled: !s.splitLayoutEnabled })),
   openWebPreview: (workspaceId) => set((state) => ({

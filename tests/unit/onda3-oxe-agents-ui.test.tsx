@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ConversationThread } from '../../shared/types/thread'
 import { OxeAgentsStudio } from '../../src/components/OxeAgents/OxeAgentsStudio'
+import { changeLanguage } from '../../src/i18n'
 import { useAccountStore } from '../../src/store/account.store'
 import {
   DEFAULT_OXE_AGENT_MEMORY_MAX_TOKENS,
@@ -192,7 +193,8 @@ function makeBoundThread(overrides: Partial<ConversationThread> = {}): Conversat
 describe('Onda 3 · OxeAgents Personal Studio UI & Store', () => {
   let bridgeCtx: ReturnType<typeof createInMemoryOxeAgentsBridge>
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    await changeLanguage('pt-BR')
     bridgeCtx = createInMemoryOxeAgentsBridge()
     ;(window as unknown as { oxe?: Record<string, unknown> }).oxe = {
       oxeAgents: bridgeCtx.bridge
@@ -216,8 +218,9 @@ describe('Onda 3 · OxeAgents Personal Studio UI & Store', () => {
     })
   })
 
-  afterEach(() => {
+  afterEach(async () => {
     cleanup()
+    await changeLanguage('en')
     useOxeAgentsStore.getState().reset()
     useThreadStore.setState({ threads: [] })
     delete (window as unknown as { oxe?: Record<string, unknown> }).oxe

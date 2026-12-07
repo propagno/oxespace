@@ -41,7 +41,8 @@ import { useSectionDrag } from './sections/useSectionDrag'
 import { groupBySection } from './sections/sectionsModel'
 import { ThreadSectionGroup, moveToSectionEntry } from './sections/ThreadSectionGroup'
 import { ThreadSectionDialogs } from './sections/ThreadSectionDialogs'
-import { ThreadPersonasSection } from './ThreadPersonasSection'
+import { AgentStudioRail, derivePersonalAgentLiveState } from '../OxeAgents/AgentStudioRail'
+import { useOxeAgentsStore } from '../../store/oxe-agents.store'
 import sectionStyles from './sections/ThreadSections.module.css'
 
 /** Threads shown per project before "Show more" (a search or the selected thread always shows). */
@@ -124,6 +125,37 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
   const density = resolveDensity(useNavigationPrefs(s => s.threadDensity), useSettingsStore(s => s.density)), setDensity = useNavigationPrefs(s => s.setThreadDensity)
   const collapsed = useUIStore(s => s.collapsedSidebars.thread), toggleCollapse = useCallback(() => useUIStore.getState().toggleSidebar('thread'), [])
   const closeOxeAgents = useUIStore(s => s.closeOxeAgents)
+  const sidebarTab = useUIStore(s => s.threadSidebarTab)
+  const setSidebarTab = useUIStore(s => s.setThreadSidebarTab)
+  const lastRegularSelectedId = useUIStore(s => s.lastRegularSelectedId)
+  const setLastRegularSelectedId = useUIStore(s => s.setLastRegularSelectedId)
+  const personalAgents = useOxeAgentsStore(s => s.agents)
+  const personalAgentsLoaded = useOxeAgentsStore(s => s.loaded)
+  const loadPersonalAgents = useOxeAgentsStore(s => s.load)
+  useEffect(() => { if (!personalAgentsLoaded) void loadPersonalAgents() }, [personalAgentsLoaded, loadPersonalAgents])
+  const agentActivity = useMemo(() => {
+    let activeCount = 0
+    let needsAttention = false
+    for (const agent of personalAgents) {
+      const state = derivePersonalAgentLiveState(agent, threads)
+      if (state === 'needs-you') { activeCount += 1; needsAttention = true }
+      else if (state === 'working' || state === 'thinking') { activeCount += 1 }
+    }
+    return { activeCount, needsAttention }
+  }, [personalAgents, threads])
+  const handleSwitchSidebarTab = (next: 'conversations' | 'agents'): void => {
+    if (next === sidebarTab) return
+    if (next === 'agents') {
+      if (selectedId) setLastRegularSelectedId(selectedId)
+      setSidebarTab('agents')
+    } else {
+      closeOxeAgents()
+      setSidebarTab('conversations')
+      if (!useThreadStore.getState().selectedId && lastRegularSelectedId) {
+        void select(lastRegularSelectedId)
+      }
+    }
+  }
   const [query, setQuery] = useState('')
   const search = useRef<HTMLInputElement>(null)
   // OXE-133: persisted per-surface state selector (All, Needs you, Working), matching OxeCode's sidebar.
@@ -263,21 +295,35 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
     && (!stateFilter || matchesStateFilter(thread, stateFilter, unreadIds)), [navStateFilter, stateFilter, unreadIds])
   const textMatches = useCallback((thread: ConversationThread, projectName: string) =>
     `${projectName} ${displayThreadTitle(thread.title)} ${thread.provider} ${thread.rootPath}`.toLowerCase().includes(query.toLowerCase()) || contentHit(thread), [query, contentHit])
+  const isStandaloneAgentThread = useCallback((thread: ConversationThread) => thread.projectId.startsWith('oxeagent:'), [])
+  const personalSpaceLabel = t('sidebar.personalSpace')
+  const personalAgentNameFor = useCallback((thread: ConversationThread): string => {
+    const slug = thread.projectId.startsWith('oxeagent:')
+      ? thread.projectId.slice('oxeagent:'.length)
+      : thread.customAgentId?.startsWith('personal:')
+        ? thread.customAgentId.slice('personal:'.length)
+        : null
+    if (!slug) return personalSpaceLabel
+    const matched = personalAgents.find(agent => agent.slug === slug || agent.id === slug)
+    return matched ? `${matched.name} ${personalSpaceLabel}` : `${slug} ${personalSpaceLabel}`
+  }, [personalAgents, personalSpaceLabel])
   const stateCounts = useMemo(() => {
     const counts: Record<SidebarStateFilter, number> = { all: 0, 'needs-you': 0, working: 0 }
     const names = new Map(projects.map(p => [p.projectId, p.displayName]))
     for (const thread of threads) {
-      if (thread.archived || hiddenProjects.includes(thread.projectId) || !names.has(thread.projectId)) continue
-      if (!textMatches(thread, names.get(thread.projectId)!)) continue
+      if (thread.archived || hiddenProjects.includes(thread.projectId)) continue
+      const isPersonal = isStandaloneAgentThread(thread)
+      if (!isPersonal && !names.has(thread.projectId)) continue
+      const searchableName = isPersonal ? personalAgentNameFor(thread) : names.get(thread.projectId)!
+      if (!textMatches(thread, searchableName)) continue
       counts.all += 1
       const kind = threadNavigationStatus(thread).kind
       if (kind === 'attention') counts['needs-you'] += 1
       else if (kind === 'running') counts.working += 1
     }
     return counts
-  }, [projects, threads, hiddenProjects, textMatches])
-  const isStandaloneAgentThread = (thread: ConversationThread) => thread.projectId.startsWith('oxeagent:')
-  const matches = (thread: ConversationThread, name: string) => !isStandaloneAgentThread(thread) && !thread.archived && !hiddenProjects.includes(thread.projectId) && textMatches(thread, name) && matchesSelectedStates(thread)
+  }, [projects, threads, hiddenProjects, textMatches, isStandaloneAgentThread, personalAgentNameFor])
+  const matches = (thread: ConversationThread, name: string) => !thread.archived && !hiddenProjects.includes(thread.projectId) && textMatches(thread, name) && matchesSelectedStates(thread)
   const groups = useMemo(() => {
     const catalog = new Map(projects.map(p => [p.projectId, { id: p.projectId, name: p.displayName, path: p.identityLabel, rootPath: p.contexts[0]?.rootPath, threads: [] as ConversationThread[] }]))
     for (const thread of threads) {
@@ -291,11 +337,19 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
     return [...catalog.values()].map(g => ({ ...g, threads: g.threads.filter(t => !t.pinned && textMatches(t, g.name) && matchesSelectedStates(t)).sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id)) }))
       .filter(g => !hiddenProjects.includes(g.id) && (!hasStateFilter || g.threads.length > 0) && (!query || g.threads.length || (!hasStateFilter && g.name.toLowerCase().includes(query.toLowerCase()))))
       .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
-  }, [projects, threads, query, hiddenProjects, textMatches, matchesSelectedStates, hasStateFilter])
-  const archived = useMemo(() => threads.filter(thread => !isStandaloneAgentThread(thread) && thread.archived && !hiddenProjects.includes(thread.projectId)
-    && (`${displayThreadTitle(thread.title)} ${thread.provider} ${thread.rootPath} ${projects.find(project => project.projectId === thread.projectId)?.displayName ?? ''}`.toLowerCase().includes(query.toLowerCase()) || contentHit(thread)))
-    .sort((a, b) => b.updatedAt - a.updatedAt), [threads, projects, hiddenProjects, query, contentHit])
-  const pinned = threads.filter(t => !isStandaloneAgentThread(t) && t.pinned && matches(t, projects.find(p => p.projectId === t.projectId)?.displayName ?? '')).sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id))
+  }, [projects, threads, query, hiddenProjects, textMatches, matchesSelectedStates, hasStateFilter, isStandaloneAgentThread])
+  const personalThreads = useMemo(
+    () => threads
+      .filter(thread => isStandaloneAgentThread(thread) && !thread.archived && !thread.pinned && textMatches(thread, personalAgentNameFor(thread)) && matchesSelectedStates(thread))
+      .sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id)),
+    [threads, isStandaloneAgentThread, textMatches, personalAgentNameFor, matchesSelectedStates]
+  )
+  const archived = useMemo(() => threads.filter(thread => thread.archived && !hiddenProjects.includes(thread.projectId)
+    && (`${displayThreadTitle(thread.title)} ${thread.provider} ${thread.rootPath} ${isStandaloneAgentThread(thread) ? personalAgentNameFor(thread) : (projects.find(project => project.projectId === thread.projectId)?.displayName ?? '')}`.toLowerCase().includes(query.toLowerCase()) || contentHit(thread)))
+    .sort((a, b) => b.updatedAt - a.updatedAt), [threads, projects, hiddenProjects, query, contentHit, isStandaloneAgentThread, personalAgentNameFor])
+  const pinned = threads
+    .filter(t => t.pinned && matches(t, isStandaloneAgentThread(t) ? personalAgentNameFor(t) : (projects.find(p => p.projectId === t.projectId)?.displayName ?? '')))
+    .sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id))
   const removedProjects = useMemo(() => hiddenProjects
     .map(id => projects.find(item => item.projectId === id))
     .filter((project): project is ThreadProjectSummary => Boolean(project)), [hiddenProjects, projects])
@@ -305,7 +359,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
     return removedProjects.filter(project => `${project.displayName} ${project.identityLabel}`.toLowerCase().includes(term))
   }, [removedProjects, query])
   const removedVisible = query.trim() ? matchingRemovedProjects : removedProjects
-  const noActiveProjects = !groups.length && !pinned.length && !query.trim() && !hasStateFilter
+  const noActiveProjects = !groups.length && !pinned.length && !personalThreads.length && !query.trim() && !hasStateFilter
   const queryMatchesRemoved = Boolean(query.trim()) && matchingRemovedProjects.length > 0
   const removedOpen = queryMatchesRemoved || (showRemoved ?? noActiveProjects)
   // Sections inside each project (F13): dragging a row and its "Move to section" menu make the same move.
@@ -337,7 +391,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
   const row = (thread: ConversationThread, child = false) => {
     const name = displayThreadTitle(thread.title)
     // Chats do not nest: only a conversation that is no parallel chat starts one (OXE-170 CA-7).
-    const parallel = onCreateParallel && !child && !thread.parentThreadId
+    const parallel = onCreateParallel && !child && !thread.parentThreadId && !isStandaloneAgentThread(thread)
       ? { label: t('sidebar.newParallel'), disabled: unavailableProjects.includes(thread.projectId), start: () => { closeOxeAgents(); onCreateParallel(thread.id) } }
       : null
     // Found by what was said in it: the line that matched, so the person sees why it is listed.
@@ -420,7 +474,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
     }
   }, [])
   const railPrimary: RailAction[] = [
-    { id: 'new-conversation', label: t('view.newConversation'), icon: Plus, disabled: !createTarget || unavailableProjects.includes(createTarget.id), onClick: () => { closeOxeAgents(); if (createTarget) onCreate(createTarget.id, createTarget.rootPath) } },
+    { id: 'new-conversation', label: t('view.newConversation'), icon: Plus, disabled: !createTarget || unavailableProjects.includes(createTarget.id), onClick: () => { closeOxeAgents(); setSidebarTab('conversations'); if (createTarget) onCreate(createTarget.id, createTarget.rootPath) } },
     { id: 'schedules', label: reviewPendingCount > 0 ? t('schedules.titleWithReview', { count: reviewPendingCount }) : t('schedules.title'), icon: CalendarClock, onClick: () => useUIStore.getState().openSchedules(reviewPendingCount > 0 ? 'review' : 'schedules') }
   ]
   const railContext: RailAction = { id: 'accounts', label: t('sidebar.accounts'), ariaLabel: t('sidebar.agentAccounts'), icon: UserRound, onClick: onAccounts }
@@ -448,7 +502,37 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
       newConversationDisabled={!createTarget || unavailableProjects.includes(createTarget.id)}
       onArchived={() => { toggleCollapse(); setShowArchived(true) }} />}
     {!collapsed && <div className="nav-panel">
-      <SidebarHeader title={t('sidebar.conversations')} actions={<><SidebarHeaderActions actions={railPrimary} />{reviewPendingCount > 0 && <Badge intent="attention" data-testid="review-queue-badge">{reviewPendingCount}</Badge>}</>} collapse={<SidebarCollapseButton mode="thread" />} />
+      <SidebarHeader title={sidebarTab === 'agents' ? t('oxeAgents.sidebar.agentsTab') : t('sidebar.conversations')} actions={<><SidebarHeaderActions actions={railPrimary} />{reviewPendingCount > 0 && <Badge intent="attention" data-testid="review-queue-badge">{reviewPendingCount}</Badge>}</>} collapse={<SidebarCollapseButton mode="thread" />} />
+      <SegmentedControl
+        className={styles.sidebarModeSwitch}
+        data-testid="oxechat-sidebar-tabs"
+        label={t('oxeAgents.sidebar.tabsLabel')}
+        value={sidebarTab}
+        onChange={handleSwitchSidebarTab}
+        options={[
+          { value: 'conversations', label: t('oxeAgents.sidebar.conversationsTab') },
+          {
+            value: 'agents',
+            label: (
+              <>
+                <span>{t('oxeAgents.sidebar.agentsTab')}</span>
+                {agentActivity.activeCount > 0 && (
+                  <span
+                    className={styles.tabLiveDot}
+                    data-attention={agentActivity.needsAttention ? 'true' : undefined}
+                    title={t('oxeAgents.sidebar.agentsActiveBadge', { count: agentActivity.activeCount })}
+                    aria-label={t('oxeAgents.sidebar.agentsActiveBadge', { count: agentActivity.activeCount })}
+                  />
+                )}
+              </>
+            )
+          }
+        ]}
+      />
+      {sidebarTab === 'agents' ? (
+        <AgentStudioRail activeRootPath={createTarget?.rootPath ?? activeCodeRoot} />
+      ) : (
+      <>
       <SidebarFilter ref={search} className="thread-nav-search" icon={<Search size={14} />} hint={query ? undefined : '/'} aria-label={t('sidebar.filter')} placeholder={t('sidebar.filterPlaceholder')}
         value={query} onChange={event => setQuery(event.target.value)} onClear={() => setQuery('')} clearLabel={i18n.t('common:nav.clearSearch')} autoComplete="off" spellCheck={false}
         // Escape clears the text first (the filter does), then the state selector.
@@ -535,6 +619,10 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
             })()}</div>}
           </section>
         })}
+        {personalThreads.length > 0 && <section data-ui="thread-personal-space-section" data-testid="thread-personal-space-section" className={styles.personalSpaceSection} aria-label={t('sidebar.personalSpace')}>
+          <SidebarSection label={<span role="heading" aria-level={2}>{t('sidebar.personalSpace')}</span>} />
+          <div className={cx('thread-personal-space-rows', styles.rows)}>{rowsOf(personalThreads)}</div>
+        </section>}
         {archived.length > 0 && !hasStateFilter && <section className={cx('thread-archived-section', styles.archivedSection)} aria-label={t('sidebar.archivedRegion')}>
           <SidebarGroup className={cx('thread-project-toggle', styles.groupRow)} data-list-item aria-expanded={query ? true : showArchived} aria-label={`${t('sidebar.archived')} ${archived.length}`}
             lead={<ChevronDown size={12} className={styles.chevron} aria-hidden="true" />} title={t('sidebar.archived')} meta={<span className={styles.count}>{archived.length}</span>} onSelect={() => setShowArchived(value => !value)} />
@@ -548,7 +636,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
         {/* Moves and deletes are said here, politely, as they happen. */}
         <p className="sr-only" role="status" aria-live="polite" data-testid="thread-sections-announcer">{sections.announcement}</p>
         {sections.error && <Notice intent="danger" actions={<Button size="sm" variant="ghost" onClick={sections.clearError}>{t('common.close')}</Button>}>{sections.error}</Notice>}
-        {!loading && !coldSkeleton && !groups.length && !pinned.length && (query && stateCounts.all === 0
+        {!loading && !coldSkeleton && !groups.length && !pinned.length && !personalThreads.length && (query && stateCounts.all === 0
           ? <EmptyState compact title={t('sidebar.noMatches')} />
           : navStateFilter !== 'all'
           ? <EmptyState compact title={t(navStateFilter === 'needs-you' ? 'sidebar.stateFilter.emptyNeedsYou' : 'sidebar.stateFilter.emptyWorking')}
@@ -564,12 +652,8 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
           )}</div>}
         </section>}
       </nav>
-      <ThreadPersonasSection
-        rootPath={createTarget?.rootPath}
-        onSelectPersona={() => {
-          if (!draft && createTarget) onCreate(createTarget.id, createTarget.rootPath)
-        }}
-      />
+      </>
+      )}
       <SidebarFooterBar className="nav-rail-footer" context={railContext} />
     </div>}
     {projectSettingsId && projects.find(project => project.projectId === projectSettingsId) &&

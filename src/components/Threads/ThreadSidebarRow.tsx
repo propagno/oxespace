@@ -12,6 +12,8 @@ import { displayThreadTitle } from './threadTitle'
 import { ROW_SIGNAL, threadRowVariant } from './threadRowVariant'
 import { ThreadRowAttention } from './ThreadRowAttention'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
+import { SergipeMascot } from '../OxeAgents/mascots'
+import { useOxeAgentsStore } from '../../store/oxe-agents.store'
 import styles from './ThreadSidebar.module.css'
 
 type DragRowProps = ReturnType<ReturnType<typeof useSectionDrag>['rowProps']>
@@ -52,6 +54,14 @@ export function ThreadSidebarRow({ thread, selected, unread, child = false, chan
 }): ReactElement {
   const { t } = useTranslation('thread')
   const descriptionId = useId()
+  const personalSlug = thread.customAgentId?.startsWith('personal:')
+    ? thread.customAgentId.slice('personal:'.length)
+    : thread.projectId.startsWith('oxeagent:')
+      ? thread.projectId.slice('oxeagent:'.length)
+      : null
+  const personalAgentFace = useOxeAgentsStore(state =>
+    personalSlug ? (state.agents.find(agent => agent.slug === personalSlug)?.face ?? null) : null
+  )
   const status = threadNavigationStatus(thread)
   const title = displayThreadTitle(thread.title)
   const branch = thread.ownedWorktree?.branch
@@ -98,7 +108,7 @@ export function ThreadSidebarRow({ thread, selected, unread, child = false, chan
   return <div className={cx('thread-navigation-row', styles.row, child && styles.child, unread && cx('is-unread', styles.unread))} style={room} title={description} data-variant={variant} data-thread-row={listed ? thread.id : undefined} data-resume-row={listed ? undefined : thread.id} data-parent-thread={child ? thread.parentThreadId : undefined} {...dragProps} onContextMenu={onContextMenu} onKeyDown={onKeyDown}>
     <SidebarRow className={cx('thread-navigation-item', styles.item)} data-list-item data-status={status.kind} data-variant={variant} aria-describedby={descriptionId} selected={selected} onSelect={onSelect}
       lead={thread.provider ? <AgentProviderIcon provider={thread.provider} size={14} /> : <span aria-hidden="true" />}
-      title={<>{unread && <span className={cx('thread-unread-marker', styles.unreadMark)} aria-label={t('sidebar.unread')} />}{unread && ' '}<span data-ui="row-title" data-truncate-tip title={title} className={cx('thread-session-title', styles.title)}>{title}</span></>}
+      title={<>{unread && <span className={cx('thread-unread-marker', styles.unreadMark)} aria-label={t('sidebar.unread')} />}{unread && ' '}<span className={styles.rowTitleWrap}>{personalAgentFace && <span className={styles.rowAgentIcon} data-testid="thread-row-agent-mascot" aria-hidden="true"><SergipeMascot face={personalAgentFace} size={14} state={thread.status === 'approval' ? 'needs-you' : thread.status === 'running' ? 'working' : 'idle'} decorative /></span>}<span data-ui="row-title" data-truncate-tip title={title} className={cx('thread-session-title', styles.title)}>{title}</span></span></>}
       meta={<small className={styles.time}>{thread.pinned && <Pin size={11} className={styles.pin} data-ui="row-pin" aria-label={t('sidebar.pinned')} />}{glyph}{showAge && time}</small>}
       detail={parts.length ? <span data-ui="row-meta" className={cx('thread-session-meta', styles.meta)}>{line2}</span> : undefined} />
     {request ? <ThreadRowAttention request={request} onOpen={onOpenRequest} onAnswered={onAnswered} /> : null}

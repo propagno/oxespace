@@ -48,14 +48,9 @@ const ALLOWED_UNMOUNTED_FILES = new Set([
   // OXE-590 (1.6.4): ThreadComposerForm removed the inline usage ring for a quieter composer; standalone unit tests
   // (oxe487-prompt-cache-utility, oxechat-visual-findings) still render ThreadUsageRing directly.
   'src/components/Threads/ThreadUsageRing.tsx',
-  // v1.7 visual proposal: OxeAgents standalone 4th mode was fused into OxeChat as Personas/Presets
-  // (ThreadPersonasSection + PersonaEditorDialog + NewConversationScreen); legacy standalone Studio files stay
-  // unmounted while historical unit tests (oxe-agents-studio, onda3-oxe-agents-ui) still render OxeAgentsStudio directly.
-  'src/components/OxeAgents/AgentIdentityCard.tsx',
-  'src/components/OxeAgents/OxeAgentConfigTabs.tsx',
-  'src/components/OxeAgents/OxeAgentMemorySkillsTabs.tsx',
-  'src/components/OxeAgents/OxeAgentRoutinesTab.tsx',
-  'src/components/OxeAgents/OxeAgentsStudio.tsx'
+  // v1.6.6 / v1.7 visual alignment: theme selection lives exclusively in Settings › Appearance; standalone unit tests
+  // (sergipe-waves-1-2, AppEditorClose, thread-host-kept-laid-out) still import ThemeQuickSwitcher directly.
+  'src/components/Branding/ThemeQuickSwitcher.tsx'
 ])
 
 function walk(dir: string, predicate: (fullPath: string) => boolean): string[] {

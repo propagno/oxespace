@@ -5,7 +5,7 @@ import { OPEN_ACTIVITY_CENTER_EVENT } from '../../commands/activity.events'
 import { useKeybindings, withShortcut } from '../../keyboard/keybindings'
 import { unreadActivityCount, useActivityStore } from '../../store/activity.store'
 import { chunk, lazyFrom } from '../../lib/chunk'
-import { Badge, Button, LoadingState, Popover } from '../../ui'
+import { Badge, Button, cx, LoadingState, Popover } from '../../ui'
 import { ErrorBoundary } from '../common/ErrorBoundary'
 import type { ActivityView } from './openActivityTarget'
 import styles from './ActivityCenter.module.css'
@@ -34,7 +34,7 @@ export function ActivityCenter({ onSelectView }: { onSelectView: (view: Activity
   const title = t('activity.title')
   const label = unread ? t('activity.unread', { count: unread }) : title
   return <Popover open={open} onOpenChange={setOpen} align="end" label={title} className={styles.panel}
-    trigger={<Button variant="ghost" size="sm" square={unread === 0} className={styles.trigger} aria-label={label} title={withShortcut(title, 'activity.open')} data-testid="activity-bell" icon={<Bell size={14} aria-hidden="true" />}
+    trigger={<Button variant="ghost" size="sm" square={unread === 0} className={cx(styles.trigger, unread > 0 && styles.triggerHasUnread)} aria-label={label} title={withShortcut(title, 'activity.open')} data-testid="activity-bell" icon={<Bell size={15} aria-hidden="true" />}
       onPointerEnter={preloadPanel} onFocus={preloadPanel}>
       {unread > 0 && <Badge className={styles.count} data-testid="activity-count" aria-hidden="true">{unread > 9 ? '9+' : unread}</Badge>}
     </Button>}>
