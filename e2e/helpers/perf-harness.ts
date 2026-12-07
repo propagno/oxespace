@@ -258,8 +258,20 @@ export async function timePanelToggle(
     )
   }
 
-  const menu = page.getByRole('menu', { name: 'Panels' })
-  const item = menu.getByRole('menuitemcheckbox', { name: label, exact: true })
+  const matcher = label === 'Changes'
+    ? /^Changes\b/
+    : label === 'Commit & pull request'
+      ? /^(Commit & pull request|Git)$/
+      : label === 'Files'
+        ? /^(Files|Editor)$/
+        : new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)
+  const barButton = page.locator('[data-ui="panel-group"], .workspace-topbar-actions').getByRole('button', { name: matcher }).first()
+  if (await barButton.isVisible().catch(() => false)) {
+    return await timeDomToggle(page, () => barButton.click(), `[data-testid="${panelTestId}"]`, wantVisible)
+  }
+
+  const menu = page.getByRole('menu', { name: /Panels|More tools/ })
+  const item = menu.getByRole('menuitemcheckbox', { name: matcher })
   // Opening the menu is setup, not the measured interaction. Right after a workspace opens the rail can
   // still move while terminals mount, and the menu follows it; reopen it once if it went away.
   for (let attempt = 0; ; attempt++) {

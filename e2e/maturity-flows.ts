@@ -187,7 +187,7 @@ export function registerMaturityFlows(options: MaturityFlowsOptions): void {
       const panel = page.getByTestId('workspace-editor-panel')
       await expect(panel).toBeVisible()
 
-      const tree = panel.getByRole('tree', { name: 'Files' })
+      const tree = panel.getByRole('tree', { name: /Files|Editor/ })
       await expect(tree).toBeVisible()
       const src = tree.getByRole('treeitem', { name: 'src', exact: true })
       await expect(src).toHaveAttribute('aria-expanded', 'false')
