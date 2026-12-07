@@ -9,7 +9,7 @@ import type { MaintenanceAction, StructureAction, StructurePlan, StructureResult
 import type { ContainerEngine } from './oxepod'
 import type { MainMessage } from '../messages'
 
-export type DatabaseEngine = 'postgres' | 'mongodb'
+export type DatabaseEngine = 'postgres' | 'mongodb' | 'sqlite'
 
 /** A new database server in a container, made by OxePod and saved as a connection (`connections.createInContainer`). */
 export interface CreateDatabaseInput {

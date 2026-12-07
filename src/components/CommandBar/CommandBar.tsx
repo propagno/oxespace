@@ -210,20 +210,12 @@ export function CommandBar({ open, onOpenChange, context, onRun, actions, places
         shortcut: formatChord('Mod+2')
       },
       {
-        id: 'oxeagents',
-        label: 'OxeAgents',
-        match: 'oxeagents',
-        secondary: t('commandBar.destinations.oxeagents'),
-        also: 'OxeAgents',
-        shortcut: formatChord('Mod+3')
-      },
-      {
         id: 'oxequery',
         label: 'OxeQuery',
         match: 'oxequery',
         secondary: t('commandBar.destinations.oxequery'),
         also: 'OxeQuery',
-        shortcut: formatChord('Mod+4')
+        shortcut: formatChord('Mod+3')
       },
       {
         id: 'settings',

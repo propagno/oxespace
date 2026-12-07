@@ -3,7 +3,12 @@ import { effortLabel } from './effortLabel'
 import { ChevronDown, Check, Eye, Pencil, RefreshCw, ShieldAlert, type LucideIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ConversationThread, ThreadConfiguration, ThreadModelCatalog, ThreadSnapshot } from '../../../shared/types/thread'
-import { Button, ConfirmDialog, EmptyState, ErrorState, IconButton, LoadingState, Popover, Spinner, TextField } from '../../ui'
+import { Button, ConfirmDialog, EmptyState, ErrorState, IconButton, LoadingState, Popover, Spinner, SwapLabel, TextField } from '../../ui'
+import { THREAD_PROVIDERS, threadAgentName } from '../../../shared/threadProviders'
+import { useAgentCreditsStore } from '../../store/agentCredits.store'
+import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
+import { ProviderQuotaRing, summarizeProviderQuota } from './ProviderQuotaRing'
+import popoverStyles from './ThreadModelPopover.module.css'
 import { humanizeError } from '../../utils/humanizeError'
 import { compactModelLabel, modelChipName, resolveActiveModelId } from './threadModelName'
 import { BackupModelsEditor, FailoverChip } from './BackupModels'
@@ -14,7 +19,8 @@ export function ThreadConfigurationBar({ thread, narrow = false, compact = false
   thread: ConversationThread; narrow?: boolean; compact?: boolean; onConfigured: (snapshot: ThreadSnapshot) => void; onError: (message: string) => void
   openControl: 'model' | 'effort' | 'permissions' | null; onControlClosed: () => void
 }) {
-  const { t } = useTranslation('thread')
+  const { t, i18n: activeI18n } = useTranslation('thread')
+  const isPt = activeI18n.language === 'pt-BR'
   const cacheKey = `${thread.provider}:${thread.id}`
   const cachedCatalog = modelCatalogCache.get(cacheKey)
   const [catalog, setCatalog] = useState<ThreadModelCatalog>(() => cachedCatalog ?? { models: [] }), [loading, setLoading] = useState(!cachedCatalog), [error, setError] = useState('')
@@ -55,24 +61,83 @@ export function ThreadConfigurationBar({ thread, narrow = false, compact = false
   }
   // T57 / T58 §4: each control is a chip that names its value ("Model: Opus 5.5"); a change waiting for the next
   // message has a dashed border and says so in its tooltip.
+  const byProviderCredits = useAgentCreditsStore(state => state.byProvider)
   const pendingChange = Boolean(thread.pendingConfiguration)
   const modelText = modelChipName({ chosen: desired.model, catalog, reported: thread.contextReport?.model ?? thread.sessionModel }) ?? (loading ? t('config.loadingModels') : t('config.providerDefault'))
   const visibleModelText = narrow || compact ? compactModelLabel(modelText) : modelText
   const accessText = desired.access === 'full-access' ? t('config.fullAccess') : desired.access === 'workspace-write' ? t('config.chip.canEdit') : t('config.readOnly')
   const effortText = effort ? effortLabel(t, effort) : t('config.automatic')
-  const selector = (kind: 'model' | 'effort' | 'permissions', label: string, text: string, children: React.ReactNode, disabled = false, badge?: string, Icon?: LucideIcon, fullText = text) => <Popover open={opened === kind} onOpenChange={open => { if (open) setOpened(kind); else if (!proposedAccess && !proposedNetwork && !proposedNever && !proposedHooks) close() }}
+  const selector = (kind: 'model' | 'effort' | 'permissions', label: string, text: string, children: React.ReactNode, disabled = false, badge?: string, Icon?: LucideIcon, fullText = text, rawBody = false) => <Popover open={opened === kind} onOpenChange={open => { if (open) setOpened(kind); else if (!proposedAccess && !proposedNetwork && !proposedNever && !proposedHooks) close() }}
     side="top" sideOffset={10} label={label} className="thread-config-popover"
     trigger={<Button ref={kind === 'permissions' ? accessTrigger : undefined} type="button" variant="ghost" size="sm" className={`thread-config-trigger thread-chip is-${kind}`} data-access={kind === 'permissions' ? desired.access ?? 'read-only' : undefined} data-pending={pendingChange || undefined}
       aria-label={`${t(`config.chip.${kind}`)}: ${fullText}`} disabled={saving || disabled} title={pendingChange ? `${t(`config.chip.${kind}`)}: ${fullText} · ${t('config.chip.pending')}` : `${t(`config.chip.${kind}`)}: ${fullText}`}>
-      {kind === 'model' ? <i className="thread-chip-dot" data-provider={thread.provider} aria-hidden="true" /> : Icon && <Icon size={14} aria-hidden="true" />}<span className="thread-chip-text">{text}</span>{badge && <i className="thread-config-badge">{badge}</i>}{saving ? <Spinner size="sm" label={t('config.saving')} /> : <ChevronDown size={12} aria-hidden="true" />}</Button>}>
-      <header>{label}{kind === 'model' && <IconButton size="sm" label={t('config.refreshModels')} title={t('config.refreshModels')} onClick={() => setRefresh(value => value + 1)} disabled={loading} icon={<RefreshCw size={14} aria-hidden="true" />} />}</header><div className="thread-config-scroll">{children}</div>
+      {kind === 'model' ? <i className="thread-chip-dot" data-provider={thread.provider} aria-hidden="true" /> : Icon && <Icon size={14} aria-hidden="true" />}<SwapLabel className="thread-chip-text" text={text} />{badge && <i className="thread-config-badge">{badge}</i>}{saving ? <Spinner size="sm" label={t('config.saving')} /> : <ChevronDown size={12} aria-hidden="true" />}</Button>}>
+      {rawBody ? children : <><header>{label}{kind === 'model' && <IconButton size="sm" label={t('config.refreshModels')} title={t('config.refreshModels')} onClick={() => setRefresh(value => value + 1)} disabled={loading} icon={<RefreshCw size={14} aria-hidden="true" />} />}</header><div className="thread-config-scroll">{children}</div></>}
   </Popover>
   const accessIcon = desired.access === 'full-access' ? ShieldAlert : desired.access === 'workspace-write' ? Pencil : Eye
   const modelContent = <>
-    {catalog.models.length > 8 && <TextField aria-label={t('config.filterModels')} placeholder={t('config.searchModels')} value={query} onChange={event => setQuery(event.target.value)} />}
+    {catalog.models.length > 5 && <TextField aria-label={t('config.filterModels')} placeholder={t('config.searchModels')} value={query} onChange={event => setQuery(event.target.value)} />}
     {error ? <ErrorState compact title={error} onRetry={() => setRefresh(value => value + 1)} retryLabel={t('common.tryAgain')} /> : loading ? <LoadingState label={t('config.loadingModels')} /> : !catalog.models.length ? <EmptyState compact title={t('config.noModels')} /> : <div className="thread-config-options">{catalog.models.filter(value => `${value.label} ${value.id}`.toLowerCase().includes(query.toLowerCase())).map(value => <Button variant="ghost" size="sm" key={value.id} aria-pressed={modelId === value.id} onClick={() => void apply({ model: value.id, ...(effort && value.efforts.includes(effort) ? { reasoningEffort: effort } : value.defaultEffort ? { reasoningEffort: value.defaultEffort } : {}) })}><span><strong>{value.label}</strong>{' '}<small>{value.description}</small></span>{modelId === value.id && <Check size={14} aria-hidden="true" />}</Button>)}</div>}
     <BackupModelsEditor thread={thread} onConfigured={onConfigured} onError={onError} />
   </>
+  const activeQuota = summarizeProviderQuota(byProviderCredits[thread.provider], isPt)
+  const unifiedModelPopover = (
+    <div className={popoverStyles.shell} data-testid="unified-model-popover">
+      <div className={popoverStyles.rail} aria-label={t('dialogs.agent')}>
+        {THREAD_PROVIDERS.map(item => {
+          const isCurrent = item === thread.provider
+          const quota = summarizeProviderQuota(byProviderCredits[item], isPt)
+          const tip = quota.label ? `${threadAgentName(item)} · ${quota.label}` : threadAgentName(item)
+          return (
+            <Button
+              key={item}
+              type="button"
+              variant="ghost"
+              size="sm"
+              className={popoverStyles.railBtn}
+              aria-pressed={isCurrent}
+              disabled={!isCurrent}
+              title={tip}
+              aria-label={tip}
+            >
+              <ProviderQuotaRing usedPct={quota.usedPct} tone={quota.tone} size={30} />
+              <AgentProviderIcon provider={item} size={15} />
+            </Button>
+          )
+        })}
+      </div>
+      <div className={popoverStyles.pane}>
+        <div className={popoverStyles.paneHead}>
+          <div className={popoverStyles.paneTitle}>
+            <strong>{threadAgentName(thread.provider)}</strong>
+            {activeQuota.label && <small>{activeQuota.label}</small>}
+          </div>
+          <IconButton size="sm" label={t('config.refreshModels')} title={t('config.refreshModels')} onClick={() => setRefresh(value => value + 1)} disabled={loading} icon={<RefreshCw size={13} aria-hidden="true" />} />
+        </div>
+        <div className={popoverStyles.paneBody}>{modelContent}</div>
+        {effortOptions.length > 0 && (
+          <div className={popoverStyles.effortFooter} data-testid="unified-effort-footer">
+            <span className={popoverStyles.effortLabel}>{t('config.chip.effort')}</span>
+            <div className={popoverStyles.effortPills} role="group" aria-label={t('config.selectEffort')}>
+              {effortOptions.map(value => (
+                <Button
+                  key={value}
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className={popoverStyles.effortPill}
+                  aria-pressed={effort === value}
+                  onClick={() => void apply({ ...(model ? { model: model.id } : {}), reasoningEffort: value })}
+                >
+                  {effortLabel(t, value)}
+                </Button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
   const effortContent = <div className="thread-config-options">{effortOptions.map(value => <Button variant="ghost" size="sm" key={value} aria-pressed={effort === value} onClick={() => void apply({ ...(model ? { model: model.id } : {}), reasoningEffort: value })}><span>{effortLabel(t, value)}</span>{effort === value && <Check size={14} aria-hidden="true" />}</Button>)}</div>
   const permissionsContent = <div className="thread-config-options">
     <p className="thread-access-directory" title={thread.rootPath}>{thread.rootPath}</p>
@@ -95,7 +160,7 @@ export function ThreadConfigurationBar({ thread, narrow = false, compact = false
       <header>{t('config.turnSettings')}<IconButton size="sm" label={t('config.refreshModels')} title={t('config.refreshModels')} onClick={() => setRefresh(value => value + 1)} disabled={loading} icon={<RefreshCw size={14} aria-hidden="true" />} /></header>
       <div className="thread-config-scroll"><p className="thread-config-section-label">{t('config.chip.model')}</p>{modelContent}{effortOptions.length > 0 && <><p className="thread-config-section-label">{t('config.chip.effort')}</p>{effortContent}</>}{permissionsContent}</div>
     </Popover> : <>
-      {selector('model', t('config.selectModel'), visibleModelText, modelContent, false, undefined, undefined, modelText)}
+      {selector('model', t('config.selectModel'), visibleModelText, unifiedModelPopover, false, undefined, undefined, modelText, true)}
       <FailoverChip thread={thread} />
       {effortOptions.length > 0 && selector('effort', t('config.selectEffort'), effortText, effortContent)}
       {selector('permissions', t('config.permissions'), accessText, permissionsContent, false, thread.provider === 'codex' && desired.access !== 'read-only' && desired.approvalPolicy === 'never' ? t('config.never') : undefined, accessIcon)}

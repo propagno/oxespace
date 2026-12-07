@@ -146,9 +146,8 @@ export function CommandBarHost({
       }
       const q = raw.toLowerCase()
       const openDestination = (dest: string): boolean => {
-        if (dest === 'oxechat') { selectMode('thread'); return true }
+        if (dest === 'oxechat' || dest === 'oxeagents') { selectMode('thread'); return true }
         if (dest === 'oxecode') { selectMode('code'); return true }
-        if (dest === 'oxeagents') { selectMode('agents'); return true }
         if (dest === 'oxequery') { selectMode('data'); return true }
         if (dest === 'settings' || dest === i18n.t('commandBar.destinations.settings').toLowerCase()) { useUIStore.getState().openSettingsPage('general'); return true }
         if (dest === 'approvals' || dest === i18n.t('commandBar.destinations.approvals').toLowerCase()) { window.dispatchEvent(new CustomEvent(OPEN_APPROVAL_QUEUE_EVENT)); return true }

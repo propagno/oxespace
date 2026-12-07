@@ -6,9 +6,11 @@ import { GitControlPanel } from '../GitHub/GitControlPanel'
 import { PanelScopeBadge } from './PanelScopeBadge'
 import type { WorkspaceScope } from '../../utils/workspaceScope'
 import { i18n } from '../../i18n'
-import { DockPanel, IconButton } from '../../ui'
+import { DockPanel, IconButton, SegmentedControl } from '../../ui'
 
 const tc = i18n.getFixedT(null, 'code')
+
+type GitPanelView = 'local' | 'remote'
 
 interface WorkspaceGitHubPanelProps {
   workspace: Workspace
@@ -22,7 +24,7 @@ interface WorkspaceGitHubPanelProps {
 }
 
 export function WorkspaceGitHubPanel({ activeTab, isExpanded, onCollapse, onTabChange, onToggleExpanded, scope, workspace }: WorkspaceGitHubPanelProps): ReactElement {
-  const [advancedGitHub, setAdvancedGitHub] = useState(false)
+  const [view, setView] = useState<GitPanelView>('local')
   const expandLabel = isExpanded ? tc('workspace.panel.restore') : tc('workspace.panel.expand')
 
   return (
@@ -36,8 +38,22 @@ export function WorkspaceGitHubPanel({ activeTab, isExpanded, onCollapse, onTabC
       close={<IconButton label={tc('workspace.panel.collapse')} title={tc('workspace.panel.collapse')} icon={<ChevronsRight size={14} aria-hidden="true" />} onClick={onCollapse} />}
     >
       <div className="workspace-editor-content">
-        <div className="git-control-view-switch"><span>{advancedGitHub ? tc('workspace.git.github') : tc('workspace.git.local')}</span><button type="button" onClick={() => setAdvancedGitHub(value => !value)}>{advancedGitHub ? tc('workspace.git.back') : tc('workspace.git.github')}</button></div>
-        {advancedGitHub ? <GitHubPanel workspaceId={workspace.id} rootPath={scope.rootPath} activeTab={activeTab} onTabChange={onTabChange} /> : <GitControlPanel workspaceId={workspace.id} rootPath={scope.rootPath} />}
+        <div className="git-control-view-switch">
+          <SegmentedControl<GitPanelView>
+            label={tc('panels.git')}
+            value={view}
+            onChange={setView}
+            options={[
+              { value: 'local', label: tc('workspace.git.local') },
+              { value: 'remote', label: tc('workspace.git.github') }
+            ]}
+          />
+        </div>
+        {view === 'remote' ? (
+          <GitHubPanel workspaceId={workspace.id} rootPath={scope.rootPath} activeTab={activeTab} onTabChange={onTabChange} />
+        ) : (
+          <GitControlPanel workspaceId={workspace.id} rootPath={scope.rootPath} />
+        )}
       </div>
     </DockPanel>
   )

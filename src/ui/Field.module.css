@@ -9,7 +9,7 @@
 :where(.input, .textarea, .select) {
   width: 100%;
   min-width: 0;
-  border: 1px solid var(--bd-control);
+  border: 1px solid var(--bd-default);
   border-radius: var(--radius-sm);
   background: var(--surface-base);
   color: var(--tx-primary);
@@ -20,7 +20,7 @@
 :where(.input, .select) { height: var(--control-md); padding: 0 var(--space-2); }
 :where(.textarea) { padding: var(--space-2); line-height: var(--leading-normal); resize: vertical; min-height: calc(var(--control-md) * 2); }
 :where(.input, .textarea)::placeholder { color: var(--tx-muted); }
-:where(.input, .textarea, .select):hover:not(:disabled) { border-color: var(--tx-muted); }
+:where(.input, .textarea, .select):hover:not(:disabled) { border-color: var(--bd-strong); }
 :where(.input, .textarea, .select):focus-visible { outline: 2px solid transparent; border-color: var(--bd-focus); box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus-ring) 22%, transparent); }
 :where(.input, .textarea, .select)[aria-invalid='true'] { border-color: var(--intent-danger-solid); }
 :where(.input, .textarea, .select):disabled { opacity: 0.55; cursor: not-allowed; }
@@ -42,7 +42,7 @@
   width: 16px;
   height: 16px;
   margin: 0;
-  border: 1px solid var(--bd-control);
+  border: 1px solid var(--bd-strong);
   border-radius: var(--radius-sm);
   background: var(--surface-base);
   cursor: pointer;
@@ -75,7 +75,7 @@
   box-sizing: border-box;
   width: 40px;
   height: 24px;
-  border: 1px solid var(--bd-control);
+  border: 1px solid var(--bd-strong);
   border-radius: var(--radius-full);
   background: var(--surface-sunken);
   cursor: pointer;

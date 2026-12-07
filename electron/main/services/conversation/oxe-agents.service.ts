@@ -43,11 +43,13 @@ import {
 import {
   isMascotEyeStyle,
   isSergipeMascotShape,
+  resolveAgentWorkspaceScope,
   type AgentFaceConfig,
   type OxeAgentCreateInput,
   type OxeAgentMemoryState,
   type OxeAgentSkillSummary,
   type OxeAgentUpdateInput,
+  type OxeAgentWorkspaceScope,
   type OxePersonalAgent
 } from '../../../../shared/types/oxe-agents'
 import { checkWorkspacePath } from './path-safety'
@@ -90,6 +92,7 @@ export interface OxePersonalAgentRecord extends OxePersonalAgent {
   homePath: string
   accountId?: string
   mode: CustomAgentMode
+  workspaceScope: OxeAgentWorkspaceScope
   defaultWorkspaceId?: string
   brief: string
   memoryCount: number
@@ -103,6 +106,7 @@ export interface OxeAgentServiceCreateInput extends OxeAgentCreateInput {
   brief?: string
   accountId?: string
   mode?: CustomAgentMode
+  workspaceScope?: OxeAgentWorkspaceScope
   defaultWorkspaceId?: string
   aboutYou?: string
   notes?: string[]
@@ -112,6 +116,7 @@ export interface OxeAgentServiceUpdateInput extends OxeAgentUpdateInput {
   brief?: string
   accountId?: string | null
   mode?: CustomAgentMode
+  workspaceScope?: OxeAgentWorkspaceScope
   defaultWorkspaceId?: string | null
   lastUsedAt?: string | null
 }
@@ -139,6 +144,7 @@ interface StoredAgentJson {
   accountId?: string
   model?: string
   mode: CustomAgentMode
+  workspaceScope: OxeAgentWorkspaceScope
   defaultWorkspaceId?: string
   workspaceIds?: string[]
   pinned?: boolean
@@ -236,6 +242,7 @@ function buildStoredAgentJson(fields: StoredAgentJson): StoredAgentJson {
     ...(fields.accountId ? { accountId: fields.accountId } : {}),
     ...(fields.model ? { model: fields.model } : {}),
     mode: fields.mode,
+    workspaceScope: fields.workspaceScope,
     ...(fields.defaultWorkspaceId ? { defaultWorkspaceId: fields.defaultWorkspaceId } : {}),
     ...(fields.workspaceIds ? { workspaceIds: fields.workspaceIds } : {}),
     ...(fields.pinned !== undefined ? { pinned: fields.pinned } : {}),
@@ -468,7 +475,9 @@ export class OxeAgentsService {
     const slug = this.allocateSlug(name, input.slug)
     const now = new Date().toISOString()
     const workspaceIds = normalizeWorkspaceIds(input.workspaceIds)
-    const defaultWorkspaceId = normalizeOptionalString(input.defaultWorkspaceId, 120) ?? workspaceIds?.[0]
+    const rawDefaultWs = normalizeOptionalString(input.defaultWorkspaceId, 120) ?? workspaceIds?.[0]
+    const workspaceScope = resolveAgentWorkspaceScope(input.workspaceScope, rawDefaultWs)
+    const defaultWorkspaceId = workspaceScope === 'fixed' ? rawDefaultWs : undefined
     const stored = buildStoredAgentJson({
       id: randomUUID(),
       slug,
@@ -479,6 +488,7 @@ export class OxeAgentsService {
       accountId: normalizeOptionalString(input.accountId, 120),
       model: normalizeOptionalString(input.model, 200),
       mode: normalizeMode(input.mode),
+      workspaceScope,
       defaultWorkspaceId,
       workspaceIds: workspaceIds ?? (defaultWorkspaceId ? [defaultWorkspaceId] : undefined),
       pinned: input.pinned === true ? true : undefined,
@@ -545,6 +555,11 @@ export class OxeAgentsService {
       }
     }
 
+    const patchedDefaultWs = patchOptionalString(patch.defaultWorkspaceId, rawStored.defaultWorkspaceId, 120)
+    const nextWorkspaceScope = patch.workspaceScope !== undefined
+      ? resolveAgentWorkspaceScope(patch.workspaceScope, patchedDefaultWs)
+      : resolveAgentWorkspaceScope(rawStored.workspaceScope, patchedDefaultWs)
+    const nextDefaultWorkspaceId = nextWorkspaceScope === 'fixed' ? patchedDefaultWs : undefined
     const updated = buildStoredAgentJson({
       id: rawStored.id,
       slug: rawStored.slug,
@@ -555,7 +570,8 @@ export class OxeAgentsService {
       accountId: patchOptionalString(patch.accountId, rawStored.accountId, 120),
       model: patchOptionalString(patch.model, rawStored.model, 200),
       mode: patch.mode !== undefined ? normalizeMode(patch.mode) : rawStored.mode,
-      defaultWorkspaceId: patchOptionalString(patch.defaultWorkspaceId, rawStored.defaultWorkspaceId, 120),
+      workspaceScope: nextWorkspaceScope,
+      defaultWorkspaceId: nextDefaultWorkspaceId,
       workspaceIds: patch.workspaceIds !== undefined ? normalizeWorkspaceIds(patch.workspaceIds) : rawStored.workspaceIds,
       pinned: patch.pinned !== undefined ? Boolean(patch.pinned) : rawStored.pinned,
       archived: patch.archived !== undefined ? Boolean(patch.archived) : rawStored.archived,
@@ -802,6 +818,11 @@ export class OxeAgentsService {
     const updatedAt = normalizeIsoTimestamp(data.updatedAt, createdAt)
     const workspaceIds = normalizeWorkspaceIds(data.workspaceIds)
 
+    const defaultWorkspaceId = normalizeOptionalString(data.defaultWorkspaceId, 120) ?? workspaceIds?.[0]
+    const workspaceScope = resolveAgentWorkspaceScope(
+      typeof data.workspaceScope === 'string' ? data.workspaceScope : undefined,
+      defaultWorkspaceId
+    )
     return buildStoredAgentJson({
       id: normalizeOptionalString(data.id, 120) ?? slug,
       slug,
@@ -812,7 +833,8 @@ export class OxeAgentsService {
       accountId: normalizeOptionalString(data.accountId, 120),
       model: normalizeOptionalString(data.model, 200),
       mode: normalizeMode(data.mode),
-      defaultWorkspaceId: normalizeOptionalString(data.defaultWorkspaceId, 120) ?? workspaceIds?.[0],
+      workspaceScope,
+      defaultWorkspaceId: workspaceScope === 'fixed' ? defaultWorkspaceId : undefined,
       workspaceIds,
       pinned: typeof data.pinned === 'boolean' ? data.pinned : undefined,
       archived: typeof data.archived === 'boolean' ? data.archived : undefined,

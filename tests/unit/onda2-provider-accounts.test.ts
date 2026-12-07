@@ -68,7 +68,7 @@ describe('Onda 2A — ProviderAccountsService & Migration 115', () => {
     removeTempDir(accountsRoot)
   })
 
-  it('migrates database to version 115 and exposes virtual default accounts per provider', () => {
+  it('migrates database to latest schema (>= 115) and exposes virtual default accounts per provider', () => {
     expect(LATEST_DB_VERSION).toBeGreaterThanOrEqual(115)
     expect(db.pragma('user_version', { simple: true })).toBe(LATEST_DB_VERSION)
 

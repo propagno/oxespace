@@ -13,7 +13,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
  *  pre-migration backup (only back up when an upgrade will actually run).
  *  Exported so the migrations test can catch a constant that drifts from the
  *  version the SQL actually sets. */
-export const LATEST_DB_VERSION = 116
+export const LATEST_DB_VERSION = 117
 /** How many pre-migration backups to retain. */
 const MAX_DB_BACKUPS = 3
 
@@ -621,6 +621,7 @@ export function runMigrations(db: AppDatabase, fresh?: FreshMigrationTransaction
   if (startingVersion < 114) db.transaction(() => db.exec(readMigration('114_delegation_session_bindings_antigravity.sql')))()
   if (startingVersion < 115) db.transaction(() => db.exec(readMigration('115_provider_accounts.sql')))()
   if (startingVersion < 116) db.transaction(() => db.exec(readMigration('116_channels.sql')))()
+  if (startingVersion < 117) db.transaction(() => db.exec(withoutExistingColumns(db, readMigration('117_schedule_custom_agent.sql'))))()
   if (hasTable(db, 'conversation_operations')) {
     db.exec('CREATE INDEX IF NOT EXISTS idx_conversation_operations_thread_kind_created ON conversation_operations(thread_id, kind, created_at DESC)')
   }

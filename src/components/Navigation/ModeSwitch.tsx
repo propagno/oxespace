@@ -9,14 +9,12 @@ import styles from './ModeSwitch.module.css'
 import { prefetchView, usePendingView } from '../../app/viewSwitch'
 import { OxeCodeIcon } from '../../design/icons/OxeCodeIcon'
 import { OxeChatIcon } from '../../design/icons/OxeChatIcon'
-import { OxeAgentsIcon } from '../../design/icons/OxeAgentsIcon'
 import { OxeQueryIcon } from '../../design/icons/OxeQueryIcon'
 
 // Product names, never translated.
 const MODES: Array<{ mode: NavigationMode; label: string; Icon: (props: { size?: number; className?: string }) => ReactElement }> = [
   { mode: 'code', label: 'OxeCode', Icon: OxeCodeIcon },
   { mode: 'thread', label: 'OxeChat', Icon: OxeChatIcon },
-  { mode: 'agents', label: 'OxeAgents', Icon: OxeAgentsIcon },
   { mode: 'data', label: 'OxeQuery', Icon: OxeQueryIcon }
 ]
 
@@ -37,7 +35,7 @@ export function ModeSwitch({ mode, allowReselect, onSelect }: { mode: Navigation
   const indicatorRef = useRef<HTMLSpanElement>(null)
   const shown = pending ?? mode
   const go = (next: NavigationMode) => () => { if (allowReselect || next !== shown) onSelect(next) }
-  useKeybindings({ 'view.code': go('code'), 'view.thread': go('thread'), 'view.agents': go('agents'), 'view.data': go('data') })
+  useKeybindings({ 'view.code': go('code'), 'view.thread': go('thread'), 'view.data': go('data') })
 
   const syncIndicator = useCallback(() => {
     const list = listRef.current
@@ -89,9 +87,7 @@ export function ModeSwitch({ mode, allowReselect, onSelect }: { mode: Navigation
         ? attention.code
         : item.mode === 'thread'
           ? attention.thread
-          : item.mode === 'agents'
-            ? (attention.agents ?? null)
-            : null
+          : null
       const attentionId = counts && counts.needsYou + counts.failed + counts.working > 0 ? `mode-attention-${item.mode}` : undefined
       const selected = shown === item.mode
       const ModeIcon = item.Icon

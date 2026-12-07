@@ -289,6 +289,8 @@ export function OxeAgentsStudio({
           name: activeAgent.name,
           brief: activeAgent.brief,
           provider: activeAgent.provider,
+          model: activeAgent.model,
+          face: activeAgent.face,
           starters: starterPrompts
         }
       : undefined),
@@ -865,6 +867,7 @@ export function OxeAgentsStudio({
                   threadId={activeChatThread.id}
                   workspace={activeAgentWorkspace}
                   standaloneAgent={standaloneAgentMeta}
+                  hideHeader
                   onAccounts={onAccounts}
                 />
               </div>

@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactElement } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactElement } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Clock, Pencil, Play, Plus, Trash2 } from 'lucide-react'
 import type { Schedule, ScheduleInput, ScheduleRule } from '../../../shared/schedule'
 import type { ThreadProvider } from '../../../shared/types/thread'
+import { i18n } from '../../i18n'
 import type { OxePersonalAgentView } from '../../store/oxe-agents.store'
 import {
   Badge,
@@ -28,14 +30,6 @@ const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6] as const
 const WEEKDAYS = [1, 2, 3, 4, 5] as const
 const HOUR_MS = 3_600_000
 const TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/
-const DAY_SHORT_PT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'] as const
-
-const FREQUENCY_OPTIONS: Array<{ value: RoutineFrequency; label: string }> = [
-  { value: 'daily', label: 'Diária' },
-  { value: 'weekdays', label: 'Dias úteis' },
-  { value: 'weekly', label: 'Semanal' },
-  { value: 'every6h', label: 'A cada 6h' }
-]
 
 function normalizeProvider(value?: string): ThreadProvider {
   if (value === 'codex' || value === 'antigravity') return value
@@ -43,37 +37,41 @@ function normalizeProvider(value?: string): ThreadProvider {
 }
 
 export function isAgentSchedule(
-  schedule: Pick<Schedule, 'projectId' | 'rootPath'>,
+  schedule: Pick<Schedule, 'projectId' | 'rootPath' | 'customAgentId'>,
   agent: Pick<OxePersonalAgentView, 'slug' | 'homePath'>
 ): boolean {
+  if (schedule.customAgentId === `personal:${agent.slug}`) return true
   if (schedule.projectId === `oxeagent:${agent.slug}`) return true
   if (agent.homePath && schedule.rootPath === agent.homePath) return true
   return false
 }
 
 export function formatRoutineRulePt(rule: ScheduleRule): string {
+  const tr = (key: string, params?: Record<string, unknown>): string =>
+    String(i18n.t(`thread:oxeAgents.routines.${key}` as never, params as never))
   if (rule.kind === 'daily') {
     const days = [...new Set(rule.days)].sort((a, b) => a - b)
-    if (days.length === 7) return `Todos os dias às ${rule.time}`
+    if (days.length === 7) return tr('ruleDaily', { time: rule.time })
     if (days.length === 5 && days.every((day, idx) => day === WEEKDAYS[idx])) {
-      return `Seg–Sex às ${rule.time}`
+      return tr('ruleWeekdays', { time: rule.time })
     }
     if (days.length === 1) {
-      return `Semanal (${DAY_SHORT_PT[days[0]] ?? 'Seg'}) às ${rule.time}`
+      const day = tr(`days.${days[0] ?? 1}`)
+      return tr('ruleWeekly', { day, time: rule.time })
     }
-    const labels = days.map(day => DAY_SHORT_PT[day] ?? String(day)).join(', ')
-    return `${labels} às ${rule.time}`
+    const labels = days.map(day => tr(`days.${day}`)).join(', ')
+    return tr('ruleDays', { days: labels, time: rule.time })
   }
   if (rule.kind === 'hours') {
-    return `A cada ${rule.every}h`
+    return tr('ruleHours', { every: rule.every })
   }
   if (rule.kind === 'once') {
-    return 'Execução única'
+    return tr('ruleOnce')
   }
   if (rule.kind === 'cron') {
-    return `Cron: ${rule.expression}`
+    return tr('ruleCron', { expression: rule.expression })
   }
-  return `Evento: ${rule.eventType}`
+  return tr('ruleEvent', { eventType: rule.eventType })
 }
 
 function frequencyFromRule(rule: ScheduleRule): {
@@ -116,32 +114,25 @@ function ruleFromFrequency(
   return { kind: 'daily', time, days: [...ALL_DAYS] }
 }
 
-function refusalMessagePt(refusal: string): string {
-  switch (refusal) {
-    case 'name':
-      return 'Informe um nome válido para a rotina.'
-    case 'prompt':
-      return 'Informe a instrução que o agente deve executar.'
-    case 'time':
-      return 'Informe um horário válido no formato HH:MM (ex.: 09:00).'
-    case 'days':
-      return 'Selecione ao menos um dia para a rotina.'
-    case 'every':
-      return 'Intervalo de horas inválido.'
-    case 'project':
-      return 'Não foi possível vincular a pasta deste agente à rotina.'
-    case 'provider':
-      return 'Motor de IA do agente não é suportado para rotinas.'
-    default:
-      return 'Não foi possível concluir a ação na rotina.'
-  }
+function refusalMessage(refusal: string): string {
+  const known = ['name', 'prompt', 'time', 'days', 'every', 'project', 'provider'] as const
+  const key = (known as readonly string[]).includes(refusal) ? refusal : 'default'
+  return String(i18n.t(`thread:oxeAgents.routines.refusal.${key}` as never))
 }
 
 export function OxeAgentRoutinesTab({
   agent,
   onCountChange
 }: OxeAgentRoutinesTabProps): ReactElement {
+  const { t } = useTranslation('thread')
   const schedulesApi = window.oxe?.schedules
+
+  const frequencyOptions = useMemo<Array<{ value: RoutineFrequency; label: string }>>(() => [
+    { value: 'daily', label: t('oxeAgents.routines.freqDaily') },
+    { value: 'weekdays', label: t('oxeAgents.routines.freqWeekdays') },
+    { value: 'weekly', label: t('oxeAgents.routines.freqWeekly') },
+    { value: 'every6h', label: t('oxeAgents.routines.freqEvery6h') }
+  ], [t])
 
   const [schedules, setSchedules] = useState<Schedule[]>([])
   const [loading, setLoading] = useState<boolean>(Boolean(schedulesApi))
@@ -251,6 +242,7 @@ export function OxeAgentRoutinesTab({
         rootPath: agent.homePath ?? `~/.oxespace/agents/${agent.slug}`,
         provider: normalizeProvider(agent.provider),
         model: agent.model ?? null,
+        customAgentId: `personal:${agent.slug}`,
         access: 'read-only',
         prompt: prompt.trim(),
         rule: ruleFromFrequency(frequency, trimmedTime, weeklyDay, Date.now()),
@@ -259,14 +251,14 @@ export function OxeAgentRoutinesTab({
       }
       const answer = await schedulesApi.save(input)
       if (!answer.ok) {
-        setErrorMessage(refusalMessagePt(answer.refusal))
+        setErrorMessage(refusalMessage(answer.refusal))
         return
       }
       setFormOpen(false)
       setEditingId(undefined)
       await refresh()
     } catch {
-      setErrorMessage('Não foi possível salvar a rotina.')
+      setErrorMessage(t('oxeAgents.routines.saveError'))
     } finally {
       setSaving(false)
     }
@@ -279,12 +271,12 @@ export function OxeAgentRoutinesTab({
     try {
       const answer = await schedulesApi.setEnabled({ id: schedule.id, enabled })
       if (!answer.ok) {
-        setErrorMessage(refusalMessagePt(answer.refusal))
+        setErrorMessage(refusalMessage(answer.refusal))
         return
       }
       await refresh()
     } catch {
-      setErrorMessage('Não foi possível atualizar o estado da rotina.')
+      setErrorMessage(t('oxeAgents.routines.toggleError'))
     } finally {
       setBusyId(null)
     }
@@ -298,13 +290,13 @@ export function OxeAgentRoutinesTab({
     try {
       const answer = await schedulesApi.runNow(schedule.id)
       if (!answer.ok) {
-        setErrorMessage(refusalMessagePt(answer.refusal))
+        setErrorMessage(refusalMessage(answer.refusal))
         return
       }
-      setRunFeedback(`Rotina "${schedule.name}" executada agora.`)
+      setRunFeedback(t('oxeAgents.routines.runFeedback', { name: schedule.name }))
       await refresh()
     } catch {
-      setErrorMessage('Não foi possível executar a rotina agora.')
+      setErrorMessage(t('oxeAgents.routines.runError'))
     } finally {
       setBusyId(null)
     }
@@ -319,7 +311,7 @@ export function OxeAgentRoutinesTab({
       await schedulesApi.remove(schedule.id)
       await refresh()
     } catch {
-      setErrorMessage('Não foi possível remover a rotina.')
+      setErrorMessage(t('oxeAgents.routines.removeError'))
     } finally {
       setBusyId(null)
     }
@@ -329,7 +321,7 @@ export function OxeAgentRoutinesTab({
     <div className={styles.configPanel} data-testid="oxe-agent-routines-tab">
       <div className={styles.skillsHeader}>
         <p className={styles.skillsHint}>
-          Coloque este agente em uma rotina automática. Ele executa no horário marcado e você revisa o resultado.
+          {t('oxeAgents.routines.hint')}
         </p>
         <Button
           variant="secondary"
@@ -338,7 +330,7 @@ export function OxeAgentRoutinesTab({
           disabled={!schedulesApi}
           onClick={openNewForm}
         >
-          Nova rotina
+          {t('oxeAgents.routines.newRoutine')}
         </Button>
       </div>
 
@@ -351,55 +343,55 @@ export function OxeAgentRoutinesTab({
           data-testid="oxe-agent-routine-form"
           onSubmit={event => { void handleSave(event) }}
         >
-          <SectionLabel as="h4">{editingId ? 'Editar rotina' : 'Nova rotina'}</SectionLabel>
+          <SectionLabel as="h4">{editingId ? t('oxeAgents.routines.editRoutine') : t('oxeAgents.routines.newRoutine')}</SectionLabel>
           <TextField
-            label="Nome da rotina"
+            label={t('oxeAgents.routines.nameLabel')}
             value={name}
             onChange={event => setName(event.currentTarget.value)}
-            placeholder="Ex.: Resumo matinal"
+            placeholder={t('oxeAgents.routines.namePlaceholder')}
           />
           <div className={styles.sectionBlock}>
-            <SectionLabel as="span">Frequência</SectionLabel>
+            <SectionLabel as="span">{t('oxeAgents.routines.frequencyLabel')}</SectionLabel>
             <SegmentedControl
-              label="Frequência"
+              label={t('oxeAgents.routines.frequencyLabel')}
               value={frequency}
-              options={FREQUENCY_OPTIONS}
+              options={frequencyOptions}
               onChange={setFrequency}
             />
           </div>
           {needsTime && (
             <TextField
-              label="Horário"
+              label={t('oxeAgents.routines.timeLabel')}
               mono
               value={time}
               onChange={event => setTime(event.currentTarget.value)}
               placeholder="09:00"
-              error={timeInvalid ? 'Use o formato HH:MM (ex.: 09:00).' : undefined}
+              error={timeInvalid ? t('oxeAgents.routines.timeError') : undefined}
             />
           )}
           <TextArea
-            label="Instrução da rotina"
+            label={t('oxeAgents.routines.promptLabel')}
             rows={4}
             value={prompt}
             onChange={event => setPrompt(event.currentTarget.value)}
-            placeholder="O que o agente deve fazer a cada execução…"
+            placeholder={t('oxeAgents.routines.promptPlaceholder')}
           />
           <div className={styles.configFooter}>
             <Button variant="ghost" size="sm" onClick={closeForm}>
-              Cancelar
+              {t('common.cancel')}
             </Button>
             <Button type="submit" variant="primary" size="sm" loading={saving} disabled={!canSave}>
-              Salvar rotina
+              {t('oxeAgents.routines.saveRoutine')}
             </Button>
           </div>
         </form>
       )}
 
       {!loading && schedules.length === 0 && !formOpen ? (
-        <EmptyState compact title="Nenhuma rotina automática">
+        <EmptyState compact title={t('oxeAgents.routines.emptyTitle')}>
           {schedulesApi
-            ? 'Agende tarefas recorrentes para este agente rodar no horário definido.'
-            : 'O agendador de rotinas não está disponível neste ambiente.'}
+            ? t('oxeAgents.routines.emptyAvailable')
+            : t('oxeAgents.routines.emptyUnavailable')}
         </EmptyState>
       ) : (
         <div className={styles.skillCardList}>
@@ -415,7 +407,7 @@ export function OxeAgentRoutinesTab({
                   <div className={styles.skillCardTop}>
                     <span className={styles.skillName}>{schedule.name}</span>
                     <Badge intent={schedule.enabled ? 'success' : 'neutral'}>
-                      {schedule.enabled ? 'Ativa' : 'Pausada'}
+                      {schedule.enabled ? t('oxeAgents.routines.active') : t('oxeAgents.routines.paused')}
                     </Badge>
                   </div>
                   <span className={styles.routineScheduleMeta}>
@@ -432,29 +424,29 @@ export function OxeAgentRoutinesTab({
                     disabled={isBusy}
                     ariaLabel={
                       schedule.enabled
-                        ? `Pausar rotina ${schedule.name}`
-                        : `Ativar rotina ${schedule.name}`
+                        ? t('oxeAgents.routines.pauseAria', { name: schedule.name })
+                        : t('oxeAgents.routines.activateAria', { name: schedule.name })
                     }
                     onChange={next => { void handleToggle(schedule, next) }}
                   />
                   <IconButton
                     size="sm"
                     disabled={isBusy}
-                    label={`Executar agora ${schedule.name}`}
+                    label={t('oxeAgents.routines.runNowAria', { name: schedule.name })}
                     icon={<Play size={14} />}
                     onClick={() => { void handleRunNow(schedule) }}
                   />
                   <IconButton
                     size="sm"
                     disabled={isBusy}
-                    label={`Editar rotina ${schedule.name}`}
+                    label={t('oxeAgents.routines.editAria', { name: schedule.name })}
                     icon={<Pencil size={14} />}
                     onClick={() => openEditForm(schedule)}
                   />
                   <IconButton
                     size="sm"
                     disabled={isBusy}
-                    label={`Remover rotina ${schedule.name}`}
+                    label={t('oxeAgents.routines.removeAria', { name: schedule.name })}
                     icon={<Trash2 size={14} />}
                     onClick={() => { void handleRemove(schedule) }}
                   />

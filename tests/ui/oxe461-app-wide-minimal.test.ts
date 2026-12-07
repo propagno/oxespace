@@ -48,7 +48,6 @@ const TOUCHED_STYLESHEETS = [
   'src/components/Settings/AppearanceSettings.module.css',
   'src/components/Onboarding/FirstRunChecklist.module.css',
   'src/components/Schedules/Schedules.module.css',
-  'src/components/OxePod/OxePod.module.css',
   'src/components/Changes/ChangesPanel.css',
   'src/components/GitHub/GitControlPanel.css',
   'src/components/GitHub/PrStatusBar.css',

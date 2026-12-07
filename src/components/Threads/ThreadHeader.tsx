@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Archive, ChevronDown, Code, Download, ExternalLink, GitBranch, GitFork, Info, MoreHorizontal, Pencil, Pin, Plug, Trash2, Type, Waypoints } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button, IconButton, Menu, type MenuEntry } from '../../ui'
@@ -9,6 +9,8 @@ import type { ConversationThread } from '../../../shared/types/thread'
 import type { Workspace } from '../../../shared/types/workspace'
 import { workspaceColorAttrs } from '../../../shared/workspace-color'
 import { useAccountStore } from '../../store/account.store'
+import { useOxeAgentsStore } from '../../store/oxe-agents.store'
+import { SergipeMascot } from '../OxeAgents/mascots'
 import { THREAD_FONT_DEFAULT, THREAD_FONT_MAX, THREAD_FONT_MIN, useThreadPrefs } from '../../store/thread-prefs.store'
 import { useThreadViewModeStore } from '../../store/thread-view-mode.store'
 import type { ThreadPanel } from '../../store/thread-workbench.store'
@@ -58,6 +60,7 @@ export const ThreadHeader = memo(function ThreadHeader({
   onPin,
   onOpenInCode,
   hasPullRequest = false,
+  personalSpace = false,
   onNowAction,
   onCloseCell
 }: {
@@ -68,6 +71,8 @@ export const ThreadHeader = memo(function ThreadHeader({
   activity?: ThreadActivity | null
   irreversible?: boolean
   hasPullRequest?: boolean
+  /** Lean header mode for personal space conversations (`~/.oxespace/agents/<slug>`): omits Git/worktree/diff/PR controls. */
+  personalSpace?: boolean
   pending: boolean
   running: boolean
   activePanel?: ThreadPanel | null
@@ -95,6 +100,18 @@ export const ThreadHeader = memo(function ThreadHeader({
   const setThreadFontSize = useThreadPrefs(state => state.setFontSize)
   const viewMode = useThreadViewModeStore(state => state.mode)
   const accounts = useAccountStore(state => state.accounts)
+  const personalAgents = useOxeAgentsStore(state => state.agents)
+  const linkedPersonalAgent = useMemo(() => {
+    if (!thread) return null
+    const slug = thread.projectId.startsWith('oxeagent:')
+      ? thread.projectId.slice('oxeagent:'.length)
+      : thread.customAgentId?.startsWith('personal:')
+        ? thread.customAgentId.slice('personal:'.length)
+        : null
+    if (!slug) return null
+    return personalAgents.find(item => item.slug === slug || item.id === slug) ?? null
+  }, [thread, personalAgents])
+  const linkedAgentLiveState = thread?.status === 'approval' ? 'needs-you' : running ? 'working' : 'idle'
   const [switchingAccount, setSwitchingAccount] = useState(false)
   const [renamingTitle, setRenamingTitle] = useState(false)
   const [draftTitle, setDraftTitle] = useState('')
@@ -308,7 +325,7 @@ export const ThreadHeader = memo(function ThreadHeader({
         })
       }
     }
-    const openPullRequest: MenuEntry[] = hasPullRequest && onNowAction
+    const openPullRequest: MenuEntry[] = !personalSpace && hasPullRequest && onNowAction
       ? [{ label: t('nowLine.actions.openPr'), icon: <ExternalLink size={14} aria-hidden="true" />, onSelect: () => onNowAction('open-pr') }]
       : []
     return THREAD_MORE_ACTION_GROUPS.flatMap((group, index): MenuEntry[] => [
@@ -391,6 +408,19 @@ export const ThreadHeader = memo(function ThreadHeader({
                 )}
               </h1>
             )}
+            {linkedPersonalAgent && (
+              <button
+                type="button"
+                className="thread-heading-agent-pill"
+                data-testid="thread-header-agent-pill"
+                style={{ '--agent-pill-tint': linkedPersonalAgent.face.color } as CSSProperties}
+                title={linkedPersonalAgent.role ? `${linkedPersonalAgent.name} · ${linkedPersonalAgent.role}` : linkedPersonalAgent.name}
+                onClick={() => useUIStore.getState().openAgentInStudio({ kind: 'personal', id: linkedPersonalAgent.id })}
+              >
+                <SergipeMascot face={linkedPersonalAgent.face} size={15} state={linkedAgentLiveState} decorative />
+                <span>{linkedPersonalAgent.name}</span>
+              </button>
+            )}
             {showAccountChip && (
               <Menu
                 label={t('accounts.multi.switchAccountAria', { label: activeAccountLabel })}
@@ -413,19 +443,19 @@ export const ThreadHeader = memo(function ThreadHeader({
                 }
               />
             )}
-            {thread?.ownedWorktree && (
+            {!personalSpace && thread?.ownedWorktree && (
               <span className="thread-heading-worktree" data-ui="chat-worktree" title={thread.ownedWorktree.path}>
                 <GitBranch size={12} aria-hidden="true" />
                 <span>{thread.ownedWorktree.branch}</span>
               </span>
             )}
-            {thread?.id && <CollisionChips threadId={thread.id} />}
+            {!personalSpace && thread?.id && <CollisionChips threadId={thread.id} />}
           </div>
           <div className="thread-heading-actions">
-            {thread && THREAD_BAR_PANELS.flatMap(panelItem).map(item => (
+            {thread && THREAD_BAR_PANELS.filter(id => !personalSpace || id !== 'changes').flatMap(panelItem).map(item => (
               <WorkbenchPanelToggle key={item.id} ui="panel-toggle" iconOnly className="thread-header-panel" item={item} />
             ))}
-            {thread && <WorkbenchPanelMenu items={[...new Set([...THREAD_MENU_PANELS, ...toolPanels])].flatMap(panelItem)} />}
+            {thread && <WorkbenchPanelMenu items={[...new Set([...THREAD_MENU_PANELS, ...toolPanels])].filter(id => !personalSpace || id !== 'git').flatMap(panelItem)} />}
             {thread && <span className="thread-heading-separator" aria-hidden="true" />}
             <Menu
               label={t('header.moreActions')}

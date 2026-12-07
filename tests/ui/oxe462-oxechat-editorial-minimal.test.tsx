@@ -16,7 +16,7 @@ afterEach(() => {
 })
 
 describe('OXE-462 · OxeChat editorial prose, Obsidian Minimal Markdown & isolated sticky prompt', () => {
-  it('separates plain inline code (--syn-str) from clickable path links (--tx-accent with dotted underline) and strengthens prose/bold contrast', () => {
+  it('renders neutral high-contrast inline code and quiet clickable path links with accent on hover, strengthening prose/bold readability', () => {
     const mdCss = readCss('src/components/Threads/ThreadMarkdown.css')
     const chromeCss = readCss('src/components/Threads/ThreadMessagesChrome.css')
 
@@ -29,17 +29,16 @@ describe('OXE-462 · OxeChat editorial prose, Obsidian Minimal Markdown & isolat
     const inlineCode = mdCss.match(/\.thread-markdown :not\(pre\)\s*>\s*code\s*\{([^}]+)\}/)?.[1] ?? ''
     expect(inlineCode).toMatch(/border:\s*(?:0|none)/)
     expect(inlineCode).toMatch(/text-decoration:\s*none/)
-    expect(inlineCode).toMatch(/background:\s*color-mix\(in srgb,\s*var\(--syn-str\)\s+9%,\s*var\(--surface-raised\)\)/)
+    expect(inlineCode).toMatch(/background:\s*color-mix\(in srgb,\s*var\(--tx-primary\)\s+7%,\s*transparent\)/)
     expect(inlineCode).toMatch(/border-radius:\s*var\(--radius-sm\)/)
     expect(inlineCode).toMatch(/font-family:\s*var\(--font-mono\)/)
-    expect(inlineCode).toMatch(/color:\s*var\(--syn-str\)/)
+    expect(inlineCode).toMatch(/color:\s*var\(--tx-primary\)/)
 
     const pathCode = mdCss.match(/\.thread-markdown \.path-link\s*>\s*code\s*\{([^}]+)\}/)?.[1] ?? ''
     expect(pathCode).toMatch(/border:\s*(?:0|none)/)
-    expect(pathCode).toMatch(/color:\s*var\(--tx-accent\)/)
-    expect(pathCode).toMatch(/text-decoration:\s*underline dotted/)
-    expect(pathCode).toMatch(/text-decoration-color:\s*color-mix\(in srgb,\s*var\(--tx-accent\)\s+48%,\s*transparent\)/)
-    expect(pathCode).toMatch(/text-underline-offset:\s*2px/)
+    expect(pathCode).toMatch(/color:\s*var\(--tx-primary\)/)
+    expect(pathCode).toMatch(/text-decoration:\s*underline/)
+    expect(pathCode).toMatch(/text-underline-offset:\s*3px/)
 
     const pathLink = chromeCss.match(/\.thread-path-link\s*\{([^}]+)\}/)?.[1] ?? ''
     expect(pathLink).toMatch(/text-decoration:\s*none/)
@@ -73,10 +72,10 @@ describe('OXE-462 · OxeChat editorial prose, Obsidian Minimal Markdown & isolat
     expect(viewCss).toMatch(/--thread-code-font-size:\s*calc\(var\(--thread-reader-font-size,\s*15px\)\s*-\s*1px\)/)
     expect(mdCss).toMatch(/\.thread-code-block pre code\s*\{[^}]*font-size:\s*var\(--thread-code-font-size/)
 
-    // Accent-tinted blockquote with subtle surface distinction.
+    // Neutral editorial blockquote with subtle surface distinction.
     const blockquote = mdCss.match(/\.thread-markdown blockquote\s*\{([^}]+)\}/)?.[1] ?? ''
-    expect(blockquote).toMatch(/border-left:\s*3px solid color-mix\(in srgb, var\(--accent\)/)
-    expect(blockquote).toMatch(/background:\s*color-mix\(in srgb, var\(--accent\)/)
+    expect(blockquote).toMatch(/border-left:\s*3px solid var\(--bd-strong\)/)
+    expect(blockquote).toMatch(/background:\s*color-mix\(in srgb, var\(--tx-primary\)/)
 
     // Tables: zero vertical rules, --bd-subtle horizontal hairlines, distinct th header, overflow-x: auto containment.
     const tableCells = mdCss.match(/\.thread-markdown :is\(th,\s*td\)\s*\{([^}]+)\}/)?.[1] ?? ''
@@ -84,7 +83,7 @@ describe('OXE-462 · OxeChat editorial prose, Obsidian Minimal Markdown & isolat
     expect(tableCells).toMatch(/border-right:\s*0/)
     expect(tableCells).toMatch(/border-bottom:\s*1px solid var\(--bd-subtle\)/)
     const tableHeader = mdCss.match(/\.thread-markdown th\s*\{([^}]+)\}/)?.[1] ?? ''
-    expect(tableHeader).toMatch(/color:\s*color-mix\(in srgb, var\(--tx-accent\)/)
+    expect(tableHeader).toMatch(/color:\s*var\(--tx-primary\)/)
     expect(tableHeader).toMatch(/font-weight:\s*var\(--weight-semibold\)/)
     expect(mdCss).toMatch(/\.thread-table-scroll\s*\{[^}]*overflow-x:\s*auto/)
 

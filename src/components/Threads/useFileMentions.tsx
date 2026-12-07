@@ -1,4 +1,4 @@
-import { File, Folder, GitCompareArrows, MessageSquareText, TerminalSquare } from 'lucide-react'
+import { Box, Database, File, Folder, GitCompareArrows, Globe, MessageSquareText, TerminalSquare } from 'lucide-react'
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -24,7 +24,7 @@ const TERMINAL_MENTION_TAG = '@terminal'
 const EMPTY_MENTION_THREADS: ConversationThread[] = []
 const EMPTY_MENTION_PANES: ReturnType<typeof useTerminalStore.getState>['panes'] = {}
 
-export type ContextSourceKey = 'changes' | 'terminal' | 'folder' | 'thread'
+export type ContextSourceKey = 'changes' | 'diff' | 'db' | 'preview' | 'container' | 'terminal' | 'folder' | 'thread'
 
 interface ContextSourceSpec {
   key: ContextSourceKey
@@ -33,7 +33,11 @@ interface ContextSourceSpec {
 }
 
 export const CONTEXT_SOURCE_SPECS: readonly ContextSourceSpec[] = [
-  { key: 'changes', token: '@changes', keywords: ['changes', 'git', 'diff', 'status', 'alteracoes', 'mudancas'] },
+  { key: 'diff', token: '@diff', keywords: ['diff', 'git', 'changes', 'alteracoes', 'mudancas', 'patch'] },
+  { key: 'db', token: '@db', keywords: ['db', 'database', 'sql', 'table', 'tabela', 'oxequery', 'banco', 'sqlite', 'postgres'] },
+  { key: 'preview', token: '@preview', keywords: ['preview', 'web', 'browser', 'console', 'dom', 'errors', 'erros'] },
+  { key: 'container', token: '@container', keywords: ['container', 'docker', 'logs', 'pod', 'oxepod', 'conteiner'] },
+  { key: 'changes', token: '@changes', keywords: ['changes', 'git', 'status', 'alteracoes', 'mudancas'] },
   { key: 'terminal', token: '@terminal', keywords: ['terminal', 'shell', 'console', 'output', 'screen', 'saida'] },
   { key: 'folder', token: '@folder', keywords: ['folder', 'dir', 'directory', 'tree', 'pasta', 'diretorio'] },
   { key: 'thread', token: '@thread', keywords: ['thread', 'conversation', 'chat', 'conversa'] }
@@ -133,7 +137,11 @@ function parseSubmode(query: string): { mode: 'root' | 'folder' | 'thread' | 'te
 
 function sourceIcon(source: ContextSourceKey): ReactElement {
   switch (source) {
-    case 'changes': return <GitCompareArrows size={14} aria-hidden="true" />
+    case 'changes':
+    case 'diff': return <GitCompareArrows size={14} aria-hidden="true" />
+    case 'db': return <Database size={14} aria-hidden="true" />
+    case 'preview': return <Globe size={14} aria-hidden="true" />
+    case 'container': return <Box size={14} aria-hidden="true" />
     case 'terminal': return <TerminalSquare size={14} aria-hidden="true" />
     case 'folder': return <Folder size={14} aria-hidden="true" />
     case 'thread': return <MessageSquareText size={14} aria-hidden="true" />
@@ -282,10 +290,14 @@ export function useFileMentions({ workspaceId, rootPath, threadId, projectId, dr
         .map(item => ({ id: `terminal:${item.paneId ?? 'active'}`, kind: 'terminal-pick', ...item }))
     }
 
-    // Root `@` menu: show matching context sources only when `onAttachContext` is provided
-    // (or when the user explicitly types a source prefix), alongside ranked project files.
+    // Root `@` menu: show matching cross-mode context sources alongside ranked project files.
     const matchedSources = onAttachContext ? rankContextSources(mention.query) : []
-    const matchedFiles = rankMentionFiles(files, mention.query)
+    const fileQuery = mention.query.toLowerCase().startsWith('arquivo:')
+      ? mention.query.slice('arquivo:'.length)
+      : mention.query.toLowerCase().startsWith('file:')
+        ? mention.query.slice('file:'.length)
+        : mention.query
+    const matchedFiles = rankMentionFiles(files, fileQuery)
     return [
       ...matchedSources.map(source => ({ id: `source:${source}`, kind: 'source' as const, source })),
       ...matchedFiles.map(file => ({ id: `file:${file}`, kind: 'file' as const, file }))
@@ -326,13 +338,17 @@ export function useFileMentions({ workspaceId, rootPath, threadId, projectId, dr
           replaceMention('@thread:')
           return
         }
-        if (option.source === 'changes') {
+        if (option.source === 'changes' || option.source === 'diff') {
           if (onAttachContext) {
             onAttachContext(createChangesContextItem())
             stripMention()
           } else {
-            replaceMention('@changes ')
+            replaceMention(`@${option.source} `)
           }
+          return
+        }
+        if (option.source === 'db' || option.source === 'preview' || option.source === 'container') {
+          replaceMention(`@${option.source} `)
           return
         }
         if (option.source === 'terminal') {
@@ -402,18 +418,29 @@ export function useFileMentions({ workspaceId, rootPath, threadId, projectId, dr
       ? t('composer.contextSources.noThreads')
       : t('composer.contextSources.noTerminals')
 
+  const firstFileIndex = mode === 'root' ? options.findIndex(option => option.kind === 'file') : -1
+  const hasSources = mode === 'root' && options.some(option => option.kind === 'source')
+
   const popup = open ? <div className="thread-mention-menu" role="listbox" aria-label={listLabel} data-mention-mode={mode}>
     {options.length === 0 ? (
       <EmptyState compact title={emptyMessage} />
     ) : options.map((option, index) => {
       const isSelected = index === selected
+      const groupHeading = mode === 'root' && index === 0 && hasSources
+        ? <div className="thread-mention-group-label" role="presentation">{t('composer.contextSources.groupCrossMode')}</div>
+        : mode === 'root' && index === firstFileIndex && firstFileIndex >= 0
+          ? <div className="thread-mention-group-label" role="presentation">{t('composer.contextSources.groupFiles')}</div>
+          : null
       if (option.kind === 'source') {
-        return <Button key={option.id} variant="ghost" size="sm" role="option" aria-selected={isSelected} className={isSelected ? 'is-selected' : undefined}
-          onMouseDown={event => { event.preventDefault(); pick(option) }} onMouseEnter={() => setSelected(index)}>
-          {sourceIcon(option.source)}
-          <strong>@{option.source}</strong>
-          <small className="thread-mention-hint">{t(`composer.contextSources.${option.source}Hint`)}</small>
-        </Button>
+        return <div key={option.id} className="thread-mention-item-wrap">
+          {groupHeading}
+          <Button variant="ghost" size="sm" role="option" aria-selected={isSelected} className={isSelected ? 'is-selected' : undefined}
+            onMouseDown={event => { event.preventDefault(); pick(option) }} onMouseEnter={() => setSelected(index)}>
+            {sourceIcon(option.source)}
+            <strong>@{option.source}</strong>
+            <small className="thread-mention-hint">{t(`composer.contextSources.${option.source}Hint`)}</small>
+          </Button>
+        </div>
       }
       if (option.kind === 'folder-pick') {
         const display = option.folder === '.' ? t('composer.contextSources.folderRoot') : option.folder
@@ -442,10 +469,13 @@ export function useFileMentions({ workspaceId, rootPath, threadId, projectId, dr
         </Button>
       }
       const slash = option.file.lastIndexOf('/')
-      return <Button key={option.id} variant="ghost" size="sm" role="option" aria-selected={isSelected} className={isSelected ? 'is-selected' : undefined}
-        onMouseDown={event => { event.preventDefault(); pick(option) }} onMouseEnter={() => setSelected(index)}>
-        <File size={14} aria-hidden="true" /><strong>{option.file.slice(slash + 1)}</strong><small>{slash > 0 ? option.file.slice(0, slash) : ''}</small>
-      </Button>
+      return <div key={option.id} className="thread-mention-item-wrap">
+        {groupHeading}
+        <Button variant="ghost" size="sm" role="option" aria-selected={isSelected} className={isSelected ? 'is-selected' : undefined}
+          onMouseDown={event => { event.preventDefault(); pick(option) }} onMouseEnter={() => setSelected(index)}>
+          <File size={14} aria-hidden="true" /><strong>{option.file.slice(slash + 1)}</strong><small>{slash > 0 ? option.file.slice(0, slash) : ''}</small>
+        </Button>
+      </div>
     })}
   </div> : null
 

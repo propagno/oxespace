@@ -1,5 +1,6 @@
 import { Brain, Clock, Sparkles } from 'lucide-react'
 import { useState, type ReactElement } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { MascotState } from '../../../shared/types/oxe-agents'
 import type { ThreadProvider } from '../../../shared/types/thread'
 import type { OxeAgentSkillDetail, OxePersonalAgentView } from '../../store/oxe-agents.store'
@@ -23,7 +24,7 @@ export interface AgentIdentityCardProps {
 /**
  * Living Agent Routine Identity Card in the OxeAgents rail:
  * Interactive Sergipe mascot (smiles on hover), brief summary, motor badge,
- * and 1-click capability shortcuts (Skills, Memória, Rotinas).
+ * and 1-click capability shortcuts (Skills, Memory, Routines).
  */
 export function AgentIdentityCard({
   agent,
@@ -35,8 +36,10 @@ export function AgentIdentityCard({
   configTab,
   onToggleTab
 }: AgentIdentityCardProps): ReactElement {
+  const { t, i18n } = useTranslation('thread')
   const [hovered, setHovered] = useState(false)
   const enabledSkills = skills.filter(skill => skill.enabled).length
+  const locale = i18n.language === 'pt-BR' ? 'pt-BR' : 'en'
 
   return (
     <div
@@ -52,7 +55,7 @@ export function AgentIdentityCard({
             size={40}
             state={hovered && state === 'idle' ? 'done' : state}
             label={agent.name}
-            locale="pt-BR"
+            locale={locale}
           />
         </div>
         <div className={styles.featuredIdentity}>
@@ -66,7 +69,7 @@ export function AgentIdentityCard({
       {agent.brief.trim() ? (
         <p className={styles.featuredBrief}>{agent.brief.trim()}</p>
       ) : null}
-      <div className={styles.featuredCapabilities} role="group" aria-label="Atalhos do agente">
+      <div className={styles.featuredCapabilities} role="group" aria-label={t('oxeAgents.identity.shortcutsLabel')}>
         <Button
           variant="ghost"
           size="sm"
@@ -74,7 +77,7 @@ export function AgentIdentityCard({
           onClick={() => onToggleTab('skills')}
         >
           <Sparkles size={12} aria-hidden="true" />
-          <span>Skills</span>
+          <span>{t('oxeAgents.canvas.tabSkills')}</span>
           {enabledSkills > 0 && <span className={styles.capCount}>{enabledSkills}</span>}
         </Button>
         <Button
@@ -84,7 +87,7 @@ export function AgentIdentityCard({
           onClick={() => onToggleTab('memory')}
         >
           <Brain size={12} aria-hidden="true" />
-          <span>Memória</span>
+          <span>{t('oxeAgents.canvas.tabMemory')}</span>
         </Button>
         <Button
           variant="ghost"
@@ -93,7 +96,7 @@ export function AgentIdentityCard({
           onClick={() => onToggleTab('routines')}
         >
           <Clock size={12} aria-hidden="true" />
-          <span>Rotinas</span>
+          <span>{t('oxeAgents.canvas.tabRoutines')}</span>
         </Button>
       </div>
     </div>

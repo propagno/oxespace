@@ -560,6 +560,39 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
             <dl>{columns.map((name, index) => <div key={`${name}:${index}`}><dt>{name}<small>{types[index]}</small></dt><dd className={row[index] === null ? 'is-null' : undefined} onDoubleClick={() => copy(displayCell(row[index]))} title={t('workbench.doubleClickCopy')}>{displayCell(row[index])}</dd></div>)}</dl>
           </aside>}
         </div>
+        {!active.explain && result && columns.length > 0 && (
+          <footer className="oq-pagination-footer" data-testid="oq-pagination-footer">
+            <span className="oq-pagination-range">
+              {(() => {
+                const from = active.browse ? active.browse.offset + 1 : 1
+                const to = active.browse ? active.browse.offset + result.rows.length : result.rows.length
+                return result.totalRows !== undefined
+                  ? t('pagination.showingOf', { from: formatNumber(from), to: formatNumber(to), total: formatNumber(result.totalRows) })
+                  : t('pagination.showing', { from: formatNumber(from), to: formatNumber(to) })
+              })()}
+            </span>
+            <span className="oq-pagination-sep" aria-hidden="true">·</span>
+            {active.browse ? (
+              <div className="oq-pagination-actions">
+                <Button size="sm" variant="ghost" disabled={running || active.browse.offset === 0} onClick={() => void openTable({ schema: active.browse!.schema, name: active.browse!.table, kind: 'table' }, { offset: Math.max(0, active.browse!.offset - PAGE) })}>
+                  {t('common.previous')}
+                </Button>
+                <Button size="sm" variant="secondary" disabled={running || !result.truncated} onClick={() => void openTable({ schema: active.browse!.schema, name: active.browse!.table, kind: 'table' }, { offset: active.browse!.offset + PAGE })}>
+                  {t('pagination.loadMoreCount', { count: PAGE })}
+                </Button>
+              </div>
+            ) : result.pageId ? (
+              <div className="oq-pagination-actions">
+                <span className="oq-pagination-cursor">{t('pagination.cursorActive')}</span>
+                <Button size="sm" variant="secondary" disabled={running} onClick={() => void loadMore()}>
+                  {t('pagination.loadMoreCount', { count: Math.min(PAGE, maxRows) })}
+                </Button>
+              </div>
+            ) : (
+              <span className="oq-pagination-cursor">{t('pagination.allLoaded')}</span>
+            )}
+          </footer>
+        )}
       </div>
     </div>
   </div>

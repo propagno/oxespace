@@ -1,8 +1,8 @@
 import { Suspense, lazy, useEffect, useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Database, Plus, X } from 'lucide-react'
+import { Database, HardDrive, Leaf, Plus, ShieldCheck, X } from 'lucide-react'
 import { AnchoredMenu } from '../../ui'
-import { EmptyState } from '../../ui/Display'
+import { Badge, EmptyState } from '../../ui/Display'
 import { Button, IconButton } from '../../ui/Button'
 import { SergipeModeStage } from '../Branding/SergipeModeStage'
 import { ConnectionDialog } from './ConnectionDialog'
@@ -11,6 +11,7 @@ import { MongoWorkbench } from './MongoWorkbench'
 import { SqlWorkbench } from './SqlWorkbench'
 import { useOxeQueryCatalog } from './catalog'
 import { useOxeQueryStore, type OxeQueryTab } from './oxequery.store'
+import { useWorkspaceSqliteFiles } from './useWorkspaceSqliteFiles'
 import './OxeQuery.css'
 
 const NewDatabaseDialog = lazy(() => import('./NewDatabaseDialog').then(module => ({ default: module.NewDatabaseDialog })))
@@ -27,6 +28,7 @@ export function OxeQueryView({ active }: { active: boolean }): ReactElement {
   const closeOtherTabs = useOxeQueryStore(state => state.closeOtherTabs)
   const closeTabsToRight = useOxeQueryStore(state => state.closeTabsToRight)
   const newDatabase = useOxeQueryStore(state => state.newDatabaseOpen)
+  const detectedSqliteFiles = useWorkspaceSqliteFiles(active && tabs.length === 0)
   const [tabMenuId, setTabMenuId] = useState<string | null>(null)
   const tabsRef = useRef<HTMLDivElement | null>(null)
   // Where the right click happened; undefined when the keyboard opened the menu.
@@ -68,14 +70,43 @@ export function OxeQueryView({ active }: { active: boolean }): ReactElement {
         actions={<>
           <Button variant="primary" icon={<Plus size={13} aria-hidden="true" />} data-oq-action="newConnection" onClick={() => useOxeQueryStore.getState().openDialog(null)}>{t('connections.new')}</Button>
           <Button icon={<Database size={13} aria-hidden="true" />} title={t('welcome.newDatabaseTitle')} onClick={() => useOxeQueryStore.getState().setNewDatabaseOpen(true)}>{t('welcome.newDatabase')}</Button>
-        </>}>{connections.length ? t('welcome.textSaved') : t('welcome.text')}</EmptyState></div>}
+        </>}>{connections.length ? t('welcome.textSaved') : t('welcome.text')}</EmptyState>
+        <div className="oq-welcome-engines" role="group" aria-label={t('welcome.enginesLabel')} data-testid="oq-welcome-engines">
+          <Button variant="ghost" size="sm" className="oq-engine-chip" icon={<Database size={13} aria-hidden="true" />} onClick={() => useOxeQueryStore.getState().openDialog(null, { engine: 'postgres', name: 'PostgreSQL', host: '127.0.0.1', port: 5432, database: '', username: '' })}>PostgreSQL</Button>
+          <Button variant="ghost" size="sm" className="oq-engine-chip" icon={<Leaf size={13} aria-hidden="true" />} onClick={() => useOxeQueryStore.getState().openDialog(null, { engine: 'mongodb', name: 'MongoDB', host: '127.0.0.1', port: 27017, database: '', username: '' })}>MongoDB</Button>
+          <Button variant="ghost" size="sm" className="oq-engine-chip" data-testid="oq-welcome-sqlite-btn" icon={<HardDrive size={13} aria-hidden="true" />} onClick={() => useOxeQueryStore.getState().openDialog(null, { engine: 'sqlite', name: 'SQLite', host: 'local', port: 0, database: '', username: '' })}>SQLite</Button>
+        </div>
+        {detectedSqliteFiles.length > 0 && (
+          <section className="oq-welcome-sqlite" data-testid="oq-welcome-local-dbs">
+            <div className="oq-sqlite-detected-head">
+              <span>{t('welcome.localDetected')}</span>
+              <Badge intent="success"><ShieldCheck size={12} aria-hidden="true" />{t('welcome.readOnlyAgents')}</Badge>
+            </div>
+            <div className="oq-sqlite-list">
+              {detectedSqliteFiles.map(file => (
+                <Button
+                  key={file.relativePath}
+                  variant="ghost"
+                  size="sm"
+                  className="oq-sqlite-item"
+                  icon={<HardDrive size={13} aria-hidden="true" />}
+                  onClick={() => useOxeQueryStore.getState().openDialog(null, { engine: 'sqlite', name: file.name, host: 'local', port: 0, database: file.fullPath, username: '' })}
+                >
+                  <strong>{file.name}</strong>
+                  <code>{file.relativePath}</code>
+                </Button>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>}
       {tabs.map(tab => {
         const visible = tab.id === activeTab
         if (tab.kind === 'activity') return <div key={tab.id} className="oq-panel" hidden={!visible} role="tabpanel"><ActivityPanel active={active && visible} hideHeading /></div>
         const connection = connections.find(item => item.id === tab.connectionId)
         return <div key={tab.id} className="oq-panel" hidden={!visible} role="tabpanel">
           {!connection ? <div className="oq-placeholder"><EmptyState title={t('view.connectionGone')} actions={<Button size="sm" onClick={() => closeTab(tab.id)}>{t('view.closeThisTab')}</Button>} /></div>
-            : connection.engine === 'postgres' ? <SqlWorkbench connection={connection} /> : <MongoWorkbench connection={connection} />}
+            : connection.engine === 'postgres' || connection.engine === 'sqlite' ? <SqlWorkbench connection={connection} /> : <MongoWorkbench connection={connection} />}
         </div>
       })}
     </div>

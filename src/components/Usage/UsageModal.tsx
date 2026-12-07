@@ -6,8 +6,10 @@ import type { AgentProvider } from '../../../shared/types/agent'
 import type { AgentCreditsSnapshot, CreditsWindow } from '../../../shared/types/agentCredits'
 import type { CopilotCredits } from '../../../shared/types/copilot'
 import { useAgentCreditsStore } from '../../store/agentCredits.store'
-import { Badge, Button, Dialog, Meter, cx } from '../../ui'
+import { Badge, Button, Dialog, Meter, SegmentedControl, cx } from '../../ui'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
+import { ProviderQuotaRing, summarizeProviderQuota } from '../Threads/ProviderQuotaRing'
+import { AgentUsageBreakdown } from './AgentUsageBreakdown'
 import styles from './UsageModal.module.css'
 import { formatDateTime } from '../../utils/formatTime'
 import { formatUsageAge, groupName, hasMissingAntigravityGeminiWeekly, orderWindows, windowGroups } from '../Workspace/UsageStatus'
@@ -65,11 +67,14 @@ function WindowRow({ window, groups, stale, now }: { window: CreditsWindow; grou
   </div>
 }
 
-function Card({ provider, title, meta, testId, children, footer }: { provider: AgentProvider; title: string; meta?: ReactNode; testId: string; children: ReactNode; footer?: ReactNode }): ReactElement {
+function Card({ provider, title, meta, testId, quota, children, footer }: { provider: AgentProvider; title: string; meta?: ReactNode; testId: string; quota?: { usedPct: number | null; tone: 'ok' | 'warn' | 'danger' | 'none' }; children: ReactNode; footer?: ReactNode }): ReactElement {
   return <section className={styles.card} data-testid={testId} aria-label={title}>
     <header className={styles.cardHead}>
       <div className={styles.cardTitle}>
-        <AgentProviderIcon provider={provider} size={18} />
+        <span className={styles.providerBadge}>
+          {quota && <ProviderQuotaRing usedPct={quota.usedPct} tone={quota.tone} size={28} />}
+          <AgentProviderIcon provider={provider} size={16} />
+        </span>
         <h3>{title}</h3>
       </div>
       {meta}
@@ -89,7 +94,9 @@ function ProviderCard({ provider, title, snapshot, now }: { provider: AgentProvi
     {snapshot?.planLabel ? <Badge>{snapshot.planLabel}</Badge> : <Badge>{t('usage.subscription')}</Badge>}
     {snapshot?.stale && <Badge intent="warning">{t('usage.lastKnown')}</Badge>}
   </div>
+  const quota = summarizeProviderQuota(snapshot)
   return <Card provider={provider} title={title} testId={`usage-card-${title.toLowerCase()}`}
+    quota={quota}
     meta={meta}
     footer={<>{snapshot?.stale && (isLocal ? <span>{t('usage.staleLocal')}</span> : <span className={styles.stale}>{t('usage.stale')}</span>)}<span>{source}{checked}</span></>}>
     {!snapshot || !snapshot.installed ? <p className={styles.note}>{t('usage.notDetected')}</p>
@@ -120,11 +127,13 @@ function CopilotCard({ credits }: { credits: CopilotCredits | null }): ReactElem
 
 /** Subscription limits of each provider (Claude, Codex, Antigravity, Copilot) with reset times. */
 export function UsageModal({ open, onOpenChange }: UsageModalProps): ReactElement | null {
-  const { t } = useTranslation()
+  const { t, i18n: activeI18n } = useTranslation()
+  const isPt = activeI18n.language === 'pt-BR'
   const byProvider = useAgentCreditsStore((state) => state.byProvider)
   const setSnapshots = useAgentCreditsStore((state) => state.setSnapshots)
   const [copilot, setCopilot] = useState<CopilotCredits | null>(null)
   const [loading, setLoading] = useState(open)
+  const [tab, setTab] = useState<'providers' | 'agents'>('providers')
   const [refreshRevision, setRefreshRevision] = useState(0)
   const lastRefreshRevision = useRef(0)
   const [now, setNow] = useState(() => Date.now())
@@ -171,14 +180,29 @@ export function UsageModal({ open, onOpenChange }: UsageModalProps): ReactElemen
     description={loading ? t('usage.reading') : t('usage.description')}
     footer={<span className={styles.footnote}>{t('usage.footnote')}</span>}>
     <div className={styles.toolbar}>
-      <span>{t('usage.timeZone')}</span>
-      <Button size="sm" icon={<RefreshCw size={14} className={loading ? styles.spin : undefined} aria-hidden="true" />} disabled={loading} onClick={() => { setLoading(true); setRefreshRevision(value => value + 1) }}>{t('usage.refresh')}</Button>
+      <SegmentedControl
+        label={isPt ? 'Visualização de uso' : 'Usage view'}
+        value={tab}
+        onChange={setTab}
+        options={[
+          { value: 'providers', label: isPt ? 'Provedores' : 'Providers' },
+          { value: 'agents', label: isPt ? 'Por agente' : 'By agent' }
+        ]}
+      />
+      <div className={styles.toolbarRight}>
+        <span>{t('usage.timeZone')}</span>
+        <Button size="sm" icon={<RefreshCw size={14} className={loading ? styles.spin : undefined} aria-hidden="true" />} disabled={loading} onClick={() => { setLoading(true); setRefreshRevision(value => value + 1) }}>{t('usage.refresh')}</Button>
+      </div>
     </div>
-    <div className={styles.roster}>
-      <ProviderCard provider="claude" title="Claude" snapshot={byProvider.claude ?? null} now={now} />
-      <ProviderCard provider="codex" title="Codex" snapshot={byProvider.codex ?? null} now={now} />
-      <ProviderCard provider="antigravity" title="Antigravity" snapshot={byProvider.antigravity ?? null} now={now} />
-      <CopilotCard credits={copilot} />
-    </div>
+    {tab === 'agents' ? (
+      <AgentUsageBreakdown />
+    ) : (
+      <div className={styles.roster}>
+        <ProviderCard provider="claude" title="Claude" snapshot={byProvider.claude ?? null} now={now} />
+        <ProviderCard provider="codex" title="Codex" snapshot={byProvider.codex ?? null} now={now} />
+        <ProviderCard provider="antigravity" title="Antigravity" snapshot={byProvider.antigravity ?? null} now={now} />
+        <CopilotCard credits={copilot} />
+      </div>
+    )}
   </Dialog>
 }

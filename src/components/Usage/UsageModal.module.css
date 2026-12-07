@@ -1,10 +1,12 @@
-.toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding-bottom: var(--space-3); margin-bottom: var(--space-3); border-bottom: 1px solid var(--bd-subtle); color: var(--tx-muted); font-size: var(--fs-xs); }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding-bottom: var(--space-3); margin-bottom: var(--space-3); border-bottom: 1px solid var(--bd-subtle); color: var(--tx-muted); font-size: var(--fs-xs); }
+.toolbarRight { display: inline-flex; align-items: center; gap: var(--space-3); }
 .spin { animation: global(oxe-spin) var(--duration-spin) var(--ease-linear) infinite; }
 
 .roster { display: grid; gap: var(--space-3); }
 .card { display: grid; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--bd-default); border-radius: var(--radius-lg); background: var(--surface-raised); }
 .cardHead { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .cardTitle { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.providerBadge { position: relative; display: inline-grid; place-items: center; flex-shrink: 0; width: 28px; height: 28px; }
 .cardHead h3 { margin: 0; font-size: var(--fs-sm); font-weight: var(--weight-semibold); }
 .cardMeta { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; justify-content: flex-end; }
 .cardBody { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--space-4); }
@@ -12,7 +14,28 @@
 
 .window { display: grid; gap: var(--space-1); }
 .fullRow { grid-column: 1 / -1; }
-.note { margin: 0; color: var(--tx-muted); font-size: var(--fs-xs); }
+.note { margin: 0; color: var(--tx-muted); font-size: var(--fs-xs); text-wrap: pretty; }
 .error { margin: 0; color: var(--intent-danger-fg); font-size: var(--fs-xs); }
 .stale { color: var(--intent-warning-fg); }
 .footnote { margin-right: auto; color: var(--tx-muted); font-size: var(--fs-xs); }
+
+/* ── Usage by Agent tab ── */
+.agentSection { display: grid; gap: var(--space-4); align-content: start; min-height: 220px; }
+.agentSummary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.kpiCard { display: grid; gap: var(--space-1); padding: var(--space-3) var(--space-4); border: 1px solid var(--bd-subtle); border-radius: var(--radius-lg); background: var(--surface-raised); }
+.kpiLabel { color: var(--tx-muted); font-size: var(--fs-xs); }
+.kpiValue { color: var(--tx-primary); font-size: var(--fs-xl); font-weight: var(--weight-semibold); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+
+.agentTable { display: grid; gap: var(--space-2); }
+.agentRow { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-3-5, 14px); border: 1px solid var(--bd-subtle); border-radius: var(--radius-lg); background: var(--surface-raised); }
+.agentRowHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.agentIdentity { display: flex; align-items: center; gap: var(--space-2-5, 10px); min-width: 0; flex: 1 1 200px; }
+.directIcon { display: inline-grid; place-items: center; flex-shrink: 0; width: 26px; height: 26px; border-radius: var(--radius-md); background: var(--surface-sunken); color: var(--tx-muted); }
+.agentCopy { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.agentCopy strong { color: var(--tx-primary); font-size: var(--fs-sm); font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agentCopy span { color: var(--tx-muted); font-size: var(--fs-2xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agentMetrics { display: inline-flex; align-items: center; gap: var(--space-2); flex-shrink: 0; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.agentCount { color: var(--tx-secondary); }
+.agentShare { min-width: 34px; text-align: right; color: var(--tx-primary); font-weight: var(--weight-semibold); }
+.shareTrack { width: 100%; height: 5px; border-radius: var(--radius-full); background: var(--surface-sunken); overflow: hidden; }
+.shareFill { display: block; height: 100%; border-radius: var(--radius-full); background: var(--row-tint, var(--accent)); transition: width var(--duration-base) var(--ease-out); }

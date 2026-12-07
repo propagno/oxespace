@@ -1,0 +1,217 @@
+/* Quick Avatar & Signature Color Popover for AgentStudioCanvas (Sergipe Atelier OKLCH tokens). */
+.trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border-radius: var(--radius-xl);
+  border: 1px solid color-mix(in srgb, var(--agent-halo-tint, var(--accent)) 30%, var(--bd-subtle));
+  background: color-mix(in srgb, var(--agent-halo-tint, var(--accent)) 10%, var(--surface-sunken));
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) var(--ease-out),
+    background var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out);
+}
+
+.trigger:hover {
+  border-color: color-mix(in srgb, var(--agent-halo-tint, var(--accent)) 56%, var(--bd-default));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--agent-halo-tint, var(--accent)) 14%, transparent);
+}
+
+.trigger:active {
+  transform: scale(0.97);
+}
+
+.trigger:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.editBadge {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-full);
+  border: 1.5px solid var(--surface-raised);
+  background: var(--surface-chrome);
+  color: var(--tx-secondary);
+  box-shadow: var(--elevation-1);
+  transition: color var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out);
+}
+
+.trigger:hover .editBadge {
+  background: var(--accent);
+  color: var(--tx-on-accent);
+  transform: scale(1.06);
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 284px;
+  max-width: 100%;
+  padding: var(--space-1);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+}
+
+.sectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.sectionLabel {
+  color: var(--tx-muted);
+  font-size: var(--fs-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.shapeGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-1);
+}
+
+.shapeCell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: var(--space-1-5) var(--space-1);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-chrome);
+  color: var(--tx-secondary);
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) var(--ease-out),
+    background var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+
+.shapeCell:hover {
+  border-color: var(--bd-default);
+  background: var(--fill-hover);
+  color: var(--tx-primary);
+}
+
+.shapeCell:active {
+  transform: scale(0.97);
+}
+
+.shapeCell[aria-checked='true'] {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--tx-primary);
+}
+
+.shapeName {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  line-height: 1.2;
+}
+
+.eyeGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-1);
+}
+
+.eyeCell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: var(--space-1-5) var(--space-1);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-chrome);
+  color: var(--tx-secondary);
+  font-size: 10px;
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) var(--ease-out),
+    background var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
+}
+
+.eyeCell:hover {
+  border-color: var(--bd-default);
+  background: var(--fill-hover);
+  color: var(--tx-primary);
+}
+
+.eyeCell:active {
+  transform: scale(0.97);
+}
+
+.eyeCell[aria-checked='true'] {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--tx-primary);
+}
+
+.colorRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1-5);
+}
+
+.colorSwatch {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: var(--radius-full);
+  border: 1.5px solid transparent;
+  background: var(--swatch);
+  color: #111318;
+  cursor: pointer;
+  transition: transform var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
+}
+
+.colorSwatch:hover {
+  transform: scale(1.1);
+}
+
+.colorSwatch:active {
+  transform: scale(0.94);
+}
+
+.colorSwatch[aria-checked='true'] {
+  border-color: var(--surface-raised);
+  box-shadow: 0 0 0 2px var(--tx-primary);
+}
+
+:global(:root[data-motion='reduce']) .trigger,
+:global(:root[data-motion='reduce']) .editBadge,
+:global(:root[data-motion='reduce']) .shapeCell,
+:global(:root[data-motion='reduce']) .eyeCell,
+:global(:root[data-motion='reduce']) .colorSwatch {
+  transition: none;
+}

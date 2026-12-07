@@ -15,7 +15,7 @@ const EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.css']
  *   owner, 13/11); frozen tests still render these components alone (f4/u44, f4/u46, f4/crf4-d, f6/u64), so they stay
  *   until those tests are released with them.
  */
-const ALLOWED_UNMOUNTED_PREFIXES = ['src/components/OxePod/', 'src/components/Threads/side/']
+const ALLOWED_UNMOUNTED_PREFIXES = ['src/components/Threads/side/']
 const ALLOWED_UNMOUNTED_FILES = new Set([
   'src/components/Approvals/approvalsMock.ts',
   'src/components/Threads/PullRequestTab.tsx',
@@ -48,10 +48,12 @@ const ALLOWED_UNMOUNTED_FILES = new Set([
   // OXE-590 (1.6.4): ThreadComposerForm removed the inline usage ring for a quieter composer; standalone unit tests
   // (oxe487-prompt-cache-utility, oxechat-visual-findings) still render ThreadUsageRing directly.
   'src/components/Threads/ThreadUsageRing.tsx',
-  // 1.6.6: ThemeQuickSwitcher (title bar) and ThemeEasterEggBadge (status bar) removed so theme switching lives
+  // 1.6.6 / v1.7: ThemeQuickSwitcher (title bar) and ThemeEasterEggBadge (status bar) removed so theme switching lives
   // cleanly in Settings -> Appearance; standalone unit tests still exercise both components directly.
   'src/components/Branding/ThemeQuickSwitcher.tsx',
-  'src/components/Branding/ThemeEasterEggBadge.tsx'
+  'src/components/Branding/ThemeEasterEggBadge.tsx',
+  // v1.7 visual alignment: TitleBar omits CommandBarTrigger (Ctrl+K remains active via CommandBarHost).
+  'src/components/CommandBar/CommandBarTrigger.tsx'
 ])
 
 function walk(dir: string, predicate: (fullPath: string) => boolean): string[] {

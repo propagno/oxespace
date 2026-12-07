@@ -1,0 +1,37 @@
+.root {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+
+.steady,
+.entering {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entering {
+  animation: oxeSwapLabelIn 220ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+@keyframes oxeSwapLabelIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+    filter: blur(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+:global(:root[data-motion='reduce']) .entering {
+  animation: none;
+}
