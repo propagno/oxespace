@@ -74,7 +74,13 @@ export function registerSessionIpc(db: AppDatabase, service = new SessionService
     search ??= import('../services/session-search')
       .then(({ SessionSearchIndex, SessionSearchService }) => new SessionSearchService(new SessionSearchIndex(join(app.getPath('userData'), 'session-search.sqlite3'))))
       .catch(error => { search = null; throw error })
-    return (await search).search(query)
+    const result = (await search).search(query)
+    if (result.hits.length === 0 && result.indexedSessions === 0 && query.query.trim()) {
+      const { searchTranscriptsRustFallback } = await import('../services/session-search')
+      const liveHits = await searchTranscriptsRustFallback(query)
+      if (liveHits.length > 0) return { ...result, hits: liveHits, mode: 'any' }
+    }
+    return result
   })
 
   ipcMain.handle(IPC_CHANNELS.session.cleanup, (_event, input: unknown) => {

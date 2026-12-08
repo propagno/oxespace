@@ -2,6 +2,7 @@ import { existsSync, promises as fsp, watch as fsWatch, type FSWatcher } from 'n
 import { spawn, type SpawnOptions } from 'node:child_process'
 import { join, resolve as resolvePath } from 'node:path'
 import { prepareGit, runGit } from '../utils/safe-git'
+import { getActivePtyDaemonClient } from './terminal/daemon-pty'
 import type { GitBranchStatus, GitCompareMode, GitControlFile, GitControlStatus, GitDiff, GitDiffFile, GitDiffInput, GitDiffSummary, GitDiffSummaryFile, GitFileOriginal, GitSummaryStatus } from '../../../shared/types/git'
 
 export interface SpawnGitResult {
@@ -388,6 +389,7 @@ async function mapBounded<T, R>(items: readonly T[], limit: number, work: (item:
 
 export class GitService {
   private readonly spawnGit: SpawnGitFn
+  private readonly customSpawn: boolean
   private readonly watchers = new Map<string, WatchEntry>()
   private readonly lastStatus = new Map<string, { status: GitControlStatus; startedAt: number }>()
   /** Line counts of untracked files by root, valid while the file keeps its size and mtime. */
@@ -398,6 +400,7 @@ export class GitService {
   private readonly detachedHeads = new Map<string, { gitDir: string; head: string; status: GitBranchStatus }>()
 
   constructor(options?: { spawnGit?: SpawnGitFn }) {
+    this.customSpawn = options?.spawnGit !== undefined
     this.spawnGit = options?.spawnGit ?? spawnGitAsync
   }
 
@@ -451,6 +454,23 @@ export class GitService {
       const fast = await this.branchFromHead(rootPath, knownDir)
       if (fast) return fast
       this.gitDirs.delete(rootPath)
+    }
+    // Wave 3B fast path: resolve branch or detached HEAD in Rust without spawning git.exe.
+    if (!this.customSpawn) {
+      const daemon = getActivePtyDaemonClient()
+      if (daemon) {
+        try {
+          const fast = await daemon.gitBranch(rootPath)
+          if (fast.branch && fast.branch !== '.invalid') {
+            return { branch: fast.branch, detached: false, shortSha: null, error: null }
+          }
+          if (fast.detachedHead) {
+            return { branch: null, detached: true, shortSha: fast.detachedHead, error: null }
+          }
+        } catch {
+          // Fall back to git CLI when the daemon is unavailable.
+        }
+      }
     }
     const inside = await this.spawnGit(['rev-parse', '--is-inside-work-tree', '--absolute-git-dir'], rootPath)
     const [insideFlag = '', gitDir = ''] = inside.stdout.split(/\r?\n/).map(line => line.trim())
@@ -667,10 +687,27 @@ export class GitService {
    * the other, a hundred new files cost a file-system round trip each on the main process's critical path.
    */
   private async untrackedSummary(rootPath: string, paths: string[]): Promise<GitDiffSummaryFile[]> {
+    const capped = paths.slice(0, MAX_UNTRACKED_FILES)
+    if (!this.customSpawn && capped.length > 0) {
+      const daemon = getActivePtyDaemonClient()
+      if (daemon) {
+        try {
+          const entries = await daemon.hashFiles(rootPath, capped)
+          return entries
+            .filter(entry => entry.exists)
+            .map(entry => {
+              const binary = Boolean(entry.binary) || entry.bytes > MAX_UNTRACKED_COUNT_BYTES
+              return { path: entry.path, status: 'A' as const, additions: binary ? 0 : entry.lineCount, deletions: 0, binary }
+            })
+        } catch {
+          // Fall back to Node.js bounded reads when daemon is unavailable.
+        }
+      }
+    }
     // A file whose size and mtime did not move keeps its count: the panel's poll stats it and reads nothing.
     const before = this.untrackedCounts.get(rootPath)
     const after = new Map<string, { size: number; mtimeMs: number; additions: number; binary: boolean }>()
-    const counted = await mapBounded(paths.slice(0, MAX_UNTRACKED_FILES), UNTRACKED_READS_AT_ONCE, async (path): Promise<GitDiffSummaryFile | null> => {
+    const counted = await mapBounded(capped, UNTRACKED_READS_AT_ONCE, async (path): Promise<GitDiffSummaryFile | null> => {
       try {
         const absolute = resolvePath(rootPath, path)
         const stat = await fsp.stat(absolute)
