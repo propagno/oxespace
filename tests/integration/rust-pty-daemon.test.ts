@@ -435,6 +435,52 @@ describe.skipIf(!rustBin && !requireRustDaemon)('oxe-pty-daemon (Rust) — end-t
     expect(usage.inputTokens).toBe(120)
     expect(usage.outputTokens).toBe(30)
 
+    // oxed-query: formatSql + exportRows
+    const fmt = await client.requestRpc<{ ok: boolean; formatted: string; statementCount: number }>({
+      type: 'formatSql',
+      sql: 'select id, name from users where active = true limit 5',
+      dialect: 'postgres'
+    })
+    expect(fmt.ok).toBe(true)
+    expect(fmt.statementCount).toBe(1)
+    expect(fmt.formatted).toContain('\nFROM users')
+
+    const exported = await client.requestRpc<{ ok: boolean; content: string; rowCount: number }>({
+      type: 'exportRows',
+      columns: ['id', 'label'],
+      rows: [[1, 'a,b'], [2, 'ok']],
+      format: 'csv'
+    })
+    expect(exported.ok).toBe(true)
+    expect(exported.rowCount).toBe(2)
+    expect(exported.content).toBe('id,label\n1,"a,b"\n2,ok\n')
+
+    // oxed-runtime: classifyAgentScreen
+    const agentState = await client.requestRpc<{ state: string; agent?: string; confidence: number }>({
+      type: 'classifyAgentScreen',
+      lines: ['Claude Code', 'Do you want to proceed? [y/n]']
+    })
+    expect(agentState.state).toBe('permission_prompt')
+    expect(agentState.agent).toBe('claude')
+    expect(agentState.confidence).toBeGreaterThanOrEqual(0.9)
+
+    // oxed-git: gitLog + gitRefs on real repo root
+    const log = await client.requestRpc<{ commits: Array<{ shortHash: string }>; error?: string }>({
+      type: 'gitLog',
+      root: process.cwd(),
+      limit: 3
+    })
+    expect(log.error).toBeUndefined()
+    expect(log.commits.length).toBeGreaterThan(0)
+    expect(log.commits[0].shortHash).toHaveLength(7)
+
+    const refs = await client.requestRpc<{ head: string | null; refs: Array<{ kind: string }>; error?: string }>({
+      type: 'gitRefs',
+      root: process.cwd()
+    })
+    expect(refs.error).toBeUndefined()
+    expect(refs.refs.some(r => r.kind === 'branch')).toBe(true)
+
     await client.shutdown()
   }, 15_000)
 })

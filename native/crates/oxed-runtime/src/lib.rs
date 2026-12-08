@@ -3,10 +3,12 @@
 //! - Native 5-field Cron expression validator & next-run calculator
 //! - High-throughput SSE/NDJSON stream batch parser
 
+pub mod agents;
 pub mod cron_eval;
 pub mod docker_socket;
 pub mod stream_batch;
 
+pub use agents::classify_agent_screen;
 pub use cron_eval::evaluate_cron;
 pub use docker_socket::list_docker_containers;
 pub use stream_batch::parse_sse_batch;

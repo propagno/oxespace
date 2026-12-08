@@ -385,6 +385,78 @@ pub struct ResourceUsageResult {
     pub groups: Vec<ProcessGroupUsage>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitCommitEntry {
+    pub hash: String,
+    pub short_hash: String,
+    pub author: String,
+    pub email: String,
+    pub timestamp_ms: i64,
+    pub subject: String,
+    pub parents: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitLogResult {
+    pub commits: Vec<GitCommitEntry>,
+    pub truncated: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitRefEntry {
+    pub name: String,
+    pub full_name: String,
+    pub kind: String,
+    pub target_hash: String,
+    pub is_head: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitRefsResult {
+    pub head: Option<String>,
+    pub refs: Vec<GitRefEntry>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SqlFormatResult {
+    pub ok: bool,
+    pub formatted: String,
+    pub statement_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportRowsResult {
+    pub ok: bool,
+    pub format: String,
+    pub row_count: usize,
+    pub content: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentScreenStateResult {
+    pub state: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+    pub confidence: f32,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type")]
 pub enum PtyDaemonRequest {
@@ -583,6 +655,38 @@ pub enum PtyDaemonRequest {
         #[serde(default)]
         timeout_ms: Option<u64>,
     },
+    #[serde(rename = "gitLog", rename_all = "camelCase")]
+    GitLog {
+        id: u64,
+        root: String,
+        #[serde(default)]
+        rev: Option<String>,
+        #[serde(default)]
+        limit: Option<usize>,
+    },
+    #[serde(rename = "gitRefs")]
+    GitRefs { id: u64, root: String },
+    #[serde(rename = "formatSql")]
+    FormatSql {
+        id: u64,
+        sql: String,
+        #[serde(default)]
+        dialect: Option<String>,
+    },
+    #[serde(rename = "exportRows")]
+    ExportRows {
+        id: u64,
+        columns: Vec<String>,
+        rows: Vec<Vec<serde_json::Value>>,
+        format: String,
+    },
+    #[serde(rename = "classifyAgentScreen", rename_all = "camelCase")]
+    ClassifyAgentScreen {
+        id: u64,
+        lines: Vec<String>,
+        #[serde(default)]
+        agent_hint: Option<String>,
+    },
     #[serde(rename = "trackProcess", rename_all = "camelCase")]
     TrackProcess {
         id: u64,
@@ -635,6 +739,11 @@ impl PtyDaemonRequest {
             | Self::AggregateUsage { id, .. }
             | Self::EvaluateShellPolicy { id, .. }
             | Self::PgQuery { id, .. }
+            | Self::GitLog { id, .. }
+            | Self::GitRefs { id, .. }
+            | Self::FormatSql { id, .. }
+            | Self::ExportRows { id, .. }
+            | Self::ClassifyAgentScreen { id, .. }
             | Self::TrackProcess { id, .. }
             | Self::KillGroup { id, .. }
             | Self::GetResourceUsage { id }
