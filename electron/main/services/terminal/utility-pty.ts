@@ -306,12 +306,15 @@ export async function appPtyOption(
 ): Promise<{ pty?: UtilityPtyModule | DaemonPtyModule; utilityPty?: UtilityPtyModule; daemon?: DaemonPtyModule }> {
   const mode = ptyHostMode(env)
   if (mode === 'main') return {}
-  if (mode === 'daemon' && daemonOptions) {
+  if ((mode === 'daemon' || mode === 'rust-daemon') && daemonOptions) {
     try {
-      const { connectOrStartPtyDaemon, createDaemonPtyModule } = await import('./daemon-pty')
+      const { connectOrStartPtyDaemon, createDaemonPtyModule, resolveRustDaemonExecutable } = await import('./daemon-pty')
+      const rustExecutable = resolveRustDaemonExecutable(env)
       const client = await connectOrStartPtyDaemon({
         userDataPath: daemonOptions.userDataPath,
-        entryPath: daemonOptions.daemonEntry
+        entryPath: daemonOptions.daemonEntry,
+        rustExecutable: mode === 'rust-daemon' ? rustExecutable : (rustExecutable ?? undefined),
+        preferRust: true
       })
       const daemon = createDaemonPtyModule(client)
       return { pty: daemon, daemon }

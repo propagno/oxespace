@@ -1,0 +1,555 @@
+//! Local-only NDJSON RPC server (Windows Named Pipe / POSIX Unix Domain Socket).
+
+use crate::job::ProcessTreeGuard;
+use crate::metrics::{ResourceCollector, TrackedGroup};
+use crate::protocol::{
+    assert_local_daemon_endpoint, tokens_equal, PtyDaemonRequest, PtyDaemonResponse,
+    PTY_DAEMON_MAX_FRAME_BYTES, PTY_DAEMON_PROTOCOL_VERSION,
+};
+use crate::pty::{spawn_pty_session, ManagedPtySession, SpawnParams};
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::sync::{mpsc, Notify};
+
+const AUTH_TIMEOUT_MS: u64 = 5_000;
+
+pub struct ServerConfig {
+    pub endpoint: String,
+    pub token: String,
+    pub idle_shutdown_ms: u64,
+}
+
+struct DaemonState {
+    token: String,
+    sessions: Arc<Mutex<HashMap<String, Arc<ManagedPtySession>>>>,
+    tracked_groups: Arc<Mutex<HashMap<String, TrackedGroup>>>,
+    collector: Mutex<ResourceCollector>,
+    next_client_id: AtomicU64,
+    shutdown_notify: Arc<Notify>,
+    idle_activity_notify: Arc<Notify>,
+    idle_shutdown_ms: u64,
+}
+
+impl DaemonState {
+    fn new(config: &ServerConfig) -> Self {
+        Self {
+            token: config.token.clone(),
+            sessions: Arc::new(Mutex::new(HashMap::new())),
+            tracked_groups: Arc::new(Mutex::new(HashMap::new())),
+            collector: Mutex::new(ResourceCollector::new()),
+            next_client_id: AtomicU64::new(1),
+            shutdown_notify: Arc::new(Notify::new()),
+            idle_activity_notify: Arc::new(Notify::new()),
+            idle_shutdown_ms: config.idle_shutdown_ms,
+        }
+    }
+
+    fn terminate_all(&self) -> usize {
+        let active: Vec<Arc<ManagedPtySession>> = {
+            let mut map = self.sessions.lock().unwrap();
+            map.drain().map(|(_, s)| s).collect()
+        };
+        let count = active.len();
+        for s in active {
+            s.kill();
+        }
+        let groups: Vec<TrackedGroup> = {
+            let mut map = self.tracked_groups.lock().unwrap();
+            map.drain().map(|(_, g)| g).collect()
+        };
+        for g in groups {
+            g.guard.terminate();
+        }
+        count
+    }
+
+    fn has_active_sessions(&self) -> bool {
+        let map = self.sessions.lock().unwrap();
+        !map.is_empty()
+    }
+}
+
+pub async fn run_server(config: ServerConfig) -> Result<(), String> {
+    assert_local_daemon_endpoint(&config.endpoint, cfg!(windows))?;
+    if config.token.len() < 32 {
+        return Err("PTY daemon requires a 32-byte auth token".into());
+    }
+
+    let state = Arc::new(DaemonState::new(&config));
+
+    // Idle auto-shutdown watcher: fires only after sessions drop to zero for `idle_shutdown_ms`.
+    if state.idle_shutdown_ms > 0 {
+        let idle_state = Arc::clone(&state);
+        tokio::spawn(async move {
+            loop {
+                idle_state.idle_activity_notify.notified().await;
+                if idle_state.has_active_sessions() {
+                    continue;
+                }
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_millis(idle_state.idle_shutdown_ms)) => {
+                        if !idle_state.has_active_sessions() {
+                            idle_state.shutdown_notify.notify_waiters();
+                            break;
+                        }
+                    }
+                    _ = idle_state.idle_activity_notify.notified() => {
+                        continue;
+                    }
+                }
+            }
+        });
+    }
+
+    #[cfg(windows)]
+    {
+        run_windows_named_pipe(&config.endpoint, state).await
+    }
+
+    #[cfg(not(windows))]
+    {
+        run_unix_socket(&config.endpoint, state).await
+    }
+}
+
+#[cfg(windows)]
+async fn run_windows_named_pipe(endpoint: &str, state: Arc<DaemonState>) -> Result<(), String> {
+    use tokio::net::windows::named_pipe::ServerOptions;
+
+    let mut server = ServerOptions::new()
+        .first_pipe_instance(true)
+        .create(endpoint)
+        .map_err(|e| format!("Failed to create named pipe {endpoint}: {e}"))?;
+
+    loop {
+        tokio::select! {
+            _ = state.shutdown_notify.notified() => {
+                state.terminate_all();
+                return Ok(());
+            }
+            res = server.connect() => {
+                res.map_err(|e| format!("Named pipe connect error: {e}"))?;
+                let connected = server;
+                // Immediately create the next pipe instance so concurrent clients never block.
+                server = ServerOptions::new()
+                    .create(endpoint)
+                    .map_err(|e| format!("Failed to recreate named pipe {endpoint}: {e}"))?;
+                let conn_state = Arc::clone(&state);
+                tokio::spawn(async move {
+                    handle_connection(connected, conn_state).await;
+                });
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+async fn run_unix_socket(endpoint: &str, state: Arc<DaemonState>) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    use tokio::net::UnixListener;
+
+    let _ = std::fs::remove_file(endpoint);
+    let listener = UnixListener::bind(endpoint)
+        .map_err(|e| format!("Failed to bind unix socket {endpoint}: {e}"))?;
+    let _ = std::fs::set_permissions(endpoint, std::fs::Permissions::from_mode(0o600));
+
+    loop {
+        tokio::select! {
+            _ = state.shutdown_notify.notified() => {
+                state.terminate_all();
+                let _ = std::fs::remove_file(endpoint);
+                return Ok(());
+            }
+            res = listener.accept() => {
+                match res {
+                    Ok((stream, _)) => {
+                        let conn_state = Arc::clone(&state);
+                        tokio::spawn(async move {
+                            handle_connection(stream, conn_state).await;
+                        });
+                    }
+                    Err(e) => return Err(format!("Unix socket accept error: {e}")),
+                }
+            }
+        }
+    }
+}
+
+async fn handle_connection<S>(stream: S, state: Arc<DaemonState>)
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let client_id = state.next_client_id.fetch_add(1, Ordering::Relaxed);
+    let (reader_half, mut writer_half) = tokio::io::split(stream);
+    let (tx, mut rx) = mpsc::unbounded_channel::<String>();
+
+    let writer_task = tokio::spawn(async move {
+        while let Some(line) = rx.recv().await {
+            if writer_half.write_all(line.as_bytes()).await.is_err() {
+                break;
+            }
+            if writer_half.flush().await.is_err() {
+                break;
+            }
+        }
+    });
+
+    let mut reader = BufReader::new(reader_half);
+    let mut authenticated = false;
+    let mut attached_sessions: HashSet<String> = HashSet::new();
+    let mut raw_buf: Vec<u8> = Vec::new();
+    let auth_deadline = tokio::time::Instant::now() + Duration::from_millis(AUTH_TIMEOUT_MS);
+
+    loop {
+        raw_buf.clear();
+        let read_res = if !authenticated {
+            match tokio::time::timeout_at(auth_deadline, reader.read_until(b'\n', &mut raw_buf)).await
+            {
+                Ok(r) => r,
+                Err(_) => break, // auth timeout
+            }
+        } else {
+            reader.read_until(b'\n', &mut raw_buf).await
+        };
+
+        let n = match read_res {
+            Ok(0) | Err(_) => break,
+            Ok(n) => n,
+        };
+        if n > PTY_DAEMON_MAX_FRAME_BYTES {
+            break;
+        }
+        let line = String::from_utf8_lossy(&raw_buf).trim().to_string();
+        if line.is_empty() {
+            continue;
+        }
+
+        let req: PtyDaemonRequest = match serde_json::from_str(&line) {
+            Ok(r) => r,
+            Err(_) => {
+                send_response(&tx, PtyDaemonResponse::err(0, "invalid_json"));
+                if !authenticated {
+                    break;
+                }
+                continue;
+            }
+        };
+
+        let id = req.id();
+        if !authenticated {
+            if !req.is_hello() {
+                send_response(&tx, PtyDaemonResponse::err(id, "unauthorized"));
+                break;
+            }
+            if let PtyDaemonRequest::Hello {
+                token,
+                protocol_version,
+                ..
+            } = req
+            {
+                if protocol_version != PTY_DAEMON_PROTOCOL_VERSION {
+                    send_response(
+                        &tx,
+                        PtyDaemonResponse::err(
+                            id,
+                            format!("unsupported_protocol_version:{protocol_version}"),
+                        ),
+                    );
+                    break;
+                }
+                if !tokens_equal(&state.token, &token) {
+                    send_response(&tx, PtyDaemonResponse::err(id, "unauthorized"));
+                    break;
+                }
+                authenticated = true;
+                send_response(
+                    &tx,
+                    PtyDaemonResponse::ok(
+                        id,
+                        serde_json::json!({
+                            "protocolVersion": PTY_DAEMON_PROTOCOL_VERSION,
+                            "pid": std::process::id(),
+                            "backend": "rust"
+                        }),
+                    ),
+                );
+            }
+            continue;
+        }
+
+        let should_shutdown = handle_authenticated_request(
+            req,
+            client_id,
+            &tx,
+            &state,
+            &mut attached_sessions,
+        );
+        if should_shutdown {
+            // Allow response frame to flush before triggering global shutdown.
+            tokio::time::sleep(Duration::from_millis(25)).await;
+            state.shutdown_notify.notify_waiters();
+            break;
+        }
+    }
+
+    // Detach this client from every session it was subscribed to.
+    {
+        let sessions = state.sessions.lock().unwrap();
+        for sid in &attached_sessions {
+            if let Some(session) = sessions.get(sid) {
+                session.detach(client_id);
+            }
+        }
+    }
+    drop(tx);
+    let _ = writer_task.await;
+}
+
+fn send_response(tx: &mpsc::UnboundedSender<String>, resp: PtyDaemonResponse) {
+    if let Ok(json) = serde_json::to_string(&resp) {
+        let _ = tx.send(format!("{json}\n"));
+    }
+}
+
+fn handle_authenticated_request(
+    req: PtyDaemonRequest,
+    client_id: u64,
+    tx: &mpsc::UnboundedSender<String>,
+    state: &Arc<DaemonState>,
+    attached_sessions: &mut HashSet<String>,
+) -> bool {
+    let id = req.id();
+    match req {
+        PtyDaemonRequest::Hello { .. } => {
+            send_response(
+                tx,
+                PtyDaemonResponse::ok(
+                    id,
+                    serde_json::json!({
+                        "protocolVersion": PTY_DAEMON_PROTOCOL_VERSION,
+                        "pid": std::process::id(),
+                        "backend": "rust"
+                    }),
+                ),
+            );
+        }
+        PtyDaemonRequest::ListSessions { .. } => {
+            let list: Vec<_> = {
+                let sessions = state.sessions.lock().unwrap();
+                sessions.values().map(|s| s.info()).collect()
+            };
+            send_response(tx, PtyDaemonResponse::ok(id, list));
+        }
+        PtyDaemonRequest::SpawnSession {
+            session_id,
+            file,
+            args,
+            cwd,
+            cols,
+            rows,
+            env,
+            ..
+        } => {
+            // Return existing alive session if already spawned.
+            {
+                let sessions = state.sessions.lock().unwrap();
+                if let Some(existing) = sessions.get(&session_id) {
+                    let info = existing.info();
+                    if info.alive {
+                        send_response(tx, PtyDaemonResponse::ok(id, info));
+                        return false;
+                    }
+                }
+            }
+            let idle_notify = Arc::clone(&state.idle_activity_notify);
+            let on_exit = Arc::new(move || {
+                idle_notify.notify_one();
+            });
+            match spawn_pty_session(
+                SpawnParams {
+                    session_id: session_id.clone(),
+                    file,
+                    args,
+                    cwd,
+                    cols,
+                    rows,
+                    env,
+                },
+                Arc::clone(&state.sessions),
+                Arc::clone(&state.tracked_groups),
+                on_exit,
+            ) {
+                Ok(managed) => {
+                    let info = managed.info();
+                    {
+                        let mut sessions = state.sessions.lock().unwrap();
+                        sessions.insert(session_id, managed);
+                    }
+                    state.idle_activity_notify.notify_one();
+                    send_response(tx, PtyDaemonResponse::ok(id, info));
+                }
+                Err(err) => send_response(tx, PtyDaemonResponse::err(id, err)),
+            }
+        }
+        PtyDaemonRequest::AttachSession { session_id, .. } => {
+            let session = {
+                let sessions = state.sessions.lock().unwrap();
+                sessions.get(&session_id).cloned()
+            };
+            match session {
+                Some(s) => {
+                    attached_sessions.insert(session_id);
+                    let res = s.attach(client_id, tx.clone());
+                    send_response(tx, PtyDaemonResponse::ok(id, res));
+                }
+                None => send_response(
+                    tx,
+                    PtyDaemonResponse::err(id, format!("Unknown session: {session_id}")),
+                ),
+            }
+        }
+        PtyDaemonRequest::DetachSession { session_id, .. } => {
+            attached_sessions.remove(&session_id);
+            let session = {
+                let sessions = state.sessions.lock().unwrap();
+                sessions.get(&session_id).cloned()
+            };
+            if let Some(s) = session {
+                s.detach(client_id);
+            }
+            send_response(tx, PtyDaemonResponse::ok(id, serde_json::json!({ "ok": true })));
+        }
+        PtyDaemonRequest::Write {
+            session_id, data, ..
+        } => {
+            let session = {
+                let sessions = state.sessions.lock().unwrap();
+                sessions.get(&session_id).cloned()
+            };
+            match session {
+                Some(s) => match s.write(&data) {
+                    Ok(()) => send_response(tx, PtyDaemonResponse::ok(id, serde_json::json!({ "ok": true }))),
+                    Err(e) => send_response(tx, PtyDaemonResponse::err(id, e)),
+                },
+                None => send_response(
+                    tx,
+                    PtyDaemonResponse::err(id, format!("Unknown session: {session_id}")),
+                ),
+            }
+        }
+        PtyDaemonRequest::Resize {
+            session_id,
+            cols,
+            rows,
+            ..
+        } => {
+            let session = {
+                let sessions = state.sessions.lock().unwrap();
+                sessions.get(&session_id).cloned()
+            };
+            match session {
+                Some(s) => match s.resize(cols, rows) {
+                    Ok(()) => send_response(tx, PtyDaemonResponse::ok(id, serde_json::json!({ "ok": true }))),
+                    Err(e) => send_response(tx, PtyDaemonResponse::err(id, e)),
+                },
+                None => send_response(
+                    tx,
+                    PtyDaemonResponse::err(id, format!("Unknown session: {session_id}")),
+                ),
+            }
+        }
+        PtyDaemonRequest::KillSession { session_id, .. } => {
+            let session = {
+                let mut sessions = state.sessions.lock().unwrap();
+                sessions.remove(&session_id)
+            };
+            if let Some(s) = session {
+                s.kill();
+            }
+            {
+                let mut groups = state.tracked_groups.lock().unwrap();
+                if let Some(group) = groups.remove(&format!("terminal:{session_id}")) {
+                    group.guard.terminate();
+                }
+            }
+            state.idle_activity_notify.notify_one();
+            send_response(tx, PtyDaemonResponse::ok(id, serde_json::json!({ "ok": true })));
+        }
+        PtyDaemonRequest::ReadScreen { session_id, .. } => {
+            let session = {
+                let sessions = state.sessions.lock().unwrap();
+                sessions.get(&session_id).cloned()
+            };
+            match session {
+                Some(s) => send_response(tx, PtyDaemonResponse::ok(id, s.read_screen())),
+                None => send_response(
+                    tx,
+                    PtyDaemonResponse::err(id, format!("Unknown session: {session_id}")),
+                ),
+            }
+        }
+        PtyDaemonRequest::TrackProcess {
+            group_id,
+            kind,
+            label,
+            pid,
+            ..
+        } => match ProcessTreeGuard::attach(pid) {
+            Ok(guard) => {
+                let mut groups = state.tracked_groups.lock().unwrap();
+                groups.insert(
+                    group_id.clone(),
+                    TrackedGroup {
+                        group_id: group_id.clone(),
+                        kind,
+                        label,
+                        guard: Arc::new(guard),
+                    },
+                );
+                send_response(
+                    tx,
+                    PtyDaemonResponse::ok(id, serde_json::json!({ "groupId": group_id, "pid": pid })),
+                );
+            }
+            Err(err) => send_response(tx, PtyDaemonResponse::err(id, err)),
+        },
+        PtyDaemonRequest::KillGroup { group_id, .. } => {
+            let removed = {
+                let mut groups = state.tracked_groups.lock().unwrap();
+                groups.remove(&group_id)
+            };
+            if let Some(group) = removed {
+                group.guard.terminate();
+                send_response(
+                    tx,
+                    PtyDaemonResponse::ok(id, serde_json::json!({ "terminated": true })),
+                );
+            } else {
+                send_response(
+                    tx,
+                    PtyDaemonResponse::ok(id, serde_json::json!({ "terminated": false })),
+                );
+            }
+        }
+        PtyDaemonRequest::GetResourceUsage { .. } => {
+            let usage = {
+                let groups = state.tracked_groups.lock().unwrap();
+                let mut collector = state.collector.lock().unwrap();
+                collector.collect(&groups)
+            };
+            send_response(tx, PtyDaemonResponse::ok(id, usage));
+        }
+        PtyDaemonRequest::Shutdown { .. } => {
+            let terminated = state.terminate_all();
+            send_response(
+                tx,
+                PtyDaemonResponse::ok(id, serde_json::json!({ "terminated": terminated })),
+            );
+            return true;
+        }
+    }
+    false
+}

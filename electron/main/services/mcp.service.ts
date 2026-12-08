@@ -41,6 +41,7 @@ import {
   resolveExecutableAsync,
   shouldUseWindowsCommandShell,
   timeout,
+  trackMcpProcess,
   validateConfig
 } from './mcp-stdio-helpers'
 import { unbridgeRemoteMcpServers, upgradeRetiredMcpEndpoints } from './mcp-retired-endpoints'
@@ -591,6 +592,7 @@ export class McpManager {
         shell: run.shell,
         windowsHide: true
       })
+      trackMcpProcess(server.name, child)
     } catch (err) {
       const message = formatSpawnError(config.command, err)
       this.emitHealth({ serverId: server.id, status: 'unhealthy', message })

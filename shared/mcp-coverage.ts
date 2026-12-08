@@ -518,7 +518,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
   'diagnostics.agent_processes': {
     label: 'Agent and subagent process monitor, Eco priority, Idle Reaper and killTree controls (OXE-450)',
     forbidden: 'OS process priority, idle reaping, tree termination and governance policies stay strictly with the person; agents never inspect raw process lists or terminate sibling agents.',
-    ipc: ['diagnostics.agentProcesses']
+    ipc: ['diagnostics.agentProcesses', 'diagnostics.resourceUsage', 'diagnostics.killProcessGroup']
   },
 
   // ---- push events from main to the window ----------------------------------------------

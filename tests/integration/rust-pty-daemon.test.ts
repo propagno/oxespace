@@ -1,0 +1,236 @@
+// @vitest-environment node
+import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { connect } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { NODE_EXECUTABLE } from '../helpers/node-child'
+import { DaemonPtyClient, resolveRustDaemonExecutable } from '../../electron/main/services/terminal/daemon-pty'
+import { DaemonPaneScreen } from '../../electron/main/services/agent-state/screen'
+import {
+  PTY_DAEMON_PROTOCOL_VERSION,
+  generateDaemonToken
+} from '../../electron/main/services/terminal/pty-daemon-protocol'
+
+function makeEndpoint(dir: string, tag: string): string {
+  return process.platform === 'win32'
+    ? `\\\\.\\pipe\\oxespace-rust-pty-${tag}-${randomUUID()}`
+    : join(dir, `oxespace-rust-pty-${tag}.sock`)
+}
+
+function isPidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function waitFor<T>(fn: () => Promise<T | null | false> | T | null | false, timeoutMs = 5_000, stepMs = 50): Promise<T> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const val = await fn()
+    if (val) return val
+    await new Promise(r => setTimeout(r, stepMs))
+  }
+  throw new Error(`Condition not met within ${timeoutMs}ms`)
+}
+
+function sendRawAndWaitForClose(endpoint: string, payload: string): Promise<{ received: string; closed: boolean }> {
+  return new Promise((resolve, reject) => {
+    const socket = connect(endpoint)
+    let received = ''
+    let settled = false
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true
+        socket.destroy()
+        resolve({ received, closed: false })
+      }
+    }, 1500)
+    socket.on('connect', () => { socket.write(`${payload}\n`) })
+    socket.on('data', chunk => { received += chunk.toString('utf8') })
+    socket.on('close', () => {
+      if (!settled) {
+        settled = true
+        clearTimeout(timer)
+        resolve({ received, closed: true })
+      }
+    })
+    socket.on('error', err => {
+      if (!settled) {
+        settled = true
+        clearTimeout(timer)
+        reject(err)
+      }
+    })
+  })
+}
+
+const rustBin = resolveRustDaemonExecutable()
+const requireRustDaemon = process.env.OXESPACE_REQUIRE_RUST_DAEMON === '1'
+
+describe.skipIf(!rustBin && !requireRustDaemon)('oxe-pty-daemon (Rust) — end-to-end contract, VT readScreen, Job Objects & resource metrics', () => {
+  if (requireRustDaemon && !rustBin) {
+    it('requires compiled oxe-pty-daemon binary in CI', () => {
+      throw new Error('oxe-pty-daemon binary missing in CI (run `npm run build:rust-daemon` before running integration tests)')
+    })
+    return
+  }
+  const cleanups: Array<() => Promise<void> | void> = []
+
+  afterEach(async () => {
+    for (const fn of cleanups.splice(0).reverse()) {
+      try { await fn() } catch { /* ignore */ }
+    }
+  })
+
+  async function startRustDaemon(dir: string, tag: string, idleMs = 60_000) {
+    const endpoint = makeEndpoint(dir, tag)
+    const token = generateDaemonToken()
+    const child = spawn(rustBin!, [], {
+      stdio: 'ignore',
+      windowsHide: true,
+      env: {
+        ...process.env,
+        OXESPACE_PTY_DAEMON_ENDPOINT: endpoint,
+        OXESPACE_PTY_DAEMON_TOKEN: token,
+        OXESPACE_PTY_DAEMON_IDLE_MS: String(idleMs)
+      }
+    })
+    cleanups.push(() => { try { child.kill() } catch { /* already gone */ } })
+
+    const client = await waitFor(async () => {
+      try {
+        const c = new DaemonPtyClient({ endpoint, token, connectTimeoutMs: 500 })
+        await c.connect()
+        return c
+      } catch {
+        return null
+      }
+    }, 5_000, 80)
+    cleanups.push(() => client.detachClient())
+    return { endpoint, token, child, client }
+  }
+
+  it('enforces auth, survives client detach, and serves native VT readScreen without @xterm/headless', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'oxe-rust-e2e-'))
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+    const { endpoint, token, client } = await startRustDaemon(dir, 'vt')
+
+    // 1. Unauthorized requests are refused and closed immediately.
+    const noAuth = await sendRawAndWaitForClose(endpoint, JSON.stringify({ id: 1, type: 'listSessions' }))
+    expect(noAuth.closed).toBe(true)
+    const badAuth = await sendRawAndWaitForClose(
+      endpoint,
+      JSON.stringify({ id: 2, type: 'hello', token: generateDaemonToken(), protocolVersion: PTY_DAEMON_PROTOCOL_VERSION })
+    )
+    expect(badAuth.closed).toBe(true)
+
+    // 2. Spawn a real node process inside PTY emitting ANSI colors + OSC title + OSC 9;4 progress.
+    const script = [
+      "process.stdout.write('\\x1b]0;OXE_RUST_TITLE\\x07\\x1b]9;4;1;75\\x07\\x1b[32mOXE_MARKER_OK\\x1b[0m\\r\\n')",
+      'setInterval(() => {}, 1000)'
+    ].join(';')
+    const info = await client.spawnSession({
+      sessionId: 'pane-vt-1',
+      file: NODE_EXECUTABLE,
+      args: ['-e', script],
+      cwd: dir,
+      cols: 80,
+      rows: 24
+    })
+    expect(info.alive).toBe(true)
+    expect(info.pid).toBeGreaterThan(1)
+
+    // 3. Validate DaemonPaneScreen (native Rust readScreen — zero @xterm/headless).
+    const paneScreen = new DaemonPaneScreen('pane-vt-1', client)
+    const read = await waitFor(async () => {
+      const snap = await paneScreen.refresh()
+      return snap.screen.includes('OXE_MARKER_OK') ? snap : null
+    }, 5_000, 80)
+    expect(read.screen).toContain('OXE_MARKER_OK')
+    expect(read.oscTitle).toBe('OXE_RUST_TITLE')
+    expect(read.oscProgress).toBe('4;1;75')
+    paneScreen.dispose()
+
+    // 4. Detach client, reconnect fresh client, verify session survival + snapshot.
+    await client.detachClient()
+    const reconnected = new DaemonPtyClient({ endpoint, token })
+    await reconnected.connect()
+    cleanups.push(() => reconnected.detachClient())
+
+    const sessions = await reconnected.listSessions()
+    expect(sessions.some(s => s.sessionId === 'pane-vt-1' && s.alive)).toBe(true)
+    const attached = await reconnected.attachSession('pane-vt-1')
+    expect(attached.ringTail).toContain('OXE_MARKER_OK')
+
+    // 5. Explicit shutdown terminates all active PTYs.
+    const shutdownRes = await reconnected.shutdown()
+    expect(shutdownRes.terminated).toBeGreaterThanOrEqual(1)
+  }, 15_000)
+
+  it('tracks parent + grandchild processes via Job Object, aggregates CPU/RAM, and kills the entire tree', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'oxe-rust-job-'))
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+    const { client } = await startRustDaemon(dir, 'job')
+
+    const pidFile = join(dir, 'grandchild.pid')
+    // Parent spawns a grandchild (simulating agy.exe -> agy.exe.179670... sidecar)
+    const parentScript = `
+      const { spawn } = require('node:child_process');
+      const { writeFileSync } = require('node:fs');
+      const child = spawn(${JSON.stringify(NODE_EXECUTABLE)}, ['-e', 'const buf = Buffer.alloc(16 * 1024 * 1024, 1); setInterval(() => { buf[0] ^= 1; }, 500);'], { windowsHide: true, stdio: 'ignore' });
+      writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));
+      setInterval(() => {}, 1000);
+    `
+    const parent = spawn(NODE_EXECUTABLE, ['-e', parentScript], { windowsHide: true, stdio: 'ignore' })
+    cleanups.push(() => { try { parent.kill() } catch { /* gone */ } })
+
+    const grandchildPid = await waitFor(() => {
+      if (!existsSync(pidFile)) return null
+      const raw = readFileSync(pidFile, 'utf8').trim()
+      const parsed = Number(raw)
+      return Number.isInteger(parsed) && parsed > 1 ? parsed : null
+    }, 5_000, 50)
+    cleanups.push(() => { try { process.kill(grandchildPid) } catch { /* gone */ } })
+
+    expect(parent.pid).toBeGreaterThan(1)
+    expect(isPidAlive(grandchildPid)).toBe(true)
+
+    // Register parent in daemon Job Object / Process Group
+    await client.trackProcess({
+      groupId: 'agent:agy-test',
+      kind: 'agent',
+      label: 'agy',
+      pid: parent.pid!
+    })
+
+    // Resource usage aggregates both parent + grandchild memory and PIDs
+    const usage = await waitFor(async () => {
+      const res = await client.getResourceUsage()
+      const grp = res.groups.find(g => g.groupId === 'agent:agy-test')
+      return grp && grp.processCount >= 2 ? res : null
+    }, 5_000, 100)
+
+    const group = usage.groups.find(g => g.groupId === 'agent:agy-test')!
+    expect(group.kind).toBe('agent')
+    expect(group.label).toBe('agy')
+    expect(group.pids).toContain(parent.pid!)
+    expect(group.pids).toContain(grandchildPid)
+    expect(group.memoryBytes).toBeGreaterThan(10 * 1024 * 1024)
+
+    // killGroup must terminate BOTH parent AND grandchild cleanly (zero orphans!)
+    const killRes = await client.killGroup('agent:agy-test')
+    expect(killRes.terminated).toBe(true)
+
+    await waitFor(() => !isPidAlive(parent.pid!) && !isPidAlive(grandchildPid), 2_000, 50)
+    expect(isPidAlive(parent.pid!)).toBe(false)
+    expect(isPidAlive(grandchildPid)).toBe(false)
+
+    await client.shutdown()
+  }, 15_000)
+})

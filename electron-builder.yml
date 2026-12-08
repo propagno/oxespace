@@ -81,6 +81,9 @@ win:
     # resolves whether the user runs the installed build or a portable copy.
     - from: resources/mcp-bridge
       to: mcp-bridge
+    # Standalone Rust PTY / Job Object daemon (works with runAsNode: false and zero external Node).
+    - from: out/native/oxe-pty-daemon.exe
+      to: bin/oxe-pty-daemon.exe
 nsis:
   oneClick: false
   perMachine: false
@@ -120,6 +123,8 @@ linux:
       to: icons
     - from: resources/mcp-bridge
       to: mcp-bridge
+    - from: out/native/oxe-pty-daemon
+      to: bin/oxe-pty-daemon
 appImage:
   # electron-builder renders ${arch} as "x86_64" for AppImage, while the
   # cross-platform release contract uses "x64". Keep the public name stable.

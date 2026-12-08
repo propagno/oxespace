@@ -1,4 +1,5 @@
 import { spawn as spawnChild } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { IDisposable, IPty } from 'node-pty'
 import { readJson, writePrivateJson } from '../private-json'
@@ -129,15 +130,41 @@ export function resolveDaemonNodeExecutable(
   return platform === 'win32' ? 'node.exe' : 'node'
 }
 
+export function resolveRustDaemonExecutable(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+  resourcesPath: string | undefined = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath,
+  cwd: string = process.cwd()
+): string | null {
+  const explicit = env.OXESPACE_RUST_PTY_DAEMON?.trim()
+  if (explicit) return existsSync(explicit) ? explicit : null
+
+  const binName = platform === 'win32' ? 'oxe-pty-daemon.exe' : 'oxe-pty-daemon'
+  const candidates = [
+    resourcesPath ? join(resourcesPath, 'bin', binName) : '',
+    join(cwd, 'out', 'native', binName),
+    join(cwd, 'native', 'oxe-pty-daemon', 'target', 'release', binName),
+    join(cwd, 'native', 'oxe-pty-daemon', 'target', 'debug', binName)
+  ].filter(Boolean)
+
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate
+  }
+  return null
+}
+
 /**
  * Connects to an existing detached PTY daemon for this userData runtime directory or spawns a new
- * detached standalone Node process. Metadata is stored owner-only (0600) in `<userData>/pty-daemon.json`.
+ * detached daemon (preferring the standalone Rust binary when available, with safe Node fallback).
+ * Metadata is stored owner-only (0600) in `<userData>/pty-daemon.json`.
  */
 export async function launchOrConnectPtyDaemon<TClient extends { connect(): Promise<unknown> }>(
   createClient: DaemonClientConnector<TClient>,
   options: {
     userDataPath: string
     entryPath: string
+    rustExecutable?: string | null
+    preferRust?: boolean
     idleShutdownMs?: number
     nodeExecutable?: string
   }
@@ -156,8 +183,26 @@ export async function launchOrConnectPtyDaemon<TClient extends { connect(): Prom
 
   const endpoint = defaultPtyDaemonEndpoint(daemonUserHash(options.userDataPath), options.userDataPath)
   const token = generateDaemonToken()
-  const nodeExec = options.nodeExecutable?.trim() || resolveDaemonNodeExecutable()
-  const child = spawnChild(nodeExec, [options.entryPath], {
+  const rustBin = options.rustExecutable !== undefined
+    ? options.rustExecutable
+    : (options.preferRust !== false ? resolveRustDaemonExecutable() : null)
+
+  let command: string
+  let args: string[]
+  if (rustBin) {
+    if (!existsSync(rustBin)) {
+      throw new Error(`Rust PTY daemon binary not found at ${rustBin}`)
+    }
+    command = rustBin
+    args = []
+  } else if (options.preferRust === true && options.rustExecutable === null) {
+    throw new Error('Rust PTY daemon requested but binary was not found')
+  } else {
+    command = options.nodeExecutable?.trim() || resolveDaemonNodeExecutable()
+    args = [options.entryPath]
+  }
+
+  const child = spawnChild(command, args, {
     detached: true,
     stdio: 'ignore',
     windowsHide: true,

@@ -5,6 +5,14 @@ import type { TerminalCursorStyle, TerminalPrefs } from '../../store/terminal-pr
 // OXE-564 · TerminalView feeds the pane activity through it (whole escape sequences only).
 export { reportPaneActivity } from './terminalActivityTail'
 
+const HIDDEN_SCROLLBACK_CAP = 2_000
+
+/** Caps hidden xterm scrollback when leaving OxeCode and restores the user's preference on reveal. */
+export function syncTerminalScrollback(terminal: Terminal, preferred: number, hiddenOutsideCode: boolean): void {
+  const target = hiddenOutsideCode ? Math.min(preferred, HIDDEN_SCROLLBACK_CAP) : preferred
+  if (terminal.options.scrollback !== target) terminal.options.scrollback = target
+}
+
 // Claude Code uses ⏺ (U+23FA) on Mac and ● (U+25CF) on Windows
 const AGENT_MARKERS = ['⏺', '●']
 

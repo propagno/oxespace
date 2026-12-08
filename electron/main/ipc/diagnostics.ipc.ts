@@ -161,6 +161,19 @@ export function registerDiagnosticsIpc(
     const request = agentProcessRequestInput(args)
     return (await load()).handleAgentProcesses(request)
   })
+  ipcMain.handle(IPC_CHANNELS.diagnostics.resourceUsage, async (_event, ...args: unknown[]) => {
+    noInput(args)
+    const { collectAggregatedResourceUsage } = await import('../services/diagnostics/daemon-resources')
+    return collectAggregatedResourceUsage()
+  })
+  ipcMain.handle(IPC_CHANNELS.diagnostics.killProcessGroup, async (_event, ...args: unknown[]) => {
+    const input = strictInput(args, ['groupId'], true)
+    if (typeof input.groupId !== 'string' || !input.groupId.trim() || input.groupId.length > 160) {
+      throw new Error('groupId must be a non-empty string')
+    }
+    const { killTrackedProcessGroup } = await import('../services/diagnostics/daemon-resources')
+    return killTrackedProcessGroup(input.groupId.trim())
+  })
   return service
 }
 

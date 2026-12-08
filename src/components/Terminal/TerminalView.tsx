@@ -29,7 +29,7 @@ import { TabFocusBadge } from './TabFocusBadge'
 import { createTerminalWriteScheduler } from './terminalWriteScheduler'
 import { createTerminalAckBatcher } from './terminalFlowControlAck'
 import { createRevealScheduler, isCodeViewShown, isTerminalHostHidden, observeTerminalVisibility } from './terminalVisibility'
-import { buildTerminalTheme, decodeOsc52ClipboardWrite, readAgentPreview, reportPaneActivity, resolveInactiveCursorStyle, searchDecorations } from './terminalViewHelpers'
+import { buildTerminalTheme, decodeOsc52ClipboardWrite, readAgentPreview, reportPaneActivity, resolveInactiveCursorStyle, searchDecorations, syncTerminalScrollback } from './terminalViewHelpers'
 import { resolveWindowsPty } from '../../../shared/windows-pty'
 import { returnedToCodeWithin } from '../../app/shownView'
 import { UI_SCALE_EVENT } from '../../../shared/uiScale'
@@ -673,10 +673,10 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
     })
     const evictFromWarmPool = (): void => {
       if (disposed || !isHidden()) return
-      webgl.release(isCodeViewShown() ? { collapse: true } : { pause: true }) // OXE-507 LRU collapse; OXE-504 leaving OxeCode pauses
-      // OXE-494: outside OxeCode only the GPU context goes; the session stays attached with its writes paused, so
-      // coming back is a WebGL reload, not a reattach of every pane (parking them all made Chat → Code 0.5–0.65 s).
-      if (isCodeViewShown()) void park()
+      const leavingCode = !isCodeViewShown()
+      webgl.release(leavingCode ? { pause: true } : { collapse: true }) // OXE-507 LRU collapse; OXE-504 leaving OxeCode pauses
+      if (leavingCode) syncTerminalScrollback(terminal, prefsRef.current.scrollback, true)
+      else void park()
     }
     if (!isHidden()) {
       warmPool?.touchVisible(paneId, evictFromWarmPool)
@@ -715,6 +715,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         }
         return
       }
+      syncTerminalScrollback(terminal, prefsRef.current.scrollback, false)
       warmPool?.touchVisible(paneId, evictFromWarmPool)
       if (parked) unpark()
       else if (!attachPending && !parking) writeScheduler.setPaused(false)

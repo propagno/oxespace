@@ -132,3 +132,51 @@ export class PaneScreen {
     for (const resolve of resolvers) resolve()
   }
 }
+
+export interface DaemonScreenReader {
+  readScreen(sessionId: string): Promise<{ screen: string; oscTitle: string; oscProgress: string; cols: number; rows: number }>
+}
+
+/**
+ * Daemon-backed terminal screen reader: delegates VT emulation to `oxe-pty-daemon`
+ * so the Electron main process never instantiates `@xterm/headless` for daemon sessions.
+ */
+export class DaemonPaneScreen {
+  private lastSnapshot: ScreenInput = { screen: '', oscTitle: '', oscProgress: '' }
+  private disposed = false
+
+  constructor(
+    private readonly sessionId: string,
+    private readonly reader: DaemonScreenReader
+  ) {}
+
+  async write(_data: string): Promise<void> {
+    if (this.disposed) return
+    await this.refresh()
+  }
+
+  get busy(): boolean { return false }
+
+  resize(_cols: number, _rows: number): void { /* daemon resizes its native VT grid */ }
+
+  read(): ScreenInput {
+    return this.lastSnapshot
+  }
+
+  async refresh(): Promise<ScreenInput> {
+    if (this.disposed) return this.lastSnapshot
+    try {
+      const res = await this.reader.readScreen(this.sessionId)
+      this.lastSnapshot = {
+        screen: res.screen,
+        oscTitle: res.oscTitle,
+        oscProgress: res.oscProgress
+      }
+    } catch { /* session may have exited */ }
+    return this.lastSnapshot
+  }
+
+  dispose(): void {
+    this.disposed = true
+  }
+}

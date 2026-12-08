@@ -460,7 +460,8 @@ export const IPC_CHANNELS = {
     watch: 'diagnostics:watch', unwatch: 'diagnostics:unwatch', onMetrics: 'diagnostics:metrics', incidents: 'diagnostics:incidents',
     clearIncidents: 'diagnostics:clear-incidents', onIncidentsChanged: 'diagnostics:incidents-changed', previewBundle: 'diagnostics:preview-bundle',
     exportBundle: 'diagnostics:export-bundle', analysisSummary: 'diagnostics:analysis-summary', reportPerf: 'diagnostics:report-perf',
-    reportRendererError: 'diagnostics:report-renderer-error', agentProcesses: 'diagnostics:agent-processes'
+    reportRendererError: 'diagnostics:report-renderer-error', agentProcesses: 'diagnostics:agent-processes',
+    resourceUsage: 'diagnostics:resource-usage', killProcessGroup: 'diagnostics:kill-process-group'
   },
   policy: {
     get: 'policy:get',

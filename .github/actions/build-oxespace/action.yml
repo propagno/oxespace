@@ -42,7 +42,19 @@ runs:
       shell: bash
       run: npm run notices:check
 
-    - name: Build renderer and main process (bundle budgets)
+    - name: Setup Rust toolchain (for oxe-pty-daemon)
+      if: inputs.mode == 'build'
+      uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+      with:
+        toolchain: "1.88.0"
+
+    - name: Cache Cargo dependencies (oxe-pty-daemon)
+      if: inputs.mode == 'build'
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      with:
+        workspaces: native/oxe-pty-daemon
+
+    - name: Build renderer, main process, and native Rust PTY daemon (bundle budgets)
       if: inputs.mode == 'build'
       shell: bash
       env:
@@ -54,6 +66,9 @@ runs:
           npm run rebuild:native:node
         fi
         npm run build
+        RUSTFLAGS="-D warnings" npm run test:rust-daemon
+        RUSTFLAGS="-D warnings" npm run build:rust-daemon
+        OXESPACE_REQUIRE_RUST_DAEMON=1 npx vitest run tests/integration/rust-pty-daemon.test.ts
         if [ "$CHECK_IMPORTS" = "true" ]; then
           node scripts/check-bundle-imports.mjs
         fi

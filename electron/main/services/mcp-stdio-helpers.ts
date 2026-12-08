@@ -10,9 +10,31 @@ const WINDOWS_EXECUTABLE_EXTENSIONS = ['.cmd', '.exe', '.bat', '.ps1']
  * a shell wrapper, so killing only the wrapper leaves the real server (and, for
  * mcp-remote, its OAuth callback port) alive and blocks the next start.
  */
+export function trackMcpProcess(name: string, child: ChildProcessWithoutNullStreams | null): void {
+  const pid = child?.pid
+  if (!pid || pid <= 1) return
+  void import('./terminal/daemon-pty')
+    .then(({ getActivePtyDaemonClient }) => {
+      const daemon = getActivePtyDaemonClient()
+      if (daemon) {
+        void daemon.trackProcess({ groupId: `mcp:${pid}`, kind: 'mcp', label: name, pid }).catch(() => undefined)
+      }
+    })
+    .catch(() => undefined)
+}
+
 export function killProcessTree(child: ChildProcessWithoutNullStreams | null): void {
   if (!child) return
   try {
+    if (child.pid) {
+      const pid = child.pid
+      void import('./terminal/daemon-pty')
+        .then(({ getActivePtyDaemonClient }) => {
+          const daemon = getActivePtyDaemonClient()
+          if (daemon) void daemon.killGroup(`mcp:${pid}`).catch(() => undefined)
+        })
+        .catch(() => undefined)
+    }
     if (process.platform === 'win32' && child.pid) {
       spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => undefined)
     } else {

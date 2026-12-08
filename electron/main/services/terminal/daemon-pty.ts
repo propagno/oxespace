@@ -5,20 +5,23 @@ import type { PtyModule } from './session-start'
 import {
   DaemonPtyProxy,
   launchOrConnectPtyDaemon,
-  resolveDaemonNodeExecutable
+  resolveDaemonNodeExecutable,
+  resolveRustDaemonExecutable
 } from './daemon-pty-transport'
 import {
   PTY_DAEMON_MAX_FRAME_BYTES,
   PTY_DAEMON_PROTOCOL_VERSION,
   assertLocalDaemonEndpoint,
   type PtyDaemonAttachResult,
+  type PtyDaemonReadScreenResult,
   type PtyDaemonRequest,
+  type PtyDaemonResourceUsageResult,
   type PtyDaemonResponse,
   type PtyDaemonServerMessage,
   type PtyDaemonSessionInfo
 } from './pty-daemon-protocol'
 
-export { DaemonPtyProxy, resolveDaemonNodeExecutable }
+export { DaemonPtyProxy, resolveDaemonNodeExecutable, resolveRustDaemonExecutable }
 
 export interface DaemonPtyClientOptions {
   endpoint: string
@@ -166,6 +169,33 @@ export class DaemonPtyClient {
     await this.request({ type: 'killSession', sessionId, ...(signal ? { signal } : {}) })
   }
 
+  async readScreen(sessionId: string): Promise<PtyDaemonReadScreenResult> {
+    return this.request<PtyDaemonReadScreenResult>({ type: 'readScreen', sessionId })
+  }
+
+  async trackProcess(input: {
+    groupId: string
+    kind: 'terminal' | 'agent' | 'mcp' | string
+    label: string
+    pid: number
+  }): Promise<{ groupId: string; pid: number }> {
+    return this.request<{ groupId: string; pid: number }>({
+      type: 'trackProcess',
+      groupId: input.groupId,
+      kind: input.kind,
+      label: input.label,
+      pid: input.pid
+    })
+  }
+
+  async killGroup(groupId: string): Promise<{ terminated: boolean }> {
+    return this.request<{ terminated: boolean }>({ type: 'killGroup', groupId })
+  }
+
+  async getResourceUsage(): Promise<PtyDaemonResourceUsageResult> {
+    return this.request<PtyDaemonResourceUsageResult>({ type: 'getResourceUsage' })
+  }
+
   /** Disconnects this client cleanly without killing any daemon-owned PTY sessions. */
   async detachClient(): Promise<void> {
     const socket = this.socket
@@ -281,14 +311,30 @@ export interface DaemonPtyModule extends PtyModule {
   readonly mode: 'daemon'
   listSessions(): Promise<PtyDaemonSessionInfo[]>
   attachSession(sessionId: string): Promise<DaemonAttachedSession>
+  readScreen(sessionId: string): Promise<PtyDaemonReadScreenResult>
+  trackProcess(input: { groupId: string; kind: 'terminal' | 'agent' | 'mcp' | string; label: string; pid: number }): Promise<{ groupId: string; pid: number }>
+  killGroup(groupId: string): Promise<{ terminated: boolean }>
+  getResourceUsage(): Promise<PtyDaemonResourceUsageResult>
   detachClient(): Promise<void>
   shutdown(): Promise<{ terminated: number }>
   dispose(): void
 }
 
+let activeDaemon: DaemonPtyClient | null = null
+
+export function setActivePtyDaemonClient(client: DaemonPtyClient | null): void {
+  activeDaemon = client
+}
+
+export function getActivePtyDaemonClient(): DaemonPtyClient | null {
+  return activeDaemon && activeDaemon.connected ? activeDaemon : null
+}
+
 export async function connectOrStartPtyDaemon(options: {
   userDataPath: string
   entryPath: string
+  rustExecutable?: string | null
+  preferRust?: boolean
   idleShutdownMs?: number
   nodeExecutable?: string
 }): Promise<DaemonPtyClient> {
@@ -297,6 +343,7 @@ export async function connectOrStartPtyDaemon(options: {
 
 /** Adapts a connected `DaemonPtyClient` to the `PtyModule` interface used by `TerminalManager`. */
 export function createDaemonPtyModule(client: DaemonPtyClient): DaemonPtyModule {
+  setActivePtyDaemonClient(client)
   return {
     mode: 'daemon',
     spawn(file: string, args: string[], options: IPtyForkOptions | IWindowsPtyForkOptions): IPty {
@@ -323,8 +370,15 @@ export function createDaemonPtyModule(client: DaemonPtyClient): DaemonPtyModule 
     },
     listSessions: () => client.listSessions(),
     attachSession: sessionId => client.attachSession(sessionId),
+    readScreen: sessionId => client.readScreen(sessionId),
+    trackProcess: input => client.trackProcess(input),
+    killGroup: groupId => client.killGroup(groupId),
+    getResourceUsage: () => client.getResourceUsage(),
     detachClient: () => client.detachClient(),
     shutdown: () => client.shutdown(),
-    dispose: () => { void client.detachClient() }
+    dispose: () => {
+      if (getActivePtyDaemonClient() === client) setActivePtyDaemonClient(null)
+      void client.detachClient()
+    }
   }
 }

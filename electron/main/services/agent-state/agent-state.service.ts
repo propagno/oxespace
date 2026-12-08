@@ -1,6 +1,7 @@
 import { agentFromCommand } from './agents'
 import { detect, loadManifests, manifestFor, type AgentManifest, type Detection } from './manifest'
-import { PaneScreen } from './screen'
+import { DaemonPaneScreen, PaneScreen } from './screen'
+import { getActivePtyDaemonClient } from '../terminal/daemon-pty'
 
 /**
  * What a coding agent in a pane is doing, in herdr's vocabulary:
@@ -46,7 +47,7 @@ interface PaneRecord {
   workspaceId: string
   agent: string | null
   manifest?: AgentManifest
-  screen?: PaneScreen
+  screen?: PaneScreen | DaemonPaneScreen
   /** OXE-447 · Remote SSH panes cannot reach localhost lifecycle hooks, so screen detection opens immediately. */
   remote: boolean
   /** A hook arrived from this agent: its screen is never read. */
@@ -209,7 +210,8 @@ export class AgentStateService {
   }
 
   private openScreen(record: PaneRecord, seed: boolean): void {
-    const screen = new PaneScreen(record.cols, record.rows)
+    const daemon = !record.remote ? getActivePtyDaemonClient() : null
+    const screen = daemon ? new DaemonPaneScreen(record.paneId, daemon) : new PaneScreen(record.cols, record.rows)
     record.screen = screen
     const history = seed ? this.deps.history?.(record.paneId) : null
     if (history) void screen.write(history).then(() => this.schedule(record))
