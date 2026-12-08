@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -230,6 +230,84 @@ describe.skipIf(!rustBin && !requireRustDaemon)('oxe-pty-daemon (Rust) — end-t
     await waitFor(() => !isPidAlive(parent.pid!) && !isPidAlive(grandchildPid), 2_000, 50)
     expect(isPidAlive(parent.pid!)).toBe(false)
     expect(isPidAlive(grandchildPid)).toBe(false)
+
+    await client.shutdown()
+  }, 15_000)
+
+  it('serves Wave 2 (sampleOsProcesses, readSnapshot), Wave 3 (gitBranch, hashFiles), and Wave 4 (transcript discovery & search)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'oxe-rust-waves-'))
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+    const { client } = await startRustDaemon(dir, 'waves')
+
+    // Wave 2: native OS process sampling (replaces PowerShell Get-CimInstance / ps)
+    const samples = await client.sampleOsProcesses()
+    expect(samples.length).toBeGreaterThan(0)
+    expect(samples.some(s => s.pid === process.pid)).toBe(true)
+
+    // Wave 2: native VT snapshot
+    const script = "process.stdout.write('\\x1b[32mSNAP_OK\\x1b[0m\\r\\n'); setInterval(() => {}, 1000)"
+    await client.spawnSession({
+      sessionId: 'pane-snap-1',
+      file: NODE_EXECUTABLE,
+      args: ['-e', script],
+      cwd: dir,
+      cols: 80,
+      rows: 24
+    })
+    const snap = await waitFor(async () => {
+      const s = await client.readSnapshot('pane-snap-1')
+      return s.plain.includes('SNAP_OK') ? s : null
+    }, 5_000, 80)
+    expect(snap.plain).toContain('SNAP_OK')
+    expect(snap.cols).toBe(80)
+    expect(snap.rows).toBe(24)
+
+    // Wave 3: zero-spawn Git branch reader (standard .git + worktree pointer) & parallel file hashing
+    const repo = join(dir, 'repo')
+    mkdirSync(join(repo, '.git'), { recursive: true })
+    writeFileSync(join(repo, '.git', 'HEAD'), 'ref: refs/heads/feat/wave3-rust\n')
+    writeFileSync(join(repo, 'alpha.ts'), 'export const a = 1\nexport const b = 2\n')
+
+    const branchRes = await client.gitBranch(repo)
+    expect(branchRes.branch).toBe('feat/wave3-rust')
+
+    const hashed = await client.hashFiles(repo, ['alpha.ts', '../outside.txt'])
+    expect(hashed).toHaveLength(2)
+    expect(hashed[0].exists).toBe(true)
+    expect(hashed[0].lineCount).toBe(2)
+    expect(hashed[0].sha256).toMatch(/^[0-9a-f]{64}$/)
+    expect(hashed[1].exists).toBe(false)
+
+    // Wave 4: native transcript discovery & search (Claude + Codex .jsonl)
+    const claudeProj = join(dir, 'claude', 'proj-1')
+    const codexDay = join(dir, 'codex', '2026', '12', '08')
+    mkdirSync(claudeProj, { recursive: true })
+    mkdirSync(codexDay, { recursive: true })
+    writeFileSync(
+      join(claudeProj, '11111111-2222-3333-4444-555555555555.jsonl'),
+      `${JSON.stringify({ cwd: repo, message: { content: 'OXE Rust daemon wave 4 transcript needle' } })}\n`
+    )
+    writeFileSync(
+      join(codexDay, 'rollout-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.jsonl'),
+      `${JSON.stringify({ payload: { content: [{ text: 'Unrelated codex turn' }] } })}\n`
+    )
+
+    const discovered = await client.discoverNativeSessions({
+      claudeRoot: join(dir, 'claude'),
+      codexRoot: join(dir, 'codex')
+    })
+    expect(discovered).toHaveLength(2)
+
+    const hits = await client.searchTranscripts({
+      query: 'rust daemon needle',
+      claudeRoot: join(dir, 'claude'),
+      codexRoot: join(dir, 'codex'),
+      limit: 10
+    })
+    expect(hits).toHaveLength(1)
+    expect(hits[0].agent).toBe('claude')
+    expect(hits[0].sessionId).toBe('11111111-2222-3333-4444-555555555555')
+    expect(hits[0].snippet).toContain('OXE Rust daemon wave 4')
 
     await client.shutdown()
   }, 15_000)

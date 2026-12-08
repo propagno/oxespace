@@ -43,6 +43,65 @@ pub struct PtyDaemonReadScreenResult {
     pub rows: u16,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PtyDaemonSnapshotResult {
+    pub ansi: String,
+    pub plain: String,
+    pub cols: u16,
+    pub rows: u16,
+    pub cursor_x: u16,
+    pub cursor_y: u16,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct OsProcessSampleResult {
+    pub pid: u32,
+    pub ppid: u32,
+    pub name: String,
+    pub cpu_percent: f32,
+    pub memory_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitBranchResult {
+    pub branch: Option<String>,
+    pub top_level: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FileHashEntry {
+    pub path: String,
+    pub exists: bool,
+    pub bytes: u64,
+    pub sha256: Option<String>,
+    pub line_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeSessionFile {
+    pub agent: String,
+    pub path: String,
+    pub size: u64,
+    pub mtime_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TranscriptSearchHit {
+    pub agent: String,
+    pub session_id: String,
+    pub path: String,
+    pub cwd: Option<String>,
+    pub snippet: String,
+    pub matches: usize,
+    pub updated_at: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessGroupUsage {
@@ -117,6 +176,44 @@ pub enum PtyDaemonRequest {
     },
     #[serde(rename = "readScreen", rename_all = "camelCase")]
     ReadScreen { id: u64, session_id: String },
+    #[serde(rename = "readSnapshot", rename_all = "camelCase")]
+    ReadSnapshot { id: u64, session_id: String },
+    #[serde(rename = "sampleOsProcesses")]
+    SampleOsProcesses { id: u64 },
+    #[serde(rename = "killProcessTree")]
+    KillProcessTree { id: u64, pid: u32 },
+    #[serde(rename = "gitBranch")]
+    GitBranch {
+        id: u64,
+        cwd: String,
+        #[serde(default)]
+        home: Option<String>,
+    },
+    #[serde(rename = "hashFiles")]
+    HashFiles {
+        id: u64,
+        root: String,
+        paths: Vec<String>,
+    },
+    #[serde(rename = "discoverNativeSessions", rename_all = "camelCase")]
+    DiscoverNativeSessions {
+        id: u64,
+        #[serde(default)]
+        claude_root: Option<String>,
+        #[serde(default)]
+        codex_root: Option<String>,
+    },
+    #[serde(rename = "searchTranscripts", rename_all = "camelCase")]
+    SearchTranscripts {
+        id: u64,
+        query: String,
+        #[serde(default)]
+        claude_root: Option<String>,
+        #[serde(default)]
+        codex_root: Option<String>,
+        #[serde(default)]
+        limit: Option<usize>,
+    },
     #[serde(rename = "trackProcess", rename_all = "camelCase")]
     TrackProcess {
         id: u64,
@@ -145,6 +242,13 @@ impl PtyDaemonRequest {
             | Self::Resize { id, .. }
             | Self::KillSession { id, .. }
             | Self::ReadScreen { id, .. }
+            | Self::ReadSnapshot { id, .. }
+            | Self::SampleOsProcesses { id }
+            | Self::KillProcessTree { id, .. }
+            | Self::GitBranch { id, .. }
+            | Self::HashFiles { id, .. }
+            | Self::DiscoverNativeSessions { id, .. }
+            | Self::SearchTranscripts { id, .. }
             | Self::TrackProcess { id, .. }
             | Self::KillGroup { id, .. }
             | Self::GetResourceUsage { id }

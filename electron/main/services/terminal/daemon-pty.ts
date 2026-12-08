@@ -1,7 +1,5 @@
-import { randomUUID } from 'node:crypto'
 import { connect, type Socket } from 'node:net'
-import type { IPty, IPtyForkOptions, IWindowsPtyForkOptions } from 'node-pty'
-import type { PtyModule } from './session-start'
+import type { IPty } from 'node-pty'
 import {
   DaemonPtyProxy,
   launchOrConnectPtyDaemon,
@@ -13,12 +11,18 @@ import {
   PTY_DAEMON_PROTOCOL_VERSION,
   assertLocalDaemonEndpoint,
   type PtyDaemonAttachResult,
+  type PtyDaemonFileHashEntry,
+  type PtyDaemonGitBranchResult,
+  type PtyDaemonNativeSessionFile,
+  type PtyDaemonOsProcessSample,
   type PtyDaemonReadScreenResult,
   type PtyDaemonRequest,
   type PtyDaemonResourceUsageResult,
   type PtyDaemonResponse,
   type PtyDaemonServerMessage,
-  type PtyDaemonSessionInfo
+  type PtyDaemonSessionInfo,
+  type PtyDaemonSnapshotResult,
+  type PtyDaemonTranscriptSearchHit
 } from './pty-daemon-protocol'
 
 export { DaemonPtyProxy, resolveDaemonNodeExecutable, resolveRustDaemonExecutable }
@@ -173,6 +177,44 @@ export class DaemonPtyClient {
     return this.request<PtyDaemonReadScreenResult>({ type: 'readScreen', sessionId })
   }
 
+  async readSnapshot(sessionId: string): Promise<PtyDaemonSnapshotResult> {
+    return this.request<PtyDaemonSnapshotResult>({ type: 'readSnapshot', sessionId })
+  }
+
+  async sampleOsProcesses(): Promise<PtyDaemonOsProcessSample[]> {
+    return this.request<PtyDaemonOsProcessSample[]>({ type: 'sampleOsProcesses' }, 4_000)
+  }
+
+  async killProcessTree(pid: number): Promise<{ terminated: boolean }> {
+    return this.request<{ terminated: boolean }>({ type: 'killProcessTree', pid }, 3_000)
+  }
+
+  async gitBranch(cwd: string, home?: string): Promise<PtyDaemonGitBranchResult> {
+    return this.request<PtyDaemonGitBranchResult>({ type: 'gitBranch', cwd, ...(home ? { home } : {}) }, 3_000)
+  }
+
+  async hashFiles(root: string, paths: string[]): Promise<PtyDaemonFileHashEntry[]> {
+    return this.request<PtyDaemonFileHashEntry[]>({ type: 'hashFiles', root, paths }, 5_000)
+  }
+
+  async discoverNativeSessions(input: { claudeRoot?: string; codexRoot?: string } = {}): Promise<PtyDaemonNativeSessionFile[]> {
+    return this.request<PtyDaemonNativeSessionFile[]>({
+      type: 'discoverNativeSessions',
+      ...(input.claudeRoot ? { claudeRoot: input.claudeRoot } : {}),
+      ...(input.codexRoot ? { codexRoot: input.codexRoot } : {})
+    }, 5_000)
+  }
+
+  async searchTranscripts(input: { query: string; claudeRoot?: string; codexRoot?: string; limit?: number }): Promise<PtyDaemonTranscriptSearchHit[]> {
+    return this.request<PtyDaemonTranscriptSearchHit[]>({
+      type: 'searchTranscripts',
+      query: input.query,
+      ...(input.claudeRoot ? { claudeRoot: input.claudeRoot } : {}),
+      ...(input.codexRoot ? { codexRoot: input.codexRoot } : {}),
+      ...(input.limit !== undefined ? { limit: input.limit } : {})
+    }, 10_000)
+  }
+
   async trackProcess(input: {
     groupId: string
     kind: 'terminal' | 'agent' | 'mcp' | string
@@ -307,28 +349,12 @@ export class DaemonPtyClient {
   }
 }
 
-export interface DaemonPtyModule extends PtyModule {
-  readonly mode: 'daemon'
-  listSessions(): Promise<PtyDaemonSessionInfo[]>
-  attachSession(sessionId: string): Promise<DaemonAttachedSession>
-  readScreen(sessionId: string): Promise<PtyDaemonReadScreenResult>
-  trackProcess(input: { groupId: string; kind: 'terminal' | 'agent' | 'mcp' | string; label: string; pid: number }): Promise<{ groupId: string; pid: number }>
-  killGroup(groupId: string): Promise<{ terminated: boolean }>
-  getResourceUsage(): Promise<PtyDaemonResourceUsageResult>
-  detachClient(): Promise<void>
-  shutdown(): Promise<{ terminated: number }>
-  dispose(): void
-}
-
-let activeDaemon: DaemonPtyClient | null = null
-
-export function setActivePtyDaemonClient(client: DaemonPtyClient | null): void {
-  activeDaemon = client
-}
-
-export function getActivePtyDaemonClient(): DaemonPtyClient | null {
-  return activeDaemon && activeDaemon.connected ? activeDaemon : null
-}
+export {
+  createDaemonPtyModule,
+  getActivePtyDaemonClient,
+  setActivePtyDaemonClient,
+  type DaemonPtyModule
+} from './daemon-pty-module'
 
 export async function connectOrStartPtyDaemon(options: {
   userDataPath: string
@@ -339,46 +365,4 @@ export async function connectOrStartPtyDaemon(options: {
   nodeExecutable?: string
 }): Promise<DaemonPtyClient> {
   return launchOrConnectPtyDaemon(opts => new DaemonPtyClient(opts), options)
-}
-
-/** Adapts a connected `DaemonPtyClient` to the `PtyModule` interface used by `TerminalManager`. */
-export function createDaemonPtyModule(client: DaemonPtyClient): DaemonPtyModule {
-  setActivePtyDaemonClient(client)
-  return {
-    mode: 'daemon',
-    spawn(file: string, args: string[], options: IPtyForkOptions | IWindowsPtyForkOptions): IPty {
-      const env = (options.env ?? {}) as Record<string, string>
-      const sessionId = env.OXESPACE_PANE_ID || randomUUID()
-      const cols = options.cols ?? 80
-      const rows = options.rows ?? 24
-      const proxy = new DaemonPtyProxy(sessionId, client, { pid: 0, process: file, cols, rows })
-      void client
-        .spawnSession({ sessionId, file, args, cwd: options.cwd ?? process.cwd(), cols, rows, env })
-        .then(async info => {
-          if (info.process) proxy.process = info.process
-          proxy.notifySpawned(info.pid)
-          const attached = await client.attachSession(sessionId)
-          attached.pty.onData(chunk => proxy.receiveEvent({ event: 'data', sessionId, data: chunk }))
-          attached.pty.onExit(ev => proxy.end(ev))
-        })
-        .catch(error => {
-          const message = error instanceof Error ? error.message : String(error)
-          proxy.receiveEvent({ event: 'data', sessionId, data: `\r\n${message}\r\n` })
-          proxy.end({ exitCode: 1 })
-        })
-      return proxy
-    },
-    listSessions: () => client.listSessions(),
-    attachSession: sessionId => client.attachSession(sessionId),
-    readScreen: sessionId => client.readScreen(sessionId),
-    trackProcess: input => client.trackProcess(input),
-    killGroup: groupId => client.killGroup(groupId),
-    getResourceUsage: () => client.getResourceUsage(),
-    detachClient: () => client.detachClient(),
-    shutdown: () => client.shutdown(),
-    dispose: () => {
-      if (getActivePtyDaemonClient() === client) setActivePtyDaemonClient(null)
-      void client.detachClient()
-    }
-  }
 }

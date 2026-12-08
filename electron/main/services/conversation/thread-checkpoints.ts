@@ -6,6 +6,8 @@ import type { ThreadFileHunk } from '../../../../shared/types/thread'
 import { diffLines, joinLines, revertHunk, splitLines, type LineHunk } from '../../../../shared/lineDiff'
 import { execGit } from '../../utils/safe-git'
 import { canonicalPath } from '../git-common-dir'
+import { getActivePtyDaemonClient } from '../terminal/daemon-pty'
+import type { PtyDaemonFileHashEntry } from '../terminal/pty-daemon-protocol'
 import { protectedConfigKind } from './kernel/protected-config'
 
 const FILE_LIMIT = 2 * 1024 * 1024
@@ -229,8 +231,40 @@ export class ThreadCheckpointService {
     if (checkpoint.state === 'open' || checkpoint.state === 'failed') return []
     const root = await canonicalRoot(checkpoint.root_path)
     const files = this.db.prepare('SELECT path, pre_exists, pre_content, pre_hash, post_exists, post_hash FROM conversation_checkpoint_files WHERE checkpoint_id = ? ORDER BY path').all(checkpointId) as CheckpointFileRow[]
+    // Batch-hash all checkpoint files in a single Rust daemon IPC call when available,
+    // avoiding Node.js file reads for reverted/modified files.
+    let hashMap: Map<string, PtyDaemonFileHashEntry> | null = null
+    if (files.length > 0) {
+      const daemon = getActivePtyDaemonClient()
+      if (daemon) {
+        try {
+          const entries = await daemon.hashFiles(root, files.map(file => file.path))
+          hashMap = new Map(entries.map(entry => [entry.path, entry]))
+        } catch {
+          hashMap = null
+        }
+      }
+    }
     const states: CheckpointFileStatus[] = []
     for (const file of files) {
+      const hashed = hashMap?.get(file.path)
+      if (hashed && (!hashed.exists || hashed.bytes <= FILE_LIMIT)) {
+        const currentHash = hashed.sha256 ?? undefined
+        const preMatches = hashed.exists === Boolean(file.pre_exists) && (!hashed.exists || currentHash === (file.pre_hash ?? undefined))
+        if (preMatches) {
+          states.push({ path: file.path, root: checkpoint.root_path, state: 'reverted', preExists: Boolean(file.pre_exists), postExists: Boolean(file.post_exists) })
+          continue
+        }
+        const postMatches = hashed.exists === Boolean(file.post_exists) && (!hashed.exists || currentHash === (file.post_hash ?? undefined))
+        if (!postMatches) {
+          states.push({ path: file.path, root: checkpoint.root_path, state: 'modified', preExists: Boolean(file.pre_exists), postExists: Boolean(file.post_exists) })
+          continue
+        }
+        if (!hashed.exists) {
+          states.push({ path: file.path, root: checkpoint.root_path, state: 'pending', preExists: Boolean(file.pre_exists), postExists: Boolean(file.post_exists), ...turnLines(file, { exists: false }) })
+          continue
+        }
+      }
       const current = await readImage(root, file.path).catch(() => undefined)
       const state: CheckpointFileState = current && matches(current, imageFromRow(file, 'pre')) ? 'reverted'
         : current && current.exists === Boolean(file.post_exists) && current.hash === (file.post_hash ?? undefined) ? 'pending'

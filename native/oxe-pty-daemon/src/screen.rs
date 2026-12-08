@@ -1,7 +1,7 @@
 //! Native VT100 terminal screen mirror backed by `vt100::Parser`.
 //! Replaces `@xterm/headless` in both `pty-daemon.ts` and `agent-state/screen.ts`.
 
-use crate::protocol::PtyDaemonReadScreenResult;
+use crate::protocol::{PtyDaemonReadScreenResult, PtyDaemonSnapshotResult};
 
 const HEADLESS_SCROLLBACK: usize = 2_000;
 const MAX_OSC_TITLE: usize = 500;
@@ -68,6 +68,23 @@ impl NativeScreen {
     pub fn snapshot(&self) -> String {
         let formatted = self.parser.screen().contents_formatted();
         String::from_utf8_lossy(&formatted).into_owned()
+    }
+
+    /// Structured snapshot for remote/mobile clients (replaces ephemeral `@xterm/headless` in `remote/terminal-snapshot.ts`).
+    pub fn read_snapshot(&self) -> PtyDaemonSnapshotResult {
+        let screen = self.parser.screen();
+        let (rows, cols) = screen.size();
+        let (cursor_y, cursor_x) = screen.cursor_position();
+        let ansi = String::from_utf8_lossy(&screen.contents_formatted()).into_owned();
+        let plain = screen.contents();
+        PtyDaemonSnapshotResult {
+            ansi,
+            plain,
+            cols,
+            rows,
+            cursor_x,
+            cursor_y,
+        }
     }
 
     /// Captures OSC 0/2 (title) and OSC 9;4;<state>;<progress> across chunk boundaries.
