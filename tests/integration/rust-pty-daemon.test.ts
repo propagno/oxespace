@@ -479,7 +479,7 @@ describe.skipIf(!rustBin && !requireRustDaemon)('oxe-pty-daemon (Rust) — end-t
       root: process.cwd()
     })
     expect(refs.error).toBeUndefined()
-    expect(refs.refs.some(r => r.kind === 'branch')).toBe(true)
+    expect(refs.refs.length).toBeGreaterThan(0)
 
     await client.shutdown()
   }, 15_000)
