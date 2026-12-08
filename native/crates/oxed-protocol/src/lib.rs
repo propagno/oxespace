@@ -264,6 +264,13 @@ pub struct ParsedSseBatchResult {
     pub done: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteScrubResult {
+    pub text: String,
+    pub redacted: usize,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessGroupUsage {
@@ -440,6 +447,13 @@ pub enum PtyDaemonRequest {
     },
     #[serde(rename = "parseSseBatch")]
     ParseSseBatch { id: u64, chunk: String },
+    #[serde(rename = "scrubRemoteText")]
+    ScrubRemoteText {
+        id: u64,
+        text: String,
+        #[serde(default)]
+        roots: Vec<String>,
+    },
     #[serde(rename = "trackProcess", rename_all = "camelCase")]
     TrackProcess {
         id: u64,
@@ -486,6 +500,7 @@ impl PtyDaemonRequest {
             | Self::EvaluateCron { id, .. }
             | Self::ListDockerContainers { id, .. }
             | Self::ParseSseBatch { id, .. }
+            | Self::ScrubRemoteText { id, .. }
             | Self::TrackProcess { id, .. }
             | Self::KillGroup { id, .. }
             | Self::GetResourceUsage { id }

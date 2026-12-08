@@ -2,7 +2,8 @@ import { getActivePtyDaemonClient } from './daemon-pty-module'
 import type {
   PtyDaemonCronEvalResult,
   PtyDaemonDockerContainersResult,
-  PtyDaemonParsedSseBatchResult
+  PtyDaemonParsedSseBatchResult,
+  PtyDaemonRemoteScrubResult
 } from './pty-daemon-protocol'
 
 /** Native oxed-runtime helpers (Docker socket, Cron evaluator, SSE batch parser). */
@@ -44,6 +45,16 @@ export async function parseSseBatchNative(chunk: string): Promise<PtyDaemonParse
   if (!daemon) return null
   try {
     return await daemon.requestRpc<PtyDaemonParsedSseBatchResult>({ type: 'parseSseBatch', chunk }, 2_000)
+  } catch {
+    return null
+  }
+}
+
+export async function scrubRemoteTextNative(text: string, roots: string[]): Promise<PtyDaemonRemoteScrubResult | null> {
+  const daemon = getActivePtyDaemonClient()
+  if (!daemon) return null
+  try {
+    return await daemon.requestRpc<PtyDaemonRemoteScrubResult>({ type: 'scrubRemoteText', text, roots }, 2_000)
   } catch {
     return null
   }

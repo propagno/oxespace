@@ -1632,6 +1632,7 @@ dependencies = [
  "oxed-git",
  "oxed-protocol",
  "oxed-query",
+ "oxed-remote",
  "oxed-runtime",
  "oxed-search",
  "oxed-security",
@@ -1674,6 +1675,17 @@ version = "0.1.0"
 dependencies = [
  "oxed-protocol",
  "sqlparser",
+]
+
+[[package]]
+name = "oxed-remote"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "oxed-protocol",
+ "oxed-security",
+ "sha2",
+ "subtle",
 ]
 
 [[package]]

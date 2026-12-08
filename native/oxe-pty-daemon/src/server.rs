@@ -12,6 +12,7 @@ use crate::protocol::{
 };
 use crate::pty::{spawn_pty_session, ManagedPtySession, SpawnParams};
 use oxed_query::analyze_sql;
+use oxed_remote::scrub_remote_text;
 use oxed_runtime::{evaluate_cron, list_docker_containers, parse_sse_batch};
 use oxed_security::{classify_shell_risk, parse_shell_command, redact_secrets};
 use std::collections::{HashMap, HashSet};
@@ -631,6 +632,9 @@ fn handle_authenticated_request(
         }
         PtyDaemonRequest::ParseSseBatch { chunk, .. } => {
             send_response(tx, PtyDaemonResponse::ok(id, parse_sse_batch(&chunk)));
+        }
+        PtyDaemonRequest::ScrubRemoteText { text, roots, .. } => {
+            send_response(tx, PtyDaemonResponse::ok(id, scrub_remote_text(&text, &roots)));
         }
         PtyDaemonRequest::TrackProcess {
             group_id,

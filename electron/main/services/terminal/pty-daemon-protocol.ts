@@ -185,6 +185,11 @@ export interface PtyDaemonParsedSseBatchResult {
   done: boolean
 }
 
+export interface PtyDaemonRemoteScrubResult {
+  text: string
+  redacted: number
+}
+
 export interface PtyDaemonProcessGroupUsage {
   groupId: string
   kind: 'terminal' | 'agent' | 'mcp' | string
@@ -243,6 +248,7 @@ export type PtyDaemonRequest =
   | { id: number; type: 'evaluateCron'; expression: string; fromMs: number; count?: number }
   | { id: number; type: 'listDockerContainers'; all?: boolean; socketPath?: string }
   | { id: number; type: 'parseSseBatch'; chunk: string }
+  | { id: number; type: 'scrubRemoteText'; text: string; roots: string[] }
   | { id: number; type: 'trackProcess'; groupId: string; kind: 'terminal' | 'agent' | 'mcp' | string; label: string; pid: number }
   | { id: number; type: 'killGroup'; groupId: string }
   | { id: number; type: 'getResourceUsage' }
