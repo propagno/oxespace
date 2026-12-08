@@ -341,7 +341,6 @@ pub fn assert_local_daemon_endpoint(endpoint: &str, is_win32: bool) -> Result<()
     if trimmed.is_empty() {
         return Err("PTY daemon endpoint must not be empty".into());
     }
-    // Reject scheme://
     if let Some(pos) = trimmed.find("://") {
         let scheme = &trimmed[..pos];
         if !scheme.is_empty()
@@ -353,7 +352,6 @@ pub fn assert_local_daemon_endpoint(endpoint: &str, is_win32: bool) -> Result<()
             return Err(format!("PTY daemon refuses URL/network endpoint: {trimmed}"));
         }
     }
-    // Reject loopback/wildcard hosts or host:port
     let lower = trimmed.to_ascii_lowercase();
     for prefix in ["0.0.0.0", "127.0.0.1", "localhost", "::1", "[::1]", "::"] {
         if lower == prefix || lower.starts_with(&format!("{prefix}:")) {

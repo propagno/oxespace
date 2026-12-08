@@ -3,7 +3,7 @@ mod git_fast;
 mod job;
 mod metrics;
 mod mode_tracker;
-mod protocol;
+pub use oxed_protocol as protocol;
 mod pty;
 mod ring_buffer;
 mod screen;

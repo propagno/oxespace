@@ -2,6 +2,7 @@
 //! Moves synchronous main-thread scanning out of Electron (`session-search/index.ts`).
 
 use crate::protocol::{NativeSessionFile, TranscriptSearchHit};
+use rayon::prelude::*;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -26,31 +27,17 @@ fn list_dir_entries(dir: &Path) -> Vec<PathBuf> {
 }
 
 /// Discovers native Claude (`<root>/<project>/*.jsonl`) and Codex (`<root>/YYYY/MM/DD/*.jsonl`)
-/// transcript files sorted newest-first by `mtimeMs`.
+/// transcript files in parallel (via rayon), sorted newest-first by `mtimeMs`.
 pub fn discover_native_sessions(
     claude_root: Option<&str>,
     codex_root: Option<&str>,
 ) -> Vec<NativeSessionFile> {
-    let mut found = Vec::new();
+    let mut dirs_to_scan: Vec<(&'static str, PathBuf)> = Vec::new();
 
     if let Some(root) = claude_root.filter(|s| !s.is_empty()) {
         for project_dir in list_dir_entries(Path::new(root)) {
-            if !project_dir.is_dir() {
-                continue;
-            }
-            for file in list_dir_entries(&project_dir) {
-                if file.extension().and_then(|e| e.to_str()) == Some("jsonl") {
-                    if let Ok(meta) = fs::metadata(&file) {
-                        if meta.is_file() {
-                            found.push(NativeSessionFile {
-                                agent: "claude".to_string(),
-                                path: file.to_string_lossy().to_string(),
-                                size: meta.len(),
-                                mtime_ms: mtime_ms(&meta),
-                            });
-                        }
-                    }
-                }
+            if project_dir.is_dir() {
+                dirs_to_scan.push(("claude", project_dir));
             }
         }
     }
@@ -65,27 +52,40 @@ pub fn discover_native_sessions(
                     continue;
                 }
                 for day in list_dir_entries(&month) {
-                    if !day.is_dir() {
-                        continue;
-                    }
-                    for file in list_dir_entries(&day) {
-                        if file.extension().and_then(|e| e.to_str()) == Some("jsonl") {
-                            if let Ok(meta) = fs::metadata(&file) {
-                                if meta.is_file() {
-                                    found.push(NativeSessionFile {
-                                        agent: "codex".to_string(),
-                                        path: file.to_string_lossy().to_string(),
-                                        size: meta.len(),
-                                        mtime_ms: mtime_ms(&meta),
-                                    });
-                                }
-                            }
-                        }
+                    if day.is_dir() {
+                        dirs_to_scan.push(("codex", day));
                     }
                 }
             }
         }
     }
+
+    let mut found: Vec<NativeSessionFile> = dirs_to_scan
+        .into_par_iter()
+        .flat_map(|(agent, dir)| {
+            let Ok(rd) = fs::read_dir(&dir) else {
+                return Vec::new();
+            };
+            rd.filter_map(|entry| {
+                let entry = entry.ok()?;
+                let path = entry.path();
+                if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+                    return None;
+                }
+                let meta = entry.metadata().ok()?;
+                if !meta.is_file() {
+                    return None;
+                }
+                Some(NativeSessionFile {
+                    agent: agent.to_string(),
+                    path: path.to_string_lossy().to_string(),
+                    size: meta.len(),
+                    mtime_ms: mtime_ms(&meta),
+                })
+            })
+            .collect::<Vec<_>>()
+        })
+        .collect();
 
     found.sort_by(|a, b| b.mtime_ms.cmp(&a.mtime_ms));
     found
