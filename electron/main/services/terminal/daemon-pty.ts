@@ -13,6 +13,8 @@ import {
   type PtyDaemonAttachResult,
   type PtyDaemonFileHashEntry,
   type PtyDaemonGitBranchResult,
+  type PtyDaemonGitShowBlobResult,
+  type PtyDaemonGitStatusResult,
   type PtyDaemonNativeSessionFile,
   type PtyDaemonOsProcessSample,
   type PtyDaemonReadScreenResult,
@@ -195,6 +197,14 @@ export class DaemonPtyClient {
 
   async hashFiles(root: string, paths: string[]): Promise<PtyDaemonFileHashEntry[]> {
     return this.request<PtyDaemonFileHashEntry[]>({ type: 'hashFiles', root, paths }, 5_000)
+  }
+
+  async gitShowBlob(root: string, rev: string, path: string): Promise<PtyDaemonGitShowBlobResult> {
+    return this.request<PtyDaemonGitShowBlobResult>({ type: 'gitShowBlob', root, rev, path }, 5_000)
+  }
+
+  async gitStatus(root: string): Promise<PtyDaemonGitStatusResult> {
+    return this.request<PtyDaemonGitStatusResult>({ type: 'gitStatus', root }, 5_000)
   }
 
   async discoverNativeSessions(input: { claudeRoot?: string; codexRoot?: string } = {}): Promise<PtyDaemonNativeSessionFile[]> {

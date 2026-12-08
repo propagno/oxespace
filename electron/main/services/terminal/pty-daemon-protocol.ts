@@ -69,6 +69,31 @@ export interface PtyDaemonFileHashEntry {
   binary?: boolean
 }
 
+export interface PtyDaemonGitShowBlobResult {
+  content: string
+  missing: boolean
+  binary: boolean
+  size: number
+  truncated: boolean
+}
+
+export interface PtyDaemonGitStatusEntry {
+  path: string
+  indexStatus: string
+  worktreeStatus: string
+  staged: boolean
+  unstaged: boolean
+  untracked: boolean
+}
+
+export interface PtyDaemonGitStatusResult {
+  branch: string | null
+  upstream: string | null
+  ahead: number
+  behind: number
+  files: PtyDaemonGitStatusEntry[]
+}
+
 export interface PtyDaemonNativeSessionFile {
   agent: 'claude' | 'codex' | string
   path: string
@@ -131,6 +156,8 @@ export type PtyDaemonRequest =
   | { id: number; type: 'killProcessTree'; pid: number }
   | { id: number; type: 'gitBranch'; cwd: string; home?: string }
   | { id: number; type: 'hashFiles'; root: string; paths: string[] }
+  | { id: number; type: 'gitShowBlob'; root: string; rev: string; path: string }
+  | { id: number; type: 'gitStatus'; root: string }
   | { id: number; type: 'discoverNativeSessions'; claudeRoot?: string; codexRoot?: string }
   | { id: number; type: 'searchTranscripts'; query: string; claudeRoot?: string; codexRoot?: string; limit?: number }
   | { id: number; type: 'trackProcess'; groupId: string; kind: 'terminal' | 'agent' | 'mcp' | string; label: string; pid: number }

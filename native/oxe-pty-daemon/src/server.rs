@@ -1,6 +1,6 @@
 //! Local-only NDJSON RPC server (Windows Named Pipe / POSIX Unix Domain Socket).
 
-use crate::git_fast::{hash_files, read_git_branch};
+use crate::git_fast::{hash_files, read_git_branch, read_git_status, show_git_blob};
 use crate::job::ProcessTreeGuard;
 use crate::metrics::{ResourceCollector, TrackedGroup};
 use crate::sessions::{discover_native_sessions, search_transcripts};
@@ -529,6 +529,16 @@ fn handle_authenticated_request(
         }
         PtyDaemonRequest::HashFiles { root, paths, .. } => match hash_files(&root, &paths) {
             Ok(entries) => send_response(tx, PtyDaemonResponse::ok(id, entries)),
+            Err(err) => send_response(tx, PtyDaemonResponse::err(id, err)),
+        },
+        PtyDaemonRequest::GitShowBlob {
+            root, rev, path, ..
+        } => match show_git_blob(&root, &rev, &path) {
+            Ok(res) => send_response(tx, PtyDaemonResponse::ok(id, res)),
+            Err(err) => send_response(tx, PtyDaemonResponse::err(id, err)),
+        },
+        PtyDaemonRequest::GitStatus { root, .. } => match read_git_status(&root) {
+            Ok(res) => send_response(tx, PtyDaemonResponse::ok(id, res)),
             Err(err) => send_response(tx, PtyDaemonResponse::err(id, err)),
         },
         PtyDaemonRequest::DiscoverNativeSessions {

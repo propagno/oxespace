@@ -87,6 +87,37 @@ pub struct FileHashEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+pub struct GitShowBlobResult {
+    pub content: String,
+    pub missing: bool,
+    pub binary: bool,
+    pub size: usize,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitStatusEntry {
+    pub path: String,
+    pub index_status: String,
+    pub worktree_status: String,
+    pub staged: bool,
+    pub unstaged: bool,
+    pub untracked: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitStatusResult {
+    pub branch: Option<String>,
+    pub upstream: Option<String>,
+    pub ahead: u32,
+    pub behind: u32,
+    pub files: Vec<GitStatusEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct NativeSessionFile {
     pub agent: String,
     pub path: String,
@@ -199,6 +230,18 @@ pub enum PtyDaemonRequest {
         root: String,
         paths: Vec<String>,
     },
+    #[serde(rename = "gitShowBlob")]
+    GitShowBlob {
+        id: u64,
+        root: String,
+        rev: String,
+        path: String,
+    },
+    #[serde(rename = "gitStatus")]
+    GitStatus {
+        id: u64,
+        root: String,
+    },
     #[serde(rename = "discoverNativeSessions", rename_all = "camelCase")]
     DiscoverNativeSessions {
         id: u64,
@@ -251,6 +294,8 @@ impl PtyDaemonRequest {
             | Self::KillProcessTree { id, .. }
             | Self::GitBranch { id, .. }
             | Self::HashFiles { id, .. }
+            | Self::GitShowBlob { id, .. }
+            | Self::GitStatus { id, .. }
             | Self::DiscoverNativeSessions { id, .. }
             | Self::SearchTranscripts { id, .. }
             | Self::TrackProcess { id, .. }

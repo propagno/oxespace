@@ -749,6 +749,16 @@ export class GitService {
   }
 
   private async showFile(rootPath: string, ref: string, path: string): Promise<GitFileOriginal> {
+    if (!this.customSpawn) {
+      const daemon = getActivePtyDaemonClient()
+      if (daemon) {
+        try {
+          return await daemon.gitShowBlob(rootPath, ref, path)
+        } catch {
+          // Fall back to `git show` CLI when daemon is unavailable.
+        }
+      }
+    }
     const shown = await this.spawnGit(['show', `${ref}:${path}`], rootPath)
     if (shown.status !== 0) return { content: '', missing: true, binary: false, size: 0, truncated: false }
     const size = Buffer.byteLength(shown.stdout)

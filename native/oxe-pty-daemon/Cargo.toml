@@ -6,13 +6,12 @@ license = "MIT"
 description = "OXESpace native PTY, VT screen, Job Object supervisor, and resource metrics daemon"
 
 [dependencies]
-hex = "0.4"
+oxed-git = { path = "../crates/oxed-git" }
 oxed-protocol = { path = "../crates/oxed-protocol" }
 portable-pty = "0.8"
 rayon = "1.10"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.10"
 sysinfo = { version = "0.33", default-features = false, features = ["system"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "signal"] }
 vt100 = "0.15"

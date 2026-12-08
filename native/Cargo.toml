@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+  "crates/oxed-git",
   "crates/oxed-protocol",
   "oxe-pty-daemon",
 ]

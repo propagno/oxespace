@@ -1,5 +1,5 @@
 mod da1;
-mod git_fast;
+pub use oxed_git as git_fast;
 mod job;
 mod metrics;
 mod mode_tracker;
