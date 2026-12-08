@@ -87,6 +87,7 @@ jobs:
       oxequery: ${{ steps.classify.outputs.oxequery }}
       a11y: ${{ steps.classify.outputs.a11y }}
       deps: ${{ steps.classify.outputs.deps }}
+      packaging: ${{ steps.classify.outputs.packaging }}
       nondoc: ${{ steps.classify.outputs.nondoc }}
       base: ${{ steps.classify.outputs.base }}
       sha: ${{ steps.commit.outputs.sha }}
@@ -127,7 +128,7 @@ jobs:
           set -euo pipefail
           manifests='^(package\.json|package-lock\.json|native/.*Cargo\.(toml|lock)|mobile/.*\.gradle(\.kts)?|mobile/.*libs\.versions\.toml|\.github/(workflows|actions)/.*)$'
           if [ "$EVENT" != "pull_request" ]; then
-            echo "code=true" >> "$GITHUB_OUTPUT"; echo "oxequery=true" >> "$GITHUB_OUTPUT"; echo "a11y=true" >> "$GITHUB_OUTPUT"
+            echo "code=true" >> "$GITHUB_OUTPUT"; echo "oxequery=true" >> "$GITHUB_OUTPUT"; echo "a11y=true" >> "$GITHUB_OUTPUT"; echo "packaging=false" >> "$GITHUB_OUTPUT"
             deps=false; base=
             compare=$(gh api "repos/$REPO/compare/$DEFAULT_BRANCH...$SHA" --jq '{base: .merge_base_commit.sha, ahead: .ahead_by, files: [.files[]?.filename]}')
             if [ "$(echo "$compare" | jq .ahead)" != "0" ]; then
@@ -148,7 +149,10 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"; echo "oxequery=$oxequery" >> "$GITHUB_OUTPUT"; echo "a11y=$a11y" >> "$GITHUB_OUTPUT"
           deps=false; if grep -Eq "$manifests" <<<"$files"; then deps=true; fi
           echo "deps=$deps" >> "$GITHUB_OUTPUT"
-          echo "code=$code oxequery=$oxequery a11y=$a11y deps=$deps (files: $(wc -l <<<"$files"), not docs: $nondoc)"
+          packaging=false
+          if grep -Eq '^(electron-builder\.yml|native/|scripts/(build-rust-daemon|check-fuses)\.mjs$|\.github/actions/(package-electron|build-oxespace)/)' <<<"$files"; then packaging=true; fi
+          echo "packaging=$packaging" >> "$GITHUB_OUTPUT"
+          echo "code=$code oxequery=$oxequery a11y=$a11y deps=$deps packaging=$packaging (files: $(wc -l <<<"$files"), not docs: $nondoc)"
 
   dependency-review:
     name: Dependency review
@@ -1028,15 +1032,16 @@ jobs:
           OXE_LIVE_MONGO_IMAGE: ${{ steps.mongo.outputs.image }}
         run: npx vitest run tests/live/oxequery-live.test.ts tests/live/oxequery-connectivity-live.test.ts tests/live/oxequery-writes-live.test.ts
 
-  # Packaged smoke (no release publishing): triggered by workflow_dispatch or nightly.yml via workflow_call.
+  # Packaged smoke (no release publishing): triggered by workflow_dispatch, nightly.yml, or PRs touching packaging/native artifacts.
   package:
     name: Package smoke (${{ matrix.label }})
     needs: [changes, quick, build, unit, brand-conformance, e2e]
     if: >-
       ${{ !cancelled() && needs.changes.result == 'success' && needs.quick.result == 'success'
       && needs.build.result == 'success' && needs.unit.result == 'success'
-      && needs.brand-conformance.result == 'success' && needs.e2e.result == 'success'
-      && needs.quick.outputs.packaged_smoke == 'true' }}
+      && needs.brand-conformance.result == 'success'
+      && ((needs.quick.outputs.packaged_smoke == 'true' && needs.e2e.result == 'success')
+          || (github.event_name == 'pull_request' && needs.changes.outputs.packaging == 'true' && needs.e2e.result == 'skipped')) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     permissions:
@@ -1080,6 +1085,7 @@ jobs:
         shell: bash
         env:
           OXESPACE_PACKAGED_EXECUTABLE: ${{ steps.pkg.outputs.executable-path }}
+          OXESPACE_PTY_HOST: "rust-daemon"
         run: bash scripts/run-with-xvfb.sh npx playwright test --config playwright.tools.config.ts packaged-linux.spec.ts
 
       - name: E2E packaged Windows build
@@ -1087,6 +1093,7 @@ jobs:
         shell: bash
         env:
           OXESPACE_PACKAGED_EXECUTABLE: ${{ steps.pkg.outputs.executable-path }}
+          OXESPACE_PTY_HOST: "rust-daemon"
         run: npx playwright test --config playwright.tools.config.ts packaged-win.spec.ts
 
   ci-result:
@@ -1167,7 +1174,7 @@ jobs:
           if (!pr) required.push('quick', 'build', 'unit', 'brand-conformance', 'e2e', 'a11y', 'oxequery-live', 'oxequery-live-versions')
           else if (code) required.push('quick', 'build', 'unit', 'brand-conformance', 'e2e-impacted', ...(oxequery ? ['oxequery-live', 'oxequery-live-versions'] : []))
           if (pr && a11y) required.push('a11y')
-          if (needs.quick.outputs?.packaged_smoke === 'true') required.push('package')
+          if (needs.quick.outputs?.packaged_smoke === 'true' || (pr && needs.changes.outputs?.packaging === 'true')) required.push('package')
           for (const job of required) if (needs[job].result !== 'success') problems.push(`${job} should have passed and is ${needs[job].result}`)
           const packagedSmoke = needs.quick.outputs?.packaged_smoke === 'true'
           if (needs.e2e.result === 'success' && !packagedSmoke && !strictPerf && !pr) {
