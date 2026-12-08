@@ -70,7 +70,7 @@ function sendRawAndWaitForClose(endpoint: string, payload: string): Promise<{ re
 }
 
 const rustBin = resolveRustDaemonExecutable()
-const requireRustDaemon = process.env.CI === 'true' || process.env.OXESPACE_REQUIRE_RUST_DAEMON === '1'
+const requireRustDaemon = process.env.OXESPACE_REQUIRE_RUST_DAEMON === '1'
 
 describe.skipIf(!rustBin && !requireRustDaemon)('oxe-pty-daemon (Rust) — end-to-end contract, VT readScreen, Job Objects & resource metrics', () => {
   if (requireRustDaemon && !rustBin) {

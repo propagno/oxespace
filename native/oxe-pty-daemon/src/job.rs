@@ -140,8 +140,49 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
+    use std::collections::{HashMap, HashSet};
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+
     pub struct ProcessTreeGuard {
         root_pid: u32,
+    }
+
+    fn collect_descendants(root_pid: u32) -> Vec<u32> {
+        let mut sys = System::new();
+        sys.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing(),
+        );
+        let mut children_map: HashMap<u32, Vec<u32>> = HashMap::new();
+        for (pid, proc_info) in sys.processes() {
+            if let Some(ppid) = proc_info.parent() {
+                children_map
+                    .entry(ppid.as_u32())
+                    .or_default()
+                    .push(pid.as_u32());
+            }
+        }
+        let self_pid = std::process::id();
+        let mut visited = HashSet::new();
+        let mut queue = vec![root_pid];
+        let mut ordered = Vec::new();
+        while let Some(pid) = queue.pop() {
+            if pid < 2 || pid == self_pid || !visited.insert(pid) {
+                continue;
+            }
+            ordered.push(pid);
+            if let Some(kids) = children_map.get(&pid) {
+                for &kid in kids {
+                    if !visited.contains(&kid) {
+                        queue.push(kid);
+                    }
+                }
+            }
+        }
+        // Children before root so grandchildren are signalled even if parent exits first.
+        ordered.reverse();
+        ordered
     }
 
     impl ProcessTreeGuard {
@@ -157,24 +198,39 @@ mod imp {
         }
 
         pub fn job_pids(&self) -> Vec<u32> {
-            vec![self.root_pid]
+            let pids = collect_descendants(self.root_pid);
+            if pids.is_empty() {
+                vec![self.root_pid]
+            } else {
+                pids
+            }
         }
 
         pub fn terminate(&self) {
             if self.root_pid < 2 {
                 return;
             }
+            let pids = collect_descendants(self.root_pid);
+            let root = self.root_pid as libc::pid_t;
             unsafe {
-                let pgid = -(self.root_pid as libc::pid_t);
-                let _ = libc::kill(pgid, libc::SIGTERM);
-                let _ = libc::kill(self.root_pid as libc::pid_t, libc::SIGTERM);
+                let pgid = libc::getpgid(root);
+                if pgid == root && pgid >= 2 && pgid != libc::getpgrp() {
+                    let _ = libc::kill(-pgid, libc::SIGTERM);
+                }
+                for &pid in &pids {
+                    let _ = libc::kill(pid as libc::pid_t, libc::SIGTERM);
+                }
             }
-            let pid = self.root_pid;
             std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(200));
+                std::thread::sleep(std::time::Duration::from_millis(150));
                 unsafe {
-                    let _ = libc::kill(-(pid as libc::pid_t), libc::SIGKILL);
-                    let _ = libc::kill(pid as libc::pid_t, libc::SIGKILL);
+                    let pgid = libc::getpgid(root);
+                    if pgid == root && pgid >= 2 && pgid != libc::getpgrp() {
+                        let _ = libc::kill(-pgid, libc::SIGKILL);
+                    }
+                    for pid in pids {
+                        let _ = libc::kill(pid as libc::pid_t, libc::SIGKILL);
+                    }
                 }
             });
         }
