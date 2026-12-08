@@ -39,6 +39,7 @@ pub fn read_git_branch(cwd: &str, home: Option<&str>) -> GitBranchResult {
         return GitBranchResult {
             branch: None,
             top_level: None,
+            detached_head: None,
         };
     }
     let home_path = home.filter(|h| !h.is_empty()).map(PathBuf::from);
@@ -51,6 +52,7 @@ pub fn read_git_branch(cwd: &str, home: Option<&str>) -> GitBranchResult {
                 return GitBranchResult {
                     branch: None,
                     top_level: None,
+                    detached_head: None,
                 };
             }
             let git_dir = if dot_git.is_dir() {
@@ -61,6 +63,7 @@ pub fn read_git_branch(cwd: &str, home: Option<&str>) -> GitBranchResult {
                     return GitBranchResult {
                         branch: None,
                         top_level: Some(cur.to_string_lossy().to_string()),
+                        detached_head: None,
                     };
                 };
                 let target = PathBuf::from(rel);
@@ -73,6 +76,7 @@ pub fn read_git_branch(cwd: &str, home: Option<&str>) -> GitBranchResult {
                 return GitBranchResult {
                     branch: None,
                     top_level: Some(cur.to_string_lossy().to_string()),
+                    detached_head: None,
                 };
             };
 
@@ -84,10 +88,19 @@ pub fn read_git_branch(cwd: &str, home: Option<&str>) -> GitBranchResult {
                 .and_then(|r| r.strip_prefix("refs/heads/"))
                 .filter(|b| !b.is_empty())
                 .map(|b| b.to_string());
+            let detached_head = if branch.is_none()
+                && (head_line.len() == 40 || head_line.len() == 64)
+                && head_line.bytes().all(|b| b.is_ascii_hexdigit())
+            {
+                Some(head_line[..7].to_string())
+            } else {
+                None
+            };
 
             return GitBranchResult {
                 branch,
                 top_level: Some(cur.to_string_lossy().to_string()),
+                detached_head,
             };
         }
         let Some(parent) = cur.parent() else {
@@ -99,6 +112,7 @@ pub fn read_git_branch(cwd: &str, home: Option<&str>) -> GitBranchResult {
     GitBranchResult {
         branch: None,
         top_level: None,
+        detached_head: None,
     }
 }
 
@@ -116,6 +130,7 @@ pub fn hash_files(root: &str, paths: &[String]) -> Result<Vec<FileHashEntry>, St
                 bytes: 0,
                 sha256: None,
                 line_count: 0,
+                binary: false,
             });
             continue;
         }
@@ -127,6 +142,7 @@ pub fn hash_files(root: &str, paths: &[String]) -> Result<Vec<FileHashEntry>, St
                 bytes: 0,
                 sha256: None,
                 line_count: 0,
+                binary: false,
             });
             continue;
         };
@@ -137,6 +153,7 @@ pub fn hash_files(root: &str, paths: &[String]) -> Result<Vec<FileHashEntry>, St
                 bytes: 0,
                 sha256: None,
                 line_count: 0,
+                binary: false,
             });
             continue;
         }
@@ -147,6 +164,7 @@ pub fn hash_files(root: &str, paths: &[String]) -> Result<Vec<FileHashEntry>, St
                 bytes: 0,
                 sha256: None,
                 line_count: 0,
+                binary: false,
             });
             continue;
         };
@@ -157,6 +175,7 @@ pub fn hash_files(root: &str, paths: &[String]) -> Result<Vec<FileHashEntry>, St
                 bytes: meta.len(),
                 sha256: None,
                 line_count: 0,
+                binary: true,
             });
             continue;
         }
@@ -165,8 +184,9 @@ pub fn hash_files(root: &str, paths: &[String]) -> Result<Vec<FileHashEntry>, St
                 let mut hasher = Sha256::new();
                 hasher.update(&data);
                 let digest = hex::encode(hasher.finalize());
+                let binary = data[..data.len().min(8000)].contains(&0);
                 let newlines = data.iter().filter(|&&b| b == b'\n').count();
-                let line_count = if data.is_empty() {
+                let line_count = if binary || data.is_empty() {
                     0
                 } else if data.last() == Some(&b'\n') {
                     newlines
@@ -179,6 +199,7 @@ pub fn hash_files(root: &str, paths: &[String]) -> Result<Vec<FileHashEntry>, St
                     bytes: data.len() as u64,
                     sha256: Some(digest),
                     line_count,
+                    binary,
                 });
             }
             Err(_) => {
@@ -188,6 +209,7 @@ pub fn hash_files(root: &str, paths: &[String]) -> Result<Vec<FileHashEntry>, St
                     bytes: 0,
                     sha256: None,
                     line_count: 0,
+                    binary: false,
                 });
             }
         }

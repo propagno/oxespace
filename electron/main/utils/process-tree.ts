@@ -1,5 +1,6 @@
 import { execFile, type ChildProcess } from 'node:child_process'
 import { win32 } from 'node:path'
+import { getActivePtyDaemonClient } from '../services/terminal/daemon-pty'
 
 /**
  * Ends a process and everything it started (BE-M-08). Best-effort, idempotent, never throws and never blocks:
@@ -274,10 +275,25 @@ export function killProcessTree(pid: number | undefined | null, overrides: Parti
   if (deps.platform === 'win32' && (pid === 4 || pid === deps.self.ppid || pid === process.ppid)) return Promise.resolve()
   const existing = inFlight.get(pid)
   if (existing) return existing
-  const work = (deps.platform === 'win32'
-    ? deps.run(TASKKILL, ['/pid', String(pid), '/T', '/F'], TASKKILL_TIMEOUT_MS).then(() => undefined)
-    : killPosixTree(pid, deps)
-  ).catch(() => undefined).finally(() => inFlight.delete(pid))
+  const useDaemon = Object.keys(overrides).length === 0
+  const work = (async () => {
+    if (useDaemon) {
+      const daemon = getActivePtyDaemonClient()
+      if (daemon) {
+        try {
+          const result = await daemon.killProcessTree(pid)
+          if (result.terminated) return
+        } catch {
+          // Fall back to OS helper (taskkill / ps) when daemon is unavailable.
+        }
+      }
+    }
+    if (deps.platform === 'win32') {
+      await deps.run(TASKKILL, ['/pid', String(pid), '/T', '/F'], TASKKILL_TIMEOUT_MS)
+    } else {
+      await killPosixTree(pid, deps)
+    }
+  })().catch(() => undefined).finally(() => inFlight.delete(pid))
   inFlight.set(pid, work)
   return work
 }

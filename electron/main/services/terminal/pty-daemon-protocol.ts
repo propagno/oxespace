@@ -57,6 +57,7 @@ export interface PtyDaemonOsProcessSample {
 export interface PtyDaemonGitBranchResult {
   branch: string | null
   topLevel: string | null
+  detachedHead?: string | null
 }
 
 export interface PtyDaemonFileHashEntry {
@@ -65,6 +66,7 @@ export interface PtyDaemonFileHashEntry {
   bytes: number
   sha256: string | null
   lineCount: number
+  binary?: boolean
 }
 
 export interface PtyDaemonNativeSessionFile {

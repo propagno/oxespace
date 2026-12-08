@@ -69,6 +69,8 @@ pub struct OsProcessSampleResult {
 pub struct GitBranchResult {
     pub branch: Option<String>,
     pub top_level: Option<String>,
+    #[serde(default)]
+    pub detached_head: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -79,6 +81,8 @@ pub struct FileHashEntry {
     pub bytes: u64,
     pub sha256: Option<String>,
     pub line_count: usize,
+    #[serde(default)]
+    pub binary: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
