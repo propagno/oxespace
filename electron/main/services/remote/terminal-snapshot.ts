@@ -2,6 +2,7 @@
 import xtermHeadless from '@xterm/headless'
 import xtermSerialize from '@xterm/addon-serialize'
 import type { RemoteTerminalSnapshot } from '../../../../shared/remote/protocol'
+import { getActivePtyDaemonClient } from '../terminal/daemon-pty'
 import { redactCounted, scrubPaths } from './text'
 
 /** Rows of history kept above the screen (TECH LEAD, 1.4.3 P4). */
@@ -24,9 +25,47 @@ const MAX_ROWS = 200
  * anything, the snapshot falls back to the redacted plain rows (colours lost, the secret never shown).
  */
 export async function buildTerminalSnapshot(
-  text: string, cols: number, rows: number, roots: readonly string[], fits: (snapshot: RemoteTerminalSnapshot) => boolean = () => true
+  text: string,
+  cols: number,
+  rows: number,
+  roots: readonly string[],
+  fits: (snapshot: RemoteTerminalSnapshot) => boolean = () => true,
+  sessionId?: string
 ): Promise<{ snapshot: RemoteTerminalSnapshot; redacted: number } | null> {
   const width = clamp(cols, 20, MAX_COLS, 80), height = clamp(rows, 5, MAX_ROWS, 24)
+
+  // Fast path: when the Rust PTY daemon is active for this pane, read the live vt100 screen
+  // directly instead of spinning up an ephemeral @xterm/headless emulator.
+  if (sessionId) {
+    const daemon = getActivePtyDaemonClient()
+    if (daemon) {
+      try {
+        const snap = await daemon.readSnapshot(sessionId)
+        if (snap) {
+          const checked = redactCounted(scrubPaths(snap.plain, roots))
+          const styled = !checked.redacted && checked.text === snap.plain
+          const snapCols = clamp(snap.cols, 20, MAX_COLS, width)
+          const snapRows = clamp(snap.rows, 5, MAX_ROWS, height)
+          if (styled) {
+            const snapshot: RemoteTerminalSnapshot = { ansi: snap.ansi, cols: snapCols, rows: snapRows }
+            if (fits(snapshot)) return { snapshot, redacted: 0 }
+          } else {
+            const plainRows = checked.text.split('\n')
+            const cursor = `\x1b[${snap.cursorY + 1};${snap.cursorX + 1}H`
+            for (const keep of SCROLLBACK_STEPS) {
+              const ansi = `${plainRows.slice(Math.max(0, plainRows.length - snapRows - keep)).join('\r\n')}${cursor}`
+              const snapshot: RemoteTerminalSnapshot = { ansi, cols: snapCols, rows: snapRows }
+              if (fits(snapshot)) return { snapshot, redacted: checked.redacted }
+            }
+            return null
+          }
+        }
+      } catch {
+        // Fall through to @xterm/headless fallback when the daemon session is unavailable.
+      }
+    }
+  }
+
   const terminal = new xtermHeadless.Terminal({ cols: width, rows: height, scrollback: SNAPSHOT_SCROLLBACK, allowProposedApi: true })
   try {
     const serializer = new xtermSerialize.SerializeAddon()

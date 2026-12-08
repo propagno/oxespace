@@ -153,6 +153,16 @@ export async function sampleOsProcesses(options: {
   exec?: (file: string, args: string[], timeoutMs: number) => Promise<string>
   logicalCpus?: number
 } = {}): Promise<OsProcessSample[]> {
+  if (!options.exec && !options.platform) {
+    try {
+      const { getActivePtyDaemonClient } = await import('../terminal/daemon-pty')
+      const daemon = getActivePtyDaemonClient()
+      if (daemon) {
+        const nativeSamples = await daemon.sampleOsProcesses()
+        if (Array.isArray(nativeSamples) && nativeSamples.length > 0) return nativeSamples
+      }
+    } catch { /* fall through to OS CLI sampler */ }
+  }
   const platform = options.platform ?? process.platform
   const exec = options.exec ?? defaultExec
   if (platform === 'win32') {

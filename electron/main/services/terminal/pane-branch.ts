@@ -26,9 +26,17 @@ export function outsideRepositoryTop(top: string, home: string = homedir()): boo
   return dirname(full) === full || (!!home && fold(full) === fold(home))
 }
 
-/** The checked-out branch at `cwd` through safe git (local, no hooks), or null. */
+/** The checked-out branch at `cwd` (preferring zero-spawn Rust daemon when active, else safe git), or null. */
 export async function readPaneBranch(cwd: string, home: string = homedir()): Promise<string | null> {
   if (!cwd || !existsSync(cwd)) return null
+  try {
+    const { getActivePtyDaemonClient } = await import('./daemon-pty')
+    const daemon = getActivePtyDaemonClient()
+    if (daemon) {
+      const fast = await daemon.gitBranch(cwd, home)
+      if (fast && typeof fast.branch !== 'undefined') return fast.branch
+    }
+  } catch { /* fall back to git CLI */ }
   try {
     const options = { timeout: 5_000, maxBuffer: 8192 }
     const top = (await execGit(cwd, ['rev-parse', '--show-toplevel'], options)).stdout.trim()

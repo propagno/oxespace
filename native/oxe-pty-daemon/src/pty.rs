@@ -7,6 +7,7 @@ use crate::metrics::TrackedGroup;
 use crate::mode_tracker::PtyModeTracker;
 use crate::protocol::{
     PtyDaemonAttachResult, PtyDaemonEvent, PtyDaemonReadScreenResult, PtyDaemonSessionInfo,
+    PtyDaemonSnapshotResult,
 };
 use crate::ring_buffer::{PtyRingBuffer, DEFAULT_RING_CAPACITY_BYTES};
 use crate::screen::NativeScreen;
@@ -121,6 +122,11 @@ impl ManagedPtySession {
     pub fn read_screen(&self) -> PtyDaemonReadScreenResult {
         let s = self.state.lock().unwrap();
         s.screen.read_screen()
+    }
+
+    pub fn read_snapshot(&self) -> PtyDaemonSnapshotResult {
+        let s = self.state.lock().unwrap();
+        s.screen.read_snapshot()
     }
 
     pub fn kill(&self) {

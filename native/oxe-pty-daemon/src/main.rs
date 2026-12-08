@@ -1,4 +1,5 @@
 mod da1;
+mod git_fast;
 mod job;
 mod metrics;
 mod mode_tracker;
@@ -7,6 +8,7 @@ mod pty;
 mod ring_buffer;
 mod screen;
 mod server;
+mod sessions;
 
 use protocol::PTY_DAEMON_DEFAULT_IDLE_SHUTDOWN_MS;
 use server::{run_server, ServerConfig};

@@ -1,7 +1,9 @@
 //! Local-only NDJSON RPC server (Windows Named Pipe / POSIX Unix Domain Socket).
 
+use crate::git_fast::{hash_files, read_git_branch};
 use crate::job::ProcessTreeGuard;
 use crate::metrics::{ResourceCollector, TrackedGroup};
+use crate::sessions::{discover_native_sessions, search_transcripts};
 use crate::protocol::{
     assert_local_daemon_endpoint, tokens_equal, PtyDaemonRequest, PtyDaemonResponse,
     PTY_DAEMON_MAX_FRAME_BYTES, PTY_DAEMON_PROTOCOL_VERSION,
@@ -490,6 +492,67 @@ fn handle_authenticated_request(
                     PtyDaemonResponse::err(id, format!("Unknown session: {session_id}")),
                 ),
             }
+        }
+        PtyDaemonRequest::ReadSnapshot { session_id, .. } => {
+            let session = {
+                let sessions = state.sessions.lock().unwrap();
+                sessions.get(&session_id).cloned()
+            };
+            match session {
+                Some(s) => send_response(tx, PtyDaemonResponse::ok(id, s.read_snapshot())),
+                None => send_response(
+                    tx,
+                    PtyDaemonResponse::err(id, format!("Unknown session: {session_id}")),
+                ),
+            }
+        }
+        PtyDaemonRequest::SampleOsProcesses { .. } => {
+            let samples = {
+                let mut collector = state.collector.lock().unwrap();
+                collector.sample_os_processes()
+            };
+            send_response(tx, PtyDaemonResponse::ok(id, samples));
+        }
+        PtyDaemonRequest::KillProcessTree { pid, .. } => match ProcessTreeGuard::attach(pid) {
+            Ok(guard) => {
+                guard.terminate();
+                send_response(
+                    tx,
+                    PtyDaemonResponse::ok(id, serde_json::json!({ "terminated": true })),
+                );
+            }
+            Err(err) => send_response(tx, PtyDaemonResponse::err(id, err)),
+        },
+        PtyDaemonRequest::GitBranch { cwd, home, .. } => {
+            let res = read_git_branch(&cwd, home.as_deref());
+            send_response(tx, PtyDaemonResponse::ok(id, res));
+        }
+        PtyDaemonRequest::HashFiles { root, paths, .. } => match hash_files(&root, &paths) {
+            Ok(entries) => send_response(tx, PtyDaemonResponse::ok(id, entries)),
+            Err(err) => send_response(tx, PtyDaemonResponse::err(id, err)),
+        },
+        PtyDaemonRequest::DiscoverNativeSessions {
+            claude_root,
+            codex_root,
+            ..
+        } => {
+            let files = discover_native_sessions(claude_root.as_deref(), codex_root.as_deref());
+            send_response(tx, PtyDaemonResponse::ok(id, files));
+        }
+        PtyDaemonRequest::SearchTranscripts {
+            query,
+            claude_root,
+            codex_root,
+            limit,
+            ..
+        } => {
+            let hits = search_transcripts(
+                &query,
+                claude_root.as_deref(),
+                codex_root.as_deref(),
+                limit.unwrap_or(50),
+            );
+            send_response(tx, PtyDaemonResponse::ok(id, hits));
         }
         PtyDaemonRequest::TrackProcess {
             group_id,

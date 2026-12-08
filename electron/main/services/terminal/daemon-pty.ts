@@ -13,12 +13,18 @@ import {
   PTY_DAEMON_PROTOCOL_VERSION,
   assertLocalDaemonEndpoint,
   type PtyDaemonAttachResult,
+  type PtyDaemonFileHashEntry,
+  type PtyDaemonGitBranchResult,
+  type PtyDaemonNativeSessionFile,
+  type PtyDaemonOsProcessSample,
   type PtyDaemonReadScreenResult,
   type PtyDaemonRequest,
   type PtyDaemonResourceUsageResult,
   type PtyDaemonResponse,
   type PtyDaemonServerMessage,
-  type PtyDaemonSessionInfo
+  type PtyDaemonSessionInfo,
+  type PtyDaemonSnapshotResult,
+  type PtyDaemonTranscriptSearchHit
 } from './pty-daemon-protocol'
 
 export { DaemonPtyProxy, resolveDaemonNodeExecutable, resolveRustDaemonExecutable }
@@ -171,6 +177,44 @@ export class DaemonPtyClient {
 
   async readScreen(sessionId: string): Promise<PtyDaemonReadScreenResult> {
     return this.request<PtyDaemonReadScreenResult>({ type: 'readScreen', sessionId })
+  }
+
+  async readSnapshot(sessionId: string): Promise<PtyDaemonSnapshotResult> {
+    return this.request<PtyDaemonSnapshotResult>({ type: 'readSnapshot', sessionId })
+  }
+
+  async sampleOsProcesses(): Promise<PtyDaemonOsProcessSample[]> {
+    return this.request<PtyDaemonOsProcessSample[]>({ type: 'sampleOsProcesses' }, 4_000)
+  }
+
+  async killProcessTree(pid: number): Promise<{ terminated: boolean }> {
+    return this.request<{ terminated: boolean }>({ type: 'killProcessTree', pid }, 3_000)
+  }
+
+  async gitBranch(cwd: string, home?: string): Promise<PtyDaemonGitBranchResult> {
+    return this.request<PtyDaemonGitBranchResult>({ type: 'gitBranch', cwd, ...(home ? { home } : {}) }, 3_000)
+  }
+
+  async hashFiles(root: string, paths: string[]): Promise<PtyDaemonFileHashEntry[]> {
+    return this.request<PtyDaemonFileHashEntry[]>({ type: 'hashFiles', root, paths }, 5_000)
+  }
+
+  async discoverNativeSessions(input: { claudeRoot?: string; codexRoot?: string } = {}): Promise<PtyDaemonNativeSessionFile[]> {
+    return this.request<PtyDaemonNativeSessionFile[]>({
+      type: 'discoverNativeSessions',
+      ...(input.claudeRoot ? { claudeRoot: input.claudeRoot } : {}),
+      ...(input.codexRoot ? { codexRoot: input.codexRoot } : {})
+    }, 5_000)
+  }
+
+  async searchTranscripts(input: { query: string; claudeRoot?: string; codexRoot?: string; limit?: number }): Promise<PtyDaemonTranscriptSearchHit[]> {
+    return this.request<PtyDaemonTranscriptSearchHit[]>({
+      type: 'searchTranscripts',
+      query: input.query,
+      ...(input.claudeRoot ? { claudeRoot: input.claudeRoot } : {}),
+      ...(input.codexRoot ? { codexRoot: input.codexRoot } : {}),
+      ...(input.limit !== undefined ? { limit: input.limit } : {})
+    }, 10_000)
   }
 
   async trackProcess(input: {

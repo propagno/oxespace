@@ -20,6 +20,7 @@ import type {
 } from '../../../../shared/types/session-search'
 import { buildMatchLadder, parseSessionQuery } from './query'
 import { parseTranscriptLine } from './transcript'
+import { getActivePtyDaemonClient } from '../terminal/daemon-pty'
 
 const SCHEMA_VERSION = 1
 const CHUNK_BYTES = 8 * 1024 * 1024
@@ -63,6 +64,31 @@ export function discoverTranscripts(
   return found
 }
 
+/**
+ * Off-loop transcript discovery using the Rust PTY daemon when active,
+ * falling back to synchronous `discoverTranscripts`.
+ */
+export async function discoverTranscriptsAsync(
+  claudeProjectsRoot: string = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects'),
+  codexSessionsRoot: string = join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'sessions')
+): Promise<TranscriptSource[]> {
+  const daemon = getActivePtyDaemonClient()
+  if (daemon) {
+    try {
+      const files = await daemon.discoverNativeSessions({
+        claudeRoot: claudeProjectsRoot,
+        codexRoot: codexSessionsRoot
+      })
+      return files
+        .filter((file): file is typeof file & { agent: SessionSearchAgent } => file.agent === 'claude' || file.agent === 'codex')
+        .map(file => ({ agent: file.agent, path: file.path }))
+    } catch {
+      // Fall back to Node.js traversal when the daemon is unavailable.
+    }
+  }
+  return discoverTranscripts(claudeProjectsRoot, codexSessionsRoot)
+}
+
 interface FileRow {
   path: string
   size: number
@@ -73,6 +99,8 @@ interface FileRow {
 export class SessionSearchIndex {
   private db: DatabaseHandle
   private indexing = false
+  readonly usesDefaultSources: boolean
+  private readonly sources: () => TranscriptSource[]
 
   /**
    * @param filePath SQLite file, or `:memory:` in tests.
@@ -80,8 +108,10 @@ export class SessionSearchIndex {
    */
   constructor(
     private readonly filePath: string,
-    private readonly sources: () => TranscriptSource[] = () => discoverTranscripts()
+    sources?: () => TranscriptSource[]
   ) {
+    this.usesDefaultSources = sources === undefined
+    this.sources = sources ?? (() => discoverTranscripts())
     this.db = this.open()
   }
 
@@ -134,7 +164,7 @@ export class SessionSearchIndex {
    * Brings the index up to date, stopping when the time budget is spent (the
    * remainder is picked up by the next call). Returns true when fully current.
    */
-  refresh(budgetMs: number = DEFAULT_BUDGET_MS): boolean {
+  refresh(budgetMs: number = DEFAULT_BUDGET_MS, prediscoveredSources?: TranscriptSource[]): boolean {
     if (this.indexing) return false
     this.indexing = true
     const deadline = Date.now() + budgetMs
@@ -143,7 +173,7 @@ export class SessionSearchIndex {
       const known = new Map<string, FileRow>()
       for (const row of this.db.prepare('SELECT path, size, mtime_ms, byte_offset FROM files').all() as FileRow[]) known.set(row.path, row)
 
-      const sources = this.sources()
+      const sources = prediscoveredSources ?? this.sources()
       // Newest first so recent sessions become searchable before old ones.
       const stamped = sources
         .map((source) => {
@@ -343,21 +373,31 @@ export class SessionSearchService {
     const minInterval = this.options.minIntervalMs ?? 15_000
     if (this.running || Date.now() - this.lastCompleteAt < minInterval) return
     this.running = true
-    const step = (): void => {
-      let done: boolean
-      try {
-        done = this.index.refresh(this.options.sliceMs ?? 250)
-      } catch {
-        done = true
+    const runSlices = (prediscovered?: TranscriptSource[]): void => {
+      const cached = prediscovered
+      const step = (): void => {
+        let done: boolean
+        try {
+          done = this.index.refresh(this.options.sliceMs ?? 250, cached)
+        } catch {
+          done = true
+        }
+        if (done) {
+          this.running = false
+          this.lastCompleteAt = Date.now()
+        } else {
+          setTimeout(step, 10).unref?.()
+        }
       }
-      if (done) {
-        this.running = false
-        this.lastCompleteAt = Date.now()
-      } else {
-        setTimeout(step, 10).unref?.()
-      }
+      setTimeout(step, 0).unref?.()
     }
-    setTimeout(step, 0).unref?.()
+    if (this.index.usesDefaultSources) {
+      void discoverTranscriptsAsync()
+        .then(sources => runSlices(sources))
+        .catch(() => runSlices(undefined))
+    } else {
+      runSlices(undefined)
+    }
   }
 
   close(): void {

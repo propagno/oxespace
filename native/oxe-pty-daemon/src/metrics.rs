@@ -1,7 +1,7 @@
 //! Aggregated CPU & memory accounting across process trees (PTY sessions, agent CLIs, MCP servers).
 
 use crate::job::ProcessTreeGuard;
-use crate::protocol::{ProcessGroupUsage, ResourceUsageResult};
+use crate::protocol::{OsProcessSampleResult, ProcessGroupUsage, ResourceUsageResult};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
@@ -20,6 +20,40 @@ pub struct ResourceCollector {
 impl ResourceCollector {
     pub fn new() -> Self {
         Self { sys: System::new() }
+    }
+
+    /// Samples all OS processes natively (replaces `powershell.exe Get-CimInstance` on Windows and `/bin/ps` on Linux).
+    pub fn sample_os_processes(&mut self) -> Vec<OsProcessSampleResult> {
+        self.sys.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing().with_memory().with_cpu(),
+        );
+        let logical_cpus = std::thread::available_parallelism()
+            .map(|n| n.get() as f32)
+            .unwrap_or(1.0)
+            .max(1.0);
+        let mut out = Vec::with_capacity(self.sys.processes().len());
+        for (pid, proc_info) in self.sys.processes() {
+            let pid_num = pid.as_u32();
+            if pid_num == 0 {
+                continue;
+            }
+            let ppid = proc_info.parent().map(|p| p.as_u32()).unwrap_or(0);
+            let normalized_cpu = ((proc_info.cpu_usage() / logical_cpus) * 10.0).round() / 10.0;
+            out.push(OsProcessSampleResult {
+                pid: pid_num,
+                ppid,
+                name: proc_info.name().to_string_lossy().into_owned(),
+                cpu_percent: if normalized_cpu.is_finite() && normalized_cpu > 0.0 {
+                    normalized_cpu
+                } else {
+                    0.0
+                },
+                memory_bytes: proc_info.memory(),
+            });
+        }
+        out
     }
 
     pub fn collect(&mut self, groups: &HashMap<String, TrackedGroup>) -> ResourceUsageResult {

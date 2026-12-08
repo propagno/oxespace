@@ -37,6 +37,53 @@ export interface PtyDaemonReadScreenResult {
   rows: number
 }
 
+export interface PtyDaemonSnapshotResult {
+  ansi: string
+  plain: string
+  cols: number
+  rows: number
+  cursorX: number
+  cursorY: number
+}
+
+export interface PtyDaemonOsProcessSample {
+  pid: number
+  ppid: number
+  name: string
+  cpuPercent: number
+  memoryBytes: number
+}
+
+export interface PtyDaemonGitBranchResult {
+  branch: string | null
+  topLevel: string | null
+}
+
+export interface PtyDaemonFileHashEntry {
+  path: string
+  exists: boolean
+  bytes: number
+  sha256: string | null
+  lineCount: number
+}
+
+export interface PtyDaemonNativeSessionFile {
+  agent: 'claude' | 'codex' | string
+  path: string
+  size: number
+  mtimeMs: number
+}
+
+export interface PtyDaemonTranscriptSearchHit {
+  agent: 'claude' | 'codex' | string
+  sessionId: string
+  path: string
+  cwd: string | null
+  snippet: string
+  matches: number
+  updatedAt: number
+}
+
 export interface PtyDaemonProcessGroupUsage {
   groupId: string
   kind: 'terminal' | 'agent' | 'mcp' | string
@@ -77,6 +124,13 @@ export type PtyDaemonRequest =
   | { id: number; type: 'resize'; sessionId: string; cols: number; rows: number }
   | { id: number; type: 'killSession'; sessionId: string; signal?: string }
   | { id: number; type: 'readScreen'; sessionId: string }
+  | { id: number; type: 'readSnapshot'; sessionId: string }
+  | { id: number; type: 'sampleOsProcesses' }
+  | { id: number; type: 'killProcessTree'; pid: number }
+  | { id: number; type: 'gitBranch'; cwd: string; home?: string }
+  | { id: number; type: 'hashFiles'; root: string; paths: string[] }
+  | { id: number; type: 'discoverNativeSessions'; claudeRoot?: string; codexRoot?: string }
+  | { id: number; type: 'searchTranscripts'; query: string; claudeRoot?: string; codexRoot?: string; limit?: number }
   | { id: number; type: 'trackProcess'; groupId: string; kind: 'terminal' | 'agent' | 'mcp' | string; label: string; pid: number }
   | { id: number; type: 'killGroup'; groupId: string }
   | { id: number; type: 'getResourceUsage' }
