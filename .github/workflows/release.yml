@@ -144,13 +144,17 @@ jobs:
       strict_perf_gate: true
 
   acceptance-release:
-    name: Acceptance e2e (release gate)
+    name: Acceptance e2e (release gate, ${{ matrix.shard }}/4)
     needs: [plan]
     if: needs.plan.outputs.run_desktop == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 45
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -175,17 +179,17 @@ jobs:
           rebuild-native-node: "false"
           check-bundle-imports: "false"
 
-      - name: Run acceptance suite (Linux)
+      - name: Run acceptance suite (Linux, shard ${{ matrix.shard }}/4)
         shell: bash
         run: |
           set -euo pipefail
-          bash scripts/run-with-xvfb.sh npx playwright test -c playwright.acceptance.config.ts --trace retain-on-failure
+          bash scripts/run-with-xvfb.sh npx playwright test -c playwright.acceptance.config.ts --shard=${{ matrix.shard }}/4 --trace retain-on-failure
 
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: acceptance-release-${{ github.run_id }}-linux
+          name: acceptance-release-${{ github.run_id }}-linux-shard-${{ matrix.shard }}
           if-no-files-found: ignore
           retention-days: 7
           path: test-results/
