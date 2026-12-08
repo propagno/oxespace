@@ -87,6 +87,37 @@ pub struct FileHashEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+pub struct GitShowBlobResult {
+    pub content: String,
+    pub missing: bool,
+    pub binary: bool,
+    pub size: usize,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitStatusEntry {
+    pub path: String,
+    pub index_status: String,
+    pub worktree_status: String,
+    pub staged: bool,
+    pub unstaged: bool,
+    pub untracked: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitStatusResult {
+    pub branch: Option<String>,
+    pub upstream: Option<String>,
+    pub ahead: u32,
+    pub behind: u32,
+    pub files: Vec<GitStatusEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct NativeSessionFile {
     pub agent: String,
     pub path: String,
@@ -104,6 +135,140 @@ pub struct TranscriptSearchHit {
     pub snippet: String,
     pub matches: usize,
     pub updated_at: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchSubmatchEntry {
+    pub text: String,
+    pub start: usize,
+    pub end: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchMatchEntry {
+    pub line_number: usize,
+    pub line: String,
+    pub submatches: Vec<SearchSubmatchEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchFileResultEntry {
+    pub path: String,
+    pub matches: Vec<SearchMatchEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchWorkspaceResult {
+    pub files: Vec<SearchFileResultEntry>,
+    pub total_matches: usize,
+    pub total_files: usize,
+    pub truncated: bool,
+    pub elapsed_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchFilesListResult {
+    pub files: Vec<String>,
+    pub truncated: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ParsedShellResult {
+    pub commands: Vec<String>,
+    pub writes: Vec<String>,
+    pub unanalysable: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellRiskResult {
+    pub risk: String,
+    pub reversible: bool,
+    pub guarded: bool,
+    pub unanalysable: bool,
+    pub commands: Vec<String>,
+    pub writes: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RedactSecretsResult {
+    pub text: String,
+    pub redacted: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SqlStatementInfo {
+    pub kind: String,
+    pub read_only: bool,
+    pub tables: Vec<String>,
+    pub sql: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SqlAnalysisResult {
+    pub valid: bool,
+    pub read_only: bool,
+    pub statements: Vec<SqlStatementInfo>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CronEvalResult {
+    pub valid: bool,
+    pub next_runs_ms: Vec<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DockerContainerSummary {
+    pub id: String,
+    pub name: String,
+    pub image: String,
+    pub state: String,
+    pub status: String,
+    pub created: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DockerContainersResult {
+    pub available: bool,
+    pub containers: Vec<DockerContainerSummary>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ParsedSseBatchResult {
+    pub event_count: usize,
+    pub event_types: Vec<String>,
+    pub text_delta: String,
+    pub done: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteScrubResult {
+    pub text: String,
+    pub redacted: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -199,6 +364,18 @@ pub enum PtyDaemonRequest {
         root: String,
         paths: Vec<String>,
     },
+    #[serde(rename = "gitShowBlob")]
+    GitShowBlob {
+        id: u64,
+        root: String,
+        rev: String,
+        path: String,
+    },
+    #[serde(rename = "gitStatus")]
+    GitStatus {
+        id: u64,
+        root: String,
+    },
     #[serde(rename = "discoverNativeSessions", rename_all = "camelCase")]
     DiscoverNativeSessions {
         id: u64,
@@ -217,6 +394,65 @@ pub enum PtyDaemonRequest {
         codex_root: Option<String>,
         #[serde(default)]
         limit: Option<usize>,
+    },
+    #[serde(rename = "listFiles", rename_all = "camelCase")]
+    ListFiles {
+        id: u64,
+        root: String,
+        #[serde(default)]
+        max_files: Option<usize>,
+    },
+    #[serde(rename = "searchFiles", rename_all = "camelCase")]
+    SearchFiles {
+        id: u64,
+        root: String,
+        query: String,
+        #[serde(default)]
+        case_sensitive: bool,
+        #[serde(default)]
+        is_regex: bool,
+        #[serde(default)]
+        include_ignored: bool,
+        #[serde(default)]
+        globs: Vec<String>,
+    },
+    #[serde(rename = "parseShell")]
+    ParseShell { id: u64, line: String },
+    #[serde(rename = "classifyShellRisk")]
+    ClassifyShellRisk { id: u64, line: String },
+    #[serde(rename = "redactSecrets")]
+    RedactSecrets { id: u64, text: String },
+    #[serde(rename = "analyzeSql")]
+    AnalyzeSql {
+        id: u64,
+        sql: String,
+        #[serde(default)]
+        dialect: Option<String>,
+    },
+    #[serde(rename = "evaluateCron", rename_all = "camelCase")]
+    EvaluateCron {
+        id: u64,
+        expression: String,
+        from_ms: u64,
+        #[serde(default)]
+        count: Option<usize>,
+    },
+    #[serde(rename = "listDockerContainers", rename_all = "camelCase")]
+    ListDockerContainers {
+        id: u64,
+        #[serde(default)]
+        all: bool,
+        #[serde(default)]
+        socket_path: Option<String>,
+    },
+    #[serde(rename = "parseSseBatch")]
+    ParseSseBatch { id: u64, chunk: String },
+    #[serde(rename = "scrubRemoteText")]
+    ScrubRemoteText {
+        id: u64,
+        text: String,
+        #[serde(default)]
+        roots: Vec<String>,
     },
     #[serde(rename = "trackProcess", rename_all = "camelCase")]
     TrackProcess {
@@ -251,8 +487,20 @@ impl PtyDaemonRequest {
             | Self::KillProcessTree { id, .. }
             | Self::GitBranch { id, .. }
             | Self::HashFiles { id, .. }
+            | Self::GitShowBlob { id, .. }
+            | Self::GitStatus { id, .. }
             | Self::DiscoverNativeSessions { id, .. }
             | Self::SearchTranscripts { id, .. }
+            | Self::ListFiles { id, .. }
+            | Self::SearchFiles { id, .. }
+            | Self::ParseShell { id, .. }
+            | Self::ClassifyShellRisk { id, .. }
+            | Self::RedactSecrets { id, .. }
+            | Self::AnalyzeSql { id, .. }
+            | Self::EvaluateCron { id, .. }
+            | Self::ListDockerContainers { id, .. }
+            | Self::ParseSseBatch { id, .. }
+            | Self::ScrubRemoteText { id, .. }
             | Self::TrackProcess { id, .. }
             | Self::KillGroup { id, .. }
             | Self::GetResourceUsage { id }
@@ -341,7 +589,6 @@ pub fn assert_local_daemon_endpoint(endpoint: &str, is_win32: bool) -> Result<()
     if trimmed.is_empty() {
         return Err("PTY daemon endpoint must not be empty".into());
     }
-    // Reject scheme://
     if let Some(pos) = trimmed.find("://") {
         let scheme = &trimmed[..pos];
         if !scheme.is_empty()
@@ -353,7 +600,6 @@ pub fn assert_local_daemon_endpoint(endpoint: &str, is_win32: bool) -> Result<()
             return Err(format!("PTY daemon refuses URL/network endpoint: {trimmed}"));
         }
     }
-    // Reject loopback/wildcard hosts or host:port
     let lower = trimmed.to_ascii_lowercase();
     for prefix in ["0.0.0.0", "127.0.0.1", "localhost", "::1", "[::1]", "::"] {
         if lower == prefix || lower.starts_with(&format!("{prefix}:")) {

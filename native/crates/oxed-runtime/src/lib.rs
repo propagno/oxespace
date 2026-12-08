@@ -1,0 +1,12 @@
+//! Native runtime engines for OXESpace (Wave H):
+//! - Zero-spawn Docker/Podman Engine API client over local Named Pipe (`\\.\pipe\docker_engine`) or Unix socket (`/var/run/docker.sock`)
+//! - Native 5-field Cron expression validator & next-run calculator
+//! - High-throughput SSE/NDJSON stream batch parser
+
+pub mod cron_eval;
+pub mod docker_socket;
+pub mod stream_batch;
+
+pub use cron_eval::evaluate_cron;
+pub use docker_socket::list_docker_containers;
+pub use stream_batch::parse_sse_batch;

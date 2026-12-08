@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/oxed-git",
+  "crates/oxed-protocol",
+  "crates/oxed-query",
+  "crates/oxed-remote",
+  "crates/oxed-runtime",
+  "crates/oxed-search",
+  "crates/oxed-security",
+  "oxe-pty-daemon",
+]
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+opt-level = "s"

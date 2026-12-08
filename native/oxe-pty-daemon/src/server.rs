@@ -1,14 +1,20 @@
 //! Local-only NDJSON RPC server (Windows Named Pipe / POSIX Unix Domain Socket).
 
-use crate::git_fast::{hash_files, read_git_branch};
+use crate::git_fast::{hash_files, read_git_branch, read_git_status, show_git_blob};
 use crate::job::ProcessTreeGuard;
 use crate::metrics::{ResourceCollector, TrackedGroup};
-use crate::sessions::{discover_native_sessions, search_transcripts};
+use crate::sessions::{
+    discover_native_sessions, list_workspace_files, search_transcripts, search_workspace_files,
+};
 use crate::protocol::{
     assert_local_daemon_endpoint, tokens_equal, PtyDaemonRequest, PtyDaemonResponse,
     PTY_DAEMON_MAX_FRAME_BYTES, PTY_DAEMON_PROTOCOL_VERSION,
 };
 use crate::pty::{spawn_pty_session, ManagedPtySession, SpawnParams};
+use oxed_query::analyze_sql;
+use oxed_remote::scrub_remote_text;
+use oxed_runtime::{evaluate_cron, list_docker_containers, parse_sse_batch};
+use oxed_security::{classify_shell_risk, parse_shell_command, redact_secrets};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -531,6 +537,16 @@ fn handle_authenticated_request(
             Ok(entries) => send_response(tx, PtyDaemonResponse::ok(id, entries)),
             Err(err) => send_response(tx, PtyDaemonResponse::err(id, err)),
         },
+        PtyDaemonRequest::GitShowBlob {
+            root, rev, path, ..
+        } => match show_git_blob(&root, &rev, &path) {
+            Ok(res) => send_response(tx, PtyDaemonResponse::ok(id, res)),
+            Err(err) => send_response(tx, PtyDaemonResponse::err(id, err)),
+        },
+        PtyDaemonRequest::GitStatus { root, .. } => match read_git_status(&root) {
+            Ok(res) => send_response(tx, PtyDaemonResponse::ok(id, res)),
+            Err(err) => send_response(tx, PtyDaemonResponse::err(id, err)),
+        },
         PtyDaemonRequest::DiscoverNativeSessions {
             claude_root,
             codex_root,
@@ -553,6 +569,72 @@ fn handle_authenticated_request(
                 limit.unwrap_or(50),
             );
             send_response(tx, PtyDaemonResponse::ok(id, hits));
+        }
+        PtyDaemonRequest::ListFiles {
+            root, max_files, ..
+        } => {
+            let res = list_workspace_files(&root, max_files);
+            send_response(tx, PtyDaemonResponse::ok(id, res));
+        }
+        PtyDaemonRequest::SearchFiles {
+            root,
+            query,
+            case_sensitive,
+            is_regex,
+            include_ignored,
+            globs,
+            ..
+        } => {
+            let res = search_workspace_files(
+                &root,
+                &query,
+                case_sensitive,
+                is_regex,
+                include_ignored,
+                &globs,
+            );
+            send_response(tx, PtyDaemonResponse::ok(id, res));
+        }
+        PtyDaemonRequest::ParseShell { line, .. } => {
+            send_response(tx, PtyDaemonResponse::ok(id, parse_shell_command(&line)));
+        }
+        PtyDaemonRequest::ClassifyShellRisk { line, .. } => {
+            send_response(tx, PtyDaemonResponse::ok(id, classify_shell_risk(&line)));
+        }
+        PtyDaemonRequest::RedactSecrets { text, .. } => {
+            send_response(tx, PtyDaemonResponse::ok(id, redact_secrets(&text)));
+        }
+        PtyDaemonRequest::AnalyzeSql { sql, dialect, .. } => {
+            send_response(
+                tx,
+                PtyDaemonResponse::ok(id, analyze_sql(&sql, dialect.as_deref())),
+            );
+        }
+        PtyDaemonRequest::EvaluateCron {
+            expression,
+            from_ms,
+            count,
+            ..
+        } => {
+            send_response(
+                tx,
+                PtyDaemonResponse::ok(id, evaluate_cron(&expression, from_ms, count.unwrap_or(5))),
+            );
+        }
+        PtyDaemonRequest::ListDockerContainers {
+            all, socket_path, ..
+        } => {
+            let tx_clone = tx.clone();
+            tokio::spawn(async move {
+                let res = list_docker_containers(all, socket_path.as_deref()).await;
+                send_response(&tx_clone, PtyDaemonResponse::ok(id, res));
+            });
+        }
+        PtyDaemonRequest::ParseSseBatch { chunk, .. } => {
+            send_response(tx, PtyDaemonResponse::ok(id, parse_sse_batch(&chunk)));
+        }
+        PtyDaemonRequest::ScrubRemoteText { text, roots, .. } => {
+            send_response(tx, PtyDaemonResponse::ok(id, scrub_remote_text(&text, &roots)));
         }
         PtyDaemonRequest::TrackProcess {
             group_id,

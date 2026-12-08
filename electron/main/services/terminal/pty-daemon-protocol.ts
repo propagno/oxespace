@@ -69,6 +69,31 @@ export interface PtyDaemonFileHashEntry {
   binary?: boolean
 }
 
+export interface PtyDaemonGitShowBlobResult {
+  content: string
+  missing: boolean
+  binary: boolean
+  size: number
+  truncated: boolean
+}
+
+export interface PtyDaemonGitStatusEntry {
+  path: string
+  indexStatus: string
+  worktreeStatus: string
+  staged: boolean
+  unstaged: boolean
+  untracked: boolean
+}
+
+export interface PtyDaemonGitStatusResult {
+  branch: string | null
+  upstream: string | null
+  ahead: number
+  behind: number
+  files: PtyDaemonGitStatusEntry[]
+}
+
 export interface PtyDaemonNativeSessionFile {
   agent: 'claude' | 'codex' | string
   path: string
@@ -84,6 +109,85 @@ export interface PtyDaemonTranscriptSearchHit {
   snippet: string
   matches: number
   updatedAt: number
+}
+
+export interface PtyDaemonSearchFilesListResult {
+  files: string[]
+  truncated: boolean
+  error?: string
+}
+
+export interface PtyDaemonSearchWorkspaceResult {
+  files: Array<{
+    path: string
+    matches: Array<{
+      lineNumber: number
+      line: string
+      submatches: Array<{ text: string; start: number; end: number }>
+    }>
+  }>
+  totalMatches: number
+  totalFiles: number
+  truncated: boolean
+  elapsedMs: number
+  error?: string
+}
+
+export interface PtyDaemonParsedShellResult {
+  commands: string[]
+  writes: string[]
+  unanalysable: boolean
+}
+
+export interface PtyDaemonShellRiskResult extends PtyDaemonParsedShellResult {
+  risk: 'low' | 'medium' | 'high' | string
+  reversible: boolean
+  guarded: boolean
+}
+
+export interface PtyDaemonRedactSecretsResult {
+  text: string
+  redacted: number
+}
+
+export interface PtyDaemonSqlAnalysisResult {
+  valid: boolean
+  readOnly: boolean
+  statements: Array<{ kind: string; readOnly: boolean; tables: string[]; sql: string }>
+  error?: string
+}
+
+export interface PtyDaemonCronEvalResult {
+  valid: boolean
+  nextRunsMs: number[]
+  error?: string
+}
+
+export interface PtyDaemonDockerContainerSummary {
+  id: string
+  name: string
+  image: string
+  state: string
+  status: string
+  created: number
+}
+
+export interface PtyDaemonDockerContainersResult {
+  available: boolean
+  containers: PtyDaemonDockerContainerSummary[]
+  error?: string
+}
+
+export interface PtyDaemonParsedSseBatchResult {
+  eventCount: number
+  eventTypes: string[]
+  textDelta: string
+  done: boolean
+}
+
+export interface PtyDaemonRemoteScrubResult {
+  text: string
+  redacted: number
 }
 
 export interface PtyDaemonProcessGroupUsage {
@@ -131,8 +235,20 @@ export type PtyDaemonRequest =
   | { id: number; type: 'killProcessTree'; pid: number }
   | { id: number; type: 'gitBranch'; cwd: string; home?: string }
   | { id: number; type: 'hashFiles'; root: string; paths: string[] }
+  | { id: number; type: 'gitShowBlob'; root: string; rev: string; path: string }
+  | { id: number; type: 'gitStatus'; root: string }
   | { id: number; type: 'discoverNativeSessions'; claudeRoot?: string; codexRoot?: string }
   | { id: number; type: 'searchTranscripts'; query: string; claudeRoot?: string; codexRoot?: string; limit?: number }
+  | { id: number; type: 'listFiles'; root: string; maxFiles?: number }
+  | { id: number; type: 'searchFiles'; root: string; query: string; caseSensitive?: boolean; isRegex?: boolean; includeIgnored?: boolean; globs?: string[] }
+  | { id: number; type: 'parseShell'; line: string }
+  | { id: number; type: 'classifyShellRisk'; line: string }
+  | { id: number; type: 'redactSecrets'; text: string }
+  | { id: number; type: 'analyzeSql'; sql: string; dialect?: string }
+  | { id: number; type: 'evaluateCron'; expression: string; fromMs: number; count?: number }
+  | { id: number; type: 'listDockerContainers'; all?: boolean; socketPath?: string }
+  | { id: number; type: 'parseSseBatch'; chunk: string }
+  | { id: number; type: 'scrubRemoteText'; text: string; roots: string[] }
   | { id: number; type: 'trackProcess'; groupId: string; kind: 'terminal' | 'agent' | 'mcp' | string; label: string; pid: number }
   | { id: number; type: 'killGroup'; groupId: string }
   | { id: number; type: 'getResourceUsage' }

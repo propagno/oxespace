@@ -13,15 +13,23 @@ import {
   type PtyDaemonAttachResult,
   type PtyDaemonFileHashEntry,
   type PtyDaemonGitBranchResult,
+  type PtyDaemonGitShowBlobResult,
+  type PtyDaemonGitStatusResult,
   type PtyDaemonNativeSessionFile,
   type PtyDaemonOsProcessSample,
+  type PtyDaemonParsedShellResult,
   type PtyDaemonReadScreenResult,
+  type PtyDaemonRedactSecretsResult,
   type PtyDaemonRequest,
   type PtyDaemonResourceUsageResult,
   type PtyDaemonResponse,
+  type PtyDaemonSearchFilesListResult,
+  type PtyDaemonSearchWorkspaceResult,
   type PtyDaemonServerMessage,
   type PtyDaemonSessionInfo,
+  type PtyDaemonShellRiskResult,
   type PtyDaemonSnapshotResult,
+  type PtyDaemonSqlAnalysisResult,
   type PtyDaemonTranscriptSearchHit
 } from './pty-daemon-protocol'
 
@@ -197,6 +205,14 @@ export class DaemonPtyClient {
     return this.request<PtyDaemonFileHashEntry[]>({ type: 'hashFiles', root, paths }, 5_000)
   }
 
+  async gitShowBlob(root: string, rev: string, path: string): Promise<PtyDaemonGitShowBlobResult> {
+    return this.request<PtyDaemonGitShowBlobResult>({ type: 'gitShowBlob', root, rev, path }, 5_000)
+  }
+
+  async gitStatus(root: string): Promise<PtyDaemonGitStatusResult> {
+    return this.request<PtyDaemonGitStatusResult>({ type: 'gitStatus', root }, 5_000)
+  }
+
   async discoverNativeSessions(input: { claudeRoot?: string; codexRoot?: string } = {}): Promise<PtyDaemonNativeSessionFile[]> {
     return this.request<PtyDaemonNativeSessionFile[]>({
       type: 'discoverNativeSessions',
@@ -214,6 +230,19 @@ export class DaemonPtyClient {
       ...(input.limit !== undefined ? { limit: input.limit } : {})
     }, 10_000)
   }
+
+  async listFiles(root: string, maxFiles?: number): Promise<PtyDaemonSearchFilesListResult> {
+    return this.request<PtyDaemonSearchFilesListResult>({ type: 'listFiles', root, ...(maxFiles !== undefined ? { maxFiles } : {}) }, 10_000)
+  }
+
+  async searchFiles(input: { root: string; query: string; caseSensitive?: boolean; isRegex?: boolean; includeIgnored?: boolean; globs?: string[] }): Promise<PtyDaemonSearchWorkspaceResult> {
+    return this.request<PtyDaemonSearchWorkspaceResult>({ type: 'searchFiles', ...input }, 20_000)
+  }
+
+  parseShell(line: string): Promise<PtyDaemonParsedShellResult> { return this.request<PtyDaemonParsedShellResult>({ type: 'parseShell', line }, 2_000) }
+  classifyShellRisk(line: string): Promise<PtyDaemonShellRiskResult> { return this.request<PtyDaemonShellRiskResult>({ type: 'classifyShellRisk', line }, 2_000) }
+  redactSecrets(text: string): Promise<PtyDaemonRedactSecretsResult> { return this.request<PtyDaemonRedactSecretsResult>({ type: 'redactSecrets', text }, 2_000) }
+  analyzeSql(sql: string, dialect?: string): Promise<PtyDaemonSqlAnalysisResult> { return this.request<PtyDaemonSqlAnalysisResult>({ type: 'analyzeSql', sql, ...(dialect ? { dialect } : {}) }, 3_000) }
 
   async trackProcess(input: {
     groupId: string
@@ -271,6 +300,7 @@ export class DaemonPtyClient {
     }
   }
 
+  public requestRpc<T>(payload: PtyDaemonPayload, timeoutMs?: number): Promise<T> { return this.request<T>(payload, timeoutMs) }
   private request<T>(payload: PtyDaemonPayload, timeoutMs?: number): Promise<T> {
     const socket = this.socket
     if (!socket || socket.destroyed) {

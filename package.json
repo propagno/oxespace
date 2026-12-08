@@ -17,7 +17,7 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build && npm run verify:bundle",
     "build:rust-daemon": "node scripts/build-rust-daemon.mjs",
-    "test:rust-daemon": "cargo test --manifest-path native/oxe-pty-daemon/Cargo.toml",
+    "test:rust-daemon": "cargo test --workspace --manifest-path native/Cargo.toml",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.e2e.json",
     "pr:ready": "node scripts/pr-ready.mjs",

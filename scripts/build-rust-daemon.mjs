@@ -4,13 +4,13 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 const ROOT = process.cwd()
-const MANIFEST = join(ROOT, 'native', 'oxe-pty-daemon', 'Cargo.toml')
+const MANIFEST = join(ROOT, 'native', 'Cargo.toml')
 const BIN_NAME = process.platform === 'win32' ? 'oxe-pty-daemon.exe' : 'oxe-pty-daemon'
-const SRC_BIN = join(ROOT, 'native', 'oxe-pty-daemon', 'target', 'release', BIN_NAME)
+const SRC_BIN = join(ROOT, 'native', 'target', 'release', BIN_NAME)
 const OUT_DIR = join(ROOT, 'out', 'native')
 const DEST_BIN = join(OUT_DIR, BIN_NAME)
 
-execFileSync('cargo', ['build', '--release', '--manifest-path', MANIFEST], {
+execFileSync('cargo', ['build', '--release', '--manifest-path', MANIFEST, '-p', 'oxe-pty-daemon'], {
   cwd: ROOT,
   stdio: 'inherit'
 })
