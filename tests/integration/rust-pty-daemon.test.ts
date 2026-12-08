@@ -6,6 +6,7 @@ import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { NODE_EXECUTABLE } from '../helpers/node-child'
 import { DaemonPtyClient, resolveRustDaemonExecutable } from '../../electron/main/services/terminal/daemon-pty'
 import { DaemonPaneScreen } from '../../electron/main/services/agent-state/screen'
 import {
@@ -136,7 +137,7 @@ describe.skipIf(!rustBin && !requireRustDaemon)('oxe-pty-daemon (Rust) — end-t
     ].join(';')
     const info = await client.spawnSession({
       sessionId: 'pane-vt-1',
-      file: process.execPath,
+      file: NODE_EXECUTABLE,
       args: ['-e', script],
       cwd: dir,
       cols: 80,
@@ -182,11 +183,11 @@ describe.skipIf(!rustBin && !requireRustDaemon)('oxe-pty-daemon (Rust) — end-t
     const parentScript = `
       const { spawn } = require('node:child_process');
       const { writeFileSync } = require('node:fs');
-      const child = spawn(process.execPath, ['-e', 'const buf = Buffer.alloc(16 * 1024 * 1024, 1); setInterval(() => { buf[0] ^= 1; }, 500);'], { windowsHide: true, stdio: 'ignore' });
+      const child = spawn(${JSON.stringify(NODE_EXECUTABLE)}, ['-e', 'const buf = Buffer.alloc(16 * 1024 * 1024, 1); setInterval(() => { buf[0] ^= 1; }, 500);'], { windowsHide: true, stdio: 'ignore' });
       writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));
       setInterval(() => {}, 1000);
     `
-    const parent = spawn(process.execPath, ['-e', parentScript], { windowsHide: true, stdio: 'ignore' })
+    const parent = spawn(NODE_EXECUTABLE, ['-e', parentScript], { windowsHide: true, stdio: 'ignore' })
     cleanups.push(() => { try { parent.kill() } catch { /* gone */ } })
 
     const grandchildPid = await waitFor(() => {

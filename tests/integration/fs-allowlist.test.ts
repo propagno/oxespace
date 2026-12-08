@@ -34,6 +34,8 @@ const ALLOWED_FS_IMPORTS = new Set([
   'electron/main/services/approvals/always-allow.ts',
   // Reads one small JSON flag file (<userData>/experimental.json); no workspace path involved.
   'electron/main/services/experimental-features.ts',
+  // Probes fixed app-owned binary paths (resources/bin/oxe-pty-daemon[.exe] or out/native/) via existsSync only.
+  'electron/main/services/terminal/daemon-pty-transport.ts',
   // Reads the app's own translation catalogs (locales/<language>/main.json next to the bundle); fixed names only.
   'electron/main/i18n.ts',
   // OXE-179: reads only /etc/os-release or /usr/lib/os-release (fixed system paths) for the OS family and version shown on
