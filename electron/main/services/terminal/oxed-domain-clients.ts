@@ -3,7 +3,12 @@ import type {
   PtyDaemonCronEvalResult,
   PtyDaemonDockerContainersResult,
   PtyDaemonParsedSseBatchResult,
-  PtyDaemonRemoteScrubResult
+  PtyDaemonPgQueryResult,
+  PtyDaemonPolicyEvalResult,
+  PtyDaemonRemoteScrubResult,
+  PtyDaemonTextDiffResult,
+  PtyDaemonUsageAggregateResult,
+  PtyDaemonWorktreeDiffSummaryResult
 } from './pty-daemon-protocol'
 
 /** Native oxed-runtime helpers (Docker socket, Cron evaluator, SSE batch parser). */
@@ -55,6 +60,56 @@ export async function scrubRemoteTextNative(text: string, roots: string[]): Prom
   if (!daemon) return null
   try {
     return await daemon.requestRpc<PtyDaemonRemoteScrubResult>({ type: 'scrubRemoteText', text, roots }, 2_000)
+  } catch {
+    return null
+  }
+}
+
+export async function diffTextNative(oldText: string, newText: string, contextLines = 3): Promise<PtyDaemonTextDiffResult | null> {
+  const daemon = getActivePtyDaemonClient()
+  if (!daemon) return null
+  try {
+    return await daemon.requestRpc<PtyDaemonTextDiffResult>({ type: 'diffText', oldText, newText, contextLines }, 3_000)
+  } catch {
+    return null
+  }
+}
+
+export async function worktreeDiffSummaryNative(root: string): Promise<PtyDaemonWorktreeDiffSummaryResult | null> {
+  const daemon = getActivePtyDaemonClient()
+  if (!daemon) return null
+  try {
+    return await daemon.requestRpc<PtyDaemonWorktreeDiffSummaryResult>({ type: 'worktreeDiffSummary', root }, 10_000)
+  } catch {
+    return null
+  }
+}
+
+export async function aggregateUsageNative(input: { claudeRoot?: string; codexRoot?: string; sinceMs?: number } = {}): Promise<PtyDaemonUsageAggregateResult | null> {
+  const daemon = getActivePtyDaemonClient()
+  if (!daemon) return null
+  try {
+    return await daemon.requestRpc<PtyDaemonUsageAggregateResult>({ type: 'aggregateUsage', ...input }, 10_000)
+  } catch {
+    return null
+  }
+}
+
+export async function evaluateShellPolicyNative(line: string, allowRules: string[], denyRules: string[]): Promise<PtyDaemonPolicyEvalResult | null> {
+  const daemon = getActivePtyDaemonClient()
+  if (!daemon) return null
+  try {
+    return await daemon.requestRpc<PtyDaemonPolicyEvalResult>({ type: 'evaluateShellPolicy', line, allowRules, denyRules }, 2_000)
+  } catch {
+    return null
+  }
+}
+
+export async function executePgQueryNative(connectionUrl: string, sql: string, maxRows = 500, timeoutMs = 15_000): Promise<PtyDaemonPgQueryResult | null> {
+  const daemon = getActivePtyDaemonClient()
+  if (!daemon) return null
+  try {
+    return await daemon.requestRpc<PtyDaemonPgQueryResult>({ type: 'pgQuery', connectionUrl, sql, maxRows, timeoutMs }, timeoutMs + 2_000)
   } catch {
     return null
   }

@@ -2,6 +2,9 @@
 //! Provides accurate PostgreSQL/ANSI statement splitting (handling `$$` dollar quotes, nested comments,
 //! and string escapes), read-only vs mutating vs DDL classification, and referenced table extraction.
 
+pub mod postgres;
+pub use postgres::execute_pg_query;
+
 use oxed_protocol::{SqlAnalysisResult, SqlStatementInfo};
 use sqlparser::ast::{SetExpr, Statement, TableFactor};
 use sqlparser::dialect::{GenericDialect, PostgreSqlDialect, SQLiteDialect};

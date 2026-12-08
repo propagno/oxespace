@@ -2,6 +2,9 @@
 //! Keeps HMAC-SHA256 signing keys, constant-time token verification, per-device rate limiting,
 //! and path/secret scrubbing isolated inside the native `oxed` process memory (outside V8 heap).
 
+pub mod proxy;
+pub use proxy::{start_local_tcp_proxy, PairingStore, PendingPairing};
+
 use oxed_protocol::RemoteScrubResult;
 use oxed_security::redact_secrets;
 use sha2::{Digest, Sha256};
