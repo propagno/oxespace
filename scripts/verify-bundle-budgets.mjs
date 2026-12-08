@@ -87,6 +87,20 @@ if (!boot.length || bootBytes > BOOT_BUDGET * (1 - REQUIRED_HEADROOM)) {
   failed = true
 }
 
+// Native Rust PTY daemon budget (when built into out/native/).
+const rustBinName = process.platform === 'win32' ? 'oxe-pty-daemon.exe' : 'oxe-pty-daemon'
+const rustBinPath = join(root, 'out', 'native', rustBinName)
+if (existsSync(rustBinPath)) {
+  const RUST_DAEMON_BUDGET = 3 * 1024 * 1024
+  const rustBytes = statSync(rustBinPath).size
+  const headroom = 1 - rustBytes / RUST_DAEMON_BUDGET
+  console.log(`[bundle] native Rust PTY daemon (${rustBinName}): ${Math.round(rustBytes / 1024)} kB / ${Math.round(RUST_DAEMON_BUDGET / 1024)} kB · ${(headroom * 100).toFixed(1)}% headroom`)
+  if (rustBytes > RUST_DAEMON_BUDGET * (1 - REQUIRED_HEADROOM)) {
+    console.error(`[bundle] native Rust PTY daemon: requires at least ${REQUIRED_HEADROOM * 100}% headroom`)
+    failed = true
+  }
+}
+
 if (failed) {
   console.error('[bundle] One or more production artifacts exceeded their budget.')
   process.exit(1)

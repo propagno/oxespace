@@ -295,6 +295,7 @@ jobs:
         shell: bash
         env:
           OXESPACE_PACKAGED_EXECUTABLE: ${{ steps.pkg.outputs.executable-path }}
+          OXESPACE_PTY_HOST: "rust-daemon"
         run: bash scripts/run-with-xvfb.sh npx playwright test --config playwright.tools.config.ts packaged-linux.spec.ts
 
       - name: E2E packaged Windows build
@@ -302,6 +303,7 @@ jobs:
         shell: bash
         env:
           OXESPACE_PACKAGED_EXECUTABLE: ${{ steps.pkg.outputs.executable-path }}
+          OXESPACE_PTY_HOST: "rust-daemon"
         run: npx playwright test --config playwright.tools.config.ts packaged-win.spec.ts
 
       - name: Generate SBOM, checksums, and validate release artifacts

@@ -1,0 +1,321 @@
+//! Wire protocol types and local-only endpoint / auth validation.
+//! Behavioral parity target for `electron/main/services/terminal/pty-daemon-protocol.ts`.
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use subtle::ConstantTimeEq;
+
+pub const PTY_DAEMON_PROTOCOL_VERSION: u32 = 1;
+pub const PTY_DAEMON_MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
+pub const PTY_DAEMON_DEFAULT_IDLE_SHUTDOWN_MS: u64 = 5 * 60 * 1000;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PtyDaemonSessionInfo {
+    pub session_id: String,
+    pub pid: u32,
+    pub cols: u16,
+    pub rows: u16,
+    pub cwd: String,
+    pub started_at: u64,
+    pub alive: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub process: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PtyDaemonAttachResult {
+    pub session: PtyDaemonSessionInfo,
+    pub snapshot: String,
+    pub prologue: String,
+    pub ring_tail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PtyDaemonReadScreenResult {
+    pub screen: String,
+    pub osc_title: String,
+    pub osc_progress: String,
+    pub cols: u16,
+    pub rows: u16,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessGroupUsage {
+    pub group_id: String,
+    pub kind: String,
+    pub label: String,
+    pub root_pid: u32,
+    pub process_count: usize,
+    pub pids: Vec<u32>,
+    pub memory_bytes: u64,
+    pub cpu_percent: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceUsageResult {
+    pub daemon_pid: u32,
+    pub daemon_memory_bytes: u64,
+    pub total_memory_bytes: u64,
+    pub total_cpu_percent: f32,
+    pub total_processes: usize,
+    pub groups: Vec<ProcessGroupUsage>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type")]
+pub enum PtyDaemonRequest {
+    #[serde(rename = "hello", rename_all = "camelCase")]
+    Hello {
+        id: u64,
+        token: String,
+        protocol_version: u32,
+    },
+    #[serde(rename = "listSessions")]
+    ListSessions { id: u64 },
+    #[serde(rename = "spawnSession", rename_all = "camelCase")]
+    SpawnSession {
+        id: u64,
+        session_id: String,
+        file: String,
+        args: Vec<String>,
+        cwd: String,
+        cols: u16,
+        rows: u16,
+        #[serde(default)]
+        env: Option<HashMap<String, String>>,
+    },
+    #[serde(rename = "attachSession", rename_all = "camelCase")]
+    AttachSession { id: u64, session_id: String },
+    #[serde(rename = "detachSession", rename_all = "camelCase")]
+    DetachSession { id: u64, session_id: String },
+    #[serde(rename = "write", rename_all = "camelCase")]
+    Write {
+        id: u64,
+        session_id: String,
+        data: String,
+    },
+    #[serde(rename = "resize", rename_all = "camelCase")]
+    Resize {
+        id: u64,
+        session_id: String,
+        cols: u16,
+        rows: u16,
+    },
+    #[serde(rename = "killSession", rename_all = "camelCase")]
+    KillSession {
+        id: u64,
+        session_id: String,
+        #[serde(default)]
+        #[allow(dead_code)]
+        signal: Option<String>,
+    },
+    #[serde(rename = "readScreen", rename_all = "camelCase")]
+    ReadScreen { id: u64, session_id: String },
+    #[serde(rename = "trackProcess", rename_all = "camelCase")]
+    TrackProcess {
+        id: u64,
+        group_id: String,
+        kind: String,
+        label: String,
+        pid: u32,
+    },
+    #[serde(rename = "killGroup", rename_all = "camelCase")]
+    KillGroup { id: u64, group_id: String },
+    #[serde(rename = "getResourceUsage")]
+    GetResourceUsage { id: u64 },
+    #[serde(rename = "shutdown")]
+    Shutdown { id: u64 },
+}
+
+impl PtyDaemonRequest {
+    pub fn id(&self) -> u64 {
+        match self {
+            Self::Hello { id, .. }
+            | Self::ListSessions { id }
+            | Self::SpawnSession { id, .. }
+            | Self::AttachSession { id, .. }
+            | Self::DetachSession { id, .. }
+            | Self::Write { id, .. }
+            | Self::Resize { id, .. }
+            | Self::KillSession { id, .. }
+            | Self::ReadScreen { id, .. }
+            | Self::TrackProcess { id, .. }
+            | Self::KillGroup { id, .. }
+            | Self::GetResourceUsage { id }
+            | Self::Shutdown { id } => *id,
+        }
+    }
+
+    pub fn is_hello(&self) -> bool {
+        matches!(self, Self::Hello { .. })
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum PtyDaemonResponse {
+    Ok {
+        id: u64,
+        ok: bool,
+        result: serde_json::Value,
+    },
+    Err {
+        id: u64,
+        ok: bool,
+        error: String,
+    },
+}
+
+impl PtyDaemonResponse {
+    pub fn ok<T: Serialize>(id: u64, result: T) -> Self {
+        Self::Ok {
+            id,
+            ok: true,
+            result: serde_json::to_value(result).unwrap_or(serde_json::Value::Null),
+        }
+    }
+
+    pub fn err(id: u64, error: impl Into<String>) -> Self {
+        Self::Err {
+            id,
+            ok: false,
+            error: error.into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "event")]
+pub enum PtyDaemonEvent {
+    #[serde(rename = "data", rename_all = "camelCase")]
+    Data { session_id: String, data: String },
+    #[serde(rename = "exit", rename_all = "camelCase")]
+    Exit {
+        session_id: String,
+        exit_code: i32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        signal: Option<i32>,
+    },
+    #[serde(rename = "process", rename_all = "camelCase")]
+    #[allow(dead_code)]
+    Process { session_id: String, process: String },
+}
+
+/// Constant-time token comparison matching `tokensEqual` in TS.
+pub fn tokens_equal(expected: &str, provided: &str) -> bool {
+    let a = expected.as_bytes();
+    let b = provided.as_bytes();
+    if a.is_empty() || a.len() != b.len() {
+        return false;
+    }
+    bool::from(a.ct_eq(b))
+}
+
+/// Deterministic 16-hex-char hash fragment matching `daemonUserHash(seed)`.
+#[allow(dead_code)]
+pub fn daemon_user_hash(seed: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(seed.as_bytes());
+    let digest = hasher.finalize();
+    hex::encode(digest)[..16].to_string()
+}
+
+/// Strict local-only endpoint validation matching `assertLocalDaemonEndpoint`.
+/// Rejects URLs, TCP host:port, relative paths, `..`, and NUL bytes.
+pub fn assert_local_daemon_endpoint(endpoint: &str, is_win32: bool) -> Result<(), String> {
+    let trimmed = endpoint.trim();
+    if trimmed.is_empty() {
+        return Err("PTY daemon endpoint must not be empty".into());
+    }
+    // Reject scheme://
+    if let Some(pos) = trimmed.find("://") {
+        let scheme = &trimmed[..pos];
+        if !scheme.is_empty()
+            && scheme.as_bytes()[0].is_ascii_alphabetic()
+            && scheme
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'.' | b'-'))
+        {
+            return Err(format!("PTY daemon refuses URL/network endpoint: {trimmed}"));
+        }
+    }
+    // Reject loopback/wildcard hosts or host:port
+    let lower = trimmed.to_ascii_lowercase();
+    for prefix in ["0.0.0.0", "127.0.0.1", "localhost", "::1", "[::1]", "::"] {
+        if lower == prefix || lower.starts_with(&format!("{prefix}:")) {
+            return Err(format!(
+                "PTY daemon refuses TCP host:port endpoint: {trimmed}"
+            ));
+        }
+    }
+    if !trimmed.contains('\\') && !trimmed.contains('/') {
+        if let Some((host, port)) = trimmed.rsplit_once(':') {
+            if !host.is_empty() && !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(format!(
+                    "PTY daemon refuses TCP host:port endpoint: {trimmed}"
+                ));
+            }
+        }
+    }
+
+    if is_win32 {
+        let Some(rest) = trimmed.strip_prefix(r"\\.\pipe\") else {
+            return Err(format!(
+                r"PTY daemon requires a Windows Named Pipe (\\.\pipe\...): {trimmed}"
+            ));
+        };
+        if rest.is_empty()
+            || !rest
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        {
+            return Err(format!(
+                r"PTY daemon requires a Windows Named Pipe (\\.\pipe\...): {trimmed}"
+            ));
+        }
+        return Ok(());
+    }
+
+    if !trimmed.starts_with('/') || trimmed.contains("..") || trimmed.contains('\0') {
+        return Err(format!(
+            "PTY daemon requires an absolute local Unix Domain Socket path: {trimmed}"
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_tcp_and_url_endpoints() {
+        assert!(assert_local_daemon_endpoint("0.0.0.0:9229", true).is_err());
+        assert!(assert_local_daemon_endpoint("127.0.0.1:9229", false).is_err());
+        assert!(assert_local_daemon_endpoint("tcp://127.0.0.1:9229", false).is_err());
+        assert!(assert_local_daemon_endpoint("http://localhost:8080", false).is_err());
+        assert!(assert_local_daemon_endpoint("localhost", true).is_err());
+        assert!(assert_local_daemon_endpoint("../escape.sock", false).is_err());
+        assert!(assert_local_daemon_endpoint("/tmp/../escape.sock", false).is_err());
+    }
+
+    #[test]
+    fn accepts_valid_local_endpoints() {
+        assert!(assert_local_daemon_endpoint(r"\\.\pipe\oxespace-pty-abc123", true).is_ok());
+        assert!(assert_local_daemon_endpoint("/tmp/oxespace-pty.sock", false).is_ok());
+    }
+
+    #[test]
+    fn constant_time_token_comparison() {
+        assert!(tokens_equal("abcdef0123456789", "abcdef0123456789"));
+        assert!(!tokens_equal("abcdef0123456789", "abcdef0123456780"));
+        assert!(!tokens_equal("", ""));
+        assert!(!tokens_equal("abc", "abcd"));
+    }
+}

@@ -1,0 +1,34 @@
+mod da1;
+mod job;
+mod metrics;
+mod mode_tracker;
+mod protocol;
+mod pty;
+mod ring_buffer;
+mod screen;
+mod server;
+
+use protocol::PTY_DAEMON_DEFAULT_IDLE_SHUTDOWN_MS;
+use server::{run_server, ServerConfig};
+
+#[tokio::main]
+async fn main() {
+    let endpoint = std::env::var("OXESPACE_PTY_DAEMON_ENDPOINT").unwrap_or_default();
+    let token = std::env::var("OXESPACE_PTY_DAEMON_TOKEN").unwrap_or_default();
+    let idle_shutdown_ms = std::env::var("OXESPACE_PTY_DAEMON_IDLE_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|&v| v > 0)
+        .unwrap_or(PTY_DAEMON_DEFAULT_IDLE_SHUTDOWN_MS);
+
+    let config = ServerConfig {
+        endpoint,
+        token,
+        idle_shutdown_ms,
+    };
+
+    if let Err(err) = run_server(config).await {
+        eprintln!("[oxe-pty-daemon] fatal: {err}");
+        std::process::exit(1);
+    }
+}

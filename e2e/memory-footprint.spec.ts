@@ -56,7 +56,7 @@ async function stop(app: ElectronApplication, pid?: number): Promise<void> {
   try { if (process.platform === 'win32') execFileSync('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' }); else process.kill(pid, 'SIGKILL') } catch { /* gone */ }
 }
 
-interface Metrics { webglPanes: number; byType: Record<string, number>; workingSetByType: Record<string, number>; workingSetTotalMb: number; totalMb: number; mainHeapMb: number; mainRssMb: number; rendererHeapMb: number; mainHeapTotalMb: number; mainExternalMb: number }
+interface Metrics { webglPanes: number; daemonMb: number; byType: Record<string, number>; workingSetByType: Record<string, number>; workingSetTotalMb: number; totalMb: number; mainHeapMb: number; mainRssMb: number; rendererHeapMb: number; mainHeapTotalMb: number; mainExternalMb: number }
 const mb = (kb: number): number => Math.round(kb / 1024 * 10) / 10
 
 async function sample(app: ElectronApplication, page: Page): Promise<Metrics> {
@@ -80,10 +80,48 @@ async function sample(app: ElectronApplication, page: Page): Promise<Metrics> {
   // Private bytes exist on Windows only; the working set is read on every platform (the release gate's memory row).
   const workingSetByType: Record<string, number> = {}
   for (const p of main.processes) workingSetByType[p.type] = Math.round(((workingSetByType[p.type] ?? 0) + mb(p.workingSetKb)) * 10) / 10
-  const workingSetTotalMb = Math.round(Object.values(workingSetByType).reduce((a, b) => a + b, 0) * 10) / 10
-  const total = Object.values(byType).reduce((a, b) => a + b, 0)
+  // Include detached Rust PTY daemon memory when active so offloading PTYs never hides memory from totalMb.
+  const daemonMb = await app.evaluate(async ({ ipcMain }) => {
+    void ipcMain
+    try {
+      const { existsSync, readFileSync } = process.getBuiltinModule('node:fs')
+      const { join } = process.getBuiltinModule('node:path')
+      const { electronApp } = { electronApp: (await import('electron')).app }
+      const descPath = join(electronApp.getPath('userData'), 'pty-daemon.json')
+      if (!existsSync(descPath)) return 0
+      const parsed = JSON.parse(readFileSync(descPath, 'utf8')) as { endpoint?: string; token?: string }
+      if (!parsed.endpoint || !parsed.token) return 0
+      const net = process.getBuiltinModule('node:net')
+      return await new Promise<number>(resolve => {
+        const sock = net.connect(parsed.endpoint!)
+        const timer = setTimeout(() => { sock.destroy(); resolve(0) }, 1000)
+        let buf = ''
+        sock.setEncoding('utf8')
+        sock.on('error', () => { clearTimeout(timer); resolve(0) })
+        sock.on('connect', () => {
+          sock.write(`${JSON.stringify({ id: 1, type: 'hello', token: parsed.token, protocolVersion: 1 })}\n`)
+          sock.write(`${JSON.stringify({ id: 2, type: 'getResourceUsage' })}\n`)
+        })
+        sock.on('data', (chunk: string) => {
+          buf += chunk
+          for (const line of buf.split('\n')) {
+            if (!line.trim()) continue
+            try {
+              const msg = JSON.parse(line) as { id?: number; ok?: boolean; result?: { daemonMemoryBytes?: number } }
+              if (msg.id === 2 && msg.ok && typeof msg.result?.daemonMemoryBytes === 'number') {
+                clearTimeout(timer); sock.destroy()
+                resolve(Math.round(msg.result.daemonMemoryBytes / 1048576 * 10) / 10)
+              }
+            } catch { /* partial line */ }
+          }
+        })
+      })
+    } catch { return 0 }
+  })
+  const workingSetTotalMb = Math.round((Object.values(workingSetByType).reduce((a, b) => a + b, 0) + daemonMb) * 10) / 10
+  const total = Object.values(byType).reduce((a, b) => a + b, 0) + daemonMb
   const webglPanes = await page.evaluate(() => document.querySelectorAll('.xterm-screen canvas.xterm-webgl, .xterm-screen > canvas:not(.xterm-link-layer)').length)
-  return { webglPanes, byType, workingSetByType, workingSetTotalMb, totalMb: Math.round(total * 10) / 10, mainHeapMb: Math.round(main.heap / 1048576 * 10) / 10, mainRssMb: Math.round(main.rss / 1048576 * 10) / 10, rendererHeapMb: Math.round(rendererHeap / 1048576 * 10) / 10,
+  return { webglPanes, daemonMb, byType, workingSetByType, workingSetTotalMb, totalMb: Math.round(total * 10) / 10, mainHeapMb: Math.round(main.heap / 1048576 * 10) / 10, mainRssMb: Math.round(main.rss / 1048576 * 10) / 10, rendererHeapMb: Math.round(rendererHeap / 1048576 * 10) / 10,
     mainHeapTotalMb: Math.round(main.heapTotal / 1048576 * 10) / 10, mainExternalMb: Math.round(main.external / 1048576 * 10) / 10 }
 }
 

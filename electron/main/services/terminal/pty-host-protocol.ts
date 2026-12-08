@@ -42,12 +42,13 @@ export type PtyDirectFromRendererMessage =
 /** The environment switch. The PTY host is the default since OXE-400 (23/11, the user's decision after the proof). */
 export const PTY_HOST_ENV = 'OXESPACE_PTY_HOST'
 
-export type PtyHostMode = 'utility' | 'main' | 'daemon'
+export type PtyHostMode = 'utility' | 'main' | 'daemon' | 'rust-daemon'
 
-/** Where node-pty runs: the PTY host utility process by default, `main` in-process, or `daemon` detached. */
+/** Where PTY runs: utility process by default, `main`, `daemon` (auto-prefers Rust), or explicit `rust-daemon`. */
 export function ptyHostMode(env: NodeJS.ProcessEnv = process.env): PtyHostMode {
   const value = env[PTY_HOST_ENV]?.trim().toLowerCase()
   if (value === 'main') return 'main'
+  if (value === 'rust-daemon') return 'rust-daemon'
   if (value === 'daemon') return 'daemon'
   return 'utility'
 }

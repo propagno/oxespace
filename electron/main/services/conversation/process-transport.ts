@@ -205,6 +205,14 @@ export class AgentProcessTransport implements ConversationTransport {
     const threadId = typeof this.diagnosticContext.thread === 'string' ? this.diagnosticContext.thread : null
     const rawKind = this.diagnosticContext.kind
     const kind = rawKind === 'delegation' || rawKind === 'automation' ? rawKind : 'chat'
+    void import('../terminal/daemon-pty')
+      .then(({ getActivePtyDaemonClient }) => {
+        const daemon = getActivePtyDaemonClient()
+        if (daemon) {
+          void daemon.trackProcess({ groupId: `agent:${pid}`, kind: 'agent', label: this.provider, pid }).catch(() => undefined)
+        }
+      })
+      .catch(() => undefined)
     managedAgentProcessRegistry.register({
       rootPid: pid,
       provider: this.provider,

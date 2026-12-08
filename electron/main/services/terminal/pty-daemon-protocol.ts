@@ -29,6 +29,34 @@ export interface PtyDaemonAttachResult {
   ringTail: string
 }
 
+export interface PtyDaemonReadScreenResult {
+  screen: string
+  oscTitle: string
+  oscProgress: string
+  cols: number
+  rows: number
+}
+
+export interface PtyDaemonProcessGroupUsage {
+  groupId: string
+  kind: 'terminal' | 'agent' | 'mcp' | string
+  label: string
+  rootPid: number
+  processCount: number
+  pids: number[]
+  memoryBytes: number
+  cpuPercent: number
+}
+
+export interface PtyDaemonResourceUsageResult {
+  daemonPid: number
+  daemonMemoryBytes: number
+  totalMemoryBytes: number
+  totalCpuPercent: number
+  totalProcesses: number
+  groups: PtyDaemonProcessGroupUsage[]
+}
+
 export type PtyDaemonRequest =
   | { id: number; type: 'hello'; token: string; protocolVersion: number }
   | { id: number; type: 'listSessions' }
@@ -48,6 +76,10 @@ export type PtyDaemonRequest =
   | { id: number; type: 'write'; sessionId: string; data: string }
   | { id: number; type: 'resize'; sessionId: string; cols: number; rows: number }
   | { id: number; type: 'killSession'; sessionId: string; signal?: string }
+  | { id: number; type: 'readScreen'; sessionId: string }
+  | { id: number; type: 'trackProcess'; groupId: string; kind: 'terminal' | 'agent' | 'mcp' | string; label: string; pid: number }
+  | { id: number; type: 'killGroup'; groupId: string }
+  | { id: number; type: 'getResourceUsage' }
   | { id: number; type: 'shutdown' }
 
 export type PtyDaemonResponse =
