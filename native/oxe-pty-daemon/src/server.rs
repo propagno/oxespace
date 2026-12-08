@@ -1,20 +1,24 @@
 //! Local-only NDJSON RPC server (Windows Named Pipe / POSIX Unix Domain Socket).
 
-use crate::git_fast::{hash_files, read_git_branch, read_git_status, show_git_blob};
+use crate::git_fast::{
+    diff_text_unified, hash_files, read_git_branch, read_git_status, show_git_blob,
+    worktree_diff_summary,
+};
 use crate::job::ProcessTreeGuard;
 use crate::metrics::{ResourceCollector, TrackedGroup};
 use crate::sessions::{
-    discover_native_sessions, list_workspace_files, search_transcripts, search_workspace_files,
+    aggregate_usage, discover_native_sessions, list_workspace_files, search_transcripts,
+    search_workspace_files,
 };
 use crate::protocol::{
     assert_local_daemon_endpoint, tokens_equal, PtyDaemonRequest, PtyDaemonResponse,
     PTY_DAEMON_MAX_FRAME_BYTES, PTY_DAEMON_PROTOCOL_VERSION,
 };
 use crate::pty::{spawn_pty_session, ManagedPtySession, SpawnParams};
-use oxed_query::analyze_sql;
+use oxed_query::{analyze_sql, execute_pg_query};
 use oxed_remote::scrub_remote_text;
 use oxed_runtime::{evaluate_cron, list_docker_containers, parse_sse_batch};
-use oxed_security::{classify_shell_risk, parse_shell_command, redact_secrets};
+use oxed_security::{classify_shell_risk, evaluate_shell_policy, parse_shell_command, redact_secrets};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -635,6 +639,61 @@ fn handle_authenticated_request(
         }
         PtyDaemonRequest::ScrubRemoteText { text, roots, .. } => {
             send_response(tx, PtyDaemonResponse::ok(id, scrub_remote_text(&text, &roots)));
+        }
+        PtyDaemonRequest::DiffText {
+            old_text,
+            new_text,
+            context_lines,
+            ..
+        } => {
+            send_response(
+                tx,
+                PtyDaemonResponse::ok(
+                    id,
+                    diff_text_unified(&old_text, &new_text, context_lines.unwrap_or(3)),
+                ),
+            );
+        }
+        PtyDaemonRequest::WorktreeDiffSummary { root, .. } => match worktree_diff_summary(&root) {
+            Ok(res) => send_response(tx, PtyDaemonResponse::ok(id, res)),
+            Err(err) => send_response(tx, PtyDaemonResponse::err(id, err)),
+        },
+        PtyDaemonRequest::AggregateUsage {
+            claude_root,
+            codex_root,
+            since_ms,
+            ..
+        } => {
+            let res = aggregate_usage(claude_root.as_deref(), codex_root.as_deref(), since_ms);
+            send_response(tx, PtyDaemonResponse::ok(id, res));
+        }
+        PtyDaemonRequest::EvaluateShellPolicy {
+            line,
+            allow_rules,
+            deny_rules,
+            ..
+        } => {
+            let res = evaluate_shell_policy(&line, &allow_rules, &deny_rules);
+            send_response(tx, PtyDaemonResponse::ok(id, res));
+        }
+        PtyDaemonRequest::PgQuery {
+            connection_url,
+            sql,
+            max_rows,
+            timeout_ms,
+            ..
+        } => {
+            let tx_clone = tx.clone();
+            tokio::spawn(async move {
+                let res = execute_pg_query(
+                    &connection_url,
+                    &sql,
+                    max_rows.unwrap_or(500),
+                    timeout_ms.unwrap_or(15_000),
+                )
+                .await;
+                send_response(&tx_clone, PtyDaemonResponse::ok(id, res));
+            });
         }
         PtyDaemonRequest::TrackProcess {
             group_id,

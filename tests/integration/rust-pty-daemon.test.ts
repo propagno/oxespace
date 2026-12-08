@@ -311,4 +311,130 @@ describe.skipIf(!rustBin && !requireRustDaemon)('oxe-pty-daemon (Rust) — end-t
 
     await client.shutdown()
   }, 15_000)
+
+  it('serves 8-crate Deep Engines (search, security/policy, diff, usage, sql, cron, sse, remote scrub)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'oxe-rust-deep-'))
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+    const { client } = await startRustDaemon(dir, 'deep')
+
+    // oxed-search: listFiles + searchFiles (embedded ripgrep)
+    const srcDir = join(dir, 'src')
+    mkdirSync(srcDir, { recursive: true })
+    writeFileSync(join(srcDir, 'engine.ts'), 'export function runOxedEngine() { return 42 }\n')
+    const listed = await client.requestRpc<{ files: string[]; truncated: boolean }>({
+      type: 'listFiles',
+      root: dir,
+      maxFiles: 50
+    })
+    expect(listed.files.some(f => f.endsWith('engine.ts'))).toBe(true)
+
+    const searched = await client.requestRpc<{ files: Array<{ path: string; matches: Array<{ lineNumber: number }> }> }>({
+      type: 'searchFiles',
+      root: dir,
+      query: 'runOxedEngine'
+    })
+    expect(searched.files).toHaveLength(1)
+    expect(searched.files[0].matches[0].lineNumber).toBe(1)
+
+    // oxed-git: diffText
+    const diff = await client.requestRpc<{
+      additions: number
+      deletions: number
+      hunks: Array<{ lines: Array<{ kind: string; content: string }> }>
+    }>({
+      type: 'diffText',
+      oldText: 'line1\nline2\n',
+      newText: 'line1\nline2-updated\nline3\n',
+      contextLines: 2
+    })
+    expect(diff.additions).toBe(2)
+    expect(diff.deletions).toBe(1)
+    expect(diff.hunks[0].lines.some(l => l.kind === 'add' && l.content.includes('line2-updated'))).toBe(true)
+
+    // oxed-security: parseShell, classifyShellRisk, redactSecrets, evaluateShellPolicy
+    const parsed = await client.requestRpc<{ commands: string[]; unanalysable: boolean }>({
+      type: 'parseShell',
+      line: 'git status && npm test'
+    })
+    expect(parsed.unanalysable).toBe(false)
+    expect(parsed.commands).toEqual(['git status', 'npm test'])
+
+    const risk = await client.requestRpc<{ risk: string; guarded: boolean }>({
+      type: 'classifyShellRisk',
+      line: 'rm -rf /'
+    })
+    expect(risk.risk).toBe('high')
+
+    const redacted = await client.requestRpc<{ text: string; redacted: number }>({
+      type: 'redactSecrets',
+      text: 'token=ghp_1234567890abcdefghijklmnopqrstuvwxyzABCD'
+    })
+    expect(redacted.redacted).toBeGreaterThanOrEqual(1)
+    expect(redacted.text).not.toContain('ghp_1234567890')
+
+    const policy = await client.requestRpc<{ decision: string }>({
+      type: 'evaluateShellPolicy',
+      line: 'git push --force',
+      allowRules: ['git *'],
+      denyRules: ['git push --force*']
+    })
+    expect(policy.decision).toBe('deny')
+
+    // oxed-query: analyzeSql
+    const sql = await client.requestRpc<{ valid: boolean; readOnly: boolean; statements: Array<{ kind: string; tables: string[] }> }>({
+      type: 'analyzeSql',
+      sql: 'SELECT id, email FROM public.users LIMIT 10',
+      dialect: 'postgres'
+    })
+    expect(sql.valid).toBe(true)
+    expect(sql.readOnly).toBe(true)
+    expect(sql.statements[0].kind).toBe('read')
+    expect(sql.statements[0].tables).toContain('public.users')
+
+    // oxed-runtime: evaluateCron + parseSseBatch
+    const cron = await client.requestRpc<{ valid: boolean; nextRunsMs: number[] }>({
+      type: 'evaluateCron',
+      expression: '*/15 * * * *',
+      fromMs: Date.UTC(2026, 0, 1, 0, 0, 0),
+      count: 3
+    })
+    expect(cron.valid).toBe(true)
+    expect(cron.nextRunsMs).toHaveLength(3)
+
+    const sse = await client.requestRpc<{ eventCount: number; eventTypes: string[]; textDelta: string; done: boolean }>({
+      type: 'parseSseBatch',
+      chunk: 'data: {"type":"content_block_delta","delta":{"text":"ok"}}\n\n'
+    })
+    expect(sse.eventCount).toBe(1)
+    expect(sse.eventTypes).toContain('content_block_delta')
+    expect(sse.textDelta).toBe('ok')
+
+    // oxed-remote: scrubRemoteText
+    const scrubbed = await client.requestRpc<{ text: string; redacted: number }>({
+      type: 'scrubRemoteText',
+      text: `Error at ${dir}/src/engine.ts`,
+      roots: [dir]
+    })
+    expect(scrubbed.text).not.toContain(dir)
+
+    // oxed-search: aggregateUsage
+    const usageDir = join(dir, 'usage-claude', 'proj')
+    mkdirSync(usageDir, { recursive: true })
+    writeFileSync(
+      join(usageDir, 'session-1.jsonl'),
+      `${JSON.stringify({
+        timestamp: '2026-12-08T10:00:00Z',
+        message: { model: 'claude-sonnet-4-5', usage: { input_tokens: 120, output_tokens: 30, cache_read_input_tokens: 10 } }
+      })}\n`
+    )
+    const usage = await client.requestRpc<{ sessionsScanned: number; inputTokens: number; outputTokens: number }>({
+      type: 'aggregateUsage',
+      claudeRoot: join(dir, 'usage-claude')
+    })
+    expect(usage.sessionsScanned).toBe(1)
+    expect(usage.inputTokens).toBe(120)
+    expect(usage.outputTokens).toBe(30)
+
+    await client.shutdown()
+  }, 15_000)
 })

@@ -1,6 +1,9 @@
 //! Fast, read-only Git engine (`gix`), parallel file hashing (`rayon`), and blob reads.
 //! Eliminates `git.exe` spawns for branch polling, status, file originals, and checkpoints.
 
+pub mod diff;
+pub use diff::{diff_text_unified, worktree_diff_summary};
+
 use oxed_protocol::{FileHashEntry, GitBranchResult, GitShowBlobResult, GitStatusEntry, GitStatusResult};
 use rayon::prelude::*;
 use sha2::{Digest, Sha256};

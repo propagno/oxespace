@@ -11,3 +11,4 @@ oxed-protocol = { path = "../oxed-protocol" }
 oxed-security = { path = "../oxed-security" }
 sha2 = "0.10"
 subtle = "2"
+tokio = { version = "1", features = ["net", "io-util", "sync", "rt"] }

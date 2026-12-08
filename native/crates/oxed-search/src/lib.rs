@@ -2,6 +2,8 @@
 
 pub mod files;
 pub mod sessions;
+pub mod usage;
 
 pub use files::{list_workspace_files, search_workspace_files};
 pub use sessions::{discover_native_sessions, search_transcripts};
+pub use usage::aggregate_usage;

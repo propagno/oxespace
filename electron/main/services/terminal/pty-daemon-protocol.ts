@@ -190,6 +190,52 @@ export interface PtyDaemonRemoteScrubResult {
   redacted: number
 }
 
+export interface PtyDaemonTextDiffResult {
+  additions: number
+  deletions: number
+  hunks: Array<{
+    oldStart: number
+    oldLines: number
+    newStart: number
+    newLines: number
+    lines: Array<{ kind: 'context' | 'add' | 'del' | string; oldLine: number | null; newLine: number | null; content: string }>
+  }>
+}
+
+export interface PtyDaemonWorktreeDiffSummaryResult {
+  branch: string | null
+  files: Array<{ path: string; status: string; additions: number; deletions: number; binary: boolean }>
+  additions: number
+  deletions: number
+}
+
+export interface PtyDaemonUsageAggregateResult {
+  sessionsScanned: number
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+  models: Array<{ model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }>
+}
+
+export interface PtyDaemonPolicyEvalResult {
+  decision: 'allow' | 'ask' | 'deny' | string
+  risk: string
+  reason: string
+  guarded: boolean
+  unanalysable: boolean
+}
+
+export interface PtyDaemonPgQueryResult {
+  ok: boolean
+  columns: string[]
+  rows: unknown[][]
+  rowCount: number
+  truncated: boolean
+  elapsedMs: number
+  error?: string
+}
+
 export interface PtyDaemonProcessGroupUsage {
   groupId: string
   kind: 'terminal' | 'agent' | 'mcp' | string
@@ -249,6 +295,11 @@ export type PtyDaemonRequest =
   | { id: number; type: 'listDockerContainers'; all?: boolean; socketPath?: string }
   | { id: number; type: 'parseSseBatch'; chunk: string }
   | { id: number; type: 'scrubRemoteText'; text: string; roots: string[] }
+  | { id: number; type: 'diffText'; oldText: string; newText: string; contextLines?: number }
+  | { id: number; type: 'worktreeDiffSummary'; root: string }
+  | { id: number; type: 'aggregateUsage'; claudeRoot?: string; codexRoot?: string; sinceMs?: number }
+  | { id: number; type: 'evaluateShellPolicy'; line: string; allowRules: string[]; denyRules: string[] }
+  | { id: number; type: 'pgQuery'; connectionUrl: string; sql: string; maxRows?: number; timeoutMs?: number }
   | { id: number; type: 'trackProcess'; groupId: string; kind: 'terminal' | 'agent' | 'mcp' | string; label: string; pid: number }
   | { id: number; type: 'killGroup'; groupId: string }
   | { id: number; type: 'getResourceUsage' }

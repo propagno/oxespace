@@ -1,6 +1,9 @@
 //! Native shell AST parser (`tree-sitter-bash`), risk classifier, and streaming secret redactor (Wave E).
 //! Eliminates `web-tree-sitter` WASM overhead while maintaining strict fail-closed parity with `shell-parse.ts`.
 
+pub mod policy;
+pub use policy::evaluate_shell_policy;
+
 use oxed_protocol::{ParsedShellResult, RedactSecretsResult, ShellRiskResult};
 use regex::Regex;
 use std::sync::OnceLock;

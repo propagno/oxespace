@@ -271,6 +271,96 @@ pub struct RemoteScrubResult {
     pub redacted: usize,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffLineEntry {
+    pub kind: String,
+    pub old_line: Option<usize>,
+    pub new_line: Option<usize>,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffHunkEntry {
+    pub old_start: usize,
+    pub old_lines: usize,
+    pub new_start: usize,
+    pub new_lines: usize,
+    pub lines: Vec<DiffLineEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TextDiffResult {
+    pub additions: usize,
+    pub deletions: usize,
+    pub hunks: Vec<DiffHunkEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitDiffSummaryEntry {
+    pub path: String,
+    pub status: String,
+    pub additions: usize,
+    pub deletions: usize,
+    pub binary: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitWorktreeDiffSummaryResult {
+    pub branch: Option<String>,
+    pub files: Vec<GitDiffSummaryEntry>,
+    pub additions: usize,
+    pub deletions: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelUsageBucket {
+    pub model: String,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub cache_write_tokens: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageAggregateResult {
+    pub sessions_scanned: usize,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub cache_write_tokens: u64,
+    pub models: Vec<ModelUsageBucket>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PolicyEvalResult {
+    pub decision: String,
+    pub risk: String,
+    pub reason: String,
+    pub guarded: bool,
+    pub unanalysable: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PgQueryResult {
+    pub ok: bool,
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<serde_json::Value>>,
+    pub row_count: usize,
+    pub truncated: bool,
+    pub elapsed_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessGroupUsage {
@@ -454,6 +544,45 @@ pub enum PtyDaemonRequest {
         #[serde(default)]
         roots: Vec<String>,
     },
+    #[serde(rename = "diffText", rename_all = "camelCase")]
+    DiffText {
+        id: u64,
+        old_text: String,
+        new_text: String,
+        #[serde(default)]
+        context_lines: Option<usize>,
+    },
+    #[serde(rename = "worktreeDiffSummary")]
+    WorktreeDiffSummary { id: u64, root: String },
+    #[serde(rename = "aggregateUsage", rename_all = "camelCase")]
+    AggregateUsage {
+        id: u64,
+        #[serde(default)]
+        claude_root: Option<String>,
+        #[serde(default)]
+        codex_root: Option<String>,
+        #[serde(default)]
+        since_ms: Option<u64>,
+    },
+    #[serde(rename = "evaluateShellPolicy", rename_all = "camelCase")]
+    EvaluateShellPolicy {
+        id: u64,
+        line: String,
+        #[serde(default)]
+        allow_rules: Vec<String>,
+        #[serde(default)]
+        deny_rules: Vec<String>,
+    },
+    #[serde(rename = "pgQuery", rename_all = "camelCase")]
+    PgQuery {
+        id: u64,
+        connection_url: String,
+        sql: String,
+        #[serde(default)]
+        max_rows: Option<usize>,
+        #[serde(default)]
+        timeout_ms: Option<u64>,
+    },
     #[serde(rename = "trackProcess", rename_all = "camelCase")]
     TrackProcess {
         id: u64,
@@ -501,6 +630,11 @@ impl PtyDaemonRequest {
             | Self::ListDockerContainers { id, .. }
             | Self::ParseSseBatch { id, .. }
             | Self::ScrubRemoteText { id, .. }
+            | Self::DiffText { id, .. }
+            | Self::WorktreeDiffSummary { id, .. }
+            | Self::AggregateUsage { id, .. }
+            | Self::EvaluateShellPolicy { id, .. }
+            | Self::PgQuery { id, .. }
             | Self::TrackProcess { id, .. }
             | Self::KillGroup { id, .. }
             | Self::GetResourceUsage { id }
