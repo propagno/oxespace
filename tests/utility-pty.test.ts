@@ -142,9 +142,9 @@ describe('the PTY host proxy (OXE-400)', () => {
 
 describe('where node-pty runs (OXE-400)', () => {
   test('the PTY host is the default; OXESPACE_PTY_HOST=main is the way back', () => {
-    expect(ptyHostMode({})).toBe('utility')
+    expect(ptyHostMode({})).toBe('daemon')
     expect(ptyHostMode({ OXESPACE_PTY_HOST: 'utility' })).toBe('utility')
-    expect(ptyHostMode({ OXESPACE_PTY_HOST: '' })).toBe('utility')
+    expect(ptyHostMode({ OXESPACE_PTY_HOST: '' })).toBe('daemon')
     expect(ptyHostMode({ OXESPACE_PTY_HOST: 'main' })).toBe('main')
     expect(ptyHostMode({ OXESPACE_PTY_HOST: ' MAIN ' })).toBe('main')
   })

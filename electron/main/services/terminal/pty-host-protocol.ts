@@ -44,13 +44,13 @@ export const PTY_HOST_ENV = 'OXESPACE_PTY_HOST'
 
 export type PtyHostMode = 'utility' | 'main' | 'daemon' | 'rust-daemon'
 
-/** Where PTY runs: utility process by default, `main`, `daemon` (auto-prefers Rust), or explicit `rust-daemon`. */
+/** Where PTY runs: detached Rust-preferred daemon by default, or explicit `utility`, `main`, `rust-daemon`. */
 export function ptyHostMode(env: NodeJS.ProcessEnv = process.env): PtyHostMode {
   const value = env[PTY_HOST_ENV]?.trim().toLowerCase()
   if (value === 'main') return 'main'
+  if (value === 'utility') return 'utility'
   if (value === 'rust-daemon') return 'rust-daemon'
-  if (value === 'daemon') return 'daemon'
-  return 'utility'
+  return 'daemon'
 }
 
 /** The exit code a terminal reports when its host process ended under it (crash, kill, quit). */

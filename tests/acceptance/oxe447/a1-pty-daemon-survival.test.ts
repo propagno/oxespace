@@ -190,7 +190,7 @@ describe('OXE-447 A1 — Detached PTY daemon restart survival & scrollback reatt
     expect(setTerminalQuitBehavior(db, 'kill')).toBe('kill')
     expect(terminalQuitBehavior(db)).toBe('kill')
 
-    expect(ptyHostMode({})).toBe('utility')
+    expect(ptyHostMode({})).toBe('daemon')
     expect(ptyHostMode({ OXESPACE_PTY_HOST: 'daemon' })).toBe('daemon')
     expect(ptyHostMode({ OXESPACE_PTY_HOST: 'main' })).toBe('main')
     expect(ptyHostMode({ OXESPACE_PTY_HOST: 'utility' })).toBe('utility')
