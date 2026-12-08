@@ -16,7 +16,7 @@ import { mainMessage } from '../../../shared/messages'
 import { resumeBypassAllowed, setResumeBypassAllowed } from './agent-state/resume-bypass-setting'
 import { setTerminalAgentsFullAccess, terminalAgentsFullAccess } from './agent-state/agent-full-access'
 import { setTerminalQuitBehavior, terminalQuitBehavior } from './terminal/quit-behavior-setting'
-import type { DaemonPtyModule } from './terminal/daemon-pty'
+import { getActivePtyDaemonClient, type DaemonPtyModule } from './terminal/daemon-pty'
 import type { PtyDaemonSessionInfo } from './terminal/pty-daemon-protocol'
 import { startedFreshStatus } from './agent-state/pane-resume'
 import { PtyModeTracker } from './pty-mode-tracker'
@@ -374,6 +374,8 @@ export class TerminalManager {
   readSince(paneId: string, seq: number): { session: string; seq: number; data: string; truncated: boolean; cols: number; rows: number } | null {
     return this.output.readSince(paneId, seq)
   }
+
+  readNativeSnapshot(paneId: string) { return getActivePtyDaemonClient()?.readSnapshot(paneId) ?? Promise.resolve(null) }
 
   /** Unbind the view. The process keeps running and its output keeps accruing. */
   detach(input: TerminalDetachInput): TerminalDetachResult | undefined {

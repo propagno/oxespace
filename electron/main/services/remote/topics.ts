@@ -363,7 +363,7 @@ class TerminalTopic implements RemoteTopicSource {
         } catch { /* the pane went away: the snapshot is what was read */ }
         drawnAt = { cols: size.cols, rows: size.rows }
         const out = window.takeAll(raw)
-        void buildTerminalSnapshot(out.text, size.cols ?? 80, size.rows ?? 24, desktop.roots(), snapshotFits, paneId)
+        void buildTerminalSnapshot(out.text, size.cols ?? 80, size.rows ?? 24, desktop.roots(), snapshotFits, desktop.terminalSnapshot ? () => desktop.terminalSnapshot!(paneId) : undefined)
           .catch(() => null)
           .then(built => {
             building = false
