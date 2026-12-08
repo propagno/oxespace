@@ -11,6 +11,7 @@ use crate::protocol::{
     PTY_DAEMON_MAX_FRAME_BYTES, PTY_DAEMON_PROTOCOL_VERSION,
 };
 use crate::pty::{spawn_pty_session, ManagedPtySession, SpawnParams};
+use oxed_security::{classify_shell_risk, parse_shell_command, redact_secrets};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -590,6 +591,15 @@ fn handle_authenticated_request(
                 &globs,
             );
             send_response(tx, PtyDaemonResponse::ok(id, res));
+        }
+        PtyDaemonRequest::ParseShell { line, .. } => {
+            send_response(tx, PtyDaemonResponse::ok(id, parse_shell_command(&line)));
+        }
+        PtyDaemonRequest::ClassifyShellRisk { line, .. } => {
+            send_response(tx, PtyDaemonResponse::ok(id, classify_shell_risk(&line)));
+        }
+        PtyDaemonRequest::RedactSecrets { text, .. } => {
+            send_response(tx, PtyDaemonResponse::ok(id, redact_secrets(&text)));
         }
         PtyDaemonRequest::TrackProcess {
             group_id,

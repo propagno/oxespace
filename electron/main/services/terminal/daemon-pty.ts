@@ -17,7 +17,9 @@ import {
   type PtyDaemonGitStatusResult,
   type PtyDaemonNativeSessionFile,
   type PtyDaemonOsProcessSample,
+  type PtyDaemonParsedShellResult,
   type PtyDaemonReadScreenResult,
+  type PtyDaemonRedactSecretsResult,
   type PtyDaemonRequest,
   type PtyDaemonResourceUsageResult,
   type PtyDaemonResponse,
@@ -25,6 +27,7 @@ import {
   type PtyDaemonSearchWorkspaceResult,
   type PtyDaemonServerMessage,
   type PtyDaemonSessionInfo,
+  type PtyDaemonShellRiskResult,
   type PtyDaemonSnapshotResult,
   type PtyDaemonTranscriptSearchHit
 } from './pty-daemon-protocol'
@@ -234,6 +237,10 @@ export class DaemonPtyClient {
   async searchFiles(input: { root: string; query: string; caseSensitive?: boolean; isRegex?: boolean; includeIgnored?: boolean; globs?: string[] }): Promise<PtyDaemonSearchWorkspaceResult> {
     return this.request<PtyDaemonSearchWorkspaceResult>({ type: 'searchFiles', ...input }, 20_000)
   }
+
+  parseShell(line: string): Promise<PtyDaemonParsedShellResult> { return this.request<PtyDaemonParsedShellResult>({ type: 'parseShell', line }, 2_000) }
+  classifyShellRisk(line: string): Promise<PtyDaemonShellRiskResult> { return this.request<PtyDaemonShellRiskResult>({ type: 'classifyShellRisk', line }, 2_000) }
+  redactSecrets(text: string): Promise<PtyDaemonRedactSecretsResult> { return this.request<PtyDaemonRedactSecretsResult>({ type: 'redactSecrets', text }, 2_000) }
 
   async trackProcess(input: {
     groupId: string

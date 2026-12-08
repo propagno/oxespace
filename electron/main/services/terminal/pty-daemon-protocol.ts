@@ -133,6 +133,23 @@ export interface PtyDaemonSearchWorkspaceResult {
   error?: string
 }
 
+export interface PtyDaemonParsedShellResult {
+  commands: string[]
+  writes: string[]
+  unanalysable: boolean
+}
+
+export interface PtyDaemonShellRiskResult extends PtyDaemonParsedShellResult {
+  risk: 'low' | 'medium' | 'high' | string
+  reversible: boolean
+  guarded: boolean
+}
+
+export interface PtyDaemonRedactSecretsResult {
+  text: string
+  redacted: number
+}
+
 export interface PtyDaemonProcessGroupUsage {
   groupId: string
   kind: 'terminal' | 'agent' | 'mcp' | string
@@ -184,6 +201,9 @@ export type PtyDaemonRequest =
   | { id: number; type: 'searchTranscripts'; query: string; claudeRoot?: string; codexRoot?: string; limit?: number }
   | { id: number; type: 'listFiles'; root: string; maxFiles?: number }
   | { id: number; type: 'searchFiles'; root: string; query: string; caseSensitive?: boolean; isRegex?: boolean; includeIgnored?: boolean; globs?: string[] }
+  | { id: number; type: 'parseShell'; line: string }
+  | { id: number; type: 'classifyShellRisk'; line: string }
+  | { id: number; type: 'redactSecrets'; text: string }
   | { id: number; type: 'trackProcess'; groupId: string; kind: 'terminal' | 'agent' | 'mcp' | string; label: string; pid: number }
   | { id: number; type: 'killGroup'; groupId: string }
   | { id: number; type: 'getResourceUsage' }

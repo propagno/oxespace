@@ -181,6 +181,32 @@ pub struct SearchFilesListResult {
     pub error: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ParsedShellResult {
+    pub commands: Vec<String>,
+    pub writes: Vec<String>,
+    pub unanalysable: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellRiskResult {
+    pub risk: String,
+    pub reversible: bool,
+    pub guarded: bool,
+    pub unanalysable: bool,
+    pub commands: Vec<String>,
+    pub writes: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RedactSecretsResult {
+    pub text: String,
+    pub redacted: usize,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessGroupUsage {
@@ -326,6 +352,12 @@ pub enum PtyDaemonRequest {
         #[serde(default)]
         globs: Vec<String>,
     },
+    #[serde(rename = "parseShell")]
+    ParseShell { id: u64, line: String },
+    #[serde(rename = "classifyShellRisk")]
+    ClassifyShellRisk { id: u64, line: String },
+    #[serde(rename = "redactSecrets")]
+    RedactSecrets { id: u64, text: String },
     #[serde(rename = "trackProcess", rename_all = "camelCase")]
     TrackProcess {
         id: u64,
@@ -365,6 +397,9 @@ impl PtyDaemonRequest {
             | Self::SearchTranscripts { id, .. }
             | Self::ListFiles { id, .. }
             | Self::SearchFiles { id, .. }
+            | Self::ParseShell { id, .. }
+            | Self::ClassifyShellRisk { id, .. }
+            | Self::RedactSecrets { id, .. }
             | Self::TrackProcess { id, .. }
             | Self::KillGroup { id, .. }
             | Self::GetResourceUsage { id }
