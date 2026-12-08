@@ -127,6 +127,9 @@ files:
   # shell-parse.ts only loads tree-sitter-bash.wasm + tree-sitter.wasm; drop the other 30+ grammars & debug/lib builds (~55 MB).
   - "!node_modules/tree-sitter-wasms/out/tree-sitter-!(bash).wasm"
   - "!node_modules/web-tree-sitter/{debug,lib}/**"
+  # Embedded ripgrep lives inside oxe-pty-daemon (oxed-search); no need to ship @vscode/ripgrep (~5.4 MB).
+  - "!node_modules/@vscode/ripgrep/**"
+  - "!node_modules/@vscode/ripgrep-*/**"
   # Strip C++ sources and build intermediates from native addons (~28 MB).
   - "!node_modules/better-sqlite3/{deps,src}/**"
   - "!node_modules/better-sqlite3/build/Release/obj/**"
@@ -162,12 +165,6 @@ asarUnpack:
   # as real files, which is impossible from inside the asar — keep them unpacked.
   - node_modules/web-tree-sitter/**/*
   - node_modules/tree-sitter-wasms/**/*
-  # Find in Files runs the ripgrep binary. The JS wrapper (@vscode/ripgrep)
-  # resolves rg from the platform package (@vscode/ripgrep-<os>-<arch>); an .exe
-  # cannot execute from inside the asar, so keep both unpacked. search.service.ts
-  # rewrites the app.asar path to app.asar.unpacked at runtime.
-  - node_modules/@vscode/ripgrep/**/*
-  - node_modules/@vscode/ripgrep-*/**/*
 win:
   icon: resources/icon.ico
   # Produce channel-specific manifests (for example beta.yml) so prerelease

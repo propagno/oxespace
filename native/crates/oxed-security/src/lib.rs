@@ -1,7 +1,9 @@
 //! Native shell AST parser (`tree-sitter-bash`), risk classifier, and streaming secret redactor (Wave E).
 //! Eliminates `web-tree-sitter` WASM overhead while maintaining strict fail-closed parity with `shell-parse.ts`.
 
+pub mod http_audit;
 pub mod policy;
+pub use http_audit::audit_http_command;
 pub use policy::evaluate_shell_policy;
 
 use oxed_protocol::{ParsedShellResult, RedactSecretsResult, ShellRiskResult};

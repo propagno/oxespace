@@ -2,7 +2,7 @@
 
 use crate::git_fast::{
     diff_text_unified, hash_files, read_git_branch, read_git_log, read_git_refs, read_git_status,
-    show_git_blob, worktree_diff_summary,
+    show_git_blob, show_git_commit, worktree_diff_summary,
 };
 use crate::job::ProcessTreeGuard;
 use crate::metrics::{ResourceCollector, TrackedGroup};
@@ -15,10 +15,18 @@ use crate::protocol::{
     PTY_DAEMON_MAX_FRAME_BYTES, PTY_DAEMON_PROTOCOL_VERSION,
 };
 use crate::pty::{spawn_pty_session, ManagedPtySession, SpawnParams};
-use oxed_query::{analyze_sql, execute_pg_query, export_rows, format_sql};
+use oxed_query::{
+    analyze_sql, execute_pg_query, export_rows, extract_ddl_schema, format_sql, inject_safe_limit,
+};
 use oxed_remote::scrub_remote_text;
-use oxed_runtime::{classify_agent_screen, evaluate_cron, list_docker_containers, parse_sse_batch};
-use oxed_security::{classify_shell_risk, evaluate_shell_policy, parse_shell_command, redact_secrets};
+use oxed_runtime::{
+    classify_agent_screen, evaluate_cron, list_docker_containers, parse_sse_batch,
+    snapshot_workspace_tree,
+};
+use oxed_security::{
+    audit_http_command, classify_shell_risk, evaluate_shell_policy, parse_shell_command,
+    redact_secrets,
+};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -732,6 +740,39 @@ fn handle_authenticated_request(
         } => {
             let res = classify_agent_screen(&lines, agent_hint.as_deref());
             send_response(tx, PtyDaemonResponse::ok(id, res));
+        }
+        PtyDaemonRequest::AuditHttpCommand { line, .. } => {
+            let res = audit_http_command(&line);
+            send_response(tx, PtyDaemonResponse::ok(id, res));
+        }
+        PtyDaemonRequest::ExtractDdlSchema { sql, dialect, .. } => {
+            let res = extract_ddl_schema(&sql, dialect.as_deref());
+            send_response(tx, PtyDaemonResponse::ok(id, res));
+        }
+        PtyDaemonRequest::InjectSafeLimit {
+            sql,
+            max_rows,
+            dialect,
+            ..
+        } => {
+            let res = inject_safe_limit(&sql, max_rows, dialect.as_deref());
+            send_response(tx, PtyDaemonResponse::ok(id, res));
+        }
+        PtyDaemonRequest::SnapshotWorkspaceTree {
+            root, max_files, ..
+        } => {
+            let tx_clone = tx.clone();
+            tokio::task::spawn_blocking(move || {
+                let res = snapshot_workspace_tree(&root, max_files);
+                send_response(&tx_clone, PtyDaemonResponse::ok(id, res));
+            });
+        }
+        PtyDaemonRequest::ShowGitCommit { root, rev, .. } => {
+            let tx_clone = tx.clone();
+            tokio::task::spawn_blocking(move || {
+                let res = show_git_commit(&root, &rev);
+                send_response(&tx_clone, PtyDaemonResponse::ok(id, res));
+            });
         }
         PtyDaemonRequest::TrackProcess {
             group_id,

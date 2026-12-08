@@ -1,8 +1,10 @@
 //! Fast, read-only Git engine (`gix`), parallel file hashing (`rayon`), and blob reads.
 //! Eliminates `git.exe` spawns for branch polling, status, file originals, and checkpoints.
 
+pub mod commit;
 pub mod diff;
 pub mod history;
+pub use commit::show_git_commit;
 pub use diff::{diff_text_unified, worktree_diff_summary};
 pub use history::{read_git_log, read_git_refs};
 

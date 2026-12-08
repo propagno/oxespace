@@ -182,6 +182,11 @@ export type PtyDaemonRequest =
   | { id: number; type: 'formatSql'; sql: string; dialect?: string }
   | { id: number; type: 'exportRows'; columns: string[]; rows: unknown[][]; format: string }
   | { id: number; type: 'classifyAgentScreen'; lines: string[]; agentHint?: string }
+  | { id: number; type: 'auditHttpCommand'; line: string }
+  | { id: number; type: 'extractDdlSchema'; sql: string; dialect?: string }
+  | { id: number; type: 'injectSafeLimit'; sql: string; maxRows: number; dialect?: string }
+  | { id: number; type: 'snapshotWorkspaceTree'; root: string; maxFiles?: number }
+  | { id: number; type: 'showGitCommit'; root: string; rev: string }
   | { id: number; type: 'trackProcess'; groupId: string; kind: 'terminal' | 'agent' | 'mcp' | string; label: string; pid: number }
   | { id: number; type: 'killGroup'; groupId: string }
   | { id: number; type: 'getResourceUsage' }

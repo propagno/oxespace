@@ -124,11 +124,32 @@ pub fn search_workspace_files(
         for g in globs {
             let trimmed = g.trim();
             if !trimmed.is_empty() {
-                let _ = overrides.add(trimmed);
+                if let Err(err) = overrides.add(trimmed) {
+                    return SearchWorkspaceResult {
+                        files: Vec::new(),
+                        total_matches: 0,
+                        total_files: 0,
+                        truncated: false,
+                        elapsed_ms: started.elapsed().as_millis() as u64,
+                        error: Some(format!("invalid glob '{trimmed}': {err}")),
+                    };
+                }
             }
         }
-        if let Ok(ov) = overrides.build() {
-            walk_builder.overrides(ov);
+        match overrides.build() {
+            Ok(ov) => {
+                walk_builder.overrides(ov);
+            }
+            Err(err) => {
+                return SearchWorkspaceResult {
+                    files: Vec::new(),
+                    total_matches: 0,
+                    total_files: 0,
+                    truncated: false,
+                    elapsed_ms: started.elapsed().as_millis() as u64,
+                    error: Some(format!("invalid glob overrides: {err}")),
+                };
+            }
         }
     }
 

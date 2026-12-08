@@ -7,8 +7,10 @@ pub mod agents;
 pub mod cron_eval;
 pub mod docker_socket;
 pub mod stream_batch;
+pub mod watcher;
 
 pub use agents::classify_agent_screen;
 pub use cron_eval::evaluate_cron;
+pub use watcher::{diff_workspace_trees, snapshot_workspace_tree};
 pub use docker_socket::list_docker_containers;
 pub use stream_batch::parse_sse_batch;
