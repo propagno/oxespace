@@ -4,6 +4,7 @@ members = [
   "crates/oxed-git",
   "crates/oxed-protocol",
   "crates/oxed-query",
+  "crates/oxed-runtime",
   "crates/oxed-search",
   "crates/oxed-security",
   "oxe-pty-daemon",

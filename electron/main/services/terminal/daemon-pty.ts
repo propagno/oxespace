@@ -300,6 +300,7 @@ export class DaemonPtyClient {
     }
   }
 
+  public requestRpc<T>(payload: PtyDaemonPayload, timeoutMs?: number): Promise<T> { return this.request<T>(payload, timeoutMs) }
   private request<T>(payload: PtyDaemonPayload, timeoutMs?: number): Promise<T> {
     const socket = this.socket
     if (!socket || socket.destroyed) {

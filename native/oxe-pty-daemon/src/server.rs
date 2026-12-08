@@ -12,6 +12,7 @@ use crate::protocol::{
 };
 use crate::pty::{spawn_pty_session, ManagedPtySession, SpawnParams};
 use oxed_query::analyze_sql;
+use oxed_runtime::{evaluate_cron, list_docker_containers, parse_sse_batch};
 use oxed_security::{classify_shell_risk, parse_shell_command, redact_secrets};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -607,6 +608,29 @@ fn handle_authenticated_request(
                 tx,
                 PtyDaemonResponse::ok(id, analyze_sql(&sql, dialect.as_deref())),
             );
+        }
+        PtyDaemonRequest::EvaluateCron {
+            expression,
+            from_ms,
+            count,
+            ..
+        } => {
+            send_response(
+                tx,
+                PtyDaemonResponse::ok(id, evaluate_cron(&expression, from_ms, count.unwrap_or(5))),
+            );
+        }
+        PtyDaemonRequest::ListDockerContainers {
+            all, socket_path, ..
+        } => {
+            let tx_clone = tx.clone();
+            tokio::spawn(async move {
+                let res = list_docker_containers(all, socket_path.as_deref()).await;
+                send_response(&tx_clone, PtyDaemonResponse::ok(id, res));
+            });
+        }
+        PtyDaemonRequest::ParseSseBatch { chunk, .. } => {
+            send_response(tx, PtyDaemonResponse::ok(id, parse_sse_batch(&chunk)));
         }
         PtyDaemonRequest::TrackProcess {
             group_id,

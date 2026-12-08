@@ -157,6 +157,34 @@ export interface PtyDaemonSqlAnalysisResult {
   error?: string
 }
 
+export interface PtyDaemonCronEvalResult {
+  valid: boolean
+  nextRunsMs: number[]
+  error?: string
+}
+
+export interface PtyDaemonDockerContainerSummary {
+  id: string
+  name: string
+  image: string
+  state: string
+  status: string
+  created: number
+}
+
+export interface PtyDaemonDockerContainersResult {
+  available: boolean
+  containers: PtyDaemonDockerContainerSummary[]
+  error?: string
+}
+
+export interface PtyDaemonParsedSseBatchResult {
+  eventCount: number
+  eventTypes: string[]
+  textDelta: string
+  done: boolean
+}
+
 export interface PtyDaemonProcessGroupUsage {
   groupId: string
   kind: 'terminal' | 'agent' | 'mcp' | string
@@ -212,6 +240,9 @@ export type PtyDaemonRequest =
   | { id: number; type: 'classifyShellRisk'; line: string }
   | { id: number; type: 'redactSecrets'; text: string }
   | { id: number; type: 'analyzeSql'; sql: string; dialect?: string }
+  | { id: number; type: 'evaluateCron'; expression: string; fromMs: number; count?: number }
+  | { id: number; type: 'listDockerContainers'; all?: boolean; socketPath?: string }
+  | { id: number; type: 'parseSseBatch'; chunk: string }
   | { id: number; type: 'trackProcess'; groupId: string; kind: 'terminal' | 'agent' | 'mcp' | string; label: string; pid: number }
   | { id: number; type: 'killGroup'; groupId: string }
   | { id: number; type: 'getResourceUsage' }

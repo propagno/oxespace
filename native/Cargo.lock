@@ -1632,6 +1632,7 @@ dependencies = [
  "oxed-git",
  "oxed-protocol",
  "oxed-query",
+ "oxed-runtime",
  "oxed-search",
  "oxed-security",
  "portable-pty",
@@ -1673,6 +1674,16 @@ version = "0.1.0"
 dependencies = [
  "oxed-protocol",
  "sqlparser",
+]
+
+[[package]]
+name = "oxed-runtime"
+version = "0.1.0"
+dependencies = [
+ "oxed-protocol",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

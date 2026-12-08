@@ -226,6 +226,44 @@ pub struct SqlAnalysisResult {
     pub error: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CronEvalResult {
+    pub valid: bool,
+    pub next_runs_ms: Vec<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DockerContainerSummary {
+    pub id: String,
+    pub name: String,
+    pub image: String,
+    pub state: String,
+    pub status: String,
+    pub created: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DockerContainersResult {
+    pub available: bool,
+    pub containers: Vec<DockerContainerSummary>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ParsedSseBatchResult {
+    pub event_count: usize,
+    pub event_types: Vec<String>,
+    pub text_delta: String,
+    pub done: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessGroupUsage {
@@ -384,6 +422,24 @@ pub enum PtyDaemonRequest {
         #[serde(default)]
         dialect: Option<String>,
     },
+    #[serde(rename = "evaluateCron", rename_all = "camelCase")]
+    EvaluateCron {
+        id: u64,
+        expression: String,
+        from_ms: u64,
+        #[serde(default)]
+        count: Option<usize>,
+    },
+    #[serde(rename = "listDockerContainers", rename_all = "camelCase")]
+    ListDockerContainers {
+        id: u64,
+        #[serde(default)]
+        all: bool,
+        #[serde(default)]
+        socket_path: Option<String>,
+    },
+    #[serde(rename = "parseSseBatch")]
+    ParseSseBatch { id: u64, chunk: String },
     #[serde(rename = "trackProcess", rename_all = "camelCase")]
     TrackProcess {
         id: u64,
@@ -427,6 +483,9 @@ impl PtyDaemonRequest {
             | Self::ClassifyShellRisk { id, .. }
             | Self::RedactSecrets { id, .. }
             | Self::AnalyzeSql { id, .. }
+            | Self::EvaluateCron { id, .. }
+            | Self::ListDockerContainers { id, .. }
+            | Self::ParseSseBatch { id, .. }
             | Self::TrackProcess { id, .. }
             | Self::KillGroup { id, .. }
             | Self::GetResourceUsage { id }

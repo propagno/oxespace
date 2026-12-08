@@ -1,0 +1,12 @@
+[package]
+name = "oxed-runtime"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Native Docker/Podman socket client (zero docker.exe spawn), Cron evaluator, and SSE/NDJSON stream batcher for OXESpace"
+
+[dependencies]
+oxed-protocol = { path = "../oxed-protocol" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["net", "io-util", "time"] }
