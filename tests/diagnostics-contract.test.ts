@@ -14,6 +14,8 @@ describe('diagnostics contract (B8.3)', () => {
       clearIncidents: 'diagnostics:clear-incidents', onIncidentsChanged: 'diagnostics:incidents-changed', previewBundle: 'diagnostics:preview-bundle',
       reportRendererError: 'diagnostics:report-renderer-error',
       agentProcesses: 'diagnostics:agent-processes',
+      resourceUsage: 'diagnostics:resource-usage',
+      killProcessGroup: 'diagnostics:kill-process-group',
       exportBundle: 'diagnostics:export-bundle', analysisSummary: 'diagnostics:analysis-summary', reportPerf: 'diagnostics:report-perf'
     })
   })
