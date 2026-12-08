@@ -97,3 +97,11 @@ runs:
       with:
         name: ${{ inputs.artifact-name || format('app-build-{0}', inputs.platform-label) }}
         path: out
+
+    - name: Restore executable bit on downloaded Rust daemon (Linux)
+      if: inputs.mode == 'download' && runner.os == 'Linux'
+      shell: bash
+      run: |
+        if [ -f out/native/oxe-pty-daemon ]; then
+          chmod +x out/native/oxe-pty-daemon
+        fi

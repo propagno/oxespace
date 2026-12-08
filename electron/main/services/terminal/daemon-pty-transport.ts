@@ -1,5 +1,5 @@
 import { spawn as spawnChild } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { accessSync, constants, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { IDisposable, IPty } from 'node-pty'
 import { readJson, writePrivateJson } from '../private-json'
@@ -130,6 +130,17 @@ export function resolveDaemonNodeExecutable(
   return platform === 'win32' ? 'node.exe' : 'node'
 }
 
+function isExecutableBinary(candidate: string, platform: NodeJS.Platform): boolean {
+  if (!existsSync(candidate)) return false
+  if (platform === 'win32') return true
+  try {
+    accessSync(candidate, constants.X_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
 export function resolveRustDaemonExecutable(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
@@ -137,7 +148,7 @@ export function resolveRustDaemonExecutable(
   cwd: string = process.cwd()
 ): string | null {
   const explicit = env.OXESPACE_RUST_PTY_DAEMON?.trim()
-  if (explicit) return existsSync(explicit) ? explicit : null
+  if (explicit) return isExecutableBinary(explicit, platform) ? explicit : null
 
   const binName = platform === 'win32' ? 'oxe-pty-daemon.exe' : 'oxe-pty-daemon'
   const candidates = [
@@ -148,7 +159,7 @@ export function resolveRustDaemonExecutable(
   ].filter(Boolean)
 
   for (const candidate of candidates) {
-    if (existsSync(candidate)) return candidate
+    if (isExecutableBinary(candidate, platform)) return candidate
   }
   return null
 }
@@ -214,6 +225,8 @@ export async function launchOrConnectPtyDaemon<TClient extends { connect(): Prom
       ...(options.idleShutdownMs ? { OXESPACE_PTY_DAEMON_IDLE_MS: String(options.idleShutdownMs) } : {})
     }
   })
+  let spawnError: Error | null = null
+  child.on('error', err => { spawnError = err })
   child.unref()
 
   await writePrivateJson(descriptorPath, { endpoint, token, pid: child.pid ?? 0 })
@@ -221,6 +234,7 @@ export async function launchOrConnectPtyDaemon<TClient extends { connect(): Prom
   const deadline = Date.now() + 5_000
   let lastError: unknown
   while (Date.now() < deadline) {
+    if (spawnError) throw spawnError
     try {
       const client = createClient({ endpoint, token, connectTimeoutMs: 1000 })
       await client.connect()
