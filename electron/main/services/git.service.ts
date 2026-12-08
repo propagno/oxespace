@@ -3,6 +3,7 @@ import { spawn, type SpawnOptions } from 'node:child_process'
 import { join, resolve as resolvePath } from 'node:path'
 import { prepareGit, runGit } from '../utils/safe-git'
 import { getActivePtyDaemonClient } from './terminal/daemon-pty'
+import { showGitCommitNative } from './terminal/oxed-domain-clients'
 import type { GitBranchStatus, GitCompareMode, GitControlFile, GitControlStatus, GitDiff, GitDiffFile, GitDiffInput, GitDiffSummary, GitDiffSummaryFile, GitFileOriginal, GitSummaryStatus } from '../../../shared/types/git'
 
 export interface SpawnGitResult {
@@ -672,6 +673,10 @@ export class GitService {
   }
 
   private async resolveCommit(rootPath: string, ref: string): Promise<string | null> {
+    if (!this.customSpawn) {
+      const native = await showGitCommitNative(rootPath, ref)
+      if (native?.found && native.hash) return native.hash
+    }
     const resolved = await this.spawnGit(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], rootPath)
     return resolved.status === 0 && resolved.stdout.trim() ? resolved.stdout.trim() : null
   }

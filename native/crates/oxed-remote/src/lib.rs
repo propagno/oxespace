@@ -2,8 +2,10 @@
 //! Keeps HMAC-SHA256 signing keys, constant-time token verification, per-device rate limiting,
 //! and path/secret scrubbing isolated inside the native `oxed` process memory (outside V8 heap).
 
+pub mod crypto_session;
 pub mod gateway;
 pub mod proxy;
+pub use crypto_session::{IssuedToken, SessionKeyRing};
 pub use gateway::{
     compute_ws_accept_key, decode_ws_frame, encode_ws_frame, validate_ws_upgrade_request,
     SubscriptionRegistry, WsFrame,

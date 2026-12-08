@@ -7,8 +7,8 @@ use crate::git_fast::{
 use crate::job::ProcessTreeGuard;
 use crate::metrics::{ResourceCollector, TrackedGroup};
 use crate::sessions::{
-    aggregate_usage, discover_native_sessions, list_workspace_files, search_transcripts,
-    search_workspace_files,
+    aggregate_usage, discover_native_sessions, index_workspace_symbols, list_workspace_files,
+    search_transcripts, search_workspace_files,
 };
 use crate::protocol::{
     assert_local_daemon_endpoint, tokens_equal, PtyDaemonRequest, PtyDaemonResponse,
@@ -20,12 +20,12 @@ use oxed_query::{
 };
 use oxed_remote::scrub_remote_text;
 use oxed_runtime::{
-    classify_agent_screen, evaluate_cron, list_docker_containers, parse_sse_batch,
-    snapshot_workspace_tree,
+    classify_agent_screen, compute_latency_stats, evaluate_cron, list_docker_containers,
+    parse_sse_batch, snapshot_workspace_tree,
 };
 use oxed_security::{
     audit_http_command, classify_shell_risk, evaluate_shell_policy, parse_shell_command,
-    redact_secrets,
+    redact_secrets, scan_workspace_secrets,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -773,6 +773,28 @@ fn handle_authenticated_request(
                 let res = show_git_commit(&root, &rev);
                 send_response(&tx_clone, PtyDaemonResponse::ok(id, res));
             });
+        }
+        PtyDaemonRequest::ScanWorkspaceSecrets {
+            root, max_findings, ..
+        } => {
+            let tx_clone = tx.clone();
+            tokio::task::spawn_blocking(move || {
+                let res = scan_workspace_secrets(&root, max_findings);
+                send_response(&tx_clone, PtyDaemonResponse::ok(id, res));
+            });
+        }
+        PtyDaemonRequest::IndexWorkspaceSymbols {
+            root, query, limit, ..
+        } => {
+            let tx_clone = tx.clone();
+            tokio::task::spawn_blocking(move || {
+                let res = index_workspace_symbols(&root, query.as_deref(), limit);
+                send_response(&tx_clone, PtyDaemonResponse::ok(id, res));
+            });
+        }
+        PtyDaemonRequest::ComputeLatencyStats { samples, .. } => {
+            let res = compute_latency_stats(&samples);
+            send_response(tx, PtyDaemonResponse::ok(id, res));
         }
         PtyDaemonRequest::TrackProcess {
             group_id,

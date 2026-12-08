@@ -554,6 +554,60 @@ pub struct GitCommitDetailResult {
     pub error: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecretFinding {
+    pub path: String,
+    pub line_number: usize,
+    pub rule: String,
+    pub preview: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecretScanResult {
+    pub findings: Vec<SecretFinding>,
+    pub files_scanned: usize,
+    pub truncated: bool,
+    pub elapsed_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceSymbolEntry {
+    pub name: String,
+    pub kind: String,
+    pub path: String,
+    pub line_number: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceSymbolsResult {
+    pub symbols: Vec<WorkspaceSymbolEntry>,
+    pub files_scanned: usize,
+    pub truncated: bool,
+    pub elapsed_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LatencyStatsResult {
+    pub count: usize,
+    pub min: f64,
+    pub max: f64,
+    pub mean: f64,
+    pub p50: f64,
+    pub p90: f64,
+    pub p95: f64,
+    pub p99: f64,
+    pub stddev: f64,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type")]
 pub enum PtyDaemonRequest {
@@ -810,6 +864,24 @@ pub enum PtyDaemonRequest {
     },
     #[serde(rename = "showGitCommit")]
     ShowGitCommit { id: u64, root: String, rev: String },
+    #[serde(rename = "scanWorkspaceSecrets", rename_all = "camelCase")]
+    ScanWorkspaceSecrets {
+        id: u64,
+        root: String,
+        #[serde(default)]
+        max_findings: Option<usize>,
+    },
+    #[serde(rename = "indexWorkspaceSymbols")]
+    IndexWorkspaceSymbols {
+        id: u64,
+        root: String,
+        #[serde(default)]
+        query: Option<String>,
+        #[serde(default)]
+        limit: Option<usize>,
+    },
+    #[serde(rename = "computeLatencyStats")]
+    ComputeLatencyStats { id: u64, samples: Vec<f64> },
     #[serde(rename = "trackProcess", rename_all = "camelCase")]
     TrackProcess {
         id: u64,
@@ -872,6 +944,9 @@ impl PtyDaemonRequest {
             | Self::InjectSafeLimit { id, .. }
             | Self::SnapshotWorkspaceTree { id, .. }
             | Self::ShowGitCommit { id, .. }
+            | Self::ScanWorkspaceSecrets { id, .. }
+            | Self::IndexWorkspaceSymbols { id, .. }
+            | Self::ComputeLatencyStats { id, .. }
             | Self::TrackProcess { id, .. }
             | Self::KillGroup { id, .. }
             | Self::GetResourceUsage { id }
