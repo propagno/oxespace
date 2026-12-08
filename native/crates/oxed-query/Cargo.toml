@@ -1,0 +1,10 @@
+[package]
+name = "oxed-query"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Native SQL AST parser, statement splitter, and read/write classifier (sqlparser-rs) for OXESpace OxeQuery"
+
+[dependencies]
+oxed-protocol = { path = "../oxed-protocol" }
+sqlparser = "0.53"

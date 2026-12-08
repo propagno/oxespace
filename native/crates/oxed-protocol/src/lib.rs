@@ -207,6 +207,25 @@ pub struct RedactSecretsResult {
     pub redacted: usize,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SqlStatementInfo {
+    pub kind: String,
+    pub read_only: bool,
+    pub tables: Vec<String>,
+    pub sql: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SqlAnalysisResult {
+    pub valid: bool,
+    pub read_only: bool,
+    pub statements: Vec<SqlStatementInfo>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessGroupUsage {
@@ -358,6 +377,13 @@ pub enum PtyDaemonRequest {
     ClassifyShellRisk { id: u64, line: String },
     #[serde(rename = "redactSecrets")]
     RedactSecrets { id: u64, text: String },
+    #[serde(rename = "analyzeSql")]
+    AnalyzeSql {
+        id: u64,
+        sql: String,
+        #[serde(default)]
+        dialect: Option<String>,
+    },
     #[serde(rename = "trackProcess", rename_all = "camelCase")]
     TrackProcess {
         id: u64,
@@ -400,6 +426,7 @@ impl PtyDaemonRequest {
             | Self::ParseShell { id, .. }
             | Self::ClassifyShellRisk { id, .. }
             | Self::RedactSecrets { id, .. }
+            | Self::AnalyzeSql { id, .. }
             | Self::TrackProcess { id, .. }
             | Self::KillGroup { id, .. }
             | Self::GetResourceUsage { id }

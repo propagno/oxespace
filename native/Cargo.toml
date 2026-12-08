@@ -3,6 +3,7 @@ resolver = "2"
 members = [
   "crates/oxed-git",
   "crates/oxed-protocol",
+  "crates/oxed-query",
   "crates/oxed-search",
   "crates/oxed-security",
   "oxe-pty-daemon",

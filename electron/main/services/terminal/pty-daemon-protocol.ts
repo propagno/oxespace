@@ -150,6 +150,13 @@ export interface PtyDaemonRedactSecretsResult {
   redacted: number
 }
 
+export interface PtyDaemonSqlAnalysisResult {
+  valid: boolean
+  readOnly: boolean
+  statements: Array<{ kind: string; readOnly: boolean; tables: string[]; sql: string }>
+  error?: string
+}
+
 export interface PtyDaemonProcessGroupUsage {
   groupId: string
   kind: 'terminal' | 'agent' | 'mcp' | string
@@ -204,6 +211,7 @@ export type PtyDaemonRequest =
   | { id: number; type: 'parseShell'; line: string }
   | { id: number; type: 'classifyShellRisk'; line: string }
   | { id: number; type: 'redactSecrets'; text: string }
+  | { id: number; type: 'analyzeSql'; sql: string; dialect?: string }
   | { id: number; type: 'trackProcess'; groupId: string; kind: 'terminal' | 'agent' | 'mcp' | string; label: string; pid: number }
   | { id: number; type: 'killGroup'; groupId: string }
   | { id: number; type: 'getResourceUsage' }

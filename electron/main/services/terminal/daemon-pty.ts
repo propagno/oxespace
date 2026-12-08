@@ -29,6 +29,7 @@ import {
   type PtyDaemonSessionInfo,
   type PtyDaemonShellRiskResult,
   type PtyDaemonSnapshotResult,
+  type PtyDaemonSqlAnalysisResult,
   type PtyDaemonTranscriptSearchHit
 } from './pty-daemon-protocol'
 
@@ -241,6 +242,7 @@ export class DaemonPtyClient {
   parseShell(line: string): Promise<PtyDaemonParsedShellResult> { return this.request<PtyDaemonParsedShellResult>({ type: 'parseShell', line }, 2_000) }
   classifyShellRisk(line: string): Promise<PtyDaemonShellRiskResult> { return this.request<PtyDaemonShellRiskResult>({ type: 'classifyShellRisk', line }, 2_000) }
   redactSecrets(text: string): Promise<PtyDaemonRedactSecretsResult> { return this.request<PtyDaemonRedactSecretsResult>({ type: 'redactSecrets', text }, 2_000) }
+  analyzeSql(sql: string, dialect?: string): Promise<PtyDaemonSqlAnalysisResult> { return this.request<PtyDaemonSqlAnalysisResult>({ type: 'analyzeSql', sql, ...(dialect ? { dialect } : {}) }, 3_000) }
 
   async trackProcess(input: {
     groupId: string
