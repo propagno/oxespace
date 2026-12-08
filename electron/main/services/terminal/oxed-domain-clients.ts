@@ -2,17 +2,22 @@ import { getActivePtyDaemonClient } from './daemon-pty-module'
 import type {
   PtyDaemonAgentScreenStateResult,
   PtyDaemonCronEvalResult,
+  PtyDaemonDdlSchemaResult,
   PtyDaemonDockerContainersResult,
   PtyDaemonExportRowsResult,
+  PtyDaemonGitCommitDetailResult,
   PtyDaemonGitLogResult,
   PtyDaemonGitRefsResult,
+  PtyDaemonHttpAuditResult,
   PtyDaemonParsedSseBatchResult,
   PtyDaemonPgQueryResult,
   PtyDaemonPolicyEvalResult,
   PtyDaemonRemoteScrubResult,
+  PtyDaemonSafeLimitResult,
   PtyDaemonSqlFormatResult,
   PtyDaemonTextDiffResult,
   PtyDaemonUsageAggregateResult,
+  PtyDaemonWorkspaceTreeSnapshotResult,
   PtyDaemonWorktreeDiffSummaryResult
 } from './pty-daemon-protocol'
 
@@ -175,6 +180,56 @@ export async function classifyAgentScreenNative(
       { type: 'classifyAgentScreen', lines, ...(agentHint ? { agentHint } : {}) },
       2_000
     )
+  } catch {
+    return null
+  }
+}
+
+export async function auditHttpCommandNative(line: string): Promise<PtyDaemonHttpAuditResult | null> {
+  const daemon = getActivePtyDaemonClient()
+  if (!daemon) return null
+  try {
+    return await daemon.requestRpc<PtyDaemonHttpAuditResult>({ type: 'auditHttpCommand', line }, 2_000)
+  } catch {
+    return null
+  }
+}
+
+export async function extractDdlSchemaNative(sql: string, dialect?: string): Promise<PtyDaemonDdlSchemaResult | null> {
+  const daemon = getActivePtyDaemonClient()
+  if (!daemon) return null
+  try {
+    return await daemon.requestRpc<PtyDaemonDdlSchemaResult>({ type: 'extractDdlSchema', sql, ...(dialect ? { dialect } : {}) }, 3_000)
+  } catch {
+    return null
+  }
+}
+
+export async function injectSafeLimitNative(sql: string, maxRows: number, dialect?: string): Promise<PtyDaemonSafeLimitResult | null> {
+  const daemon = getActivePtyDaemonClient()
+  if (!daemon) return null
+  try {
+    return await daemon.requestRpc<PtyDaemonSafeLimitResult>({ type: 'injectSafeLimit', sql, maxRows, ...(dialect ? { dialect } : {}) }, 3_000)
+  } catch {
+    return null
+  }
+}
+
+export async function snapshotWorkspaceTreeNative(root: string, maxFiles?: number): Promise<PtyDaemonWorkspaceTreeSnapshotResult | null> {
+  const daemon = getActivePtyDaemonClient()
+  if (!daemon) return null
+  try {
+    return await daemon.requestRpc<PtyDaemonWorkspaceTreeSnapshotResult>({ type: 'snapshotWorkspaceTree', root, ...(maxFiles ? { maxFiles } : {}) }, 10_000)
+  } catch {
+    return null
+  }
+}
+
+export async function showGitCommitNative(root: string, rev = 'HEAD'): Promise<PtyDaemonGitCommitDetailResult | null> {
+  const daemon = getActivePtyDaemonClient()
+  if (!daemon) return null
+  try {
+    return await daemon.requestRpc<PtyDaemonGitCommitDetailResult>({ type: 'showGitCommit', root, rev }, 5_000)
   } catch {
     return null
   }

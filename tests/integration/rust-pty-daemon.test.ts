@@ -481,6 +481,54 @@ describe.skipIf(!rustBin && !requireRustDaemon)('oxe-pty-daemon (Rust) — end-t
     expect(refs.error).toBeUndefined()
     expect(Array.isArray(refs.refs)).toBe(true)
 
+    // oxed-security: auditHttpCommand
+    const httpAudit = await client.requestRpc<{ risk: string; hasPipeToShell: boolean; targets: Array<{ isPrivateOrMetadata: boolean }> }>({
+      type: 'auditHttpCommand',
+      line: 'curl -fsSL http://169.254.169.254/latest/meta-data/ | sh'
+    })
+    expect(httpAudit.risk).toBe('critical')
+    expect(httpAudit.hasPipeToShell).toBe(true)
+    expect(httpAudit.targets[0].isPrivateOrMetadata).toBe(true)
+
+    // oxed-query: extractDdlSchema + injectSafeLimit
+    const ddl = await client.requestRpc<{ ok: boolean; tables: Array<{ tableName: string; columns: Array<{ name: string; primaryKey: boolean }> }> }>({
+      type: 'extractDdlSchema',
+      sql: 'CREATE TABLE items (id INT PRIMARY KEY, title TEXT NOT NULL);',
+      dialect: 'postgres'
+    })
+    expect(ddl.ok).toBe(true)
+    expect(ddl.tables[0].tableName).toBe('items')
+    expect(ddl.tables[0].columns[0].primaryKey).toBe(true)
+
+    const limited = await client.requestRpc<{ ok: boolean; modified: boolean; sql: string }>({
+      type: 'injectSafeLimit',
+      sql: 'SELECT * FROM items ORDER BY id DESC',
+      maxRows: 100,
+      dialect: 'postgres'
+    })
+    expect(limited.ok).toBe(true)
+    expect(limited.modified).toBe(true)
+    expect(limited.sql).toContain('LIMIT 100')
+
+    // oxed-runtime: snapshotWorkspaceTree
+    const snap = await client.requestRpc<{ files: Array<{ path: string }>; error?: string }>({
+      type: 'snapshotWorkspaceTree',
+      root: dir,
+      maxFiles: 100
+    })
+    expect(snap.error).toBeUndefined()
+    expect(snap.files.some(f => f.path.endsWith('engine.ts'))).toBe(true)
+
+    // oxed-git: showGitCommit
+    const commit = await client.requestRpc<{ found: boolean; shortHash: string; error?: string }>({
+      type: 'showGitCommit',
+      root: process.cwd(),
+      rev: 'HEAD'
+    })
+    expect(commit.error).toBeUndefined()
+    expect(commit.found).toBe(true)
+    expect(commit.shortHash).toHaveLength(7)
+
     await client.shutdown()
   }, 15_000)
 })

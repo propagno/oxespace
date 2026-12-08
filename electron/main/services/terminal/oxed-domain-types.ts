@@ -174,3 +174,69 @@ export interface PtyDaemonAgentScreenStateResult {
   prompt?: string
   confidence: number
 }
+
+export interface PtyDaemonHttpAuditTarget {
+  url: string
+  host?: string
+  isPrivateOrMetadata: boolean
+}
+
+export interface PtyDaemonHttpAuditResult {
+  hasNetworkActivity: boolean
+  risk: 'none' | 'medium' | 'high' | 'critical' | string
+  tools: string[]
+  targets: PtyDaemonHttpAuditTarget[]
+  hasExfiltrationFlag: boolean
+  hasPipeToShell: boolean
+}
+
+export interface PtyDaemonDdlColumnInfo {
+  name: string
+  dataType: string
+  nullable: boolean
+  primaryKey: boolean
+}
+
+export interface PtyDaemonDdlTableInfo {
+  tableName: string
+  columns: PtyDaemonDdlColumnInfo[]
+}
+
+export interface PtyDaemonDdlSchemaResult {
+  ok: boolean
+  tables: PtyDaemonDdlTableInfo[]
+  error?: string
+}
+
+export interface PtyDaemonSafeLimitResult {
+  ok: boolean
+  sql: string
+  modified: boolean
+  error?: string
+}
+
+export interface PtyDaemonWorkspaceFileMeta {
+  path: string
+  size: number
+  mtimeMs: number
+}
+
+export interface PtyDaemonWorkspaceTreeSnapshotResult {
+  files: PtyDaemonWorkspaceFileMeta[]
+  truncated: boolean
+  elapsedMs: number
+  error?: string
+}
+
+export interface PtyDaemonGitCommitDetailResult {
+  found: boolean
+  hash: string
+  shortHash: string
+  author: string
+  email: string
+  timestampMs: number
+  subject: string
+  body: string
+  parents: string[]
+  error?: string
+}

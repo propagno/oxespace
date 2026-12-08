@@ -457,6 +457,103 @@ pub struct AgentScreenStateResult {
     pub confidence: f32,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpAuditTarget {
+    pub url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    pub is_private_or_metadata: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpAuditResult {
+    pub has_network_activity: bool,
+    pub risk: String,
+    pub tools: Vec<String>,
+    pub targets: Vec<HttpAuditTarget>,
+    pub has_exfiltration_flag: bool,
+    pub has_pipe_to_shell: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DdlColumnInfo {
+    pub name: String,
+    pub data_type: String,
+    pub nullable: bool,
+    pub primary_key: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DdlTableInfo {
+    pub table_name: String,
+    pub columns: Vec<DdlColumnInfo>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DdlSchemaResult {
+    pub ok: bool,
+    pub tables: Vec<DdlTableInfo>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SafeLimitResult {
+    pub ok: bool,
+    pub sql: String,
+    pub modified: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceFileMeta {
+    pub path: String,
+    pub size: u64,
+    pub mtime_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceTreeSnapshotResult {
+    pub files: Vec<WorkspaceFileMeta>,
+    pub truncated: bool,
+    pub elapsed_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceTreeDiffResult {
+    pub added: Vec<String>,
+    pub modified: Vec<String>,
+    pub deleted: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitCommitDetailResult {
+    pub found: bool,
+    pub hash: String,
+    pub short_hash: String,
+    pub author: String,
+    pub email: String,
+    pub timestamp_ms: i64,
+    pub subject: String,
+    pub body: String,
+    pub parents: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type")]
 pub enum PtyDaemonRequest {
@@ -687,6 +784,32 @@ pub enum PtyDaemonRequest {
         #[serde(default)]
         agent_hint: Option<String>,
     },
+    #[serde(rename = "auditHttpCommand")]
+    AuditHttpCommand { id: u64, line: String },
+    #[serde(rename = "extractDdlSchema")]
+    ExtractDdlSchema {
+        id: u64,
+        sql: String,
+        #[serde(default)]
+        dialect: Option<String>,
+    },
+    #[serde(rename = "injectSafeLimit", rename_all = "camelCase")]
+    InjectSafeLimit {
+        id: u64,
+        sql: String,
+        max_rows: usize,
+        #[serde(default)]
+        dialect: Option<String>,
+    },
+    #[serde(rename = "snapshotWorkspaceTree", rename_all = "camelCase")]
+    SnapshotWorkspaceTree {
+        id: u64,
+        root: String,
+        #[serde(default)]
+        max_files: Option<usize>,
+    },
+    #[serde(rename = "showGitCommit")]
+    ShowGitCommit { id: u64, root: String, rev: String },
     #[serde(rename = "trackProcess", rename_all = "camelCase")]
     TrackProcess {
         id: u64,
@@ -744,6 +867,11 @@ impl PtyDaemonRequest {
             | Self::FormatSql { id, .. }
             | Self::ExportRows { id, .. }
             | Self::ClassifyAgentScreen { id, .. }
+            | Self::AuditHttpCommand { id, .. }
+            | Self::ExtractDdlSchema { id, .. }
+            | Self::InjectSafeLimit { id, .. }
+            | Self::SnapshotWorkspaceTree { id, .. }
+            | Self::ShowGitCommit { id, .. }
             | Self::TrackProcess { id, .. }
             | Self::KillGroup { id, .. }
             | Self::GetResourceUsage { id }

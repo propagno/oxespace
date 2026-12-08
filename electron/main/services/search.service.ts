@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { rgPath as BUNDLED_RG_PATH } from '@vscode/ripgrep'
+import { createRequire } from 'node:module'
 import { getActivePtyDaemonClient } from './terminal/daemon-pty'
 import type {
   SearchInput,
@@ -30,13 +30,19 @@ const MAX_FILE_LIST = 10_000
 let cachedRgCommand: string | undefined
 let rgResolveInFlight: Promise<string | null> | null = null
 
-/** In a packaged app the module path points inside `app.asar`, but the binary
- *  is `asarUnpack`'d — rewrite to the unpacked location. No-op in dev. */
+/** Optional dev/test fallback: resolves `@vscode/ripgrep` only if installed.
+ *  Packaged builds use embedded ripgrep inside `oxe-pty-daemon` (`oxed-search`) and do not bundle `rg.exe`. */
 function bundledRgPath(): string | null {
-  const path = BUNDLED_RG_PATH.includes('app.asar')
-    ? BUNDLED_RG_PATH.replace('app.asar', 'app.asar.unpacked')
-    : BUNDLED_RG_PATH
-  return existsSync(path) ? path : null
+  try {
+    const req = createRequire(import.meta.url)
+    const mod = req('@vscode/ripgrep') as { rgPath?: string }
+    const raw = mod?.rgPath
+    if (!raw) return null
+    const path = raw.includes('app.asar') ? raw.replace('app.asar', 'app.asar.unpacked') : raw
+    return existsSync(path) ? path : null
+  } catch {
+    return null
+  }
 }
 
 function probe(command: string, args: string[]): Promise<boolean> {
@@ -218,29 +224,27 @@ export class SearchService {
     if (!input.query || input.query.trim().length === 0) return emptyResult(startedAt)
     if (!existsSync(input.rootPath)) return emptyResult(startedAt, 'Search root does not exist')
 
-    // Fast path: embedded ripgrep inside the Rust daemon (zero rg.exe spawn) when contextLines == 0.
-    if (!input.contextLines || input.contextLines <= 0) {
-      const daemon = getActivePtyDaemonClient()
-      if (daemon) {
-        try {
-          const res = await daemon.searchFiles({
-            root: input.rootPath,
-            query: input.query,
-            caseSensitive: Boolean(input.caseSensitive),
-            isRegex: Boolean(input.isRegex),
-            includeIgnored: Boolean(input.includeIgnored),
-            globs: input.globs ?? []
-          })
-          return {
-            ...res,
-            files: res.files.map(file => ({
-              ...file,
-              truncated: file.matches.length >= MAX_MATCHES_PER_FILE
-            }))
-          }
-        } catch {
-          // Fall back to external ripgrep CLI when daemon is unavailable.
+    // Primary path: embedded ripgrep inside the Rust daemon (zero rg.exe spawn).
+    const daemon = getActivePtyDaemonClient()
+    if (daemon) {
+      try {
+        const res = await daemon.searchFiles({
+          root: input.rootPath,
+          query: input.query,
+          caseSensitive: Boolean(input.caseSensitive),
+          isRegex: Boolean(input.isRegex),
+          includeIgnored: Boolean(input.includeIgnored),
+          globs: input.globs ?? []
+        })
+        return {
+          ...res,
+          files: res.files.map(file => ({
+            ...file,
+            truncated: file.matches.length >= MAX_MATCHES_PER_FILE
+          }))
         }
+      } catch {
+        // Fall back to external ripgrep CLI when daemon is unavailable.
       }
     }
 

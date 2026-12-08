@@ -4,8 +4,10 @@
 
 pub mod format;
 pub mod postgres;
+pub mod schema;
 pub use format::{export_rows, format_sql};
 pub use postgres::execute_pg_query;
+pub use schema::{extract_ddl_schema, inject_safe_limit};
 
 use oxed_protocol::{SqlAnalysisResult, SqlStatementInfo};
 use sqlparser::ast::{SetExpr, Statement, TableFactor};
