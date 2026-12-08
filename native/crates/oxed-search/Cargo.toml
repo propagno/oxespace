@@ -1,0 +1,16 @@
+[package]
+name = "oxed-search"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Embedded ripgrep file search, gitignore-aware file listing, and parallel transcript discovery/search for OXESpace"
+
+[dependencies]
+grep-matcher = "=0.1.7"
+grep-regex = "=0.1.13"
+grep-searcher = "=0.1.14"
+ignore = "0.4"
+oxed-protocol = { path = "../oxed-protocol" }
+rayon = "1.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

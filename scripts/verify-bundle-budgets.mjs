@@ -91,7 +91,7 @@ if (!boot.length || bootBytes > BOOT_BUDGET * (1 - REQUIRED_HEADROOM)) {
 const rustBinName = process.platform === 'win32' ? 'oxe-pty-daemon.exe' : 'oxe-pty-daemon'
 const rustBinPath = join(root, 'out', 'native', rustBinName)
 if (existsSync(rustBinPath)) {
-  const RUST_DAEMON_BUDGET = 8 * 1024 * 1024
+  const RUST_DAEMON_BUDGET = 12 * 1024 * 1024
   const rustBytes = statSync(rustBinPath).size
   const headroom = 1 - rustBytes / RUST_DAEMON_BUDGET
   console.log(`[bundle] native Rust PTY daemon (${rustBinName}): ${Math.round(rustBytes / 1024)} kB / ${Math.round(RUST_DAEMON_BUDGET / 1024)} kB · ${(headroom * 100).toFixed(1)}% headroom`)

@@ -21,6 +21,8 @@ import {
   type PtyDaemonRequest,
   type PtyDaemonResourceUsageResult,
   type PtyDaemonResponse,
+  type PtyDaemonSearchFilesListResult,
+  type PtyDaemonSearchWorkspaceResult,
   type PtyDaemonServerMessage,
   type PtyDaemonSessionInfo,
   type PtyDaemonSnapshotResult,
@@ -223,6 +225,14 @@ export class DaemonPtyClient {
       ...(input.codexRoot ? { codexRoot: input.codexRoot } : {}),
       ...(input.limit !== undefined ? { limit: input.limit } : {})
     }, 10_000)
+  }
+
+  async listFiles(root: string, maxFiles?: number): Promise<PtyDaemonSearchFilesListResult> {
+    return this.request<PtyDaemonSearchFilesListResult>({ type: 'listFiles', root, ...(maxFiles !== undefined ? { maxFiles } : {}) }, 10_000)
+  }
+
+  async searchFiles(input: { root: string; query: string; caseSensitive?: boolean; isRegex?: boolean; includeIgnored?: boolean; globs?: string[] }): Promise<PtyDaemonSearchWorkspaceResult> {
+    return this.request<PtyDaemonSearchWorkspaceResult>({ type: 'searchFiles', ...input }, 20_000)
   }
 
   async trackProcess(input: {

@@ -8,7 +8,7 @@ mod pty;
 mod ring_buffer;
 mod screen;
 mod server;
-mod sessions;
+pub use oxed_search as sessions;
 
 use protocol::PTY_DAEMON_DEFAULT_IDLE_SHUTDOWN_MS;
 use server::{run_server, ServerConfig};

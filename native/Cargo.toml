@@ -3,6 +3,7 @@ resolver = "2"
 members = [
   "crates/oxed-git",
   "crates/oxed-protocol",
+  "crates/oxed-search",
   "oxe-pty-daemon",
 ]
 
@@ -10,4 +11,4 @@ members = [
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
-opt-level = 3
+opt-level = "s"

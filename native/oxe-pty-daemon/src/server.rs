@@ -3,7 +3,9 @@
 use crate::git_fast::{hash_files, read_git_branch, read_git_status, show_git_blob};
 use crate::job::ProcessTreeGuard;
 use crate::metrics::{ResourceCollector, TrackedGroup};
-use crate::sessions::{discover_native_sessions, search_transcripts};
+use crate::sessions::{
+    discover_native_sessions, list_workspace_files, search_transcripts, search_workspace_files,
+};
 use crate::protocol::{
     assert_local_daemon_endpoint, tokens_equal, PtyDaemonRequest, PtyDaemonResponse,
     PTY_DAEMON_MAX_FRAME_BYTES, PTY_DAEMON_PROTOCOL_VERSION,
@@ -563,6 +565,31 @@ fn handle_authenticated_request(
                 limit.unwrap_or(50),
             );
             send_response(tx, PtyDaemonResponse::ok(id, hits));
+        }
+        PtyDaemonRequest::ListFiles {
+            root, max_files, ..
+        } => {
+            let res = list_workspace_files(&root, max_files);
+            send_response(tx, PtyDaemonResponse::ok(id, res));
+        }
+        PtyDaemonRequest::SearchFiles {
+            root,
+            query,
+            case_sensitive,
+            is_regex,
+            include_ignored,
+            globs,
+            ..
+        } => {
+            let res = search_workspace_files(
+                &root,
+                &query,
+                case_sensitive,
+                is_regex,
+                include_ignored,
+                &globs,
+            );
+            send_response(tx, PtyDaemonResponse::ok(id, res));
         }
         PtyDaemonRequest::TrackProcess {
             group_id,

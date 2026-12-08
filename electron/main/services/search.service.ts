@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { rgPath as BUNDLED_RG_PATH } from '@vscode/ripgrep'
+import { getActivePtyDaemonClient } from './terminal/daemon-pty'
 import type {
   SearchInput,
   SearchMatch,
@@ -151,6 +152,14 @@ export class SearchService {
    *  Independent of the content search; capped and timeout-guarded. */
   async listFiles(rootPath: string): Promise<SearchFilesResult> {
     if (!existsSync(rootPath)) return { files: [], truncated: false, error: 'Search root does not exist' }
+    const daemon = getActivePtyDaemonClient()
+    if (daemon) {
+      try {
+        return await daemon.listFiles(rootPath, MAX_FILE_LIST)
+      } catch {
+        // Fall back to external ripgrep CLI when daemon is unavailable.
+      }
+    }
     const rg = await resolveRgCommand()
     if (!rg) return { files: [], truncated: false, error: 'ripgrep executable not found' }
 
@@ -208,6 +217,32 @@ export class SearchService {
 
     if (!input.query || input.query.trim().length === 0) return emptyResult(startedAt)
     if (!existsSync(input.rootPath)) return emptyResult(startedAt, 'Search root does not exist')
+
+    // Fast path: embedded ripgrep inside the Rust daemon (zero rg.exe spawn) when contextLines == 0.
+    if (!input.contextLines || input.contextLines <= 0) {
+      const daemon = getActivePtyDaemonClient()
+      if (daemon) {
+        try {
+          const res = await daemon.searchFiles({
+            root: input.rootPath,
+            query: input.query,
+            caseSensitive: Boolean(input.caseSensitive),
+            isRegex: Boolean(input.isRegex),
+            includeIgnored: Boolean(input.includeIgnored),
+            globs: input.globs ?? []
+          })
+          return {
+            ...res,
+            files: res.files.map(file => ({
+              ...file,
+              truncated: file.matches.length >= MAX_MATCHES_PER_FILE
+            }))
+          }
+        } catch {
+          // Fall back to external ripgrep CLI when daemon is unavailable.
+        }
+      }
+    }
 
     const rg = await resolveRgCommand()
     if (!rg) return emptyResult(startedAt, 'ripgrep executable not found')

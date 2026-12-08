@@ -137,6 +137,50 @@ pub struct TranscriptSearchHit {
     pub updated_at: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchSubmatchEntry {
+    pub text: String,
+    pub start: usize,
+    pub end: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchMatchEntry {
+    pub line_number: usize,
+    pub line: String,
+    pub submatches: Vec<SearchSubmatchEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchFileResultEntry {
+    pub path: String,
+    pub matches: Vec<SearchMatchEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchWorkspaceResult {
+    pub files: Vec<SearchFileResultEntry>,
+    pub total_matches: usize,
+    pub total_files: usize,
+    pub truncated: bool,
+    pub elapsed_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchFilesListResult {
+    pub files: Vec<String>,
+    pub truncated: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessGroupUsage {
@@ -261,6 +305,27 @@ pub enum PtyDaemonRequest {
         #[serde(default)]
         limit: Option<usize>,
     },
+    #[serde(rename = "listFiles", rename_all = "camelCase")]
+    ListFiles {
+        id: u64,
+        root: String,
+        #[serde(default)]
+        max_files: Option<usize>,
+    },
+    #[serde(rename = "searchFiles", rename_all = "camelCase")]
+    SearchFiles {
+        id: u64,
+        root: String,
+        query: String,
+        #[serde(default)]
+        case_sensitive: bool,
+        #[serde(default)]
+        is_regex: bool,
+        #[serde(default)]
+        include_ignored: bool,
+        #[serde(default)]
+        globs: Vec<String>,
+    },
     #[serde(rename = "trackProcess", rename_all = "camelCase")]
     TrackProcess {
         id: u64,
@@ -298,6 +363,8 @@ impl PtyDaemonRequest {
             | Self::GitStatus { id, .. }
             | Self::DiscoverNativeSessions { id, .. }
             | Self::SearchTranscripts { id, .. }
+            | Self::ListFiles { id, .. }
+            | Self::SearchFiles { id, .. }
             | Self::TrackProcess { id, .. }
             | Self::KillGroup { id, .. }
             | Self::GetResourceUsage { id }

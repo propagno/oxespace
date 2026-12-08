@@ -1,7 +1,7 @@
 //! Native transcript discovery & full-text search over Claude Code and Codex `.jsonl` logs (Wave 4).
 //! Moves synchronous main-thread scanning out of Electron (`session-search/index.ts`).
 
-use crate::protocol::{NativeSessionFile, TranscriptSearchHit};
+use oxed_protocol::{NativeSessionFile, TranscriptSearchHit};
 use rayon::prelude::*;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader};

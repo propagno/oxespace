@@ -111,6 +111,28 @@ export interface PtyDaemonTranscriptSearchHit {
   updatedAt: number
 }
 
+export interface PtyDaemonSearchFilesListResult {
+  files: string[]
+  truncated: boolean
+  error?: string
+}
+
+export interface PtyDaemonSearchWorkspaceResult {
+  files: Array<{
+    path: string
+    matches: Array<{
+      lineNumber: number
+      line: string
+      submatches: Array<{ text: string; start: number; end: number }>
+    }>
+  }>
+  totalMatches: number
+  totalFiles: number
+  truncated: boolean
+  elapsedMs: number
+  error?: string
+}
+
 export interface PtyDaemonProcessGroupUsage {
   groupId: string
   kind: 'terminal' | 'agent' | 'mcp' | string
@@ -160,6 +182,8 @@ export type PtyDaemonRequest =
   | { id: number; type: 'gitStatus'; root: string }
   | { id: number; type: 'discoverNativeSessions'; claudeRoot?: string; codexRoot?: string }
   | { id: number; type: 'searchTranscripts'; query: string; claudeRoot?: string; codexRoot?: string; limit?: number }
+  | { id: number; type: 'listFiles'; root: string; maxFiles?: number }
+  | { id: number; type: 'searchFiles'; root: string; query: string; caseSensitive?: boolean; isRegex?: boolean; includeIgnored?: boolean; globs?: string[] }
   | { id: number; type: 'trackProcess'; groupId: string; kind: 'terminal' | 'agent' | 'mcp' | string; label: string; pid: number }
   | { id: number; type: 'killGroup'; groupId: string }
   | { id: number; type: 'getResourceUsage' }
