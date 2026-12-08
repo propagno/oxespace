@@ -297,7 +297,7 @@ pub fn read_git_status(root: &str) -> Result<GitStatusResult, String> {
                     gix::status::plumbing::index_as_worktree::EntryStatus::Change(
                         gix::status::plumbing::index_as_worktree::Change::Removed,
                     ) => 'D',
-                    gix::status::plumbing::index_as_worktree::EntryStatus::Conflict(_) => 'U',
+                    gix::status::plumbing::index_as_worktree::EntryStatus::Conflict { .. } => 'U',
                     _ => 'M',
                 };
                 let entry = by_path.entry(p).or_insert((' ', ' '));

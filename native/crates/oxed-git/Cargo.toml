@@ -6,7 +6,7 @@ license = "MIT"
 description = "Zero-spawn read-only Git engine (gix), parallel file hashing, and diff utilities for OXESpace"
 
 [dependencies]
-gix = { version = "0.72", default-features = false, features = ["status", "revision", "attributes", "excludes"] }
+gix = { version = "0.83", default-features = false, features = ["sha1", "status", "revision", "attributes", "excludes"] }
 hex = "0.4"
 oxed-protocol = { path = "../oxed-protocol" }
 rayon = "1.10"
