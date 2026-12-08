@@ -2,7 +2,9 @@
 //! Eliminates `git.exe` spawns for branch polling, status, file originals, and checkpoints.
 
 pub mod diff;
+pub mod history;
 pub use diff::{diff_text_unified, worktree_diff_summary};
+pub use history::{read_git_log, read_git_refs};
 
 use oxed_protocol::{FileHashEntry, GitBranchResult, GitShowBlobResult, GitStatusEntry, GitStatusResult};
 use rayon::prelude::*;

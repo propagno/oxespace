@@ -111,130 +111,7 @@ export interface PtyDaemonTranscriptSearchHit {
   updatedAt: number
 }
 
-export interface PtyDaemonSearchFilesListResult {
-  files: string[]
-  truncated: boolean
-  error?: string
-}
-
-export interface PtyDaemonSearchWorkspaceResult {
-  files: Array<{
-    path: string
-    matches: Array<{
-      lineNumber: number
-      line: string
-      submatches: Array<{ text: string; start: number; end: number }>
-    }>
-  }>
-  totalMatches: number
-  totalFiles: number
-  truncated: boolean
-  elapsedMs: number
-  error?: string
-}
-
-export interface PtyDaemonParsedShellResult {
-  commands: string[]
-  writes: string[]
-  unanalysable: boolean
-}
-
-export interface PtyDaemonShellRiskResult extends PtyDaemonParsedShellResult {
-  risk: 'low' | 'medium' | 'high' | string
-  reversible: boolean
-  guarded: boolean
-}
-
-export interface PtyDaemonRedactSecretsResult {
-  text: string
-  redacted: number
-}
-
-export interface PtyDaemonSqlAnalysisResult {
-  valid: boolean
-  readOnly: boolean
-  statements: Array<{ kind: string; readOnly: boolean; tables: string[]; sql: string }>
-  error?: string
-}
-
-export interface PtyDaemonCronEvalResult {
-  valid: boolean
-  nextRunsMs: number[]
-  error?: string
-}
-
-export interface PtyDaemonDockerContainerSummary {
-  id: string
-  name: string
-  image: string
-  state: string
-  status: string
-  created: number
-}
-
-export interface PtyDaemonDockerContainersResult {
-  available: boolean
-  containers: PtyDaemonDockerContainerSummary[]
-  error?: string
-}
-
-export interface PtyDaemonParsedSseBatchResult {
-  eventCount: number
-  eventTypes: string[]
-  textDelta: string
-  done: boolean
-}
-
-export interface PtyDaemonRemoteScrubResult {
-  text: string
-  redacted: number
-}
-
-export interface PtyDaemonTextDiffResult {
-  additions: number
-  deletions: number
-  hunks: Array<{
-    oldStart: number
-    oldLines: number
-    newStart: number
-    newLines: number
-    lines: Array<{ kind: 'context' | 'add' | 'del' | string; oldLine: number | null; newLine: number | null; content: string }>
-  }>
-}
-
-export interface PtyDaemonWorktreeDiffSummaryResult {
-  branch: string | null
-  files: Array<{ path: string; status: string; additions: number; deletions: number; binary: boolean }>
-  additions: number
-  deletions: number
-}
-
-export interface PtyDaemonUsageAggregateResult {
-  sessionsScanned: number
-  inputTokens: number
-  outputTokens: number
-  cacheReadTokens: number
-  cacheWriteTokens: number
-  models: Array<{ model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }>
-}
-
-export interface PtyDaemonPolicyEvalResult {
-  decision: 'allow' | 'ask' | 'deny' | string
-  risk: string
-  reason: string
-  guarded: boolean
-  unanalysable: boolean
-}
-
-export interface PtyDaemonPgQueryResult {
-  ok: boolean
-  columns: string[]
-  rows: unknown[][]
-  rowCount: number
-  truncated: boolean
-  elapsedMs: number
-  error?: string
-}
+export * from './oxed-domain-types'
 
 export interface PtyDaemonProcessGroupUsage {
   groupId: string
@@ -300,6 +177,11 @@ export type PtyDaemonRequest =
   | { id: number; type: 'aggregateUsage'; claudeRoot?: string; codexRoot?: string; sinceMs?: number }
   | { id: number; type: 'evaluateShellPolicy'; line: string; allowRules: string[]; denyRules: string[] }
   | { id: number; type: 'pgQuery'; connectionUrl: string; sql: string; maxRows?: number; timeoutMs?: number }
+  | { id: number; type: 'gitLog'; root: string; rev?: string; limit?: number }
+  | { id: number; type: 'gitRefs'; root: string }
+  | { id: number; type: 'formatSql'; sql: string; dialect?: string }
+  | { id: number; type: 'exportRows'; columns: string[]; rows: unknown[][]; format: string }
+  | { id: number; type: 'classifyAgentScreen'; lines: string[]; agentHint?: string }
   | { id: number; type: 'trackProcess'; groupId: string; kind: 'terminal' | 'agent' | 'mcp' | string; label: string; pid: number }
   | { id: number; type: 'killGroup'; groupId: string }
   | { id: number; type: 'getResourceUsage' }

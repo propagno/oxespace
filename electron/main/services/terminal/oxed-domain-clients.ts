@@ -1,11 +1,16 @@
 import { getActivePtyDaemonClient } from './daemon-pty-module'
 import type {
+  PtyDaemonAgentScreenStateResult,
   PtyDaemonCronEvalResult,
   PtyDaemonDockerContainersResult,
+  PtyDaemonExportRowsResult,
+  PtyDaemonGitLogResult,
+  PtyDaemonGitRefsResult,
   PtyDaemonParsedSseBatchResult,
   PtyDaemonPgQueryResult,
   PtyDaemonPolicyEvalResult,
   PtyDaemonRemoteScrubResult,
+  PtyDaemonSqlFormatResult,
   PtyDaemonTextDiffResult,
   PtyDaemonUsageAggregateResult,
   PtyDaemonWorktreeDiffSummaryResult
@@ -110,6 +115,66 @@ export async function executePgQueryNative(connectionUrl: string, sql: string, m
   if (!daemon) return null
   try {
     return await daemon.requestRpc<PtyDaemonPgQueryResult>({ type: 'pgQuery', connectionUrl, sql, maxRows, timeoutMs }, timeoutMs + 2_000)
+  } catch {
+    return null
+  }
+}
+
+export async function gitLogNative(root: string, options: { rev?: string; limit?: number } = {}): Promise<PtyDaemonGitLogResult | null> {
+  const daemon = getActivePtyDaemonClient()
+  if (!daemon) return null
+  try {
+    return await daemon.requestRpc<PtyDaemonGitLogResult>({ type: 'gitLog', root, ...options }, 5_000)
+  } catch {
+    return null
+  }
+}
+
+export async function gitRefsNative(root: string): Promise<PtyDaemonGitRefsResult | null> {
+  const daemon = getActivePtyDaemonClient()
+  if (!daemon) return null
+  try {
+    return await daemon.requestRpc<PtyDaemonGitRefsResult>({ type: 'gitRefs', root }, 5_000)
+  } catch {
+    return null
+  }
+}
+
+export async function formatSqlNative(sql: string, dialect?: string): Promise<PtyDaemonSqlFormatResult | null> {
+  const daemon = getActivePtyDaemonClient()
+  if (!daemon) return null
+  try {
+    return await daemon.requestRpc<PtyDaemonSqlFormatResult>({ type: 'formatSql', sql, ...(dialect ? { dialect } : {}) }, 3_000)
+  } catch {
+    return null
+  }
+}
+
+export async function exportRowsNative(
+  columns: string[],
+  rows: unknown[][],
+  format: 'csv' | 'jsonl' | 'markdown'
+): Promise<PtyDaemonExportRowsResult | null> {
+  const daemon = getActivePtyDaemonClient()
+  if (!daemon) return null
+  try {
+    return await daemon.requestRpc<PtyDaemonExportRowsResult>({ type: 'exportRows', columns, rows, format }, 10_000)
+  } catch {
+    return null
+  }
+}
+
+export async function classifyAgentScreenNative(
+  lines: string[],
+  agentHint?: string
+): Promise<PtyDaemonAgentScreenStateResult | null> {
+  const daemon = getActivePtyDaemonClient()
+  if (!daemon) return null
+  try {
+    return await daemon.requestRpc<PtyDaemonAgentScreenStateResult>(
+      { type: 'classifyAgentScreen', lines, ...(agentHint ? { agentHint } : {}) },
+      2_000
+    )
   } catch {
     return null
   }
