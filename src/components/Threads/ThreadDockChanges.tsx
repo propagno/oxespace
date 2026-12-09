@@ -150,12 +150,18 @@ export function ThreadDockChanges({ snapshot, running, onViewChanges }: { snapsh
     const gitSummaryPromise = workspaceId && workingRoot && typeof window.oxe?.git?.getDiffSummary === 'function'
       ? window.oxe.git.getDiffSummary({ workspaceId, rootPath: workingRoot, base: 'HEAD', includeUncommitted: true }).catch(() => null)
       : Promise.resolve(null)
+    const loadSingleTurns = (): Promise<Array<{ turnId: string; files: ThreadTurnFileStatus[] }>> =>
+      api.turnFiles
+        ? Promise.all(turnIds.map(turnId => api.turnFiles!(threadId, turnId).then(files => ({ turnId, files: Array.isArray(files) ? files : [] }), () => ({ turnId, files: [] }))))
+        : Promise.resolve(turnIds.map(turnId => ({ turnId, files: [] })))
     const turnFilesPromise: Promise<Array<{ turnId: string; files: ThreadTurnFileStatus[] }>> = api.turnsFiles
       ? api.turnsFiles(threadId, turnIds).then(
-        byTurn => turnIds.map(turnId => ({ turnId, files: byTurn[turnId] ?? [] })),
-        () => turnIds.map(turnId => ({ turnId, files: [] }))
+        byTurn => byTurn && typeof byTurn === 'object'
+          ? turnIds.map(turnId => ({ turnId, files: Array.isArray(byTurn[turnId]) ? byTurn[turnId] : [] }))
+          : loadSingleTurns(),
+        () => loadSingleTurns()
       )
-      : Promise.all(turnIds.map(turnId => api.turnFiles!(threadId, turnId).then(files => ({ turnId, files }), () => ({ turnId, files: [] }))))
+      : loadSingleTurns()
     const [results, gitSummary] = await Promise.all([
       turnFilesPromise,
       gitSummaryPromise
