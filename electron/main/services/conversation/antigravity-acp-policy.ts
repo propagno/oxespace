@@ -398,6 +398,36 @@ export interface AntigravitySubagentTrack {
   action: 'Background agent' | 'Background command'
   prompt?: string
   startedAt: number
+  /** True while the launched subagent or background command keeps running after the launch tool call returns. */
+  asyncRunning?: boolean
+  /** Provider-assigned child conversationId or background task id, when available. */
+  receiverId?: string
+  /** Last non-empty output observed for the task. */
+  lastMessage?: string
+}
+
+const ASYNC_SUBAGENT_TOOL_RE = /\b(?:invoke_subagent|spawn_agent|schedule)\b/i
+const ASYNC_BACKGROUND_OUTPUT_RE = /\b(?:running as a background task|background task with task id|running in the background|created the following subagent)\b/i
+
+function extractAsyncReceiverId(rawOutput: unknown, output: string): string | undefined {
+  const outRecord = record(rawOutput)
+  const direct = text(outRecord.conversationId) || text(outRecord.conversation_id) || text(outRecord.taskId) || text(outRecord.task_id)
+  if (direct) return direct.trim()
+  const match = output.match(/"(?:conversationId|conversation_id|taskId|task_id)"\s*:\s*"([^"]+)"/)
+    ?? output.match(/\btask id:\s*([A-Za-z0-9_-]+)/i)
+  return match?.[1]?.trim() || undefined
+}
+
+function isAsyncBackgroundLaunch(call: { title: string; kind: string; output: string }, rawInput: Record<string, unknown>, rawOutput: unknown): boolean {
+  if (ASYNC_SUBAGENT_TOOL_RE.test(call.title) || ASYNC_SUBAGENT_TOOL_RE.test(call.kind)) return true
+  if (/\bswarm\b/i.test(call.title)) {
+    const swarmAction = text(rawInput.action).toLowerCase()
+    return !swarmAction || swarmAction === 'add'
+  }
+  if (rawInput.IsDaemon === true || rawInput.isDaemon === true || rawInput.background === true) return true
+  if (ASYNC_BACKGROUND_OUTPUT_RE.test(call.output)) return true
+  const outRecord = record(rawOutput)
+  return Boolean(text(outRecord.conversationId) || text(outRecord.taskId))
 }
 
 /**
@@ -414,10 +444,15 @@ export function buildAntigravitySubagentEvent(input: {
 }): { track: AntigravitySubagentTrack; event: Extract<ThreadEvent, { type: 'subagent' }> } | null {
   const { sessionId, update, call, existing } = input
   const rawInput = record(update.rawInput)
+  if (!existing && /\bswarm\b/i.test(call.title)) {
+    const swarmAction = text(rawInput.action).toLowerCase()
+    if (swarmAction && swarmAction !== 'add') return null
+  }
   const isBackground = Boolean(existing)
     || detectAntigravityBackgroundHoldMs(update) > 0
     || BACKGROUND_TOOL_RE.test(call.title)
     || BACKGROUND_TOOL_RE.test(call.kind)
+    || ASYNC_BACKGROUND_OUTPUT_RE.test(call.output)
   if (!isBackground) return null
 
   const isCommand = existing
@@ -428,9 +463,10 @@ export function buildAntigravitySubagentEvent(input: {
       || rawInput.isDaemon === true
       || rawInput.background === true)
   const action: 'Background agent' | 'Background command' = isCommand ? 'Background command' : 'Background agent'
-  const state = call.status === 'completed' ? 'completed' as const
-    : call.status === 'failed' ? 'failed' as const
-      : call.status === 'cancelled' ? 'interrupted' as const
+  const asyncLaunch = existing?.asyncRunning || isAsyncBackgroundLaunch(call, rawInput, update.rawOutput)
+  const state = call.status === 'failed' ? 'failed' as const
+    : call.status === 'cancelled' ? 'interrupted' as const
+      : call.status === 'completed' ? (asyncLaunch ? 'running' as const : 'completed' as const)
         : 'running' as const
   const terminal = state !== 'running'
   const rawPrompt = text(rawInput.Role) || text(rawInput.role)
@@ -440,10 +476,26 @@ export function buildAntigravitySubagentEvent(input: {
     || call.command || call.title || existing?.prompt || ''
   const prompt = rawPrompt.trim().slice(0, 2000) || undefined
   const now = input.now ?? Date.now()
+  const receiverId = extractAsyncReceiverId(update.rawOutput, call.output) ?? existing?.receiverId
+  const message = call.output ? call.output.slice(0, 12_000) : existing?.lastMessage
   const track: AntigravitySubagentTrack = existing
-    ? { ...existing, ...(prompt && !existing.prompt ? { prompt } : {}) }
-    : { id: `antigravity-task:${sessionId || 'session'}:${call.id}`, action, ...(prompt ? { prompt } : {}), startedAt: call.startedAt }
-  const message = call.output ? call.output.slice(0, 12_000) : undefined
+    ? {
+      ...existing,
+      ...(prompt && !existing.prompt ? { prompt } : {}),
+      asyncRunning: state === 'running' && (asyncLaunch || Boolean(existing.asyncRunning)),
+      ...(receiverId ? { receiverId } : {}),
+      ...(message ? { lastMessage: message } : {})
+    }
+    : {
+      id: `antigravity-task:${sessionId || 'session'}:${call.id}`,
+      action,
+      ...(prompt ? { prompt } : {}),
+      startedAt: call.startedAt,
+      asyncRunning: state === 'running' && asyncLaunch,
+      ...(receiverId ? { receiverId } : {}),
+      ...(message ? { lastMessage: message } : {})
+    }
+  const threadId = track.receiverId ?? call.id
   return {
     track,
     event: {
@@ -451,14 +503,65 @@ export function buildAntigravitySubagentEvent(input: {
       id: track.id,
       action: track.action,
       state,
-      receiverThreadIds: [call.id],
-      agents: [{ threadId: call.id, status: state, ...(message ? { message } : {}) }],
+      receiverThreadIds: [threadId],
+      agents: [{ threadId, status: state, ...(message ? { message } : {}) }],
       ...(track.prompt ? { prompt: track.prompt } : {}),
       startedAt: track.startedAt,
       signalAt: now,
       ...(terminal ? { completedAt: now } : {})
     }
   }
+}
+
+/** Detects explicit cancellation calls (`manage_subagents`, `manage_task`, `swarm` kill) targeting running background work. */
+export function detectAntigravitySubagentKill(update: Record<string, unknown>, callTitle: string): { all: boolean; ids: Set<string> } | null {
+  const rawInput = record(update.rawInput)
+  const action = (text(rawInput.Action) || text(rawInput.action)).toLowerCase()
+  if (/\bmanage_subagents\b/i.test(callTitle)) {
+    if (action === 'kill_all') return { all: true, ids: new Set() }
+    if (action === 'kill') {
+      const ids = new Set(list(rawInput.ConversationIds).map(value => text(value).trim()).filter(Boolean))
+      return ids.size ? { all: false, ids } : null
+    }
+  }
+  if (/\bmanage_task\b/i.test(callTitle) && action === 'kill') {
+    const id = (text(rawInput.TaskId) || text(rawInput.taskId)).trim()
+    return id ? { all: false, ids: new Set([id]) } : null
+  }
+  if (/\bswarm\b/i.test(callTitle) && action === 'kill') {
+    const name = text(rawInput.name).trim()
+    return name ? { all: false, ids: new Set([name]) } : null
+  }
+  return null
+}
+
+/** Settles any async Antigravity subagents/background commands still marked `running` when their turn finishes or is interrupted. */
+export function settleAntigravitySubagents(
+  subagents: Map<string, AntigravitySubagentTrack>,
+  status: 'completed' | 'interrupted',
+  now = Date.now(),
+  targetIds?: ReadonlySet<string>
+): Array<Extract<ThreadEvent, { type: 'subagent' }>> {
+  const settled: Array<Extract<ThreadEvent, { type: 'subagent' }>> = []
+  for (const [callId, track] of subagents) {
+    if (!track.asyncRunning) continue
+    if (targetIds && !targetIds.has(callId) && !targetIds.has(track.id) && !(track.receiverId && targetIds.has(track.receiverId))) continue
+    track.asyncRunning = false
+    const threadId = track.receiverId ?? callId
+    settled.push({
+      type: 'subagent',
+      id: track.id,
+      action: track.action,
+      state: status,
+      receiverThreadIds: [threadId],
+      agents: [{ threadId, status, ...(track.lastMessage ? { message: track.lastMessage } : {}) }],
+      ...(track.prompt ? { prompt: track.prompt } : {}),
+      startedAt: track.startedAt,
+      signalAt: now,
+      completedAt: now
+    })
+  }
+  return settled
 }
 
 /** True when `agy acp` rejects `session/prompt` because the prior prompt's cancellation is still unwinding. */

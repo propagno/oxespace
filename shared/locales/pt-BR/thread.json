@@ -2025,7 +2025,9 @@
     "groups": {
       "running": "Em execução",
       "finished": "Concluídas"
-    }
+    },
+    "showMoreFinished": "Mostrar mais {{count}}",
+    "showLessFinished": "Mostrar menos"
   },
   "terminal": {
     "tab": "Terminal {{number}}",

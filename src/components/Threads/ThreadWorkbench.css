@@ -150,7 +150,7 @@
 .thread-tool-surface { display: flex; overflow: hidden; }
 .thread-background-surface { flex-direction: column; }
 .thread-background-surface > section { min-width: 0; }
-.thread-background-surface > section:not(.bg-jobs-dock) { display: grid; flex: 0 1 auto; max-height: 45%; overflow: auto; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--bd-subtle); }
+.thread-background-surface > section:not(.bg-jobs-dock) { display: grid; flex: 0 1 auto; max-height: 60%; overflow: auto; gap: var(--space-2); padding: var(--space-2-5) var(--space-3); border-bottom: 1px solid color-mix(in srgb, var(--bd-subtle) 65%, transparent); }
 .thread-background-surface > .bg-jobs-dock { min-height: 0; height: auto; }
 .thread-background-surface > section:not(.bg-jobs-dock) > h3 { margin: 0; font-size: var(--fs-xs); }
 .thread-background-surface > section:not(.bg-jobs-dock) > p { margin: 0; color: var(--tx-muted); }

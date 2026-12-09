@@ -37,15 +37,23 @@
 .thread-task-stop { margin-top: calc((var(--row-1) - var(--control-sm)) / 2); color: var(--tx-muted); }
 .thread-task-stop:hover:not(:disabled) { color: var(--intent-danger-fg); }
 
-/* The background panel: running first, then finished, each under a quiet section label. */
+/* The background panel: running first, then finished, each under a quiet section label with structured 2-line rows. */
 .thread-task-list { display: grid; gap: var(--space-3); min-width: 0; }
-.thread-task-group { display: grid; gap: 0; min-width: 0; margin: 0; padding: 0; border: 0; }
-.thread-task-group > h4 { display: flex; align-items: center; gap: var(--space-1-5); margin: 0 0 var(--space-1); padding: 0 var(--space-1-5); color: var(--tx-muted); font-size: var(--fs-2xs); font-weight: var(--weight-medium); }
+.thread-task-group { display: grid; gap: var(--space-1); min-width: 0; margin: 0; padding: 0; border: 0; }
+.thread-task-group > h4 { display: flex; align-items: center; gap: var(--space-1-5); margin: 0; padding: 0 var(--space-1-5); color: var(--tx-muted); font-size: var(--fs-2xs); font-weight: var(--weight-semibold); }
 .thread-task-group > h4 > small { color: var(--tx-muted); font-size: inherit; font-weight: var(--weight-regular); font-variant-numeric: tabular-nums; }
+.thread-task-group-rows { display: grid; gap: 0; min-width: 0; }
 .thread-task-group .thread-task { max-width: 100%; margin: 0; }
+.thread-task-group .thread-task + .thread-task { border-top: 1px solid color-mix(in srgb, var(--bd-subtle) 48%, transparent); }
+.thread-task-list .thread-task-row > summary { align-items: center; padding: var(--space-1-5) var(--space-2); min-height: auto; }
+.thread-task-list .thread-task-main { display: grid; gap: var(--space-0-5); align-items: start; }
+.thread-task-list .thread-task-kind { display: block; font-size: var(--fs-2xs); line-height: var(--leading-tight); color: var(--tx-muted); }
+.thread-task-group[data-group="running"] .thread-task-title { color: var(--tx-primary); }
+.thread-task-list .thread-task-elapsed { font-size: var(--fs-2xs); text-align: right; }
+.thread-task-list .thread-task-state { font-size: var(--fs-2xs); }
+.thread-task-more { justify-self: start; margin-top: var(--space-1); color: var(--tx-muted); }
 
-/* In a narrow column (the background panel) the description keeps the room: the kind stays in the row's name, its
-   icon and its group. */
+/* In a narrow column (compact timeline rows) the description keeps the room; panel rows stack kind cleanly below title. */
 @container thread-task (max-width: 30rem) {
-  .thread-task-kind { display: none; }
+  .thread-task.is-compact .thread-task-kind { display: none; }
 }

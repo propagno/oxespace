@@ -1,20 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import type {
-  AgentConversationAdapter,
-  ConversationProtocolEvidence,
-  ThreadAgentInput,
-  ThreadAttachment,
-  ThreadConfiguration,
-  ThreadEvent,
-  ThreadFailure,
-  ThreadFileChange,
-  ThreadModel,
-  ThreadPermissionRule,
-  ThreadQueuedInput,
-  ThreadRequest,
-  ThreadRequestQuestion,
-  ThreadRequestResponse
+  AgentConversationAdapter, ConversationProtocolEvidence, ThreadAgentInput, ThreadAttachment, ThreadConfiguration,
+  ThreadEvent, ThreadFailure, ThreadFileChange, ThreadModel, ThreadPermissionRule, ThreadQueuedInput,
+  ThreadRequest, ThreadRequestQuestion, ThreadRequestResponse
 } from '../../../../shared/types/thread'
 import { requestOutcome } from '../../../../shared/threadRequestOutcome'
 import { THREAD_PROMPT_MAX_CHARS } from '../../../../shared/threadLimits'
@@ -24,7 +13,8 @@ import { ReasoningStream } from './reasoning-stream'
 import { ThreadAgentError, threadFailure } from './thread-failure'
 import {
   ANTIGRAVITY_FILE_KINDS, buildAntigravitySubagentEvent, deriveAntigravityPersistRules, detectAntigravityBackgroundHoldMs,
-  evaluateAntigravityPermission, extractAntigravityQuestions, isAntigravityCancellingPromptError, resolveAntigravityMode,
+  detectAntigravitySubagentKill, evaluateAntigravityPermission, extractAntigravityQuestions, isAntigravityCancellingPromptError,
+  resolveAntigravityMode, settleAntigravitySubagents,
   type AntigravityAccess, type AntigravityModeConfiguration, type AntigravityPermissionOption, type AntigravityPermissionStore, type AntigravitySubagentTrack
 } from './antigravity-acp-policy'
 
@@ -483,9 +473,16 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
       this.fail({ ...threadFailure({ message: 'Antigravity stopped its own run with an error and gave no reason.' }), providerCode: 'agent_execution_terminated', usageUnavailable: true }, cost)
       return
     }
+    const rescheduled = this.scheduledDuringTurn
     this.settle()
+    if (reason === 'cancelled') this.settleAsyncSubagents('interrupted')
+    else if (!rescheduled) this.settleAsyncSubagents('completed')
     if (Object.values(cost).some(value => value !== undefined)) this.emit({ type: 'turn-cost', ...cost })
     this.emit({ type: 'completed', status: reason === 'cancelled' ? 'interrupted' : 'completed' })
+  }
+
+  private settleAsyncSubagents(status: 'completed' | 'interrupted', targetIds?: ReadonlySet<string>): void {
+    for (const event of settleAntigravitySubagents(this.subagents, status, Date.now(), targetIds)) this.emit(event)
   }
 
   /** Opens a synthetic continuation turn when reactive updates arrive after `schedule` or async subagents. */
@@ -503,7 +500,8 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     if (!this.reactiveTurn || !this.busy || this.disposed) return
     const rescheduled = this.scheduledDuringTurn
     this.settle()
-    if (!rescheduled) this.pendingBackgroundUntil = 0
+    if (reason === 'cancelled') this.settleAsyncSubagents('interrupted')
+    else if (!rescheduled) { this.pendingBackgroundUntil = 0; this.settleAsyncSubagents('completed') }
     this.emit({ type: 'completed', status: reason === 'cancelled' ? 'interrupted' : 'completed' })
   }
 
@@ -581,6 +579,7 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     const rpc = this.connection?.rpc
     this.pendingBackgroundUntil = 0
     this.scheduledDuringTurn = false
+    this.settleAsyncSubagents('interrupted')
     if (!this.busy || !rpc) return
     this.clearReactiveTimer()
     const interruptedTurn = this.turn
@@ -794,6 +793,8 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
         this.emit(this.toolEvent(call))
         const sub = buildAntigravitySubagentEvent({ sessionId: this.sessionId, update, call, existing: this.subagents.get(call.id) })
         if (sub) { this.subagents.set(call.id, sub.track); this.emit(sub.event) }
+        const killed = call.status === 'completed' ? detectAntigravitySubagentKill(update, call.title) : null
+        if (killed) this.settleAsyncSubagents('interrupted', killed.all ? undefined : killed.ids)
       }
     } else if (isPlan) {
       this.emit({ type: 'plan', id: `plan:${this.turn}`, turnId: this.turn, steps: list(update.entries).slice(0, 100).map(value => {
