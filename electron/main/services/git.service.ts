@@ -3,7 +3,8 @@ import { spawn, type SpawnOptions } from 'node:child_process'
 import { join, resolve as resolvePath } from 'node:path'
 import { prepareGit, runGit } from '../utils/safe-git'
 import { getActivePtyDaemonClient } from './terminal/daemon-pty'
-import { gitMergeBaseNative, showGitCommitNative } from './terminal/oxed-domain-clients'
+import { gitMergeBaseNative, showGitCommitNative, worktreeDiffSummaryNative } from './terminal/oxed-domain-clients'
+import { listGitWorktreesNative } from './terminal/oxed-wave3-clients'
 import type { GitBranchStatus, GitCompareMode, GitControlFile, GitControlStatus, GitDiff, GitDiffFile, GitDiffInput, GitDiffSummary, GitDiffSummaryFile, GitFileOriginal, GitSummaryStatus } from '../../../shared/types/git'
 
 export interface SpawnGitResult {
@@ -13,6 +14,14 @@ export interface SpawnGitResult {
 }
 
 export type SpawnGitFn = (args: string[], cwd: string) => Promise<SpawnGitResult>
+
+export interface GitWorktreeEntry {
+  path: string
+  name?: string
+  branch: string | null
+  head?: string | null
+  isPrunable?: boolean
+}
 
 interface WatchEntry {
   watcher: FSWatcher
@@ -580,19 +589,43 @@ export class GitService {
     if (mode === 'staged') return this.getStagedSummary(rootPath, base)
     if (head || mode === 'direct') return this.getComparisonSummary(rootPath, base, includeUncommitted, head, mode)
     const empty = { files: [], additions: 0, deletions: 0, base, mergeBase: null as string | null, includeUncommitted, compiledAt: Date.now() }
+    // Zero-spawn native fast path when comparing the worktree against HEAD.
+    if (base === 'HEAD' && includeUncommitted && !this.customSpawn) {
+      const [nativeSummary, headCommit] = await Promise.all([
+        worktreeDiffSummaryNative(rootPath),
+        showGitCommitNative(rootPath, 'HEAD')
+      ])
+      if (nativeSummary && headCommit?.found && headCommit.hash) {
+        const files: GitDiffSummaryFile[] = nativeSummary.files.map(file => ({
+          path: file.path,
+          status: (file.status === 'A' || file.status === 'D' || file.status === 'R' ? file.status : 'M') as GitSummaryStatus,
+          additions: file.additions,
+          deletions: file.deletions,
+          binary: Boolean(file.binary)
+        }))
+        return {
+          files,
+          additions: nativeSummary.additions,
+          deletions: nativeSummary.deletions,
+          base,
+          mergeBase: headCommit.hash,
+          includeUncommitted,
+          compiledAt: Date.now()
+        }
+      }
+    }
     // One round (OXE-501): the merge base (for the answer), the untracked list and the diff itself, which finds the same
     // merge base on its own (`--merge-base`, git 2.30+). An unknown base, or a git without `--merge-base`, takes the
     // two-step path below.
-    const [mergeBase, untracked, together] = await Promise.all([
-      this.spawnGit(['merge-base', base, 'HEAD'], rootPath),
+    const [from, untracked, together] = await Promise.all([
+      this.compareFrom(rootPath, base, 'HEAD', 'merge-base'),
       includeUncommitted ? this.untrackedPaths(rootPath) : Promise.resolve([]),
       this.spawnGit([...SUMMARY_DIFF, '--merge-base', base, ...(includeUncommitted ? [] : ['HEAD']), '--'], rootPath)
     ])
-    const from = mergeBase.status === 0 && mergeBase.stdout.trim() ? mergeBase.stdout.trim() : null
     if (!from) {
       // Unknown base: fall back to the work tree against HEAD.
-      const head = await this.spawnGit(['rev-parse', '--verify', 'HEAD'], rootPath)
-      if (head.status !== 0) return { ...empty, error: `Base “${base}” could not be resolved and the repository has no commits.`, messageCode: { code: 'git.base.unresolved', params: { base } } }
+      const headHash = await this.resolveCommit(rootPath, 'HEAD')
+      if (!headHash) return { ...empty, error: `Base “${base}” could not be resolved and the repository has no commits.`, messageCode: { code: 'git.base.unresolved', params: { base } } }
     }
     const range = [from ?? 'HEAD', ...(includeUncommitted ? [] : ['HEAD'])]
     const changes = from && together.status === 0 ? together : await this.spawnGit([...SUMMARY_DIFF, ...range, '--'], rootPath)
@@ -816,5 +849,47 @@ export class GitService {
 
   getDiff(input: GitDiffInput): Promise<GitDiff> {
     return this.buildDiff(input.rootPath, input.base, input.includeUncommitted)
+  }
+
+  /** Lists git worktrees with a zero-spawn native fast path via oxed-git, falling back to `git worktree list --porcelain`. */
+  async listWorktrees(rootPath: string): Promise<GitWorktreeEntry[]> {
+    if (!this.customSpawn) {
+      const native = await listGitWorktreesNative(rootPath)
+      if (native?.ok && Array.isArray(native.worktrees)) {
+        return native.worktrees
+          .filter(wt => typeof wt.path === 'string' && wt.path.length > 0)
+          .map(wt => ({
+            path: wt.path!,
+            ...(typeof wt.name === 'string' ? { name: wt.name } : {}),
+            branch: typeof wt.branch === 'string' ? wt.branch : null,
+            ...(typeof wt.head === 'string' ? { head: wt.head } : {}),
+            ...(typeof wt.isPrunable === 'boolean' ? { isPrunable: wt.isPrunable } : {})
+          }))
+      }
+    }
+    const res = await this.spawnGit(['worktree', 'list', '--porcelain'], rootPath)
+    if (res.status !== 0) return []
+    const entries: GitWorktreeEntry[] = []
+    let current: GitWorktreeEntry | null = null
+    for (const rawLine of res.stdout.split(/\r?\n/)) {
+      const line = rawLine.trim()
+      if (!line) {
+        if (current) { entries.push(current); current = null }
+        continue
+      }
+      if (line.startsWith('worktree ')) {
+        if (current) entries.push(current)
+        current = { path: line.slice('worktree '.length).trim(), branch: null }
+      } else if (current && line.startsWith('HEAD ')) {
+        current.head = line.slice('HEAD '.length).trim() || null
+      } else if (current && line.startsWith('branch ')) {
+        const ref = line.slice('branch '.length).trim()
+        current.branch = ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : ref || null
+      } else if (current && (line === 'prunable' || line.startsWith('prunable '))) {
+        current.isPrunable = true
+      }
+    }
+    if (current) entries.push(current)
+    return entries
   }
 }
