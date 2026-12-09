@@ -92,6 +92,7 @@ export interface PathRoots { roots: readonly string[]; platform?: string }
  * that climbs out with `..`.
  */
 export function underRoot(path: string, roots: readonly string[], platform: string = process.platform): string | undefined {
+  if (roots.length === 0) return undefined
   const target = normalized(path), key = rootPathKey(target, platform)
   let best: string | undefined, bestLength = -1
   for (const root of roots) {
@@ -114,17 +115,46 @@ export function underRoot(path: string, roots: readonly string[], platform: stri
  * every other one becomes `…`, whatever its top-level directory, drive or server.
  */
 export function scrubPaths(text: string, roots: readonly string[], platform: string = process.platform): string {
+  if (!text) return text
+  if (!text.includes('/') && !text.includes('\\') && !text.includes(':')) return text
   // OXE-20: slash commands (isSlashCommand) are kept; registered roots are checked first, so `/work` still becomes `.`.
   return text.replace(ABSOLUTE, (token: string) => {
     const trailing = TRAILING.exec(token)?.[0] ?? ''
     const path = trailing ? token.slice(0, -trailing.length) : token
     if (!path) return token
     if (/^(?:file:|~)/i.test(path)) return PATH_PLACEHOLDER + trailing
-    const inside = underRoot(path, roots, platform)
+    const inside = roots.length > 0 ? underRoot(path, roots, platform) : undefined
     if (inside === undefined && isSlashCommand(path)) return token
     if (inside === undefined) return PATH_PLACEHOLDER + trailing
     return (inside === '.' ? '.' : `./${inside}`) + trailing
   })
+}
+
+export type NativeRemoteScrubber = (text: string, roots: readonly string[]) => Promise<string | null>
+
+let nativeRemoteTextScrubber: NativeRemoteScrubber | null = null
+
+/** Registers an optional native scrubber hook so bootstrap can route large payloads through Rust without coupling `remote/`. */
+export function setNativeRemoteTextScrubber(fn: NativeRemoteScrubber | null): void {
+  nativeRemoteTextScrubber = fn
+}
+
+/**
+ * Async variant of `scrubPaths` that delegates to the registered native scrubber when present,
+ * falling back cleanly to synchronous `scrubPaths` on `null` or error.
+ */
+export async function scrubPathsAsync(text: string, roots: readonly string[], platform: string = process.platform): Promise<string> {
+  if (!text) return text
+  const scrubber = nativeRemoteTextScrubber
+  if (scrubber) {
+    try {
+      const scrubbed = await scrubber(text, roots)
+      if (typeof scrubbed === 'string') return scrubbed
+    } catch {
+      // Fall back to synchronous TypeScript path scrubbing.
+    }
+  }
+  return scrubPaths(text, roots, platform)
 }
 
 /**

@@ -9,7 +9,7 @@ import type { AppDatabase } from '../../db'
 import { mainMessage, type MainMessage } from '../../../../shared/messages'
 import { MainMessageError } from '../../ipc/main-message-error'
 import {
-  isHelloChallenge, pairingUri, pairingVerification, readPairRequest, REMOTE_LIMITS, REMOTE_PAIRING_PATH, REMOTE_PROTOCOL_VERSION, REMOTE_WS_PATH,
+  isHelloChallenge, pairingUri, pairingVerification, REMOTE_LIMITS, REMOTE_PAIRING_PATH, REMOTE_PROTOCOL_VERSION, REMOTE_WS_PATH,
   type RemoteAuthFrame, type RemoteCommand, type RemoteErrorReason, type RemotePairingErrorCode, type RemotePairResponse, type RemoteSubscription
 } from '../../../../shared/remote/protocol'
 import {
@@ -21,7 +21,14 @@ import { auditDetail, RemoteCommands } from './commands'
 import { mentionsForbidden, RemoteConnection, type AuthOutcome, type ConnectionHost, type RemoteCommandAnswer, type RemoteTopicSource } from './connection'
 import type { RemoteDesktop } from './desktop'
 import {
-  cleanDeviceName, deviceNameProblem, deviceNotFound, parseAnswerPairingInput, parseDesktopNameInput, parseDeviceId, parseDeviceInput, parseRenameInput, parseSetEnabledInput, parseSetPhoneWriteInput
+  AUTH_FAILURE_AUDITS_PER_MINUTE, buildGatewayStatus, buildRemoteDevices, checkConnectionLimits, closeServer, gatePaneTopic,
+  GatewayStartError, gatewayStartFailureReason, json, MAX_CONNECTIONS, notePaneSubscribe, PAIRING_FAILURE_REASON,
+  PAIRING_FAILURES_SHOWN_PER_MINUTE, PAIRING_STATUS, paneSubscribeAnswer, parseSetPhoneHiddenInput, readValidatedPairRequest,
+  revokedAuthAnswer, shouldAuditRateLimit, shouldWriteLastSeen, signedInDetails, takeCommandSlot, takeMinuteQuota,
+  UNUSED_PAIRING_TTL_MS, type MinuteWindow
+} from './gateway-helpers'
+import {
+  deviceNotFound, parseAnswerPairingInput, parseDesktopNameInput, parseDeviceId, parseDeviceInput, parseRenameInput, parseSetEnabledInput, parseSetPhoneWriteInput
 } from './inputs'
 import { isPrivateAddress, listenAddresses, peerAddress, preferRoute, vpnPeerAllowed, type ListenAddress } from './network'
 import { defaultRouteAddress, interfaceOf, networkCategories } from './network-profile'
@@ -30,10 +37,11 @@ import { RemoteStore, TooManyDevicesError, type DeviceRecord } from './store'
 import { parseAllowVpnInput, remoteVpnAllowed, setRemoteVpnAllowed } from './vpn-setting'
 import { findVpnAdapter, pairingHost, parsePairingInput } from './vpn-diagnostics'
 import { createTopics } from './topics'
-import { desktopOsName } from './os-name'
 import { paneConversationsFor, paneConversationTopic, type PaneConversationSource } from './pane-conversation'
-import { AccessTokens, readDevicePublicKey, sameSecret, tokenProofAccepted, verifyRefreshSignature } from './tokens'
+import { AccessTokens, sameSecret, tokenProofAccepted, verifyRefreshSignature } from './tokens'
 import { frameSocket, refuseUpgrade, upgradeRefusal, WS_CLOSE } from './websocket'
+
+export { UNUSED_PAIRING_TTL_MS }
 
 /**
  * The desktop side of the remote gateway (B9 · M1–M3): HTTPS and WSS on one port, on private interfaces only, off
@@ -43,29 +51,6 @@ import { frameSocket, refuseUpgrade, upgradeRefusal, WS_CLOSE } from './websocke
  * Nothing here can reach the internal MCP server, agent executions or accounts: the gateway is built from the database,
  * `safeStorage` and the `RemoteDesktop` it is given (M4 topics, M5 commands), and nothing else.
  */
-
-const MAX_CONNECTIONS = 16
-const MAX_UNAUTHENTICATED_PER_ADDRESS = 4
-/** Connections still to sign in, across every address: half the slots, so signed-in phones always have the other half. */
-const MAX_UNAUTHENTICATED = 8
-const SEEN_WRITE_INTERVAL_MS = 60_000
-const AUTH_FAILURE_AUDITS_PER_MINUTE = 20
-/** Failed pairings told to the window per minute, so a flood of bad requests from the LAN cannot flood the window. */
-const PAIRING_FAILURES_SHOWN_PER_MINUTE = 20
-/**
- * B9.2: a pairing the phone never used. A phone that was paired signs in right away with the token it got; one that
- * has not within this time (the app closed, the network changed, the scan was a mistake) is removed, so an orphan
- * never stays in Settings › Devices nor holds one of the device slots. It then hears `revoked`, like a removed phone.
- */
-export const UNUSED_PAIRING_TTL_MS = 2 * 60_000
-
-/**
- * OXE-179: what a signed-in phone learns of this desktop beyond the token: the OS it runs on and when the phone paired.
- * Only after sign-in; `hello` reaches anyone on the network and stays as it is.
- */
-function signedInDetails(device: { pairedAt: number }): { desktopOs: string; pairedAt: number } {
-  return { desktopOs: desktopOsName(), pairedAt: device.pairedAt }
-}
 
 export interface RemoteGatewayDeps {
   db: AppDatabase
@@ -112,29 +97,6 @@ interface Running {
 
 interface GatewayMaterial { certificate: X509Certificate; key: KeyObject; fingerprint: string }
 
-class GatewayStartError extends Error {
-  constructor(readonly reason: NonNullable<RemoteGatewayStatus['error']>) { super(reason.code) }
-}
-
-const json = (res: ServerResponse, status: number, body: unknown): void => {
-  const payload = JSON.stringify(body)
-  res.writeHead(status, {
-    'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload), 'Cache-Control': 'no-store',
-    'X-Content-Type-Options': 'nosniff', Connection: 'close'
-  })
-  res.end(payload)
-}
-
-const PAIRING_STATUS: Record<RemotePairingErrorCode, number> = {
-  malformed: 400, 'pairing-invalid': 403, 'pairing-refused': 403, 'reserved-name': 403, 'pairing-used': 409, 'too-many-devices': 409, 'pairing-expired': 410, 'pairing-locked': 429
-}
-
-/** What the window is told for each answer the phone gets. A question that timed out is `expired`, said where it happens. */
-const PAIRING_FAILURE_REASON: Record<RemotePairingErrorCode, RemotePairingFailureReason> = {
-  malformed: 'invalid', 'pairing-invalid': 'invalid', 'pairing-used': 'invalid', 'pairing-locked': 'invalid', 'pairing-expired': 'expired',
-  'pairing-refused': 'refused', 'too-many-devices': 'limit', 'reserved-name': 'reserved-name'
-}
-
 export class RemoteGateway implements ConnectionHost {
   private readonly store: RemoteStore
   private readonly pairing: PairingDesk
@@ -145,8 +107,8 @@ export class RemoteGateway implements ConnectionHost {
   private readonly sockets = new Set<Duplex>()
   private readonly commandTimes = new Map<string, number[]>()
   private readonly lastSeenWrite = new Map<string, number>()
-  private authAudits = { windowStart: 0, count: 0 }
-  private pairingFailuresShown = { windowStart: 0, count: 0 }
+  private readonly authAudits: MinuteWindow = { windowStart: 0, count: 0 }
+  private readonly pairingFailuresShown: MinuteWindow = { windowStart: 0, count: 0 }
   /** The network profile of the interface the QR names, read when the gateway starts and when a code is shown. */
   private network: RemoteGatewayStatus['network']
   /** The code on screen: whether any request reached the pairing path while it was shown, and when it lapses. */
@@ -195,8 +157,8 @@ export class RemoteGateway implements ConnectionHost {
     const built = this.topics
     this.topics = {
       ...built,
-      ...(built.terminal ? { terminal: this.paneGated(built.terminal, true) } : {}),
-      ...(built.paneConversation ? { paneConversation: this.paneGated(built.paneConversation, false) } : {})
+      ...(built.terminal ? { terminal: gatePaneTopic(built.terminal, true, this.phoneHiddenPanes, this.paneStreams) } : {}),
+      ...(built.paneConversation ? { paneConversation: gatePaneTopic(built.paneConversation, false, this.phoneHiddenPanes, this.paneStreams) } : {})
     }
     this.commands = desktop ? new RemoteCommands({ desktop, now: this.now, phoneWrite: () => this.phoneWritePanes, phoneHidden: () => this.phoneHiddenPanes, ...(conversations ? { paneConversations: conversations } : {}) }) : null
   }
@@ -211,28 +173,24 @@ export class RemoteGateway implements ConnectionHost {
   // ---- The window's channels ----------------------------------------------------------------------------------
 
   status(): RemoteGatewayStatus {
-    const running = this.running, settings = this.store.settings()
-    const der = running ? null : settings.certificateDer
-    return {
-      enabled: !!running,
+    const settings = this.store.settings()
+    return buildGatewayStatus({
+      running: this.running,
       desktopName: this.desktopName,
-      listening: running ? { addresses: running.addresses.map(entry => entry.address), port: running.port } : null,
-      fingerprint: running?.fingerprint ?? (der ? certificateFingerprint(der) : null),
-      devices: this.store.activeCount(),
-      maxDevices: REMOTE_LIMITS.maxDevices,
-      phoneWritePanes: [...this.phoneWritePanes].sort(),
-      phoneHiddenPanes: [...this.phoneHiddenPanes].sort(),
+      certificateDer: settings.certificateDer,
+      activeDevices: this.store.activeCount(),
+      phoneWritePanes: this.phoneWritePanes,
+      phoneHiddenPanes: this.phoneHiddenPanes,
       allowVpn: remoteVpnAllowed(this.deps.db),
       listenedBefore: settings.listenedBefore,
-      ...(running && this.network ? { network: this.network } : {}),
-      ...(this.pairing.current() ? { pendingPairing: this.pairing.current()! } : {}),
-      ...(this.error ? { error: this.error } : {})
-    }
+      network: this.network,
+      pendingPairing: this.pairing.current() ?? undefined,
+      error: this.error
+    })
   }
 
   devices(): RemoteDevice[] {
-    const connected = new Set([...this.connections].map(connection => connection.deviceId).filter(Boolean))
-    return this.store.devices().map(device => ({ deviceId: device.deviceId, name: device.name, pairedAt: device.pairedAt, lastSeenAt: device.lastSeenAt, connected: connected.has(device.deviceId) }))
+    return buildRemoteDevices(this.store.devices(), this.connections)
   }
 
   async setEnabled(value: unknown): Promise<RemoteGatewayStatus> {
@@ -257,7 +215,7 @@ export class RemoteGateway implements ConnectionHost {
             this.store.markListened()
             this.store.audit({ action: 'enable', outcome: 'ok', detail: `port ${port}` })
           } catch (caught) {
-            this.error = caught instanceof GatewayStartError ? caught.reason : mainMessage('remote.certificate.failed', {})
+            this.error = gatewayStartFailureReason(caught)
             this.store.audit({ action: 'enable', outcome: 'failed', detail: this.error.code })
           }
         }
@@ -280,7 +238,7 @@ export class RemoteGateway implements ConnectionHost {
         if (port !== undefined) {
           await this.shutdown('restart')
           try { this.running = await this.start(port); this.error = undefined; this.refreshNetwork(); this.resumeUnused() } catch (caught) {
-            this.error = caught instanceof GatewayStartError ? caught.reason : mainMessage('remote.certificate.failed', {})
+            this.error = gatewayStartFailureReason(caught)
             this.store.audit({ action: 'enable', outcome: 'failed', detail: this.error.code })
           }
         }
@@ -437,42 +395,6 @@ export class RemoteGateway implements ConnectionHost {
     for (const ender of [...(this.paneStreams.get(paneId) ?? [])]) { try { ender() } catch { /* a closed stream */ } }
   }
 
-  /**
-   * CR-34: a pane topic that refuses a hidden pane (the same `not-found` as an unknown one) and can end its open streams.
-   * A terminal stream gets one last event that clears the screen first, so a phone that predates the end frame shows
-   * nothing of the pane.
-   */
-  private paneGated(source: RemoteTopicSource, clearScreen: boolean): RemoteTopicSource {
-    return {
-      open: (request, emit, end) => {
-        const paneId = request.target
-        if (paneId !== undefined && this.phoneHiddenPanes.has(paneId)) return null
-        let seq = 0, schemaVersion = REMOTE_PROTOCOL_VERSION
-        const inner = source.open(request, frame => { seq = frame.seq; schemaVersion = frame.schemaVersion; emit(frame) }, end)
-        if (!inner || paneId === undefined) return inner
-        let closed = false
-        const close = (): void => {
-          if (closed) return
-          closed = true
-          const enders = this.paneStreams.get(paneId)
-          enders?.delete(ender)
-          if (enders && !enders.size) this.paneStreams.delete(paneId)
-          inner.close()
-        }
-        const ender = (): void => {
-          if (closed) return
-          if (clearScreen) emit({ kind: 'event', seq: seq + 1, schemaVersion, data: { data: CLEAR_SCREEN, truncated: false } })
-          end?.('not-found', 'pane-hidden')
-          close()
-        }
-        const enders = this.paneStreams.get(paneId) ?? new Set<() => void>()
-        enders.add(ender)
-        this.paneStreams.set(paneId, enders)
-        return { close }
-      }
-    }
-  }
-
   private clearPhoneWrite(): void {
     if (!this.phoneWritePanes.size) return
     this.phoneWritePanes.clear()
@@ -616,25 +538,15 @@ export class RemoteGateway implements ConnectionHost {
       this.store.audit({ action: 'pairing', outcome: 'pairing-locked', remoteAddress: address })
       return this.pairFailure(res, 'pairing-locked')
     }
-    const type = String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase()
-    if (type !== 'application/json') return this.pairFailure(res, 'malformed')
-    const body = await readBody(req, REMOTE_LIMITS.maxFrameBytes)
-    if (body === null) return this.pairFailure(res, 'malformed')
-    let parsed: unknown
-    try { parsed = JSON.parse(body) } catch { return this.pairFailure(res, 'malformed') }
-    const read = readPairRequest(parsed)
-    if (!read.ok) return this.pairFailure(res, 'malformed')
-    const publicKey = readDevicePublicKey(Buffer.from(read.request.publicKey, 'base64url'))
-    if (!publicKey) return this.pairFailure(res, 'malformed')
     const outcome = (code: string) => this.store.audit({ action: 'pairing', outcome: code, remoteAddress: address })
-    // The name the phone chose, without invisible format characters. A name only the app may speak as is refused
-    // before the code is spent: the phone hears `reserved-name` (it checks the same lists first), the window the reason.
-    const deviceName = cleanDeviceName(read.request.deviceName)
-    const named = deviceNameProblem(deviceName)
-    if (named === 'invalid') return this.pairFailure(res, 'malformed')
-    if (named === 'reserved') { outcome('reserved-name'); return this.pairFailure(res, 'reserved-name') }
+    const validated = await readValidatedPairRequest(req)
+    if (!validated.ok) {
+      if (validated.code === 'reserved-name') outcome('reserved-name')
+      return this.pairFailure(res, validated.code)
+    }
+    const { code, deviceName, publicKey } = validated
 
-    const claim = this.pairing.claim(read.request.code)
+    const claim = this.pairing.claim(code)
     if (claim !== 'ok') { outcome(claim); return this.pairFailure(res, claim) }
     if (this.store.activeCount() >= REMOTE_LIMITS.maxDevices) { outcome('too-many-devices'); return this.pairFailure(res, 'too-many-devices') }
 
@@ -670,9 +582,7 @@ export class RemoteGateway implements ConnectionHost {
 
   /** `remote.pairing.failed` to the window, at most `PAIRING_FAILURES_SHOWN_PER_MINUTE` a minute. */
   private tellPairingFailed(reason: RemotePairingFailureReason): void {
-    const now = this.now()
-    if (now - this.pairingFailuresShown.windowStart >= 60_000) this.pairingFailuresShown = { windowStart: now, count: 0 }
-    if (++this.pairingFailuresShown.count > PAIRING_FAILURES_SHOWN_PER_MINUTE) return
+    if (!takeMinuteQuota(this.pairingFailuresShown, this.now(), PAIRING_FAILURES_SHOWN_PER_MINUTE)) return
     try { this.deps.pairingFailed?.(mainMessage('remote.pairing.failed', { reason })) } catch { /* a closed window */ }
   }
 
@@ -684,13 +594,12 @@ export class RemoteGateway implements ConnectionHost {
     const refusal = upgradeRefusal(req)
     if (refusal !== null) return refuseUpgrade(socket, refusal)
     const address = peerAddress(req.socket.remoteAddress)
-    const limits = { connections: MAX_CONNECTIONS, unauthenticatedPerAddress: MAX_UNAUTHENTICATED_PER_ADDRESS, unauthenticated: MAX_UNAUTHENTICATED, ...this.deps.limits }
-    const waiting = [...this.connections].filter(connection => !connection.deviceId)
-    if (waiting.filter(connection => connection.address === address).length >= limits.unauthenticatedPerAddress) return refuseUpgrade(socket, 429)
-    // Connections still to sign in share a bounded number of slots across every address, and the oldest makes room for
-    // a new one: a few addresses holding sockets open cannot take every slot, and a phone that signs in keeps its own.
-    if (waiting.length >= limits.unauthenticated) waiting[0].evict()
-    if (this.connections.size >= limits.connections) return refuseUpgrade(socket, 503)
+    const limit = checkConnectionLimits(this.connections, address, this.deps.limits)
+    if (!limit.ok) return refuseUpgrade(socket, limit.status)
+    if (limit.evict) {
+      limit.evict.evict()
+      if (this.connections.size >= limit.maxConnections) return refuseUpgrade(socket, 503)
+    }
     // `ws` checks the handshake itself (version, key) and answers 400 to a bad one.
     this.websockets.handleUpgrade(req, socket, head, ws => {
       const connection = new RemoteConnection(address, this)
@@ -731,7 +640,7 @@ export class RemoteGateway implements ConnectionHost {
       if (!device) return { ok: false, code: 'unauthenticated' }
       // Still `revoked` on the wire (a 1.4.2 phone reads it as before); the reason lets a newer phone say "pair again" (T96).
       if (this.lapsed(device.deviceId)) return { ok: false, code: 'revoked', deviceId: device.deviceId, reason: 'pairing-lapsed' }
-      if (device.revoked) return this.revokedAnswer(device)
+      if (device.revoked) return revokedAuthAnswer(device)
       if (!tokenProofAccepted({ publicKeySpki: device.publicKey, fingerprint: running.fingerprint, deviceId: device.deviceId, nonce: challenge, accessToken: frame.accessToken, proof: frame.proof, required: this.popDevices.has(device.deviceId) })) return { ok: false, code: 'unauthenticated', deviceId: device.deviceId }
       // The same token back, with what is left of it: an access token never extends itself.
       return { ok: true, deviceId: device.deviceId, expiresAt: token.expiresAt, result: { accessToken: frame.accessToken, expiresInMs: token.expiresAt - this.now(), ...signedInDetails(device) } }
@@ -742,21 +651,11 @@ export class RemoteGateway implements ConnectionHost {
     const device = this.store.device(deviceId)
     if (!device) return { ok: false, code: 'unauthenticated' }
     if (this.lapsed(deviceId)) return { ok: false, code: 'revoked', deviceId, reason: 'pairing-lapsed' }
-    if (device.revoked) return this.revokedAnswer(device)
+    if (device.revoked) return revokedAuthAnswer(device)
     if (!isHelloChallenge(refresh.nonce) || !sameSecret(refresh.nonce, challenge)) return { ok: false, code: 'unauthenticated', deviceId }
     if (!verifyRefreshSignature(device.publicKey, running.fingerprint, deviceId, refresh.nonce, refresh.signature)) return { ok: false, code: 'unauthenticated', deviceId }
     const result = running.tokens.issue(deviceId)
     return { ok: true, deviceId, expiresAt: this.now() + result.expiresInMs, result: { ...result, ...signedInDetails(device) } }
-  }
-
-  /**
-   * T96: a revoked device that never signed in was a pairing nobody used (its window ran out, or it was removed before
-   * the phone ever connected): the phone is told to pair again rather than "removed". Every sign-in moves last_seen_at
-   * past paired_at (`authenticated`), and revoking never touches it, so the row says which case it was.
-   */
-  private revokedAnswer(device: { deviceId: string; pairedAt: number; lastSeenAt: number | null }): { ok: false; code: 'revoked'; deviceId: string; reason?: RemoteErrorReason } {
-    const neverUsed = device.lastSeenAt !== null && device.lastSeenAt <= device.pairedAt
-    return { ok: false, code: 'revoked', deviceId: device.deviceId, ...(neverUsed ? { reason: 'pairing-lapsed' as const } : {}) }
   }
 
   // ---- B9.2: a pairing nobody used --------------------------------------------------------------------------
@@ -843,9 +742,7 @@ export class RemoteGateway implements ConnectionHost {
 
   /** Recorded, but at most a few a minute, so a flood of bad connections cannot flood the trail. */
   private auditAuthFailure(code: string, address: string, deviceId?: string): void {
-    const now = this.now()
-    if (now - this.authAudits.windowStart >= 60_000) this.authAudits = { windowStart: now, count: 0 }
-    if (++this.authAudits.count > AUTH_FAILURE_AUDITS_PER_MINUTE) return
+    if (!takeMinuteQuota(this.authAudits, this.now(), AUTH_FAILURE_AUDITS_PER_MINUTE)) return
     this.store.audit({ action: 'auth-failure', outcome: code, remoteAddress: address, deviceId: deviceId ?? null })
   }
 
@@ -854,7 +751,7 @@ export class RemoteGateway implements ConnectionHost {
   }
 
   async runCommand(deviceId: string, command: RemoteCommand, args: unknown): Promise<RemoteCommandAnswer> {
-    const taken = this.takeCommand(deviceId)
+    const taken = takeCommandSlot(this.commandTimes, deviceId, this.now())
     if (!taken.ok) {
       this.auditRateLimited(deviceId, command)
       return { ok: false, code: 'rate-limited', retryAfterMs: taken.retryAfterMs }
@@ -868,7 +765,7 @@ export class RemoteGateway implements ConnectionHost {
   }
 
   unknownCommand(deviceId: string): RemoteCommandAnswer {
-    const taken = this.takeCommand(deviceId)
+    const taken = takeCommandSlot(this.commandTimes, deviceId, this.now())
     if (!taken.ok) {
       this.auditRateLimited(deviceId, 'unknown')
       return { ok: false, code: 'rate-limited', retryAfterMs: taken.retryAfterMs }
@@ -880,21 +777,8 @@ export class RemoteGateway implements ConnectionHost {
 
   /** The first refusal of each minute per device is recorded, so a phone hammering the limit cannot flood the trail. */
   private auditRateLimited(deviceId: string, command: string): void {
-    const now = this.now(), last = this.rateLimitAudited.get(deviceId)
-    if (last !== undefined && now - last < 60_000) return
-    this.rateLimitAudited.set(deviceId, now)
+    if (!shouldAuditRateLimit(this.rateLimitAudited, deviceId, this.now())) return
     this.store.audit({ action: 'command', outcome: 'rate-limited', deviceId, detail: command })
-  }
-
-  private takeCommand(deviceId: string): { ok: true } | { ok: false; retryAfterMs: number } {
-    const now = this.now(), times = (this.commandTimes.get(deviceId) ?? []).filter(at => at > now - 60_000)
-    if (times.length >= REMOTE_LIMITS.commandsPerMinute) {
-      this.commandTimes.set(deviceId, times)
-      return { ok: false, retryAfterMs: Math.max(1, times[0] + 60_000 - now) }
-    }
-    times.push(now)
-    this.commandTimes.set(deviceId, times)
-    return { ok: true }
   }
 
   topic(topic: RemoteSubscription): RemoteTopicSource | undefined {
@@ -914,8 +798,7 @@ export class RemoteGateway implements ConnectionHost {
 
   seen(deviceId: string): void {
     const now = this.now()
-    if (now - (this.lastSeenWrite.get(deviceId) ?? 0) < SEEN_WRITE_INTERVAL_MS) return
-    this.lastSeenWrite.set(deviceId, now)
+    if (!shouldWriteLastSeen(this.lastSeenWrite, deviceId, now)) return
     this.store.touch(deviceId, now)
   }
 
@@ -931,67 +814,4 @@ export class RemoteGateway implements ConnectionHost {
     this.store.touch(connection.deviceId, this.now())
     this.deps.broadcast({ devices: this.devices() })
   }
-}
-
-/** BE-A46-c5: the ids of `paneConversation` subscribes still unanswered on a connection. */
-function notePaneSubscribe(text: string, ids: Set<string>): void {
-  if (text.length > REMOTE_LIMITS.maxFrameBytes || !text.includes('paneConversation')) return
-  try {
-    const frame = JSON.parse(text) as { type?: unknown; topic?: unknown; id?: unknown } | null
-    if (frame?.type === 'subscribe' && frame.topic === 'paneConversation' && typeof frame.id === 'string') {
-      ids.add(frame.id)
-      while (ids.size > 64) ids.delete(ids.values().next().value!)
-    }
-  } catch { /* the connection answers it */ }
-}
-
-/** The answer to one of those subscribes: a `not-found` (unknown pane, no session) is `no-conversation`. */
-function paneSubscribeAnswer(text: string, ids: Set<string>): string {
-  if (!ids.size) return text
-  let frame: { type?: unknown; id?: unknown; code?: unknown } | null
-  try { frame = JSON.parse(text) } catch { return text }
-  if (!frame || typeof frame.id !== 'string' || !ids.has(frame.id)) return text
-  ids.delete(frame.id)
-  return frame.type === 'error' && frame.code === 'not-found' ? JSON.stringify({ ...frame, code: 'no-conversation' }) : text
-}
-
-/** CR-34: the last event of a terminal stream whose pane was hidden: clears the screen and its scrollback. */
-const CLEAR_SCREEN = '\u001b[2J\u001b[3J\u001b[H'
-const PHONE_HIDDEN_PANE_ID = /^[A-Za-z0-9._:-]{1,200}$/
-
-/** `{ paneId, hidden }`, read like the phone write input: a well-formed pane id and a boolean, nothing else. */
-function parseSetPhoneHiddenInput(value: unknown): { paneId: string; hidden: boolean } {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Phone hidden input must be an object')
-  const input = value as Record<string, unknown>
-  if (Object.keys(input).some(key => key !== 'paneId' && key !== 'hidden')) throw new Error('Phone hidden input has unknown fields')
-  if (typeof input.paneId !== 'string') throw new Error('paneId must be a string')
-  if (!PHONE_HIDDEN_PANE_ID.test(input.paneId)) throw new MainMessageError(mainMessage('remote.pane.invalid', {}), 'Invalid pane')
-  if (typeof input.hidden !== 'boolean') throw new Error('hidden must be a boolean')
-  return { paneId: input.paneId, hidden: input.hidden }
-}
-
-function closeServer(server: https.Server): Promise<void> {
-  return new Promise(resolve => {
-    server.close(() => resolve())
-    server.closeAllConnections?.()
-  })
-}
-
-/** The body as text, or null when it is larger than `limit` bytes or does not arrive whole. */
-function readBody(req: IncomingMessage, limit: number): Promise<string | null> {
-  const declared = Number(req.headers['content-length'])
-  if (Number.isFinite(declared) && declared > limit) { req.resume(); return Promise.resolve(null) }
-  return new Promise(resolve => {
-    const chunks: Buffer[] = []
-    let total = 0, done = false
-    const finish = (value: string | null) => { if (!done) { done = true; resolve(value) } }
-    req.on('data', (chunk: Buffer) => {
-      total += chunk.length
-      if (total > limit) { finish(null); req.removeAllListeners('data'); req.resume(); return }
-      chunks.push(chunk)
-    })
-    req.on('end', () => finish(Buffer.concat(chunks).toString('utf8')))
-    req.on('error', () => finish(null))
-    req.on('aborted', () => finish(null))
-  })
 }

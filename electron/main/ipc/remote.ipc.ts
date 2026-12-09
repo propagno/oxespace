@@ -31,8 +31,16 @@ export function registerRemoteIpc(db: AppDatabase, hosts?: { threads: Promise<Re
   }
   const broadcast = (change: RemoteChange) => send(IPC_CHANNELS.remote.changed, change)
   const pairingFailed = (message: MainMessage) => send(IPC_CHANNELS.remote.pairingFailed, message)
-  const load = () => gateway ??= Promise.all([import('../services/remote/gateway'), import('../services/remote/desktop'), hosts?.threads]).then(([{ RemoteGateway }, { createRemoteDesktop }, threads]) =>
-    new RemoteGateway({ db, storage: safeStorage, broadcast, pairingFailed, ...(hosts?.paneConversations ? { paneConversations: hosts.paneConversations } : {}), ...(hosts && threads ? { desktop: createRemoteDesktop({ db, threads, terminals: hosts.terminals, agentState: hosts.agentState, agents: hosts.agents, language: () => mainLanguage() === 'pt-BR' ? 'pt-BR' : 'en', channels: remoteChannels }) } : {}) }))
+  const load = () => gateway ??= Promise.all([
+    import('../services/remote/gateway'),
+    import('../services/remote/desktop'),
+    import('../services/remote/text'),
+    import('../services/terminal/oxed-domain-clients'),
+    hosts?.threads
+  ]).then(([{ RemoteGateway }, { createRemoteDesktop }, { setNativeRemoteTextScrubber }, { scrubRemoteTextNative }, threads]) => {
+    setNativeRemoteTextScrubber((text, roots) => scrubRemoteTextNative(text, [...roots]).then(r => (r ? r.text : null)))
+    return new RemoteGateway({ db, storage: safeStorage, broadcast, pairingFailed, ...(hosts?.paneConversations ? { paneConversations: hosts.paneConversations } : {}), ...(hosts && threads ? { desktop: createRemoteDesktop({ db, threads, terminals: hosts.terminals, agentState: hosts.agentState, agents: hosts.agents, language: () => mainLanguage() === 'pt-BR' ? 'pt-BR' : 'en', channels: remoteChannels }) } : {}) })
+  })
   const handle = (channel: string, run: (gateway: RemoteGateway, input: unknown) => unknown) => {
     ipcMain.handle(channel, async (_event: IpcMainInvokeEvent, input: unknown) => {
       return run(await load(), input)

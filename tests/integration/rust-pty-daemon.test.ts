@@ -262,6 +262,15 @@ describe.skipIf(!rustBin && !requireRustDaemon)('oxe-pty-daemon (Rust) — end-t
     expect(snap.cols).toBe(80)
     expect(snap.rows).toBe(24)
 
+    const capped = await client.requestRpc<{ plain: string; ansi: string; cols: number; rows: number }>({
+      type: 'readSnapshotCapped',
+      sessionId: 'pane-snap-1',
+      maxScrollbackLines: 0
+    })
+    expect(capped.plain).toContain('SNAP_OK')
+    expect(capped.cols).toBe(80)
+    expect(capped.rows).toBe(24)
+
     // Wave 3: zero-spawn Git branch reader (standard .git + worktree pointer) & parallel file hashing
     const repo = join(dir, 'repo')
     mkdirSync(join(repo, '.git'), { recursive: true })
