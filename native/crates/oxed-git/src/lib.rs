@@ -4,9 +4,11 @@
 pub mod commit;
 pub mod diff;
 pub mod history;
+pub mod tree;
 pub use commit::show_git_commit;
 pub use diff::{diff_text_unified, worktree_diff_summary};
 pub use history::{read_git_log, read_git_refs};
+pub use tree::{git_merge_base, list_git_tree};
 
 use oxed_protocol::{FileHashEntry, GitBranchResult, GitShowBlobResult, GitStatusEntry, GitStatusResult};
 use rayon::prelude::*;

@@ -190,6 +190,12 @@ export type PtyDaemonRequest =
   | { id: number; type: 'scanWorkspaceSecrets'; root: string; maxFindings?: number }
   | { id: number; type: 'indexWorkspaceSymbols'; root: string; query?: string; limit?: number }
   | { id: number; type: 'computeLatencyStats'; samples: number[] }
+  | { id: number; type: 'gitMergeBase'; root: string; revA: string; revB: string }
+  | { id: number; type: 'listGitTree'; root: string; rev: string; subPath?: string }
+  | { id: number; type: 'analyzeExplainPlan'; planJson: string }
+  | { id: number; type: 'parseEnvFile'; content: string }
+  | { id: number; type: 'parseMarkdownOutline'; content: string }
+  | { id: number; type: 'validateWorkspacePath'; workspaceRoot: string; candidate: string }
   | { id: number; type: 'trackProcess'; groupId: string; kind: 'terminal' | 'agent' | 'mcp' | string; label: string; pid: number }
   | { id: number; type: 'killGroup'; groupId: string }
   | { id: number; type: 'getResourceUsage' }

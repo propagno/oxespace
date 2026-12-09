@@ -3,7 +3,7 @@ import { spawn, type SpawnOptions } from 'node:child_process'
 import { join, resolve as resolvePath } from 'node:path'
 import { prepareGit, runGit } from '../utils/safe-git'
 import { getActivePtyDaemonClient } from './terminal/daemon-pty'
-import { showGitCommitNative } from './terminal/oxed-domain-clients'
+import { gitMergeBaseNative, showGitCommitNative } from './terminal/oxed-domain-clients'
 import type { GitBranchStatus, GitCompareMode, GitControlFile, GitControlStatus, GitDiff, GitDiffFile, GitDiffInput, GitDiffSummary, GitDiffSummaryFile, GitFileOriginal, GitSummaryStatus } from '../../../shared/types/git'
 
 export interface SpawnGitResult {
@@ -668,6 +668,10 @@ export class GitService {
   /** Commit side A starts from: the common ancestor of A and B, or A itself in `direct` mode. */
   private async compareFrom(rootPath: string, base: string, head: string, mode: GitCompareMode): Promise<string | null> {
     if (mode === 'direct') return this.resolveCommit(rootPath, base)
+    if (!this.customSpawn) {
+      const native = await gitMergeBaseNative(rootPath, base, head)
+      if (native?.found && native.hash) return native.hash
+    }
     const mergeBase = await this.spawnGit(['merge-base', base, head], rootPath)
     return mergeBase.status === 0 && mergeBase.stdout.trim() ? mergeBase.stdout.trim() : null
   }

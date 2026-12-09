@@ -558,6 +558,52 @@ describe.skipIf(!rustBin && !requireRustDaemon)('oxe-pty-daemon (Rust) — end-t
     expect(stats.p50).toBe(30)
     expect(stats.p99).toBe(100)
 
+    // Wave 6: gitMergeBase, listGitTree, analyzeExplainPlan, parseEnvFile, parseMarkdownOutline, validateWorkspacePath
+    const mb = await client.requestRpc<{ found: boolean; hash?: string }>({
+      type: 'gitMergeBase',
+      root: process.cwd(),
+      revA: 'HEAD',
+      revB: 'HEAD'
+    })
+    expect(mb.found).toBe(true)
+    expect(mb.hash).toBeTruthy()
+
+    const tree = await client.requestRpc<{ entries: Array<{ name: string }>; error?: string }>({
+      type: 'listGitTree',
+      root: process.cwd(),
+      rev: 'HEAD'
+    })
+    expect(tree.error).toBeUndefined()
+    expect(tree.entries.some(e => e.name === 'package.json')).toBe(true)
+
+    const explain = await client.requestRpc<{ ok: boolean; seqScans: string[]; warnings: string[] }>({
+      type: 'analyzeExplainPlan',
+      planJson: JSON.stringify([{ Plan: { 'Node Type': 'Seq Scan', 'Relation Name': 'events', 'Total Cost': 500, 'Plan Rows': 20000 } }])
+    })
+    expect(explain.ok).toBe(true)
+    expect(explain.seqScans).toContain('events')
+    expect(explain.warnings.length).toBeGreaterThan(0)
+
+    const env = await client.requestRpc<{ entries: Array<{ key: string; isSecret: boolean; preview: string }> }>({
+      type: 'parseEnvFile',
+      content: 'APP_NAME=oxespace\nAPI_TOKEN=supersecret\n'
+    })
+    expect(env.entries.find(e => e.key === 'API_TOKEN')?.preview).toBe('[MASKED]')
+
+    const md = await client.requestRpc<{ headings: Array<{ slug: string }>; codeBlocks: Array<{ language: string }> }>({
+      type: 'parseMarkdownOutline',
+      content: '# OXE Architecture\n```rust\nfn main() {}\n```\n'
+    })
+    expect(md.headings[0].slug).toBe('oxe-architecture')
+    expect(md.codeBlocks[0].language).toBe('rust')
+
+    const guard = await client.requestRpc<{ allowed: boolean; isSensitive: boolean }>({
+      type: 'validateWorkspacePath',
+      workspaceRoot: dir,
+      candidate: '../../etc/passwd'
+    })
+    expect(guard.allowed).toBe(false)
+
     await client.shutdown()
   }, 15_000)
 })

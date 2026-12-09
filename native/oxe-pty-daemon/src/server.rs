@@ -1,14 +1,14 @@
 //! Local-only NDJSON RPC server (Windows Named Pipe / POSIX Unix Domain Socket).
 
 use crate::git_fast::{
-    diff_text_unified, hash_files, read_git_branch, read_git_log, read_git_refs, read_git_status,
-    show_git_blob, show_git_commit, worktree_diff_summary,
+    diff_text_unified, git_merge_base, hash_files, list_git_tree, read_git_branch, read_git_log,
+    read_git_refs, read_git_status, show_git_blob, show_git_commit, worktree_diff_summary,
 };
 use crate::job::ProcessTreeGuard;
 use crate::metrics::{ResourceCollector, TrackedGroup};
 use crate::sessions::{
     aggregate_usage, discover_native_sessions, index_workspace_symbols, list_workspace_files,
-    search_transcripts, search_workspace_files,
+    parse_markdown_outline, search_transcripts, search_workspace_files,
 };
 use crate::protocol::{
     assert_local_daemon_endpoint, tokens_equal, PtyDaemonRequest, PtyDaemonResponse,
@@ -16,16 +16,17 @@ use crate::protocol::{
 };
 use crate::pty::{spawn_pty_session, ManagedPtySession, SpawnParams};
 use oxed_query::{
-    analyze_sql, execute_pg_query, export_rows, extract_ddl_schema, format_sql, inject_safe_limit,
+    analyze_explain_plan, analyze_sql, execute_pg_query, export_rows, extract_ddl_schema,
+    format_sql, inject_safe_limit,
 };
 use oxed_remote::scrub_remote_text;
 use oxed_runtime::{
     classify_agent_screen, compute_latency_stats, evaluate_cron, list_docker_containers,
-    parse_sse_batch, snapshot_workspace_tree,
+    parse_env_file, parse_sse_batch, snapshot_workspace_tree,
 };
 use oxed_security::{
     audit_http_command, classify_shell_risk, evaluate_shell_policy, parse_shell_command,
-    redact_secrets, scan_workspace_secrets,
+    redact_secrets, scan_workspace_secrets, validate_workspace_path,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -794,6 +795,47 @@ fn handle_authenticated_request(
         }
         PtyDaemonRequest::ComputeLatencyStats { samples, .. } => {
             let res = compute_latency_stats(&samples);
+            send_response(tx, PtyDaemonResponse::ok(id, res));
+        }
+        PtyDaemonRequest::GitMergeBase {
+            root, rev_a, rev_b, ..
+        } => {
+            let tx_clone = tx.clone();
+            tokio::task::spawn_blocking(move || {
+                let res = git_merge_base(&root, &rev_a, &rev_b);
+                send_response(&tx_clone, PtyDaemonResponse::ok(id, res));
+            });
+        }
+        PtyDaemonRequest::ListGitTree {
+            root,
+            rev,
+            sub_path,
+            ..
+        } => {
+            let tx_clone = tx.clone();
+            tokio::task::spawn_blocking(move || {
+                let res = list_git_tree(&root, &rev, sub_path.as_deref());
+                send_response(&tx_clone, PtyDaemonResponse::ok(id, res));
+            });
+        }
+        PtyDaemonRequest::AnalyzeExplainPlan { plan_json, .. } => {
+            let res = analyze_explain_plan(&plan_json);
+            send_response(tx, PtyDaemonResponse::ok(id, res));
+        }
+        PtyDaemonRequest::ParseEnvFile { content, .. } => {
+            let res = parse_env_file(&content);
+            send_response(tx, PtyDaemonResponse::ok(id, res));
+        }
+        PtyDaemonRequest::ParseMarkdownOutline { content, .. } => {
+            let res = parse_markdown_outline(&content);
+            send_response(tx, PtyDaemonResponse::ok(id, res));
+        }
+        PtyDaemonRequest::ValidateWorkspacePath {
+            workspace_root,
+            candidate,
+            ..
+        } => {
+            let res = validate_workspace_path(&workspace_root, &candidate);
             send_response(tx, PtyDaemonResponse::ok(id, res));
         }
         PtyDaemonRequest::TrackProcess {

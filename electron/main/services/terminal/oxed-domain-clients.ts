@@ -4,13 +4,19 @@ import type {
   PtyDaemonCronEvalResult,
   PtyDaemonDdlSchemaResult,
   PtyDaemonDockerContainersResult,
+  PtyDaemonEnvParseResult,
+  PtyDaemonExplainPlanResult,
   PtyDaemonExportRowsResult,
   PtyDaemonGitCommitDetailResult,
   PtyDaemonGitLogResult,
+  PtyDaemonGitMergeBaseResult,
   PtyDaemonGitRefsResult,
+  PtyDaemonGitTreeListResult,
   PtyDaemonHttpAuditResult,
   PtyDaemonLatencyStatsResult,
+  PtyDaemonMarkdownOutlineResult,
   PtyDaemonParsedSseBatchResult,
+  PtyDaemonPathGuardResult,
   PtyDaemonPgQueryResult,
   PtyDaemonPolicyEvalResult,
   PtyDaemonRemoteScrubResult,
@@ -269,6 +275,66 @@ export async function computeLatencyStatsNative(samples: number[]): Promise<PtyD
   if (!daemon) return null
   try {
     return await daemon.requestRpc<PtyDaemonLatencyStatsResult>({ type: 'computeLatencyStats', samples }, 2_000)
+  } catch {
+    return null
+  }
+}
+
+export async function gitMergeBaseNative(root: string, revA: string, revB: string): Promise<PtyDaemonGitMergeBaseResult | null> {
+  const daemon = getActivePtyDaemonClient()
+  if (!daemon) return null
+  try {
+    return await daemon.requestRpc<PtyDaemonGitMergeBaseResult>({ type: 'gitMergeBase', root, revA, revB }, 5_000)
+  } catch {
+    return null
+  }
+}
+
+export async function listGitTreeNative(root: string, rev = 'HEAD', subPath?: string): Promise<PtyDaemonGitTreeListResult | null> {
+  const daemon = getActivePtyDaemonClient()
+  if (!daemon) return null
+  try {
+    return await daemon.requestRpc<PtyDaemonGitTreeListResult>({ type: 'listGitTree', root, rev, ...(subPath ? { subPath } : {}) }, 5_000)
+  } catch {
+    return null
+  }
+}
+
+export async function analyzeExplainPlanNative(planJson: string): Promise<PtyDaemonExplainPlanResult | null> {
+  const daemon = getActivePtyDaemonClient()
+  if (!daemon) return null
+  try {
+    return await daemon.requestRpc<PtyDaemonExplainPlanResult>({ type: 'analyzeExplainPlan', planJson }, 3_000)
+  } catch {
+    return null
+  }
+}
+
+export async function parseEnvFileNative(content: string): Promise<PtyDaemonEnvParseResult | null> {
+  const daemon = getActivePtyDaemonClient()
+  if (!daemon) return null
+  try {
+    return await daemon.requestRpc<PtyDaemonEnvParseResult>({ type: 'parseEnvFile', content }, 2_000)
+  } catch {
+    return null
+  }
+}
+
+export async function parseMarkdownOutlineNative(content: string): Promise<PtyDaemonMarkdownOutlineResult | null> {
+  const daemon = getActivePtyDaemonClient()
+  if (!daemon) return null
+  try {
+    return await daemon.requestRpc<PtyDaemonMarkdownOutlineResult>({ type: 'parseMarkdownOutline', content }, 2_000)
+  } catch {
+    return null
+  }
+}
+
+export async function validateWorkspacePathNative(workspaceRoot: string, candidate: string): Promise<PtyDaemonPathGuardResult | null> {
+  const daemon = getActivePtyDaemonClient()
+  if (!daemon) return null
+  try {
+    return await daemon.requestRpc<PtyDaemonPathGuardResult>({ type: 'validateWorkspacePath', workspaceRoot, candidate }, 2_000)
   } catch {
     return null
   }
