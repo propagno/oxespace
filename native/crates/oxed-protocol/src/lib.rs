@@ -1,6 +1,9 @@
 //! Wire protocol types and local-only endpoint / auth validation.
 //! Behavioral parity target for `electron/main/services/terminal/pty-daemon-protocol.ts`.
 
+pub mod codec;
+pub mod mux;
+
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;

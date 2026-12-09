@@ -1,5 +1,7 @@
 //! Embedded ripgrep file search (`grep-searcher` + `ignore`) and parallel native transcript discovery/search.
 
+pub mod dep_graph;
+pub mod diagnostics_parser;
 pub mod files;
 pub mod markdown;
 pub mod sessions;
@@ -7,6 +9,13 @@ pub mod symbols;
 pub mod thread_extract;
 pub mod usage;
 
+pub use dep_graph::{
+    build_import_graph, compute_blast_radius, detect_cycles, topological_layers, BlastRadiusEntry,
+    BlastRadiusReport, ImportEdge, ImportGraph, ImportKind,
+};
+pub use diagnostics_parser::{
+    parse_diagnostics, DiagnosticEntry, DiagnosticReport, DiagnosticSeverity, DiagnosticTool,
+};
 pub use files::{list_workspace_files, search_workspace_files};
 pub use markdown::parse_markdown_outline;
 pub use sessions::{discover_native_sessions, search_transcripts};

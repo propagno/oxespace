@@ -9,7 +9,9 @@ pub mod mongo_wire;
 pub mod pg_introspect;
 pub mod postgres;
 pub mod query_planner;
+pub mod result_profiler;
 pub mod schema;
+pub mod schema_diff;
 pub mod tunnel;
 pub use conn_profile::{
     parse_connection_url, scrub_connection_url, validate_connection_profile, ConnectionDialect,
@@ -30,7 +32,16 @@ pub use query_planner::{
     plan_safe_query, split_sql_statements, ParameterKind, QueryParameter, QueryPlanOptions,
     QueryPlanResult, SafetyFinding, SafetySeverity, SplitStatement, SqlDialect, StatementClass,
 };
+pub use result_profiler::{
+    profile_result_set, AnomalyKind, ColumnAnomaly, ColumnProfile, NumericStats, ResultProfile,
+    SemanticType,
+};
 pub use schema::{extract_ddl_schema, inject_safe_limit};
+pub use schema_diff::{
+    diff_schemas, generate_migration_sql, quote_ident, ColumnDef, ForeignKeyDef, IndexDef,
+    MigrationRisk, MigrationScript, MigrationStatement, MigrationStep, SchemaChange, SchemaDiff,
+    SchemaDiffSummary, SchemaSnapshot, TableDef,
+};
 pub use tunnel::{start_tcp_tunnel, TcpTunnelHandle};
 
 use oxed_protocol::{SqlAnalysisResult, SqlStatementInfo};
