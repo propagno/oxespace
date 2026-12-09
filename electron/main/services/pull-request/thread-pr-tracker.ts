@@ -8,6 +8,8 @@ const execFileAsync = promisify(execFile)
 
 const GITHUB_PR_URL_RE = /https?:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/pull\/(\d+)/gi
 const MAX_LINKED_PRS = 20
+const MAX_TOOL_OUTPUT_SCAN = 16_000
+const NATIVE_PR_BATCH_SIZE = 250
 export const PR_SUMMARY_TTL_MS = 3 * 60_000
 
 export interface PrRef {
@@ -50,7 +52,7 @@ export function extractLinkedPrsFromEvents(events: readonly ThreadEvent[]): PrRe
   for (const event of events) {
     if (event.type === 'tool') {
       pushAll(event.detail)
-      pushAll(event.output?.slice(0, 16_000))
+      pushAll(event.output?.slice(0, MAX_TOOL_OUTPUT_SCAN))
     } else if (event.type === 'message' && event.role === 'assistant') {
       pushAll(event.text)
     }
@@ -58,16 +60,65 @@ export function extractLinkedPrsFromEvents(events: readonly ThreadEvent[]): PrRe
   return out
 }
 
+interface CompactPrEvent {
+  type: 'tool' | 'message'
+  role?: 'assistant'
+  detail?: string
+  output?: string
+  text?: string
+}
+
+function collectCompactPrEvents(events: readonly ThreadEvent[]): CompactPrEvent[] {
+  const candidates: CompactPrEvent[] = []
+  for (const event of events) {
+    if (event.type === 'tool') {
+      const detail = event.detail && event.detail.includes('github.com/') ? event.detail : undefined
+      const slicedOutput = event.output ? event.output.slice(0, MAX_TOOL_OUTPUT_SCAN) : undefined
+      const output = slicedOutput && slicedOutput.includes('github.com/') ? slicedOutput : undefined
+      if (detail || output) {
+        candidates.push({ type: 'tool', ...(detail ? { detail } : {}), ...(output ? { output } : {}) })
+      }
+    } else if (event.type === 'message' && event.role === 'assistant') {
+      if (event.text && event.text.includes('github.com/')) {
+        candidates.push({ type: 'message', role: 'assistant', text: event.text })
+      }
+    }
+  }
+  return candidates
+}
+
 /**
  * Async variant of `extractLinkedPrsFromEvents` that tries the native oxed daemon first
  * and falls back seamlessly to the synchronous TypeScript extractor when unavailable.
+ * Filters and batches large event arrays to keep RPC payloads compact and fast.
  */
 export async function extractLinkedPrsFromEventsAsync(events: readonly ThreadEvent[]): Promise<PrRef[]> {
-  const native = await extractLinkedPrsNative(events)
-  if (native?.ok && Array.isArray(native.prs)) {
-    return native.prs
+  if (events.length === 0) return []
+  const candidates = collectCompactPrEvents(events)
+  if (candidates.length === 0) return []
+
+  if (candidates.length <= NATIVE_PR_BATCH_SIZE) {
+    const native = await extractLinkedPrsNative(candidates)
+    if (native?.ok && Array.isArray(native.prs)) return native.prs
+    return extractLinkedPrsFromEvents(events)
   }
-  return extractLinkedPrsFromEvents(events)
+
+  const seen = new Set<string>()
+  const out: PrRef[] = []
+  for (let i = 0; i < candidates.length; i += NATIVE_PR_BATCH_SIZE) {
+    const native = await extractLinkedPrsNative(candidates.slice(i, i + NATIVE_PR_BATCH_SIZE))
+    if (!native?.ok || !Array.isArray(native.prs)) {
+      return extractLinkedPrsFromEvents(events)
+    }
+    for (const ref of native.prs) {
+      const key = `${ref.repo.toLowerCase()}#${ref.number}`
+      if (!seen.has(key)) {
+        seen.add(key)
+        out.push(ref)
+      }
+    }
+  }
+  return out
 }
 
 /**
@@ -194,4 +245,11 @@ export class ThreadPrSummaryFetcher {
 
     return items.map(item => this.cache.get(`${item.repo.toLowerCase()}#${item.number}`) ?? item)
   }
+}
+
+const defaultPrSummaryFetcher = new ThreadPrSummaryFetcher()
+
+/** Hydrates stale GitHub PR summaries using the shared batched GraphQL fetcher. */
+export function hydrateLinkedPrSummaries(items: readonly ThreadLinkedPr[]): Promise<ThreadLinkedPr[]> {
+  return defaultPrSummaryFetcher.hydrate(items)
 }

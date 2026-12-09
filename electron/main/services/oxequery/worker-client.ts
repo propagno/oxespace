@@ -2,7 +2,12 @@ import { Worker } from 'node:worker_threads'
 import { OxeQueryError, type ResolvedConnection } from './oxequery-errors'
 import { maskLogLine } from './agent-output'
 import { recordIncident } from '../diagnostics/incident-sink'
-import { tryFormatSqlNative, tryRunNativePgReadQuery } from './oxequery-native'
+import {
+  tryFormatSqlNative,
+  tryRunNativePgReadQuery,
+  tryRunNativePgSchemas,
+  tryRunNativePgTables
+} from './oxequery-native'
 
 interface Pending { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; budgetMs: number; op?: string; connection?: ResolvedConnection; onProgress?: (progress: unknown) => void }
 
@@ -66,6 +71,17 @@ export class OxeQueryWorkerClient {
           timeoutMs: connection.statementTimeoutMs
         })
         if (nativeResult) return nativeResult as T
+      }
+    }
+    if (!this.worker && op === 'sql.schemas' && connection && !onProgress) {
+      const schemas = await tryRunNativePgSchemas(connection)
+      if (schemas) return schemas as T
+    }
+    if (!this.worker && op === 'sql.tables' && connection && !onProgress && input && typeof input === 'object') {
+      const tablesInput = input as { schema?: unknown }
+      if (typeof tablesInput.schema === 'string') {
+        const tables = await tryRunNativePgTables(connection, tablesInput.schema)
+        if (tables) return tables as T
       }
     }
     if (op === 'sql.format' && input && typeof input === 'object') {

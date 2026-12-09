@@ -1,4 +1,4 @@
-import type { SqlResult } from '../../../../shared/types/oxequery'
+import type { SqlResult, SqlTable, SqlTables } from '../../../../shared/types/oxequery'
 import type {
   PtyDaemonExportRowsResult,
   PtyDaemonSqlFormatResult
@@ -10,6 +10,7 @@ import type {
 import type { ResolvedConnection } from './oxequery-errors'
 import { guardSql } from './sql-guard'
 
+type Wave2ClientsModule = typeof import('../terminal/oxed-wave2-clients')
 type Wave3ClientsModule = typeof import('../terminal/oxed-wave3-clients')
 type DomainClientsModule = typeof import('../terminal/oxed-domain-clients')
 
@@ -29,6 +30,16 @@ export interface NativePgReadQueryOptions {
 const DEFAULT_NATIVE_MAX_ROWS = 500
 const MAX_NATIVE_ROWS = 100_000
 const DEFAULT_NATIVE_TIMEOUT_MS = 15_000
+const MAX_INTROSPECT_SCHEMAS = 500
+const MAX_INTROSPECT_TABLES = 20_000
+
+async function loadWave2Clients(): Promise<Wave2ClientsModule | null> {
+  try {
+    return await import('../terminal/oxed-wave2-clients')
+  } catch {
+    return null
+  }
+}
 
 async function loadWave3Clients(): Promise<Wave3ClientsModule | null> {
   try {
@@ -49,6 +60,38 @@ async function loadDomainClients(): Promise<DomainClientsModule | null> {
 function clampNativeRows(value: number | undefined): number {
   const n = typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : DEFAULT_NATIVE_MAX_ROWS
   return Math.max(1, Math.min(n || DEFAULT_NATIVE_MAX_ROWS, MAX_NATIVE_ROWS))
+}
+
+function resolveNativeTimeoutMs(
+  connection: NativePgConnectionLike | null | undefined,
+  overrideMs?: number
+): number {
+  if (typeof overrideMs === 'number' && overrideMs > 0) return overrideMs
+  if (typeof connection?.statementTimeoutMs === 'number' && connection.statementTimeoutMs > 0) {
+    return connection.statementTimeoutMs
+  }
+  return DEFAULT_NATIVE_TIMEOUT_MS
+}
+
+function mapPgTableKind(raw: unknown): SqlTable['kind'] {
+  const normalized = String(raw ?? '').trim().toLowerCase()
+  switch (normalized) {
+    case 'view':
+    case 'v':
+      return 'view'
+    case 'materialized view':
+    case 'm':
+      return 'materialized view'
+    case 'foreign':
+    case 'foreign table':
+    case 'f':
+      return 'foreign table'
+    case 'partitioned table':
+    case 'p':
+      return 'partitioned table'
+    default:
+      return 'table'
+  }
 }
 
 /**
@@ -112,12 +155,7 @@ export async function tryRunNativePgReadQuery(
   if (!clients) return null
 
   const maxRows = clampNativeRows(opts?.maxRows ?? connection?.maxRows)
-  const timeoutMs =
-    typeof opts?.timeoutMs === 'number' && opts.timeoutMs > 0
-      ? opts.timeoutMs
-      : typeof connection?.statementTimeoutMs === 'number' && connection.statementTimeoutMs > 0
-        ? connection.statementTimeoutMs
-        : DEFAULT_NATIVE_TIMEOUT_MS
+  const timeoutMs = resolveNativeTimeoutMs(connection, opts?.timeoutMs)
 
   try {
     const native = await clients.executePgQueryNative(url, sql, maxRows, timeoutMs)
@@ -131,6 +169,95 @@ export async function tryRunNativePgReadQuery(
       durationMs: native.elapsedMs,
       command: 'SELECT'
     }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Zero-worker native Postgres schema listing via `oxed` (`pgIntrospectSql` + `pgQuery`).
+ *
+ * Gates on the same plain-Postgres preconditions as `tryRunNativePgReadQuery` and returns
+ * `null` on any precondition miss, daemon error, or malformed row so callers fall back
+ * transparently to the Node worker.
+ */
+export async function tryRunNativePgSchemas(
+  connection: NativePgConnectionLike | null | undefined
+): Promise<string[] | null> {
+  const url = buildNativePgConnectionUrl(connection)
+  if (!url) return null
+
+  const [wave2, domain] = await Promise.all([loadWave2Clients(), loadDomainClients()])
+  if (!wave2 || !domain) return null
+
+  try {
+    const introspect = await wave2.pgIntrospectSqlNative('schemas')
+    if (!introspect?.ok || typeof introspect.sql !== 'string' || !introspect.sql.trim()) return null
+
+    const native = await domain.executePgQueryNative(
+      url,
+      introspect.sql,
+      MAX_INTROSPECT_SCHEMAS,
+      resolveNativeTimeoutMs(connection)
+    )
+    if (!native || !native.ok || !Array.isArray(native.rows)) return null
+
+    const schemas: string[] = []
+    for (const row of native.rows) {
+      if (!Array.isArray(row) || typeof row[0] !== 'string' || !row[0]) return null
+      schemas.push(row[0])
+    }
+    return schemas
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Zero-worker native Postgres table listing via `oxed` (`pgIntrospectSql` + `pgQuery`).
+ *
+ * Returns the exact `SqlTables` shape expected by `sql.tables`, or `null` on any
+ * precondition miss, truncation, daemon error, or malformed row for seamless worker fallback.
+ */
+export async function tryRunNativePgTables(
+  connection: NativePgConnectionLike | null | undefined,
+  schema: string
+): Promise<SqlTables | null> {
+  if (typeof schema !== 'string' || !schema.trim()) return null
+
+  const url = buildNativePgConnectionUrl(connection)
+  if (!url) return null
+
+  const [wave2, domain] = await Promise.all([loadWave2Clients(), loadDomainClients()])
+  if (!wave2 || !domain) return null
+
+  try {
+    const introspect = await wave2.pgIntrospectSqlNative('tables', { schema })
+    if (!introspect?.ok || typeof introspect.sql !== 'string' || !introspect.sql.trim()) return null
+
+    const native = await domain.executePgQueryNative(
+      url,
+      introspect.sql,
+      MAX_INTROSPECT_TABLES,
+      resolveNativeTimeoutMs(connection)
+    )
+    if (!native || !native.ok || !Array.isArray(native.rows) || native.truncated) return null
+
+    const tables: SqlTable[] = []
+    for (const row of native.rows) {
+      if (!Array.isArray(row) || typeof row[0] !== 'string' || !row[0]) return null
+      const entry: SqlTable = {
+        schema,
+        name: row[0],
+        kind: mapPgTableKind(row[1])
+      }
+      if (row.length >= 3 && row[2] !== null && row[2] !== undefined) {
+        const approx = Number(row[2])
+        if (Number.isFinite(approx) && approx >= 0) entry.approxRows = approx
+      }
+      tables.push(entry)
+    }
+    return { tables, total: tables.length }
   } catch {
     return null
   }
