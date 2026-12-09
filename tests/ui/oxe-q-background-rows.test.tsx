@@ -115,4 +115,23 @@ describe('Lane Q · background task rows', () => {
     expect(container.querySelector('.bg-jobs-dock-filters')).toBeNull()
     expect(screen.queryByText('No jobs')).toBeNull()
   })
+
+  it('caps long finished lists to 10 visible rows with a quiet expand toggle', () => {
+    const finished = Array.from({ length: 14 }, (_, idx) => task({
+      id: `claude-task:s1:done-${idx}`,
+      prompt: `Finished task ${idx + 1}`,
+      state: 'completed',
+      startedAt: NOW - (idx + 2) * 10_000,
+      completedAt: NOW - (idx + 1) * 10_000,
+      receiverThreadIds: [`done-${idx}`],
+      agents: [{ threadId: `done-${idx}`, status: 'completed' }]
+    }))
+    const { container } = render(<ThreadChangesPanel snapshot={{ thread, events: finished }} panel="background" onClose={() => {}} />)
+    const finishedGroup = container.querySelector('.thread-task-group[data-group="finished"]')!
+    expect(finishedGroup.querySelectorAll('[data-ui="subagent-activity"]')).toHaveLength(10)
+    const toggle = within(finishedGroup as HTMLElement).getByRole('button', { name: 'Show 4 more' })
+    fireEvent.click(toggle)
+    expect(finishedGroup.querySelectorAll('[data-ui="subagent-activity"]')).toHaveLength(14)
+    expect(within(finishedGroup as HTMLElement).getByRole('button', { name: 'Show fewer' })).toBeInTheDocument()
+  })
 })

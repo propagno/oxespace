@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Bot, ChevronRight, Square, TerminalSquare } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ThreadEvent } from '../../../shared/types/thread'
@@ -124,17 +125,32 @@ export function ThreadSubagentActivity({
   </article>
 }
 
+const FINISHED_PREVIEW_LIMIT = 10
+
 /** The background panel's list: running tasks first, then finished ones, newest first, as the same rows. */
 export function ThreadBackgroundTaskList({ events, onStop, stoppingId, onOpenAgent }: { events: SubagentEvent[]; onStop?: (event: SubagentEvent) => void; stoppingId?: string; onOpenAgent?: (threadId: string) => void }) {
   const { t } = useTranslation('thread')
+  const [showAllFinished, setShowAllFinished] = useState(false)
   const newest = (a: SubagentEvent, b: SubagentEvent) => (b.startedAt ?? 0) - (a.startedAt ?? 0)
   const running = events.filter(event => event.state === 'running').sort(newest)
   const finished = events.filter(event => event.state !== 'running').sort(newest)
-  const groups = [{ id: 'running' as const, items: running }, { id: 'finished' as const, items: finished }].filter(group => group.items.length)
+  const visibleFinished = showAllFinished ? finished : finished.slice(0, FINISHED_PREVIEW_LIMIT)
+  const hiddenFinishedCount = Math.max(0, finished.length - visibleFinished.length)
+  const groups = [
+    { id: 'running' as const, items: running, total: running.length },
+    { id: 'finished' as const, items: visibleFinished, total: finished.length }
+  ].filter(group => group.total > 0)
   return <div className="thread-task-list" data-ui="background-tasks">
     {groups.map(group => <section key={group.id} className="thread-task-group" data-group={group.id} aria-label={t(`subagent.groups.${group.id}`)}>
-      <h4>{t(`subagent.groups.${group.id}`)}<small>{group.items.length}</small></h4>
-      {group.items.map(event => <ThreadSubagentActivity key={event.id} event={event} onStop={onStop ? () => onStop(event) : undefined} stopping={stoppingId === event.id} onOpenAgent={onOpenAgent} />)}
+      <h4>{t(`subagent.groups.${group.id}`)}<small>{group.total}</small></h4>
+      <div className="thread-task-group-rows">
+        {group.items.map(event => <ThreadSubagentActivity key={event.id} event={event} onStop={onStop ? () => onStop(event) : undefined} stopping={stoppingId === event.id} onOpenAgent={onOpenAgent} />)}
+      </div>
+      {group.id === 'finished' && finished.length > FINISHED_PREVIEW_LIMIT && (
+        <Button variant="ghost" size="sm" className="thread-task-more" onClick={() => setShowAllFinished(prev => !prev)}>
+          {hiddenFinishedCount > 0 ? t('subagent.showMoreFinished', { count: hiddenFinishedCount }) : t('subagent.showLessFinished')}
+        </Button>
+      )}
     </section>)}
   </div>
 }

@@ -1961,7 +1961,9 @@
     "groups": {
       "running": "Running",
       "finished": "Finished"
-    }
+    },
+    "showMoreFinished": "Show {{count}} more",
+    "showLessFinished": "Show fewer"
   },
   "terminal": {
     "tab": "Terminal {{number}}",
