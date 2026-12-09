@@ -1,10 +1,17 @@
 //! Native shell AST parser (`tree-sitter-bash`), risk classifier, and streaming secret redactor (Wave E).
 //! Eliminates `web-tree-sitter` WASM overhead while maintaining strict fail-closed parity with `shell-parse.ts`.
 
+pub mod command_guard;
+pub mod dlp_redactor;
 pub mod http_audit;
 pub mod path_guard;
 pub mod policy;
 pub mod secrets_scan;
+pub use command_guard::{analyze_command, CommandRisk, CommandRiskReport};
+pub use dlp_redactor::{
+    redact_json_str, redact_json_value, redact_sensitive_text, JsonValue, RedactOptions,
+    RedactResult,
+};
 pub use http_audit::audit_http_command;
 pub use path_guard::validate_workspace_path;
 pub use policy::evaluate_shell_policy;

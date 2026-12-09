@@ -674,6 +674,66 @@ describe.skipIf(!rustBin && !requireRustDaemon)('oxe-pty-daemon (Rust) — end-t
     expect(bm25.hits).toHaveLength(1)
     expect(bm25.hits[0].id).toBe('d1')
 
+    // Wave I1: remoteFingerprint, pgIntrospectSql, extractThreadMedia, extractLinkedPrs, redactSensitiveText, analyzeCommandRisk, evaluateApprovalPolicy
+    const fp = await client.requestRpc<{ ok: boolean; hex: string; formatted: string }>({
+      type: 'remoteFingerprint',
+      secret: 'oxe-wave-i1-secret'
+    })
+    expect(fp.ok).toBe(true)
+    expect(fp.hex).toMatch(/^[0-9a-f]{64}$/)
+
+    const pgSql = await client.requestRpc<{ ok: boolean; sql: string }>({
+      type: 'pgIntrospectSql',
+      kind: 'tables',
+      schema: 'public'
+    })
+    expect(pgSql.ok).toBe(true)
+    expect(pgSql.sql.toLowerCase()).toContain('select')
+
+    const prs = await client.requestRpc<{ ok: boolean; prs: Array<{ repo: string; number: number }> }>({
+      type: 'extractLinkedPrs',
+      events: [
+        { id: 'e1', type: 'message', role: 'assistant', text: 'Merged https://github.com/propagno/oxespace/pull/1370 cleanly.' }
+      ]
+    })
+    expect(prs.ok).toBe(true)
+    expect(prs.prs).toHaveLength(1)
+    expect(prs.prs[0].number).toBe(1370)
+
+    const media = await client.requestRpc<{ ok: boolean; markdownTargets: Array<{ target: string }> }>({
+      type: 'extractThreadMedia',
+      events: [
+        { id: 'e2', type: 'message', role: 'assistant', text: 'Screenshot saved at docs/screen.png' }
+      ]
+    })
+    expect(media.ok).toBe(true)
+    expect(media.markdownTargets.some(m => m.target === 'docs/screen.png')).toBe(true)
+
+    const dlp = await client.requestRpc<{ ok: boolean; redacted: string; redactionCount: number }>({
+      type: 'redactSensitiveText',
+      input: 'postgres://admin:supersecret123@db.local:5432/app'
+    })
+    expect(dlp.ok).toBe(true)
+    expect(dlp.redactionCount).toBeGreaterThanOrEqual(1)
+    expect(dlp.redacted).not.toContain('supersecret123')
+
+    const cmdRisk = await client.requestRpc<{ ok: boolean; risk: string; isDestructive: boolean }>({
+      type: 'analyzeCommandRisk',
+      command: 'git reset --hard HEAD~3 && rm -rf /tmp/x'
+    })
+    expect(cmdRisk.ok).toBe(true)
+    expect(cmdRisk.isDestructive).toBe(true)
+    expect(['high', 'blocked']).toContain(cmdRisk.risk)
+
+    const pol = await client.requestRpc<{ ok: boolean; decision: string; silent: boolean }>({
+      type: 'evaluateApprovalPolicy',
+      policy: { mode: 'auto-approve-reads' },
+      request: { tool_name: 'read_file', path: 'src/index.ts' }
+    })
+    expect(pol.ok).toBe(true)
+    expect(pol.decision).toBe('allow')
+    expect(pol.silent).toBe(true)
+
     await client.shutdown()
   }, 15_000)
 })

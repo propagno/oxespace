@@ -129,6 +129,42 @@ impl ManagedPtySession {
         s.screen.read_snapshot()
     }
 
+    pub fn read_snapshot_capped(
+        &self,
+        max_bytes: Option<usize>,
+        max_scrollback_lines: Option<usize>,
+        cols: Option<u16>,
+        rows: Option<u16>,
+    ) -> PtyDaemonSnapshotResult {
+        let s = self.state.lock().unwrap();
+        let target_cols = cols.unwrap_or(s.cols);
+        let target_rows = rows.unwrap_or(s.rows);
+
+        let compute = |screen: &NativeScreen| -> PtyDaemonSnapshotResult {
+            if let Some(cap_bytes) = max_bytes {
+                let start_cap = max_scrollback_lines.unwrap_or(crate::screen::SCROLLBACK_STEPS[0]);
+                for &step in &crate::screen::SCROLLBACK_STEPS {
+                    let lines = step.min(start_cap);
+                    let snap = screen.read_snapshot_capped(lines);
+                    if snap.ansi.len() + snap.plain.len() <= cap_bytes {
+                        return snap;
+                    }
+                }
+                return screen.read_snapshot_capped(0);
+            }
+            let lines = max_scrollback_lines.unwrap_or(crate::screen::SCROLLBACK_STEPS[0]);
+            screen.read_snapshot_capped(lines)
+        };
+
+        if target_cols != s.cols || target_rows != s.rows {
+            let mut ephemeral = NativeScreen::new(target_cols, target_rows);
+            ephemeral.process(&s.ring.snapshot());
+            compute(&ephemeral)
+        } else {
+            compute(&s.screen)
+        }
+    }
+
     pub fn kill(&self) {
         if let Some(guard) = &self.guard {
             guard.terminate();

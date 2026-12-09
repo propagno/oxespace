@@ -7,6 +7,7 @@ mod mode_tracker;
 pub use oxed_protocol as protocol;
 mod pty;
 mod ring_buffer;
+mod rpc_wave2;
 mod screen;
 mod server;
 pub use oxed_search as sessions;
