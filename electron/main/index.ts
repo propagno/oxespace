@@ -157,8 +157,8 @@ async function registerIpcHandlers(): Promise<() => void> {
   const { bootstrapWorkspaceServices } = await import('./bootstrap/workspace-services')
   const workspace = await bootstrapWorkspaceServices(core)
   const { registerMediaProtocol } = await import('./services/media/media-protocol')
-  const { buildThreadMediaGallery, extractThreadMediaFromEvents } = await import('./services/media/thread-media-index')
-  const { registerMediaIpc } = await import('./ipc/media.ipc')
+  const { buildThreadMediaGalleryAsync, extractThreadMediaFromEvents } = await import('./services/media/thread-media-index')
+  const { extractThreadMediaWithNativeFallback, registerMediaIpc } = await import('./ipc/media.ipc')
   const attachmentsRoot = join(app.getPath('userData'), 'thread-attachments')
   const collectMediaRoots = (opts?: { workspaceId?: string; agentSlug?: string; extraRoot?: string }): { searchRoots: string[]; allowedRoots: string[] } => {
     const search: string[] = []
@@ -217,7 +217,10 @@ async function registerIpcHandlers(): Promise<() => void> {
         workspaceId: snap.thread.workspaceId,
         extraRoot: snap.thread.rootPath
       })
-      return buildThreadMediaGallery(threadId, snap, base)
+      const lastEvent = snap.events[snap.events.length - 1]
+      const lastEventId = lastEvent && 'id' in lastEvent ? lastEvent.id : ''
+      const cacheKey = `${threadId}:${snap.events.length}:${lastEventId}:${snap.thread.rootPath ?? ''}`
+      return buildThreadMediaGalleryAsync(threadId, snap, base, { cacheKey, extract: extractThreadMediaWithNativeFallback })
     },
     allowedRoots: () => collectMediaRoots().allowedRoots
   })

@@ -39,6 +39,7 @@ import { EventEmitter } from 'node:events'
 import { devNull } from 'node:os'
 import { dirname, isAbsolute, resolve as resolvePath } from 'node:path'
 import { __forgetGitDirsForTests, baseConfigFiles, commonGitDir, gitDirsOf, gitDirsOfSync, sameFiles, stamp, stampOf, type GitDirs } from './git-dir'
+import { analyzeCommandRiskNative, redactSensitiveTextNative } from '../services/terminal/oxed-wave2-clients'
 
 /** Every transport git knows; each is denied by name. */
 export const GIT_TRANSPORTS = ['ext', 'file', 'ssh', 'git', 'http', 'https'] as const
@@ -598,4 +599,166 @@ export function execGitSync(cwd: string, args: readonly string[], options: Omit<
   } finally {
     verifyAfterSync(prepared, cwd)
   }
+}
+
+// ---- native-accelerated risk analysis & output redaction ---------------------------------------------------
+
+export interface GitCommandRiskAnalysis {
+  source: 'rust-daemon' | 'ts-fallback'
+  risk: 'safe' | 'caution' | 'high' | 'blocked'
+  reasons: string[]
+  normalizedTokens: string[]
+  touchesProtectedPath: boolean
+  isGitMutating: boolean
+  isDestructive: boolean
+}
+
+export interface GitOutputRedactionResult {
+  source: 'rust-daemon' | 'ts-fallback'
+  redacted: string
+  redactionCount: number
+  categories: string[]
+}
+
+const GIT_MUTATING_SUBCOMMANDS = new Set([
+  'add', 'am', 'apply', 'branch', 'checkout', 'cherry-pick', 'clean', 'clone',
+  'commit', 'fetch', 'init', 'merge', 'mv', 'pull', 'push', 'rebase', 'reset',
+  'restore', 'revert', 'rm', 'stash', 'submodule', 'switch', 'tag', 'worktree'
+])
+
+const PROTECTED_PATH_RE = /(?:^|[\s"'=/\\])(?:\.git[\\/]+(?:config|hooks)|\/etc\/|~\/\.ssh|\.ssh[\\/])/i
+
+function analyzeGitCommandRiskFallback(command: string): GitCommandRiskAnalysis {
+  const normalizedTokens = command.trim().split(/\s+/).filter(Boolean)
+  const lower = command.toLowerCase()
+  const reasons: string[] = []
+
+  const gitIdx = normalizedTokens.findIndex(t => /^git(?:\.exe)?$/i.test(t))
+  const sub = gitIdx >= 0 ? (normalizedTokens[gitIdx + 1]?.toLowerCase() ?? '') : ''
+  const isGitMutating = GIT_MUTATING_SUBCOMMANDS.has(sub)
+
+  const isDestructive =
+    /\bpush\b.*(?:--force(?:-with-lease)?|\s-f\b)/.test(lower) ||
+    /\breset\b.*--hard\b/.test(lower) ||
+    /\bclean\b.*\s-[a-z]*f/.test(lower) ||
+    /\bbranch\b.*\s-D\b/.test(command) ||
+    /\bfilter-branch\b/.test(lower) ||
+    /\breflog\s+expire\b/.test(lower)
+
+  const touchesProtectedPath = PROTECTED_PATH_RE.test(command)
+
+  let risk: GitCommandRiskAnalysis['risk'] = 'safe'
+  if (isDestructive) {
+    risk = 'high'
+    reasons.push('Destructive git operation detected')
+  }
+  if (touchesProtectedPath) {
+    risk = 'high'
+    reasons.push('Command references protected configuration or key path')
+  }
+  if (risk === 'safe' && isGitMutating) {
+    risk = 'caution'
+    reasons.push(`Mutating git subcommand: ${sub}`)
+  }
+
+  return {
+    source: 'ts-fallback',
+    risk,
+    reasons,
+    normalizedTokens,
+    touchesProtectedPath,
+    isGitMutating,
+    isDestructive
+  }
+}
+
+/**
+ * Analyzes risk for a git command string using the Rust daemon when active,
+ * falling back to a pure-TS heuristic analyzer when the daemon is unavailable.
+ */
+export async function analyzeGitCommandRiskWithNative(command: string): Promise<GitCommandRiskAnalysis> {
+  const native = await analyzeCommandRiskNative(command)
+  if (native?.ok && native.risk) {
+    return {
+      source: 'rust-daemon',
+      risk: native.risk,
+      reasons: native.reasons ?? [],
+      normalizedTokens: native.normalizedTokens ?? [],
+      touchesProtectedPath: native.touchesProtectedPath ?? false,
+      isGitMutating: native.isGitMutating ?? false,
+      isDestructive: native.isDestructive ?? false
+    }
+  }
+  return analyzeGitCommandRiskFallback(command)
+}
+
+const REDACT_RULES: ReadonlyArray<{ category: string; pattern: RegExp; replacement: string }> = [
+  {
+    category: 'private-key',
+    pattern: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
+    replacement: '[REDACTED_PRIVATE_KEY]'
+  },
+  {
+    category: 'url-credentials',
+    pattern: /\b(https?:\/\/)([^:@\s/]+:[^@\s/]+)@/gi,
+    replacement: '$1[REDACTED]@'
+  },
+  {
+    category: 'github-token',
+    pattern: /\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g,
+    replacement: '[REDACTED]'
+  },
+  {
+    category: 'bearer-token',
+    pattern: /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{16,}\b/gi,
+    replacement: '$1[REDACTED]'
+  },
+  {
+    category: 'api-key',
+    pattern: /\b(?:sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16})\b/g,
+    replacement: '[REDACTED]'
+  }
+]
+
+function redactGitOutputFallback(output: string): GitOutputRedactionResult {
+  let redacted = output
+  let redactionCount = 0
+  const categories = new Set<string>()
+
+  for (const rule of REDACT_RULES) {
+    let matched = false
+    redacted = redacted.replace(rule.pattern, (...args) => {
+      matched = true
+      redactionCount++
+      if (rule.replacement.includes('$1') && typeof args[1] === 'string') {
+        return rule.replacement.replace('$1', args[1])
+      }
+      return rule.replacement
+    })
+    if (matched) categories.add(rule.category)
+  }
+
+  return {
+    source: 'ts-fallback',
+    redacted,
+    redactionCount,
+    categories: [...categories]
+  }
+}
+
+/**
+ * Redacts sensitive tokens, URL credentials, and private keys from git output
+ * using the Rust daemon when active, falling back to pure-TS redaction when unavailable.
+ */
+export async function redactGitOutputWithNative(output: string): Promise<GitOutputRedactionResult> {
+  const native = await redactSensitiveTextNative(output)
+  if (native?.ok && typeof native.redacted === 'string') {
+    return {
+      source: 'rust-daemon',
+      redacted: native.redacted,
+      redactionCount: native.redactionCount ?? 0,
+      categories: native.categories ?? []
+    }
+  }
+  return redactGitOutputFallback(output)
 }

@@ -1,8 +1,9 @@
 //! Wave 4 daemon RPC dispatch helpers bridging Wave I4/I5 native engines
 //! (`oxed-search`, `oxed-security`, `oxed-query`, `oxed-git`, `oxed-runtime`,
-//! and `oxed-workflow`) onto the local NDJSON daemon protocol.
+//! `oxed-workflow`, and `oxed-protocol`) onto the local NDJSON daemon protocol.
 
 use oxed_git::hunk_selector::{invert_unified_patch, parse_unified_patch};
+use oxed_protocol::rle_lz::{compress_block_with_stats, decompress_block};
 use oxed_query::result_profiler::profile_result_set;
 use oxed_runtime::env_resolver::{resolve_shell_env, EnvMergeOptions, EnvPlatform};
 use oxed_search::dep_graph::build_import_graph;
@@ -27,6 +28,8 @@ pub fn try_dispatch_wave4(req_type: &str, req: &Value) -> Option<Value> {
         "invertUnifiedPatch" => Some(handle_invert_unified_patch(req)),
         "resolveShellEnv" => Some(handle_resolve_shell_env(req)),
         "classifyRetryError" => Some(handle_classify_retry_error(req)),
+        "compressBlock" => Some(handle_compress_block(req)),
+        "decompressBlock" => Some(handle_decompress_block(req)),
         _ => None,
     }
 }
@@ -62,6 +65,20 @@ fn optional_u16(req: &Value, field: &str) -> Result<Option<u16>, Value> {
             u16::try_from(n)
                 .map(Some)
                 .map_err(|_| err_json(format!("Field '{field}' must be between 0 and 65535")))
+        }
+    }
+}
+
+fn optional_usize(req: &Value, field: &str) -> Result<Option<usize>, Value> {
+    match req.get(field) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => {
+            let n = v.as_u64().ok_or_else(|| {
+                err_json(format!("Field '{field}' must be a non-negative integer"))
+            })?;
+            usize::try_from(n)
+                .map(Some)
+                .map_err(|_| err_json(format!("Field '{field}' is out of range")))
         }
     }
 }
@@ -340,6 +357,90 @@ fn handle_classify_retry_error(req: &Value) -> Value {
     json!({
         "ok": true,
         "errorClass": error_class.as_key(),
+    })
+}
+
+const DEFAULT_MAX_DECOMPRESS_BYTES: usize = 4 * 1024 * 1024;
+const MAX_DECOMPRESS_BYTES_CAP: usize = 16 * 1024 * 1024;
+
+fn encode_hex(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
+fn decode_hex_nibble(b: u8) -> Result<u8, String> {
+    match b {
+        b'0'..=b'9' => Ok(b - b'0'),
+        b'a'..=b'f' => Ok(b - b'a' + 10),
+        b'A'..=b'F' => Ok(b - b'A' + 10),
+        _ => Err(format!("Invalid hex character: 0x{b:02x}")),
+    }
+}
+
+fn decode_hex(hex: &str) -> Result<Vec<u8>, String> {
+    let bytes = hex.as_bytes();
+    if bytes.len() % 2 != 0 {
+        return Err("Invalid hex string: odd length".to_string());
+    }
+    let mut out = Vec::with_capacity(bytes.len() / 2);
+    for pair in bytes.chunks_exact(2) {
+        let hi = decode_hex_nibble(pair[0])?;
+        let lo = decode_hex_nibble(pair[1])?;
+        out.push((hi << 4) | lo);
+    }
+    Ok(out)
+}
+
+fn handle_compress_block(req: &Value) -> Value {
+    let text = match required_str(req, "text") {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+
+    match compress_block_with_stats(text.as_bytes()) {
+        Ok((compressed, stats)) => json!({
+            "ok": true,
+            "compressedHex": encode_hex(&compressed),
+            "originalBytes": stats.input_bytes,
+            "compressedBytes": stats.output_bytes,
+            "savingsPercent": stats.savings_percent(),
+        }),
+        Err(err) => err_json(format!("Failed to compress block: {err}")),
+    }
+}
+
+fn handle_decompress_block(req: &Value) -> Value {
+    let compressed_hex = match required_str(req, "compressedHex") {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    let max_output = match optional_usize(req, "maxOutputBytes") {
+        Ok(Some(v)) => v.min(MAX_DECOMPRESS_BYTES_CAP),
+        Ok(None) => DEFAULT_MAX_DECOMPRESS_BYTES,
+        Err(e) => return e,
+    };
+
+    let bytes = match decode_hex(compressed_hex) {
+        Ok(b) => b,
+        Err(msg) => return err_json(msg),
+    };
+    let raw = match decompress_block(&bytes, max_output) {
+        Ok(v) => v,
+        Err(err) => return err_json(format!("Failed to decompress block: {err}")),
+    };
+    let text = match String::from_utf8(raw) {
+        Ok(s) => s,
+        Err(err) => return err_json(format!("Decompressed payload is not valid UTF-8: {err}")),
+    };
+
+    json!({
+        "ok": true,
+        "text": text,
     })
 }
 
@@ -686,5 +787,91 @@ mod tests {
         )
         .expect("handled");
         assert_eq!(bad_code["ok"], json!(false));
+    }
+
+    #[test]
+    fn compress_and_decompress_block_roundtrip() {
+        let original = "oxespace terminal snapshot line\n".repeat(64);
+        let compressed = try_dispatch_wave4("compressBlock", &json!({ "text": original }))
+            .expect("handled");
+        assert_eq!(compressed["ok"], json!(true));
+        let hex = compressed["compressedHex"]
+            .as_str()
+            .expect("compressedHex string");
+        assert!(!hex.is_empty());
+        assert_eq!(compressed["originalBytes"], json!(original.len()));
+        assert!(
+            compressed["compressedBytes"].as_u64().expect("compressedBytes")
+                < original.len() as u64
+        );
+        assert!(compressed["savingsPercent"].as_f64().expect("savingsPercent") > 0.0);
+
+        let decompressed =
+            try_dispatch_wave4("decompressBlock", &json!({ "compressedHex": hex }))
+                .expect("handled");
+        assert_eq!(decompressed["ok"], json!(true));
+        assert_eq!(decompressed["text"], json!(original));
+
+        let empty_comp =
+            try_dispatch_wave4("compressBlock", &json!({ "text": "" })).expect("handled");
+        assert_eq!(empty_comp["ok"], json!(true));
+        let empty_hex = empty_comp["compressedHex"].as_str().expect("empty hex");
+        let empty_dec = try_dispatch_wave4(
+            "decompressBlock",
+            &json!({ "compressedHex": empty_hex }),
+        )
+        .expect("handled");
+        assert_eq!(empty_dec["ok"], json!(true));
+        assert_eq!(empty_dec["text"], json!(""));
+    }
+
+    #[test]
+    fn decompress_block_rejects_zip_bomb_exceeding_max_output_bytes() {
+        let payload = "A".repeat(4096);
+        let compressed = try_dispatch_wave4("compressBlock", &json!({ "text": payload }))
+            .expect("handled");
+        assert_eq!(compressed["ok"], json!(true));
+        let hex = compressed["compressedHex"]
+            .as_str()
+            .expect("compressedHex string");
+
+        let blocked = try_dispatch_wave4(
+            "decompressBlock",
+            &json!({ "compressedHex": hex, "maxOutputBytes": 128 }),
+        )
+        .expect("handled");
+        assert_eq!(blocked["ok"], json!(false));
+        let err = blocked["error"].as_str().expect("error string");
+        assert!(err.contains("max_output_bytes"));
+    }
+
+    #[test]
+    fn compress_and_decompress_block_reject_invalid_inputs() {
+        let missing_text = try_dispatch_wave4("compressBlock", &json!({})).expect("handled");
+        assert_eq!(missing_text["ok"], json!(false));
+
+        let missing_hex = try_dispatch_wave4("decompressBlock", &json!({})).expect("handled");
+        assert_eq!(missing_hex["ok"], json!(false));
+
+        let odd_hex = try_dispatch_wave4(
+            "decompressBlock",
+            &json!({ "compressedHex": "abc" }),
+        )
+        .expect("handled");
+        assert_eq!(odd_hex["ok"], json!(false));
+
+        let bad_hex_chars = try_dispatch_wave4(
+            "decompressBlock",
+            &json!({ "compressedHex": "zzzz" }),
+        )
+        .expect("handled");
+        assert_eq!(bad_hex_chars["ok"], json!(false));
+
+        let bad_limit = try_dispatch_wave4(
+            "decompressBlock",
+            &json!({ "compressedHex": "", "maxOutputBytes": -1 }),
+        )
+        .expect("handled");
+        assert_eq!(bad_limit["ok"], json!(false));
     }
 }

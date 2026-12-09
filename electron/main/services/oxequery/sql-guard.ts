@@ -352,3 +352,88 @@ export function quoteIdentifier(name: string): string {
   if (typeof name !== 'string' || name.length === 0 || name.length > 255 || name.includes('\0')) throw Error('Invalid identifier')
   return `"${name.replace(/"/g, '""')}"`
 }
+
+interface NativeStatementMeta {
+  class?: unknown
+  leadingVerb?: unknown
+  missingWhereClause?: unknown
+  hasUnterminatedToken?: unknown
+}
+
+interface NativeFindingMeta {
+  code?: unknown
+  message?: unknown
+}
+
+/**
+ * Enriches synchronous `guardSql` analysis with the native Rust lexer-aware query planner
+ * (`oxed-query` via `planSafeQueryWithNative`), detecting multi-statement batches,
+ * dollar-quoted writes, unterminated tokens, and unbounded `UPDATE`/`DELETE` statements
+ * without a top-level `WHERE` clause. Falls back cleanly to `guardSql(sql)` whenever the
+ * daemon is inactive or when running inside the isolated worker process.
+ */
+export async function guardSqlWithNative(sql: string, dialect?: string): Promise<SqlGuardVerdict> {
+  const base = guardSql(sql)
+  let native: Awaited<ReturnType<typeof import('./oxequery-native').planSafeQueryWithNative>>
+  try {
+    const mod = await import('./oxequery-native')
+    native = await mod.planSafeQueryWithNative(sql, { dialect, readOnly: true })
+  } catch {
+    return base
+  }
+  const plan = native?.ok ? native.plan : undefined
+  if (!plan) return base
+
+  let kind: Kind = base.kind
+  const reasons = [...base.reasons]
+  const escalate = (next: Kind): void => {
+    if (SEVERITY[next] > SEVERITY[kind]) kind = next
+  }
+  const addReason = (message: unknown): void => {
+    if (typeof message === 'string' && message.length > 0 && !reasons.includes(message)) {
+      reasons.push(message)
+    }
+  }
+
+  const nativeStatements = Array.isArray(plan.statements) ? (plan.statements as NativeStatementMeta[]) : []
+  for (const stmt of nativeStatements) {
+    const stmtClass = typeof stmt.class === 'string' ? stmt.class : ''
+    const verb = typeof stmt.leadingVerb === 'string' ? stmt.leadingVerb.toUpperCase() : ''
+    if (stmt.missingWhereClause === true) escalate('destructive')
+    if (stmt.hasUnterminatedToken === true) escalate('write')
+    if (stmtClass === 'ddl') escalate(DESTRUCTIVE.has(verb) ? 'destructive' : 'ddl')
+    else if (stmtClass === 'dmlWrite') escalate('write')
+    else if (stmtClass === 'transactionControl' || stmtClass === 'admin') escalate('ddl')
+    else if (stmtClass === 'readOnly' && kind === 'empty') escalate('read')
+  }
+
+  if (plan.readOnly === false) escalate('write')
+
+  const findings = Array.isArray(plan.findings) ? (plan.findings as NativeFindingMeta[]) : []
+  for (const finding of findings) {
+    const code = typeof finding.code === 'string' ? finding.code : ''
+    if (code === 'MISSING_WHERE_CLAUSE') {
+      escalate('destructive')
+      addReason(finding.message)
+    } else if (code === 'MULTI_STATEMENT_BATCH') {
+      addReason(finding.message)
+    } else if (code === 'UNTERMINATED_LITERAL_OR_COMMENT') {
+      escalate('write')
+      addReason(finding.message)
+    } else if (code === 'NON_READ_ONLY_STATEMENT') {
+      escalate('write')
+      if (base.kind === 'read' || base.kind === 'empty' || reasons.length === 0) {
+        addReason(finding.message)
+      }
+    }
+  }
+
+  const nativeCount = typeof plan.statementCount === 'number' ? plan.statementCount : base.statements
+  const statements = Math.max(base.statements, nativeCount)
+  return {
+    kind,
+    reasons,
+    statements,
+    ...(base.codes?.length ? { codes: base.codes } : {})
+  }
+}

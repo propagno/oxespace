@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import xtermHeadless from '@xterm/headless'
-import { buildTerminalSnapshot, SNAPSHOT_SCROLLBACK } from '../../electron/main/services/remote/terminal-snapshot'
+import { buildTerminalSnapshot, SCROLLBACK_STEPS, SNAPSHOT_SCROLLBACK } from '../../electron/main/services/remote/terminal-snapshot'
 import { clean, escapeSafeCut, TerminalWindow } from '../../electron/main/services/remote/text'
 
 /** 1.4.3 P4 · the screen a phone gets on subscribe. */
@@ -122,5 +122,38 @@ describe('the frame budget (TECH LEAD on #634)', () => {
     expect(plain(built!.snapshot.ansi)).not.toContain('old 250')
     expect(built!.snapshot.ansi).not.toContain(SECRET.slice(12))
     expect(built!.redacted).toBeGreaterThan(0)
+  })
+
+  test('native fast-path steps through SCROLLBACK_STEPS via readNativeSnapshot(keep) without instantiating @xterm/headless', async () => {
+    const terminalCtor = vi.spyOn(xtermHeadless, 'Terminal')
+    const requested: Array<number | undefined> = []
+    const readNativeSnapshot = vi.fn(async (keep?: number) => {
+      requested.push(keep)
+      const count = (keep ?? SNAPSHOT_SCROLLBACK) + 10
+      const body = Array.from({ length: count }, (_, index) => `native row ${index}`).join('\n')
+      return { ansi: `\x1b[1m${body}\x1b[0m`, plain: body, cols: 80, rows: 10, cursorX: 0, cursorY: 9 }
+    })
+
+    // First step (200) is rejected by fits(), second step (50) fits.
+    const built = await buildTerminalSnapshot(
+      'fallback text',
+      80,
+      10,
+      [],
+      snapshot => snapshot.ansi.split('\n').length <= 60,
+      readNativeSnapshot
+    )
+    expect(requested).toEqual([SCROLLBACK_STEPS[0], SCROLLBACK_STEPS[1]])
+    expect(built).not.toBeNull()
+    expect(built!.redacted).toBe(0)
+    expect(plain(built!.snapshot.ansi)).toContain('native row 59')
+    expect(terminalCtor).not.toHaveBeenCalled()
+
+    // When even 0 scrollback does not fit, all SCROLLBACK_STEPS are tried and null is returned without @xterm/headless.
+    requested.length = 0
+    const none = await buildTerminalSnapshot('fallback text', 80, 10, [], () => false, readNativeSnapshot)
+    expect(requested).toEqual([...SCROLLBACK_STEPS])
+    expect(none).toBeNull()
+    expect(terminalCtor).not.toHaveBeenCalled()
   })
 })

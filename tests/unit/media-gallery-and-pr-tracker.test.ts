@@ -4,7 +4,12 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ConversationThread, ThreadEvent } from '../../shared/types/thread'
 import { buildAttachmentMediaUrl, buildMediaUrl, resolveMediaTarget } from '../../electron/main/services/media/media-protocol'
-import { buildThreadMediaGallery, extractThreadMediaFromEvents } from '../../electron/main/services/media/thread-media-index'
+import {
+  buildThreadMediaGallery,
+  buildThreadMediaGalleryAsync,
+  clearThreadMediaGalleryCache,
+  extractThreadMediaFromEvents
+} from '../../electron/main/services/media/thread-media-index'
 import {
   extractGitHubPrRefs,
   extractLinkedPrsFromEvents,
@@ -95,6 +100,53 @@ describe('Backend Media Engine (thumbs, turnPaths, gallery) & Thread PR Tracker'
     expect(gallery[0]).toMatchObject({ id: `attachment:${attId}`, source: 'attachment', name: 'print.png' })
     expect(gallery[1]).toMatchObject({ source: 'tool', name: '01-home.png', toolName: 'Read' })
     expect(gallery[2]).toMatchObject({ source: 'markdown', name: '02-settings.png' })
+  })
+
+  it('buildThreadMediaGalleryAsync uses custom extract on miss, caches by cacheKey, and invalidates on key change', async () => {
+    clearThreadMediaGalleryCache()
+    const root = mkdtempSync(join(tmpdir(), 'oxe-gallery-async-'))
+    tempDirs.push(root)
+    const img1 = join(root, 'a.png')
+    const img2 = join(root, 'b.png')
+    writeFileSync(img1, Buffer.from([137, 80, 78, 71]))
+    writeFileSync(img2, Buffer.from([137, 80, 78, 71]))
+
+    const events1: ThreadEvent[] = [
+      { type: 'message', id: 'a1', role: 'assistant', text: 'See a.png' }
+    ]
+    const events2: ThreadEvent[] = [
+      ...events1,
+      { type: 'message', id: 'a2', role: 'assistant', text: 'See b.png' }
+    ]
+    const thread = { id: 't-async', workspaceId: 'ws-1', rootPath: root } as ConversationThread
+    const ctx = { searchRoots: [root], allowedRoots: [root] }
+    const extract = vi.fn(async (ev: readonly ThreadEvent[]) => extractThreadMediaFromEvents(ev))
+
+    const first = await buildThreadMediaGalleryAsync('t-async', { thread, events: events1 }, ctx, {
+      cacheKey: `t-async:1:a1:${root}`,
+      extract
+    })
+    expect(extract).toHaveBeenCalledTimes(1)
+    expect(first).toHaveLength(1)
+    expect(first[0].name).toBe('a.png')
+
+    // Cache hit with identical cacheKey does not invoke extract again
+    const second = await buildThreadMediaGalleryAsync('t-async', { thread, events: events1 }, ctx, {
+      cacheKey: `t-async:1:a1:${root}`,
+      extract
+    })
+    expect(extract).toHaveBeenCalledTimes(1)
+    expect(second).toBe(first)
+
+    // Changed cacheKey triggers fresh extraction
+    const third = await buildThreadMediaGalleryAsync('t-async', { thread, events: events2 }, ctx, {
+      cacheKey: `t-async:2:a2:${root}`,
+      extract
+    })
+    expect(extract).toHaveBeenCalledTimes(2)
+    expect(third.map(i => i.name)).toEqual(['a.png', 'b.png'])
+
+    clearThreadMediaGalleryCache()
   })
 
   it('extracts GitHub PR URLs from events, merges without duplicates, and hydrates in a single batched GraphQL query with TTL cache', async () => {

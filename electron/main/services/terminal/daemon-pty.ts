@@ -7,30 +7,14 @@ import {
   resolveRustDaemonExecutable
 } from './daemon-pty-transport'
 import {
-  PTY_DAEMON_MAX_FRAME_BYTES,
-  PTY_DAEMON_PROTOCOL_VERSION,
-  assertLocalDaemonEndpoint,
-  type PtyDaemonAttachResult,
-  type PtyDaemonFileHashEntry,
-  type PtyDaemonGitBranchResult,
-  type PtyDaemonGitShowBlobResult,
-  type PtyDaemonGitStatusResult,
-  type PtyDaemonNativeSessionFile,
-  type PtyDaemonOsProcessSample,
-  type PtyDaemonParsedShellResult,
-  type PtyDaemonReadScreenResult,
-  type PtyDaemonRedactSecretsResult,
-  type PtyDaemonRequest,
-  type PtyDaemonResourceUsageResult,
-  type PtyDaemonResponse,
-  type PtyDaemonSearchFilesListResult,
-  type PtyDaemonSearchWorkspaceResult,
-  type PtyDaemonServerMessage,
-  type PtyDaemonSessionInfo,
-  type PtyDaemonShellRiskResult,
-  type PtyDaemonSnapshotResult,
-  type PtyDaemonSqlAnalysisResult,
-  type PtyDaemonTranscriptSearchHit
+  PTY_DAEMON_MAX_FRAME_BYTES, PTY_DAEMON_PROTOCOL_VERSION, assertLocalDaemonEndpoint,
+  type PtyDaemonAttachResult, type PtyDaemonFileHashEntry, type PtyDaemonGitBranchResult,
+  type PtyDaemonGitShowBlobResult, type PtyDaemonGitStatusResult, type PtyDaemonNativeSessionFile,
+  type PtyDaemonOsProcessSample, type PtyDaemonParsedShellResult, type PtyDaemonReadScreenResult,
+  type PtyDaemonRedactSecretsResult, type PtyDaemonRequest, type PtyDaemonResourceUsageResult,
+  type PtyDaemonResponse, type PtyDaemonSearchFilesListResult, type PtyDaemonSearchWorkspaceResult,
+  type PtyDaemonServerMessage, type PtyDaemonSessionInfo, type PtyDaemonShellRiskResult,
+  type PtyDaemonSnapshotResult, type PtyDaemonSqlAnalysisResult, type PtyDaemonTranscriptSearchHit
 } from './pty-daemon-protocol'
 
 export { DaemonPtyProxy, resolveDaemonNodeExecutable, resolveRustDaemonExecutable }
@@ -40,6 +24,7 @@ export interface DaemonPtyClientOptions {
   token: string
   connectTimeoutMs?: number
   platform?: NodeJS.Platform
+  reconnect?: () => Promise<{ endpoint: string; token: string }>
 }
 
 export interface DaemonSpawnInput {
@@ -300,11 +285,25 @@ export class DaemonPtyClient {
     }
   }
 
+  private reconnectPromise: Promise<void> | null = null
   public requestRpc<T>(payload: PtyDaemonPayload, timeoutMs?: number): Promise<T> { return this.request<T>(payload, timeoutMs) }
+  private async ensureConnected(): Promise<Socket> {
+    if (this.socket && !this.socket.destroyed) return this.socket
+    if (!this.options.reconnect) throw new Error('PTY daemon client is not connected')
+    if (!this.reconnectPromise) {
+      this.reconnectPromise = this.options.reconnect()
+        .then(async next => { this.options.endpoint = next.endpoint; this.options.token = next.token; await this.connect() })
+        .finally(() => { this.reconnectPromise = null })
+    }
+    await this.reconnectPromise
+    if (!this.socket || this.socket.destroyed) throw new Error('PTY daemon client is not connected')
+    return this.socket
+  }
   private request<T>(payload: PtyDaemonPayload, timeoutMs?: number): Promise<T> {
     const socket = this.socket
     if (!socket || socket.destroyed) {
-      return Promise.reject(new Error('PTY daemon client is not connected'))
+      if (payload.type === 'hello' || payload.type === 'shutdown' || !this.options.reconnect) return Promise.reject(new Error('PTY daemon client is not connected'))
+      return this.ensureConnected().then(() => this.request<T>(payload, timeoutMs))
     }
     const id = this.nextId++
     return new Promise<T>((resolve, reject) => {
@@ -379,12 +378,7 @@ export class DaemonPtyClient {
   }
 }
 
-export {
-  createDaemonPtyModule,
-  getActivePtyDaemonClient,
-  setActivePtyDaemonClient,
-  type DaemonPtyModule
-} from './daemon-pty-module'
+export { createDaemonPtyModule, getActivePtyDaemonClient, setActivePtyDaemonClient, type DaemonPtyModule } from './daemon-pty-module'
 
 export async function connectOrStartPtyDaemon(options: {
   userDataPath: string

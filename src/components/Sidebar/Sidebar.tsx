@@ -73,12 +73,17 @@ export function Sidebar({
   panelMenu,
   onSelectWorkspace,
   onToggleCollapse,
-  integrationGroups = [],
+  integrationGroups,
   workspaces,
 }: SidebarProps): ReactElement {
   const { t } = useTranslation('code')
   const { t: tc } = useTranslation('common')
   const [searchQuery, setSearchQuery] = useState('')
+  const storeIntegrationGroups = useIntegrationStore((state) => state.groups)
+  const resolvedIntegrationGroups = integrationGroups ?? storeIntegrationGroups
+  useEffect(() => {
+    if (integrationGroups === undefined) void useIntegrationStore.getState().load(null)
+  }, [integrationGroups])
   const width = useNavigationPrefs(s => s.width)
   const expanded = useNavigationPrefs(s => s.expanded)
   const setWidth = useNavigationPrefs(s => s.setWidth)
@@ -252,10 +257,10 @@ export function Sidebar({
 
       <nav ref={attachList} onKeyDown={onListKeyDown} className="ws-group-list" aria-label={t('sidebar.workspaces')}>
 
-        {integrationGroups.length > 0 ? (
+        {resolvedIntegrationGroups.length > 0 ? (
           <section className="sidebar-integration-list" aria-label={t('sidebar.integrationGroups')}>
             <SidebarSection label={t('sidebar.integrations')} />
-            {integrationGroups.map((group) => (
+            {resolvedIntegrationGroups.map((group) => (
               <SidebarIntegrationRow
                 key={group.id}
                 group={group}

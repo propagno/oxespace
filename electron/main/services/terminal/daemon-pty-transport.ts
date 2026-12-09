@@ -42,6 +42,8 @@ export class DaemonPtyProxy implements IPty {
   private readonly exitEmitter = new Emitter<ExitEvent>()
   private readonly spawnEmitter = new Emitter<number>()
   private ended = false
+  private spawnReady: boolean
+  private readonly pendingWrites: string[] = []
   readonly onData = this.dataEmitter.event
   readonly onExit = this.exitEmitter.event
   readonly onSpawn = this.spawnEmitter.event
@@ -52,6 +54,7 @@ export class DaemonPtyProxy implements IPty {
     initial: { pid: number; process: string; cols: number; rows: number }
   ) {
     this.pid = initial.pid
+    this.spawnReady = initial.pid > 0
     this.process = initial.process
     this.cols = initial.cols
     this.rows = initial.rows
@@ -60,6 +63,10 @@ export class DaemonPtyProxy implements IPty {
   write(data: string | Buffer): void {
     if (this.ended) return
     const text = typeof data === 'string' ? data : data.toString('utf8')
+    if (!this.spawnReady) {
+      if (this.pendingWrites.length < 64) this.pendingWrites.push(text)
+      return
+    }
     void this.client.write(this.sessionId, text).catch(() => undefined)
   }
 
@@ -67,6 +74,7 @@ export class DaemonPtyProxy implements IPty {
     if (this.ended) return
     this.cols = columns
     this.rows = rows
+    if (!this.spawnReady) return
     void this.client.resize(this.sessionId, columns, rows).catch(() => undefined)
   }
 
@@ -95,6 +103,13 @@ export class DaemonPtyProxy implements IPty {
   notifySpawned(pid: number): void {
     if (this.ended) return
     this.pid = pid
+    this.spawnReady = true
+    if (this.pendingWrites.length > 0) {
+      const queued = this.pendingWrites.splice(0, this.pendingWrites.length)
+      for (const chunk of queued) {
+        void this.client.write(this.sessionId, chunk).catch(() => undefined)
+      }
+    }
     if (pid > 1) this.spawnEmitter.fire(pid)
   }
 
@@ -113,7 +128,7 @@ interface DaemonDescriptor {
 }
 
 export interface DaemonClientConnector<TClient> {
-  (options: { endpoint: string; token: string; connectTimeoutMs?: number }): TClient
+  (options: { endpoint: string; token: string; connectTimeoutMs?: number; reconnect?: () => Promise<{ endpoint: string; token: string }> }): TClient
 }
 
 /**
@@ -180,11 +195,19 @@ export async function launchOrConnectPtyDaemon<TClient extends { connect(): Prom
     nodeExecutable?: string
   }
 ): Promise<TClient> {
+  const ensureRunning = async (): Promise<{ endpoint: string; token: string }> => {
+    const fresh = await launchOrConnectPtyDaemon(createClient, options)
+    const opts = (fresh as unknown as { options?: { endpoint: string; token: string } }).options
+    await (fresh as unknown as { detachClient?: () => Promise<void> }).detachClient?.()
+    if (!opts) throw new Error('Unable to resolve reconnected PTY daemon endpoint')
+    return { endpoint: opts.endpoint, token: opts.token }
+  }
+
   const descriptorPath = join(options.userDataPath, 'pty-daemon.json')
   const existing = (await readJson(descriptorPath).catch(() => ({}))) as DaemonDescriptor
   if (typeof existing.endpoint === 'string' && typeof existing.token === 'string') {
     try {
-      const client = createClient({ endpoint: existing.endpoint, token: existing.token, connectTimeoutMs: 1200 })
+      const client = createClient({ endpoint: existing.endpoint, token: existing.token, connectTimeoutMs: 1200, reconnect: ensureRunning })
       await client.connect()
       return client
     } catch {
@@ -236,7 +259,7 @@ export async function launchOrConnectPtyDaemon<TClient extends { connect(): Prom
   while (Date.now() < deadline) {
     if (spawnError) throw spawnError
     try {
-      const client = createClient({ endpoint, token, connectTimeoutMs: 1000 })
+      const client = createClient({ endpoint, token, connectTimeoutMs: 1000, reconnect: ensureRunning })
       await client.connect()
       return client
     } catch (error) {
