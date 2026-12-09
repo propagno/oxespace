@@ -68,9 +68,12 @@ async function sample(app: ElectronApplication, page: Page): Promise<Metrics> {
   await session.detach()
   const main = await app.evaluate(async ({ app: electronApp }) => {
     // Same reason as the renderer: count what is retained, not what has not been swept yet.
+    // Run two full GC passes so V8 also releases empty reserved pages from heapTotal after transient spikes.
     const v8 = process.getBuiltinModule('node:v8')
     v8.setFlagsFromString('--expose_gc')
-    ;(process.getBuiltinModule('node:vm').runInNewContext('gc') as () => void)()
+    const runGc = process.getBuiltinModule('node:vm').runInNewContext('gc') as () => void
+    runGc()
+    runGc()
     const processes = electronApp.getAppMetrics().map(p => ({ type: p.type, name: p.name ?? '', privateKb: p.memory.privateBytes ?? 0, workingSetKb: p.memory.workingSetSize }))
     const usage = process.memoryUsage()
     return { processes, heap: usage.heapUsed, rss: usage.rss, heapTotal: usage.heapTotal, external: usage.external }
