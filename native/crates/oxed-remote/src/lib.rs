@@ -3,11 +3,19 @@
 //! and path/secret scrubbing isolated inside the native `oxed` process memory (outside V8 heap).
 
 pub mod crypto_session;
+pub mod delta_sync;
 pub mod fingerprint;
 pub mod gateway;
 pub mod proxy;
+pub mod reconnect_fsm;
+pub mod session_store;
+pub mod topic_router;
 pub mod ws_server;
 pub use crypto_session::{IssuedToken, SessionKeyRing};
+pub use delta_sync::{
+    apply_sync_packet, DeltaSyncConfig, DeltaSyncEngine, SnapshotReason, SyncApplyError,
+    SyncMutation, SyncPacket, SyncStats,
+};
 pub use fingerprint::{
     format_fingerprint_hex, format_grouped_pairing_code, format_sha256_fingerprint,
     normalize_pairing_code, sha256_fingerprint_bytes, verify_challenge_nonce,
@@ -18,6 +26,19 @@ pub use gateway::{
     SubscriptionRegistry, WsFrame,
 };
 pub use proxy::{start_local_tcp_proxy, PairingStore, PendingPairing};
+pub use reconnect_fsm::{
+    BufferedOutbound, EnqueueOutcome, OutboundPriority, ReconnectAction, ReconnectConfig,
+    ReconnectFsm, ReconnectStats, TransportState,
+};
+pub use session_store::{
+    AuditEvent, AuditEventKind, DeviceMetadata, EvictionReport, IssuedPairingCode,
+    IssuedRemoteSession, RemoteSessionConfig, RemoteSessionError, RemoteSessionStore,
+    SessionSnapshot,
+};
+pub use topic_router::{
+    is_valid_topic, is_valid_topic_pattern, topic_matches, PublishReport, RoutedEvent,
+    SubscriberScope, SubscriberStats, TopicRouter,
+};
 pub use ws_server::{
     start_ws_server, WsGatewayState, WsServerConfig, WsServerHandle, MAX_WS_PAYLOAD_BYTES,
 };

@@ -8,6 +8,8 @@ pub use oxed_protocol as protocol;
 mod pty;
 mod ring_buffer;
 mod rpc_wave2;
+mod rpc_wave3;
+mod rpc_wave4;
 mod screen;
 mod server;
 pub use oxed_search as sessions;
