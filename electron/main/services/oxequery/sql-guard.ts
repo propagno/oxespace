@@ -374,7 +374,7 @@ interface NativeFindingMeta {
  */
 export async function guardSqlWithNative(sql: string, dialect?: string): Promise<SqlGuardVerdict> {
   const base = guardSql(sql)
-  let native: Awaited<ReturnType<typeof import('./oxequery-native').planSafeQueryWithNative>> = null
+  let native: Awaited<ReturnType<typeof import('./oxequery-native').planSafeQueryWithNative>>
   try {
     const mod = await import('./oxequery-native')
     native = await mod.planSafeQueryWithNative(sql, { dialect, readOnly: true })
