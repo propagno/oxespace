@@ -165,7 +165,7 @@ export async function bootstrapCoreServices({ db, rootExists, delegationRef }: C
     process.env,
     join(app.getAppPath(), 'out', 'main', 'pty-host.js'),
     message => log.warn(message),
-    { daemonEntry: join(app.getAppPath(), 'out', 'main', 'pty-daemon.js'), userDataPath: app.getPath('userData') }
+    { userDataPath: app.getPath('userData') }
   )
   const ptyDaemon = ptyOption.daemon ?? null
   const utilityPty = ptyOption.utilityPty ?? null

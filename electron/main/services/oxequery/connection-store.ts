@@ -4,6 +4,8 @@ import { CONNECTION_COLORS, type AgentAccess, type ConnectionColor, type Connect
 import type { ResolvedConnection } from './oxequery-errors'
 import { splitHostInput } from '../../../../shared/oxequeryHost'
 import { PickedFiles, assertPem } from './picked-files'
+import { parseConnectionUrlNative, scrubConnectionUrlNative } from '../terminal/oxed-wave3-clients'
+import type { PtyDaemonParseConnectionUrlResult } from '../terminal/oxed-wave3-types'
 
 /** Encryption seam: Electron's safeStorage in the app, a fake in tests. */
 export interface SecretCipher {
@@ -71,6 +73,54 @@ export interface NormalizedConnection {
   ssh: { enabled: boolean; host: string; port: number; user: string; auth: SshAuth }
   statementTimeoutMs: number; maxRows: number; agentAccess: AgentAccess
   group: string; favorite: boolean; color: ConnectionColor | ''; maskPatterns: string[]; keepaliveSeconds: number
+}
+
+const SENSITIVE_QUERY_KEYS = new Set([
+  'password', 'pass', 'pwd', 'secret', 'token', 'apikey', 'api_key', 'access_token', 'auth_token', 'sslpassword', 'sslkey'
+])
+
+function scrubConnectionUrlFallback(rawUrl: string): string {
+  const trimmed = rawUrl.trim()
+  if (!trimmed) return rawUrl
+  try {
+    const parsed = new URL(trimmed)
+    let modified = false
+    if (parsed.password) {
+      parsed.password = '***'
+      modified = true
+    }
+    for (const [paramKey] of [...parsed.searchParams.entries()]) {
+      if (SENSITIVE_QUERY_KEYS.has(paramKey.toLowerCase())) {
+        parsed.searchParams.set(paramKey, '***')
+        modified = true
+      }
+    }
+    if (modified) return parsed.toString().replace(/%2A%2A%2A/gi, '***')
+    return rawUrl
+  } catch {
+    return rawUrl
+      .replace(/(:\/\/[^/\s:@]+):([^/\s@]+)@/g, '$1:***@')
+      .replace(/([?&](?:password|pass|pwd|secret|token|apikey|api_key|access_token|auth_token|sslpassword|sslkey)=)[^&#\s]*/gi, '$1***')
+  }
+}
+
+/**
+ * Scrubs embedded credentials and sensitive query parameters from a database connection URL,
+ * accelerating via the native `oxed-query` daemon RPC with a pure TypeScript fallback.
+ */
+export async function scrubConnectionUrlWithNative(url: string): Promise<string> {
+  const native = await scrubConnectionUrlNative(url)
+  if (native?.ok && typeof native.scrubbed === 'string') return native.scrubbed
+  return scrubConnectionUrlFallback(url)
+}
+
+/**
+ * Parses and validates a database connection URL via the native `oxed-query` daemon RPC.
+ * Returns `null` when the daemon is unavailable or cannot parse the URL so callers can fall back.
+ */
+export async function parseConnectionUrlWithNative(url: string): Promise<PtyDaemonParseConnectionUrlResult | null> {
+  const native = await parseConnectionUrlNative(url)
+  return native?.ok ? native : null
 }
 
 /** A folder name: plain text a person reads in a list. */

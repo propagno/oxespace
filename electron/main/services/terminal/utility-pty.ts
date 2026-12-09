@@ -302,7 +302,7 @@ export async function appPtyOption(
   env: NodeJS.ProcessEnv,
   entry: string,
   warn: (message: string) => void,
-  daemonOptions?: { daemonEntry: string; userDataPath: string }
+  daemonOptions?: { daemonEntry?: string; userDataPath: string }
 ): Promise<{ pty?: UtilityPtyModule | DaemonPtyModule; utilityPty?: UtilityPtyModule; daemon?: DaemonPtyModule }> {
   const mode = ptyHostMode(env)
   if (mode === 'main') return {}
@@ -310,14 +310,18 @@ export async function appPtyOption(
     try {
       const { connectOrStartPtyDaemon, createDaemonPtyModule, resolveRustDaemonExecutable } = await import('./daemon-pty')
       const rustExecutable = resolveRustDaemonExecutable(env)
-      const client = await connectOrStartPtyDaemon({
-        userDataPath: daemonOptions.userDataPath,
-        entryPath: daemonOptions.daemonEntry,
-        rustExecutable: mode === 'rust-daemon' ? rustExecutable : (rustExecutable ?? undefined),
-        preferRust: true
-      })
-      const daemon = createDaemonPtyModule(client)
-      return { pty: daemon, daemon }
+      if (!rustExecutable && !daemonOptions.daemonEntry) {
+        warn('[terminal] Rust PTY daemon binary unavailable and no fallback daemon entry configured, falling back to utility host')
+      } else {
+        const client = await connectOrStartPtyDaemon({
+          userDataPath: daemonOptions.userDataPath,
+          entryPath: daemonOptions.daemonEntry ?? '',
+          rustExecutable: mode === 'rust-daemon' ? rustExecutable : (rustExecutable ?? undefined),
+          preferRust: true
+        })
+        const daemon = createDaemonPtyModule(client)
+        return { pty: daemon, daemon }
+      }
     } catch (error) {
       warn(`[terminal] detached PTY daemon unavailable, falling back to utility host: ${error instanceof Error ? error.message : String(error)}`)
     }
