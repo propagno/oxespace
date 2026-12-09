@@ -48,7 +48,13 @@ export function createDaemonPtyModule(client: DaemonPtyClient): DaemonPtyModule 
         .then(async info => {
           if (info.process) proxy.process = info.process
           proxy.notifySpawned(info.pid)
+          if (proxy.cols !== cols || proxy.rows !== rows) {
+            void client.resize(sessionId, proxy.cols, proxy.rows).catch(() => undefined)
+          }
           const attached = await client.attachSession(sessionId)
+          if (attached.ringTail) {
+            proxy.receiveEvent({ event: 'data', sessionId, data: attached.ringTail })
+          }
           attached.pty.onData(chunk => proxy.receiveEvent({ event: 'data', sessionId, data: chunk }))
           attached.pty.onExit(ev => proxy.end(ev))
         })

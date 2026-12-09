@@ -33,7 +33,7 @@ use oxed_security::{
     redact_secrets, scan_workspace_secrets, validate_workspace_path,
 };
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
@@ -53,6 +53,7 @@ struct DaemonState {
     tracked_groups: Arc<Mutex<HashMap<String, TrackedGroup>>>,
     collector: Mutex<ResourceCollector>,
     next_client_id: AtomicU64,
+    active_clients: AtomicUsize,
     shutdown_notify: Arc<Notify>,
     idle_activity_notify: Arc<Notify>,
     idle_shutdown_ms: u64,
@@ -66,6 +67,7 @@ impl DaemonState {
             tracked_groups: Arc::new(Mutex::new(HashMap::new())),
             collector: Mutex::new(ResourceCollector::new()),
             next_client_id: AtomicU64::new(1),
+            active_clients: AtomicUsize::new(0),
             shutdown_notify: Arc::new(Notify::new()),
             idle_activity_notify: Arc::new(Notify::new()),
             idle_shutdown_ms: config.idle_shutdown_ms,
@@ -95,6 +97,29 @@ impl DaemonState {
         let map = self.sessions.lock().unwrap();
         !map.is_empty()
     }
+
+    fn has_active_clients(&self) -> bool {
+        self.active_clients.load(Ordering::SeqCst) > 0
+    }
+}
+
+struct ActiveClientGuard {
+    state: Arc<DaemonState>,
+}
+
+impl ActiveClientGuard {
+    fn acquire(state: Arc<DaemonState>) -> Self {
+        state.active_clients.fetch_add(1, Ordering::SeqCst);
+        state.idle_activity_notify.notify_one();
+        Self { state }
+    }
+}
+
+impl Drop for ActiveClientGuard {
+    fn drop(&mut self) {
+        self.state.active_clients.fetch_sub(1, Ordering::SeqCst);
+        self.state.idle_activity_notify.notify_one();
+    }
 }
 
 pub async fn run_server(config: ServerConfig) -> Result<(), String> {
@@ -111,12 +136,12 @@ pub async fn run_server(config: ServerConfig) -> Result<(), String> {
         tokio::spawn(async move {
             loop {
                 idle_state.idle_activity_notify.notified().await;
-                if idle_state.has_active_sessions() {
+                if idle_state.has_active_sessions() || idle_state.has_active_clients() {
                     continue;
                 }
                 tokio::select! {
                     _ = tokio::time::sleep(Duration::from_millis(idle_state.idle_shutdown_ms)) => {
-                        if !idle_state.has_active_sessions() {
+                        if !idle_state.has_active_sessions() && !idle_state.has_active_clients() {
                             idle_state.shutdown_notify.notify_waiters();
                             break;
                         }
@@ -176,6 +201,9 @@ async fn run_unix_socket(endpoint: &str, state: Arc<DaemonState>) -> Result<(), 
     use std::os::unix::fs::PermissionsExt;
     use tokio::net::UnixListener;
 
+    if let Some(parent) = std::path::Path::new(endpoint).parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
     let _ = std::fs::remove_file(endpoint);
     let listener = UnixListener::bind(endpoint)
         .map_err(|e| format!("Failed to bind unix socket {endpoint}: {e}"))?;
@@ -185,7 +213,10 @@ async fn run_unix_socket(endpoint: &str, state: Arc<DaemonState>) -> Result<(), 
         tokio::select! {
             _ = state.shutdown_notify.notified() => {
                 state.terminate_all();
-                let _ = std::fs::remove_file(endpoint);
+                if let Some(parent) = std::path::Path::new(endpoint).parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::remove_file(endpoint);
                 return Ok(());
             }
             res = listener.accept() => {
@@ -207,6 +238,7 @@ async fn handle_connection<S>(stream: S, state: Arc<DaemonState>)
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
+    let _client_guard = ActiveClientGuard::acquire(Arc::clone(&state));
     let client_id = state.next_client_id.fetch_add(1, Ordering::Relaxed);
     let (reader_half, mut writer_half) = tokio::io::split(stream);
     let (tx, mut rx) = mpsc::unbounded_channel::<String>();
