@@ -287,10 +287,14 @@ export async function installThreadFixtures(app: ElectronApplication, root: stri
       g.e2eTurnFiles = state.turnFiles ?? {}
       changed()
     }
-    for (const channel of ['commands', 'list', 'read', 'create', 'send', 'pin', 'projects', 'models', 'configure', 'command', 'artifact', 'project-diff', 'observe', 'respond', 'turn-files', 'timeline', 'tool-tabs', 'background', 'pending-requests-all']) {
+    for (const channel of ['commands', 'list', 'read', 'create', 'send', 'pin', 'projects', 'models', 'configure', 'command', 'artifact', 'project-diff', 'observe', 'respond', 'turn-files', 'turns-files', 'timeline', 'tool-tabs', 'background', 'pending-requests-all']) {
       ipcMain.removeHandler(`thread:${channel}`)
     }
     ipcMain.handle('thread:turn-files', (_event, _threadId: string, turnId: string) => (g.e2eTurnFiles as Record<string, unknown[]> | undefined)?.[turnId] ?? [])
+    ipcMain.handle('thread:turns-files', (_event, _threadId: string, turnIds: string[]) => {
+      const map = (g.e2eTurnFiles as Record<string, unknown[]> | undefined) ?? {}
+      return Object.fromEntries(turnIds.map(id => [id, map[id] ?? []]))
+    })
     ipcMain.handle('thread:create', (_event, input) => {
       snapshot = { thread: { id: 'e2e-thread', workspaceId: g.e2eWorkspaceId, projectId: 'e2e-project', rootPath: fixtureRoot, provider: input.provider, nativeSessionId: null, title: 'New conversation', pinned: false, status: 'idle', createdAt: now, updatedAt: now }, events: [] }
       changed()

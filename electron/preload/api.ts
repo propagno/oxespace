@@ -167,7 +167,7 @@ export function createOxeApi(
     httpAudit: bind(C.httpAudit, { onChanged: sub(HTTP_AUDIT_CHANGED_CHANNEL) }),
     android: bind({ ...C.android, ...C.androidActions }, {
       onFrame: sub(C.android.frame),
-      onOpenPanel: sub(C.android.openPanel)
+      onOpenPanel: sub(IPC_CHANNELS.android.openPanel)
     }, ['frame', 'openPanel']),
     schedules: bind(C.schedules),
     agentActivity: bind(C.agentActivity),
