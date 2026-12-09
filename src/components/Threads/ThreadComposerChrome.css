@@ -144,12 +144,37 @@
   font-size: var(--fs-xs);
   font-weight: var(--weight-medium);
 }
-/* Single compact input row (~44-46px at rest), expanding cleanly as the user types multiple lines. */
+/* Single compact input row (~44-46px at rest), switching to full-width textarea above a clean bottom toolbar on multiline input. */
 .thread-composer-input-row {
   display: flex;
   align-items: flex-end;
   gap: var(--space-1-5);
   padding: var(--space-1-5) var(--space-2);
+}
+.thread-composer-input-row.is-multiline {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  row-gap: var(--space-1-5);
+  column-gap: var(--space-1-5);
+  padding: var(--space-2-5) var(--space-2) var(--space-1-5);
+}
+.thread-composer-input-row.is-multiline > textarea {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  width: 100%;
+  padding: var(--space-0-5) var(--space-1-5);
+}
+.thread-composer-input-row.is-multiline > :not(textarea):not(.thread-composer-actions) {
+  grid-column: 1;
+  grid-row: 2;
+  justify-self: start;
+}
+.thread-composer-input-row.is-multiline > .thread-composer-actions {
+  grid-column: 3;
+  grid-row: 2;
+  justify-self: end;
 }
 .thread-composer[data-ui='composer'] textarea {
   flex: 1 1 0%;

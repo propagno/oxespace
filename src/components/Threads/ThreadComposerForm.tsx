@@ -132,6 +132,13 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
   const [mcpPickerTab, setMcpPickerTab] = useState<McpPickerTab | null>(null)
   const [caret, setCaret] = useState(0)
   const [dropActive, setDropActive] = useState(false)
+  const [multiline, setMultiline] = useState(false)
+  useEffect(() => {
+    if (!draft) { setMultiline(false); return }
+    if (draft.includes('\n') || draft.length > 90) { setMultiline(true); return }
+    const el = textarea.current
+    if (el) setMultiline(el.scrollHeight > 44)
+  }, [draft, textarea])
   const commands = useThreadCommands({ snapshot, draft, textarea, pending, run: onRunAction, onNewThread, onAccounts, onRunCommand, onSideChat, onError })
   useImperativeHandle(commandsRef, () => ({
     isOpen: () => commands.open,
@@ -474,7 +481,7 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
         </div>
       )}
       <input ref={fileInput} type="file" hidden multiple accept="image/png,image/jpeg,image/webp,image/gif" onChange={event => { onUpload(Array.from(event.target.files ?? [])); event.target.value = '' }} />
-      <div className="thread-composer-input-row">
+      <div className={multiline ? 'thread-composer-input-row is-multiline' : 'thread-composer-input-row'}>
         <Menu label={t('composer.context')} side="top" items={[
           { label: t('composer.mention'), icon: <AtSign size={14} />, onSelect: insertMention },
           { label: t('composer.attach'), icon: <Paperclip size={14} />, disabled: attachments.length >= 8 || !api?.attach, onSelect: () => fileInput.current?.click() },
