@@ -161,7 +161,7 @@ export async function bootstrapCoreServices({ db, rootExists, delegationRef }: C
   const remoteSshPanes: { resolve?: import('../services/terminal/session-start').SessionStartOptions['remoteSshPane'] } = {}
   registerFeatureUsageIpc(db)
   const hostsProxy = registerHostsProxyIpc(db, log)
-  const ptyOption = await (await import('../services/terminal/utility-pty')).appPtyOption(
+  const ptyOption = await (await import('../services/terminal/pty-option')).appPtyOption(
     process.env,
     join(app.getAppPath(), 'out', 'main', 'pty-host.js'),
     message => log.warn(message),

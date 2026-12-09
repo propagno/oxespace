@@ -13,8 +13,7 @@
 import type { IDisposable, IPty, IPtyForkOptions, IWindowsPtyForkOptions } from 'node-pty'
 import type { BrowserWindow } from 'electron'
 import type { PtyModule } from './session-start'
-import type { DaemonPtyModule } from './daemon-pty'
-import { HOST_GONE_EXIT_CODE, ptyHostMode, type PtyHostEvent, type PtyHostRequest } from './pty-host-protocol'
+import { HOST_GONE_EXIT_CODE, type PtyHostEvent, type PtyHostRequest } from './pty-host-protocol'
 import { killProcessTree } from '../../utils/process-tree'
 import { TERMINAL_PTY_PORT_CHANNEL } from '../../../../shared/types/ipc/terminal'
 
@@ -294,41 +293,7 @@ export async function attachBrowserWindowToUtilityPty(
   return cleanup
 }
 
-/**
- * The TerminalManager option electron/main/index.ts spreads: the PTY host (the built worker at `entry`) by default,
- * nothing (node-pty in main) when OXESPACE_PTY_HOST=main, or the detached PTY daemon when OXESPACE_PTY_HOST=daemon.
- */
-export async function appPtyOption(
-  env: NodeJS.ProcessEnv,
-  entry: string,
-  warn: (message: string) => void,
-  daemonOptions?: { daemonEntry?: string; userDataPath: string }
-): Promise<{ pty?: UtilityPtyModule | DaemonPtyModule; utilityPty?: UtilityPtyModule; daemon?: DaemonPtyModule }> {
-  const mode = ptyHostMode(env)
-  if (mode === 'main') return {}
-  if ((mode === 'daemon' || mode === 'rust-daemon') && daemonOptions) {
-    try {
-      const { connectOrStartPtyDaemon, createDaemonPtyModule, resolveRustDaemonExecutable } = await import('./daemon-pty')
-      const rustExecutable = resolveRustDaemonExecutable(env)
-      if (!rustExecutable && !daemonOptions.daemonEntry) {
-        warn('[terminal] Rust PTY daemon binary unavailable and no fallback daemon entry configured, falling back to utility host')
-      } else {
-        const client = await connectOrStartPtyDaemon({
-          userDataPath: daemonOptions.userDataPath,
-          entryPath: daemonOptions.daemonEntry ?? '',
-          rustExecutable: mode === 'rust-daemon' ? rustExecutable : (rustExecutable ?? undefined),
-          preferRust: true
-        })
-        const daemon = createDaemonPtyModule(client)
-        return { pty: daemon, daemon }
-      }
-    } catch (error) {
-      warn(`[terminal] detached PTY daemon unavailable, falling back to utility host: ${error instanceof Error ? error.message : String(error)}`)
-    }
-  }
-  const utilityPty = await appPtyHost(entry, warn)
-  return { pty: utilityPty, utilityPty }
-}
+export { appPtyOption } from './pty-option'
 
 /** The app's PtyModule over the built worker at `entry`. */
 export async function appPtyHost(entry: string, warn: (message: string) => void): Promise<UtilityPtyModule> {

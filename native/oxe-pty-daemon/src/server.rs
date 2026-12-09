@@ -316,6 +316,12 @@ where
                             send_response(&tx, PtyDaemonResponse::ok(id, result));
                             continue;
                         }
+                        if let Some(result) =
+                            crate::rpc_remote::try_dispatch_remote(req_type, &raw_req)
+                        {
+                            send_response(&tx, PtyDaemonResponse::ok(id, result));
+                            continue;
+                        }
                     }
                     send_response(&tx, PtyDaemonResponse::err(id, "invalid_json"));
                 } else {

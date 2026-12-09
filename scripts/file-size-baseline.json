@@ -1,7 +1,4 @@
 {
-  "e2e/thread-view.spec.ts": 1098,
-  "electron/main/services/conversation/thread-orchestrator.ts": 1252,
-  "electron/main/services/oxequery/oxequery-core.ts": 1159,
-  "src/components/GitHub/GitHubPanel.tsx": 1794,
-  "src/components/Settings/SettingsModal.tsx": 1049
+  "e2e/thread-view.spec.ts": 1096,
+  "src/components/GitHub/GitHubPanel.tsx": 1725
 }

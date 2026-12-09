@@ -60,8 +60,14 @@ export function AppStatusBar({
   const paneAgentName = activePane?.agentName ?? null
   const paneAgentProfileId = activePane?.agentProfileId ?? null
   const profiles = useAgentStore((state) => state.allProfiles)
-  const panes = useTerminalStore((state) => state.panes)
-  const runtimeAgentName = activePaneId ? panes[activePaneId]?.agentName ?? null : null
+  const runtimeAgentName = useTerminalStore((state) => (activePaneId ? state.panes[activePaneId]?.agentName ?? null : null))
+  const detachedCount = useTerminalStore((state) => {
+    let count = 0
+    for (const entry of Object.values(state.panes)) {
+      if (entry.detached) count += 1
+    }
+    return count
+  })
   // The agent in use: Claude, Codex or Antigravity (profile lookup first, then runtime/pane agent name fallback).
   const paneProvider = useMemo(() => {
     const profile = paneAgentProfileId ? profiles.find((value) => value.agentProfileId === paneAgentProfileId) : undefined
@@ -79,15 +85,12 @@ export function AppStatusBar({
   const branchStatus = useGitBranch(workspace?.id ?? 'statusbar', path, Boolean(path && !firstRun && !agentsMode && settled))
   const branchLabel = agentsMode ? null : (branchStatus?.branch ?? branchStatus?.shortSha ?? null)
 
-  const backgroundPaneIds = useMemo(
-    () => Object.entries(panes).filter(([, entry]) => entry.detached).map(([paneId]) => paneId),
-    [panes]
-  )
-
   const stopBackgroundSessions = (): void => {
-    for (const paneId of backgroundPaneIds) {
+    const store = useTerminalStore.getState()
+    for (const [paneId, entry] of Object.entries(store.panes)) {
+      if (!entry.detached) continue
       void window.oxe.terminal.stop({ paneId }).catch(() => undefined)
-      useTerminalStore.getState().removePane(paneId)
+      store.removePane(paneId)
     }
   }
 
@@ -138,16 +141,16 @@ export function AppStatusBar({
         {settled ? <Suspense fallback={null}>
           <UsageStatus activeProvider={provider} />
         </Suspense> : null}
-        {backgroundPaneIds.length > 0 ? (
+        {detachedCount > 0 ? (
           <button
             type="button"
             className={cx(styles.item, styles.action)}
             onClick={stopBackgroundSessions}
-            title={tc('workspace.status.backgroundTitle', { count: backgroundPaneIds.length })}
+            title={tc('workspace.status.backgroundTitle', { count: detachedCount })}
             data-testid="background-sessions"
           >
             <Moon size={12} aria-hidden="true" />
-            {tc('workspace.status.background', { count: backgroundPaneIds.length })}
+            {tc('workspace.status.background', { count: detachedCount })}
           </button>
         ) : null}
       </div>

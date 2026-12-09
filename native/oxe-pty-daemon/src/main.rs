@@ -7,6 +7,7 @@ mod mode_tracker;
 pub use oxed_protocol as protocol;
 mod pty;
 mod ring_buffer;
+mod rpc_remote;
 mod rpc_wave2;
 mod rpc_wave3;
 mod rpc_wave4;

@@ -1,13 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { SqlTables } from '../../shared/types/oxequery'
 import type { ResolvedConnection } from '../../electron/main/services/oxequery/oxequery-errors'
 import {
   buildNativePgConnectionUrl,
   tryExportRowsNative,
   tryFormatSqlNative,
-  tryRunNativePgReadQuery
+  tryRunNativePgReadQuery,
+  tryRunNativePgSchemas,
+  tryRunNativePgTables
 } from '../../electron/main/services/oxequery/oxequery-native'
 import { OxeQueryWorkerClient } from '../../electron/main/services/oxequery/worker-client'
 import * as domainClients from '../../electron/main/services/terminal/oxed-domain-clients'
+import * as wave2Clients from '../../electron/main/services/terminal/oxed-wave2-clients'
 
 function basePgConnection(overrides: Partial<ResolvedConnection> = {}): ResolvedConnection {
   return {
@@ -157,5 +161,218 @@ describe('tryRunNativePgReadQuery precondition gating', () => {
       durationMs: 4,
       command: 'SELECT'
     })
+  })
+})
+
+describe('tryRunNativePgSchemas', () => {
+  it('skips native path without calling daemon for non-postgres, SSH, custom TLS, or verify-* SSL modes', async () => {
+    const introspectSpy = vi.spyOn(wave2Clients, 'pgIntrospectSqlNative')
+    const querySpy = vi.spyOn(domainClients, 'executePgQueryNative')
+
+    expect(await tryRunNativePgSchemas(basePgConnection({ engine: 'mongodb' }))).toBeNull()
+    expect(
+      await tryRunNativePgSchemas(basePgConnection({ ssh: { host: 'bastion', port: 22, user: 'ops' } }))
+    ).toBeNull()
+    expect(await tryRunNativePgSchemas(basePgConnection({ tls: { ca: 'CA-PEM' } }))).toBeNull()
+    expect(await tryRunNativePgSchemas(basePgConnection({ tls: { key: 'KEY-PEM' } }))).toBeNull()
+    expect(await tryRunNativePgSchemas(basePgConnection({ sslMode: 'verify-ca' }))).toBeNull()
+    expect(await tryRunNativePgSchemas(basePgConnection({ sslMode: 'verify-full' }))).toBeNull()
+
+    expect(introspectSpy).not.toHaveBeenCalled()
+    expect(querySpy).not.toHaveBeenCalled()
+  })
+
+  it('returns null when daemon is inactive, introspect SQL fails, query fails, or row is malformed', async () => {
+    expect(await tryRunNativePgSchemas(basePgConnection())).toBeNull()
+
+    vi.spyOn(wave2Clients, 'pgIntrospectSqlNative').mockResolvedValueOnce({ ok: false, error: 'unsupported' })
+    expect(await tryRunNativePgSchemas(basePgConnection())).toBeNull()
+
+    vi.spyOn(wave2Clients, 'pgIntrospectSqlNative').mockResolvedValue({
+      ok: true,
+      sql: 'SELECT schema_name FROM information_schema.schemata'
+    })
+    vi.spyOn(domainClients, 'executePgQueryNative').mockResolvedValueOnce({
+      ok: false,
+      columns: [],
+      rows: [],
+      rowCount: 0,
+      truncated: false,
+      elapsedMs: 1,
+      error: 'connection refused'
+    })
+    expect(await tryRunNativePgSchemas(basePgConnection())).toBeNull()
+
+    vi.spyOn(domainClients, 'executePgQueryNative').mockResolvedValueOnce({
+      ok: true,
+      columns: ['schema_name'],
+      rows: [[null]],
+      rowCount: 1,
+      truncated: false,
+      elapsedMs: 1
+    })
+    expect(await tryRunNativePgSchemas(basePgConnection())).toBeNull()
+  })
+
+  it('maps schema rows to string[] and bypasses worker spawn in OxeQueryWorkerClient', async () => {
+    const introspectSpy = vi.spyOn(wave2Clients, 'pgIntrospectSqlNative').mockResolvedValue({
+      ok: true,
+      sql: 'SELECT schema_name FROM information_schema.schemata ORDER BY schema_name ASC'
+    })
+    vi.spyOn(domainClients, 'executePgQueryNative').mockResolvedValue({
+      ok: true,
+      columns: ['schema_name'],
+      rows: [['app'], ['public']],
+      rowCount: 2,
+      truncated: false,
+      elapsedMs: 2
+    })
+
+    const client = new OxeQueryWorkerClient('/nonexistent/oxequery-worker.js')
+    const schemas = await client.call<string[]>('sql.schemas', basePgConnection())
+
+    expect(introspectSpy).toHaveBeenCalledWith('schemas')
+    expect(schemas).toEqual(['app', 'public'])
+  })
+
+  it('returns empty array without worker fallback when database has no user schemas', async () => {
+    vi.spyOn(wave2Clients, 'pgIntrospectSqlNative').mockResolvedValue({
+      ok: true,
+      sql: 'SELECT schema_name FROM information_schema.schemata'
+    })
+    vi.spyOn(domainClients, 'executePgQueryNative').mockResolvedValue({
+      ok: true,
+      columns: ['schema_name'],
+      rows: [],
+      rowCount: 0,
+      truncated: false,
+      elapsedMs: 1
+    })
+
+    const client = new OxeQueryWorkerClient('/nonexistent/oxequery-worker.js')
+    expect(await client.call<string[]>('sql.schemas', basePgConnection())).toEqual([])
+  })
+})
+
+describe('tryRunNativePgTables', () => {
+  it('skips native path without calling daemon for invalid schema or ineligible connections', async () => {
+    const introspectSpy = vi.spyOn(wave2Clients, 'pgIntrospectSqlNative')
+    const querySpy = vi.spyOn(domainClients, 'executePgQueryNative')
+
+    expect(await tryRunNativePgTables(basePgConnection(), '')).toBeNull()
+    expect(await tryRunNativePgTables(basePgConnection(), '   ')).toBeNull()
+    expect(await tryRunNativePgTables(basePgConnection({ engine: 'sqlite' }), 'public')).toBeNull()
+    expect(
+      await tryRunNativePgTables(basePgConnection({ ssh: { host: 'bastion', port: 22, user: 'ops' } }), 'public')
+    ).toBeNull()
+    expect(await tryRunNativePgTables(basePgConnection({ tls: { cert: 'CERT-PEM' } }), 'public')).toBeNull()
+    expect(await tryRunNativePgTables(basePgConnection({ sslMode: 'verify-full' }), 'public')).toBeNull()
+
+    expect(introspectSpy).not.toHaveBeenCalled()
+    expect(querySpy).not.toHaveBeenCalled()
+  })
+
+  it('returns null when introspect SQL fails, query fails, result is truncated, or row is malformed', async () => {
+    vi.spyOn(wave2Clients, 'pgIntrospectSqlNative').mockResolvedValueOnce({ ok: false, error: 'bad schema' })
+    expect(await tryRunNativePgTables(basePgConnection(), 'public')).toBeNull()
+
+    vi.spyOn(wave2Clients, 'pgIntrospectSqlNative').mockResolvedValue({
+      ok: true,
+      sql: "SELECT table_name, table_type FROM information_schema.tables WHERE table_schema = 'public'"
+    })
+    vi.spyOn(domainClients, 'executePgQueryNative').mockResolvedValueOnce({
+      ok: false,
+      columns: [],
+      rows: [],
+      rowCount: 0,
+      truncated: false,
+      elapsedMs: 1,
+      error: 'permission denied'
+    })
+    expect(await tryRunNativePgTables(basePgConnection(), 'public')).toBeNull()
+
+    vi.spyOn(domainClients, 'executePgQueryNative').mockResolvedValueOnce({
+      ok: true,
+      columns: ['table_name', 'table_type'],
+      rows: [['users', 'BASE TABLE']],
+      rowCount: 1,
+      truncated: true,
+      elapsedMs: 2
+    })
+    expect(await tryRunNativePgTables(basePgConnection(), 'public')).toBeNull()
+
+    vi.spyOn(domainClients, 'executePgQueryNative').mockResolvedValueOnce({
+      ok: true,
+      columns: ['table_name', 'table_type'],
+      rows: [[123, 'BASE TABLE']],
+      rowCount: 1,
+      truncated: false,
+      elapsedMs: 1
+    })
+    expect(await tryRunNativePgTables(basePgConnection(), 'public')).toBeNull()
+  })
+
+  it('maps table rows to SqlTables shape and bypasses worker spawn in OxeQueryWorkerClient', async () => {
+    const introspectSpy = vi.spyOn(wave2Clients, 'pgIntrospectSqlNative').mockResolvedValue({
+      ok: true,
+      sql: "SELECT table_name, table_type FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name ASC"
+    })
+    vi.spyOn(domainClients, 'executePgQueryNative').mockResolvedValue({
+      ok: true,
+      columns: ['table_name', 'table_type'],
+      rows: [
+        ['events', 'PARTITIONED TABLE'],
+        ['ext_orders', 'FOREIGN'],
+        ['mv_daily', 'MATERIALIZED VIEW'],
+        ['users', 'BASE TABLE'],
+        ['v_active_users', 'VIEW']
+      ],
+      rowCount: 5,
+      truncated: false,
+      elapsedMs: 3
+    })
+
+    const client = new OxeQueryWorkerClient('/nonexistent/oxequery-worker.js')
+    const result = await client.call<SqlTables>('sql.tables', basePgConnection(), { schema: 'public' })
+
+    expect(introspectSpy).toHaveBeenCalledWith('tables', { schema: 'public' })
+    expect(result).toEqual({
+      tables: [
+        { schema: 'public', name: 'events', kind: 'partitioned table' },
+        { schema: 'public', name: 'ext_orders', kind: 'foreign table' },
+        { schema: 'public', name: 'mv_daily', kind: 'materialized view' },
+        { schema: 'public', name: 'users', kind: 'table' },
+        { schema: 'public', name: 'v_active_users', kind: 'view' }
+      ],
+      total: 5
+    })
+  })
+})
+
+describe('tryExportRowsNative', () => {
+  it('returns native export payload when daemon succeeds and null on ok=false or thrown error', async () => {
+    const exportSpy = vi.spyOn(domainClients, 'exportRowsNative')
+
+    exportSpy.mockResolvedValueOnce({
+      ok: true,
+      content: 'id,name\n1,alice\n',
+      rowCount: 1,
+      bytes: 16
+    })
+    expect(await tryExportRowsNative(['id', 'name'], [[1, 'alice']], 'csv')).toEqual({
+      ok: true,
+      content: 'id,name\n1,alice\n',
+      rowCount: 1,
+      bytes: 16
+    })
+
+    exportSpy.mockResolvedValueOnce({
+      ok: false,
+      error: 'export failed'
+    })
+    expect(await tryExportRowsNative(['id'], [[1]], 'jsonl')).toBeNull()
+
+    exportSpy.mockRejectedValueOnce(new Error('rpc closed'))
+    expect(await tryExportRowsNative(['id'], [[1]], 'markdown')).toBeNull()
   })
 })
