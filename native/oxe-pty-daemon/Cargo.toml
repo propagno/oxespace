@@ -7,6 +7,7 @@ description = "OXESpace native PTY, VT screen, Job Object supervisor, and resour
 
 [dependencies]
 oxed-git = { path = "../crates/oxed-git" }
+oxed-index = { path = "../crates/oxed-index" }
 oxed-mcp = { path = "../crates/oxed-mcp" }
 oxed-patch = { path = "../crates/oxed-patch" }
 oxed-protocol = { path = "../crates/oxed-protocol" }
@@ -15,6 +16,7 @@ oxed-remote = { path = "../crates/oxed-remote" }
 oxed-runtime = { path = "../crates/oxed-runtime" }
 oxed-search = { path = "../crates/oxed-search" }
 oxed-security = { path = "../crates/oxed-security" }
+oxed-workflow = { path = "../crates/oxed-workflow" }
 portable-pty = "0.8"
 rayon = "1.10"
 serde = { version = "1", features = ["derive"] }

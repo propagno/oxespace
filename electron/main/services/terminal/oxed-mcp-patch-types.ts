@@ -36,3 +36,27 @@ export interface PtyDaemonPatchApplyResult {
   deletions: number
   error?: string
 }
+
+export interface PtyDaemonWorkflowTaskSpec {
+  id: string
+  dependsOn?: string[]
+  mutationScope?: string[]
+  estimatedMs?: number
+}
+
+export interface PtyDaemonWorkflowPlanResult {
+  ok: boolean
+  waves: Array<{ index: number; taskIds: string[]; estimatedMs: number }>
+  criticalPath: string[]
+  sequentialMs: number
+  parallelMs: number
+  error?: string
+}
+
+export interface PtyDaemonFuzzyRankResult {
+  matches: Array<{ index: number; text: string; score: number; positions: number[] }>
+}
+
+export interface PtyDaemonBm25SearchResult {
+  hits: Array<{ id: string; score: number; matchedTerms: string[] }>
+}

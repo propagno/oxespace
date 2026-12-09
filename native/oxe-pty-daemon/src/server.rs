@@ -15,8 +15,10 @@ use crate::protocol::{
     PTY_DAEMON_MAX_FRAME_BYTES, PTY_DAEMON_PROTOCOL_VERSION,
 };
 use crate::pty::{spawn_pty_session, ManagedPtySession, SpawnParams};
+use oxed_index::{bm25_search, fuzzy_rank};
 use oxed_mcp::{parse_mcp_frames, validate_mcp_tool_call};
 use oxed_patch::{apply_patch_to_workspace_file, apply_unified_patch_text};
+use oxed_workflow::plan_execution_waves;
 use oxed_query::{
     analyze_explain_plan, analyze_sql, execute_pg_query, export_rows, extract_ddl_schema,
     format_sql, inject_safe_limit,
@@ -878,6 +880,28 @@ fn handle_authenticated_request(
                 );
                 send_response(&tx_clone, PtyDaemonResponse::ok(id, res));
             });
+        }
+        PtyDaemonRequest::PlanWorkflowWaves { tasks, .. } => {
+            let res = plan_execution_waves(&tasks);
+            send_response(tx, PtyDaemonResponse::ok(id, res));
+        }
+        PtyDaemonRequest::FuzzyRank {
+            query,
+            candidates,
+            limit,
+            ..
+        } => {
+            let res = fuzzy_rank(&query, &candidates, limit);
+            send_response(tx, PtyDaemonResponse::ok(id, res));
+        }
+        PtyDaemonRequest::Bm25Search {
+            query,
+            documents,
+            limit,
+            ..
+        } => {
+            let res = bm25_search(&query, &documents, limit);
+            send_response(tx, PtyDaemonResponse::ok(id, res));
         }
         PtyDaemonRequest::TrackProcess {
             group_id,
