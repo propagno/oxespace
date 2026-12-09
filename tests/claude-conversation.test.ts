@@ -600,4 +600,74 @@ describe('Claude steering', () => {
 
     await f.adapter.dispose()
   })
+
+  it('recycles a reused Claude CLI process once when stale in-memory OAuth fails, resuming cleanly on fresh credentials', async () => {
+    const f = fixture()
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: 'native-oauth-1', access: 'workspace-write' }, event => f.events.push(event))
+
+    // Turn 1 succeeds on process 0
+    await f.adapter.send('First prompt')
+    f.emit(0, { type: 'assistant', message: { id: 'm-ok-1', content: [{ type: 'text', text: 'First answer' }] } })
+    f.emit(0, { type: 'result', subtype: 'success', is_error: false, session_id: 'native-oauth-1' })
+    expect(f.turns).toHaveLength(1)
+
+    // Turn 2 reuses process 0, which fails because another process rotated the OAuth refresh token on disk
+    await f.adapter.send('Second prompt after token rotation')
+    f.emit(0, {
+      type: 'assistant',
+      error: 'authentication_failed',
+      message: { id: 'm-auth-err', content: [{ type: 'text', text: 'Failed to authenticate: OAuth session expired and could not be refreshed' }] }
+    })
+    f.emit(0, {
+      type: 'result',
+      subtype: 'error',
+      is_error: true,
+      result: 'Failed to authenticate: OAuth session expired and could not be refreshed',
+      session_id: 'native-oauth-1'
+    })
+
+    // Adapter should transparently close process 0, spawn process 1 with --resume, and resend the prompt without failing
+    await new Promise(resolve => setTimeout(resolve, 25))
+    expect(f.turns).toHaveLength(2)
+    expect(f.turns[1].args).toContain('--resume')
+    expect(f.turns[1].args).toContain('native-oauth-1')
+    expect(f.events.filter(e => e.type === 'completed' && e.status === 'failed')).toHaveLength(0)
+
+    // Fresh process 1 reads updated credentials and answers cleanly
+    f.emit(1, { type: 'assistant', message: { id: 'm-ok-2', content: [{ type: 'text', text: 'Recovered seamlessly' }] } })
+    f.emit(1, { type: 'result', subtype: 'success', is_error: false, session_id: 'native-oauth-1' })
+
+    const completed = f.events.filter((e): e is Extract<ThreadEvent, { type: 'completed' }> => e.type === 'completed')
+    expect(completed).toHaveLength(2)
+    expect(completed.every(e => e.status === 'completed')).toBe(true)
+    expect(f.events.some(e => e.type === 'message' && e.text === 'Recovered seamlessly')).toBe(true)
+    await f.adapter.dispose()
+  })
+
+  it('closes the stale Claude CLI process after a definitive authentication failure so Try again spawns a fresh process', async () => {
+    const f = fixture()
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: 'native-oauth-2', access: 'workspace-write' }, event => f.events.push(event))
+
+    // Fresh process 0 fails authentication (account truly signed out)
+    await f.adapter.send('Prompt while signed out')
+    f.emit(0, {
+      type: 'result',
+      subtype: 'error',
+      is_error: true,
+      result: 'Failed to authenticate: OAuth session expired and could not be refreshed',
+      session_id: 'native-oauth-2'
+    })
+
+    const failed = f.events.find((e): e is Extract<ThreadEvent, { type: 'completed' }> => e.type === 'completed' && e.status === 'failed')
+    expect(failed?.errorCode).toBe('authentication')
+    expect(f.turns).toHaveLength(1)
+
+    // After user reconnects and clicks Try again, adapter MUST launch a fresh process (process 1), not reuse dead process 0
+    await f.adapter.send('Prompt after reconnect')
+    expect(f.turns).toHaveLength(2)
+    f.emit(1, { type: 'assistant', message: { id: 'm-reconnected', content: [{ type: 'text', text: 'Back online' }] } })
+    f.emit(1, { type: 'result', subtype: 'success', is_error: false, session_id: 'native-oauth-2' })
+    expect(f.events.some(e => e.type === 'message' && e.text === 'Back online')).toBe(true)
+    await f.adapter.dispose()
+  })
 })

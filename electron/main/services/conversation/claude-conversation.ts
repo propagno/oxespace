@@ -39,6 +39,8 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
   private completed = true
   private answerShown = false
   private authenticationFailed = false
+  private authRetryInProgress = false
+  private currentTurn: { text: string; skill?: ThreadAgentInput['skill']; attachments: ThreadAttachment[]; reusedTransport: boolean; authRetried: boolean } | null = null
   private diagnostic = ''
   private lastNativeSignalAt = 0
   private selectedModel: string | undefined
@@ -140,6 +142,10 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
     this.reasoning.clear()
     this.localPlanId = localPlanId
     this.selectedModel = text.trim().match(/^\/model\s+([a-z0-9][a-z0-9._:/\[\]-]*)$/i)?.[1]
+    const reusedTransport = Boolean(this.transport)
+    const authRetried = this.authRetryInProgress
+    this.authRetryInProgress = false
+    this.currentTurn = { text, skill: _skill, attachments: [...attachments], reusedTransport, authRetried }
     try {
       const fresh = !this.transport
       if (fresh) this.processCostUsd = 0
@@ -250,6 +256,8 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
       this.apiRetries.reset()
       this.interruptWaiter?.()
       this.busy = false
+      this.currentTurn = null
+      this.authRetryInProgress = false
       // A background agent's prompt outlives the turn: its agent still runs and waits for the person (OXE-585).
       for (const [requestId, pending] of this.approvals) if (!pending.taskId) this.approvals.delete(requestId)
       if (status === 'completed' && this.selectedModel) {
@@ -257,6 +265,13 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
         this.emit({ type: 'configuration', model: this.selectedModel })
       }
       this.reasoning.completeAll()
+      const authFailed = status === 'failed' && this.authenticationFailed
+      if (authFailed && this.transport) {
+        // Recycle the CLI process after an auth failure so a subsequent Try again / Reconnect reads fresh OAuth credentials from disk.
+        const stale = this.transport
+        this.transport = null
+        void stale.close()
+      }
       const failure = status === 'failed' ? threadFailure({ message: this.diagnostic, ...(this.authenticationFailed ? { codexErrorInfo: 'authentication_failed' } : {}) }) : undefined
       this.emit({ type: 'completed', status, ...(failure ? { error: failure.message, errorCode: failure.code, failure } : {}) })
     }
@@ -505,6 +520,22 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
             this.context!.nativeSessionId = event.session_id
             this.emit({ type: 'session', nativeSessionId: event.session_id })
           }
+          // A long-lived Claude CLI process holds its in-memory OAuth token and can fail with
+          // "OAuth session expired and could not be refreshed" after another process rotated the
+          // single-use refresh token on disk. Recycle once onto a fresh `--resume` process before failing.
+          if (this.authenticationFailed && this.currentTurn?.reusedTransport && !this.currentTurn.authRetried && !this.answerShown && !this.interruptRequested && !this.disposed) {
+            const turn = this.currentTurn
+            this.currentTurn = null
+            this.transport = null
+            this.authenticationFailed = false
+            this.diagnostic = ''
+            this.completed = true
+            this.busy = false
+            this.authRetryInProgress = true
+            void transport.close()
+            void this.send(turn.text, turn.skill, turn.attachments).catch(() => { /* send() already finished with failure */ })
+            return
+          }
           if (!this.answerShown && !this.authenticationFailed && !event.is_error && typeof event.result === 'string' && event.result) {
             this.emit({ type: 'message', id: randomUUID(), role: 'assistant', text: event.result.slice(0, 65536) })
           }
@@ -547,6 +578,8 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
     // Windows process-tree termination can truncate the native turn. Preserve
     // the native ID and explicitly label local state interrupted, never success.
     this.busy = false
+    this.currentTurn = null
+    this.authRetryInProgress = false
     this.transport = null
     this.endBackgroundPrompts()
     this.approvals.clear()
@@ -611,6 +644,8 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
     for (const requestId of [...this.pendingContext.keys()]) this.settleContext(requestId, null)
     for (const requestId of [...this.pendingControl.keys()]) this.settleControl(requestId, DISPOSED)
     this.busy = false
+    this.currentTurn = null
+    this.authRetryInProgress = false
     this.approvals.clear()
     await this.transport?.close()
     this.transport = null
