@@ -495,4 +495,66 @@ describe('OXE-465 · Queue, steering & structured questions', () => {
     expect(f.of('request-resolved')[0]).toMatchObject({ id: '41', state: 'resolved', resolution: 'answered' })
     await f.adapter.dispose()
   })
+
+  it('extracts questions for "Run ask_question" using rawInput from the preceding tool_call and accepts session/questions RPC', async () => {
+    const f = createFixture()
+    await f.adapter.start({ rootPath: '/repo', nativeSessionId: null, access: 'full-access', approvalPolicy: 'never' }, f.emit)
+    await f.adapter.send('Plan mobile redesign')
+
+    // Case 1: agy acp sends rawInput in tool_call, then session/request_permission with "Run ask_question" and no rawInput
+    f.update({
+      sessionUpdate: 'tool_call',
+      toolCallId: 'q-tool-2',
+      title: 'Run ask_question',
+      kind: 'other',
+      status: 'pending',
+      rawInput: {
+        questions: [
+          { question: 'Redesign scope?', options: ['(Recommended) All screens', 'Only chat'], is_multi_select: false }
+        ]
+      }
+    })
+    f.server({
+      id: 42,
+      method: 'session/request_permission',
+      params: {
+        sessionId: 'sess-465',
+        toolCall: { toolCallId: 'q-tool-2', title: 'Run ask_question', kind: 'other' },
+        options: [
+          { optionId: 'opt-all', name: '(Recommended) All screens', kind: 'allow_once' },
+          { optionId: 'opt-chat', name: 'Only chat', kind: 'allow_once' }
+        ]
+      }
+    })
+    expect(f.of('approval')).toHaveLength(0)
+    expect(f.of('request')).toHaveLength(1)
+    expect(f.of('request')[0].request).toMatchObject({
+      kind: 'question',
+      questions: [{ id: 'q-0', question: 'Redesign scope?' }]
+    })
+    await f.adapter.respondRequest('42', { answers: { 'q-0': ['(Recommended) All screens'] } })
+    expect(f.rpcResponseFor(42)).toEqual({
+      id: 42,
+      result: { outcome: { outcome: 'selected', optionId: 'opt-all' }, answers: { 'q-0': ['(Recommended) All screens'] } }
+    })
+
+    // Case 2: direct session/questions RPC method
+    f.server({
+      id: 43,
+      method: 'session/questions',
+      params: {
+        sessionId: 'sess-465',
+        questions: [{ id: 'theme', question: 'Keep Sergipe OKLCH?', options: ['Yes', 'No'] }]
+      }
+    })
+    expect(f.of('request')).toHaveLength(2)
+    expect(f.of('request')[1].request).toMatchObject({
+      kind: 'question',
+      nativeMethod: 'session/questions',
+      questions: [{ id: 'theme', question: 'Keep Sergipe OKLCH?' }]
+    })
+    await f.adapter.respondRequest('43', { answers: { theme: ['Yes'] } })
+    expect(f.rpcResponseFor(43)).toEqual({ id: 43, result: { answers: { theme: ['Yes'] } } })
+    await f.adapter.dispose()
+  })
 })

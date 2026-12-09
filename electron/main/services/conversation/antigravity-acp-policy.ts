@@ -54,7 +54,7 @@ export interface AntigravityPermissionContext {
 export const ANTIGRAVITY_WRITE_KINDS = new Set(['edit', 'delete', 'move', 'execute'])
 export const ANTIGRAVITY_FILE_KINDS = new Set(['edit', 'delete', 'move'])
 const READ_KINDS = new Set(['read', 'search', 'think', 'list'])
-const QUESTION_TOOL_RE = /^(?:ask_?question|ask_?user|ask_?user_?question|request_?user_?input)$/i
+const QUESTION_TOOL_RE = /\b(?:ask_?question|ask_?user|ask_?user_?question|request_?user_?input)\b/i
 const BACKGROUND_TOOL_RE = /\b(?:schedule|invoke_subagent|subagent|spawn_agent|swarm)\b/i
 
 const SECRET_FILE_NAMES = new Set([
@@ -318,10 +318,14 @@ export function deriveAntigravityPersistRules(
 export function extractAntigravityQuestions(
   method: string,
   call: Record<string, unknown>,
-  params: Record<string, unknown>
+  params: Record<string, unknown>,
+  knownRawInput?: Record<string, unknown>
 ): ThreadRequestQuestion[] {
-  const input = record(call.rawInput)
-  const directMethod = method === 'session/request_user_input' || method === 'session/ask_question'
+  const callInput = record(call.rawInput)
+  const input = knownRawInput && Object.keys(knownRawInput).length
+    ? { ...knownRawInput, ...callInput }
+    : callInput
+  const directMethod = method === 'session/request_user_input' || method === 'session/ask_question' || method === 'session/questions'
   const toolTitle = text(call.title) || text(input.tool) || text(input.name)
   const kind = text(call.kind)
   const rawQuestions = directMethod
