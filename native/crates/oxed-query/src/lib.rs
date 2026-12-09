@@ -2,13 +2,20 @@
 //! Provides accurate PostgreSQL/ANSI statement splitting (handling `$$` dollar quotes, nested comments,
 //! and string escapes), read-only vs mutating vs DDL classification, and referenced table extraction.
 
+pub mod conn_profile;
 pub mod explain;
 pub mod format;
 pub mod mongo_wire;
 pub mod pg_introspect;
 pub mod postgres;
+pub mod query_planner;
 pub mod schema;
 pub mod tunnel;
+pub use conn_profile::{
+    parse_connection_url, scrub_connection_url, validate_connection_profile, ConnectionDialect,
+    ConnectionHost, ConnectionProfile, ConnectionUrlError, ConnectionValidationReport, TlsConfig,
+    TlsMode, ValidationIssue, ValidationSeverity,
+};
 pub use explain::analyze_explain_plan;
 pub use format::{export_rows, format_sql};
 pub use mongo_wire::{
@@ -19,6 +26,10 @@ pub use pg_introspect::{
     list_columns_sql, list_indexes_sql, list_schemas_sql, list_tables_sql, quote_pg_ident,
 };
 pub use postgres::execute_pg_query;
+pub use query_planner::{
+    plan_safe_query, split_sql_statements, ParameterKind, QueryParameter, QueryPlanOptions,
+    QueryPlanResult, SafetyFinding, SafetySeverity, SplitStatement, SqlDialect, StatementClass,
+};
 pub use schema::{extract_ddl_schema, inject_safe_limit};
 pub use tunnel::{start_tcp_tunnel, TcpTunnelHandle};
 

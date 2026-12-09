@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { ghEnv } from '../../utils/safe-git'
 import type { ThreadEvent, ThreadLinkedPr, ThreadPrState } from '../../../../shared/types/thread'
+import { extractLinkedPrsNative } from '../terminal/oxed-wave2-clients'
 
 const execFileAsync = promisify(execFile)
 
@@ -55,6 +56,18 @@ export function extractLinkedPrsFromEvents(events: readonly ThreadEvent[]): PrRe
     }
   }
   return out
+}
+
+/**
+ * Async variant of `extractLinkedPrsFromEvents` that tries the native oxed daemon first
+ * and falls back seamlessly to the synchronous TypeScript extractor when unavailable.
+ */
+export async function extractLinkedPrsFromEventsAsync(events: readonly ThreadEvent[]): Promise<PrRef[]> {
+  const native = await extractLinkedPrsNative(events)
+  if (native?.ok && Array.isArray(native.prs)) {
+    return native.prs
+  }
+  return extractLinkedPrsFromEvents(events)
 }
 
 /**

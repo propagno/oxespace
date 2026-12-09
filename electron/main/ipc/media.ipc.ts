@@ -2,9 +2,37 @@ import { copyFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { clipboard as electronClipboard, dialog, ipcMain, nativeImage, shell } from 'electron'
 import { MEDIA_IPC, type MediaResolveBatchInput, type MediaResolveInput, type MediaResolveResult, type ThreadMediaGalleryItem } from '../../../shared/types/media'
+import type { ThreadEvent } from '../../../shared/types/thread'
 import { isPathWithinRoots, resolveMediaTarget, type MediaResolveContext } from '../services/media/media-protocol'
+import { extractThreadMediaFromEvents, type ExtractedThreadMedia } from '../services/media/thread-media-index'
+import { extractThreadMediaNative } from '../services/terminal/oxed-wave2-clients'
 
 const MAX_BATCH_TARGETS = 200
+
+/**
+ * Extracts thread media from events using the native oxed daemon when available,
+ * falling back seamlessly to the synchronous TypeScript extractor.
+ */
+export async function extractThreadMediaWithNativeFallback(
+  events: readonly ThreadEvent[]
+): Promise<ExtractedThreadMedia> {
+  const native = await extractThreadMediaNative(events)
+  if (
+    native?.ok &&
+    Array.isArray(native.turnPaths) &&
+    Array.isArray(native.attachments) &&
+    Array.isArray(native.toolTargets) &&
+    Array.isArray(native.markdownTargets)
+  ) {
+    return {
+      turnPaths: native.turnPaths,
+      attachments: native.attachments,
+      toolTargets: native.toolTargets,
+      markdownTargets: native.markdownTargets
+    }
+  }
+  return extractThreadMediaFromEvents(events)
+}
 
 export interface MediaIpcHost {
   resolveContext(input: MediaResolveInput): Promise<MediaResolveContext> | MediaResolveContext

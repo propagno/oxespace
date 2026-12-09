@@ -8,6 +8,7 @@ import { buildThreadMediaGallery, extractThreadMediaFromEvents } from '../../ele
 import {
   extractGitHubPrRefs,
   extractLinkedPrsFromEvents,
+  extractLinkedPrsFromEventsAsync,
   mergeLinkedPrs,
   ThreadPrSummaryFetcher
 } from '../../electron/main/services/pull-request/thread-pr-tracker'
@@ -154,5 +155,41 @@ describe('Backend Media Engine (thumbs, turnPaths, gallery) & Thread PR Tracker'
     const offlineFetcher = new ThreadPrSummaryFetcher(async () => { throw new Error('offline') })
     const fallback = await offlineFetcher.hydrate(merged!)
     expect(fallback).toHaveLength(2)
+  })
+
+  it('extractLinkedPrsFromEventsAsync falls back to synchronous extractor identically when daemon is unavailable', async () => {
+    const events: ThreadEvent[] = [
+      {
+        type: 'tool',
+        id: 't1',
+        name: 'Bash',
+        state: 'completed',
+        detail: 'gh pr view https://github.com/propagno/oxespace/pull/101',
+        output: 'Opened https://github.com/propagno/oxespace/pull/102 and duplicate https://github.com/propagno/oxespace/pull/101'
+      },
+      {
+        type: 'message',
+        id: 'u1',
+        role: 'user',
+        text: 'Check https://github.com/propagno/oxespace/pull/999 (user messages are ignored)'
+      },
+      {
+        type: 'message',
+        id: 'a1',
+        role: 'assistant',
+        text: 'Linked https://github.com/propagno/oxespace/pull/103 and https://github.com/Propagno/OXESpace/pull/102.'
+      }
+    ]
+
+    const syncRefs = extractLinkedPrsFromEvents(events)
+    const asyncRefs = await extractLinkedPrsFromEventsAsync(events)
+    expect(asyncRefs).toEqual(syncRefs)
+    expect(asyncRefs).toEqual([
+      { repo: 'propagno/oxespace', number: 101, url: 'https://github.com/propagno/oxespace/pull/101' },
+      { repo: 'propagno/oxespace', number: 102, url: 'https://github.com/propagno/oxespace/pull/102' },
+      { repo: 'propagno/oxespace', number: 103, url: 'https://github.com/propagno/oxespace/pull/103' }
+    ])
+
+    expect(await extractLinkedPrsFromEventsAsync([])).toEqual([])
   })
 })

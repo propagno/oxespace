@@ -6,6 +6,8 @@ pub mod crypto_session;
 pub mod fingerprint;
 pub mod gateway;
 pub mod proxy;
+pub mod session_store;
+pub mod topic_router;
 pub mod ws_server;
 pub use crypto_session::{IssuedToken, SessionKeyRing};
 pub use fingerprint::{
@@ -18,6 +20,15 @@ pub use gateway::{
     SubscriptionRegistry, WsFrame,
 };
 pub use proxy::{start_local_tcp_proxy, PairingStore, PendingPairing};
+pub use session_store::{
+    AuditEvent, AuditEventKind, DeviceMetadata, EvictionReport, IssuedPairingCode,
+    IssuedRemoteSession, RemoteSessionConfig, RemoteSessionError, RemoteSessionStore,
+    SessionSnapshot,
+};
+pub use topic_router::{
+    is_valid_topic, is_valid_topic_pattern, topic_matches, PublishReport, RoutedEvent,
+    SubscriberScope, SubscriberStats, TopicRouter,
+};
 pub use ws_server::{
     start_ws_server, WsGatewayState, WsServerConfig, WsServerHandle, MAX_WS_PAYLOAD_BYTES,
 };
