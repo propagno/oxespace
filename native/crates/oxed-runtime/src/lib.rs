@@ -10,8 +10,10 @@ pub mod docker_full;
 pub mod docker_socket;
 pub mod env_audit;
 pub mod journal_wal;
+pub mod log_ring;
 pub mod metrics_calc;
 pub mod stream_batch;
+pub mod supervisor;
 pub mod watcher;
 
 pub use agents::classify_agent_screen;
@@ -24,6 +26,15 @@ pub use docker_full::{
 pub use docker_socket::list_docker_containers;
 pub use env_audit::parse_env_file;
 pub use journal_wal::{crc32_ieee, JournalWal};
+pub use log_ring::{
+    classify_severity, strip_ansi, LogEntry, LogFilter, LogPage, LogSeverity, LogStream,
+    StructuredLogRing,
+};
 pub use metrics_calc::compute_latency_stats;
 pub use stream_batch::parse_sse_batch;
+pub use supervisor::{
+    evaluate_readiness_probe, BackoffPolicy, ProbeEvaluation, ProbeObservation, ProcessSupervisor,
+    ReadinessProbe, RestartPolicy, ServicePhase, ServiceSpec, ServiceState, SupervisorAction,
+    SupervisorError,
+};
 pub use watcher::{diff_workspace_trees, snapshot_workspace_tree};
