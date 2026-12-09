@@ -249,7 +249,7 @@ test('try again after a render error clears the composer state and recovers', as
   try {
     await openConversation(launched)
     // An attachment whose name is not text: kept by the store (it has an id), it throws when the composer draws it.
-    await attachAnswers(launched, { id: 'att-broken', name: { text: 'screenshot.png' }, mimeType: 'image/png', bytes: 48 })
+    await attachAnswers(launched, { id: 'att-broken', name: { text: 'screenshot.png' }, mimeType: 'application/octet-stream', bytes: 48 })
     await pasteImage(launched)
     await expect(page.getByText(CRASH)).toBeVisible()
     await page.getByRole('button', { name: 'Try again' }).click()
@@ -271,9 +271,9 @@ test('a pasted image becomes an attachment chip', async () => {
     await openConversation(launched)
     // The e2e main's own thread:attach (electron/main/e2e/mock-ipc.ts), as production answers: one chip, no error.
     await pasteImage(launched)
-    const chips = page.locator('.thread-attachments > div')
-    await expect(chips).toHaveCount(1)
-    await expect(chips.first()).toContainText('screenshot.png')
+    const tiles = page.getByTestId('composer-attachment-tile')
+    await expect(tiles).toHaveCount(1)
+    await expect(tiles.first().getByRole('button', { name: 'screenshot.png', exact: true })).toBeVisible()
     await expect(page.getByText(CRASH)).toHaveCount(0)
     await expect(page.getByText("Couldn't attach the image.")).toHaveCount(0)
   } finally {

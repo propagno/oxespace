@@ -21,7 +21,13 @@ test('workspace panels remain readable when several tools are open', async () =>
     await expect(page.getByTestId('terminal-pane')).toHaveCount(4)
     await page.getByTestId('terminal-pane').first().evaluate(el => el.setAttribute('data-preserved', 'yes'))
     for (const name of ['Commit & pull request', 'Files', 'Browser'] as const) await togglePanel(page, name)
-    await page.getByRole('button', { name: 'Toggle background tasks' }).first().click()
+    const bgItem = page.getByRole('menuitemcheckbox', { name: 'Background tasks', exact: true })
+    const toolsTrigger = page.locator('[data-testid="btn-open-tools"]:visible').first()
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await toolsTrigger.click()
+      if (await bgItem.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true, () => false)) break
+    }
+    await bgItem.click()
     await togglePanel(page, 'Changes')
     const stack = page.getByRole('navigation', { name: 'Workspace panels' })
     const tabs = stack.getByRole('tablist', { name: 'Open workspace panels' })
