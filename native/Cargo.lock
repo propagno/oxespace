@@ -1780,6 +1780,7 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "oxed-git",
+ "oxed-index",
  "oxed-mcp",
  "oxed-patch",
  "oxed-protocol",
@@ -1788,6 +1789,7 @@ dependencies = [
  "oxed-runtime",
  "oxed-search",
  "oxed-security",
+ "oxed-workflow",
  "portable-pty",
  "rayon",
  "serde",
@@ -1808,6 +1810,14 @@ dependencies = [
  "rayon",
  "sha2 0.10.9",
  "similar",
+]
+
+[[package]]
+name = "oxed-index"
+version = "0.1.0"
+dependencies = [
+ "oxed-protocol",
+ "serde",
 ]
 
 [[package]]
@@ -1895,6 +1905,14 @@ dependencies = [
  "regex",
  "tree-sitter",
  "tree-sitter-bash",
+]
+
+[[package]]
+name = "oxed-workflow"
+version = "0.1.0"
+dependencies = [
+ "oxed-protocol",
+ "serde",
 ]
 
 [[package]]

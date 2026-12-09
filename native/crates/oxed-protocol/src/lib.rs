@@ -773,6 +773,74 @@ pub struct PatchApplyResult {
     pub error: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowTaskSpec {
+    pub id: String,
+    #[serde(default)]
+    pub depends_on: Vec<String>,
+    #[serde(default)]
+    pub mutation_scope: Vec<String>,
+    #[serde(default)]
+    pub estimated_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowWave {
+    pub index: usize,
+    pub task_ids: Vec<String>,
+    pub estimated_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowPlanResult {
+    pub ok: bool,
+    pub waves: Vec<WorkflowWave>,
+    pub critical_path: Vec<String>,
+    pub sequential_ms: u64,
+    pub parallel_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FuzzyMatchEntry {
+    pub index: usize,
+    pub text: String,
+    pub score: i32,
+    pub positions: Vec<usize>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FuzzyRankResult {
+    pub matches: Vec<FuzzyMatchEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Bm25DocumentInput {
+    pub id: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Bm25HitEntry {
+    pub id: String,
+    pub score: f64,
+    pub matched_terms: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Bm25SearchResult {
+    pub hits: Vec<Bm25HitEntry>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type")]
 pub enum PtyDaemonRequest {
@@ -1100,6 +1168,27 @@ pub enum PtyDaemonRequest {
         #[serde(default)]
         dry_run: bool,
     },
+    #[serde(rename = "planWorkflowWaves")]
+    PlanWorkflowWaves {
+        id: u64,
+        tasks: Vec<WorkflowTaskSpec>,
+    },
+    #[serde(rename = "fuzzyRank")]
+    FuzzyRank {
+        id: u64,
+        query: String,
+        candidates: Vec<String>,
+        #[serde(default)]
+        limit: Option<usize>,
+    },
+    #[serde(rename = "bm25Search")]
+    Bm25Search {
+        id: u64,
+        query: String,
+        documents: Vec<Bm25DocumentInput>,
+        #[serde(default)]
+        limit: Option<usize>,
+    },
     #[serde(rename = "trackProcess", rename_all = "camelCase")]
     TrackProcess {
         id: u64,
@@ -1175,6 +1264,9 @@ impl PtyDaemonRequest {
             | Self::ValidateMcpToolCall { id, .. }
             | Self::PreviewUnifiedPatch { id, .. }
             | Self::ApplyUnifiedPatch { id, .. }
+            | Self::PlanWorkflowWaves { id, .. }
+            | Self::FuzzyRank { id, .. }
+            | Self::Bm25Search { id, .. }
             | Self::TrackProcess { id, .. }
             | Self::KillGroup { id, .. }
             | Self::GetResourceUsage { id }

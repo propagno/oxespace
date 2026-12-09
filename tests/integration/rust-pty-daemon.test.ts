@@ -641,6 +641,39 @@ describe.skipIf(!rustBin && !requireRustDaemon)('oxe-pty-daemon (Rust) — end-t
     expect(applied.hunksApplied).toBe(1)
     expect(readFileSync(join(srcDir, 'patch-target.ts'), 'utf8')).toBe('export const v = 99\n')
 
+    // Wave 8: oxed-workflow (planWorkflowWaves) & oxed-index (fuzzyRank + bm25Search)
+    const wf = await client.requestRpc<{ ok: boolean; waves: Array<{ taskIds: string[] }>; parallelMs: number }>({
+      type: 'planWorkflowWaves',
+      tasks: [
+        { id: 'T1', dependsOn: [], mutationScope: ['a.ts'], estimatedMs: 100 },
+        { id: 'T2', dependsOn: [], mutationScope: ['b.ts'], estimatedMs: 120 },
+        { id: 'T3', dependsOn: ['T1', 'T2'], mutationScope: ['c.ts'], estimatedMs: 80 }
+      ]
+    })
+    expect(wf.ok).toBe(true)
+    expect(wf.waves[0].taskIds).toEqual(['T1', 'T2'])
+    expect(wf.parallelMs).toBe(200)
+
+    const fuzzy = await client.requestRpc<{ matches: Array<{ text: string; score: number }> }>({
+      type: 'fuzzyRank',
+      query: 'dpty',
+      candidates: ['electron/main/services/terminal/daemon-pty.ts', 'src/components/Button.tsx'],
+      limit: 5
+    })
+    expect(fuzzy.matches[0].text).toContain('daemon-pty.ts')
+
+    const bm25 = await client.requestRpc<{ hits: Array<{ id: string; score: number }> }>({
+      type: 'bm25Search',
+      query: 'rust daemon job',
+      documents: [
+        { id: 'd1', text: 'Rust PTY daemon with Windows Job Objects' },
+        { id: 'd2', text: 'Unrelated CSS theme colors' }
+      ],
+      limit: 5
+    })
+    expect(bm25.hits).toHaveLength(1)
+    expect(bm25.hits[0].id).toBe('d1')
+
     await client.shutdown()
   }, 15_000)
 })

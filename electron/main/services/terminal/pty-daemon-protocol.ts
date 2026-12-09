@@ -201,6 +201,9 @@ export type PtyDaemonRequest =
   | { id: number; type: 'validateMcpToolCall'; toolName: string; schema: unknown; arguments: unknown }
   | { id: number; type: 'previewUnifiedPatch'; original: string; patch: string }
   | { id: number; type: 'applyUnifiedPatch'; workspaceRoot: string; relativePath: string; patch: string; expectedSha256?: string; dryRun?: boolean }
+  | { id: number; type: 'planWorkflowWaves'; tasks: Array<{ id: string; dependsOn?: string[]; mutationScope?: string[]; estimatedMs?: number }> }
+  | { id: number; type: 'fuzzyRank'; query: string; candidates: string[]; limit?: number }
+  | { id: number; type: 'bm25Search'; query: string; documents: Array<{ id: string; text: string }>; limit?: number }
   | { id: number; type: 'trackProcess'; groupId: string; kind: 'terminal' | 'agent' | 'mcp' | string; label: string; pid: number }
   | { id: number; type: 'killGroup'; groupId: string }
   | { id: number; type: 'getResourceUsage' }

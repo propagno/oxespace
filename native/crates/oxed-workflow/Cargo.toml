@@ -1,0 +1,10 @@
+[package]
+name = "oxed-workflow"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Native DAG task scheduler, disjoint-scope wave planner, critical path estimator, and workflow state machine for OXESpace"
+
+[dependencies]
+oxed-protocol = { path = "../oxed-protocol" }
+serde = { version = "1", features = ["derive"] }
