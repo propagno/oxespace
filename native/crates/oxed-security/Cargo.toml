@@ -7,6 +7,6 @@ description = "Native tree-sitter-bash shell command AST parser, risk classifier
 
 [dependencies]
 oxed-protocol = { path = "../oxed-protocol" }
-regex = "1"
+regex = { version = "1", default-features = false, features = ["std", "perf-literal", "perf-inline", "unicode-perl"] }
 tree-sitter = "0.24"
 tree-sitter-bash = "0.23"

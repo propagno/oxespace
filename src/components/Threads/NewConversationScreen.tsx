@@ -92,10 +92,15 @@ function fallbackActiveWriters(folder: string, threads: readonly ConversationThr
     .map(thread => ({ id: thread.id, title: thread.title, kind: 'thread' as const }))
 }
 
-function useActiveWriters(folder: string, threads: readonly ConversationThread[]): readonly ThreadActiveWriter[] {
+function useActiveWriters(folder: string): readonly ThreadActiveWriter[] {
   const [remote, setRemote] = useState<{ folder: string; writers: readonly ThreadActiveWriter[] } | null>(null)
   const hasRemoteLookup = typeof window.oxe?.thread?.activeWriters === 'function'
-  const fallback = useMemo(() => (hasRemoteLookup ? [] : fallbackActiveWriters(folder, threads)), [hasRemoteLookup, folder, threads])
+  const writerSignature = useThreadStore(state => fallbackActiveWriters(folder, state.threads).map(w => `${w.id}:${w.title}`).join('\n'))
+  const fallback = useMemo(
+    () => (hasRemoteLookup ? [] : fallbackActiveWriters(folder, useThreadStore.getState().threads)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- writerSignature captures the active writers slice of threads for this folder
+    [hasRemoteLookup, folder, writerSignature]
+  )
 
   useEffect(() => {
     const api = window.oxe?.thread
@@ -109,7 +114,7 @@ function useActiveWriters(folder: string, threads: readonly ConversationThread[]
     load()
     const off = api.onChanged?.(() => load())
     return () => { live = false; off?.() }
-  }, [folder, threads])
+  }, [folder, writerSignature])
 
   return hasRemoteLookup ? (remote?.folder === folder ? remote.writers : []) : fallback
 }
@@ -200,8 +205,7 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
   const [detachedParallel, setDetachedParallel] = useState(false)
   const effectiveParentId = detachedParallel ? undefined : parentThreadId
   const projects = useThreadStore(state => state.projects)
-  const threads = useThreadStore(state => state.threads)
-  const parent = useMemo(() => (effectiveParentId ? threads.find(thread => thread.id === effectiveParentId) : undefined), [effectiveParentId, threads])
+  const parent = useThreadStore(state => (effectiveParentId ? state.threads.find(thread => thread.id === effectiveParentId) : undefined))
   const parallel = Boolean(effectiveParentId)
   const choices = useMemo(() => {
     const all: ProjectChoice[] = projects.filter(project => !project.hidden).flatMap(project => project.contexts.map(context => ({ rootPath: context.rootPath, projectId: project.projectId, projectName: project.displayName })))
@@ -227,7 +231,8 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
   const [modelChoice, setModelChoice] = useState<{ key: string; value: NewConversationModelChoice }>({ key: '', value: {} })
   const modelKey = `${provider ?? ''}:${parallel ? effectiveParentId ?? '' : context?.rootPath ?? rootPath ?? ''}`
   const chosenModel = modelChoice.key === modelKey ? modelChoice.value : {}
-  const modelSource = useMemo(() => modelSourceThread(threads, provider, context?.rootPath ?? rootPath), [threads, provider, context?.rootPath, rootPath])
+  const modelSourceRootPath = context?.rootPath ?? rootPath
+  const modelSource = useThreadStore(state => modelSourceThread(state.threads, provider, modelSourceRootPath))
   // Off until the person turns it on, then remembered for the project, as the dialog did.
   const [chosenWorktree, setChosenWorktree] = useState<boolean | null>(() => (initialHandoff ? true : null))
   // A parallel chat works in the session's folder or worktree and never owns one (OXE-170 RN-2).
@@ -246,7 +251,7 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
   const targetFolder = parallel
     ? (parent?.ownedWorktree?.path || parent?.rootPath || context?.rootPath || rootPath || '')
     : (context?.rootPath ?? rootPath ?? '')
-  const activeWriters = useActiveWriters(targetFolder, threads)
+  const activeWriters = useActiveWriters(targetFolder)
   const branchStatus = useGitBranch(context?.projectId ?? 'new-conversation', targetFolder || null, Boolean(targetFolder))
   const activeBranchLabel = inWorktree && branch.trim() ? branch.trim() : (branchStatus?.branch ?? branchStatus?.shortSha ?? null)
   const personalAgents = useOxeAgentsStore(state => state.agents)
@@ -379,7 +384,7 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
     if (!context || !api || !provider) return
     const target = commandText.trim().replace(/^\/resume\s+/i, '').trim()
     if (!target) { await openResumeDialog(); return }
-    const existing = threads.find(item => item.id === target)
+    const existing = useThreadStore.getState().threads.find(item => item.id === target)
     if (existing) {
       if (api.command) {
         const result = await api.command(existing.id, `/resume ${existing.id}`)

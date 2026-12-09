@@ -2,7 +2,7 @@ import { Check, ChevronDown, Undo2 } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, ConfirmDialog, ErrorState, IconButton, Spinner } from '../../ui'
-import type { ThreadSnapshot } from '../../../shared/types/thread'
+import type { ThreadSnapshot, ThreadTurnFileStatus } from '../../../shared/types/thread'
 import { humanizeError } from '../../utils/humanizeError'
 import { changePathKey, threadEventFileDeltas, threadWorkingRoot } from './threadChanges'
 
@@ -107,6 +107,12 @@ export function pendingChanges(
   return out
 }
 
+interface LoadedTurnStates {
+  key: string
+  results: Array<{ turnId: string; files: ThreadTurnFileStatus[] }>
+  gitSummaryFiles: Array<{ path: string; additions: number; deletions: number }>
+}
+
 /**
  * Every file the agent changed that has not been reviewed yet, above the composer, across turns — as the
  * changed-files list above VS Code's chat input. Keep marks a file reviewed; Undo restores it from that
@@ -116,37 +122,41 @@ export function ThreadDockChanges({ snapshot, running, onViewChanges }: { snapsh
   const { t } = useTranslation('thread')
   const api = window.oxe?.thread
   const threadId = snapshot.thread.id
-  const [changes, setChanges] = useState<PendingChange[]>([])
+  const workspaceId = snapshot.thread.workspaceId
+  const workingRoot = threadWorkingRoot(snapshot.thread)
+  const threadRootPath = snapshot.thread.rootPath
+  const [turnStates, setTurnStates] = useState<LoadedTurnStates | null>(null)
+  const [keptMap, setKeptMap] = useState<{ threadId: string; keys: Set<string> } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [open, setOpen] = useState(false)
   const [confirmUndoAll, setConfirmUndoAll] = useState(false)
   const listId = useId()
-  const roots = useMemo(() => [threadWorkingRoot(snapshot.thread), snapshot.thread.rootPath], [snapshot.thread])
+  const roots = useMemo(() => [workingRoot, threadRootPath], [workingRoot, threadRootPath])
   const eventDeltas = useMemo(() => threadEventFileDeltas(snapshot.events ?? [], roots), [snapshot.events, roots])
   const finished = (snapshot.turns ?? []).filter(turn => turn.status !== 'running').slice(-TURNS_CHECKED).map(turn => turn.id)
   const finishedKey = finished.join('|')
+  const stateKey = `${threadId}::${finishedKey}`
 
   const loadSeqRef = useRef(0)
   const load = useCallback(async (): Promise<void> => {
     if (!api?.turnFiles || running) return
     const seq = ++loadSeqRef.current
     const turnIds = finishedKey ? finishedKey.split('|') : []
-    const rootPath = threadWorkingRoot(snapshot.thread)
-    const gitSummaryPromise = snapshot.thread.workspaceId && rootPath && typeof window.oxe?.git?.getDiffSummary === 'function'
-      ? window.oxe.git.getDiffSummary({ workspaceId: snapshot.thread.workspaceId, rootPath, base: 'HEAD', includeUncommitted: true }).catch(() => null)
+    if (!turnIds.length) {
+      setTurnStates({ key: stateKey, results: [], gitSummaryFiles: [] })
+      return
+    }
+    const gitSummaryPromise = workspaceId && workingRoot && typeof window.oxe?.git?.getDiffSummary === 'function'
+      ? window.oxe.git.getDiffSummary({ workspaceId, rootPath: workingRoot, base: 'HEAD', includeUncommitted: true }).catch(() => null)
       : Promise.resolve(null)
     const [results, gitSummary] = await Promise.all([
       Promise.all(turnIds.map(turnId => api.turnFiles!(threadId, turnId).then(files => ({ turnId, files }), () => ({ turnId, files: [] })))),
       gitSummaryPromise
     ])
     if (seq !== loadSeqRef.current) return
-    const gitDiff = new Map<string, { additions: number; deletions: number }>()
-    for (const file of gitSummary?.files ?? []) {
-      gitDiff.set(changePathKey(file.path, roots), { additions: file.additions, deletions: file.deletions })
-    }
-    setChanges(pendingChanges(results, readKept(threadId), { gitDiff, eventDeltas, roots }))
-  }, [api, running, finishedKey, threadId, snapshot.thread, roots, eventDeltas])
+    setTurnStates({ key: stateKey, results, gitSummaryFiles: gitSummary?.files ?? [] })
+  }, [api, running, finishedKey, stateKey, threadId, workspaceId, workingRoot])
 
   useEffect(() => {
     if (running) return
@@ -154,12 +164,22 @@ export function ThreadDockChanges({ snapshot, running, onViewChanges }: { snapsh
     return () => { clearTimeout(timer); loadSeqRef.current++ }
   }, [load, running])
 
+  const changes = useMemo(() => {
+    if (!turnStates || turnStates.key !== stateKey) return []
+    const gitDiff = new Map<string, { additions: number; deletions: number }>()
+    for (const file of turnStates.gitSummaryFiles) {
+      gitDiff.set(changePathKey(file.path, roots), { additions: file.additions, deletions: file.deletions })
+    }
+    const kept = keptMap?.threadId === threadId ? keptMap.keys : readKept(threadId)
+    return pendingChanges(turnStates.results, kept, { gitDiff, eventDeltas, roots })
+  }, [turnStates, stateKey, threadId, keptMap, roots, eventDeltas])
+
   if (!changes.length || running) return null
   const keep = (selected: PendingChange[]): void => {
-    const kept = readKept(threadId)
+    const kept = new Set(keptMap?.threadId === threadId ? keptMap.keys : readKept(threadId))
     for (const change of selected) kept.add(changeKey(change))
     writeKept(threadId, kept)
-    setChanges(current => current.filter(change => !kept.has(changeKey(change))))
+    setKeptMap({ threadId, keys: kept })
   }
   const undo = async (selected: PendingChange[]): Promise<void> => {
     if (!api?.undoTurnFile) return

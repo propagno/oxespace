@@ -254,11 +254,20 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
     else requestAnimationFrame(() => textarea.current?.focus())
   }
   const activeAccountId = threadAccountId(snapshot?.thread)
-  const baseAccountContext = accountContext(snapshot?.thread.provider ?? 'claude', snapshot?.thread.workspaceId ?? workspace?.id ?? '', snapshot?.thread)
-  const context = activeAccountId ? { ...baseAccountContext, accountId: activeAccountId } : baseAccountContext
-  const account = useAccountStore(selectAccount(context))
-  const contextKey = JSON.stringify(context)
-  useEffect(() => { const ctx = JSON.parse(contextKey); if (ctx.workspaceId) void useAccountStore.getState().read(ctx) }, [contextKey])
+  const accountProvider = snapshot?.thread.provider ?? 'claude'
+  const accountWorkspaceId = snapshot?.thread.workspaceId ?? workspace?.id ?? ''
+  const accountThreadId = snapshot?.thread?.id
+  const context = useMemo(() => {
+    const base = accountContext(
+      accountProvider,
+      accountWorkspaceId,
+      accountThreadId !== undefined ? { id: accountThreadId, provider: accountProvider } : undefined
+    )
+    return activeAccountId ? { ...base, accountId: activeAccountId } : base
+  }, [accountProvider, accountWorkspaceId, accountThreadId, activeAccountId])
+  const accountSelector = useMemo(() => selectAccount(context), [context])
+  const account = useAccountStore(accountSelector)
+  useEffect(() => { if (context.workspaceId) void useAccountStore.getState().read(context) }, [context])
   useEffect(() => { void useAccountStore.getState().loadAccounts() }, [])
   const running = snapshot?.thread.status === 'running' || snapshot?.thread.status === 'approval'
   // One pass per events array instead of several scans per render.

@@ -98,15 +98,27 @@ export function ThreadGrid({ onNewThread, onAccounts, onDelegations }: { onNewTh
   const activeCell = useThreadStore(state => state.activeCell)
   const splitRatio = useThreadStore(state => state.splitRatio)
   const setSplitRatio = useThreadStore(state => state.setSplitRatio)
-  const threads = useThreadStore(state => state.threads)
-  const projects = useThreadStore(state => state.projects)
+  const primary = useThreadStore(state => {
+    const id = state.snapshot?.thread.id ?? state.selectedId
+    if (!id) return undefined
+    return state.threads.find(thread => thread.id === id) ?? (state.snapshot?.thread.id === id ? state.snapshot.thread : undefined)
+  })
+  const secondary = useThreadStore(state => (state.secondaryId ? state.threads.find(thread => thread.id === state.secondaryId) : undefined))
+  const primaryProjectName = useThreadStore(state => {
+    const projectId = primary?.projectId
+    if (!projectId || projectId.startsWith('oxeagent:')) return undefined
+    return state.projects.find(project => project.projectId === projectId)?.displayName
+  })
+  const secondaryProjectName = useThreadStore(state => {
+    const projectId = secondary?.projectId
+    if (!projectId || projectId.startsWith('oxeagent:')) return undefined
+    return state.projects.find(project => project.projectId === projectId)?.displayName
+  })
   const personalAgents = useOxeAgentsStore(state => state.agents)
   const personalAgentsLoaded = useOxeAgentsStore(state => state.loaded)
   const personalAgentsLoading = useOxeAgentsStore(state => state.loading)
   const loadPersonalAgents = useOxeAgentsStore(state => state.load)
   const skillsByAgent = useOxeAgentsStore(state => state.skillsByAgent)
-  const primary = threads.find(thread => thread.id === shownId) ?? (snapshotThreadId === shownId ? useThreadStore.getState().snapshot?.thread : undefined)
-  const secondary = threads.find(thread => thread.id === secondaryId)
   const hasPersonalOpen = Boolean(primary?.projectId.startsWith('oxeagent:') || secondary?.projectId.startsWith('oxeagent:'))
   useEffect(() => {
     if (hasPersonalOpen && !personalAgentsLoaded && !personalAgentsLoading) void loadPersonalAgents()
@@ -121,10 +133,10 @@ export function ThreadGrid({ onNewThread, onAccounts, onDelegations }: { onNewTh
   )
   const primaryName = primary?.projectId.startsWith('oxeagent:')
     ? (primaryStandalone?.name ?? t('sidebar.personalSpace'))
-    : projects.find(project => project.projectId === primary?.projectId)?.displayName
+    : primaryProjectName
   const secondaryName = secondary?.projectId.startsWith('oxeagent:')
     ? (secondaryStandalone?.name ?? t('sidebar.personalSpace'))
-    : projects.find(project => project.projectId === secondary?.projectId)?.displayName
+    : secondaryProjectName
   const primaryWorkspace = useMemo(() => projectView(primary, primaryName), [primary, primaryName])
   const secondaryWorkspace = useMemo(() => projectView(secondary, secondaryName), [secondary, secondaryName])
   const callbacks = useStableCallbacks({ onNewThread, onAccounts, onDelegations })

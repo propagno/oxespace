@@ -23,13 +23,15 @@ import { parseTranscriptLine } from './transcript'
 import { getActivePtyDaemonClient } from '../terminal/daemon-pty'
 
 const SCHEMA_VERSION = 1
-const CHUNK_BYTES = 8 * 1024 * 1024
+const CHUNK_BYTES = 512 * 1024
 const DEFAULT_BUDGET_MS = 4_000
 const SESSION_ID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i
 
 export interface TranscriptSource {
   agent: SessionSearchAgent
   path: string
+  mtimeMs?: number
+  size?: number
 }
 
 /** Claude: <root>/<project>/<session>.jsonl (one level; deeper dirs are subagents). Codex: <root>/YYYY/MM/DD/*.jsonl. */
@@ -81,7 +83,7 @@ export async function discoverTranscriptsAsync(
       })
       return files
         .filter((file): file is typeof file & { agent: SessionSearchAgent } => file.agent === 'claude' || file.agent === 'codex')
-        .map(file => ({ agent: file.agent, path: file.path }))
+        .map(file => ({ agent: file.agent, path: file.path, mtimeMs: file.mtimeMs, size: file.size }))
     } catch {
       // Fall back to Node.js traversal when the daemon is unavailable.
     }
@@ -224,6 +226,9 @@ export class SessionSearchIndex {
       // Newest first so recent sessions become searchable before old ones.
       const stamped = sources
         .map((source) => {
+          if (source.mtimeMs !== undefined && source.size !== undefined) {
+            return { source, size: source.size, mtimeMs: source.mtimeMs }
+          }
           try {
             const s = statSync(source.path)
             return { source, size: s.size, mtimeMs: s.mtimeMs }
@@ -239,7 +244,7 @@ export class SessionSearchIndex {
         present.add(source.path)
         const row = known.get(source.path)
         if (row && row.size === size && Math.floor(row.mtime_ms) === Math.floor(mtimeMs) && row.byte_offset >= size) continue
-        if (Date.now() > deadline) {
+        if (Date.now() >= deadline) {
           complete = false
           continue
         }

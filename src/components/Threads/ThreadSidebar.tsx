@@ -1,5 +1,5 @@
 import { useShallow } from 'zustand/react/shallow'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '../../i18n'
 import { Badge, Button, ConfirmDialog, Dialog, EmptyState, ErrorState, IconButton, LoadingState, Menu, Notice, SegmentedControl, SidebarFilter, SidebarGroup, SidebarHeader, SidebarRow, SidebarSection, Skeleton, Spinner, Splitter, cx, TextField } from '../../ui'
@@ -32,9 +32,7 @@ import { threadConfirmation } from '../../../shared/threadConfirmations'
 import { threadConfirmationText } from './threadConfirmationText'
 import { ThreadProjectSettingsDialog } from './ThreadProjectSettingsDialog'
 import { ThreadWorktreeFinishDialog } from './ThreadWorktreeFinishDialog'
-const ArchivedThreadsDialog = lazy(() =>
-  import('./ArchivedThreadsDialog').then(m => ({ default: m.ArchivedThreadsDialog })),
-)
+import { ArchivedThreadsDialog } from './ArchivedThreadsDialog'
 import { useThreadWorktreeFinishStore } from '../../store/thread-worktree-finish.store'
 import { humanizeError } from '../../utils/humanizeError'
 import { displayThreadTitle, namedThreadTitle } from './threadTitle'
@@ -894,36 +892,34 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
       </form>
     </Dialog>}
     {showArchived && (
-      <Suspense fallback={null}>
-        <ArchivedThreadsDialog
-          threads={archived}
-          restoringId={restoringId}
-          onRestore={restoreArchived}
-          onDeletePermanent={async thread => {
-            if (!window.oxe.thread?.command) return
-            await window.oxe.thread.command(thread.id, threadConfirmation('delete').command)
-            useThreadStore.getState().dropFromListCache(thread.id)
-            await useThreadStore.getState().load()
-          }}
-          onClearAll={async () => {
-            const api = window.oxe.thread as unknown as {
-              clearArchived?: () => Promise<unknown>
-              command?: (id: string, cmd: string) => Promise<unknown>
+      <ArchivedThreadsDialog
+        threads={archived}
+        restoringId={restoringId}
+        onRestore={restoreArchived}
+        onDeletePermanent={async thread => {
+          if (!window.oxe.thread?.command) return
+          await window.oxe.thread.command(thread.id, threadConfirmation('delete').command)
+          useThreadStore.getState().dropFromListCache(thread.id)
+          await useThreadStore.getState().load()
+        }}
+        onClearAll={async () => {
+          const api = window.oxe.thread as unknown as {
+            clearArchived?: () => Promise<unknown>
+            command?: (id: string, cmd: string) => Promise<unknown>
+          }
+          if (typeof api?.clearArchived === 'function') {
+            await api.clearArchived()
+            for (const thread of archived) useThreadStore.getState().dropFromListCache(thread.id)
+          } else if (typeof api?.command === 'function') {
+            for (const thread of archived) {
+              await api.command(thread.id, threadConfirmation('delete').command)
+              useThreadStore.getState().dropFromListCache(thread.id)
             }
-            if (typeof api?.clearArchived === 'function') {
-              await api.clearArchived()
-              for (const thread of archived) useThreadStore.getState().dropFromListCache(thread.id)
-            } else if (typeof api?.command === 'function') {
-              for (const thread of archived) {
-                await api.command(thread.id, threadConfirmation('delete').command)
-                useThreadStore.getState().dropFromListCache(thread.id)
-              }
-            }
-            await useThreadStore.getState().load()
-          }}
-          onClose={() => setShowArchived(false)}
-        />
-      </Suspense>
+          }
+          await useThreadStore.getState().load()
+        }}
+        onClose={() => setShowArchived(false)}
+      />
     )}
     <ThreadSectionDialogs controller={sections} />
     {finishRequest && finishThread && <ThreadWorktreeFinishDialog key={finishRequest.threadId} thread={finishThread} action={finishRequest.action} onOpenInCode={onOpenInCode} onClose={() => useThreadWorktreeFinishStore.getState().clear()} />}

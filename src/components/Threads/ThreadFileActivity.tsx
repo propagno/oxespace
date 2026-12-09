@@ -1,5 +1,5 @@
 import { FileCode2, ChevronDown, ChevronRight } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, ErrorState, IconButton, LoadingState } from '../../ui'
 import { parseThreadPatch } from '../../../shared/threadPatch'
@@ -89,11 +89,14 @@ export function ThreadTurnChanges({ events, root, roots = [], workspaceId, onOpe
       setFileStates(Object.fromEntries(states.map(state => [relativeKey(state.path, [root, ...found]), state])))
     }, () => setFileStates({}))
   }
-  // Loaded once per rendered turn and after each undo; the loader is an inline closure, so it is not a dependency.
+  const entries = useMemo(() => turnChanges(events), [events])
+  const hasEntries = entries.length > 0
+  // Loaded once when the turn has file entries (and after each undo); the loader is an inline closure, so it is not a dependency.
+  // Skip completely for chat-only turns (no entries) so empty turns never fire wasted `thread:turn-files` IPCs or 3× retry storms.
   // A turn that just ended has its checkpoint finalized a moment later; until then there are no states, and the card
   // had no per-file actions for the rest of its life. An empty answer is asked again, a few times, then left alone.
   useEffect(() => {
-    if (!loadFileStates) return
+    if (!loadFileStates || !hasEntries) return
     let active = true
     let timer: ReturnType<typeof setTimeout> | undefined
     const load = (attempt: number): void => {
@@ -107,14 +110,14 @@ export function ThreadTurnChanges({ events, root, roots = [], workspaceId, onOpe
     }
     load(0)
     return () => { active = false; if (timer) clearTimeout(timer) }
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [hasEntries]) // eslint-disable-line react-hooks/exhaustive-deps
   // The latest turn shows the change where it is told: the first file still pending opens its first block by itself.
   // Only once, only when its blocks really load, and never over a review the person opened.
   const autoOpened = useRef(false)
   const [openedByItself, setOpenedByItself] = useState<string | null>(null)
   useEffect(() => {
     if (!expanded || !openFirst || autoOpened.current || !loadHunks || !onUndoHunk) return
-    const first = [...new Map(turnChanges(events).map(entry => [entry.file.path, entry])).values()].slice(0, CHANGE_PREVIEW_FILES)
+    const first = [...new Map(entries.map(entry => [entry.file.path, entry])).values()].slice(0, CHANGE_PREVIEW_FILES)
       .map(entry => fileStates[relativeKey(entry.file.path, [root, ...roots, ...checkoutRoots])]).find(status => status?.state === 'pending')
     if (!first) return
     autoOpened.current = true
@@ -126,7 +129,7 @@ export function ThreadTurnChanges({ events, root, roots = [], workspaceId, onOpe
     }, () => undefined)
     return () => { active = false }
   }, [openFirst, fileStates]) // eslint-disable-line react-hooks/exhaustive-deps
-  const entries = turnChanges(events), summary = changeSummary(entries)
+  const summary = changeSummary(entries)
   if (!entries.length) return events.some(event => event.type === 'turn-diff') ? <p className="thread-turn-timing">{t('files.noRemaining')}</p> : null
   const files = [...new Map(entries.map(entry => [entry.file.path, entry])).values()]
   const shown = showAll ? files : files.slice(0, CHANGE_PREVIEW_FILES)
