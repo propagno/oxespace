@@ -9,7 +9,6 @@ import { LAYOUT_PRESETS } from './workspaceOptions'
 import { Button, Dialog, EmptyState, ErrorState, InfoHint } from '../../ui'
 import { humanizeError } from '../../utils/humanizeError'
 import { useTranslation } from 'react-i18next'
-import '../../styles/features/workspace-setup.css'
 import './NewWorkspaceModal.css'
 
 export interface WizardLaunchInput {

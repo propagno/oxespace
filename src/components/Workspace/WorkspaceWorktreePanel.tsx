@@ -4,7 +4,6 @@ import type { Workspace } from '../../../shared/types/workspace'
 import { WorktreePanelBody } from '../Worktree/WorktreePanelBody'
 import { i18n } from '../../i18n'
 import { DockPanel, IconButton } from '../../ui'
-import '../../styles/worktree.css'
 
 const tc = i18n.getFixedT(null, 'code')
 

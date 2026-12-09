@@ -3,7 +3,6 @@ import { Copy, Terminal } from 'lucide-react'
 import type { ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, copyText } from '../../ui'
-import '../../styles/features/github.css'
 
 export function GitHubAuthCommandRow({
   onRunCommand,
