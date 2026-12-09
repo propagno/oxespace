@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import xtermHeadless from '@xterm/headless'
 import { buildTerminalSnapshot, SCROLLBACK_STEPS, SNAPSHOT_SCROLLBACK } from '../../electron/main/services/remote/terminal-snapshot'
-import { clean, escapeSafeCut, TerminalWindow } from '../../electron/main/services/remote/text'
+import { clean, escapeSafeCut, scrubPaths, scrubPathsAsync, setNativeRemoteTextScrubber, TerminalWindow } from '../../electron/main/services/remote/text'
 
 /** 1.4.3 P4 · the screen a phone gets on subscribe. */
 
@@ -155,5 +155,45 @@ describe('the frame budget (TECH LEAD on #634)', () => {
     expect(requested).toEqual([...SCROLLBACK_STEPS])
     expect(none).toBeNull()
     expect(terminalCtor).not.toHaveBeenCalled()
+  })
+})
+
+describe('scrubPathsAsync native scrubber hook', () => {
+  test('delegates to the registered native scrubber and falls back to scrubPaths on null or error', async () => {
+    const roots = ['/work/app']
+    const sample = 'open /work/app/src/index.ts and /etc/passwd'
+    const expectedSync = scrubPaths(sample, roots, 'linux')
+    expect(expectedSync).toBe('open ./src/index.ts and …')
+
+    try {
+      // Without a native hook registered, uses synchronous scrubPaths.
+      setNativeRemoteTextScrubber(null)
+      expect(await scrubPathsAsync(sample, roots, 'linux')).toBe(expectedSync)
+
+      // Delegates to the registered native scrubber when it returns a string.
+      const nativeOk = vi.fn(async () => 'native-scrubbed-result')
+      setNativeRemoteTextScrubber(nativeOk)
+      expect(await scrubPathsAsync(sample, roots, 'linux')).toBe('native-scrubbed-result')
+      expect(nativeOk).toHaveBeenCalledWith(sample, roots)
+
+      // Empty text returns immediately without invoking the native scrubber.
+      nativeOk.mockClear()
+      expect(await scrubPathsAsync('', roots, 'linux')).toBe('')
+      expect(nativeOk).not.toHaveBeenCalled()
+
+      // Falls back cleanly to synchronous scrubPaths when the native scrubber returns null.
+      const nativeNull = vi.fn(async () => null)
+      setNativeRemoteTextScrubber(nativeNull)
+      expect(await scrubPathsAsync(sample, roots, 'linux')).toBe(expectedSync)
+      expect(nativeNull).toHaveBeenCalledWith(sample, roots)
+
+      // Falls back cleanly to synchronous scrubPaths when the native scrubber throws.
+      const nativeErr = vi.fn(async () => { throw new Error('native scrubber unavailable') })
+      setNativeRemoteTextScrubber(nativeErr)
+      expect(await scrubPathsAsync(sample, roots, 'linux')).toBe(expectedSync)
+      expect(nativeErr).toHaveBeenCalledWith(sample, roots)
+    } finally {
+      setNativeRemoteTextScrubber(null)
+    }
   })
 })

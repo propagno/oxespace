@@ -1,4 +1,5 @@
 import { getActivePtyDaemonClient } from './daemon-pty-module'
+import type { PtyDaemonSnapshotResult } from './pty-daemon-protocol'
 import type {
   PtyDaemonCommandRiskResult,
   PtyDaemonCronNextRunsResult,
@@ -144,6 +145,22 @@ export async function evaluateApprovalPolicyNative(
   if (!daemon) return null
   try {
     return await daemon.requestRpc<PtyDaemonPolicyDecisionResult>({ type: 'evaluateApprovalPolicy', policy, request }, 2_000)
+  } catch {
+    return null
+  }
+}
+
+export async function readSnapshotCappedNative(
+  sessionId: string,
+  opts?: { maxBytes?: number; maxScrollbackLines?: number; cols?: number; rows?: number }
+): Promise<PtyDaemonSnapshotResult | null> {
+  const daemon = getActivePtyDaemonClient()
+  if (!daemon) return null
+  try {
+    return await daemon.requestRpc<PtyDaemonSnapshotResult>(
+      { type: 'readSnapshotCapped', sessionId, ...opts },
+      3_000
+    )
   } catch {
     return null
   }
