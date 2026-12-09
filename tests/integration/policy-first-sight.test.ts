@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { openInMemoryDatabase, type AppDatabase } from '../../electron/main/db'
 import { ApprovalCenter } from '../../electron/main/services/approvals/approval-center'
 import { setAcceptedConfig, setPolicyStore } from '../../electron/main/services/policy'
-import { AcceptedConfig, committedBlobArgs, firstSightFloorOf, type AnyProjection } from '../../electron/main/services/policy/accepted-config'
+import { AcceptedConfig, committedBlobArgs, committedText, firstSightFloorOf, prefetchCommittedText, type AnyProjection } from '../../electron/main/services/policy/accepted-config'
 import { prepareGitSync, safeGitEnv } from '../../electron/main/utils/safe-git'
 import { McpConfigSync } from '../../electron/main/services/mcp-sync.service'
 import { classify } from '../../electron/main/services/policy/policy-change'
@@ -415,5 +415,24 @@ describe('B7.4 first sight: SECURITY round 4', () => {
       setAcceptedConfig(null); setPolicyStore(null)
       h.db.close(); databases.splice(databases.indexOf(h.db), 1)
     }
+  })
+
+  it('committedText fast-paths non-git folders, caches by HEAD stamp, invalidates on new commit, and prefetchCommittedText warms cache', async () => {
+    const plain = temp('oxe-fs-nongit-')
+    expect(committedText(plain, '.oxespace/policy.json')).toBeNull()
+    expect(await prefetchCommittedText(plain, '.oxespace/policy.json')).toBeNull()
+
+    const { root } = repo({ [POLICY]: policyText(deny('Bash')) })
+    const prefetched = await prefetchCommittedText(root, '.oxespace/policy.json')
+    expect(prefetched).toContain('Bash')
+    // Sync read hits the HEAD-aware cache populated by prefetchCommittedText
+    expect(committedText(root, '.oxespace/policy.json')).toBe(prefetched)
+
+    // New commit moves HEAD and invalidates the cached blob automatically
+    write(join(root, POLICY), policyText(deny('WebFetch')))
+    git(root, 'add', '.'); git(root, 'commit', '-q', '-m', 'update policy')
+    const afterCommit = committedText(root, '.oxespace/policy.json')
+    expect(afterCommit).toContain('WebFetch')
+    expect(afterCommit).not.toContain('Bash')
   })
 })

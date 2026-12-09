@@ -140,7 +140,7 @@ export function ThreadDockChanges({ snapshot, running, onViewChanges }: { snapsh
 
   const loadSeqRef = useRef(0)
   const load = useCallback(async (): Promise<void> => {
-    if (!api?.turnFiles || running) return
+    if ((!api?.turnsFiles && !api?.turnFiles) || running) return
     const seq = ++loadSeqRef.current
     const turnIds = finishedKey ? finishedKey.split('|') : []
     if (!turnIds.length) {
@@ -150,8 +150,14 @@ export function ThreadDockChanges({ snapshot, running, onViewChanges }: { snapsh
     const gitSummaryPromise = workspaceId && workingRoot && typeof window.oxe?.git?.getDiffSummary === 'function'
       ? window.oxe.git.getDiffSummary({ workspaceId, rootPath: workingRoot, base: 'HEAD', includeUncommitted: true }).catch(() => null)
       : Promise.resolve(null)
+    const turnFilesPromise: Promise<Array<{ turnId: string; files: ThreadTurnFileStatus[] }>> = api.turnsFiles
+      ? api.turnsFiles(threadId, turnIds).then(
+        byTurn => turnIds.map(turnId => ({ turnId, files: byTurn[turnId] ?? [] })),
+        () => turnIds.map(turnId => ({ turnId, files: [] }))
+      )
+      : Promise.all(turnIds.map(turnId => api.turnFiles!(threadId, turnId).then(files => ({ turnId, files }), () => ({ turnId, files: [] }))))
     const [results, gitSummary] = await Promise.all([
-      Promise.all(turnIds.map(turnId => api.turnFiles!(threadId, turnId).then(files => ({ turnId, files }), () => ({ turnId, files: [] })))),
+      turnFilesPromise,
       gitSummaryPromise
     ])
     if (seq !== loadSeqRef.current) return

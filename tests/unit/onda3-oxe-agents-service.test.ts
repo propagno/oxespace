@@ -428,4 +428,43 @@ describe('Onda 3 · OxeAgentsService personal agent home', () => {
     }
     expect(discoverCustomAgents(repoDir, { homeDir })).toHaveLength(MAX_CUSTOM_AGENTS)
   })
+
+  it('caches list/get with stamp validation, isolates returned clones, and invalidates immediately on writes and external edits', () => {
+    const rootDir = makeTempDir('onda3-cache-')
+    const service = new OxeAgentsService({ rootDir })
+
+    const created = service.create({ name: 'Cache Bot', brief: 'Initial brief' })
+    const firstList = service.list()
+    expect(firstList).toHaveLength(1)
+    expect(firstList[0].brief).toBe('Initial brief')
+
+    // Mutating returned object must not corrupt cached record
+    firstList[0].brief = 'MUTATED_IN_MEMORY'
+    firstList[0].memory.notes.push('FAKE_NOTE')
+    const secondList = service.list()
+    expect(secondList[0].brief).toBe('Initial brief')
+    expect(secondList[0].memory.notes).toEqual([])
+
+    // UUID lookup uses idToSlug index and returns fresh clone
+    expect(service.get(created.id)?.brief).toBe('Initial brief')
+
+    // Mutations invalidate cache immediately
+    service.update(created.id, { brief: 'Updated brief' })
+    expect(service.list()[0].brief).toBe('Updated brief')
+
+    service.addMemoryNote(created.id, 'Remembered fact')
+    expect(service.get(created.id)?.memoryCount).toBe(1)
+
+    service.saveSkill(created.id, { name: 'Quick Check', description: 'Checks', body: 'Run checks' })
+    expect(service.get(created.id)?.skillsCount).toBe(1)
+
+    // External disk edit is detected via file stamp without manual invalidation
+    writeFileSync(join(rootDir, created.slug, 'BRIEF.md'), 'Externally edited brief with new size\n', 'utf8')
+    expect(service.get(created.id)?.brief).toBe('Externally edited brief with new size')
+
+    // Delete invalidates cache immediately
+    expect(service.delete(created.id)).toBe(true)
+    expect(service.list()).toEqual([])
+    expect(service.get(created.id)).toBeNull()
+  })
 })

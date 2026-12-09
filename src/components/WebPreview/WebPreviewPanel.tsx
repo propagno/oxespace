@@ -1,5 +1,6 @@
 import { AlertCircle, ArrowLeft, ArrowRight, Camera, ExternalLink, ImagePlus, MousePointerClick, Minus, MonitorPlay, MoreHorizontal, Plus, RotateCw, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import '../../styles/scripts-webpreview.css'
 import { ToolPanel, Button, IconButton, Menu, EmptyState, ErrorState, Spinner, type MenuEntry, type MenuRadioOption } from '../../ui'
 import { formatDesignGrab, formatDesignGrabs, previewElementLabel, type DesignGrabContext, type PreviewElementRef } from '../../../shared/types/design-mode'
 import type { DesignGrabSource } from '../../../shared/design-source'

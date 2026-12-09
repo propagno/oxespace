@@ -484,6 +484,12 @@ export class ThreadOrchestrator {
     return checkpoint ? this.checkpoints.fileStates(id, checkpoint.id) : []
   }
 
+  /** Batched per-file standing of multiple turns' changes in one SQLite query + hash pass. */
+  async turnsFiles(id: string, turnIds: string[]): Promise<Record<string, import('./thread-checkpoints').CheckpointFileStatus[]>> {
+    this.readThread(id)
+    return this.checkpoints.turnsFileStates(id, turnIds)
+  }
+
   /** Undoes one file of a finished turn. Refused while a turn or configuration owns the conversation. */
   undoTurnFile(id: string, turnId: string, path: string): Promise<void> { return this.undoTurnChange(id, turnId, cpId => this.checkpoints.restoreFile(id, cpId, path), `Undid ${path}`) }
 

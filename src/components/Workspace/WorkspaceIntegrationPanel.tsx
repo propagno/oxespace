@@ -4,6 +4,7 @@ import type { Workspace } from '../../../shared/types/workspace'
 import { IntegrationPanel } from '../Integration/IntegrationPanel'
 import { DockPanel, IconButton } from '../../ui'
 import { i18n } from '../../i18n'
+import '../../styles/features/integration.css'
 
 const tc = i18n.getFixedT(null, 'code')
 

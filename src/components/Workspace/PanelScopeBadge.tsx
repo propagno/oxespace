@@ -5,6 +5,7 @@ import { useUIStore } from '../../store/ui.store'
 import type { WorkspaceScope } from '../../utils/workspaceScope'
 import { scopeBadgeLabel } from '../../utils/paneGitContext'
 import { i18n } from '../../i18n'
+import '../../styles/worktree.css'
 
 const tc = i18n.getFixedT(null, 'code')
 
