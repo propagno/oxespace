@@ -1,15 +1,28 @@
 /* Unified Media Preview Card, Thumb Strip, Mention Link & Lightbox (Sergipe Atelier OKLCH tokens, Light & Dark AA, CLS = 0). */
 .card {
   position: relative;
-  display: inline-flex;
+  display: flex;
   flex-direction: column;
-  width: min(100%, 520px);
+  width: min(100%, 360px);
   margin: var(--space-2) 0;
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-lg);
   background: var(--surface-raised);
   overflow: hidden;
-  vertical-align: top;
+}
+
+.card[data-media-kind='image'] {
+  width: fit-content;
+  min-width: 140px;
+  max-width: min(100%, 240px);
+}
+
+.card[data-media-kind='video'] {
+  width: min(100%, 360px);
+}
+
+.card[data-media-kind='audio'] {
+  width: min(100%, 340px);
 }
 
 .cardClean {
@@ -21,10 +34,15 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 150px;
-  max-height: 360px;
+  min-height: 120px;
+  max-height: 240px;
   background: var(--surface-sunken);
   overflow: hidden;
+}
+
+.card[data-media-kind='image'] .previewStage {
+  min-height: 80px;
+  max-height: 160px;
 }
 
 .previewButton {
@@ -41,8 +59,9 @@
 
 .previewImage {
   display: block;
-  width: 100%;
-  max-height: 360px;
+  width: auto;
+  max-width: 100%;
+  max-height: 160px;
   object-fit: contain;
   background-image:
     linear-gradient(45deg, color-mix(in srgb, var(--tx-muted) 10%, transparent) 25%, transparent 25%),
@@ -56,7 +75,8 @@
 .previewVideo {
   display: block;
   width: 100%;
-  max-height: 320px;
+  max-height: 240px;
+  object-fit: contain;
   background: var(--surface-sunken);
 }
 
@@ -105,6 +125,15 @@
   height: 160px;
   background: linear-gradient(90deg, var(--surface-sunken) 25%, var(--surface-chrome) 50%, var(--surface-sunken) 75%);
   background-size: 200% 100%;
+}
+
+.card[data-media-kind='image'] .skeletonStage {
+  width: 180px;
+  height: 120px;
+}
+
+.card[data-media-kind='video'] .skeletonStage {
+  height: 180px;
 }
 
 .fallbackStage {
