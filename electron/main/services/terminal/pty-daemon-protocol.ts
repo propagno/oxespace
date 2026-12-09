@@ -114,6 +114,7 @@ export interface PtyDaemonTranscriptSearchHit {
 export * from './oxed-domain-types'
 export * from './oxed-mcp-patch-types'
 export * from './oxed-wave2-types'
+export * from './oxed-wave3-types'
 
 export interface PtyDaemonProcessGroupUsage {
   groupId: string
@@ -217,6 +218,21 @@ export type PtyDaemonRequest =
   | { id: number; type: 'redactSensitiveText'; input: string }
   | { id: number; type: 'analyzeCommandRisk'; command: string }
   | { id: number; type: 'evaluateApprovalPolicy'; policy: Record<string, unknown>; request: Record<string, unknown> }
+  | { id: number; type: 'planSafeQuery'; sql: string; dialect?: string; maxRows?: number; offset?: number; readOnly?: boolean }
+  | { id: number; type: 'parseConnectionUrl'; url: string }
+  | { id: number; type: 'scrubConnectionUrl'; url: string }
+  | { id: number; type: 'listGitWorktrees'; root: string }
+  | { id: number; type: 'planWorktreePrune'; root: string }
+  | { id: number; type: 'chunkSourceFile'; path: string; content: string; maxChunkTokens?: number }
+  | { id: number; type: 'mergeThreeWay'; base: string; ours: string; theirs: string; strategy?: 'markers' | 'ours' | 'theirs' | 'union' }
+  | { id: number; type: 'stripAnsiLog'; text: string; isStderr?: boolean }
+  | { id: number; type: 'parseDiagnostics'; output: string; tool?: string }
+  | { id: number; type: 'buildImportGraph'; files: Array<{ path: string; content: string }> }
+  | { id: number; type: 'evaluateSandboxAccess'; kind: 'fs' | 'net' | 'env'; workspaceRoot: string; target: string; fsKind?: 'read' | 'write' | 'exec'; port?: number }
+  | { id: number; type: 'profileResultSet'; columns: string[]; rows: unknown[][] }
+  | { id: number; type: 'invertUnifiedPatch'; patch: string }
+  | { id: number; type: 'resolveShellEnv'; base: Record<string, string>; overrides: Record<string, string>; platform?: 'windows' | 'posix'; stripSensitive?: boolean }
+  | { id: number; type: 'classifyRetryError'; message: string; statusCode?: number; code?: string }
   | { id: number; type: 'trackProcess'; groupId: string; kind: 'terminal' | 'agent' | 'mcp' | string; label: string; pid: number }
   | { id: number; type: 'killGroup'; groupId: string }
   | { id: number; type: 'getResourceUsage' }

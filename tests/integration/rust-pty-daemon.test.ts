@@ -734,6 +734,124 @@ describe.skipIf(!rustBin && !requireRustDaemon)('oxe-pty-daemon (Rust) — end-t
     expect(pol.decision).toBe('allow')
     expect(pol.silent).toBe(true)
 
+    // Wave 3 & Wave 4: planSafeQuery, scrubConnectionUrl, chunkSourceFile, mergeThreeWay, stripAnsiLog,
+    // parseDiagnostics, buildImportGraph, evaluateSandboxAccess, profileResultSet, invertUnifiedPatch,
+    // resolveShellEnv, classifyRetryError
+    const qPlan = await client.requestRpc<{ ok: boolean; plan: { allowed: boolean; rewritten: boolean; appliedLimit: number } }>({
+      type: 'planSafeQuery',
+      sql: 'SELECT id, name FROM users WHERE active = true',
+      dialect: 'postgres',
+      maxRows: 25,
+      readOnly: true
+    })
+    expect(qPlan.ok).toBe(true)
+    expect(qPlan.plan.allowed).toBe(true)
+    expect(qPlan.plan.rewritten).toBe(true)
+    expect(qPlan.plan.appliedLimit).toBe(25)
+
+    const scrubbedUrl = await client.requestRpc<{ ok: boolean; scrubbed: string }>({
+      type: 'scrubConnectionUrl',
+      url: 'postgresql://admin:topsecret@db.internal:5432/prod?token=abc123'
+    })
+    expect(scrubbedUrl.ok).toBe(true)
+    expect(scrubbedUrl.scrubbed).not.toContain('topsecret')
+    expect(scrubbedUrl.scrubbed).toContain('***')
+
+    const chunked = await client.requestRpc<{ ok: boolean; chunks: Array<{ language: string }> }>({
+      type: 'chunkSourceFile',
+      path: 'src/lib.rs',
+      content: 'pub fn alpha() -> i32 { 1 }\npub fn beta() -> i32 { 2 }\n',
+      maxChunkTokens: 256
+    })
+    expect(chunked.ok).toBe(true)
+    expect(chunked.chunks.length).toBeGreaterThan(0)
+    expect(chunked.chunks[0].language).toBe('rust')
+
+    const merged = await client.requestRpc<{ ok: boolean; merged: string; hasConflicts: boolean; conflictCount: number }>({
+      type: 'mergeThreeWay',
+      base: 'a\nb\nc\n',
+      ours: 'a-ours\nb\nc\n',
+      theirs: 'a\nb\nc-theirs\n'
+    })
+    expect(merged.ok).toBe(true)
+    expect(merged.hasConflicts).toBe(false)
+    expect(merged.conflictCount).toBe(0)
+    expect(merged.merged).toBe('a-ours\nb\nc-theirs\n')
+
+    const logClean = await client.requestRpc<{ ok: boolean; clean: string; severity: string }>({
+      type: 'stripAnsiLog',
+      text: '\x1b[33mWARN\x1b[0m disk usage at 85%'
+    })
+    expect(logClean.ok).toBe(true)
+    expect(logClean.clean).toBe('WARN disk usage at 85%')
+    expect(logClean.severity).toBe('warn')
+
+    const diags = await client.requestRpc<{ ok: boolean; report: { errorCount: number; diagnostics: Array<{ code: string }> } }>({
+      type: 'parseDiagnostics',
+      output: "src/app.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'.",
+      tool: 'tsc'
+    })
+    expect(diags.ok).toBe(true)
+    expect(diags.report.errorCount).toBe(1)
+    expect(diags.report.diagnostics[0].code).toBe('TS2322')
+
+    const graph = await client.requestRpc<{ ok: boolean; graph: { adjacency: Record<string, string[]>; externalPackages: Record<string, string[]> } }>({
+      type: 'buildImportGraph',
+      files: [
+        { path: 'src/index.ts', content: "import { helper } from './util';\nimport React from 'react';" },
+        { path: 'src/util.ts', content: 'export const helper = () => 42;' }
+      ]
+    })
+    expect(graph.ok).toBe(true)
+    expect(graph.graph.adjacency['src/index.ts']).toContain('src/util.ts')
+    expect(graph.graph.externalPackages['src/index.ts']).toContain('react')
+
+    const sbDeny = await client.requestRpc<{ ok: boolean; allowed: boolean }>({
+      type: 'evaluateSandboxAccess',
+      kind: 'env',
+      workspaceRoot: dir,
+      target: 'OPENAI_API_KEY'
+    })
+    expect(sbDeny.ok).toBe(true)
+    expect(sbDeny.allowed).toBe(false)
+
+    const prof = await client.requestRpc<{ ok: boolean; profile: { rowCount: number; columns: Array<{ semanticType: string }> } }>({
+      type: 'profileResultSet',
+      columns: ['id', 'email'],
+      rows: [[1, 'alice@example.com'], [2, null]]
+    })
+    expect(prof.ok).toBe(true)
+    expect(prof.profile.rowCount).toBe(2)
+    expect(prof.profile.columns[0].semanticType).toBe('integer')
+    expect(prof.profile.columns[1].semanticType).toBe('email')
+
+    const inv = await client.requestRpc<{ ok: boolean; inverted: string }>({
+      type: 'invertUnifiedPatch',
+      patch: '--- a/hello.txt\n+++ b/hello.txt\n@@ -1,2 +1,2 @@\n line1\n-old\n+new\n'
+    })
+    expect(inv.ok).toBe(true)
+    expect(inv.inverted).toContain('-new')
+    expect(inv.inverted).toContain('+old')
+
+    const resolvedEnv = await client.requestRpc<{ ok: boolean; env: Record<string, string>; strippedKeys: string[] }>({
+      type: 'resolveShellEnv',
+      base: { PATH: '/usr/bin:/usr/bin:/bin', APP: 'oxespace' },
+      overrides: { GREETING: 'hello ${APP}', OPENAI_API_KEY: 'sk-test' },
+      platform: 'posix',
+      stripSensitive: true
+    })
+    expect(resolvedEnv.ok).toBe(true)
+    expect(resolvedEnv.env.GREETING).toBe('hello oxespace')
+    expect(resolvedEnv.strippedKeys).toContain('OPENAI_API_KEY')
+
+    const retry = await client.requestRpc<{ ok: boolean; errorClass: string }>({
+      type: 'classifyRetryError',
+      statusCode: 429,
+      message: 'Too many requests'
+    })
+    expect(retry.ok).toBe(true)
+    expect(retry.errorClass).toBe('transientRateLimit')
+
     await client.shutdown()
   }, 15_000)
 })
