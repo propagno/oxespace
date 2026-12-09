@@ -75,6 +75,7 @@ export function OxeQuerySidebar(): ReactElement {
           </div>
         </div>}
         <ConnectionList activeTab={activeTab} />
+        <div className="oq-sidebar-sep" aria-hidden="true" />
         <SidebarRow
           className="oq-activity-row"
           selected={activeTab === 'activity'}

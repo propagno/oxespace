@@ -145,10 +145,12 @@ function fromStored(entry: ActivityEntry, seenAt: number): ActivityItem {
   return item
 }
 
-function sameEntries(a: Record<string, LiveAttention>, b: Record<string, LiveAttention>): boolean {
-  const keys = Object.keys(a)
-  if (keys.length !== Object.keys(b).length) return false
-  return keys.every(name => a[name] === b[name])
+function sameEntries(a: Record<string, LiveAttention> | undefined, b: Record<string, LiveAttention> | undefined): boolean {
+  const left = a ?? {}
+  const right = b ?? {}
+  const keys = Object.keys(left)
+  if (keys.length !== Object.keys(right).length) return false
+  return keys.every(name => left[name] === right[name])
 }
 
 export const useActivityStore = create<ActivityState>((set, get) => ({
@@ -202,13 +204,14 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
 
   setLive: (scope, entries) => {
     const { live, waiting } = get()
-    if (sameEntries(live[scope], entries)) return
-    const before = waiting[scope]
+    const current = live[scope] ?? {}
+    if (sameEntries(current, entries)) return
+    const before = waiting[scope] ?? {}
     const next: Record<string, AttentionWait> = {}
     for (const [id, state] of Object.entries(entries)) {
       if (state !== 'needs-you') continue
       // Still waiting keeps its start; a new entry into the state is a new wait (OXE-128/Q-4).
-      next[id] = live[scope][id] === 'needs-you' && before[id] ? before[id] : { since: Date.now(), seq: ++waitSeq }
+      next[id] = current[id] === 'needs-you' && before[id] ? before[id] : { since: Date.now(), seq: ++waitSeq }
     }
     set({ live: { ...live, [scope]: entries }, waiting: { ...waiting, [scope]: next } })
   },

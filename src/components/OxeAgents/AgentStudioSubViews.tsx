@@ -1,11 +1,11 @@
-import { useState, type FormEvent, type ReactElement } from 'react'
+import { useId, useState, type FormEvent, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Bot, ExternalLink, MessageSquare, Play } from 'lucide-react'
 import type { CustomAgentDefinition } from '../../../shared/types/custom-agents'
 import type { AgentFaceConfig, OxeAgentWorkspaceScope } from '../../../shared/types/oxe-agents'
 import type { ConversationThread, ThreadProvider } from '../../../shared/types/thread'
 import { useOxeAgentsStore, type OxePersonalAgentView } from '../../store/oxe-agents.store'
-import { Badge, Button, EmptyState, SectionLabel, SegmentedControl, TextArea, TextField } from '../../ui'
+import { Badge, Button, EmptyState, InfoHint, SectionLabel, SegmentedControl, TextArea, TextField } from '../../ui'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
 import { displayThreadTitle } from '../Threads/threadTitle'
 import { DEFAULT_AGENT_FACE, MascotFacePicker, SergipeMascot } from './mascots'
@@ -128,7 +128,7 @@ export function AgentWorkspaceDetail({
         </div>
       </header>
 
-      <section className={styles.card}>
+      <section className={styles.pageForm}>
         <div className={styles.homePathRow}>
           <span className={styles.homePathLabel}>{t('oxeAgents.workspace.sourceLabel')}</span>
           <code className={styles.homePathCode}>{agent.sourcePath}</code>
@@ -169,6 +169,7 @@ export function AgentCreateCanvas({
   const { t, i18n } = useTranslation('thread')
   const locale = i18n.language === 'pt-BR' ? 'pt-BR' : 'en'
   const createAgent = useOxeAgentsStore(state => state.create)
+  const briefInputId = useId()
 
   const [name, setName] = useState('')
   const [role, setRole] = useState('')
@@ -206,65 +207,81 @@ export function AgentCreateCanvas({
             <SergipeMascot face={face} size={48} state="idle" decorative />
           </div>
           <div className={styles.identityCopy}>
-            <h2 className={styles.agentTitle}>{t('oxeAgents.canvas.createTitle')}</h2>
-            <p className={styles.agentRole}>{t('oxeAgents.canvas.createSubtitle')}</p>
+            <div className={styles.titleRow}>
+              <h2 className={styles.agentTitle}>{t('oxeAgents.canvas.createTitle')}</h2>
+              <InfoHint content={t('oxeAgents.canvas.createSubtitle')} />
+            </div>
           </div>
         </div>
       </header>
 
-      <form className={styles.card} onSubmit={event => { void handleSubmit(event) }}>
-        <div className={styles.fieldRowTwo}>
-          <TextField
-            label={t('oxeAgents.identity.nameLabel')}
-            value={name}
-            onChange={event => setName(event.currentTarget.value)}
-            placeholder={t('oxeAgents.identity.namePlaceholder')}
-            autoFocus
-          />
-          <TextField
-            label={t('oxeAgents.identity.roleLabel')}
-            value={role}
-            onChange={event => setRole(event.currentTarget.value)}
-            placeholder={t('oxeAgents.identity.rolePlaceholder')}
-          />
-        </div>
+      <form className={styles.pageForm} onSubmit={event => { void handleSubmit(event) }}>
+        <div className={styles.identitySplit}>
+          <div className={styles.createMainCol}>
+            <div className={styles.fieldRowIdentity}>
+              <TextField
+                label={t('oxeAgents.identity.nameLabel')}
+                value={name}
+                onChange={event => setName(event.currentTarget.value)}
+                placeholder={t('oxeAgents.identity.namePlaceholder')}
+                autoFocus
+              />
+              <TextField
+                label={t('oxeAgents.identity.roleLabel')}
+                value={role}
+                onChange={event => setRole(event.currentTarget.value)}
+                placeholder={t('oxeAgents.identity.rolePlaceholder')}
+              />
+            </div>
 
-        <div className={styles.fieldRowTwo}>
-          <div className={styles.fieldStack}>
-            <SectionLabel as="span">{t('oxeAgents.execution.engineLabel')}</SectionLabel>
-            <SegmentedControl
-              label={t('oxeAgents.execution.engineLabel')}
-              value={provider}
-              options={PROVIDER_OPTIONS}
-              onChange={setProvider}
-            />
+            <div className={`${styles.briefArea} ${styles.createBriefArea}`}>
+              <div className={styles.fieldGroup}>
+                <div className={styles.labelRow}>
+                  <label htmlFor={briefInputId} className={styles.fieldLabel}>{t('oxeAgents.identity.briefLabel')}</label>
+                  <InfoHint content={t('oxeAgents.identity.briefHint')} />
+                </div>
+                <TextArea
+                  id={briefInputId}
+                  rows={10}
+                  value={brief}
+                  onChange={event => setBrief(event.currentTarget.value)}
+                  placeholder={t('oxeAgents.identity.briefPlaceholder')}
+                />
+              </div>
+            </div>
           </div>
-          <div className={styles.fieldStack}>
-            <SectionLabel as="span">{t('oxeAgents.execution.scopeCard')}</SectionLabel>
-            <SegmentedControl
-              label={t('oxeAgents.execution.scopeCard')}
-              value={workspaceScope}
-              options={[
-                { value: 'active' as OxeAgentWorkspaceScope, label: t('oxeAgents.execution.scopeActiveTitle') },
-                { value: 'personal' as OxeAgentWorkspaceScope, label: t('oxeAgents.sidebar.scopePersonalShort') }
-              ]}
-              onChange={setWorkspaceScope}
-            />
-          </div>
-        </div>
 
-        <div className={styles.pickerBox}>
-          <MascotFacePicker value={face} onChange={setFace} agentName={name} locale={locale} />
-        </div>
+          <aside className={styles.identityMetaCol}>
+            <div className={styles.compactSegmentField}>
+              <SectionLabel as="span">{t('oxeAgents.execution.engineLabel')}</SectionLabel>
+              <SegmentedControl
+                className={styles.fitSegment}
+                label={t('oxeAgents.execution.engineLabel')}
+                value={provider}
+                options={PROVIDER_OPTIONS}
+                onChange={setProvider}
+              />
+            </div>
 
-        <TextArea
-          label={t('oxeAgents.identity.briefLabel')}
-          hint={t('oxeAgents.identity.briefHint')}
-          rows={6}
-          value={brief}
-          onChange={event => setBrief(event.currentTarget.value)}
-          placeholder={t('oxeAgents.identity.briefPlaceholder')}
-        />
+            <div className={styles.compactSegmentField}>
+              <SectionLabel as="span">{t('oxeAgents.execution.scopeCard')}</SectionLabel>
+              <SegmentedControl
+                className={styles.fitSegment}
+                label={t('oxeAgents.execution.scopeCard')}
+                value={workspaceScope}
+                options={[
+                  { value: 'active' as OxeAgentWorkspaceScope, label: t('oxeAgents.execution.scopeActiveTitle') },
+                  { value: 'personal' as OxeAgentWorkspaceScope, label: t('oxeAgents.sidebar.scopePersonalShort') }
+                ]}
+                onChange={setWorkspaceScope}
+              />
+            </div>
+
+            <div className={styles.pickerBox}>
+              <MascotFacePicker value={face} onChange={setFace} agentName={name} locale={locale} compact />
+            </div>
+          </aside>
+        </div>
 
         <div className={styles.formFooter}>
           <div className={styles.footerRight}>

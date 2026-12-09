@@ -36,6 +36,17 @@ import { deriveComposerHintStatus } from './threadComposerState'
 import { useThreadPrefs } from '../../store/thread-prefs.store'
 import { altSendKeyLabel, isAltSendKey, isSendKey, sendKeyEvent, sendKeyLabel } from './sendKey'
 import { useThreadCommands } from './useThreadCommands'
+import { FloatingHoverCard } from '../Media/FloatingHoverCard'
+import { useThreadMediaGallery } from '../Media/ThreadMediaGalleryContext'
+
+const IMAGE_ATTACHMENT_EXT_RE = /\.(?:png|jpe?g|webp|gif|avif|bmp|svg)$/i
+function isImageAttachment(attachment: { mimeType?: string; name?: string }): boolean {
+  return Boolean(attachment.mimeType?.startsWith('image/') || (attachment.name && IMAGE_ATTACHMENT_EXT_RE.test(attachment.name)))
+}
+function attachmentMediaUrl(threadId: string, attachmentId: string, width?: number): string {
+  const base = `oxe-media://attachment/?threadId=${encodeURIComponent(threadId)}&id=${encodeURIComponent(attachmentId)}`
+  return width ? `${base}&w=${width}` : base
+}
 
 const CONTEXT_SOURCE_HINT = {
   changes: '@changes',
@@ -103,6 +114,7 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
   onAccounts?: () => void
 }) {
   const { t } = useTranslation('thread')
+  const gallery = useThreadMediaGallery()
   const sendKey = useThreadPrefs(state => state.sendKey)
   const activeTurnSendAction = useThreadPrefs(state => state.activeTurnSendAction)
   const pasteThreshold = useThreadPrefs(state => state.pasteAsAttachmentThreshold)
@@ -393,7 +405,74 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
       {previewElements.length > 0 && onRemovePreviewElement && <div className="thread-composer-chips-band"><PreviewElementChips elements={previewElements} disabled={pending} onRemove={onRemovePreviewElement} /></div>}
       {contextItems.length > 0 && <div className="thread-composer-chips-band"><ComposerContextChips items={contextItems} disabled={pending} onRemove={removeContext} onInlinePaste={inlinePastedItem} /></div>}
       {mcpResources.length > 0 && threadId && <div className="thread-composer-chips-band"><Suspense fallback={null}><LazyMcpResourceChips resources={mcpResources} disabled={pending} onRemove={resourceId => useMcpPickerStore.getState().removeMcpResource(threadId, resourceId)} /></Suspense></div>}
-      {attachments.length > 0 && <div className="thread-attachments" aria-label={t('composer.attachments')}>{attachments.map(attachment => <div key={attachment.id}><span>{attachment.name}</span><small>{t('message.kilobytes', { size: formatNumber(Math.ceil(attachment.bytes / 1024)) })}</small><IconButton size="sm" label={t('composer.remove', { name: attachment.name })} title={t('composer.remove', { name: attachment.name })} disabled={pending} icon={<X size={12} aria-hidden="true" />} onClick={() => onRemoveAttachment(attachment.id)} /></div>)}</div>}
+      {attachments.length > 0 && (
+        <div className="thread-attachments" aria-label={t('composer.attachments')}>
+          {attachments.map(attachment => {
+            const memAttachment = attachment as ThreadAttachment & { dataUrl?: string; previewUrl?: string }
+            const inMemorySrc = memAttachment.dataUrl || memAttachment.previewUrl
+            const thumbSrc = inMemorySrc || (threadId ? attachmentMediaUrl(threadId, attachment.id, 160) : '')
+            const hoverSrc = inMemorySrc || (threadId ? attachmentMediaUrl(threadId, attachment.id, 960) : '')
+            const fullSrc = inMemorySrc || (threadId ? attachmentMediaUrl(threadId, attachment.id) : '')
+            if (isImageAttachment(attachment) && thumbSrc) {
+              return (
+                <FloatingHoverCard
+                  key={attachment.id}
+                  maxWidth={540}
+                  preferredSide="top"
+                  testId="composer-attachment-hover"
+                  content={() => (
+                    <div className="thread-attachment-hover">
+                      <img src={hoverSrc} alt={attachment.name} className="thread-attachment-hover-img" />
+                      <div className="thread-attachment-hover-footer">
+                        <span className="thread-attachment-hover-name">{attachment.name}</span>
+                      </div>
+                    </div>
+                  )}
+                >
+                  <div className="thread-attachment-tile" data-testid="composer-attachment-tile">
+                    <Button
+                      variant="ghost"
+                      type="button"
+                      className="thread-attachment-tile-preview"
+                      aria-label={attachment.name}
+                      title={attachment.name}
+                      onClick={() => gallery?.openItem({
+                        id: `attachment:${attachment.id}`,
+                        kind: 'image',
+                        name: attachment.name,
+                        mediaUrl: fullSrc,
+                        thumbUrl: thumbSrc,
+                        previewUrl: hoverSrc,
+                        sizeBytes: attachment.bytes,
+                        mimeType: attachment.mimeType,
+                        source: 'attachment'
+                      })}
+                    >
+                      <img src={thumbSrc} alt={attachment.name} loading="lazy" decoding="async" />
+                    </Button>
+                    <IconButton
+                      size="sm"
+                      className="thread-attachment-tile-remove"
+                      label={t('composer.remove', { name: attachment.name })}
+                      title={t('composer.remove', { name: attachment.name })}
+                      disabled={pending}
+                      icon={<X size={11} aria-hidden="true" />}
+                      onClick={event => { event.stopPropagation(); onRemoveAttachment(attachment.id) }}
+                    />
+                  </div>
+                </FloatingHoverCard>
+              )
+            }
+            return (
+              <div key={attachment.id}>
+                <span>{attachment.name}</span>
+                <small>{t('message.kilobytes', { size: formatNumber(Math.ceil(attachment.bytes / 1024)) })}</small>
+                <IconButton size="sm" label={t('composer.remove', { name: attachment.name })} title={t('composer.remove', { name: attachment.name })} disabled={pending} icon={<X size={12} aria-hidden="true" />} onClick={() => onRemoveAttachment(attachment.id)} />
+              </div>
+            )
+          })}
+        </div>
+      )}
       <input ref={fileInput} type="file" hidden multiple accept="image/png,image/jpeg,image/webp,image/gif" onChange={event => { onUpload(Array.from(event.target.files ?? [])); event.target.value = '' }} />
       <div className="thread-composer-input-row">
         <Menu label={t('composer.context')} side="top" items={[
@@ -461,6 +540,7 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
                   label={t('composer.sendOptions')}
                   align="end"
                   side="top"
+                  compact
                   items={activeSendMenuItems}
                   trigger={
                     <IconButton
@@ -492,7 +572,7 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
         <Button variant="ghost" size="sm" data-ui="segment" aria-pressed={agentActive} disabled={!snapshot || modeSaving} onClick={() => void setMode(false)}>{t('config.agent')}</Button>
         <Button variant="ghost" size="sm" data-ui="segment" data-mode="plan" aria-pressed={planning} disabled={!snapshot || modeSaving} onClick={() => void setMode(true)}>{t('config.plan')}</Button>
       </div>}
-      {!compactChips && <Menu label={t('config.moreModes')} testId="thread-mode-menu" side="top" items={modeMenuItems} trigger={activeModeLabel
+      {!compactChips && <Menu label={t('config.moreModes')} testId="thread-mode-menu" side="top" compact items={modeMenuItems} trigger={activeModeLabel
         ? <Button type="button" variant="ghost" size="sm" className="thread-mode-more is-active" data-ui-mode={activeCustomAgent ? 'custom' : 'ask'} aria-label={`${t('config.moreModes')}: ${activeModeLabel}`} title={activeCustomAgent?.description || t('config.askHint')} disabled={!snapshot || modeSaving}><span className="thread-mode-active-name">{activeModeLabel}</span><ChevronDown size={12} aria-hidden="true" /></Button>
         : <IconButton type="button" size="sm" variant="ghost" className="thread-mode-more" label={t('config.moreModes')} title={t('config.moreModesTitle')} disabled={!snapshot || modeSaving} icon={<ChevronDown size={12} aria-hidden="true" />} />} />}
       <div className="thread-composer-right">

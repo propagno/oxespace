@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { isOxespaceMcpTool, oxespaceToolLabel } from '../../../shared/oxespace-mcp-tools'
 import { classifyToolRowKind, toolRow } from '../../../shared/thread-tool-rows'
 import { threadToolSummary as toolSummary } from '../../../shared/threadToolSummary'
@@ -6,12 +6,15 @@ import { threadActionFailure } from '../../../shared/threadActionFailure'
 import { Check, ChevronDown, ChevronRight, CircleAlert, CircleHelp, TerminalSquare } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ThreadEvent } from '../../../shared/types/thread'
+import type { ThreadMediaGalleryItem } from '../../../shared/types/media'
 import type { ThreadViewMode } from '../../store/thread-view-mode.store'
 import { useThreadPrefs } from '../../store/thread-prefs.store'
 import { useThreadWorkbenchStore } from '../../store/thread-workbench.store'
 import { i18n } from '../../i18n'
 import { formatNumber } from '../../utils/formatTime'
 import { Button, Spinner, StatusSignal } from '../../ui'
+import { chunk, lazyFrom } from '../../lib/chunk'
+import { useThreadMediaGallery } from '../Media/ThreadMediaGalleryContext'
 import { resolveToolOutputCut, useToolOutputCuts } from '../../store/tool-output-cut.store'
 import { ToolOutputCutBanner, stepOutputTail } from './toolOutputCut'
 import { ThreadInlineEvidence } from './ThreadFileActivity'
@@ -20,6 +23,14 @@ import { extractRawToolTarget, summarizeShellCommand } from './toolStepFormat'
 import { exploreSummaryText } from './foldSummaryText'
 import { formatLiveDuration, useLiveNow } from './liveClock'
 import { failedTool } from './threadTurnPresentation'
+
+const LazyMediaThumbStrip = lazyFrom(chunk(() => import('../Media/MediaThumbStrip')), m => m.MediaThumbStrip)
+
+function filterMediaForEvents(items: readonly ThreadMediaGalleryItem[] | undefined, events: readonly Tool[]): ThreadMediaGalleryItem[] {
+  if (!items?.length || !events.length) return []
+  const eventIds = new Set(events.map(event => event.id))
+  return items.filter(item => Boolean(item.eventId && eventIds.has(item.eventId)))
+}
 type Tool = Extract<ThreadEvent, { type: 'tool' }>
 const NAMED = new Set(['commandExecution', 'fileChange', 'mcpToolCall', 'contextCompaction', 'Read', 'Glob', 'Grep', 'Bash', 'Edit', 'Write', 'Tool result'])
 /** What an action did, in words; a tool the app does not know keeps the provider's own name. */
@@ -178,15 +189,24 @@ function ExploreGroup({ events, root, threadId }: { events: Tool[]; root: string
   // The catalog's language: the line follows a language switch, like the rest of the conversation.
   const { i18n: bundle } = useTranslation('thread')
   const [open, setOpen] = useState(false)
+  const gallery = useThreadMediaGallery()
+  const groupMedia = useMemo(() => filterMediaForEvents(gallery?.items, events), [gallery?.items, events])
   const searches = events.filter(event => SEARCH_NAMES.has(event.name)).length
   const start = Math.min(...events.map(event => event.startedAt ?? event.completedAt ?? 0))
   const end = Math.max(...events.map(event => event.completedAt ?? event.startedAt ?? start))
   const label = exploreSummaryText({ files: events.length - searches, searches, ms: end - start }, bundle.language)
   return <div data-ui="explore-group">
-    <Button variant="ghost" size="sm" className="thread-explore-toggle" aria-expanded={open} onClick={() => setOpen(value => !value)}>
-      <ChevronRight size={12} aria-hidden="true" className="thread-explore-chevron" />
-      <span className="thread-step-label">{label}</span>
-    </Button>
+    <div className="thread-explore-head">
+      <Button variant="ghost" size="sm" className="thread-explore-toggle" aria-expanded={open} onClick={() => setOpen(value => !value)}>
+        <ChevronRight size={12} aria-hidden="true" className="thread-explore-chevron" />
+        <span className="thread-step-label">{label}</span>
+      </Button>
+      {groupMedia.length > 0 && (
+        <Suspense fallback={null}>
+          <LazyMediaThumbStrip items={groupMedia} />
+        </Suspense>
+      )}
+    </div>
     {open && <div data-ui="explore-steps">{events.map(event => <ExploreStep key={event.id} event={event} root={root} threadId={threadId} />)}</div>}
   </div>
 }
@@ -207,6 +227,12 @@ function RunningFor({ startedAt }: { startedAt: number }) {
 function ToolStep({ event, root, threadId, onDraft }: { event: Tool; root: string; threadId?: string; onDraft?: (text: string) => void }) {
   const { t } = useTranslation('thread')
   const autoExpandFailures = useThreadPrefs(store => store.autoExpandFailures)
+  const gallery = useThreadMediaGallery()
+  const stepMedia = useMemo(() => {
+    const items = gallery?.items
+    if (!items?.length) return []
+    return items.filter(item => item.eventId === event.id)
+  }, [gallery?.items, event.id])
   const row = toolRow(event, root)
   const state = stepState(event)
   const userToggledRef = useRef(false)
@@ -281,6 +307,11 @@ function ToolStep({ event, root, threadId, onDraft }: { event: Tool; root: strin
       {/* OXE-529: a failed command says its exit code in its own row, quiet, not as a red line under the output. */}
       {state === 'failed' && typeof event.exitCode === 'number' && <span className="thread-step-exit" data-ui="step-exit">{t('activity.exitCode', { code: event.exitCode })}</span>}
       {(row.meta.additions || row.meta.deletions) ? <span className="thread-step-stats">+{row.meta.additions ?? 0} −{row.meta.deletions ?? 0}</span> : null}
+      {stepMedia.length > 0 && (
+        <Suspense fallback={null}>
+          <LazyMediaThumbStrip items={stepMedia} />
+        </Suspense>
+      )}
     </div>
     {showFullCommand && <pre data-ui="step-command">{fullTarget}</pre>}
     {open && row.kind === 'run' && output && <>
@@ -314,6 +345,8 @@ function segmentTools(events: Tool[]): Array<{ kind: 'explore' | 'other'; events
 export function ThreadActivityGroup({ events, mode = 'verbose', rootPath = '', threadId, onResolveInterrupted, onDraft }: { events: Tool[]; mode?: ThreadViewMode; rootPath?: string; threadId?: string; onResolveInterrupted?: ResolveInterrupted; onDraft?: (text: string) => void }) {
   const { t } = useTranslation('thread')
   const autoExpandFailures = useThreadPrefs(store => store.autoExpandFailures)
+  const gallery = useThreadMediaGallery()
+  const groupMedia = useMemo(() => filterMediaForEvents(gallery?.items, events), [gallery?.items, events])
   const running = events.some(event => event.state === 'running'), failures = events.filter(event => event.state === 'failed').length, unconfirmed = events.filter(event => event.state === 'unknown').length
   if (mode === 'normal') {
     return <>{segmentTools(events).map(part => part.kind === 'explore'
@@ -326,14 +359,14 @@ export function ThreadActivityGroup({ events, mode = 'verbose', rootPath = '', t
     const event = events[0]
     return <details className={`thread-activity-single${failedTool(event) ? ' has-failure' : ''}`} open={(autoExpandFailures && failedCommand(event)) || undefined}>
       <summary>{event.state === 'running' ? <Spinner size="sm" decorative /> : event.state === 'failed' ? <CircleAlert size={14} /> : event.state === 'unknown' ? <CircleHelp size={14} /> : <TerminalSquare size={14} />}
-        <span>{mode === 'verbose' ? toolName(event.name) : summarizeActivity([event])}{mode === 'verbose' && <small>{toolSummary(event)}</small>}</span>{event.state === 'running' && event.startedAt !== undefined && <RunningFor startedAt={event.startedAt} />}<ChevronDown size={14} /></summary>
+        <span>{mode === 'verbose' ? toolName(event.name) : summarizeActivity([event])}{mode === 'verbose' && <small>{toolSummary(event)}</small>}</span>{event.state === 'running' && event.startedAt !== undefined && <RunningFor startedAt={event.startedAt} />}<ChevronDown size={14} className="thread-activity-chevron" />{groupMedia.length > 0 && <Suspense fallback={null}><LazyMediaThumbStrip items={groupMedia} /></Suspense>}</summary>
       <ThreadToolDiagnostic event={event} onResolve={onResolveInterrupted} />
     </details>
   }
   return <details className={`thread-activity-group${failures ? ' has-failure' : ''}`} open={(autoExpandFailures && events.some(failedCommand)) || undefined}>
     <summary>{running ? <Spinner size="sm" decorative /> : failures ? <CircleAlert size={14} /> : unconfirmed ? <CircleHelp size={14} /> : <Check size={14} />}{mode === 'verbose'
       ? <span>{t(running ? 'activity.running' : failures ? 'activity.attention' : unconfirmed ? 'activity.verify' : commands ? 'activity.ranCommands' : reading ? 'activity.explored' : 'activity.completedActions')}<small>{t('activity.count', { count: events.length })}{failures ? t('activity.failedCount', { count: failures }) : ''}{unconfirmed ? t('activity.unconfirmedCount', { count: unconfirmed }) : ''}</small></span>
-      : <span>{summarizeActivity(events)}{running ? '…' : ''}{(failures > 0 || unconfirmed > 0) && <small>{failures ? t('activity.failedCount', { count: failures }) : ''}{unconfirmed ? t('activity.unconfirmedCount', { count: unconfirmed }) : ''}</small>}</span>}<ChevronDown size={14} /></summary>
+      : <span>{summarizeActivity(events)}{running ? '…' : ''}{(failures > 0 || unconfirmed > 0) && <small>{failures ? t('activity.failedCount', { count: failures }) : ''}{unconfirmed ? t('activity.unconfirmedCount', { count: unconfirmed }) : ''}</small>}</span>}<ChevronDown size={14} className="thread-activity-chevron" />{groupMedia.length > 0 && <Suspense fallback={null}><LazyMediaThumbStrip items={groupMedia} /></Suspense>}</summary>
     <div className="thread-activity-items">{events.filter(event => event.state !== 'completed').map(event => <ActivityItem key={event.id} event={event} onResolve={onResolveInterrupted} />)}
       {events.some(event => event.state === 'completed') && <details className="thread-activity-completed"><summary>{t('activity.completedActions')} <small>{events.filter(event => event.state === 'completed').length}</small><ChevronDown size={14} /></summary>
         {events.filter(event => event.state === 'completed').map(event => <ActivityItem key={event.id} event={event} onResolve={onResolveInterrupted} />)}

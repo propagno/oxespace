@@ -213,12 +213,58 @@ export function antigravityProject(data: unknown): string | null {
   return typeof id === 'string' && id.trim() ? id.trim().slice(0, 200) : null
 }
 
+/**
+ * Parses `agy usage --json` output (`{ status: "SUCCESS", command: { name: "usage", data: { groups: [{ name, buckets: [{ id, window, remaining_fraction, reset_time }] }] } } }`).
+ * This is the official CLI source and includes Gemini Weekly, Gemini 5h, Claude/GPT Weekly and Claude/GPT 5h on every OS.
+ */
+export function antigravityCliUsageWindows(rawOutput: string): CreditsWindow[] {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(rawOutput)
+  } catch {
+    return []
+  }
+  const root = asRecord(parsed)
+  const command = asRecord(root?.command)
+  const data = asRecord(command?.data) ?? root
+  const groups = Array.isArray(data?.groups) ? data.groups : []
+  const read = new Map<string, Map<CreditsWindow['kind'], CreditsWindow>>()
+  for (const rawGroup of groups) {
+    const groupRec = asRecord(rawGroup)
+    const groupName = typeof groupRec?.name === 'string' ? groupRec.name : typeof groupRec?.displayName === 'string' ? groupRec.displayName : ''
+    const group = antigravityGroup(groupName)
+    for (const rawBucket of Array.isArray(groupRec?.buckets) ? groupRec.buckets : []) {
+      const bucket = asRecord(rawBucket)
+      if (!bucket) continue
+      const rawWindow = typeof bucket.window === 'string' ? bucket.window.trim() : ''
+      const bucketId = typeof bucket.id === 'string' ? bucket.id.trim() : typeof bucket.bucketId === 'string' ? bucket.bucketId.trim() : ''
+      const bucketName = typeof bucket.name === 'string' ? bucket.name.trim() : ''
+      const kind = windowKind(rawWindow) ?? windowKind(bucketId) ?? windowKind(bucketName)
+      if (!kind) continue
+      const remainingFraction = typeof bucket.remaining_fraction === 'number'
+        ? bucket.remaining_fraction
+        : typeof bucket.remainingFraction === 'number'
+          ? bucket.remainingFraction
+          : Number.NaN
+      if (!Number.isFinite(remainingFraction)) continue
+      const rawReset = typeof bucket.reset_time === 'string' ? bucket.reset_time : typeof bucket.resetTime === 'string' ? bucket.resetTime : ''
+      const resetParsed = rawReset ? Date.parse(rawReset) : Number.NaN
+      // The CLI emits epoch 0 (`1970-01-01T00:00:00Z`) when quota is 100% available with no active countdown.
+      const resetsAtMs = Number.isFinite(resetParsed) && resetParsed > 0 ? resetParsed : null
+      recordWindow(read, group, kind, toUsedPct(remainingFraction), resetsAtMs)
+    }
+  }
+  return flattenOrderedWindows(read)
+}
+
 export interface AntigravityCreditsDeps {
   /** The stored sign-in's text, or null: no store on this system, no entry, or the read failed. */
   readStored?: () => Promise<string | null>
   /** Has the CLI sign in again, which leaves a fresh token in the store. Resolves when it has finished. */
   renew?: () => Promise<void>
   cliVersion?: () => Promise<string>
+  /** Runs `agy usage --json` to read all quota windows directly from the CLI. */
+  cliUsage?: () => Promise<string | null>
   fetch?: typeof fetch
   now?: () => number
 }
@@ -240,6 +286,7 @@ export class AntigravityCreditsService implements AgentCreditsProvider {
   private readonly readStored: () => Promise<string | null>
   private readonly renew: () => Promise<void>
   private readonly cliVersion: () => Promise<string>
+  private readonly cliUsage: (() => Promise<string | null>) | null
   private readonly request: typeof fetch
   private readonly now: () => number
 
@@ -247,6 +294,9 @@ export class AntigravityCreditsService implements AgentCreditsProvider {
     this.readStored = deps.readStored ?? readStoredSignIn
     this.renew = deps.renew ?? (() => runCli(['models'], 45_000).then(() => undefined))
     this.cliVersion = deps.cliVersion ?? (() => runCli(['--version'], 10_000))
+    // Use `agy usage --json` in production (or when explicitly injected); skip if caller injected OAuth test doubles only.
+    const hasCustomOAuthDoubles = Boolean(deps.fetch || deps.readStored) && !deps.cliUsage
+    this.cliUsage = deps.cliUsage ?? (hasCustomOAuthDoubles ? null : () => runCli(['usage', '--json'], TIMEOUT_MS).catch(() => null))
     this.request = deps.fetch ?? fetch
     this.now = deps.now ?? Date.now
   }
@@ -287,6 +337,28 @@ export class AntigravityCreditsService implements AgentCreditsProvider {
 
   private async read(force: boolean): Promise<AgentCreditsSnapshot> {
     const base = emptyAgentCredits(this.provider)
+    // Prefer the official `agy usage --json` CLI output: reports all 4 windows (including Gemini Weekly) on every OS.
+    if (this.cliUsage) {
+      const cliOut = await this.cliUsage().catch(() => null)
+      if (cliOut) {
+        const cliWindows = antigravityCliUsageWindows(cliOut)
+        if (cliWindows.length > 0) {
+          const first = cliWindows[0]?.group
+          const display = cliWindows.find(window => window.group === first && window.kind === 'weekly') ?? cliWindows[0] ?? null
+          return {
+            provider: this.provider,
+            available: display !== null,
+            installed: true,
+            planLabel: this.account?.label ?? null,
+            display,
+            windows: cliWindows,
+            error: null,
+            source: 'native-rpc',
+            observedAtMs: this.now()
+          }
+        }
+      }
+    }
     const { signIn, stored } = await this.token(force)
     if (!stored) return base
     base.installed = true

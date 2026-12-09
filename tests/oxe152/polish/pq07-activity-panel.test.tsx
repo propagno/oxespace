@@ -165,11 +165,11 @@ describe('PQ-07·16 · Agent activity: failures in danger, who acted by name, mo
     expect(cellOf(rowOf('SELECT 2'), 'agent').textContent?.trim()).toBe('thread:abc')
   })
 
-  test('Refresh is a medium src/ui Button, the height of the filter segment beside it', async () => {
+  test('Refresh is a small secondary src/ui Button in the activity header', async () => {
     const region = await panel()
     const refresh = within(region).getByRole('button', { name: cat('common.refresh') })
     expect(refresh).toHaveAttribute('data-ui', 'button')
-    expect(refresh).not.toHaveAttribute('data-size')
+    expect(refresh).toHaveAttribute('data-size', 'sm')
   })
 
   test('with more entries, Load more asks again with the cursor and appends the next page', async () => {

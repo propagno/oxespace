@@ -10,7 +10,7 @@ import { AgentCliOnboarding, openInstallDocs } from '../Onboarding/AgentCliOnboa
 import { AgentActivitySettings } from './AgentActivitySettings'
 import { useAgentStore } from '../../store/agent.store'
 import { TERMINAL_PREFS_DEFAULTS, useTerminalPrefsStore, type TerminalCursorStyle, type TerminalPrefs } from '../../store/terminal-prefs.store'
-import { applyWithUndo, Button, EmptyState, SegmentedControl, SettingRow, Slider, Switch, Select } from '../../ui'
+import { applyWithUndo, Button, EmptyState, InfoHint, SegmentedControl, SettingRow, Slider, Switch, Select } from '../../ui'
 import { SettingsSection as SettingsCard } from '../../ui/Settings'
 import { ToolsSettings } from './ToolsSettings'; import { DataSettings } from './DataSettings'
 import { TerminalLiveLab } from './TerminalLiveLab'
@@ -452,7 +452,7 @@ function TerminalSettingsSection(): ReactElement {
         kicker={t('appearance.kicker')}
         title={t('terminal.title')}
         titleId="settings-terminal-title"
-        description={t('terminal.description')}
+        description={<>{t('terminal.description')}<br /><RichText text={t('terminal.globalDefaults')} /></>}
       />
 
       <div className="settings-content-body settings-form">
@@ -539,9 +539,9 @@ function TerminalSettingsSection(): ReactElement {
           </label>
 
           <div className="settings-toggle-row">
-            <span>
+            <span className="settings-title-row">
               <strong>{t('terminal.blink')}</strong>
-              <small>{t('terminal.blinkHint')}</small>
+              <InfoHint content={t('terminal.blinkHint')} />
             </span>
             <SettingsSwitch
               checked={global.cursorBlink}
@@ -551,9 +551,9 @@ function TerminalSettingsSection(): ReactElement {
           </div>
 
           <div className="settings-toggle-row">
-            <span>
+            <span className="settings-title-row">
               <strong>{t('terminal.resume')}</strong>
-              <small>{t('terminal.resumeHint')}</small>
+              <InfoHint content={t('terminal.resumeHint')} />
             </span>
             <SettingsSwitch
               checked={global.resumeAgentSessions !== false}
@@ -564,9 +564,9 @@ function TerminalSettingsSection(): ReactElement {
 
           <AgentsFullAccessSetting />
           {resumeBypass !== null && <div className="settings-toggle-row">
-            <span>
+            <span className="settings-title-row">
               <strong>{t('terminal.resumeBypass')}</strong>
-              <small>{t('terminal.resumeBypassHint')}</small>
+              <InfoHint content={t('terminal.resumeBypassHint')} />
             </span>
             <SettingsSwitch
               checked={resumeBypass}
@@ -607,8 +607,6 @@ function TerminalSettingsSection(): ReactElement {
             }
           />
         </div>
-
-        <div className="settings-callout"><RichText text={t('terminal.globalDefaults')} /></div>
       </div>
     </section>
   )

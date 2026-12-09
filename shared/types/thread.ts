@@ -490,6 +490,19 @@ export interface ThreadWorktreeRequestInput {
   allowDirtyBase?: boolean
 }
 
+export type ThreadPrState = 'open' | 'merged' | 'closed' | 'draft'
+
+export interface ThreadLinkedPr {
+  repo: string
+  number: number
+  url: string
+  title?: string
+  state?: ThreadPrState
+  additions?: number
+  deletions?: number
+  fetchedAt?: number
+}
+
 export interface ConversationThread {
   nativeHistoryCursor?: { before: number; size: number; identity: string; skipSuffix?: boolean; fingerprint?: string; modifiedAt?: number; claudeLineage?: 'linked' | 'legacy'; claudeParent?: string }
   agentProfileId?: string
@@ -523,6 +536,8 @@ export interface ConversationThread {
    * window writes it (keepAfterPr); while a number is here, closing that PR never offers to archive the conversation.
    */
   keptAfterPr?: number[]
+  /** GitHub PRs created or referenced in this conversation (hydrated lazily for sidebar hover badge). */
+  linkedPrs?: ThreadLinkedPr[]
   status: ThreadStatus
   /** Last finished turn, used to distinguish a new idle thread from completed work in navigation. */
   lastTurnStatus?: ThreadTurn['status']
@@ -901,6 +916,9 @@ export interface ThreadApi {
   pin(id: string, pinned: boolean): Promise<void>
   /** T40: the person keeps this conversation although its pull request `prNumber` closed or merged (see keptAfterPr). */
   keepAfterPr?(id: string, prNumber: number): Promise<void>
+  clearArchived?(projectId?: string): Promise<{ deleted: number }>
+  /** Hydrates linked GitHub PR summaries (title, state, additions/deletions) in batch for sidebar hover cards. */
+  prSummaries?(threadIds?: string[]): Promise<Record<string, ThreadLinkedPr[]>>
   /** What Git says about the worktree this conversation was started in; null when it has none. */
   worktreeInspect?(id: string): Promise<import('../threadWorktree').ThreadWorktreeInspection | null>
   /** Archives or deletes the conversation, then cleans up its worktree as the choice allows. */

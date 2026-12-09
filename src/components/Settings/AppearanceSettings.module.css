@@ -6,6 +6,7 @@
 
 .option {
   display: grid;
+  align-content: start;
   gap: var(--space-2);
   padding: var(--space-2);
   border: 1px solid var(--bd-subtle);
@@ -82,6 +83,10 @@
   justify-self: stretch;
 }
 
+.schemeSubgroup[data-scheme-group='oxespace'] {
+  padding-bottom: var(--space-2);
+}
+
 .schemeSubgroup[data-scheme-group='oxespace'] .schemes {
   grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
 }
@@ -93,9 +98,14 @@
 
 .schemeCard {
   display: grid;
+  align-content: start;
   gap: var(--space-1-5);
   padding: var(--space-2);
   contain: layout style paint;
+}
+
+.schemeCard[data-signature='true'] {
+  padding: var(--space-2) var(--space-2) var(--space-3);
 }
 
 .schemeCard[aria-checked='true'] {
@@ -191,23 +201,30 @@
 
 .schemeLabel {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-1);
   font-size: var(--fs-xs);
   font-weight: var(--weight-medium);
+  line-height: var(--leading-snug);
   color: var(--tx-primary);
+}
+
+.schemeLabel > svg {
+  flex: none;
+  margin-top: 1px;
 }
 
 .schemeTitle {
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-1);
   min-width: 0;
 }
 
 .schemeGlyph {
   flex: none;
+  margin-top: 1px;
   color: var(--tx-accent);
 }
 
@@ -227,7 +244,6 @@
   font-size: var(--fs-2xs);
   line-height: var(--leading-snug);
   color: var(--tx-accent);
-  opacity: 0.85;
   white-space: normal;
   overflow-wrap: break-word;
 }

@@ -19,8 +19,6 @@ body {
 ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--tx-muted) 80%, transparent); }
 .xterm-viewport::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--term-fg) 22%, transparent); }
 .xterm-viewport::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--term-fg) 42%, transparent); }
-body {
-}
 
 /* NOTE: the bare `button`/`input`/focus-visible element resets that used to live
    here were relocated to src/styles/ui-kit.css `@layer oxe-reset` so shadcn/ui's
@@ -46,14 +44,14 @@ body {
 .app-shell.sidebar-collapsed {
   grid-template-columns: var(--sidebar-w-collapsed) minmax(0, 1fr);
 }
-.app-update-indicator { position: relative; }
+.app-update-indicator { position: relative; display: inline-flex; align-items: center; }
 .app-update-dot { position: absolute; top: 3px; right: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 
 
-.app-update-popover { width: min(310px, calc(100vw - 24px)); }
-.app-update-popover strong { font-size: var(--fs-sm); }
-.app-update-popover p { margin: var(--space-2) 0 var(--space-3); color: var(--tx-secondary); font-size: var(--fs-xs); line-height: 1.5; }
-.app-update-popover a { display: inline-flex; align-items: center; gap: var(--space-1-5); color: var(--accent); }
+.app-update-popover { width: min(272px, calc(100vw - 24px)); }
+.app-update-popover strong { font-size: var(--fs-sm); font-weight: var(--weight-semibold); color: var(--tx-primary); }
+.app-update-popover a { display: inline-flex; align-items: center; gap: var(--space-1-5); font-size: var(--fs-xs); font-weight: var(--weight-medium); color: var(--accent); text-decoration: none; }
+.app-update-popover a:hover { text-decoration: underline; }
 .app-shell > :is(.sidebar, .thread-navigation) { grid-column: 1; grid-row: 2; }
 .app-shell > .workspace-surface {
   grid-column: 2;

@@ -1,5 +1,5 @@
 import { ArrowUpCircle, Bell, CheckCheck, ChevronRight, Gauge } from 'lucide-react'
-import { useMemo, useState, type ReactElement } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { activityGroup, unreadActivityCount, useActivityStore, type ActivityGroup, type ActivityItem } from '../../store/activity.store'
 import { Button, EmptyState, StatusSignal, cx } from '../../ui'
@@ -28,13 +28,25 @@ function signalTone(item: ActivityItem): 'attn' | 'danger' | 'success' | 'warnin
  * A click goes to the conversation, pane or page; it never approves anything.
  */
 export function ActivityPanel({ onClose, onSelectView }: { onClose: () => void; onSelectView: (view: ActivityView) => void }): ReactElement {
-  const { t, i18n } = useTranslation()
-  const isPt = i18n.language === 'pt-BR'
+  const { t } = useTranslation()
   const items = useActivityStore(state => state.items)
   const markRead = useActivityStore(state => state.markRead)
   const markAllRead = useActivityStore(state => state.markAllRead)
   const [filter, setFilter] = useState<'all' | 'unread'>('all')
   const unread = unreadActivityCount(items)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const markAllRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    const focusPanel = (): void => {
+      if (document.activeElement === markAllRef.current || !panelRef.current?.contains(document.activeElement)) {
+        panelRef.current?.focus({ preventScroll: true })
+      }
+    }
+    focusPanel()
+    const frame = requestAnimationFrame(focusPanel)
+    return () => cancelAnimationFrame(frame)
+  }, [])
 
   const visibleItems = useMemo(
     () => (filter === 'unread' ? items.filter(item => !item.read) : items),
@@ -52,13 +64,14 @@ export function ActivityPanel({ onClose, onSelectView }: { onClose: () => void; 
     openActivityTarget(item.target, onSelectView)
   }
 
-  return <>
+  return <div ref={panelRef} tabIndex={-1} className={styles.panelInner}>
     <div className={styles.header}>
       <div className={styles.headerTitle}>
         <h2 className={styles.heading}>{t('activity.title')}</h2>
         {unread > 0 && <span className={styles.unreadPill}>{unread > 99 ? '99+' : unread}</span>}
       </div>
       <Button
+        ref={markAllRef}
         variant="ghost"
         size="sm"
         className={styles.markAllBtn}
@@ -80,7 +93,7 @@ export function ActivityPanel({ onClose, onSelectView }: { onClose: () => void; 
           className={styles.filterChip}
           onClick={() => setFilter('all')}
         >
-          <span>{t('activity.filter.all', { defaultValue: 'All' })}</span>
+          <span>{t('activity.filter.all')}</span>
           <span className={styles.filterCount}>{items.length}</span>
         </Button>
         <Button
@@ -91,7 +104,7 @@ export function ActivityPanel({ onClose, onSelectView }: { onClose: () => void; 
           className={styles.filterChip}
           onClick={() => setFilter('unread')}
         >
-          <span>{t('activity.filter.unread', { defaultValue: 'Unread' })}</span>
+          <span>{t('activity.filter.unread')}</span>
           <span className={styles.filterCount}>{unread}</span>
         </Button>
       </div>
@@ -100,9 +113,9 @@ export function ActivityPanel({ onClose, onSelectView }: { onClose: () => void; 
     <div className={styles.body} data-testid="activity-center">
       {groups.length === 0
         ? filter === 'unread' && items.length > 0
-          ? <EmptyState compact icon={<CheckCheck size={16} />} title={t('activity.allCaughtUp', { defaultValue: 'All caught up' })}>
+          ? <EmptyState compact icon={<CheckCheck size={16} />} title={t('activity.allCaughtUp')}>
               <Button variant="ghost" size="sm" onClick={() => setFilter('all')}>
-                {t('activity.viewAll', { defaultValue: 'View all activity' })}
+                {t('activity.viewAll')}
               </Button>
             </EmptyState>
           : <EmptyState compact icon={<Bell size={16} />} title={t('activityCenter.nothingWaiting')}>{t('activity.emptyHint')}</EmptyState>
@@ -122,7 +135,7 @@ export function ActivityPanel({ onClose, onSelectView }: { onClose: () => void; 
           </section>
         ))}
     </div>
-  </>
+  </div>
 }
 
 function ActivitySignal({ item }: { item: ActivityItem }): ReactElement {

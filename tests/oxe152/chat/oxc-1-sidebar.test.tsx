@@ -146,17 +146,17 @@ describe('OXE-166 OXC-1 sidebar (A10)', () => {
     expect(footer.map(button => button.getAttribute('aria-label'))).toEqual(expect.arrayContaining([tt('sidebar.agentAccounts'), tc('nav.openSettings')]))
   })
 
-  it('orders the groups: Fixadas, Projetos, each project with its sections then Sem seção, Arquivadas last and collapsed', async () => {
+  it('orders the groups: Fixadas, Projetos, each project with its sections then Sem seção, and keeps Arquivadas behind the archived modal trigger', async () => {
     await renderSidebar()
     const label = (text: string): HTMLElement => {
       const found = [...all('[data-ui="sidebar-section"]'), ...all('[data-ui="sidebar-group"]')].find(item => item.textContent?.trim().startsWith(text))
       expect(found, `"${text}" is a sidebar section or group`).toBeTruthy()
       return found!
     }
-    const order = [label(tt('sidebar.pinnedHeading')), label(tt('sidebar.projects')), label('Atlas'), label('Reviews'), label(tt('sections.none')), label('Borealis'), label(tt('sidebar.archived'))]
+    const order = [label(tt('sidebar.pinnedHeading')), label(tt('sidebar.projects')), label('Atlas'), label('Reviews'), label(tt('sections.none')), label('Borealis')]
     for (let index = 1; index < order.length; index++) expect(before(order[index - 1], order[index]), `${order[index - 1].textContent?.trim()} before ${order[index].textContent?.trim()}`).toBe(true)
-    const archived = order.at(-1)!
-    expect(archived.querySelector('[aria-expanded]') ?? archived, 'Arquivadas starts collapsed').toHaveAttribute('aria-expanded', 'false')
+    const archivedTrigger = within(aside()).getByRole('button', { name: `${tt('sidebar.archived')} (1)` })
+    expect(archivedTrigger, 'Arquivadas trigger opens the modal').toBeInTheDocument()
     expect(within(aside()).queryByText('Old spike')).toBeNull()
     expect(before(rowOf('Fix the login bug'), label(tt('sections.none'))), 'the sectioned row comes before Sem seção').toBe(true)
   })

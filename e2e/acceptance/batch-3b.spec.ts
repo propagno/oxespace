@@ -203,7 +203,7 @@ test('#176 Settings states, #414 the cold switch to OxeChat, and the 1.4.0 notes
       if (!(await button.count())) { out[key] = 'missing'; continue }
       await button.first().click(); await page.waitForTimeout(1_000)
       if (subpage) {
-        const pageToggle = settings.getByRole('radiogroup', { name: 'Pages in this section' }).getByRole('radio', { name: subpage })
+        const pageToggle = settings.getByRole('tablist', { name: 'Pages in this section' }).getByRole('tab', { name: subpage })
         if (await pageToggle.count()) { await pageToggle.click(); await page.waitForTimeout(800) }
       }
       out[key] = (await settings.innerText()).replace(/\s+/g, ' ').slice(0, 4000)

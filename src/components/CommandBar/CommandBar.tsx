@@ -943,7 +943,7 @@ export function CommandBar({ open, onOpenChange, context, onRun, actions, places
                       </div>
                       <div className={styles.optionMeta}>
                         {item.alsoText ? <span className={styles.also}>{item.alsoText}</span> : null}
-                        {item.chord ? <KeyChord chord={item.chord} /> : item.shortcutText ? <Kbd>{item.shortcutText}</Kbd> : null}
+                        {item.chord ? <KeyChord chord={item.chord} /> : item.shortcutText ? <KeyChord chord={item.shortcutText} /> : null}
                       </div>
                     </div>
                   )

@@ -232,11 +232,9 @@ describe('Onda 3 · OxeAgents Personal Studio UI & Store', () => {
 
     render(<OxeAgentsStudio onStartChat={onStartChat} onOpenThread={onOpenThread} />)
 
-    // Empty state appears with zero canned bots
+    // Empty state appears with zero canned bots (verbose helper prose tucked into InfoHint)
     expect(await screen.findByText('Criar seu primeiro agente de rotina')).toBeTruthy()
-    expect(
-      screen.getByText(/Escolha uma carinha com a qual você se identifique/i)
-    ).toBeTruthy()
+    expect(within(screen.getByTestId('oxe-agents-empty-hero')).getByTestId('info-hint')).toBeTruthy()
     expect(document.querySelector('[data-mascot][data-shape="mandacaru"]')).not.toBeNull()
 
     // Enter create flow
@@ -368,10 +366,9 @@ describe('Onda 3 · OxeAgents Personal Studio UI & Store', () => {
 
     // Switch to Skills tab -> create skill -> verify card -> delete skill
     fireEvent.click(screen.getByRole('tab', { name: /Skills/i }))
-    expect(await screen.findByTestId('oxe-agent-skills-tab')).toBeTruthy()
-    expect(
-      screen.getByText('Skills ficam na pasta do agente. Ele as lê no início de cada conversa.')
-    ).toBeTruthy()
+    const skillsTab = await screen.findByTestId('oxe-agent-skills-tab')
+    expect(skillsTab).toBeTruthy()
+    expect(within(skillsTab).getAllByTestId('info-hint').length).toBeGreaterThan(0)
 
     fireEvent.click(screen.getByRole('button', { name: 'Nova skill' }))
     fireEvent.change(screen.getByLabelText('Nome da skill'), { target: { value: 'Triagem Matinal' } })

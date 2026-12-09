@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { GitHubCliStatus } from '../../../shared/types/github'
 import { useWorkspaceStore } from '../../store/workspace.store'
-import { Badge, Button, copyText, SettingRow, SettingsSection as SettingsGroup } from '../../ui'
+import { Badge, Button, copyText, InfoHint, SettingRow, SettingsSection as SettingsGroup } from '../../ui'
 import { SettingsPageTitle } from '../../ui/Settings'
 import { GitHubAuthCommandRow } from '../GitHub/GitHubAuthCommandRow'
 
@@ -68,9 +68,9 @@ export function GitHubIntegrationSettings(): ReactElement {
   return (
     <section className="settings-general" data-ui="settings-page" data-testid="settings-github-page">
       <div className="settings-git-header">
-        <div>
+        <div className="settings-title-row">
           <SettingsPageTitle>{t('github.title')}</SettingsPageTitle>
-          <p>{t('github.intro')}</p>
+          <InfoHint content={t('github.intro')} />
         </div>
         <Button size="sm" variant="secondary" disabled={checking} onClick={refreshStatus}>
           <RefreshCw size={13} aria-hidden="true" />

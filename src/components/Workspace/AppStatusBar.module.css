@@ -95,12 +95,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 3px;
   min-width: 14px;
   padding: 0 var(--space-1);
   border-radius: var(--radius-full);
   background: var(--fill-hover);
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
   line-height: var(--leading-tight);
   flex-shrink: 0;
 }

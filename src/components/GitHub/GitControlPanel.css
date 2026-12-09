@@ -312,7 +312,7 @@
   color: var(--tx-accent);
 }
 
-.git-control-file-action:active:not(:disabled) {
+:root[data-motion='full'] .git-control-file-action:active:not(:disabled) {
   transform: scale(0.94);
 }
 

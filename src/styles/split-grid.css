@@ -116,7 +116,7 @@
   border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--tx-muted) 42%, transparent);
   opacity: 0;
-  transition: width var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
+  transition: transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
 }
 
 /* The grip only shows when the pane is the target of attention, so panes at rest stay clean. */
@@ -129,7 +129,7 @@
 
 .split-drag-grip:hover::before,
 .split-drag-grip:active::before {
-  width: 22px;
+  transform: translateX(-50%) scaleX(1.22);
   background: color-mix(in srgb, var(--accent) 72%, var(--tx-muted));
 }
 

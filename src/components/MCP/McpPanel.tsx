@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronRight, Pencil, Plus, PlugZap, RotateCw, Search, ShieldAlert, ShieldCheck, Square, Trash2, Wrench, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
-import { ToolPanel, Button, ConfirmDialog, EmptyState, ErrorState, IconButton, StatusSignal, Switch, TextField, Select, TextArea, toast } from '../../ui'
+import { ToolPanel, Button, ConfirmDialog, EmptyState, ErrorState, IconButton, InfoHint, StatusSignal, Switch, TextField, Select, TextArea, toast } from '../../ui'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '../../i18n'
 
@@ -214,6 +214,8 @@ export function McpPanel({ workspaceId, conversationServers, onClose }: McpPanel
           <PlugZap size={14} aria-hidden="true" />
           <strong>{t('tools.mcp.label')}</strong>
           <span className="mcp-panel-scope">{workspaceId ? t('mcp.scope.workspace') : t('mcp.scope.global')}</span>
+          {view === 'installed' ? <InfoHint content={<RichText text={t('mcp.installedNote')} />} /> : null}
+          {view === 'conversation' && conversationServers ? <InfoHint content={<RichText text={t('mcp.conversationNote')} />} /> : null}
         </div>
         <div className="mcp-panel-actions">
           <Button
@@ -239,10 +241,6 @@ export function McpPanel({ workspaceId, conversationServers, onClose }: McpPanel
         <TextField type="search" aria-label={t('mcp.search')} placeholder={t('mcp.searchPlaceholder')} value={query} onChange={(event) => setQuery(event.target.value)} />
       </label>
 
-      {view === 'installed' && (
-        <p className="mcp-panel-sync-note"><RichText text={t('mcp.installedNote')} /></p>
-      )}
-
       {creating ? (
         <McpCreateForm
           key={editingServer?.id ?? formInitial?.name ?? 'new'}
@@ -255,16 +253,16 @@ export function McpPanel({ workspaceId, conversationServers, onClose }: McpPanel
       ) : importing ? (
         <McpImportPanel workspaceId={workspaceId} onClose={() => setImporting(false)} onChanged={() => void load(workspaceId)} onImported={() => { setImporting(false); void load(workspaceId); setView('installed') }} />
       ) : (
-        <>
+        <div className="mcp-panel-add-row">
           <button type="button" className="mcp-panel-add" onClick={() => setCreating(true)}>
-            <Plus size={12} aria-hidden="true" />
+            <Plus size={13} aria-hidden="true" />
             {t('mcp.add')}
           </button>
           {window.oxe?.mcp?.discover && <button type="button" className="mcp-panel-add" onClick={() => setImporting(true)}>
-            <Plus size={12} aria-hidden="true" />
+            <Plus size={13} aria-hidden="true" />
             {t('mcp.importOpen')}
           </button>}
-        </>
+        </div>
       )}
 
       <div className="mcp-view-tabs" role="tablist" aria-label={t('mcp.views')}>
@@ -276,7 +274,6 @@ export function McpPanel({ workspaceId, conversationServers, onClose }: McpPanel
 
       {view === 'conversation' && conversationServers ? (
         <div className="mcp-panel-list mcp-panel-conversation">
-          <p className="mcp-panel-sync-note"><RichText text={t('mcp.conversationNote')} /></p>
           <ThreadMcpServerList servers={conversationServers.filter(server => `${server.name} ${server.status}`.toLowerCase().includes(query.trim().toLowerCase()))} />
         </div>
       ) : view === 'catalog' ? (
@@ -851,7 +848,10 @@ function McpCreateForm({ workspaceId, initial, editing, onCancel, onCreated }: M
         <>
           {!hideModeAndTemplate && (
             <div className="mcp-create-template-field">
-              <label htmlFor="mcp-template-select">{tc('mcp.form.template')}</label>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <label htmlFor="mcp-template-select">{tc('mcp.form.template')}</label>
+                <InfoHint content={<><strong>{tc(`mcp.form.category.${selectedTemplate.category}`)}</strong> · {tc(`mcp.form.templates.${selectedTemplate.id as 'custom'}`)}</>} />
+              </div>
               <Select
                 id="mcp-template-select"
                 value={templateId}
@@ -866,9 +866,6 @@ function McpCreateForm({ workspaceId, initial, editing, onCancel, onCreated }: M
                   </optgroup>
                 ))}
               </Select>
-              <span className="mcp-create-template-hint">
-                <strong>{tc(`mcp.form.category.${selectedTemplate.category}`)}</strong> · {tc(`mcp.form.templates.${selectedTemplate.id as 'custom'}`)}
-              </span>
             </div>
           )}
           <div className="mcp-create-row">
@@ -932,7 +929,10 @@ function McpCreateForm({ workspaceId, initial, editing, onCancel, onCreated }: M
             </label>
           </div>
           <label>
-            {tc('mcp.form.json')}
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              {tc('mcp.form.json')}
+              <InfoHint content={tc('mcp.form.jsonHint', { a: '{ mcpServers: { name: { command, args, env } } }', b: '{ name: { command, ... } }', c: '{ command, args, env }' })} />
+            </span>
             <textarea
               className="mcp-create-json-textarea"
               value={jsonText}
@@ -943,7 +943,6 @@ function McpCreateForm({ workspaceId, initial, editing, onCancel, onCreated }: M
               disabled={busy}
               data-testid="mcp-create-json-textarea"
             />
-            <span className="mcp-create-template-hint">{tc('mcp.form.jsonHint', { a: '{ mcpServers: { name: { command, args, env } } }', b: '{ name: { command, ... } }', c: '{ command, args, env }' })}</span>
           </label>
         </>
       )}

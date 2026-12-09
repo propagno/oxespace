@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Badge, Button, EmptyState, SegmentedControl } from '../../ui'
+import { Badge, Button, EmptyState, InfoHint, SegmentedControl } from '../../ui'
 import { formatClock, formatDate } from '../../utils/formatTime'
 import { resultChip } from './agentActivityModel'
 import { AgentActivityDetail } from './AgentActivityDetail'
@@ -179,8 +179,10 @@ export function AgentActivitySettings(): ReactElement {
 
   return (
     <section className="settings-general agent-activity-page" data-testid="agent-activity">
-      <h2>{t('activity.title')}</h2>
-      <p>{t('activity.hint')}</p>
+      <div className="settings-title-row">
+        <h2>{t('activity.title')}</h2>
+        <InfoHint content={t('activity.hint')} />
+      </div>
 
       <div className="agent-activity-sources">
         <SegmentedControl

@@ -95,6 +95,7 @@ import { changeSummary, threadChanges, threadWorkingRoot } from './threadChanges
 import { useThreadWorktreeFinishStore } from '../../store/thread-worktree-finish.store'
 import type { CodeBlockRunRequest } from './codeBlockRun'
 import { openCodeBlockInEditor, ThreadCodeBlockActionsContext, type ThreadCodeBlockActions } from './threadCodeBlockActions'
+import { ThreadMediaGalleryProvider } from '../Media/ThreadMediaGalleryContext'
 import { i18n } from '../../i18n'
 import { formatClock, formatNumber } from '../../utils/formatTime'
 import { openExternalLink } from '../../lib/externalLinks'
@@ -714,6 +715,7 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
   // Esc first gives a maximized panel its place back, then closes it; Ctrl+F / Cmd+F opens transcript search.
   return <div ref={workbench} className={`thread-workbench${drawer ? ' is-drawer' : ''}${active ? ' is-active-cell' : ''}${reviewMaximized ? ' is-review-maximized' : ''}`} onPointerDown={onActivate} onKeyDown={event => { if (active && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f' && !(event.target instanceof Element && event.target.closest('.monaco-editor'))) { event.preventDefault(); event.stopPropagation(); openFind(); return } if (event.key === 'Escape' && review?.panel && !panel && !commandsRef.current?.isOpen() && !openControl && event.target instanceof Element && event.target.closest('.thread-review-host')) { event.preventDefault(); if (reviewMaximized) useThreadWorkbenchStore.getState().setMaximized(null); else { closeReview(); returnFocusFromPanel() } } }}>
     <ThreadCodeBlockActionsContext.Provider value={codeBlockActions}>
+    <ThreadMediaGalleryProvider threadId={snapshot?.thread.id ?? ''} eventCount={events.length}>
     <section className="thread-view" aria-label={t('view.region')} data-agent-tinted={agentTint ? 'true' : undefined} style={{ '--thread-reader-font-size': `${threadFontSize}px`, ...(agentTint ? { '--agent-tint': agentTint } : {}) } as React.CSSProperties}>
     <ThreadContextMenu onQuote={handleQuote} />
     {!hideHeader && <ThreadHeader thread={snapshot?.thread} workspace={workspace} branch={branch?.branch ?? undefined} pending={pending} running={running} activePanel={review?.panel} changesCount={changesCount} toolPanels={toolPanels} cell={cell}
@@ -804,6 +806,7 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
       onClose={() => { setPanel(null); requestAnimationFrame(() => textarea.current?.focus()) }} /></Suspense>}
     {delegationOpen && snapshot && <Suspense fallback={null}><DelegationCreateDialog thread={snapshot.thread} onClose={() => setDelegationOpen(false)} /></Suspense>}
   </section>
+    </ThreadMediaGalleryProvider>
     </ThreadCodeBlockActionsContext.Provider>
     {snapshot && sideChatOpen && (
       <Suspense fallback={null}><ThreadSideChat

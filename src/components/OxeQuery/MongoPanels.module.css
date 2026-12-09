@@ -3,7 +3,7 @@
 .warn { margin: 0; color: var(--intent-warning-fg); font-size: var(--fs-sm); }
 .error { margin: 0; color: var(--intent-danger-fg); font-size: var(--fs-sm); white-space: pre-wrap; }
 .ok { margin: 0; color: var(--intent-success-fg); font-size: var(--fs-sm); }
-.count { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--bd-subtle); border-radius: var(--radius-sm); background: var(--surface-sunken); font-size: var(--fs-sm); }
+.count { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--bd-subtle); border-radius: var(--radius-sm); background: var(--surface-sunken); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 
 .tree { padding: var(--space-2) var(--space-3); font-family: var(--font-mono); font-size: var(--fs-xs); line-height: var(--leading-normal); overflow: auto; }
 .branch > summary { cursor: pointer; }
@@ -24,5 +24,5 @@
 .facts dt { color: var(--tx-muted); font-size: var(--fs-xs); }
 .facts dd { margin: 0; }
 .facts dd[data-warn] { color: var(--intent-warning-fg); font-weight: var(--weight-medium); }
-.warnings { margin: 0; padding: var(--space-2) var(--space-4); border-radius: var(--radius-sm); color: var(--intent-warning-fg); background: var(--intent-warning-bg); }
-.size { color: var(--tx-muted); font-size: var(--fs-2xs); }
+.warnings { margin: 0; padding: var(--space-2) var(--space-4); border: 1px solid var(--bd-subtle); border-left: 3px solid var(--intent-warning-solid); border-radius: var(--radius-sm); color: var(--intent-warning-fg); background: var(--surface-raised); }
+.size { color: var(--tx-muted); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; }

@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next'
 import { Button, ErrorState } from '../../ui'
 import { ExternalAnchor } from '../ExternalLinks/ExternalAnchor'
 import { parseExternalUrl } from '../../lib/externalLinks'
+import { MarkdownCell, MarkdownTable } from './ThreadMarkdownTable'
 import './ThreadMarkdown.css'
 import { InCodeBlockContext, InlineCode, PathScopeContext } from '../PathMenu/PathLink'
 import { PathLink } from './PathLink'
@@ -14,10 +15,14 @@ import { inlineImageSource, MAX_PROJECT_IMAGE_BYTES, projectImagePath } from './
 import { mathOf } from './mathSource'
 import { useThreadStore } from '../../store/thread.store'
 import type { CodeToken } from './codeHighlight'
-import { sanitizeThreadHast, type ThreadHastElement, type ThreadHastRoot, type ThreadNodeData } from './threadMarkdownParse'
+import type { MediaResolveResult } from '../../../shared/types/media'
+import { MEDIA_MENTION_RE, sanitizeThreadHast, type ThreadHastElement, type ThreadHastRoot, type ThreadNodeData } from './threadMarkdownParse'
 import { getCachedThreadTree, hasRenderWorker, parseThreadMarkdownSync, parseWhileWarming, requestThreadTree } from './threadRenderClient'
 import { splitStreamingMarkdownBlocks } from './streamingMarkdownBlocks'
 import { chunk, lazyFrom } from '../../lib/chunk'
+import { detectMediaKind, extractLocalFilePath } from '../Media/mediaTypes'
+const MediaCard = lazyFrom(chunk(() => import('../Media/MediaCard')), m => m.MediaCard)
+const MediaMentionLink = lazyFrom(chunk(() => import('../Media/MediaMentionLink')), m => m.MediaMentionLink)
 import {
   classifyDiffLine,
   extractLanguageId,
@@ -69,6 +74,45 @@ function useHighlighter(wanted: boolean): Highlighter | null {
 const FencedContext = createContext(false)
 /** The answer is still arriving: the latest assistant message of a turn that runs. Diagrams read it and do not call a partial drawing a failure. */
 const StreamingContext = createContext(false)
+const MediaMentionsContext = createContext<ReadonlyMap<string, MediaResolveResult> | null>(null)
+
+const MAX_MEDIA_MENTIONS_PER_MSG = 40
+
+function extractMediaMentionTargets(text: string): string[] {
+  if (!text || !text.includes('.')) return []
+  MEDIA_MENTION_RE.lastIndex = 0
+  const found: string[] = []
+  const seen = new Set<string>()
+  let match: RegExpExecArray | null
+  while ((match = MEDIA_MENTION_RE.exec(text)) !== null) {
+    const raw = match[0]
+    const prefix = text.slice(Math.max(0, match.index - 3), match.index)
+    if (prefix.endsWith('://') || /^\.{1,2}\./.test(raw)) continue
+    if (!seen.has(raw)) {
+      seen.add(raw)
+      found.push(raw)
+      if (found.length >= MAX_MEDIA_MENTIONS_PER_MSG) break
+    }
+  }
+  return found
+}
+
+function MarkdownMediaMention({ target, children }: { target: string; children?: ReactNode }): ReactElement {
+  const mentions = useContext(MediaMentionsContext)
+  const resolved = mentions?.get(target)
+  if (
+    resolved?.ok &&
+    resolved.mediaUrl &&
+    (resolved.kind === 'image' || resolved.kind === 'video' || resolved.kind === 'audio')
+  ) {
+    return (
+      <Suspense fallback={<span>{children}</span>}>
+        <MediaMentionLink resolved={resolved}>{children}</MediaMentionLink>
+      </Suspense>
+    )
+  }
+  return <span>{children}</span>
+}
 
 /** A number, its sign the ASCII one or the typographic minus (−451, −24,5%). */
 const NUMERIC_CELL = /^[-+−]?[\d.,]+%?$/
@@ -80,71 +124,6 @@ function cellPlain(children: ReactNode): string {
     else if (isValidElement(child)) out += cellPlain((child.props as { children?: ReactNode }).children)
   })
   return out.replace(/\s+/g, ' ').trim()
-}
-
-type CellAlign = 'left' | 'right' | 'center'
-type TableNode = { type?: string; tagName?: string; value?: string; properties?: Record<string, unknown>; children?: TableNode[] }
-/** A cell with nothing to say ("—", "-", "n/a" or empty) does not make its column text. */
-const PLACEHOLDER_CELL = /^(?:[-–—]|n\/a)?$/i
-
-function nodeText(node: TableNode): string {
-  if (node.type === 'text') return node.value ?? ''
-  return (node.children ?? []).map(nodeText).join('')
-}
-
-/**
- * Lane Q: a column has one alignment, its header included. The GFM delimiter row (`---:`) decides; without one, a column
- * whose every filled cell is a number sits right, and a column that mixes numbers and text stays left as a whole (the
- * "0" that sat far right under a left header, beside "v1.6.2, em 26/11").
- */
-function tableColumns(table: TableNode | undefined): WeakMap<object, { align?: CellAlign; numeric: boolean }> {
-  const out = new WeakMap<object, { align?: CellAlign; numeric: boolean }>()
-  if (!table) return out
-  const rows: Array<{ head: boolean; cells: TableNode[] }> = []
-  const walk = (node: TableNode, head: boolean) => {
-    for (const child of node.children ?? []) {
-      if (child.type !== 'element') continue
-      if (child.tagName === 'tr') rows.push({ head, cells: (child.children ?? []).filter(cell => cell.type === 'element' && (cell.tagName === 'td' || cell.tagName === 'th')) })
-      else walk(child, head || child.tagName === 'thead')
-    }
-  }
-  walk(table, false)
-  const width = Math.max(0, ...rows.map(row => row.cells.length))
-  for (let column = 0; column < width; column++) {
-    const cells = rows.map(row => ({ head: row.head, cell: row.cells[column] })).filter(entry => entry.cell)
-    const declared = cells.map(entry => entry.cell.properties?.align).find((value): value is CellAlign => value === 'left' || value === 'right' || value === 'center')
-    const filled = cells.filter(entry => !entry.head).map(entry => nodeText(entry.cell).replace(/\s+/g, ' ').trim()).filter(text => !PLACEHOLDER_CELL.test(text))
-    const numericColumn = filled.length > 0 && filled.every(text => NUMERIC_CELL.test(text))
-    const align = declared ?? (numericColumn ? 'right' : undefined)
-    for (const { cell } of cells) {
-      const numeric = (numericColumn || align === 'right') && NUMERIC_CELL.test(nodeText(cell).replace(/\s+/g, ' ').trim())
-      out.set(cell, { ...(align ? { align } : {}), numeric })
-    }
-  }
-  return out
-}
-
-/** Longer than this, a token without spaces may wrap (a URL in a cell would otherwise widen the table without end). */
-const TOKEN_MAX = 48
-
-const TableColumnsContext = createContext<WeakMap<object, { align?: CellAlign; numeric: boolean }> | null>(null)
-
-function MarkdownTable({ node, label, children }: { node?: unknown; label: string; children?: ReactNode }): ReactElement {
-  const columns = useMemo(() => tableColumns(node as TableNode | undefined), [node])
-  return <TableColumnsContext.Provider value={columns}><div className="thread-table-scroll" data-ui="md-table" role="region" aria-label={label} tabIndex={0}><table>{children}</table></div></TableColumnsContext.Provider>
-}
-
-/** A table cell: aligned as its column; a number in a number column is marked, in tabular figures; prose stays as it is. */
-function MarkdownCell({ as: Tag, node, children }: { as: 'td' | 'th'; node?: unknown; children?: ReactNode }): ReactElement {
-  const columns = useContext(TableColumnsContext)
-  const known = node && typeof node === 'object' ? columns?.get(node) : undefined
-  // Without its table (a cell rendered alone), the cell decides by its own text, as before.
-  const text = cellPlain(children)
-  const numeric = known ? known.numeric : NUMERIC_CELL.test(text)
-  const align = known ? known.align : numeric ? 'right' : undefined
-  // One token (an ISO date, a region, a locale, an id) is never broken at its hyphens: the table scrolls instead.
-  const token = text.length > 0 && text.length <= TOKEN_MAX && !/\s/.test(text)
-  return <Tag {...(align ? { 'data-align': align } : {})} {...(numeric ? { 'data-numeric': 'true' as const } : {})} {...(token ? { 'data-token': 'true' as const } : {})}>{children}</Tag>
 }
 
 /** A task box of the answer: checked or not, and never editable. */
@@ -415,7 +394,9 @@ function MarkdownImage({ src, alt, threadId }: { src?: string; alt?: string; thr
   const scope = useContext(PathScopeContext)
   const workspaceId = scope?.workspaceId ?? thread?.workspaceId, rootPath = scope?.rootPath ?? thread?.rootPath
   const inline = inlineImageSource(src)
-  const file = inline || !rootPath ? null : projectImagePath(src, rootPath)
+  const localFile = !inline && src ? extractLocalFilePath(src) : null
+  const localMediaKind = localFile ? detectMediaKind(localFile) : null
+  const file = inline || localFile || !rootPath ? null : projectImagePath(src, rootPath)
   const [loaded, setLoaded] = useState<{ file: string; source: string } | null>(null)
   useEffect(() => {
     if (!file || !workspaceId || !rootPath) return
@@ -425,6 +406,13 @@ function MarkdownImage({ src, alt, threadId }: { src?: string; alt?: string; thr
     }, () => undefined)
     return () => { live = false }
   }, [file, workspaceId, rootPath])
+  if (localFile && localMediaKind) {
+    return (
+      <Suspense fallback={<span className="thread-markdown-reference" title={localFile}>{alt ? t('markdown.imageAlt', { alt }) : t('markdown.image')}</span>}>
+        <MediaCard filePath={localFile} kind={localMediaKind} label={alt || undefined} threadId={threadId} />
+      </Suspense>
+    )
+  }
   const source = inline ?? (loaded && loaded.file === file ? loaded.source : null)
   if (source) return <img className="thread-markdown-image" src={source} alt={alt ?? ''} title={file ?? undefined} loading="lazy" />
   return <span className="thread-markdown-reference" title={file ?? undefined}>{alt ? t('markdown.imageAlt', { alt }) : t('markdown.image')}</span>
@@ -464,9 +452,11 @@ function MarkdownAlert({ kind, children }: { kind: AlertKind; children?: ReactNo
   </div>
 }
 
-/** The parser drops every address that is not a web or mail one; an image the answer carries in a `data:` address is kept (it is checked again where it is drawn). */
+/** The parser drops every address that is not a web or mail one; inline `data:` images and `file://` local links (handled safely by MediaCard/PathLink via oxe-media://, never emitted as raw file://) are kept. */
 function keepInlineImages(url: string, key: string): string {
-  return key === 'src' && inlineImageSource(url) ? url : defaultUrlTransform(url)
+  if (key === 'src' && inlineImageSource(url)) return url
+  if ((key === 'href' || key === 'src') && /^file:\/\//i.test(url.trim())) return url
+  return defaultUrlTransform(url)
 }
 
 const sanitizedTreeCache = new WeakMap<ThreadHastRoot, ThreadHastRoot>()
@@ -617,6 +607,8 @@ function useSettledTree(text: string, ask: boolean): boolean {
  */
 export const ThreadMarkdown = memo(function ThreadMarkdown({ text, threadId, turnId, streaming = false, className }: { text: string; threadId?: string; turnId?: string; streaming?: boolean; className?: string }) {
   const { t } = useTranslation('thread')
+  const scope = useContext(PathScopeContext)
+  const workspaceId = scope?.workspaceId
   const streamed = useRef(false)
   if (streaming) streamed.current = true
   const settledReady = useSettledTree(text, !streaming && streamed.current)
@@ -626,6 +618,36 @@ export const ThreadMarkdown = memo(function ThreadMarkdown({ text, threadId, tur
   useEffect(() => {
     if (hasMathSyntax) void THREAD_MATH_CHUNK.load().catch(() => undefined)
   }, [hasMathSyntax])
+
+  const mentionTargets = useMemo(() => (streaming ? [] : extractMediaMentionTargets(text)), [streaming, text])
+  const mentionKey = mentionTargets.join('\0')
+  const [resolvedMentions, setResolvedMentions] = useState<ReadonlyMap<string, MediaResolveResult> | null>(null)
+  useEffect(() => {
+    const resolveBatch = window.oxe?.media?.resolveBatch
+    if (!mentionTargets.length || typeof resolveBatch !== 'function') {
+      setResolvedMentions(null)
+      return
+    }
+    let live = true
+    void resolveBatch({
+      targets: mentionTargets,
+      ...(threadId ? { threadId } : {}),
+      ...(workspaceId ? { workspaceId } : {})
+    }).then(
+      record => {
+        if (!live || !record || typeof record !== 'object') return
+        const map = new Map<string, MediaResolveResult>()
+        for (const [key, value] of Object.entries(record)) {
+          if (value?.ok) map.set(key, value)
+        }
+        setResolvedMentions(map.size > 0 ? map : null)
+      },
+      () => {
+        if (live) setResolvedMentions(null)
+      }
+    )
+    return () => { live = false }
+  }, [mentionKey, threadId, workspaceId])
 
   // The same functions from one render to the next: a new one each time is, to React, a new kind of element, and
   // every block under it would be thrown away and built again (a diagram would lose its drawing while text streams).
@@ -643,19 +665,48 @@ export const ThreadMarkdown = memo(function ThreadMarkdown({ text, threadId, tur
     // F33/A16: inline code that names a file is a link (PathLink with a conversation, else the path menu link).
     code: ({ children, className, node }) => <MarkdownCode className={className} node={node} threadId={threadId} turnId={turnId}>{children}</MarkdownCode>,
     // Code inside a link stays plain: a path button inside an anchor would be nested interactive content (FRONTEND #470).
-    a: ({ href, children }) => <InCodeBlockContext.Provider value>{href && parseExternalUrl(href)
-      ? (isLocalPreviewUrl(href)
-        ? <span className="thread-local-url-group"><ExternalAnchor href={href}>{children}</ExternalAnchor><LocalPreviewChip url={href} threadId={threadId} /></span>
-        : <ExternalAnchor href={href}>{children}</ExternalAnchor>)
-      : <span className="thread-markdown-reference" title={href}>{children}</span>}</InCodeBlockContext.Provider>,
-    img: ({ alt, src }) => <MarkdownImage alt={alt} src={typeof src === 'string' ? src : undefined} threadId={threadId} />
+    a: ({ href, children }) => {
+      if (href && parseExternalUrl(href)) {
+        return (
+          <InCodeBlockContext.Provider value>
+            {isLocalPreviewUrl(href)
+              ? <span className="thread-local-url-group"><ExternalAnchor href={href}>{children}</ExternalAnchor><LocalPreviewChip url={href} threadId={threadId} /></span>
+              : <ExternalAnchor href={href}>{children}</ExternalAnchor>}
+          </InCodeBlockContext.Provider>
+        )
+      }
+      const localPath = href ? extractLocalFilePath(href) : null
+      const mediaKind = localPath ? detectMediaKind(localPath) : null
+      if (localPath && mediaKind) {
+        const label = typeof children === 'string' ? children : undefined
+        return (
+          <Suspense fallback={<span className="thread-markdown-reference" title={href}>{children}</span>}>
+            <MediaCard filePath={localPath} kind={mediaKind} label={label} threadId={threadId} />
+          </Suspense>
+        )
+      }
+      if (localPath && threadId) {
+        return <PathLink raw={localPath} threadId={threadId} turnId={turnId} />
+      }
+      return <InCodeBlockContext.Provider value><span className="thread-markdown-reference" title={href}>{children}</span></InCodeBlockContext.Provider>
+    },
+    img: ({ alt, src }) => <MarkdownImage alt={alt} src={typeof src === 'string' ? src : undefined} threadId={threadId} />,
+    span: ({ children, node: _node, ...props }) => {
+      const mentionTarget = (props as Record<string, unknown>)['data-media-mention']
+      if (typeof mentionTarget === 'string') {
+        return <MarkdownMediaMention target={mentionTarget}>{children}</MarkdownMediaMention>
+      }
+      return <span {...props}>{children}</span>
+    }
   }), [t, threadId, turnId])
 
   return <StreamingContext.Provider value={streaming}>
-    <div className={className ? `thread-markdown ${className}` : 'thread-markdown'}>
-      {asStream
-        ? <StreamingMarkdownContent text={text} components={components} />
-        : <StableMarkdownBlock text={text} components={components} />}
-    </div>
+    <MediaMentionsContext.Provider value={resolvedMentions}>
+      <div className={className ? `thread-markdown ${className}` : 'thread-markdown'}>
+        {asStream
+          ? <StreamingMarkdownContent text={text} components={components} />
+          : <StableMarkdownBlock text={text} components={components} />}
+      </div>
+    </MediaMentionsContext.Provider>
   </StreamingContext.Provider>
 })

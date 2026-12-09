@@ -165,7 +165,7 @@ export function registerMaturityFlows(options: MaturityFlowsOptions): void {
       // Open Settings › Devices & Integrations › GitHub and verify the "gh auth login" command and copy button.
       await page.getByRole('button', { name: /Open settings/i }).first().click()
       await page.getByRole('button', { name: /^Devices & Integrations\b/i }).click()
-      await page.getByRole('radiogroup', { name: 'Pages in this section' }).getByRole('radio', { name: 'GitHub', exact: true }).click()
+      await page.getByRole('tablist', { name: 'Pages in this section' }).getByRole('tab', { name: 'GitHub', exact: true }).click()
       const ghPage = page.getByTestId('settings-github-page')
       await expect(ghPage).toBeVisible()
       await expect(ghPage).toContainText('gh auth login')

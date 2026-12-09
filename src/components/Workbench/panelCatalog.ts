@@ -36,10 +36,10 @@ export const WORKBENCH_PANELS: Record<WorkbenchPanelId, WorkbenchPanelMeta> = {
   queries: panel('queries', Database)
 }
 
-/** Core engineering panels shown directly in the OxeCode bar; niche & auxiliary panels live in "+ Mais ferramentas". */
-export const CODE_BAR_PANELS: WorkbenchPanelId[] = ['changes', 'files', 'browser', 'git', 'schedules']
+/** Core engineering panels shown directly in the OxeCode bar; auxiliary & stack tools live in the Tools menu. */
+export const CODE_BAR_PANELS: WorkbenchPanelId[] = ['changes', 'files', 'browser']
 export const CODE_NICHE_PANELS: WorkbenchPanelId[] = ['httpCalls', 'android', 'containers', 'integration']
-export const CODE_MENU_PANELS: WorkbenchPanelId[] = ['search', 'worktrees', 'background', ...CODE_NICHE_PANELS]
+export const CODE_MENU_PANELS: WorkbenchPanelId[] = ['git', 'schedules', 'search', 'worktrees', 'background', ...CODE_NICHE_PANELS]
 export const THREAD_BAR_PANELS: WorkbenchPanelId[] = ['terminal', 'changes', 'browser', 'session']
 export const THREAD_MENU_PANELS: WorkbenchPanelId[] = ['git', 'files', 'search', 'background', 'httpCalls', 'containers', 'queries']
 

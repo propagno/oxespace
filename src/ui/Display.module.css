@@ -11,6 +11,7 @@
   color: var(--tx-secondary);
   font-size: var(--fs-2xs);
   font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
   line-height: 1;
   white-space: nowrap;
 }
@@ -90,22 +91,43 @@
 .offlineCompact .offlineTitle { font-size: var(--fs-sm); font-weight: var(--weight-regular); color: var(--tx-secondary); }
 .offlineText { margin: 0; max-width: 56ch; font-size: var(--fs-sm); line-height: var(--leading-normal); color: var(--tx-muted); }
 
-/* Notice */
-.notice { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--bd-subtle); border-radius: var(--radius-md); background: var(--surface-base); color: var(--tx-primary); font-size: var(--fs-sm); line-height: var(--leading-snug); }
-.noticeIcon { flex: none; margin-top: 2px; }
+/* Notice — Calm UI: neutral surface with a refined 3px semantic accent bar (zero muddy/harsh fills). */
+.notice {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2-5, 10px);
+  padding: var(--space-2-5, 10px) var(--space-3) var(--space-2-5, 10px) calc(var(--space-3) + var(--space-1));
+  border: 1px solid var(--bd-default);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  color: var(--tx-primary);
+  font-size: var(--fs-sm);
+  line-height: var(--leading-snug);
+  overflow: hidden;
+}
+.notice::before {
+  content: '';
+  position: absolute;
+  inset-block: var(--space-1-5);
+  inset-inline-start: var(--space-1);
+  width: 3px;
+  border-radius: var(--radius-full);
+  background: var(--bd-strong);
+}
+.noticeIcon { flex: none; margin-top: 2px; color: var(--tx-muted); }
 .noticeBody { display: grid; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
-.noticeBody strong { font-weight: var(--weight-semibold); }
-.noticeActions { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-1); }
-.noticeInfo { border-color: var(--intent-info-border); background: var(--intent-info-bg); }
+.noticeBody strong { font-weight: var(--weight-semibold); color: var(--tx-primary); }
+.noticeActions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-1); }
+.noticeInfo::before { background: var(--intent-info-solid); }
 .noticeInfo .noticeIcon { color: var(--intent-info-fg); }
-.noticeSuccess { border-color: var(--intent-success-border); background: var(--intent-success-bg); }
+.noticeSuccess::before { background: var(--intent-success-solid); }
 .noticeSuccess .noticeIcon { color: var(--intent-success-fg); }
-.noticeWarning { border-color: var(--intent-warning-border); background: var(--intent-warning-bg); }
+.noticeWarning::before { background: var(--intent-warning-solid); }
 .noticeWarning .noticeIcon { color: var(--intent-warning-fg); }
-.noticeDanger { border-color: var(--intent-danger-border); background: var(--intent-danger-bg); }
+.noticeDanger::before { background: var(--intent-danger-solid); }
 .noticeDanger .noticeIcon { color: var(--intent-danger-fg); }
-/* Needs you: a neutral card, the sun ochre only in its header (icon and title); orange stays for warnings. */
-.noticeAttention { border-color: var(--attn-border); background: var(--surface-raised); }
+.noticeAttention::before { background: var(--attn); }
 .noticeAttention .noticeIcon, .noticeAttention .noticeTitle { color: var(--attn-fg); }
 
 /* Skeleton */

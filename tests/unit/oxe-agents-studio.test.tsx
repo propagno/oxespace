@@ -371,9 +371,9 @@ describe('OxeAgents Studio Redesign & P1/P2 Fixes', () => {
     expect(await screen.findByTestId('oxe-agent-config-tabs')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Voltar ao chat' })).toBeTruthy()
 
-    // Localized "Pasta do agente" + subtitle (no "Home")
+    // Localized "Pasta do agente" + InfoHint (no "Home")
     expect(screen.getByText('Pasta do agente')).toBeTruthy()
-    expect(screen.getByText('Espaço próprio para conversas, memória e skills deste agente.')).toBeTruthy()
+    expect(screen.getAllByTestId('info-hint').length).toBeGreaterThan(0)
     expect(screen.queryByText('Home')).toBeNull()
 
     // Delete button is subtle ghost (not solid danger)

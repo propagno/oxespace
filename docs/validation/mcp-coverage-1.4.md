@@ -201,7 +201,8 @@ The window's own captures go through `browserPreview.captureClipboard`, `browser
 | `settings.diagnostics` | Diagnostics snapshot, live measurements, problem bundles and reports | Excluded: Whole-app paths and logs, and measuring only while the panel is open; the person exports or clears them. |
 | `diagnostics.read` | Summary of the incident journal and a snapshot of the app | **read**: `oxespace_diagnostics` (app group): the same Markdown summary as the window's "Ask for an analysis". |
 | `channels.use` | Channels (beta): list, read and post in a channel of the project | **read**: `oxespace_channels`; **write**: `oxespace_channels_change` (orchestration group), `oxespace_channel_work` (a channel member's conversation only) |
-| `channels.admin` | Channels (beta): create, rename, archive, choose members and the lead, cancel the task of a member | Excluded: The person sets up who works in a channel; agents post into channels that exist. |
+| `channels.admin` | Channels (beta): create, rename, archive, delete, pause chain, choose members and the lead, cancel the task of a member | Excluded: The person sets up who works in a channel; agents post into channels that exist. |
+| `media.preview` | Inline media preview, gallery index, reveal in folder, open externally, copy image and save-as (OXE-590) | Excluded: The person's visual media viewer and native desktop file actions (reveal, save-as, clipboard, open externally). |
 | `remote.devices_read` | Remote gateway status and paired phones | Excluded: The person's devices, shown in Settings › Devices; agents have no use for them. |
 | `remote.gateway_admin` | Turn the remote gateway on or off, pair, answer, revoke or rename a phone, name the desktop, let a phone type into a pane | **Forbidden**: Opens a network surface and grants device access. |
 | `android.screenshot` | Capture a screenshot of an Android device when Agents can see is on | **read**: `oxespace_device_screenshot` |

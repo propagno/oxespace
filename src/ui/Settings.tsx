@@ -1,6 +1,7 @@
 import { useId, type ReactElement, type ReactNode } from 'react'
 import { i18n } from '../i18n'
 import { cx } from './cx'
+import { InfoHint } from './InfoHint'
 import { toast } from './Toast'
 import styles from './Settings.module.css'
 
@@ -14,12 +15,13 @@ export function SettingsPageTitle({ id, children, className }: { id?: string; ch
 
 /**
  * One group of settings on a page (U2, X3, BRD-23): the one mould, a raised card (--radius-lg, a subtle border) with a
- * sentence-case title at 14/600, an optional line under it, and its rows. `actions` sits in the header (Send a test,
- * Add, Custom agent) instead of floating in the page. There is no variant.
+ * sentence-case title at 14/600, an optional hover InfoHint (!) beside the title, and its rows.
  */
-export function SettingsSection({ title, description, actions, children, className }: {
+export function SettingsSection({ title, description, inlineDescription = false, actions, children, className }: {
   title: ReactNode
   description?: ReactNode
+  /** Keep description visible inline instead of tucking it behind the (!) hover hint. */
+  inlineDescription?: boolean
   actions?: ReactNode
   children: ReactNode
   className?: string
@@ -28,8 +30,11 @@ export function SettingsSection({ title, description, actions, children, classNa
   return <section data-ui="settings-section" className={cx(styles.section, className)} aria-labelledby={`${id}-title`}>
     <header className={styles.sectionHeader}>
       <div>
-        <h3 id={`${id}-title`} className={styles.sectionTitle}>{title}</h3>
-        {description ? <p className={styles.sectionDescription}>{description}</p> : null}
+        <div className={styles.titleRow}>
+          <h3 id={`${id}-title`} className={styles.sectionTitle}>{title}</h3>
+          {description && !inlineDescription ? <InfoHint content={description} /> : null}
+        </div>
+        {description && inlineDescription ? <p className={styles.sectionDescription}>{description}</p> : null}
       </div>
       {actions ? <div className={styles.sectionActions}>{actions}</div> : null}
     </header>
@@ -38,13 +43,14 @@ export function SettingsSection({ title, description, actions, children, classNa
 }
 
 /**
- * One setting (U2): its name and what it does on the left, the control on the right. `wide` puts the control under
- * the text, for a list, a text area or a preview. `htmlFor` names the control by the label; without it the control
- * names itself (a switch or a select with its own label).
+ * One setting (U2): its name (with optional `!` hover hint) on the left, the control on the right. `wide` puts the
+ * control under the text, for a list, a text area or a preview.
  */
-export function SettingRow({ label, description, control, htmlFor, wide = false, children, testId }: {
+export function SettingRow({ label, description, inlineDescription = false, control, htmlFor, wide = false, children, testId }: {
   label: ReactNode
   description?: ReactNode
+  /** Keep description visible inline instead of tucking it behind the (!) hover hint. */
+  inlineDescription?: boolean
   control?: ReactNode
   htmlFor?: string
   wide?: boolean
@@ -55,8 +61,11 @@ export function SettingRow({ label, description, control, htmlFor, wide = false,
 }): ReactElement {
   return <div data-ui="setting-row" data-testid={testId} className={cx(styles.row, wide && styles.wide)}>
     <div className={styles.text}>
-      {htmlFor ? <label htmlFor={htmlFor} className={styles.label}>{label}</label> : <span className={styles.label}>{label}</span>}
-      {description ? <p className={styles.description}>{description}</p> : null}
+      <div className={styles.labelRow}>
+        {htmlFor ? <label htmlFor={htmlFor} className={styles.label}>{label}</label> : <span className={styles.label}>{label}</span>}
+        {description && !inlineDescription ? <InfoHint content={description} /> : null}
+      </div>
+      {description && inlineDescription ? <p className={styles.description}>{description}</p> : null}
     </div>
     {control ? <div className={styles.control}>{control}</div> : null}
     {children ? <div className={styles.extra}>{children}</div> : null}

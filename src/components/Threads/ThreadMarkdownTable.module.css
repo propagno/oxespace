@@ -1,0 +1,206 @@
+.frame {
+  margin: var(--space-4) 0;
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid color-mix(in srgb, var(--bd-subtle) 62%, transparent);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  overflow: hidden;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  min-height: 30px;
+  border-bottom: 1px solid color-mix(in srgb, var(--bd-subtle) 55%, transparent);
+  background: color-mix(in srgb, var(--surface-chrome) 92%, var(--surface-raised));
+  font-size: var(--fs-2xs);
+  color: var(--tx-muted);
+}
+
+.metaGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.meta {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--tx-muted);
+}
+
+.scrollHint {
+  color: var(--tx-muted);
+  opacity: 0.8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+}
+
+button.actionBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 22px;
+  min-height: 22px;
+  padding: 0 var(--space-1-5);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--tx-secondary);
+  font-size: var(--fs-2xs);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  transition:
+    background var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
+}
+
+button.actionBtn:hover,
+button.actionBtn:focus-visible {
+  background: var(--fill-hover);
+  color: var(--tx-primary);
+  border-color: var(--bd-subtle);
+}
+
+button.actionBtn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.scrollWrap {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.scrollWrap::before,
+.scrollWrap::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 28px;
+  pointer-events: none;
+  z-index: var(--layer-sticky);
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.scrollWrap::before {
+  left: 0;
+  background: linear-gradient(to right, var(--surface-raised), transparent);
+}
+
+.scrollWrap::after {
+  right: 0;
+  background: linear-gradient(to left, var(--surface-raised), transparent);
+}
+
+.scrollWrap[data-scroll-left='true']::before {
+  opacity: 1;
+}
+
+.scrollWrap[data-scroll-right='true']::after {
+  opacity: 1;
+}
+
+/* ── Fullscreen Expanded Table Modal ── */
+.modalBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--layer-modal, 1000) + 20);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6);
+  background: var(--scrim);
+  backdrop-filter: blur(6px);
+}
+
+.modalSheet {
+  display: flex;
+  flex-direction: column;
+  width: min(1320px, calc(100vw - 48px));
+  max-height: min(86vh, 920px);
+  border: 1px solid var(--bd-default);
+  border-radius: var(--radius-xl, 12px);
+  background: var(--surface-raised);
+  box-shadow: var(--elevation-4);
+  overflow: hidden;
+}
+
+.modalHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2-5) var(--space-4);
+  border-bottom: 1px solid var(--bd-subtle);
+  background: var(--surface-chrome);
+  flex-shrink: 0;
+}
+
+.modalTitle {
+  font-size: var(--fs-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--tx-primary);
+}
+
+button.closeBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--tx-secondary);
+  cursor: pointer;
+  transition:
+    background var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+button.closeBtn:hover,
+button.closeBtn:focus-visible {
+  background: var(--fill-hover);
+  color: var(--tx-primary);
+}
+
+button.closeBtn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.modalBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.modalBody table[data-modal='true'] thead th {
+  position: sticky;
+  top: 0;
+  z-index: var(--layer-sticky);
+  background: var(--surface-chrome);
+}

@@ -65,6 +65,7 @@
   color: var(--tx-secondary);
   font-size: var(--fs-2xs);
   font-weight: var(--weight-regular);
+  font-variant-numeric: tabular-nums;
   line-height: 1;
   opacity: 1;
 }

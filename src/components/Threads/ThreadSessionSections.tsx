@@ -35,11 +35,6 @@ export interface SessionSectionProps {
 }
 
 const lastSegment = (path: string): string => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path
-const parentDir = (path: string): string => {
-  const clean = path.replace(/[\\/]+$/, '')
-  const sep = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\'))
-  return sep > 0 ? clean.slice(0, sep) : ''
-}
 
 /** Project, folder, worktree, branch, agent and model as a dense icon-led list. */
 export function SessionEnvironment({ snapshot, workspace }: SessionSectionProps): ReactElement {
@@ -49,7 +44,6 @@ export function SessionEnvironment({ snapshot, workspace }: SessionSectionProps)
   const branch = useGitBranch(thread.workspaceId, root)
   const observed = thread.observedLocation
   const projectName = workspace?.name ?? lastSegment(thread.rootPath)
-  const dirParent = parentDir(root)
   const hasWorktree = Boolean(thread.ownedWorktree || (observed?.sameRepository && observed.checkoutRoot))
   const worktree = thread.ownedWorktree ? t('sessionPanel.environment.worktreeOwn')
     : observed?.sameRepository && observed.checkoutRoot ? t('sessionPanel.environment.worktreeMoved')
@@ -57,39 +51,48 @@ export function SessionEnvironment({ snapshot, workspace }: SessionSectionProps)
   const refusals = (thread.ownedWorktree?.notices ?? []).filter(notice => worktreeNoticeIntent(notice) === 'warning')
   const branchName = branch?.branch ?? thread.ownedWorktree?.branch
   const model = thread.model ?? thread.contextReport?.model ?? thread.sessionModel
-  return <div className={styles.envList}>
-    <div className={styles.envRow} title={root}>
-      <span className={styles.envIcon} aria-hidden="true"><Folder size={14} /></span>
-      <span className={styles.envValue}>
-        <span className="sr-only">{t('sessionPanel.environment.project')}</span>
-        <strong>{projectName}</strong>
-        {dirParent && <span className={styles.envMeta}> · {dirParent}</span>}
-      </span>
-    </div>
-    <div className={styles.envRow}>
-      <span className={styles.envIcon} aria-hidden="true"><GitBranch size={14} /></span>
-      <span className={styles.envValue}>
-        <span className="sr-only">{t('sessionPanel.environment.branch')}</span>
-        {branchName ? <code>{branchName}</code> : <span className={styles.muted}>{t('sessionPanel.environment.branchUnknown')}</span>}
-        {hasWorktree && <span className={styles.envMeta}> · {worktree}</span>}
-      </span>
-    </div>
-    {observed && !observed.sameRepository && (
-      <div className={styles.envRow} title={observed.cwd}>
-        <span className={styles.envIcon} aria-hidden="true"><Folder size={14} /></span>
+  return <div className={styles.card}>
+    <div className={styles.envList}>
+      <div className={styles.envRow} title={root}>
+        <span className={styles.envKey}>
+          <span className={styles.envIcon} aria-hidden="true"><Folder size={13} /></span>
+          <span>{t('sessionPanel.environment.project')}</span>
+        </span>
         <span className={styles.envValue}>
-          <span className="sr-only">{t('sessionPanel.environment.outside')}</span>
-          <span className={styles.path}>{observed.cwd}</span>
+          <strong>{projectName}</strong>
         </span>
       </div>
-    )}
-    <div className={styles.envRow}>
-      <span className={styles.envIcon} aria-hidden="true"><AgentProviderIcon provider={thread.provider} size={14} /></span>
-      <span className={styles.envValue}>
-        <span className="sr-only">{t('sessionPanel.environment.agent')}</span>
-        <span>{threadProductName(thread.provider)}</span>
-        <span className={styles.envMeta}> · <span className="sr-only">{t('sessionPanel.environment.model')}</span>{model ?? t('sessionPanel.environment.modelDefault')}</span>
-      </span>
+      <div className={styles.envRow}>
+        <span className={styles.envKey}>
+          <span className={styles.envIcon} aria-hidden="true"><GitBranch size={13} /></span>
+          <span>{t('sessionPanel.environment.branch')}</span>
+        </span>
+        <span className={styles.envValue}>
+          {branchName ? <code>{branchName}</code> : <span className={styles.muted}>{t('sessionPanel.environment.branchUnknown')}</span>}
+          {hasWorktree && <span className={styles.envMeta}> · {worktree}</span>}
+        </span>
+      </div>
+      {observed && !observed.sameRepository && (
+        <div className={styles.envRow} title={observed.cwd}>
+          <span className={styles.envKey}>
+            <span className={styles.envIcon} aria-hidden="true"><Folder size={13} /></span>
+            <span>{t('sessionPanel.environment.outside')}</span>
+          </span>
+          <span className={styles.envValue}>
+            <span className={styles.path}>{observed.cwd}</span>
+          </span>
+        </div>
+      )}
+      <div className={styles.envRow}>
+        <span className={styles.envKey}>
+          <span className={styles.envIcon} aria-hidden="true"><AgentProviderIcon provider={thread.provider} size={13} /></span>
+          <span>{t('sessionPanel.environment.agent')}</span>
+        </span>
+        <span className={styles.envValue}>
+          <strong>{threadProductName(thread.provider)}</strong>
+          <span className={styles.envMeta}> · <span className="sr-only">{t('sessionPanel.environment.model')}</span>{model ?? t('sessionPanel.environment.modelDefault')}</span>
+        </span>
+      </div>
     </div>
     {/* DESIGN on #487: what creating the worktree refused stays reachable here after the first message, whatever was
         dismissed on the opening screen; info notices stay there only. Same words as there. */}
@@ -185,12 +188,14 @@ export function SessionContextSection({ snapshot, running, onCompact }: SessionS
     {compactBlocked && <span className={styles.muted}>{compactBlocked}</span>}
   </div>
   if (!context && loadingContext) return <LoadingState label={t('common.loading')} />
-  if (!context) return <>
-    <p className={styles.emptyLine}>{t('sessionPanel.context.empty')}</p>
-    <p className={styles.emptyHint}>{t('sessionPanel.context.emptyHint')}</p>
+  if (!context) return <div className={styles.card}>
+    <div className={styles.cardBlock}>
+      <p className={styles.emptyLine}>{t('sessionPanel.context.empty')}</p>
+      <p className={styles.emptyHint}>{t('sessionPanel.context.emptyHint')}</p>
+    </div>
     {waterfallParts && <div className={styles.notes}><p className={styles.note} data-testid="session-turn-waterfall">{t('sessionPanel.context.waterfall', { parts: waterfallParts })}</p></div>}
     {compactButton}
-  </>
+  </div>
   const segments = [
     ...context.rows.map(item => ({ key: item.bucket, tokens: item.tokens })),
     ...(context.unattributed > 0 ? [{ key: 'unattributed', tokens: context.unattributed }] : []),
@@ -200,39 +205,41 @@ export function SessionContextSection({ snapshot, running, onCompact }: SessionS
   const row = (key: string, label: string, tokens: number, kind?: 'free' | 'reserved') => <tr key={key} data-kind={kind}>
     <th scope="row"><span className={styles.rowLabel}><span className={styles.swatch} data-bucket={key} aria-hidden="true" /><span>{label}</span></span></th><td>{compactTokens(tokens)}</td><td>{formatNumber(tokens / context.window, { style: 'percent', maximumFractionDigits: 1 })}</td>
   </tr>
-  return <>
-    <Meter label={t('sessionPanel.context.meter')} value={context.used} max={context.window}
-      detail={t(context.over ? 'sessionPanel.context.detailOver' : 'sessionPanel.context.detail', { used: compactTokens(context.used), total: compactTokens(context.window), percent: context.percent })} />
-    {context.itemized && segments.length > 1 && <div className={styles.segmentedBar} data-testid="session-context-bar" aria-hidden="true">
-      {segments.map(seg => (
-        <span
-          key={seg.key}
-          className={styles.segment}
-          data-bucket={seg.key}
-          style={{ width: `${Math.max(0.6, (seg.tokens / barTotal) * 100)}%` }}
-        />
-      ))}
-    </div>}
-    <table className={styles.table} aria-label={t('sessionPanel.context.breakdown')} data-testid="session-context-breakdown">
-      <thead className="sr-only"><tr><th scope="col">{t('sessionPanel.context.category')}</th><th scope="col">{t('sessionPanel.context.tokens')}</th><th scope="col">{t('sessionPanel.context.share')}</th></tr></thead>
-      <tbody>
-        {context.rows.map(item => row(item.bucket, t(`sessionPanel.context.buckets.${item.bucket}`), item.tokens))}
-        {context.unattributed > 0 && row('unattributed', context.itemized ? t('sessionPanel.context.unattributed') : t('sessionPanel.context.total'), context.unattributed)}
-        {row('free', t('sessionPanel.context.free'), context.free, 'free')}
-        {context.reserved > 0 && row('reserved', t('sessionPanel.context.reserved'), context.reserved, 'reserved')}
-      </tbody>
-    </table>
+  return <div className={styles.card}>
+    <div className={styles.cardBlock}>
+      <Meter label={t('sessionPanel.context.meter')} value={context.used} max={context.window}
+        detail={t(context.over ? 'sessionPanel.context.detailOver' : 'sessionPanel.context.detail', { used: compactTokens(context.used), total: compactTokens(context.window), percent: context.percent })} />
+      {context.itemized && segments.length > 1 && <div className={styles.segmentedBar} data-testid="session-context-bar" aria-hidden="true">
+        {segments.map(seg => (
+          <span
+            key={seg.key}
+            className={styles.segment}
+            data-bucket={seg.key}
+            style={{ width: `${Math.max(0.6, (seg.tokens / barTotal) * 100)}%` }}
+          />
+        ))}
+      </div>}
+      <table className={styles.table} aria-label={t('sessionPanel.context.breakdown')} data-testid="session-context-breakdown">
+        <thead className="sr-only"><tr><th scope="col">{t('sessionPanel.context.category')}</th><th scope="col">{t('sessionPanel.context.tokens')}</th><th scope="col">{t('sessionPanel.context.share')}</th></tr></thead>
+        <tbody>
+          {context.rows.map(item => row(item.bucket, t(`sessionPanel.context.buckets.${item.bucket}`), item.tokens))}
+          {context.unattributed > 0 && row('unattributed', context.itemized ? t('sessionPanel.context.unattributed') : t('sessionPanel.context.total'), context.unattributed)}
+          {row('free', t('sessionPanel.context.free'), context.free, 'free')}
+          {context.reserved > 0 && row('reserved', t('sessionPanel.context.reserved'), context.reserved, 'reserved')}
+        </tbody>
+      </table>
+    </div>
     <div className={styles.notes}>
-    {!context.itemized && <p className={styles.note}>{t('sessionPanel.context.notItemized', { provider: threadProductName(thread.provider) })}</p>}
-    {context.deferred > 0 && <p className={styles.note}>{t('sessionPanel.context.deferred', { tokens: compactTokens(context.deferred) })}</p>}
-    {context.autoCompactAt !== undefined && <p className={styles.note}>{t('sessionPanel.context.autoCompact', { tokens: compactTokens(context.autoCompactAt) })}</p>}
-    {cacheHint && <p className={styles.note} data-testid="session-prompt-cache-status" data-cache-state={cacheStatus.kind}>{cacheHint}</p>}
-    {cost && cost.turns > 0 && <p className={styles.note}>{t(cost.source === 'codex-token-usage' || cost.source === 'antigravity-usage' ? 'sessionPanel.context.cost' : 'sessionPanel.context.costReported', { cost: formatThreadCost(cost.totalUsd), count: cost.turns })}</p>}
-    {waterfallParts && <p className={styles.note} data-testid="session-turn-waterfall">{t('sessionPanel.context.waterfall', { parts: waterfallParts })}</p>}
-    <p className={styles.note}>{t('sessionPanel.context.capturedAt', { time: formatClock(context.capturedAt, { hour: '2-digit', minute: '2-digit' }) })}</p>
+      {cost && cost.turns > 0 && <p className={styles.note}>{t(cost.source === 'codex-token-usage' || cost.source === 'antigravity-usage' ? 'sessionPanel.context.cost' : 'sessionPanel.context.costReported', { cost: formatThreadCost(cost.totalUsd), count: cost.turns })}</p>}
+      {waterfallParts && <p className={styles.note} data-testid="session-turn-waterfall">{t('sessionPanel.context.waterfall', { parts: waterfallParts })}</p>}
+      {cacheHint && <p className={styles.note} data-testid="session-prompt-cache-status" data-cache-state={cacheStatus.kind}>{cacheHint}</p>}
+      {context.deferred > 0 && <p className={styles.note}>{t('sessionPanel.context.deferred', { tokens: compactTokens(context.deferred) })}</p>}
+      {context.autoCompactAt !== undefined && <p className={styles.note}>{t('sessionPanel.context.autoCompact', { tokens: compactTokens(context.autoCompactAt) })}</p>}
+      {!context.itemized && <p className={`${styles.note} ${styles.noteMuted}`}>{t('sessionPanel.context.notItemized', { provider: threadProductName(thread.provider) })}</p>}
+      <p className={`${styles.note} ${styles.noteMuted}`}>{t('sessionPanel.context.capturedAt', { time: formatClock(context.capturedAt, { hour: '2-digit', minute: '2-digit' }) })}</p>
     </div>
     {compactButton}
-  </>
+  </div>
 }
 
 /** The providers' internal tool ids, said in words (OXE-559: "fileChange" was shown as is); other names are the tools' own. */
@@ -244,21 +251,33 @@ export function SessionTools({ snapshot }: SessionSectionProps): ReactElement {
   const tools = useMemo(() => sessionToolUse(snapshot.events), [snapshot.events])
   const servers = snapshot.thread.mcpServers?.servers
   const toolName = (name: string): string => TOOL_NAMES.has(name) ? t(`sessionPanel.tools.names.${name as 'fileChange'}`) : name
-  return <>
-    <ThreadIntegratedTools rootPath={snapshot.thread.rootPath} servers={servers} collapsible />
-    <h4 className={styles.subheading}>{t('sessionPanel.tools.mcp')}</h4>
-    {servers ? <ThreadMcpServerList servers={servers} workspaceId={snapshot.thread.workspaceId} /> : <p className={styles.emptyLine}>{t('sessionPanel.tools.mcpUnknown')}</p>}
-    <div className={styles.actions}><Button size="sm" variant="ghost" onClick={() => useUIStore.getState().openMcpPanel()}>{t('sessionPanel.tools.manage')}</Button></div>
-    <h4 className={styles.subheading}>{t('sessionPanel.tools.used')}</h4>
-    {tools.length ? <ul className={styles.list} aria-label={t('sessionPanel.tools.used')}>
-      {tools.slice(0, LISTED).map(tool => <li key={`${tool.mcpServer ?? ''}:${tool.name}`}>
-        <span className={styles.name} title={toolName(tool.name)}>{toolName(tool.name)}</span>
-        {tool.mcpServer && <Badge>{tool.mcpServer}</Badge>}
-        <span className={styles.count}>{t('sessionPanel.tools.calls', { count: tool.calls })}{tool.failed > 0 && <> · <span className={styles.failed}>{t('sessionPanel.tools.failed', { count: tool.failed })}</span></>}</span>
-      </li>)}
-    </ul> : <p className={styles.emptyLine}>{t('sessionPanel.tools.none')}</p>}
-    {tools.length > LISTED && <p className={styles.note}>{t('sessionPanel.more', { count: tools.length - LISTED })}</p>}
-  </>
+  return <div className={styles.cardStack}>
+    <div className={styles.card}>
+      <div className={styles.cardHeader}>
+        <h4 className={styles.subheading}>{t('sessionPanel.tools.used')}</h4>
+        {tools.length > 0 && <span className={styles.count}>{t('sessionPanel.tools.calls', { count: tools.reduce((sum, item) => sum + item.calls, 0) })}</span>}
+      </div>
+      {tools.length ? <ul className={styles.list} aria-label={t('sessionPanel.tools.used')}>
+        {tools.slice(0, LISTED).map(tool => <li key={`${tool.mcpServer ?? ''}:${tool.name}`}>
+          <span className={styles.name} title={toolName(tool.name)}>{toolName(tool.name)}</span>
+          {tool.mcpServer && <Badge>{tool.mcpServer}</Badge>}
+          <span className={styles.count}>{t('sessionPanel.tools.calls', { count: tool.calls })}{tool.failed > 0 && <> · <span className={styles.failed}>{t('sessionPanel.tools.failed', { count: tool.failed })}</span></>}</span>
+        </li>)}
+      </ul> : <div className={styles.cardBlock}><p className={styles.emptyLine}>{t('sessionPanel.tools.none')}</p></div>}
+      {tools.length > LISTED && <p className={styles.cardFooterNote}>{t('sessionPanel.more', { count: tools.length - LISTED })}</p>}
+    </div>
+
+    <div className={styles.card}>
+      <div className={styles.cardHeader}>
+        <h4 className={styles.subheading}>{t('sessionPanel.tools.mcp')}</h4>
+        <Button size="sm" variant="ghost" onClick={() => useUIStore.getState().openMcpPanel()}>{t('sessionPanel.tools.manage')}</Button>
+      </div>
+      <ThreadIntegratedTools rootPath={snapshot.thread.rootPath} servers={servers} collapsible />
+      <div className={styles.cardBlock}>
+        {servers ? <ThreadMcpServerList servers={servers} workspaceId={snapshot.thread.workspaceId} /> : <p className={styles.emptyLine}>{t('sessionPanel.tools.mcpUnknown')}</p>}
+      </div>
+    </div>
+  </div>
 }
 
 interface PreviewPage { id: string; url: string }
@@ -280,30 +299,39 @@ export function SessionOutputs({ snapshot, onOpenPanel }: SessionSectionProps): 
       .then(session => { if (live) setPages(session.tabs.flatMap(tab => tab.url ? [{ id: tab.id, url: tab.url }] : [])) }, () => { if (live) setPages([]) })
     return () => { live = false }
   }, [id])
-  return <>
-    <h4 className={styles.subheading}>{t('sessionPanel.outputs.files')}</h4>
-    {files.length ? <>
-      <p className={styles.note}>{t('sessionPanel.outputs.summary', { count: summary.files })}{summary.exact && <> · <span className={styles.added}>+{summary.additions}</span> <span className={styles.removed}>−{summary.deletions}</span></>}</p>
-      <ul className={styles.list} aria-label={t('sessionPanel.outputs.files')}>{files.slice(0, LISTED).map(file => <li key={file}><FileCode2 size={13} className={styles.itemIcon} aria-hidden="true" /><span className={styles.name} title={file}>{file}</span></li>)}</ul>
-      {files.length > LISTED && <p className={styles.note}>{t('sessionPanel.more', { count: files.length - LISTED })}</p>}
-      <div className={styles.actions}><Button size="sm" onClick={() => onOpenPanel('changes')}>{t('sessionPanel.outputs.review')}</Button></div>
-    </> : <p className={styles.emptyLine}>{t('sessionPanel.outputs.none')}</p>}
-    <h4 className={styles.subheading}>{t('sessionPanel.outputs.previews')}</h4>
-    {pages?.length ? <ul className={styles.list} aria-label={t('sessionPanel.outputs.previews')}>{pages.slice(0, LISTED).map(page => <li key={page.id}><Globe size={13} className={styles.itemIcon} aria-hidden="true" /><span className={styles.name} title={page.url}>{page.url}</span></li>)}</ul>
-      : <p className={styles.emptyLine}>{t('sessionPanel.outputs.noPreviews')}</p>}
-    <div className={styles.actions}><Button size="sm" variant="ghost" onClick={() => onOpenPanel('preview')}>{t('sessionPanel.outputs.openBrowser')}</Button></div>
-  </>
+  return <div className={styles.cardStack}>
+    <div className={styles.card}>
+      <div className={styles.cardHeader}>
+        <h4 className={styles.subheading}>{t('sessionPanel.outputs.files')}</h4>
+        {files.length > 0 && <span className={styles.count}>{summary.exact ? <><span className={styles.added}>+{summary.additions}</span> <span className={styles.removed}>−{summary.deletions}</span></> : t('sessionPanel.outputs.summary', { count: summary.files })}</span>}
+      </div>
+      {files.length ? <>
+        <ul className={styles.list} aria-label={t('sessionPanel.outputs.files')}>{files.slice(0, LISTED).map(file => <li key={file}><FileCode2 size={13} className={styles.itemIcon} aria-hidden="true" /><span className={styles.name} title={file}>{file}</span></li>)}</ul>
+        {files.length > LISTED && <p className={styles.cardFooterNote}>{t('sessionPanel.more', { count: files.length - LISTED })}</p>}
+        <div className={styles.actions}><Button size="sm" variant="secondary" onClick={() => onOpenPanel('changes')}>{t('sessionPanel.outputs.review')}</Button></div>
+      </> : <div className={styles.cardBlock}><p className={styles.emptyLine}>{t('sessionPanel.outputs.none')}</p></div>}
+    </div>
+
+    <div className={styles.card}>
+      <div className={styles.cardHeader}>
+        <h4 className={styles.subheading}>{t('sessionPanel.outputs.previews')}</h4>
+        <Button size="sm" variant="ghost" onClick={() => onOpenPanel('preview')}>{t('sessionPanel.outputs.openBrowser')}</Button>
+      </div>
+      {pages?.length ? <ul className={styles.list} aria-label={t('sessionPanel.outputs.previews')}>{pages.slice(0, LISTED).map(page => <li key={page.id}><Globe size={13} className={styles.itemIcon} aria-hidden="true" /><span className={styles.name} title={page.url}>{page.url}</span></li>)}</ul>
+        : <div className={styles.cardBlock}><p className={styles.emptyLine}>{t('sessionPanel.outputs.noPreviews')}</p></div>}
+    </div>
+  </div>
 }
 
 /** Agents and tasks the provider started and has not finished. */
 export function SessionBackground({ snapshot, onOpenPanel }: SessionSectionProps): ReactElement {
   const { t } = useTranslation('thread')
   const work = sessionBackground(snapshot.events, snapshot.thread.background)
-  return <>
+  return <div className={styles.card}>
     {work.agents || work.tasks ? <ul className={styles.list}>
       {work.agents > 0 && <li><span className={styles.name}>{t('sessionPanel.background.agents', { count: work.agents })}</span></li>}
       {work.tasks > 0 && <li><span className={styles.name}>{t('sessionPanel.background.tasks', { count: work.tasks })}</span></li>}
-    </ul> : <p className={styles.emptyLine}>{t('sessionPanel.background.none')}</p>}
+    </ul> : <div className={styles.cardBlock}><p className={styles.emptyLine}>{t('sessionPanel.background.none')}</p></div>}
     <div className={styles.actions}><Button size="sm" variant="ghost" onClick={() => onOpenPanel('background')}>{t('sessionPanel.background.open')}</Button></div>
-  </>
+  </div>
 }

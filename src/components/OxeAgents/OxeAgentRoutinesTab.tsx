@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Clock, Pencil, Play, Plus, Trash2 } from 'lucide-react'
+import { CalendarClock, Clock, Pencil, Play, Plus, Trash2 } from 'lucide-react'
 import type { Schedule, ScheduleInput, ScheduleRule } from '../../../shared/schedule'
 import type { ThreadProvider } from '../../../shared/types/thread'
 import { i18n } from '../../i18n'
@@ -10,6 +10,7 @@ import {
   Button,
   EmptyState,
   IconButton,
+  InfoHint,
   Notice,
   SectionLabel,
   SegmentedControl,
@@ -320,18 +321,21 @@ export function OxeAgentRoutinesTab({
   return (
     <div className={styles.configPanel} data-testid="oxe-agent-routines-tab">
       <div className={styles.skillsHeader}>
-        <p className={styles.skillsHint}>
-          {t('oxeAgents.routines.hint')}
-        </p>
-        <Button
-          variant="secondary"
-          size="sm"
-          icon={<Plus size={14} />}
-          disabled={!schedulesApi}
-          onClick={openNewForm}
-        >
-          {t('oxeAgents.routines.newRoutine')}
-        </Button>
+        <div className={styles.labelRow}>
+          <SectionLabel as="h4">{t('oxeAgents.canvas.tabRoutines')}</SectionLabel>
+          <InfoHint content={t('oxeAgents.routines.hint')} />
+        </div>
+        {(schedules.length > 0 || formOpen || loading) && (
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<Plus size={14} />}
+            disabled={!schedulesApi}
+            onClick={openNewForm}
+          >
+            {t('oxeAgents.routines.newRoutine')}
+          </Button>
+        )}
       </div>
 
       {errorMessage && <Notice intent="danger">{errorMessage}</Notice>}
@@ -388,10 +392,28 @@ export function OxeAgentRoutinesTab({
       )}
 
       {!loading && schedules.length === 0 && !formOpen ? (
-        <EmptyState compact title={t('oxeAgents.routines.emptyTitle')}>
-          {schedulesApi
-            ? t('oxeAgents.routines.emptyAvailable')
-            : t('oxeAgents.routines.emptyUnavailable')}
+        <EmptyState
+          icon={<CalendarClock size={22} aria-hidden="true" />}
+          title={
+            <span className={styles.titleRow}>
+              <span>{t('oxeAgents.routines.emptyTitle')}</span>
+              {schedulesApi && <InfoHint content={t('oxeAgents.routines.emptyAvailable')} />}
+            </span>
+          }
+          actions={
+            schedulesApi ? (
+              <Button
+                variant="primary"
+                size="sm"
+                icon={<Plus size={14} aria-hidden="true" />}
+                onClick={openNewForm}
+              >
+                {t('oxeAgents.routines.newRoutine')}
+              </Button>
+            ) : undefined
+          }
+        >
+          {!schedulesApi ? t('oxeAgents.routines.emptyUnavailable') : undefined}
         </EmptyState>
       ) : (
         <div className={styles.skillCardList}>

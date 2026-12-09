@@ -8,7 +8,7 @@ import type {
 } from '../../../shared/types/agent-permissions'
 import { i18n } from '../../i18n'
 import { resolvePreferredOpenInTarget } from '../../lib/openIn'
-import { Button, Select, SettingsSection, SettingRow, toast } from '../../ui'
+import { Button, InfoHint, Select, SettingsSection, SettingRow, toast } from '../../ui'
 
 const EMPTY_PAGE: AgentPermissionsPage = {
   rules: [],
@@ -171,8 +171,10 @@ export function AgentPermissionsSettings({ workspaceId }: { workspaceId: string 
 
   return (
     <section className="settings-general" data-testid="agent-permissions-settings">
-      <h2>{t('agentPermissions.title')}</h2>
-      <p>{t('agentPermissions.description')}</p>
+      <div className="settings-title-row">
+        <h2>{t('agentPermissions.title')}</h2>
+        <InfoHint content={t('agentPermissions.description')} />
+      </div>
 
       <SettingsSection title={t('agentPermissions.sections.commands')}>
         {page.rules.length === 0 ? (

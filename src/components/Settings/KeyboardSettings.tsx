@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { RichText } from '../../i18n/RichText'
-import { Button, SegmentedControl, applyWithUndo } from '../../ui'
+import { Button, InfoHint, SegmentedControl, applyWithUndo } from '../../ui'
 import { eventToChord } from '../../keyboard/chords'
 import {
   KEYBINDINGS, chordsFor, conflictsFor, conflictsWith, isOverridden, type Keybinding, type KeybindingId, type KeybindingScope
@@ -84,8 +84,11 @@ export function KeyboardSettings(): ReactElement {
 
   const customized = Object.keys(overrides).length
 
-  return <section className="settings-general" data-testid="keyboard-settings"><h2>{t('keyboard.title')}</h2>
-    <p><RichText text={t('keyboard.intro')} /></p>
+  return <section className="settings-general" data-testid="keyboard-settings">
+    <div className="settings-title-row">
+      <h2>{t('keyboard.title')}</h2>
+      <InfoHint content={<RichText text={t('keyboard.intro')} />} />
+    </div>
     <KeyboardVisualMap keyCounts={keyCounts} selectedKey={selectedKey} onSelectKey={setSelectedKey} />
     <SegmentedControl<'all' | KeybindingScope>
       label={isPt ? 'Escopo de atalhos' : 'Shortcut scope'}

@@ -1,4 +1,4 @@
-import { Gauge } from 'lucide-react'
+import { Gauge, Layers } from 'lucide-react'
 import { Suspense, useEffect, useRef, useState, type ReactElement } from 'react'
 import type { AgentProvider } from '../../../shared/types/agent'
 import type { AgentCreditsSnapshot, CreditsWindow } from '../../../shared/types/agentCredits'
@@ -230,7 +230,7 @@ export function UsageStatus({ provider, activeProvider, providers }: UsageStatus
       chipText = `${labelText} ${clamped}%`
       ariaLabel = tc('workspace.usage.unifiedAria', { pct: clamped, summary })
     }
-    title = `${chipText} · ${tc('workspace.usage.click')}`
+    title = `${chipText}${readings.length > 1 ? ` · ${tc('workspace.usage.providersConfigured', { count: readings.length })}` : ''} · ${tc('workspace.usage.click')}`
     loading = polled.some(each => Boolean(loadingMap[each]))
     popoverActive = activeProvider ?? null
     providerCount = readings.length
@@ -249,7 +249,8 @@ export function UsageStatus({ provider, activeProvider, providers }: UsageStatus
         title={tc('workspace.usage.providersConfigured', { count: providerCount })}
         aria-hidden="true"
       >
-        {providerCount}
+        <Layers size={10} aria-hidden="true" />
+        <span>{providerCount}</span>
       </span>
     ) : null}
   </button>}><Suspense fallback={null}><UsagePopover active={popoverActive} /></Suspense></Popover>

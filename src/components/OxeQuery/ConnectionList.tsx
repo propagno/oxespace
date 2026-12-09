@@ -6,7 +6,7 @@ import { errorMessage, oq } from './client'
 import { organize } from './connection-list-model'
 import { useOxeQueryStore } from './oxequery.store'
 import { copyText } from './catalog'
-import { AnchoredMenu, Button, ConfirmDialog, EmptyState, ErrorState, IconButton, Menu, SidebarFilter, SidebarGroup, SidebarRow, SidebarSection, type MenuEntry } from '../../ui'
+import { AnchoredMenu, Button, ConfirmDialog, EmptyState, ErrorState, IconButton, InfoHint, Menu, SidebarFilter, SidebarGroup, SidebarRow, SidebarSection, type MenuEntry } from '../../ui'
 import { exportConnections, importConnections } from './connection-transfer'
 
 /** The saved connections: favorites, recent, groups, search, and the actions on one connection. */
@@ -143,7 +143,7 @@ export function ConnectionList({ activeTab }: { activeTab: string }): ReactEleme
     {pendingDelete && <ConfirmDialog danger title={t('connections.deleteTitle', { name: pendingDelete.name })} confirmLabel={t('common.delete')} cancelLabel={t('common.cancel')}
       description={t('connections.deleteDescription')}
       onCancel={() => setPendingDelete(null)} onConfirm={() => void remove(pendingDelete.id)} />}
-    {connections.length === 0 && !connectionsError && <EmptyState compact title={t('connections.emptyTitle')} actions={<Button size="sm" onClick={() => store().openDialog(null)}>{t('connections.new')}</Button>}>{t('connections.emptyText')}</EmptyState>}
+    {connections.length === 0 && !connectionsError && <EmptyState compact title={<span className="oq-title-with-hint"><span>{t('connections.emptyTitle')}</span><InfoHint content={t('connections.emptyText')} /></span>} actions={<Button size="sm" onClick={() => store().openDialog(null)}>{t('connections.new')}</Button>} />}
     {search.trim() && sections.length === 0 && <p className="oq-muted" role="status">{t('common.noMatch', { text: search.trim() })}</p>}
     {sections.map(section => {
       const headed = sections.length > 1 || section.id === 'results' || section.id.startsWith('group:')

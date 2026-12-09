@@ -28,7 +28,8 @@
 
 .panel {
   width: min(400px, calc(100vw - 32px));
-  max-height: min(540px, 74vh);
+  max-height: min(460px, 70vh);
+  min-height: 0;
   display: flex;
   flex-direction: column;
   padding: 0;
@@ -36,8 +37,17 @@
   overflow: hidden;
 }
 
+.panelInner {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: inherit;
+}
+
 .header {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
@@ -86,8 +96,13 @@
   color: var(--tx-primary);
 }
 
+.markAllBtn:focus:not(:focus-visible) {
+  box-shadow: none;
+}
+
 .filterBar {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: var(--space-1);
   padding: var(--space-2) var(--space-3);
@@ -121,7 +136,7 @@
   color: var(--tx-primary);
 }
 
-.filterChip:active {
+:global([data-motion='full']) .filterChip:active {
   transform: scale(0.97);
 }
 
@@ -139,9 +154,11 @@
 }
 
 .body {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--space-1-5) var(--space-2) var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2-5, 10px);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -188,19 +205,24 @@
   gap: 3px;
 }
 
-.item {
+.list .item {
   width: 100%;
+  height: auto;
+  min-height: 54px;
   display: grid;
   grid-template-columns: 30px minmax(0, 1fr) auto;
   align-items: start;
+  justify-content: stretch;
   column-gap: var(--space-2-5, 10px);
-  padding: var(--space-2) var(--space-2-5, 10px);
+  padding: var(--space-2-5, 10px);
   border: 1px solid transparent;
   border-radius: var(--radius-lg);
   background: transparent;
   color: var(--tx-secondary);
   font: inherit;
   font-size: var(--fs-xs);
+  line-height: 1.4;
+  white-space: normal;
   text-align: left;
   cursor: pointer;
   transition:
@@ -209,21 +231,21 @@
     transform var(--duration-fast) var(--ease-out);
 }
 
-.item.unread {
+.list .item.unread {
   background: color-mix(in srgb, var(--tx-primary) 3%, transparent);
   border-color: color-mix(in srgb, var(--bd-subtle) 85%, transparent);
 }
 
-.item:hover {
+.list .item:hover {
   background: var(--fill-hover);
   border-color: var(--bd-subtle);
 }
 
-.item:active {
+:global([data-motion='full']) .list .item:active {
   transform: scale(0.99);
 }
 
-.item:focus-visible {
+.list .item:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }

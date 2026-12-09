@@ -10,7 +10,7 @@ import { useOxeAgentsStore, type OxePersonalAgentView } from '../../store/oxe-ag
 import { useThreadStore } from '../../store/thread.store'
 import { useUIStore } from '../../store/ui.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
-import { Badge, Button, EmptyState, LoadingState, type Intent } from '../../ui'
+import { Badge, Button, EmptyState, InfoHint, LoadingState, type Intent } from '../../ui'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
 import { useCustomAgents } from '../Threads/useCustomAgents'
 import { AgentAvatarPopover } from './AgentAvatarPopover'
@@ -259,7 +259,12 @@ export function AgentStudioCanvas({
       <section className={styles.canvas} aria-label={t('oxeAgents.canvas.region')} data-testid="agent-studio-canvas">
         <div className={styles.emptyWrap}>
           <EmptyState
-            title={t('oxeAgents.canvas.emptyTitle')}
+            title={
+              <span className={styles.titleRow}>
+                <span>{t('oxeAgents.canvas.emptyTitle')}</span>
+                <InfoHint content={t('oxeAgents.canvas.emptyDescription')} />
+              </span>
+            }
             actions={
               <Button
                 variant="primary"
@@ -270,9 +275,7 @@ export function AgentStudioCanvas({
                 {t('oxeAgents.newAgent')}
               </Button>
             }
-          >
-            {t('oxeAgents.canvas.emptyDescription')}
-          </EmptyState>
+          />
         </div>
       </section>
     )
@@ -302,9 +305,9 @@ export function AgentStudioCanvas({
 
   return (
     <section className={styles.canvas} aria-label={t('oxeAgents.canvas.region')} data-testid="agent-studio-canvas">
-      <div className={styles.scrollArea}>
-        <div className={styles.container}>
-          <header className={styles.headerCard} data-testid="agent-studio-header">
+      <header className={styles.pageHeader} data-testid="agent-studio-header">
+        <div className={styles.pageHeaderInner}>
+          <div className={styles.pageHeaderTop}>
             <div className={styles.headerIdentity}>
               <AgentAvatarPopover
                 agent={activePersonalAgent}
@@ -352,8 +355,35 @@ export function AgentStudioCanvas({
                 {t('oxeAgents.canvas.newConversation')}
               </Button>
             </div>
-          </header>
+          </div>
 
+          {!showConversations && (
+            <div className={styles.tabBar} role="tablist" aria-label={t('oxeAgents.canvas.tabsLabel')}>
+              {tabs.map(tab => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === tab.id}
+                  className={styles.tabBtn}
+                  data-testid={`studio-tab-${tab.id}`}
+                  onClick={() => setActiveTab(tab.id)}
+                >
+                  <span>{tab.label}</span>
+                  {tab.count !== undefined && (
+                    <Badge intent="neutral" className={styles.tabCount}>
+                      {tab.count}
+                    </Badge>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </header>
+
+      <div className={styles.scrollArea}>
+        <div className={styles.container}>
           {showConversations ? (
             <AgentConversationsList
               agent={activePersonalAgent}
@@ -363,28 +393,6 @@ export function AgentStudioCanvas({
             />
           ) : (
             <>
-              <div className={styles.tabBar} role="tablist" aria-label={t('oxeAgents.canvas.tabsLabel')}>
-                {tabs.map(tab => (
-                  <Button
-                    key={tab.id}
-                    variant="ghost"
-                    size="sm"
-                    role="tab"
-                    aria-selected={activeTab === tab.id}
-                    className={styles.tabBtn}
-                    data-testid={`studio-tab-${tab.id}`}
-                    onClick={() => setActiveTab(tab.id)}
-                  >
-                    <span>{tab.label}</span>
-                    {tab.count !== undefined && (
-                      <Badge intent="neutral" className={styles.tabCount}>
-                        {tab.count}
-                      </Badge>
-                    )}
-                  </Button>
-                ))}
-              </div>
-
               {activeTab === 'identity' && (
                 <AgentIdentityBriefTab
                   key={activePersonalAgent.id}

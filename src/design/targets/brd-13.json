@@ -8,7 +8,7 @@
     {
       "id": "BRD-13.panel-button.height",
       "scene": "code-workspace",
-      "select": "[data-ui=workspace-header] [data-ui=panel-group] [data-ui=icon-button]",
+      "select": "[data-ui=workspace-header] [data-ui=panel-group] [data-ui=button]",
       "prop": "height",
       "expect": {
         "token": "--control-md"
@@ -28,7 +28,7 @@
     {
       "id": "BRD-13.panel-button.width",
       "scene": "code-workspace",
-      "select": "[data-ui=workspace-header] [data-ui=panel-group] [data-ui=icon-button]",
+      "select": "[data-ui=workspace-header] [data-ui=icon-button]",
       "prop": "width",
       "expect": {
         "token": "--control-md"

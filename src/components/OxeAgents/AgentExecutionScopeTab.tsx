@@ -15,7 +15,7 @@ import {
 import { useThreadStore } from '../../store/thread.store'
 import { useUIStore } from '../../store/ui.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
-import { Button, SectionLabel, SegmentedControl, Select, TextField } from '../../ui'
+import { Button, InfoHint, SectionLabel, SegmentedControl, Select, TextField } from '../../ui'
 import { formatTokenBudget } from './OxeAgentMemorySkillsTabs'
 import styles from './AgentStudioCanvas.module.css'
 
@@ -290,18 +290,33 @@ export function AgentExecutionScopeTab({
 
         <section className={styles.card}>
           <div className={styles.cardHeader}>
-            <h3 className={styles.cardTitle}>
-              <FolderGit2 size={15} aria-hidden="true" />
-              <span>{t('oxeAgents.execution.scopeCard')}</span>
-            </h3>
+            <div className={styles.titleRow}>
+              <h3 className={styles.cardTitle}>
+                <FolderGit2 size={15} aria-hidden="true" />
+                <span>{t('oxeAgents.execution.scopeCard')}</span>
+              </h3>
+              <InfoHint
+                maxWidth={320}
+                content={
+                  <ul className={styles.hintList}>
+                    {scopeOptions.map(option => (
+                      <li key={option.value}>
+                        <strong>{option.title}:</strong> {option.desc}
+                      </li>
+                    ))}
+                  </ul>
+                }
+              />
+            </div>
           </div>
 
           <div className={styles.scopeList} role="radiogroup" aria-label={t('oxeAgents.execution.scopeCard')}>
             {scopeOptions.map(option => {
               const checked = workspaceScope === option.value
               return (
-                <button
+                <Button
                   key={option.value}
+                  variant="ghost"
                   type="button"
                   role="radio"
                   aria-checked={checked}
@@ -320,9 +335,8 @@ export function AgentExecutionScopeTab({
                   </span>
                   <span className={styles.scopeCopy}>
                     <span className={styles.scopeTitle}>{option.title}</span>
-                    <span className={styles.scopeDesc}>{option.desc}</span>
                   </span>
-                </button>
+                </Button>
               )
             })}
           </div>
@@ -349,7 +363,10 @@ export function AgentExecutionScopeTab({
           </div>
 
           <div className={styles.fieldStack}>
-            <SectionLabel as="span">{t('oxeAgents.execution.modeLabel')}</SectionLabel>
+            <div className={styles.labelRow}>
+              <SectionLabel as="span">{t('oxeAgents.execution.modeLabel')}</SectionLabel>
+              <InfoHint content={modeHint} />
+            </div>
             <SegmentedControl
               className={styles.fullSegment}
               label={t('oxeAgents.execution.modeLabel')}
@@ -361,7 +378,6 @@ export function AgentExecutionScopeTab({
               ]}
               onChange={next => { setMode(next); setSavedNotice(false) }}
             />
-            <p className={styles.modeHint}>{modeHint}</p>
           </div>
 
           <div className={styles.policyBox}>
@@ -400,7 +416,8 @@ export function AgentExecutionScopeTab({
           </div>
 
           <div className={styles.capSummaryList}>
-            <button
+            <Button
+              variant="ghost"
               type="button"
               className={styles.capSummaryRow}
               onClick={() => onOpenTab('memory')}
@@ -418,13 +435,14 @@ export function AgentExecutionScopeTab({
                 <span
                   className={styles.miniMeterFill}
                   data-level={meterLevel}
-                  style={{ width: `${Math.round(budgetRatio * 100)}%` }}
+                  style={{ transform: `scaleX(${budgetRatio})` }}
                 />
               </span>
               <ChevronRight size={14} aria-hidden="true" />
-            </button>
+            </Button>
 
-            <button
+            <Button
+              variant="ghost"
               type="button"
               className={styles.capSummaryRow}
               onClick={() => onOpenTab('skills')}
@@ -439,9 +457,10 @@ export function AgentExecutionScopeTab({
                 </span>
               </span>
               <ChevronRight size={14} aria-hidden="true" />
-            </button>
+            </Button>
 
-            <button
+            <Button
+              variant="ghost"
               type="button"
               className={styles.capSummaryRow}
               onClick={() => onOpenTab('routines')}
@@ -460,7 +479,7 @@ export function AgentExecutionScopeTab({
                 </span>
               </span>
               <ChevronRight size={14} aria-hidden="true" />
-            </button>
+            </Button>
           </div>
         </section>
       </div>

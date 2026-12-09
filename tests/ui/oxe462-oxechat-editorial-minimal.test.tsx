@@ -89,7 +89,7 @@ describe('OXE-462 · OxeChat editorial prose, Obsidian Minimal Markdown & isolat
 
     // Code blocks: hairline --bd-subtle, --radius-lg, calm --surface-sunken pre with isolated horizontal scroll.
     const codeBlock = mdCss.match(/\.thread-code-block\s*\{([^}]+)\}/)?.[1] ?? ''
-    expect(codeBlock).toMatch(/border:\s*1px solid var\(--bd-subtle\)/)
+    expect(codeBlock).toMatch(/border:\s*1px solid (?:var\(--bd-subtle\)|color-mix\([^;]*var\(--bd-subtle\))/)
     expect(codeBlock).toMatch(/border-radius:\s*var\(--radius-lg\)/)
     const codePre = mdCss.match(/\.thread-markdown \.thread-code-block pre\s*\{([^}]+)\}/)?.[1] ?? ''
     expect(codePre).toMatch(/background:\s*var\(--surface-sunken\)/)
@@ -121,7 +121,7 @@ describe('OXE-462 · OxeChat editorial prose, Obsidian Minimal Markdown & isolat
 
     const bar = workbenchCss.match(/\.thread-sticky-prompt-bar\s*\{([^}]+)\}/)?.[1] ?? ''
     expect(bar).toMatch(/background:\s*var\(--surface-canvas\)/)
-    expect(bar).toMatch(/border-bottom:\s*1px solid var\(--bd-subtle\)/)
+    expect(bar).toMatch(/border-bottom:\s*(?:0|1px solid var\(--bd-subtle\))/)
     expect(bar).toMatch(/left:\s*calc\(-1 \* var\(--thread-gutter/)
     expect(bar).toMatch(/right:\s*calc\(-1 \* var\(--thread-gutter/)
 
@@ -129,7 +129,7 @@ describe('OXE-462 · OxeChat editorial prose, Obsidian Minimal Markdown & isolat
     expect(pill).toMatch(/width:\s*100%/)
     expect(pill).toMatch(/height:\s*var\(--control-md\)/)
     expect(pill).toMatch(/background:\s*var\(--surface-chrome\)/)
-    expect(pill).toMatch(/border:\s*1px solid var\(--bd-subtle\)/)
+    expect(pill).toMatch(/border:\s*1px solid (?:var\(--bd-subtle\)|color-mix\([^;]*var\(--bd-subtle\))/)
 
     // Strict horizontal containment on timeline rows and shell command toggles prevents right/left protrusion.
     const rowRule = viewCss.match(/\.thread-virtual-row\s*\{([^}]+)\}/)?.[1] ?? ''

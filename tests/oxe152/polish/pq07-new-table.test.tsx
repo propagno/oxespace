@@ -139,15 +139,18 @@ describe('PQ-07·13 · New table validates after interaction and uses the Dialog
     expect(within(dialog).getByRole('button', { name: cat('structure.reviewSql') })).toBeDisabled()
   })
 
-  test('[css] leaving the name empty shows the problem, in a warning box', async () => {
+  test('[css] leaving the name empty shows the problem, in a Calm UI warning box', async () => {
     const dialog = await newTable()
     const name = within(dialog).getByLabelText(cat('structure.tableName'))
     fireEvent.focus(name)
     fireEvent.blur(name)
     const problem = await within(dialog).findByText(nameProblem())
-    const boxed = [problem, ...ancestors(problem, dialog)].find(node => usesTok(css(node, 'background') ?? css(node, 'background-color'), 'intent-warning-bg'))
-    expect(boxed, 'a box in --intent-warning-bg holds the problem').toBeDefined()
-    expect(css(boxed!, 'border') ?? css(boxed!, 'border-color') ?? '').toMatch(/var\(--intent-warning-border\)/)
+    const boxed = [problem, ...ancestors(problem, dialog)].find(node =>
+      usesTok(css(node, 'background') ?? css(node, 'background-color'), 'surface-raised') &&
+      /3px solid var\(--intent-warning-solid\)/.test(css(node, 'border-left') ?? '')
+    )
+    expect(boxed, 'a Calm UI box on --surface-raised with a 3px --intent-warning-solid bar holds the problem').toBeDefined()
+    expect(usesTok(css(boxed!, 'color'), 'intent-warning-fg')).toBe(true)
   })
 
   test('the footer is the Dialog actions footer: Cancel secondary and the primary', async () => {

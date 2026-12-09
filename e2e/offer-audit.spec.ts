@@ -26,7 +26,7 @@ const settingsPage = (label: string): Check => both(dialog('Settings'), async pa
   // section of one page is the current nav entry. Either way the deep link landed on that page.
   const center = page.locator('.settings-center')
   await expect.poll(async () => {
-    const checked = center.locator('[role="radiogroup"][aria-label="Pages in this section"] [role="radio"][aria-checked="true"]')
+    const checked = center.locator('[role="tablist"][aria-label="Pages in this section"] [role="tab"][aria-selected="true"]')
     return await checked.count() ? await checked.textContent() : await center.locator('nav[aria-label="Settings categories"] [aria-current="page"]').textContent()
   }).toContain(label)
 })

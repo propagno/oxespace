@@ -1,0 +1,248 @@
+import { basename, isAbsolute } from 'node:path'
+import type { ThreadEvent, ThreadSnapshot } from '../../../../shared/types/thread'
+import type { ThreadMediaGalleryItem } from '../../../../shared/types/media'
+import { buildAttachmentMediaUrl, classifyMediaKind, resolveMediaTarget, type MediaResolveContext } from './media-protocol'
+
+const MEDIA_EXT_RE = '(?:png|jpe?g|webp|gif|avif|svg|bmp|mp4|webm|mov|mkv|mp3|wav|ogg|m4a)'
+const FILE_URI_MEDIA_RE = new RegExp(`file:\\/\\/\\/[^\\s)"'<>\\]]+\\.${MEDIA_EXT_RE}`, 'gi')
+const PATH_MEDIA_RE = new RegExp(`(?:[A-Za-z]:[\\\\/]|\\.{1,2}[\\\\/]|\\/)?(?:[\\w.@+-]+[\\\\/])*[\\w.@+-]+\\.${MEDIA_EXT_RE}(?![\\w.-])`, 'gi')
+const MEDIA_JSON_KEYS = ['path', 'file_path', 'filePath', 'Path', 'target', 'outputPath', 'screenshotPath', 'imagePath']
+
+function isMediaFilePath(value: string): boolean {
+  const kind = classifyMediaKind(value)
+  return kind === 'image' || kind === 'video' || kind === 'audio'
+}
+
+function collectRegexTargets(text: string): string[] {
+  const found: string[] = []
+  const seen = new Set<string>()
+  const push = (raw: string) => {
+    const clean = raw.trim().replace(/^["'`(<[]+|["'`>),.\]]+$/g, '')
+    if (!clean || clean.length > 512) return
+    if (/^https?:\/\//i.test(clean)) return
+    if (!isMediaFilePath(clean)) return
+    const key = clean.toLowerCase()
+    if (!seen.has(key)) {
+      seen.add(key)
+      found.push(clean)
+    }
+  }
+  for (const m of text.matchAll(FILE_URI_MEDIA_RE)) push(m[0])
+  for (const m of text.matchAll(PATH_MEDIA_RE)) push(m[0])
+  return found
+}
+
+function extractToolDetailPaths(detail: string): string[] {
+  const trimmed = detail.trim()
+  const out: string[] = []
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed) as Record<string, unknown>
+      for (const key of MEDIA_JSON_KEYS) {
+        const val = parsed[key]
+        if (typeof val === 'string' && isMediaFilePath(val) && !out.includes(val.trim())) out.push(val.trim())
+      }
+      if (out.length > 0) return out
+    } catch { /* fall through to regex */ }
+  }
+  for (const candidate of collectRegexTargets(trimmed)) {
+    if (!out.includes(candidate)) out.push(candidate)
+  }
+  return out
+}
+
+export interface ExtractedThreadMedia {
+  /** Absolute or workspace-relative paths explicitly touched by tools in this conversation (feeds resolveContext.turnPaths). */
+  turnPaths: string[]
+  attachments: Array<{
+    id: string
+    name: string
+    mimeType: string
+    bytes: number
+    eventId: string
+    turnId?: string
+    createdAt?: number
+  }>
+  toolTargets: Array<{
+    target: string
+    eventId: string
+    turnId?: string
+    toolName: string
+    createdAt?: number
+  }>
+  markdownTargets: Array<{
+    target: string
+    eventId: string
+    turnId?: string
+    createdAt?: number
+  }>
+}
+
+/**
+ * Pure extractor: scans a thread's events in chronological order and collects all referenced
+ * user attachments, tool-read/generated media paths, and markdown/plain-text media mentions.
+ */
+export function extractThreadMediaFromEvents(events: readonly ThreadEvent[]): ExtractedThreadMedia {
+  const turnPaths: string[] = []
+  const turnPathSet = new Set<string>()
+  const attachments: ExtractedThreadMedia['attachments'] = []
+  const toolTargets: ExtractedThreadMedia['toolTargets'] = []
+  const markdownTargets: ExtractedThreadMedia['markdownTargets'] = []
+  let activeTurnId: string | undefined
+
+  const addTurnPath = (raw: string) => {
+    const clean = raw.trim()
+    if (!clean) return
+    const key = clean.toLowerCase()
+    if (!turnPathSet.has(key)) {
+      turnPathSet.add(key)
+      turnPaths.push(clean)
+    }
+  }
+
+  for (const event of events) {
+    if (event.type === 'message') {
+      if (event.role === 'user') {
+        activeTurnId = event.id
+        if (event.attachments?.length) {
+          for (const att of event.attachments) {
+            attachments.push({
+              id: att.id,
+              name: att.name,
+              mimeType: att.mimeType,
+              bytes: att.bytes,
+              eventId: event.id,
+              turnId: activeTurnId
+            })
+          }
+        }
+      } else if (event.role === 'assistant' && event.text) {
+        for (const target of collectRegexTargets(event.text)) {
+          markdownTargets.push({ target, eventId: event.id, turnId: activeTurnId })
+          if (isAbsolute(target) || /^[A-Za-z]:[\\/]/.test(target)) addTurnPath(target)
+        }
+      }
+      continue
+    }
+
+    if (event.type === 'tool') {
+      const turnId = event.turnId ?? activeTurnId
+      const seenInTool = new Set<string>()
+      const recordToolTarget = (target: string) => {
+        const key = target.toLowerCase()
+        if (seenInTool.has(key)) return
+        seenInTool.add(key)
+        toolTargets.push({
+          target,
+          eventId: event.id,
+          turnId,
+          toolName: event.name,
+          createdAt: event.completedAt ?? event.startedAt
+        })
+        addTurnPath(target)
+      }
+
+      if (event.files?.length) {
+        for (const f of event.files) {
+          if (f.path && isMediaFilePath(f.path)) recordToolTarget(f.path)
+        }
+      }
+      if (event.detail) {
+        for (const target of extractToolDetailPaths(event.detail)) recordToolTarget(target)
+      }
+      if (event.output) {
+        for (const target of collectRegexTargets(event.output.slice(0, 16_000))) recordToolTarget(target)
+      }
+    }
+  }
+
+  return { turnPaths, attachments, toolTargets, markdownTargets }
+}
+
+/**
+ * Builds the deduplicated, chronologically ordered Gallery List for a conversation
+ * (powers `< X de Y >` navigation in MediaLightbox and `+N` thumbnail strips in OxeChat).
+ */
+export function buildThreadMediaGallery(
+  threadId: string,
+  snapshot: Pick<ThreadSnapshot, 'thread' | 'events'>,
+  context: MediaResolveContext
+): ThreadMediaGalleryItem[] {
+  const extracted = extractThreadMediaFromEvents(snapshot.events)
+  const enrichedContext: MediaResolveContext = {
+    ...context,
+    turnPaths: [...(context.turnPaths ?? []), ...extracted.turnPaths]
+  }
+  const items: ThreadMediaGalleryItem[] = []
+  const seen = new Set<string>()
+
+  // 1. User-sent image attachments (private oxe-media://attachment/ route)
+  for (const att of extracted.attachments) {
+    const id = `attachment:${att.id}`
+    if (seen.has(id)) continue
+    seen.add(id)
+    items.push({
+      id,
+      kind: 'image',
+      name: att.name || basename(att.id),
+      mediaUrl: buildAttachmentMediaUrl(threadId, att.id),
+      thumbUrl: buildAttachmentMediaUrl(threadId, att.id, 160),
+      previewUrl: buildAttachmentMediaUrl(threadId, att.id, 720),
+      sizeBytes: att.bytes,
+      mimeType: att.mimeType,
+      source: 'attachment',
+      eventId: att.eventId,
+      turnId: att.turnId
+    })
+  }
+
+  const pushResolved = (
+    target: string,
+    meta: { source: 'tool' | 'markdown'; eventId: string; turnId?: string; toolName?: string; createdAt?: number }
+  ) => {
+    const res = resolveMediaTarget({ target, threadId, workspaceId: snapshot.thread.workspaceId }, enrichedContext)
+    if (!res.ok || !res.mediaUrl || !res.fullPath) return
+    if (res.kind !== 'image' && res.kind !== 'video' && res.kind !== 'audio') return
+    const key = process.platform === 'win32' ? res.fullPath.toLowerCase() : res.fullPath
+    if (seen.has(key)) return
+    seen.add(key)
+    items.push({
+      id: res.fullPath,
+      kind: res.kind,
+      name: res.name,
+      mediaUrl: res.mediaUrl,
+      thumbUrl: res.thumbUrl ?? res.mediaUrl,
+      previewUrl: res.previewUrl ?? res.mediaUrl,
+      fullPath: res.fullPath,
+      relativePath: res.relativePath,
+      sizeBytes: res.sizeBytes,
+      mimeType: res.mimeType,
+      source: meta.source,
+      eventId: meta.eventId,
+      turnId: meta.turnId,
+      ...(meta.toolName ? { toolName: meta.toolName } : {}),
+      ...(meta.createdAt !== undefined ? { createdAt: meta.createdAt } : {})
+    })
+  }
+
+  for (const entry of extracted.toolTargets) {
+    pushResolved(entry.target, {
+      source: 'tool',
+      eventId: entry.eventId,
+      turnId: entry.turnId,
+      toolName: entry.toolName,
+      createdAt: entry.createdAt
+    })
+  }
+
+  for (const entry of extracted.markdownTargets) {
+    pushResolved(entry.target, {
+      source: 'markdown',
+      eventId: entry.eventId,
+      turnId: entry.turnId,
+      createdAt: entry.createdAt
+    })
+  }
+
+  return items
+}

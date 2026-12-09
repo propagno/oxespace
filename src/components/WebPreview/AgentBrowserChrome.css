@@ -54,9 +54,10 @@
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-1) var(--space-3);
-  background: var(--intent-warning-bg);
+  background: var(--surface-raised);
   color: var(--intent-warning-fg);
   border-bottom: 1px solid var(--bd-subtle);
+  border-left: 3px solid var(--intent-warning-solid);
   font-size: var(--fs-xs);
 }
 
@@ -130,6 +131,11 @@
   color: var(--tx-primary);
 }
 
+.agent-browser-chip:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
 .agent-browser-drawer {
   max-height: 38vh;
   overflow-y: auto;
@@ -175,6 +181,11 @@
   background: var(--fill-selected);
   border-color: var(--bd-default);
   color: var(--tx-primary);
+}
+
+.agent-browser-console-filter-chip:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 
 .agent-browser-console-tools {
@@ -296,5 +307,6 @@
 
 .agent-browser-network-meta {
   color: var(--tx-secondary);
+  font-variant-numeric: tabular-nums;
   flex: none;
 }

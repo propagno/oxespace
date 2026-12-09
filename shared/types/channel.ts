@@ -1,10 +1,10 @@
-import type { ThreadProvider } from './thread'
+import type { ThreadAttachment, ThreadProvider } from './thread'
 
 /** The channels' IPC (IPC_CHANNELS.channel). */
 export const CHANNEL_IPC = {
-  state: 'channel:state', list: 'channel:list', create: 'channel:create', update: 'channel:update', addMember: 'channel:add-member',
-  removeMember: 'channel:remove-member', setLead: 'channel:set-lead', archive: 'channel:archive', send: 'channel:send', cancel: 'channel:cancel',
-  read: 'channel:read', changed: 'channel:changed'
+  state: 'channel:state', list: 'channel:list', listAll: 'channel:list-all', create: 'channel:create', update: 'channel:update', addMember: 'channel:add-member',
+  removeMember: 'channel:remove-member', setLead: 'channel:set-lead', archive: 'channel:archive', delete: 'channel:delete', send: 'channel:send', cancel: 'channel:cancel',
+  pauseChain: 'channel:pause-chain', read: 'channel:read', changed: 'channel:changed'
 } as const
 
 /**
@@ -46,12 +46,27 @@ export const CHANNEL_LIMITS = {
 /** A member label: what follows @ in a message. */
 export const CHANNEL_MEMBER_LABEL = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$/
 
+export type ChannelAccessMode = 'read-only' | 'ask' | 'full'
+
+export interface ChannelMemberFace {
+  shape: string
+  color: string
+  eyeStyle: string
+}
+
 export interface ChannelMember {
   id: string
   channelId: string
   label: string
   provider: ThreadProvider
   model?: string
+  /** Personal OxeAgent linked to this member (~/.oxespace/agents/<slug>). */
+  agentId?: string
+  agentSlug?: string
+  agentName?: string
+  agentRole?: string
+  agentFace?: ChannelMemberFace
+  accessMode?: ChannelAccessMode
   /** The member's own conversation in this channel, once it worked once. */
   threadId?: string
   createdAt: number
@@ -64,6 +79,7 @@ export interface Channel {
   rootPath: string
   name: string
   purpose: string
+  accessMode?: ChannelAccessMode
   leadMemberId: string | null
   createdAt: number
   archivedAt?: number
@@ -85,6 +101,7 @@ export interface ChannelEvent {
   kind: ChannelEventKind
   author: ChannelAuthor
   text: string
+  attachments?: ThreadAttachment[]
   taskId?: string
   memberId?: string
   /** Why a message reached no member, or why a hand-off was refused (a code the window translates). */
@@ -127,22 +144,26 @@ export interface ChannelView {
   tasks: ChannelTask[]
 }
 
-export interface ChannelCreateInput { workspaceId: string; projectId: string; rootPath: string; name: string; purpose?: string }
-export interface ChannelMemberInput { label: string; provider: ThreadProvider; model?: string }
+export interface ChannelCreateInput { workspaceId?: string; projectId?: string; rootPath?: string; name: string; purpose?: string; accessMode?: ChannelAccessMode }
+export interface ChannelMemberInput { label?: string; provider?: ThreadProvider; model?: string; agentId?: string; agentSlug?: string; accessMode?: ChannelAccessMode }
+export type ChannelSendInput = string | { text: string; attachments?: ThreadAttachment[] }
 export interface ChannelSendResult { seq: number; taskIds: string[]; note?: ChannelNoteCode }
 
 export interface ChannelApi {
   /** Whether the beta is on (Settings is not involved: `channelsBeta` in experimental.json or OXESPACE_EXPERIMENTAL_CHANNELS). */
   state(): Promise<{ enabled: boolean }>
   list(workspaceId: string): Promise<Channel[]>
+  listAll?(): Promise<Channel[]>
   create(input: ChannelCreateInput): Promise<Channel>
-  update(channelId: string, input: { name?: string; purpose?: string }): Promise<Channel>
+  update(channelId: string, input: { name?: string; purpose?: string; accessMode?: ChannelAccessMode }): Promise<Channel>
   addMember(channelId: string, input: ChannelMemberInput): Promise<Channel>
   removeMember(channelId: string, memberId: string): Promise<Channel>
   setLead(channelId: string, memberId: string | null): Promise<Channel>
   archive(channelId: string): Promise<void>
-  send(channelId: string, text: string): Promise<ChannelSendResult>
+  delete?(channelId: string): Promise<void>
+  send(channelId: string, body: ChannelSendInput): Promise<ChannelSendResult>
   cancel(channelId: string, taskId: string): Promise<void>
+  pauseChain?(channelId: string): Promise<{ cancelled: number }>
   read(channelId: string, after?: number): Promise<ChannelView>
   /** Called with the channel id whenever its events or tasks change. */
   onChanged(listener: (channelId: string) => void): () => void

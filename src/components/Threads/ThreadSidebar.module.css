@@ -93,12 +93,13 @@
 .state[data-status='attention'] { color: var(--attn-fg); font-weight: var(--weight-medium); }
 .state[data-status='failed'] { color: var(--intent-danger-fg); }
 /* The age in the UI face with tabular figures: a quiet number, not code. */
+.rowMetaRight { display: inline-flex; align-items: center; gap: var(--space-1); flex-shrink: 0; }
 .time { display: inline-flex; align-items: center; color: var(--tx-muted); font-family: var(--font-ui); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; }
 
 /* Row actions sit over the row's right edge, on hover and focus; on touch they are always there. The age gives way. */
 .actions { position: absolute; z-index: calc(var(--layer-raised) + 2); inset-block-start: var(--space-1); inset-inline-end: var(--space-1-5); display: flex; align-items: center; gap: var(--space-0-5); opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard); }
 .row:hover > .actions, .row:focus-within > .actions { opacity: 1; }
-.row:hover .time, .row:focus-within .time { visibility: hidden; }
+.row:hover .time, .row:focus-within .time, .row:hover .rowMetaRight, .row:focus-within .rowMetaRight { display: none; }
 /* OXE-533: on hover and focus the row keeps the actions' width free, so the title ellipsizes before them instead of under them. */
 .row:has(> .actions):hover > .item, .row:has(> .actions):focus-within > .item { padding-inline-end: calc(var(--space-1-5) + var(--row-actions-w, 0px) + var(--space-1)); }
 /* OXE-533: the pin sits on the title line, in the age's column, never on a line of its own. */
@@ -119,12 +120,61 @@
 
 .showMore { justify-content: flex-start; width: 100%; padding-inline-start: var(--space-5); color: var(--tx-muted); }
 
-/* ── Agents section (oxeagent:* conversations, visually separated below workspace projects) ── */
+/* ── Agents & Channels section (oxeagent:* grouped by agent + #channels, visually separated below workspace projects) ── */
 .personalSpaceSection { margin-top: var(--space-4); }
 .group ~ .personalSpaceSection {
   margin-top: var(--space-5);
   padding-top: var(--space-3);
   border-top: 1px solid var(--bd-subtle);
+}
+.agentGroup { display: flex; flex-direction: column; }
+.agentGroupMascot {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.agentGroupName {
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--tx-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agentThreadBullet {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: var(--radius-full);
+  background: var(--bd-strong);
+  margin-inline: 4px;
+}
+.channelRows {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-bottom: var(--space-1-5);
+}
+.channelRowHash {
+  color: var(--tx-muted);
+  flex-shrink: 0;
+}
+.channelRowName {
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-medium);
+  color: var(--tx-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.channelRowCount {
+  font-size: var(--fs-2xs);
+  color: var(--tx-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ── Archived and removed projects ── */

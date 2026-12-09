@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, LifeBuoy, Plus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { THREAD_PROVIDERS, threadProductName } from '../../../shared/threadProviders'
 import type { ConversationThread, ThreadModelCatalog, ThreadModelChoice, ThreadProvider, ThreadSnapshot } from '../../../shared/types/thread'
-import { Badge, Button, IconButton, Select } from '../../ui'
+import { Badge, Button, IconButton, InfoHint, Select } from '../../ui'
 import { humanizeError } from '../../utils/humanizeError'
 
 /** At most this many backups (MAX_BACKUP_MODELS in electron/main/services/conversation/provider-failover.ts). */
@@ -49,8 +49,7 @@ export function BackupModelsEditor({ thread, onConfigured, onError }: { thread: 
   const move = (index: number, by: -1 | 1) => { const next = [...backups]; [next[index], next[index + by]] = [next[index + by], next[index]]; void save(next) }
 
   return <section className="thread-backup-models" aria-label={t('backup.title')} data-testid="thread-backup-models">
-    <p className="thread-config-section-label">{t('backup.title')}</p>
-    <p className="thread-config-hint">{t('backup.hint')}</p>
+    <p className="thread-config-section-label">{t('backup.title')}<InfoHint content={t('backup.hint')} label={t('backup.title')} /></p>
     {backups.length ? <ol className="thread-backup-list">
       {backups.map((choice, index) => <li key={`${choice.provider}|${choice.model ?? ''}|${choice.accountId ?? ''}`}>
         <span>{index + 1}. {label(choice)}</span>

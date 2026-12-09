@@ -35,6 +35,7 @@ import { mergeTurnConfiguration, turnConfiguration } from './kernel/turn-configu
 import { runThreadCommand, type CommandHost } from './kernel/command-router'
 import { assertSessionAllowed, attachPolicy, ThreadRequestRefusalError, ThreadRequestRegistry } from './thread-request-registry'
 import type { ThreadAttachmentStore } from './thread-attachments'
+import { extractLinkedPrsFromEvents, mergeLinkedPrs } from '../pull-request/thread-pr-tracker'
 import { threadCapabilityManifest } from './thread-capabilities'
 import { settleVolatileThreadSnapshot } from './thread-recovery.service'
 import { ThreadSessionSupervisor } from './thread-session-supervisor'
@@ -177,7 +178,7 @@ export class ThreadOrchestrator {
         recovered = true; eventsFrom = 0
       }
       if (snapshot.thread.connection && (snapshot.thread.connection.state !== 'closed' || snapshot.thread.connection.suspendedAt)) { snapshot.thread.connection = this.sessions.close(row.id); recovered = true }
-      if (recovered) this.save(snapshot, { eventsFrom })
+      if (recovered) this.save(snapshot, { eventsFrom }, true)
       this.snapshots.delete(row.id)
     }
     this.idleSweep = setInterval(() => { void this.suspendIdle().catch(() => {}) }, IDLE_SWEEP_MS)
@@ -234,7 +235,7 @@ export class ThreadOrchestrator {
       openRequests: (id, generation) => this.requests.list(id, generation).length,
       closeSession: (id, at) => this.sessions.close(id, at),
       read: id => this.read(id),
-      save: (snapshot, options) => this.save(snapshot, options)
+      save: (snapshot, options) => this.save(snapshot, options, true)
     }
   }
   list(): ConversationThread[] {
@@ -772,6 +773,7 @@ export class ThreadOrchestrator {
   pin(id: string, pinned: boolean): void { this.patch(id, thread => { thread.pinned = pinned }) }
   /** T40: kept through the close of PR `prNumber` (data_json, no column); each once, the latest 20. */
   keepAfterPr(id: string, prNumber: number): void { this.patch(id, thread => { thread.keptAfterPr = [...new Set([...(thread.keptAfterPr ?? []), prNumber])].slice(-20) }) }
+  setLinkedPrs(id: string, linkedPrs: import('../../../../shared/types/thread').ThreadLinkedPr[]): void { this.patch(id, thread => { thread.linkedPrs = linkedPrs }) }
   private patch(id: string, change: (thread: ThreadSnapshot['thread']) => void): void { const snapshot = this.read(id); change(snapshot.thread); this.save(snapshot, { eventsFrom: snapshot.events.length }) }
 
   commands(id: string, forceRefresh = false): Promise<ThreadCommandCatalog> {
@@ -860,7 +862,7 @@ export class ThreadOrchestrator {
     return {
       db: this.db, history: this.history, exports: this.exports, checkpoints: this.checkpoints, nativeCli: this.nativeCli,
       read: id => this.read(id),
-      save: (snapshot, options) => this.save(snapshot, options),
+      save: (snapshot, options) => this.save(snapshot, options, true),
       create: context => this.create(context),
       configure: (id, input, revision) => this.configure(id, input, revision),
       interrupt: id => this.interrupt(id),
@@ -1056,7 +1058,12 @@ export class ThreadOrchestrator {
     }
   }
 
-  private applyPolicy(id: string, request: ThreadRequest): Promise<void> { return this.policy.apply(id, request) }
+  private async applyPolicy(id: string, request: ThreadRequest): Promise<void> {
+    await this.policy.apply(id, request)
+    if (!this.requests.list(id, request.generation).some(item => item.id === request.id)) return
+    const snap = this.snapshots.get(id)
+    if (snap && snap.thread.status !== 'approval') { snap.thread.status = 'approval'; this.save(snap, { eventsFrom: snap.events.length }, true) }
+  }
 
   /** Sets the ordered backup models of a conversation (at most 8). An empty list turns failover off. */
   setBackupModels(id: string, value: unknown): ThreadSnapshot {
@@ -1135,10 +1142,15 @@ export class ThreadOrchestrator {
     }
   }
 
-  private save(snapshot: ThreadSnapshot, options?: ThreadHistoryWriteOptions): void {
-    snapshot.thread.updatedAt = Date.now()
+  private save(snapshot: ThreadSnapshot, options?: ThreadHistoryWriteOptions, preserveUpdatedAt = false): void {
+    const metadataOnly = Boolean(options && options.eventsFrom === snapshot.events.length && !options.operationId)
+    if (!metadataOnly) {
+      const nextPrs = mergeLinkedPrs(snapshot.thread.linkedPrs, extractLinkedPrsFromEvents(snapshot.events.slice(options?.eventsFrom ?? 0)))
+      if (nextPrs) snapshot.thread.linkedPrs = nextPrs
+    }
+    if (!preserveUpdatedAt && !metadataOnly) snapshot.thread.updatedAt = Date.now()
     if (!options) this.history.rewriteHistory(snapshot)
-    else if (options.eventsFrom === snapshot.events.length && !options.operationId) this.history.updateThreadMetadata(snapshot.thread)
+    else if (metadataOnly) this.history.updateThreadMetadata(snapshot.thread)
     else this.history.persistFrom(snapshot, options.eventsFrom ?? 0, options.operationId)
     this.snapshots.delete(snapshot.thread.id); this.snapshots.set(snapshot.thread.id, snapshot)
     this.trimSnapshots()

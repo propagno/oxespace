@@ -1524,6 +1524,7 @@ object OxeSpace {
     val space12 = 48.dp
     val space0_5 = 2.dp
     val space1_5 = 6.dp
+    val space2_5 = 10.dp
 }
 
 object OxeRadius {

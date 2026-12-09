@@ -1,0 +1,117 @@
+/* Archived conversations modal: calm list with restore + permanent delete + clear all. */
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 240px;
+  max-height: 62vh;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.searchWrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.searchIcon {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--tx-muted);
+  pointer-events: none;
+  z-index: var(--layer-raised);
+}
+
+.searchWrap input {
+  padding-left: 30px;
+}
+
+.clearBtn {
+  flex-shrink: 0;
+  color: var(--intent-danger-fg);
+}
+
+.clearBtn:hover:not(:disabled) {
+  background: var(--intent-danger-bg);
+  color: var(--intent-danger-fg);
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2-5, 10px);
+  padding: var(--space-2) var(--space-2-5, 10px);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  transition: background var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
+}
+
+.row:hover {
+  background: var(--fill-hover);
+  border-color: var(--bd-default);
+}
+
+.lead {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+}
+
+.copy {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+
+.title {
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-medium);
+  color: var(--tx-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta {
+  font-size: var(--fs-2xs);
+  color: var(--tx-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+}
+
+.dangerIcon:hover:not(:disabled) {
+  color: var(--intent-danger-fg);
+  background: var(--intent-danger-bg);
+}

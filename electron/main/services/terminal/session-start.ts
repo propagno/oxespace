@@ -168,7 +168,7 @@ export class SessionStarter {
       const row = this.host.db.prepare('SELECT data_json FROM conversation_threads WHERE id = ? AND workspace_id = ?').get(threadShell[1], input.workspaceId) as { data_json: string } | undefined
       if (!row) throw Error('Thread terminal owner is unavailable')
       const thread = JSON.parse(row.data_json) as { rootPath: string; projectId: string }
-      const context = this.host.db.prepare('SELECT 1 FROM thread_project_contexts c JOIN thread_projects p ON p.id = c.project_id WHERE p.hidden = 0 AND c.project_id = ? AND c.root_path = ?').get(thread.projectId, thread.rootPath)
+      const context = this.host.db.prepare("SELECT 1 FROM thread_project_contexts c JOIN thread_projects p ON p.id = c.project_id WHERE (p.hidden = 0 OR p.id LIKE 'oxeagent:%') AND c.project_id = ? AND c.root_path = ?").get(thread.projectId, thread.rootPath)
       if (!context || !this.host.exists(thread.rootPath)) throw Error('Project directory is unavailable. Relink the project first.')
       const shell = this.host.db.prepare('SELECT id, name, executable, args_json FROM shell_profiles WHERE id = ?').get(defaultSplitShellProfileId(this.host.platform)) as { id: string; name: string; executable: string; args_json: string } | undefined
       if (!shell) throw Error('Configure a shell profile in Settings first.')

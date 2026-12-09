@@ -106,7 +106,7 @@ test('sidebar sessions and full-page settings preserve terminal DOM', async () =
       await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: new RegExp(`^${category}`) }).click()
       await expect(page.locator('.settings-center-main')).toBeVisible()
     }
-    await page.getByRole('radiogroup', { name: 'Pages in this section' }).getByRole('radio', { name: 'Diagnostics', exact: true }).click()
+    await page.getByRole('tablist', { name: 'Pages in this section' }).getByRole('tab', { name: 'Diagnostics', exact: true }).click()
     await page.screenshot({ path: test.info().outputPath('settings-diagnostics.png') })
     await expect(page.getByRole('heading', { name: 'Diagnostics', exact: true })).toBeVisible()
     await page.emulateMedia({ reducedMotion: 'reduce' })

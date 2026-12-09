@@ -217,6 +217,7 @@
   color: var(--tx-accent);
   font-family: var(--font-mono);
   font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
 }
 
 .rosterSectionLabel {
@@ -984,6 +985,18 @@
   flex-wrap: wrap;
 }
 
+.memoryHeader {
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--bd-subtle);
+}
+
+.skillsHeader,
+.skillCardList,
+.skillFormCard {
+  max-width: 78ch;
+  width: 100%;
+}
+
 .memorySubTabs,
 .skillActions {
   display: flex;
@@ -1008,6 +1021,7 @@
 .budgetText {
   font-size: var(--fs-xs);
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   color: var(--tx-muted);
   white-space: nowrap;
 }
@@ -1022,10 +1036,12 @@
 }
 
 .budgetFill {
+  width: 100%;
   height: 100%;
   background: var(--accent);
   border-radius: var(--radius-full);
-  transition: width var(--duration-base) var(--ease-standard);
+  transform-origin: left center;
+  transition: transform var(--duration-base) var(--ease-standard);
 }
 
 .budgetFillWarning { background: var(--intent-warning-solid); }
@@ -1038,6 +1054,20 @@
   list-style: none;
   margin: 0;
   padding: 0;
+  max-width: 78ch;
+  width: 100%;
+}
+
+.addNoteForm {
+  max-width: 78ch;
+  width: 100%;
+}
+
+.pausedBadge {
+  border-color: var(--intent-warning-border);
+  background: var(--surface-sunken);
+  color: var(--intent-warning-fg);
+  font-weight: var(--weight-semibold);
 }
 
 .noteItem,
@@ -1103,6 +1133,33 @@
   align-items: center;
   gap: var(--space-1-5);
   flex-shrink: 0;
+}
+
+.titleRow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1-5);
+  max-width: 100%;
+}
+
+.labelRow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+}
+
+.fieldGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.fieldLabel {
+  font-size: var(--fs-sm);
+  font-weight: var(--weight-medium);
+  color: var(--tx-primary);
 }
 
 :global(:root[data-motion='reduce']) .rosterRow,

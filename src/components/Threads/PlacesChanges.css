@@ -23,7 +23,7 @@
 .place-file-head { display: flex; align-items: center; gap: var(--space-2); }
 .place-file-path { flex: 1; overflow-wrap: anywhere; }
 .place-file-counts { color: var(--tx-secondary); }
-.place-hunk-lines { margin: 0; overflow: auto; font-family: var(--font-mono); font-size: var(--fs-xs); }
+.place-hunk-lines { margin: 0; overflow: auto; font-family: var(--font-mono); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .place-hunk-row { display: flex; flex-direction: column; }
 .place-hunk-line { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
 .place-hunk-line[data-line-type="added"] { background: var(--diff-add-bg); }

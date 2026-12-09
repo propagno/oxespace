@@ -50,22 +50,30 @@
 .thread-markdown .thread-path-link:hover { text-decoration: none; }
 .thread-markdown .path-link > code { padding: 0.08em 0.36em; border: 0; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--tx-primary) 5%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tx-primary) 7%, transparent); color: var(--tx-primary); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--tx-muted) 55%, transparent); text-underline-offset: 3px; -webkit-box-decoration-break: clone; box-decoration-break: clone; transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), text-decoration-color var(--duration-fast) var(--ease-standard); }
 .thread-markdown .path-link:hover > code, .thread-markdown .path-link:focus-visible > code { background: var(--fill-hover); color: var(--tx-accent); text-decoration-color: currentColor; }
-.thread-table-scroll { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; margin: var(--space-4) 0; border: 0; border-radius: 0; scrollbar-width: thin; }
-/* Editorial table: full reading width, generous padding, clean horizontal hairlines, zero mid-word header breaks. */
-.thread-markdown table { border-collapse: collapse; width: auto; min-width: min(100%, var(--thread-editorial-max, var(--measure-prose))); max-width: 100%; font-size: var(--fs-sm); line-height: 1.55; font-variant-numeric: tabular-nums; }
-.thread-markdown :is(th,td) { padding: var(--space-2-5, 10px) var(--space-4) var(--space-2-5, 10px) 0; min-width: 0; vertical-align: top; text-align: left; overflow-wrap: break-word; border-left: 0; border-right: 0; border-bottom: 1px solid var(--bd-subtle); }
-.thread-markdown :is(th,td):last-child { padding-right: 0; }
+.thread-table-scroll { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; margin: 0; border: 0; border-radius: 0; scrollbar-width: thin; }
+/* Editorial table: framed card surface, smart column widths (prose columns stay readable instead of 1-word vertical towers), clean hairlines & tabular figures. */
+.thread-markdown table { border-collapse: collapse; width: 100%; min-width: 100%; font-size: var(--fs-xs); line-height: 1.55; font-variant-numeric: tabular-nums; }
+.thread-markdown :is(th,td) { padding: var(--space-2-5, 10px) var(--space-3-5, 14px); min-width: 0; vertical-align: top; text-align: left; overflow-wrap: break-word; border-left: 0; border-right: 0; border-bottom: 1px solid var(--bd-subtle); }
+.thread-markdown :is(th,td):first-child { padding-left: var(--space-4); }
+.thread-markdown :is(th,td):last-child { padding-right: var(--space-4); }
 .thread-markdown :is(th,td)[data-align='right'] { text-align: right; }
 .thread-markdown :is(th,td)[data-align='center'] { text-align: center; }
 .thread-markdown :is(th,td)[data-numeric='true'] { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .thread-markdown :is(th,td)[data-token='true'] { white-space: nowrap; }
-.thread-markdown th { background: transparent; font-size: var(--fs-sm); font-weight: var(--weight-semibold); color: var(--tx-primary); border-bottom: 1px solid var(--bd-default); white-space: nowrap; }
+.thread-markdown :is(th,td)[data-col-kind='numeric'] { width: 1%; white-space: nowrap; }
+.thread-markdown table[data-wide='true'] :is(th,td)[data-col-kind='compact'] { min-width: 96px; max-width: 170px; }
+.thread-markdown table[data-wide='true'] :is(th,td)[data-col-kind='medium'] { min-width: 150px; max-width: 240px; }
+.thread-markdown table[data-wide='true'] :is(th,td)[data-col-kind='prose'] { min-width: 220px; max-width: 360px; }
+.thread-markdown table[data-modal='true'] :is(th,td)[data-col-kind='prose'] { min-width: 260px; max-width: 480px; }
+.thread-markdown th { background: color-mix(in srgb, var(--surface-chrome) 70%, var(--surface-raised)); font-size: var(--fs-xs); font-weight: var(--weight-semibold); color: var(--tx-primary); border-bottom: 1px solid var(--bd-default); vertical-align: bottom; white-space: normal; word-break: normal; }
+.thread-markdown th[data-col-kind='numeric'] { white-space: nowrap; }
+.thread-markdown td :not(pre)>code { font-size: 0.9em; padding: 0.06em 0.32em; overflow-wrap: anywhere; }
 .thread-markdown th code, .thread-markdown td[data-token='true'] code, .thread-markdown td[data-numeric='true'] code { white-space: nowrap; }
 .thread-markdown tbody tr:last-child td { border-bottom: 0; }
-.thread-markdown tbody tr:hover { background: var(--fill-hover); }
+.thread-markdown tbody tr:hover { background: color-mix(in srgb, var(--fill-hover) 70%, transparent); }
 /* SCROLL-PERF-FIX: keep code toolbars static inside virtualized scrollers so Chromium stays on GPU-composited scroll without tracking N nested sticky boxes. */
-.thread-code-block { margin: var(--space-4) 0; max-width: 100%; min-width: 0; overflow: hidden; background: var(--surface-raised); border: 1px solid var(--bd-subtle); border-radius: var(--radius-lg); }
-.thread-code-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) var(--space-3); background: color-mix(in srgb, var(--surface-chrome) 92%, var(--surface-raised)); border-bottom: 1px solid var(--bd-subtle); font-size: var(--fs-2xs); color: var(--tx-muted); }
+.thread-code-block { margin: var(--space-4) 0; max-width: 100%; min-width: 0; overflow: hidden; background: var(--surface-raised); border: 1px solid color-mix(in srgb, var(--bd-subtle) 62%, transparent); border-radius: var(--radius-lg); }
+.thread-code-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) var(--space-3); background: color-mix(in srgb, var(--surface-chrome) 92%, var(--surface-raised)); border-bottom: 1px solid color-mix(in srgb, var(--bd-subtle) 55%, transparent); font-size: var(--fs-2xs); color: var(--tx-muted); }
 .thread-code-block:not(.thread-diagram-block) .thread-code-toolbar > button:last-child { margin-left: auto; }
 .thread-code-meta { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; overflow: hidden; }
 .thread-code-filename { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); color: var(--tx-secondary); }

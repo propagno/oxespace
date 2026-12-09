@@ -25,7 +25,7 @@ describe('channel tools', () => {
 
   it('read lists the project channels and only messages and results of one', async () => {
     service()
-    expect(body(await readTool.handler({ action: 'list' }, ctx())).data).toEqual([{ id: 'c1', name: 'release', purpose: '', members: [{ label: 'Ana', provider: 'claude' }], lead: 'Ana' }])
+    expect(body(await readTool.handler({ action: 'list' }, ctx())).data).toEqual([{ id: 'c1', name: 'release', purpose: '', workspaceId: 'w', accessMode: 'read-only', members: [{ id: 'm1', label: 'Ana', provider: 'claude' }], lead: 'Ana' }])
     expect(body(await readTool.handler({ action: 'read', channelId: 'c1' }, ctx())).data.events).toEqual([{ seq: 1, kind: 'result', from: 'Ana', text: 'ok' }])
   })
 

@@ -7,7 +7,7 @@
 .thread-file-operation > .thread-file-entry { min-width: 0; position: relative; }
 .thread-view .thread-file-expand { min-width: 28px; min-height: 28px; flex-shrink: 0; padding: 6px; color: var(--tx-muted); }
 .thread-file-expand[aria-expanded="true"] svg { transform: rotate(90deg); }
-.thread-inline-evidence { max-height: 360px; min-width: 0; overflow: auto; margin: 6px 0 12px; border: 1px solid var(--bd-default); border-radius: var(--radius-sm); background: var(--surface-raised); }
+.thread-inline-evidence { max-height: 360px; min-width: 0; overflow: auto; margin: 6px 0 12px; border: 1px solid color-mix(in srgb, var(--bd-subtle) 55%, transparent); border-radius: var(--radius-sm); background: var(--surface-raised); }
 .thread-inline-evidence p, .thread-inline-evidence > div[role="alert"] { padding: 10px 12px; color: var(--tx-muted); font-size: var(--fs-2xs); }
 .thread-inline-evidence pre { padding: 12px; font: 11px/1.7 var(--font-mono); overflow: auto; }
 .thread-turn-timing { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0; font-size: var(--fs-2xs); color: var(--tx-muted); }
@@ -18,7 +18,7 @@
 .thread-turn-timing.is-failed .thread-turn-outcome, .thread-turn-timing.is-failed .thread-turn-outcome svg { color: var(--intent-danger-fg); }
 .thread-turn-timing.is-interrupted .thread-turn-outcome svg { color: var(--intent-warning-solid); }
 .thread-view .thread-turn-timing { font-size: max(11px, calc(var(--thread-reader-font-size) - 4px)); }
-.thread-plan { margin: 12px 0 18px; border: 1px solid var(--bd-default); border-radius: var(--radius-md); background: var(--surface-raised); padding: 10px 12px; }
+.thread-plan { margin: 12px 0 18px; border: 1px solid color-mix(in srgb, var(--bd-subtle) 55%, transparent); border-radius: var(--radius-md); background: var(--surface-raised); padding: 10px 12px; }
 .thread-plan > summary { display: flex; align-items: center; gap: 8px; list-style: none; cursor: pointer; font-size: var(--fs-xs); }
 .thread-plan > summary::-webkit-details-marker { display: none; }
 .thread-plan strong { font-weight: 500; }
@@ -245,7 +245,7 @@
   left: calc(-1 * var(--thread-gutter, 24px));
   padding: var(--space-2) var(--thread-gutter, 24px) var(--space-2);
   background: var(--surface-canvas);
-  border-bottom: 1px solid var(--bd-subtle);
+  border-bottom: 0;
   overflow: visible;
 }
 .thread-sticky-prompt-bar::after {
@@ -273,7 +273,7 @@
   height: var(--control-md);
   min-height: var(--control-md);
   padding: 0 var(--space-3);
-  border: 1px solid var(--bd-subtle);
+  border: 1px solid color-mix(in srgb, var(--bd-subtle) 48%, transparent);
   border-radius: var(--radius-md);
   background: var(--surface-chrome);
   box-shadow: none;

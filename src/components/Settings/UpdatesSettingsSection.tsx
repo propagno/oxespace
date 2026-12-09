@@ -3,7 +3,7 @@ import { useEffect, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { APP_VERSION } from '../../lib/appVersion'
 import { useUpdaterStore } from '../../store/updater.store'
-import { Button, Meter } from '../../ui'
+import { Button, InfoHint, Meter } from '../../ui'
 import { ExternalAnchor } from '../ExternalLinks/ExternalAnchor'
 import { AboutColophonCard } from './AboutColophonCard'
 import { SettingsContentHeader } from './SettingsContentHeader'
@@ -101,7 +101,10 @@ export function UpdatesSettingsSection(): ReactElement {
                 <ArrowUpCircle size={16} />
               </span>
               <div>
-                <strong>OXESpace</strong>
+                <span className="settings-title-row">
+                  <strong>OXESpace</strong>
+                  <InfoHint content={t(manualInstall ? 'updates.hint.manual' : asksToDownload ? 'updates.hint.ask' : 'updates.hint.auto')} />
+                </span>
                 <span>{versionLabel}</span>
               </div>
               <span className={`settings-status-pill ${appPillClass}`} data-testid="app-update-pill">
@@ -149,9 +152,6 @@ export function UpdatesSettingsSection(): ReactElement {
               ) : null}
               {manualInstall && app.status === 'available' ? <ExternalAnchor className="settings-btn primary" href="https://github.com/propagno/oxespace/releases/latest" source="app"><Download size={14} aria-hidden="true" /> {t('updates.openReleases')}</ExternalAnchor> : null}
             </div>
-            <p className="settings-update-hint">
-              {t(manualInstall ? 'updates.hint.manual' : asksToDownload ? 'updates.hint.ask' : 'updates.hint.auto')}
-            </p>
           </article>
         </div>
 

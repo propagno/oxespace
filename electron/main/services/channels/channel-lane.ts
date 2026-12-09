@@ -1,5 +1,5 @@
-import type { Channel, ChannelMember } from '../../../../shared/types/channel'
-import type { ThreadConfiguration, ThreadEvent, ThreadModelCatalog, ThreadProvider, ThreadSnapshot } from '../../../../shared/types/thread'
+import type { Channel, ChannelAccessMode, ChannelMember } from '../../../../shared/types/channel'
+import type { ThreadAttachment, ThreadConfiguration, ThreadEvent, ThreadModelCatalog, ThreadProvider, ThreadSnapshot } from '../../../../shared/types/thread'
 import type { ThreadManager } from '../conversation/thread-manager'
 
 /** The part of the conversation manager a lane uses (a fake in tests). */
@@ -7,6 +7,12 @@ export type LaneThreads = Pick<ThreadManager, 'create' | 'read' | 'send' | 'subs
   configure(id: string, input: ThreadConfiguration, revision: number): Promise<ThreadSnapshot>
   command?(id: string, text: string): Promise<unknown>
   models?(id: string): Promise<ThreadModelCatalog>
+}
+
+function laneAccessConfig(mode: ChannelAccessMode | undefined): Pick<ThreadConfiguration, 'access' | 'approvalPolicy' | 'networkAccess'> {
+  if (mode === 'full') return { access: 'full-access', approvalPolicy: 'never', networkAccess: true }
+  if (mode === 'ask') return { access: 'workspace-write', approvalPolicy: 'on-request', networkAccess: false }
+  return { access: 'read-only', approvalPolicy: 'on-request', networkAccess: false }
 }
 
 /** A cheap model of a catalog (the summarizer's): the first whose name says so, else the default. */
@@ -31,15 +37,29 @@ export class ChannelLanes {
   /** The member's conversation, created on its first assignment; `bind` keeps the id with the member. */
   async ensure(channel: Channel, member: ChannelMember, bind: (threadId: string) => void): Promise<string> {
     const threads = await this.threads
+    const accessCfg = laneAccessConfig(member.accessMode ?? channel.accessMode)
+    const agentRef = member.agentSlug ?? member.agentId
+    const customAgentId = agentRef ? (agentRef.startsWith('personal:') ? agentRef : `personal:${agentRef}`) : undefined
     if (member.threadId) {
-      try { threads.read(member.threadId); return member.threadId } catch { /* Deleted: a new one below. */ }
+      try {
+        const existing = threads.read(member.threadId)
+        if (existing.thread.access !== accessCfg.access || existing.thread.approvalPolicy !== accessCfg.approvalPolicy || existing.thread.networkAccess !== accessCfg.networkAccess) {
+          await threads.configure(member.threadId, accessCfg, existing.thread.configurationRevision ?? 0).catch(() => {})
+        }
+        return member.threadId
+      } catch { /* Deleted: a new one below. */ }
     }
     const snapshot = threads.create({ workspaceId: channel.workspaceId, projectId: channel.projectId, rootPath: channel.rootPath, provider: member.provider })
     const id = snapshot.thread.id
     bind(id)
     if (threads.command) await threads.command(id, `/rename #${channel.name} · @${member.label}`.slice(0, 90)).catch(() => {})
-    await threads.configure(id, { access: 'read-only', approvalPolicy: 'on-request', networkAccess: false, mode: 'default', hooksEnabled: false, ...(member.model ? { model: member.model } : {}) },
-      snapshot.thread.configurationRevision ?? 0)
+    await threads.configure(id, {
+      ...accessCfg,
+      mode: 'default',
+      hooksEnabled: false,
+      ...(member.model ? { model: member.model } : {}),
+      ...(customAgentId ? { customAgentId } : {})
+    }, snapshot.thread.configurationRevision ?? 0)
     return id
   }
 
@@ -68,7 +88,7 @@ export class ChannelLanes {
   }
 
   /** Sends the assignment and waits for the turn to end; the answer is the assistant text of that turn. */
-  async run(threadId: string, text: string, timeoutMs = this.timeoutMs): Promise<LaneOutcome> {
+  async run(threadId: string, text: string, timeoutMs = this.timeoutMs, attachments?: ThreadAttachment[]): Promise<LaneOutcome> {
     const threads = await this.threads
     const before = threads.read(threadId).events.length
     let unsubscribe = () => {}
@@ -87,7 +107,8 @@ export class ChannelLanes {
       unsubscribe = threads.subscribe(threadId, check)
       queueMicrotask(check)
     })
-    try { await threads.send(threadId, text) } catch (cause) { unsubscribe(); return { status: 'failed', text: cause instanceof Error ? cause.message : String(cause) } }
+    const attachmentIds = attachments?.length ? attachments.map(a => a.id).filter(Boolean) : undefined
+    try { await threads.send(threadId, text, attachmentIds?.length ? attachmentIds : undefined) } catch (cause) { unsubscribe(); return { status: 'failed', text: cause instanceof Error ? cause.message : String(cause) } }
     return ended
   }
 

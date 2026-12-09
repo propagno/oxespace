@@ -1,8 +1,10 @@
 import { AlertCircle } from 'lucide-react'
-import { useState } from 'react'
+import { Suspense, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '../../i18n'
 import { Button } from '../../ui'
+import { chunk, lazyFrom } from '../../lib/chunk'
+import { useThreadMediaGallery } from '../Media/ThreadMediaGalleryContext'
 import { OxeMotionMark } from '../Brand/OxeLogo'
 import type { ThreadEvent, ThreadSnapshot } from '../../../shared/types/thread'
 import { taskNotification } from '../../../shared/native-session-text'
@@ -10,6 +12,8 @@ import { useThreadStateCheck } from './useThreadStateCheck'
 import { threadToolSummary } from '../../../shared/threadToolSummary'
 import { useThreadViewModeStore } from '../../store/thread-view-mode.store'
 import { formatLiveDuration, useLiveNow } from './liveClock'
+
+const LazyMediaThumbStrip = lazyFrom(chunk(() => import('../Media/MediaThumbStrip')), m => m.MediaThumbStrip)
 
 type Tool = Extract<ThreadEvent, { type: 'tool' }>
 type ActivityEvent = Extract<ThreadEvent, { type: 'activity' }>
@@ -218,6 +222,27 @@ export function ThreadLiveActivity({ snapshot, onStop }: { snapshot: ThreadSnaps
   const [stopping, setStopping] = useState(false)
   const [waitingSince, setWaitingSince] = useState<{ threadId: string; at: number } | null>(null)
   const viewMode = useThreadViewModeStore(state => state.mode)
+  const gallery = useThreadMediaGallery()
+  const liveMedia = useMemo(() => {
+    const items = gallery?.items
+    if (!items?.length) return []
+    let startIndex = -1
+    for (let index = snapshot.events.length - 1; index >= 0; index--) {
+      const event = snapshot.events[index]
+      if (event.type === 'message' && event.role === 'user' && !taskNotification(event.text)) {
+        startIndex = index
+        break
+      }
+    }
+    const activeEvents = snapshot.events.slice(Math.max(0, startIndex))
+    const activeEventIds = new Set(
+      activeEvents.flatMap(event => ('id' in event && typeof event.id === 'string' ? [event.id] : []))
+    )
+    const activeTurnId = snapshot.turns?.at(-1)?.id
+    return items.filter(
+      item => (item.eventId && activeEventIds.has(item.eventId)) || (activeTurnId && item.turnId === activeTurnId)
+    )
+  }, [gallery?.items, snapshot.events, snapshot.turns])
   const derived = deriveThreadLiveActivity(snapshot, now, viewMode === 'verbose')
   const keptWaiting = waitingSince?.threadId === snapshot.thread.id && now - waitingSince.at < 60_000
   const activity = derived && keptWaiting && derived.stale ? { ...derived, stale: false } : derived
@@ -250,6 +275,11 @@ export function ThreadLiveActivity({ snapshot, onStop }: { snapshot: ThreadSnaps
         {activity.slowTool && !activity.stale && <span className="thread-live-activity-slow" title={t('live.slowTitle')}>{t('live.slow')}</span>}</span>
       {/* The provider's last signal is the clock's tooltip; it is said on screen only once the turn has been silent long enough to matter (OXE-532, 60 s). */}
       {isVerbose && activity.turnRunning && <time title={`${t('live.turnTitle')} · ${activity.signalAge}`} aria-label={t('live.turnElapsed', { time: activity.elapsed })}>{t('live.turn', { time: activity.elapsed })}</time>}
+      {liveMedia.length > 0 && (
+        <Suspense fallback={null}>
+          <LazyMediaThumbStrip items={liveMedia} />
+        </Suspense>
+      )}
       {backgroundOnly && activity.taskIds.length > 0 && <Button variant="ghost" size="sm" className="thread-live-activity-stop" disabled={stopping} onClick={() => {
         setStopping(true)
         void Promise.allSettled(activity.taskIds.map(taskId => window.oxe.thread?.stopTask?.(snapshot.thread.id, taskId))).finally(() => setStopping(false))

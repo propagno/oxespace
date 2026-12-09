@@ -460,3 +460,8 @@ export function buildAntigravitySubagentEvent(input: {
     }
   }
 }
+
+/** True when `agy acp` rejects `session/prompt` because the prior prompt's cancellation is still unwinding. */
+export function isAntigravityCancellingPromptError(message: string): boolean {
+  return /running prompt is being cancelled|wait for it to finish.*send this prompt again/i.test(message)
+}

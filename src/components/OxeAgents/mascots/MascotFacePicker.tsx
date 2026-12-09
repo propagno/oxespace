@@ -40,6 +40,8 @@ export interface MascotFacePickerProps {
   locale?: MascotLocale
   /** Optional custom copy overrides (for i18n callers passing `t(...)`). */
   labels?: MascotFacePickerLabels
+  /** Compact layout for sidebars and creation split columns. */
+  compact?: boolean
   disabled?: boolean
   className?: string
 }
@@ -109,6 +111,7 @@ export function MascotFacePicker({
   agentName,
   locale,
   labels,
+  compact = false,
   disabled = false,
   className
 }: MascotFacePickerProps): ReactElement {
@@ -150,7 +153,7 @@ export function MascotFacePicker({
   }
 
   return (
-    <div className={cx(styles.picker, className)} data-mascot-face-picker="">
+    <div className={cx(styles.picker, compact && styles.compact, className)} data-mascot-face-picker="">
       <div className={styles.previewCard} data-mascot-preview="">
         <Button
           variant="ghost"
@@ -164,7 +167,7 @@ export function MascotFacePicker({
         >
           <SergipeMascot
             face={resolved}
-            size={64}
+            size={compact ? 42 : 64}
             state={effectivePreviewState}
             locale={activeLocale}
             decorative
@@ -204,7 +207,7 @@ export function MascotFacePicker({
               >
                 <SergipeMascot
                   face={{ shape: item.id, color: resolved.color, eyeStyle: resolved.eyeStyle }}
-                  size={28}
+                  size={compact ? 22 : 28}
                   state="idle"
                   decorative
                 />

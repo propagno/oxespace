@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactElement } from 'react'
 import { ArrowLeft, ArrowUp, ChevronDown, Plus, Settings, X } from 'lucide-react'
 import type { AgentFaceConfig, MascotState, OxePersonalAgent } from '../../../shared/types/oxe-agents'
 import type { ConversationThread, ThreadProvider } from '../../../shared/types/thread'
@@ -7,20 +7,7 @@ import { useOxeAgentsStore, type OxeAgentSkillDetail, type OxePersonalAgentView 
 import { useThreadStore } from '../../store/thread.store'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
 import { ThreadView } from '../Threads/ThreadView'
-import {
-  Badge,
-  Button,
-  IconButton,
-  LoadingState,
-  Menu,
-  Notice,
-  SectionLabel,
-  SegmentedControl,
-  TextArea,
-  TextField,
-  cx,
-  type Intent
-} from '../../ui'
+import { Badge, Button, IconButton, InfoHint, LoadingState, Menu, Notice, SectionLabel, SegmentedControl, TextArea, TextField, cx, type Intent } from '../../ui'
 import { DEFAULT_AGENT_FACE, MascotFacePicker, SergipeMascot } from './mascots'
 import { AgentIdentityCard } from './AgentIdentityCard'
 import { SergipeModeStage } from '../Branding/SergipeModeStage'
@@ -214,6 +201,7 @@ export function OxeAgentsStudio({
   }, [quickPrompt])
 
   // Inline create agent form state
+  const createBriefId = useId()
   const [createName, setCreateName] = useState('')
   const [createFace, setCreateFace] = useState<AgentFaceConfig>(DEFAULT_AGENT_FACE)
   const [createProvider, setCreateProvider] = useState<ThreadProvider>('claude')
@@ -513,10 +501,10 @@ export function OxeAgentsStudio({
             <div className={styles.emptyMascotHalo}>
               <SergipeMascot face={DEFAULT_AGENT_FACE} size={56} state="idle" locale="pt-BR" />
             </div>
-            <h2 className={cx(styles.emptyHeroTitle, 'sergipe-editorial-heading')}>Criar seu primeiro agente de rotina</h2>
-            <p className={styles.emptyHeroText}>
-              Escolha uma carinha com a qual você se identifique, defina as instruções da sua rotina diária, memória e skills — e converse com ele usando qualquer motor de IA.
-            </p>
+            <div className={styles.titleRow}>
+              <h2 className={cx(styles.emptyHeroTitle, 'sergipe-editorial-heading')}>Criar seu primeiro agente de rotina</h2>
+              <InfoHint content="Escolha uma carinha com a qual você se identifique, defina as instruções da sua rotina diária, memória e skills — e converse com ele usando qualquer motor de IA." />
+            </div>
             <div className={styles.emptyHeroActions}>
               <Button variant="primary" icon={<Plus size={15} />} onClick={openCreateForm}>
                 Criar seu primeiro agente
@@ -645,10 +633,10 @@ export function OxeAgentsStudio({
                   onClick={() => setCreatingMode(false)}
                 />
                 <div className={styles.workspaceTitleGroup}>
-                  <h2 className={styles.workspaceTitle}>Novo agente de rotina</h2>
-                  <span className={styles.workspaceSubtitle}>
-                    Personalize a carinha, o motor de IA e o brief inicial
-                  </span>
+                  <div className={styles.labelRow}>
+                    <h2 className={styles.workspaceTitle}>Novo agente de rotina</h2>
+                    <InfoHint content="Personalize a carinha, o motor de IA e o brief inicial." />
+                  </div>
                 </div>
               </div>
               {onClose && (
@@ -692,14 +680,19 @@ export function OxeAgentsStudio({
                       />
                     </div>
 
-                    <TextArea
-                      label="Brief (Rotina e personalidade)"
-                      hint="Você poderá ajustar memória e skills logo após criar."
-                      rows={5}
-                      value={createBrief}
-                      onChange={event => setCreateBrief(event.currentTarget.value)}
-                      placeholder="Conte o que este agente faz na sua rotina diária e como ele deve responder…"
-                    />
+                    <div className={styles.fieldGroup}>
+                      <div className={styles.labelRow}>
+                        <label htmlFor={createBriefId} className={styles.fieldLabel}>Brief (Rotina e personalidade)</label>
+                        <InfoHint content="Você poderá ajustar memória e skills logo após criar." />
+                      </div>
+                      <TextArea
+                        id={createBriefId}
+                        rows={5}
+                        value={createBrief}
+                        onChange={event => setCreateBrief(event.currentTarget.value)}
+                        placeholder="Conte o que este agente faz na sua rotina diária e como ele deve responder…"
+                      />
+                    </div>
 
                     <div className={styles.configFooter}>
                       <Button variant="ghost" size="sm" onClick={() => setCreatingMode(false)}>
@@ -883,14 +876,19 @@ export function OxeAgentsStudio({
                     <div className={styles.starterMascotWrap}>
                       <SergipeMascot face={activeAgent.face} size={44} state={activeState} decorative />
                     </div>
-                    <h3 className={styles.starterTitle}>O que vamos fazer hoje?</h3>
-                    <p className={styles.starterSubtitle}>
-                      {activeAgent.brief.trim()
-                        ? activeAgent.brief.trim().length > 160
+                    <div className={styles.titleRow}>
+                      <h3 className={styles.starterTitle}>O que vamos fazer hoje?</h3>
+                      {!activeAgent.brief.trim() && (
+                        <InfoHint content="Dê uma tarefa ao seu agente. A conversa fica salva aqui." />
+                      )}
+                    </div>
+                    {activeAgent.brief.trim() && (
+                      <p className={styles.starterSubtitle}>
+                        {activeAgent.brief.trim().length > 160
                           ? `${activeAgent.brief.trim().slice(0, 160)}…`
-                          : activeAgent.brief.trim()
-                        : 'Dê uma tarefa ao seu agente. A conversa fica salva aqui.'}
-                    </p>
+                          : activeAgent.brief.trim()}
+                      </p>
+                    )}
                     <div className={styles.starterPills} role="group" aria-label="Sugestões para começar">
                       {starterPrompts.map(prompt => (
                         <Button

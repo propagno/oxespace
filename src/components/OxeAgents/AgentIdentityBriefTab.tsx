@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactElement } from 'react'
+import { useEffect, useId, useMemo, useState, type FormEvent, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Smile, Trash2 } from 'lucide-react'
 import type { AgentFaceConfig } from '../../../shared/types/oxe-agents'
 import { useOxeAgentsStore, type OxePersonalAgentView } from '../../store/oxe-agents.store'
-import { Button, ConfirmDialog, TextArea, TextField } from '../../ui'
+import { Button, ConfirmDialog, InfoHint, TextArea, TextField } from '../../ui'
 import { MascotFacePicker, SergipeMascot } from './mascots'
 import styles from './AgentStudioCanvas.module.css'
 
@@ -21,6 +21,7 @@ export function AgentIdentityBriefTab({ agent, onDeleted }: AgentIdentityBriefTa
   const locale = i18n.language === 'pt-BR' ? 'pt-BR' : 'en'
   const updateAgent = useOxeAgentsStore(state => state.update)
   const removeAgent = useOxeAgentsStore(state => state.remove)
+  const briefInputId = useId()
 
   const [name, setName] = useState(agent.name)
   const [role, setRole] = useState(agent.role)
@@ -94,70 +95,81 @@ export function AgentIdentityBriefTab({ agent, onDeleted }: AgentIdentityBriefTa
 
   return (
     <form
-      className={styles.card}
+      className={styles.pageForm}
       data-testid="agent-identity-brief-tab"
       onSubmit={event => { void handleSave(event) }}
     >
-      <div className={styles.fieldRowTwo}>
-        <TextField
-          label={t('oxeAgents.identity.nameLabel')}
-          value={name}
-          onChange={event => { setName(event.currentTarget.value); setSavedNotice(false) }}
-          placeholder={t('oxeAgents.identity.namePlaceholder')}
-        />
-        <TextField
-          label={t('oxeAgents.identity.roleLabel')}
-          value={role}
-          onChange={event => { setRole(event.currentTarget.value); setSavedNotice(false) }}
-          placeholder={t('oxeAgents.identity.rolePlaceholder')}
-        />
-      </div>
-
-      <div className={styles.mascotRow}>
-        <div className={styles.mascotPreviewLeft}>
-          <SergipeMascot face={face} size={32} state={agent.state ?? 'idle'} decorative />
-          <div className={styles.homePathMeta}>
-            <span className={styles.homePathLabel}>{t('oxeAgents.identity.mascotLabel')}</span>
-            <span className={styles.homePathHint}>{name.trim() || agent.name}</span>
+      <div className={styles.identitySplit}>
+        <div className={styles.identityBriefCol}>
+          <div className={styles.briefArea}>
+            <div className={styles.fieldGroup}>
+              <div className={styles.labelRow}>
+                <label htmlFor={briefInputId} className={styles.fieldLabel}>{t('oxeAgents.identity.briefLabel')}</label>
+                <InfoHint content={t('oxeAgents.identity.briefHint')} />
+              </div>
+              <TextArea
+                id={briefInputId}
+                rows={16}
+                value={brief}
+                onChange={event => { setBrief(event.currentTarget.value); setSavedNotice(false) }}
+                placeholder={t('oxeAgents.identity.briefPlaceholder')}
+              />
+            </div>
           </div>
         </div>
-        <Button
-          variant="secondary"
-          size="sm"
-          icon={<Smile size={14} aria-hidden="true" />}
-          aria-expanded={facePickerOpen}
-          onClick={() => setFacePickerOpen(open => !open)}
-        >
-          {t('oxeAgents.identity.changeFace')}
-        </Button>
-      </div>
 
-      {facePickerOpen && (
-        <div className={styles.pickerBox} data-testid="canvas-face-picker">
-          <MascotFacePicker
-            value={face}
-            onChange={next => { setFace(next); setSavedNotice(false) }}
-            agentName={name}
-            locale={locale}
+        <aside className={styles.identityMetaCol}>
+          <TextField
+            label={t('oxeAgents.identity.nameLabel')}
+            value={name}
+            onChange={event => { setName(event.currentTarget.value); setSavedNotice(false) }}
+            placeholder={t('oxeAgents.identity.namePlaceholder')}
           />
-        </div>
-      )}
+          <TextField
+            label={t('oxeAgents.identity.roleLabel')}
+            value={role}
+            onChange={event => { setRole(event.currentTarget.value); setSavedNotice(false) }}
+            placeholder={t('oxeAgents.identity.rolePlaceholder')}
+          />
 
-      <TextArea
-        label={t('oxeAgents.identity.briefLabel')}
-        hint={t('oxeAgents.identity.briefHint')}
-        rows={10}
-        value={brief}
-        onChange={event => { setBrief(event.currentTarget.value); setSavedNotice(false) }}
-        placeholder={t('oxeAgents.identity.briefPlaceholder')}
-      />
+          <div className={styles.mascotRow}>
+            <div className={styles.mascotPreviewLeft}>
+              <SergipeMascot face={face} size={32} state={agent.state ?? 'idle'} decorative />
+              <div className={styles.homePathMeta}>
+                <span className={styles.homePathLabel}>{t('oxeAgents.identity.mascotLabel')}</span>
+                <span className={styles.homePathHint}>{name.trim() || agent.name}</span>
+              </div>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<Smile size={14} aria-hidden="true" />}
+              aria-expanded={facePickerOpen}
+              onClick={() => setFacePickerOpen(open => !open)}
+            >
+              {t('oxeAgents.identity.changeFace')}
+            </Button>
+          </div>
 
-      <div className={styles.homePathRow}>
-        <div className={styles.homePathMeta}>
-          <span className={styles.homePathLabel}>{t('oxeAgents.identity.homePathLabel')}</span>
-          <span className={styles.homePathHint}>{t('oxeAgents.identity.homePathHint')}</span>
-        </div>
-        <code className={styles.homePathCode}>{`~/.oxespace/agents/${agent.slug}`}</code>
+          {facePickerOpen && (
+            <div className={styles.pickerBox} data-testid="canvas-face-picker">
+              <MascotFacePicker
+                value={face}
+                onChange={next => { setFace(next); setSavedNotice(false) }}
+                agentName={name}
+                locale={locale}
+              />
+            </div>
+          )}
+
+          <div className={styles.homePathRow}>
+            <div className={styles.labelRow}>
+              <span className={styles.homePathLabel}>{t('oxeAgents.identity.homePathLabel')}</span>
+              <InfoHint content={t('oxeAgents.identity.homePathHint')} />
+            </div>
+            <code className={styles.homePathCode}>{`~/.oxespace/agents/${agent.slug}`}</code>
+          </div>
+        </aside>
       </div>
 
       <div className={styles.formFooter}>

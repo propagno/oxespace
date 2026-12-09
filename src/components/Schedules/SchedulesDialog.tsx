@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
-import { CalendarClock, Pencil, Play, Trash2 } from 'lucide-react'
+import { CalendarClock, Pencil, Play, Plus, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ReviewQueueSummary, Schedule, ScheduleEventType, ScheduleRule, ScheduleRun, SchedulesState } from '../../../shared/schedule'
 import { SCHEDULE_LIMITS } from '../../../shared/schedule'
@@ -419,21 +419,27 @@ export function SchedulesDialog({ initialTab = 'schedules', onClose, onOpenThrea
             onChange={(paused) => { void window.oxe.schedules!.setPaused(paused).then(load) }}
           />
           {window.oxe?.schedules?.setMaxConcurrent && (
-            <Select
-              label={t('schedules.maxConcurrent')}
-              value={String(state?.maxConcurrent ?? SCHEDULE_LIMITS.defaultMaxConcurrent)}
-              disabled={!state}
-              options={CONCURRENCY_OPTIONS}
-              onChange={(event) => {
-                const value = Number(event.target.value)
-                void window.oxe.schedules!.setMaxConcurrent?.(value).then(() => load())
-              }}
-            />
+            <>
+              <span className={styles.toolbarDivider} aria-hidden="true" />
+              <div className={styles.concurrentField}>
+                <Select
+                  label={t('schedules.maxConcurrent')}
+                  value={String(state?.maxConcurrent ?? SCHEDULE_LIMITS.defaultMaxConcurrent)}
+                  disabled={!state}
+                  options={CONCURRENCY_OPTIONS}
+                  onChange={(event) => {
+                    const value = Number(event.target.value)
+                    void window.oxe.schedules!.setMaxConcurrent?.(value).then(() => load())
+                  }}
+                />
+              </div>
+            </>
           )}
         </div>
         <Button
           variant="primary"
           size="sm"
+          icon={<Plus size={13} aria-hidden="true" />}
           disabled={!openProjects.length}
           title={openProjects.length ? undefined : t('schedules.needProject')}
           onClick={() => {

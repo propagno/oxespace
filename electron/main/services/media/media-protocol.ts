@@ -1,0 +1,352 @@
+import { createReadStream, existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path'
+import { Readable } from 'node:stream'
+import { fileURLToPath } from 'node:url'
+import { nativeImage, protocol } from 'electron'
+import type { MediaKind, MediaResolveInput, MediaResolveResult } from '../../../../shared/types/media'
+
+export const MEDIA_SCHEME = 'oxe-media'
+
+const THUMB_MIN_WIDTH = 32
+const THUMB_MAX_WIDTH = 1600
+const MAX_THUMB_ENTRIES = 64
+const MAX_THUMB_BYTES = 12 * 1024 * 1024
+const RASTER_THUMB_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.bmp'])
+const ATTACHMENT_EXTS: Record<string, string> = {
+  'image/png': '.png',
+  'image/jpeg': '.jpg',
+  'image/webp': '.webp',
+  'image/gif': '.gif'
+}
+const THREAD_ID_RE = /^[a-z0-9-]{1,80}$/i
+const ATTACHMENT_ID_RE = /^[a-f0-9]{64}-[a-f0-9]{8}$/
+
+interface ThumbEntry { data: Uint8Array; contentType: string }
+const thumbCache = new Map<string, ThumbEntry>()
+let thumbCacheBytes = 0
+
+function readOrBuildThumb(real: string, mtimeMs: number, width: number, fallbackMime: string): ThumbEntry | null {
+  const ext = extname(real).toLowerCase()
+  if (!RASTER_THUMB_EXTS.has(ext)) return null
+  const clamped = Math.max(THUMB_MIN_WIDTH, Math.min(THUMB_MAX_WIDTH, Math.round(width)))
+  const key = `${real}|${mtimeMs}|${clamped}`
+  const hit = thumbCache.get(key)
+  if (hit) {
+    thumbCache.delete(key)
+    thumbCache.set(key, hit)
+    return hit
+  }
+  try {
+    const img = nativeImage.createFromPath(real)
+    if (img.isEmpty()) return null
+    const size = img.getSize()
+    if (!size.width || size.width <= clamped) return null
+    const resized = img.resize({ width: clamped, quality: 'good' })
+    const usePng = ext === '.png' || ext === '.webp'
+    const buf = usePng ? resized.toPNG() : resized.toJPEG(82)
+    const entry: ThumbEntry = { data: new Uint8Array(buf), contentType: usePng ? 'image/png' : fallbackMime }
+    while ((thumbCache.size >= MAX_THUMB_ENTRIES || thumbCacheBytes + entry.data.byteLength > MAX_THUMB_BYTES) && thumbCache.size > 0) {
+      const oldestKey = thumbCache.keys().next().value as string
+      const oldest = thumbCache.get(oldestKey)
+      thumbCache.delete(oldestKey)
+      if (oldest) thumbCacheBytes = Math.max(0, thumbCacheBytes - oldest.data.byteLength)
+    }
+    thumbCache.set(key, entry)
+    thumbCacheBytes += entry.data.byteLength
+    return entry
+  } catch {
+    return null
+  }
+}
+
+export function clearMediaThumbCache(): void {
+  thumbCache.clear()
+  thumbCacheBytes = 0
+}
+
+const IMAGE_MIMES: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.svg': 'image/svg+xml',
+  '.avif': 'image/avif',
+  '.bmp': 'image/bmp',
+  '.ico': 'image/x-icon'
+}
+
+const VIDEO_MIMES: Record<string, string> = {
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
+  '.mkv': 'video/x-matroska',
+  '.m4v': 'video/x-m4v'
+}
+
+const AUDIO_MIMES: Record<string, string> = {
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
+  '.m4a': 'audio/mp4',
+  '.flac': 'audio/flac'
+}
+
+export function mimeTypeForPath(filePath: string): string | undefined {
+  const ext = extname(filePath).toLowerCase()
+  return IMAGE_MIMES[ext] ?? VIDEO_MIMES[ext] ?? AUDIO_MIMES[ext]
+}
+
+export function classifyMediaKind(filePath: string, isDirectory = false): MediaKind {
+  if (isDirectory) return 'folder'
+  const ext = extname(filePath).toLowerCase()
+  if (ext in IMAGE_MIMES) return 'image'
+  if (ext in VIDEO_MIMES) return 'video'
+  if (ext in AUDIO_MIMES) return 'audio'
+  return 'file'
+}
+
+export function buildMediaUrl(fullPath: string, width?: number): string {
+  const base = `${MEDIA_SCHEME}://local/?path=${encodeURIComponent(fullPath)}`
+  return width && Number.isFinite(width) ? `${base}&w=${Math.round(width)}` : base
+}
+
+export function buildAttachmentMediaUrl(threadId: string, attachmentId: string, width?: number): string {
+  const base = `${MEDIA_SCHEME}://attachment/?threadId=${encodeURIComponent(threadId)}&id=${encodeURIComponent(attachmentId)}`
+  return width && Number.isFinite(width) ? `${base}&w=${Math.round(width)}` : base
+}
+
+export function parseMediaTarget(raw: string): { path: string; isAbs: boolean } | null {
+  const trimmed = raw.trim()
+  if (!trimmed || trimmed.includes('\0')) return null
+  if (/^file:\/\//i.test(trimmed)) {
+    try {
+      const converted = fileURLToPath(trimmed)
+      return { path: converted, isAbs: true }
+    } catch {
+      return null
+    }
+  }
+  const stripped = trimmed.replace(/^["'`]|["'`]$/g, '').replace(/[?#].*$/, '')
+  if (!stripped) return null
+  return { path: stripped, isAbs: isAbsolute(stripped) || /^[A-Za-z]:[\\/]/.test(stripped) }
+}
+
+function safeRealpath(target: string): string | null {
+  try {
+    return realpathSync(target)
+  } catch {
+    return null
+  }
+}
+
+export function isPathWithinRoots(candidateRealPath: string, allowedRoots: readonly string[]): string | null {
+  const normCandidate = process.platform === 'win32' ? candidateRealPath.toLowerCase() : candidateRealPath
+  for (const root of allowedRoots) {
+    const realRoot = safeRealpath(root)
+    if (!realRoot) continue
+    const normRoot = process.platform === 'win32' ? realRoot.toLowerCase() : realRoot
+    const rel = relative(normRoot, normCandidate)
+    if (rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))) return realRoot
+  }
+  return null
+}
+
+export interface MediaResolveContext {
+  /** Ordered roots searched for relative/basename targets: [agentHome?, activeWorkspace?, ...allWorkspacesAndWorktrees, artifactsDir?]. */
+  searchRoots: string[]
+  /** All roots permitted for direct absolute path access (superset of searchRoots). */
+  allowedRoots: string[]
+  /** Exact file paths explicitly created/referenced by tool calls in the current conversation. */
+  turnPaths?: string[]
+}
+
+export function resolveMediaTarget(input: MediaResolveInput, context: MediaResolveContext): MediaResolveResult {
+  const parsed = parseMediaTarget(input.target)
+  if (!parsed) return { ok: false, kind: 'file', exists: false, name: '', reason: 'invalid' }
+
+  const finalize = (candidate: string, matchedRoot: string | null): MediaResolveResult => {
+    const real = safeRealpath(candidate)
+    if (!real) return { ok: false, kind: classifyMediaKind(candidate), exists: false, name: basename(candidate), reason: 'not-found', searchedRoots: context.searchRoots }
+    const root = matchedRoot ?? isPathWithinRoots(real, context.allowedRoots)
+    const exactToolMatch = !root && Boolean(context.turnPaths?.some(p => safeRealpath(p) === real))
+    if (!root && !exactToolMatch) {
+      return { ok: false, kind: classifyMediaKind(real), exists: true, outsideScope: true, name: basename(real), reason: 'outside-scope' }
+    }
+    const stat = statSync(real)
+    const kind = classifyMediaKind(real, stat.isDirectory())
+    const mimeType = stat.isDirectory() ? undefined : mimeTypeForPath(real)
+    const relPath = root ? relative(root, real).replace(/\\/g, '/') : basename(real)
+    return {
+      ok: true,
+      kind,
+      exists: true,
+      name: basename(real),
+      fullPath: real,
+      relativePath: relPath || basename(real),
+      sizeBytes: stat.isDirectory() ? undefined : stat.size,
+      mimeType,
+      ...(kind === 'image'
+        ? {
+            mediaUrl: buildMediaUrl(real),
+            thumbUrl: buildMediaUrl(real, 160),
+            previewUrl: buildMediaUrl(real, 720)
+          }
+        : kind === 'video' || kind === 'audio'
+          ? { mediaUrl: buildMediaUrl(real) }
+          : {})
+    }
+  }
+
+  // 1. Absolute or file:// path: validate directly against allowlist (never discard directory).
+  if (parsed.isAbs) {
+    if (!existsSync(parsed.path)) {
+      return { ok: false, kind: classifyMediaKind(parsed.path), exists: false, name: basename(parsed.path), fullPath: parsed.path, reason: 'not-found', searchedRoots: context.searchRoots }
+    }
+    return finalize(parsed.path, null)
+  }
+
+  // 2. Relative path or bare basename: first check exact matches emitted by tool calls in the conversation.
+  const needle = parsed.path.replace(/\\/g, '/').toLowerCase()
+  const needleBase = basename(parsed.path).toLowerCase()
+  if (context.turnPaths?.length) {
+    for (const candidate of context.turnPaths) {
+      const norm = candidate.replace(/\\/g, '/').toLowerCase()
+      if ((norm.endsWith(`/${needle}`) || basename(candidate).toLowerCase() === needleBase) && existsSync(candidate)) {
+        return finalize(candidate, null)
+      }
+    }
+  }
+
+  // 3. Search ordered roots (agentHome, activeWorkspace, all registered workspaces/worktrees, artifacts).
+  for (const root of context.searchRoots) {
+    const joined = resolve(root, parsed.path)
+    if (existsSync(joined)) {
+      const matched = isPathWithinRoots(safeRealpath(joined) ?? joined, [root])
+      if (matched) return finalize(joined, matched)
+    }
+    // Common screenshot/artifact subdirs when only a bare filename was written.
+    if (!parsed.path.includes('/') && !parsed.path.includes('\\')) {
+      for (const sub of ['shots', 'screenshots', 'renders', 'artifacts', 'output', 'tmp']) {
+        const subJoined = join(root, sub, parsed.path)
+        if (existsSync(subJoined)) {
+          const matched = isPathWithinRoots(safeRealpath(subJoined) ?? subJoined, [root])
+          if (matched) return finalize(subJoined, matched)
+        }
+      }
+    }
+  }
+
+  return { ok: false, kind: classifyMediaKind(parsed.path), exists: false, name: basename(parsed.path), reason: 'not-found', searchedRoots: context.searchRoots }
+}
+
+function resolveAttachmentDiskPath(attachmentsRoot: string, threadId: string, id: string): { fullPath: string; mimeType: string } | null {
+  if (!THREAD_ID_RE.test(threadId) || !ATTACHMENT_ID_RE.test(id)) return null
+  const dir = resolve(attachmentsRoot, threadId)
+  const base = resolve(attachmentsRoot)
+  const rel = relative(base, dir)
+  if (!rel || rel.startsWith('..') || isAbsolute(rel)) return null
+  const metaPath = join(dir, `${id}.json`)
+  if (!existsSync(metaPath)) return null
+  try {
+    const meta = JSON.parse(readFileSync(metaPath, 'utf8')) as { id?: string; mimeType?: string }
+    if (meta.id !== id || !meta.mimeType || !(meta.mimeType in ATTACHMENT_EXTS)) return null
+    const filePath = join(dir, `${id}${ATTACHMENT_EXTS[meta.mimeType]}`)
+    const real = safeRealpath(filePath)
+    if (!real || !isPathWithinRoots(real, [attachmentsRoot])) return null
+    return { fullPath: real, mimeType: meta.mimeType }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Registers the `oxe-media://` protocol handler with:
+ * - HTTP 200/206 byte-range streaming for video/audio
+ * - On-the-fly `?w=N` thumbnail resizing with bounded LRU cache
+ * - Private `oxe-media://attachment/?threadId=...&id=...` serving for thread attachments
+ * - Strict allowlist enforcement
+ */
+export function registerMediaProtocol(getAllowedRoots: () => string[], attachmentsRoot?: string): void {
+  protocol.handle(MEDIA_SCHEME, async request => {
+    try {
+      const url = new URL(request.url)
+      let real: string | null = null
+      let overrideContentType: string | undefined
+
+      if (url.hostname === 'attachment') {
+        if (!attachmentsRoot) return new Response('Attachment store unavailable', { status: 404 })
+        const threadId = url.searchParams.get('threadId') ?? ''
+        const id = url.searchParams.get('id') ?? ''
+        const resolved = resolveAttachmentDiskPath(attachmentsRoot, threadId, id)
+        if (!resolved) return new Response('Not found', { status: 404 })
+        real = resolved.fullPath
+        overrideContentType = resolved.mimeType
+      } else {
+        const rawPath = url.searchParams.get('path')
+        if (!rawPath || rawPath.includes('\0')) return new Response('Invalid media path', { status: 400 })
+        real = safeRealpath(rawPath)
+        if (!real) return new Response('Not found', { status: 404 })
+        if (!isPathWithinRoots(real, getAllowedRoots())) return new Response('Forbidden', { status: 403 })
+      }
+
+      const stat = statSync(real)
+      if (!stat.isFile()) return new Response('Not a file', { status: 400 })
+      const contentType = overrideContentType ?? mimeTypeForPath(real) ?? 'application/octet-stream'
+
+      const widthParam = url.searchParams.get('w')
+      if (widthParam && !request.headers.get('range')) {
+        const parsedWidth = Number.parseInt(widthParam, 10)
+        if (Number.isFinite(parsedWidth) && parsedWidth >= THUMB_MIN_WIDTH) {
+          const thumb = readOrBuildThumb(real, stat.mtimeMs, parsedWidth, contentType)
+          if (thumb) {
+            return new Response(new Uint8Array(thumb.data), {
+              status: 200,
+              headers: {
+                'Content-Type': thumb.contentType,
+                'Content-Length': String(thumb.data.byteLength),
+                'Cache-Control': 'private, max-age=300'
+              }
+            })
+          }
+        }
+      }
+
+      const total = stat.size
+      const rangeHeader = request.headers.get('range')
+      if (rangeHeader) {
+        const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim())
+        if (!match) return new Response('Invalid range', { status: 416, headers: { 'Content-Range': `bytes */${total}` } })
+        const start = match[1] ? Number.parseInt(match[1], 10) : Math.max(0, total - Number.parseInt(match[2] || '0', 10))
+        const end = match[2] ? Math.min(total - 1, Number.parseInt(match[2], 10)) : total - 1
+        if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= total) {
+          return new Response('Range not satisfiable', { status: 416, headers: { 'Content-Range': `bytes */${total}` } })
+        }
+        const chunkSize = end - start + 1
+        const stream = Readable.toWeb(createReadStream(real, { start, end })) as ReadableStream
+        return new Response(stream, {
+          status: 206,
+          headers: {
+            'Content-Type': contentType,
+            'Content-Length': String(chunkSize),
+            'Content-Range': `bytes ${start}-${end}/${total}`,
+            'Accept-Ranges': 'bytes',
+            'Cache-Control': 'private, max-age=60'
+          }
+        })
+      }
+      const stream = Readable.toWeb(createReadStream(real)) as ReadableStream
+      return new Response(stream, {
+        status: 200,
+        headers: {
+          'Content-Type': contentType,
+          'Content-Length': String(total),
+          'Accept-Ranges': 'bytes',
+          'Cache-Control': 'private, max-age=60'
+        }
+      })
+    } catch {
+      return new Response('Media read failed', { status: 500 })
+    }
+  })
+}

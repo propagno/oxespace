@@ -335,6 +335,8 @@ export interface MenuProps {
   label?: string
   testId?: string
   side?: 'top' | 'right' | 'bottom' | 'left'
+  /** Compact geometry for dense composer popovers (narrower min-width, tighter rows and header). */
+  compact?: boolean
   /** Controlled open state, for opening the same menu from elsewhere (a row's context menu). */
   open?: boolean
   onOpenChange?: (open: boolean) => void
@@ -352,11 +354,11 @@ function focusMovedOn(): boolean {
   return active instanceof HTMLElement && active !== document.body && !active.closest('[role="menu"]')
 }
 
-export function Menu({ trigger, items, align = 'start', label, testId, side, open, onOpenChange }: MenuProps): ReactElement {
+export function Menu({ trigger, items, align = 'start', label, testId, side, compact = false, open, onOpenChange }: MenuProps): ReactElement {
   return <RadixMenu.Root modal={false} open={open} onOpenChange={onOpenChange}>
     <RadixMenu.Trigger asChild>{trigger}</RadixMenu.Trigger>
     <RadixMenu.Portal>
-      <RadixMenu.Content className={cx(styles.floating, styles.menu)} align={align} side={side} sideOffset={6} collisionPadding={CHROME_COLLISION} aria-label={label} data-testid={testId}
+      <RadixMenu.Content className={cx(styles.floating, styles.menu, compact && styles.menuCompact)} align={align} side={side} sideOffset={6} collisionPadding={CHROME_COLLISION} aria-label={label} data-testid={testId}
         onFocusOutside={event => event.preventDefault()}
         // An item that opened a dialog already moved focus there: closing must not pull it back to the trigger.
         onCloseAutoFocus={event => { if (focusMovedOn()) event.preventDefault() }}>

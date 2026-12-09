@@ -1,11 +1,12 @@
 import { useShallow } from 'zustand/react/shallow'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '../../i18n'
 import { Badge, Button, ConfirmDialog, Dialog, EmptyState, ErrorState, IconButton, LoadingState, Menu, Notice, SegmentedControl, SidebarFilter, SidebarGroup, SidebarHeader, SidebarRow, SidebarSection, Skeleton, Spinner, Splitter, cx, TextField } from '../../ui'
 import styles from './ThreadSidebar.module.css'
 import { snippetParts, useThreadContentMatches } from '../../hooks/useThreadContentSearch'
-import { AlignJustify, Archive, ArchiveRestore, CalendarClock, Check, ChevronDown, Circle, Columns2, FolderPlus, MoreHorizontal, Pencil, Pin, Plus, Search, Trash2, UserRound } from 'lucide-react'
+import { AlignJustify, Archive, ArchiveRestore, CalendarClock, Check, ChevronDown, Circle, Columns2, FolderPlus, Hash, MoreHorizontal, Pencil, Pin, Plus, Search, Sparkles, Trash2, UserRound } from 'lucide-react'
+import type { Channel } from '../../../shared/types/channel'
 import type { ConversationThread, ThreadPendingRequestSummary, ThreadProjectSummary } from '../../../shared/types/thread'
 import type { SessionChanges } from '../../../shared/types/thread-session'
 import { useThreadStore } from '../../store/thread.store'
@@ -31,6 +32,7 @@ import { threadConfirmation } from '../../../shared/threadConfirmations'
 import { threadConfirmationText } from './threadConfirmationText'
 import { ThreadProjectSettingsDialog } from './ThreadProjectSettingsDialog'
 import { ThreadWorktreeFinishDialog } from './ThreadWorktreeFinishDialog'
+import { ArchivedThreadsDialog } from './ArchivedThreadsDialog'
 import { useThreadWorktreeFinishStore } from '../../store/thread-worktree-finish.store'
 import { humanizeError } from '../../utils/humanizeError'
 import { displayThreadTitle, namedThreadTitle } from './threadTitle'
@@ -42,6 +44,8 @@ import { groupBySection } from './sections/sectionsModel'
 import { ThreadSectionGroup, moveToSectionEntry } from './sections/ThreadSectionGroup'
 import { ThreadSectionDialogs } from './sections/ThreadSectionDialogs'
 import { AgentStudioRail, derivePersonalAgentLiveState } from '../OxeAgents/AgentStudioRail'
+import { dispatchOpenChannels } from '../Channels/ChannelsHost'
+import { startOxeAgentChat } from '../../app/oxeAgentsLaunch'
 import { useOxeAgentsStore } from '../../store/oxe-agents.store'
 import sectionStyles from './sections/ThreadSections.module.css'
 
@@ -344,6 +348,75 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
       .sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id)),
     [threads, isStandaloneAgentThread, textMatches, personalAgentNameFor, matchesSelectedStates]
   )
+  const personalAgentGroups = useMemo(() => {
+    const map = new Map<string, { slug: string; agent: typeof personalAgents[number] | null; name: string; threads: ConversationThread[] }>()
+    for (const thread of personalThreads) {
+      const slug = thread.projectId.startsWith('oxeagent:')
+        ? thread.projectId.slice('oxeagent:'.length)
+        : thread.customAgentId?.startsWith('personal:')
+          ? thread.customAgentId.slice('personal:'.length)
+          : 'agent'
+      const existing = map.get(slug)
+      if (existing) {
+        existing.threads.push(thread)
+      } else {
+        const matched = personalAgents.find(a => a.slug === slug || a.id === slug) ?? null
+        map.set(slug, { slug, agent: matched, name: matched?.name ?? slug, threads: [thread] })
+      }
+    }
+    return [...map.values()].sort((a, b) => a.name.localeCompare(b.name))
+  }, [personalThreads, personalAgents])
+  const [channelsEnabled, setChannelsEnabled] = useState(false)
+  const [sidebarChannels, setSidebarChannels] = useState<Channel[]>([])
+  const channelWorkspaceIds = useMemo(() => {
+    const ids = new Set<string>()
+    if (activeWorkspaceId) ids.add(activeWorkspaceId)
+    if (selected?.workspaceId) ids.add(selected.workspaceId)
+    for (const ws of workspaces) if (ws.id) ids.add(ws.id)
+    return [...ids]
+  }, [activeWorkspaceId, selected?.workspaceId, workspaces])
+  const channelWorkspaceKey = channelWorkspaceIds.join(',')
+  useEffect(() => {
+    const chApi = window.oxe?.channel
+    if (!chApi?.state) return
+    let live = true
+    chApi.state().then(s => { if (live) setChannelsEnabled(Boolean(s?.enabled)) }, () => {})
+    return () => { live = false }
+  }, [])
+  useEffect(() => {
+    const chApi = window.oxe?.channel
+    if (!channelsEnabled || (!chApi?.listAll && (channelWorkspaceIds.length === 0 || !chApi?.list))) {
+      setSidebarChannels([])
+      return
+    }
+    let live = true
+    const loadChannels = () => {
+      const fetchAll = typeof chApi.listAll === 'function'
+        ? chApi.listAll().catch(() => [] as Channel[])
+        : Promise.all(channelWorkspaceIds.map(wsId => chApi.list(wsId).catch(() => [] as Channel[]))).then(lists => {
+            const seen = new Set<string>()
+            const merged: Channel[] = []
+            for (const list of lists) {
+              for (const entry of list) {
+                if (!seen.has(entry.id)) { seen.add(entry.id); merged.push(entry) }
+              }
+            }
+            return merged
+          })
+      void fetchAll.then(
+        merged => { if (live) setSidebarChannels(merged) },
+        () => { if (live) setSidebarChannels([]) }
+      )
+    }
+    loadChannels()
+    const off = chApi.onChanged?.(() => loadChannels())
+    return () => { live = false; off?.() }
+  }, [channelsEnabled, channelWorkspaceKey])
+  const visibleChannels = useMemo(() => {
+    const term = query.trim().toLowerCase()
+    if (!term) return sidebarChannels
+    return sidebarChannels.filter(ch => `#${ch.name}`.toLowerCase().includes(term))
+  }, [sidebarChannels, query])
   const archived = useMemo(() => threads.filter(thread => thread.archived && !hiddenProjects.includes(thread.projectId)
     && (`${displayThreadTitle(thread.title)} ${thread.provider} ${thread.rootPath} ${isStandaloneAgentThread(thread) ? personalAgentNameFor(thread) : (projects.find(project => project.projectId === thread.projectId)?.displayName ?? '')}`.toLowerCase().includes(query.toLowerCase()) || contentHit(thread)))
     .sort((a, b) => b.updatedAt - a.updatedAt), [threads, projects, hiddenProjects, query, contentHit, isStandaloneAgentThread, personalAgentNameFor])
@@ -388,15 +461,22 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
     } catch (error) { setActionError(humanizeError(error, t('sidebar.restoreFailed'))) }
     finally { setRestoringId(null) }
   }
-  const row = (thread: ConversationThread, child = false) => {
+  const row = (thread: ConversationThread, child = false, agentGrouped = false) => {
     const name = displayThreadTitle(thread.title)
+    const isPersonal = isStandaloneAgentThread(thread)
+    const linkedPersonalSlug = isPersonal
+      ? thread.projectId.slice('oxeagent:'.length)
+      : thread.customAgentId?.startsWith('personal:')
+        ? thread.customAgentId.slice('personal:'.length)
+        : null
+    const linkedPersonal = linkedPersonalSlug ? personalAgents.find(a => a.slug === linkedPersonalSlug || a.id === linkedPersonalSlug) ?? null : null
     // Chats do not nest: only a conversation that is no parallel chat starts one (OXE-170 CA-7).
-    const parallel = onCreateParallel && !child && !thread.parentThreadId && !isStandaloneAgentThread(thread)
+    const parallel = onCreateParallel && !child && !thread.parentThreadId && !isPersonal
       ? { label: t('sidebar.newParallel'), disabled: unavailableProjects.includes(thread.projectId), start: () => { closeOxeAgents(); onCreateParallel(thread.id) } }
       : null
     // Found by what was said in it: the line that matched, so the person sees why it is listed.
     const found = query && thread.nativeSessionId ? contentMatches.get(thread.nativeSessionId) : undefined
-    return <ThreadSidebarRow key={thread.id} thread={thread} child={child} selected={!draft && selectedId === thread.id} unread={unreadIds.includes(thread.id)} changes={child ? undefined : changes.get(thread.id)}
+    return <ThreadSidebarRow key={thread.id} thread={thread} child={child} agentGrouped={agentGrouped} selected={!draft && selectedId === thread.id} unread={unreadIds.includes(thread.id)} changes={child ? undefined : changes.get(thread.id)}
       request={thread.status === 'approval' ? pending.get(thread.id) : undefined} time={relativeTime(thread.updatedAt)} dragProps={drag.rowProps(thread)} actionCount={parallel ? 3 : 2}
       snippet={found && found.snippet ? <span className={cx('thread-session-snippet', styles.snippet)} data-testid="thread-content-snippet">{snippetParts(found.snippet).map((part, index) => part.match ? <mark key={index}>{part.text}</mark> : part.text)}</span> : undefined}
       onSelect={() => { closeOxeAgents(); onLeaveDraft?.(); void useThreadStore.getState().openInActiveCell(thread.id) }} onMenu={() => setRowMenuId(thread.id)} onOpenRequest={() => { closeOxeAgents(); void select(thread.id) }} onAnswered={refreshPending}
@@ -406,11 +486,15 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
         <IconButton size="sm" data-list-action data-testid="thread-row-action" label={t('sidebar.openSideNamed', { name })} title={sideBySideBlocked(thread.id) ? t('sidebar.alreadyOpen') : t('sidebar.openSide')} disabled={sideBySideBlocked(thread.id)}
           icon={<Columns2 size={14} aria-hidden="true" />} onClick={() => void openSecondary(thread.id).catch(error => setActionError(humanizeError(error, t('sidebar.openFailed'))))} />
         <Menu label={t('sidebar.actionsFor', { name })} side="right" open={rowMenuId === thread.id} onOpenChange={open => setRowMenuId(open ? thread.id : null)} items={[
+          ...(linkedPersonal ? [
+            { label: t('studio.openNamed', { name: linkedPersonal.name }), icon: <Sparkles size={14} />, onSelect: () => useUIStore.getState().openAgentInStudio({ kind: 'personal', id: linkedPersonal.id }) },
+            { type: 'separator' as const }
+          ] : []),
           { label: t('sidebar.openToSide'), icon: <Columns2 size={14} />, disabled: sideBySideBlocked(thread.id), onSelect: () => void openSecondary(thread.id).catch(error => setActionError(humanizeError(error, t('sidebar.openFailed')))) },
           ...(parallel ? [{ label: parallel.label, icon: <Plus size={14} />, disabled: parallel.disabled, onSelect: parallel.start }] : []),
           { label: t('sidebar.renameMenu'), icon: <Pencil size={14} />, onSelect: () => { setActionError(''); setRenameTarget(thread); setRenameValue(namedThreadTitle(thread.title)) } },
           { label: thread.pinned ? t('sidebar.unpin') : t('sidebar.pin'), icon: <Pin size={14} />, onSelect: () => void useThreadStore.getState().pinThread(thread.id, !thread.pinned) },
-          moveToSectionEntry(thread, sections.sectionsOf(thread.projectId), sections),
+          ...(!isPersonal ? [moveToSectionEntry(thread, sections.sectionsOf(thread.projectId), sections)] : []),
           { label: unreadIds.includes(thread.id) ? t('sidebar.markRead') : t('sidebar.markUnread'), icon: unreadIds.includes(thread.id) ? <Check size={14} /> : <Circle size={14} />, onSelect: () => unreadIds.includes(thread.id) ? markRead(thread.id) : markUnread(thread.id) },
           { type: 'separator' },
           { label: t('confirm.archive.confirm'), icon: <Archive size={14} />, onSelect: () => { setActionError(''); if (thread.ownedWorktree) askWorktreeFinish(thread.id, 'archive'); else setConfirmation({ kind: 'archive', id: thread.id, title: name }) } },
@@ -426,17 +510,17 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
    * outside [data-thread-row], those of its parallel or delegated children the list shows, as one-line rows (OXE-170,
    * OXE-346). A child whose parent this list does not show stays a row of its own.
    */
-  const rowsOf = (list: readonly ConversationThread[]) => {
+  const rowsOf = (list: readonly ConversationThread[], agentGrouped = false) => {
     const shown = new Set(list.map(thread => thread.id))
     return list.flatMap(thread => {
       if (thread.parentThreadId && shown.has(thread.parentThreadId) && childrenOf.has(thread.parentThreadId)) return []
       const children = (childrenOf.get(thread.id) ?? []).filter(child => shown.has(child.id))
-      if (children.length === 0) return [row(thread, !!thread.parentThreadId)]
+      if (children.length === 0) return [row(thread, !!thread.parentThreadId, agentGrouped)]
       return [
         <div key={thread.id} className={cx('thread-navigation-item', styles.branch)} data-thread-branch={thread.id}>
-          {row(thread, !!thread.parentThreadId)}
+          {row(thread, !!thread.parentThreadId, agentGrouped)}
           <div role="group" aria-label={t('sidebar.childConversations', { name: displayThreadTitle(thread.title) })} className={styles.childGroup} onDragStart={event => event.stopPropagation()}>
-            {children.map(child => row(child, true))}
+            {children.map(child => row(child, true, agentGrouped))}
           </div>
         </div>
       ]
@@ -482,23 +566,37 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
     if (!collapsed) return []
     const colorByRoot = new Map<string, number | null>()
     for (const w of workspaces) colorByRoot.set(w.rootPath, w.color ?? null)
+    const projectNameById = new Map(projects.map(p => [p.projectId, p.displayName]))
     return threads
       .filter(thread => !thread.archived && !hiddenProjects.includes(thread.projectId))
       .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt)
       .map(thread => {
         const navStatus = threadNavigationStatus(thread)
+        const isPersonal = isStandaloneAgentThread(thread)
+        const slug = thread.projectId.startsWith('oxeagent:')
+          ? thread.projectId.slice('oxeagent:'.length)
+          : thread.customAgentId?.startsWith('personal:')
+            ? thread.customAgentId.slice('personal:'.length)
+            : null
+        const agent = slug ? (personalAgents.find(a => a.slug === slug || a.id === slug) ?? null) : null
+        const subtitle = isPersonal
+          ? (agent?.name ?? personalAgentNameFor(thread))
+          : projectNameById.get(thread.projectId)
         return {
           id: thread.id,
           title: displayThreadTitle(thread.title),
+          subtitle,
           needsYou: navStatus.kind === 'attention',
           current: thread.id === selectedId,
           status: navStatus.kind,
           provider: thread.provider,
           projectId: thread.projectId,
-          color: colorByRoot.get(thread.rootPath) ?? null
+          color: colorByRoot.get(thread.rootPath) ?? null,
+          isPersonalAgent: isPersonal,
+          agentFace: agent?.face ?? null
         }
       })
-  }, [collapsed, threads, hiddenProjects, workspaces, selectedId])
+  }, [collapsed, threads, hiddenProjects, workspaces, projects, personalAgents, selectedId, isStandaloneAgentThread, personalAgentNameFor])
   return <aside className={`thread-navigation${collapsed ? ' thread-navigation-collapsed' : ''}`} style={active ? undefined : { display: 'none' }} aria-hidden={active ? undefined : true} data-density={density} data-list-source={listSource} aria-busy={coldSkeleton ? true : undefined} aria-label={t('sidebar.region')}>
     {!collapsed && <Splitter edge orientation="vertical" label={t('sidebar.width')} value={width} min={SIDEBAR_MIN_WIDTH} max={SIDEBAR_MAX_WIDTH} defaultValue={SIDEBAR_WIDTH} step={SIDEBAR_RESIZE_STEP} onChange={setWidth} />}
     {collapsed && <ThreadRail
@@ -506,7 +604,11 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
       onSelect={id => { closeOxeAgents(); void select(id) }}
       onNewConversation={() => { closeOxeAgents(); if (createTarget) onCreate(createTarget.id, createTarget.rootPath) }}
       newConversationDisabled={!createTarget || unavailableProjects.includes(createTarget.id)}
-      onArchived={() => { toggleCollapse(); setShowArchived(true) }} />}
+      onOpenAgents={() => { toggleCollapse(); handleSwitchSidebarTab('agents') }}
+      onOpenSchedules={() => useUIStore.getState().openSchedules(reviewPendingCount > 0 ? 'review' : 'schedules')}
+      onOpenAccounts={onAccounts}
+      reviewPendingCount={reviewPendingCount}
+      onArchived={() => setShowArchived(true)} />}
     {!collapsed && <div className="nav-panel">
       <SidebarHeader title={sidebarTab === 'agents' ? t('oxeAgents.sidebar.agentsTab') : t('sidebar.conversations')} actions={<><SidebarHeaderActions actions={railPrimary} />{reviewPendingCount > 0 && <Badge intent="attention" data-testid="review-queue-badge">{reviewPendingCount}</Badge>}</>} collapse={<SidebarCollapseButton mode="thread" />} />
       <SegmentedControl
@@ -574,6 +676,16 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
                 onSelect: () => { void useThreadStore.getState().restoreProject(project.projectId) }
               }))
             ]} />}
+          {archived.length > 0 && (
+            <IconButton
+              size="sm"
+              data-testid="open-archived-dialog-btn"
+              label={`${t('sidebar.archived')} (${archived.length})`}
+              title={`${t('sidebar.archived')} (${archived.length})`}
+              icon={<Archive size={14} aria-hidden="true" />}
+              onClick={() => setShowArchived(true)}
+            />
+          )}
           <IconButton size="sm" label={t('sidebar.compact')} title={density === 'compact' ? t('sidebar.comfortableSpacing') : t('sidebar.compactSpacing')} aria-pressed={density === 'compact'}
             icon={<AlignJustify size={14} aria-hidden="true" />} onClick={() => setDensity(density === 'compact' ? 'comfortable' : 'compact')} />
           {onAddProject && <IconButton size="sm" label={t('sidebar.addProject')} title={t('sidebar.addProject')} icon={<FolderPlus size={14} aria-hidden="true" />} onClick={onAddProject} />}
@@ -625,18 +737,121 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
             })()}</div>}
           </section>
         })}
-        {personalThreads.length > 0 && <section data-ui="thread-personal-space-section" data-testid="thread-personal-space-section" className={styles.personalSpaceSection} aria-label={t('sidebar.personalSpace')}>
-          <SidebarSection label={<span role="heading" aria-level={2}>{t('sidebar.personalSpace')}</span>} />
-          <div className={cx('thread-personal-space-rows', styles.rows)}>{rowsOf(personalThreads)}</div>
-        </section>}
-        {archived.length > 0 && !hasStateFilter && <section className={cx('thread-archived-section', styles.archivedSection)} aria-label={t('sidebar.archivedRegion')}>
-          <SidebarGroup className={cx('thread-project-toggle', styles.groupRow)} data-list-item aria-expanded={query ? true : showArchived} aria-label={`${t('sidebar.archived')} ${archived.length}`}
-            lead={<ChevronDown size={12} className={styles.chevron} aria-hidden="true" />} title={t('sidebar.archived')} meta={<span className={styles.count}>{archived.length}</span>} onSelect={() => setShowArchived(value => !value)} />
-          {(query || showArchived) && <div className={styles.rows}>{archived.map(thread => <div key={thread.id} className={cx('thread-navigation-row thread-archived-row', styles.row, styles.archivedRow)}>
-            <SidebarRow className={cx('thread-navigation-item', styles.item)} data-list-item lead={thread.provider ? <AgentProviderIcon provider={thread.provider} size={14} /> : <span aria-hidden="true" />} title={displayThreadTitle(thread.title)} meta={relativeTime(thread.updatedAt)} onSelect={restoringId !== null ? undefined : () => void restoreArchived(thread)}
-              actions={<IconButton size="sm" data-list-action data-testid="thread-row-action" label={t('sidebar.restoreNamed', { name: displayThreadTitle(thread.title) })} title={t('sidebar.restoreConversation')} disabled={restoringId !== null}
-                icon={restoringId === thread.id ? <Spinner size="sm" decorative /> : <ArchiveRestore size={14} aria-hidden="true" />} onClick={() => void restoreArchived(thread)} />} />
-          </div>)}</div>}
+        {(personalAgentGroups.length > 0 || visibleChannels.length > 0) && <section data-ui="thread-personal-space-section" data-testid="thread-personal-space-section" className={styles.personalSpaceSection} aria-label={t('sidebar.personalSpace')}>
+          <SidebarSection
+            label={<span role="heading" aria-level={2}>{t('sidebar.personalSpace')}</span>}
+            alwaysShowAction
+            action={
+              <Menu
+                label={t('oxeAgents.newAgent')}
+                align="end"
+                trigger={
+                  <IconButton
+                    size="sm"
+                    data-testid="agents-section-create-btn"
+                    label={t('oxeAgents.newAgent')}
+                    title={i18n.language === 'pt-BR' ? 'Novo agente ou canal' : 'New agent or channel'}
+                    icon={<Plus size={14} aria-hidden="true" />}
+                  />
+                }
+                items={[
+                  {
+                    label: t('oxeAgents.newAgent'),
+                    icon: <Sparkles size={14} aria-hidden="true" />,
+                    onSelect: () => useUIStore.getState().openAgentInStudio({ kind: 'create' })
+                  },
+                  ...(channelsEnabled ? [{
+                    label: i18n.language === 'pt-BR' ? 'Novo canal (#)' : 'New channel (#)',
+                    icon: <Hash size={14} aria-hidden="true" />,
+                    onSelect: () => dispatchOpenChannels({ focusCreate: true })
+                  }] : [])
+                ]}
+              />
+            }
+          />
+
+          {visibleChannels.length > 0 && (
+            <div className={styles.channelRows} data-testid="sidebar-channels-list">
+              {visibleChannels.map(ch => (
+                <div key={ch.id} className={cx('thread-navigation-row', styles.row)}>
+                  <SidebarRow
+                    className={cx('thread-navigation-item', styles.item)}
+                    data-list-item
+                    data-testid={`sidebar-channel-${ch.id}`}
+                    lead={<Hash size={13} className={styles.channelRowHash} aria-hidden="true" />}
+                    title={<span className={styles.channelRowName}>{ch.name}</span>}
+                    meta={<span className={styles.channelRowCount}>{ch.members.length}</span>}
+                    onSelect={() => dispatchOpenChannels({ channelId: ch.id })}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+
+          {personalAgentGroups.map(agentGroup => {
+            const groupKey = `agent:${agentGroup.slug}`
+            const open = query || hasStateFilter ? true : expanded[groupKey] ?? true
+            return (
+              <div key={groupKey} className={styles.agentGroup} data-testid={`sidebar-agent-group-${agentGroup.slug}`}>
+                <SidebarGroup
+                  className={cx('thread-project-toggle', styles.groupRow)}
+                  data-list-item
+                  aria-expanded={open}
+                  onSelect={() => toggle(groupKey)}
+                  lead={<ChevronDown size={12} className={styles.chevron} aria-hidden="true" />}
+                  title={
+                    <>
+                      {agentGroup.agent && (
+                        <span
+                          className={styles.projectDot}
+                          data-testid="thread-row-agent-mascot"
+                          style={{ background: agentGroup.agent.face.color }}
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span className={styles.agentGroupName} data-truncate-tip title={agentGroup.name}>{agentGroup.name}</span>
+                    </>
+                  }
+                  actions={
+                    agentGroup.agent ? (
+                      <>
+                        <IconButton
+                          size="sm"
+                          data-list-action
+                          data-testid="thread-row-action"
+                          label={t('sidebar.newInNamed', { name: agentGroup.name })}
+                          title={i18n.language === 'pt-BR' ? `Nova conversa com ${agentGroup.name}` : `New chat with ${agentGroup.name}`}
+                          icon={<Plus size={14} aria-hidden="true" />}
+                          onClick={() => {
+                            void startOxeAgentChat({
+                              agent: agentGroup.agent!,
+                              projects,
+                              workspaces,
+                              leaveDraft: onLeaveDraft
+                            })
+                          }}
+                        />
+                        <IconButton
+                          size="sm"
+                          data-list-action
+                          data-testid="thread-row-action"
+                          label={t('studio.openNamed', { name: agentGroup.name })}
+                          title={t('studio.openAgentStudio')}
+                          icon={<Sparkles size={13} aria-hidden="true" />}
+                          onClick={() => useUIStore.getState().openAgentInStudio({ kind: 'personal', id: agentGroup.agent!.id })}
+                        />
+                      </>
+                    ) : undefined
+                  }
+                />
+                {open && (
+                  <div className={cx('thread-personal-space-rows', styles.children, styles.rows)}>
+                    {rowsOf(agentGroup.threads, Boolean(agentGroup.agent))}
+                  </div>
+                )}
+              </div>
+            )
+          })}
         </section>}
         {actionError && <ErrorState compact title={actionError} />}
         {/* Moves and deletes are said here, politely, as they happen. */}
@@ -676,6 +891,36 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
         <label>{t('sidebar.name')}<TextField aria-label={t('sidebar.name')} autoFocus maxLength={120} value={renameValue} onChange={event => setRenameValue(event.target.value)} /></label>
       </form>
     </Dialog>}
+    {showArchived && (
+      <ArchivedThreadsDialog
+        threads={archived}
+        restoringId={restoringId}
+        onRestore={restoreArchived}
+        onDeletePermanent={async thread => {
+          if (!window.oxe.thread?.command) return
+          await window.oxe.thread.command(thread.id, threadConfirmation('delete').command)
+          useThreadStore.getState().dropFromListCache(thread.id)
+          await useThreadStore.getState().load()
+        }}
+        onClearAll={async () => {
+          const api = window.oxe.thread as unknown as {
+            clearArchived?: () => Promise<unknown>
+            command?: (id: string, cmd: string) => Promise<unknown>
+          }
+          if (typeof api?.clearArchived === 'function') {
+            await api.clearArchived()
+            for (const thread of archived) useThreadStore.getState().dropFromListCache(thread.id)
+          } else if (typeof api?.command === 'function') {
+            for (const thread of archived) {
+              await api.command(thread.id, threadConfirmation('delete').command)
+              useThreadStore.getState().dropFromListCache(thread.id)
+            }
+          }
+          await useThreadStore.getState().load()
+        }}
+        onClose={() => setShowArchived(false)}
+      />
+    )}
     <ThreadSectionDialogs controller={sections} />
     {finishRequest && finishThread && <ThreadWorktreeFinishDialog key={finishRequest.threadId} thread={finishThread} action={finishRequest.action} onOpenInCode={onOpenInCode} onClose={() => useThreadWorktreeFinishStore.getState().clear()} />}
     {confirmation && <ConfirmDialog cancelLabel={t('common.cancel')}
@@ -689,7 +934,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
         // Removing a project and archiving show at once; a failed save undoes them with a toast.
         if (confirmation.kind === 'project') { setConfirmation(null); if (groups.length <= 1 && !pinned.length) setShowRemoved(null); void useThreadStore.getState().hideProject(confirmation.id); return }
         if (confirmation.kind === 'archive' && window.oxe.thread?.command) {
-          setConfirmation(null); void useThreadStore.getState().archiveThread(confirmation.id).then(saved => { if (saved) setShowArchived(true) }); return
+          setConfirmation(null); void useThreadStore.getState().archiveThread(confirmation.id); return
         }
         setActing(true); setActionError('')
         void (async () => {

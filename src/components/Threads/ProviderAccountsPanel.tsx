@@ -1,17 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
 import { THREAD_PROVIDERS, threadProductName } from '../../../shared/threadProviders'
-import { ExternalLink, KeyRound, Plus, RefreshCw, Star, Trash2 } from 'lucide-react'
+import { ChevronDown, ExternalLink, KeyRound, Plus, RefreshCw, Star, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { AgentAccountContext, ProviderAccountRecord } from '../../../shared/types/agentAuth'
 import type { ThreadProvider } from '../../../shared/types/thread'
 import { useAccountStore, selectAccount } from '../../store/account.store'
+import { useAgentCreditsStore } from '../../store/agentCredits.store'
 import { useThreadStore } from '../../store/thread.store'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
-import { Badge, Button, Dialog, Notice, Select, Spinner, TextField } from '../../ui'
+import { Badge, Button, Dialog, Menu, Notice, Select, Spinner, TextField, type MenuEntry } from '../../ui'
 import { humanizeError } from '../../utils/humanizeError'
 import { accountContext, accountMessage } from './accountMessages'
 import { AccountPoolSetting } from './AccountPoolSetting'
-import { AccountRoutingCanvas, formatProviderAccountLabel } from './AccountRoutingCanvas'
+import { formatProviderAccountLabel, threadAccountId } from './AccountRoutingCanvas'
 import routingStyles from './AccountRoutingCanvas.module.css'
 
 function AccountCard({
@@ -31,6 +32,7 @@ function AccountCard({
   const accountId = accountRecord?.isolated ? accountRecord.id : undefined
   const effectiveContext = accountId ? { ...context, accountId } : context
   const status = useAccountStore(selectAccount(effectiveContext))
+  const credits = useAgentCreditsStore(state => state.byProvider[context.provider])
   const [errorState, setErrorState] = useState<{ checkedAt: number | undefined; message: string }>({ checkedAt: undefined, message: '' })
   const [pending, setPending] = useState(false)
   const [codeInput, setCodeInput] = useState({ id: '', value: '' })
@@ -67,6 +69,11 @@ function AccountCard({
   const showDefaultBadge = Boolean(accountRecord?.isDefault && (isIsolated || showMultiBadge))
   const canSetDefault = Boolean(accountRecord && !accountRecord.isDefault && (isIsolated || showMultiBadge) && onSetDefault)
   const canDelete = Boolean(accountRecord?.isolated && onDelete)
+  const accountDetail = status?.accountLabel || accountRecord?.email
+  const quotaPct = credits?.available && credits.display
+    ? Math.min(100, Math.max(0, Math.round(credits.display.usedPct)))
+    : null
+  const quotaIntent = quotaPct !== null && quotaPct >= 90 ? 'danger' : quotaPct !== null && quotaPct >= 75 ? 'warning' : 'neutral'
 
   return (
     <section
@@ -74,17 +81,93 @@ function AccountCard({
       data-account-id={accountRecord?.id}
       data-account-isolated={isIsolated ? 'true' : undefined}
     >
-      <div className="thread-account-heading">
-        <AgentProviderIcon provider={context.provider} size={28} />
-        <div>
-          <strong>{headingTitle}</strong>
-          <small>{headingSubtitle}</small>
+      <div className="thread-account-row">
+        <div className="thread-account-heading">
+          <span className="thread-account-icon" aria-hidden="true">
+            <AgentProviderIcon provider={context.provider} size={28} />
+          </span>
+          <div className="thread-account-info">
+            <div className="thread-account-title-line">
+              <strong>{headingTitle}</strong>
+              {showDefaultBadge && <Badge intent="accent">{t('accounts.multi.defaultBadge')}</Badge>}
+              {connected ? <Badge intent="success">{t('accounts.connected')}</Badge> : busy ? <Spinner label={t('accounts.busy')} /> : null}
+              {quotaPct !== null && <Badge intent={quotaIntent}>{quotaPct}%</Badge>}
+            </div>
+            <div className="thread-account-sub-line">
+              <span>{accountDetail || headingSubtitle}</span>
+              <span aria-hidden="true">·</span>
+              <span>{accountMessage(status)}</span>
+            </div>
+          </div>
         </div>
-        {showDefaultBadge && <Badge intent="accent">{t('accounts.multi.defaultBadge')}</Badge>}
-        {connected ? <Badge intent="success">{t('accounts.connected')}</Badge> : busy ? <Spinner label={t('accounts.busy')} /> : null}
+
+        <div className="thread-account-actions">
+          {busy ? (
+            <>
+              <Button size="sm" disabled={pending} onClick={() => void run(() => window.oxe!.agentAccount!.cancel(attemptId!))}>
+                {t('accounts.cancel')}
+              </Button>
+              {status?.canOpenBrowser && (
+                <Button size="sm" icon={<ExternalLink size={12} />} disabled={pending} onClick={() => void run(() => window.oxe!.agentAccount!.openBrowser(attemptId!))}>
+                  {t('accounts.openBrowser')}
+                </Button>
+              )}
+              {canManualCode && !manualCode && (
+                <Button size="sm" variant="secondary" icon={<KeyRound size={12} aria-hidden="true" />} disabled={pending} onClick={() => setManualCodeAttempt(attemptId!)}>
+                  {t('accounts.pasteCodeToggle')}
+                </Button>
+              )}
+            </>
+          ) : (
+            <>
+              <Button
+                size="sm"
+                variant={connected ? 'secondary' : 'primary'}
+                disabled={pending || !window.oxe?.agentAccount}
+                onClick={() => void run(() => useAccountStore.getState().login(effectiveContext))}
+              >
+                {connected ? t('accounts.reconnect') : isIsolated ? t('accounts.multi.signIn') : t('accounts.connect')}
+              </Button>
+              {connected && (
+                <Button size="sm" variant="ghost" disabled={pending || !window.oxe?.agentAccount} onClick={() => void run(() => useAccountStore.getState().logout(effectiveContext))}>
+                  {t('accounts.signOut')}
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<RefreshCw size={12} />}
+                disabled={pending || !window.oxe?.agentAccount}
+                onClick={() => void run(() => useAccountStore.getState().read(effectiveContext))}
+              >
+                {t('accounts.verify')}
+              </Button>
+              {canSetDefault && accountRecord && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={<Star size={12} aria-hidden="true" />}
+                  disabled={pending}
+                  onClick={() => void run(() => onSetDefault!(accountRecord))}
+                >
+                  {t('accounts.multi.setDefault')}
+                </Button>
+              )}
+              {canDelete && accountRecord && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={<Trash2 size={12} aria-hidden="true" />}
+                  disabled={pending}
+                  onClick={() => void run(() => onDelete!(accountRecord))}
+                >
+                  {t('accounts.multi.remove')}
+                </Button>
+              )}
+            </>
+          )}
+        </div>
       </div>
-      <p>{accountMessage(status)}</p>
-      {(status?.accountLabel || accountRecord?.email) && <small>{status?.accountLabel || accountRecord?.email}</small>}
       {showCodeForm && (
         <form
           className="thread-auth-code"
@@ -108,79 +191,14 @@ function AccountCard({
           <Button variant="primary" type="submit" disabled={!code.trim() || pending}>{t('accounts.continue')}</Button>
         </form>
       )}
-      <div className="thread-account-actions">
-        {busy ? (
-          <>
-            <Button size="sm" disabled={pending} onClick={() => void run(() => window.oxe!.agentAccount!.cancel(attemptId!))}>
-              {t('accounts.cancel')}
-            </Button>
-            {status?.canOpenBrowser && (
-              <Button size="sm" icon={<ExternalLink size={12} />} disabled={pending} onClick={() => void run(() => window.oxe!.agentAccount!.openBrowser(attemptId!))}>
-                {t('accounts.openBrowser')}
-              </Button>
-            )}
-            {canManualCode && !manualCode && (
-              <Button size="sm" variant="secondary" icon={<KeyRound size={12} aria-hidden="true" />} disabled={pending} onClick={() => setManualCodeAttempt(attemptId!)}>
-                {t('accounts.pasteCodeToggle')}
-              </Button>
-            )}
-          </>
-        ) : (
-          <>
-            <Button
-              size="sm"
-              variant={connected ? 'secondary' : 'primary'}
-              disabled={pending || !window.oxe?.agentAccount}
-              onClick={() => void run(() => useAccountStore.getState().login(effectiveContext))}
-            >
-              {connected ? t('accounts.reconnect') : isIsolated ? t('accounts.multi.signIn') : t('accounts.connect')}
-            </Button>
-            {connected && (
-              <Button size="sm" disabled={pending || !window.oxe?.agentAccount} onClick={() => void run(() => useAccountStore.getState().logout(effectiveContext))}>
-                {t('accounts.signOut')}
-              </Button>
-            )}
-            <Button
-              size="sm"
-              variant="secondary"
-              icon={<RefreshCw size={12} />}
-              disabled={pending || !window.oxe?.agentAccount}
-              onClick={() => void run(() => useAccountStore.getState().read(effectiveContext))}
-            >
-              {t('accounts.verify')}
-            </Button>
-            {canSetDefault && accountRecord && (
-              <Button
-                size="sm"
-                variant="ghost"
-                icon={<Star size={12} aria-hidden="true" />}
-                disabled={pending}
-                onClick={() => void run(() => onSetDefault!(accountRecord))}
-              >
-                {t('accounts.multi.setDefault')}
-              </Button>
-            )}
-            {canDelete && accountRecord && (
-              <Button
-                size="sm"
-                variant="ghost"
-                icon={<Trash2 size={12} aria-hidden="true" />}
-                disabled={pending}
-                onClick={() => void run(() => onDelete!(accountRecord))}
-              >
-                {t('accounts.multi.remove')}
-              </Button>
-            )}
-          </>
-        )}
-      </div>
       {error && <Notice intent="danger">{error}</Notice>}
     </section>
   )
 }
 
 export function ProviderAccountsPanel({ workspaceId, onClose }: { workspaceId: string; onClose: () => void }) {
-  const { t } = useTranslation('thread')
+  const { t, i18n } = useTranslation('thread')
+  const isPt = i18n.language === 'pt-BR'
   const thread = useThreadStore(state => state.snapshot?.thread)
   const accounts = useAccountStore(state => state.accounts)
   const matchingThread = thread && (thread.workspaceId === workspaceId || (thread.projectId && workspaceId === `thread:${thread.projectId}`)) ? thread : undefined
@@ -257,22 +275,67 @@ export function ProviderAccountsPanel({ workspaceId, onClose }: { workspaceId: s
     if (removed && focusedAccountId === account.id) setFocusedAccountId(null)
   }
 
+  const [providerFilter, setProviderFilter] = useState<'all' | ThreadProvider>('all')
+
+  const orderedAccounts = useMemo(
+    () => THREAD_PROVIDERS.flatMap(provider => accounts.filter(acc => acc.provider === provider)),
+    [accounts]
+  )
+  const activeThreadAccId = threadAccountId(matchingThread)
+  const activeRouteAccount = useMemo(() => {
+    if (orderedAccounts.length === 0) return null
+    if (focusedAccountId) {
+      const focused = orderedAccounts.find(acc => acc.id === focusedAccountId)
+      if (focused) return focused
+    }
+    if (matchingThread) {
+      const matched = orderedAccounts.find(acc => acc.provider === matchingThread.provider && (activeThreadAccId ? acc.id === activeThreadAccId : acc.isDefault))
+        ?? orderedAccounts.find(acc => acc.provider === matchingThread.provider)
+      if (matched) return matched
+    }
+    return orderedAccounts.find(acc => acc.isDefault) ?? orderedAccounts[0]
+  }, [orderedAccounts, focusedAccountId, matchingThread, activeThreadAccId])
+
+  const routeMenuItems: MenuEntry[] = useMemo(() => orderedAccounts.map(acc => ({
+    type: 'check',
+    label: `${threadProductName(acc.provider)} · ${formatProviderAccountLabel(acc, t)}`,
+    icon: <AgentProviderIcon provider={acc.provider} size={14} />,
+    checked: acc.id === activeRouteAccount?.id,
+    onSelect: () => {
+      setFocusedAccountId(acc.id)
+      if (!acc.isDefault) void handleSetDefault(acc)
+    }
+  })), [orderedAccounts, activeRouteAccount?.id, t])
+
+  const visibleProviders = providerFilter === 'all' ? THREAD_PROVIDERS : [providerFilter]
+
   return (
-    <Dialog size="md" closeLabel={t('common.close')} title={t('accounts.title')} description={t('accounts.description')} onClose={onClose}>
+    <Dialog size="lg" closeLabel={t('common.close')} title={t('accounts.title')} description={t('accounts.description')} onClose={onClose}>
       <div className="thread-accounts-body">
-        {accounts.length > 0 && (
-          <AccountRoutingCanvas
-            accounts={accounts}
-            workspaceId={workspaceId}
-            activeThread={matchingThread}
-            selectedAccountId={focusedAccountId}
-            onSelectAccount={acc => setFocusedAccountId(acc.id)}
-            onSetDefault={acc => void handleSetDefault(acc)}
-          />
-        )}
-        {canCreateAccount && (
-          <div className={routingStyles.toolbarRow}>
-            <span className={routingStyles.toolbarLabel}>{t('accounts.multi.canvasLabel')}</span>
+        <section className="thread-accounts-toolbar" aria-label={t('accounts.multi.canvasLabel')}>
+          <div className="thread-accounts-route">
+            <span className="thread-accounts-route-label">{t('accounts.multi.defaultTarget')}</span>
+            {activeRouteAccount && orderedAccounts.length > 1 ? (
+              <Menu
+                label={t('accounts.multi.canvasLabel')}
+                align="start"
+                items={routeMenuItems}
+                trigger={
+                  <Button size="sm" variant="secondary" className="thread-accounts-route-btn" data-ui="routing-target-chip">
+                    <AgentProviderIcon provider={activeRouteAccount.provider} size={14} />
+                    <span>{`${threadProductName(activeRouteAccount.provider)} · ${formatProviderAccountLabel(activeRouteAccount, t)}`}</span>
+                    <ChevronDown size={12} aria-hidden="true" />
+                  </Button>
+                }
+              />
+            ) : activeRouteAccount ? (
+              <span className="thread-accounts-route-static">
+                <AgentProviderIcon provider={activeRouteAccount.provider} size={14} />
+                <span>{`${threadProductName(activeRouteAccount.provider)} · ${formatProviderAccountLabel(activeRouteAccount, t)}`}</span>
+              </span>
+            ) : null}
+          </div>
+          {canCreateAccount && (
             <Button
               size="sm"
               variant="secondary"
@@ -285,8 +348,9 @@ export function ProviderAccountsPanel({ workspaceId, onClose }: { workspaceId: s
             >
               {t('accounts.multi.addAccount')}
             </Button>
-          </div>
-        )}
+          )}
+        </section>
+
         {addingAccount && canCreateAccount && (
           <form className={routingStyles.addForm} data-ui="add-account-form" onSubmit={e => void handleCreateAccount(e)}>
             <div className={routingStyles.addFormFields}>
@@ -316,36 +380,77 @@ export function ProviderAccountsPanel({ workspaceId, onClose }: { workspaceId: s
             </div>
           </form>
         )}
+
         {createdNotice && <Notice intent="info">{createdNotice}</Notice>}
-        {THREAD_PROVIDERS.map(provider => {
-          const providerAccounts = accounts.filter(acc => acc.provider === provider)
-          const defaultRecord = providerAccounts.find(acc => !acc.isolated)
-          const isolatedRecords = providerAccounts.filter(acc => acc.isolated)
-          const hasMultiple = providerAccounts.length > 1
-          const baseContext = accountContext(provider, workspaceId, matchingThread)
-          return (
-            <div key={provider}>
-              <AccountCard
-                context={baseContext}
-                accountRecord={defaultRecord}
-                showMultiBadge={hasMultiple}
-                onSetDefault={handleSetDefault}
-              />
-              {isolatedRecords.map(record => (
+
+        {accounts.length > 3 && (
+          <div className="thread-accounts-filters" role="tablist" aria-label={t('accounts.multi.providerLabel')}>
+            <Button
+              variant="ghost"
+              size="sm"
+              type="button"
+              role="tab"
+              aria-selected={providerFilter === 'all'}
+              className="thread-accounts-filter-tab"
+              onClick={() => setProviderFilter('all')}
+            >
+              <span>{isPt ? 'Todas' : 'All'}</span>
+              <span className="thread-accounts-filter-count">{accounts.length}</span>
+            </Button>
+            {THREAD_PROVIDERS.map(provider => {
+              const count = Math.max(1, accounts.filter(acc => acc.provider === provider).length)
+              return (
+                <Button
+                  key={provider}
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  role="tab"
+                  aria-selected={providerFilter === provider}
+                  className="thread-accounts-filter-tab"
+                  onClick={() => setProviderFilter(provider)}
+                >
+                  <AgentProviderIcon provider={provider} size={13} />
+                  <span>{threadProductName(provider)}</span>
+                  <span className="thread-accounts-filter-count">{count}</span>
+                </Button>
+              )
+            })}
+          </div>
+        )}
+
+        <div className="thread-accounts-list">
+          {visibleProviders.map(provider => {
+            const providerAccounts = accounts.filter(acc => acc.provider === provider)
+            const defaultRecord = providerAccounts.find(acc => !acc.isolated)
+            const isolatedRecords = providerAccounts.filter(acc => acc.isolated)
+            const hasMultiple = providerAccounts.length > 1
+            const baseContext = accountContext(provider, workspaceId, matchingThread)
+            return (
+              <div key={provider} className="thread-accounts-group">
                 <AccountCard
-                  key={record.id}
                   context={baseContext}
-                  accountRecord={record}
+                  accountRecord={defaultRecord}
                   showMultiBadge={hasMultiple}
                   onSetDefault={handleSetDefault}
-                  onDelete={handleDelete}
                 />
-              ))}
-            </div>
-          )
-        })}
+                {isolatedRecords.map(record => (
+                  <AccountCard
+                    key={record.id}
+                    context={baseContext}
+                    accountRecord={record}
+                    showMultiBadge={hasMultiple}
+                    onSetDefault={handleSetDefault}
+                    onDelete={handleDelete}
+                  />
+                ))}
+              </div>
+            )
+          })}
+        </div>
+
         <AccountPoolSetting />
-        <p className="thread-account-note">{t('accounts.note')}</p>
+        <p className="thread-account-note">{t('accounts.multi.reassurance')} {t('accounts.note')}</p>
       </div>
     </Dialog>
   )

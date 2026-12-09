@@ -137,7 +137,7 @@ async function openSettings(page: Page, category: 'Appearance' | 'About'): Promi
   if (!await settings.isVisible()) await openSettingsDialog(page)
   if (category === 'About') {
     await settings.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: /^Data & System\b/ }).click()
-    await settings.getByRole('radiogroup', { name: 'Pages in this section' }).getByRole('radio', { name: 'About', exact: true }).click()
+    await settings.getByRole('tablist', { name: 'Pages in this section' }).getByRole('tab', { name: 'About', exact: true }).click()
   } else {
     await settings.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: new RegExp(`^${category}`) }).click()
   }

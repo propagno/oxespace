@@ -39,7 +39,7 @@ export async function openSettingsPage(scope: Page | Locator, section: string, p
     targetPage = pageName ?? LEGACY_SECTION_MAP[section].page
   }
   await scope.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: new RegExp(`^${targetSection.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`) }).first().click()
-  if (targetPage) await scope.getByRole('radiogroup', { name: 'Pages in this section' }).getByRole('radio', { name: targetPage, exact: true }).click()
+  if (targetPage) await scope.getByRole('tablist', { name: 'Pages in this section' }).getByRole('tab', { name: targetPage, exact: true }).click()
 }
 
 export async function openSettings(page: Page, name = 'Open settings'): Promise<void> {

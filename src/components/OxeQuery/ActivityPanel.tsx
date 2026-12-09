@@ -5,6 +5,7 @@ import type { OxeQueryAuditEntry } from '../../../shared/types/oxequery'
 import { errorMessage, oq } from './client'
 import { formatMs } from './catalog'
 import { EmptyState, ErrorState } from '../../ui/Display'
+import { InfoHint } from '../../ui'
 import { Button } from '../../ui/Button'
 import { SegmentedControl } from '../../ui/Field'
 import { ActivityDetail } from './ActivityDetail'
@@ -84,29 +85,44 @@ export function ActivityPanel({ active, scope = 'database', hideHeading = false 
     <header className="oq-activity-head">
       <ShieldCheck size={15} aria-hidden="true" />
       {!hideHeading && <strong>{t('activity.label')}</strong>}
-      <span className="oq-muted">{t(scope === 'containers' ? 'activity.introContainers' : 'activity.intro')}</span>
+      <InfoHint content={t(scope === 'containers' ? 'activity.introContainers' : 'activity.intro')} />
       <span className="oq-spacer" />
       <SegmentedControl label={t('activity.filter')} value={filter} onChange={setFilter}
         options={FILTERS.map(value => ({ value, label: t(`activity.show.${value}`) }))} />
-      <Button icon={<RefreshCw size={13} aria-hidden="true" />} onClick={load}>{t('common.refresh')}</Button>
+      <Button size="sm" variant="secondary" icon={<RefreshCw size={13} aria-hidden="true" />} onClick={load}>{t('common.refresh')}</Button>
     </header>
-    {error && <ErrorState compact title={error} onRetry={load} />}
-    {shown.length === 0 && !error ? <EmptyState icon={<ShieldCheck size={20} />} title={t('activity.emptyTitle')}>{t(scope === 'containers' ? 'activity.emptyContainers' : 'activity.emptyText')}</EmptyState>
-      : <table className="oq-activity-table">
-        <thead><tr><th>{t('activity.column.when')}</th><th>{t('activity.column.agent')}</th>{scope === 'database' && <th>{t('activity.column.connection')}</th>}<th>{t('activity.column.request')}</th><th>{t('activity.column.decision')}</th><th>{t('activity.column.result')}</th></tr></thead>
-        <tbody>{shown.map(entry => <tr key={entry.id} data-outcome={entry.outcome} data-decision={entry.decision} tabIndex={0} aria-haspopup="dialog"
-          title={t('activity.detail.open')} onClick={event => show(entry, event.currentTarget)} onKeyDown={onRowKey(entry)}>
-          <td>{formatDateTime(entry.ts)}</td>
-          <td>{entry.actorLabel ? <>{entry.actorLabel} <code className="oq-activity-actor">{entry.actor}</code></> : entry.actor}</td>
-          {scope === 'database' && <td>{entry.connectionName ?? '—'}{entry.environment ? <small> · {entry.environment}</small> : null}</td>}
-          <td><strong>{entry.tool.replace('oxespace_', '')}</strong>{entry.text ? <code title={entry.text}>{entry.text.replace(/\s+/g, ' ').slice(0, 120)}</code> : null}</td>
-          <td className="oq-decision">{decisionOf(entry)}</td>
-          <td><span className="oq-activity-result">{result(entry)}</span></td>
-        </tr>)}</tbody>
-      </table>}
-    {next && <div className="oq-activity-more">
-      <Button loading={loadingMore} onClick={() => void loadMore()}>{t('activity.loadMore')}</Button>
-    </div>}
+    <div className="oq-activity-body">
+      {error && <ErrorState compact title={error} onRetry={load} />}
+      {shown.length === 0 && !error ? (
+        <div className="oq-activity-placeholder">
+          <EmptyState
+            icon={<ShieldCheck size={20} />}
+            title={
+              <span className="oq-title-with-hint">
+                <span>{t('activity.emptyTitle')}</span>
+                <InfoHint content={t(scope === 'containers' ? 'activity.emptyContainers' : 'activity.emptyText')} />
+              </span>
+            }
+          />
+        </div>
+      ) : (
+        <table className="oq-activity-table">
+          <thead><tr><th>{t('activity.column.when')}</th><th>{t('activity.column.agent')}</th>{scope === 'database' && <th>{t('activity.column.connection')}</th>}<th>{t('activity.column.request')}</th><th>{t('activity.column.decision')}</th><th>{t('activity.column.result')}</th></tr></thead>
+          <tbody>{shown.map(entry => <tr key={entry.id} data-outcome={entry.outcome} data-decision={entry.decision} tabIndex={0} aria-haspopup="dialog"
+            title={t('activity.detail.open')} onClick={event => show(entry, event.currentTarget)} onKeyDown={onRowKey(entry)}>
+            <td>{formatDateTime(entry.ts)}</td>
+            <td>{entry.actorLabel ? <>{entry.actorLabel} <code className="oq-activity-actor">{entry.actor}</code></> : entry.actor}</td>
+            {scope === 'database' && <td>{entry.connectionName ?? '—'}{entry.environment ? <small> · {entry.environment}</small> : null}</td>}
+            <td><strong>{entry.tool.replace('oxespace_', '')}</strong>{entry.text ? <code title={entry.text}>{entry.text.replace(/\s+/g, ' ').slice(0, 120)}</code> : null}</td>
+            <td className="oq-decision">{decisionOf(entry)}</td>
+            <td><span className="oq-activity-result">{result(entry)}</span></td>
+          </tr>)}</tbody>
+        </table>
+      )}
+      {next && <div className="oq-activity-more">
+        <Button size="sm" variant="secondary" loading={loadingMore} onClick={() => void loadMore()}>{t('activity.loadMore')}</Button>
+      </div>}
+    </div>
     {detail && <ActivityDetail entry={detail} scope={scope} decision={decisionOf(detail)} result={result(detail)}
       onClose={() => setDetail(null)} returnFocusTo={() => detailRow.current} />}
   </section>

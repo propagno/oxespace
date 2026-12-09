@@ -35,7 +35,7 @@ function CatalogRow({ entry, server, busy, onAdd, onTest }: { entry: McpCatalogE
   const { t } = useTranslation('code')
   const stateLabel = (health: McpServer['health']): string => t(`mcp.health.${health}`)
   const hints: Array<{ icon: ReactElement; text: string; title: string }> = []
-  if (entry.signIn) hints.push({ icon: <LogIn size={12} aria-hidden="true" />, text: t('mcp.hint.signIn'), title: t('mcp.hint.signInTitle') })
+  if (entry.signIn) hints.push({ icon: <LogIn size={11} aria-hidden="true" />, text: 'OAuth', title: [t('mcp.hint.signIn'), t('mcp.hint.signInTitle')].join(' — ') })
   else if (entry.requiredEnv?.length) hints.push({ icon: <KeyRound size={12} aria-hidden="true" />, text: t('mcp.hint.token'), title: t('mcp.hint.tokenTitle') })
   else if (entry.configure) hints.push({ icon: <SlidersHorizontal size={12} aria-hidden="true" />, text: t('mcp.hint.setup'), title: t('mcp.hint.setupTitle') })
   if (entry.transport === 'stdio' && entry.command === 'uvx') hints.push({ icon: <Terminal size={12} aria-hidden="true" />, text: t('mcp.hint.uv'), title: t('mcp.hint.uvTitle') })

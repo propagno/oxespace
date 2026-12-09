@@ -258,29 +258,34 @@ describe('PB-01·15 · a hairline at the scrolled edge of the dialog body, only 
     expect(edges(body)).toEqual([])
   })
 
-  test('[css] one 1 px --bd-subtle line above the footer only while there is more below; it is the footer border or the body line, never both', () => {
+  test('[css] one 1 px tonal hairline above the footer, intensified when there is more below', () => {
     layout(400, 400)
     const body = openDialog()
-    expect(linesAboveFooter(body), 'the body fits: no line above the footer').toBe(0)
+    const footer = document.querySelector<HTMLElement>('[data-dialog-footer]')!
+    const restBorder = css(footer, ['border-top-color', 'border-top']) ?? ''
+    expect(linesAboveFooter(body), 'the body fits: subtle tonal footer hairline only').toBe(1)
+    expect(restBorder).toMatch(/color-mix\(in srgb,\s*var\(--tx-primary\)/)
     body.setAttribute('data-overflow', 'end')
-    expect(linesAboveFooter(body), 'more below: exactly one line above the footer').toBe(1)
-    expect(footerHairline() || bodyLine(body, 'bottom'), 'and it is a 1 px --bd-subtle hairline').toBe(true)
+    expect(linesAboveFooter(body), 'more below: still one hairline above the footer').toBe(1)
+    expect(css(footer, ['border-top-color', 'border-top']) ?? '', 'more below intensifies the footer hairline').not.toBe(restBorder)
     body.setAttribute('data-overflow', 'start')
-    expect(linesAboveFooter(body), 'scrolled to the end: no line above the footer').toBe(0)
+    expect(css(footer, ['border-top-color', 'border-top']) ?? '', 'scrolled to the end: returns to resting tonal hairline').toBe(restBorder)
     body.setAttribute('data-overflow', 'start end')
-    expect(linesAboveFooter(body), 'more below, scrolled down too: still one line above the footer').toBe(1)
+    expect(css(footer, ['border-top-color', 'border-top']) ?? '', 'more below, scrolled down too: intensified footer hairline').not.toBe(restBorder)
   })
 
-  test('[css] one 1 px --bd-subtle line below the header only while scrolled down from the top', () => {
+  test('[css] subtle tonal hairline below the header, with inset body scroll cue only while scrolled down from the top', () => {
     layout(400, 400)
     const body = openDialog()
-    expect(linesBelowHeader(body), 'at the top: no line below the header').toBe(0)
+    const header = body.previousElementSibling as HTMLElement
+    expect(css(header, ['border-bottom-color', 'border-bottom']) ?? '').toMatch(/color-mix\(in srgb,\s*var\(--tx-primary\)/)
+    expect(css(body, 'box-shadow') ?? '', 'at the top: no inset scroll cue on body').not.toMatch(/inset\s+0\s+1px/)
     body.setAttribute('data-overflow', 'end')
-    expect(linesBelowHeader(body), 'at the top with more below: no line below the header').toBe(0)
+    expect(css(body, 'box-shadow') ?? '', 'at the top with more below: no inset scroll cue on body').not.toMatch(/inset\s+0\s+1px/)
     body.setAttribute('data-overflow', 'start')
-    expect(linesBelowHeader(body), 'scrolled down: exactly one line below the header').toBe(1)
+    expect(css(body, 'box-shadow') ?? '', 'scrolled down: inset top scroll cue appears on body').toMatch(/inset\s+0\s+1px/)
     body.setAttribute('data-overflow', 'start end')
-    expect(linesBelowHeader(body)).toBe(1)
+    expect(css(body, 'box-shadow') ?? '').toMatch(/inset\s+0\s+1px/)
   })
 
   test('[css] no gradient, no transition and no animation on the body, and the footer line does not animate', () => {

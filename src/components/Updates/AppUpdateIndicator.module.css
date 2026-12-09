@@ -5,4 +5,58 @@ button.trigger { position: relative; border-width: 0; border-radius: var(--radiu
 button.trigger[data-status='error'] { color: var(--intent-danger-fg); }
 button.trigger:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
-.actions { display: flex; gap: var(--space-2); }
+.head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2-5);
+}
+
+.iconTile {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--tx-accent);
+}
+
+.iconTile[data-status='error'] {
+  background: var(--surface-sunken);
+  border-color: var(--intent-danger-border);
+  color: var(--intent-danger-fg);
+}
+
+.headCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  flex-wrap: wrap;
+}
+
+.subtitle {
+  margin: 0;
+  color: var(--tx-muted);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  padding-top: var(--space-2-5);
+  border-top: 1px solid color-mix(in srgb, var(--tx-primary) 10%, transparent);
+}

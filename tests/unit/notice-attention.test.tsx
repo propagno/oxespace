@@ -28,10 +28,12 @@ describe('Notice · attention intent', () => {
   it('paints a neutral card with the sun ochre only in its header (icon and title), not the warning orange', () => {
     // rigor: source-assertion — jsdom computes no CSS-module custom properties; the contrast of --attn-fg on
     // --surface-raised (≥ 4.5:1) is proven on the real tokens by tests/design-tokens.test.ts.
-    const card = rule('.noticeAttention')
-    expect(card).toMatch(/background:\s*var\(--surface-raised\)/)
-    expect(card).toMatch(/border-color:\s*var\(--attn-border\)/)
-    expect(card).not.toMatch(/intent-warning|--attn-bg/)
+    const base = rule('.notice')
+    const bar = rule('.noticeAttention::before')
+    expect(base).toMatch(/background:\s*var\(--surface-raised\)/)
+    expect(base).toMatch(/border:\s*1px solid var\(--bd-default\)/)
+    expect(bar).toMatch(/background:\s*var\(--attn\)/)
+    expect(`${base}\n${bar}`).not.toMatch(/intent-warning|--attn-bg/)
     expect(rule('.noticeAttention .noticeIcon')).toMatch(/color:\s*var\(--attn-fg\)/)
     expect(rule('.noticeAttention .noticeTitle')).toMatch(/color:\s*var\(--attn-fg\)/)
     // The header is the icon and the title; the body and the actions stay in the card's own text colour.

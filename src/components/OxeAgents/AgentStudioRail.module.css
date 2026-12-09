@@ -170,13 +170,21 @@
 }
 
 .footer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
   padding: var(--space-2);
   border-top: 1px solid var(--bd-subtle);
 }
 
 .newBtn {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   justify-content: center;
+}
+
+.newChannelBtn {
+  flex-shrink: 0;
 }
 
 .newBtn:active:not(:disabled) {

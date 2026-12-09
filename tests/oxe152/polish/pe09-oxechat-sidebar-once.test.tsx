@@ -149,7 +149,7 @@ describe('OXE-280 · PE-09·C OxeChat sidebar says Conversas once', () => {
     }
   })
 
-  test('renders zero conversation counter in footer while keeping Archived group in the tree', async () => {
+  test('renders zero conversation counter in footer while keeping Archived accessible via modal trigger', async () => {
     const cases: Array<{ lang: 'pt-BR' | 'en'; archivedLabel: string; countPattern: RegExp }> = [
       { lang: 'pt-BR', archivedLabel: 'Arquivadas', countPattern: /\b\d+\s+conversas?\b/i },
       { lang: 'en', archivedLabel: 'Archived', countPattern: /\b\d+\s+conversations?\b/i }
@@ -168,15 +168,12 @@ describe('OXE-280 · PE-09·C OxeChat sidebar says Conversas once', () => {
       expect(footer!.textContent ?? '', `${lang}: zero conversation counter in footer`).not.toMatch(countPattern)
       expect(aside.querySelectorAll('.thread-archived-bar')).toHaveLength(0)
 
-      const archivedSection = aside.querySelector<HTMLElement>('.thread-archived-section')
-      expect(archivedSection, `${lang}: Archived group in tree`).not.toBeNull()
-      const archivedToggle = within(archivedSection!).getByRole('button', { name: `${archivedLabel} 1` })
-      expect(archivedToggle).toHaveAttribute('aria-expanded', 'false')
+      const archivedTrigger = within(aside).getByRole('button', { name: `${archivedLabel} (1)` })
       expect(within(aside).queryByText('Old archived spike')).toBeNull()
 
-      fireEvent.click(archivedToggle)
-      expect(archivedToggle).toHaveAttribute('aria-expanded', 'true')
-      expect(within(archivedSection!).getByText('Old archived spike')).toBeInTheDocument()
+      fireEvent.click(archivedTrigger)
+      const dialog = screen.getByTestId('archived-threads-dialog')
+      expect(within(dialog).getByText('Old archived spike')).toBeInTheDocument()
 
       unmount()
     }

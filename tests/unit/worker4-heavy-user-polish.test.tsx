@@ -124,7 +124,7 @@ describe('Heavy-user polish (Items 7, 8, 21, 22, 23-panels, 24)', () => {
     await userEvent.click(newBtn)
     expect(onNew).toHaveBeenCalledTimes(1)
     const chatOne = screen.getByRole('button', { name: 'Chat one' })
-    expect(chatOne.querySelector('[data-provider="claude"]')).toBeTruthy()
+    expect(chatOne.querySelector('.nav-rail-monogram')).toHaveTextContent('CO')
     expect(chatOne.querySelector('.nav-rail-color-dot')).toBeTruthy()
   })
 

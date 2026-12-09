@@ -201,9 +201,9 @@ describe('Thread workspace UI', () => {
     f.api.command = vi.fn(async () => { f.snapshot.thread.archived = false; return { kind: 'navigate', threadId: 'thread' } })
     useThreadStore.setState({ threads: [f.snapshot.thread] })
     render(<ThreadSidebar workspaces={[f.workspace]} onCreate={vi.fn()} />)
-    expect(screen.getByRole('button', { name: 'Archived 1' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByRole('button', { name: 'Archived (1)' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Restore Auth investigation' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Archived 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Archived (1)' }))
     fireEvent.click(screen.getByRole('button', { name: 'Restore Auth investigation' }))
     await waitFor(() => expect(f.api.command).toHaveBeenCalledWith('thread', '/resume thread'))
     await waitFor(() => expect(useThreadStore.getState().selectedId).toBe('thread'))
@@ -224,7 +224,7 @@ describe('Thread workspace UI', () => {
     expect(f.api.command).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Archive conversation' }))
     await waitFor(() => expect(f.api.command).toHaveBeenCalledWith('thread', '/archive confirm'))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Archived 1' })).toHaveAttribute('aria-expanded', 'true'))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Archived (1)' })).toBeInTheDocument())
   })
   it('renames a session from its context menu and refreshes the visible list', async () => {
     const f = fixture()
@@ -619,7 +619,8 @@ describe('Thread workspace UI', () => {
       { type: 'message', id: 'answer', role: 'assistant', text: 'Answer' }, { type: 'completed', status: 'completed' }]
     render(<ThreadView workspace={f.workspace} />)
     const sent = screen.getByText('Can you read the image?').closest('article') as HTMLElement
-    expect(within(sent).getByLabelText('Message attachments')).toHaveTextContent('screenshot.png')
+    const attachments = within(sent).getByLabelText('Message attachments')
+    expect(within(attachments).getByRole('button', { name: 'screenshot.png' })).toBeInTheDocument()
     expect(within(sent).getByRole('button', { name: 'Copy prompt' })).toBeInTheDocument()
     expect(within(sent).queryByRole('button', { name: /edit/i })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Edit and retry this message' })).toBeNull()

@@ -163,8 +163,8 @@ async function targetThread(args: Args, scope: ActionScope, ctx: ToolContext): P
   if (scope.owner?.kind === 'thread' && scope.owner.id === threadId) throw new ActionRefused('A Thread cannot act on itself through this tool.', 'invalid')
   const all = manager.list()
   const self = scope.owner?.kind === 'thread' ? all.find(thread => thread.id === scope.owner!.id) : undefined
-  const thread = all.find(item => item.id === threadId && (self ? (item.projectId === self.projectId || sameRoot(item.rootPath, self.rootPath)) : sameRoot(item.rootPath, scope.rootPath)))
-  if (!thread) throw new ActionRefused('No Thread with that id in this project. Use oxespace_threads list.', 'not-found')
+  const thread = all.find(item => item.id === threadId && (item.projectId?.startsWith('oxeagent:') || (self ? (item.projectId === self.projectId || sameRoot(item.rootPath, self.rootPath)) : sameRoot(item.rootPath, scope.rootPath))))
+  if (!thread) throw new ActionRefused('No Thread with that id in this project or personal OxeAgents. Use oxespace_threads list.', 'not-found')
   // A Thread this caller created (handoff) or one of its Agent Work workers is the caller's own to drive.
   const owned = Boolean(self && ctx.db && (ctx.db.prepare('SELECT 1 FROM mcp_thread_handoffs WHERE origin_thread_id = ? AND destination_thread_id = ?').get(self.id, thread.id)
     ))
