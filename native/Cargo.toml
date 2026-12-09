@@ -2,6 +2,8 @@
 resolver = "2"
 members = [
   "crates/oxed-git",
+  "crates/oxed-mcp",
+  "crates/oxed-patch",
   "crates/oxed-protocol",
   "crates/oxed-query",
   "crates/oxed-remote",
