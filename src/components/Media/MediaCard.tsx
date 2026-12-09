@@ -33,6 +33,7 @@ export function MediaCard({ filePath, kind, label, threadId }: MediaCardProps): 
   const [loading, setLoading] = useState(true)
   const [lightboxOpen, setLightboxOpen] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [videoOrientation, setVideoOrientation] = useState<'portrait' | 'landscape' | null>(null)
   const bridge = getMediaBridge()
 
   useEffect(() => {
@@ -43,6 +44,7 @@ export function MediaCard({ filePath, kind, label, threadId }: MediaCardProps): 
     }
     let live = true
     setLoading(true)
+    setVideoOrientation(null)
     void bridge
       .resolve({ target: filePath, ...(threadId ? { threadId } : {}), ...(workspaceId ? { workspaceId } : {}) })
       .then(info => { if (live) setResolved(info) })
@@ -96,6 +98,7 @@ export function MediaCard({ filePath, kind, label, threadId }: MediaCardProps): 
         className={isCleanImage ? `${styles.card} ${styles.cardClean}` : styles.card}
         data-testid="media-card"
         data-media-kind={kind}
+        {...(kind === 'video' && videoOrientation ? { 'data-media-orientation': videoOrientation } : {})}
       >
         {loading ? (
           <span className={styles.skeletonStage} aria-busy="true" />
@@ -146,7 +149,18 @@ export function MediaCard({ filePath, kind, label, threadId }: MediaCardProps): 
                   </span>
                 </>
               ) : (
-                <video src={mediaUrl} controls preload="metadata" className={styles.previewVideo} />
+                <video
+                  src={mediaUrl}
+                  controls
+                  preload="metadata"
+                  className={styles.previewVideo}
+                  onLoadedMetadata={event => {
+                    const el = event.currentTarget
+                    if (el.videoWidth > 0 && el.videoHeight > 0) {
+                      setVideoOrientation(el.videoHeight > el.videoWidth ? 'portrait' : 'landscape')
+                    }
+                  }}
+                />
               )}
             </span>
           )

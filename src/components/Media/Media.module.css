@@ -21,6 +21,10 @@
   width: min(100%, 360px);
 }
 
+.card[data-media-kind='video'][data-media-orientation='portrait'] {
+  width: min(100%, 260px);
+}
+
 .card[data-media-kind='audio'] {
   width: min(100%, 340px);
 }
@@ -43,6 +47,10 @@
 .card[data-media-kind='image'] .previewStage {
   min-height: 80px;
   max-height: 160px;
+}
+
+.card[data-media-kind='video'][data-media-orientation='portrait'] .previewStage {
+  max-height: 280px;
 }
 
 .previewButton {
@@ -75,9 +83,13 @@
 .previewVideo {
   display: block;
   width: 100%;
-  max-height: 240px;
+  max-height: 220px;
   object-fit: contain;
   background: var(--surface-sunken);
+}
+
+.card[data-media-kind='video'][data-media-orientation='portrait'] .previewVideo {
+  max-height: 280px;
 }
 
 .floatingActions {
