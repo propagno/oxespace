@@ -8,6 +8,8 @@ import type { editor as monacoEditor } from 'monaco-editor'
 // never reaches for the jsdelivr CDN — works behind corporate VPN/proxy and
 // satisfies the packaged-build CSP. Must run before <Editor> mounts.
 import '../../lib/monacoSetup'
+import '../../styles/features/editor.css'
+import '../../styles/preview.css'
 import { MONACO_THEME } from '../../lib/monacoTheme'
 import type { FileTreeNode } from '../../../shared/types/ipc'
 import { selectActiveFile, useEditorStore } from '../../store/editor.store'

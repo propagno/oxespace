@@ -1,5 +1,6 @@
 import { ChevronsRight, GitBranch, Maximize2, Minimize2 } from 'lucide-react'
 import { useState, type ReactElement } from 'react'
+import '../../styles/features/github.css'
 import type { GitHubPanelTab, Workspace } from '../../../shared/types/workspace'
 import { GitHubPanel } from '../GitHub/GitHubPanel'
 import { GitControlPanel } from '../GitHub/GitControlPanel'

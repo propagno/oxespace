@@ -61,5 +61,18 @@ describe('pending changes across turns', () => {
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Undo a.ts' })) })
       expect(await screen.findByRole('alert')).toHaveTextContent(/^Restore blocked: a\.ts changed after this checkpoint$/)
     })
+
+    it('uses batched turnsFiles in a single call when available instead of per-turn turnFiles', async () => {
+      const turnsFiles = vi.fn(async () => ({
+        t1: [{ path: 'a.ts', state: 'pending' }],
+        t2: [{ path: 'c.ts', state: 'pending' }]
+      }))
+      window.oxe = { ...original, thread: { ...original?.thread, turnFiles, turnsFiles, undoTurnFile } } as typeof window.oxe
+      render(<ThreadDockChanges snapshot={snapshot} running={false} onViewChanges={() => {}} />)
+      await screen.findByRole('button', { name: /2 files changed/ })
+      expect(turnsFiles).toHaveBeenCalledTimes(1)
+      expect(turnsFiles).toHaveBeenCalledWith('th', ['t1', 't2'])
+      expect(turnFiles).not.toHaveBeenCalled()
+    })
   })
 })

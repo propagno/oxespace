@@ -864,6 +864,7 @@ export interface ThreadApi {
   contextUsage?(id: string): Promise<ThreadContextReport | null>
   stopTask?(id: string, taskId: string): Promise<void>
   turnFiles?(id: string, turnId: string): Promise<ThreadTurnFileStatus[]>
+  turnsFiles?(id: string, turnIds: string[]): Promise<Record<string, ThreadTurnFileStatus[]>>
   undoTurnFile?(id: string, turnId: string, path: string): Promise<void>
   turnFileHunks?(id: string, turnId: string, path: string): Promise<ThreadFileHunk[]>
   undoTurnHunk?(id: string, turnId: string, path: string, hunkId: string): Promise<void>

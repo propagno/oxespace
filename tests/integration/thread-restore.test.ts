@@ -169,4 +169,27 @@ describe('Thread per-change undo', () => {
     await service.finalize(second)
     expect(await service.fileHunks('thread', second, 'created.txt')).toEqual([])
   })
+
+  it('batches fileStates across multiple turns with exact parity to single-turn fileStates', async () => {
+    const { root, service } = fixture()
+    const cp1 = await service.begin({ threadId: 'thread', turnId: 'turn-1', rootPath: root })
+    writeFileSync(join(root, 'tracked.txt'), 'base\nturn-1\n')
+    writeFileSync(join(root, 'new.txt'), 'created\n')
+    await service.finalize(cp1)
+
+    const cp2 = await service.begin({ threadId: 'thread', turnId: 'turn-2', rootPath: root })
+    writeFileSync(join(root, 'tracked.txt'), 'base\nturn-1\nturn-2\n')
+    writeFileSync(join(root, 'dirty.txt'), 'rewritten\n')
+    await service.finalize(cp2)
+
+    // Open (unfinalized) turn should return []
+    await service.begin({ threadId: 'thread', turnId: 'turn-open', rootPath: root })
+
+    const batched = await service.turnsFileStates('thread', ['turn-1', 'turn-2', 'turn-open', 'turn-missing'])
+    expect(batched['turn-1']).toEqual(await service.fileStates('thread', cp1))
+    expect(batched['turn-2']).toEqual(await service.fileStates('thread', cp2))
+    expect(batched['turn-open']).toEqual([])
+    expect(batched['turn-missing']).toEqual([])
+    expect(await service.turnsFileStates('thread', [])).toEqual({})
+  })
 })

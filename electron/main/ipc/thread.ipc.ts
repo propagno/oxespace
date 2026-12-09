@@ -519,6 +519,7 @@ export function registerThreadIpc(
     // OXE-515: the window's send answers once its prompt is saved; the agent starts after the answer.
     manager.then(service => service.send(string(id), message(text), stringList(attachmentIds, 8), windowOrigin(marker), true)))
   ipcMain.handle(IPC_CHANNELS.thread.turnFiles, (event, id: unknown, turnId: unknown) => manager.then(service => service.turnFiles(string(id), string(turnId))))
+  ipcMain.handle(IPC_CHANNELS.thread.turnsFiles, (event, id: unknown, turnIds: unknown) => manager.then(service => service.turnsFiles(string(id), stringList(turnIds, 50))))
   ipcMain.handle(IPC_CHANNELS.thread.undoTurnFile, (event, id: unknown, turnId: unknown, path: unknown) => manager.then(service => service.undoTurnFile(string(id), string(turnId), string(path))))
   ipcMain.handle(IPC_CHANNELS.thread.turnFileHunks, (event, id: unknown, turnId: unknown, path: unknown) => manager.then(service => service.turnFileHunks(string(id), string(turnId), string(path))))
   ipcMain.handle(IPC_CHANNELS.thread.undoTurnHunk, (event, id: unknown, turnId: unknown, path: unknown, hunkId: unknown) => manager.then(service => service.undoTurnHunk(string(id), string(turnId), string(path), string(hunkId))))

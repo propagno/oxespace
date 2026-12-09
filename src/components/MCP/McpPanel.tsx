@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight, Pencil, Plus, PlugZap, RotateCw, Search, ShieldAlert, ShieldCheck, Square, Trash2, Wrench, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
+import '../../styles/mcp.css'
 import { ToolPanel, Button, ConfirmDialog, EmptyState, ErrorState, IconButton, InfoHint, StatusSignal, Switch, TextField, Select, TextArea, toast } from '../../ui'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '../../i18n'

@@ -29,7 +29,8 @@ import type { ApprovalDraft, ApprovalOutcome } from '../approvals/approval-cente
 import { recordIncident } from '../diagnostics/incident-sink'
 import { canonicalPath, checkoutOf, gitCommonDir } from '../git-common-dir'
 import { MainRefusal } from '../main-refusal'
-import { execGitSync } from '../../utils/safe-git'
+import { execGit, execGitSync } from '../../utils/safe-git'
+import { getActivePtyDaemonClient } from '../terminal/daemon-pty-module'
 import { trustKey } from '../repo-config/trust'
 import { MAX_POLICY_BYTES, parsePolicyProjection } from './projections'
 import { parseModesProjection } from './tool-config'
@@ -284,13 +285,128 @@ export function committedBlobArgs(rel: string, ref = 'HEAD'): string[] {
   return ['cat-file', 'blob', `${ref}:./${rel}`]
 }
 
-/** The text of `rel` committed at HEAD under `root`, or null (no repository, no HEAD, not committed, or any failure). */
-export function committedText(root: string, rel: string): string | null {
-  try {
-    return execGitSync(root, committedBlobArgs(rel), { timeout: 3_000, maxBuffer: MAX_POLICY_BYTES + 1 })
-  } catch {
-    return null
+const MAX_COMMITTED_CACHE = 128
+const committedTextCache = new Map<string, string | null>()
+
+function setCommittedCache(key: string, value: string | null): void {
+  if (committedTextCache.size >= MAX_COMMITTED_CACHE) {
+    const oldest = committedTextCache.keys().next().value
+    if (oldest !== undefined) committedTextCache.delete(oldest)
   }
+  committedTextCache.set(key, value)
+}
+
+function statKeyOf(path: string): string {
+  try {
+    const st = lstatSync(path)
+    return st.isFile() ? `${st.mtimeMs}:${st.size}:${st.ctimeMs}` : '0'
+  } catch { return '0' }
+}
+
+/** Walks up from `root` using lstat only to find an enclosing `.git` entry; null when not in a git repo. */
+function findGitDirUpward(root: string): { gitTop: string; dotGit: string; isDir: boolean; isLink: boolean } | null {
+  if (!root || /^[\\/]{2}/.test(root)) return null
+  let dir = resolve(root)
+  for (let depth = 0; depth < 64; depth++) {
+    const dotGit = join(dir, '.git')
+    try {
+      const st = lstatSync(dotGit)
+      return { gitTop: dir, dotGit, isDir: st.isDirectory(), isLink: st.isSymbolicLink() }
+    } catch { /* not at this level */ }
+    const parent = dirname(dir)
+    if (parent === dir) return null
+    dir = parent
+  }
+  return null
+}
+
+/** Lightweight HEAD stamp for caching `committedText`; null when `.git` is a link or unreadable. */
+function committedHeadStamp(found: { gitTop: string; dotGit: string; isDir: boolean; isLink: boolean }): string | null {
+  if (found.isLink) return null
+  try {
+    let gitDir = found.dotGit
+    if (!found.isDir) {
+      const st = lstatSync(found.dotGit)
+      if (!st.isFile() || st.size > 4096) return null
+      const match = /^gitdir:\s*(.+)$/m.exec(readFileSync(found.dotGit, 'utf8'))
+      const target = match?.[1]?.trim()
+      if (!target || /^[\\/]{2}/.test(target)) return null
+      gitDir = resolve(found.gitTop, target)
+    }
+    let commonDir = gitDir
+    try {
+      const cm = lstatSync(join(gitDir, 'commondir'))
+      if (cm.isFile() && cm.size <= 4096) {
+        const named = readFileSync(join(gitDir, 'commondir'), 'utf8').trim()
+        if (named && !/^[\\/]{2}/.test(named)) commonDir = resolve(gitDir, named)
+      }
+    } catch { /* not a linked worktree */ }
+    const headPath = join(gitDir, 'HEAD')
+    const headStat = lstatSync(headPath)
+    if (!headStat.isFile() || headStat.size > 512) return null
+    const head = readFileSync(headPath, 'utf8').trim()
+    if (!head) return null
+    if (head.startsWith('ref:')) {
+      const refRel = head.slice(4).trim()
+      if (!refRel || refRel.includes('..') || refRel.includes('\\') || refRel.startsWith('/')) return null
+      return `${head}|${statKeyOf(join(gitDir, refRel))}|${statKeyOf(join(commonDir, refRel))}|${statKeyOf(join(commonDir, 'packed-refs'))}`
+    }
+    return head
+  } catch { return null }
+}
+
+/**
+ * The text of `rel` committed at HEAD under `root`, or null (no repository, no HEAD, not committed, or any failure).
+ * Strictly synchronous because B7.4 first-sight enforcement (PolicyStore.load / effectiveToolConfig) must apply
+ * committed denies on Read 0; uses a non-git fast-path and a HEAD-aware cache to avoid redundant sync git spawns.
+ */
+export function committedText(root: string, rel: string): string | null {
+  const found = findGitDirUpward(root)
+  if (!found) return null
+  const stamp = committedHeadStamp(found)
+  const cacheKey = stamp ? `${resolve(root)}\0${rel}\0${stamp}` : null
+  if (cacheKey && committedTextCache.has(cacheKey)) return committedTextCache.get(cacheKey) ?? null
+  let result: string | null = null
+  try {
+    result = execGitSync(root, committedBlobArgs(rel), { timeout: 3_000, maxBuffer: MAX_POLICY_BYTES + 1 })
+  } catch {
+    result = null
+  }
+  if (cacheKey) setCommittedCache(cacheKey, result)
+  return result
+}
+
+/**
+ * Async warm-up for `committedText`: reads the HEAD blob via the Rust daemon's `gitShowBlob()` (with async `execGit`
+ * fallback) and populates the HEAD-aware cache so subsequent synchronous policy reads do zero sync git spawns.
+ */
+export async function prefetchCommittedText(root: string, rel: string): Promise<string | null> {
+  const found = findGitDirUpward(root)
+  if (!found) return null
+  const stamp = committedHeadStamp(found)
+  const cacheKey = stamp ? `${resolve(root)}\0${rel}\0${stamp}` : null
+  if (cacheKey && committedTextCache.has(cacheKey)) return committedTextCache.get(cacheKey) ?? null
+  let result: string | null = null
+  let resolvedViaDaemon = false
+  if (resolve(root) === found.gitTop) {
+    const daemon = getActivePtyDaemonClient()
+    if (daemon) {
+      try {
+        const shown = await daemon.gitShowBlob(root, 'HEAD', rel)
+        if (shown.missing) { result = null; resolvedViaDaemon = true }
+        else if (!shown.binary && !shown.truncated && shown.size <= MAX_POLICY_BYTES) { result = shown.content; resolvedViaDaemon = true }
+      } catch { /* fall back to async safe-git */ }
+    }
+  }
+  if (!resolvedViaDaemon) {
+    try {
+      result = (await execGit(root, committedBlobArgs(rel), { timeout: 3_000, maxBuffer: MAX_POLICY_BYTES + 1 })).stdout
+    } catch {
+      result = null
+    }
+  }
+  if (cacheKey) setCommittedCache(cacheKey, result)
+  return result
 }
 
 /**
