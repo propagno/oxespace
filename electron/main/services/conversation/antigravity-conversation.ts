@@ -703,7 +703,7 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     if (message.id === undefined || !rpc) return
     const params = record(message.params)
     const method = message.method ?? ''
-    const supported = method === 'session/request_permission' || method === 'session/request_user_input' || method === 'session/ask_question'
+    const supported = method === 'session/request_permission' || method === 'session/request_user_input' || method === 'session/ask_question' || method === 'session/questions'
     if (!supported || params.sessionId !== this.sessionId || this.disposed || this.replaying) {
       rpc.rejectRequest(message.id)
       return
@@ -720,7 +720,8 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
       return
     }
 
-    const questions = extractAntigravityQuestions(method, call, params)
+    const known = this.tools.get(text(call.toolCallId))
+    const questions = extractAntigravityQuestions(method, call, params, known?.rawInput)
     if (questions.length) {
       this.closeSegment()
       this.clearReactiveTimer()
@@ -736,7 +737,6 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
       return
     }
 
-    const known = this.tools.get(text(call.toolCallId))
     const kind = text(call.kind) || known?.kind || 'other'
     const id = String(message.id)
     const request = buildApprovalRequest(id, call, kind, options, this.turn, known)

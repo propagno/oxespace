@@ -18,7 +18,7 @@ export const MAX_QUEUED_ITEMS = 100
 export const REACTIVE_END_UPDATES = new Set(['turn_completed', 'turn_end', 'agent_turn_end', 'turn_finished'])
 export const METADATA_UPDATES = new Set(['available_commands_update', 'config_option_update'])
 
-export interface ToolCall { id: string; title: string; kind: string; status: string; paths: string[]; command: string; output: string; diffs: { path: string; added: boolean }[]; startedAt: number }
+export interface ToolCall { id: string; title: string; kind: string; status: string; paths: string[]; command: string; output: string; diffs: { path: string; added: boolean }[]; startedAt: number; rawInput?: Record<string, unknown> }
 export interface PendingRequest {
   rpcId: string | number
   method: string
@@ -132,6 +132,7 @@ export function mergeToolCall(tools: Map<string, ToolCall>, update: Record<strin
   if (text(update.kind)) call.kind = text(update.kind)
   if (text(update.status)) call.status = text(update.status)
   const input = record(update.rawInput)
+  if (Object.keys(input).length > 0) call.rawInput = call.rawInput ? { ...call.rawInput, ...input } : { ...input }
   const command = commandText(input)
   if (command) call.command = command
   const paths = [...list(update.locations).map(value => text(record(value).path)), text(input.path), text(input.file_path), text(input.filePath)].filter(Boolean)
