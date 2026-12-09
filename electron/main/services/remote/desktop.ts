@@ -58,7 +58,7 @@ export interface RemoteDesktop {
   interrupt(id: string): Promise<void>
   respond(id: string, requestId: string, generation: number, response: ThreadRequestResponse): Promise<RemoteRespondOutcome>
   terminal(paneId: string, seq: number): RemoteTerminalRead | null
-  terminalSnapshot?(paneId: string): Promise<RemoteNativeScreenSnapshot | null>
+  terminalSnapshot?(paneId: string, maxScrollbackLines?: number): Promise<RemoteNativeScreenSnapshot | null>
   onTerminalOutput(listener: (paneId: string) => void): () => void
   writeTerminal(paneId: string, data: string): Promise<boolean>
   /** A device holds the pane's size for its own screen; `taken-back` after the person took it back on the desktop. */
@@ -107,7 +107,7 @@ export interface RemoteNativeScreenSnapshot {
 
 export interface RemoteTerminalHost {
   readSince(paneId: string, seq: number): RemoteTerminalRead | null
-  readNativeSnapshot?(paneId: string): Promise<RemoteNativeScreenSnapshot | null>
+  readNativeSnapshot?(paneId: string, maxScrollbackLines?: number): Promise<RemoteNativeScreenSnapshot | null>
   onOutput(listener: (paneId: string) => void): () => void
   hasSession(paneId: string): boolean
   write(input: { paneId: string; data: string }): Promise<void>
@@ -199,7 +199,7 @@ export function createRemoteDesktop(hosts: RemoteDesktopHosts): RemoteDesktop {
       }
     },
     terminal: (paneId, seq) => terminals.readSince(paneId, seq),
-    ...(terminals.readNativeSnapshot ? { terminalSnapshot: (paneId: string) => terminals.readNativeSnapshot!(paneId) } : {}),
+    ...(terminals.readNativeSnapshot ? { terminalSnapshot: (paneId: string, maxScrollbackLines?: number) => terminals.readNativeSnapshot!(paneId, maxScrollbackLines) } : {}),
     onTerminalOutput: listener => terminals.onOutput(listener),
     async writeTerminal(paneId, data) {
       if (!terminals.hasSession(paneId)) return false
