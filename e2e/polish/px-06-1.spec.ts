@@ -27,7 +27,7 @@ test('PX-06·1 in the app: in pt-BR what a phone may do says Orientar um turno e
     await openSettings(page, pt('common', 'nav.openSettings'))
     const settings = page.getByRole('dialog', { name: pt('settings', 'center.title'), exact: true })
     await settings.getByRole('navigation', { name: pt('settings', 'center.categories') }).getByRole('button', { name: new RegExp(`^${pt('settings', 'center.sections.integrations.label')}\\b`) }).click()
-    await settings.getByRole('radiogroup', { name: pt('settings', 'center.sectionPages') }).getByRole('radio', { name: pt('settings', 'center.pages.devices.label'), exact: true }).click()
+    await settings.getByRole('tablist', { name: pt('settings', 'center.sectionPages') }).getByRole('tab', { name: pt('settings', 'center.pages.devices.label'), exact: true }).click()
     const can = settings.getByTestId('devices-scope-can')
     await expect(can).toBeVisible({ timeout: 15_000 })
     await expect(can.getByText('Orientar um turno em andamento', { exact: true })).toBeVisible()

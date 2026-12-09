@@ -24,15 +24,24 @@ test('PP-05·10 in the app: MCP builtin notice close button is at least 24 px an
       const probe = document.createElement('div')
       probe.style.display = 'inline-block'
       probe.style.width = '1px'
-      probe.style.color = 'var(--intent-info-fg)'
+      probe.style.color = 'var(--tx-secondary)'
+      probe.style.backgroundColor = 'var(--surface-raised)'
+      probe.style.borderLeft = '3px solid var(--intent-info-solid)'
       probe.style.height = 'var(--control-sm)'
 
       document.body.append(scope, toolsTitle, syncNote, probe)
+      const syncStyle = getComputedStyle(syncNote)
+      const probeStyle = getComputedStyle(probe)
       const out = {
         scopeTransform: getComputedStyle(scope).textTransform,
         toolsTitleTransform: getComputedStyle(toolsTitle).textTransform,
-        syncColor: getComputedStyle(syncNote).color,
-        expectedSyncColor: getComputedStyle(probe).color,
+        syncColor: syncStyle.color,
+        expectedSyncColor: probeStyle.color,
+        syncBg: syncStyle.backgroundColor,
+        expectedSyncBg: probeStyle.backgroundColor,
+        syncAccentWidth: syncStyle.borderLeftWidth,
+        syncAccentColor: syncStyle.borderLeftColor,
+        expectedAccentColor: probeStyle.borderLeftColor,
         controlSmHeight: probe.getBoundingClientRect().height
       }
       scope.remove()
@@ -45,6 +54,9 @@ test('PP-05·10 in the app: MCP builtin notice close button is at least 24 px an
     expect(metrics.scopeTransform).not.toBe('uppercase')
     expect(metrics.toolsTitleTransform).not.toBe('uppercase')
     expect(metrics.syncColor).toBe(metrics.expectedSyncColor)
+    expect(metrics.syncBg).toBe(metrics.expectedSyncBg)
+    expect(metrics.syncAccentWidth).toBe('3px')
+    expect(metrics.syncAccentColor).toBe(metrics.expectedAccentColor)
     expect(metrics.controlSmHeight).toBeGreaterThanOrEqual(24)
   } finally {
     await electronApp.close()

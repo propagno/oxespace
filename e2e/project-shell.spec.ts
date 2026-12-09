@@ -84,11 +84,20 @@ test('renders the project, editor and source-control shell', async () => {
     await page.screenshot({ path: test.info().outputPath('connections.png') })
     await page.getByRole('dialog', { name: 'MCP servers' }).getByRole('button', { name: 'Close' }).click()
     await expect(page.locator('.app-statusbar')).not.toContainText('Branch')
-    await page.getByRole('button', { name: 'Toggle background tasks' }).click()
+    const toggleBackgroundTasks = async () => {
+      const item = page.getByRole('menuitemcheckbox', { name: 'Background tasks', exact: true })
+      const trigger = page.locator('[data-testid="btn-open-tools"]:visible').first()
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await trigger.click()
+        if (await item.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true, () => false)) break
+      }
+      await item.click()
+    }
+    await toggleBackgroundTasks()
     await expect(page.getByTestId('workspace-background-panel')).toBeVisible()
     await page.getByTestId('workspace-background-panel').getByRole('button', { name: 'Delegated work' }).click()
     await expect(page.getByTestId('workspace-background-panel').getByText('No delegated work')).toBeVisible()
-    await page.getByRole('button', { name: 'Toggle background tasks' }).click()
+    await toggleBackgroundTasks()
     await togglePanel(page, 'Commit & pull request')
     await expect(page.getByTestId('workspace-github-panel')).toBeVisible()
     await expect(page.locator('.git-control')).toBeVisible()

@@ -97,7 +97,7 @@ async function openSettingsPage(page: Page, id: string): Promise<void> {
   if (section) {
     await nav.getByRole('button', { name: new RegExp(`^${cat('settings', `center.sections.${section}.label`)}\\b`) }).first().click()
     if (section !== id) {
-      await settings.getByRole('radiogroup', { name: cat('settings', 'center.sectionPages') }).getByRole('radio', { name: cat('settings', `center.pages.${id}.label`), exact: true }).click()
+      await settings.getByRole('tablist', { name: cat('settings', 'center.sectionPages') }).getByRole('tab', { name: cat('settings', `center.pages.${id}.label`), exact: true }).click()
     }
     return
   }
@@ -178,10 +178,21 @@ function tokenFont(page: Page, token: string): Promise<number> {
     return value
   }, token)
 }
+/** Resolves any CSS colour expression next to `near` (same mode subtree). */
+function resolveColor(near: Locator, expr: string): Promise<string> {
+  return near.evaluate((element, value) => {
+    const probe = document.createElement('span')
+    probe.style.color = value
+    element.parentElement!.append(probe)
+    const out = getComputedStyle(probe).color
+    probe.remove()
+    return out
+  }, expr)
+}
 /**
  * How many lines sit between the body and the footer: the footer's visible top border, plus the body's own 1 px line
- * at its bottom (a border, an inset shadow or a pseudo-element). `color` is --bd-subtle resolved; the footer border,
- * when shown, must be that 1 px solid colour.
+ * at its bottom (a border, an inset shadow or a pseudo-element). `color` is the expected hairline colour; the footer
+ * border, when shown, must be that 1 px solid colour.
  */
 function linesAboveFooter(body: Locator, color: string): Promise<{ count: number; footerOk: boolean }> {
   return body.evaluate((el, wanted) => {
@@ -249,20 +260,25 @@ test('PB-01·15 in the app: dialog footers are 32 px and New table marks its bot
     }
 
     const body = dialog.locator('[data-dialog-body]')
-    const subtle = await tokenColor(body, '--bd-subtle')
+    const restingHairline = await resolveColor(body, 'color-mix(in srgb, var(--tx-primary) 10%, transparent)')
+    const overflowHairline = await resolveColor(body, 'color-mix(in srgb, var(--tx-primary) 14%, transparent)')
     if (await body.evaluate(el => el.scrollHeight <= el.clientHeight + 1)) {
-      expect((await linesAboveFooter(body, subtle)).count, 'the body fits: no line above the footer').toBe(0)
+      const fit = await linesAboveFooter(body, restingHairline)
+      expect(fit.count, 'the body fits: one soft footer hairline, never two').toBe(1)
+      expect(fit.footerOk, 'the resting footer line is 1 px solid soft hairline').toBe(true)
     }
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setMinimumSize(960, 360))
     await layoutAtWidth(app, page, 1100, 420)
     await expect.poll(() => body.evaluate(el => el.scrollHeight > el.clientHeight + 1), { message: 'the short window makes the body overflow', timeout: 10_000 }).toBe(true)
     await expect.poll(() => body.getAttribute('data-overflow'), { timeout: 5_000 }).toMatch(/\bend\b/)
-    const below = await linesAboveFooter(body, subtle)
+    const below = await linesAboveFooter(body, overflowHairline)
     expect(below.count, 'more below: exactly one line above the footer (the footer border is that hairline, never two)').toBe(1)
-    expect(below.footerOk, 'the footer line, when it is the one, is 1 px solid --bd-subtle').toBe(true)
+    expect(below.footerOk, 'the overflow footer line is 1 px solid stronger hairline').toBe(true)
     await body.evaluate(el => { el.scrollTop = el.scrollHeight })
     await expect.poll(async () => (await body.getAttribute('data-overflow')) ?? '', { timeout: 5_000 }).not.toMatch(/\bend\b/)
-    expect((await linesAboveFooter(body, subtle)).count, 'scrolled to the end: no line above the footer').toBe(0)
+    const end = await linesAboveFooter(body, restingHairline)
+    expect(end.count, 'scrolled to the end: returns to one soft footer hairline').toBe(1)
+    expect(end.footerOk, 'scrolled to the end: footer border returns to resting hairline').toBe(true)
   } finally {
     await app.close()
     stopContainer(PG)

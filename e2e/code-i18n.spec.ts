@@ -27,11 +27,11 @@ test('Code speaks Brazilian Portuguese end to end', async () => {
 
     // Bar panels and overflow menu: every panel is named in Portuguese.
     await expect(page.getByRole('button', { name: 'Alterações', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Editor', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Navegador', exact: true })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Git', exact: true })).toBeVisible()
     await page.locator('[data-testid="btn-open-tools"]:visible').click()
     const menu = page.getByRole('menu')
-    for (const name of ['Buscar nos arquivos', 'Worktrees']) {
+    for (const name of ['Git', 'Buscar nos arquivos', 'Worktrees', 'Tarefas em segundo plano']) {
       await expect(menu.getByRole('menuitemcheckbox', { name, exact: true })).toBeVisible()
     }
     await page.keyboard.press('Escape')
@@ -43,7 +43,8 @@ test('Code speaks Brazilian Portuguese end to end', async () => {
     await expect(changes.getByRole('button', { name: 'Atualizar as alterações' })).toBeVisible()
     await expect(changes.getByRole('complementary', { name: 'Arquivos alterados' })).toHaveCount(0)
 
-    await page.getByRole('button', { name: 'Git', exact: true }).click()
+    await page.locator('[data-testid="btn-open-tools"]:visible').click()
+    await page.getByRole('menuitemcheckbox', { name: 'Git', exact: true }).click()
     await expect(page.locator('.git-control').getByText('Árvore de trabalho limpa')).toBeVisible()
     await expect(page.locator('.git-control').getByText('Upstream não definido')).toBeVisible()
 
@@ -58,7 +59,8 @@ test('Code speaks Brazilian Portuguese end to end', async () => {
     await expect(mcp.getByRole('button', { name: 'Adicionar servidor MCP' })).toBeVisible()
     await mcp.getByRole('button', { name: 'Fechar', exact: true }).click()
 
-    await page.getByRole('button', { name: 'Mostrar ou ocultar as tarefas em segundo plano' }).click()
+    await page.locator('[data-testid="btn-open-tools"]:visible').click()
+    await page.getByRole('menuitemcheckbox', { name: 'Tarefas em segundo plano', exact: true }).click()
     const background = page.getByTestId('workspace-background-panel')
     await expect(background.getByRole('button', { name: 'Tarefas locais' })).toBeVisible()
     await expect(background.getByText('Nenhuma tarefa', { exact: true })).toBeVisible()
