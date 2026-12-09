@@ -193,7 +193,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-## bson 7.3.3
+## bson 7.3.4
 
 - License: Apache-2.0
 - Source: mongodb/js-bson
@@ -431,7 +431,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-## mongodb 7.7.0
+## mongodb 7.10.0
 
 - License: Apache-2.0
 - Source: git@github.com:mongodb/node-mongodb-native
