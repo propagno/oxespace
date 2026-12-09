@@ -3,14 +3,24 @@
 //! and path/secret scrubbing isolated inside the native `oxed` process memory (outside V8 heap).
 
 pub mod crypto_session;
+pub mod fingerprint;
 pub mod gateway;
 pub mod proxy;
+pub mod ws_server;
 pub use crypto_session::{IssuedToken, SessionKeyRing};
+pub use fingerprint::{
+    format_fingerprint_hex, format_grouped_pairing_code, format_sha256_fingerprint,
+    normalize_pairing_code, sha256_fingerprint_bytes, verify_challenge_nonce,
+    verify_challenge_response, verify_pairing_code, verify_sha256_fingerprint,
+};
 pub use gateway::{
     compute_ws_accept_key, decode_ws_frame, encode_ws_frame, validate_ws_upgrade_request,
     SubscriptionRegistry, WsFrame,
 };
 pub use proxy::{start_local_tcp_proxy, PairingStore, PendingPairing};
+pub use ws_server::{
+    start_ws_server, WsGatewayState, WsServerConfig, WsServerHandle, MAX_WS_PAYLOAD_BYTES,
+};
 
 use oxed_protocol::RemoteScrubResult;
 use oxed_security::redact_secrets;
@@ -69,6 +79,9 @@ pub fn verify_token_mac(key: &[u8], payload: &str, signature_hex: &str) -> bool 
     let expected = hmac_sha256(key, payload.as_bytes());
     bool::from(expected.ct_eq(&provided))
 }
+
+/// Alias for [`DeviceRateLimiter`] used by remote gateway consumers.
+pub type RateLimiter = DeviceRateLimiter;
 
 /// Per-device sliding-window token bucket rate limiter (protects remote gateway commands).
 pub struct DeviceRateLimiter {

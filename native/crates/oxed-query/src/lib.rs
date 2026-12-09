@@ -4,12 +4,23 @@
 
 pub mod explain;
 pub mod format;
+pub mod mongo_wire;
+pub mod pg_introspect;
 pub mod postgres;
 pub mod schema;
+pub mod tunnel;
 pub use explain::analyze_explain_plan;
 pub use format::{export_rows, format_sql};
+pub use mongo_wire::{
+    decode_bson_document, decode_op_msg, encode_bson_document, encode_op_msg, mongo_run_command,
+    BsonDocument, BsonValue, OpMsgFrame, OP_MSG_OPCODE,
+};
+pub use pg_introspect::{
+    list_columns_sql, list_indexes_sql, list_schemas_sql, list_tables_sql, quote_pg_ident,
+};
 pub use postgres::execute_pg_query;
 pub use schema::{extract_ddl_schema, inject_safe_limit};
+pub use tunnel::{start_tcp_tunnel, TcpTunnelHandle};
 
 use oxed_protocol::{SqlAnalysisResult, SqlStatementInfo};
 use sqlparser::ast::{SetExpr, Statement, TableFactor};
