@@ -1,6 +1,3 @@
-// @xterm/headless and the serialize addon are CommonJS: the main bundle is ESM, so only their default exports import.
-import xtermHeadless from '@xterm/headless'
-import xtermSerialize from '@xterm/addon-serialize'
 import type { RemoteTerminalSnapshot } from '../../../../shared/remote/protocol'
 import type { RemoteNativeScreenSnapshot } from './desktop'
 import { redactCounted, scrubPaths } from './text'
@@ -30,7 +27,7 @@ export async function buildTerminalSnapshot(
   rows: number,
   roots: readonly string[],
   fits: (snapshot: RemoteTerminalSnapshot) => boolean = () => true,
-  readNativeSnapshot?: () => Promise<RemoteNativeScreenSnapshot | null>
+  readNativeSnapshot?: (maxScrollbackLines?: number) => Promise<RemoteNativeScreenSnapshot | null>
 ): Promise<{ snapshot: RemoteTerminalSnapshot; redacted: number } | null> {
   const width = clamp(cols, 20, MAX_COLS, 80), height = clamp(rows, 5, MAX_ROWS, 24)
 
@@ -38,8 +35,13 @@ export async function buildTerminalSnapshot(
   // read the live screen directly instead of spinning up an ephemeral @xterm/headless emulator.
   if (readNativeSnapshot) {
     try {
-      const snap = await readNativeSnapshot()
-      if (snap) {
+      let exhausted = true
+      for (const keep of SCROLLBACK_STEPS) {
+        const snap = await readNativeSnapshot(keep)
+        if (!snap) {
+          exhausted = false
+          break
+        }
         const checked = redactCounted(scrubPaths(snap.plain, roots))
         const styled = !checked.redacted && checked.text === snap.plain
         const snapCols = clamp(snap.cols, 20, MAX_COLS, width)
@@ -50,19 +52,26 @@ export async function buildTerminalSnapshot(
         } else {
           const plainRows = checked.text.split('\n')
           const cursor = `\x1b[${snap.cursorY + 1};${snap.cursorX + 1}H`
-          for (const keep of SCROLLBACK_STEPS) {
-            const ansi = `${plainRows.slice(Math.max(0, plainRows.length - snapRows - keep)).join('\r\n')}${cursor}`
+          for (const plainKeep of SCROLLBACK_STEPS) {
+            const ansi = `${plainRows.slice(Math.max(0, plainRows.length - snapRows - plainKeep)).join('\r\n')}${cursor}`
             const snapshot: RemoteTerminalSnapshot = { ansi, cols: snapCols, rows: snapRows }
             if (fits(snapshot)) return { snapshot, redacted: checked.redacted }
           }
           return null
         }
       }
+      if (exhausted) return null
     } catch {
       // Fall through to @xterm/headless fallback when the native snapshot is unavailable.
     }
   }
 
+  // @xterm/headless and the serialize addon are CommonJS: the main bundle is ESM, so only their default exports import.
+  // Loaded lazily so the Electron main process never loads @xterm/headless when the Rust daemon fast-path succeeds.
+  const [{ default: xtermHeadless }, { default: xtermSerialize }] = await Promise.all([
+    import('@xterm/headless'),
+    import('@xterm/addon-serialize')
+  ])
   const terminal = new xtermHeadless.Terminal({ cols: width, rows: height, scrollback: SNAPSHOT_SCROLLBACK, allowProposedApi: true })
   try {
     const serializer = new xtermSerialize.SerializeAddon()
