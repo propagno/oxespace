@@ -113,6 +113,7 @@ export interface PtyDaemonTranscriptSearchHit {
 
 export * from './oxed-domain-types'
 export * from './oxed-mcp-patch-types'
+export * from './oxed-wave2-types'
 
 export interface PtyDaemonProcessGroupUsage {
   groupId: string
@@ -204,6 +205,18 @@ export type PtyDaemonRequest =
   | { id: number; type: 'planWorkflowWaves'; tasks: Array<{ id: string; dependsOn?: string[]; mutationScope?: string[]; estimatedMs?: number }> }
   | { id: number; type: 'fuzzyRank'; query: string; candidates: string[]; limit?: number }
   | { id: number; type: 'bm25Search'; query: string; documents: Array<{ id: string; text: string }>; limit?: number }
+  | { id: number; type: 'readSnapshotCapped'; sessionId: string; maxBytes?: number; maxScrollbackLines?: number; cols?: number; rows?: number }
+  | { id: number; type: 'remoteFingerprint'; secret: string; encoding?: 'utf8' | 'raw' | 'hex' | 'base64' }
+  | { id: number; type: 'pgIntrospectSql'; kind: 'schemas' | 'tables' | 'columns' | 'indexes' | 'foreignKeys'; schema?: string; table?: string }
+  | { id: number; type: 'dockerParseContainers'; json: string }
+  | { id: number; type: 'walAppend'; path: string; kind: string; payload: unknown }
+  | { id: number; type: 'walReplay'; path: string }
+  | { id: number; type: 'cronNextRuns'; expression: string; fromEpochSecs: number; count?: number }
+  | { id: number; type: 'extractThreadMedia'; events: readonly unknown[] }
+  | { id: number; type: 'extractLinkedPrs'; events: readonly unknown[] }
+  | { id: number; type: 'redactSensitiveText'; input: string }
+  | { id: number; type: 'analyzeCommandRisk'; command: string }
+  | { id: number; type: 'evaluateApprovalPolicy'; policy: Record<string, unknown>; request: Record<string, unknown> }
   | { id: number; type: 'trackProcess'; groupId: string; kind: 'terminal' | 'agent' | 'mcp' | string; label: string; pid: number }
   | { id: number; type: 'killGroup'; groupId: string }
   | { id: number; type: 'getResourceUsage' }

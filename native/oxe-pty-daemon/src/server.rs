@@ -255,9 +255,27 @@ where
         let req: PtyDaemonRequest = match serde_json::from_str(&line) {
             Ok(r) => r,
             Err(_) => {
-                send_response(&tx, PtyDaemonResponse::err(0, "invalid_json"));
                 if !authenticated {
+                    send_response(&tx, PtyDaemonResponse::err(0, "invalid_json"));
                     break;
+                }
+                if let Ok(raw_req) = serde_json::from_str::<serde_json::Value>(&line) {
+                    let id = raw_req.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
+                    if let Some(req_type) = raw_req.get("type").and_then(|v| v.as_str()) {
+                        if req_type == "readSnapshotCapped" {
+                            handle_read_snapshot_capped(id, &raw_req, &tx, &state);
+                            continue;
+                        }
+                        if let Some(result) =
+                            crate::rpc_wave2::try_dispatch_wave2(req_type, &raw_req)
+                        {
+                            send_response(&tx, PtyDaemonResponse::ok(id, result));
+                            continue;
+                        }
+                    }
+                    send_response(&tx, PtyDaemonResponse::err(id, "invalid_json"));
+                } else {
+                    send_response(&tx, PtyDaemonResponse::err(0, "invalid_json"));
                 }
                 continue;
             }
@@ -336,6 +354,52 @@ where
 fn send_response(tx: &mpsc::UnboundedSender<String>, resp: PtyDaemonResponse) {
     if let Ok(json) = serde_json::to_string(&resp) {
         let _ = tx.send(format!("{json}\n"));
+    }
+}
+
+fn handle_read_snapshot_capped(
+    id: u64,
+    req: &serde_json::Value,
+    tx: &mpsc::UnboundedSender<String>,
+    state: &Arc<DaemonState>,
+) {
+    let Some(session_id) = req.get("sessionId").and_then(|v| v.as_str()) else {
+        send_response(tx, PtyDaemonResponse::err(id, "Missing sessionId"));
+        return;
+    };
+    let max_bytes = req
+        .get("maxBytes")
+        .and_then(|v| v.as_u64())
+        .map(|v| v as usize);
+    let max_scrollback_lines = req
+        .get("maxScrollbackLines")
+        .and_then(|v| v.as_u64())
+        .map(|v| v as usize);
+    let cols = req
+        .get("cols")
+        .and_then(|v| v.as_u64())
+        .and_then(|v| u16::try_from(v).ok());
+    let rows = req
+        .get("rows")
+        .and_then(|v| v.as_u64())
+        .and_then(|v| u16::try_from(v).ok());
+
+    let session = {
+        let sessions = state.sessions.lock().unwrap();
+        sessions.get(session_id).cloned()
+    };
+    match session {
+        Some(s) => send_response(
+            tx,
+            PtyDaemonResponse::ok(
+                id,
+                s.read_snapshot_capped(max_bytes, max_scrollback_lines, cols, rows),
+            ),
+        ),
+        None => send_response(
+            tx,
+            PtyDaemonResponse::err(id, format!("Unknown session: {session_id}")),
+        ),
     }
 }
 

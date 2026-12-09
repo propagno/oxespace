@@ -10,7 +10,6 @@ const MAX_OSC_PROGRESS: usize = 100;
 
 /// Progressive scrollback caps tried when fitting remote/mobile snapshots into a frame
 /// (matches `SCROLLBACK_STEPS` in `electron/main/services/remote/terminal-snapshot.ts`).
-#[allow(dead_code)]
 pub const SCROLLBACK_STEPS: [usize; 3] = [200, 50, 0];
 
 struct ScrollbackLine {
@@ -169,7 +168,6 @@ impl NativeScreen {
 
     /// Structured snapshot with scrollback history capped to `max_scrollback_lines`
     /// (supports `SCROLLBACK_STEPS` = `[200, 50, 0]`).
-    #[allow(dead_code)]
     pub fn read_snapshot_capped(&self, max_scrollback_lines: usize) -> PtyDaemonSnapshotResult {
         let screen = self.parser.screen();
         if max_scrollback_lines == 0 || screen.alternate_screen() || self.scrollback.is_empty() {
