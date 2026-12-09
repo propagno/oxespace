@@ -74,5 +74,14 @@ describe('pending changes across turns', () => {
       expect(turnsFiles).toHaveBeenCalledWith('th', ['t1', 't2'])
       expect(turnFiles).not.toHaveBeenCalled()
     })
+
+    it('falls back to turnFiles without throwing when turnsFiles returns null', async () => {
+      const turnsFiles = vi.fn(async () => null as unknown as Record<string, never[]>)
+      window.oxe = { ...original, thread: { ...original?.thread, turnFiles, turnsFiles, undoTurnFile } } as typeof window.oxe
+      render(<ThreadDockChanges snapshot={snapshot} running={false} onViewChanges={() => {}} />)
+      await screen.findByRole('button', { name: /2 files changed/ })
+      expect(turnsFiles).toHaveBeenCalledTimes(1)
+      expect(turnFiles).toHaveBeenCalledTimes(2)
+    })
   })
 })
