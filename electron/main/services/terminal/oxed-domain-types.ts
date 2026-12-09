@@ -282,3 +282,43 @@ export interface PtyDaemonLatencyStatsResult {
   p99: number
   stddev: number
 }
+
+export interface PtyDaemonGitMergeBaseResult {
+  found: boolean
+  hash?: string
+  error?: string
+}
+
+export interface PtyDaemonGitTreeListResult {
+  entries: Array<{ name: string; kind: 'blob' | 'tree' | 'commit' | string; hash: string }>
+  error?: string
+}
+
+export interface PtyDaemonExplainPlanResult {
+  ok: boolean
+  totalCost: number
+  executionTimeMs?: number
+  planningTimeMs?: number
+  seqScans: string[]
+  warnings: string[]
+  nodes: Array<{ depth: number; nodeType: string; relation?: string; totalCost: number; planRows: number; actualRows?: number; actualTimeMs?: number }>
+  error?: string
+}
+
+export interface PtyDaemonEnvParseResult {
+  entries: Array<{ key: string; lineNumber: number; hasValue: boolean; isSecret: boolean; preview: string }>
+  duplicateKeys: string[]
+  warnings: string[]
+}
+
+export interface PtyDaemonMarkdownOutlineResult {
+  headings: Array<{ level: number; slug: string; text: string; lineNumber: number }>
+  codeBlocks: Array<{ language: string; startLine: number; endLine: number }>
+}
+
+export interface PtyDaemonPathGuardResult {
+  allowed: boolean
+  normalizedRelative?: string
+  isSensitive: boolean
+  reason?: string
+}

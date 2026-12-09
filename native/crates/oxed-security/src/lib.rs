@@ -2,9 +2,11 @@
 //! Eliminates `web-tree-sitter` WASM overhead while maintaining strict fail-closed parity with `shell-parse.ts`.
 
 pub mod http_audit;
+pub mod path_guard;
 pub mod policy;
 pub mod secrets_scan;
 pub use http_audit::audit_http_command;
+pub use path_guard::validate_workspace_path;
 pub use policy::evaluate_shell_policy;
 pub use secrets_scan::scan_workspace_secrets;
 

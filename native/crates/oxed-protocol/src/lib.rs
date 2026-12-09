@@ -608,6 +608,116 @@ pub struct LatencyStatsResult {
     pub stddev: f64,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitMergeBaseResult {
+    pub found: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hash: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitTreeEntry {
+    pub name: String,
+    pub kind: String,
+    pub hash: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitTreeListResult {
+    pub entries: Vec<GitTreeEntry>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExplainNodeSummary {
+    pub depth: usize,
+    pub node_type: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relation: Option<String>,
+    pub total_cost: f64,
+    pub plan_rows: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub actual_rows: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub actual_time_ms: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExplainPlanResult {
+    pub ok: bool,
+    pub total_cost: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub execution_time_ms: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub planning_time_ms: Option<f64>,
+    pub seq_scans: Vec<String>,
+    pub warnings: Vec<String>,
+    pub nodes: Vec<ExplainNodeSummary>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvEntrySummary {
+    pub key: String,
+    pub line_number: usize,
+    pub has_value: bool,
+    pub is_secret: bool,
+    pub preview: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvParseResult {
+    pub entries: Vec<EnvEntrySummary>,
+    pub duplicate_keys: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarkdownHeading {
+    pub level: u8,
+    pub slug: String,
+    pub text: String,
+    pub line_number: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarkdownCodeBlock {
+    pub language: String,
+    pub start_line: usize,
+    pub end_line: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarkdownOutlineResult {
+    pub headings: Vec<MarkdownHeading>,
+    pub code_blocks: Vec<MarkdownCodeBlock>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PathGuardResult {
+    pub allowed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub normalized_relative: Option<String>,
+    pub is_sensitive: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type")]
 pub enum PtyDaemonRequest {
@@ -882,6 +992,33 @@ pub enum PtyDaemonRequest {
     },
     #[serde(rename = "computeLatencyStats")]
     ComputeLatencyStats { id: u64, samples: Vec<f64> },
+    #[serde(rename = "gitMergeBase", rename_all = "camelCase")]
+    GitMergeBase {
+        id: u64,
+        root: String,
+        rev_a: String,
+        rev_b: String,
+    },
+    #[serde(rename = "listGitTree", rename_all = "camelCase")]
+    ListGitTree {
+        id: u64,
+        root: String,
+        rev: String,
+        #[serde(default)]
+        sub_path: Option<String>,
+    },
+    #[serde(rename = "analyzeExplainPlan", rename_all = "camelCase")]
+    AnalyzeExplainPlan { id: u64, plan_json: String },
+    #[serde(rename = "parseEnvFile")]
+    ParseEnvFile { id: u64, content: String },
+    #[serde(rename = "parseMarkdownOutline")]
+    ParseMarkdownOutline { id: u64, content: String },
+    #[serde(rename = "validateWorkspacePath", rename_all = "camelCase")]
+    ValidateWorkspacePath {
+        id: u64,
+        workspace_root: String,
+        candidate: String,
+    },
     #[serde(rename = "trackProcess", rename_all = "camelCase")]
     TrackProcess {
         id: u64,
@@ -947,6 +1084,12 @@ impl PtyDaemonRequest {
             | Self::ScanWorkspaceSecrets { id, .. }
             | Self::IndexWorkspaceSymbols { id, .. }
             | Self::ComputeLatencyStats { id, .. }
+            | Self::GitMergeBase { id, .. }
+            | Self::ListGitTree { id, .. }
+            | Self::AnalyzeExplainPlan { id, .. }
+            | Self::ParseEnvFile { id, .. }
+            | Self::ParseMarkdownOutline { id, .. }
+            | Self::ValidateWorkspacePath { id, .. }
             | Self::TrackProcess { id, .. }
             | Self::KillGroup { id, .. }
             | Self::GetResourceUsage { id }
