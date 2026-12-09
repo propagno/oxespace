@@ -3,6 +3,8 @@ import type {
   PtyDaemonBuildImportGraphResult,
   PtyDaemonChunkSourceFileResult,
   PtyDaemonClassifyRetryErrorResult,
+  PtyDaemonCompressBlockResult,
+  PtyDaemonDecompressBlockResult,
   PtyDaemonEvaluateSandboxAccessResult,
   PtyDaemonInvertUnifiedPatchResult,
   PtyDaemonListGitWorktreesResult,
@@ -155,4 +157,22 @@ export function classifyRetryErrorNative(
     ...(opts?.statusCode !== undefined ? { statusCode: opts.statusCode } : {}),
     ...(opts?.code !== undefined ? { code: opts.code } : {})
   })
+}
+
+export function compressBlockNative(text: string): Promise<PtyDaemonCompressBlockResult | null> {
+  return callDaemon<PtyDaemonCompressBlockResult>({ type: 'compressBlock', text }, 3_000)
+}
+
+export function decompressBlockNative(
+  compressedHex: string,
+  maxOutputBytes?: number
+): Promise<PtyDaemonDecompressBlockResult | null> {
+  return callDaemon<PtyDaemonDecompressBlockResult>(
+    {
+      type: 'decompressBlock',
+      compressedHex,
+      ...(maxOutputBytes !== undefined ? { maxOutputBytes } : {})
+    },
+    3_000
+  )
 }

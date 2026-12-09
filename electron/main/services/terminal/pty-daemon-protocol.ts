@@ -233,6 +233,8 @@ export type PtyDaemonRequest =
   | { id: number; type: 'invertUnifiedPatch'; patch: string }
   | { id: number; type: 'resolveShellEnv'; base: Record<string, string>; overrides: Record<string, string>; platform?: 'windows' | 'posix'; stripSensitive?: boolean }
   | { id: number; type: 'classifyRetryError'; message: string; statusCode?: number; code?: string }
+  | { id: number; type: 'compressBlock'; text: string }
+  | { id: number; type: 'decompressBlock'; compressedHex: string; maxOutputBytes?: number }
   | { id: number; type: 'trackProcess'; groupId: string; kind: 'terminal' | 'agent' | 'mcp' | string; label: string; pid: number }
   | { id: number; type: 'killGroup'; groupId: string }
   | { id: number; type: 'getResourceUsage' }

@@ -1,4 +1,3 @@
-import { realpathSync } from 'node:fs'
 import { basename, dirname, resolve } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { getActivePtyDaemonClient } from '../terminal/daemon-pty-module'
@@ -10,20 +9,9 @@ const REQUEST_TIMEOUT_MS = 20_000
 const DEFAULT_START_SKEW_MS = 15_000
 const DEFAULT_RECENT_WINDOW_MS = 15 * 60 * 1000
 
-function normalizeFsPath(input: string): string {
-  const resolved = resolve(input.replace(/^\\\\\?\\/, '')).replace(/[\\/]+$/, '')
-  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
-}
-
 function canonicalRootsSync(cwd: string): string[] {
-  const roots = [cwd]
-  try {
-    const real = realpathSync.native ? realpathSync.native(cwd) : realpathSync(cwd)
-    if (real && !roots.some(existing => normalizeFsPath(existing) === normalizeFsPath(real))) {
-      roots.push(real)
-    }
-  } catch { /* directory may be virtual in unit tests */ }
-  return roots
+  const resolved = resolve(cwd.replace(/^\\\\\?\\/, ''))
+  return resolved === cwd ? [cwd] : [cwd, resolved]
 }
 
 /**

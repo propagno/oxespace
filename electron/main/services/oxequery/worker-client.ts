@@ -2,6 +2,7 @@ import { Worker } from 'node:worker_threads'
 import { OxeQueryError, type ResolvedConnection } from './oxequery-errors'
 import { maskLogLine } from './agent-output'
 import { recordIncident } from '../diagnostics/incident-sink'
+import { tryFormatSqlNative, tryRunNativePgReadQuery } from './oxequery-native'
 
 interface Pending { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; budgetMs: number; op?: string; connection?: ResolvedConnection; onProgress?: (progress: unknown) => void }
 
@@ -47,9 +48,35 @@ export class OxeQueryWorkerClient {
   /** `onFault` receives what the worker died of, for the log; the message the user sees carries a short, masked form. */
   constructor(private readonly path: string, private readonly timeoutMs = 120_000, private readonly onFault?: (detail: string) => void, private readonly probeMs = PROBE_MS) {}
 
-  call<T>(op: string, connection?: ResolvedConnection, input?: unknown, onProgress?: (progress: unknown) => void): Promise<T> {
-    if (this.closed) return Promise.reject(new OxeQueryError('invalid', 'OxeQuery is shutting down.'))
-    if (this.pending.size >= 32) return Promise.reject(new OxeQueryError('invalid', 'Too many database requests are running. Wait for one to finish.'))
+  async call<T>(op: string, connection?: ResolvedConnection, input?: unknown, onProgress?: (progress: unknown) => void): Promise<T> {
+    if (this.closed) throw new OxeQueryError('invalid', 'OxeQuery is shutting down.')
+    if (this.pending.size >= 32) throw new OxeQueryError('invalid', 'Too many database requests are running. Wait for one to finish.')
+
+    // Zero-worker native fast-path via oxed daemon BEFORE spawning the ~40 MB Node worker thread.
+    // For `sql.run`, only bypass when the worker is not yet started so any open transaction or
+    // session-local state inside an existing worker is never bypassed. Any precondition miss or
+    // daemon error returns `null` and falls through transparently to the Node worker.
+    if (!this.worker && op === 'sql.run' && connection && !onProgress && input && typeof input === 'object') {
+      const sqlInput = input as { sql?: unknown; maxRows?: number; params?: (string | null)[]; paged?: boolean }
+      if (typeof sqlInput.sql === 'string') {
+        const nativeResult = await tryRunNativePgReadQuery(connection, sqlInput.sql, {
+          maxRows: sqlInput.maxRows,
+          params: sqlInput.params,
+          paged: sqlInput.paged,
+          timeoutMs: connection.statementTimeoutMs
+        })
+        if (nativeResult) return nativeResult as T
+      }
+    }
+    if (op === 'sql.format' && input && typeof input === 'object') {
+      const formatInput = input as { sql?: unknown; dialect?: string }
+      if (typeof formatInput.sql === 'string') {
+        const formatted = await tryFormatSqlNative(formatInput.sql, formatInput.dialect)
+        if (formatted) return formatted as T
+      }
+    }
+
+    if (this.closed) throw new OxeQueryError('invalid', 'OxeQuery is shutting down.')
     const worker = this.worker ?? this.start()
     const requestId = ++this.sequence
     // A connection may allow statements of up to an hour; the worker must not be

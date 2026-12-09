@@ -177,3 +177,18 @@ export interface PtyDaemonClassifyRetryErrorResult {
   errorClass?: string
   error?: string
 }
+
+export interface PtyDaemonCompressBlockResult {
+  ok: boolean
+  compressedHex?: string
+  originalBytes?: number
+  compressedBytes?: number
+  savingsPercent?: number
+  error?: string
+}
+
+export interface PtyDaemonDecompressBlockResult {
+  ok: boolean
+  text?: string
+  error?: string
+}
