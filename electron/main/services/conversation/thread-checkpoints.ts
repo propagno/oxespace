@@ -261,7 +261,7 @@ export class ThreadCheckpointService {
     const placeholders = uniqueTurnIds.map(() => '?').join(', ')
     const rows = this.db.prepare(`
       SELECT c.id AS checkpoint_id, c.turn_id, c.root_path, c.state, c.created_at,
-             f.path, f.pre_exists, f.pre_content, f.pre_hash, f.post_exists, f.post_hash
+             f.path, f.pre_exists, f.pre_hash, f.post_exists, f.post_hash
       FROM conversation_checkpoints c
       LEFT JOIN conversation_checkpoint_files f ON f.checkpoint_id = c.id
       WHERE c.thread_id = ? AND c.turn_id IN (${placeholders})
@@ -274,7 +274,6 @@ export class ThreadCheckpointService {
       created_at: number
       path: string | null
       pre_exists: number | null
-      pre_content: Buffer | null
       pre_hash: string | null
       post_exists: number | null
       post_hash: string | null
@@ -295,7 +294,7 @@ export class ThreadCheckpointService {
         cp.files.push({
           path: row.path,
           pre_exists: row.pre_exists ?? 0,
-          pre_content: row.pre_content,
+          pre_content: null,
           pre_hash: row.pre_hash,
           post_exists: row.post_exists ?? 0,
           post_hash: row.post_hash
@@ -303,11 +302,11 @@ export class ThreadCheckpointService {
       }
     }
 
-    const active: Array<{ turnId: string; rootPath: string; files: CheckpointFileRow[] }> = []
+    const active: Array<{ turnId: string; checkpointId: string; rootPath: string; files: CheckpointFileRow[] }> = []
     for (const [turnId, list] of byTurn) {
       const selected = list.find(cp => cp.files.length > 0) ?? list[0]
       if (!selected || selected.state === 'open' || selected.state === 'failed' || selected.files.length === 0) continue
-      active.push({ turnId, rootPath: selected.rootPath, files: selected.files })
+      active.push({ turnId, checkpointId: selected.id, rootPath: selected.rootPath, files: selected.files })
     }
     if (!active.length) return result
 
@@ -338,9 +337,20 @@ export class ThreadCheckpointService {
       }))
     }
 
+    // Only cache disk reads for paths referenced by >= 2 turns (avoids retaining hundreds of file buffers in memory).
+    const pathCounts = new Map<string, number>()
+    for (const item of active) {
+      const root = canonicalByRawRoot.get(item.rootPath)
+      if (!root) continue
+      for (const file of item.files) {
+        const key = `${root}\0${file.path}`
+        pathCounts.set(key, (pathCounts.get(key) ?? 0) + 1)
+      }
+    }
     const imageCache = new Map<string, Promise<FileImage | undefined>>()
     const cachedRead = (root: string, filePath: string): Promise<FileImage | undefined> => {
       const key = `${root}\0${filePath}`
+      if ((pathCounts.get(key) ?? 0) < 2) return readImage(root, filePath).catch(() => undefined)
       let pending = imageCache.get(key)
       if (!pending) {
         pending = readImage(root, filePath).catch(() => undefined)
@@ -349,10 +359,13 @@ export class ThreadCheckpointService {
       return pending
     }
 
+    const preContentStmt = this.db.prepare('SELECT pre_content FROM conversation_checkpoint_files WHERE checkpoint_id = ? AND path = ?')
     for (const item of active) {
       const root = canonicalByRawRoot.get(item.rootPath)
       if (!root) continue
-      result[item.turnId] = await evaluateCheckpointFiles(root, item.rootPath, item.files, hashByRoot.get(root) ?? null, cachedRead)
+      const loadPreContent = (filePath: string): Buffer | null =>
+        (preContentStmt.get(item.checkpointId, filePath) as { pre_content: Buffer | null } | undefined)?.pre_content ?? null
+      result[item.turnId] = await evaluateCheckpointFiles(root, item.rootPath, item.files, hashByRoot.get(root) ?? null, cachedRead, loadPreContent)
     }
     return result
   }
@@ -471,8 +484,11 @@ async function evaluateCheckpointFiles(
   rawRoot: string,
   files: CheckpointFileRow[],
   hashMap: Map<string, PtyDaemonFileHashEntry> | null,
-  readCurrent: (root: string, filePath: string) => Promise<FileImage | undefined> = (r, p) => readImage(r, p).catch(() => undefined)
+  readCurrent: (root: string, filePath: string) => Promise<FileImage | undefined> = (r, p) => readImage(r, p).catch(() => undefined),
+  loadPreContent?: (filePath: string) => Buffer | null
 ): Promise<CheckpointFileStatus[]> {
+  const withPre = (file: CheckpointFileRow): CheckpointFileRow =>
+    file.pre_content || !file.pre_exists || !loadPreContent ? file : { ...file, pre_content: loadPreContent(file.path) }
   const states: CheckpointFileStatus[] = []
   for (const file of files) {
     const hashed = hashMap?.get(file.path)
@@ -489,7 +505,7 @@ async function evaluateCheckpointFiles(
         continue
       }
       if (!hashed.exists) {
-        states.push({ path: file.path, root: rawRoot, state: 'pending', preExists: Boolean(file.pre_exists), postExists: Boolean(file.post_exists), ...turnLines(file, { exists: false }) })
+        states.push({ path: file.path, root: rawRoot, state: 'pending', preExists: Boolean(file.pre_exists), postExists: Boolean(file.post_exists), ...turnLines(withPre(file), { exists: false }) })
         continue
       }
     }
@@ -497,7 +513,7 @@ async function evaluateCheckpointFiles(
     const state: CheckpointFileState = current && matches(current, imageFromRow(file, 'pre')) ? 'reverted'
       : current && current.exists === Boolean(file.post_exists) && current.hash === (file.post_hash ?? undefined) ? 'pending'
         : 'modified'
-    states.push({ path: file.path, root: rawRoot, state, preExists: Boolean(file.pre_exists), postExists: Boolean(file.post_exists), ...(state === 'pending' && current ? turnLines(file, current) : {}) })
+    states.push({ path: file.path, root: rawRoot, state, preExists: Boolean(file.pre_exists), postExists: Boolean(file.post_exists), ...(state === 'pending' && current ? turnLines(withPre(file), current) : {}) })
   }
   return states
 }

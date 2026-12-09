@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next'
 import { openPathIn, preferredEditor, useOpenInStore } from '../../lib/openIn'
 import { Button, toast } from '../../ui'
 import { i18n } from '../../i18n'
-import '../../styles/features/workspace-setup.css'
 import './ProjectInstructionsRow.css'
 
 /** The instruction files agents read at the start of a conversation, in the order they are listed. */

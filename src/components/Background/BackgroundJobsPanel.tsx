@@ -1,6 +1,5 @@
 import { Activity, Check, CircleDot, RotateCw, Square, Trash2, X, Zap } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
-import '../../styles/background.css'
 import type { BackgroundJob, BackgroundJobStatus } from '../../../shared/types/background'
 import type { DelegationRecoveryAction, DelegationTask } from '../../../shared/types/delegation'
 import { OPEN_THREAD_EVENT } from '../../app/openThread'

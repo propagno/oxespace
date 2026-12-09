@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next'
 import type { ShellProfile } from '../../../shared/types/workspace'
 import { i18n } from '../../i18n'
 import { Notice } from '../../ui'
-import '../../styles/features/workspace-setup.css'
 
 /** Agent product names, the same in every language. */
 const AGENT_LABELS: Record<string, string> = {
