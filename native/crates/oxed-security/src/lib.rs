@@ -3,8 +3,10 @@
 
 pub mod http_audit;
 pub mod policy;
+pub mod secrets_scan;
 pub use http_audit::audit_http_command;
 pub use policy::evaluate_shell_policy;
+pub use secrets_scan::scan_workspace_secrets;
 
 use oxed_protocol::{ParsedShellResult, RedactSecretsResult, ShellRiskResult};
 use regex::Regex;

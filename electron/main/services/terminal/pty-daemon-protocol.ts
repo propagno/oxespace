@@ -187,6 +187,9 @@ export type PtyDaemonRequest =
   | { id: number; type: 'injectSafeLimit'; sql: string; maxRows: number; dialect?: string }
   | { id: number; type: 'snapshotWorkspaceTree'; root: string; maxFiles?: number }
   | { id: number; type: 'showGitCommit'; root: string; rev: string }
+  | { id: number; type: 'scanWorkspaceSecrets'; root: string; maxFindings?: number }
+  | { id: number; type: 'indexWorkspaceSymbols'; root: string; query?: string; limit?: number }
+  | { id: number; type: 'computeLatencyStats'; samples: number[] }
   | { id: number; type: 'trackProcess'; groupId: string; kind: 'terminal' | 'agent' | 'mcp' | string; label: string; pid: number }
   | { id: number; type: 'killGroup'; groupId: string }
   | { id: number; type: 'getResourceUsage' }

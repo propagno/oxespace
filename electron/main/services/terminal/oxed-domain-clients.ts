@@ -9,14 +9,17 @@ import type {
   PtyDaemonGitLogResult,
   PtyDaemonGitRefsResult,
   PtyDaemonHttpAuditResult,
+  PtyDaemonLatencyStatsResult,
   PtyDaemonParsedSseBatchResult,
   PtyDaemonPgQueryResult,
   PtyDaemonPolicyEvalResult,
   PtyDaemonRemoteScrubResult,
   PtyDaemonSafeLimitResult,
+  PtyDaemonSecretScanResult,
   PtyDaemonSqlFormatResult,
   PtyDaemonTextDiffResult,
   PtyDaemonUsageAggregateResult,
+  PtyDaemonWorkspaceSymbolsResult,
   PtyDaemonWorkspaceTreeSnapshotResult,
   PtyDaemonWorktreeDiffSummaryResult
 } from './pty-daemon-protocol'
@@ -230,6 +233,42 @@ export async function showGitCommitNative(root: string, rev = 'HEAD'): Promise<P
   if (!daemon) return null
   try {
     return await daemon.requestRpc<PtyDaemonGitCommitDetailResult>({ type: 'showGitCommit', root, rev }, 5_000)
+  } catch {
+    return null
+  }
+}
+
+export async function scanWorkspaceSecretsNative(root: string, maxFindings?: number): Promise<PtyDaemonSecretScanResult | null> {
+  const daemon = getActivePtyDaemonClient()
+  if (!daemon) return null
+  try {
+    return await daemon.requestRpc<PtyDaemonSecretScanResult>(
+      { type: 'scanWorkspaceSecrets', root, ...(maxFindings ? { maxFindings } : {}) },
+      10_000
+    )
+  } catch {
+    return null
+  }
+}
+
+export async function indexWorkspaceSymbolsNative(
+  root: string,
+  options: { query?: string; limit?: number } = {}
+): Promise<PtyDaemonWorkspaceSymbolsResult | null> {
+  const daemon = getActivePtyDaemonClient()
+  if (!daemon) return null
+  try {
+    return await daemon.requestRpc<PtyDaemonWorkspaceSymbolsResult>({ type: 'indexWorkspaceSymbols', root, ...options }, 10_000)
+  } catch {
+    return null
+  }
+}
+
+export async function computeLatencyStatsNative(samples: number[]): Promise<PtyDaemonLatencyStatsResult | null> {
+  const daemon = getActivePtyDaemonClient()
+  if (!daemon) return null
+  try {
+    return await daemon.requestRpc<PtyDaemonLatencyStatsResult>({ type: 'computeLatencyStats', samples }, 2_000)
   } catch {
     return null
   }

@@ -240,3 +240,45 @@ export interface PtyDaemonGitCommitDetailResult {
   parents: string[]
   error?: string
 }
+
+export interface PtyDaemonSecretFinding {
+  path: string
+  lineNumber: number
+  rule: string
+  preview: string
+}
+
+export interface PtyDaemonSecretScanResult {
+  findings: PtyDaemonSecretFinding[]
+  filesScanned: number
+  truncated: boolean
+  elapsedMs: number
+  error?: string
+}
+
+export interface PtyDaemonWorkspaceSymbolEntry {
+  name: string
+  kind: string
+  path: string
+  lineNumber: number
+}
+
+export interface PtyDaemonWorkspaceSymbolsResult {
+  symbols: PtyDaemonWorkspaceSymbolEntry[]
+  filesScanned: number
+  truncated: boolean
+  elapsedMs: number
+  error?: string
+}
+
+export interface PtyDaemonLatencyStatsResult {
+  count: number
+  min: number
+  max: number
+  mean: number
+  p50: number
+  p90: number
+  p95: number
+  p99: number
+  stddev: number
+}

@@ -529,6 +529,35 @@ describe.skipIf(!rustBin && !requireRustDaemon)('oxe-pty-daemon (Rust) — end-t
     expect(commit.found).toBe(true)
     expect(commit.shortHash).toHaveLength(7)
 
+    // oxed-search: indexWorkspaceSymbols
+    const syms = await client.requestRpc<{ symbols: Array<{ name: string; kind: string }>; error?: string }>({
+      type: 'indexWorkspaceSymbols',
+      root: dir,
+      query: 'runOxed',
+      limit: 20
+    })
+    expect(syms.error).toBeUndefined()
+    expect(syms.symbols.some(s => s.name === 'runOxedEngine' && s.kind === 'function')).toBe(true)
+
+    // oxed-security: scanWorkspaceSecrets
+    writeFileSync(join(srcDir, 'leak.ts'), 'export const KEY = "ghp_1234567890abcdefghijklmnop"\n')
+    const scan = await client.requestRpc<{ findings: Array<{ rule: string; preview: string }>; error?: string }>({
+      type: 'scanWorkspaceSecrets',
+      root: dir,
+      maxFindings: 20
+    })
+    expect(scan.error).toBeUndefined()
+    expect(scan.findings.some(f => f.rule === 'github_pat' && !f.preview.includes('1234567890'))).toBe(true)
+
+    // oxed-runtime: computeLatencyStats
+    const stats = await client.requestRpc<{ count: number; p50: number; p99: number }>({
+      type: 'computeLatencyStats',
+      samples: [10, 20, 30, 40, 100]
+    })
+    expect(stats.count).toBe(5)
+    expect(stats.p50).toBe(30)
+    expect(stats.p99).toBe(100)
+
     await client.shutdown()
   }, 15_000)
 })
