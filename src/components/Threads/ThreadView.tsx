@@ -379,9 +379,11 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
       setPanel(null)
     } else if (result.surface === 'model' || result.surface === 'effort' || result.surface === 'permissions') setOpenControl(result.surface)
     else if (result.surface === 'accounts') onAccounts?.()
-    else if (result.surface === 'settings') useUIStore.setState({ isSettingsOpen: true, settingsInitialPage: undefined })
+    else if (result.surface === 'usage') useUIStore.getState().openUsage()
+    else if (result.surface === 'settings') useUIStore.setState({ isSettingsOpen: true, settingsInitialPage: result.settingsPage })
     else if (result.surface === 'commands') { commandsRef.current?.show(); return }
     else if (result.surface === 'changes') { togglePanel('changes', true); return }
+    else if (result.surface === 'background') { togglePanel('background', true); return }
     else if (result.surface === 'sessions') setPanel({ ...result, title: t('commandDialog.resume'), resume: await loadResumeData(snapshot.thread) })
     else if (result.surface === 'delegations') setPanel(await loadDelegationPanel(snapshot.thread, result))
     else if (result.kind === 'panel' || result.kind === 'confirm') setPanel(result)
