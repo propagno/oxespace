@@ -665,6 +665,7 @@ function WorkspaceSurfaceComponent({
             variant="ghost"
             className="workspace-topbar-action workspace-topbar-action-labeled"
             data-testid="btn-open-tools"
+            aria-label={tc('panels.menu')}
             title={tc('panels.moreTools')}
             icon={<Plus size={13} aria-hidden="true" />}
           >
