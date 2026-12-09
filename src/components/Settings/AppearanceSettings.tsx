@@ -15,7 +15,7 @@ import { useNavigationPrefs } from '../../store/navigation-prefs.store'
 import { useSettingsStore } from '../../store/settings.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
 import { ThemeSignatureGlyph } from '../Branding/ThemeSignatureGlyph'
-import { Button, Card, SegmentedControl, Select } from '../../ui'
+import { Button, Card, InfoHint, SegmentedControl, Select } from '../../ui'
 import { AppearanceLiveStage } from './AppearanceLiveStage'
 import styles from './AppearanceSettings.module.css'
 
@@ -69,8 +69,10 @@ function ColorSchemeOptions(): ReactElement {
   const surfaceStyle = useSettingsStore(state => state.surfaceStyle)
   const activeMode = useColorMode()
   return <section className={styles.group} aria-labelledby="appearance-scheme-title">
-    <h3 id="appearance-scheme-title" className={styles.groupTitle}>{t('appearance.scheme.title')}</h3>
-    <p className={styles.hint}>{t('appearance.scheme.hint')}</p>
+    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+      <h3 id="appearance-scheme-title" className={styles.groupTitle}>{t('appearance.scheme.title')}</h3>
+      <InfoHint content={t('appearance.scheme.hint')} />
+    </div>
     <div className={styles.schemeGroups} role="radiogroup" aria-labelledby="appearance-scheme-title">
       {SCHEME_GROUPS.map(group => (
         <div key={group.id} className={styles.schemeSubgroup} data-scheme-group={group.id}>
@@ -148,8 +150,10 @@ function ScaleAndDensity(): ReactElement {
       <SegmentedControl label={t('appearance.scale.title')} value={String(scale)} options={SCALE_OPTIONS} onChange={value => setUiScale(Number(value))} />
     </section>
     <section className={styles.group} aria-labelledby="appearance-density-title">
-      <h3 id="appearance-density-title" className={styles.groupTitle}>{t('appearance.density.title')}</h3>
-      <p className={styles.hint}>{t('appearance.density.hint')}</p>
+      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+        <h3 id="appearance-density-title" className={styles.groupTitle}>{t('appearance.density.title')}</h3>
+        <InfoHint content={t('appearance.density.hint')} />
+      </div>
       <SegmentedControl label={t('appearance.density.title')} value={density} options={densityOptions} onChange={setDensity} />
       {ownDensity.length > 0 && <p className={styles.override} data-testid="workspace-density-override">
         <span>{t('appearance.density.workspaceOverride', { count: ownDensity.length })}</span>
@@ -161,8 +165,10 @@ function ScaleAndDensity(): ReactElement {
       </p>}
     </section>
     <section className={styles.group} aria-labelledby="appearance-motion-title">
-      <h3 id="appearance-motion-title" className={styles.groupTitle}>{t('appearance.motion.title')}</h3>
-      <p className={styles.hint}>{t(`appearance.motion.${motion}.hint`)}</p>
+      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+        <h3 id="appearance-motion-title" className={styles.groupTitle}>{t('appearance.motion.title')}</h3>
+        <InfoHint content={t(`appearance.motion.${motion}.hint`)} />
+      </div>
       <SegmentedControl label={t('appearance.motion.title')} value={motion} options={motionOptions} onChange={setMotion} />
     </section>
   </>
@@ -178,8 +184,13 @@ function LanguagePicker(): ReactElement {
     ...LANGUAGES.map(id => ({ value: id, label: t(`common:languageName.${id}`) }))
   ]
   return <section className={styles.group}>
-    <Select label={t('appearance.language.title')} hint={t('appearance.language.hint')} options={languages} value={language} data-testid="settings-language"
-      onChange={event => { if (isLanguagePreference(event.target.value)) setLanguage(event.target.value) }} />
+    <Select
+      label={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>{t('appearance.language.title')}<InfoHint content={t('appearance.language.hint')} /></span>}
+      options={languages}
+      value={language}
+      data-testid="settings-language"
+      onChange={event => { if (isLanguagePreference(event.target.value)) setLanguage(event.target.value) }}
+    />
   </section>
 }
 

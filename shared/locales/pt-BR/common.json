@@ -512,6 +512,12 @@
     "unread_one": "Atividade, {{count}} não lida",
     "unread_other": "Atividade, {{count}} não lidas",
     "markAll": "Marcar tudo como lido",
+    "filter": {
+      "all": "Todas",
+      "unread": "Não lidas"
+    },
+    "allCaughtUp": "Tudo em dia",
+    "viewAll": "Ver toda a atividade",
     "empty": "Nada ainda",
     "emptyHint": "Turnos concluídos, pedidos que precisam de você e atualizações aparecem aqui.",
     "group": {

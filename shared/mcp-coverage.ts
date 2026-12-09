@@ -255,7 +255,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
     label: 'List and read Threads, their usage, and CLI sessions of the folder',
     tools: { ...each('oxespace_threads', 'read', ['list', 'read', 'usage', 'native_sessions']), oxespace_thread_read: 'read' },
     ipc: ['thread.list', 'thread.read', 'thread.history', 'thread.readSince', 'thread.usageSummary', 'thread.contextUsage', 'thread.projects', 'thread.turnFiles',
-      'thread.turnFileHunks', 'thread.artifact', 'thread.models', 'thread.providerModels', 'thread.commands', 'thread.listCustomAgents', 'session.list']
+      'thread.turnFileHunks', 'thread.artifact', 'thread.models', 'thread.providerModels', 'thread.commands', 'thread.listCustomAgents', 'thread.prSummaries', 'session.list']
   },
   'thread.sessions': {
     label: 'Sessions and their parallel chats: list, read, create a chat, open a chat (OXE-170)',
@@ -269,7 +269,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
       ...each('oxespace_threads_change', 'confirm', ['send', 'steer', 'interrupt', 'configure', 'rename', 'archive']),
       oxespace_thread_create: 'write', oxespace_thread_send: 'write'
     },
-    ipc: ['thread.create', 'thread.send', 'thread.steer', 'thread.interrupt', 'thread.stopTask', 'thread.configure', 'thread.pin', 'thread.keepAfterPr', 'thread.updateQueued', 'thread.deleteQueued',
+    ipc: ['thread.create', 'thread.send', 'thread.steer', 'thread.interrupt', 'thread.stopTask', 'thread.configure', 'thread.pin', 'thread.keepAfterPr', 'thread.clearArchived', 'thread.updateQueued', 'thread.deleteQueued',
       'thread.reorderQueued', 'thread.resumeQueue', 'thread.sendQueuedNow', 'thread.retryTurn', 'thread.steerQueued']
   },
   'thread.history_edit': {
@@ -459,12 +459,17 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
   'channels.use': {
     label: 'Channels (beta): list, read and post in a channel of the project',
     tools: { oxespace_channels: 'read', oxespace_channels_change: 'write', oxespace_channel_work: 'write' },
-    ipc: ['channel.state', 'channel.list', 'channel.read', 'channel.send']
+    ipc: ['channel.state', 'channel.list', 'channel.listAll', 'channel.read', 'channel.send']
   },
   'channels.admin': {
-    label: 'Channels (beta): create, rename, archive, choose members and the lead, cancel the task of a member',
+    label: 'Channels (beta): create, rename, archive, delete, pause chain, choose members and the lead, cancel the task of a member',
     excluded: 'The person sets up who works in a channel; agents post into channels that exist.',
-    ipc: ['channel.create', 'channel.update', 'channel.addMember', 'channel.removeMember', 'channel.setLead', 'channel.archive', 'channel.cancel']
+    ipc: ['channel.create', 'channel.update', 'channel.addMember', 'channel.removeMember', 'channel.setLead', 'channel.archive', 'channel.delete', 'channel.pauseChain', 'channel.cancel']
+  },
+  'media.preview': {
+    label: 'Inline media preview, gallery index, reveal in folder, open externally, copy image and save-as (OXE-590)',
+    excluded: 'The person\'s visual media viewer and native desktop file actions (reveal, save-as, clipboard, open externally).',
+    ipc: ['media.resolve', 'media.resolveBatch', 'media.threadGallery', 'media.revealInFolder', 'media.openExternal', 'media.copyImage', 'media.saveAs']
   },
   'remote.devices_read': { label: 'Remote gateway status and paired phones', excluded: 'The person\'s devices, shown in Settings › Devices; agents have no use for them.', ipc: ['remote.status', 'remote.devices'] },
   'remote.gateway_admin': {

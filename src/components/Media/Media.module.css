@@ -1,0 +1,531 @@
+/* Unified Media Preview Card, Thumb Strip, Mention Link & Lightbox (Sergipe Atelier OKLCH tokens, Light & Dark AA, CLS = 0). */
+.card {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  width: min(100%, 520px);
+  margin: var(--space-2) 0;
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  overflow: hidden;
+  vertical-align: top;
+}
+
+.cardClean {
+  box-shadow: var(--elevation-1);
+}
+
+.previewStage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 150px;
+  max-height: 360px;
+  background: var(--surface-sunken);
+  overflow: hidden;
+}
+
+.previewButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.previewImage {
+  display: block;
+  width: 100%;
+  max-height: 360px;
+  object-fit: contain;
+  background-image:
+    linear-gradient(45deg, color-mix(in srgb, var(--tx-muted) 10%, transparent) 25%, transparent 25%),
+    linear-gradient(-45deg, color-mix(in srgb, var(--tx-muted) 10%, transparent) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, color-mix(in srgb, var(--tx-muted) 10%, transparent) 75%),
+    linear-gradient(-45deg, transparent 75%, color-mix(in srgb, var(--tx-muted) 10%, transparent) 75%);
+  background-size: 14px 14px;
+  background-position: 0 0, 0 7px, 7px -7px, -7px 0;
+}
+
+.previewVideo {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  background: var(--surface-sunken);
+}
+
+.floatingActions {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--surface-overlay, var(--surface-raised)) 88%, transparent);
+  backdrop-filter: blur(8px);
+  opacity: 0;
+  transition: opacity var(--duration-fast, 140ms) var(--ease-standard, ease);
+}
+
+.card:hover .floatingActions,
+.card:focus-within .floatingActions {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .floatingActions {
+    opacity: 1;
+  }
+}
+
+.audioStage {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--surface-sunken);
+}
+
+.audioPlayer {
+  width: 100%;
+  height: 36px;
+}
+
+.skeletonStage {
+  width: 100%;
+  height: 160px;
+  background: linear-gradient(90deg, var(--surface-sunken) 25%, var(--surface-chrome) 50%, var(--surface-sunken) 75%);
+  background-size: 200% 100%;
+}
+
+.fallbackStage {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2-5, 10px);
+  padding: var(--space-3);
+  color: var(--tx-secondary);
+  font-size: var(--fs-xs);
+  background: var(--surface-sunken);
+}
+
+.fallbackIcon {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--bd-subtle);
+  background: var(--surface-raised);
+  color: var(--tx-muted);
+}
+
+.fallbackCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.fallbackCopy strong {
+  color: var(--tx-primary);
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-medium);
+}
+
+.fallbackCopy span {
+  color: var(--tx-muted);
+  font-size: var(--fs-2xs);
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2-5, 10px);
+  border-top: 1px solid var(--bd-subtle);
+  background: var(--surface-raised);
+}
+
+.footerMinimal {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 5px var(--space-2-5, 10px);
+  border-top: 1px solid var(--bd-subtle);
+  background: var(--surface-raised);
+}
+
+.footerMinimal .fileName {
+  font-size: var(--fs-2xs);
+  font-weight: var(--weight-medium);
+  color: var(--tx-secondary);
+}
+
+.footerMinimalMeta {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--tx-muted);
+}
+
+.meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.fileName {
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--tx-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filePath {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  color: var(--tx-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+/* ── Activity Thumb Strip (Prints 2, 3, 5, 6) ── */
+.thumbStrip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.thumbOverflow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-xs);
+  background: var(--surface-raised);
+  color: var(--tx-muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    color var(--duration-fast, 140ms) var(--ease-standard, ease),
+    border-color var(--duration-fast, 140ms) var(--ease-standard, ease),
+    background var(--duration-fast, 140ms) var(--ease-standard, ease);
+}
+
+.thumbOverflow:hover,
+.thumbOverflow:focus-visible {
+  color: var(--tx-primary);
+  border-color: var(--bd-default);
+  background: var(--fill-hover);
+}
+
+.thumbButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-xs);
+  background: var(--surface-sunken);
+  overflow: hidden;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    border-color var(--duration-fast, 140ms) var(--ease-standard, ease),
+    transform var(--duration-fast, 140ms) var(--ease-standard, ease);
+}
+
+.thumbButton:hover,
+.thumbButton:focus-visible {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.thumbButton:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.thumbImg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.thumbGlyph {
+  color: var(--tx-muted);
+}
+
+/* ── Hover Preview Card (used by MediaThumbStrip & MediaMentionLink) ── */
+.hoverPreviewCard {
+  display: flex;
+  flex-direction: column;
+  width: min(360px, calc(100vw - 32px));
+  background: var(--surface-overlay, var(--surface-raised));
+}
+
+.hoverPreviewStage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 120px;
+  max-height: 260px;
+  background: var(--surface-sunken);
+  overflow: hidden;
+}
+
+.hoverPreviewImage {
+  display: block;
+  width: 100%;
+  max-height: 260px;
+  object-fit: contain;
+}
+
+.hoverPreviewVideo {
+  display: block;
+  width: 100%;
+  max-height: 240px;
+  background: var(--surface-sunken);
+}
+
+.hoverPreviewFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 6px 10px;
+  border-top: 1px solid var(--bd-subtle);
+  background: var(--surface-raised);
+  font-size: var(--fs-2xs);
+}
+
+.hoverPreviewName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--tx-primary);
+  font-weight: var(--weight-medium);
+}
+
+.hoverPreviewCount {
+  flex-shrink: 0;
+  color: var(--tx-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ── Plain-text Media Mention Link (Print 1) ── */
+button.mentionLink {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  width: auto;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  vertical-align: baseline;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--tx-muted) 65%, transparent);
+  text-underline-offset: 3px;
+  cursor: pointer;
+  transition:
+    color var(--duration-fast, 140ms) var(--ease-standard, ease),
+    text-decoration-color var(--duration-fast, 140ms) var(--ease-standard, ease);
+}
+
+button.mentionLink:hover,
+button.mentionLink:focus-visible {
+  color: var(--tx-accent);
+  text-decoration-color: currentColor;
+}
+
+button.mentionLink:focus-visible {
+  border-radius: var(--radius-xs);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* ── Lightbox Studio Modal (Print 4) ── */
+.lightboxOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--layer-modal) + 10);
+  display: flex;
+  flex-direction: column;
+  background: var(--scrim);
+  backdrop-filter: blur(8px);
+}
+
+.lightboxTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--bd-subtle);
+  background: color-mix(in srgb, var(--surface-chrome) 92%, transparent);
+}
+
+.lightboxTitle {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.lightboxTitle strong {
+  color: var(--tx-primary);
+  font-size: var(--fs-sm);
+  font-weight: var(--weight-semibold);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lightboxTitle span {
+  color: var(--tx-muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lightboxTools {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+}
+
+.zoomValue {
+  min-width: 44px;
+  text-align: center;
+  font-size: var(--fs-xs);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--tx-secondary);
+}
+
+.lightboxBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6);
+  overflow: hidden;
+  user-select: none;
+}
+
+.lightboxImage {
+  max-width: 92vw;
+  max-height: 78vh;
+  object-fit: contain;
+  border-radius: var(--radius-md);
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.lightboxVideo {
+  max-width: 90vw;
+  max-height: 74vh;
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+
+.lightboxBottom {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2-5, 10px) var(--space-4);
+  border-top: 1px solid var(--bd-subtle);
+  background: color-mix(in srgb, var(--surface-chrome) 92%, transparent);
+}
+
+.lightboxBottomLeft {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  min-width: 0;
+}
+
+.lightboxNav {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+.lightboxCounter {
+  min-width: 64px;
+  text-align: center;
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+  color: var(--tx-primary);
+  white-space: nowrap;
+}
+
+.lightboxBottomRight {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.videoControls {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+}
+
+:global(:root[data-motion='reduce']) .lightboxImage,
+:global(:root[data-motion='reduce']) .thumbButton,
+:global(:root[data-motion='reduce']) .floatingActions {
+  transition: none;
+  transform: none;
+}

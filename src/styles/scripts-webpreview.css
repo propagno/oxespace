@@ -322,8 +322,8 @@
   min-height: 32px;
   overflow-x: auto;
   padding: 3px 7px 0;
-  border-bottom: 1px solid var(--border, var(--bd-default));
-  background: var(--surface-2, var(--surface-base));
+  border-bottom: 1px solid var(--bd-default);
+  background: var(--surface-raised);
 }
 
 .web-preview-tab {
@@ -339,12 +339,12 @@
 }
 
 .web-preview-tab[data-active="true"] {
-  border-color: var(--border, var(--bd-default));
-  color: var(--tx-primary, var(--tx-primary));
-  background: var(--surface-1, var(--surface-raised));
+  border-color: var(--bd-default);
+  color: var(--tx-primary);
+  background: var(--surface-base);
 }
 
-.web-preview-tab[data-error="true"] > svg { color: var(--status-error, var(--intent-danger-fg)); }
+.web-preview-tab[data-error="true"] > svg { color: var(--intent-danger-fg); }
 .web-preview-tab > svg, .web-preview-tab > [role="status"] { flex: 0 0 auto; align-self: center; margin-left: 7px; }
 
 /* OXE-305: the tab, its close and the new-tab control are src/ui Button/IconButton (their height, focus and hover are the
@@ -643,7 +643,7 @@ button.design-grab-source-file:hover {
 .design-grab-note {
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-sm);
-  background: var(--bg-base, color-mix(in srgb, var(--surface-sunken) 25%, transparent));
+  background: var(--surface-canvas);
   padding: var(--space-1-5) var(--space-2);
   min-height: 56px;
   resize: vertical;

@@ -43,7 +43,7 @@ test('Settings stays usable in short windows and renders updater states', async 
       for (const [id, label, pageName] of categories) {
         if (width < 900) await settings.getByRole('group', { name: 'Settings category' }).getByRole('button', { name: label, exact: true }).click()
         else await settings.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: new RegExp(`^${label}`) }).click()
-        if (pageName) await settings.getByRole('radiogroup', { name: 'Pages in this section' }).getByRole('radio', { name: pageName, exact: true }).click()
+        if (pageName) await settings.getByRole('tablist', { name: 'Pages in this section' }).getByRole('tab', { name: pageName, exact: true }).click()
         expect(await settings.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
         const scroller = settings.locator('.settings-center-content')
         expect(await scroller.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
@@ -77,7 +77,7 @@ test('Settings stays usable in short windows and renders updater states', async 
     await expect(nav.getByRole('button', { name: /^Data & System/ })).toBeVisible()
     await settings.getByRole('searchbox', { name: 'Search settings' }).clear()
     await nav.getByRole('button', { name: /^Data & System/ }).click()
-    await settings.getByRole('radiogroup', { name: 'Pages in this section' }).getByRole('radio', { name: 'About', exact: true }).click()
+    await settings.getByRole('tablist', { name: 'Pages in this section' }).getByRole('tab', { name: 'About', exact: true }).click()
     // How the app updates is the person's choice, and it is saved.
     const updateMode = settings.getByRole('radiogroup', { name: 'How OXESpace updates' })
     await expect(updateMode.getByRole('radio', { name: 'Automatic' })).toHaveAttribute('aria-checked', 'true')

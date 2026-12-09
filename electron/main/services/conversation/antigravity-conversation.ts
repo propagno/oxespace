@@ -24,7 +24,7 @@ import { ReasoningStream } from './reasoning-stream'
 import { ThreadAgentError, threadFailure } from './thread-failure'
 import {
   ANTIGRAVITY_FILE_KINDS, buildAntigravitySubagentEvent, deriveAntigravityPersistRules, detectAntigravityBackgroundHoldMs,
-  evaluateAntigravityPermission, extractAntigravityQuestions, resolveAntigravityMode,
+  evaluateAntigravityPermission, extractAntigravityQuestions, isAntigravityCancellingPromptError, resolveAntigravityMode,
   type AntigravityAccess, type AntigravityModeConfiguration, type AntigravityPermissionOption, type AntigravityPermissionStore, type AntigravitySubagentTrack
 } from './antigravity-acp-policy'
 
@@ -302,22 +302,26 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     }))]
   }
 
-  private dispatchPrompt(rpc: AgentRpcPeer, turn: string, prompt: Record<string, unknown>[]): void {
+  private dispatchPrompt(rpc: AgentRpcPeer, turn: string, prompt: Record<string, unknown>[], attempt = 0): void {
     let resolveDone!: () => void
     const settled = new Promise<void>(resolve => { resolveDone = resolve })
+    const priorDone = this.promptDone
     this.promptDone = settled
-    // Answered when the turn ends; everything in between arrives as `session/update`.
     void this.request(rpc, 'session/prompt', { sessionId: this.sessionId, prompt }, TURN_TIMEOUT_MS).then(result => {
-      resolveDone()
-      if (this.promptDone === settled) this.promptDone = null
-      this.finish(turn, record(result))
+      resolveDone(); if (this.promptDone === settled) this.promptDone = null; this.finish(turn, record(result))
     }, error => {
-      resolveDone()
-      if (this.promptDone === settled) this.promptDone = null
-      if (this.turn !== turn) return
-      this.fail(error instanceof ThreadAgentError ? error.failure : threadFailure({ message: errorText(error) }))
+      resolveDone(); if (this.promptDone === settled) this.promptDone = null; if (this.turn !== turn) return
+      const msg = errorText(error)
+      if (!this.disposed && this.connection?.rpc === rpc && attempt < 20 && isAntigravityCancellingPromptError(msg)) {
+        const delay = new Promise<void>(resolve => setTimeout(resolve, Math.min(1_000, 150 * (attempt + 1))))
+        void (priorDone && priorDone !== settled ? Promise.race([priorDone, delay]) : delay).then(() => {
+          if (!this.disposed && this.busy && this.turn === turn && this.connection?.rpc === rpc) this.dispatchPrompt(rpc, turn, prompt, attempt + 1)
+        })
+        return
+      }
+      this.fail(error instanceof ThreadAgentError ? error.failure : threadFailure({ message: msg }))
     })
-    this.emit({ type: 'turn-accepted', nativeTurnId: turn, at: Date.now() })
+    if (attempt === 0) this.emit({ type: 'turn-accepted', nativeTurnId: turn, at: Date.now() })
   }
 
   async send(input: string, skill?: ThreadAgentInput['skill'], attachments: ThreadAttachment[] = []): Promise<void> {
@@ -401,15 +405,12 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     if (!rpc || !this.sessionId || this.disposed || !this.busy) throw new Error('There is no active turn to steer')
     if (!input.trim() || input.length > THREAD_PROMPT_MAX_CHARS) throw new Error('Invalid conversation input')
     const prompt = await this.buildPrompt(input, attachments)
-    if (this.supportsNativeSteer) {
-      try {
-        await this.request(rpc, 'session/steer', { sessionId: this.sessionId, prompt })
-        return
-      } catch (error) {
-        if (!/method not found|not supported|unsupported|unknown method/i.test(errorText(error))) throw error
-        this.supportsNativeSteer = false
+      if (this.supportsNativeSteer) {
+        try { await this.request(rpc, 'session/steer', { sessionId: this.sessionId, prompt }); return } catch (error) {
+          if (!/method not found|not supported|unsupported|unknown method/i.test(errorText(error))) throw error
+          this.supportsNativeSteer = false
+        }
       }
-    }
     this.clearReactiveTimer()
     this.reactiveTurn = false
     this.closeSegment()
@@ -420,15 +421,8 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     this.steering = true
     try {
       rpc.notify('session/cancel', { sessionId: this.sessionId })
-      if (previousDone) {
-        await Promise.race([
-          previousDone,
-          new Promise<void>(resolve => setTimeout(resolve, this.options.steerCancelGraceMs ?? STEER_CANCEL_GRACE_MS))
-        ])
-      }
-    } finally {
-      this.steering = false
-    }
+      if (previousDone) await Promise.race([previousDone, new Promise<void>(resolve => setTimeout(resolve, this.options.steerCancelGraceMs ?? STEER_CANCEL_GRACE_MS))])
+    } finally { this.steering = false }
     if (this.disposed || !this.busy || this.turn !== nextTurn || this.connection?.rpc !== rpc) return
     this.dispatchPrompt(rpc, nextTurn, prompt)
     this.emit({ type: 'activity', id: `steer:${nextTurn}`, phase: 'responding', at: Date.now() })

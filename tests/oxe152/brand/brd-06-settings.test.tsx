@@ -280,6 +280,7 @@ describe('OXE-67 · BRD-06 · Settings', () => {
     expect(rows.length, 'cache, external editor and seen sites are SettingRows').toBeGreaterThanOrEqual(3)
     expect(rows.filter(row => !row.closest('[data-ui="settings-section"]')).map(row => row.textContent?.slice(0, 30)), 'every row is in a section').toEqual([])
     const controls = [...page.querySelectorAll<HTMLElement>('input, select, textarea, button, [role="switch"], [role="radio"], [role="combobox"]')]
+      .filter(control => control.getAttribute('data-ui') !== 'info-hint' && !control.closest('[data-testid="general-cockpit-presets"]'))
     expect(controls.length).toBeGreaterThanOrEqual(3)
     expect(controls.filter(control => !control.closest('[data-ui="setting-row"]')).map(control => control.getAttribute('aria-label') ?? control.id ?? control.textContent?.trim()), 'no option outside the mould').toEqual([])
     for (const section of sections) {

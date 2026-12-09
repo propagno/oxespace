@@ -6,8 +6,17 @@ import { registerCommands } from '../../utils/commandRegistry'
 
 const ChannelsDialog = lazy(() => import('./ChannelsDialog').then(module => ({ default: module.ChannelsDialog })))
 
-/** Event the palette sends to open Channels. */
+/** Event the palette or sidebar sends to open Channels. */
 export const OPEN_CHANNELS_EVENT = 'oxe:open-channels'
+
+export interface OpenChannelsDetail {
+  channelId?: string
+  focusCreate?: boolean
+}
+
+export function dispatchOpenChannels(detail?: OpenChannelsDetail): void {
+  window.dispatchEvent(new CustomEvent<OpenChannelsDetail>(OPEN_CHANNELS_EVENT, { detail }))
+}
 
 /**
  * C6 · Channels (beta). Nothing shows, not even the palette command, unless the beta is on in this app
@@ -16,6 +25,9 @@ export const OPEN_CHANNELS_EVENT = 'oxe:open-channels'
 export function ChannelsHost(): ReactElement | null {
   const [enabled, setEnabled] = useState(false)
   const [open, setOpen] = useState(false)
+  const [initialChannelId, setInitialChannelId] = useState<string | null>(null)
+  const [initialFocusCreate, setInitialFocusCreate] = useState(false)
+
   useEffect(() => {
     const api = window.oxe?.channel
     if (!api) return
@@ -23,21 +35,43 @@ export function ChannelsHost(): ReactElement | null {
     api.state().then(state => { if (live) setEnabled(Boolean(state?.enabled)) }, () => {})
     return () => { live = false }
   }, [])
+
   useEffect(() => {
     if (!enabled) return
     let unregister = () => {}
-    // Again in the new language when it changes, like the other palette sources.
     const register = (): void => {
       unregister()
-      unregister = registerCommands('channels', [{ id: 'thread.channels', icon: Hash, ...commandText('OxeChat', 'thread.channels', { keywords: ['channels', 'canais', 'team', 'equipe', 'agents', 'agentes', 'room', 'sala'] }),
-        run: () => { requestAnimationFrame(() => window.dispatchEvent(new CustomEvent(OPEN_CHANNELS_EVENT))) } }])
+      unregister = registerCommands('channels', [{
+        id: 'thread.channels',
+        icon: Hash,
+        ...commandText('OxeChat', 'thread.channels', { keywords: ['channels', 'canais', 'team', 'equipe', 'agents', 'agentes', 'room', 'sala'] }),
+        run: () => { requestAnimationFrame(() => dispatchOpenChannels()) }
+      }])
     }
     register()
     i18n.on('languageChanged', register)
-    const show = (): void => setOpen(true)
+    const show = (event: Event): void => {
+      const detail = (event as CustomEvent<OpenChannelsDetail | undefined>).detail
+      setInitialChannelId(detail?.channelId ?? null)
+      setInitialFocusCreate(Boolean(detail?.focusCreate))
+      setOpen(true)
+    }
     window.addEventListener(OPEN_CHANNELS_EVENT, show)
-    return () => { window.removeEventListener(OPEN_CHANNELS_EVENT, show); i18n.off('languageChanged', register); unregister() }
+    return () => {
+      window.removeEventListener(OPEN_CHANNELS_EVENT, show)
+      i18n.off('languageChanged', register)
+      unregister()
+    }
   }, [enabled])
+
   if (!enabled || !open) return null
-  return <Suspense fallback={null}><ChannelsDialog onClose={() => setOpen(false)} /></Suspense>
+  return (
+    <Suspense fallback={null}>
+      <ChannelsDialog
+        initialChannelId={initialChannelId}
+        initialFocusCreate={initialFocusCreate}
+        onClose={() => { setOpen(false); setInitialChannelId(null); setInitialFocusCreate(false) }}
+      />
+    </Suspense>
+  )
 }

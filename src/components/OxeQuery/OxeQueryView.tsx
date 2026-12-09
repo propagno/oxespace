@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Database, HardDrive, Leaf, Plus, ShieldCheck, X } from 'lucide-react'
-import { AnchoredMenu } from '../../ui'
+import { AnchoredMenu, InfoHint } from '../../ui'
 import { Badge, EmptyState } from '../../ui/Display'
 import { Button, IconButton } from '../../ui/Button'
 import { SergipeModeStage } from '../Branding/SergipeModeStage'
@@ -66,11 +66,12 @@ export function OxeQueryView({ active }: { active: boolean }): ReactElement {
       </div>}
     </div>}
     <div className="oq-panels">
-      {tabs.length === 0 && <div className="oq-panel oq-welcome"><SergipeModeStage mascot="velho-chico" modeLabel="OxeQuery" /><EmptyState icon={<Database size={22} aria-hidden="true" />} title={t('welcome.title')}
+      {tabs.length === 0 && <div className="oq-panel oq-welcome"><SergipeModeStage mascot="velho-chico" modeLabel="OxeQuery" /><EmptyState icon={<Database size={22} aria-hidden="true" />}
+        title={<span className="oq-title-with-hint"><span>{t('welcome.title')}</span><InfoHint content={connections.length ? t('welcome.textSaved') : t('welcome.text')} /></span>}
         actions={<>
           <Button variant="primary" icon={<Plus size={13} aria-hidden="true" />} data-oq-action="newConnection" onClick={() => useOxeQueryStore.getState().openDialog(null)}>{t('connections.new')}</Button>
           <Button icon={<Database size={13} aria-hidden="true" />} title={t('welcome.newDatabaseTitle')} onClick={() => useOxeQueryStore.getState().setNewDatabaseOpen(true)}>{t('welcome.newDatabase')}</Button>
-        </>}>{connections.length ? t('welcome.textSaved') : t('welcome.text')}</EmptyState>
+        </>} />
         <div className="oq-welcome-engines" role="group" aria-label={t('welcome.enginesLabel')} data-testid="oq-welcome-engines">
           <Button variant="ghost" size="sm" className="oq-engine-chip" icon={<Database size={13} aria-hidden="true" />} onClick={() => useOxeQueryStore.getState().openDialog(null, { engine: 'postgres', name: 'PostgreSQL', host: '127.0.0.1', port: 5432, database: '', username: '' })}>{t('engines.postgres', { defaultValue: 'PostgreSQL' })}</Button>
           <Button variant="ghost" size="sm" className="oq-engine-chip" icon={<Leaf size={13} aria-hidden="true" />} onClick={() => useOxeQueryStore.getState().openDialog(null, { engine: 'mongodb', name: 'MongoDB', host: '127.0.0.1', port: 27017, database: '', username: '' })}>{t('engines.mongodb', { defaultValue: 'MongoDB' })}</Button>

@@ -34,6 +34,13 @@
 
 .status { margin: 0; font-size: var(--fs-xs); color: var(--intent-success-fg); }
 
+.noProjectCard {
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  padding: var(--space-2) var(--space-4);
+}
+
 .totalsWrap {
   display: grid;
   gap: var(--space-1);

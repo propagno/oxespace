@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
-import { ChevronDown, ChevronRight, Plug, RefreshCw, Sparkles } from 'lucide-react'
+import { ChevronDown, ChevronRight, FolderOpen, Plug, RefreshCw, Sparkles } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import type { PolicyView } from '../../../shared/policy'
@@ -7,7 +7,7 @@ import {
   MCP_TOOL_GROUP_MODES, type ConfigurableMcpToolGroup, type McpToolCost, type McpToolDecision, type McpToolGroupInfo,
   type McpToolGroupMode, type McpToolGroupsReport, type McpToolRule
 } from '../../../shared/types/mcp-tools'
-import { Badge, Button, ConfirmDialog, EmptyState, ErrorState, LoadingState, Notice, Panel, SegmentedControl, Select, toast, type Intent } from '../../ui'
+import { Badge, Button, ConfirmDialog, EmptyState, ErrorState, InfoHint, LoadingState, Notice, Panel, SegmentedControl, Select, toast, type Intent } from '../../ui'
 import { SettingsPageTitle } from '../../ui/Settings'
 import { i18n } from '../../i18n'
 
@@ -66,13 +66,14 @@ function GroupPanel({ group, rules, busy, unread = false, locked = false, onMode
   const groupRules = rules ? group.tools.map(tool => ruleFor(rules, OXESPACE_SERVER, tool)) : []
   const ruled = groupRules.filter(rule => rule.source !== 'default' && rule.source !== 'reads').length
   const off = group.mode === 'off'
-  return <Panel className={styles.group} label={name} title={name} actions={<>
+  const groupDesc = t(`tools.groups.${group.id}.description`, { defaultValue: '' })
+  return <Panel className={styles.group} label={name} title={<span className="settings-title-row">{name}{groupDesc ? <InfoHint content={groupDesc} /> : null}</span>} actions={<>
     {unread && group.configurable ? <Badge intent="warning">{t('tools.invalidYaml.modeUnread')}</Badge> : <>
       <Badge intent={MODE_INTENT[group.mode]}>{modeName(t, group.mode)}</Badge>
       <Badge title={t(`tools.sourceHint.${group.source}`)}>{t(`tools.source.${group.source}`)}</Badge>
     </>}
   </>}>
-    <p className={styles.description}>{t(`tools.groups.${group.id}.description`, { defaultValue: '' })} <span className={styles.toolCount}>{t('tools.toolCount', { count: group.tools.length })}</span></p>
+    <p className={styles.description}><span className={styles.toolCount}>{t('tools.toolCount', { count: group.tools.length })}</span></p>
     <dl className={styles.costs} aria-label={t('tools.cost.label', { group: name })}>
       <div><dt>{t('tools.cost.claudeFixed')}</dt><dd>{fixed ? costText(t, fixed) : t('tools.cost.notOffered')}</dd></div>
       <div><dt>{t('tools.cost.claudeLoaded')}</dt><dd>{off ? t('tools.cost.notOffered') : costText(t, group.cost.claude.loaded)}</dd></div>
@@ -188,8 +189,10 @@ export function ToolsSettings({ rootPath: propRootPath, workspaceId: propWorkspa
   return <section className={styles.page} data-testid="tools-settings" aria-label={t('tools.title')}>
     <div className={styles.header}>
       <div className={styles.titleBlock}>
-        <SettingsPageTitle>{t('center.sections.mcp.label')}</SettingsPageTitle>
-        {tab === 'mcp' && <p className={styles.intro}>{t('tools.intro')} <code title={rootPath || undefined}>{OXE_YAML}</code> · <code>{THREAD_TOOLS_KEY}</code></p>}
+        <div className="settings-title-row">
+          <SettingsPageTitle>{t('center.sections.mcp.label')}</SettingsPageTitle>
+          {tab === 'mcp' && <InfoHint content={<>{t('tools.intro')} <code title={rootPath || undefined}>{OXE_YAML}</code> · <code>{THREAD_TOOLS_KEY}</code></>} />}
+        </div>
       </div>
       {tab === 'mcp' && <div className={styles.headerActions}>
         {connectedServers.length > 0 && <Badge intent="success"><Plug size={12} aria-hidden="true" />{connectedServers.length} MCP</Badge>}
@@ -215,7 +218,9 @@ export function ToolsSettings({ rootPath: propRootPath, workspaceId: propWorkspa
       </div>
       {(status || readAgain) && <p className={styles.status} role="status">{status || t('tools.invalidYaml.readAgain')}</p>}
       {actionError && <ErrorState compact title={actionError.title} message={actionError.message} />}
-      {!rootPath ? <EmptyState compact title={t('tools.noProject.title')}>{t('tools.noProject.body')}</EmptyState>
+      {!rootPath ? <div className={styles.noProjectCard}>
+        <EmptyState icon={<FolderOpen size={18} aria-hidden="true" />} title={t('tools.noProject.title')}>{t('tools.noProject.body')}</EmptyState>
+      </div>
         : groupsProblem ? <ErrorState title={t('tools.loadFailed')} message={groupsProblem} onRetry={reload} />
           : !report ? <LoadingState label={t('tools.loading')} />
             : <>

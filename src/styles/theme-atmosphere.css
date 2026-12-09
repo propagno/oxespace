@@ -62,7 +62,8 @@
     color-mix(in srgb, var(--accent) 44%, transparent) 78%,
     transparent 100%
   );
-  transition: opacity var(--duration-base) var(--ease-out), height var(--duration-fast) var(--ease-out);
+  transform-origin: top center;
+  transition: opacity var(--duration-base) var(--ease-out), transform var(--duration-fast) var(--ease-out);
 }
 
 :root:is(
@@ -443,7 +444,7 @@
 }
 
 :root[data-theme-easter-egg='active'] .workbench-titlebar::before {
-  height: 3px;
+  transform: scaleY(1.5);
 }
 
 /* Respect explicit Motion setting (`data-motion='reduce'`), never raw media queries. */

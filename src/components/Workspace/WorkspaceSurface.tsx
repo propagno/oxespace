@@ -625,61 +625,74 @@ function WorkspaceSurfaceComponent({
         ) : null}
       </div>
       <div className="workspace-topbar-spacer" />
-      {/* The bar's icon actions are src/ui IconButtons at md (BRD-03): the name is the accessible name and the tooltip. */}
+      {/* Clear, labeled core engineering panels + unified Tools menu (zero cryptic icon soup). */}
       <div className="workspace-topbar-panel-group" data-ui="panel-group" role="group" aria-label={tc('workspace.topbar.panels')}>
       {panels?.filter(item => CODE_BAR_PANELS.includes(item.id)).map(item => {
-        if (item.id === 'schedules') {
-          const sched: WorkbenchPanelItem = {
-            ...item,
-            badge: reviewPendingCount > 0 ? (reviewPendingCount > 99 ? '99+' : String(reviewPendingCount)) : undefined
-          }
-          return <WorkbenchPanelToggle key={item.id} item={sched} iconOnly className="workspace-topbar-action" />
+        if (item.id !== 'changes') {
+          return <WorkbenchPanelToggle key={item.id} item={item} className="workspace-topbar-action workspace-topbar-action-labeled" />
         }
-        if (item.id !== 'changes') return <WorkbenchPanelToggle key={item.id} item={item} iconOnly className="workspace-topbar-action" />
         const counted = typeof changedFiles === 'number' && changedFiles > 0 ? changedFiles : 0
         const changes: WorkbenchPanelItem = {
           ...item,
-          label: counted > 0 ? tc('panels.changesCount', { count: counted }) : item.label,
+          ariaLabel: counted > 0 ? tc('panels.changesCount', { count: counted }) : undefined,
           badge: counted > 0 ? (counted > 99 ? '99+' : String(counted)) : undefined,
           title: [panelTitle('changes'), tc('panels.changesCountTitle', { folder: panelScope.folderName })].join(' · ')
         }
-        return <WorkbenchPanelToggle key={item.id} item={changes} iconOnly className="workspace-topbar-action" />
+        return <WorkbenchPanelToggle key={item.id} item={changes} className="workspace-topbar-action workspace-topbar-action-labeled" />
       })}
-      {/* Collapsible "+ Mais ferramentas" menu in OxeCode: hosts niche stack tools (HTTP, Android, Containers, Integration) + secondary panels. */}
+      <span className="workspace-topbar-sep" aria-hidden="true" />
+      {/* Unified Tools menu: hosts Git/PRs, Schedules, Search, Worktrees, Background + stack tools. */}
       {panels && <WorkbenchPanelMenu
-        items={panels
-          .filter(item => !CODE_BAR_PANELS.includes(item.id) && item.id !== 'background')
-          .map(item => ({
-            ...item,
-            niche: item.niche ?? CODE_NICHE_PANELS.includes(item.id),
-            suggested: suggestedNicheTools.includes(item.id)
-          }))}
+        items={[
+          ...panels
+            .filter(item => !CODE_BAR_PANELS.includes(item.id))
+            .map(item => ({
+              ...item,
+              ...(item.id === 'schedules' && reviewPendingCount > 0 ? { badge: reviewPendingCount > 99 ? '99+' : String(reviewPendingCount) } : {}),
+              niche: item.niche ?? CODE_NICHE_PANELS.includes(item.id),
+              suggested: suggestedNicheTools.includes(item.id)
+            })),
+          ...(!panels.some(item => item.id === 'background') ? [{
+            id: 'background' as const,
+            active: backgroundVisible,
+            onToggle: () => onUpdateBackgroundState({ workspaceId: workspace.id, backgroundPanelVisible: !backgroundVisible, backgroundPanelExpanded: false })
+          }] : [])
+        ]}
         testId="workspace-panels-menu"
         trigger={
-          <IconButton
+          <Button
             size="md"
-            className="workspace-topbar-action"
+            variant="ghost"
+            className="workspace-topbar-action workspace-topbar-action-labeled"
             data-testid="btn-open-tools"
-            label={tc('panels.moreTools')}
             title={tc('panels.moreTools')}
-            icon={<>
-              <Plus size={14} aria-hidden="true" />
-              {suggestedNicheTools.length > 0 && (
-                <span className="workspace-topbar-suggest" aria-hidden="true" data-testid="more-tools-suggested-badge">
-                  {suggestedNicheTools.length}
-                </span>
-              )}
-            </>}
-          />
+            icon={<Plus size={13} aria-hidden="true" />}
+          >
+            <span>{tc('panels.menu')}</span>
+            {suggestedNicheTools.length > 0 && (
+              <span className="workspace-topbar-suggest" aria-hidden="true" data-testid="more-tools-suggested-badge">
+                {suggestedNicheTools.length}
+              </span>
+            )}
+          </Button>
         }
       />}
-      <IconButton size="md" className="workspace-topbar-action" label={quarantinedMcp > 0 ? tc('workspace.topbar.mcpQuarantined', { count: quarantinedMcp }) : tc('workspace.topbar.mcp')} title={tc('tools.mcp.detail')} onClick={openConnections} onPointerEnter={preloadMcpPanel} onFocus={preloadMcpPanel} data-testid="workspace-topbar-mcp"
-        icon={<>
-          <PlugZap size={14} aria-hidden="true" />
-          {quarantinedMcp > 0 ? <span className="workspace-topbar-alert" aria-hidden="true" data-testid="workspace-topbar-mcp-quarantined">{quarantinedMcp > 9 ? '9+' : quarantinedMcp}</span> : null}
-        </>} />
-      <IconButton size="md" className="workspace-topbar-action" label={tc('workspace.topbar.activity')} title={tc('tools.background.detail')} aria-pressed={backgroundVisible} onClick={() => onUpdateBackgroundState({ workspaceId: workspace.id, backgroundPanelVisible: !backgroundVisible, backgroundPanelExpanded: false })}
-        icon={<Activity size={14} aria-hidden="true" />} />
+      <span className="workspace-topbar-sep" aria-hidden="true" />
+      <Button
+        size="md"
+        variant="ghost"
+        className="workspace-topbar-action workspace-topbar-action-labeled"
+        aria-label={quarantinedMcp > 0 ? tc('workspace.topbar.mcpQuarantined', { count: quarantinedMcp }) : tc('workspace.topbar.mcp')}
+        title={tc('tools.mcp.detail')}
+        onClick={openConnections}
+        onPointerEnter={preloadMcpPanel}
+        onFocus={preloadMcpPanel}
+        data-testid="workspace-topbar-mcp"
+        icon={<PlugZap size={13} aria-hidden="true" />}
+      >
+        <span>MCP</span>
+        {quarantinedMcp > 0 ? <span className="workspace-topbar-alert" aria-hidden="true" data-testid="workspace-topbar-mcp-quarantined">{quarantinedMcp > 9 ? '9+' : quarantinedMcp}</span> : null}
+      </Button>
       </div>
       <Suspense fallback={null}><IntegrationsStatusChips workspace={workspace} isActive={isActive} /></Suspense>
     </header>

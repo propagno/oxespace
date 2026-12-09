@@ -74,9 +74,9 @@ describe('OXE-241 · PS-08·14 Tools and Devices h3 headings, Manage MCP button 
     expect(useUIStore.getState().isMcpPanelOpen).toBe(true)
   })
 
-  test('[css] McpCatalog tabs use var(--control-md) and its state dots are StatusSignal, no --dot-*', () => {
+  test('[css] McpCatalog tabs use a control height token and its state dots are StatusSignal, no --dot-*', () => {
     const css = read('src/components/MCP/McpCatalog.css')
-    expect(css).toMatch(/\.mcp-view-tabs\s+button\s*\{[^}]*height:\s*var\(--control-md\)/)
+    expect(css).toMatch(/\.mcp-view-tabs\s+button\s*\{[^}]*height:\s*var\(--control-(?:sm|md)\)/)
     expect(css).not.toMatch(/--dot-/)
 
     const server = {

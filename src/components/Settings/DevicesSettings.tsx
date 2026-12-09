@@ -1,9 +1,9 @@
 import { useState, type ReactElement } from 'react'
-import { Check, Lock, Radio, Shield, Smartphone, Wifi } from 'lucide-react'
+import { Check, Lock, Radio, Smartphone, Wifi } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { REMOTE_COMMANDS, REMOTE_FORBIDDEN, REMOTE_SUBSCRIPTIONS, type RemoteCommand, type RemoteForbidden } from '../../../shared/remote/protocol'
 import { REMOTE_DEFAULT_DESKTOP_NAME, REMOTE_MAX_DESKTOP_NAME_LENGTH } from '../../../shared/types/remote'
-import { Badge, Button, Dialog, ErrorState, LoadingState, Notice, Panel, Switch, TextField, toast } from '../../ui'
+import { Badge, Button, Dialog, ErrorState, InfoHint, LoadingState, Notice, Panel, Switch, TextField, toast } from '../../ui'
 import { i18n } from '../../i18n'
 import { formatMainMessage } from '../../i18n/mainMessage'
 import { remoteApi, useRemoteGateway, useRemoteStore } from '../../store/remote.store'
@@ -78,9 +78,9 @@ export function DevicesSettings(): ReactElement {
 
   return <section className="settings-general" data-testid="devices-settings">
     <div className={styles.heroHeader}>
-      <div>
+      <div className="settings-title-row">
         <h2>{t('devices.title')}</h2>
-        <p className={styles.intro}>{t('devices.intro')}</p>
+        <InfoHint content={t('devices.intro')} />
       </div>
       <div className={styles.statusStrip} data-testid="devices-bridge-strip">
         <Badge intent={listening ? 'success' : 'neutral'}>
@@ -149,14 +149,11 @@ export function DevicesSettings(): ReactElement {
             <h3 className={styles.scopeHeading}>
               <Lock size={13} aria-hidden="true" />
               <span>{t('devices.scope.cannot')}</span>
+              <InfoHint content={t('devices.scope.deskOnly')} />
             </h3>
             <ul className={styles.chipList} data-testid="devices-scope-cannot">
               {REMOTE_FORBIDDEN.map(id => <li key={id} className={styles.scopeChip}>{t(`devices.scope.forbidden.${FORBIDDEN_KEYS[id]}`)}</li>)}
             </ul>
-            <p className={styles.scopeNote}>
-              <Shield size={12} aria-hidden="true" />
-              <span>{t('devices.scope.deskOnly')}</span>
-            </p>
           </div>
         </div>
       </Panel>

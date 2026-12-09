@@ -33,12 +33,17 @@ export function useThreadAttention(applicationView: import('../keyboard/keybindi
     let seeded = false
     let timer: ReturnType<typeof setTimeout> | undefined
     let disposed = false
+    let running = false
+    let pendingRerun = false
 
     const evaluate = async (): Promise<void> => {
+      if (running) { pendingRerun = true; return }
+      running = true
+      try {
       let threads: Awaited<ReturnType<NonNullable<typeof api.list>>>
       try { threads = await api.list!() } catch { return }
       if (disposed) return
-      const { selectedId, secondaryId, markUnread } = useThreadStore.getState()
+      const { selectedId, secondaryId, markUnread, snapshot, snapshotCache } = useThreadStore.getState()
       const focused = typeof document === 'undefined' ? true : document.hasFocus()
       const { notificationsEnabled, approvalNotifyMode, completionNotifyMode } = useSettingsStore.getState()
 
@@ -55,7 +60,10 @@ export function useThreadAttention(applicationView: import('../keyboard/keybindi
           void resolveApprovalEntry(api.read, thread, () => disposed || known.get(thread.id) === 'approval')
         }
         const watching = view.current === 'thread' && focused && (thread.id === selectedId || thread.id === secondaryId)
-        const decision = decideThreadAttention({ previous, current: thread, viewing: watching })
+        // Guard against stale "Finished" notices when the live store already shows the thread running again (e.g. reactive turn or next prompt sent in-flight).
+        const liveStatus = (snapshot?.thread.id === thread.id ? snapshot.thread.status : undefined) ?? snapshotCache[thread.id]?.thread.status
+        const effectiveThread = liveStatus === 'running' && thread.status === 'idle' ? { ...thread, status: 'running' as const } : thread
+        const decision = decideThreadAttention({ previous, current: effectiveThread, viewing: watching })
         if (!decision.kind) continue
         const text = threadAttentionText(decision.kind, displayThreadTitle(thread.title), threadPlace(thread))
         activity.record({ source: 'thread', id: thread.id, kind: ACTIVITY_KIND[decision.kind], target: threadTarget(thread), title: displayThreadTitle(thread.title), detail: text.body, place: { project: threadPlace(thread), mode: 'chat' }, read: watching })
@@ -75,6 +83,13 @@ export function useThreadAttention(applicationView: import('../keyboard/keybindi
         }
       }
       seeded = true
+      } finally {
+        running = false
+        if (pendingRerun && !disposed) {
+          pendingRerun = false
+          void evaluate()
+        }
+      }
     }
 
     const schedule = (event?: { threadId?: string; status?: ThreadStatus }): void => {

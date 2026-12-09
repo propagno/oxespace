@@ -20,7 +20,7 @@ describe('Lane Q · the composer shell', () => {
   it('[css] the composer is a rounded soft shell with a focus ring, in the conversation and on the opening screen', () => {
     for (const shell of [rule(chrome, '.thread-composer-shell'), rule(opening, '.composer')]) {
       expect(shell).toMatch(/border-radius:\s*var\(--radius-xl\)/)
-      expect(shell).toMatch(/border:\s*1px solid var\(--bd-subtle\)/)
+      expect(shell).toMatch(/border:\s*1px solid (?:var\(--bd-subtle\)|color-mix\(in srgb,\s*var\(--bd-subtle\))/)
       expect(shell).toMatch(/box-shadow:\s*var\(--elevation-2\)/)
     }
     for (const focus of [rule(chrome, '.thread-composer-shell:focus-within'), rule(opening, '.composer:focus-within')]) {

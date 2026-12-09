@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, crashReporter, dialog, ipcMain, Notification, session } from 'electron'
+import { app, BrowserWindow, clipboard, crashReporter, dialog, ipcMain, Notification, protocol, session } from 'electron'
 import log from 'electron-log/main.js'
 import { randomUUID } from 'node:crypto'
 import { existsSync, realpathSync } from 'node:fs'
@@ -37,6 +37,7 @@ import { parseWindowsBuildNumber, WINDOWS_BUILD_ARG } from '../../shared/windows
 import { readConsoleMessage } from './utils/console-message'
 
 installIpcSenderGuard() // B12: before any channel exists (markAppReady registers one ahead of registerIpcHandlers)
+protocol.registerSchemesAsPrivileged([{ scheme: 'oxe-media', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }])
 log.initialize()
 log.transports.file.maxSize = 512 * 1024
 // OXE-548: lines go to main.log through electron-log's own queue (fs.writeFile, one at a time, in order), never a
@@ -155,6 +156,62 @@ async function registerIpcHandlers(): Promise<() => void> {
   }
   const { bootstrapWorkspaceServices } = await import('./bootstrap/workspace-services')
   const workspace = await bootstrapWorkspaceServices(core)
+  const { registerMediaProtocol } = await import('./services/media/media-protocol')
+  const { buildThreadMediaGallery, extractThreadMediaFromEvents } = await import('./services/media/thread-media-index')
+  const { registerMediaIpc } = await import('./ipc/media.ipc')
+  const attachmentsRoot = join(app.getPath('userData'), 'thread-attachments')
+  const collectMediaRoots = (opts?: { workspaceId?: string; agentSlug?: string; extraRoot?: string }): { searchRoots: string[]; allowedRoots: string[] } => {
+    const search: string[] = []
+    const add = (p: string | undefined | null) => { if (p && existsSync(p) && !search.includes(p)) search.push(p) }
+    add(opts?.extraRoot)
+    if (opts?.agentSlug) {
+      const agent = workspace.oxeAgentsService.list().find(a => a.slug === opts.agentSlug || a.id === opts.agentSlug)
+      add(agent?.homePath)
+    }
+    const workspaces = db.prepare('SELECT id, root_path FROM workspaces').all() as Array<{ id: string; root_path: string }>
+    if (opts?.workspaceId) {
+      add(workspaces.find(w => w.id === opts.workspaceId)?.root_path)
+    }
+    for (const w of workspaces) add(w.root_path)
+    for (const a of workspace.oxeAgentsService.list()) add(a.homePath)
+    const projectRows = db.prepare('SELECT root_path FROM thread_project_contexts').all() as Array<{ root_path: string }>
+    for (const row of projectRows) add(row.root_path)
+    add(attachmentsRoot)
+    add(join(app.getPath('userData'), 'web-preview-captures'))
+    add(join(homedir(), '.oxespace', 'agents'))
+    return { searchRoots: search, allowedRoots: search }
+  }
+  const readThreadSnapshotSafe = async (threadId: string) => {
+    try {
+      const tm = await workspace.threadManager.manager
+      return tm.read(threadId)
+    } catch {
+      return null
+    }
+  }
+  registerMediaProtocol(() => collectMediaRoots().allowedRoots, attachmentsRoot)
+  registerMediaIpc({
+    resolveContext: async input => {
+      const snap = input.threadId ? await readThreadSnapshotSafe(input.threadId) : null
+      const base = collectMediaRoots({
+        workspaceId: input.workspaceId ?? snap?.thread.workspaceId,
+        agentSlug: input.agentSlug,
+        extraRoot: snap?.thread.rootPath
+      })
+      const turnPaths = snap ? extractThreadMediaFromEvents(snap.events).turnPaths : undefined
+      return { ...base, ...(turnPaths?.length ? { turnPaths } : {}) }
+    },
+    threadGallery: async threadId => {
+      const snap = await readThreadSnapshotSafe(threadId)
+      if (!snap) return []
+      const base = collectMediaRoots({
+        workspaceId: snap.thread.workspaceId,
+        extraRoot: snap.thread.rootPath
+      })
+      return buildThreadMediaGallery(threadId, snap, base)
+    },
+    allowedRoots: () => collectMediaRoots().allowedRoots
+  })
   ipcMain.handle(IPC_CHANNELS.clipboard.saveImageToTemp, async () => {
     const item = (await clipboard.read()).find(value => value.types.includes('image/png'))
     if (!item) return null

@@ -15,6 +15,33 @@ export interface ThreadNodeData {
 const SAFE_FENCE_FILENAME_RE = /^(?:[\w.@+-]+\/)*[\w.@+-]+\.[A-Za-z0-9]{1,12}$/
 const META_FILENAME_RE = /(?:^|\s)(?:title|file|filename|path)=["']?([^\s"']+)["']?/i
 const COLON_FILENAME_RE = /(?:^|\s)language-[^\s:]+:([^\s]+)/
+export const MEDIA_MENTION_RE = /(?:[\w./\\-]+\/)?[\w.-]+\.(?:png|jpe?g|webp|gif|avif|mp4|webm|mov)\b/gi
+
+function splitMediaMentions(text: string): ThreadHastChild[] {
+  if (!text || !text.includes('.')) return [{ type: 'text', value: text }]
+  MEDIA_MENTION_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+  let cursor = 0
+  const out: ThreadHastChild[] = []
+  while ((match = MEDIA_MENTION_RE.exec(text)) !== null) {
+    const raw = match[0]
+    const start = match.index
+    // Skip URLs (e.g. https://example.com/a.png) and degenerate dot-only prefixes.
+    const prefix = text.slice(Math.max(0, start - 3), start)
+    if (prefix.endsWith('://') || /^\.{1,2}\./.test(raw)) continue
+    if (start > cursor) out.push({ type: 'text', value: text.slice(cursor, start) })
+    out.push({
+      type: 'element',
+      tagName: 'span',
+      properties: { 'data-media-mention': raw },
+      children: [{ type: 'text', value: raw }]
+    })
+    cursor = start + raw.length
+  }
+  if (out.length === 0) return [{ type: 'text', value: text }]
+  if (cursor < text.length) out.push({ type: 'text', value: text.slice(cursor) })
+  return out
+}
 
 function sanitizeFenceFilename(raw: unknown): string | null {
   if (typeof raw !== 'string') return null
@@ -107,23 +134,27 @@ function stripAndEnrich(
   node: unknown,
   inPre: boolean,
   inLink: boolean,
+  inCode: boolean,
   renderMath?: (tex: string, display: boolean) => string | null
-): ThreadHastChild | null {
-  if (!node || typeof node !== 'object') return null
+): ThreadHastChild[] {
+  if (!node || typeof node !== 'object') return []
   const record = node as { type?: unknown; value?: unknown; tagName?: unknown; properties?: Record<string, unknown>; children?: unknown[]; data?: { meta?: unknown } }
   if (record.type === 'text') {
-    return typeof record.value === 'string' ? { type: 'text', value: record.value } : null
+    if (typeof record.value !== 'string') return []
+    if (!inPre && !inLink && !inCode) return splitMediaMentions(record.value)
+    return [{ type: 'text', value: record.value }]
   }
-  if (record.type !== 'element' || typeof record.tagName !== 'string') return null
+  if (record.type !== 'element' || typeof record.tagName !== 'string') return []
 
   const tagName = record.tagName
   const nextInPre = inPre || tagName === 'pre'
   const nextInLink = inLink || tagName === 'a'
+  const nextInCode = inCode || tagName === 'code'
   const rawChildren = Array.isArray(record.children) ? record.children : []
   const children: ThreadHastChild[] = []
   for (const child of rawChildren) {
-    const clean = stripAndEnrich(child, nextInPre, nextInLink, renderMath)
-    if (clean) children.push(clean)
+    const clean = stripAndEnrich(child, nextInPre, nextInLink, nextInCode, renderMath)
+    if (clean.length) children.push(...clean)
   }
 
   const properties = record.properties ? { ...record.properties } : {}
@@ -156,9 +187,11 @@ function stripAndEnrich(
     }
   }
 
-  return data
-    ? { type: 'element', tagName, properties, children, data }
-    : { type: 'element', tagName, properties, children }
+  return [
+    data
+      ? { type: 'element', tagName, properties, children, data }
+      : { type: 'element', tagName, properties, children }
+  ]
 }
 
 /**
@@ -173,8 +206,8 @@ export function parseMarkdownHast(
   const raw = processor.runSync(processor.parse(source)) as { children?: unknown[] }
   const children: ThreadHastChild[] = []
   for (const child of raw.children ?? []) {
-    const clean = stripAndEnrich(child, false, false, renderMath)
-    if (clean) children.push(clean)
+    const clean = stripAndEnrich(child, false, false, false, renderMath)
+    if (clean.length) children.push(...clean)
   }
   return { type: 'root', children }
 }

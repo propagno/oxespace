@@ -31,14 +31,17 @@ export function sharedProjectMemoryEnabled(env: NodeJS.ProcessEnv = process.env)
 }
 
 
-/** Front C · Channels (beta): off unless `channelsBeta: true` in experimental.json or OXESPACE_EXPERIMENTAL_CHANNELS=1. */
+/** Front C · Channels: enabled by default; set `channelsBeta: false` in experimental.json or OXESPACE_EXPERIMENTAL_CHANNELS=0 to disable. */
 export function channelsBetaEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   if (env.OXESPACE_EXPERIMENTAL_CHANNELS === '1') return true
   if (env.OXESPACE_EXPERIMENTAL_CHANNELS === '0') return false
   if (channelsCached !== undefined && directory) return channelsCached
-  let value = false
+  let value = true
   if (directory) {
-    try { value = JSON.parse(readFileSync(join(directory, 'experimental.json'), 'utf8'))?.channelsBeta === true } catch { /* Missing or unreadable file means off. */ }
+    try {
+      const parsed = JSON.parse(readFileSync(join(directory, 'experimental.json'), 'utf8'))
+      if (parsed?.channelsBeta === false) value = false
+    } catch { /* Missing or unreadable file keeps default enabled. */ }
   }
   channelsCached = value
   return value

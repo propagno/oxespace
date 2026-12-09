@@ -195,3 +195,56 @@
 :global(:root[data-motion='reduce']) .swatchDot {
   transition: none;
 }
+
+/* Compact variant for AgentCreateCanvas right-column metadata panel */
+.compact {
+  gap: var(--space-2-5, 10px);
+}
+
+.compact .previewCard {
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-lg);
+}
+
+.compact .previewStage {
+  padding: var(--space-1);
+  border-radius: var(--radius-lg);
+}
+
+.compact .previewTitle {
+  font-size: var(--fs-sm);
+}
+
+.compact .previewHint {
+  display: none;
+}
+
+.compact .section {
+  gap: var(--space-1-5);
+}
+
+.compact .shapeGrid {
+  gap: var(--space-1-5);
+}
+
+.compact .shapeCard {
+  gap: var(--space-1);
+  padding: var(--space-1-5) var(--space-1);
+  border-radius: var(--radius-md);
+}
+
+.compact .swatchRow {
+  gap: var(--space-1);
+}
+
+.compact .swatchButton {
+  width: var(--control-sm);
+  height: var(--control-sm);
+  min-width: var(--control-sm);
+}
+
+.compact .swatchDot {
+  width: 14px;
+  height: 14px;
+}

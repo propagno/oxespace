@@ -505,6 +505,12 @@
     "unread_one": "Activity, {{count}} unread",
     "unread_other": "Activity, {{count}} unread",
     "markAll": "Mark all as read",
+    "filter": {
+      "all": "All",
+      "unread": "Unread"
+    },
+    "allCaughtUp": "All caught up",
+    "viewAll": "View all activity",
     "empty": "Nothing yet",
     "emptyHint": "Finished turns, requests that need you and updates show up here.",
     "group": {

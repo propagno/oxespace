@@ -59,6 +59,21 @@ export interface ReduceResult {
 }
 
 /** Handles every event except the metadata/connection ones the orchestrator keeps. */
+function isAutoDecidedRequest(request: { policy?: { decision: 'allow' | 'deny' | 'ask' }; availableDecisions?: string[] }): boolean {
+  const decision = request.policy?.decision
+  if (!decision || decision === 'ask') return false
+  const mapped = decision === 'allow' ? 'accept' : 'decline'
+  return !request.availableDecisions || request.availableDecisions.includes(mapped)
+}
+
+function hasAutoDecidedRequest(events: readonly ThreadEvent[], id: string): boolean {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const entry = events[i]
+    if (entry.type === 'request' && entry.id === id) return isAutoDecidedRequest(entry.request)
+  }
+  return false
+}
+
 export function reduceThreadEvent(snapshot: ThreadSnapshot, event: ThreadEvent, ctx: ReduceContext): ReduceResult {
   const before: KernelEffect[] = []
   const after: KernelEffect[] = []
@@ -183,7 +198,11 @@ export function reduceThreadEvent(snapshot: ThreadSnapshot, event: ThreadEvent, 
     else snapshot.events.push({ type: 'message', id: event.id, role: 'assistant', text: event.text.slice(0, 256 * 1024) })
     eventsFrom = existingIndex >= 0 ? Math.min(eventsFrom, existingIndex) : eventsFrom
   } else {
-    if (event.type === 'approval' || event.type === 'request') snapshot.thread.status = 'approval'
+    if (event.type === 'request') {
+      if (!isAutoDecidedRequest(event.request)) snapshot.thread.status = 'approval'
+    } else if (event.type === 'approval') {
+      if (!hasAutoDecidedRequest(snapshot.events, event.id)) snapshot.thread.status = 'approval'
+    }
     const targetId = (event as { id?: string }).id
     let index = -1
     if (targetId !== undefined) {

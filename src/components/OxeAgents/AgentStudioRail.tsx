@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Bot, ChevronDown, Plus, Search } from 'lucide-react'
+import { Bot, ChevronDown, Hash, Plus, Search } from 'lucide-react'
 import { resolveAgentWorkspaceScope, type MascotState } from '../../../shared/types/oxe-agents'
 import type { CustomAgentSource } from '../../../shared/types/custom-agents'
 import type { ConversationThread } from '../../../shared/types/thread'
@@ -11,6 +11,7 @@ import { useUIStore } from '../../store/ui.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
 import { Badge, Button, SidebarFilter, SidebarGroup, SidebarSection } from '../../ui'
 import { useCustomAgents } from '../Threads/useCustomAgents'
+import { dispatchOpenChannels } from '../Channels/ChannelsHost'
 import { SergipeMascot } from './mascots'
 import styles from './AgentStudioRail.module.css'
 
@@ -71,6 +72,15 @@ export function AgentStudioRail({ activeRootPath }: AgentStudioRailProps): React
 
   const [query, setQuery] = useState('')
   const [workspaceOpen, setWorkspaceOpen] = useState(true)
+  const [channelsEnabled, setChannelsEnabled] = useState(false)
+
+  useEffect(() => {
+    const chApi = window.oxe?.channel
+    if (!chApi?.state) return
+    let live = true
+    chApi.state().then(s => { if (live) setChannelsEnabled(Boolean(s?.enabled)) }, () => {})
+    return () => { live = false }
+  }, [])
 
   useEffect(() => {
     if (!loaded && !loading) void load()
@@ -240,6 +250,19 @@ export function AgentStudioRail({ activeRootPath }: AgentStudioRailProps): React
         >
           {t('oxeAgents.newAgent')}
         </Button>
+        {channelsEnabled && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className={styles.newChannelBtn}
+            data-testid="rail-new-channel-button"
+            icon={<Hash size={13} aria-hidden="true" />}
+            title={i18n.language === 'pt-BR' ? 'Novo canal (#)' : 'New channel (#)'}
+            onClick={() => dispatchOpenChannels({ focusCreate: true })}
+          >
+            {i18n.language === 'pt-BR' ? 'Canal' : 'Channel'}
+          </Button>
+        )}
       </div>
     </div>
   )

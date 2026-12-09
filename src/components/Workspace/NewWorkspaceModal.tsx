@@ -6,9 +6,10 @@ import { isSameRootPath, normalizeWorkspaceRoot } from '../../../shared/utils/pa
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
 import { buildAgentSlots, type AgentCount } from './fleetUtils'
 import { LAYOUT_PRESETS } from './workspaceOptions'
-import { Button, Dialog, EmptyState, ErrorState } from '../../ui'
+import { Button, Dialog, EmptyState, ErrorState, InfoHint } from '../../ui'
 import { humanizeError } from '../../utils/humanizeError'
 import { useTranslation } from 'react-i18next'
+import './NewWorkspaceModal.css'
 
 export interface WizardLaunchInput {
   rootPath: string
@@ -226,8 +227,12 @@ export function NewWorkspaceModal({
   return (
     <Dialog
       size="lg"
-      title={selectedExisting ? t('newWorkspace.openTitle') : t('newWorkspace.createTitle')}
-      description={selectedExisting ? t('newWorkspace.openDescription') : t('newWorkspace.createDescription')}
+      title={
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <span>{selectedExisting ? t('newWorkspace.openTitle') : t('newWorkspace.createTitle')}</span>
+          <InfoHint content={selectedExisting ? t('newWorkspace.openDescription') : t('newWorkspace.createDescription')} />
+        </span>
+      }
       onClose={closeAndRestoreFocus}
       returnFocusTo={() => {
         const opener = returnFocusTo?.isConnected ? returnFocusTo : returnFocusRef.current
@@ -235,7 +240,7 @@ export function NewWorkspaceModal({
       }}
       footer={<>
         <Button variant="secondary" onClick={closeAndRestoreFocus}>{t('github.cancel')}</Button>
-        <Button variant="primary" onClick={() => void handleLaunch()} disabled={!canLaunch} loading={isSubmitting} data-testid="wizard-launch-btn" title={!hasFolder ? t('newWorkspace.needFolder') : undefined}>
+        <Button variant="primary" className="new-workspace-launch-btn" onClick={() => void handleLaunch()} disabled={!canLaunch} loading={isSubmitting} data-testid="wizard-launch-btn" title={!hasFolder ? t('newWorkspace.needFolder') : undefined}>
           {selectedExisting ? t('newWorkspace.open') : t('newWorkspace.create')}
         </Button>
       </>}
@@ -271,8 +276,10 @@ export function NewWorkspaceModal({
 
           {selectedExisting && onOpenExisting ? (
             <section className="new-workspace-section new-workspace-existing" aria-label={t('newWorkspace.existing')}>
-              <div className="new-workspace-section-title">{t('newWorkspace.alreadyOpen')}</div>
-              <p>{t('newWorkspace.alreadyHint', { count: matchingWorkspaces.length })}</p>
+              <div className="new-workspace-section-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <span>{t('newWorkspace.alreadyOpen')}</span>
+                <InfoHint content={t('newWorkspace.alreadyHint', { count: matchingWorkspaces.length })} />
+              </div>
               {matchingWorkspaces.length > 1 && <div className="new-workspace-existing-list">
                 {matchingWorkspaces.map((workspace, index) => (
                   <button key={workspace.id} type="button" className={`new-workspace-existing-choice${selectedExisting.id === workspace.id ? ' selected' : ''}`}

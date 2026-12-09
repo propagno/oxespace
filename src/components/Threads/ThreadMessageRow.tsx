@@ -14,7 +14,18 @@ import { ThreadMarkdown } from './ThreadMarkdown'
 import { ThreadDeliveryNote } from './ThreadDeliveryNote'
 import { ThreadHistoricalQuestions } from './ThreadHistoricalQuestions'
 import { threadTurnPresentation } from './threadTurnPresentation'
+import { FloatingHoverCard } from '../Media/FloatingHoverCard'
+import { useThreadMediaGallery } from '../Media/ThreadMediaGalleryContext'
 import './ThreadMessagesChrome.css'
+
+const IMAGE_ATTACHMENT_EXT_RE = /\.(?:png|jpe?g|webp|gif|avif|bmp|svg)$/i
+function isImageAttachment(attachment: { mimeType?: string; name?: string }): boolean {
+  return Boolean(attachment.mimeType?.startsWith('image/') || (attachment.name && IMAGE_ATTACHMENT_EXT_RE.test(attachment.name)))
+}
+function attachmentMediaUrl(threadId: string, attachmentId: string, width?: number): string {
+  const base = `oxe-media://attachment/?threadId=${encodeURIComponent(threadId)}&id=${encodeURIComponent(attachmentId)}`
+  return width ? `${base}&w=${width}` : base
+}
 
 export function authText(text: string): boolean { return /^Failed to authenticate:|^OAuth token (?:has expired|revoked)/i.test(text) }
 
@@ -174,6 +185,7 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({ event, turnId, 
   onFork?: () => void
 }) {
   const { t } = useTranslation('thread')
+  const gallery = useThreadMediaGallery()
   const api = window.oxe?.thread
   if (event.role === 'assistant' && authText(event.text)) return null
   const notice = event.role === 'user' ? taskNotification(event.text) : null
@@ -186,7 +198,7 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({ event, turnId, 
     return <p className="thread-task-notice" role="note"><Clock3 size={12} aria-hidden="true" />{name ? t('message.taskNoticeSummary', { status, summary: name }) : t('message.taskNotice', { status })}</p>
   }
   const displayText = event.role === 'user' && event.id.startsWith('native:') ? formatNativeUserText(event.text) : event.text
-  if (!displayText && !event.historicalQuestions?.length) return null
+  if (!displayText && !event.historicalQuestions?.length && !event.attachments?.length) return null
   const cleanCopySource = event.role === 'user' ? stripPastedTextWrappers(displayText) : displayText
   const copyText = event.historicalQuestions?.length ? [cleanCopySource, t('message.recovered'), ...event.historicalQuestions.flatMap(question => [question.title, ...(question.options ?? []).map(option => `- ${option}`)])].filter(Boolean).join('\n\n') : cleanCopySource
   const final = event.role === 'assistant' && threadTurnPresentation(turnEvents).finalMessageId === event.id
@@ -217,7 +229,65 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({ event, turnId, 
         <span className="thread-agent-name">{threadAgentName(provider)}</span>
       </div>
     )}
-    {event.role === 'user' && event.attachments?.length ? <ul className="thread-sent-attachments" aria-label={t('message.attachments')}>{event.attachments.map(attachment => <li key={attachment.id} title={attachment.name}><ImageIcon size={14} aria-hidden="true" /><span>{attachment.name}</span><small>{kilobytes(attachment.bytes)}</small></li>)}</ul> : null}
+    {event.role === 'user' && event.attachments?.length ? (
+      <ul className="thread-sent-attachments" aria-label={t('message.attachments')}>
+        {event.attachments.map(attachment => {
+          const threadId = snapshot?.thread.id
+          if (isImageAttachment(attachment) && threadId) {
+            const thumbUrl = attachmentMediaUrl(threadId, attachment.id, 160)
+            const hoverUrl = attachmentMediaUrl(threadId, attachment.id, 960)
+            const fullUrl = attachmentMediaUrl(threadId, attachment.id)
+            return (
+              <li key={attachment.id} className="thread-sent-attachment-tile" data-testid="sent-attachment-tile">
+                <FloatingHoverCard
+                  maxWidth={540}
+                  preferredSide="top"
+                  testId="sent-attachment-hover"
+                  content={() => (
+                    <div className="thread-attachment-hover">
+                      <img src={hoverUrl} alt={attachment.name} className="thread-attachment-hover-img" />
+                      <div className="thread-attachment-hover-footer">
+                        <span className="thread-attachment-hover-name">{attachment.name}</span>
+                      </div>
+                    </div>
+                  )}
+                >
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    className="thread-sent-attachment-btn"
+                    aria-label={attachment.name}
+                    title={attachment.name}
+                    onClick={() => gallery?.openItem({
+                      id: `attachment:${attachment.id}`,
+                      kind: 'image',
+                      name: attachment.name,
+                      mediaUrl: fullUrl,
+                      thumbUrl,
+                      previewUrl: hoverUrl,
+                      sizeBytes: attachment.bytes,
+                      mimeType: attachment.mimeType,
+                      source: 'attachment',
+                      turnId,
+                      eventId: event.id
+                    })}
+                  >
+                    <img src={thumbUrl} alt={attachment.name} loading="lazy" decoding="async" />
+                  </Button>
+                </FloatingHoverCard>
+              </li>
+            )
+          }
+          return (
+            <li key={attachment.id} title={attachment.name}>
+              <ImageIcon size={14} aria-hidden="true" />
+              <span>{attachment.name}</span>
+              <small>{kilobytes(attachment.bytes)}</small>
+            </li>
+          )
+        })}
+      </ul>
+    ) : null}
     <ThreadMessageBody text={displayText} role={event.role} streaming={isStreaming} />
     {event.role === 'user' && event.origin === 'execute-plan' && <p className="thread-prompt-origin">{t('plan.run')}</p>}
     {event.role === 'user' && event.author && <p className="thread-prompt-origin" data-author={event.author.kind}>{event.author.kind === 'agent' ? t('message.fromAgent', { name: event.author.label }) : t('message.fromDelegation')}</p>}

@@ -91,15 +91,15 @@
   border-radius: 50%;
   background: var(--tx-secondary);
   box-shadow: var(--elevation-1);
-  transition: transform var(--duration-base) var(--ease-out), width var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-standard);
+  transition: transform var(--duration-base) var(--ease-out), background var(--duration-fast) var(--ease-standard);
 }
 .switch:hover:not(:disabled) { border-color: var(--tx-muted); }
 .switch:hover:not(:disabled):not([aria-checked='true'])::after { background: var(--tx-primary); }
 .switch[aria-checked='true'] { background: var(--accent); border-color: var(--accent); }
 .switch[aria-checked='true']:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
 .switch[aria-checked='true']::after { transform: translateX(16px); background: var(--tx-on-accent); }
-:global([data-motion='full']) .switch:active:not(:disabled)::after { width: 22px; }
-:global([data-motion='full']) .switch[aria-checked='true']:active:not(:disabled)::after { transform: translateX(12px); }
+:global([data-motion='full']) .switch:active:not(:disabled)::after { transform: translateX(2px) scaleX(1.18) scaleY(0.94); }
+:global([data-motion='full']) .switch[aria-checked='true']:active:not(:disabled)::after { transform: translateX(14px) scaleX(1.18) scaleY(0.94); }
 .switch:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .switch:disabled { opacity: 0.5; cursor: not-allowed; }
 .switchRow { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }

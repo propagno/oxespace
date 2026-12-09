@@ -10,10 +10,10 @@
   box-shadow: none;
 }
 .thread-composer-shell {
-  border: 1px solid var(--bd-subtle);
+  border: 1px solid color-mix(in srgb, var(--bd-subtle) 65%, transparent);
   border-radius: var(--radius-xl);
   background: var(--surface-raised);
-  box-shadow: var(--elevation-2), inset 0 1px 0 color-mix(in srgb, var(--tx-primary) 7%, transparent);
+  box-shadow: var(--elevation-2), inset 0 1px 0 color-mix(in srgb, var(--tx-primary) 5%, transparent);
   transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-base) var(--ease-out), background var(--duration-fast) var(--ease-standard);
 }
 :root[data-motion='full'] .thread-host:not(.thread-host-hidden) .thread-composer-shell {
@@ -32,11 +32,11 @@
   border-top: 2px solid color-mix(in srgb, var(--intent-warning-solid) 65%, transparent);
 }
 .thread-composer[data-ui='composer']:has(.is-permissions[data-access='full-access']) .thread-composer-shell:not(:has(.thread-dock-changes)) {
-  border-top-color: var(--intent-danger-border);
-  box-shadow: var(--elevation-2), inset 0 2px 0 color-mix(in srgb, var(--intent-danger-solid) 55%, transparent);
+  border-top-color: color-mix(in srgb, var(--intent-danger-border) 60%, transparent);
+  box-shadow: var(--elevation-2), inset 0 1.5px 0 color-mix(in srgb, var(--intent-danger-solid) 42%, transparent);
 }
 .thread-composer[data-ui='composer']:has(.is-permissions[data-access='full-access']) .thread-composer-shell:has(.thread-dock-changes) .thread-composer-input-row {
-  border-top: 2px solid color-mix(in srgb, var(--intent-danger-solid) 55%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--intent-danger-solid) 42%, transparent);
 }
 /* OXE-478: quiet Obsidian Minimal hairline dropzone highlight when dragging files or folders over the composer. */
 .thread-composer[data-ui='composer'][data-drop-active='true'] .thread-composer-shell {
@@ -51,6 +51,98 @@
 .thread-composer-shell .thread-attachments {
   padding: var(--space-2) var(--space-3) 0;
   margin-bottom: 0;
+  align-items: center;
+}
+.thread-composer-shell .thread-attachments .thread-attachment-tile {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  overflow: hidden;
+  flex: none;
+  transition: border-color var(--duration-fast) var(--ease-standard);
+}
+.thread-composer-shell .thread-attachments .thread-attachment-tile:hover {
+  border-color: var(--bd-strong);
+}
+.thread-composer-shell .thread-attachments .thread-attachment-tile-preview {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  overflow: hidden;
+}
+.thread-composer-shell .thread-attachments .thread-attachment-tile-preview:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.thread-composer-shell .thread-attachments .thread-attachment-tile-preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.thread-composer-shell .thread-attachments .thread-attachment-tile-remove {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-full);
+  background: var(--surface-overlay);
+  color: var(--tx-secondary);
+  cursor: pointer;
+  opacity: 0.88;
+  transition: opacity var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
+}
+.thread-composer-shell .thread-attachments .thread-attachment-tile-remove:hover:not(:disabled),
+.thread-composer-shell .thread-attachments .thread-attachment-tile-remove:focus-visible {
+  opacity: 1;
+  background: var(--surface-raised);
+  border-color: var(--bd-default);
+  color: var(--tx-primary);
+}
+.thread-attachment-hover {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-overlay);
+}
+.thread-attachment-hover-img {
+  display: block;
+  max-width: 100%;
+  max-height: 360px;
+  object-fit: contain;
+  background: var(--surface-sunken);
+}
+.thread-attachment-hover-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1-5) var(--space-2-5);
+  border-top: 1px solid var(--bd-subtle);
+  background: var(--surface-overlay);
+}
+.thread-attachment-hover-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--tx-secondary);
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-medium);
 }
 /* Single compact input row (~44-46px at rest), expanding cleanly as the user types multiple lines. */
 .thread-composer-input-row {
@@ -168,7 +260,17 @@
 .thread-composer .thread-chip.is-permissions[data-access='full-access']:hover:not(:disabled) { background: var(--intent-danger-bg); border-color: var(--intent-danger-border); }
 .thread-composer .thread-chip-access-indicator { flex: none; color: var(--intent-danger-fg); }
 .thread-composer .thread-chip[data-pending] { border-style: dashed; border-color: var(--bd-control); }
-.thread-composer .thread-config-trigger[data-state='open'] { background: var(--fill-selected); color: var(--tx-primary); outline: 1px solid var(--focus-ring); outline-offset: 0; }
+.thread-composer .thread-config-trigger[data-state='open'],
+.thread-composer .thread-mode-more[data-state='open'] {
+  background: var(--fill-selected);
+  border-color: var(--bd-default);
+  color: var(--tx-primary);
+}
+.thread-composer .thread-config-trigger:focus-visible,
+.thread-composer .thread-mode-more:focus-visible {
+  outline: 1.5px solid color-mix(in srgb, var(--focus-ring) 65%, transparent);
+  outline-offset: 1px;
+}
 
 /* Medium container (<= 560 px): compact permissions to its semantic icon + chevron so Acesso total is never clipped. */
 @container thread-composer (max-width: 560px) {
@@ -196,6 +298,60 @@
 .thread-composer footer[data-width='narrow'] .thread-chip.is-turn-settings { padding: 0 var(--space-1-5); }
 .thread-composer footer[data-width='narrow'] .thread-chip.is-turn-settings .thread-chip-text { max-width: 14ch; }
 
+/* Compact, proportionate composer popovers (effort, access/permissions, turn settings). */
+.thread-config-popover {
+  border-radius: var(--radius-lg);
+  font-size: var(--fs-xs);
+}
+.thread-config-popover.is-effort {
+  width: max-content;
+  min-width: 152px;
+  max-width: min(220px, calc(100vw - 32px));
+}
+.thread-config-popover.is-permissions {
+  width: min(272px, calc(100vw - 32px));
+  min-width: 152px;
+}
+.thread-config-popover header {
+  padding: var(--space-1-5) var(--space-2-5, 10px);
+  font-size: var(--fs-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--tx-muted);
+}
+.thread-config-popover .thread-config-scroll {
+  padding: var(--space-1);
+  scroll-padding-bottom: var(--space-1);
+  gap: var(--space-0-5);
+}
+.thread-config-popover .thread-config-options > button {
+  min-height: 30px;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-xs);
+  line-height: 1.3;
+}
+.thread-config-popover .thread-config-options > button[aria-pressed='true'] {
+  background: var(--fill-selected);
+  color: var(--tx-primary);
+  font-weight: var(--weight-medium);
+}
+.thread-config-popover .thread-config-options > button[aria-pressed='true'] > svg {
+  color: var(--accent);
+}
+.thread-config-popover .thread-config-section-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: var(--space-1-5) 0 var(--space-0-5);
+  padding: 0 var(--space-2);
+  font-size: var(--fs-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--tx-muted);
+}
 /* Show model and permission descriptions as a subtle secondary line below the option title. */
 .thread-config-options button > span { min-width: 0; text-align: left; }
 .thread-config-options button small {

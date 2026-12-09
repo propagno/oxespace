@@ -1,4 +1,5 @@
 import type { ReactElement, ReactNode } from 'react'
+import { InfoHint } from '../../ui'
 import { SettingsPageTitle } from '../../ui/Settings'
 
 export function SettingsContentHeader({
@@ -11,15 +12,17 @@ export function SettingsContentHeader({
   kicker: string
   title: string
   titleId: string
-  description?: string
+  description?: ReactNode
   actions?: ReactNode
 }): ReactElement {
   return (
     <header className="settings-content-header">
       <div>
         <span className="settings-content-kicker">{kicker}</span>
-        <SettingsPageTitle id={titleId}>{title}</SettingsPageTitle>
-        {description && <p className="settings-content-description">{description}</p>}
+        <div className="settings-content-title-row">
+          <SettingsPageTitle id={titleId}>{title}</SettingsPageTitle>
+          {description && <InfoHint content={description} />}
+        </div>
       </div>
       {actions ? <div className="settings-content-actions">{actions}</div> : null}
     </header>

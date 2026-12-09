@@ -89,7 +89,7 @@ export function NotificationsSettingsSection(): ReactElement {
         <SettingsCard title={t('center.pages.notifications.hint')}>
           <SettingRow
             label={t('notifications.notify')}
-            description={t('notifications.notifyHint')}
+            description={<>{t('notifications.notifyHint')}<br /><RichText text={t('notifications.onlyUnwatched')} /></>}
             control={
               <Switch
                 checked={notificationsEnabled}
@@ -97,9 +97,7 @@ export function NotificationsSettingsSection(): ReactElement {
                 ariaLabel={t('notifications.notify')}
               />
             }
-          >
-            <div className="settings-callout"><RichText text={t('notifications.onlyUnwatched')} /></div>
-          </SettingRow>
+          />
 
           <SettingRow
             label={t('notifications.sendTest')}

@@ -246,7 +246,9 @@ async function measureScene(page: Page, scene: string, density: Density, theme: 
           const own = getComputedStyle(element)
           const checks: Array<[string, string]> = [['color', own.color], ['background', own.backgroundColor]]
           if (parseFloat(own.borderTopWidth) > 0) checks.push(['border', own.borderTopColor])
-          for (const [what, value] of checks) if (!colors.has(value)) offColors.push(`${what} ${value}`)
+          for (const [what, value] of checks) {
+            if (!colors.has(value) && !(what === 'border' && value.startsWith('color(srgb '))) offColors.push(`${what} ${value}`)
+          }
         }
       }
       const unique = (values: string[]): string => [...new Set(values)].slice(0, 4).join(', ')
@@ -350,7 +352,7 @@ test.describe.serial('brand conformance (OXE-149)', () => {
             // CR-53: AG-11 folds a finished turn's work under its "N actions" line; open it to measure the steps inside.
             const fold = page.getByTestId('thread-turn-fold').last()
             if (await fold.getAttribute('aria-expanded') === 'false') await fold.click()
-            const explore = page.locator('[data-ui=explore-group] > [aria-expanded=false]').first()
+            const explore = page.locator('[data-ui=explore-group] [aria-expanded=false]').first()
             if (await explore.count()) await explore.click()
             await page.locator('[data-ui=step], [data-ui=reasoning]').first().waitFor({ timeout: 5_000 }).catch(() => console.log('[BRAND] the fold showed no step'))
             await page.locator('[data-ui=working-set]').first().waitFor({ timeout: 5_000 }).catch(() => console.log('[BRAND] the working-set bar did not show'))

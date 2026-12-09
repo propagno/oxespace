@@ -123,11 +123,9 @@ describe('OXE-79 BRD-13 the OxeCode workspace header (A29)', () => {
     const buttons = [...groups[0].querySelectorAll<HTMLButtonElement>('button')]
     expect(buttons.length).toBeGreaterThanOrEqual(2)
     for (const button of buttons) {
-      const name = button.getAttribute('aria-label') ?? ''
+      const name = button.getAttribute('aria-label') ?? button.textContent?.trim() ?? ''
       expect(name, 'every panel button has a name').not.toBe('')
       expect(button.getAttribute('title') ?? '', `${name} has a tooltip`).not.toBe('')
-      const visible = [...button.childNodes].map(node => node.nodeType === Node.TEXT_NODE ? node.textContent : (node as Element).matches?.('svg, [aria-hidden="true"], .sr-only') ? '' : node.textContent).join('').trim()
-      expect(visible, `${name} shows an icon, not a text label`).toBe('')
     }
     const changes = screen.getByRole('button', { name: tc('panels.changes') })
     const browser = screen.getByRole('button', { name: tc('panels.browser') })

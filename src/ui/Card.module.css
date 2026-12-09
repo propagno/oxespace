@@ -1,6 +1,6 @@
 .card {
   display: block;
-  border: 1px solid var(--bd-subtle);
+  border: 1px solid color-mix(in srgb, var(--bd-subtle) 58%, transparent);
   border-radius: var(--radius-lg);
   background: var(--surface-raised);
   box-shadow: none;

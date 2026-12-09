@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isThreadAccess, THREAD_ACCESS_LEVELS, type ThreadAccess } from '../../../shared/threadAccess'
 import type { TerminalQuitBehavior } from '../../../shared/types/ipc/terminal'
-import { applyWithUndo, Notice, Select, Switch } from '../../ui'
+import { applyWithUndo, InfoHint, Notice, Select, Switch } from '../../ui'
 import { humanizeError } from '../../utils/humanizeError'
 
 /**
@@ -36,11 +36,10 @@ export function NewConversationAccessSetting(): ReactElement | null {
     <div className="settings-form-group" data-testid="new-conversation-access">
       <h3 className="settings-form-group-title">{t('newAccess.title')}</h3>
       <label className="settings-field">
-        <span>{t('newAccess.label')}</span>
+        <span className="settings-title-row">{t('newAccess.label')}<InfoHint content={`${t(`newAccess.hint.${access}`)} ${t('newAccess.perConversation')}`} /></span>
         <Select aria-label={t('newAccess.label')} value={access} onChange={(event) => void change(event.target.value)}>
           {THREAD_ACCESS_LEVELS.map((value) => <option key={value} value={value}>{t(`newAccess.options.${value}`)}</option>)}
         </Select>
-        <span className="settings-field-hint">{t(`newAccess.hint.${access}`)} {t('newAccess.perConversation')}</span>
       </label>
       {error && <Notice intent="danger">{error}</Notice>}
     </div>
@@ -73,9 +72,9 @@ export function AgentsFullAccessSetting(): ReactElement | null {
   return (
     <>
       <div className="settings-toggle-row" data-testid="terminal-agents-full-access">
-        <span>
+        <span className="settings-title-row">
           <strong>{t('terminal.agentsFullAccess')}</strong>
-          <small>{t('terminal.agentsFullAccessHint')}</small>
+          <InfoHint content={t('terminal.agentsFullAccessHint')} />
         </span>
         <Switch checked={enabled} onChange={change} ariaLabel={t('terminal.agentsFullAccess')} />
       </div>
@@ -109,12 +108,11 @@ export function TerminalQuitBehaviorSetting(): ReactElement | null {
 
   return (
     <label className="settings-field" data-testid="terminal-quit-behavior">
-      <span>{t('terminal.quitBehavior')}</span>
+      <span className="settings-title-row">{t('terminal.quitBehavior')}<InfoHint content={t('terminal.quitBehaviorHint')} /></span>
       <Select aria-label={t('terminal.quitBehavior')} value={mode} onChange={(event) => change(event.target.value)}>
         <option value="detach">{t('terminal.quitBehaviorOptions.detach')}</option>
         <option value="kill">{t('terminal.quitBehaviorOptions.kill')}</option>
       </Select>
-      <span className="settings-field-hint">{t('terminal.quitBehaviorHint')}</span>
     </label>
   )
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactElement } from 'react'
+import { useEffect, useId, useMemo, useState, type FormEvent, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Smile, Trash2 } from 'lucide-react'
 import type { AgentFaceConfig } from '../../../shared/types/oxe-agents'
@@ -9,6 +9,7 @@ import {
   Badge,
   Button,
   ConfirmDialog,
+  InfoHint,
   SectionLabel,
   SegmentedControl,
   Select,
@@ -54,6 +55,7 @@ export function OxeAgentConfigTabs({
 }: OxeAgentConfigTabsProps): ReactElement {
   const { t, i18n } = useTranslation('thread')
   const locale = i18n.language === 'pt-BR' ? 'pt-BR' : 'en'
+  const briefInputId = useId()
   const [internalTab, setInternalTab] = useState<OxeAgentConfigTab>('settings')
   const currentTab = activeTab ?? internalTab
   const setTab = (next: OxeAgentConfigTab): void => {
@@ -314,21 +316,24 @@ export function OxeAgentConfigTabs({
             />
           </div>
 
-          <TextArea
-            label={t('oxeAgents.identity.briefLabel')}
-            hint={t('oxeAgents.identity.briefHint')}
-            rows={6}
-            value={brief}
-            onChange={event => { setBrief(event.currentTarget.value); setSavedNotice(false) }}
-            placeholder={t('oxeAgents.identity.briefPlaceholder')}
-          />
+          <div className={styles.fieldGroup}>
+            <div className={styles.labelRow}>
+              <label htmlFor={briefInputId} className={styles.fieldLabel}>{t('oxeAgents.identity.briefLabel')}</label>
+              <InfoHint content={t('oxeAgents.identity.briefHint')} />
+            </div>
+            <TextArea
+              id={briefInputId}
+              rows={6}
+              value={brief}
+              onChange={event => { setBrief(event.currentTarget.value); setSavedNotice(false) }}
+              placeholder={t('oxeAgents.identity.briefPlaceholder')}
+            />
+          </div>
 
           <div className={styles.homePathRow}>
-            <div className={styles.homePathMeta}>
+            <div className={styles.labelRow}>
               <span className={styles.homePathLabel}>{t('oxeAgents.identity.homePathLabel')}</span>
-              <span className={styles.homePathHint}>
-                {t('oxeAgents.identity.homePathHint')}
-              </span>
+              <InfoHint content={t('oxeAgents.identity.homePathHint')} />
             </div>
             <code className={styles.homePathCode}>{`~/.oxespace/agents/${agent.slug}`}</code>
           </div>

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Notice, Select, SegmentedControl, SettingRow, SettingsSection, Switch, TextField } from '../../ui'
+import { InfoHint, Notice, Select, SegmentedControl, SettingRow, SettingsSection, Switch, TextField } from '../../ui'
 import { THREAD_IDLE_SUSPEND_CHOICES } from '../../../shared/threadLimits'
 import { humanizeError } from '../../utils/humanizeError'
 import {
@@ -177,13 +177,12 @@ function IdleConversationsSetting(): ReactElement | null {
     <div className="settings-form-group">
       <h3 className="settings-form-group-title">{t('idle.title')}</h3>
       <label className="settings-field">
-        <span>{t('idle.after')}</span>
+        <span className="settings-title-row">{t('idle.after')}<InfoHint content={t('idle.hint')} /></span>
         <Select aria-label={t('idle.afterLabel')} value={minutes} onChange={(event) => void change(Number(event.target.value))}>
           {THREAD_IDLE_SUSPEND_CHOICES.map((value) => (
             <option key={value} value={value}>{value === 0 ? t('idle.never') : t('idle.minutes', { count: value })}</option>
           ))}
         </Select>
-        <span className="settings-field-hint">{t('idle.hint')}</span>
       </label>
       {error && <Notice intent="danger">{error}</Notice>}
     </div>

@@ -46,7 +46,7 @@ describe('OXE-464 · OxeChat unified composer, numbered cards, silent sidebar & 
 
     const composerRule = composerCss.match(/\.thread-composer-shell\s*\{([^}]+)\}/)?.[1] ?? ''
     // Compact pill composer shell: rounded, softly lifted hairline surface.
-    expect(composerRule).toMatch(/border:\s*1px solid var\(--bd-subtle\)/)
+    expect(composerRule).toMatch(/border:\s*1px solid (?:var\(--bd-subtle\)|color-mix\(in srgb,\s*var\(--bd-subtle\))/)
     expect(composerRule).toMatch(/border-radius:\s*var\(--radius-xl\)/)
     expect(composerRule).toMatch(/box-shadow:\s*var\(--elevation-2\)/)
     expect(composerRule).toMatch(/background:\s*var\(--surface-raised\)/)

@@ -74,6 +74,8 @@ export function ComposerChips(props: {
       <Menu
         label={t('config.selectModel')}
         side="top"
+        align="end"
+        compact
         onOpenChange={open => { if (!open) returnFocus(modelRef) }}
         items={[
           {
@@ -104,6 +106,8 @@ export function ComposerChips(props: {
         <Menu
           label={t('config.selectEffort')}
           side="top"
+          align="end"
+          compact
           onOpenChange={open => { if (!open) returnFocus(effortRef) }}
           items={[
             {
@@ -128,6 +132,8 @@ export function ComposerChips(props: {
       <Menu
         label={t('config.permissions')}
         side="top"
+        align="end"
+        compact
         onOpenChange={open => { if (!open) returnFocus(accessRef) }}
         items={[
           {

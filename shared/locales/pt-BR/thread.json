@@ -3390,6 +3390,22 @@
     "model": "Modelo",
     "modelDefault": "Padrão do provedor",
     "addMember": "Adicionar membro",
+    "noChannelsInProject": "Nenhum canal neste projeto.",
+    "channelAccess": "Permissão do canal",
+    "access": "Permissão",
+    "accessDefault": "Padrão do canal",
+    "accessReadOnly": "read-only",
+    "accessAsk": "ask",
+    "accessFull": "full",
+    "accessReadOnlyOption": "Somente leitura (read-only)",
+    "accessAskOption": "Perguntar antes (ask)",
+    "accessFullOption": "Acesso total (full)",
+    "deleteChannelNamed": "Excluir canal #{{name}}",
+    "deleteChannel": "Excluir canal",
+    "deleteChannelConfirmTitle": "Excluir canal #{{name}}?",
+    "deleteChannelConfirmDescription": "Todas as mensagens e tarefas deste canal serão excluídas permanentemente.",
+    "noMessagesYet": "Nenhuma mensagem ainda",
+    "noMessagesHint": "Escreva uma mensagem abaixo ou mencione @Nome para chamar um membro específico.",
     "note": {
       "channelLeadRequired": "Ninguém foi escolhido: escreva @Nome ou escolha um líder.",
       "autoAssignLimit": "Os membros repassaram isto vezes demais; o resto espera por você.",
@@ -3400,5 +3416,29 @@
       "routerFallback": "Não foi possível ler a resposta do roteador; o líder fica com a mensagem.",
       "delegationLimit": "Delegações e trabalho de canais atingiram o limite de tarefas ativas; esta tarefa começa quando outra terminar."
     }
+  },
+  "media": {
+    "fileNotFound": "Arquivo não encontrado no disco",
+    "previewReadyWhenActive": "Pré-visualização disponível com o serviço de mídia",
+    "close": "Fechar",
+    "next": "Próximo",
+    "openExternal": "Abrir no app",
+    "moreItems": "Mais {{count}} mídias",
+    "openGallery": "Abrir galeria ({{count}} itens)",
+    "openItemPosition": "Abrir {{name}} ({{position}} de {{total}})"
+  },
+  "archived": {
+    "empty": "Nenhuma conversa arquivada",
+    "deleteNamed": "Excluir {{title}} permanentemente",
+    "deletePermanently": "Excluir permanentemente",
+    "clearAllDescription": "Esta ação excluirá permanentemente todas as {{count}} conversas arquivadas. Conversas ativas não serão afetadas.",
+    "deleteAll": "Excluir tudo"
+  },
+  "markdownTable": {
+    "close": "Fechar tabela"
+  },
+  "studio": {
+    "openNamed": "Abrir {{name}} no Studio",
+    "openAgentStudio": "Abrir no Agent Studio"
   }
 }

@@ -14,7 +14,7 @@ async function openUpdates(page: Page) {
   const settings = page.getByRole('dialog').filter({ has: page.getByRole('navigation', { name: 'Settings categories' }) }).first()
   // v1.7: About (with Updates) lives inside Data & System.
   await settings.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: /^Data & System/ }).click()
-  await settings.getByRole('radiogroup', { name: 'Pages in this section' }).getByRole('radio', { name: 'About', exact: true }).click()
+  await settings.getByRole('tablist', { name: 'Pages in this section' }).getByRole('tab', { name: 'About', exact: true }).click()
   await page.waitForTimeout(800)
   return settings
 }

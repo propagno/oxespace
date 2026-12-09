@@ -3,7 +3,7 @@ import { QrCode } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { readPairingUri } from '../../../shared/remote/protocol'
 import type { RemotePairingOffer } from '../../../shared/types/remote'
-import { Button, ErrorState, Notice, Panel } from '../../ui'
+import { Button, ErrorState, InfoHint, Notice, Panel } from '../../ui'
 import { formatMainMessage } from '../../i18n/mainMessage'
 import { remoteApi, useRemoteStore } from '../../store/remote.store'
 import { encodeQr, qrPath } from '../../utils/qrCode'
@@ -73,9 +73,8 @@ export function DevicesPairing({ canPair, blockedReason, onOffer, vpnPairing = f
     setOffer(null)
     try { await remoteApi()?.cancelPairing() } catch { /* The code expires on its own. */ }
   }
-  return <Panel title={t('devices.pairing.title')} label={t('devices.pairing.title')}>
+  return <Panel title={<span className="settings-title-row">{t('devices.pairing.title')}<InfoHint content={t('devices.pairing.hint')} /></span>} label={t('devices.pairing.title')}>
     <div className={styles.stack}>
-      <p className={styles.meta}>{t('devices.pairing.hint')}</p>
       {blockedReason ? <p className={styles.meta}>{blockedReason}</p> : null}
       {error ? <ErrorState compact title={error} /> : null}
       {failure ? <Notice intent="warning" title={formatMainMessage(failure)} /> : null}
@@ -94,7 +93,7 @@ export function DevicesPairing({ canPair, blockedReason, onOffer, vpnPairing = f
           {!expired ? <div>
             <dt className={styles.meta} aria-live="off">{t('devices.pairing.expiresIn', { time: remaining(offer.expiresAt - now) })}</dt>
             <dd className={styles.expiryBar} aria-hidden="true">
-              <div className={styles.expiryFill} style={{ width: `${Math.max(4, Math.min(100, Math.round(((offer.expiresAt - now) / 120_000) * 100)))}%` }} />
+              <div className={styles.expiryFill} style={{ transform: `scaleX(${Math.max(0.04, Math.min(1, (offer.expiresAt - now) / 120_000))})` }} />
             </dd>
           </div> : null}
         </dl>

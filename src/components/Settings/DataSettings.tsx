@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, type ReactElement, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { InfoHint } from '../../ui'
 import { Button } from '../../ui/Button'
 import { toast } from '../../ui/Toast'
 import { SettingRow, SettingsSection } from '../../ui/Settings'
@@ -61,8 +62,10 @@ export function DataSettings(): ReactElement {
 
   return (
     <section className="settings-general" data-testid="data-settings">
-      <h2>{t('center.pages.privacy.label')}</h2>
-      <p>{t('data.description')}</p>
+      <div className="settings-title-row">
+        <h2>{t('center.pages.privacy.label')}</h2>
+        <InfoHint content={t('data.description')} />
+      </div>
       <UsageSettings />
       <SettingsSection title={t('data.removedSection')}>
         <SettingRow

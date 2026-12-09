@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
 import { Copy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useSkillStore } from '../../store/skill.store'
-import { Badge, copyText, EmptyState, ErrorState, IconButton, LoadingState, Panel, TextField } from '../../ui'
+import { Badge, copyText, EmptyState, ErrorState, IconButton, InfoHint, LoadingState, Panel, TextField } from '../../ui'
 import styles from './ToolsSettings.module.css'
 
 const CODE_TOKEN_RE = /(~\/\.oxe\/skills|\.oxe\/skills|(?<=\s)\/(?=\.))/g
@@ -33,10 +33,9 @@ export function SkillsList(): ReactElement {
     ? skills.filter(skill => `${skill.name} ${skill.description ?? ''}`.toLowerCase().includes(needle))
     : skills
 
-  return <Panel className={styles.group} label={title} title={title} actions={skills.length > 0 ? <Badge intent="info">{skills.length}</Badge> : undefined}>
-    <div className={styles.skillsToolbar}>
-      <p className={styles.hint}>{renderWithCode(t('tools.skillsList.intro'))}</p>
-      {skills.length > 3 && (
+  return <Panel className={styles.group} label={title} title={<span className="settings-title-row">{title}<InfoHint content={renderWithCode(t('tools.skillsList.intro'))} /></span>} actions={skills.length > 0 ? <Badge intent="info">{skills.length}</Badge> : undefined}>
+    {skills.length > 3 && (
+      <div className={styles.skillsToolbar}>
         <TextField
           className={styles.skillsFilter}
           aria-label={title}
@@ -44,8 +43,8 @@ export function SkillsList(): ReactElement {
           value={filter}
           onChange={e => setFilter(e.currentTarget.value)}
         />
-      )}
-    </div>
+      </div>
+    )}
     {error ? <ErrorState compact title={t('tools.skillsList.loadFailed')} message={error} onRetry={canRead ? () => void refresh() : undefined} />
       : !loaded && loading ? <LoadingState label={t('tools.skillsList.loading')} />
         : visible.length ? <ul className={styles.skillsGrid} aria-label={title}>

@@ -416,4 +416,42 @@ describe('Antigravity MCP servers', () => {
   it('adds no MCP flag to the command line, which `agy acp` does not take', () => {
     expect(threadMcpArguments('antigravity', ['acp', '--sandbox'], '/bridge.cjs', managed)).toEqual(['acp', '--sandbox'])
   })
+
+  it('retries session/prompt when steering while the previous prompt is still being cancelled', async () => {
+    const f = fixture()
+    await f.adapter.start(context(), f.emit)
+    await f.adapter.send('initial long turn')
+    const firstPromptId = f.current().promptId!
+
+    // Steer while the first prompt has not settled yet (grace expires before cancellation completes)
+    const steerPromise = f.adapter.steer('follow-up api key check')
+    // Simulate grace window expiring and second prompt arriving while first is still cancelling
+    await new Promise(resolve => setTimeout(resolve, 1_650))
+    await steerPromise
+    const secondPromptId = f.current().promptId!
+    expect(secondPromptId).not.toBe(firstPromptId)
+
+    // Server rejects 2nd prompt because 1st is still cancelling
+    f.server({
+      id: secondPromptId,
+      error: {
+        code: -32000,
+        message: "Can't add this prompt to session sess-A: the running prompt is being cancelled; wait for it to finish, then send this prompt again"
+      }
+    })
+    // Now 1st prompt finishes cancelling
+    f.server({ id: firstPromptId, result: { stopReason: 'cancelled' } })
+    await new Promise(resolve => setTimeout(resolve, 250))
+
+    // Adapter should NOT have failed; it should have retried session/prompt cleanly
+    expect(f.of('completed').filter(e => e.status === 'failed')).toEqual([])
+    expect(f.sent('session/prompt').length).toBeGreaterThanOrEqual(3)
+
+    // Complete the retried steered prompt cleanly
+    f.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'API key funciona!' } })
+    f.endTurn({ stopReason: 'end_turn' })
+    await settle()
+    expect(f.of('message').some(m => m.text.includes('API key funciona!'))).toBe(true)
+    expect(f.of('completed').at(-1)?.status).toBe('completed')
+  })
 })

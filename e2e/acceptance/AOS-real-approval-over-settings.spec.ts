@@ -121,7 +121,7 @@ test('approval over Settings: on top, Settings stays, focus and place come back,
     await expect(settings).toBeVisible({ timeout: 10_000 })
     const entry = settings.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: /^Terminal & Shortcuts/ })
     await entry.click()
-    await settings.getByRole('radiogroup', { name: 'Pages in this section' }).getByRole('radio', { name: 'Keyboard', exact: true }).click()
+    await settings.getByRole('tablist', { name: 'Pages in this section' }).getByRole('tab', { name: 'Keyboard', exact: true }).click()
     await settings.evaluate(dialog => {
       const scroller = [...dialog.querySelectorAll<HTMLElement>('*')].filter(n => n.scrollHeight > n.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(n).overflowY) && !n.closest('nav'))
         .sort((a, b) => b.clientHeight - a.clientHeight)[0]

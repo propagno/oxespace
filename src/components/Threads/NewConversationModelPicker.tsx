@@ -82,7 +82,7 @@ export function NewConversationModelPicker({ provider, installedProviders, onPro
   const filteredModels = (catalog?.models ?? []).filter(item => !query.trim() || `${item.label} ${item.id}`.toLowerCase().includes(query.trim().toLowerCase()))
   const activeQuota = provider ? summarizeProviderQuota(byProviderCredits[provider], isPt) : { usedPct: null, tone: 'none' as const, label: '' }
 
-  return <Popover label={t('opening.modelLabel')} open={open} side="top" onOpenChange={next => { setOpen(next); if (!next) setQuery('') }}
+  return <Popover label={t('opening.modelLabel')} open={open} side="bottom" align="end" sideOffset={8} className={popoverStyles.popover} onOpenChange={next => { setOpen(next); if (!next) setQuery('') }}
     trigger={<Button variant="ghost" size="sm" data-ui="new-conversation-model" className={styles.modelPicker} disabled={disabled || !provider}
       aria-label={`${t('opening.modelLabel')}: ${fullTriggerLabel}`}>
       <SwapLabel text={fullTriggerLabel} />

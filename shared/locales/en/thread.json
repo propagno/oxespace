@@ -3289,6 +3289,22 @@
     "model": "Model",
     "modelDefault": "Provider default",
     "addMember": "Add member",
+    "noChannelsInProject": "No channels in this project.",
+    "channelAccess": "Channel access",
+    "access": "Access",
+    "accessDefault": "Channel default",
+    "accessReadOnly": "read-only",
+    "accessAsk": "ask",
+    "accessFull": "full",
+    "accessReadOnlyOption": "Read-only",
+    "accessAskOption": "Ask before writing (ask)",
+    "accessFullOption": "Full access (full)",
+    "deleteChannelNamed": "Delete channel #{{name}}",
+    "deleteChannel": "Delete channel",
+    "deleteChannelConfirmTitle": "Delete channel #{{name}}?",
+    "deleteChannelConfirmDescription": "All messages and tasks in this channel will be permanently deleted.",
+    "noMessagesYet": "No messages yet",
+    "noMessagesHint": "Write a message below or mention @Name to call on a specific member.",
     "note": {
       "channelLeadRequired": "Nobody was picked: write @Name or choose a lead.",
       "autoAssignLimit": "The members handed this on too many times; the rest waits for you.",
@@ -3299,5 +3315,29 @@
       "routerFallback": "The router's answer could not be read, so the lead takes the message.",
       "delegationLimit": "Delegations and channel work reached their limit of active tasks; this task starts when one ends."
     }
+  },
+  "media": {
+    "fileNotFound": "File not found on disk",
+    "previewReadyWhenActive": "Preview ready when media service is active",
+    "close": "Close",
+    "next": "Next",
+    "openExternal": "Open external",
+    "moreItems": "{{count}} more media items",
+    "openGallery": "Open gallery ({{count}} items)",
+    "openItemPosition": "Open {{name}} ({{position}} of {{total}})"
+  },
+  "archived": {
+    "empty": "No archived conversations",
+    "deleteNamed": "Permanently delete {{title}}",
+    "deletePermanently": "Delete permanently",
+    "clearAllDescription": "This will permanently delete all {{count}} archived conversations. Active conversations are untouched.",
+    "deleteAll": "Delete all"
+  },
+  "markdownTable": {
+    "close": "Close table"
+  },
+  "studio": {
+    "openNamed": "Open {{name}} in Studio",
+    "openAgentStudio": "Open in Agent Studio"
   }
 }

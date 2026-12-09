@@ -1,13 +1,44 @@
 @layer oxe-legacy {
 /* Connector catalog (Plugins-style): two columns of brand tiles. */
 .mcp-panel.is-catalog { width: min(940px, 94vw); }
-.mcp-view-tabs { display: inline-flex; gap: var(--space-0-5); margin: 0 14px 10px; padding: 3px; border-radius: var(--radius-full); background: var(--surface-raised); }
-.mcp-view-tabs button { height: var(--control-md); padding: 0 14px; border: 0; border-radius: var(--radius-full); background: transparent; color: var(--tx-secondary); font: inherit; font-size: var(--fs-xs); font-weight: var(--weight-semibold); cursor: pointer; }
-.mcp-view-tabs button[aria-selected='true'] { background: var(--fill-selected); color: var(--tx-primary); }
+.mcp-view-tabs {
+  display: inline-flex;
+  align-self: flex-start;
+  width: fit-content;
+  gap: var(--space-0-5);
+  margin: 0 var(--space-5) var(--space-2);
+  padding: 3px;
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-full);
+  background: var(--surface-sunken);
+  flex: 0 0 auto;
+}
+.mcp-view-tabs button {
+  display: inline-flex;
+  align-items: center;
+  height: var(--control-sm);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--tx-secondary);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
+}
+.mcp-view-tabs button[aria-selected='true'] {
+  background: var(--surface-raised);
+  color: var(--tx-primary);
+  font-weight: var(--weight-semibold);
+  box-shadow: var(--elevation-1);
+}
 .mcp-view-tabs button:not([aria-selected='true']):hover { color: var(--tx-primary); }
-.mcp-view-tabs small { margin-left: var(--space-1-5); opacity: .7; }
+.mcp-view-tabs button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.mcp-view-tabs small { margin-left: var(--space-1-5); color: var(--tx-muted); font-variant-numeric: tabular-nums; }
 /* The quarantine count is an alert, not a quiet count: full strength, so it keeps its contrast. */
-.mcp-view-tabs small.mcp-tab-alert { opacity: 1; }
+.mcp-view-tabs small.mcp-tab-alert { color: var(--intent-danger-fg); }
 
 .mcp-catalog { padding: var(--space-1) 14px var(--space-4); }
 .mcp-catalog h3 { margin: 18px 0 var(--space-2); font-size: var(--fs-sm); font-weight: var(--weight-semibold); color: var(--tx-primary); }
@@ -21,7 +52,7 @@
 .mcp-catalog-add:hover:not(:disabled) { background: var(--fill-selected); color: var(--tx-primary); }
 .mcp-catalog-add:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .mcp-catalog-add:disabled { opacity: .6; cursor: default; }
-.mcp-catalog-count { margin: 18px 0 0; color: var(--tx-muted); font-size: var(--fs-2xs); text-align: center; }
+.mcp-catalog-count { margin: 18px 0 0; color: var(--tx-muted); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; text-align: center; }
 
 .mcp-brand-tile { display: grid; place-items: center; flex: none; border: 1px solid var(--bd-subtle); border-radius: var(--radius-md); background: var(--surface-chrome); overflow: hidden; }
 .mcp-brand-letter { display: grid; place-items: center; width: 100%; height: 100%; color: var(--tx-on-identity); font-weight: var(--weight-bold); }
@@ -34,7 +65,7 @@
 .mcp-catalog-state.is-healthy { background: var(--intent-success-bg); color: var(--intent-success-fg); }
 .mcp-catalog-state.is-starting { background: var(--intent-warning-bg); color: var(--intent-warning-fg); }
 .mcp-catalog-state.is-unhealthy { background: var(--intent-danger-bg); color: var(--intent-danger-fg); }
-.mcp-catalog-hint { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; padding: var(--space-0-5) var(--space-2); border: 1px solid var(--bd-default); border-radius: var(--radius-full); color: var(--tx-muted); font-size: var(--fs-2xs); white-space: nowrap; }
+.mcp-catalog-hint { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; padding: 2px var(--space-1-5); border: 1px solid var(--bd-subtle); border-radius: var(--radius-full); background: var(--surface-raised); color: var(--tx-muted); font-size: var(--fs-2xs); white-space: nowrap; }
 
 button.mcp-catalog-hint.is-action { cursor: pointer; background: transparent; color: var(--tx-primary); }
 button.mcp-catalog-hint.is-action:hover { background: var(--fill-hover); }

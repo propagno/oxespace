@@ -351,7 +351,13 @@ const ALLOWED_FS_IMPORTS = new Set([
   'electron/main/services/browser-preview/preview-automation.ts',
   // OXE-590 (1.6.6): Web Preview will-download handler ensures app.getPath('downloads') exists and probes existsSync
   // for collision-free sanitized basenames inside Downloads only (blocking executable extensions); never touches workspace files.
-  'electron/main/services/browser-preview-security.ts'
+  'electron/main/services/browser-preview-security.ts',
+  // OXE-590 (1.6.12): media preview IPC resolves local media metadata and handles user-triggered save-as copy via native dialog;
+  // strict media-extension allowlist and realpath checks enforced.
+  'electron/main/ipc/media.ipc.ts',
+  // OXE-590 (1.6.12): oxe-media:// custom protocol handler streams read-only validated local media and thread attachments (HTTP 200/206)
+  // with bounded thumbnail LRU cache; never writes files.
+  'electron/main/services/media/media-protocol.ts'
 ])
 
 describe('workspace fs allowlist', () => {

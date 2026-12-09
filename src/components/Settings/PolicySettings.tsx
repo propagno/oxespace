@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactElement } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { PolicyLayer, PolicyView } from '../../../shared/policy'
-import { Button, ErrorState, Notice } from '../../ui'
+import { Button, ErrorState, InfoHint, Notice } from '../../ui'
 import { PolicyTrustStudio } from './PolicyTrustStudio'
 
 /** Read only: shows which policy files apply and what they block. Nothing here writes a policy. */
@@ -20,17 +20,19 @@ export function PolicySettings({ workspaceId, scope = 'workspace', hideHeading =
     return () => { current = false }
   }, [workspaceId, reloads])
 
-  return <section className="settings-general" data-testid="policy-settings">{hideHeading ? null : <h2>{scope === 'application' ? t('center.pages.policy.label') : t('policy.title')}</h2>}
-    <p>{t('policy.intro')}</p>
+  return <section className="settings-general" data-testid="policy-settings">{hideHeading ? null : <div className="settings-title-row"><h2>{scope === 'application' ? t('center.pages.policy.label') : t('policy.title')}</h2><InfoHint content={t('policy.intro')} /></div>}
     <PolicyTrustStudio policy={view} />
     {error ? <ErrorState compact title={error} /> : null}
     {view?.problems.map(problem => <Notice key={problem} intent="warning">{t('policy.notApplied', { problem })}</Notice>)}
     {(view?.locations ?? []).map(({ layer, path }) => {
       const source = view?.sources.find(item => item.path === path)
       return <div key={path}>
-        <h3>{label(layer)}{source?.organization ? ` · ${source.organization}` : ''}</h3>
-        <div className="settings-general-card"><div>
-          <p title={path}>{t(`policy.layers.${layer}.hint`)}. <code>{path}</code></p>
+        <div className="settings-title-row">
+          <h3>{label(layer)}{source?.organization ? ` · ${source.organization}` : ''}</h3>
+          <InfoHint content={t(`policy.layers.${layer}.hint`)} />
+        </div>
+        <div className="settings-general-card"><div style={{ width: '100%' }}>
+          <p title={path}><code>{path}</code></p>
           {!source ? (view?.problems.some(problem => problem.startsWith(path)) ? <p>{t('policy.fileError')}</p> : <Notice intent="info">{t('policy.noFile')}</Notice>)
             : source.rules.length === 0 ? <p>{t('policy.noRules')}</p>
               : <ul className="diagnostics-checks" aria-label={t('policy.rules', { layer: label(layer) })}>

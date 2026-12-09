@@ -3,7 +3,7 @@ import { i18n } from '../../i18n'
 import { Suspense, useEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ModalRoot, ModalSurface, ModalTitle } from '../../ui/Modal'
-import { Button, EmptyState, IconButton, SegmentedControl, Skeleton } from '../../ui'
+import { Button, EmptyState, IconButton, InfoHint, SegmentedControl, Skeleton } from '../../ui'
 import { SettingsPageTitle } from '../../ui/Settings'
 import type { SettingsModalProps, SettingsSection } from './SettingsModal'
 import { SETTINGS_PAGES } from '../Workspace/workspaceSettingsPages'
@@ -370,8 +370,10 @@ export function SettingsCenter(props: SettingsModalProps & {
         <div ref={content} role="region" aria-label={t('center.title')} tabIndex={0} className={`settings-center-content${destination.scope === 'workspace' ? ' is-workspace' : ''}`}><ErrorBoundary id="settings-page" component="SettingsCenter" compact label={t('center.title')} onReset={retryPages}><Suspense fallback={<Skeleton lines={6} label={t('center.title')} />}>
           {destination.scope === 'workspace' ? workspace ? destination.page === 'delegation' ? (
             <section id="ws-page-delegation" className="settings-general" data-ui="settings-page">
-              <SettingsPageTitle>{SETTINGS_PAGES.find(p => p.id === 'delegation')?.label}</SettingsPageTitle>
-              <p>{SETTINGS_PAGES.find(p => p.id === 'delegation')?.description}</p>
+              <div className="settings-title-row">
+                <SettingsPageTitle>{SETTINGS_PAGES.find(p => p.id === 'delegation')?.label}</SettingsPageTitle>
+                <InfoHint content={SETTINGS_PAGES.find(p => p.id === 'delegation')?.description} />
+              </div>
               <DelegationScopeSettings scopeId={workspace.id} currentRootPath={workspace.rootPath} currentName={workspace.name} />
             </section>
           ) : <WorkspaceSettingsModal key={workspace.id} embedded workspace={workspace} selectedPageId={destination.page}
@@ -387,9 +389,22 @@ export function SettingsCenter(props: SettingsModalProps & {
             }} />
             : <section className="settings-general" data-ui="settings-page"><SettingsPageTitle>{t('center.workspaceClosed')}</SettingsPageTitle><p>{t('center.workspaceClosedHint')}</p></section>
             : <>
-              {currentSection && currentSection.pages.length > 1 ? <div className="settings-section-pages">
-                <SegmentedControl<AppPage> label={t('center.sectionPages')} value={destination.page} onChange={page => go({ scope: 'application', page })}
-                  options={currentSection.pages.map(id => ({ value: id, label: appPageOf(id).label }))} />
+              {currentSection && currentSection.pages.length > 1 ? <div className="settings-section-pages" role="tablist" aria-label={t('center.sectionPages')}>
+                {currentSection.pages.map(id => {
+                  const active = destination.page === id
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      role="tab"
+                      className="settings-section-tab"
+                      aria-selected={active}
+                      onClick={() => go({ scope: 'application', page: id })}
+                    >
+                      {appPageOf(id).label}
+                    </button>
+                  )
+                })}
               </div> : null}
               {destination.page === 'general' ? <GeneralSettingsPage /> : destination.page === 'policy' ? <PolicySettings workspaceId={scopeWorkspace?.id} scope="application" /> : destination.page === 'agent-permissions' ? <AgentPermissionsSettings workspaceId={scopeWorkspace?.id ?? ''} /> : destination.page === 'keyboard' ? <KeyboardSettings /> : destination.page === 'devices' ? <DevicesSettings /> : destination.page === 'github' ? <GitHubIntegrationSettings /> : destination.page === 'privacy' ? <DataSettings /> : <SettingsContent {...props} section={destination.page as SettingsSection} onClose={close} />}
               <footer className="settings-auto-apply-note" data-risky-count={RISKY_SETTING_ROWS.length}>{t('center.autoApplyNote')}</footer>

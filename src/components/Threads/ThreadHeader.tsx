@@ -357,7 +357,25 @@ export const ThreadHeader = memo(function ThreadHeader({
       <div className="thread-heading-identity">
         <div className="thread-heading-title-row">
           <div className="thread-heading-title-main">
-            {thread?.provider && (
+            {linkedPersonalAgent ? (
+              <>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="thread-heading-agent-hero"
+                  data-testid="thread-header-agent-pill"
+                  style={{ '--agent-pill-tint': linkedPersonalAgent.face.color } as CSSProperties}
+                  title={linkedPersonalAgent.role ? `${linkedPersonalAgent.name} · ${linkedPersonalAgent.role}` : linkedPersonalAgent.name}
+                  onClick={() => useUIStore.getState().openAgentInStudio({ kind: 'personal', id: linkedPersonalAgent.id })}
+                >
+                  <span className="thread-heading-agent-medallion" aria-hidden="true">
+                    <SergipeMascot face={linkedPersonalAgent.face} size={20} state={linkedAgentLiveState} interactive decorative />
+                  </span>
+                  <span className="thread-heading-agent-name">{linkedPersonalAgent.name}</span>
+                </Button>
+                <span className="thread-heading-agent-sep" aria-hidden="true">/</span>
+              </>
+            ) : thread?.provider ? (
               <span
                 className="thread-heading-provider-mark"
                 data-testid="thread-header-provider-icon"
@@ -365,7 +383,7 @@ export const ThreadHeader = memo(function ThreadHeader({
               >
                 <AgentProviderIcon provider={thread.provider} size={16} />
               </span>
-            )}
+            ) : null}
             {renamingTitle ? (
               <input
                 ref={renameInputRef}
@@ -390,7 +408,7 @@ export const ThreadHeader = memo(function ThreadHeader({
                 data-truncate-tip
                 title={heading}
                 data-ui="chat-title"
-                className={canRenameInline ? 'is-renamable' : undefined}
+                className={[canRenameInline ? 'is-renamable' : '', linkedPersonalAgent ? 'is-agent-subtopic' : ''].filter(Boolean).join(' ') || undefined}
                 onDoubleClick={startInlineRename}
                 onKeyDown={event => {
                   if (canRenameInline && event.key === 'F2') { event.preventDefault(); startInlineRename() }
@@ -407,20 +425,6 @@ export const ThreadHeader = memo(function ThreadHeader({
                   </span>
                 )}
               </h1>
-            )}
-            {linkedPersonalAgent && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="thread-heading-agent-pill"
-                data-testid="thread-header-agent-pill"
-                style={{ '--agent-pill-tint': linkedPersonalAgent.face.color } as CSSProperties}
-                title={linkedPersonalAgent.role ? `${linkedPersonalAgent.name} · ${linkedPersonalAgent.role}` : linkedPersonalAgent.name}
-                onClick={() => useUIStore.getState().openAgentInStudio({ kind: 'personal', id: linkedPersonalAgent.id })}
-              >
-                <SergipeMascot face={linkedPersonalAgent.face} size={15} state={linkedAgentLiveState} decorative />
-                <span>{linkedPersonalAgent.name}</span>
-              </Button>
             )}
             {showAccountChip && (
               <Menu

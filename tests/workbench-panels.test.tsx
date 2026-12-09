@@ -9,7 +9,7 @@ describe('Workbench panels shared by Code and Thread', () => {
   it('names each panel once, so both modes say Changes and Browser', () => {
     expect(WORKBENCH_PANELS.changes.label).toBe('Changes')
     expect(shortcutLabel(WORKBENCH_PANELS.browser.keybinding)).toBe('Ctrl+Shift+B')
-    expect(CODE_MENU_PANELS.filter(id => THREAD_MENU_PANELS.includes(id))).toEqual(['search', 'background', 'httpCalls', 'containers'])
+    expect(CODE_MENU_PANELS.filter(id => THREAD_MENU_PANELS.includes(id))).toEqual(['git', 'search', 'background', 'httpCalls', 'containers'])
   })
 
   it('shows a bar toggle with its shortcut and pressed state', async () => {

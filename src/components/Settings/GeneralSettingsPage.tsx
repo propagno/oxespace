@@ -3,7 +3,7 @@ import { Cpu, Layers, Sparkles } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { UiDensity } from '../../../shared/types/workspace'
 import { useSettingsStore, VISITED_WORKSPACES_CAP_MAX, VISITED_WORKSPACES_CAP_MIN } from '../../store/settings.store'
-import { Card, SettingRow, SettingsSection as SettingsGroup, TextField, toast } from '../../ui'
+import { Card, InfoHint, SettingRow, SettingsSection as SettingsGroup, TextField, toast } from '../../ui'
 import { SettingsPageTitle } from '../../ui/Settings'
 import { ExternalEditorSetting } from './ExternalEditorSetting'
 import { SeenSitesSetting } from './SeenSitesSetting'
@@ -45,37 +45,34 @@ export function GeneralSettingsPage(): ReactElement {
 
   return (
     <section className="settings-general" data-ui="settings-page">
-      <SettingsPageTitle>{t('general.title')}</SettingsPageTitle>
-      <p>{t('general.description')}</p>
+      <div className="settings-title-row">
+        <SettingsPageTitle>{t('general.title')}</SettingsPageTitle>
+        <InfoHint content={t('general.description')} />
+      </div>
 
       <SettingsGroup title={t('liveStudios.general.presetsLabel')}>
-        <SettingRow
-          label={t('liveStudios.general.presetsLabel')}
-          control={
-            <div className={styles.presets} role="group" aria-label={t('liveStudios.general.presetsLabel')} data-testid="general-cockpit-presets">
-              {COCKPIT_PRESETS.map(preset => {
-                const Icon = preset.icon
-                const active = cap === preset.cap && density === preset.density
-                return (
-                  <Card
-                    key={preset.id}
-                    interactive
-                    padding="sm"
-                    className={styles.presetCard}
-                    data-active={active ? 'true' : undefined}
-                    onClick={() => applyPreset(preset)}
-                  >
-                    <span className={styles.presetHead}>
-                      <Icon size={14} aria-hidden="true" />
-                      <strong>{t(preset.titleKey)}</strong>
-                    </span>
-                    <span className={styles.presetHint}>{t(preset.hintKey)}</span>
-                  </Card>
-                )
-              })}
-            </div>
-          }
-        />
+        <div className={styles.presets} role="group" aria-label={t('liveStudios.general.presetsLabel')} data-testid="general-cockpit-presets">
+          {COCKPIT_PRESETS.map(preset => {
+            const Icon = preset.icon
+            const active = cap === preset.cap && density === preset.density
+            return (
+              <Card
+                key={preset.id}
+                interactive
+                padding="sm"
+                className={styles.presetCard}
+                data-active={active ? 'true' : undefined}
+                onClick={() => applyPreset(preset)}
+              >
+                <span className={styles.presetHead}>
+                  <Icon size={14} aria-hidden="true" />
+                  <strong>{t(preset.titleKey)}</strong>
+                </span>
+                <span className={styles.presetHint}>{t(preset.hintKey)}</span>
+              </Card>
+            )
+          })}
+        </div>
       </SettingsGroup>
 
       <SettingsGroup title={t('general.navigation')}>

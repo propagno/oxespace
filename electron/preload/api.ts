@@ -138,6 +138,8 @@ export function createOxeApi(
       respond: inv(IPC_CHANNELS.thread.respond),
       pin: inv(IPC_CHANNELS.thread.pin),
       keepAfterPr: inv(IPC_CHANNELS.thread.keepAfterPr),
+      clearArchived: inv(IPC_CHANNELS.thread.clearArchived),
+      prSummaries: inv(IPC_CHANNELS.thread.prSummaries),
       worktreeInspect: inv(IPC_CHANNELS.thread.worktreeInspect),
       worktreeFinish: inv(IPC_CHANNELS.thread.worktreeFinish),
       places: inv(IPC_CHANNELS.thread.places),
@@ -552,7 +554,8 @@ export function createOxeApi(
     }),
     channel: bind<NonNullable<OxeApi['channel']>>(IPC_CHANNELS.channel, {
       onChanged: sub<string>(IPC_CHANNELS.channel.changed)
-    })
+    }),
+    media: bind<NonNullable<OxeApi['media']>>(IPC_CHANNELS.media)
   }
 }
 

@@ -5,7 +5,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: var(--space-1);
+  gap: 0;
   margin-right: calc(-1 * var(--space-4));
   transform: translateY(-50%);
   z-index: var(--layer-raised);
@@ -22,32 +22,33 @@
 }
 
 .tickBtn {
-  min-width: 24px;
-  width: 24px;
-  min-height: 14px;
-  height: 14px;
+  min-width: var(--target-min, 24px);
+  width: var(--target-min, 24px);
+  min-height: var(--target-min, 24px);
+  height: var(--target-min, 24px);
   padding: 0 var(--space-1);
   justify-content: flex-end;
 }
 
 .tick {
   display: block;
-  width: 7px;
+  width: 18px;
   height: 2px;
   border-radius: var(--radius-full);
   background: var(--tx-muted);
-  transition: width var(--duration-fast) var(--ease-out), height var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-standard);
+  transform: scaleX(0.39);
+  transform-origin: right center;
+  transition: transform var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-standard);
 }
 
 .tickBtn[data-active='true'] .tick {
-  width: 16px;
-  height: 3px;
+  transform: scaleX(0.89) scaleY(1.5);
   background: var(--accent);
 }
 
 .tickBtn:hover .tick,
 .tickBtn:focus-visible .tick {
-  width: 18px;
+  transform: scaleX(1) scaleY(1.25);
   background: var(--accent);
 }
 

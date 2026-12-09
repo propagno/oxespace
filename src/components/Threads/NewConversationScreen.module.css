@@ -109,6 +109,15 @@
 .message:focus, .message:focus-visible { outline: none; box-shadow: none; }
 .actions { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding-top: var(--space-1); }
 .composerHint { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5); color: var(--tx-muted); font-size: var(--fs-xs); }
+.composerHint kbd {
+  min-height: 18px;
+  padding: 0 5px;
+  border-color: color-mix(in srgb, var(--bd-subtle) 80%, transparent);
+  background: color-mix(in srgb, var(--surface-sunken) 65%, transparent);
+  color: var(--tx-muted);
+  font-size: var(--fs-2xs);
+  opacity: 0.85;
+}
 .hintItem { display: inline-flex; align-items: center; gap: var(--space-1); }
 .hintSeparator { color: var(--bd-strong); user-select: none; }
 .composer .actions .sendButton { flex: none; border-radius: var(--radius-full); }
@@ -198,7 +207,7 @@
   transform: translateX(0);
   color: var(--tx-accent);
 }
-.starters .starter:active:not(:disabled) {
+:global([data-motion='full']) .starters .starter:active:not(:disabled) {
   transform: scale(0.985);
 }
 .agentEmptyBrief {

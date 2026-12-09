@@ -12,7 +12,7 @@ import { DefaultShellSettings } from './DefaultShellSettings'
 import { ProjectInstructionsRow } from './ProjectInstructionsRow'
 import { PolicySettings } from '../Settings/PolicySettings'
 import { DelegationScopeSettings } from '../Delegation/DelegationScopeSettings'
-import { applyWithUndo, Button, ErrorState, Select, SettingRow, Switch } from '../../ui'
+import { applyWithUndo, Button, ErrorState, InfoHint, Select, SettingRow, Switch } from '../../ui'
 import { formatNumber } from '../../utils/formatTime'
 import { humanizeError } from '../../utils/humanizeError'
 import { useTranslation } from 'react-i18next'
@@ -148,7 +148,12 @@ export function WorkspaceSettingsModal({ embedded, selectedPageId, onClose, onOp
               <p>{t('workspace.settings.scopedTo')}<br /><strong>{workspace.name}</strong></p>
             </nav>}
             <div className="ws-settings-main" ref={contentRef}>
-              <header className="ws-settings-page-heading"><h3>{selectedPage.label}</h3><p>{selectedPage.description}</p></header>
+              <header className="ws-settings-page-heading">
+                <div className="settings-title-row">
+                  <h3>{selectedPage.label}</h3>
+                  {selectedPage.description ? <InfoHint content={selectedPage.description} /> : null}
+                </div>
+              </header>
               <div id="ws-page-general" className="ws-appearance-layout" hidden={page !== 'general'}>
               <div className="ws-appearance-controls">
               <section className="ws-settings-section" aria-labelledby="ws-section-appearance">
@@ -157,9 +162,11 @@ export function WorkspaceSettingsModal({ embedded, selectedPageId, onClose, onOp
                   <h3 id="ws-section-appearance">{t('workspace.settings.pages.appearance.label', { defaultValue: 'Appearance' })}</h3>
                 </header>
 
-                <div className="ws-settings-field-label">{t('workspace.settings.mode')}</div>
+                <div className="ws-settings-field-label settings-title-row">
+                  <span>{t('workspace.settings.mode')}</span>
+                  <InfoHint content={t('workspace.settings.modeHint')} />
+                </div>
                 <AppearanceSettings />
-                <p className="ws-settings-hint">{t('workspace.settings.modeHint')}</p>
 
                 <div className="ws-settings-field-label">{t('workspace.settings.density')}</div>
                 <div className="density-toggle" role="radiogroup" aria-label={t('workspace.settings.density')}>

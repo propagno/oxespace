@@ -57,11 +57,44 @@
   min-width: 0;
 }
 
-/* The panel group: square md IconButtons side by side; size and pressed fill are the primitive's (BRD-13). */
+/* The panel group: clear labeled primary buttons separated by subtle vertical hairlines. */
 .workspace-topbar-panel-group {
   display: inline-flex;
   align-items: center;
+  gap: var(--space-1);
+}
+
+.workspace-topbar-sep {
+  display: inline-block;
+  width: 1px;
+  height: 16px;
+  margin: 0 var(--space-1);
+  background: color-mix(in srgb, var(--tx-primary) 12%, transparent);
+  flex-shrink: 0;
+}
+
+.workspace-topbar .workspace-topbar-action-labeled {
   gap: var(--space-1-5);
+  color: var(--tx-secondary);
+}
+
+.workspace-topbar .workspace-topbar-action-labeled:hover,
+.workspace-topbar .workspace-topbar-action-labeled[aria-pressed='true'] {
+  color: var(--tx-primary);
+}
+
+.workspace-topbar .workspace-topbar-action-labeled .workspace-topbar-alert {
+  position: static;
+  transform: none;
+  box-shadow: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-full);
+  font-variant-numeric: tabular-nums;
 }
 
 /* The bar's actions are src/ui Button and IconButton (BRD-03): their size, type, padding and pressed fill are the
@@ -289,8 +322,9 @@
   justify-content: space-between;
   gap: var(--space-2);
   padding: var(--space-1) var(--space-3);
-  border-bottom: 1px solid var(--intent-warning-border);
-  background: var(--intent-warning-bg);
+  border-bottom: 1px solid var(--bd-subtle);
+  border-left: 3px solid var(--intent-warning-solid);
+  background: var(--surface-raised);
   color: var(--intent-warning-fg);
   font-size: var(--fs-xs);
 }
@@ -312,7 +346,7 @@
 .binary-preview-image { max-width: 100%; height: auto; display: block; border-radius: var(--radius-sm); }
 .markdown-preview-reference { color: var(--tx-accent); text-decoration: underline; }
 .review-pane { display: flex; flex-direction: column; flex: 1; min-height: 0; background: var(--surface-base); }
-.review-pane-alert { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--intent-warning-border); background: var(--intent-warning-bg); color: var(--intent-warning-fg); font-size: var(--fs-xs); }
+.review-pane-alert { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--bd-subtle); border-left: 3px solid var(--intent-warning-solid); background: var(--surface-raised); color: var(--intent-warning-fg); font-size: var(--fs-xs); }
 .review-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--bd-subtle); background: var(--surface-chrome); }
 .review-toolbar-sep { width: 1px; height: 16px; background: var(--bd-subtle); }
 .review-base-select, .review-search-input { min-width: 120px; }
@@ -327,7 +361,7 @@
 .review-diff-ln { width: 1%; white-space: nowrap; padding: 0 var(--space-2); color: var(--tx-muted); user-select: none; text-align: right; font-variant-numeric: tabular-nums; }
 .diff-sbs-row { vertical-align: top; }
 .removed-features-band { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
-.worktree-remove-confirm { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--intent-danger-border); border-radius: var(--radius-md); background: var(--intent-danger-bg); }
+.worktree-remove-confirm { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--bd-subtle); border-left: 3px solid var(--intent-danger-solid); border-radius: var(--radius-md); background: var(--surface-raised); }
 .worktree-remove-confirm-head { font-weight: var(--weight-semibold); color: var(--intent-danger-fg); font-size: var(--fs-sm); }
 .worktree-remove-confirm-body { color: var(--tx-primary); font-size: var(--fs-xs); }
 .worktree-remove-confirm-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }

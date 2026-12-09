@@ -1,22 +1,23 @@
-.thread-turn-error.thread-failure-card { border: 1px solid var(--bd-default); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--tx-secondary); font-size: var(--fs-xs); overflow: hidden; }
+.thread-turn-error.thread-failure-card { border: 1px solid color-mix(in srgb, var(--bd-subtle) 45%, transparent); border-left: 2px solid var(--intent-danger-solid); border-radius: var(--radius-md); background: color-mix(in srgb, var(--intent-danger-bg) 24%, var(--surface-raised)); color: var(--tx-secondary); font-size: var(--fs-xs); overflow: hidden; }
 .thread-turn-error.thread-failure-card>summary { padding: 10px 12px; gap: 8px; flex-wrap: wrap; }
-.thread-turn-error.thread-failure-card[data-danger] { border-color: var(--intent-danger-border); }
+.thread-turn-error.thread-failure-card[data-danger] { border-left-color: var(--intent-danger-solid); }
 .thread-failure-card[data-danger]>summary>svg:first-child { color: var(--intent-danger-fg); }
 .thread-failure-card>summary>strong { color: var(--tx-primary); font-weight: 500; }
 .thread-failure-card>summary>time { margin-left: auto; color: var(--tx-muted); font-size: var(--fs-2xs); }
 .thread-failure-card>summary>svg:last-child { margin-left: auto; transition: transform var(--duration-fast) var(--ease-standard); }
 .thread-failure-card[open]>summary>svg:last-child { transform: rotate(180deg); }
 .thread-failure-card>summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.thread-failure-body { padding: 0 12px 12px; border-top: 1px solid var(--bd-default); }
+.thread-failure-body { padding: 0 12px 12px; border-top: 1px solid color-mix(in srgb, var(--bd-subtle) 45%, transparent); }
 .thread-failure-card .thread-failure-body p { padding: 0; margin: 10px 0; background: transparent; line-height: 1.6; overflow-wrap: anywhere; }
-.thread-failure-diagnostic { padding: 10px; margin: 10px 0; max-height: 200px; overflow: auto; background: var(--surface-canvas); border: 1px solid var(--bd-default); border-radius: var(--radius-sm); white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--fs-2xs); line-height: 1.6; }
+.thread-failure-diagnostic { padding: 10px; margin: 10px 0; max-height: 200px; overflow: auto; background: var(--surface-sunken); border: 0; border-radius: var(--radius-sm); white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--fs-2xs); line-height: 1.6; }
 .thread-failure-technical { margin-top: var(--space-2); }
 .thread-failure-technical > summary { color: var(--tx-muted); font-size: var(--fs-2xs); cursor: pointer; }
 .thread-failure-technical > summary:hover { color: var(--tx-secondary); }
 .thread-failure-codes { display: flex; flex-wrap: wrap; gap: 8px; color: var(--tx-muted); font-size: var(--fs-2xs); }
 .thread-usage-window-line { color: var(--tx-secondary); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .thread-failure-body>footer { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.thread-failure-body>footer>button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border: 1px solid var(--bd-default); font-size: var(--fs-2xs); }
+.thread-failure-body>footer>button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 0; border-radius: var(--radius-sm); background: var(--fill-hover); color: var(--tx-primary); font-size: var(--fs-2xs); font-weight: var(--weight-medium); transition: background var(--duration-fast) var(--ease-standard); }
+.thread-failure-body>footer>button:hover { background: var(--fill-pressed); }
 .thread-failure-note { color: var(--tx-muted); font-size: var(--fs-2xs); }
 .thread-usage-window { display: grid; gap: 5px; margin-top: 12px; }
 .thread-usage-window>div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }

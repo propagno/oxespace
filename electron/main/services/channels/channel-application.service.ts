@@ -1,9 +1,20 @@
-import { CHANNEL_LIMITS, type Channel, type ChannelAuthor, type ChannelEvent, type ChannelMember, type ChannelMemberInput, type ChannelNoteCode, type ChannelSendResult, type ChannelTask, type ChannelView } from '../../../../shared/types/channel'
+import { CHANNEL_LIMITS, CHANNEL_MEMBER_LABEL, type Channel, type ChannelAccessMode, type ChannelAuthor, type ChannelCreateInput, type ChannelEvent, type ChannelMember, type ChannelMemberFace, type ChannelMemberInput, type ChannelNoteCode, type ChannelSendResult, type ChannelTask, type ChannelView } from '../../../../shared/types/channel'
+import type { ThreadAttachment, ThreadProvider } from '../../../../shared/types/thread'
 import { authorLabel, digest, envelope, memberContext } from './channel-context'
 import type { ChannelLanes } from './channel-lane'
 import { channelText, type ChannelRepository } from './channel-repository'
 import { leadingMentions, routeMessage } from './channel-router'
 import { parseRouterAnswer, routerQuestion } from './channel-router-model'
+
+export interface ResolvedChannelAgent {
+  id: string
+  slug: string
+  name: string
+  role?: string
+  provider: ThreadProvider
+  model?: string
+  face?: ChannelMemberFace
+}
 
 export interface ChannelServiceHooks {
   /** The window hears that a channel changed. */
@@ -15,6 +26,13 @@ export interface ChannelServiceHooks {
    * the app has fewer than CHANNEL_LIMITS.globalActive and its project fewer than projectActive.
    */
   activeWork?(project?: string): number
+  /** Resolves a personal OxeAgent by slug or id so channel members inherit its brief, provider, model and mascot. */
+  resolveAgent?(slugOrId: string): ResolvedChannelAgent | null
+}
+
+function deriveAgentLabel(slug: string): string {
+  const cleaned = slug.replace(/[^A-Za-z0-9_.-]+/g, '-').replace(/^[^A-Za-z0-9]+/, '').slice(0, 32)
+  return cleaned && CHANNEL_MEMBER_LABEL.test(cleaned) && cleaned.toLowerCase() !== 'everyone' ? cleaned : 'agent'
 }
 
 /** The caller of a channel work tool: a member's conversation with a running task. */
@@ -53,20 +71,111 @@ export class ChannelService {
 
   stop(): void { if (this.retryTimer) clearTimeout(this.retryTimer); this.retryTimer = null }
 
-  list(workspaceId: string): Channel[] { return this.repository.list(workspaceId) }
+  list(workspaceId: string): Channel[] { return this.repository.list(workspaceId).map(ch => this.enrich(ch)) }
+
+  listAll(): Channel[] { return this.repository.listAll().map(ch => this.enrich(ch)) }
+
+  create(input: ChannelCreateInput): Channel {
+    const created = this.repository.create(input)
+    this.hooks.changed(created.id)
+    return this.enrich(created)
+  }
+
+  update(channelId: string, input: { name?: string; purpose?: string; accessMode?: ChannelAccessMode }): Channel {
+    const updated = this.repository.update(channelId, input)
+    this.hooks.changed(updated.id)
+    return this.enrich(updated)
+  }
+
+  archive(channelId: string): void {
+    this.repository.archive(channelId)
+    this.hooks.changed(channelId)
+  }
+
+  delete(channelId: string): void {
+    this.repository.delete(channelId)
+    this.hooks.changed(channelId)
+  }
+
+  addMember(channelId: string, input: ChannelMemberInput): Channel {
+    const resolved = (input.agentSlug || input.agentId) ? this.hooks.resolveAgent?.(input.agentSlug ?? input.agentId!) ?? null : null
+    if ((input.agentSlug || input.agentId) && !resolved && !input.provider) {
+      throw new Error(`Personal agent "${input.agentSlug ?? input.agentId}" not found`)
+    }
+    const rawLabel = input.label?.trim() ?? ''
+    const resolvedLabel = rawLabel && CHANNEL_MEMBER_LABEL.test(rawLabel) && rawLabel.toLowerCase() !== 'everyone'
+      ? rawLabel
+      : resolved
+        ? deriveAgentLabel(rawLabel || resolved.slug)
+        : rawLabel
+    const merged: ChannelMemberInput = {
+      ...input,
+      label: resolvedLabel,
+      provider: input.provider ?? resolved?.provider,
+      model: input.model ?? resolved?.model,
+      agentId: resolved?.id ?? input.agentId,
+      agentSlug: resolved?.slug ?? input.agentSlug
+    }
+    const updated = this.repository.addMember(channelId, merged)
+    this.hooks.changed(updated.id)
+    return this.enrich(updated)
+  }
+
+  removeMember(channelId: string, memberId: string): Channel {
+    const updated = this.repository.removeMember(channelId, memberId)
+    this.hooks.changed(updated.id)
+    return this.enrich(updated)
+  }
+
+  setLead(channelId: string, memberId: string | null): Channel {
+    const updated = this.repository.setLead(channelId, memberId)
+    this.hooks.changed(updated.id)
+    return this.enrich(updated)
+  }
+
+  pauseChain(channelId: string, by: ChannelAuthor = { kind: 'person' }): { cancelled: number } {
+    this.repository.get(channelId)
+    let cancelled = 0
+    for (const task of this.repository.tasks(channelId)) {
+      if (task.state !== 'queued') continue
+      if (this.repository.setTaskState(task.id, ['queued'], 'cancelled')) {
+        this.repository.append(channelId, 'cancelled', by, { text: 'Chain paused.', taskId: task.id, memberId: task.assigneeMemberId })
+        cancelled++
+      }
+    }
+    if (cancelled > 0) this.hooks.changed(channelId)
+    return { cancelled }
+  }
 
   read(channelId: string, after?: number): ChannelView {
-    const channel = this.repository.get(channelId)
+    const channel = this.enrich(this.repository.get(channelId))
     return { channel, events: after === undefined ? this.repository.latest(channelId) : this.repository.events(channelId, after), tasks: this.repository.tasks(channelId) }
   }
 
+  private enrich(channel: Channel): Channel {
+    if (!this.hooks.resolveAgent) return channel
+    return {
+      ...channel,
+      members: channel.members.map(member => {
+        const ref = member.agentSlug ?? member.agentId
+        if (!ref) return member
+        const agent = this.hooks.resolveAgent!(ref)
+        if (!agent) return member
+        return { ...member, agentId: agent.id, agentSlug: agent.slug, agentName: agent.name, ...(agent.role ? { agentRole: agent.role } : {}), ...(agent.face ? { agentFace: agent.face } : {}) }
+      })
+    }
+  }
+
   /** A message from the person (the window) or an agent (MCP). `operationId` makes a repeat return the first result. */
-  async send(channelId: string, rawText: unknown, author: ChannelAuthor = { kind: 'person' }, operationId?: string): Promise<ChannelSendResult> {
+  async send(channelId: string, rawBody: unknown, author: ChannelAuthor = { kind: 'person' }, operationId?: string): Promise<ChannelSendResult> {
     if (operationId) { const done = this.repository.receipt<ChannelSendResult>(operationId); if (done) return done }
     const channel = this.repository.get(channelId)
     if (channel.archivedAt) throw new Error('This channel is archived')
+    const rawText = rawBody && typeof rawBody === 'object' && !Array.isArray(rawBody) ? (rawBody as { text?: unknown }).text : rawBody
+    const rawAttachments = rawBody && typeof rawBody === 'object' && !Array.isArray(rawBody) ? (rawBody as { attachments?: unknown }).attachments : undefined
+    const attachments = Array.isArray(rawAttachments) ? rawAttachments.filter((a): a is ThreadAttachment => Boolean(a && typeof a === 'object')) : undefined
     const text = channelText(rawText)
-    const event = this.repository.append(channelId, 'message', author, { text })
+    const event = this.repository.append(channelId, 'message', author, { text, ...(attachments?.length ? { attachments } : {}) })
     if (operationId) this.repository.record(operationId, channelId, { seq: event.seq, taskIds: [] })
     this.hooks.changed(channelId)
     let route = routeMessage(text, channel.members, this.repository.tasks(channelId), channel.leadMemberId)
@@ -309,7 +418,9 @@ export class ChannelService {
       const threadId = await this.lanes.ensure(channel, member, id => this.repository.bindThread(member.id, id))
       this.working.set(task.id, threadId)
       const prompt = this.prompt(channel, member, task)
-      const outcome = await this.lanes.run(threadId, prompt)
+      const rootEvent = this.repository.events(channelId, Math.max(0, task.rootRequestSeq - 1), 1)[0]
+      const attachments = rootEvent?.seq === task.rootRequestSeq ? rootEvent.attachments : undefined
+      const outcome = await this.lanes.run(threadId, prompt, undefined, attachments)
       const now = this.repository.task(task.id)
       if (now.state !== 'running') return // cancelled or transferred meanwhile
       if (outcome.status === 'done') {

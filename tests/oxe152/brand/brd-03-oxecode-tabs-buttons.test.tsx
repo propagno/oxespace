@@ -305,7 +305,7 @@ describe('OXE-63 · BRD-03 · buttons', () => {
     renderSurface()
     const bar = screen.getByLabelText(tc('workspace.topbar.label'))
     await waitFor(() => expect(within(bar).getAllByRole('button').length, 'the bar keeps its actions').toBeGreaterThanOrEqual(6))
-    for (const name of [tc('workspace.topbar.mcp'), tc('workspace.topbar.activity'), tc('panels.more')]) expect(within(bar).getByRole('button', { name }), `"${name}" stays`).toBeInTheDocument()
+    for (const name of [tc('workspace.topbar.mcp'), tc('panels.menu')]) expect(within(bar).getByRole('button', { name }), `"${name}" stays`).toBeInTheDocument()
     expect(within(bar).getByTestId('workspace-topbar-mcp'), 'the e2e hook stays on MCP').toBeInTheDocument()
     expect(buttonReport(bar)).toEqual([])
   })

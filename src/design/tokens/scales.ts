@@ -13,7 +13,7 @@ export const STRETCH = { display: '100%', title: '100%' } as const
  * Spacing in 4px steps, plus the two half steps dense controls need (2 and 6). The 1.5.2 scale uses 2, 4, 6, 8, 12,
  * 16, 24, 32 and 48; 20 and 40 stay only for layouts already built on them (docs/design/brand.md › Scale).
  */
-export const SPACE = { 0: '0px', '0-5': '2px', 1: '4px', '1-5': '6px', 2: '8px', 3: '12px', 4: '16px', 5: '20px', 6: '24px', 8: '32px', 10: '40px', 12: '48px' } as const
+export const SPACE = { 0: '0px', '0-5': '2px', 1: '4px', '1-5': '6px', 2: '8px', '2-5': '10px', 3: '12px', 4: '16px', 5: '20px', 6: '24px', 8: '32px', 10: '40px', 12: '48px' } as const
 
 /**
  * Bar heights (1.5.2): the status bar; pane, panel and tab bars; the title bar and the sidebar and view headers, which

@@ -1,4 +1,11 @@
 /* Two-column Provider + Model + Effort Popover (OpenBot-inspired, Sergipe Atelier OKLCH tokens). */
+.popover {
+  width: min(340px, calc(100vw - 32px));
+  max-height: min(360px, var(--radix-popover-content-available-height, 60vh));
+  padding: 0;
+  overflow: hidden;
+}
+
 .shell {
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr);
@@ -39,7 +46,7 @@
   color: var(--tx-primary);
 }
 
-.railBtn:active:not(:disabled) {
+:global([data-motion='full']) .railBtn:active:not(:disabled) {
   transform: scale(0.95);
 }
 
@@ -116,7 +123,7 @@
 .paneBody {
   display: grid;
   gap: var(--space-1);
-  max-height: 260px;
+  max-height: min(220px, 38vh);
   overflow-y: auto;
   padding: var(--space-1-5) var(--space-2);
 }
@@ -167,7 +174,7 @@
   color: var(--tx-primary);
 }
 
-.effortPill:active:not(:disabled) {
+:global([data-motion='full']) .effortPill:active:not(:disabled) {
   transform: scale(0.96);
 }
 

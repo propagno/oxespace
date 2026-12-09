@@ -27,7 +27,7 @@
 .ws-settings-nav > p { margin: var(--space-6) var(--space-3) 0; padding-top: 18px; border-top: 1px solid var(--bd-subtle); color: var(--tx-muted); font-size: var(--fs-2xs); line-height: 1.7; overflow-wrap: anywhere; }
 .ws-settings-nav > p strong { color: var(--tx-secondary); font-weight: var(--weight-medium); }
 .workspace-settings-modal-v2 .ws-settings-main { padding: var(--space-6); gap: var(--space-5); overscroll-behavior: contain; }
-.ws-settings-page-heading h3 { margin: 0 0 var(--space-1-5); color: var(--tx-primary); font-size: var(--fs-2xl); font-weight: var(--weight-semibold); letter-spacing: -.025em; }
+.ws-settings-page-heading h3 { margin: 0 0 var(--space-1-5); color: var(--tx-primary); font-size: var(--fs-xl); font-weight: var(--weight-semibold); letter-spacing: -.025em; }
 .ws-settings-page-heading p { margin: 0; max-width: 600px; color: var(--tx-muted); font-size: var(--fs-xs); line-height: 1.7; }
 .workspace-settings-modal-v2 [hidden] { display: none !important; }
 .ws-appearance-layout { display: grid; grid-template-columns: minmax(0, 1fr) 230px; align-items: start; gap: var(--space-5); }
@@ -51,7 +51,7 @@
 .default-shell-settings .shell-intro { margin: 0; color: var(--tx-muted); font-size: var(--fs-xs); line-height: 1.7; }
 .shell-profile-group { margin-top: 18px; }
 .shell-profile-group .ws-settings-field-label { margin-bottom: var(--space-3); }
-.shell-count { margin-left: var(--space-2); padding: 1px var(--space-1-5); border-radius: var(--radius-xs); background: var(--surface-raised); font-size: var(--fs-2xs); }
+.shell-count { margin-left: var(--space-2); padding: 1px var(--space-1-5); border-radius: var(--radius-xs); background: var(--surface-raised); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; }
 .shell-choice { position: relative; display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--bd-default); border-radius: var(--radius-md); background: var(--surface-base); cursor: pointer; min-width: 0; }
 .shell-choice:hover { border-color: var(--tx-muted); }
 .shell-choice.selected { border-color: var(--accent); background: var(--fill-selected); }

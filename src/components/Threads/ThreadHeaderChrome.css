@@ -204,8 +204,8 @@
   height: 20px;
   padding: 0 7px;
   border-radius: var(--radius-full);
-  border: 1px solid var(--ws-border, var(--bd-subtle));
-  background: var(--ws-bg, var(--surface-raised));
+  border: 1px solid var(--bd-subtle);
+  background: var(--surface-raised);
   color: var(--ws-fg, var(--tx-secondary));
   font-size: var(--fs-2xs);
 }
@@ -286,20 +286,23 @@
 
 .thread-now-line[data-kind='needs-you'],
 .thread-now-line[data-kind='question'] {
-  border-color: var(--intent-warning-border);
-  background: var(--intent-warning-bg);
+  border-color: var(--bd-subtle);
+  border-left: 3px solid var(--intent-warning-solid);
+  background: var(--surface-raised);
   color: var(--tx-primary);
 }
 
 .thread-now-line[data-kind='error'] {
-  border-color: var(--intent-danger-border);
-  background: var(--intent-danger-bg);
+  border-color: var(--bd-subtle);
+  border-left: 3px solid var(--intent-danger-solid);
+  background: var(--surface-raised);
   color: var(--intent-danger-fg);
 }
 
 .thread-now-line[data-kind='ready'] {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
+  border-color: var(--bd-subtle);
+  border-left: 3px solid var(--accent);
+  background: var(--surface-raised);
   color: var(--tx-primary);
 }
 
@@ -706,4 +709,71 @@
   border-radius: var(--radius-full);
   background: var(--ws, var(--accent));
   pointer-events: none;
+}
+
+.nav-rail[data-mode='thread'] .nav-rail-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.nav-rail[data-mode='thread'] .nav-rail-sep {
+  display: block;
+  width: 24px;
+  height: 1px;
+  margin: 2px 0;
+  background: color-mix(in srgb, var(--tx-primary) 12%, transparent);
+  flex-shrink: 0;
+}
+
+.thread-navigation .nav-rail-monogram {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--ws, var(--accent)) 14%, var(--surface-raised));
+  border: 1px solid color-mix(in srgb, var(--ws, var(--accent)) 28%, var(--bd-subtle));
+  color: var(--tx-primary);
+  font-size: 10px;
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+
+.thread-navigation .nav-rail-status-dot {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-full);
+  border: 1.5px solid var(--surface-chrome);
+  pointer-events: none;
+}
+
+.thread-navigation .nav-rail-status-dot.is-running {
+  background: var(--intent-info-solid);
+}
+
+.thread-navigation .nav-rail-status-dot.is-attention {
+  background: var(--attn);
+}
+
+.nav-rail-tip {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.nav-rail-tip strong {
+  font-weight: var(--weight-semibold);
+}
+
+.nav-rail-tip small {
+  opacity: 0.78;
+  font-size: var(--fs-2xs);
 }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactElement } from 'rea
 import { AlertTriangle, Check, Circle } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { RemoteVpnDiagnostics } from '../../../shared/types/remote'
-import { Button, Panel } from '../../ui'
+import { Button, InfoHint, Panel } from '../../ui'
 import { remoteApi } from '../../store/remote.store'
 import styles from './DevicesSettings.module.css'
 
@@ -54,9 +54,8 @@ export function DevicesVpn({ allowVpn, listening, refreshKey = 0, onChange }: { 
   }, [onChange, allowVpn, listening, refreshKey])
 
   if (!result) return null
-  return <Panel title={t('devices.vpn.title')} label={t('devices.vpn.title')}>
+  return <Panel title={<span className="settings-title-row">{t('devices.vpn.title')}<InfoHint content={t('devices.vpn.intro')} /></span>} label={t('devices.vpn.title')}>
     <div className={styles.stack} data-testid="devices-vpn">
-      <p className={styles.meta}>{t('devices.vpn.intro')}</p>
       <ol className={styles.vpnSteps} aria-label={t('devices.vpn.title')}>
         {result.steps.map(step => {
           const current = step.id === result.next

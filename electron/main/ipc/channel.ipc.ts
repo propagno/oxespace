@@ -3,7 +3,7 @@ import type { AppDatabase } from '../db'
 import { IPC_CHANNELS } from '../../../shared/types/ipc'
 import type { ChannelCreateInput, ChannelMemberInput } from '../../../shared/types/channel'
 import { channelsBetaEnabled } from '../services/experimental-features'
-import { ChannelService } from '../services/channels/channel-application.service'
+import { ChannelService, type ResolvedChannelAgent } from '../services/channels/channel-application.service'
 import { ChannelLanes, type LaneThreads } from '../services/channels/channel-lane'
 import { ChannelRepository } from '../services/channels/channel-repository'
 import { channelChanged, setChannelService } from '../services/channels/channel-runtime'
@@ -14,13 +14,17 @@ const text = (value: unknown, field: string): string => { if (typeof value !== '
 const object = <T>(value: unknown): T => { if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid input'); return value as T }
 
 /**
- * Front C · Channels (beta). Every handler answers only while the beta is on; `channel:state` always answers so the
+ * Front C · Channels. Every handler answers while enabled; `channel:state` always answers so the
  * window knows whether to show channels at all. Text typed in the window is the person's.
  */
-export function registerChannelIpc(db: AppDatabase, threads: Promise<LaneThreads & { send(id: string, text: string): Promise<void> }>): ChannelService | null {
+export function registerChannelIpc(
+  db: AppDatabase,
+  threads: Promise<LaneThreads & { send(id: string, text: string): Promise<void> }>,
+  options?: { resolveAgent?: (slugOrId: string) => ResolvedChannelAgent | null }
+): ChannelService | null {
   const enabled = channelsBetaEnabled()
   ipcMain.handle(IPC_CHANNELS.channel.state, () => ({ enabled }))
-  const off = () => { throw new Error('Channels are a beta that is off') }
+  const off = () => { throw new Error('Channels are disabled in this app') }
   if (!enabled) {
     for (const [key, channel] of Object.entries(IPC_CHANNELS.channel)) if (key !== 'state' && key !== 'changed') ipcMain.handle(channel, off)
     return null
@@ -34,24 +38,28 @@ export function registerChannelIpc(db: AppDatabase, threads: Promise<LaneThreads
   const service = new ChannelService(repository, new ChannelLanes(threads), {
     changed,
     activeWork: project => delegations.activeCount(project),
-    deliver: async (threadId, body) => { await (await threads).send(threadId, body) }
+    deliver: async (threadId, body) => { await (await threads).send(threadId, body) },
+    resolveAgent: options?.resolveAgent
   })
   service.start()
   setChannelService(service)
   ipcMain.handle(IPC_CHANNELS.channel.list, (_event, workspaceId: unknown) => service.list(text(workspaceId, 'Workspace')))
+  ipcMain.handle(IPC_CHANNELS.channel.listAll, () => service.listAll())
   ipcMain.handle(IPC_CHANNELS.channel.create, async (_event, input: unknown) => {
-    const created = repository.create(object<ChannelCreateInput>(input))
+    const created = service.create(object<ChannelCreateInput>(input))
     // The identity delegation counts by, so channel work and delegations share the project's limit.
     repository.setDelegationProject(created.id, await projectIdentity(created.rootPath).catch(() => null))
     return created
   })
-  ipcMain.handle(IPC_CHANNELS.channel.update, (_event, id: unknown, input: unknown) => { const result = repository.update(text(id, 'Channel'), object(input)); changed(result.id); return result })
-  ipcMain.handle(IPC_CHANNELS.channel.addMember, (_event, id: unknown, input: unknown) => { const result = repository.addMember(text(id, 'Channel'), object<ChannelMemberInput>(input)); changed(result.id); return result })
-  ipcMain.handle(IPC_CHANNELS.channel.removeMember, (_event, id: unknown, memberId: unknown) => { const result = repository.removeMember(text(id, 'Channel'), text(memberId, 'Member')); changed(result.id); return result })
-  ipcMain.handle(IPC_CHANNELS.channel.setLead, (_event, id: unknown, memberId: unknown) => { const result = repository.setLead(text(id, 'Channel'), memberId === null ? null : text(memberId, 'Member')); changed(result.id); return result })
-  ipcMain.handle(IPC_CHANNELS.channel.archive, (_event, id: unknown) => { repository.archive(text(id, 'Channel')); changed(id as string) })
+  ipcMain.handle(IPC_CHANNELS.channel.update, (_event, id: unknown, input: unknown) => service.update(text(id, 'Channel'), object(input)))
+  ipcMain.handle(IPC_CHANNELS.channel.addMember, (_event, id: unknown, input: unknown) => service.addMember(text(id, 'Channel'), object<ChannelMemberInput>(input)))
+  ipcMain.handle(IPC_CHANNELS.channel.removeMember, (_event, id: unknown, memberId: unknown) => service.removeMember(text(id, 'Channel'), text(memberId, 'Member')))
+  ipcMain.handle(IPC_CHANNELS.channel.setLead, (_event, id: unknown, memberId: unknown) => service.setLead(text(id, 'Channel'), memberId === null ? null : text(memberId, 'Member')))
+  ipcMain.handle(IPC_CHANNELS.channel.archive, (_event, id: unknown) => service.archive(text(id, 'Channel')))
+  ipcMain.handle(IPC_CHANNELS.channel.delete, (_event, id: unknown) => service.delete(text(id, 'Channel')))
   ipcMain.handle(IPC_CHANNELS.channel.send, (_event, id: unknown, body: unknown) => service.send(text(id, 'Channel'), body, { kind: 'person' }))
   ipcMain.handle(IPC_CHANNELS.channel.cancel, (_event, id: unknown, taskId: unknown) => service.cancel(text(id, 'Channel'), text(taskId, 'Task')))
+  ipcMain.handle(IPC_CHANNELS.channel.pauseChain, (_event, id: unknown) => service.pauseChain(text(id, 'Channel'), { kind: 'person' }))
   ipcMain.handle(IPC_CHANNELS.channel.read, (_event, id: unknown, after: unknown) => service.read(text(id, 'Channel'), typeof after === 'number' && Number.isInteger(after) && after >= 0 ? after : undefined))
   return service
 }

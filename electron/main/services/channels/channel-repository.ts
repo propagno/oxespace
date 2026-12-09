@@ -1,16 +1,18 @@
 import { randomUUID } from 'node:crypto'
+import { homedir } from 'node:os'
 import type { AppDatabase } from '../../db'
-import { CHANNEL_LIMITS, CHANNEL_MEMBER_LABEL, type Channel, type ChannelAuthor, type ChannelCreateInput, type ChannelEvent, type ChannelEventKind, type ChannelMember, type ChannelMemberInput, type ChannelNoteCode, type ChannelTask, type ChannelTaskState } from '../../../../shared/types/channel'
-import type { ThreadProvider } from '../../../../shared/types/thread'
+import { CHANNEL_LIMITS, CHANNEL_MEMBER_LABEL, type Channel, type ChannelAccessMode, type ChannelAuthor, type ChannelCreateInput, type ChannelEvent, type ChannelEventKind, type ChannelMember, type ChannelMemberInput, type ChannelNoteCode, type ChannelTask, type ChannelTaskState } from '../../../../shared/types/channel'
+import type { ThreadAttachment, ThreadProvider } from '../../../../shared/types/thread'
 
 const PROVIDERS: readonly ThreadProvider[] = ['claude', 'codex', 'antigravity']
+const ACCESS_MODES: readonly ChannelAccessMode[] = ['read-only', 'ask', 'full']
 
-interface ChannelRow { id: string; workspace_id: string; project_id: string; root_path: string; name: string; purpose: string; lead_member_id: string | null; delegation_project: string | null; created_at: number; archived_at: number | null }
-interface MemberRow { id: string; channel_id: string; label: string; provider: ThreadProvider; model: string | null; thread_id: string | null; last_seen_seq: number; created_at: number }
+interface ChannelRow { id: string; workspace_id: string; project_id: string; root_path: string; name: string; purpose: string; access_mode?: ChannelAccessMode | null; lead_member_id: string | null; delegation_project: string | null; created_at: number; archived_at: number | null }
+interface MemberRow { id: string; channel_id: string; label: string; provider: ThreadProvider; model: string | null; agent_id?: string | null; agent_slug?: string | null; access_mode?: ChannelAccessMode | null; thread_id: string | null; last_seen_seq: number; created_at: number }
 interface EventRow { seq: number; channel_id: string; kind: ChannelEventKind; author_json: string; payload_json: string; created_at: number }
 interface TaskRow { id: string; channel_id: string; root_request_seq: number; assignee_member_id: string; parent_task_id: string | null; kind: 'work' | 'reply'; result_posted: number; text: string; author_json: string; state: ChannelTaskState; revision: number; created_at: number; updated_at: number }
 
-export interface EventPayload { text: string; taskId?: string; memberId?: string; code?: ChannelNoteCode }
+export interface EventPayload { text: string; attachments?: ThreadAttachment[]; taskId?: string; memberId?: string; code?: ChannelNoteCode }
 
 const clean = (value: unknown, max: number, field: string): string => {
   if (typeof value !== 'string') throw new Error(`${field} must be text`)
@@ -24,7 +26,15 @@ const clean = (value: unknown, max: number, field: string): string => {
 export function channelText(value: unknown): string { return clean(value, CHANNEL_LIMITS.maxText, 'Text') }
 
 function member(row: MemberRow): ChannelMember {
-  return { id: row.id, channelId: row.channel_id, label: row.label, provider: row.provider, ...(row.model ? { model: row.model } : {}), ...(row.thread_id ? { threadId: row.thread_id } : {}), createdAt: row.created_at }
+  return {
+    id: row.id, channelId: row.channel_id, label: row.label, provider: row.provider,
+    ...(row.model ? { model: row.model } : {}),
+    ...(row.agent_id ? { agentId: row.agent_id } : {}),
+    ...(row.agent_slug ? { agentSlug: row.agent_slug } : {}),
+    ...(row.access_mode ? { accessMode: row.access_mode } : {}),
+    ...(row.thread_id ? { threadId: row.thread_id } : {}),
+    createdAt: row.created_at
+  }
 }
 
 function task(row: TaskRow): ChannelTask {
@@ -44,6 +54,11 @@ export class ChannelRepository {
     return rows.map(row => this.channelOf(row))
   }
 
+  listAll(): Channel[] {
+    const rows = this.db.prepare('SELECT * FROM channels WHERE archived_at IS NULL ORDER BY created_at').all() as ChannelRow[]
+    return rows.map(row => this.channelOf(row))
+  }
+
   get(id: string): Channel {
     const row = this.db.prepare('SELECT * FROM channels WHERE id = ?').get(id) as ChannelRow | undefined
     if (!row) throw new Error('Channel not found')
@@ -51,26 +66,36 @@ export class ChannelRepository {
   }
 
   create(input: ChannelCreateInput): Channel {
-    const workspaceId = clean(input.workspaceId, 200, 'Workspace')
-    const rootPath = clean(input.rootPath, 4096, 'Project folder')
-    const projectId = clean(input.projectId, 200, 'Project')
+    const workspaceId = input.workspaceId ? clean(input.workspaceId, 200, 'Workspace') : 'personal'
+    const rootPath = input.rootPath ? clean(input.rootPath, 4096, 'Project folder') : homedir()
+    const projectId = input.projectId ? clean(input.projectId, 200, 'Project') : workspaceId
     const name = clean(input.name, CHANNEL_LIMITS.maxNameLength, 'Name')
     const purpose = input.purpose === undefined || input.purpose === '' ? '' : clean(input.purpose, CHANNEL_LIMITS.maxPurposeLength, 'Purpose')
+    const accessMode: ChannelAccessMode = input.accessMode && ACCESS_MODES.includes(input.accessMode) ? input.accessMode : 'read-only'
     const id = randomUUID()
-    this.db.prepare('INSERT INTO channels (id, workspace_id, project_id, root_path, name, purpose, lead_member_id, created_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)')
-      .run(id, workspaceId, projectId, rootPath, name, purpose, this.now())
+    this.db.prepare('INSERT INTO channels (id, workspace_id, project_id, root_path, name, purpose, access_mode, lead_member_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)')
+      .run(id, workspaceId, projectId, rootPath, name, purpose, accessMode, this.now())
     return this.get(id)
   }
 
-  update(id: string, input: { name?: string; purpose?: string }): Channel {
+  update(id: string, input: { name?: string; purpose?: string; accessMode?: ChannelAccessMode }): Channel {
     const current = this.get(id)
     const name = input.name === undefined ? current.name : clean(input.name, CHANNEL_LIMITS.maxNameLength, 'Name')
     const purpose = input.purpose === undefined ? current.purpose : input.purpose.trim() ? clean(input.purpose, CHANNEL_LIMITS.maxPurposeLength, 'Purpose') : ''
-    this.db.prepare('UPDATE channels SET name = ?, purpose = ? WHERE id = ?').run(name, purpose, id)
+    const accessMode: ChannelAccessMode = input.accessMode !== undefined
+      ? (ACCESS_MODES.includes(input.accessMode) ? input.accessMode : (() => { throw new Error('Unknown access mode') })())
+      : (current.accessMode ?? 'read-only')
+    this.db.prepare('UPDATE channels SET name = ?, purpose = ?, access_mode = ? WHERE id = ?').run(name, purpose, accessMode, id)
     return this.get(id)
   }
 
   archive(id: string): void { this.get(id); this.db.prepare('UPDATE channels SET archived_at = ? WHERE id = ?').run(this.now(), id) }
+
+  delete(id: string): void {
+    this.get(id)
+    if (this.tasks(id).some(entry => entry.state === 'running' || entry.state === 'queued')) throw new Error('This channel is working; cancel active tasks first')
+    this.db.prepare('DELETE FROM channels WHERE id = ?').run(id)
+  }
 
   addMember(channelId: string, input: ChannelMemberInput): Channel {
     const channel = this.get(channelId)
@@ -78,10 +103,14 @@ export class ChannelRepository {
     const label = typeof input.label === 'string' ? input.label.trim() : ''
     if (!CHANNEL_MEMBER_LABEL.test(label) || label.toLowerCase() === 'everyone') throw new Error('A member name has 1–32 letters, digits, _, . or - and is not "everyone"')
     if (channel.members.some(entry => entry.label.toLowerCase() === label.toLowerCase())) throw new Error('Another member has this name')
-    if (!PROVIDERS.includes(input.provider)) throw new Error('Unknown provider')
+    if (!input.provider || !PROVIDERS.includes(input.provider)) throw new Error('Unknown provider')
     const model = input.model === undefined || input.model === '' ? null : clean(input.model, 200, 'Model')
+    const agentId = input.agentId ? clean(input.agentId, 200, 'Agent') : null
+    const agentSlug = input.agentSlug ? clean(input.agentSlug, 100, 'Agent slug') : null
+    const accessMode = input.accessMode ? (ACCESS_MODES.includes(input.accessMode) ? input.accessMode : (() => { throw new Error('Unknown access mode') })()) : null
     const id = randomUUID()
-    this.db.prepare('INSERT INTO channel_members (id, channel_id, label, provider, model, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(id, channelId, label, input.provider, model, this.now())
+    this.db.prepare('INSERT INTO channel_members (id, channel_id, label, provider, model, agent_id, agent_slug, access_mode, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, channelId, label, input.provider, model, agentId, agentSlug, accessMode, this.now())
     // The first member leads until the person picks another.
     if (!channel.leadMemberId) this.db.prepare('UPDATE channels SET lead_member_id = ? WHERE id = ?').run(id, channelId)
     return this.get(channelId)
@@ -111,7 +140,7 @@ export class ChannelRepository {
     const createdAt = this.now()
     const info = this.db.prepare('INSERT INTO channel_events (channel_id, kind, author_json, payload_json, created_at) VALUES (?, ?, ?, ?, ?)')
       .run(channelId, kind, JSON.stringify(author), JSON.stringify(payload), createdAt)
-    return { seq: Number(info.lastInsertRowid), channelId, kind, author, text: payload.text, ...(payload.taskId ? { taskId: payload.taskId } : {}), ...(payload.memberId ? { memberId: payload.memberId } : {}), ...(payload.code ? { code: payload.code } : {}), createdAt }
+    return { seq: Number(info.lastInsertRowid), channelId, kind, author, text: payload.text, ...(payload.attachments?.length ? { attachments: payload.attachments } : {}), ...(payload.taskId ? { taskId: payload.taskId } : {}), ...(payload.memberId ? { memberId: payload.memberId } : {}), ...(payload.code ? { code: payload.code } : {}), createdAt }
   }
 
   /** Events after `after`, oldest first, at most `limit`. Replaying them rebuilds the channel's history. */
@@ -120,6 +149,7 @@ export class ChannelRepository {
     return rows.map(row => {
       const payload = JSON.parse(row.payload_json) as EventPayload
       return { seq: row.seq, channelId: row.channel_id, kind: row.kind, author: JSON.parse(row.author_json) as ChannelAuthor, text: payload.text,
+        ...(payload.attachments?.length ? { attachments: payload.attachments } : {}),
         ...(payload.taskId ? { taskId: payload.taskId } : {}), ...(payload.memberId ? { memberId: payload.memberId } : {}), ...(payload.code ? { code: payload.code } : {}), createdAt: row.created_at }
     })
   }
@@ -223,6 +253,7 @@ export class ChannelRepository {
   private channelOf(row: ChannelRow): Channel {
     const members = (this.db.prepare('SELECT * FROM channel_members WHERE channel_id = ? ORDER BY created_at, rowid').all(row.id) as MemberRow[]).map(member)
     return { id: row.id, workspaceId: row.workspace_id, projectId: row.project_id, rootPath: row.root_path, name: row.name, purpose: row.purpose,
+      ...(row.access_mode ? { accessMode: row.access_mode } : {}),
       leadMemberId: row.lead_member_id, createdAt: row.created_at, ...(row.archived_at ? { archivedAt: row.archived_at } : {}), members }
   }
 }

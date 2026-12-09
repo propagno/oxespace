@@ -158,7 +158,7 @@ describe('usage in the status bar', () => {
       expect(trigger).toHaveTextContent('Codex 5%')
       expect(trigger).toHaveAccessibleName('Codex 5%: Codex 5%, Claude 100%')
       expect(trigger.querySelector('[data-provider="codex"]')).toBeTruthy()
-      expect(trigger.getAttribute('title')).toBe('Codex 5% · Click for details')
+      expect(trigger.getAttribute('title')).toBe('Codex 5% · 2 providers monitored · Click for details')
       expect(trigger.getAttribute('title')).not.toContain('\n')
       expect(trigger.className).not.toMatch(/usageCritical|usageWarning/)
 
@@ -242,7 +242,7 @@ describe('usage in the status bar', () => {
 
       const trigger = screen.getByTestId('usage-status')
       expect(trigger.className).not.toMatch(/usageWarning|usageCritical/)
-      expect(trigger.getAttribute('title')).toBe('Antigravity 3% · Click for details')
+      expect(trigger.getAttribute('title')).toBe('Antigravity 3% · 2 providers monitored · Click for details')
       expect(trigger.getAttribute('title')).not.toContain('\n')
 
       vi.useRealTimers()

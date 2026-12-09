@@ -738,6 +738,39 @@ function registerThreadCockpitIpc(manager: Promise<ThreadManager>, background?: 
       ...(background?.onJobsChanged ? [background.onJobsChanged(() => { for (const id of watchers.keys()) changed(service, id) })] : [])
     ]
   }, () => undefined)
+  const prSummaryFetcherPromise = import('../services/pull-request/thread-pr-tracker').then(m => new m.ThreadPrSummaryFetcher())
+  ipcMain.handle(IPC_CHANNELS.thread.prSummaries, async (_event, rawThreadIds?: unknown) => {
+    const service = await manager
+    const filterIds = Array.isArray(rawThreadIds) ? new Set(rawThreadIds.filter((id): id is string => typeof id === 'string' && id.length > 0)) : null
+    const candidates = service.list().filter(item => item.linkedPrs?.length && (!filterIds || filterIds.has(item.id)))
+    if (candidates.length === 0) return {}
+    const fetcher = await prSummaryFetcherPromise
+    const allPrs = candidates.flatMap(item => item.linkedPrs ?? [])
+    const hydrated = await fetcher.hydrate(allPrs)
+    const byKey = new Map(hydrated.map(pr => [`${pr.repo.toLowerCase()}#${pr.number}`, pr]))
+    const out: Record<string, typeof hydrated> = {}
+    for (const item of candidates) {
+      const next = (item.linkedPrs ?? []).map(pr => byKey.get(`${pr.repo.toLowerCase()}#${pr.number}`) ?? pr)
+      out[item.id] = next
+      if (JSON.stringify(next) !== JSON.stringify(item.linkedPrs)) {
+        (service as unknown as { setLinkedPrs?: (id: string, prs: typeof next) => void }).setLinkedPrs?.(item.id, next)
+      }
+    }
+    return out
+  })
+  ipcMain.handle(IPC_CHANNELS.thread.clearArchived, async (_event, projectId?: unknown) => {
+    const filterProject = projectId === undefined || projectId === null || projectId === '' ? undefined : string(projectId)
+    const service = await manager
+    const targets = service.list().filter(item => item.archived === true && (!filterProject || item.projectId === filterProject))
+    let deleted = 0
+    for (const item of targets) {
+      try {
+        await service.command(item.id, '/delete confirm')
+        deleted++
+      } catch { /* Skip threads that cannot be deleted right now. */ }
+    }
+    return { deleted }
+  })
   ipcMain.handle(IPC_CHANNELS.thread.steerQueued, (event, id: unknown, itemId: unknown) => manager.then(service => service.steerQueued(string(id), string(itemId))))
   ipcMain.handle(IPC_CHANNELS.thread.toolTabs, async (event, id: unknown) => {
     const threadId = string(id), service = await manager, tabs = await toolTabs(service, threadId)

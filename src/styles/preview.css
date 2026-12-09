@@ -86,7 +86,7 @@
 
 .markdown-preview code {
   border-radius: var(--radius-xs);
-  background: var(--surface-2, var(--ov-2));
+  background: var(--surface-raised);
   padding: var(--space-0-5) 5px;
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
@@ -95,7 +95,7 @@
 .markdown-preview pre {
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-sm);
-  background: var(--surface-2, var(--ov-1));
+  background: var(--surface-raised);
   padding: var(--space-3) 14px;
   overflow-x: auto;
 }

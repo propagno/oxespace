@@ -328,7 +328,8 @@ describe('A8 · maths, images and the space around rich blocks (row 3.5, "Espaç
   test('[css] 16 px between prose and a code block or a table', () => {
     render(<Markdown text={'Before.\n\n```\nx\n```\n\nBetween.\n\n| a | b |\n|---|---|\n| 1 | 2 |'} />)
     const code = document.querySelector<HTMLElement>('.thread-code-block')!
-    const table = screen.getByRole('region', { name: tt('markdown.table') })
+    const tableRegion = screen.getByRole('region', { name: tt('markdown.table') })
+    const table = tableRegion.closest<HTMLElement>('[data-ui="md-table-frame"]') ?? tableRegion
     for (const [name, block] of [['code', code], ['table', table]] as const) {
       const margin = css(block, ['margin', 'margin-block', 'margin-top', 'margin-block-start']) ?? ''
       expect(px(margin.split(/\s+/)[0]), `${name}: 16 px from the prose`).toBe(16)

@@ -303,8 +303,16 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
     agentProfileId => delegationAgents.list().find(profile => profile.agentProfileId === agentProfileId) ?? {},
     async rootPath => (await new (await import('../services/conversation/thread-projects')).ThreadProjectService(db).add(rootPath)).projectId
   )
-  // Front C · Channels (beta, off by default): members work in their own conversations through the same manager.
-  ;(await import('../ipc/channel.ipc')).registerChannelIpc(db, threadManager.manager)
+  // Front C · Channels: members work in their own conversations through the same manager, inheriting personal OxeAgents when linked.
+  ;(await import('../ipc/channel.ipc')).registerChannelIpc(db, threadManager.manager, {
+    resolveAgent: (slugOrId: string) => {
+      const needle = slugOrId.trim().toLowerCase()
+      const found = oxeAgentsService.list().find(a => a.slug.toLowerCase() === needle || a.id === slugOrId)
+      if (!found) return null
+      const provider = found.provider === 'claude' || found.provider === 'codex' || found.provider === 'antigravity' ? found.provider : 'claude'
+      return { id: found.id, slug: found.slug, name: found.name, role: found.role, provider, model: found.model, face: found.face }
+    }
+  })
 
   return {
     createInternalMcpHandle,
