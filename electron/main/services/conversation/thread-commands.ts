@@ -11,6 +11,8 @@ import { CODEX_THREAD_COMMANDS, NATIVE_CLI_COMMANDS } from '../../../../shared/t
 import { hasDesktopCommand } from '../../../../shared/threadDesktopCommands'
 import { integrationBlocked } from '../policy'
 
+const ANTIGRAVITY_WORKFLOW_COMMANDS = new Set(['goal', 'schedule', 'browser', 'grill-me', 'teamwork', 'learn', 'boost'])
+
 type Entry = ThreadCommand & { path?: string; body?: string; blocked?: string }
 type NativeCatalog = { commands: Entry[]; warning?: string }
 function record(value: unknown): Record<string, unknown> { return value && typeof value === 'object' ? value as Record<string, unknown> : {} }
@@ -86,9 +88,17 @@ export class ThreadCommandService {
       entries.set(command.name, { ...command, ...native, execution: thread.provider === 'claude' && native ? 'conversation' : 'cli' })
     }
     if (thread.provider === 'codex') for (const command of CODEX_THREAD_COMMANDS) entries.set(command.name, command)
-    else for (const name of ['context', 'compact', 'model']) {
-      const entry = entries.get(name)
-      if (entry) entries.set(name, { ...entry, execution: 'conversation' })
+    else {
+      for (const name of ['context', 'compact', 'model']) {
+        const entry = entries.get(name)
+        if (entry) entries.set(name, { ...entry, execution: 'conversation' })
+      }
+      if (thread.provider === 'antigravity') {
+        for (const name of ANTIGRAVITY_WORKFLOW_COMMANDS) {
+          const entry = entries.get(name)
+          if (entry) entries.set(name, { ...entry, execution: 'conversation' })
+        }
+      }
     }
     // Resolve OXE prompts in this request's scope, never a shared workspace registry.
     for (const folder of [join(home, '.oxe', 'skills'), join(thread.rootPath, '.oxe', 'skills')]) {
@@ -121,6 +131,17 @@ export class ThreadCommandService {
     if (!entries.has('spending')) entries.set('spending', { name: 'spending', description: 'Tokens and estimated cost by day, model and conversation', source: thread.provider, execution: 'desktop' })
     if (!entries.has('instructions')) entries.set('instructions', { name: 'instructions', description: thread.provider === 'claude' ? 'Show which CLAUDE.md and rule files the agent reads' : thread.provider === 'antigravity' ? 'Show which GEMINI.md, AGENTS.md and rule files the agent reads' : 'Show which AGENTS.md files the agent reads', source: thread.provider, execution: 'desktop' })
     for (const name of ['effort', 'permissions', 'help', 'accounts', 'settings', 'capabilities', 'delegations', 'delegation']) if (!entries.has(name)) entries.set(name, { name, description: name === 'capabilities' ? 'Show verified Thread capabilities' : name === 'delegations' || name === 'delegation' ? 'Open persistent delegated work' : `Open ${name}`, source: thread.provider, execution: 'desktop' })
+    const sharedDesktop: [string, string][] = [
+      ['usage', 'Inspect subscription limits and usage'], ['cost', 'Inspect tokens and estimated cost'], ['stats', 'Inspect tokens and estimated cost'],
+      ['tasks', 'Open Background activity'], ['agents', 'Open Agent Work'], ['worktree', 'Inspect worktree and directory details'],
+      ['hooks', 'Inspect or toggle native lifecycle hooks (/hooks on|off)'], ['memory', 'Show project instruction and memory files'],
+      ['doctor', 'Run session and environment diagnostics'], ['fast', 'Toggle fast reasoning effort (/fast on|off)'],
+      ['recap', 'Request a concise conversation recap'], ['init', 'Create or update project instruction file'],
+      ['side', 'Open a temporary read-only Side Chat'], ['mention', 'Mention a workspace file (@)'],
+      ['theme', 'Open Appearance settings'], ['keybindings', 'Open Keyboard shortcut settings'],
+      ['privacy-settings', 'Open Privacy settings']
+    ]
+    for (const [name, description] of sharedDesktop) if (!entries.has(name)) entries.set(name, { name, description, source: thread.provider, execution: 'desktop' })
     return { entries, warning }
   }
 
@@ -169,8 +190,8 @@ export class ThreadCommandService {
       if (['status', 'compact'].includes(match[1]) && match[2]) throw Error(`/${match[1]} does not take arguments in Codex.`)
       return { text: text.trim() }
     }
-    // The Antigravity adapter answers these from the session itself; nothing reaches the model.
-    if (thread.provider === 'antigravity' && ['model', 'status'].includes(match[1])) return { text: text.trim() }
+    // The Antigravity adapter answers `/model` and `/status` from the session, and passes native workflow commands straight to ACP.
+    if (thread.provider === 'antigravity' && (['model', 'status'].includes(match[1]) || ANTIGRAVITY_WORKFLOW_COMMANDS.has(match[1].toLowerCase()))) return { text: text.trim() }
     const { entries } = await this.load(thread)
     const entry = entries.get(match[1]), argument = match[2] ?? ''
     if (entry?.blocked) throw Error(entry.blocked)

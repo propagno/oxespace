@@ -66,10 +66,15 @@ export async function runThreadCommand(host: CommandHost, id: string, text: stri
     if (!match || text.length > THREAD_MESSAGE_MAX_CHARS) throw Error('Invalid command')
     let name = match[1].toLowerCase()
     const argument = match[2]?.trim() ?? '', snapshot = host.read(id), thread = snapshot.thread
-    const aliases: Record<string, string> = { delegation: 'delegations', approvals: 'permissions', 'allowed-tools': 'permissions', name: 'rename', clear: 'new', reset: 'new', cwd: 'pwd', plugin: 'plugins', config: 'settings', login: 'accounts', exit: 'quit' }
+    const aliases: Record<string, string> = {
+      delegation: 'delegations', approvals: 'permissions', 'allowed-tools': 'permissions', name: 'rename',
+      clear: 'new', reset: 'new', cwd: 'pwd', plugin: 'plugins', config: 'settings', login: 'accounts', exit: 'quit',
+      cost: 'spending', stats: 'spending', todos: 'tasks', agent: 'agents', subagents: 'agents',
+      memory: 'memories', keymap: 'keybindings'
+    }
     name = aliases[name] ?? name
     if (!hasDesktopCommand(thread.provider, name)) throw Error(`/${name} is not available in OxeChat yet. Use /help to see supported commands.`)
-    if (argument && ['help', 'skills', 'accounts', 'settings', 'pwd', 'status', 'capabilities', 'instructions', 'rules', 'spending', 'work', 'events', 'copy', 'export', 'stop', 'new', 'quit', 'diff', 'usage', 'fork', 'hooks', 'experimental', 'debug-config', 'ps', 'memories'].includes(name)) throw Error(`/${name} does not accept arguments in Thread.`)
+    if (argument && ['help', 'skills', 'accounts', 'settings', 'pwd', 'status', 'capabilities', 'instructions', 'rules', 'spending', 'work', 'events', 'copy', 'export', 'stop', 'new', 'quit', 'diff', 'usage', 'fork', 'experimental', 'debug-config', 'ps', 'tasks', 'agents', 'worktree', 'memories', 'doctor', 'add-dir', 'approve', 'import', 'theme', 'keybindings', 'terminal-setup', 'privacy-settings', 'recap'].includes(name)) throw Error(`/${name} does not accept arguments in Thread.`)
     if (name === 'delegations' && argument && !/^[a-z0-9-]{8,128}$/i.test(argument)) throw Error('Use /delegation <taskId> with an exact delegation ID.')
     if (name === 'resume' && argument) {
       const local = host.db.prepare('SELECT id FROM conversation_threads WHERE id = ?').get(argument) as { id: string } | undefined
@@ -104,8 +109,71 @@ export async function runThreadCommand(host: CommandHost, id: string, text: stri
       host.save(imported, { eventsFrom: 0 })
       return { kind: 'navigate', threadId: imported.thread.id }
     }
-    const surfaces: Record<string, NonNullable<ThreadCommandResult['surface']>> = { help: 'commands', skills: 'commands', accounts: 'accounts', logout: 'accounts', settings: 'settings', resume: 'sessions', delegations: 'delegations' }
+    const surfaces: Record<string, NonNullable<ThreadCommandResult['surface']>> = {
+      help: 'commands', skills: 'commands', accounts: 'accounts', logout: 'accounts', settings: 'settings',
+      resume: 'sessions', import: 'sessions', delegations: 'delegations', usage: 'usage',
+      agents: 'work', approve: 'rules', tasks: 'background'
+    }
     if (surfaces[name]) return { kind: 'panel', surface: surfaces[name], title: name, ...(name === 'delegations' && argument ? { text: argument } : {}) }
+    const settingsPages: Record<string, NonNullable<ThreadCommandResult['settingsPage']>> = {
+      theme: 'appearance', keybindings: 'keyboard', 'terminal-setup': 'terminal', 'privacy-settings': 'privacy'
+    }
+    if (settingsPages[name]) return { kind: 'panel', surface: 'settings', settingsPage: settingsPages[name], title: name }
+    if (name === 'mcp' && thread.provider !== 'codex') return { kind: 'panel', surface: 'settings', settingsPage: 'mcp', title: 'MCP & Skills' }
+    if (name === 'plugins' && thread.provider !== 'codex') return { kind: 'panel', surface: 'settings', settingsPage: 'mcp', title: 'Plugins & Skills' }
+    if (name === 'ps' && thread.provider !== 'codex') return { kind: 'panel', surface: 'background', title: 'Background activity' }
+    if (name === 'memories' && thread.provider !== 'codex') name = 'instructions'
+    if (name === 'worktree') {
+      const owned = thread.ownedWorktree
+      return { kind: 'panel', title: 'Worktree', rows: [
+        { label: 'Directory', detail: thread.rootPath },
+        { label: 'Workspace ID', detail: thread.workspaceId },
+        { label: 'Isolated worktree', detail: owned ? `Yes (${owned.branch})` : 'No (shared project directory)' },
+        ...(owned ? [{ label: 'Worktree path', detail: owned.path }] : [])
+      ] }
+    }
+    if (name === 'add-dir') {
+      return { kind: 'panel', title: 'Working directory', text: 'Each conversation runs scoped to its project root or isolated worktree. Create a new conversation in another workspace or worktree to work in a different directory.', rows: [
+        { label: 'Current directory', detail: thread.rootPath },
+        { label: 'Workspace ID', detail: thread.workspaceId }
+      ] }
+    }
+    if (name === 'mention') {
+      return { kind: 'panel', title: 'Mention a file', text: 'Type @ in the message composer to search and attach a workspace file.' }
+    }
+    if (name === 'side' || name === 'btw') {
+      return { kind: 'panel', title: 'Side conversation', text: 'Use /btw <question> or /side <question> in the message composer to open the read-only Side Chat drawer.' }
+    }
+    if (name === 'doctor') {
+      const sources = instructionSources(thread.provider, thread.rootPath)
+      const manifest = thread.capabilities ?? threadCapabilityManifest(thread.provider, host.adapterCapabilities(id))
+      const enabledCount = Object.values(manifest.features).filter(f => f.implemented && f.enabled).length
+      const totalCount = Object.keys(manifest.features).length
+      return { kind: 'panel', title: 'Session diagnostics', rows: [
+        { label: 'Provider', detail: thread.provider },
+        { label: 'Status', detail: thread.status },
+        { label: 'Connection', detail: thread.connection?.state ?? 'closed' },
+        { label: 'Model / Effort', detail: `${thread.model || 'Provider default'} · ${thread.reasoningEffort || 'Automatic'}` },
+        { label: 'Access / Approvals', detail: `${thread.access ?? 'read-only'} · ${thread.approvalPolicy ?? 'on-request'}` },
+        { label: 'Native hooks', detail: thread.hooksEnabled ? 'enabled' : 'disabled' },
+        { label: 'Instruction files', detail: `${sources.length} found` },
+        { label: 'Capabilities', detail: `${enabledCount}/${totalCount} active` },
+        { label: 'Directory', detail: thread.rootPath },
+        { label: 'Native session ID', detail: thread.nativeSessionId ?? 'Not started' }
+      ] }
+    }
+    if (name === 'hooks' && (thread.provider !== 'codex' || argument)) {
+      if (argument && !['on', 'off'].includes(argument.toLowerCase())) throw Error('Use /hooks, /hooks on, or /hooks off')
+      if (!argument) return { kind: 'panel', title: 'Lifecycle hooks', text: thread.hooksEnabled ? 'Native hooks are enabled for this conversation. Use /hooks off to disable them.' : 'Native hooks are disabled for this conversation. Use /hooks on to enable them.', rows: [{ label: 'Native hooks', detail: thread.hooksEnabled ? 'enabled' : 'disabled' }] }
+      await host.configure(id, { hooksEnabled: argument.toLowerCase() === 'on' }, thread.configurationRevision ?? 0)
+      return { kind: 'applied' }
+    }
+    if (name === 'fast') {
+      if (argument && !['on', 'off'].includes(argument.toLowerCase())) throw Error('Use /fast, /fast on, or /fast off')
+      const effort = argument.toLowerCase() === 'off' ? 'medium' : 'low'
+      await host.configure(id, { reasoningEffort: effort }, thread.configurationRevision ?? 0)
+      return { kind: 'applied' }
+    }
     if (['model', 'effort', 'permissions'].includes(name)) {
       if (!argument) return { kind: 'panel', surface: name as 'model' | 'effort' | 'permissions' }
       const [model, effort, extra] = argument.split(/\s+/)
@@ -192,6 +260,20 @@ export async function runThreadCommand(host: CommandHost, id: string, text: stri
       return { kind: 'panel', title: 'File checkpoints', text: 'Restore changes files only. Conversation history, Git index and unrelated dirty files are preserved.', rows }
     }
     if (['review', 'compact'].includes(name)) { await host.send(id, text); return { kind: 'applied' } }
+    if (name === 'recap') {
+      await host.send(id, 'Provide a concise recap of this conversation so far: what was completed, key decisions made, and any open next steps.')
+      return { kind: 'applied' }
+    }
+    if (name === 'init') {
+      const targetFile = thread.provider === 'claude' ? 'CLAUDE.md' : thread.provider === 'antigravity' ? 'GEMINI.md' : 'AGENTS.md'
+      await host.send(id, `Inspect this repository and create or update ${targetFile} with concise project architecture, build/test commands, and conventions.${argument ? ` Focus on: ${argument}` : ''}`)
+      return { kind: 'applied' }
+    }
+    if (name === 'output-style' || name === 'personality') {
+      if (!argument) return { kind: 'panel', title: name === 'output-style' ? 'Output style' : 'Response style', text: `Use /${name} <style> to instruct the agent how to format and tailor its responses in this conversation.` }
+      await host.send(id, `For the rest of this conversation, adopt the following response style: ${argument}`)
+      return { kind: 'applied' }
+    }
     // Rewind left 1.5.0: the command is not offered, and typing it says so instead of reaching the provider.
     if (name === 'rewind') throw Error('Rewind is not available in OXESpace. To undo what a turn changed, use Undo on its changes.')
     // Claude forks natively on its first turn via `--resume <parentId> --fork-session --session-id <newId>`.

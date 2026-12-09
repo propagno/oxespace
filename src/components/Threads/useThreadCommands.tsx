@@ -123,13 +123,25 @@ export function useThreadCommands({ snapshot, draft, textarea, pending, run, onN
     dismiss()
   }
   const executeLocal = (text: string): boolean => {
-    const btw = text.trim().match(/^\/btw(?:\s+([\s\S]*))?$/i)
+    const btw = text.trim().match(/^\/(?:btw|side)(?:\s+([\s\S]*))?$/i)
     if (btw && onSideChat) {
       if (pending || !snapshot) return true
       const question = btw[1]?.trim() ?? ''
       if (threadId && useThreadStore.getState().drafts[threadId] === draft) setDraft('')
       dismiss()
       onSideChat(question || undefined)
+      return true
+    }
+    const mention = text.trim().match(/^\/mention(?:\s+([\s\S]*))?$/i)
+    if (mention) {
+      if (pending || !snapshot) return true
+      const queryText = mention[1]?.trim() ?? ''
+      const next = `@${queryText}`
+      setDraft(next)
+      setCursor(next.length)
+      setDismissed(null)
+      setManual(false)
+      caretAfterChoose.current = next.length
       return true
     }
     const match = text.trim().match(/^\/(new|stop|accounts|help)(?:\s+([\s\S]*))?$/)
