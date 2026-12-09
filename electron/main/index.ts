@@ -179,7 +179,11 @@ async function registerIpcHandlers(): Promise<() => void> {
     add(attachmentsRoot)
     add(join(app.getPath('userData'), 'web-preview-captures'))
     add(join(homedir(), '.oxespace', 'agents'))
-    return { searchRoots: search, allowedRoots: search }
+    const allowed = [...search]
+    const addAllowed = (p: string | undefined | null) => { if (p && existsSync(p) && !allowed.includes(p)) allowed.push(p) }
+    addAllowed(join(homedir(), '.gemini', 'antigravity-cli', 'brain'))
+    addAllowed(join(homedir(), '.gemini', 'antigravity', 'brain'))
+    return { searchRoots: search, allowedRoots: allowed }
   }
   const readThreadSnapshotSafe = async (threadId: string) => {
     try {
