@@ -278,6 +278,12 @@ where
                             send_response(&tx, PtyDaemonResponse::ok(id, result));
                             continue;
                         }
+                        if let Some(result) =
+                            crate::rpc_wave4::try_dispatch_wave4(req_type, &raw_req)
+                        {
+                            send_response(&tx, PtyDaemonResponse::ok(id, result));
+                            continue;
+                        }
                     }
                     send_response(&tx, PtyDaemonResponse::err(id, "invalid_json"));
                 } else {

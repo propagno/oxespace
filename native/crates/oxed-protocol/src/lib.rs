@@ -2,7 +2,9 @@
 //! Behavioral parity target for `electron/main/services/terminal/pty-daemon-protocol.ts`.
 
 pub mod codec;
+pub mod handshake;
 pub mod mux;
+pub mod rle_lz;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
