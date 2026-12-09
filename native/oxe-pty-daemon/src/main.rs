@@ -1,3 +1,4 @@
+mod batcher;
 mod da1;
 pub use oxed_git as git_fast;
 mod job;
