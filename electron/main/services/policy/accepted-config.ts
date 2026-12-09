@@ -366,7 +366,7 @@ export function committedText(root: string, rel: string): string | null {
   const stamp = committedHeadStamp(found)
   const cacheKey = stamp ? `${resolve(root)}\0${rel}\0${stamp}` : null
   if (cacheKey && committedTextCache.has(cacheKey)) return committedTextCache.get(cacheKey) ?? null
-  let result: string | null = null
+  let result: string | null
   try {
     result = execGitSync(root, committedBlobArgs(rel), { timeout: 3_000, maxBuffer: MAX_POLICY_BYTES + 1 })
   } catch {
