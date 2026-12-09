@@ -17,6 +17,7 @@ import { resumeBypassAllowed, setResumeBypassAllowed } from './agent-state/resum
 import { setTerminalAgentsFullAccess, terminalAgentsFullAccess } from './agent-state/agent-full-access'
 import { setTerminalQuitBehavior, terminalQuitBehavior } from './terminal/quit-behavior-setting'
 import { getActivePtyDaemonClient, type DaemonPtyModule } from './terminal/daemon-pty'
+import { readSnapshotCappedNative } from './terminal/oxed-wave2-clients'
 import type { PtyDaemonSessionInfo } from './terminal/pty-daemon-protocol'
 import { startedFreshStatus } from './agent-state/pane-resume'
 import { PtyModeTracker } from './pty-mode-tracker'
@@ -375,7 +376,7 @@ export class TerminalManager {
     return this.output.readSince(paneId, seq)
   }
 
-  readNativeSnapshot(paneId: string) { return getActivePtyDaemonClient()?.readSnapshot(paneId) ?? Promise.resolve(null) }
+  readNativeSnapshot(paneId: string, maxScrollbackLines?: number) { return maxScrollbackLines !== undefined ? readSnapshotCappedNative(paneId, { maxScrollbackLines }) : (getActivePtyDaemonClient()?.readSnapshot(paneId) ?? Promise.resolve(null)) }
 
   /** Unbind the view. The process keeps running and its output keeps accruing. */
   detach(input: TerminalDetachInput): TerminalDetachResult | undefined {
