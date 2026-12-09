@@ -1,6 +1,7 @@
 //! PTY session lifecycle backed by `portable-pty`, `NativeScreen`, `PtyRingBuffer`,
 //! `PtyModeTracker`, `Da1Filter`, and `ProcessTreeGuard`.
 
+use crate::batcher::PtyOutputCoalescer;
 use crate::da1::{Da1Filter, DA1_REPLY};
 use crate::job::ProcessTreeGuard;
 use crate::metrics::TrackedGroup;
@@ -15,8 +16,9 @@ use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::Notify;
 
 pub struct PtySessionState {
     pub session_id: String,
@@ -31,7 +33,36 @@ pub struct PtySessionState {
     pub modes: PtyModeTracker,
     pub da1: Da1Filter,
     pub screen: NativeScreen,
+    pub coalescer: PtyOutputCoalescer,
     pub subscribers: HashMap<u64, UnboundedSender<String>>,
+}
+
+impl PtySessionState {
+    fn broadcast_data(&mut self, data: String) {
+        if data.is_empty() || self.subscribers.is_empty() {
+            return;
+        }
+        let evt = PtyDaemonEvent::Data {
+            session_id: self.session_id.clone(),
+            data,
+        };
+        let serialized = format!("{}\n", serde_json::to_string(&evt).unwrap());
+        let mut dead = Vec::new();
+        for (&cid, tx) in &self.subscribers {
+            if tx.send(serialized.clone()).is_err() {
+                dead.push(cid);
+            }
+        }
+        for cid in &dead {
+            self.subscribers.remove(cid);
+        }
+    }
+
+    fn flush_coalescer(&mut self) {
+        if let Some(payload) = self.coalescer.flush() {
+            self.broadcast_data(payload);
+        }
+    }
 }
 
 pub struct ManagedPtySession {
@@ -39,6 +70,7 @@ pub struct ManagedPtySession {
     pub writer: Arc<Mutex<Box<dyn Write + Send>>>,
     pub master: Arc<Mutex<Box<dyn MasterPty + Send>>>,
     pub guard: Option<Arc<ProcessTreeGuard>>,
+    flush_notify: Arc<Notify>,
 }
 
 impl ManagedPtySession {
@@ -62,6 +94,7 @@ impl ManagedPtySession {
         tx: UnboundedSender<String>,
     ) -> PtyDaemonAttachResult {
         let mut s = self.state.lock().unwrap();
+        s.flush_coalescer();
         s.subscribers.insert(client_id, tx);
         let session = PtyDaemonSessionInfo {
             session_id: s.session_id.clone(),
@@ -101,6 +134,10 @@ impl ManagedPtySession {
     pub fn resize(&self, cols: u16, rows: u16) -> Result<(), String> {
         let cols = cols.clamp(1, 1000);
         let rows = rows.clamp(1, 1000);
+        {
+            let mut s = self.state.lock().unwrap();
+            s.flush_coalescer();
+        }
         {
             let master = self.master.lock().unwrap();
             master
@@ -169,8 +206,12 @@ impl ManagedPtySession {
         if let Some(guard) = &self.guard {
             guard.terminate();
         }
-        let mut s = self.state.lock().unwrap();
-        s.alive = false;
+        {
+            let mut s = self.state.lock().unwrap();
+            s.flush_coalescer();
+            s.alive = false;
+        }
+        self.flush_notify.notify_one();
     }
 }
 
@@ -279,82 +320,72 @@ pub fn spawn_pty_session(
         modes: PtyModeTracker::new(),
         da1: Da1Filter::new(),
         screen: NativeScreen::new(cols, rows),
+        coalescer: PtyOutputCoalescer::with_defaults(),
         subscribers: HashMap::new(),
     }));
 
     let writer_arc: Arc<Mutex<Box<dyn Write + Send>>> = Arc::new(Mutex::new(writer));
     let master_arc: Arc<Mutex<Box<dyn MasterPty + Send>>> = Arc::new(Mutex::new(pair.master));
+    let flush_notify = Arc::new(Notify::new());
 
     let managed = Arc::new(ManagedPtySession {
         state: Arc::clone(&state),
         writer: Arc::clone(&writer_arc),
         master: Arc::clone(&master_arc),
         guard,
+        flush_notify: Arc::clone(&flush_notify),
     });
 
-    // Reader thread: streams PTY output into ring, VT screen, and attached subscribers
-    // with adaptive micro-batching (12ms / 32KB ceiling under burst, immediate when idle).
+    // Coalescer deadline timer: guarantees buffered full-read chunks flush within the
+    // 4ms-8ms coalescing window even if the child goes idle on an exact 8 KiB boundary.
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        let state_timer = Arc::clone(&state);
+        let notify_timer = Arc::clone(&flush_notify);
+        handle.spawn(async move {
+            loop {
+                notify_timer.notified().await;
+                loop {
+                    let (alive, deadline) = {
+                        let mut st = state_timer.lock().unwrap();
+                        if let Some(payload) = st.coalescer.flush_if_due(Instant::now()) {
+                            st.broadcast_data(payload);
+                        }
+                        (st.alive, st.coalescer.next_flush_deadline())
+                    };
+                    if !alive {
+                        return;
+                    }
+                    match deadline {
+                        Some(dl) => {
+                            tokio::time::sleep_until(tokio::time::Instant::from_std(dl)).await;
+                        }
+                        None => break,
+                    }
+                }
+            }
+        });
+    }
+
+    // Reader thread: feeds ring buffer + VT screen immediately so readScreen/readSnapshot
+    // are always up-to-date, and coalesces subscriber broadcasts via PtyOutputCoalescer
+    // (4ms adaptive window / 64 KiB immediate burst cap, 0ms latency on idle small reads).
     {
         let state_reader = Arc::clone(&state);
         let writer_reader = Arc::clone(&writer_arc);
-        let session_id = params.session_id.clone();
+        let notify_reader = Arc::clone(&flush_notify);
         std::thread::spawn(move || {
             let mut reader = reader;
             let mut buf = [0u8; 8192];
             let mut pending_utf8: Vec<u8> = Vec::new();
-            let mut batch_buf = String::new();
-            let mut last_flush = std::time::Instant::now()
-                .checked_sub(std::time::Duration::from_millis(16))
-                .unwrap_or_else(std::time::Instant::now);
-
-            let flush_batch = |batch: &mut String,
-                               state_ref: &Arc<Mutex<PtySessionState>>,
-                               writer_ref: &Arc<Mutex<Box<dyn Write + Send>>>| {
-                if batch.is_empty() {
-                    return;
-                }
-                let chunk = std::mem::take(batch);
-                let to_answer = {
-                    let mut st = state_ref.lock().unwrap();
-                    let answer_da1 = st.subscribers.is_empty();
-                    let (filtered, answered) = st.da1.filter(&chunk, answer_da1);
-                    if !filtered.is_empty() {
-                        st.modes.consume(&filtered);
-                        st.ring.push(&filtered);
-                        st.screen.process(&filtered);
-                    }
-                    let mut dead = Vec::new();
-                    if !filtered.is_empty() && !st.subscribers.is_empty() {
-                        let evt = PtyDaemonEvent::Data {
-                            session_id: session_id.clone(),
-                            data: filtered,
-                        };
-                        let serialized = format!("{}\n", serde_json::to_string(&evt).unwrap());
-                        for (&cid, tx) in &st.subscribers {
-                            if tx.send(serialized.clone()).is_err() {
-                                dead.push(cid);
-                            }
-                        }
-                    }
-                    for cid in &dead {
-                        st.subscribers.remove(cid);
-                    }
-                    answered
-                };
-                if to_answer > 0 {
-                    if let Ok(mut w) = writer_ref.lock() {
-                        for _ in 0..to_answer {
-                            let _ = w.write_all(DA1_REPLY.as_bytes());
-                        }
-                        let _ = w.flush();
-                    }
-                }
-            };
 
             loop {
                 match reader.read(&mut buf) {
                     Ok(0) | Err(_) => {
-                        flush_batch(&mut batch_buf, &state_reader, &writer_reader);
+                        {
+                            let mut st = state_reader.lock().unwrap();
+                            st.flush_coalescer();
+                        }
+                        notify_reader.notify_one();
                         break;
                     }
                     Ok(n) => {
@@ -381,13 +412,45 @@ pub fn spawn_pty_session(
                         if chunk.is_empty() {
                             continue;
                         }
-                        batch_buf.push_str(&chunk);
-                        if batch_buf.len() >= 32 * 1024
-                            || last_flush.elapsed() >= std::time::Duration::from_millis(12)
-                            || n < buf.len()
-                        {
-                            flush_batch(&mut batch_buf, &state_reader, &writer_reader);
-                            last_flush = std::time::Instant::now();
+                        let now = Instant::now();
+                        let (to_answer, arm_timer) = {
+                            let mut st = state_reader.lock().unwrap();
+                            let answer_da1 = st.subscribers.is_empty();
+                            let (filtered, answered) = st.da1.filter(&chunk, answer_da1);
+                            let mut should_arm_timer = false;
+                            if !filtered.is_empty() {
+                                st.modes.consume(&filtered);
+                                st.ring.push(&filtered);
+                                st.screen.process(&filtered);
+
+                                if st.subscribers.is_empty() {
+                                    st.coalescer.clear();
+                                } else {
+                                    let was_empty = st.coalescer.is_empty();
+                                    if let Some(payload) = st.coalescer.push_at(&filtered, now) {
+                                        st.broadcast_data(payload);
+                                    } else if n < buf.len() {
+                                        // Blocking read drained the OS pipe buffer: flush
+                                        // immediately so interactive keystrokes and burst tails
+                                        // have 0ms added latency and never stall behind read().
+                                        st.flush_coalescer();
+                                    } else if was_empty {
+                                        should_arm_timer = true;
+                                    }
+                                }
+                            }
+                            (answered, should_arm_timer)
+                        };
+                        if arm_timer {
+                            notify_reader.notify_one();
+                        }
+                        if to_answer > 0 {
+                            if let Ok(mut w) = writer_reader.lock() {
+                                for _ in 0..to_answer {
+                                    let _ = w.write_all(DA1_REPLY.as_bytes());
+                                }
+                                let _ = w.flush();
+                            }
                         }
                     }
                 }
@@ -400,6 +463,7 @@ pub fn spawn_pty_session(
         let state_wait = Arc::clone(&state);
         let sessions_wait = Arc::clone(&sessions);
         let groups_wait = Arc::clone(&tracked_groups);
+        let notify_wait = Arc::clone(&flush_notify);
         let session_id = params.session_id.clone();
         std::thread::spawn(move || {
             let exit_code = match child.wait() {
@@ -418,15 +482,23 @@ pub fn spawn_pty_session(
                 let mut st = state_wait.lock().unwrap();
                 let tail = st.da1.release();
                 if !tail.is_empty() {
+                    st.modes.consume(&tail);
                     st.ring.push(&tail);
                     st.screen.process(&tail);
+                    if !st.subscribers.is_empty() {
+                        if let Some(payload) = st.coalescer.push_at(&tail, Instant::now()) {
+                            st.broadcast_data(payload);
+                        }
+                    }
                 }
+                st.flush_coalescer();
                 st.alive = false;
                 for tx in st.subscribers.values() {
                     let _ = tx.send(line.clone());
                 }
                 st.subscribers.clear();
             }
+            notify_wait.notify_one();
 
             {
                 let mut map = sessions_wait.lock().unwrap();

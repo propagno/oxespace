@@ -159,16 +159,15 @@ export function extractThreadMediaFromEvents(events: readonly ThreadEvent[]): Ex
   return { turnPaths, attachments, toolTargets, markdownTargets }
 }
 
-/**
- * Builds the deduplicated, chronologically ordered Gallery List for a conversation
- * (powers `< X de Y >` navigation in MediaLightbox and `+N` thumbnail strips in OxeChat).
- */
-export function buildThreadMediaGallery(
+const MAX_GALLERY_CACHE = 32
+const galleryCache = new Map<string, ThreadMediaGalleryItem[]>()
+
+function resolveExtractedThreadMedia(
   threadId: string,
-  snapshot: Pick<ThreadSnapshot, 'thread' | 'events'>,
+  workspaceId: string | undefined,
+  extracted: ExtractedThreadMedia,
   context: MediaResolveContext
 ): ThreadMediaGalleryItem[] {
-  const extracted = extractThreadMediaFromEvents(snapshot.events)
   const enrichedContext: MediaResolveContext = {
     ...context,
     turnPaths: [...(context.turnPaths ?? []), ...extracted.turnPaths]
@@ -200,7 +199,7 @@ export function buildThreadMediaGallery(
     target: string,
     meta: { source: 'tool' | 'markdown'; eventId: string; turnId?: string; toolName?: string; createdAt?: number }
   ) => {
-    const res = resolveMediaTarget({ target, threadId, workspaceId: snapshot.thread.workspaceId }, enrichedContext)
+    const res = resolveMediaTarget({ target, threadId, workspaceId }, enrichedContext)
     if (!res.ok || !res.mediaUrl || !res.fullPath) return
     if (res.kind !== 'image' && res.kind !== 'video' && res.kind !== 'audio') return
     const key = process.platform === 'win32' ? res.fullPath.toLowerCase() : res.fullPath
@@ -244,5 +243,60 @@ export function buildThreadMediaGallery(
     })
   }
 
+  return items
+}
+
+/**
+ * Builds the deduplicated, chronologically ordered Gallery List for a conversation
+ * (powers `< X de Y >` navigation in MediaLightbox and `+N` thumbnail strips in OxeChat).
+ */
+export function buildThreadMediaGallery(
+  threadId: string,
+  snapshot: Pick<ThreadSnapshot, 'thread' | 'events'>,
+  context: MediaResolveContext
+): ThreadMediaGalleryItem[] {
+  const extracted = extractThreadMediaFromEvents(snapshot.events)
+  return resolveExtractedThreadMedia(threadId, snapshot.thread.workspaceId, extracted, context)
+}
+
+export function clearThreadMediaGalleryCache(): void {
+  galleryCache.clear()
+}
+
+/**
+ * Async variant of buildThreadMediaGallery with bounded LRU caching (MAX_GALLERY_CACHE = 32)
+ * and pluggable async extraction (e.g. native daemon with TypeScript fallback).
+ */
+export async function buildThreadMediaGalleryAsync(
+  threadId: string,
+  snapshot: Pick<ThreadSnapshot, 'thread' | 'events'>,
+  context: MediaResolveContext,
+  opts?: {
+    cacheKey?: string
+    extract?: (events: readonly ThreadEvent[]) => Promise<ExtractedThreadMedia>
+  }
+): Promise<ThreadMediaGalleryItem[]> {
+  const cacheKey = opts?.cacheKey
+  if (cacheKey) {
+    const cached = galleryCache.get(cacheKey)
+    if (cached) {
+      galleryCache.delete(cacheKey)
+      galleryCache.set(cacheKey, cached)
+      return cached
+    }
+  }
+  const extracted = opts?.extract
+    ? await opts.extract(snapshot.events)
+    : extractThreadMediaFromEvents(snapshot.events)
+  const items = resolveExtractedThreadMedia(threadId, snapshot.thread.workspaceId, extracted, context)
+  if (cacheKey) {
+    if (galleryCache.has(cacheKey)) {
+      galleryCache.delete(cacheKey)
+    } else if (galleryCache.size >= MAX_GALLERY_CACHE) {
+      const oldestKey = galleryCache.keys().next().value
+      if (oldestKey !== undefined) galleryCache.delete(oldestKey)
+    }
+    galleryCache.set(cacheKey, items)
+  }
   return items
 }
