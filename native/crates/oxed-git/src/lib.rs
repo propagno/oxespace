@@ -5,6 +5,8 @@ pub mod blame_stats;
 pub mod commit;
 pub mod diff;
 pub mod history;
+pub mod hunk_selector;
+pub mod pr_readiness;
 pub mod tree;
 pub mod worktree_mgr;
 pub use blame_stats::{
@@ -15,6 +17,16 @@ pub use blame_stats::{
 pub use commit::show_git_commit;
 pub use diff::{diff_text_unified, worktree_diff_summary};
 pub use history::{read_git_log, read_git_refs};
+pub use hunk_selector::{
+    apply_unified_patch_to_text, invert_unified_patch, parse_unified_patch, select_hunk_lines,
+    select_hunks, HunkLine, HunkLineKind, PatchFile, PatchHunk, UnifiedPatch,
+};
+pub use pr_readiness::{
+    evaluate_pr_readiness, group_release_notes, parse_conventional_commit, CommitFooter,
+    ConventionalCommit, FindingCode, FindingSeverity, PrCommitInput, PrFileChange, PrFinding,
+    PrReadinessConfig, PrReadinessReport, PrReadinessStatus, ReleaseNoteEntry, ReleaseNoteSection,
+    ReleaseNotes,
+};
 pub use tree::{git_merge_base, list_git_tree};
 pub use worktree_mgr::{
     find_branch_worktree_collision, list_worktrees, plan_worktree_prune, WorktreeHeadState,
