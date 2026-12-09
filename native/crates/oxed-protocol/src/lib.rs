@@ -718,6 +718,61 @@ pub struct PathGuardResult {
     pub reason: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpFrameEntry {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub method: Option<String>,
+    pub is_response: bool,
+    pub is_notification: bool,
+    pub payload: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpParseFramesResult {
+    pub frames: Vec<McpFrameEntry>,
+    pub remaining_offset: usize,
+    pub errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpToolValidationResult {
+    pub valid: bool,
+    pub errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PatchPreviewResult {
+    pub ok: bool,
+    pub patched: String,
+    pub hunks_applied: usize,
+    pub additions: usize,
+    pub deletions: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PatchApplyResult {
+    pub ok: bool,
+    pub dry_run: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub before_sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub after_sha256: Option<String>,
+    pub hunks_applied: usize,
+    pub additions: usize,
+    pub deletions: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type")]
 pub enum PtyDaemonRequest {
@@ -1019,6 +1074,32 @@ pub enum PtyDaemonRequest {
         workspace_root: String,
         candidate: String,
     },
+    #[serde(rename = "parseMcpFrames")]
+    ParseMcpFrames { id: u64, buffer: String },
+    #[serde(rename = "validateMcpToolCall", rename_all = "camelCase")]
+    ValidateMcpToolCall {
+        id: u64,
+        tool_name: String,
+        schema: serde_json::Value,
+        arguments: serde_json::Value,
+    },
+    #[serde(rename = "previewUnifiedPatch")]
+    PreviewUnifiedPatch {
+        id: u64,
+        original: String,
+        patch: String,
+    },
+    #[serde(rename = "applyUnifiedPatch", rename_all = "camelCase")]
+    ApplyUnifiedPatch {
+        id: u64,
+        workspace_root: String,
+        relative_path: String,
+        patch: String,
+        #[serde(default)]
+        expected_sha256: Option<String>,
+        #[serde(default)]
+        dry_run: bool,
+    },
     #[serde(rename = "trackProcess", rename_all = "camelCase")]
     TrackProcess {
         id: u64,
@@ -1090,6 +1171,10 @@ impl PtyDaemonRequest {
             | Self::ParseEnvFile { id, .. }
             | Self::ParseMarkdownOutline { id, .. }
             | Self::ValidateWorkspacePath { id, .. }
+            | Self::ParseMcpFrames { id, .. }
+            | Self::ValidateMcpToolCall { id, .. }
+            | Self::PreviewUnifiedPatch { id, .. }
+            | Self::ApplyUnifiedPatch { id, .. }
             | Self::TrackProcess { id, .. }
             | Self::KillGroup { id, .. }
             | Self::GetResourceUsage { id }

@@ -604,6 +604,43 @@ describe.skipIf(!rustBin && !requireRustDaemon)('oxe-pty-daemon (Rust) — end-t
     })
     expect(guard.allowed).toBe(false)
 
+    // Wave 7: oxed-mcp (parseMcpFrames + validateMcpToolCall) & oxed-patch (previewUnifiedPatch + applyUnifiedPatch)
+    const mcpBody = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+    const mcpFrames = await client.requestRpc<{ frames: Array<{ method?: string }>; errors: string[] }>({
+      type: 'parseMcpFrames',
+      buffer: `Content-Length: ${Buffer.byteLength(mcpBody)}\r\n\r\n${mcpBody}`
+    })
+    expect(mcpFrames.errors).toEqual([])
+    expect(mcpFrames.frames[0].method).toBe('tools/list')
+
+    const mcpValid = await client.requestRpc<{ valid: boolean; errors: string[] }>({
+      type: 'validateMcpToolCall',
+      toolName: 'oxespace_search',
+      schema: { type: 'object', required: ['query'], properties: { query: { type: 'string' } } },
+      arguments: { query: 'rust' }
+    })
+    expect(mcpValid.valid).toBe(true)
+
+    const preview = await client.requestRpc<{ ok: boolean; patched: string; additions: number }>({
+      type: 'previewUnifiedPatch',
+      original: 'const a = 1\nconst b = 2\n',
+      patch: '@@ -1,2 +1,2 @@\n const a = 1\n-const b = 2\n+const b = 42\n'
+    })
+    expect(preview.ok).toBe(true)
+    expect(preview.patched).toContain('const b = 42')
+
+    writeFileSync(join(srcDir, 'patch-target.ts'), 'export const v = 1\n')
+    const applied = await client.requestRpc<{ ok: boolean; hunksApplied: number; afterSha256?: string }>({
+      type: 'applyUnifiedPatch',
+      workspaceRoot: dir,
+      relativePath: 'src/patch-target.ts',
+      patch: '@@ -1,1 +1,1 @@\n-export const v = 1\n+export const v = 99\n',
+      dryRun: false
+    })
+    expect(applied.ok).toBe(true)
+    expect(applied.hunksApplied).toBe(1)
+    expect(readFileSync(join(srcDir, 'patch-target.ts'), 'utf8')).toBe('export const v = 99\n')
+
     await client.shutdown()
   }, 15_000)
 })

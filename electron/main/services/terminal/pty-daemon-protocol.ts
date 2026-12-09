@@ -112,6 +112,7 @@ export interface PtyDaemonTranscriptSearchHit {
 }
 
 export * from './oxed-domain-types'
+export * from './oxed-mcp-patch-types'
 
 export interface PtyDaemonProcessGroupUsage {
   groupId: string
@@ -196,6 +197,10 @@ export type PtyDaemonRequest =
   | { id: number; type: 'parseEnvFile'; content: string }
   | { id: number; type: 'parseMarkdownOutline'; content: string }
   | { id: number; type: 'validateWorkspacePath'; workspaceRoot: string; candidate: string }
+  | { id: number; type: 'parseMcpFrames'; buffer: string }
+  | { id: number; type: 'validateMcpToolCall'; toolName: string; schema: unknown; arguments: unknown }
+  | { id: number; type: 'previewUnifiedPatch'; original: string; patch: string }
+  | { id: number; type: 'applyUnifiedPatch'; workspaceRoot: string; relativePath: string; patch: string; expectedSha256?: string; dryRun?: boolean }
   | { id: number; type: 'trackProcess'; groupId: string; kind: 'terminal' | 'agent' | 'mcp' | string; label: string; pid: number }
   | { id: number; type: 'killGroup'; groupId: string }
   | { id: number; type: 'getResourceUsage' }

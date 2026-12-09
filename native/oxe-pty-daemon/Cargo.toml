@@ -7,6 +7,8 @@ description = "OXESpace native PTY, VT screen, Job Object supervisor, and resour
 
 [dependencies]
 oxed-git = { path = "../crates/oxed-git" }
+oxed-mcp = { path = "../crates/oxed-mcp" }
+oxed-patch = { path = "../crates/oxed-patch" }
 oxed-protocol = { path = "../crates/oxed-protocol" }
 oxed-query = { path = "../crates/oxed-query" }
 oxed-remote = { path = "../crates/oxed-remote" }

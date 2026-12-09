@@ -1780,6 +1780,8 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "oxed-git",
+ "oxed-mcp",
+ "oxed-patch",
  "oxed-protocol",
  "oxed-query",
  "oxed-remote",
@@ -1806,6 +1808,25 @@ dependencies = [
  "rayon",
  "sha2 0.10.9",
  "similar",
+]
+
+[[package]]
+name = "oxed-mcp"
+version = "0.1.0"
+dependencies = [
+ "oxed-protocol",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oxed-patch"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "oxed-protocol",
+ "oxed-security",
+ "sha2 0.10.9",
 ]
 
 [[package]]

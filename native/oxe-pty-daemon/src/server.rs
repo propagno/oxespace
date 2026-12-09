@@ -15,6 +15,8 @@ use crate::protocol::{
     PTY_DAEMON_MAX_FRAME_BYTES, PTY_DAEMON_PROTOCOL_VERSION,
 };
 use crate::pty::{spawn_pty_session, ManagedPtySession, SpawnParams};
+use oxed_mcp::{parse_mcp_frames, validate_mcp_tool_call};
+use oxed_patch::{apply_patch_to_workspace_file, apply_unified_patch_text};
 use oxed_query::{
     analyze_explain_plan, analyze_sql, execute_pg_query, export_rows, extract_ddl_schema,
     format_sql, inject_safe_limit,
@@ -837,6 +839,45 @@ fn handle_authenticated_request(
         } => {
             let res = validate_workspace_path(&workspace_root, &candidate);
             send_response(tx, PtyDaemonResponse::ok(id, res));
+        }
+        PtyDaemonRequest::ParseMcpFrames { buffer, .. } => {
+            let res = parse_mcp_frames(&buffer);
+            send_response(tx, PtyDaemonResponse::ok(id, res));
+        }
+        PtyDaemonRequest::ValidateMcpToolCall {
+            tool_name,
+            schema,
+            arguments,
+            ..
+        } => {
+            let res = validate_mcp_tool_call(&tool_name, &schema, &arguments);
+            send_response(tx, PtyDaemonResponse::ok(id, res));
+        }
+        PtyDaemonRequest::PreviewUnifiedPatch {
+            original, patch, ..
+        } => {
+            let res = apply_unified_patch_text(&original, &patch);
+            send_response(tx, PtyDaemonResponse::ok(id, res));
+        }
+        PtyDaemonRequest::ApplyUnifiedPatch {
+            workspace_root,
+            relative_path,
+            patch,
+            expected_sha256,
+            dry_run,
+            ..
+        } => {
+            let tx_clone = tx.clone();
+            tokio::task::spawn_blocking(move || {
+                let res = apply_patch_to_workspace_file(
+                    &workspace_root,
+                    &relative_path,
+                    &patch,
+                    expected_sha256.as_deref(),
+                    dry_run,
+                );
+                send_response(&tx_clone, PtyDaemonResponse::ok(id, res));
+            });
         }
         PtyDaemonRequest::TrackProcess {
             group_id,
