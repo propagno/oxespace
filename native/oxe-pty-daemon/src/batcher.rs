@@ -8,8 +8,6 @@
 //!   a client is attached, with a 5 s safety watchdog so stalled or detached views never
 //!   deadlock background PTYs.
 
-#![allow(dead_code)]
-
 use std::time::{Duration, Instant};
 
 /// Default coalescing window in milliseconds for interactive PTY output.
@@ -17,10 +15,13 @@ pub const DEFAULT_COALESCE_WINDOW_MS: u64 = 4;
 /// Default burst cap in bytes before forcing an immediate synchronous flush (64 KiB).
 pub const DEFAULT_BURST_CAP_BYTES: usize = 64 * 1024;
 /// Default high watermark (unacknowledged bytes/chars) that triggers backpressure pause.
+#[allow(dead_code)]
 pub const FLOW_CONTROL_HIGH_WATERMARK: usize = 100_000;
 /// Default low watermark (unacknowledged bytes/chars) that resumes a paused PTY.
+#[allow(dead_code)]
 pub const FLOW_CONTROL_LOW_WATERMARK: usize = 5_000;
 /// Default safety watchdog duration in milliseconds if a paused PTY gets zero ACK progress.
+#[allow(dead_code)]
 pub const FLOW_CONTROL_WATCHDOG_MS: u64 = 5_000;
 
 /// Configuration for [`PtyOutputCoalescer`].
@@ -49,6 +50,7 @@ impl Default for CoalescerConfig {
 }
 
 /// Telemetry counters for [`PtyOutputCoalescer`].
+#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CoalescerStats {
     pub total_bytes_in: usize,
@@ -67,6 +69,7 @@ pub struct PtyOutputCoalescer {
     buffer: String,
     first_buffered_at: Option<Instant>,
     burst_streak: u32,
+    #[allow(dead_code)]
     stats: CoalescerStats,
 }
 
@@ -98,10 +101,12 @@ impl PtyOutputCoalescer {
         }
     }
 
+    #[allow(dead_code)]
     pub fn is_burst_mode(&self) -> bool {
         self.config.adaptive && self.burst_streak >= 2
     }
 
+    #[allow(dead_code)]
     pub fn pending_bytes(&self) -> usize {
         self.buffer.len()
     }
@@ -110,6 +115,7 @@ impl PtyOutputCoalescer {
         self.buffer.is_empty()
     }
 
+    #[allow(dead_code)]
     pub fn stats(&self) -> CoalescerStats {
         self.stats
     }
@@ -121,6 +127,7 @@ impl PtyOutputCoalescer {
     }
 
     /// Pushes a chunk using `Instant::now()`. Returns `Some(payload)` if an immediate flush occurred.
+    #[allow(dead_code)]
     pub fn push(&mut self, chunk: &str) -> Option<String> {
         self.push_at(chunk, Instant::now())
     }
@@ -203,6 +210,7 @@ impl PtyOutputCoalescer {
 }
 
 /// Configuration for [`PtyFlowController`].
+#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FlowControlConfig {
     /// Unacknowledged byte threshold above which the PTY pauses (default: 100,000).
@@ -227,6 +235,7 @@ impl Default for FlowControlConfig {
 }
 
 /// Backpressure transition requested by [`PtyFlowController`].
+#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FlowAction {
     None,
@@ -236,6 +245,7 @@ pub enum FlowAction {
 }
 
 /// Credit-based watermark flow controller matching `ptyFlowControl.ts`.
+#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct PtyFlowController {
     high_watermark: usize,
@@ -247,6 +257,7 @@ pub struct PtyFlowController {
     watchdog_armed_at: Option<Instant>,
 }
 
+#[allow(dead_code)]
 impl PtyFlowController {
     pub fn new(config: FlowControlConfig) -> Self {
         let high_watermark = config.high_watermark.max(1);
@@ -388,6 +399,7 @@ impl PtyFlowController {
 }
 
 /// Output of a single [`PtyOutputPipeline`] step.
+#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PipelineStep {
     pub flushed: Option<String>,
@@ -395,12 +407,14 @@ pub struct PipelineStep {
 }
 
 /// Combined PTY output coalescer + credit-based flow controller.
+#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct PtyOutputPipeline {
     pub coalescer: PtyOutputCoalescer,
     pub flow: PtyFlowController,
 }
 
+#[allow(dead_code)]
 impl PtyOutputPipeline {
     pub fn new(coalescer_config: CoalescerConfig, flow_config: FlowControlConfig) -> Self {
         Self {

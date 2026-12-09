@@ -39,24 +39,15 @@ import { ErrorBoundary } from './components/common/ErrorBoundary'
 import { ThemeProvider } from './components/Theme/ThemeProvider'
 import { humanizeError } from './utils/humanizeError'
 // Modals/overlays are user-triggered and infrequent — lazy-load them so they're not in the first-paint bundle.
-import { CommandBarHost, CommandMenu, loadCommandContributors, UsageModal } from './app/overlayChunks'
+import { AddThreadProjectDialog, AgentConfigModal, AgentHooksPromptHost, CommandBarHost, CommandMenu, ContainersPanel, DelegatedWorkDialog, DesignSystemPage, loadCommandContributors, NextAttentionHost, ProviderAccountsPanel, SchedulesHost, SlashOverlay, UsageModal } from './app/overlayChunks'
 /** The activity center's producers, loaded after the first frame. */
 const loadActivitySources = () => import('./app/ActivitySources')
-const AgentConfigModal = lazyFrom(chunk(() => import('./components/Agents/AgentConfigModal')), (m) => m.AgentConfigModal)
-const DesignSystemPage = lazyFrom(chunk(() => import('./components/DesignSystem/DesignSystemPage')), (m) => m.DesignSystemPage)
-const DelegatedWorkDialog = lazyFrom(chunk(() => import('./components/Delegation/DelegatedWorkDialog')), m => m.DelegatedWorkDialog)
-const ProviderAccountsPanel = lazyFrom(chunk(() => import('./components/Threads/ProviderAccountsPanel')), m => m.ProviderAccountsPanel)
-const AddThreadProjectDialog = lazyFrom(chunk(() => import('./components/Threads/ThreadDialogs')), m => m.AddThreadProjectDialog)
-const SlashOverlay = lazyFrom(chunk(() => import('./components/SlashOverlay/SlashOverlay')), m => m.SlashOverlay)
-const ContainersPanel = lazyFrom(chunk(() => import('./components/Containers/ContainersPanel')), (m) => m.ContainersPanel)
 import { useBackgroundStore } from './store/background.store'
-import { useMcpStore } from './store/mcp.store'
 import { useSkillStore } from './store/skill.store'
 import { useSlashDispatcher } from './lib/useSlashDispatcher'
-import { useAccountStore } from './store/account.store'
 import { useThreadStore, warmThreadList } from './store/thread.store'
 import { useNewConversationTarget } from './store/new-conversation-target.store'
-import { openAgentPreview, type AgentPreviewApp } from './app/agentPreview'
+import type { AgentPreviewApp } from './app/agentPreview'
 import { useNavigationPrefs } from './store/navigation-prefs.store'
 import { CODE_SIDEBAR_CHUNK, Sidebar } from './app/codeSidebar'
 import type { WizardLaunchInput } from './components/Workspace/NewWorkspaceModal'
@@ -70,11 +61,8 @@ const NoWorkspaceStart = lazyFrom(NO_WORKSPACE_START_CHUNK, (m) => m.NoWorkspace
 // same commit (OXE-39).
 const MCP_HOST_CHUNK = chunk(() => import('./components/MCP/McpHost'))
 const McpPanelHost = lazyFrom(MCP_HOST_CHUNK, (m) => m.McpPanelHost)
-import { AgentHooksPromptHost } from './components/AgentSessions/AgentHooksPromptHost'
 import './components/Threads/ThreadView.css'
 import { AppStatusBar } from './components/Workspace/AppStatusBar'
-const SchedulesHost = lazyFrom(chunk(() => import('./components/Schedules/SchedulesHost')), m => m.SchedulesHost)
-import { NextAttentionHost } from './components/Attention/NextAttentionHost'
 import { registerAttentionSummaryLoad } from './store/activity.feed'
 import { isUsageProvider } from './components/Workspace/usageProviders'
 const UpdateChips = lazyFrom(chunk(() => import('./app/UpdateChips')), m => m.UpdateChips)
@@ -88,15 +76,11 @@ import { selectActiveWorkspace, useWorkspaceStore } from './store/workspace.stor
 import { usePaneLayoutStore } from './store/pane-layout.store'
 import { selectWorkspacesToEvict } from './components/Terminal/webglBudget'
 import { useSettingsStore, VISITED_WORKSPACES_CAP_DEFAULT } from './store/settings.store'
-import { useIntegrationStore } from './store/integration.store'
-import { useWorktreeStore } from './store/worktree.store'
 import { useAgentHookStatus } from './hooks/useAgentHookStatus'
 import { startToolOutputCuts } from './store/tool-output-cut.store'
-import { activateNotification, startNotificationPreferenceSync } from './app/desktopNotifications'
 import { useThreadShortcuts } from './hooks/useThreadShortcuts'
 import { onThreadOpenInCode, type OpenThreadInCodeTarget } from './components/Threads/threadMoreActions'
 import { setKeyboardView, useKeybindings, type AppView } from './keyboard/keybindings'
-import { useTerminalPrefsStore, TERMINAL_PREFS_DEFAULTS, FONT_SIZE_MIN, FONT_SIZE_MAX } from './store/terminal-prefs.store'
 const RemotePairingHost = lazyFrom(chunk(() => import('./components/Remote/RemotePairingHost')), m => m.RemotePairingHost)
 const McpUiLaunchHost = lazyFrom(chunk(() => import('./app/McpUiLaunchHost')), m => m.McpUiLaunchHost)
 const AgentStudioCanvas = lazyFrom(chunk(() => import('./components/OxeAgents/AgentStudioCanvas')), m => m.AgentStudioCanvas)
@@ -251,7 +235,6 @@ export function App(): ReactElement {
     deleteProfile: state.deleteProfile
   })))
   const visitedWorkspacesCap = useSettingsStore((s) => s.visitedWorkspacesCap)
-  const integrationGroups = useIntegrationStore((state) => state.groups)
   const [configuredAgent, setConfiguredAgent] = useState<AgentProfile | null>(null)
   const [delegationNotice, setDelegationNotice] = useState<{ workspaceId: string; taskId: string } | null>(null)
   const [isDesignSystemOpen, setDesignSystemOpen] = useState(false)
@@ -351,20 +334,24 @@ export function App(): ReactElement {
     void loadProfiles()
     void loadReadiness()
     void useSkillStore.getState().refresh()
-    void useMcpStore.getState().load(null)
-    void useIntegrationStore.getState().load(null)
     if (window.oxe?.thread?.projects) void useThreadStore.getState().loadProjects()
     const unsubscribe = useBackgroundStore.getState().subscribe()
     const unsubscribeSkills = useSkillStore.getState().subscribe()
-    const unsubscribeMcp = useMcpStore.getState().subscribe()
-    return () => { unsubscribe(); unsubscribeSkills(); unsubscribeMcp() }
+    let cancelled = false
+    let unsubscribeMcp: (() => void) | undefined
+    void import('./store/mcp.store').then(({ useMcpStore }) => {
+      if (cancelled) return
+      void useMcpStore.getState().load(null)
+      unsubscribeMcp = useMcpStore.getState().subscribe()
+    })
+    return () => { cancelled = true; unsubscribe(); unsubscribeSkills(); unsubscribeMcp?.() }
   }, [loadProfiles, loadReadiness])
 
   useEffect(() => {
     if (!activeWorkspace) return
     const timer = window.setTimeout(() => {
       void useSkillStore.getState().refresh(activeWorkspace.rootPath)
-      void useMcpStore.getState().load(activeWorkspace.id)
+      void import('./store/mcp.store').then(({ useMcpStore }) => useMcpStore.getState().load(activeWorkspace.id))
     }, 350)
     return () => window.clearTimeout(timer)
   }, [activeWorkspace?.id, activeWorkspace?.rootPath])
@@ -388,7 +375,9 @@ export function App(): ReactElement {
   useEffect(() => {
     const api = window.oxe?.mcpInternal
     if (!api) return
-    return api.onWebPreview((event) => openAgentPreview(event, agentPanelApp.current))
+    return api.onWebPreview((event) => {
+      void import('./app/agentPreview').then(({ openAgentPreview }) => openAgentPreview(event, agentPanelApp.current))
+    })
   }, [])
   useEffect(() => {
     const android = window.oxe?.android
@@ -405,7 +394,7 @@ export function App(): ReactElement {
     const api = window.oxe?.mcpInternal
     if (!api) return
     const unsubscribe = api.onWorktreeChanged((event) => {
-      void useWorktreeStore.getState().refresh(event.workspaceId, event.rootPath)
+      void import('./store/worktree.store').then(({ useWorktreeStore }) => useWorktreeStore.getState().refresh(event.workspaceId, event.rootPath))
     })
     return unsubscribe
   }, [])
@@ -439,15 +428,24 @@ export function App(): ReactElement {
   useEffect(() => {
     const api = window.oxe?.notifications
     if (!api) return
-    return api.onActivate(target => activateNotification(target, {
-      activeWorkspaceId: useWorkspaceStore.getState().activeWorkspaceId,
-      showCode: () => selectMode('code'),
-      showThread: id => { setFirstRunExited(true); setHasOpenedThread(true); setApplicationView('thread'); void useThreadStore.getState().select(id) },
-      activateWorkspace: id => { void setActiveWorkspace(id) },
-      setActivePane: id => { useUIStore.getState().setActivePane(id); setActiveTerminalPaneId(id) }
-    }))
+    return api.onActivate(target => {
+      void import('./app/desktopNotifications').then(({ activateNotification }) => activateNotification(target, {
+        activeWorkspaceId: useWorkspaceStore.getState().activeWorkspaceId,
+        showCode: () => selectMode('code'),
+        showThread: id => { setFirstRunExited(true); setHasOpenedThread(true); setApplicationView('thread'); void useThreadStore.getState().select(id) },
+        activateWorkspace: id => { void setActiveWorkspace(id) },
+        setActivePane: id => { useUIStore.getState().setActivePane(id); setActiveTerminalPaneId(id) }
+      }))
+    })
   }, [selectMode, setActiveWorkspace, setActiveTerminalPaneId])
-  useEffect(() => startNotificationPreferenceSync(), [])
+  useEffect(() => {
+    let cancelled = false
+    let stop: (() => void) | undefined
+    void import('./app/desktopNotifications').then(({ startNotificationPreferenceSync }) => {
+      if (!cancelled) stop = startNotificationPreferenceSync()
+    })
+    return () => { cancelled = true; stop?.() }
+  }, [])
 
   const handleLaunch = async (input: WizardLaunchInput): Promise<void> => {
     const knownIds = new Set(useWorkspaceStore.getState().workspaces.map((workspace) => workspace.id))
@@ -650,9 +648,11 @@ export function App(): ReactElement {
   useEffect(() => { setKeyboardView(applicationView); setShownView(applicationView) }, [applicationView])
   const terminalPane = activePane?.type === 'terminal' ? activePane : null
   const zoomTerminal = (delta: 1 | -1 | 0): void => {
-    const store = useTerminalPrefsStore.getState()
-    const next = delta === 0 ? TERMINAL_PREFS_DEFAULTS.fontSize : store.global.fontSize + delta
-    store.setGlobal({ fontSize: Math.max(FONT_SIZE_MIN, Math.min(FONT_SIZE_MAX, next)) })
+    void import('./store/terminal-prefs.store').then(({ useTerminalPrefsStore, TERMINAL_PREFS_DEFAULTS, FONT_SIZE_MIN, FONT_SIZE_MAX }) => {
+      const store = useTerminalPrefsStore.getState()
+      const next = delta === 0 ? TERMINAL_PREFS_DEFAULTS.fontSize : store.global.fontSize + delta
+      store.setGlobal({ fontSize: Math.max(FONT_SIZE_MIN, Math.min(FONT_SIZE_MAX, next)) })
+    })
   }
   useEffect(() => { if (!isOxeAgentsOpen) return; const ui = useUIStore.getState(); if (ui.threadSidebarTab !== 'agents') ui.setThreadSidebarTab('agents'); if (applicationView !== 'thread') selectMode('thread'); ui.closeOxeAgents() }, [isOxeAgentsOpen, applicationView, selectMode])
   useKeybindings({
@@ -674,7 +674,9 @@ export function App(): ReactElement {
     if (useThreadStore.getState().projects.length === 0) void useThreadStore.getState().loadProjects()
     // Batched thread:changed reads and the live thread:stream text (OXE-520).
     const stopSync = syncThreadChanges()
-    const unsubscribeAccounts = window.oxe?.agentAccount?.onChanged(status => useAccountStore.getState().changed(status))
+    const unsubscribeAccounts = window.oxe?.agentAccount?.onChanged(status => {
+      void import('./store/account.store').then(({ useAccountStore }) => useAccountStore.getState().changed(status))
+    })
     return () => { stopSync(); unsubscribeAccounts?.() }
   }, [threadRuntimeActive])
   // A starter's prompt waits for the new conversation's composer (OXE-338); other callers may pass an event, not text.
@@ -753,7 +755,6 @@ export function App(): ReactElement {
         onToggleCollapse={() => toggleSidebar('code')}
         onOpenJobs={toggleBackgroundPanel}
         onOpenSearch={openCommandMenu}
-        integrationGroups={integrationGroups}
       />}
       <section className={`workspace-surface${showFirstRun ? ' thread-workspace-surface' : applicationView === 'thread' ? ' thread-workspace-surface' : isDataView(applicationView) ? ' oq-surface' : ''}`}>
         {error ? <div className="error-banner">{error}</div> : null}
@@ -779,7 +780,7 @@ export function App(): ReactElement {
           }} /></Suspense>
         ) : activeWorkspace || applicationView !== 'code' ? (
           <>
-            <AgentHooksPromptHost />
+            <Suspense fallback={null}><AgentHooksPromptHost /></Suspense>
             {hasOpenedThread && <div className={applicationView === 'thread' ? 'thread-host' : 'thread-host thread-host-hidden'} data-view="thread" style={{ display: 'flex', flex: 1, minHeight: 0 }} aria-hidden={applicationView !== 'thread'}><ErrorBoundary id="conversations" label={t('app.boundary.conversations')} onReset={ThreadGrid.retry}><Suspense fallback={<ViewSkeleton name="OxeChat" />}>{threadSidebarTab === 'agents' ? <AgentStudioCanvas activeProjectId={threadProject?.projectId ?? activeDraftProjectId ?? threadProjects.find(item => !item.hidden)?.projectId} activeRootPath={newConversationRoot ?? appThread?.rootPath ?? threadProject?.contexts[0]?.rootPath ?? threadProjects.find(item => !item.hidden)?.contexts[0]?.rootPath ?? activeWorkspace?.rootPath} onLeaveDraft={threadDraft.leave} onOpenAddProject={() => setThreadProjectOpen(true)} onStartWorkspaceAgent={agent => { const targetProject = threadProject ?? threadProjects.find(item => !item.hidden); useUIStore.getState().setThreadSidebarTab('conversations'); void import('./store/oxe-agents.store').then(m => m.useOxeAgentsStore.getState().setComposerAgentId(agent.id)).catch(() => undefined); if (targetProject) threadDraft.setProjectId(targetProject.projectId); else setThreadProjectOpen(true) }} onOpenFileInCode={sourcePath => { const root = newConversationRoot ?? appThread?.rootPath ?? threadProject?.contexts[0]?.rootPath ?? threadProjects.find(item => !item.hidden)?.contexts[0]?.rootPath ?? activeWorkspace?.rootPath; if (!root) return; void openThreadInCode(root).then(() => { const ws = useWorkspaceStore.getState().workspaces.find(w => isSameRootPath(w.rootPath, root, window.oxe.app.platform)); if (!ws) return; const relativePath = sourcePath.replace(/^[\\/]+/, ''); void EDITOR_STORE_CHUNK.load().then(m => m.useEditorStore.getState().openFile({ workspaceId: ws.id, rootPath: ws.rootPath, relativePath })).catch(() => undefined) }) }} /> : activeDraftProjectId !== undefined ? <NewConversationScreen key={`${activeDraftProjectId ?? ''}:${threadDraft.rootPath ?? ''}:${threadDraft.parentId ?? ''}`} projectId={activeDraftProjectId ?? ''} rootPath={threadDraft.rootPath} parentThreadId={threadDraft.parentId} onAddProject={() => setThreadProjectOpen(true)} onCreated={threadDraft.leave} /> : <ThreadGrid onNewThread={newThread} onAccounts={openThreadAccounts} onDelegations={() => setDelegatedWorkOpen(true)} />}</Suspense></ErrorBoundary></div>}
             <ErrorBoundary id="mode-view" label="OxeQuery"><DataHosts view={applicationView} /></ErrorBoundary>
             {workspaces
@@ -986,8 +987,7 @@ export function App(): ReactElement {
       </Suspense>
       </ErrorBoundary>
       </main>
-      <NextAttentionHost selectView={selectMode} />
-      <Suspense fallback={null}><RemotePairingHost /><McpUiLaunchHost /></Suspense>
+      <Suspense fallback={null}><NextAttentionHost selectView={selectMode} /><RemotePairingHost /><McpUiLaunchHost /></Suspense>
       <Toaster />
       </TooltipProvider>
     </ThemeProvider>
