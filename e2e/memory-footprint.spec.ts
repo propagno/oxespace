@@ -34,7 +34,14 @@ const MEMORY_BUDGET_OVERRIDES_MB: Partial<Record<MemoryKey, number>> = {
   renderer: Number(process.env.OXESPACE_MEMORY_BUDGET_RENDERER_MB) || undefined
 }
 /** JS heaps are the same on every platform: what a long Thread and its terminals may retain after a collection. */
-const MAIN_HEAP_GROWTH_MB = 20
+/**
+ * Registered exception (1.6.16 release, OXE-590, user decision of 10/12): on Windows, opening the seeded long Thread
+ * grows the main heap total by about 25 MB. It was already 25.0 on main at 1.6.15 (Electron 44.10) and 24.2–25.5 on
+ * 1.6.16; the release gate, which has no retry, failed on it three times in a row. Suspected cause: the PR badges
+ * (1.6.12) reading every event of the opened Thread in the main process. Windows only, this one measure, 30 MB until
+ * that is fixed; the fix's pull request puts it back to 20.
+ */
+const MAIN_HEAP_GROWTH_MB = process.platform === 'win32' ? 30 : 20
 const RENDERER_HEAP_MB = 45
 
 function ensureOutJunction(): void {
