@@ -525,6 +525,11 @@ export class ThreadOrchestrator {
       return
     }
     await adapter.stopTask(taskId)
+    // If the task survived a session restart (not in the fresh adapter's in-memory map), settle it locally so "Stop waiting" always closes the banner.
+    const stillRunning = findRunningSubagentTask(this.read(id).events, taskId)
+    if (stillRunning) {
+      this.applyEvent(id, { ...stillRunning, state: 'interrupted', completedAt: Date.now(), agents: stillRunning.agents.map(agent => ({ ...agent, status: 'interrupted' as const })) })
+    }
   }
 
   async approve(id: string, requestId: string, decision: 'accept' | 'decline'): Promise<void> { await this.respond(id, requestId, { decision }) }
