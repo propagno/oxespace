@@ -15,7 +15,8 @@ import {
   extractLinkedPrsFromEvents,
   extractLinkedPrsFromEventsAsync,
   mergeLinkedPrs,
-  ThreadPrSummaryFetcher
+  ThreadPrSummaryFetcher,
+  GH_MISSING_BACKOFF_MS
 } from '../../electron/main/services/pull-request/thread-pr-tracker'
 
 const tempDirs: string[] = []
@@ -243,5 +244,23 @@ describe('Backend Media Engine (thumbs, turnPaths, gallery) & Thread PR Tracker'
     ])
 
     expect(await extractLinkedPrsFromEventsAsync([])).toEqual([])
+  })
+
+  it('stops spawning gh for a while once it is not installed, then tries again (1.6.16 hotfix)', async () => {
+    let nowMs = 1_000
+    const missing = Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' })
+    const runGraphql = vi.fn(async () => { throw missing })
+    const fetcher = new ThreadPrSummaryFetcher(runGraphql, () => nowMs)
+    const prs = [
+      { repo: 'a/one', number: 1, url: 'https://github.com/a/one/pull/1' },
+      { repo: 'b/two', number: 2, url: 'https://github.com/b/two/pull/2' }
+    ]
+    expect(await fetcher.hydrate(prs)).toHaveLength(2)
+    expect(runGraphql).toHaveBeenCalledTimes(1)
+    for (let i = 0; i < 50; i++) { nowMs += 1_000; await fetcher.hydrate(prs) }
+    expect(runGraphql).toHaveBeenCalledTimes(1)
+    nowMs += GH_MISSING_BACKOFF_MS
+    await fetcher.hydrate(prs)
+    expect(runGraphql).toHaveBeenCalledTimes(2)
   })
 })

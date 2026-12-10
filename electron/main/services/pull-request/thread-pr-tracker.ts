@@ -11,6 +11,10 @@ const MAX_LINKED_PRS = 20
 const MAX_TOOL_OUTPUT_SCAN = 16_000
 const NATIVE_PR_BATCH_SIZE = 250
 export const PR_SUMMARY_TTL_MS = 3 * 60_000
+/** After `gh` was not found, no new spawn for this long: each thread list read would otherwise retry it. */
+export const GH_MISSING_BACKOFF_MS = 10 * 60_000
+
+const isMissingCommand = (error: unknown): boolean => (error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT'
 
 export interface PrRef {
   repo: string
@@ -185,6 +189,8 @@ interface GraphqlPrNode {
  */
 export class ThreadPrSummaryFetcher {
   private readonly cache = new Map<string, ThreadLinkedPr>()
+  /** When `gh` was last found missing; while it is recent, summaries come from the cache alone. */
+  private ghMissingAt: number | null = null
 
   constructor(
     private readonly runGraphql: GhGraphqlRunner = defaultGhGraphqlRunner,
@@ -210,6 +216,7 @@ export class ThreadPrSummaryFetcher {
       byRepo.set(item.repo, list)
     }
 
+    if (this.ghMissingAt !== null && currentNow - this.ghMissingAt < GH_MISSING_BACKOFF_MS) byRepo.clear()
     for (const [repo, numbers] of byRepo) {
       const [owner, name] = repo.split('/')
       if (!owner || !name || !/^[A-Za-z0-9_.-]+$/.test(owner) || !/^[A-Za-z0-9_.-]+$/.test(name)) continue
@@ -238,8 +245,10 @@ export class ThreadPrSummaryFetcher {
             fetchedAt: currentNow
           })
         }
-      } catch {
-        // Offline or gh unavailable: keep cached/minimal metadata without failing
+      } catch (error) {
+        // Offline or gh unavailable: keep cached/minimal metadata without failing.
+        // gh not installed: stop spawning it for every repository on every read for a while.
+        if (isMissingCommand(error)) { this.ghMissingAt = currentNow; break }
       }
     }
 

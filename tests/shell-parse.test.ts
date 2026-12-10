@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { Parser } from 'web-tree-sitter'
 import { evaluateShellCommand } from '../electron/main/services/conversation/shell-command-rules'
 import { parseShell, shellParserReady, warmShellParser } from '../electron/main/services/conversation/shell-parse'
 
@@ -31,6 +32,37 @@ describe('parseShell', () => {
     for (const line of ['$cmd a', 'FOO=bar ls', 'export X=1', 'f() { rm x; }', 'echo "unterminated', 'ls ||| x']) {
       expect(parseShell(line)?.unanalysable, line).toBe(true)
     }
+  })
+})
+
+describe('parseShell frees its WebAssembly tree (1.6.16 hotfix)', () => {
+  afterEach(() => { vi.restoreAllMocks() })
+  const trackTrees = () => {
+    const deleted: boolean[] = []
+    const parse = Parser.prototype.parse
+    vi.spyOn(Parser.prototype, 'parse').mockImplementation(function (this: Parser, ...args: Parameters<Parser['parse']>) {
+      const tree = parse.apply(this, args)
+      if (tree) {
+        const index = deleted.push(false) - 1
+        const free = tree.delete.bind(tree)
+        tree.delete = () => { deleted[index] = true; free() }
+      }
+      return tree
+    })
+    return deleted
+  }
+
+  it('deletes the tree of a line with a syntax error, not only of a clean one', () => {
+    const deleted = trackTrees()
+    expect(parseShell('ls ||| x')?.unanalysable).toBe(true)
+    expect(parseShell('echo "unterminated')?.unanalysable).toBe(true)
+    expect(parseShell('git status && ls')?.commands).toEqual(['git status', 'ls'])
+    expect(deleted).toEqual([true, true, true])
+  })
+
+  it('fails closed, without throwing, when the grammar itself throws', () => {
+    vi.spyOn(Parser.prototype, 'parse').mockImplementation(() => { throw new Error('RuntimeError: memory access out of bounds') })
+    expect(parseShell('git status')).toEqual({ commands: [], writes: [], unanalysable: true })
   })
 })
 
