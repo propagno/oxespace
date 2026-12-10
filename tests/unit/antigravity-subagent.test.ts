@@ -212,4 +212,42 @@ describe('Item 14 · Antigravity subagent & background command events', () => {
     expect(byId.get('antigravity-task:agy-s1:tc-bg-cmd')?.state).toBe('interrupted')
     await adapter.dispose()
   })
+
+  test('stopTask interrupts a tracked async background task and clears pending background hold', async () => {
+    const { adapter, events } = createAcpHarness((id, send) => {
+      send({
+        jsonrpc: '2.0', method: 'session/update',
+        params: {
+          sessionId: 'agy-s1',
+          update: {
+            sessionUpdate: 'tool_call', toolCallId: 'tc-bg-bench', title: 'run_command', kind: 'execute',
+            status: 'in_progress', rawInput: { CommandLine: 'Write-Output bench', NotificationTimeoutSeconds: 120 }
+          }
+        }
+      })
+      send({
+        jsonrpc: '2.0', method: 'session/update',
+        params: {
+          sessionId: 'agy-s1',
+          update: {
+            sessionUpdate: 'tool_call_update', toolCallId: 'tc-bg-bench', status: 'completed',
+            rawOutput: 'Tool is running as a background task with task id: task-bench-1'
+          }
+        }
+      })
+      send({ jsonrpc: '2.0', id, result: { stopReason: 'end_turn' } })
+    })
+
+    await adapter.start({ rootPath: '/repo', nativeSessionId: null, access: 'workspace-write' }, (event) => events.push(event))
+    expect(adapter.capabilities.stopTasks).toBe(true)
+    await adapter.send('Run bench')
+    await new Promise((resolve) => setTimeout(resolve, 35))
+    expect(adapter.hasPendingBackground()).toBe(true)
+
+    await adapter.stopTask('task-bench-1')
+    const latest = [...events].reverse().find((event): event is Extract<ThreadEvent, { type: 'subagent' }> => event.type === 'subagent')
+    expect(latest).toMatchObject({ state: 'interrupted', receiverThreadIds: ['task-bench-1'] })
+    expect(adapter.hasPendingBackground()).toBe(false)
+    await adapter.dispose()
+  })
 })

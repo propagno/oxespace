@@ -61,6 +61,7 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     queue: boolean
     steering: boolean
     nativeSessions: boolean
+    stopTasks: boolean
   }
   readonly evidence: ConversationProtocolEvidence = { transport: 'antigravity-acp-jsonrpc', verified: 'fixture' }
   private connection: { transport: ConversationTransport; rpc: AgentRpcPeer; args: string } | null = null
@@ -113,8 +114,8 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     private readonly options: AntigravityAdapterOptions = {}
   ) {
     this.capabilities = options.sideChat
-      ? { resume: false, approvals: false, attachments: false, modelSelection: true, questions: false, permissions: false, elicitation: false, queue: false, steering: false, nativeSessions: false }
-      : { resume: true, approvals: true, attachments: true, modelSelection: true, questions: true, permissions: true, elicitation: false, queue: true, steering: true, nativeSessions: true }
+      ? { resume: false, approvals: false, attachments: false, modelSelection: true, questions: false, permissions: false, elicitation: false, queue: false, steering: false, nativeSessions: false, stopTasks: false }
+      : { resume: true, approvals: true, attachments: true, modelSelection: true, questions: true, permissions: true, elicitation: false, queue: true, steering: true, nativeSessions: true, stopTasks: true }
   }
 
   async start(context: { rootPath: string; nativeSessionId: string | null } & ThreadConfiguration, emit: (event: ThreadEvent) => void): Promise<void> {
@@ -405,6 +406,20 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
 
   private settleAsyncSubagents(status: 'completed' | 'interrupted', targetIds?: ReadonlySet<string>): void {
     for (const event of settleAntigravitySubagents(this.subagents, status, Date.now(), targetIds)) this.emit(event)
+  }
+
+  /** Stops waiting on a tracked Antigravity background task or subagent and clears pending background hold when none remain. */
+  async stopTask(taskId: string): Promise<void> {
+    if (this.disposed) throw new Error('The provider session is not connected')
+    this.settleAsyncSubagents('interrupted', new Set([taskId]))
+    let anyRunning = false
+    for (const track of this.subagents.values()) {
+      if (track.asyncRunning) { anyRunning = true; break }
+    }
+    if (!anyRunning) {
+      this.pendingBackgroundUntil = 0
+      this.scheduledDuringTurn = false
+    }
   }
 
   /** Opens a synthetic continuation turn when reactive updates arrive after `schedule` or async subagents. */
