@@ -134,7 +134,7 @@
     "@vitest/coverage-v8": "^5.0.5",
     "@vscode/ripgrep": "^1.18.0",
     "bson": "^7.3.3",
-    "electron": "44.10.0",
+    "electron": "44.12.2",
     "electron-builder": "^26.18.0",
     "electron-vite": "^5.0.0",
     "eslint": "^10.13.0",

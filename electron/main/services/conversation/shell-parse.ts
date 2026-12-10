@@ -90,11 +90,20 @@ function visit(node: Node, out: ParsedShell): void {
 export function parseShell(line: string): ParsedShell | null {
   if (!parser) return null
   if (line.length > MAX_LINE) return { commands: [], writes: [], unanalysable: true }
-  const tree = parser.parse(line)
   const out: ParsedShell = { commands: [], writes: [], unanalysable: false }
-  if (!tree || tree.rootNode.hasError) return { ...out, unanalysable: true }
-  visit(tree.rootNode, out)
-  tree.delete()
+  let tree: ReturnType<Parser['parse']> = null
+  try {
+    tree = parser.parse(line)
+    if (!tree || tree.rootNode.hasError) return { ...out, unanalysable: true }
+    visit(tree.rootNode, out)
+  } catch {
+    // A failure inside the grammar's WebAssembly fails closed: the caller asks instead of guessing.
+    return { commands: [], writes: [], unanalysable: true }
+  } finally {
+    // The tree lives in WebAssembly memory, outside the garbage collector: free it on every path,
+    // a syntax error included, or each refused line keeps its tree for the life of the process.
+    try { tree?.delete() } catch { /* already gone */ }
+  }
   if (out.commands.length === 0 && !out.unanalysable) out.unanalysable = true
   return out
 }
