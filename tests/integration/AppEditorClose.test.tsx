@@ -18,6 +18,10 @@ vi.mock('../../src/components/Sidebar/Sidebar', () => ({
   )
 }))
 
+// The empty-state mascot (OxeChat, OxeQuery, OxeAgents, no workspace) loads with lazy views; its CSS module could
+// still be importing after the environment was torn down (EnvironmentTeardownError on Windows CI). It is decoration here.
+vi.mock('../../src/components/Branding/SergipeModeStage', () => ({ SergipeModeStage: () => null }))
+
 vi.mock('../../src/components/Workspace/WorkspaceSurface', () => ({
   WorkspaceSurface: ({ onClosePane }: { onClosePane: (paneId: string) => void }) => (
     <button type="button" onClick={() => onClosePane('pane-1')}>
