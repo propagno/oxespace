@@ -34,6 +34,7 @@ import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeFonts
 import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeSpace
+import com.oxespace.mobile.ui.theme.OxeType
 
 /*
  * 1.5.0 F10 CR-A42b-2 (M4); 1.5.2 A9 (OXE-102 CA-5, CA-6). Tests: ScreensMatchHandoffTest, ConversationActionsTest,
@@ -51,7 +52,7 @@ fun NowBanner(lead: String, text: String, review: String, onReview: () -> Unit, 
     Row(
         modifier.fillMaxWidth().heightIn(min = 48.dp).background(colors.attnBg)
             .clickable(role = Role.Button, onClick = onReview)
-            .padding(horizontal = OxeSpace.space4)
+            .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space2)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
@@ -69,7 +70,12 @@ fun NowBanner(lead: String, text: String, review: String, onReview: () -> Unit, 
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        Text("$review \u203A", style = MaterialTheme.typography.labelLarge, color = colors.attnFg, maxLines = 1)
+        Text(
+            "$review \u203A",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = OxeType.weightSemibold),
+            color = colors.attnFg,
+            maxLines = 1,
+        )
     }
 }
 
@@ -90,16 +96,27 @@ fun GateCard(
     risk: @Composable () -> Unit = {},
 ) {
     val colors = Oxe.colors
-    val shape = RoundedCornerShape(OxeRadius.lg)
+    val shape = RoundedCornerShape(OxeRadius.xl)
     Column(
-        modifier.fillMaxWidth().clip(shape).background(colors.surfaceRaised).border(1.dp, colors.borderSubtle, shape).padding(OxeSpace.space3),
-        verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+        modifier.fillMaxWidth().clip(shape).background(colors.surfaceRaised).border(1.dp, colors.borderSubtle.copy(alpha = 0.4f), shape).padding(OxeSpace.space4),
+        verticalArrangement = Arrangement.spacedBy(OxeSpace.space3),
     ) {
         risk()
-        Text(title, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary, maxLines = 3, overflow = TextOverflow.Ellipsis)
-        where?.let { Text(it, fontFamily = OxeFonts.mono, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        Row(horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
-            // Deny is the safe answer: secondary, never danger red (§6).
+        Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = OxeType.weightSemibold),
+                color = colors.textPrimary,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+            where?.let { Text(it, fontFamily = OxeFonts.mono, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(OxeSpace.space3),
+        ) {
+            // Deny is the safe answer: secondary tonal borderless, never danger red (§6).
             if (onDeny != null) OxeButton(deny, onClick = onDeny, enabled = denyEnabled, kind = OxeButtonKind.SECONDARY, modifier = Modifier.weight(1f))
             OxeButton(review, onClick = onReview, modifier = Modifier.weight(1f))
         }
@@ -111,16 +128,23 @@ fun GateCard(
 fun StepsSummary(summary: String, failed: Boolean, open: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, glyph: @Composable () -> Unit = {}, trailing: @Composable () -> Unit = {}) {
     val colors = Oxe.colors
     Row(
-        modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(OxeRadius.lg))
-            .background(if (failed) colors.intentDangerBg else colors.surfaceSunken)
+        modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(OxeRadius.full))
+            .background(if (failed) colors.intentDangerBg else colors.surfaceRaised.copy(alpha = 0.65f))
             .clickable(role = Role.Button, onClick = onToggle)
-            .padding(horizontal = OxeSpace.space3)
+            .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space2)
             .semantics { stateDescription = if (open) "expanded" else "collapsed" },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
     ) {
         glyph()
-        Text(summary, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(
+            summary,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (failed) colors.intentDangerFg else colors.textSecondary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
         trailing()
     }
 }

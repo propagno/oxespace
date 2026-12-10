@@ -1,13 +1,14 @@
 package com.oxespace.mobile.ui.live
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,6 +22,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.oxespace.mobile.R
 import com.oxespace.mobile.protocol.RemoteApprovalRisk
+import com.oxespace.mobile.ui.components.NoticeIntent
+import com.oxespace.mobile.ui.components.noticeIcon
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeSpace
@@ -94,41 +97,44 @@ fun RiskLine(wire: String, modifier: Modifier = Modifier) {
         Text(
             badge,
             style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (style.bold) FontWeight.Bold else null,
+            fontWeight = if (style.bold) FontWeight.Bold else FontWeight.Medium,
             color = style.text,
             modifier = Modifier
-                .background(style.background, RoundedCornerShape(OxeRadius.sm))
-                .border(1.dp, style.border, RoundedCornerShape(OxeRadius.sm))
-                .padding(horizontal = OxeSpace.space2, vertical = 2.dp),
+                .background(style.background, RoundedCornerShape(OxeRadius.full))
+                .padding(horizontal = 10.dp, vertical = OxeSpace.space1),
         )
         Text(meaning, style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary)
     }
 }
 
 /**
- * CR-A42b-2 (M5, #627 HANDOFF-MOBILE "RiskChip"): the level as a chip with its icon, on the intent scale above. The
- * word is in the chip, so colour never carries it alone.
+ * CR-A42b-2 (M5, #627 HANDOFF-MOBILE "RiskChip"): the level as a calm semantic pill with its icon, on the intent scale
+ * above. The word is in the chip, so colour never carries it alone.
  */
 @Composable
 fun RiskChip(level: RemoteApprovalRisk, modifier: Modifier = Modifier) {
     val style = badgeStyle(level)
     val badge = stringResource(R.string.request_risk_badge, riskWord(level))
     val icon = when (level) {
-        RemoteApprovalRisk.LOW -> com.oxespace.mobile.ui.components.noticeIcon(com.oxespace.mobile.ui.components.NoticeIntent.SUCCESS)
-        RemoteApprovalRisk.MEDIUM -> com.oxespace.mobile.ui.components.noticeIcon(com.oxespace.mobile.ui.components.NoticeIntent.INFO)
-        RemoteApprovalRisk.HIGH -> com.oxespace.mobile.ui.components.noticeIcon(com.oxespace.mobile.ui.components.NoticeIntent.WARNING)
-        RemoteApprovalRisk.CRITICAL -> com.oxespace.mobile.ui.components.noticeIcon(com.oxespace.mobile.ui.components.NoticeIntent.DANGER)
+        RemoteApprovalRisk.LOW -> noticeIcon(NoticeIntent.SUCCESS)
+        RemoteApprovalRisk.MEDIUM -> noticeIcon(NoticeIntent.INFO)
+        RemoteApprovalRisk.HIGH -> noticeIcon(NoticeIntent.WARNING)
+        RemoteApprovalRisk.CRITICAL -> noticeIcon(NoticeIntent.DANGER)
     }
-    androidx.compose.foundation.layout.Row(
+    Row(
         modifier
-            .background(style.background, RoundedCornerShape(OxeRadius.sm))
-            .border(1.dp, style.border, RoundedCornerShape(OxeRadius.sm))
-            .padding(horizontal = OxeSpace.space2, vertical = 2.dp)
+            .background(style.background, RoundedCornerShape(OxeRadius.full))
+            .padding(horizontal = 10.dp, vertical = OxeSpace.space1)
             .clearAndSetSemantics { contentDescription = badge },
-        horizontalArrangement = Arrangement.spacedBy(OxeSpace.space1),
+        horizontalArrangement = Arrangement.spacedBy(OxeSpace.space1_5),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        androidx.compose.material3.Icon(icon, contentDescription = null, tint = style.text, modifier = Modifier.size(14.dp))
-        Text(badge, style = MaterialTheme.typography.labelMedium, fontWeight = if (style.bold) FontWeight.Bold else null, color = style.text)
+        Icon(icon, contentDescription = null, tint = style.text, modifier = Modifier.size(14.dp))
+        Text(
+            badge,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (style.bold) FontWeight.Bold else FontWeight.Medium,
+            color = style.text,
+        )
     }
 }

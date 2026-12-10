@@ -1,24 +1,21 @@
 package com.oxespace.mobile.ui.live
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import com.oxespace.mobile.ui.components.Notice
-import com.oxespace.mobile.ui.components.NoticeAction
-import com.oxespace.mobile.ui.components.NoticeIntent
-import com.oxespace.mobile.ui.components.OxeButton
-import com.oxespace.mobile.ui.components.OxeButtonKind
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,6 +28,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -42,9 +41,17 @@ import com.oxespace.mobile.protocol.RemoteTextLimits
 import com.oxespace.mobile.protocol.displaySafe
 import com.oxespace.mobile.protocol.displaySafeBlock
 import com.oxespace.mobile.protocol.live.PaneConversation
+import com.oxespace.mobile.ui.components.Notice
+import com.oxespace.mobile.ui.components.NoticeAction
+import com.oxespace.mobile.ui.components.NoticeIntent
+import com.oxespace.mobile.ui.components.OxeButton
+import com.oxespace.mobile.ui.components.OxeButtonKind
 import com.oxespace.mobile.ui.theme.Oxe
+import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeSpace
 import kotlinx.coroutines.launch
+
+private const val PANE_PROMPT_ACCENT_TINT = 0.08f
 
 /**
  * CR-34 (DESIGN 08/11): the desktop hid this pane from the phone. An info Notice takes the screen's place, names the
@@ -56,7 +63,7 @@ internal fun HiddenOnDesktopNotice(computer: String?, onBack: () -> Unit) {
     Notice(
         NoticeIntent.INFO,
         title = stringResource(R.string.terminal_hidden_on_desktop, displaySafe(name, 200)),
-        modifier = Modifier.padding(OxeSpace.space3).semantics { liveRegion = LiveRegionMode.Polite },
+        modifier = Modifier.padding(OxeSpace.space4).semantics { liveRegion = LiveRegionMode.Polite },
         actions = listOf(NoticeAction(stringResource(R.string.terminal_hidden_back), onBack)),
     )
 }
@@ -94,39 +101,70 @@ fun PaneConversationView(
         state.unavailable -> Notice(
             NoticeIntent.INFO,
             title = stringResource(R.string.terminal_conversation_unavailable),
-            modifier = Modifier.padding(OxeSpace.space3).semantics { liveRegion = LiveRegionMode.Polite },
+            modifier = Modifier.padding(OxeSpace.space4).semantics { liveRegion = LiveRegionMode.Polite },
             actions = listOf(NoticeAction(stringResource(R.string.terminal_conversation_show_screen), onShowScreen)),
         )
-        state.items.isEmpty() -> Text(stringResource(R.string.terminal_conversation_empty), color = colors.textSecondary, modifier = Modifier.padding(OxeSpace.space3))
-        else -> Box(Modifier.fillMaxSize()) {
+        state.items.isEmpty() -> Text(
+            stringResource(R.string.terminal_conversation_empty),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.textSecondary,
+            modifier = Modifier.padding(OxeSpace.space4),
+        )
+        else -> Box(Modifier.fillMaxSize().background(colors.surfaceCanvas)) {
             LazyColumn(
                 state = list,
-                contentPadding = PaddingValues(OxeSpace.space3),
-                verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+                contentPadding = PaddingValues(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
+                verticalArrangement = Arrangement.spacedBy(OxeSpace.space3),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 if (state.olderCursor != null) {
                     item(key = "older") {
-                        OxeButton(
-                            text = stringResource(R.string.thread_load_older),
-                            onClick = conversation::loadEarlier,
-                            kind = OxeButtonKind.GHOST,
-                        )
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            OxeButton(
+                                text = stringResource(R.string.thread_load_older),
+                                onClick = conversation::loadEarlier,
+                                kind = OxeButtonKind.GHOST,
+                            )
+                        }
                     }
                 }
                 if (state.newConversation) {
                     item(key = "marker") {
-                        Text(stringResource(R.string.terminal_conversation_new_conversation), style = MaterialTheme.typography.labelMedium, color = colors.textMuted)
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = OxeSpace.space1),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(OxeSpace.space3),
+                        ) {
+                            HorizontalDivider(Modifier.weight(1f), color = colors.borderSubtle.copy(alpha = 0.42f))
+                            Text(
+                                stringResource(R.string.terminal_conversation_new_conversation),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.textMuted,
+                            )
+                            HorizontalDivider(Modifier.weight(1f), color = colors.borderSubtle.copy(alpha = 0.42f))
+                        }
                     }
                 }
                 // OXE-385: a terminal agent's messages as OxeChat draws them: hidden and bidi characters written out
                 // (displaySafeBlock), the agent's Markdown with its copyable code blocks, the text selectable.
                 items(state.items, key = { it.id }) { item ->
                     val shown = displaySafeBlock(item.text, RemoteTextLimits.ITEM_TEXT)
-                    SelectionContainer {
-                        if (item.role == "user") {
-                            Text(shown, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
-                        } else {
+                    if (item.role == "user") {
+                        val bubbleShape = RoundedCornerShape(OxeRadius.xl)
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                            Box(
+                                Modifier
+                                    .widthIn(max = 300.dp)
+                                    .background(lerp(colors.surfaceCanvas, colors.accent, PANE_PROMPT_ACCENT_TINT), bubbleShape)
+                                    .padding(horizontal = OxeSpace.space4, vertical = 10.dp),
+                            ) {
+                                SelectionContainer {
+                                    Text(shown, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
+                                }
+                            }
+                        }
+                    } else {
+                        SelectionContainer {
                             MarkdownText(shown, truncated = false)
                         }
                     }

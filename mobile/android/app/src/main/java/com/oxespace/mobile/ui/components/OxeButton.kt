@@ -29,8 +29,9 @@ import com.oxespace.mobile.ui.theme.OxeType
 
 /*
  * 1.5.0 F10 CR-A42. Test: ComponentsSnapshotTest.
- * Design: #627 HANDOFF-MOBILE.md: 48 dp tall, 12 dp radius. Primary (accent), secondary (raised + border), ghost (fill +
- * accent text), danger (soft danger). Everywhere; it replaces the pill buttons. Deny is never danger red (§6).
+ * Design: #627 HANDOFF-MOBILE.md & calm pill redesign: 48 dp min touch target, OxeRadius.full pill shape.
+ * Primary (accent), secondary (borderless tonal surface), ghost (tonal fill + accent text), danger (soft danger with subtle border).
+ * Deny is never danger red (§6).
  * Wave 4 motion gate: subtle tactile scale(0.975) on active press with OxeMotion.easeOut, instant when reduced motion is on.
  */
 
@@ -43,9 +44,9 @@ private fun oxeButtonColors(kind: OxeButtonKind): OxeButtonColors {
     val c = Oxe.colors
     return when (kind) {
         OxeButtonKind.PRIMARY -> OxeButtonColors(c.accent, c.textOnAccent, null)
-        OxeButtonKind.SECONDARY -> OxeButtonColors(c.surfaceRaised, c.textPrimary, c.borderDefault)
+        OxeButtonKind.SECONDARY -> OxeButtonColors(c.fillHover, c.textPrimary, null)
         OxeButtonKind.GHOST -> OxeButtonColors(c.fillHover, c.textAccent, null)
-        OxeButtonKind.DANGER -> OxeButtonColors(c.intentDangerBg, c.intentDangerFg, c.intentDangerBorder)
+        OxeButtonKind.DANGER -> OxeButtonColors(c.intentDangerBg, c.intentDangerFg, c.intentDangerBorder.copy(alpha = 0.55f))
     }
 }
 
@@ -80,14 +81,21 @@ fun OxeButton(
             },
         enabled = enabled,
         interactionSource = interaction,
-        shape = RoundedCornerShape(OxeRadius.lg),
+        shape = RoundedCornerShape(OxeRadius.full),
         colors = ButtonDefaults.buttonColors(
             containerColor = colors.container,
             contentColor = colors.content,
             disabledContainerColor = c.surfaceSunken,
             disabledContentColor = c.textDisabled,
         ),
-        border = colors.border?.let { BorderStroke(1.dp, if (enabled) it else c.borderSubtle) },
+        elevation = ButtonDefaults.buttonElevation(
+            defaultElevation = 0.dp,
+            pressedElevation = 0.dp,
+            focusedElevation = 0.dp,
+            hoveredElevation = 0.dp,
+            disabledElevation = 0.dp,
+        ),
+        border = colors.border?.let { BorderStroke(1.dp, if (enabled) it else c.borderSubtle.copy(alpha = 0.4f)) },
         contentPadding = PaddingValues(horizontal = OxeSpace.space4, vertical = OxeSpace.space2),
     ) {
         Text(

@@ -23,29 +23,23 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.size
-import com.oxespace.mobile.ui.components.Notice
-import com.oxespace.mobile.ui.components.NoticeIntent
-import com.oxespace.mobile.ui.components.OxeButton
-import com.oxespace.mobile.ui.components.OxeButtonKind
-import com.oxespace.mobile.ui.components.OxeIconButton
-import com.oxespace.mobile.ui.components.OxeTextField
-import com.oxespace.mobile.ui.components.noticeIcon
-import com.oxespace.mobile.ui.components.CriticalDelayAllow
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -54,19 +48,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.oxespace.mobile.R
 import com.oxespace.mobile.approval.AnswerBlock
@@ -80,9 +75,18 @@ import com.oxespace.mobile.protocol.displaySafeBlock
 import com.oxespace.mobile.protocol.showHidden
 import com.oxespace.mobile.protocol.live.CommandApi
 import com.oxespace.mobile.ui.SecureScreen
+import com.oxespace.mobile.ui.components.CriticalDelayAllow
+import com.oxespace.mobile.ui.components.Notice
+import com.oxespace.mobile.ui.components.NoticeIntent
+import com.oxespace.mobile.ui.components.OxeButton
+import com.oxespace.mobile.ui.components.OxeButtonKind
+import com.oxespace.mobile.ui.components.OxeIconButton
+import com.oxespace.mobile.ui.components.OxeTextField
+import com.oxespace.mobile.ui.components.noticeIcon
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeSpace
+import com.oxespace.mobile.ui.theme.OxeType
 import kotlinx.coroutines.launch
 
 private val Target = 48.dp
@@ -104,6 +108,7 @@ fun RequestScreen(
 ) {
     SecureScreen()
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val responder = remember(context, commands) { RequestResponder(BiometricApprovalGate(context), commands::respondRequest) }
     var message by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -129,10 +134,44 @@ fun RequestScreen(
         }
     }
 
+    val c = Oxe.colors
+    val truncated = request?.truncated == true
+    val canInteract = request != null && request.answerable && !(truncated && request.kind == "question")
+    val questions = if (canInteract && !truncated) request.questions.orEmpty() else emptyList()
+    // Never an approval for what the phone wasn't shown in full, even if the desktop offered one.
+    // Allow at critical risk waits the desktop's hold (APPROVAL_CRITICAL_ALLOW_DELAY_MS); keyed on the generation
+    // and the hold, so a request raised to critical takes the hold again.
+    val hold = request?.let { com.oxespace.mobile.approval.allowHoldMs(it) } ?: 0L
+    var elapsed by remember(request?.requestId, request?.generation, hold) { mutableStateOf(0L) }
+    LaunchedEffect(request?.requestId, request?.generation, hold) { if (hold > 0L) { delay(hold); elapsed = hold } }
+    // CR-F10-3: the buttons are exactly requestActions (which decisions, and whether Allow can be pressed yet);
+    // a truncated request offers Deny only. Busy goes on top. The decline field and the hold caption follow them.
+    val actions = if (canInteract) requestActions(request, elapsed) else emptyList()
+    val decisions = actions.map { it.decision }
+    val leads = if (request != null) decisionLayout(decisions, request.risk).toMap() else emptyMap()
+    val held = actions.any { it.decision == "accept" && !it.enabled }
+    val hasBottomBar = canInteract && (questions.isNotEmpty() || actions.isNotEmpty())
+
     Scaffold(
+        containerColor = c.surfaceCanvas,
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.request_title), modifier = Modifier.semantics { heading() }) },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = c.surfaceCanvas,
+                    scrolledContainerColor = c.surfaceCanvas,
+                    titleContentColor = c.textPrimary,
+                    navigationIconContentColor = c.textPrimary,
+                    actionIconContentColor = c.textPrimary,
+                ),
+                title = {
+                    Text(
+                        stringResource(R.string.request_title),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = OxeType.weightSemibold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                },
                 navigationIcon = {
                     OxeIconButton(
                         icon = ImageVector.vectorResource(R.drawable.ic_back),
@@ -142,29 +181,139 @@ fun RequestScreen(
                 },
             )
         },
+        bottomBar = {
+            if (hasBottomBar) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(c.surfaceCanvas)
+                        .navigationBarsPadding()
+                        .imePadding(),
+                ) {
+                    HorizontalDivider(thickness = 0.5.dp, color = c.borderSubtle.copy(alpha = 0.35f))
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
+                        verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+                    ) {
+                        if (questions.isNotEmpty()) {
+                            val complete = questions.all { question -> question.required != true || chosen[question.id].orEmpty().isNotEmpty() }
+                            OxeButton(
+                                stringResource(R.string.request_send_answers),
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    answer(null, chosen.mapValues { it.value.toList() }.filterValues { it.isNotEmpty() })
+                                },
+                                enabled = !busy && complete,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        for (action in actions) {
+                            val decision = action.decision
+                            val label = stringResource(
+                                when (decision) {
+                                    "accept" -> R.string.request_decision_accept
+                                    "decline" -> R.string.request_decision_decline
+                                    else -> R.string.request_decision_cancel
+                                },
+                            )
+                            val enabled = !busy && action.enabled
+                            // The lead is the accent's filled button; Deny is never danger red: it is the safe answer (§6).
+                            if (decision == "accept" && hold > 0L) {
+                                // CR-A42b-2 (M5): Allow at critical risk waits the hold with its ring, then the biometric.
+                                CriticalDelayAllow(
+                                    label = label,
+                                    countdown = { seconds -> stringResource(R.string.request_allow_in, seconds.toString()) },
+                                    holdMs = hold,
+                                    enabled = enabled,
+                                    holdHint = stringResource(R.string.request_hold_to_allow),
+                                    onHeld = { answer(decision, null) },
+                                    requestKey = "${request.requestId}#${request.generation}",
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            } else {
+                                OxeButton(
+                                    label,
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        answer(decision, null)
+                                    },
+                                    enabled = enabled,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    kind = if (leads[decision] == true) OxeButtonKind.PRIMARY else OxeButtonKind.SECONDARY,
+                                )
+                            }
+                        }
+                        if ("accept" in decisions) {
+                            Text(
+                                stringResource(
+                                    when {
+                                        held -> R.string.request_hold
+                                        hold > 0L -> R.string.request_hold_to_allow
+                                        else -> R.string.request_allow_biometric
+                                    },
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.textMuted,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+        },
     ) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(OxeSpace.space4),
-            verticalArrangement = Arrangement.spacedBy(OxeSpace.space3),
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space4),
+            verticalArrangement = Arrangement.spacedBy(OxeSpace.space4),
         ) {
-            message?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+            message?.let {
+                Text(
+                    stringResource(it),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = c.textPrimary,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
             if (request == null) {
-                if (message == null) Text(stringResource(R.string.request_gone), style = MaterialTheme.typography.bodyLarge)
+                if (message == null) {
+                    Text(
+                        stringResource(R.string.request_gone),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = c.textSecondary,
+                    )
+                }
                 return@Column
             }
             // What the person needs first: whether they can answer here at all.
             if (!request.answerable) DesktopOnlyNotice()
             // CR-A42b-2 (M5), 1.5.2 A7: the RiskChip above the title, then what the level means.
-            request.risk?.let { wire ->
-                val level = riskLevel(wire)
-                Row(horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    RiskChip(level)
-                    Text(riskMeaning(level), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary)
+            Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
+                request.risk?.let { wire ->
+                    val level = riskLevel(wire)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RiskChip(level)
+                        Text(riskMeaning(level), style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
+                    }
                 }
+                Text(
+                    requestTitle(request),
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = OxeType.weightSemibold),
+                    color = c.textPrimary,
+                    modifier = Modifier.semantics { heading() },
+                )
+                riskNote(request)?.let { NoUndoLine(it) }
             }
-            Text(requestTitle(request), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
-            riskNote(request)?.let { NoUndoLine(it) }
-            // The facts, as label/value rows: nothing read-only looks like an input (M10 §6).
+            // The facts, as label/value rows inside an airy tonal card: nothing read-only looks like an input (M10 §6).
             Facts(
                 listOfNotNull(
                     Triple(stringResource(R.string.request_by), listOfNotNull(provider?.let { providerName(displaySafe(it, PROVIDER_MAX)) }, displaySafe(request.threadTitle, TITLE_MAX)).joinToString(" · "), false),
@@ -181,18 +330,33 @@ fun RequestScreen(
             )
             // What would run is shown whole; hidden characters are written out, never dropped or obeyed.
             request.command?.let { CodeBlock(showHidden(it)) }
-            request.paths?.takeIf { it.isNotEmpty() }?.let {
-                Text(stringResource(R.string.request_paths), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textMuted)
-                CodeBlock(it.joinToString("\n") { p -> showHidden(p) })
+            request.paths?.takeIf { it.isNotEmpty() }?.let { paths ->
+                Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
+                    Text(
+                        stringResource(R.string.request_paths),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = OxeType.weightMedium),
+                        color = c.textMuted,
+                    )
+                    CodeBlock(paths.joinToString("\n") { p -> showHidden(p) })
+                }
             }
             // The app's notes, in its own voice, above the agent's words.
             val notes = request.warnings.orEmpty().map { displaySafeBlock(it, RemoteTextLimits.DETAIL) } +
                 listOfNotNull(request.redacted?.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.terminal_redacted, it.toInt(), it.toInt()) })
             if (notes.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
+                val notesShape = RoundedCornerShape(OxeRadius.xl)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(notesShape)
+                        .background(c.surfaceRaised)
+                        .border(1.dp, c.borderSubtle.copy(alpha = 0.42f), notesShape)
+                        .padding(OxeSpace.space4),
+                    verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+                ) {
                     for (note in notes) Row(horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
-                        Text("•", style = MaterialTheme.typography.bodyMedium, color = Oxe.colors.textSecondary)
-                        Text(note, style = MaterialTheme.typography.bodyMedium, color = Oxe.colors.textSecondary)
+                        Text("•", style = MaterialTheme.typography.bodyMedium, color = c.textMuted)
+                        Text(note, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
                     }
                 }
             }
@@ -203,7 +367,6 @@ fun RequestScreen(
             val own = displaySafe(request.title, TITLE_MAX).takeIf { it.isNotBlank() }
             if (own != null || detail != null || why != null) AgentWords(listOfNotNull(own, detail).joinToString("\n").ifEmpty { null }, why)
 
-            val truncated = request.truncated == true
             if (truncated) {
                 Notice(
                     NoticeIntent.WARNING,
@@ -212,66 +375,74 @@ fun RequestScreen(
                 )
             }
             // A truncated question is answered on the desktop only: nothing to pick or send here.
-            if (!request.answerable || (truncated && request.kind == "question")) return@Column
+            if (!canInteract) return@Column
 
-            val questions = if (truncated) emptyList() else request.questions.orEmpty()
-            // Never an approval for what the phone wasn't shown in full, even if the desktop offered one.
-            // Allow at critical risk waits the desktop's hold (APPROVAL_CRITICAL_ALLOW_DELAY_MS); keyed on the generation
-            // and the hold, so a request raised to critical takes the hold again.
-            val hold = com.oxespace.mobile.approval.allowHoldMs(request)
-            var elapsed by remember(request.requestId, request.generation, hold) { mutableStateOf(0L) }
-            LaunchedEffect(request.requestId, request.generation, hold) { if (hold > 0L) { delay(hold); elapsed = hold } }
-            // CR-F10-3: the buttons are exactly requestActions (which decisions, and whether Allow can be pressed yet);
-            // a truncated request offers Deny only. Busy goes on top. The decline field and the hold caption follow them.
-            val actions = requestActions(request, elapsed)
-            val decisions = actions.map { it.decision }
-            val leads = decisionLayout(decisions, request.risk).toMap()
-            val held = actions.any { it.decision == "accept" && !it.enabled }
             for (question in questions) {
-                Text(displaySafe(question.header ?: question.question, QUESTION_MAX), style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
-                if (question.header != null) Text(displaySafeBlock(question.question, QUESTION_MAX), style = MaterialTheme.typography.bodyMedium)
-                val single = question.multiple != true
-                // Single choice: full-width radio rows in one group (§3a); several: checkboxes. None looks like a form field.
-                Column(Modifier.then(if (single) Modifier.selectableGroup() else Modifier), verticalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
-                    for (option in question.options.orEmpty()) {
-                        val picked = option.label in chosen[question.id].orEmpty()
-                        val pick = { on: Boolean ->
-                            val now = chosen[question.id].orEmpty()
-                            chosen[question.id] = when {
-                                !single -> if (on) now + option.label else now - option.label
-                                on -> setOf(option.label)
-                                else -> emptySet()
+                Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
+                    Text(
+                        displaySafe(question.header ?: question.question, QUESTION_MAX),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = OxeType.weightSemibold),
+                        color = c.textPrimary,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    if (question.header != null) {
+                        Text(
+                            displaySafeBlock(question.question, QUESTION_MAX),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.textSecondary,
+                        )
+                    }
+                    val single = question.multiple != true
+                    // Single choice: full-width radio rows in one group (§3a); several: checkboxes. None looks like a form field.
+                    Column(
+                        Modifier.then(if (single) Modifier.selectableGroup() else Modifier),
+                        verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+                    ) {
+                        for (option in question.options.orEmpty()) {
+                            val picked = option.label in chosen[question.id].orEmpty()
+                            val pick = { on: Boolean ->
+                                val now = chosen[question.id].orEmpty()
+                                chosen[question.id] = when {
+                                    !single -> if (on) now + option.label else now - option.label
+                                    on -> setOf(option.label)
+                                    else -> emptySet()
+                                }
                             }
-                        }
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = Target)
-                                .background(if (picked) Oxe.colors.accentSoft else Oxe.colors.surfaceRaised, RoundedCornerShape(OxeRadius.lg))
-                                .border(1.dp, if (picked) Oxe.colors.accent else Oxe.colors.borderDefault, RoundedCornerShape(OxeRadius.lg))
-                                .then(
-                                    if (single) Modifier.selectable(selected = picked, role = Role.RadioButton) { pick(true) }
-                                    else Modifier.toggleable(value = picked, role = Role.Checkbox) { pick(it) },
-                                )
-                                .padding(OxeSpace.space3),
-                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(OxeSpace.space3),
-                        ) {
-                            if (single) RadioButton(selected = picked, onClick = null) else Checkbox(checked = picked, onCheckedChange = null)
-                            Column {
-                                Text(displaySafe(option.label, TITLE_MAX), style = MaterialTheme.typography.bodyLarge)
-                                option.description?.let { Text(displaySafe(it, QUESTION_MAX), style = MaterialTheme.typography.bodySmall, color = Oxe.colors.textSecondary) }
+                            val optionShape = RoundedCornerShape(OxeRadius.xl)
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = Target)
+                                    .clip(optionShape)
+                                    .background(if (picked) c.accentSoft else c.surfaceRaised)
+                                    .border(1.dp, if (picked) c.accent else c.borderSubtle.copy(alpha = 0.42f), optionShape)
+                                    .then(
+                                        if (single) Modifier.selectable(selected = picked, role = Role.RadioButton) { pick(true) }
+                                        else Modifier.toggleable(value = picked, role = Role.Checkbox) { pick(it) },
+                                    )
+                                    .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(OxeSpace.space3),
+                            ) {
+                                if (single) RadioButton(selected = picked, onClick = null) else Checkbox(checked = picked, onCheckedChange = null)
+                                Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space0_5)) {
+                                    Text(
+                                        displaySafe(option.label, TITLE_MAX),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = c.textPrimary,
+                                    )
+                                    option.description?.let {
+                                        Text(
+                                            displaySafe(it, QUESTION_MAX),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = c.textSecondary,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
-            }
-            if (questions.isNotEmpty()) {
-                val complete = questions.all { question -> question.required != true || chosen[question.id].orEmpty().isNotEmpty() }
-                OxeButton(
-                    stringResource(R.string.request_send_answers),
-                    onClick = { answer(null, chosen.mapValues { it.value.toList() }.filterValues { it.isNotEmpty() }) },
-                    enabled = !busy && complete,
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
 
             // The only box on the screen that looks editable.
@@ -280,59 +451,6 @@ fun RequestScreen(
                     value = reason,
                     onValueChange = { reason = it.take(500) },
                     label = stringResource(R.string.request_decline_reason),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-
-
-
-
-
-            for (action in actions) {
-                val decision = action.decision
-                val label = stringResource(
-                    when (decision) {
-                        "accept" -> R.string.request_decision_accept
-                        "decline" -> R.string.request_decision_decline
-                        else -> R.string.request_decision_cancel
-                    },
-                )
-                val enabled = !busy && action.enabled
-                // The lead is the accent's filled button; Deny is never danger red: it is the safe answer (§6).
-                if (decision == "accept" && hold > 0L) {
-                    // CR-A42b-2 (M5): Allow at critical risk waits the hold with its ring, then the biometric.
-                    CriticalDelayAllow(
-                        label = label,
-                        countdown = { seconds -> stringResource(R.string.request_allow_in, seconds.toString()) },
-                        holdMs = hold,
-                        enabled = enabled,
-                        holdHint = stringResource(R.string.request_hold_to_allow),
-                        onHeld = { answer(decision, null) },
-                        requestKey = "${request.requestId}#${request.generation}",
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else {
-                    OxeButton(
-                        label,
-                        onClick = { answer(decision, null) },
-                        enabled = enabled,
-                        modifier = Modifier.fillMaxWidth(),
-                        kind = if (leads[decision] == true) OxeButtonKind.PRIMARY else OxeButtonKind.SECONDARY,
-                    )
-                }
-            }
-            if ("accept" in decisions) {
-                Text(
-                    stringResource(
-                        when {
-                            held -> R.string.request_hold
-                            hold > 0L -> R.string.request_hold_to_allow
-                            else -> R.string.request_allow_biometric
-                        },
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Oxe.colors.textMuted,
-                    textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -363,10 +481,14 @@ internal fun decisionLayout(decisions: List<String>, risk: String?): List<Pair<S
 private fun NoUndoLine(text: Int) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(noticeIcon(NoticeIntent.WARNING), contentDescription = null, tint = Oxe.colors.intentWarningFg, modifier = Modifier.size(16.dp))
-        Text(stringResource(text), style = MaterialTheme.typography.bodyMedium, color = Oxe.colors.intentWarningFg)
+        Text(
+            stringResource(text),
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = OxeType.weightMedium),
+            color = Oxe.colors.intentWarningFg,
+        )
     }
 }
 
@@ -382,43 +504,73 @@ private fun DesktopOnlyNotice() {
 }
 
 
-/** Label/value rows (§6): the label muted, the value plain; a path in Plex Mono, cut in the middle. */
+/** Label/value rows (§6) inside an airy tonal card: the label muted, the value plain; a path in Plex Mono, cut in the middle. */
 @Composable
 private fun Facts(rows: List<Triple<String, String, Boolean>>) {
-    Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
+    if (rows.isEmpty()) return
+    val c = Oxe.colors
+    val shape = RoundedCornerShape(OxeRadius.xl)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(c.surfaceRaised)
+            .border(1.dp, c.borderSubtle.copy(alpha = 0.42f), shape)
+            .padding(OxeSpace.space4),
+        verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+    ) {
         for ((label, value, mono) in rows) {
-            Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(OxeSpace.space3)) {
-                Text(label, style = MaterialTheme.typography.bodyMedium, color = Oxe.colors.textMuted)
+            Row(
+                Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+                horizontalArrangement = Arrangement.spacedBy(OxeSpace.space3),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Text(label, style = MaterialTheme.typography.labelMedium, color = c.textMuted)
                 Text(
                     value,
                     style = if (mono) OxeCodeStyle else MaterialTheme.typography.bodyMedium,
+                    color = c.textPrimary,
                     maxLines = 2,
                     overflow = TextOverflow.MiddleEllipsis,
+                    modifier = Modifier.weight(1f),
                 )
             }
         }
     }
 }
 
-/** "Escrito pelo agente": a dashed box that opens with "O OXESpace não verificou este texto." (§6). */
+/** "Escrito pelo agente": a dashed tonal box that opens with "O OXESpace não verificou este texto." (§6). */
 @Composable
 private fun AgentWords(detail: String?, why: String?) {
-    val dash = Oxe.colors.borderDefault
-    Text(stringResource(R.string.request_from_agent), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textMuted, modifier = Modifier.semantics { heading() })
-    Column(
-        Modifier.fillMaxWidth()
-            .drawBehind {
-                val stroke = Stroke(width = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())))
-                drawRoundRect(dash, cornerRadius = CornerRadius(10.dp.toPx()), style = stroke)
+    val c = Oxe.colors
+    val dash = c.borderDefault
+    val shape = RoundedCornerShape(OxeRadius.xl)
+    Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
+        Text(
+            stringResource(R.string.request_from_agent),
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = OxeType.weightMedium),
+            color = c.textMuted,
+            modifier = Modifier.semantics { heading() },
+        )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(c.surfaceChrome.copy(alpha = 0.5f), shape)
+                .drawBehind {
+                    val stroke = Stroke(width = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())))
+                    drawRoundRect(dash, cornerRadius = CornerRadius(OxeRadius.xl.toPx()), style = stroke)
+                }
+                .padding(OxeSpace.space4),
+            verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+        ) {
+            Text(stringResource(R.string.request_not_verified), style = MaterialTheme.typography.bodySmall, color = c.textMuted)
+            detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.textPrimary) }
+            why?.let {
+                Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
+                    Text(stringResource(R.string.request_reason), style = MaterialTheme.typography.labelMedium, color = c.textMuted)
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = c.textPrimary)
+                }
             }
-            .padding(horizontal = OxeSpace.space3, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(OxeSpace.space1),
-    ) {
-        Text(stringResource(R.string.request_not_verified), style = MaterialTheme.typography.bodySmall, color = Oxe.colors.textMuted)
-        detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-        why?.let {
-            Text(stringResource(R.string.request_reason), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textMuted)
-            Text(it, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

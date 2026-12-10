@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,27 +28,26 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.oxespace.mobile.R
-import com.oxespace.mobile.ui.components.Skeleton
 import com.oxespace.mobile.ui.components.EmptyState
 import com.oxespace.mobile.ui.components.Notice
 import com.oxespace.mobile.ui.components.NoticeIntent
 import com.oxespace.mobile.ui.components.ProviderAvatar
+import com.oxespace.mobile.ui.components.Skeleton
 import com.oxespace.mobile.ui.components.StatusGlyph
 import com.oxespace.mobile.ui.live.ageLabel
 import com.oxespace.mobile.ui.theme.Oxe
+import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeSpace
 
 /*
@@ -73,10 +71,13 @@ fun AgentsScreen(
     var filter by rememberSaveable { mutableStateOf(AgentFilter.ALL) }
     val counts = remember(state.rows) { chipCounts(state.rows) }
     val shown = remember(state.rows, filter) { visibleRows(state.rows, filter) }
-    Column(modifier) {
+    Column(modifier.background(Oxe.colors.surfaceCanvas)) {
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = OxeSpace.space3),
-            horizontalArrangement = Arrangement.spacedBy(OxeSpace.space1),
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space1),
+            horizontalArrangement = Arrangement.spacedBy(OxeSpace.space1_5),
         ) {
             for (chip in AgentFilter.entries) {
                 // CR-F10-10: no count until the list has loaded; a "0" there would be a claim.
@@ -105,13 +106,16 @@ fun AgentsScreen(
                 text = stringResource(R.string.live_agents_empty_filter_text),
                 icon = AgentsTabIcon,
             )
-            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = OxeSpace.space2)) {
+            else -> LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = OxeSpace.space4, vertical = OxeSpace.space2),
+                verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+            ) {
                 items(shown, key = { "${it.kind}:${it.id}" }) { row ->
                     AgentListRow(row) {
                         model.open(row)
                         onOpen(tapTarget(row))
                     }
-                    HorizontalDivider(color = Oxe.colors.borderSubtle)
                 }
             }
         }
@@ -126,10 +130,12 @@ private val AgentFilter.label get() = when (this) {
     AgentFilter.FINISHED -> R.string.live_agents_chip_finished
 }
 
-/** A chip: a 48 dp target around a 32 dp pill with its label and count. [sun] puts the count, and only the count, in attn. */
+/** A chip: a 48 dp target around a tonal pill with its label and count. [sun] puts the count, and only the count, in attn. */
 @Composable
 private fun Chip(label: String, count: Int?, selected: Boolean, sun: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(50)
+    val shape = RoundedCornerShape(OxeRadius.full)
+    val bg = if (selected) Oxe.colors.accentSoft else Oxe.colors.surfaceRaised
+    val stroke = if (selected) Oxe.colors.accentBorder else Oxe.colors.borderSubtle.copy(alpha = 0.42f)
     Box(
         Modifier
             .heightIn(min = 48.dp)
@@ -139,17 +145,35 @@ private fun Chip(label: String, count: Int?, selected: Boolean, sun: Boolean, on
     ) {
         Row(
             Modifier
-                .heightIn(min = 32.dp)
-                .background(if (selected) Oxe.colors.surfaceSunken else Color.Transparent, shape)
-                .border(1.dp, if (selected) Oxe.colors.accent else Oxe.colors.borderDefault, shape)
+                .heightIn(min = 34.dp)
+                .clip(shape)
+                .background(bg, shape)
+                .border(1.dp, stroke, shape)
                 .padding(horizontal = OxeSpace.space3),
-            horizontalArrangement = Arrangement.spacedBy(OxeSpace.space1),
+            horizontalArrangement = Arrangement.spacedBy(OxeSpace.space1_5),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(label, style = MaterialTheme.typography.labelLarge, color = Oxe.colors.textPrimary, maxLines = 1)
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                color = if (selected) Oxe.colors.textAccent else Oxe.colors.textPrimary,
+                maxLines = 1,
+            )
             // Use attnFg (text-grade contrast >= 6.5:1) instead of attn icon token across all 6 light themes.
-            val countColor = if (sun) Oxe.colors.attnFg else Oxe.colors.textSecondary
-            if (count != null) Text("$count", style = MaterialTheme.typography.labelLarge, color = countColor, maxLines = 1)
+            val countColor = when {
+                sun -> Oxe.colors.attnFg
+                selected -> Oxe.colors.textAccent
+                else -> Oxe.colors.textSecondary
+            }
+            if (count != null) {
+                Text(
+                    "$count",
+                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                    color = countColor,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -157,23 +181,90 @@ private fun Chip(label: String, count: Int?, selected: Boolean, sun: Boolean, on
 @Composable
 private fun AgentListRow(row: AgentRow, onOpen: () -> Unit) {
     val state = stateOf(row)
-    Row(
+    val shape = RoundedCornerShape(OxeRadius.xl)
+    val age = ageLabel(row.since)
+    val taskTitle = row.request?.title?.takeIf { it.isNotBlank() }
+    Column(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = 64.dp)
+            .clip(shape)
+            .background(Oxe.colors.surfaceRaised, shape)
+            .border(1.dp, Oxe.colors.borderSubtle.copy(alpha = 0.42f), shape)
             .clickable(role = Role.Button, onClick = onOpen)
             .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
-        horizontalArrangement = Arrangement.spacedBy(OxeSpace.space3),
+        verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(OxeSpace.space3),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ProviderAvatar(row.provider)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OxeSpace.space0_5)) {
+                Text(
+                    row.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Oxe.colors.textPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    age,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = Oxe.colors.textMuted,
+                    maxLines = 1,
+                )
+            }
+            AgentStatusPill(state)
+        }
+        if (taskTitle != null) {
+            Text(
+                taskTitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = Oxe.colors.textSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = OxeSpace.space1),
+            )
+        }
+    }
+}
+
+/** Crisp tonal status pill with glyph + state label. */
+@Composable
+private fun AgentStatusPill(state: AgentState) {
+    val pillShape = RoundedCornerShape(OxeRadius.full)
+    val (bg, fg) = statePillColors(state)
+    Row(
+        Modifier
+            .clip(pillShape)
+            .background(bg, pillShape)
+            .padding(horizontal = OxeSpace.space2, vertical = OxeSpace.space1),
+        horizontalArrangement = Arrangement.spacedBy(OxeSpace.space1),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         StatusGlyph(state)
-        ProviderAvatar(row.provider)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
-            Text(row.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val detail = listOfNotNull(stateLabel(state), row.request?.title, ageLabel(row.since)).joinToString(" · ")
-            Text(detail, style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
+        Text(
+            stateLabel(state),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Medium,
+            color = fg,
+            maxLines = 1,
+        )
     }
+}
+
+@Composable
+private fun statePillColors(state: AgentState): Pair<Color, Color> = when (state) {
+    AgentState.NEEDS_YOU -> Oxe.colors.attnBg to Oxe.colors.attnFg
+    AgentState.WORKING -> Oxe.colors.accentSoft to Oxe.colors.textAccent
+    AgentState.FAILED -> Oxe.colors.intentDangerBg to Oxe.colors.intentDangerFg
+    AgentState.FINISHED -> Oxe.colors.intentSuccessBg to Oxe.colors.intentSuccessFg
+    AgentState.IDLE,
+    AgentState.STOPPED,
+    AgentState.UNKNOWN,
+    -> Oxe.colors.surfaceChrome to Oxe.colors.textSecondary
 }
 
 /** The row's state in the phone's words; the row's text says it, the glyph is decoration. */

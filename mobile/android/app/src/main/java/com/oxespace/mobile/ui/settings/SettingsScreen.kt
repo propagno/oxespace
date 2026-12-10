@@ -70,6 +70,7 @@ import com.oxespace.mobile.ui.components.OxeSwitch
 import com.oxespace.mobile.ui.components.Segmented
 import com.oxespace.mobile.ui.components.SergipeColophonCard
 import com.oxespace.mobile.ui.components.SettingsCard
+import com.oxespace.mobile.ui.components.SettingsDivider
 import com.oxespace.mobile.ui.components.SettingsRow
 import com.oxespace.mobile.ui.icons.OxeIcons
 import com.oxespace.mobile.ui.live.TerminalTextSize
@@ -172,7 +173,14 @@ fun SettingsScreen(
         containerColor = Oxe.colors.surfaceCanvas,
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(pageTitle), modifier = Modifier.semantics { heading() }) },
+                title = {
+                    Text(
+                        text = stringResource(pageTitle),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = OxeType.weightSemibold),
+                        color = Oxe.colors.textPrimary,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                },
                 navigationIcon = {
                     OxeIconButton(
                         icon = ImageVector.vectorResource(R.drawable.ic_back),
@@ -180,32 +188,41 @@ fun SettingsScreen(
                         onClick = { if (destination == SettingsDestination.TOP) onBack() else toTop() },
                     )
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Oxe.colors.surfaceChrome),
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Oxe.colors.surfaceCanvas,
+                    scrolledContainerColor = Oxe.colors.surfaceCanvas,
+                ),
             )
         },
     ) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
-            verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
+            verticalArrangement = Arrangement.spacedBy(OxeSpace.space3),
         ) {
             when (destination) {
                 SettingsDestination.TOP -> {
                     // (1) The computer.
                     if (computer != null) {
-                        SettingsCard {
-                            SettingsRow(
-                                title = computer,
-                                text = connection,
-                                leading = { Icon(OxeIcons.Monitor, contentDescription = stringResource(R.string.settings_computer_title), tint = Oxe.colors.textSecondary, modifier = Modifier.size(22.dp)) },
-                            )
-                        }
-                        if (onUnpair != null) {
-                            OxeButton(
-                                stringResource(R.string.settings_computer_unpair),
-                                onClick = { confirmingUnpair = true },
-                                modifier = Modifier.fillMaxWidth(),
-                                kind = OxeButtonKind.DANGER,
-                            )
+                        Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
+                            SettingsCard {
+                                SettingsRow(
+                                    title = computer,
+                                    text = connection,
+                                    leading = { Icon(OxeIcons.Monitor, contentDescription = stringResource(R.string.settings_computer_title), tint = Oxe.colors.textSecondary, modifier = Modifier.size(22.dp)) },
+                                )
+                            }
+                            if (onUnpair != null) {
+                                OxeButton(
+                                    stringResource(R.string.settings_computer_unpair),
+                                    onClick = { confirmingUnpair = true },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    kind = OxeButtonKind.DANGER,
+                                )
+                            }
                         }
                     }
                     // (2) Answers: rules the phone states, not preferences. No switch, no tap target.
@@ -216,6 +233,7 @@ fun SettingsScreen(
                             text = stringResource(R.string.settings_answers_presence_body),
                             trailing = { Text(stringResource(R.string.settings_answers_always), style = MaterialTheme.typography.labelLarge, color = Oxe.colors.textSecondary) },
                         )
+                        SettingsDivider()
                         SettingsRow(
                             title = stringResource(R.string.settings_answers_critical),
                             text = stringResource(R.string.settings_answers_critical_body, seconds),
@@ -228,10 +246,13 @@ fun SettingsScreen(
                                 intent = NoticeIntent.WARNING,
                                 title = stringResource(R.string.settings_alerts_blocked),
                                 text = stringResource(R.string.settings_alerts_blocked_body),
+                                modifier = Modifier.padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space2),
                                 actions = listOf(NoticeAction(stringResource(R.string.settings_alerts_open_settings)) { LocalNetworkAccess.openAppSettings(context) }),
                             )
+                            SettingsDivider()
                         }
-                        for (kind in AlertKind.entries) {
+                        AlertKind.entries.forEachIndexed { index, kind ->
+                            if (index > 0) SettingsDivider()
                             val on = alerts.getValue(kind)
                             SettingsRow(
                                 title = stringResource(alertLabel(kind)),
@@ -248,8 +269,9 @@ fun SettingsScreen(
                             options = choices.map { stringResource(themeLabel(it)) },
                             selected = choices.indexOf(theme),
                             onSelect = { i -> theme = choices[i]; preferences.theme = choices[i] },
-                            modifier = Modifier.padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space2),
+                            modifier = Modifier.padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space3),
                         )
+                        SettingsDivider()
                         val activePreview = oxeColorsFor(colorScheme, darkThemeFor(theme, isSystemInDarkTheme()))
                         SettingsRow(
                             title = stringResource(R.string.settings_theme_palette_label),
@@ -261,10 +283,17 @@ fun SettingsScreen(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(14.dp)
+                                            .size(18.dp)
                                             .background(activePreview.surfaceCanvas, CircleShape)
-                                            .border(2.dp, activePreview.accent, CircleShape),
-                                    )
+                                            .border(1.dp, activePreview.borderDefault, CircleShape),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .background(activePreview.accent, CircleShape),
+                                        )
+                                    }
                                     Text(
                                         text = stringResource(schemeLabel(colorScheme)),
                                         style = MaterialTheme.typography.labelLarge,
@@ -284,6 +313,7 @@ fun SettingsScreen(
                             leading = { RowIcon(OxeIcons.Keyboard) },
                             trailing = { Chevron() },
                         )
+                        SettingsDivider()
                         SettingsRow(
                             title = stringResource(R.string.settings_cant_connect_title),
                             modifier = Modifier.clickable(role = Role.Button) { destination = SettingsDestination.CANT_CONNECT },
@@ -303,8 +333,9 @@ fun SettingsScreen(
                             options = choices.map { stringResource(themeLabel(it)) },
                             selected = choices.indexOf(theme),
                             onSelect = { i -> theme = choices[i]; preferences.theme = choices[i] },
-                            modifier = Modifier.padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space2),
+                            modifier = Modifier.padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space3),
                         )
+                        SettingsDivider()
                         SergipePalettePicker(
                             selected = colorScheme,
                             darkPreview = darkThemeFor(theme, isSystemInDarkTheme()),
@@ -313,6 +344,7 @@ fun SettingsScreen(
                                 preferences.colorScheme = next
                             },
                         )
+                        SettingsDivider()
                         SergipeColophonCard(scheme = colorScheme)
                     }
                 }
@@ -357,6 +389,7 @@ internal fun CantConnectSettings(
             color = Oxe.colors.textSecondary,
             modifier = Modifier.padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
         )
+        SettingsDivider()
         if (onEnterAddress != null) {
             SettingsRow(
                 title = stringResource(R.string.home_enter_address),
@@ -364,6 +397,7 @@ internal fun CantConnectSettings(
                 leading = { RowIcon(OxeIcons.Monitor) },
                 trailing = { Chevron() },
             )
+            SettingsDivider()
         }
         SettingsRow(
             title = stringResource(R.string.settings_cant_connect_vpn_title),
@@ -425,7 +459,7 @@ private fun SergipePalettePicker(
         modifier = Modifier
             .fillMaxWidth()
             .selectableGroup()
-            .padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space2),
+            .padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space3),
         verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
     ) {
         for (pair in PALETTE_ORDER.chunked(2)) {
@@ -436,14 +470,18 @@ private fun SergipePalettePicker(
                 for (scheme in pair) {
                     val isSelected = scheme == selected
                     val preview = oxeColorsFor(scheme, darkPreview)
-                    val shape = RoundedCornerShape(OxeRadius.md)
+                    val shape = RoundedCornerShape(OxeRadius.lg)
                     Row(
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
                             .clip(shape)
-                            .background(if (isSelected) colors.fillSelected else colors.surfaceSunken, shape)
-                            .border(1.dp, if (isSelected) colors.accentBorder else colors.borderSubtle, shape)
+                            .background(if (isSelected) colors.accentSoft else colors.surfaceSunken.copy(alpha = 0.7f), shape)
+                            .border(
+                                width = 1.dp,
+                                color = if (isSelected) colors.accent.copy(alpha = 0.65f) else colors.borderSubtle.copy(alpha = 0.45f),
+                                shape = shape,
+                            )
                             .selectable(
                                 selected = isSelected,
                                 role = Role.RadioButton,
@@ -458,10 +496,17 @@ private fun SergipePalettePicker(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(16.dp)
+                                .size(20.dp)
                                 .background(preview.surfaceCanvas, CircleShape)
-                                .border(2.dp, preview.accent, CircleShape),
-                        )
+                                .border(1.dp, preview.borderDefault, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .background(preview.accent, CircleShape),
+                            )
+                        }
                         Text(
                             text = stringResource(schemeLabel(scheme)),
                             style = MaterialTheme.typography.labelLarge.copy(

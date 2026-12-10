@@ -16,6 +16,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -23,11 +27,13 @@ import com.oxespace.mobile.ui.icons.OxeIcons
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeSpace
+import com.oxespace.mobile.ui.theme.OxeType
 
 /*
  * 1.5.0 F10 CR-A42. Test: ComponentsSnapshotTest.
- * Design: #627 playground/HANDOFF-MOBILE.md "Components": `Notice(intent, icon, title, text, actions)`, a 32 dp icon
- * tile, a title (Plex 700, 15 sp), the text, and actions stacked full width. Every problem and explanation (MG5).
+ * Design: #627 playground/HANDOFF-MOBILE.md "Components": `Notice(intent, icon, title, text, actions)`, a sleek 3 dp
+ * left semantic accent bar on a soft tonal intent surface, a tonal icon badge, title, text, and actions stacked full
+ * width. Every problem and explanation (MG5).
  * The colours are the intent roles only (MG4: AttnUsageTest checks this file never reads the needs-you tokens).
  */
 
@@ -73,23 +79,34 @@ fun Notice(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .clip(shape)
             .background(colors.background, shape)
-            .border(1.dp, colors.border, shape)
-            .padding(OxeSpace.space4),
+            .border(1.dp, Oxe.colors.borderSubtle.copy(alpha = 0.35f), shape)
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    color = colors.solid,
+                    topLeft = Offset.Zero,
+                    size = Size(3.dp.toPx(), size.height),
+                )
+            }
+            .padding(start = OxeSpace.space4, end = OxeSpace.space4, top = OxeSpace.space3, bottom = OxeSpace.space3),
         verticalArrangement = Arrangement.spacedBy(OxeSpace.space3),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(OxeSpace.space3), verticalAlignment = Alignment.Top) {
             Box(
-                modifier = Modifier.size(32.dp).background(colors.solid, RoundedCornerShape(OxeRadius.md)),
+                modifier = Modifier
+                    .size(30.dp)
+                    .background(colors.solid.copy(alpha = 0.14f), RoundedCornerShape(OxeRadius.md)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon ?: noticeIcon(intent), contentDescription = null, tint = Oxe.colors.textOnSolid, modifier = Modifier.size(18.dp))
+                Icon(icon ?: noticeIcon(intent), contentDescription = null, tint = colors.title, modifier = Modifier.size(17.dp))
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
                 Text(
                     text = title,
                     color = colors.title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = OxeType.weightSemibold),
                 )
                 if (text != null) {
                     Text(text = text, color = Oxe.colors.textPrimary, style = MaterialTheme.typography.bodyMedium)
