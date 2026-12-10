@@ -222,7 +222,6 @@
     "offlineCopy": "Saved copy from {{time}}. Reconnecting to the computer…",
     "loadOlder": "Load earlier",
     "latest": "Latest ↓",
-    "answerLabel": "Agent's answer",
     "copy": "Copy",
     "copied": "Copied",
     "marker": {

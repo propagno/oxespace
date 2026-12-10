@@ -1,6 +1,5 @@
 package com.oxespace.mobile.ui.pairing
 
-import com.oxespace.mobile.ui.theme.OxeFonts
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -10,21 +9,23 @@ import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,12 +44,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -58,23 +57,23 @@ import com.oxespace.mobile.pairing.PairingFailure
 import com.oxespace.mobile.pairing.PairingState
 import com.oxespace.mobile.protocol.pairing.PairingQrProblem
 import com.oxespace.mobile.ui.SecureScreen
+import com.oxespace.mobile.ui.components.CodeBoxes
+import com.oxespace.mobile.ui.components.LocalViewfinderGuides
+import com.oxespace.mobile.ui.components.Notice
+import com.oxespace.mobile.ui.components.NoticeIntent
+import com.oxespace.mobile.ui.components.OxeButton
+import com.oxespace.mobile.ui.components.OxeButtonKind
+import com.oxespace.mobile.ui.components.OxeIconButton
+import com.oxespace.mobile.ui.components.PairingStepper
+import com.oxespace.mobile.ui.components.Viewfinder
+import com.oxespace.mobile.ui.icons.OxeIcons
+import com.oxespace.mobile.ui.live.LocalClock
 import com.oxespace.mobile.ui.theme.LocalOxeColors
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeSpace
 import com.oxespace.mobile.ui.theme.OxeTheme
 import com.oxespace.mobile.ui.theme.oxeColorsFor
-import com.oxespace.mobile.ui.components.CodeBoxes
-import com.oxespace.mobile.ui.components.Notice
-import com.oxespace.mobile.ui.components.PairingStepper
-import com.oxespace.mobile.ui.components.Viewfinder
-import com.oxespace.mobile.ui.components.LocalViewfinderGuides
-import com.oxespace.mobile.ui.components.NoticeIntent
-import com.oxespace.mobile.ui.components.OxeButton
-import com.oxespace.mobile.ui.components.OxeButtonKind
-import com.oxespace.mobile.ui.components.OxeIconButton
-import com.oxespace.mobile.ui.icons.OxeIcons
-import com.oxespace.mobile.ui.live.LocalClock
 import kotlinx.coroutines.delay
 
 /** Minimum touch target, for TalkBack and thumbs alike. */
@@ -99,7 +98,7 @@ private fun TopBar(onBack: () -> Unit) {
         )
         Text(
             stringResource(R.string.pairing_title),
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
             color = Oxe.colors.textPrimary,
             modifier = Modifier.weight(1f).semantics { heading() },
         )
@@ -132,26 +131,39 @@ private fun minutesSeconds(leftMs: Long): String {
 
 @Composable
 fun PairingScreen(state: PairingState, onScanAgain: () -> Unit, onDone: () -> Unit, camera: @Composable (Modifier) -> Unit) {
+    val colors = Oxe.colors
     // A14: Back and Cancel do what the phone's Back does, so MainActivity's BackHandler leaves pairing.
     val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     val onBack: () -> Unit = { dispatcher?.onBackPressed() }
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    val stepperShape = RoundedCornerShape(OxeRadius.xl)
+    Surface(modifier = Modifier.fillMaxSize(), color = colors.surfaceCanvas) {
         Column(
-            modifier = Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(OxeSpace.space6),
-            verticalArrangement = Arrangement.spacedBy(OxeSpace.space4),
+            modifier = Modifier
+                .safeDrawingPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = OxeSpace.space6, vertical = OxeSpace.space5),
+            verticalArrangement = Arrangement.spacedBy(OxeSpace.space5),
         ) {
             TopBar(onBack)
             // CR-A42b-2 (M2): the four steps above every state; a failure marks the step it happened at.
-            PairingStepper(
-                labels = listOf(
-                    stringResource(R.string.pairing_step_scan),
-                    stringResource(R.string.pairing_step_connect),
-                    stringResource(R.string.pairing_step_confirm),
-                    stringResource(R.string.pairing_step_done),
-                ),
-                current = stepOf(state),
-                failed = state is PairingState.Failed,
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.surfaceRaised, stepperShape)
+                    .border(1.dp, colors.borderSubtle.copy(alpha = 0.42f), stepperShape)
+                    .padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space4),
+            ) {
+                PairingStepper(
+                    labels = listOf(
+                        stringResource(R.string.pairing_step_scan),
+                        stringResource(R.string.pairing_step_connect),
+                        stringResource(R.string.pairing_step_confirm),
+                        stringResource(R.string.pairing_step_done),
+                    ),
+                    current = stepOf(state),
+                    failed = state is PairingState.Failed,
+                )
+            }
             when (state) {
                 PairingState.Scanning, is PairingState.BadCode -> Scanning(state as? PairingState.BadCode, camera)
                 is PairingState.AskingLocalNetwork -> AskingLocalNetwork(camera)
@@ -170,15 +182,25 @@ fun PairingScreen(state: PairingState, onScanAgain: () -> Unit, onDone: () -> Un
 }
 
 @Composable
-private fun Title(text: String) {
-    Text(text, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+private fun Title(text: String, modifier: Modifier = Modifier, textAlign: TextAlign = TextAlign.Start) {
+    Text(
+        text,
+        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
+        color = Oxe.colors.textPrimary,
+        textAlign = textAlign,
+        modifier = modifier.semantics { heading() },
+    )
 }
 
 @Composable
 private fun Scanning(badCode: PairingState.BadCode?, camera: @Composable (Modifier) -> Unit) {
     // The camera preview shows the desktop's pairing QR, a one-time secret: not for a screen recording either.
     SecureScreen()
-    Text(stringResource(R.string.pairing_instructions), style = MaterialTheme.typography.bodyLarge)
+    Text(
+        stringResource(R.string.pairing_instructions),
+        style = MaterialTheme.typography.bodyLarge,
+        color = Oxe.colors.textSecondary,
+    )
     // CR-A42b-2 (M2): the camera in the viewfinder; its guides turn to warning when the last code was wrong.
     Viewfinder(warning = badCode != null, modifier = Modifier.fillMaxWidth().aspectRatio(1f)) { inside -> camera(inside) }
     if (badCode != null) {
@@ -193,8 +215,14 @@ private fun Scanning(badCode: PairingState.BadCode?, camera: @Composable (Modifi
  */
 @Composable
 private fun AskingLocalNetwork(camera: @Composable (Modifier) -> Unit) {
+    val frameShape = RoundedCornerShape(OxeRadius.xl)
     Box(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(OxeRadius.xl)).background(Oxe.colors.termBg).padding(OxeSpace.space4),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(frameShape)
+            .background(Oxe.colors.termBg)
+            .border(1.dp, Oxe.colors.borderSubtle.copy(alpha = 0.42f), frameShape)
+            .padding(OxeSpace.space5),
     ) {
         camera(Modifier.fillMaxWidth())
     }
@@ -203,59 +231,159 @@ private fun AskingLocalNetwork(camera: @Composable (Modifier) -> Unit) {
 /** Reaching the desktop: no code yet, because the computer can't be asking before it has the request. */
 @Composable
 private fun Contacting(state: PairingState.Contacting) {
+    val colors = Oxe.colors
     val desktop = state.desktopName ?: stringResource(R.string.home_unknown_desktop)
-    Title(stringResource(R.string.pairing_contacting_title, desktop))
-    Text(stringResource(R.string.pairing_contacting_body), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-    Box(modifier = Modifier.fillMaxWidth().padding(vertical = OxeSpace.space6), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+    val cardShape = RoundedCornerShape(OxeRadius.xl)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.surfaceRaised, cardShape)
+            .border(1.dp, colors.borderSubtle.copy(alpha = 0.42f), cardShape)
+            .padding(OxeSpace.space6),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(OxeSpace.space4),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .background(colors.accentSoft, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            CircularProgressIndicator(
+                color = colors.accent,
+                strokeWidth = 2.5.dp,
+                modifier = Modifier.size(28.dp),
+            )
+        }
+        Title(
+            stringResource(R.string.pairing_contacting_title, desktop),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            stringResource(R.string.pairing_contacting_body),
+            style = MaterialTheme.typography.bodyLarge,
+            color = colors.textSecondary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
 }
 
 @Composable
 private fun Waiting(state: PairingState.Waiting, onScanAgain: () -> Unit, onCancel: () -> Unit) {
+    val colors = Oxe.colors
     // The verification code is what the person compares with the desktop: not for Recents or a screen recording.
     SecureScreen()
     val left = codeTimeLeft(state.expiresAt)
     if (left != null && left <= 0L) {
         // A14: at 0 the code and its countdown go; the existing lapsed text and a new code take over.
-        Text(stringResource(R.string.home_lapsed), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        Notice(
+            intent = NoticeIntent.WARNING,
+            title = stringResource(R.string.home_lapsed),
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
         OxeButton(stringResource(R.string.pairing_scan_again), onClick = onScanAgain, modifier = Modifier.fillMaxWidth())
         return
     }
     val desktop = state.desktopName ?: stringResource(R.string.home_unknown_desktop)
-    Title(stringResource(R.string.pairing_waiting_title))
-    Text(stringResource(R.string.pairing_waiting_body, desktop), style = MaterialTheme.typography.bodyLarge)
-    Box(modifier = Modifier.fillMaxWidth().padding(vertical = OxeSpace.space6), contentAlignment = Alignment.Center) {
-        if (state.verification.isEmpty()) {
-            CircularProgressIndicator()
-        } else {
-            // Read character by character, so "28T5CY" isn't spoken as a word.
-            val spoken = stringResource(R.string.pairing_verification_description, state.verification.toList().joinToString(" "))
-            CodeBoxes(state.verification, spoken)
-        }
-    }
-    Text(
-        stringResource(R.string.pairing_waiting_computer),
-        style = MaterialTheme.typography.bodyMedium,
-        color = Oxe.colors.textSecondary,
-        textAlign = TextAlign.Center,
+    val cardShape = RoundedCornerShape(OxeRadius.xl)
+    Column(
         modifier = Modifier.fillMaxWidth(),
-    )
-    if (left != null) {
-        // m:ss in tabular digits, so the line doesn't jitter as it ticks.
+        verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+    ) {
+        Title(stringResource(R.string.pairing_waiting_title))
         Text(
-            stringResource(R.string.pairing_code_expires_in, minutesSeconds(left)),
-            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-            color = Oxe.colors.textSecondary,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
+            stringResource(R.string.pairing_waiting_body, desktop),
+            style = MaterialTheme.typography.bodyLarge,
+            color = colors.textSecondary,
         )
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.surfaceRaised, cardShape)
+            .border(1.dp, colors.borderSubtle.copy(alpha = 0.42f), cardShape)
+            .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space6),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(OxeSpace.space4),
+    ) {
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (state.verification.isEmpty()) {
+                CircularProgressIndicator(color = colors.accent, strokeWidth = 2.5.dp)
+            } else {
+                // Read character by character, so "28T5CY" isn't spoken as a word.
+                val spoken = stringResource(R.string.pairing_verification_description, state.verification.toList().joinToString(" "))
+                CodeBoxes(state.verification, spoken)
+            }
+        }
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(OxeSpace.space1_5),
+        ) {
+            Text(
+                stringResource(R.string.pairing_waiting_computer),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textSecondary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (left != null) {
+                // m:ss in tabular digits, so the line doesn't jitter as it ticks.
+                Text(
+                    stringResource(R.string.pairing_code_expires_in, minutesSeconds(left)),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                    color = colors.textMuted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
     }
     OxeButton(stringResource(R.string.pairing_cancel), onClick = onCancel, modifier = Modifier.fillMaxWidth(), kind = OxeButtonKind.SECONDARY)
 }
 
 @Composable
 private fun Result(title: String?, body: String, action: String, onAction: () -> Unit) {
-    if (title != null) Title(title)
-    Text(body, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    val colors = Oxe.colors
+    val cardShape = RoundedCornerShape(OxeRadius.xl)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.surfaceRaised, cardShape)
+            .border(1.dp, colors.borderSubtle.copy(alpha = 0.42f), cardShape)
+            .padding(OxeSpace.space6),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(OxeSpace.space3),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .background(colors.intentSuccessBg, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = OxeIcons.CheckCircle,
+                contentDescription = null,
+                tint = colors.intentSuccessFg,
+                modifier = Modifier.size(28.dp),
+            )
+        }
+        if (title != null) {
+            Title(title, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        }
+        Text(
+            body,
+            style = MaterialTheme.typography.bodyLarge,
+            color = colors.textSecondary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
     OxeButton(action, onClick = onAction, modifier = Modifier.fillMaxWidth())
 }
 
@@ -289,13 +417,29 @@ fun CameraWithPermission(description: String, onText: (String) -> Unit, modifier
     val darkColors = remember(activeScheme) { oxeColorsFor(activeScheme, dark = true) }
     CompositionLocalProvider(LocalOxeColors provides darkColors) {
         Column(
-            modifier = modifier.padding(OxeSpace.space4),
-            verticalArrangement = Arrangement.spacedBy(OxeSpace.space3, Alignment.CenterVertically),
+            modifier = modifier.padding(OxeSpace.space5),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(OxeSpace.space4, Alignment.CenterVertically),
         ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .background(Oxe.colors.surfaceRaised, CircleShape)
+                    .border(1.dp, Oxe.colors.borderSubtle.copy(alpha = 0.5f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = OxeIcons.Qr,
+                    contentDescription = null,
+                    tint = Oxe.colors.termFg,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
             Text(
                 stringResource(if (asked) R.string.pairing_camera_denied else R.string.pairing_camera_needed),
                 style = MaterialTheme.typography.bodyLarge,
                 color = Oxe.colors.termFg,
+                textAlign = TextAlign.Center,
             )
             if (asked) {
                 OxeButton(

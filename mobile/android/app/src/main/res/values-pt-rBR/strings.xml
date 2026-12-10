@@ -358,7 +358,6 @@
     <string name="terminal_input_placeholder">Digite neste terminal</string>
     <string name="terminal_input_send">Enviar</string>
     <string name="thread_analyzing">Analisando o pedido</string>
-    <string name="thread_answer_label">Resposta do agente</string>
     <string name="thread_completed_completed">Turno concluído</string>
     <string name="thread_completed_failed">Turno falhou</string>
     <string name="thread_completed_interrupted">Turno interrompido</string>

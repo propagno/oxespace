@@ -1,24 +1,29 @@
 package com.oxespace.mobile.ui.live
 
-import com.oxespace.mobile.ui.theme.OxeFonts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -26,73 +31,87 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.oxespace.mobile.R
+import com.oxespace.mobile.agents.AgentState
 import com.oxespace.mobile.agents.AgentTapTarget
 import com.oxespace.mobile.agents.AgentsScreen
 import com.oxespace.mobile.agents.AgentsTabIcon
 import com.oxespace.mobile.agents.AgentsViewModel
-import com.oxespace.mobile.protocol.displaySafe
-import com.oxespace.mobile.protocol.showHidden
+import com.oxespace.mobile.protocol.RemoteChannel
 import com.oxespace.mobile.protocol.RemoteDelegation
 import com.oxespace.mobile.protocol.RemoteJob
 import com.oxespace.mobile.protocol.RemotePane
 import com.oxespace.mobile.protocol.RemotePendingRequest
 import com.oxespace.mobile.protocol.RemoteThreadSummary
 import com.oxespace.mobile.protocol.RemoteWorkspace
-import com.oxespace.mobile.R
-import com.oxespace.mobile.ui.UnpairDialog
+import com.oxespace.mobile.protocol.displaySafe
 import com.oxespace.mobile.session.LiveRepository
 import com.oxespace.mobile.ui.SecureScreen
-import com.oxespace.mobile.ui.theme.Oxe
-import com.oxespace.mobile.ui.theme.OxeSpace
-import com.oxespace.mobile.ui.theme.OxeType
+import com.oxespace.mobile.ui.UnpairDialog
 import com.oxespace.mobile.ui.components.EmptyState
 import com.oxespace.mobile.ui.components.OxeIconButton
 import com.oxespace.mobile.ui.components.OxeMark
-import com.oxespace.mobile.agents.AgentState
 import com.oxespace.mobile.ui.components.ProviderAvatar
 import com.oxespace.mobile.ui.components.StatusGlyph
 import com.oxespace.mobile.ui.components.WorkspaceChip
 import com.oxespace.mobile.ui.icons.OxeIcons
+import com.oxespace.mobile.ui.theme.Oxe
+import com.oxespace.mobile.ui.theme.OxeFonts
+import com.oxespace.mobile.ui.theme.OxeRadius
+import com.oxespace.mobile.ui.theme.OxeSpace
+import com.oxespace.mobile.ui.theme.OxeType
+import kotlinx.coroutines.launch
 
 private val Row = 56.dp
 
 /** The header's gear keeps the 48 dp touch target. */
 private val HeaderTarget = 48.dp
+
+private val DrawerWidth = 300.dp
+private val DrawerItemHeight = 44.dp
+private const val DrawerRecentLimit = 10
 
 /** 1.5.2 A8 (OXE-102 CA-3): the queue is the first tab of the bottom bar and the one the home opens on. */
 enum class LiveTab { REQUESTS, THREADS, TERMINALS, TASKS, AGENTS }
@@ -114,7 +133,7 @@ fun LiveHome(
     /** The phone's own Settings (T-P1.7), one tap on the header's gear (OXE-102 CA-1). */
     onSettings: () -> Unit = {},
     /** Front C/D2: a channel from the Tasks tab, read-only. */
-    onOpenChannel: (com.oxespace.mobile.protocol.RemoteChannel) -> Unit = {},
+    onOpenChannel: (RemoteChannel) -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(initialTab) }
     val threads by live.threads.threads.collectAsStateWithLifecycle()
@@ -125,20 +144,142 @@ fun LiveHome(
     val channelsState by live.channels.state.collectAsStateWithLifecycle()
     val channels = (channelsState as? com.oxespace.mobile.protocol.live.ChannelsState.On)?.channels.orEmpty()
     var menu by rememberSaveable { mutableStateOf(false) }
+    var drawerMenu by rememberSaveable { mutableStateOf(false) }
     var confirmingUnpair by rememberSaveable { mutableStateOf(false) }
     if (confirmingUnpair) UnpairDialog(desktopName, onConfirm = { confirmingUnpair = false; onUnpair() }, onDismiss = { confirmingUnpair = false })
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(OxeSpace.space3), verticalAlignment = Alignment.CenterVertically) {
-                    OxeMark()
-                    Column {
-                        Text(desktopName, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
-                        // Connected is said too, not only the problems: the header always tells how the phone reaches the computer.
-                        if (banner == null) Text(stringResource(R.string.live_connected_hint), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textMuted, maxLines = 1)
-                        if (banner != null) {
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val drawerVisible = drawerState.currentValue != DrawerValue.Closed ||
+        drawerState.targetValue != DrawerValue.Closed ||
+        drawerState.isAnimationRunning
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        scrimColor = Oxe.colors.scrim,
+        drawerContent = {
+            ModalDrawerSheet(
+                modifier = Modifier.width(DrawerWidth),
+                drawerContainerColor = Oxe.colors.surfaceChrome,
+                drawerContentColor = Oxe.colors.textPrimary,
+            ) {
+                if (drawerVisible) {
+                    LiveDrawerContent(
+                        desktopName = desktopName,
+                        banner = banner,
+                        selectedTab = tab,
+                        pendingCount = requests.size,
+                        recentThreads = threads.take(DrawerRecentLimit),
+                        drawerMenuExpanded = drawerMenu,
+                        onSelectTab = { next ->
+                            tab = next
+                            scope.launch { drawerState.close() }
+                        },
+                        onOpenThread = { id ->
+                            scope.launch { drawerState.close() }
+                            onOpenThread(id)
+                        },
+                        onClose = { scope.launch { drawerState.close() } },
+                        onSettings = {
+                            scope.launch { drawerState.close() }
+                            onSettings()
+                        },
+                        onMenuToggle = { drawerMenu = it },
+                        onEnterAddress = {
+                            drawerMenu = false
+                            scope.launch { drawerState.close() }
+                            onEnterAddress()
+                        },
+                        onUnpair = {
+                            drawerMenu = false
+                            scope.launch { drawerState.close() }
+                            confirmingUnpair = true
+                        },
+                    )
+                }
+            }
+        },
+    ) {
+        Scaffold(
+            containerColor = Oxe.colors.surfaceCanvas,
+            topBar = {
+                Column(Modifier.background(Oxe.colors.surfaceCanvas)) {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = Oxe.colors.surfaceCanvas,
+                            scrolledContainerColor = Oxe.colors.surfaceCanvas,
+                            titleContentColor = Oxe.colors.textPrimary,
+                            navigationIconContentColor = Oxe.colors.textPrimary,
+                            actionIconContentColor = Oxe.colors.textPrimary,
+                        ),
+                        navigationIcon = {
+                            OxeIconButton(
+                                icon = OxeIcons.Menu,
+                                contentDescription = "Menu",
+                                onClick = { scope.launch { drawerState.open() } },
+                                modifier = Modifier.size(HeaderTarget),
+                            )
+                        },
+                        title = {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                StatusDot(color = if (banner == null) Oxe.colors.intentSuccessSolid else Oxe.colors.intentWarningSolid)
+                                Column {
+                                    Text(
+                                        desktopName,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = Oxe.colors.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.semantics { heading() },
+                                    )
+                                    // Connected is said too, not only the problems: the header always tells how the phone reaches the computer.
+                                    if (banner == null) {
+                                        Text(
+                                            stringResource(R.string.live_connected_hint),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Oxe.colors.textMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        actions = {
+                            OxeIconButton(
+                                icon = OxeIcons.Settings,
+                                contentDescription = stringResource(R.string.live_menu_settings),
+                                onClick = onSettings,
+                                modifier = Modifier.size(HeaderTarget),
+                            )
+                            Box {
+                                OxeIconButton(
+                                    icon = ImageVector.vectorResource(R.drawable.ic_more),
+                                    contentDescription = stringResource(R.string.live_menu),
+                                    onClick = { menu = true },
+                                )
+                                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.home_enter_address)) }, onClick = { menu = false; onEnterAddress() })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.home_unpair)) }, onClick = { menu = false; confirmingUnpair = true })
+                                }
+                            }
+                        },
+                    )
+                    if (banner != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space1)
+                                .clip(RoundedCornerShape(OxeRadius.lg))
+                                .background(Oxe.colors.intentWarningBg)
+                                .padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space2),
+                            horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            StatusDot(color = Oxe.colors.intentWarningSolid)
                             Text(
                                 banner,
                                 style = MaterialTheme.typography.labelMedium,
@@ -148,124 +289,309 @@ fun LiveHome(
                             )
                         }
                     }
-                    }
-                },
-                actions = {
-                    OxeIconButton(
-                        icon = OxeIcons.Settings,
-                        contentDescription = stringResource(R.string.live_menu_settings),
-                        onClick = onSettings,
-                        modifier = Modifier.size(HeaderTarget),
-                    )
-                    Box {
-                        OxeIconButton(
-                            icon = ImageVector.vectorResource(R.drawable.ic_more),
-                            contentDescription = stringResource(R.string.live_menu),
-                            onClick = { menu = true },
-                        )
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.home_enter_address)) }, onClick = { menu = false; onEnterAddress() })
-                            DropdownMenuItem(text = { Text(stringResource(R.string.home_unpair)) }, onClick = { menu = false; confirmingUnpair = true })
-                        }
-                    }
-                },
-            )
-        },
-        bottomBar = {
-            BoxWithConstraints {
-                val labels = LiveTab.entries.map { stringResource(it.label) }
-                val labelStyle = MaterialTheme.typography.labelMedium
-                val fit = tabBarFit(labels, labelStyle, maxWidth)
-                NavigationBar {
-                    LiveTab.entries.forEachIndexed { index, item ->
-                        val label = labels[index]
-                        val selected = tab == item
-                        val showLabel = !fit.compact || selected
-                        val waiting = if (item == LiveTab.REQUESTS && requests.isNotEmpty()) {
-                            pluralStringResource(R.plurals.live_requests_badge, requests.size, requests.size)
-                        } else {
-                            null
-                        }
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = { tab = item },
-                            // TalkBack reads the count with the tab, not only the bare number of the badge. When the
-                            // labels don't fit (BRD-07), the open tab is wider so its label is whole.
-                            // An icon-only tab keeps its name for TalkBack, on the tab itself so it reads as before.
-                            modifier = Modifier.weight(if (fit.compact && selected) fit.openWeight else 1f)
-                                .semantics {
-                                    if (!showLabel) contentDescription = label
-                                    if (waiting != null) stateDescription = waiting
-                                },
-                            alwaysShowLabel = !fit.compact,
-                            // One line that shrinks with large text, never under 11 sp and never cut in a word.
-                            label = if (showLabel) {
-                                {
-                                    BasicText(
-                                        label,
-                                        style = labelStyle.copy(color = LocalContentColor.current),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
-                                        autoSize = TextAutoSize.StepBased(minFontSize = OxeType.text2xs, maxFontSize = labelStyle.fontSize),
-                                    )
-                                }
-                            } else {
-                                null
-                            },
-                            icon = {
-                                if (waiting != null) {
-                                    BadgedBox(badge = { Badge(containerColor = Oxe.colors.attnBg, contentColor = Oxe.colors.attnFg, modifier = Modifier.clearAndSetSemantics { }) { Text("${requests.size}") } }) {
-                                        Icon(item.icon, contentDescription = null)
-                                    }
+                }
+            },
+            bottomBar = {
+                Column(Modifier.background(Oxe.colors.surfaceCanvas)) {
+                    HorizontalDivider(color = Oxe.colors.borderSubtle)
+                    BoxWithConstraints {
+                        val labels = LiveTab.entries.map { stringResource(it.label) }
+                        val labelStyle = MaterialTheme.typography.labelMedium
+                        val fit = tabBarFit(labels, labelStyle, maxWidth)
+                        NavigationBar(
+                            containerColor = Oxe.colors.surfaceCanvas,
+                            tonalElevation = 0.dp,
+                        ) {
+                            LiveTab.entries.forEachIndexed { index, item ->
+                                val label = labels[index]
+                                val selected = tab == item
+                                val showLabel = !fit.compact || selected
+                                val waiting = if (item == LiveTab.REQUESTS && requests.isNotEmpty()) {
+                                    pluralStringResource(R.plurals.live_requests_badge, requests.size, requests.size)
                                 } else {
-                                    Icon(item.icon, contentDescription = null)
+                                    null
                                 }
-                            },
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { tab = item },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = Oxe.colors.textPrimary,
+                                        selectedTextColor = Oxe.colors.textPrimary,
+                                        indicatorColor = Oxe.colors.fillSelected,
+                                        unselectedIconColor = Oxe.colors.textMuted,
+                                        unselectedTextColor = Oxe.colors.textMuted,
+                                    ),
+                                    // TalkBack reads the count with the tab, not only the bare number of the badge. When the
+                                    // labels don't fit (BRD-07), the open tab is wider so its label is whole.
+                                    // An icon-only tab keeps its name for TalkBack, on the tab itself so it reads as before.
+                                    modifier = Modifier.weight(if (fit.compact && selected) fit.openWeight else 1f)
+                                        .semantics {
+                                            if (!showLabel) contentDescription = label
+                                            if (waiting != null) stateDescription = waiting
+                                        },
+                                    alwaysShowLabel = !fit.compact,
+                                    // One line that shrinks with large text, never under 11 sp and never cut in a word.
+                                    label = if (showLabel) {
+                                        {
+                                            BasicText(
+                                                label,
+                                                style = labelStyle.copy(color = LocalContentColor.current),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
+                                                autoSize = TextAutoSize.StepBased(minFontSize = OxeType.text2xs, maxFontSize = labelStyle.fontSize),
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    icon = {
+                                        if (waiting != null) {
+                                            BadgedBox(badge = { Badge(containerColor = Oxe.colors.attnBg, contentColor = Oxe.colors.attnFg, modifier = Modifier.clearAndSetSemantics { }) { Text("${requests.size}") } }) {
+                                                Icon(item.icon, contentDescription = null)
+                                            }
+                                        } else {
+                                            Icon(item.icon, contentDescription = null)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+        ) { padding ->
+            val content = Modifier.fillMaxSize().padding(padding)
+            when (tab) {
+                LiveTab.THREADS -> ListOrEmpty(threads, stringResource(R.string.live_empty_threads, desktopName), content) { ThreadRow(it, workspaces, requests, onOpenThread) }
+                LiveTab.REQUESTS -> {
+                    // SECURITY #236: each row shows the request's command, the same thing the request screen keeps out of Recents.
+                    SecureScreen()
+                    // 1.5.2 A7 (OXE-134): the "Precisa de você" queue, answered on the card.
+                    if (requests.isEmpty()) {
+                        EmptyState(title = stringResource(R.string.live_empty_title), text = stringResource(R.string.live_empty_requests), modifier = content)
+                    } else {
+                        NeedsYouQueue(
+                            requests = requests,
+                            threads = threads,
+                            online = banner == null,
+                            commands = live.streams.commands,
+                            onOpenThread = onOpenThread,
+                            onOpenRequest = onOpenRequest,
+                            modifier = content,
                         )
                     }
                 }
-            }
-        },
-    ) { padding ->
-        val content = Modifier.fillMaxSize().padding(padding)
-        when (tab) {
-            LiveTab.THREADS -> ListOrEmpty(threads, stringResource(R.string.live_empty_threads, desktopName), content) { ThreadRow(it, workspaces, requests, onOpenThread) }
-            LiveTab.REQUESTS -> {
-                // SECURITY #236: each row shows the request's command, the same thing the request screen keeps out of Recents.
-                SecureScreen()
-                // 1.5.2 A7 (OXE-134): the "Precisa de você" queue, answered on the card.
-                if (requests.isEmpty()) {
-                    EmptyState(title = stringResource(R.string.live_empty_title), text = stringResource(R.string.live_empty_requests), modifier = content)
-                } else {
-                    NeedsYouQueue(
-                        requests = requests,
-                        threads = threads,
-                        online = banner == null,
-                        commands = live.streams.commands,
-                        onOpenThread = onOpenThread,
-                        onOpenRequest = onOpenRequest,
-                        modifier = content,
-                    )
-                }
-            }
-            LiveTab.TERMINALS -> ListOrEmpty(workspaces.filter { it.panes.isNotEmpty() }, stringResource(R.string.live_empty_terminals), content) { WorkspacePanes(it, onOpenTerminal) }
-            LiveTab.TASKS -> Tasks(jobs, delegations, content, channels, onOpenChannel)
-            LiveTab.AGENTS -> {
-                val agents = remember(live) { AgentsViewModel(live) }
-                AgentsScreen(agents, desktopName, content) { target ->
-                    when (target) {
-                        // A request still pending opens on its own screen; one already gone opens its conversation.
-                        is AgentTapTarget.Request -> requests.firstOrNull { it.requestId == target.requestId }?.let(onOpenRequest) ?: onOpenThread(target.threadId)
-                        is AgentTapTarget.Row -> when (target.key.kind) {
-                            "thread" -> onOpenThread(target.key.id)
-                            "pane" -> workspaces.flatMap { it.panes }.firstOrNull { it.id == target.key.id }?.let(onOpenTerminal)
-                            else -> Unit
+                LiveTab.TERMINALS -> ListOrEmpty(workspaces.filter { it.panes.isNotEmpty() }, stringResource(R.string.live_empty_terminals), content) { WorkspacePanes(it, onOpenTerminal) }
+                LiveTab.TASKS -> Tasks(jobs, delegations, content, channels, onOpenChannel)
+                LiveTab.AGENTS -> {
+                    val agents = remember(live) { AgentsViewModel(live) }
+                    AgentsScreen(agents, desktopName, content) { target ->
+                        when (target) {
+                            // A request still pending opens on its own screen; one already gone opens its conversation.
+                            is AgentTapTarget.Request -> requests.firstOrNull { it.requestId == target.requestId }?.let(onOpenRequest) ?: onOpenThread(target.threadId)
+                            is AgentTapTarget.Row -> when (target.key.kind) {
+                                "thread" -> onOpenThread(target.key.id)
+                                "pane" -> workspaces.flatMap { it.panes }.firstOrNull { it.id == target.key.id }?.let(onOpenTerminal)
+                                else -> Unit
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LiveDrawerContent(
+    desktopName: String,
+    banner: String?,
+    selectedTab: LiveTab,
+    pendingCount: Int,
+    recentThreads: List<RemoteThreadSummary>,
+    drawerMenuExpanded: Boolean,
+    onSelectTab: (LiveTab) -> Unit,
+    onOpenThread: (String) -> Unit,
+    onClose: () -> Unit,
+    onSettings: () -> Unit,
+    onMenuToggle: (Boolean) -> Unit,
+    onEnterAddress: () -> Unit,
+    onUnpair: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space3),
+    ) {
+        // Header: OxeMark + OXESpace + close icon button.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = OxeSpace.space2, bottom = OxeSpace.space2),
+            horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OxeMark()
+            Text(
+                "OXESpace",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = Oxe.colors.textPrimary,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
+            OxeIconButton(
+                icon = OxeIcons.Close,
+                contentDescription = stringResource(R.string.home_cancel),
+                onClick = onClose,
+            )
+        }
+
+        // Navigation items for all 5 LiveTabs.
+        Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space0_5)) {
+            for (item in LiveTab.entries) {
+                val selected = item == selectedTab
+                val shape = RoundedCornerShape(OxeRadius.lg)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = DrawerItemHeight)
+                        .clip(shape)
+                        .background(if (selected) Oxe.colors.surfaceRaised else Color.Transparent)
+                        .clickable(role = Role.Button) { onSelectTab(item) }
+                        .padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space2),
+                    horizontalArrangement = Arrangement.spacedBy(OxeSpace.space3),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        item.icon,
+                        contentDescription = null,
+                        tint = if (selected) Oxe.colors.textPrimary else Oxe.colors.textSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        stringResource(item.label),
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        ),
+                        color = if (selected) Oxe.colors.textPrimary else Oxe.colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (item == LiveTab.REQUESTS && pendingCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(OxeRadius.full))
+                                .background(Oxe.colors.attnBg)
+                                .padding(horizontal = OxeSpace.space2, vertical = OxeSpace.space0_5),
+                        ) {
+                            Text(
+                                "$pendingCount",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = Oxe.colors.attnFg,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Recentes section: borderless 1-line conversation rows without horizontal dividers.
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(top = OxeSpace.space4),
+            verticalArrangement = Arrangement.spacedBy(OxeSpace.space0_5),
+        ) {
+            if (recentThreads.isNotEmpty()) {
+                item(key = "recent-header") {
+                    Text(
+                        "Recentes",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Oxe.colors.textMuted,
+                        modifier = Modifier.padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space1),
+                    )
+                }
+                items(recentThreads, key = { it.id }) { thread ->
+                    val state = threadAgentState(thread.status, thread.lastTurnStatus, thread.pendingRequests)
+                    val dotColor = when (state) {
+                        AgentState.NEEDS_YOU -> Oxe.colors.attn
+                        AgentState.WORKING -> Oxe.colors.accent
+                        AgentState.FAILED -> Oxe.colors.intentDangerSolid
+                        else -> null
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = DrawerItemHeight)
+                            .clip(RoundedCornerShape(OxeRadius.md))
+                            .clickable(role = Role.Button) { onOpenThread(thread.id) }
+                            .padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space2),
+                        horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            thread.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Oxe.colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (dotColor != null) {
+                            StatusDot(color = dotColor, size = 6.dp)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Footer pinned at bottom: subtle hairline + paired desktop status + Settings + overflow menu.
+        HorizontalDivider(color = Oxe.colors.borderSubtle)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = OxeSpace.space2),
+            horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Spacer(Modifier.width(OxeSpace.space1))
+            StatusDot(color = if (banner == null) Oxe.colors.intentSuccessSolid else Oxe.colors.intentWarningSolid)
+            Text(
+                desktopName,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                color = Oxe.colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            OxeIconButton(
+                icon = OxeIcons.Settings,
+                contentDescription = stringResource(R.string.live_menu_settings),
+                onClick = onSettings,
+            )
+            Box {
+                OxeIconButton(
+                    icon = ImageVector.vectorResource(R.drawable.ic_more),
+                    contentDescription = stringResource(R.string.live_menu),
+                    onClick = { onMenuToggle(true) },
+                )
+                DropdownMenu(expanded = drawerMenuExpanded, onDismissRequest = { onMenuToggle(false) }) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.home_enter_address)) }, onClick = onEnterAddress)
+                    DropdownMenuItem(text = { Text(stringResource(R.string.home_unpair)) }, onClick = onUnpair)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusDot(color: Color, modifier: Modifier = Modifier, size: Dp = 8.dp) {
+    Canvas(modifier.size(size)) {
+        drawCircle(color = color)
     }
 }
 
@@ -293,10 +619,13 @@ private fun <T> ListOrEmpty(items: List<T>, empty: String, modifier: Modifier, r
         EmptyState(title = stringResource(R.string.live_empty_title), text = empty, modifier = modifier)
         return
     }
-    LazyColumn(modifier, contentPadding = PaddingValues(vertical = OxeSpace.space2)) {
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = OxeSpace.space3, vertical = OxeSpace.space2),
+        verticalArrangement = Arrangement.spacedBy(OxeSpace.space0_5),
+    ) {
         items(items) { item ->
             row(item)
-            HorizontalDivider(color = Oxe.colors.borderSubtle)
         }
     }
 }
@@ -309,50 +638,62 @@ private fun ThreadRow(thread: RemoteThreadSummary, workspaces: List<RemoteWorksp
     val asking = if (state == AgentState.NEEDS_YOU) requests.firstOrNull { it.threadId == thread.id } else null
     // CR-A42b-2 (M3): the glyph says the state at a glance, the avatar who runs it, the chip where.
     Row(
-        Modifier.fillMaxWidth().heightIn(min = Row).clickable(role = Role.Button) { onOpen(thread.id) }.padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = Row)
+            .clip(RoundedCornerShape(OxeRadius.lg))
+            .background(Oxe.colors.surfaceRaised)
+            .clickable(role = Role.Button) { onOpen(thread.id) }
+            .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
         horizontalArrangement = Arrangement.spacedBy(OxeSpace.space3),
     ) {
         StatusGlyph(state, Modifier.padding(top = OxeSpace.space1))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2), verticalAlignment = Alignment.CenterVertically) {
-            // Floor 1: the title (bodyMedium at 600) and, at its right, how long ago (labelSmall, mono, tabular figures).
-            Text(
-                thread.title,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                shortAgeLabel(thread.updatedAt),
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = OxeFonts.mono, fontFeatureSettings = "tnum"),
-                color = Oxe.colors.textMuted,
-                maxLines = 1,
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2), verticalAlignment = Alignment.CenterVertically) {
-            // Floor 2: who runs it, where, and the brand's word for its state.
-            ProviderAvatar(thread.provider, size = 14.dp)
-            if (workspace != null) {
-                Text(workspace.name, style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2), verticalAlignment = Alignment.CenterVertically) {
+                // Floor 1: the title (bodyMedium at 600) and, at its right, how long ago (labelSmall, mono, tabular figures).
+                Text(
+                    thread.title,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    shortAgeLabel(thread.updatedAt),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = OxeFonts.mono, fontFeatureSettings = "tnum"),
+                    color = Oxe.colors.textMuted,
+                    maxLines = 1,
+                )
             }
-            Text(threadStateLabel(state), style = MaterialTheme.typography.labelMedium, color = threadStateColor(state), maxLines = 1)
-        }
-        if (asking != null) {
-            Text(requestTitle(asking), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.attnFg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+            Row(horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2), verticalAlignment = Alignment.CenterVertically) {
+                // Floor 2: who runs it, where, and the brand's word for its state.
+                ProviderAvatar(thread.provider, size = 14.dp)
+                if (workspace != null) {
+                    Text(workspace.name, style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text(threadStateLabel(state), style = MaterialTheme.typography.labelMedium, color = threadStateColor(state), maxLines = 1)
+            }
+            if (asking != null) {
+                Text(requestTitle(asking), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.attnFg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
 
 @Composable
 private fun WorkspacePanes(workspace: RemoteWorkspace, onOpen: (RemotePane) -> Unit) {
-    Column {
+    Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
         // CR-A42b-2 (T-P1.6): Terminals are grouped under their workspace's chip.
-        WorkspaceChip(workspace.name, workspace.color?.toInt(), Modifier.padding(start = OxeSpace.space4, top = OxeSpace.space3, end = OxeSpace.space4))
+        WorkspaceChip(workspace.name, workspace.color?.toInt(), Modifier.padding(start = OxeSpace.space2, top = OxeSpace.space2, end = OxeSpace.space2))
         for (pane in workspace.panes) {
             Column(
-                Modifier.fillMaxWidth().heightIn(min = Row).clickable(role = Role.Button) { onOpen(pane) }.padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = Row)
+                    .clip(RoundedCornerShape(OxeRadius.lg))
+                    .background(Oxe.colors.surfaceRaised)
+                    .clickable(role = Role.Button) { onOpen(pane) }
+                    .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
                 verticalArrangement = Arrangement.spacedBy(OxeSpace.space1),
             ) {
                 Text(pane.title, style = MaterialTheme.typography.titleMedium)
@@ -373,18 +714,30 @@ private fun Tasks(
     jobs: List<RemoteJob>,
     delegations: List<RemoteDelegation>,
     modifier: Modifier,
-    channels: List<com.oxespace.mobile.protocol.RemoteChannel> = emptyList(),
-    onOpenChannel: (com.oxespace.mobile.protocol.RemoteChannel) -> Unit = {},
+    channels: List<RemoteChannel> = emptyList(),
+    onOpenChannel: (RemoteChannel) -> Unit = {},
 ) {
     if (jobs.isEmpty() && delegations.isEmpty() && channels.isEmpty()) {
         EmptyState(title = stringResource(R.string.live_empty_title), text = stringResource(R.string.live_empty_tasks), modifier = modifier)
         return
     }
-    LazyColumn(modifier, contentPadding = PaddingValues(vertical = OxeSpace.space2)) {
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = OxeSpace.space3, vertical = OxeSpace.space2),
+        verticalArrangement = Arrangement.spacedBy(OxeSpace.space1),
+    ) {
         // Front C/D2: the desktop's channels first (only with the beta on there), each opening read-only.
         if (channels.isNotEmpty()) item { Section(stringResource(R.string.live_channels)) }
         items(channels, key = { "channel:" + it.id }) { channel ->
-            Column(Modifier.fillMaxWidth().heightIn(min = Row).clickable(role = Role.Button) { onOpenChannel(channel) }.padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = Row)
+                    .clip(RoundedCornerShape(OxeRadius.lg))
+                    .background(Oxe.colors.surfaceRaised)
+                    .clickable(role = Role.Button) { onOpenChannel(channel) }
+                    .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
+            ) {
                 Text(displaySafe(channel.name, 80), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val lead = stringResource(R.string.live_channel_lead)
                 val busy = stringResource(R.string.live_channel_busy)
@@ -395,7 +748,14 @@ private fun Tasks(
         }
         if (jobs.isNotEmpty()) item { Section(stringResource(R.string.live_jobs)) }
         items(jobs) { job ->
-            Column(Modifier.fillMaxWidth().heightIn(min = Row).padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = Row)
+                    .clip(RoundedCornerShape(OxeRadius.lg))
+                    .background(Oxe.colors.surfaceRaised)
+                    .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
+            ) {
                 Text(job.label, style = MaterialTheme.typography.titleMedium)
                 val code = job.exitCode
                 val status = jobStatusLabel(job.status) + if (code != null && job.status != "running") " · " + stringResource(R.string.live_exit_code, code.toString()) else ""
@@ -404,7 +764,14 @@ private fun Tasks(
         }
         if (delegations.isNotEmpty()) item { Section(stringResource(R.string.live_delegations)) }
         items(delegations) { delegation ->
-            Column(Modifier.fillMaxWidth().heightIn(min = Row).padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = Row)
+                    .clip(RoundedCornerShape(OxeRadius.lg))
+                    .background(Oxe.colors.surfaceRaised)
+                    .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
+            ) {
                 Text(delegation.objective, style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 Text(listOfNotNull(stringResource(delegationStateLabel(delegation.state)), delegation.branch, delegation.error).joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary)
             }
@@ -414,7 +781,7 @@ private fun Tasks(
 
 @Composable
 private fun Section(title: String) {
-    Text(title, style = MaterialTheme.typography.labelLarge, color = Oxe.colors.textSecondary, modifier = Modifier.padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space2))
+    Text(title, style = MaterialTheme.typography.labelLarge, color = Oxe.colors.textSecondary, modifier = Modifier.padding(horizontal = OxeSpace.space2, vertical = OxeSpace.space2))
 }
 
 /** Material 3's NavigationBar spaces its items by 8 dp; an icon-only tab keeps the 48 dp touch target. */
