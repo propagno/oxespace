@@ -81,6 +81,7 @@ import { startToolOutputCuts } from './store/tool-output-cut.store'
 import { useThreadShortcuts } from './hooks/useThreadShortcuts'
 import { onThreadOpenInCode, type OpenThreadInCodeTarget } from './components/Threads/threadMoreActions'
 import { setKeyboardView, useKeybindings, type AppView } from './keyboard/keybindings'
+import { requestNextAttention } from './app/nextAttentionRequest'
 const RemotePairingHost = lazyFrom(chunk(() => import('./components/Remote/RemotePairingHost')), m => m.RemotePairingHost)
 const McpUiLaunchHost = lazyFrom(chunk(() => import('./app/McpUiLaunchHost')), m => m.McpUiLaunchHost)
 const AgentStudioCanvas = lazyFrom(chunk(() => import('./components/OxeAgents/AgentStudioCanvas')), m => m.AgentStudioCanvas)
@@ -664,7 +665,9 @@ export function App(): ReactElement {
     'terminal.restart': () => terminalPane ? void window.oxe.terminal.restart({ paneId: terminalPane.id }) : false,
     'terminal.slash': () => terminalPane ? openSlashOverlay(terminalPane.id) : false,
     'terminal.zoomIn': () => terminalPane ? zoomTerminal(1) : false, 'terminal.zoomOut': () => terminalPane ? zoomTerminal(-1) : false,
-    'terminal.zoomReset': () => terminalPane ? zoomTerminal(0) : false
+    'terminal.zoomReset': () => terminalPane ? zoomTerminal(0) : false,
+    // Also bound in the lazy NextAttentionHost, which wins once mounted; this keeps a press made before its chunk loads.
+    'attention.next': () => requestNextAttention()
   })
 
   const threadRuntimeActive = hasOpenedThread

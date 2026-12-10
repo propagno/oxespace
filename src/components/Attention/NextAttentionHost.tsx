@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
-import { goToNextAttention, NEXT_ATTENTION_EVENT } from '../../app/nextAttention'
+import { goToNextAttention } from '../../app/nextAttention'
+import { listenNextAttention } from '../../app/nextAttentionRequest'
 import { useKeybindings, type AppView } from '../../keyboard/keybindings'
 import { connectAttentionFeed, isAttentionSummaryReady, whenAttentionSummaryReady } from '../../store/activity.feed'
 import { toast } from '../../ui'
 
 /**
  * Binds Ctrl+Shift+U (`attention.next`) and the palette command to the next one that needs the person (OXE-128).
+ * App binds the same key from the first frame: a press made before this lazy host loaded is kept and answered when it mounts.
  * With nothing waiting it changes nothing and says so in a toast, which the app's Toaster places, times and announces.
  * If pressed while the startup attention summary is still loading (OXE-287), waits for it instead of dropping the press.
  */
@@ -39,9 +41,7 @@ export function NextAttentionHost({ selectView }: { selectView: (view: AppView) 
 
   useEffect(() => {
     connectAttentionFeed()
-    const onCommand = (): void => { next() }
-    window.addEventListener(NEXT_ATTENTION_EVENT, onCommand)
-    return () => window.removeEventListener(NEXT_ATTENTION_EVENT, onCommand)
+    return listenNextAttention(() => { next() })
   }, [next])
 
   return null
