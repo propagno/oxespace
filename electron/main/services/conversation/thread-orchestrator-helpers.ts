@@ -144,7 +144,7 @@ export async function enqueueThreadInput(params: { id: string; text: string; att
     ...(origin === 'window' ? { origin } : {}), ...(author ? { author } : {})
   }
   try {
-    if (isBusy && adapter?.enqueue) {
+    if (isBusy && snapshot.thread.provider !== 'codex' && adapter?.enqueue) {
       // A provider that holds the queue itself gets the text the model reads: a teammate's stays enveloped.
       item.nativeId = await adapter.enqueue(author ? { ...item, text: wrapTeammateText(author, item.text) } : item, attachments)
       if (item.nativeId) history.transitionOperation(id, operation.id, 'acknowledged')
@@ -359,8 +359,11 @@ export async function openAndStartAdapter(params: {
   const { id, thread, runPreflight, suspending, adapters, lastActivity, sessionGrants, sessions, isStopping, assertNativeSessionAvailable, preflight, hostsProxy, factory, read, save, onEvent } = params
   await suspending.get(id)
   const existing = adapters.get(id)
-  if (existing && !existing.closed) { lastActivity.set(id, Date.now()); return existing }
-  if (existing?.closed) adapters.delete(id)
+  if (existing && !existing.closed && await existing.canReuse?.() !== false) { lastActivity.set(id, Date.now()); return existing }
+  if (existing) {
+    adapters.delete(id)
+    if (!existing.closed) await existing.dispose()
+  }
   assertNativeSessionAvailable()
   if (runPreflight) await preflight?.(thread)
   if (!sessions.get(id) && thread.connection) sessions.restore(id, thread.connection)

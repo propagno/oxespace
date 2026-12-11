@@ -874,7 +874,7 @@
       "sandbox": "The agent could not run an operation in its sandbox.",
       "network": "The connection to the agent failed or timed out.",
       "configuration": "The agent rejected the configuration or could not start.",
-      "model": "This model is not available for your account. Choose another model in the model picker below the message box, or change the default model in the provider’s own settings."
+      "model": "This model is not available in the current provider session. Check the CLI version and active account, then reopen the model picker."
     },
     "window": {
       "weekly": "Weekly",

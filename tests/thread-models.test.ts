@@ -40,6 +40,23 @@ function codexTransport(): { spawn: () => ConversationTransport } {
   } }
 }
 
+it('queries and caches Codex models using the conversation account', async () => {
+  const spawn = vi.fn((_command, _args, _cwd, _accountEnv) => codexTransport().spawn())
+  const detectOverride = vi.fn(async () => ({ mayOverride: false }))
+  const service = new ThreadModelService(() => 'codex', spawn, detectOverride,
+    thread => ({ CODEX_HOME: thread.accountId ?? 'default' }))
+  const thread = { provider: 'codex', rootPath: '/repo', accountId: 'first' } as ConversationThread
+  try {
+    await service.list(thread)
+    await service.list(thread)
+    await service.list({ ...thread, accountId: 'second' })
+    expect(spawn.mock.calls.map(call => call[3])).toEqual([{ CODEX_HOME: 'first' }, { CODEX_HOME: 'second' }])
+    expect(detectOverride).toHaveBeenLastCalledWith('codex', '/repo', expect.objectContaining({ CODEX_HOME: 'second' }))
+  } finally {
+    await service.stop()
+  }
+})
+
 it('names no default when project or user settings may choose another model without a resolved id', async () => {
   const service = new ThreadModelService(() => 'codex', codexTransport().spawn, async () => ({ mayOverride: true }))
   const catalog = await service.list({ provider: 'codex', rootPath: '/override' } as ConversationThread)

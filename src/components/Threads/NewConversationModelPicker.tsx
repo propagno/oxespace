@@ -57,16 +57,19 @@ export function NewConversationModelPicker({ provider, installedProviders, onPro
   const catalog = state.key === key ? state.catalog ?? catalogs.get(key) : catalogs.get(key)
   const load = (): void => {
     const api = window.oxe?.thread
-    if (!provider || catalogs.has(key)) { setState({ key, catalog: catalogs.get(key), loading: false, failed: false }); return }
-    const request = sourceId && api?.models
-      ? () => api.models!(sourceId)
+    if (!provider || (provider !== 'codex' && catalogs.has(key))) { setState({ key, catalog: catalogs.get(key), loading: false, failed: false }); return }
+    const request = provider === 'codex' && api?.providerModels
+      ? () => api.providerModels!('codex', rootPath, true)
+      : sourceId && api?.models
+        ? () => provider === 'codex' ? api.models!(sourceId, true) : api.models!(sourceId)
       : api?.providerModels
         ? () => api.providerModels!(provider, rootPath)
         : null
     if (!request) { setState({ key, catalog: catalogs.get(key), loading: false, failed: false }); return }
-    setState({ key, loading: true, failed: false })
+    setState({ key, loading: !catalogs.has(key), failed: false })
     void request().then(result => {
       if (result.models.length) catalogs.set(key, result)
+      else catalogs.delete(key)
       setState(current => current.key === key ? { key, catalog: result, loading: false, failed: false } : current)
     }, () => setState(current => current.key === key ? { key, loading: false, failed: true } : current))
   }

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { AppDatabase } from '../../db'
 import { IPC_CHANNELS } from '../../../../shared/types/ipc'
 import { ThreadManager } from './thread-manager'
-import { AgentProcessTransport } from './process-transport'
+import { AgentProcessTransport, conversationExecutableIdentity } from './process-transport'
 import { CodexConversationAdapter } from './codex-conversation'
 import { ClaudeConversationAdapter } from './claude-conversation'
 import { AntigravityConversationAdapter } from './antigravity-conversation'
@@ -114,7 +114,14 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
       const adapter = thread.provider === 'claude' ? new ClaudeConversationAdapter(transport, claudeFork)
         // Antigravity is started once per access level, and takes its MCP servers when the session opens.
         : thread.provider === 'antigravity' ? new AntigravityConversationAdapter(transport, { mcpServers: access => antigravityMcpServers(mcp.bridge, env, access, managed, denied, tools, deniedTools, enableable), permissions: permissionStore })
-          : new CodexConversationAdapter(transport(['app-server', '--listen', 'stdio://'], thread.rootPath))
+          : (() => {
+            const identity = conversationExecutableIdentity(profile.command)
+            return new CodexConversationAdapter(
+              transport(['app-server', '--listen', 'stdio://'], thread.rootPath),
+              undefined,
+              () => conversationExecutableIdentity(executable(thread)) === identity
+            )
+          })()
       return bindThreadMcp(adapter, () => mcp.end(thread.id, executionId))
     } catch (error) { if (executionId) mcp.end(thread.id, executionId); throw error }
   }, (threadId, thread) => {
@@ -132,7 +139,7 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
     }
     for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send(IPC_CHANNELS.thread.changed, { threadId, ...(parsed ? { status: parsed.status } : {}) })
     notifyAgentsChanged()
-  }, thread => accounts.requireSubscription({ provider: thread.provider, workspaceId: thread.workspaceId, threadId: thread.id, ...(thread.accountId !== undefined ? { accountId: thread.accountId } : {}) }), commands, cli, modelService ?? new ThreadModelService(executable), new ThreadAttachmentStore(join(app.getPath('userData'), 'thread-attachments')), new CodexStateReader(executable), (snapshot, event) => {
+  }, thread => accounts.requireSubscription({ provider: thread.provider, workspaceId: thread.workspaceId, threadId: thread.id, ...(thread.accountId !== undefined ? { accountId: thread.accountId } : {}) }), commands, cli, modelService ?? new ThreadModelService(executable, undefined, undefined, thread => providerAccounts?.resolveAccountEnv(thread.provider, thread.accountId) ?? {}), new ThreadAttachmentStore(join(app.getPath('userData'), 'thread-attachments')), new CodexStateReader(executable), (snapshot, event) => {
     // OXE-515: the account is checked before a turn only when its cached answer is old, or a turn failed on authentication.
     if (event.type === 'completed' && event.failure?.code === 'authentication') accounts.forget(snapshot.thread.provider, snapshot.thread.accountId)
     mcp.memoryEvent?.(snapshot, event)

@@ -150,7 +150,8 @@ function killTree(pid: number | undefined): void {
 function mainProcessCount(executablePath: string): number {
   if (process.platform === 'win32') {
     const name = basename(executablePath).replace(/'/g, "''")
-    const script = `@(Get-CimInstance Win32_Process -Filter "Name='${name}'" | Where-Object { $_.CommandLine -notmatch '--type=' }).Count`
+    const path = executablePath.replace(/'/g, "''")
+    const script = `@(Get-CimInstance Win32_Process -Filter "Name='${name}'" | Where-Object { $_.ExecutablePath -eq '${path}' -and $_.CommandLine -notmatch '--type=' }).Count`
     return Number(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true }).trim())
   }
   const out = execFileSync('ps', ['-eo', 'args='], { encoding: 'utf8' })

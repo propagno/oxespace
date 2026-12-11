@@ -1,5 +1,5 @@
 import type { ConversationThread, ThreadModelCatalog } from '../../../../shared/types/thread'
-import { AgentProcessTransport } from './process-transport'
+import { AgentProcessTransport, conversationExecutableIdentity, type AccountConfigEnv } from './process-transport'
 import { StringDecoder } from 'node:string_decoder'
 import { AgentRpcPeer } from './rpc-peer'
 import { ANTIGRAVITY_FALLBACK_MODELS, parseAntigravityModels } from './antigravity-conversation'
@@ -57,18 +57,21 @@ export class ThreadModelService {
   private readonly transports = new Set<ConversationTransport>()
   private stopped = false
   constructor(private readonly executable: (thread: ConversationThread) => string,
-    private readonly spawn = (command: string, args: string[], cwd: string): ConversationTransport => new AgentProcessTransport(command, args, cwd),
-    private readonly detectOverride: (provider: ConversationThread['provider'], rootPath: string) => Promise<ModelOverrideEvidence> = detectModelOverride) {}
+    private readonly spawn = (command: string, args: string[], cwd: string, accountEnv?: AccountConfigEnv): ConversationTransport => new AgentProcessTransport(command, args, cwd, {}, {}, accountEnv),
+    private readonly detectOverride: typeof detectModelOverride = detectModelOverride,
+    private readonly accountEnvironment?: (thread: ConversationThread) => AccountConfigEnv) {}
   list(thread: ConversationThread, refresh = false): Promise<ThreadModelCatalog> {
     if (this.stopped) return Promise.reject(Error('Application is shutting down'))
     const command = this.executable(thread)
-    const key = JSON.stringify([thread.provider, command, thread.rootPath, process.env.CODEX_HOME, process.env.CLAUDE_CONFIG_DIR])
+    const accountEnv = this.accountEnvironment?.(thread)
+    const executable = thread.provider === 'codex' ? conversationExecutableIdentity(command) : command
+    const key = JSON.stringify([thread.provider, executable, thread.rootPath, accountEnv, process.env.CODEX_HOME, process.env.CLAUDE_CONFIG_DIR])
     const existing = this.cache.get(key)
     if (existing && (existing.expires === Infinity || !refresh && existing.expires > Date.now())) return existing.promise
     // OXE-517: an expired catalog that was read answers at once; one new read runs in the background and replaces it.
     if (existing?.read && !refresh) {
       existing.expires = Infinity
-      const next = this.read(thread, command)
+      const next = this.read(thread, command, accountEnv)
       next.promise.then(() => { if (!this.stopped && this.cache.get(key) === existing) this.cache.set(key, next) }, () => { existing.expires = Date.now() + 5000 })
       return existing.promise
     }
@@ -78,15 +81,15 @@ export class ThreadModelService {
       if (!settled) return Promise.reject(Error('Model discovery is busy. Try again shortly.'))
       this.cache.delete(settled[0])
     }
-    const entry = this.read(thread, command)
+    const entry = this.read(thread, command, accountEnv)
     this.cache.set(key, entry)
     return entry.promise
   }
   /** One discovery; `read` is set once it answered, which lets an expired copy answer while the next one runs. */
-  private read(thread: ConversationThread, command: string): { expires: number; read: boolean; promise: Promise<ThreadModelCatalog> } {
+  private read(thread: ConversationThread, command: string, accountEnv?: AccountConfigEnv): { expires: number; read: boolean; promise: Promise<ThreadModelCatalog> } {
     const entry = { expires: Infinity, read: false, promise: Promise.resolve<ThreadModelCatalog>({ models: [] }) }
-    entry.promise = this.discover(thread, command).then(async result => {
-      const evidence = await this.detectOverride(thread.provider, thread.rootPath).catch((): ModelOverrideEvidence => ({ mayOverride: false }))
+    entry.promise = this.discover(thread, command, accountEnv).then(async result => {
+      const evidence = await this.detectOverride(thread.provider, thread.rootPath, { ...process.env, ...accountEnv }).catch((): ModelOverrideEvidence => ({ mayOverride: false }))
       entry.expires = Date.now() + 60000
       entry.read = true
       return withDefaultKnown(result, evidence.mayOverride, evidence.overrideModel)
@@ -111,9 +114,9 @@ export class ThreadModelService {
     } catch { return antigravityCatalog(ANTIGRAVITY_FALLBACK_MODELS) }
     finally { this.transports.delete(transport); await transport.close() }
   }
-  private async discover(thread: ConversationThread, command: string): Promise<ThreadModelCatalog> {
+  private async discover(thread: ConversationThread, command: string, accountEnv?: AccountConfigEnv): Promise<ThreadModelCatalog> {
     if (thread.provider === 'antigravity') return this.antigravity(command, thread.rootPath)
-    const transport = this.spawn(command, thread.provider === 'claude' ? [...CLAUDE_THREAD_ARGS, '--no-session-persistence'] : ['app-server', '--listen', 'stdio://'], thread.rootPath)
+    const transport = this.spawn(command, thread.provider === 'claude' ? [...CLAUDE_THREAD_ARGS, '--no-session-persistence'] : ['app-server', '--listen', 'stdio://'], thread.rootPath, accountEnv)
     this.transports.add(transport)
     let peer: AgentRpcPeer | undefined
     try {

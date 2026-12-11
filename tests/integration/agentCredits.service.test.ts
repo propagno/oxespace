@@ -48,7 +48,7 @@ describe('CodexCreditsService', () => {
     const snap = await new CodexCreditsService(root).getCredits(true)
     expect(snap.available).toBe(true)
     expect(snap.installed).toBe(true)
-    expect(snap.planLabel).toBe('plus')
+    expect(snap.planLabel).toBe('Plus')
     expect(snap.display).toEqual({ kind: 'weekly', usedPct: 48, resetsAtMs: 1780001724_000 + (1780180553 - 1780001724) * 1000 })
     expect(snap.windows.map((w) => w.kind)).toEqual(['session', 'weekly'])
   })
@@ -113,7 +113,7 @@ describe('CodexCreditsService', () => {
       provider: 'codex',
       available: false,
       installed: true,
-      planLabel: 'free',
+      planLabel: 'Free',
       display: null,
       windows: [],
       source: 'local-session',
