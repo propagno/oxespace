@@ -452,6 +452,11 @@
       "label": "Auto-expand failed commands",
       "hint": "Open failed shell command output right away so errors are immediately visible."
     },
+    "claudeArtifacts": {
+      "label": "Claude artifacts (publish to claude.ai)",
+      "hint": "Gives Claude conversations the claude-artifacts tools, as in an OxeCode terminal. Adds about 8–13k tokens to every request. Needs Ask or Full access; applies when the conversation's Claude starts again.",
+      "saveFailed": "Could not save the Claude artifacts setting."
+    },
     "activeTurnAction": {
       "label": "Action while agent is working",
       "hint": "{{key}} runs the default action; {{altKey}} runs the opposite.",

@@ -281,9 +281,9 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
       'thread.executePlan', 'thread.editPrompt']
   },
   'thread.project_admin': {
-    label: 'Add, relink or hide Thread projects; idle suspension; the access a new conversation starts with; shell check; backup models and the account pool',
+    label: 'Add, relink or hide Thread projects; idle suspension; the access a new conversation starts with; shell check; backup models and the account pool; Claude artifacts in OxeChat',
     excluded: 'The person\'s settings.',
-    ipc: ['thread.addProject', 'thread.relinkProject', 'thread.setProjectHidden', 'thread.idleSuspendMinutes', 'thread.setIdleSuspendMinutes', 'thread.newConversationAccess', 'thread.setNewConversationAccess', 'thread.shellCheck', 'thread.setBackupModels', 'thread.accountPool', 'thread.setAccountPool']
+    ipc: ['thread.addProject', 'thread.relinkProject', 'thread.setProjectHidden', 'thread.idleSuspendMinutes', 'thread.setIdleSuspendMinutes', 'thread.newConversationAccess', 'thread.setNewConversationAccess', 'thread.shellCheck', 'thread.setBackupModels', 'thread.accountPool', 'thread.setAccountPool', 'thread.claudeArtifacts', 'thread.setClaudeArtifacts']
   },
   'thread.sections': {
     label: 'Sections of the conversation list (F13)',
