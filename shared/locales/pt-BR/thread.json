@@ -890,7 +890,7 @@
       "sandbox": "O agente não conseguiu executar uma operação no sandbox.",
       "network": "A conexão com o agente falhou ou expirou.",
       "configuration": "O agente recusou a configuração ou não conseguiu iniciar.",
-      "model": "Este modelo não está disponível para a sua conta. Escolha outro modelo no seletor abaixo da caixa de mensagem ou mude o modelo padrão nas configurações do próprio provedor."
+      "model": "Este modelo não está disponível na sessão atual do provedor. Confira a versão da CLI e a conta ativa e abra o seletor de modelos novamente."
     },
     "window": {
       "weekly": "Semanal",

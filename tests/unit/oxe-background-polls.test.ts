@@ -239,6 +239,20 @@ describe('OXE-516 · credits polls never wait on the source', () => {
     expect(opened).toEqual([newest])
   })
 
+  it('normalizes Codex profile labels and preserves a weekly-only allowance', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'oxe-codex-prolite-'))
+    roots.push(root)
+    const day = join(root, '2026', '12', '11')
+    mkdirSync(day, { recursive: true })
+    writeFileSync(join(day, 'rollout-current.jsonl'), JSON.stringify({ payload: { type: 'token_count', rate_limits: {
+      plan_type: 'prolite', primary: { used_percent: 0, window_minutes: 10_080, resets_in_seconds: 86_400 }, secondary: null
+    } } }) + '\n')
+
+    const snapshot = await new CodexCreditsService(root).getCredits(true)
+    expect(snapshot).toMatchObject({ available: true, planLabel: 'Pro Lite', display: { kind: 'weekly', usedPct: 0 } })
+    expect(snapshot.windows).toHaveLength(1)
+  })
+
   it('an absent antigravity sign-in is not asked again for ten minutes', async () => {
     let now = Date.parse('2026-11-28T12:00:00Z')
     const readStored = vi.fn(async () => null)

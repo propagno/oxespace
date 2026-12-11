@@ -953,7 +953,7 @@ export class ThreadOrchestrator {
       takeSendNowAfterStop: id => this.sendNowAfterStop.delete(id), read: id => this.read(id), save: (s, o) => this.save(s, o),
       transitionOperation: (id, op, st, r) => { this.history.transitionOperation(id, op, st, r) },
       resolveAttachments: (id, a) => this.resolveAttachments(id, a), releaseAttachments: (id, a) => this.releaseAttachments(id, a),
-      send: (id, t, a, origin) => this.send(id, t, a, origin), interrupt: id => this.interrupt(id),
+      send: (id, t, a, origin) => this.send(id, t, a, origin, this.readThread(id).provider === 'codex'), interrupt: id => this.interrupt(id),
       beginTurn: (id, turnId, thread, label, baseline) => this.turns.begin(id, turnId, workingRootOf(thread), label, baseline)
     }
   }

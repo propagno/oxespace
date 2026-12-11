@@ -245,7 +245,10 @@ export function registerThreadIpc(
   const sharedModels = Promise.all([
     import('../services/conversation/thread-runtime'),
     import('../services/conversation/thread-models')
-  ]).then(([runtime, models]) => new models.ThreadModelService(thread => runtime.threadAgentProfile(db, thread).command))
+  ]).then(([runtime, models]) => new models.ThreadModelService(
+    thread => runtime.threadAgentProfile(db, thread).command, undefined, undefined,
+    thread => accountsRegistry.resolveAccountEnv(thread.provider, thread.accountId)
+  ))
   const manager: Promise<ThreadManager> = import('../services/conversation/thread-runtime').then(async module => {
     const service = module.createThreadManager(db, await accounts, mcp, await sharedModels, accountsRegistry)
     // OXE-520: streamed text reaches the window within a frame, ahead of the batched thread:changed.

@@ -28,6 +28,7 @@ export function ThreadConfigurationBar({ thread, narrow = false, compact = false
   const [proposedAccess, setProposedAccess] = useState<ThreadConfiguration['access'] | null>(null), [proposedNetwork, setProposedNetwork] = useState(false), [proposedNever, setProposedNever] = useState(false), [proposedHooks, setProposedHooks] = useState(false)
   const accessTrigger = useRef<HTMLButtonElement>(null)
   const identity = useRef(thread.id); identity.current = thread.id
+  const refreshCodexCatalog = thread.provider === 'codex' && (opened === 'model' || opened === 'turn-settings')
   useEffect(() => { if (openControl) setOpened(narrow ? 'turn-settings' : openControl) }, [openControl, narrow])
   useEffect(() => {
     let active = true
@@ -35,10 +36,10 @@ export function ThreadConfigurationBar({ thread, narrow = false, compact = false
     setLoading(!cached); setError(''); if (!cached) setCatalog({ models: [] })
     const api = window.oxe.thread
     if (!api?.models) { setLoading(false); setError(t('config.restartModels')); return }
-    void api.models(thread.id, refresh > 0).then(value => { if (value.models.length) modelCatalogCache.set(cacheKey, value); else modelCatalogCache.delete(cacheKey); if (active) setCatalog(value) }).catch(() => { if (active) setError(t('config.modelsFailed')) }).finally(() => { if (active) setLoading(false) })
+    void api.models(thread.id, refresh > 0 || refreshCodexCatalog).then(value => { if (value.models.length) modelCatalogCache.set(cacheKey, value); else modelCatalogCache.delete(cacheKey); if (active) setCatalog(value) }).catch(() => { if (active) setError(t('config.modelsFailed')) }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
     // t is stable for a language; the catalog does not reload when it changes.
-  }, [thread.id, thread.provider, refresh]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [thread.id, thread.provider, refresh, refreshCodexCatalog]) // eslint-disable-line react-hooks/exhaustive-deps
   const desired = thread.pendingConfiguration ?? thread
   const reportedModel = thread.contextReport?.model ?? thread.sessionModel
   const modelId = resolveActiveModelId({ chosen: desired.model, catalog, reported: reportedModel })

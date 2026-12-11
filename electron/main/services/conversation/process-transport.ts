@@ -1,5 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync, realpathSync, statSync } from 'node:fs'
 import { constants as osConstants, setPriority } from 'node:os'
 import { delimiter, dirname, extname, isAbsolute, join, relative, resolve as resolvePath, sep } from 'node:path'
 import type { ConversationTransport } from './codex-conversation'
@@ -128,6 +128,17 @@ export function interactiveConversationCommand(command: string, args: string[], 
 }
 
 /** The CLI's bare name: the only part of a command that failed to start which the incident journal hashes. */
+export function conversationExecutableIdentity(command: string): string {
+  try {
+    const { executable } = conversationCommand(command, [])
+    const path = realpathSync.native(executable)
+    const stat = statSync(path)
+    return JSON.stringify([path, stat.ino, stat.size, stat.mtimeMs])
+  } catch {
+    return command
+  }
+}
+
 function agentName(command: string): string {
   return command.replace(/\\/g, '/').split('/').pop()?.replace(/\.(exe|cmd|bat|ps1)$/i, '').toLowerCase() || 'agent'
 }

@@ -174,7 +174,7 @@ function buildSnapshot(limits: RawRateLimits, observedAtMs: number, now: number 
     if (win) parsed.push(win)
   }
   const windows = parsed.filter((win) => !isWindowExpiredSinceObservation(win, observedAtMs, now))
-  const planLabel = typeof limits.plan_type === 'string' ? limits.plan_type : null
+  const planLabel = normalizeCodexPlanLabel(limits.plan_type)
   if (parsed.length > 0 && windows.length === 0) {
     return {
       provider: 'codex',
@@ -203,6 +203,14 @@ function buildSnapshot(limits: RawRateLimits, observedAtMs: number, now: number 
     stale: now - observedAtMs > 30 * 60_000,
     error: null
   }
+}
+
+/** Codex emits stable machine identifiers, not the labels shown in its UI. */
+function normalizeCodexPlanLabel(value: string | null | undefined): string | null {
+  if (typeof value !== 'string' || !value.trim()) return null
+  const normalized = value.trim().toLowerCase()
+  const known: Record<string, string> = { free: 'Free', plus: 'Plus', pro: 'Pro', prolite: 'Pro Lite', team: 'Team', business: 'Business', enterprise: 'Enterprise' }
+  return known[normalized] ?? value.trim()
 }
 
 function toWindow(raw: RawRateWindow | undefined, now: number): CreditsWindow | null {

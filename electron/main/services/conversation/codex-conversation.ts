@@ -111,13 +111,19 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
 
   get closed(): boolean { return this.disposed }
 
+  async canReuse(): Promise<boolean> {
+    if (this.isRuntimeCurrent()) return true
+    if (this.stopping) await this.waitForNativeEnd()
+    return this.busy
+  }
+
   /**
    * `fork` (side chat, B1.2 / OXE-466): start as an ephemeral copy of the session (`mode: 'fork'`) or a fresh
    * ephemeral read-only session (`mode: 'ephemeral'`, for cross-provider / terminal side chats). `lookups` are the
    * OXESpace read-only tools that may run there without asking; every other MCP tool asks (see codex-side-fork.ts).
    * `platform` decides the approval policy of the copy (every shell command asks on Windows); it defaults to this one.
    */
-  constructor(private readonly transport: ConversationTransport, private readonly fork?: { ephemeral: true; mode?: 'fork' | 'ephemeral'; lookups?: readonly string[]; platform?: NodeJS.Platform }) {}
+  constructor(private readonly transport: ConversationTransport, private readonly fork?: { ephemeral: true; mode?: 'fork' | 'ephemeral'; lookups?: readonly string[]; platform?: NodeJS.Platform }, private readonly isRuntimeCurrent: () => boolean = () => true) {}
 
   async start(context: { rootPath: string; nativeSessionId: string | null } & ThreadConfiguration, emit: (event: ThreadEvent) => void): Promise<void> {
     if (this.rpc || this.disposed) throw new Error('Conversation adapter cannot be started twice')
@@ -291,12 +297,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
   }
 
   async send(input: string, skill?: ThreadAgentInput['skill'], attachments: ThreadAttachment[] = []): Promise<void> {
-    // OXE-520: a stopped turn the app-server is still ending holds the next one, for a bounded time.
-    if (this.stopping) {
-      let timer: ReturnType<typeof setTimeout> | undefined
-      await Promise.race([this.stopping.ended, new Promise(resolve => { timer = setTimeout(resolve, STOP_SETTLE_MS) })])
-      clearTimeout(timer)
-    }
+    if (this.stopping) await this.waitForNativeEnd()
     if (!this.rpc || !this.threadId || this.disposed) throw new Error('Conversation is not connected')
     if (this.busy) throw new Error('A conversation turn is already running')
     if (!input.trim() || input.length > THREAD_PROMPT_MAX_CHARS) throw new Error('Invalid conversation input')
@@ -339,6 +340,13 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
       this.fail(failure)
       throw new ThreadAgentError(failure)
     }
+  }
+
+  private async waitForNativeEnd(): Promise<void> {
+    if (!this.stopping) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([this.stopping.ended, new Promise(resolve => { timer = setTimeout(resolve, STOP_SETTLE_MS) })])
+    clearTimeout(timer)
   }
 
   /** Moves the session to a model of the account's catalog and says so once in the conversation (OXE-519). */
@@ -434,6 +442,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
   }
 
   async startQueued(nativeId?: string): Promise<void> {
+    if (this.stopping) await this.waitForNativeEnd()
     if (!this.rpc || this.busy) throw Error('Conversation is not ready to start queued input')
     this.busy = true
     this.turnTokens = undefined
@@ -441,7 +450,10 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     this.commandOutputs.clear()
     try {
       const result = record(await this.rpc.request('thread/queue/start', { threadId: this.threadId, queuedSubmissionId: nativeId ?? null }))
-      this.turnId = text(record(result.turn).id)
+      if (this.busy && !this.turnId) {
+        this.turnId = text(record(result.turn).id)
+        if (this.turnId) this.emit({ type: 'turn-accepted', nativeTurnId: this.turnId, at: Date.now() })
+      }
     } catch (error) {
       this.busy = false
       throw error

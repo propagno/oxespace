@@ -6,6 +6,7 @@ import { turnConfiguration } from './kernel/turn-configuration'
 import type { ThreadHistoryWriteOptions } from './thread-history'
 import type { ThreadSendOrigin } from './thread-send-origin'
 import { wrapTeammateText } from './teammate-envelope'
+import { ThreadAgentError } from './thread-failure'
 
 /** What the message queue needs from the orchestrator, and nothing more. */
 export interface QueueHost {
@@ -35,6 +36,17 @@ export interface QueueHost {
 
 const savePlain = (host: QueueHost, snapshot: ThreadSnapshot) => host.save(snapshot, { eventsFrom: snapshot.events.length })
 const nativeIdsOf = (items: Array<{ nativeId?: string }>): string[] => items.map(item => item.nativeId).filter((value): value is string => Boolean(value))
+
+// A provider can finish its native turn a few milliseconds after OXESpace has
+// released the orchestrator. Do not turn that short hand-off window into a
+// permanent failure for a queued message.
+const TRANSIENT_QUEUE_RETRY_LIMIT = 10
+const transientQueueRetries = new Map<string, number>()
+const queueErrorDetail = (error: unknown): string =>
+  error instanceof ThreadAgentError ? error.failure.detail || error.failure.message
+    : error instanceof Error ? error.message : 'Could not send queued input'
+const isTransientQueueStartError = (error: unknown): boolean =>
+  /conversation is not ready to start queued input|already running|turn is still running/i.test(queueErrorDetail(error))
 
 export async function updateQueued(host: QueueHost, id: string, itemId: string, text: string): Promise<void> {
   assertThreadMessage(text)
@@ -146,11 +158,18 @@ export async function drainQueue(host: QueueHost, id: string): Promise<void> {
   if (snapshot.thread.queuePause) return
   const item = snapshot.thread.queue?.find(value => value.state === 'queued')
   if (!item) return
+  const adapter = host.adapter(id)
+  if (item.nativeId && (!adapter?.startQueued || adapter.closed)) {
+    item.state = 'unknown'
+    item.error = 'The provider queue is disconnected. Delivery could not be confirmed.'
+    if (item.operationId) host.transitionOperation(id, item.operationId, 'unknown', item.error)
+    savePlain(host, snapshot)
+    return
+  }
   item.state = 'sending'
   if (item.operationId) host.transitionOperation(id, item.operationId, 'sent')
   savePlain(host, snapshot)
   try {
-    const adapter = host.adapter(id)
     if (item.nativeId && adapter?.startQueued) {
       const latest = host.read(id)
       latest.thread.queue = latest.thread.queue?.filter(value => value.id !== item.id)
@@ -164,6 +183,7 @@ export async function drainQueue(host: QueueHost, id: string): Promise<void> {
       if (item.operationId) host.transitionOperation(id, item.operationId, 'running')
       host.setBusy(id, true); host.save(latest, { eventsFrom: latest.events.length - 1, ...(item.operationId ? { operationId: item.operationId } : {}) })
       await adapter.startQueued(item.nativeId)
+      transientQueueRetries.delete(id)
     } else {
       const latest = host.read(id)
       latest.thread.queue = latest.thread.queue?.filter(value => value.id !== item.id)
@@ -176,8 +196,24 @@ export async function drainQueue(host: QueueHost, id: string): Promise<void> {
     latest.thread.queue ??= []
     let failed = latest.thread.queue.find(value => value.id === item.id)
     if (!failed) { failed = { ...item }; latest.thread.queue.push(failed) }
-    failed.state = 'failed'; failed.error = error instanceof Error ? error.message : 'Could not send queued input'
-    if (failed.operationId) host.transitionOperation(id, failed.operationId, 'failed', failed.error)
+    if (item.nativeId && isTransientQueueStartError(error)) {
+      const retries = transientQueueRetries.get(id) ?? 0
+      if (retries < TRANSIENT_QUEUE_RETRY_LIMIT) {
+        transientQueueRetries.set(id, retries + 1)
+        failed.state = 'queued'
+        delete failed.error
+        if (failed.operationId) host.transitionOperation(id, failed.operationId, 'acknowledged')
+        host.setBusy(id, false)
+        savePlain(host, latest)
+        setTimeout(() => { void drainQueue(host, id).catch(() => {}) }, 100)
+        return
+      }
+      transientQueueRetries.delete(id)
+    }
+    const uncertain = item.nativeId && /timed out|connection.*closed|invalid agent response/i.test(queueErrorDetail(error))
+    failed.state = uncertain ? 'unknown' : 'failed'
+    failed.error = queueErrorDetail(error)
+    if (failed.operationId) host.transitionOperation(id, failed.operationId, failed.state, failed.error)
     host.setBusy(id, false); savePlain(host, latest)
   }
 }
