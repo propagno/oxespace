@@ -48,7 +48,7 @@ describe('thread queue pause', () => {
     expect(f.manager.read(id).thread.queuePause).toMatchObject({ reason: 'failed' })
     await f.manager.resumeQueue(id)
     expect(f.manager.read(id).thread.queuePause).toBeUndefined()
-    expect(sent(f.adapters[0])).toEqual(['First', 'Second'])
+    await vi.waitFor(() => expect(sent(f.adapters[0])).toEqual(['First', 'Second']))
     await f.manager.stop()
   })
 
@@ -71,7 +71,7 @@ describe('thread queue pause', () => {
     await new Promise(resolve => setTimeout(resolve, 20))
     const third = f.manager.read(id).thread.queue!.find(item => item.text === 'Third')!
     await f.manager.sendQueuedNow(id, third.id)
-    expect(sent(f.adapters[0])).toEqual(['First', 'Third'])
+    await vi.waitFor(() => expect(sent(f.adapters[0])).toEqual(['First', 'Third']))
     expect(f.manager.read(id).thread.queue).toMatchObject([{ text: 'Second', state: 'queued' }])
     await f.manager.stop()
   })

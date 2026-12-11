@@ -340,8 +340,8 @@ describe('Onda 2A — Per-account AgentCreditsService', () => {
 
     const snapCodexA = await credits.getCredits('codex', true, false, 'acct-a')
     const snapCodexB = await credits.getCredits('codex', true, false, 'acct-b')
-    expect(snapCodexA).toMatchObject({ available: true, planLabel: 'plus', display: { kind: 'weekly', usedPct: 25 } })
-    expect(snapCodexB).toMatchObject({ available: true, planLabel: 'pro', display: { kind: 'weekly', usedPct: 80 } })
+    expect(snapCodexA).toMatchObject({ available: true, planLabel: 'Plus', display: { kind: 'weekly', usedPct: 25 } })
+    expect(snapCodexB).toMatchObject({ available: true, planLabel: 'Pro', display: { kind: 'weekly', usedPct: 80 } })
 
     const snapClaudeA = await credits.getCredits('claude', true, false, 'acct-a')
     const snapClaudeB = await credits.getCredits('claude', true, false, 'acct-b')
