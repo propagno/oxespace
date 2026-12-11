@@ -894,6 +894,9 @@ export interface ThreadApi {
   /** B4: how a provider's accounts share the work (off by default). */
   accountPool?(): Promise<AccountPoolStrategy>
   setAccountPool?(strategy: AccountPoolStrategy): Promise<AccountPoolStrategy>
+  /** Whether OxeChat's Claude conversations get Claude Code's artifact tools (off by default; applies when Claude starts). */
+  claudeArtifacts?(): Promise<boolean>
+  setClaudeArtifacts?(enabled: boolean): Promise<boolean>
   /** The access a conversation the person creates starts with (Settings > Agents). */
   newConversationAccess?(): Promise<NonNullable<ThreadConfiguration['access']>>
   setNewConversationAccess?(access: NonNullable<ThreadConfiguration['access']>): Promise<NonNullable<ThreadConfiguration['access']>>

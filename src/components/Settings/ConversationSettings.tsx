@@ -117,7 +117,50 @@ function OxeChatPreferencesSetting(): ReactElement {
         />
       }
     />
+    <ClaudeArtifactsSetting />
   </SettingsSection>
+}
+
+/**
+ * Claude artifacts in OxeChat: Claude Code keeps its artifact tools (publish to claude.ai) off for apps like OxeChat
+ * unless asked. Off by default because they add context to every request; a conversation picks the change up when its
+ * Claude starts again. Hidden in an app without the setting.
+ */
+function ClaudeArtifactsSetting(): ReactElement | null {
+  const { t } = useTranslation('settings')
+  const api = window.oxe?.thread
+  const [enabled, setEnabled] = useState<boolean | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!api?.claudeArtifacts) return
+    let live = true
+    api.claudeArtifacts().then(next => { if (live) setEnabled(next) }, () => { if (live) setEnabled(null) })
+    return () => { live = false }
+  }, [api])
+
+  if (enabled === null || !api?.setClaudeArtifacts) return null
+
+  const change = async (next: boolean): Promise<void> => {
+    if (saving) return
+    const before = enabled
+    setEnabled(next)
+    setError('')
+    setSaving(true)
+    try { setEnabled(await api.setClaudeArtifacts!(next)) }
+    catch (cause) { setEnabled(before); setError(humanizeError(cause, t('conversation.claudeArtifacts.saveFailed'))) }
+    finally { setSaving(false) }
+  }
+
+  return <>
+    <SettingRow
+      label={t('conversation.claudeArtifacts.label')}
+      description={t('conversation.claudeArtifacts.hint')}
+      control={<Switch checked={enabled} disabled={saving} onChange={next => void change(next)} ariaLabel={t('conversation.claudeArtifacts.label')} />}
+    />
+    {error && <Notice intent="danger">{error}</Notice>}
+  </>
 }
 
 /** Optional fast/lightweight model for auxiliary tasks (side chats, quick helpers); empty = Auto with graceful fallback. */

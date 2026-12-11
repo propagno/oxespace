@@ -17,6 +17,7 @@ import { NativeHistoryWorkerClient } from './native-history-worker-client'
 import { CodexStateReader } from './codex-state-reader'
 import { ThreadModelService } from './thread-models'
 import { antigravityMcpServers, bindThreadMcp, deniedMcpTools, threadMcpArguments, threadToolRoles, toolSearchEnvironment, type ThreadMcpBindings } from './thread-mcp'
+import { claudeArtifactsEnvironment, readClaudeArtifacts } from './claude-artifacts-setting'
 import { sessionToolPlan, usesToolSearch } from './tool-groups'
 import { effectiveToolModes, toolConfigSubject } from '../policy/tool-config'
 import { ThreadPermissionStore } from './thread-permissions'
@@ -85,7 +86,8 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
       // An agent the policy blocks never starts; the conversation shows why.
       assertProviderAllowed(thread.provider, thread.rootPath)
       const managed = readManagedMcp(db, [thread.workspaceId, ...projectWorkspaces], process.platform, name => mcpServerAllowed(name, thread.rootPath))
-      const env = { ...managed.env, ...prepared, ...toolSearchEnvironment(thread.provider), ...extraEnv }
+      // Claude's artifact tools (publish to claude.ai) when the person turned them on in Settings › Agents.
+      const env = { ...managed.env, ...prepared, ...toolSearchEnvironment(thread.provider), ...claudeArtifactsEnvironment(thread.provider, readClaudeArtifacts(db)), ...extraEnv }
       // Deny rules for MCP tools take effect when the session starts.
       // Policy denials by name too, so a server configured directly in the CLI is excluded as well.
       const permissionStore = new ThreadPermissionStore(db)

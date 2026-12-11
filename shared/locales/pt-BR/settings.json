@@ -477,6 +477,11 @@
       "label": "Expandir comandos que falharem",
       "hint": "Abre automaticamente a saída de comandos com falha para destacar o erro."
     },
+    "claudeArtifacts": {
+      "label": "Artefatos do Claude (publicar no claude.ai)",
+      "hint": "Dá às conversas do Claude as ferramentas do claude-artifacts, como no terminal do OxeCode. Soma cerca de 8–13 mil tokens a cada pedido. Exige acesso Ask ou Full; vale quando o Claude da conversa iniciar de novo.",
+      "saveFailed": "Não foi possível salvar a configuração de artefatos do Claude."
+    },
     "activeTurnAction": {
       "label": "Ação enquanto o agente trabalha",
       "hint": "{{key}} executa a ação padrão; {{altKey}} executa a oposta.",

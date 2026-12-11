@@ -1,6 +1,7 @@
 import { BrowserWindow, dialog, ipcMain } from 'electron'
 import { setAccountPoolSource } from '../services/conversation/provider-account-pool'
 import { readAccountPoolStrategy, writeAccountPoolStrategy } from '../services/conversation/account-pool-setting'
+import { readClaudeArtifacts, writeClaudeArtifacts } from '../services/conversation/claude-artifacts-setting'
 import { openExternalOrRecord } from '../utils/external-open'
 import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -537,6 +538,8 @@ export function registerThreadIpc(
   ipcMain.handle(IPC_CHANNELS.thread.idleSuspendMinutes, event => manager.then(service => service.idleSuspendMinutes()))
   ipcMain.handle(IPC_CHANNELS.thread.accountPool, () => readAccountPoolStrategy(db))
   ipcMain.handle(IPC_CHANNELS.thread.setAccountPool, (_event, strategy: unknown) => writeAccountPoolStrategy(db, strategy))
+  ipcMain.handle(IPC_CHANNELS.thread.claudeArtifacts, () => readClaudeArtifacts(db))
+  ipcMain.handle(IPC_CHANNELS.thread.setClaudeArtifacts, (_event, enabled: unknown) => writeClaudeArtifacts(db, enabled))
   ipcMain.handle(IPC_CHANNELS.thread.newConversationAccess, event => manager.then(service => service.newConversationAccess()))
   ipcMain.handle(IPC_CHANNELS.thread.setNewConversationAccess, (event, access: unknown) => manager.then(service => service.setNewConversationAccess(access)))
   ipcMain.handle(IPC_CHANNELS.thread.setIdleSuspendMinutes, (event, minutes: unknown) => {
