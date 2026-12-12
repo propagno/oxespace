@@ -167,3 +167,55 @@ node_modules/.bin/vitest.cmd run tests/integration/thread-crash-resume.test.ts t
 ```
 
 A proteção cobre dados já gravados no SQLite. Não restaura memória de processos encerrados nem garante o resultado de ações externas. O teste usou banco temporário e saída explícita de um processo Node sem fechar a conexão. Falta medir o custo de inicialização em históricos grandes e validar a terceira rodada em pacote. O executável Windows da segunda rodada não inclui essas mudanças.
+
+## Quarta rodada · Matriz Git e recuperação empacotada
+
+A base de código e o controle congelado são 1.6.16. A instalação em uso já informava 1.6.17 na investigação de 12/12/2026. Os resultados abaixo comparam os binários da 1.6.16. Os hashes dos binários e a distribuição por bloco estão em dist/priority-r4.jsonl e dist/matrix-r4.jsonl.
+
+### Git
+
+A matriz usou 500, 5.000 e 50.000 arquivos com 0, 1, 40, 301 e 1.001 mudanças. Cada uma das 15 combinações teve primeiro acesso em processo novo e uma repetição quente, sem limpar o cache do sistema. O controle externo foi Git. Todas passaram para o resumo ou a recusa esperada. A versão anterior divergiu nas seis combinações acima de 300 alterações. O status nativo divergiu a 1.001 mudanças em todos os tamanhos. Manter porcelain v2 para status. A alternativa para o resumo lista arquivos novos em lotes de até 500 e propaga erros de listagem. O teste com 501 arquivos valida a contagem em Node.
+
+No caso prioritário de 5.000 arquivos e 40 alterações, usamos primeiro acesso e três blocos alternados de 30 medições quentes. Os números abaixo são em milissegundos.
+
+| Operação | Mediana controle / candidata | p95 controle / candidata | Máximo controle / candidata |
+|---|---:|---:|---:|
+| Branch concorrente | 292,35 / 0,74 | 429,17 / 1,41 | 484,29 / 1,95 |
+| Resumo | 292,06 / 279,67 | 428,93 / 387,70 | 483,93 / 416,11 |
+| Status via Git CLI / Rust | 120,08 / 263,59 | 151,93 / 370,06 | 239,91 / 415,15 |
+
+O p95 de branch atingiu a meta de menos de 50 ms e redução de 80%. O resumo melhorou 9,6% no p95. Um caso diferencial inicialmente contou três substituições com retorno de carro isolado onde o Git conta uma. A separação por LF corrigiu a divergência. Os nove casos Rust de resumo habilitados no Windows passaram.
+
+### Recuperação e isolamento
+
+O pacote Windows foi gerado com o main atualizado e o renderer da rodada anterior, com orçamento do bundle e fuses verificados. Hash SHA-256 do daemon Windows 0828e18d2ea37dc466e3279bcf44efc2cf4040387bdc33bc6770624462b871d5. O teste confere o perfil temporário, o binário e a filiação ao lançador antes de o processo principal se encerrar abruptamente. Duas reaberturas comprovaram recuperação da fila e da ferramenta sem duplicação. A suíte integrada passou em 14 arquivos, com 81 testes aprovados e 3 ignorados. Os dois testes de proteção do perfil passaram separadamente.
+
+Na execução anterior às proteções, o log do controle Windows parou no mesmo segundo que o último evento da instalação. O controle registrou 140,8 / 158,9 / 158,5 MiB equivalentes em 160 MiB por rodada. O critério de volume falhou. Não houve diagnóstico conclusivo da causa do encerramento. As cópias empacotadas agora iniciam com atualizações automáticas desativadas no perfil temporário. O roteiro de carga deixou de disparar uma segunda finalização por árvore de processos. Preservar a instalação e não usar o controle que falhou para inferir ganhos de interface.
+
+### Linux x64
+
+Debian Bookworm com Node 22, Rust 1.88, Xvfb, duas CPUs virtuais, 4.400 MiB de limite de memória e 768 MiB de memória compartilhada. Compilação local do main, preload e daemon com o renderer empacotado anteriormente. Processo root com sandbox Chromium desativado no contêiner. Hash SHA-256 do daemon de 8.815.896 bytes e da cópia empacotada e5f5525e22b9c6607647ec00ae48f2853fc22634cd2908ce3582e80f197a4ad1. Cinco fuses aprovados. A cópia para inspeção difere por um byte.
+
+A primeira suíte deixou dois processos já encerrados em estado Z sob um PID 1 que não recolhia filhos. Com tini -s a suíte inteira passou nos 12 cenários aplicáveis, sem sobreviventes em T3. Um teste exclusivo do Windows ficou fora. O pacote não foi assinado.
+
+| Carga, oito geradores | Com troca de workspace | Sempre visíveis |
+|---|---:|---:|
+| MiB equivalentes nas três rodadas | 160 / 160 / 157,1 | 160 / 160 / 160 |
+| Marcadores repetidos | 0 | 0 |
+| Eco mediana / p95 em ms | 132,9 / 8.125,0 | 623,7 / 2.787,2 |
+| Paleta mediana / p95 em ms | 166,4 / 686,4 | 178,5 / 306,6 |
+| Maior pico de memória em MB | 1.194,5 | 1.270,0 |
+
+As seis verificações passaram em cada cenário. A carga com troca registrou 12 amostras válidas de eco e um timeout de dez segundos, com apenas duas amostras de troca. Na outra execução o roteiro também aguardou a prontidão do terminal ocioso, com 15 amostras válidas de eco. Não atribuir a diferença de latência apenas à troca. Os volumes medem marcadores únicos no IPC ao vivo. Não atestam integridade de cada byte, replay ou pintura. A latência sob carga e a causa dos encerramentos no Windows seguem em aberto.
+
+### Reprodução em PowerShell
+
+Usar a cópia de controle da 1.6.16 com hash de daemon 0e7783fddca722e74a7ba414aaa33536a5e47432a2a881f4a141f9a5975907e6. O aplicativo instalado pode ter mudado de versão.
+
+```powershell
+$old = (Resolve-Path dist/baseline*/resources/bin/oxe-pty-daemon.exe).Path
+node scripts/bench-rust-matrix.mjs $old out/native/oxe-pty-daemon.exe 1
+node scripts/bench-rust-matrix.mjs $old out/native/oxe-pty-daemon.exe 90 5000 40
+$env:OXESPACE_PACKAGED_EXECUTABLE = (Resolve-Path dist/recovery-check-r4/OXESpace.exe).Path
+node_modules/.bin/playwright.cmd test --config playwright.tools.config.ts packaged-recovery.spec.ts --workers=1
+```

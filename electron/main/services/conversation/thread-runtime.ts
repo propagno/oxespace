@@ -16,7 +16,7 @@ import { ThreadNativeCli } from './thread-cli'
 import { NativeHistoryWorkerClient } from './native-history-worker-client'
 import { CodexStateReader } from './codex-state-reader'
 import { ThreadModelService } from './thread-models'
-import { antigravityMcpServers, bindThreadMcp, deniedMcpTools, threadMcpArguments, threadToolRoles, toolSearchEnvironment, type ThreadMcpBindings } from './thread-mcp'
+import { antigravityMcpServers, bindThreadMcp, codexProjectReads, deniedMcpTools, threadMcpArguments, threadToolRoles, toolSearchEnvironment, type ThreadMcpBindings } from './thread-mcp'
 import { claudeArtifactsEnvironment, readClaudeArtifacts } from './claude-artifacts-setting'
 import { sessionToolPlan, usesToolSearch } from './tool-groups'
 import { effectiveToolModes, toolConfigSubject } from '../policy/tool-config'
@@ -117,7 +117,8 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
           : (() => {
             const identity = conversationExecutableIdentity(profile.command)
             return new CodexConversationAdapter(
-              transport(['app-server', '--listen', 'stdio://'], thread.rootPath),
+              transport([...codexProjectReads(thread.access, permissionStore.autoApproveReads(), tools, denied, deniedTools),
+                'app-server', '--listen', 'stdio://'], thread.rootPath),
               undefined,
               () => conversationExecutableIdentity(executable(thread)) === identity
             )

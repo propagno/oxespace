@@ -2,7 +2,7 @@ import { agentMcpArguments } from '../agent-launch.service'
 import { bridgePlanFlags } from '../../mcp-internal/bridge-plan'
 import { claudeMcpEntries, codexMcpArguments, type ManagedMcp } from './thread-managed-mcp'
 import { matchesResource } from '../../../../shared/policy'
-import { THREAD_READ_ONLY_MCP_TOOLS } from './read-only-mcp-tools'
+import { AUTO_APPROVED_LOOKUPS, OXESPACE_BRIDGE_KEY, THREAD_READ_ONLY_MCP_TOOLS } from './read-only-mcp-tools'
 import type { ConversationThread, AgentConversationAdapter, ThreadConfiguration, ThreadEvent, ThreadPermissionRule, ThreadProvider, ThreadSnapshot } from '../../../../shared/types/thread'
 import type { AntigravityMcpServer } from './antigravity-conversation'
 
@@ -213,6 +213,19 @@ function readOnlyToolsForSession(tools: readonly string[], roles?: ThreadToolRol
   const channel = roles?.channel ? ['oxespace_channel_work'] : []
   const allowed = isWorker ? [...THREAD_READ_ONLY_MCP_TOOLS, ...DELEGATED_WORKER_COORDINATION_TOOLS, ...channel] : [...THREAD_READ_ONLY_MCP_TOOLS, ...channel]
   return [...new Set(allowed)].filter(tool => tools.includes(tool))
+}
+
+// Set tool permissions at launch. An elicitation may request data or a URL and
+// must never be accepted based on the text a server sends.
+export function codexProjectReads(access: ThreadConfiguration['access'], enabled: boolean, tools: readonly string[],
+  denied: DeniedMcpTool[], policy: readonly string[]): string[] {
+  if (access !== 'full-access' || !enabled) return []
+  return AUTO_APPROVED_LOOKUPS.filter(tool => {
+    if (!tools.includes(tool)) return false
+    if (denied.some(rule => matchesResource(rule.server, OXESPACE_BRIDGE_KEY) && matchesResource(rule.tool, tool))) return false
+    return !policy.some(pattern => [OXESPACE_BRIDGE_KEY, 'oxespace'].some(server =>
+      matchesResource(pattern, 'mcp__' + server) || matchesResource(pattern, 'mcp__' + server + '__' + tool)))
+  }).flatMap(tool => ['-c', 'mcp_servers.' + OXESPACE_BRIDGE_KEY + '.tools.' + tool + '.approval_mode="approve"'])
 }
 
 export function threadMcpArguments(provider: ThreadProvider, args: string[], bridge: string, managed?: ManagedMcp, denied: DeniedMcpTool[] = [],

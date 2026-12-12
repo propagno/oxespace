@@ -15,7 +15,7 @@ export function preparePerfProfile(dbPath: string | undefined): string {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
     if (!lstatSync(file).isFile() || JSON.parse(readFileSync(file, 'utf8'))?.mode !== 'off') {
-      throw new Error('Refusing to run packaged performance tests with updates enabled')
+      throw new Error('Refusing to run packaged performance tests with updates enabled', { cause: error })
     }
   }
   return profile
