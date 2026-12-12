@@ -45,6 +45,17 @@ async function answersFrom(data: string): Promise<string[]> {
 }
 
 describe('DA1 for panes with no view (B13, bundled ConPTY)', () => {
+  test('recognizes every split of DA1 after an ANSI burst without removing DA2', () => {
+    const burst = '\x1b[34m12345\x1b[0m\r\n'.repeat(2048)
+    const query = '\x1b[0c'
+    for (let split = 1; split < query.length; split++) {
+      const filter = new Da1Filter()
+      expect(filter.filter(burst + query.slice(0, split), true)).toEqual({ data: burst, answered: 0 })
+      expect(filter.filter(query.slice(split) + '\x1b[>c', true)).toEqual({ data: '\x1b[>c', answered: 1 })
+    }
+    expect(stripDa1(burst + query)).toBe(burst)
+  })
+
   test('main replies with the bytes xterm.js itself sends', async () => {
     expect(await answersFrom('\x1b[c')).toEqual([DA1_REPLY])
     expect(await answersFrom('\x1b[0c')).toEqual([DA1_REPLY])

@@ -1,3 +1,4 @@
+import { ParallelAgents } from './ParallelAgents'
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Archive, ChevronDown, Code, Download, ExternalLink, GitBranch, GitFork, Info, MoreHorizontal, Pencil, Pin, Plug, Trash2, Type, Waypoints } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -49,6 +50,7 @@ export const ThreadHeader = memo(function ThreadHeader({
   workspace,
   pending,
   running,
+  agentSnapshot,
   activePanel,
   changesCount = 0,
   toolPanels = [],
@@ -75,6 +77,7 @@ export const ThreadHeader = memo(function ThreadHeader({
   personalSpace?: boolean
   pending: boolean
   running: boolean
+  agentSnapshot?: import('../../../shared/types/thread').ThreadSnapshot
   activePanel?: ThreadPanel | null
   /** The files the Changes panel lists: the own worktree's diff, or the files the turns changed in a shared folder. */
   changesCount?: number
@@ -457,6 +460,7 @@ export const ThreadHeader = memo(function ThreadHeader({
             {!personalSpace && thread?.id && <CollisionChips threadId={thread.id} />}
           </div>
           <div className="thread-heading-actions">
+            {agentSnapshot && <ParallelAgents key={agentSnapshot.thread.id} snapshot={agentSnapshot} />}
             {thread && THREAD_BAR_PANELS.filter(id => !personalSpace || id !== 'changes').flatMap(panelItem).map(item => (
               <WorkbenchPanelToggle key={item.id} ui="panel-toggle" iconOnly className="thread-header-panel" item={item} />
             ))}

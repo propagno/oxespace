@@ -49,6 +49,7 @@ export interface DiagnosticsApi {
    */
   reportRendererError?(input: RendererErrorInput): Promise<void>
   /** Renderer-only agent/subagent process monitoring and resource governance dispatch (OXE-450). */
+  resourceUsage?(): Promise<import('./resources').ResourceSnapshot>
   agentProcesses?(request: AgentProcessControlRequest): Promise<AgentProcessControlResponse>
 }
 

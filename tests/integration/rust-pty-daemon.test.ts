@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
@@ -7,7 +7,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { NODE_EXECUTABLE } from '../helpers/node-child'
-import { DaemonPtyClient, resolveRustDaemonExecutable } from '../../electron/main/services/terminal/daemon-pty'
+import { buildDiffSummaryFilesFromRaw, GitService } from '../../electron/main/services/git.service'
+import type { PtyDaemonWorktreeDiffSummaryResult } from '../../electron/main/services/terminal/pty-daemon-protocol'
+import { DaemonPtyClient, resolveRustDaemonExecutable, setActivePtyDaemonClient } from '../../electron/main/services/terminal/daemon-pty'
 import { DaemonPaneScreen } from '../../electron/main/services/agent-state/screen'
 import {
   PTY_DAEMON_PROTOCOL_VERSION,
@@ -116,6 +118,143 @@ describe.skipIf(!rustBin && !requireRustDaemon)('oxe-pty-daemon (Rust) — end-t
     return { endpoint, token, child, client }
   }
 
+  it.each(['unstaged', 'staged-only', 'mixed', 'rename'])('worktreeDiffSummary matches Git HEAD or explicitly declines %s changes', async scenario => {
+    const dir = mkdtempSync(join(tmpdir(), 'oxe-git-summary-'))
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+    const repo = join(dir, 'repo')
+    mkdirSync(repo)
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', windowsHide: true })
+    git('init', '-q', '-b', 'main')
+    git('config', 'core.autocrlf', 'false')
+    writeFileSync(join(repo, 'base.txt'), 'first\nsecond\n')
+    git('add', 'base.txt')
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgSign=false', 'commit', '-qm', 'base')
+
+    if (scenario === 'staged-only' || scenario === 'mixed') {
+      writeFileSync(join(repo, 'staged.txt'), 'staged\n')
+      git('add', 'staged.txt')
+    }
+    if (scenario === 'unstaged' || scenario === 'mixed') {
+      writeFileSync(join(repo, 'base.txt'), 'first\nreplacement\nthird\n')
+    }
+    if (scenario === 'rename') git('mv', 'base.txt', 'renamed file.txt')
+
+    const expected = buildDiffSummaryFilesFromRaw(git('diff', '-M', '-z', '--raw', '--numstat', 'HEAD', '--'))
+    expect(expected).toHaveLength(scenario === 'mixed' ? 2 : 1)
+    if (scenario === 'rename') expect(expected[0]).toMatchObject({ status: 'R', oldPath: 'base.txt' })
+    const additions = expected.reduce((total, file) => total + file.additions, 0)
+    const deletions = expected.reduce((total, file) => total + file.deletions, 0)
+    const { client } = await startRustDaemon(dir, 'summary')
+    const legacy = process.env.OXESPACE_TEST_LEGACY_DAEMON === '1'
+    expect(client.supportsCheckedWorktreeDiff).toBe(!legacy)
+    setActivePtyDaemonClient(client)
+    try {
+      const result = await new GitService().getDiffSummary(repo, 'HEAD', true)
+      expect(result.error).toBeUndefined()
+      expect(result.files).toEqual(expected)
+      expect(result.additions).toBe(additions)
+      expect(result.deletions).toBe(deletions)
+    } finally {
+      setActivePtyDaemonClient(null)
+    }
+
+    // Older binaries can silently omit staged paths. Only verify the service fallback above.
+    if (legacy) return
+    let summary: PtyDaemonWorktreeDiffSummaryResult
+    try {
+      summary = await client.requestRpc<PtyDaemonWorktreeDiffSummaryResult>({ type: 'worktreeDiffSummary', root: repo }, 10_000)
+    } catch (error) {
+      if (scenario === 'unstaged') throw error
+      expect(error).toBeInstanceOf(Error)
+      expect((error as Error).message).toMatch(/^worktree_diff_unsupported: .+/)
+      return
+    }
+    expect(summary.files).toEqual(expected)
+    expect(summary.additions).toBe(additions)
+    expect(summary.deletions).toBe(deletions)
+  }, 30_000)
+
+  it.runIf(process.env.OXE_BENCH_PTY_WIDTH === '1')('counts numbered output across PTY widths before Electron IPC', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'oxe-width-'))
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+    const { client } = await startRustDaemon(dir, 'width')
+    const script = join(dir, 'stream.cjs')
+    writeFileSync(script, String.raw`
+      process.stdin.once('data', () => {
+        let n = 0
+        const timer = setInterval(() => {
+          let chunk = ''
+          for (let i = 0; i < 500; i++, n++) {
+            chunk += '\x1b[3' + (n % 7 + 1) + 'mL01' + String(n).padStart(6, '0') + 'load '.repeat(16) + '\x1b[0m\r\n'
+          }
+          process.stdout.write(chunk)
+          if (n === 10000) {
+            clearInterval(timer)
+            process.stdout.write('WIDTH_DONE\r\n')
+          }
+        }, 50)
+      })
+      process.stdout.write('WIDTH_READY\r\n')
+      setInterval(() => {}, 1000)
+    `)
+    for (const cols of [24, 36, 44, 60, 80, 120]) {
+      const sessionId = 'width-' + cols
+      await client.spawnSession({ sessionId, file: NODE_EXECUTABLE, args: [script], cwd: dir, cols, rows: 12 })
+      const { pty, ringTail } = await client.attachSession(sessionId)
+      let output = ringTail
+      const listener = pty.onData(chunk => { output += chunk })
+      try {
+        await waitFor(() => output.includes('WIDTH_READY'))
+        output = ''
+        await client.write(sessionId, 'go\r')
+        await waitFor(() => output.includes('WIDTH_DONE'), 20_000)
+        const records = [...output.matchAll(/L01(\d{6})/g)].map(match => Number(match[1]))
+        console.log({ cols, characters: output.length, records: records.length, unique: new Set(records).size })
+        expect(records).toHaveLength(10_000)
+        expect(records.every((record, index) => record === index)).toBe(true)
+      } finally {
+        listener.dispose()
+        await client.killSession(sessionId)
+      }
+    }
+    await client.shutdown()
+  }, 180_000)
+
+  it.runIf(process.env.OXE_BENCH_PTY_ROOT)('measures PTY echo while a worktree summary is running', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'oxe-echo-'))
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+    const { client } = await startRustDaemon(dir, 'echo')
+    const sessionId = 'echo'
+    const code = "process.stdin.setRawMode(true);process.stdin.on('data',d=>process.stdout.write('ack'+d+'!'));console.log('ready')"
+    await client.spawnSession({ sessionId, file: NODE_EXECUTABLE, args: ['-e', code], cwd: dir, cols: 120, rows: 24 })
+    const { pty, ringTail } = await client.attachSession(sessionId)
+    let output = ringTail
+    let received = 0
+    let marker = ''
+    const listener = pty.onData(chunk => {
+      output += chunk
+      if (marker && !received && output.includes(marker)) received = performance.now()
+    })
+    cleanups.push(() => listener.dispose())
+    await waitFor(() => output.includes('ready'), 5000, 5)
+    const samples: number[] = []
+    for (let i = 0; i < 92; i++) {
+      const key = String.fromCharCode(33 + i)
+      output = ''
+      marker = 'ack' + key + '!'
+      received = 0
+      const start = performance.now()
+      const summary = client.requestRpc<PtyDaemonWorktreeDiffSummaryResult>(
+        { type: 'worktreeDiffSummary', root: process.env.OXE_BENCH_PTY_ROOT! }, 10_000)
+      const [result] = await Promise.all([summary, client.write(sessionId, key), waitFor(() => received, 5000, 2)])
+      expect(result.files).toHaveLength(40)
+      if (i >= 2) samples.push(received - start)
+    }
+    await client.shutdown()
+    samples.sort((a, b) => a - b)
+    console.log('PTY echo', { p50: samples[44], p95: samples[85], max: samples[89] })
+  }, 180_000)
+
   it('enforces auth, survives client detach, and serves native VT readScreen without @xterm/headless', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'oxe-rust-e2e-'))
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
@@ -216,6 +355,10 @@ describe.skipIf(!rustBin && !requireRustDaemon)('oxe-pty-daemon (Rust) — end-t
       return grp && grp.processCount >= 2 ? res : null
     }, 5_000, 100)
 
+    expect(usage.samples?.some(p => p.pid === usage.daemonPid)).toBe(true)
+    expect(usage.samples?.find(p => p.pid === parent.pid)).toMatchObject({
+      started: expect.any(Number), readBytes: expect.any(Number), writtenBytes: expect.any(Number)
+    })
     const group = usage.groups.find(g => g.groupId === 'agent:agy-test')!
     expect(group.kind).toBe('agent')
     expect(group.label).toBe('agy')

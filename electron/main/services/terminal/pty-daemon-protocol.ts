@@ -128,6 +128,7 @@ export interface PtyDaemonProcessGroupUsage {
 }
 
 export interface PtyDaemonResourceUsageResult {
+  samples?: import('../diagnostics/resource-accounting').Sample[]
   daemonPid: number
   daemonMemoryBytes: number
   totalMemoryBytes: number

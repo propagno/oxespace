@@ -137,6 +137,49 @@ describe('event-loop delay', () => {
   })
 })
 
+describe('Git phase timing', () => {
+  it('keeps cache, refresh, CLI and fallback samples out of IPC totals and excludes request data', async () => {
+    vi.resetModules()
+    vi.useFakeTimers()
+    const { startPerfJournal, stopPerfJournal } = await import('../../electron/main/services/perf/perf-journal')
+    const { changedCountFor } = await import('../../electron/main/ipc/git.ipc')
+    const { GitService } = await import('../../electron/main/services/git.service')
+    const { DaemonPtyClient, setActivePtyDaemonClient } = await import('../../electron/main/services/terminal/daemon-pty')
+    const journal = startPerfJournal(directory)
+    try {
+      const root = '/private/project'
+      const service = new GitService({ spawnGit: async () => ({ status: 0, stdout: '', stderr: '' }) })
+      const count = changedCountFor(service)
+      expect(await count(root)).toBe(0)
+      expect(await count(root)).toBe(0)
+      await vi.advanceTimersByTimeAsync(600)
+      await service.getDiffSummary(root, 'HEAD', true)
+      const client = new DaemonPtyClient({ endpoint: '/unused.sock', platform: 'linux', token: 'unused' })
+      vi.spyOn(client, 'connected', 'get').mockReturnValue(true)
+      vi.spyOn(client, 'supportsCheckedWorktreeDiff', 'get').mockReturnValue(true)
+      vi.spyOn(client, 'requestRpc').mockRejectedValue(new Error('worktree_diff_busy'))
+      vi.stubEnv('OXESPACE_NATIVE_GIT_SUMMARY', '1')
+      setActivePtyDaemonClient(client)
+      const fallback = new GitService()
+      vi.spyOn(fallback, 'getMergeBaseSummary' as never).mockRejectedValue(new Error('private failure'))
+      await expect(fallback.getDiffSummary(root, 'HEAD', true)).rejects.toThrow('private failure')
+      const lines = journal.export()
+      const stats = JSON.parse(lines.trim().split('\n').pop()!).stats
+      for (const phase of ['changed-count:cli', 'changed-count:cache', 'changed-count:refresh', 'diff-summary:cli', 'diff-summary:native-attempt', 'diff-summary:fallback']) {
+        expect(stats[`git:${phase}`], phase).toMatchObject({ n: 1 })
+      }
+      expect(stats['ipc:all']).toBeUndefined()
+      expect(lines).not.toContain('private')
+    } finally {
+      setActivePtyDaemonClient(null)
+      vi.unstubAllEnvs()
+      stopPerfJournal()
+      vi.useRealTimers()
+      vi.resetModules()
+    }
+  })
+})
+
 describe('IPC sender guard timing', () => {
   type Handler = (event: unknown, ...args: unknown[]) => unknown
   class Target extends EventEmitter {

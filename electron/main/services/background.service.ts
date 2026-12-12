@@ -1,3 +1,4 @@
+import { backgroundRoots } from './diagnostics/resource-accounting'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, realpathSync } from 'node:fs'
@@ -252,6 +253,15 @@ export class BackgroundManager {
       stderrDecoder: new StringDecoder('utf8')
     }
     this.jobs.set(id, runtime)
+    const pid = child.pid
+    if (pid) {
+      backgroundRoots.set(pid, { kind: 'job', rootPid: pid, jobId: id, workspaceId: job.workspaceId })
+      const release = (): void => {
+        if (backgroundRoots.get(pid)?.jobId === id) backgroundRoots.delete(pid)
+      }
+      child.once('exit', release)
+      child.once('close', release)
+    }
 
     this.transitionJob(id, 'running', null)
 

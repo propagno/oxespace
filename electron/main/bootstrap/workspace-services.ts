@@ -64,7 +64,7 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
   registerSearchIpc()
   // Agents search with their own instance: a new search cancels the previous one of the same service.
   const agentSearch = new SearchService()
-  const gitHubService = registerGitHubIpc(db)
+  const gitHubService = registerGitHubIpc(db, undefined, rootPath => gitService.invalidateStatus(rootPath))
   const pullRequestProvider = registerPullRequestIpc()
   gitHubService.configureWorktreeLifecycle({ stopTerminalsWithin: (dir) => terminalManager.stopWithin(dir) })
   registerIntegrationIpc(db)

@@ -180,6 +180,35 @@
     "clearFilter": "Clear file filter",
     "noFilterMatch": "No files match the filter"
   },
+  "resources": {
+    "projects": "Attributed to projects",
+    "tab": "Resources",
+    "title": "OXESpace resources",
+    "partial": "Partial measurement. Some processes or I/O counters are unavailable.",
+    "failed": "Unable to measure resources. Retrying automatically.",
+    "loading": "Measuring resources…",
+    "processes": "processes",
+    "high": "High CPU usage for at least 15 seconds.",
+    "low": "Less than 10% of system memory available.",
+    "read": "Read",
+    "write": "Write",
+    "history": "CPU history",
+    "peak": "Peak",
+    "stop": "Stop job",
+    "confirm": "Stop this local job and its child processes?",
+    "stopFailed": "Unable to stop this job.",
+    "note": "CPU as a share of the machine. Process memory may count shared pages more than once. History covers visible activity in this window. Independent instances are excluded.",
+    "kinds": {
+      "app": "OXESpace",
+      "daemon": "Terminal service",
+      "terminal": "Terminal",
+      "agent": "Agent",
+      "mcp": "MCP",
+      "job": "Local job",
+      "instance": "Nested OXESpace instance",
+      "other": "Child process"
+    }
+  },
   "background": {
     "jobs_zero": "0 jobs",
     "jobs_one": "{{count}} job",

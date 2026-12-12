@@ -14,6 +14,7 @@ import { readPlaceFile as readPlaceFileFrom } from './thread-place-read'
 import { placeDiff as placeDiffOf } from './thread-place-diff'
 import { parseThreadPathInput, resolveThreadPath, type ThreadPathPlace } from './thread-path-resolver'
 import { threadCollisions } from './thread-collisions'
+import { measureGit } from '../perf/perf-journal'
 import { activeWritersInFolder } from './thread-active-writers'
 import { parseThreadRow, readThreadTitle } from './thread-title'
 
@@ -425,7 +426,7 @@ export class ThreadPlaceObserver {
     const threads = (this.deps.db.prepare(`SELECT id, json_extract(data_json, '$.title') AS title, json_extract(data_json, '$.archived') AS archived
       FROM conversation_threads`).all() as { id: string; title: string | null; archived: unknown }[])
       .filter(row => row.id === id || !row.archived)
-    await Promise.all(threads.map(row => this.deps.placeStore.idle(row.id)))
+    await measureGit('collisions:idle', () => Promise.all(threads.map(row => this.deps.placeStore.idle(row.id))))
     return threadCollisions(this.deps.db, id, threads.map(row => ({ id: row.id, title: readThreadTitle(row.title) })))
   }
 

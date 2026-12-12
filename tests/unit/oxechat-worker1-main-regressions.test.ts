@@ -163,6 +163,7 @@ describe('Item 6 · Bounded terminal & PTY shutdown timeouts', () => {
     try {
       const client = new DaemonPtyClient({ endpoint, token: 'test-token', connectTimeoutMs: 1_000 })
       await client.connect()
+      expect(client.supportsCheckedWorktreeDiff).toBe(false)
       const started = Date.now()
       await expect(client.shutdown(120)).rejects.toThrow(/timed out/i)
       expect(Date.now() - started).toBeLessThan(1_500)

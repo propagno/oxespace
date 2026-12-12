@@ -1,5 +1,7 @@
 import { spawnSync } from 'node:child_process'
-import { readdirSync, readFileSync, readlinkSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, readlinkSync } from 'node:fs'
+import { join } from 'node:path'
+import { preparePerfProfile } from './perf-profile'
 import { createRequire } from 'node:module'
 import { _electron, type ElectronApplication } from '@playwright/test'
 
@@ -134,6 +136,15 @@ function guard(app: ElectronApplication): void {
     if (await Promise.race([closing.then(() => true, () => true), wait(CLOSE_GRACE_MS, false)])) { report(); return closing }
     const exited = child.exitCode !== null || child.signalCode !== null
     const answers = exited ? 'exited' : await Promise.race([app.evaluate(() => 'yes').catch(() => 'error'), wait(2_000, 'no')])
+    // A Windows load run may coexist with an installed app. Use the original
+    // child handle only, never a PID lookup after the process or its pipes exit.
+    if (process.platform === 'win32' && launchMarkers.get(app)?.includes('oxe-load-')) {
+      console.warn(`[electron-close] load test exceeded ${CLOSE_GRACE_MS} ms, child exited: ${exited}, main: ${answers}`)
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+      closePipes()
+      await Promise.race([closing.catch(() => undefined), wait(5_000, undefined)])
+      throw new Error('Load test exceeded the normal shutdown deadline')
+    }
     const survivors = survivorsOf(child.pid)
     const marker = launchMarkers.get(app)
     const holders = process.platform === 'linux' ? linuxHolders(pipeLinks, marker) : []
@@ -155,9 +166,15 @@ if (!electron[patched]) {
   electron[patched] = true
   const launch: Launch = electron.launch.bind(electron)
   electron.launch = (async (...args: Parameters<Launch>) => {
+    const options = args[0] as { args?: string[]; executablePath?: string; env?: NodeJS.ProcessEnv } | undefined
+    if (options?.executablePath && options.executablePath === process.env.OXESPACE_PACKAGED_EXECUTABLE) {
+      const profile = options.args?.find(arg => arg.startsWith('--user-data-dir='))?.slice('--user-data-dir='.length)
+      if (!profile) throw Error('Packaged tests require a temporary profile')
+      mkdirSync(profile, { recursive: true })
+      preparePerfProfile(join(profile, 'oxespace.sqlite3'))
+    }
     const app = await launch(...args)
     // A packaged executable does not go through e2e/electron-main.cjs: stub its dialogs as soon as main answers.
-    const options = args[0] as { args?: string[]; executablePath?: string; env?: NodeJS.ProcessEnv } | undefined
     const dbPath = options?.env?.OXESPACE_DB_PATH
     if (dbPath) launchMarkers.set(app, `OXESPACE_DB_PATH=${dbPath}`)
     guard(app)

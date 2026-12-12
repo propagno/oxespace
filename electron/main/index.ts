@@ -158,6 +158,8 @@ async function registerIpcHandlers(): Promise<() => void> {
   const workspace = await bootstrapWorkspaceServices(core)
   const { registerMediaProtocol } = await import('./services/media/media-protocol')
   const { buildThreadMediaGalleryAsync, extractThreadMediaFromEvents } = await import('./services/media/thread-media-index')
+  const { createThreadMediaWindow } = await import('./services/media/thread-media-window')
+  const readMediaWindow = createThreadMediaWindow(db)
   const { extractThreadMediaWithNativeFallback, registerMediaIpc } = await import('./ipc/media.ipc')
   const attachmentsRoot = join(app.getPath('userData'), 'thread-attachments')
   const collectMediaRoots = (opts?: { workspaceId?: string; agentSlug?: string; extraRoot?: string }): { searchRoots: string[]; allowedRoots: string[] } => {
@@ -215,16 +217,14 @@ async function registerIpcHandlers(): Promise<() => void> {
       return { ...base, ...(turnPaths?.length ? { turnPaths } : {}) }
     },
     threadGallery: async threadId => {
-      const snap = await readThreadSnapshotSafe(threadId)
-      if (!snap) return []
-      const base = collectMediaRoots({
-        workspaceId: snap.thread.workspaceId,
-        extraRoot: snap.thread.rootPath
-      })
-      const lastEvent = snap.events[snap.events.length - 1]
-      const lastEventId = lastEvent && 'id' in lastEvent ? lastEvent.id : ''
-      const cacheKey = `${threadId}:${snap.events.length}:${lastEventId}:${snap.thread.rootPath ?? ''}`
-      return buildThreadMediaGalleryAsync(threadId, snap, base, { cacheKey, extract: extractThreadMediaWithNativeFallback })
+      try {
+        const thread = (await workspace.threadManager.manager).readThread(threadId)
+        const window = readMediaWindow(threadId)
+        if (!window || !window.events.length) return []
+        return buildThreadMediaGalleryAsync(threadId, { thread, events: window.events },
+          () => collectMediaRoots({ workspaceId: thread.workspaceId, extraRoot: thread.rootPath }),
+          { cacheKey: window.cacheKey, extract: extractThreadMediaWithNativeFallback })
+      } catch { return [] }
     },
     allowedRoots: () => collectMediaRoots().allowedRoots
   })

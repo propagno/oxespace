@@ -42,7 +42,16 @@ const isPoll = (input: unknown): boolean => Boolean(input) && typeof input === '
 const pendingCli = (): GitHubCliStatus => ({ available: false, authenticated: false, user: null, host: null, message: null, path: null, pending: true })
 
 // The renderer's Git and Worktree panels are the person: their network calls name it (utils/safe-git-person.ts).
-export function registerGitHubIpc(db: AppDatabase, service = new GitHubService(db)): GitHubService {
+export function registerGitHubIpc(db: AppDatabase, service = new GitHubService(db), invalidateStatus?: (rootPath: string) => void): GitHubService {
+  async function mutate<Input extends { rootPath: string }, Result>(input: Input, run: (input: Input) => Promise<Result>): Promise<Result> {
+    invalidateStatus?.(input.rootPath)
+    try {
+      return await run(input)
+    } finally {
+      invalidateStatus?.(input.rootPath)
+    }
+  }
+
   ipcMain.handle(IPC_CHANNELS.github.getCliStatus, (_event, input: unknown) => {
     const read = service.getCliStatus(parseGitHubWorkspaceInput(input))
     return isPoll(input) ? answerWithin(read, POLL_ANSWER_MS, pendingCli) : read
@@ -54,19 +63,19 @@ export function registerGitHubIpc(db: AppDatabase, service = new GitHubService(d
     service.fetch(parseGitHubWorkspaceInput(input), { reason: 'git-panel:fetch' })
   )
   ipcMain.handle(IPC_CHANNELS.github.pullFfOnly, (_event, input: unknown) =>
-    service.pullFfOnly(parseGitHubWorkspaceInput(input), { reason: 'git-panel:pull' })
+    mutate(parseGitHubWorkspaceInput(input), parsed => service.pullFfOnly(parsed, { reason: 'git-panel:pull' }))
   )
   ipcMain.handle(IPC_CHANNELS.github.stageAll, (_event, input: unknown) =>
-    service.stageAll(parseGitHubWorkspaceInput(input))
+    mutate(parseGitHubWorkspaceInput(input), parsed => service.stageAll(parsed))
   )
   ipcMain.handle(IPC_CHANNELS.github.stageFile, (_event, input: unknown) =>
-    service.stageFile(parseGitHubFileInput(input))
+    mutate(parseGitHubFileInput(input), parsed => service.stageFile(parsed))
   )
   ipcMain.handle(IPC_CHANNELS.github.unstageFile, (_event, input: unknown) =>
-    service.unstageFile(parseGitHubFileInput(input))
+    mutate(parseGitHubFileInput(input), parsed => service.unstageFile(parsed))
   )
   ipcMain.handle(IPC_CHANNELS.github.commit, (_event, input: unknown) =>
-    service.commit(parseGitHubCommitInput(input))
+    mutate(parseGitHubCommitInput(input), parsed => service.commit(parsed))
   )
   ipcMain.handle(IPC_CHANNELS.github.generateCommitMessage, (_event, input: unknown) =>
     service.generateCommitMessage(parseGitHubWorkspaceInput(input))
@@ -75,16 +84,16 @@ export function registerGitHubIpc(db: AppDatabase, service = new GitHubService(d
     service.push(parseGitHubWorkspaceInput(input), { reason: 'git-panel:push' })
   )
   ipcMain.handle(IPC_CHANNELS.github.commitAndPush, (_event, input: unknown) =>
-    service.commitAndPush(parseGitHubCommitInput(input), { reason: 'git-panel:push' })
+    mutate(parseGitHubCommitInput(input), parsed => service.commitAndPush(parsed, { reason: 'git-panel:push' }))
   )
   ipcMain.handle(IPC_CHANNELS.github.listBranches, (_event, input: unknown) =>
     service.listBranches(parseGitHubWorkspaceInput(input))
   )
   ipcMain.handle(IPC_CHANNELS.github.createBranch, (_event, input: unknown) =>
-    service.createBranch(parseGitHubCreateBranchInput(input), { reason: 'git-panel:switch' })
+    mutate(parseGitHubCreateBranchInput(input), parsed => service.createBranch(parsed, { reason: 'git-panel:switch' }))
   )
   ipcMain.handle(IPC_CHANNELS.github.checkoutBranch, (_event, input: unknown) =>
-    service.checkoutBranch(parseGitHubCheckoutBranchInput(input), { reason: 'git-panel:switch' })
+    mutate(parseGitHubCheckoutBranchInput(input), parsed => service.checkoutBranch(parsed, { reason: 'git-panel:switch' }))
   )
   ipcMain.handle(IPC_CHANNELS.github.listWorktrees, (_event, input: unknown) =>
     service.listWorktrees(parseGitHubWorkspaceInput(input))
@@ -208,7 +217,7 @@ export function registerGitHubIpc(db: AppDatabase, service = new GitHubService(d
     service.createCheckpoint(parseGitHubCreateCheckpointInput(input))
   )
   ipcMain.handle(IPC_CHANNELS.github.restoreCheckpoint, (_event, input: unknown) =>
-    service.restoreCheckpoint(parseGitHubRestoreCheckpointInput(input))
+    mutate(parseGitHubRestoreCheckpointInput(input), parsed => service.restoreCheckpoint(parsed))
   )
   ipcMain.handle(IPC_CHANNELS.github.deleteCheckpoint, (_event, input: unknown) =>
     service.deleteCheckpoint(parseGitHubDeleteCheckpointInput(input))

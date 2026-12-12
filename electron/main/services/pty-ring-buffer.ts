@@ -26,6 +26,7 @@ export const DEFAULT_RING_CAPACITY_BYTES = 1024 * 1024
 export class PtyRingBuffer {
   /** Retained chunks, oldest first. Head chunk may be trimmed past a partial VT sequence after eviction. */
   private chunks: string[] = []
+  private head = 0
   private bytes = 0
   /** Total characters ever pushed. Monotonic; survives eviction. */
   private pushed = 0
@@ -56,17 +57,17 @@ export class PtyRingBuffer {
     // Evict WHOLE chunks only while over capacity. After eviction, advance past
     // any partial VT sequence or split surrogate pair left at the head so a
     // reattached terminal never renders orphaned escape parameters as text.
-    while (this.bytes > this.capacity && this.chunks.length > 1) {
-      const evicted = this.chunks.shift()
-      if (evicted === undefined) break
+    while (this.bytes > this.capacity && this.chunks.length - this.head > 1) {
+      const evicted = this.chunks[this.head]
+      this.chunks[this.head++] = ''
       this.bytes -= evicted.length
       this.dropped += evicted.length
       this.evictedState = scanVtState(evicted, this.evictedState)
       this.evictedHighSurrogate = endsWithHighSurrogate(evicted)
     }
 
-    while (this.chunks.length > 0 && (this.evictedState !== 'ground' || this.evictedHighSurrogate)) {
-      const headChunk = this.chunks[0]
+    while (this.head < this.chunks.length && (this.evictedState !== 'ground' || this.evictedHighSurrogate)) {
+      const headChunk = this.chunks[this.head]
       let start = 0
       if (this.evictedHighSurrogate && this.evictedState === 'ground') {
         const code = headChunk.charCodeAt(0)
@@ -77,15 +78,20 @@ export class PtyRingBuffer {
       this.evictedState = state
       if (offset === 0) break
       if (offset >= headChunk.length) {
-        this.chunks.shift()
+        this.chunks[this.head++] = ''
         this.bytes -= headChunk.length
         this.dropped += headChunk.length
       } else {
-        this.chunks[0] = headChunk.slice(offset)
+        this.chunks[this.head] = headChunk.slice(offset)
         this.bytes -= offset
         this.dropped += offset
         break
       }
+    }
+    // Release strings immediately, but compact the array only after enough evictions.
+    if (this.head >= 256 && this.head * 2 >= this.chunks.length) {
+      this.chunks = this.chunks.slice(this.head)
+      this.head = 0
     }
   }
 
@@ -108,13 +114,20 @@ export class PtyRingBuffer {
     }
     if (seq >= this.pushed) return { data: '', truncated: false }
 
-    const retained = this.snapshot()
-    let offset = seq - this.dropped
+    // Reattached views and remote subscribers usually need only the last batch.
+    let index = this.chunks.length - 1
+    let offset = this.chunks[index].length - (this.pushed - Math.floor(seq))
+    while (offset < 0 && index > this.head) offset += this.chunks[--index].length
     // Never start on a lone low surrogate — pull its high half back in. Costs
     // one duplicated code unit and keeps the pair (and the glyph) intact.
-    const code = retained.charCodeAt(offset)
-    if (code >= 0xdc00 && code <= 0xdfff && offset > 0) offset -= 1
-    return { data: retained.slice(offset), truncated: false }
+    const code = this.chunks[index].charCodeAt(offset)
+    if (code >= 0xdc00 && code <= 0xdfff) {
+      if (offset > 0) offset--
+      else if (index > this.head) offset = this.chunks[--index].length - 1
+    }
+    const first = this.chunks[index].slice(offset)
+    const data = index === this.chunks.length - 1 ? first : first + this.chunks.slice(index + 1).join('')
+    return { data, truncated: false }
   }
 
   clear(): void {
@@ -122,6 +135,7 @@ export class PtyRingBuffer {
     // must not be told "nothing new happened" after a restart.
     this.dropped = this.pushed
     this.chunks = []
+    this.head = 0
     this.bytes = 0
     this.evictedState = 'ground'
     this.evictedHighSurrogate = false

@@ -295,6 +295,7 @@
 .status-killed { color: var(--tx-disabled); }
 
 .bg-jobs-source-tabs {
+  flex-wrap: wrap;
   display: flex;
   gap: var(--space-1);
   padding: var(--space-1) var(--space-3) var(--space-2);

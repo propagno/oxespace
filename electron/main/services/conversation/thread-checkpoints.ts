@@ -3,7 +3,7 @@ import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import type { AppDatabase } from '../../db'
 import type { ThreadFileHunk } from '../../../../shared/types/thread'
-import { diffLines, joinLines, revertHunk, splitLines, type LineHunk } from '../../../../shared/lineDiff'
+import { countLineChanges, diffLines, joinLines, revertHunk, splitLines, type LineHunk } from '../../../../shared/lineDiff'
 import { execGit } from '../../utils/safe-git'
 import { canonicalPath } from '../git-common-dir'
 import { getActivePtyDaemonClient } from '../terminal/daemon-pty'
@@ -546,9 +546,7 @@ function turnLines(file: CheckpointFileRow, current: FileImage): { additions?: n
   const before = !file.pre_exists ? '' : file.pre_content ? text(Buffer.from(file.pre_content)) : null
   const after = !current.exists ? '' : current.content ? text(current.content) : null
   if (before === null || after === null) return {}
-  const hunks = diffLines(splitLines(before), splitLines(after))
-  if (!hunks) return {}
-  return { additions: hunks.reduce((sum, hunk) => sum + hunk.newLines.length, 0), deletions: hunks.reduce((sum, hunk) => sum + hunk.oldLines.length, 0) }
+  return countLineChanges(splitLines(before), splitLines(after)) ?? {}
 }
 
 async function readImage(root: string, path: string): Promise<FileImage> {

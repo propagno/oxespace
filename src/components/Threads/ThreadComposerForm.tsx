@@ -1,3 +1,4 @@
+import { useComposerLayout } from './useComposerLayout'
 import { lazy, memo, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { ArrowUp, AtSign, ChevronDown, CornerDownLeft, Database, Folder, GitCompareArrows, MessageSquarePlus, MessageSquareText, Paperclip, Plug, Plus, Slash, Square, TerminalSquare, Wrench, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -132,13 +133,7 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
   const [mcpPickerTab, setMcpPickerTab] = useState<McpPickerTab | null>(null)
   const [caret, setCaret] = useState(0)
   const [dropActive, setDropActive] = useState(false)
-  const [multiline, setMultiline] = useState(false)
-  useEffect(() => {
-    if (!draft) { setMultiline(false); return }
-    if (draft.includes('\n') || draft.length > 90) { setMultiline(true); return }
-    const el = textarea.current
-    if (el) setMultiline(el.scrollHeight > 44)
-  }, [draft, textarea])
+  const multiline = useComposerLayout(textarea, draft)
   const commands = useThreadCommands({ snapshot, draft, textarea, pending, run: onRunAction, onNewThread, onAccounts, onRunCommand, onSideChat, onError })
   useImperativeHandle(commandsRef, () => ({
     isOpen: () => commands.open,

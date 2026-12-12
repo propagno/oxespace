@@ -606,7 +606,7 @@ export interface GitApi {
   getFileOriginal(input: import('./git').GitFileOriginalInput): Promise<import('./git').GitFileOriginal>
   getFileAtRef(input: import('./git').GitFileAtRefInput): Promise<import('./git').GitFileOriginal>
   /** OXE-185: the number of changed files (git status) of a scope, debounced in main; null when git cannot tell. */
-  changedCount(input: { rootPath: string }): Promise<number | null>
+  changedCount(input: { rootPath: string; refresh?: boolean }): Promise<number | null>
   onDiffUpdate(listener: (diff: import('./git').GitDiff) => void): () => void
 }
 

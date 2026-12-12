@@ -54,6 +54,11 @@ export class DaemonPtyClient {
   private readonly pending = new Map<number, PendingRpc>()
   private readonly proxies = new Map<string, DaemonPtyProxy>()
   private buffer = ''
+  private checkedWorktreeDiff = false
+
+  get supportsCheckedWorktreeDiff(): boolean {
+    return this.connected && this.checkedWorktreeDiff
+  }
 
   constructor(private readonly options: DaemonPtyClientOptions) {
     assertLocalDaemonEndpoint(options.endpoint, options.platform ?? process.platform)
@@ -93,6 +98,7 @@ export class DaemonPtyClient {
     })
 
     socket.setEncoding('utf8')
+    this.checkedWorktreeDiff = false
     this.socket = socket
     this.buffer = ''
 
@@ -101,11 +107,13 @@ export class DaemonPtyClient {
     socket.on('close', () => this.onSocketClosed())
 
     try {
-      return await this.request<{ protocolVersion: number; pid: number }>({
+      const hello = await this.request<{ protocolVersion: number; pid: number; checkedWorktreeDiff?: boolean }>({
         type: 'hello',
         token: this.options.token,
         protocolVersion: PTY_DAEMON_PROTOCOL_VERSION
       })
+      this.checkedWorktreeDiff = hello.checkedWorktreeDiff === true
+      return hello
     } catch (error) {
       await this.detachClient()
       throw error

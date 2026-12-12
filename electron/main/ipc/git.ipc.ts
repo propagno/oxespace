@@ -1,6 +1,7 @@
 import { BrowserWindow, ipcMain } from 'electron'
 import { IPC_CHANNELS } from '../../../shared/types/ipc'
 import { GitService } from '../services/git.service'
+import { measureGit, recordGitDuration } from '../services/perf/perf-journal'
 import { createChangedFilesCounter } from '../services/git/changed-files-count'
 import { parseGitBranchInput, parseGitDiffInput, parseGitFileAtRefInput, parseGitFileOriginalInput } from './validation'
 
@@ -11,12 +12,12 @@ const CHANGED_COUNT_DEBOUNCE_MS = 500
  */
 export const CHANGED_COUNT_FRESH_MS = 1_000
 
-export function parseChangedCountInput(value: unknown): { rootPath: string } {
+export function parseChangedCountInput(value: unknown): { rootPath: string; refresh?: boolean } {
   const rootPath = value && typeof value === 'object' ? (value as { rootPath?: unknown }).rootPath : undefined
   if (typeof rootPath !== 'string' || rootPath.trim() === '' || rootPath.length > 4096 || rootPath.includes('\0')) {
     throw new Error('git.changedCount needs a rootPath')
   }
-  return { rootPath }
+  return (value as { refresh?: unknown }).refresh === true ? { rootPath, refresh: true } : { rootPath }
 }
 
 /** OXE-185: a git status that reports an error is a failed read (null), never 0 changed files. */
@@ -24,7 +25,7 @@ export function changedFilesCounterFor(service: Pick<GitService, 'getStatus'>) {
   return createChangedFilesCounter({
     debounceMs: CHANGED_COUNT_DEBOUNCE_MS,
     read: async (rootPath) => {
-      const status = await service.getStatus(rootPath)
+      const status = await measureGit('changed-count:refresh', () => service.getStatus(rootPath, true))
       if (status.error) throw new Error(status.error)
       return status
     }
@@ -40,13 +41,15 @@ export function changedFilesCounterFor(service: Pick<GitService, 'getStatus'>) {
 export function changedCountFor(service: Pick<GitService, 'getStatus' | 'cachedStatus'>): (rootPath: string) => Promise<number | null> {
   const background = changedFilesCounterFor(service)
   return async (rootPath) => {
+    const start = performance.now()
     const kept = service.cachedStatus(rootPath, CHANGED_COUNT_FRESH_MS)
     if (kept) {
       void background.count(rootPath)
+      recordGitDuration('changed-count:cache', start)
       return kept.files.length
     }
     try {
-      const status = await service.getStatus(rootPath)
+      const status = await measureGit('changed-count:cli', () => service.getStatus(rootPath, true))
       return status.error ? null : status.files.length
     } catch { return null }
   }
@@ -97,6 +100,7 @@ export function registerGitIpc(service = new GitService()): GitService {
   const changedFiles = changedCountFor(service)
   ipcMain.handle(IPC_CHANNELS.git.changedCount, (_event, input: unknown) => {
     const parsed = parseChangedCountInput(input)
+    if (parsed.refresh) service.invalidateStatus(parsed.rootPath)
     return changedFiles(parsed.rootPath)
   })
   return service

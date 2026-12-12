@@ -1,0 +1,112 @@
+import { expect, test, type ElectronApplication } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, sep } from 'node:path'
+import { preparePerfProfile } from './helpers/perf-profile'
+import { packagedLauncher } from './maturity-flows'
+
+// Commit a synthetic in-flight send after startup. No provider, terminal or user workspace is involved.
+async function seed(database: string, root: string, id: string): Promise<void> {
+  const { default: Database } = await import('better-sqlite3')
+  const db = new Database(database, { fileMustExist: true })
+  try {
+    const now = Date.now()
+    const projectId = randomUUID()
+    const thread = {
+      id, projectId, workspaceId: projectId, rootPath: root, title: 'Recovery fixture', provider: 'claude',
+      createdAt: now, updatedAt: now, pinned: false, status: 'idle',
+      queue: [{ id: 'q', operationId: 'send', text: 'Synthetic pending send', state: 'sending', createdAt: now }]
+    }
+    db.transaction(() => {
+      db.prepare('INSERT INTO thread_projects (id, identity, root_path, display_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(projectId, root, root, 'Recovery fixture', now, now)
+      db.prepare('INSERT INTO thread_project_contexts (project_id, root_path) VALUES (?, ?)').run(projectId, root)
+      db.prepare('INSERT INTO conversation_threads (id, workspace_id, thread_project_id, data_json, history_version) VALUES (?, ?, ?, ?, 1)')
+        .run(id, projectId, projectId, JSON.stringify(thread))
+      db.prepare('INSERT INTO conversation_events (thread_id, seq, data_json) VALUES (?, 0, ?)')
+        .run(id, JSON.stringify({ type: 'tool', id: 'check', name: 'Read', detail: 'fixture.txt', state: 'running', startedAt: now }))
+      db.prepare("INSERT INTO conversation_operations (id, thread_id, generation, kind, state, created_at, updated_at) VALUES ('send', ?, 1, 'queue', 'sent', ?, ?)")
+        .run(id, now, now)
+    })()
+  } finally { db.close() }
+}
+
+async function inspect(database: string, id: string) {
+  const { default: Database } = await import('better-sqlite3')
+  const db = new Database(database, { readonly: true, fileMustExist: true })
+  try {
+    return {
+      events: db.prepare("SELECT json_extract(data_json, '$.state') AS state, json_extract(data_json, '$.interrupted') AS interrupted, data_json AS payload FROM conversation_events WHERE thread_id = ? ORDER BY seq").all(id),
+      operations: db.prepare('SELECT id, state, updated_at FROM conversation_operations WHERE thread_id = ? ORDER BY id').all(id)
+    }
+  } finally { db.close() }
+}
+
+test('Windows packaged recovers an interrupted send and tool exactly once after forced exit', async () => {
+  const executable = process.env.OXESPACE_PACKAGED_EXECUTABLE
+  test.skip(process.platform !== 'win32' || !executable, 'Requires a packaged Windows test copy')
+  test.setTimeout(180_000)
+  const dist = realpathSync.native(join(process.cwd(), 'dist'))
+  expect(realpathSync.native(executable!).startsWith(dist + sep), 'Only launch test copies under this worktree’s dist').toBe(true)
+  const scratch = mkdtempSync(join(tmpdir(), 'oxe-packaged-recovery-'))
+  const profile = join(scratch, 'profile')
+  const root = join(scratch, 'project')
+  mkdirSync(profile)
+  mkdirSync(root)
+  const database = join(profile, 'oxespace.sqlite3')
+  preparePerfProfile(database)
+  const id = randomUUID()
+  let app: ElectronApplication | undefined
+  let mainPid = 0
+  const boot = async () => {
+    app = await packagedLauncher()({ OXESPACE_DB_PATH: database, OXESPACE_DISABLE_SINGLE_INSTANCE: '1' })
+    const info = await app.evaluate(({ app: main }) => ({
+      packaged: main.isPackaged, profile: main.getPath('userData'), executable: process.execPath, pid: process.pid, parent: process.ppid
+    }))
+    expect(info.packaged).toBe(true)
+    expect(realpathSync.native(info.executable)).toBe(realpathSync.native(executable!))
+    expect(realpathSync.native(info.profile)).toBe(realpathSync.native(profile))
+    console.log('[recovery] verified executable and profile', { launcher: app.process().pid, main: info.pid, parent: info.parent })
+    expect([info.pid, info.parent]).toContain(app.process().pid)
+    mainPid = info.pid
+    const page = await app.firstWindow()
+    await page.getByTestId('btn-new-workspace').waitFor({ state: 'visible', timeout: 30_000 })
+    // Await the thread manager before injecting data or asserting recovery.
+    return page.evaluate(async threadId => (await window.oxe.thread!.list()).find(t => t.id === threadId), id)
+  }
+  const close = async () => {
+    const instance = app
+    if (!instance) return
+    const child = instance.process()
+    app = undefined
+    await instance.close()
+    expect(child.exitCode).toBe(0)
+  }
+  try {
+    expect(await boot()).toBeUndefined()
+    await seed(database, root, id)
+    expect(await inspect(database, id)).toMatchObject({ events: [{ state: 'running' }], operations: [{ state: 'sent' }] })
+    // Some Windows launchers exit after spawning Electron. Have the verified
+    // main process terminate itself, never the launcher or a PID from a lookup.
+    await app!.evaluate(({ app: main }, expected) => {
+      if (process.pid !== expected.pid || main.getPath('userData') !== expected.profile) throw Error('Test process changed')
+      setTimeout(() => process.kill(process.pid, 'SIGKILL'), 100)
+    }, { pid: mainPid, profile })
+    await expect.poll(() => {
+      try { process.kill(mainPid, 0); return false } catch (error) { return (error as NodeJS.ErrnoException).code === 'ESRCH' }
+    }, { timeout: 15_000 }).toBe(true)
+    app = undefined
+    const expected = { status: 'idle', queue: [{ id: 'q', state: 'unknown', text: 'Synthetic pending send' }] }
+    expect(await boot()).toMatchObject(expected)
+    const first = await inspect(database, id)
+    expect(first).toMatchObject({ events: [{ state: 'unknown', interrupted: 1 }], operations: [{ id: 'send', state: 'unknown' }] })
+    await close()
+    expect(await boot()).toMatchObject(expected)
+    expect(await inspect(database, id)).toEqual(first)
+    await close()
+  } finally {
+    await close()
+    rmSync(scratch, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 })
+  }
+})

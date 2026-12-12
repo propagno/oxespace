@@ -15,13 +15,43 @@ export interface LineHunk {
 export const splitLines = (text: string): string[] => text.split('\n')
 export const joinLines = (lines: string[]): string => lines.join('\n')
 
-/** Null when the edit distance exceeds `maxEdits`; callers then treat the file as one change. */
-export function diffLines(a: string[], b: string[], maxEdits = 2000): LineHunk[] | null {
+const MIN_LINES_FOR_FILTER = 256
+const MAX_LINES_FOR_FILTER = 65_536
+
+function changedRegion(a: string[], b: string[]) {
   let prefix = 0
   while (prefix < a.length && prefix < b.length && a[prefix] === b[prefix]) prefix++
   let suffix = 0
   while (suffix < a.length - prefix && suffix < b.length - prefix && a[a.length - 1 - suffix] === b[b.length - 1 - suffix]) suffix++
-  const x0 = a.slice(prefix, a.length - suffix), y0 = b.slice(prefix, b.length - suffix)
+  return { prefix, before: a.slice(prefix, a.length - suffix), after: b.slice(prefix, b.length - suffix) }
+}
+
+export function countLineChanges(a: string[], b: string[], maxEdits = 2000): { additions: number; deletions: number } | null {
+  const { before, after } = changedRegion(a, b)
+  if (!before.length || !after.length) return { additions: after.length, deletions: before.length }
+  const delta = after.length - before.length
+  if (Math.abs(delta) > maxEdits) return null
+
+  let oldCandidates = before
+  let newCandidates = after
+  const regionSize = before.length + after.length
+  if (regionSize >= MIN_LINES_FOR_FILTER && regionSize <= MAX_LINES_FOR_FILTER) {
+    const oldLines = new Set(before)
+    newCandidates = after.filter(line => oldLines.has(line))
+    const sharedLines = new Set(newCandidates)
+    oldCandidates = before.filter(line => sharedLines.has(line))
+  }
+  const mandatoryEdits = before.length - oldCandidates.length + after.length - newCandidates.length
+  if (mandatoryEdits > maxEdits) return null
+  const distance = editDistance(oldCandidates, newCandidates, maxEdits - mandatoryEdits)
+  if (distance === null) return null
+  const edits = mandatoryEdits + distance
+  return { additions: (edits + delta) / 2, deletions: (edits - delta) / 2 }
+}
+
+/** Null when the edit distance exceeds `maxEdits`; callers then treat the file as one change. */
+export function diffLines(a: string[], b: string[], maxEdits = 2000): LineHunk[] | null {
+  const { prefix, before: x0, after: y0 } = changedRegion(a, b)
   const ops = myers(x0, y0, maxEdits)
   if (!ops) return null
   // Group consecutive deletions/insertions into blocks.
@@ -37,26 +67,31 @@ export function diffLines(a: string[], b: string[], maxEdits = 2000): LineHunk[]
   return hunks
 }
 
-function myers(a: string[], b: string[], maxEdits: number): Array<'=' | '-' | '+'> | null {
+function editDistance(a: string[], b: string[], maxEdits: number, trace?: Int32Array[]): number | null {
   const n = a.length, m = b.length
-  if (n === 0) return Array<'+'>(m).fill('+')
-  if (m === 0) return Array<'-'>(n).fill('-')
   const limit = Math.min(n + m, maxEdits)
   const offset = limit + 1
   const v = new Int32Array(2 * limit + 3)
-  const trace: Int32Array[] = []
-  let found = -1
-  for (let d = 0; d <= limit && found < 0; d++) {
-    trace.push(v.slice(offset - d - 1, offset + d + 2))
+  for (let d = 0; d <= limit; d++) {
+    trace?.push(v.slice(offset - d - 1, offset + d + 2))
     for (let k = -d; k <= d; k += 2) {
       let x = k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1]) ? v[offset + k + 1] : v[offset + k - 1] + 1
       let y = x - k
       while (x < n && y < m && a[x] === b[y]) { x++; y++ }
       v[offset + k] = x
-      if (x >= n && y >= m) { found = d; break }
+      if (x >= n && y >= m) return d
     }
   }
-  if (found < 0) return null
+  return null
+}
+
+function myers(a: string[], b: string[], maxEdits: number): Array<'=' | '-' | '+'> | null {
+  const n = a.length, m = b.length
+  if (n === 0) return Array<'+'>(m).fill('+')
+  if (m === 0) return Array<'-'>(n).fill('-')
+  const trace: Int32Array[] = []
+  const found = editDistance(a, b, maxEdits, trace)
+  if (found === null) return null
   const ops: Array<'=' | '-' | '+'> = []
   let x = n, y = m
   for (let d = found; d > 0; d--) {

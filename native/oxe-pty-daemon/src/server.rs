@@ -37,7 +37,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::sync::{mpsc, Notify};
+use tokio::sync::{mpsc, Notify, Semaphore};
 
 const AUTH_TIMEOUT_MS: u64 = 5_000;
 
@@ -52,6 +52,7 @@ struct DaemonState {
     sessions: Arc<Mutex<HashMap<String, Arc<ManagedPtySession>>>>,
     tracked_groups: Arc<Mutex<HashMap<String, TrackedGroup>>>,
     collector: Mutex<ResourceCollector>,
+    diff_slot: Arc<Semaphore>,
     next_client_id: AtomicU64,
     active_clients: AtomicUsize,
     shutdown_notify: Arc<Notify>,
@@ -66,6 +67,7 @@ impl DaemonState {
             sessions: Arc::new(Mutex::new(HashMap::new())),
             tracked_groups: Arc::new(Mutex::new(HashMap::new())),
             collector: Mutex::new(ResourceCollector::new()),
+            diff_slot: Arc::new(Semaphore::new(1)),
             next_client_id: AtomicU64::new(1),
             active_clients: AtomicUsize::new(0),
             shutdown_notify: Arc::new(Notify::new()),
@@ -358,17 +360,7 @@ where
                     break;
                 }
                 authenticated = true;
-                send_response(
-                    &tx,
-                    PtyDaemonResponse::ok(
-                        id,
-                        serde_json::json!({
-                            "protocolVersion": PTY_DAEMON_PROTOCOL_VERSION,
-                            "pid": std::process::id(),
-                            "backend": "rust"
-                        }),
-                    ),
-                );
+                send_response(&tx, hello_response(id));
             }
             continue;
         }
@@ -399,6 +391,18 @@ where
     }
     drop(tx);
     let _ = writer_task.await;
+}
+
+fn hello_response(id: u64) -> PtyDaemonResponse {
+    PtyDaemonResponse::ok(
+        id,
+        serde_json::json!({
+            "protocolVersion": PTY_DAEMON_PROTOCOL_VERSION,
+            "pid": std::process::id(),
+            "backend": "rust",
+            "checkedWorktreeDiff": true
+        }),
+    )
 }
 
 fn send_response(tx: &mpsc::UnboundedSender<String>, resp: PtyDaemonResponse) {
@@ -462,19 +466,7 @@ fn handle_authenticated_request(
 ) -> bool {
     let id = req.id();
     match req {
-        PtyDaemonRequest::Hello { .. } => {
-            send_response(
-                tx,
-                PtyDaemonResponse::ok(
-                    id,
-                    serde_json::json!({
-                        "protocolVersion": PTY_DAEMON_PROTOCOL_VERSION,
-                        "pid": std::process::id(),
-                        "backend": "rust"
-                    }),
-                ),
-            );
-        }
+        PtyDaemonRequest::Hello { .. } => send_response(tx, hello_response(id)),
         PtyDaemonRequest::ListSessions { .. } => {
             let list: Vec<_> = {
                 let sessions = state.sessions.lock().unwrap();
@@ -781,10 +773,25 @@ fn handle_authenticated_request(
                 ),
             );
         }
-        PtyDaemonRequest::WorktreeDiffSummary { root, .. } => match worktree_diff_summary(&root) {
-            Ok(res) => send_response(tx, PtyDaemonResponse::ok(id, res)),
-            Err(err) => send_response(tx, PtyDaemonResponse::err(id, err)),
-        },
+        PtyDaemonRequest::WorktreeDiffSummary { root, .. } => {
+            let Ok(permit) = state.diff_slot.clone().try_acquire_owned() else {
+                send_response(tx, PtyDaemonResponse::err(id, "worktree_diff_busy"));
+                return false;
+            };
+            let tx = tx.clone();
+            tokio::task::spawn_blocking(move || {
+                if tx.is_closed() {
+                    return;
+                }
+                let response = match worktree_diff_summary(&root) {
+                    Ok(res) => PtyDaemonResponse::ok(id, res),
+                    Err(err) => PtyDaemonResponse::err(id, err),
+                };
+                // A client may submit its next request as soon as it receives this reply.
+                drop(permit);
+                send_response(&tx, response);
+            });
+        }
         PtyDaemonRequest::AggregateUsage {
             claude_root,
             codex_root,
@@ -1078,4 +1085,42 @@ fn handle_authenticated_request(
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn busy_diff_declines_another_summary_but_answers_branch() {
+        let state = Arc::new(DaemonState::new(&ServerConfig {
+            endpoint: String::new(),
+            token: String::new(),
+            idle_shutdown_ms: 1000,
+        }));
+        let _permit = state.diff_slot.try_acquire().unwrap();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut sessions = HashSet::new();
+        for request in [
+            PtyDaemonRequest::WorktreeDiffSummary {
+                id: 41,
+                root: String::new(),
+            },
+            PtyDaemonRequest::GitBranch {
+                id: 42,
+                cwd: String::new(),
+                home: None,
+            },
+        ] {
+            assert!(!handle_authenticated_request(
+                request, 1, &tx, &state, &mut sessions
+            ));
+        }
+        let busy: serde_json::Value = serde_json::from_str(&rx.try_recv().unwrap()).unwrap();
+        let branch: serde_json::Value = serde_json::from_str(&rx.try_recv().unwrap()).unwrap();
+        assert_eq!(busy["id"], 41);
+        assert_eq!(busy["error"], "worktree_diff_busy");
+        assert_eq!(branch["id"], 42);
+        assert_eq!(branch["ok"], true);
+    }
 }

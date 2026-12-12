@@ -163,8 +163,8 @@ export function registerDiagnosticsIpc(
   })
   ipcMain.handle(IPC_CHANNELS.diagnostics.resourceUsage, async (_event, ...args: unknown[]) => {
     noInput(args)
-    const { collectAggregatedResourceUsage } = await import('../services/diagnostics/daemon-resources')
-    return collectAggregatedResourceUsage()
+    const { resourceSnapshot } = await import('../services/diagnostics/resource-monitor')
+    return resourceSnapshot(sources.terminals?.liveShellProcesses?.() ?? [])
   })
   ipcMain.handle(IPC_CHANNELS.diagnostics.killProcessGroup, async (_event, ...args: unknown[]) => {
     const input = strictInput(args, ['groupId'], true)

@@ -1,0 +1,33 @@
+import { expect, it } from 'vitest'
+import { parallelAgents } from '../../src/components/Threads/parallelAgentModel'
+import type { ThreadEvent, ThreadSnapshot, ThreadSubagent } from '../../shared/types/thread'
+
+function report(action: string, id: string, status: ThreadSubagent['status'], at: number): ThreadEvent {
+  return { type: 'subagent', id: 'event-' + at, action, state: action === 'spawnAgent' ? 'completed' : 'running',
+    agents: [{ threadId: id, status }], receiverThreadIds: [id], startedAt: at, signalAt: at }
+}
+function snapshot(...events: ThreadEvent[]): ThreadSnapshot {
+  return { thread: { status: 'running' }, events } as ThreadSnapshot
+}
+
+it('keeps distinct running receivers after the Codex spawn action finishes', () => {
+  const s = snapshot(report('spawnAgent', 'a', 'running', 10), report('wait', 'a', 'running', 12),
+    report('spawnAgent', 'b', 'running', 13), report('Background command', 'shell', 'running', 14))
+  expect(parallelAgents(s, 20)).toMatchObject([{ id: 'a', status: 'running', started: 10 }, { id: 'b', status: 'running' }])
+  expect(parallelAgents(snapshot(), 20)).toEqual([])
+})
+
+it('ignores stale reports and expires uncertain activity', () => {
+  const s = snapshot(report('spawnAgent', 'a', 'running', 10), report('wait', 'a', 'completed', 20), report('wait', 'a', 'running', 15))
+  expect(parallelAgents(s, 25)[0].status).toBe('completed')
+  expect(parallelAgents(snapshot(report('spawnAgent', 'b', 'running', 10)), 9000000)[0].status).toBe('unknown')
+})
+
+it('separates pending input from active background tasks and stops counting after disconnect', () => {
+  const s = snapshot(report('Background agent', 'a', 'running', 10), report('Background agent', 'b', 'running', 12))
+  s.pendingRequests = [{ taskId: 'a', state: 'pending' }] as ThreadSnapshot['pendingRequests']
+  expect(parallelAgents(s, 20).map(a => a.status)).toEqual(['waiting', 'running'])
+  s.pendingRequests = []
+  s.thread.status = 'interrupted'
+  expect(parallelAgents(s, 30).map(a => a.status)).toEqual(['unknown', 'unknown'])
+})

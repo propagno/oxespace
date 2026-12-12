@@ -1902,6 +1902,15 @@
     "projectsFailed": "Could not load project directories.",
     "catalogFailed": "Could not load conversations."
   },
+  "agentRoster": {
+    "title": "Session agents",
+    "summary": "Running · Primary {{main}} · Subagents {{children}}",
+    "primary": "Primary",
+    "parent": "Parent {{id}}",
+    "waiting": "Waiting for input",
+    "idle": "Inactive",
+    "scope": "Only agents reported in the loaded conversation are shown. Counts exclude commands and queued messages."
+  },
   "subagent": {
     "actions": {
       "spawnAgent": "Started agent",

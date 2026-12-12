@@ -20,7 +20,7 @@ import { buildModeAndAgentPromptBlock, effectiveAdapterConfiguration } from './c
 import { briefBlock, previewNoteFor, projectBrief } from './project-brief'
 import { mergeTurnConfiguration, turnConfiguration } from './kernel/turn-configuration'
 import { threadCapabilityManifest } from './thread-capabilities'
-import { settleVolatileThreadSnapshot } from './thread-recovery.service'
+import { settleUnconfirmedSends, settleUnfinishedTools, settleVolatileThreadSnapshot } from './thread-recovery.service'
 import type { ThreadSessionSupervisor } from './thread-session-supervisor'
 import type { ThreadPortableService } from './thread-portable'
 import type { ThreadCheckpointService } from './thread-checkpoints'
@@ -41,8 +41,10 @@ export const THREADS_NEEDING_RECOVERY = `SELECT id FROM conversation_threads t W
   OR json_extract(data_json, '$.cliActive') = 1
   OR coalesce(json_extract(data_json, '$.connection.state'), 'closed') != 'closed'
   OR json_extract(data_json, '$.connection.suspendedAt') IS NOT NULL
+  OR EXISTS (SELECT 1 FROM json_each(t.data_json, '$.queue') q WHERE json_extract(q.value, '$.state') = 'sending')
+  OR EXISTS (SELECT 1 FROM conversation_turns v WHERE v.thread_id = t.id AND json_extract(v.data_json, '$.status') = 'running')
   OR EXISTS (SELECT 1 FROM conversation_events e WHERE e.thread_id = t.id
-    AND json_extract(e.data_json, '$.type') = 'subagent' AND json_extract(e.data_json, '$.state') = 'running')`
+    AND json_extract(e.data_json, '$.type') IN ('subagent', 'tool') AND json_extract(e.data_json, '$.state') = 'running')`
 /** How often idle conversations are checked for suspension. */
 export const IDLE_SWEEP_MS = 60_000
 export type ThreadCreateContext = Pick<ConversationThread, 'workspaceId' | 'projectId' | 'rootPath' | 'provider' | 'agentProfileId' | 'ownedWorktree' | 'access' | 'parentThreadId' | 'childOrder'>
@@ -66,7 +68,7 @@ export function insertInitialThread(db: AppDatabase, snapshot: ThreadSnapshot, n
   })()
 }
 
-export function runStartupRecovery(params: { db: AppDatabase; history: ThreadHistory; sessions: ThreadSessionSupervisor; checkpoints: ThreadCheckpointService; save: SaveFn; clearCached: (id: string) => void }): void {
+export function runStartupRecovery(params: { db: AppDatabase; history: ThreadHistory; sessions: Pick<ThreadSessionSupervisor, 'close'>; checkpoints: Pick<ThreadCheckpointService, 'failAllOpen' | 'delete'>; save: SaveFn; clearCached: (id: string) => void }): void {
   const { db, history, sessions, checkpoints, save, clearCached } = params
   // A persisted running state is not proof that its process survived a restart.
   // Only conversations whose saved state says something was still live are read in full; the rest stay on disk.
@@ -77,19 +79,33 @@ export function runStartupRecovery(params: { db: AppDatabase; history: ThreadHis
     save: snapshot => history.write(snapshot, { eventsFrom: snapshot.events.length }),
     deleteCheckpoint: (id, checkpointId) => checkpoints.delete(id, checkpointId)
   })
-  for (const row of db.prepare(THREADS_NEEDING_RECOVERY).all() as { id: string }[]) {
+  // A second crash must leave either the old snapshot and operation journal or both recovered.
+  const recover = db.transaction((row: { id: string }) => {
     const snapshot = history.read(row.id)
-    let recovered = false, eventsFrom = snapshot.events.length
-    if (snapshot.thread.status === 'running' || snapshot.thread.status === 'approval' || snapshot.thread.cliActive || snapshot.events.some(event => event.type === 'subagent' && event.state === 'running')) {
+    let recovered: boolean
+    let eventsFrom = snapshot.events.length
+    if (snapshot.thread.status === 'running' || snapshot.thread.status === 'approval' || snapshot.thread.cliActive
+      || snapshot.turns?.some(turn => turn.status === 'running')
+      || snapshot.events.some(event => event.type === 'subagent' && event.state === 'running')) {
       settleVolatileThreadSnapshot(snapshot, 'restart')
-      history.settleOpenOperations(snapshot.thread.id, 'unknown', 'OXESpace restarted before the provider result was confirmed.')
       recovered = true; eventsFrom = 0
+    } else {
+      recovered = settleUnconfirmedSends(snapshot, 'restart')
+      if (settleUnfinishedTools(snapshot)) { recovered = true; eventsFrom = 0 }
     }
+    history.settleOpenOperations(row.id, 'unknown', 'OXESpace restarted before the provider result was confirmed.')
     if (snapshot.thread.connection && (snapshot.thread.connection.state !== 'closed' || snapshot.thread.connection.suspendedAt)) {
       snapshot.thread.connection = sessions.close(row.id); recovered = true
     }
     if (recovered) save(snapshot, { eventsFrom }, true)
-    clearCached(row.id)
+  })
+  for (const row of db.prepare(THREADS_NEEDING_RECOVERY).all() as { id: string }[]) {
+    try { recover(row) } finally { clearCached(row.id) }
+  }
+  // An operation may have been journaled before any snapshot change. Avoid loading its history.
+  for (const row of db.prepare(`SELECT DISTINCT thread_id FROM conversation_operations
+    WHERE state NOT IN ('completed', 'failed', 'cancelled', 'unknown')`).all() as { thread_id: string }[]) {
+    history.settleOpenOperations(row.thread_id, 'unknown', 'OXESpace restarted before the provider result was confirmed.')
   }
 }
 
