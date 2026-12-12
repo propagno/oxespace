@@ -2,10 +2,10 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { sendRawAndWaitForClose } from '../helpers/daemon-socket'
 import { NODE_EXECUTABLE } from '../helpers/node-child'
 import { buildDiffSummaryFilesFromRaw, GitService } from '../../electron/main/services/git.service'
 import type { PtyDaemonWorktreeDiffSummaryResult } from '../../electron/main/services/terminal/pty-daemon-protocol'
@@ -39,37 +39,6 @@ async function waitFor<T>(fn: () => Promise<T | null | false> | T | null | false
     await new Promise(r => setTimeout(r, stepMs))
   }
   throw new Error(`Condition not met within ${timeoutMs}ms`)
-}
-
-function sendRawAndWaitForClose(endpoint: string, payload: string): Promise<{ received: string; closed: boolean }> {
-  return new Promise((resolve, reject) => {
-    const socket = connect(endpoint)
-    let received = ''
-    let settled = false
-    const timer = setTimeout(() => {
-      if (!settled) {
-        settled = true
-        socket.destroy()
-        resolve({ received, closed: false })
-      }
-    }, 1500)
-    socket.on('connect', () => { socket.write(`${payload}\n`) })
-    socket.on('data', chunk => { received += chunk.toString('utf8') })
-    socket.on('close', () => {
-      if (!settled) {
-        settled = true
-        clearTimeout(timer)
-        resolve({ received, closed: true })
-      }
-    })
-    socket.on('error', err => {
-      if (!settled) {
-        settled = true
-        clearTimeout(timer)
-        reject(err)
-      }
-    })
-  })
 }
 
 const rustBin = resolveRustDaemonExecutable()

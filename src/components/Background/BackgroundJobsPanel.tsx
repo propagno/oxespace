@@ -193,7 +193,7 @@ export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false, inCon
           {t('background.delegated')}
           {delegated.length > 0 ? <span className="bg-jobs-dock-filter-count" aria-hidden="true" data-testid="delegated-work-count">{delegated.length}</span> : null}
         </button>
-        <button type="button" aria-current={source === 'resources' ? 'page' : undefined} onClick={() => setSource('resources')}>{t('resources.tab')}</button>
+        <Button size="sm" variant="ghost" type="button" aria-current={source === 'resources' ? 'page' : undefined} onClick={() => setSource('resources')}>{t('resources.tab')}</Button>
       </nav>
 
       {showStatusFilters ? <nav className="bg-jobs-dock-filters" aria-label={t('background.statusFilter')}>

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useThreadStore } from '../../store/thread.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
 import { useBackgroundStore } from '../../store/background.store'
-import { Button, ConfirmDialog } from '../../ui'
+import { Button, ConfirmDialog, ErrorState } from '../../ui'
 import { cpu, memory, rate, refreshResources, resourceAlert, useResources } from './useResources'
 import styles from './Resources.module.css'
 
@@ -76,7 +76,7 @@ export function ResourcePanel(): ReactElement {
       </details>
     })}
     <p>{t('resources.note')}</p>
-    {stopFailed && <p role="alert">{t('resources.stopFailed')}</p>}
+    {stopFailed && <ErrorState compact title={t('resources.stopFailed')} />}
     {job && <ConfirmDialog danger title={t('resources.stop')} description={t('resources.confirm')}
       confirmLabel={t('resources.stop')} cancelLabel={t('delegated.confirmCancel.keep')} onCancel={() => setJob(null)}
       onConfirm={() => {

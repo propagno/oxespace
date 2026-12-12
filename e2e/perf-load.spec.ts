@@ -248,7 +248,8 @@ test.describe.serial('the app under real terminal load (OXE-120)', () => {
       const idle = paneIds[LOADERS]
       // A running PTY can still be initializing its shell profile. Only retry a harmless probe.
       await expect.poll(async () => {
-        const pending = loaders.map((paneId, i) => ({ paneId, file: join(root, 'shell-' + i) }))
+        // Echo timing also needs a ready shell on the idle pane.
+        const pending = [...loaders, idle].map((paneId, i) => ({ paneId, file: join(root, 'shell-' + i) }))
           .filter(({ file }) => !existsSync(file))
         for (const { paneId, file } of pending) {
           await page.evaluate(({ paneId, data }) => window.oxe.terminal.write({ paneId, data }),

@@ -2,7 +2,7 @@ import { Users } from 'lucide-react'
 import { useMemo, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ThreadSnapshot } from '../../../shared/types/thread'
-import { Dialog } from '../../ui'
+import { Button, Dialog } from '../../ui'
 import { formatLiveDuration, useLiveNow } from './liveClock'
 import { parallelAgents } from './parallelAgentModel'
 import styles from './ParallelAgents.module.css'
@@ -19,10 +19,10 @@ export function ParallelAgents({ snapshot }: { snapshot: ThreadSnapshot }): Reac
   if (!open && !active.length && !waiting) return null
   const label = t('agentRoster.summary', { main: Number(main), children: active.length })
   return <>
-    <button className={styles.trigger} type="button" title={label} aria-label={label} aria-haspopup="dialog" onClick={() => setOpen(true)}>
+    <Button size="sm" variant="ghost" className={styles.trigger} type="button" title={label} aria-label={label} aria-haspopup="dialog" onClick={() => setOpen(true)}>
       <Users size={14} aria-hidden="true" />{Number(main)} + {active.length}{waiting && ' …'}
-    </button>
-    {open && <Dialog title={t('agentRoster.title')} description={label} onClose={() => setOpen(false)}>
+    </Button>
+    {open && <Dialog size="md" title={t('agentRoster.title')} description={label} onClose={() => setOpen(false)}>
       <div className={styles.panel}>
         <strong>{t('agentRoster.primary')} · {thread.provider} · {main ? t('subagent.state.running') : thread.status === 'approval' ? t('agentRoster.waiting') : t('agentRoster.idle')}</strong>
         {rows.slice().reverse().sort((a, b) => Number(b.status === 'running') - Number(a.status === 'running')).map(row =>
