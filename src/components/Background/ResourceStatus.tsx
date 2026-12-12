@@ -12,7 +12,7 @@ export function ResourceStatus(): ReactElement | null {
   return <Indicator />
 }
 
-function Indicator(): ReactElement {
+function Indicator(): ReactElement | null {
   const state = useResources()
   const { sample } = state
   const alert = resourceAlert(state)
