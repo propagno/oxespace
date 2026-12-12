@@ -96,9 +96,20 @@ export async function diffTextNative(oldText: string, newText: string, contextLi
 
 export async function worktreeDiffSummaryNative(root: string): Promise<PtyDaemonWorktreeDiffSummaryResult | null> {
   const daemon = getActivePtyDaemonClient()
-  if (!daemon) return null
+  if (!daemon?.supportsCheckedWorktreeDiff || process.env.OXESPACE_NATIVE_GIT_SUMMARY === '0') return null
   try {
-    return await daemon.requestRpc<PtyDaemonWorktreeDiffSummaryResult>({ type: 'worktreeDiffSummary', root }, 10_000)
+    const result = await daemon.requestRpc<PtyDaemonWorktreeDiffSummaryResult>({ type: 'worktreeDiffSummary', root }, 10_000)
+    if (!Array.isArray(result?.files)) return null
+    let additions = 0
+    let deletions = 0
+    for (const file of result.files) {
+      if (typeof file?.path !== 'string' || !file.path || !['A', 'D', 'M'].includes(file.status) ||
+        typeof file.binary !== 'boolean' || !Number.isSafeInteger(file.additions) || file.additions < 0 ||
+        !Number.isSafeInteger(file.deletions) || file.deletions < 0) return null
+      additions += file.additions
+      deletions += file.deletions
+    }
+    return additions === result.additions && deletions === result.deletions ? result : null
   } catch {
     return null
   }

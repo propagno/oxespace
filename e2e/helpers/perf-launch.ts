@@ -1,6 +1,7 @@
 import { _electron as electron, type ElectronApplication } from '@playwright/test'
 import { createRequire } from 'node:module'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
+import { preparePerfProfile } from './perf-profile'
 
 const { leaveFirstRunScript, leavesFirstRun } = createRequire(import.meta.url)('./leave-first-run.cjs') as {
   leaveFirstRunScript: string
@@ -47,8 +48,7 @@ export async function launchForPerf(processEnv: NodeJS.ProcessEnv): Promise<Elec
   if (!executablePath) {
     return electron.launch({ args: [join(process.cwd(), 'e2e', 'electron-main.cjs')], env })
   }
-  const dbPath = env.OXESPACE_DB_PATH
-  const args = dbPath ? [`--user-data-dir=${dirname(dbPath)}`] : []
+  const args = [`--user-data-dir=${preparePerfProfile(env.OXESPACE_DB_PATH)}`]
   // e2e/electron-main.cjs pins the locale for the unpackaged run; the specs read English text.
   const app = await electron.launch({ executablePath, args, env: { ...env, OXESPACE_LOCALE: env.OXESPACE_LOCALE || 'en-US' } })
   if (leavesFirstRun(env)) await installFirstRunExit(app)

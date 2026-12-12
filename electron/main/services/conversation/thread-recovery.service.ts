@@ -4,6 +4,27 @@ import { interruptTool } from './thread-crash-recovery'
 
 export type ThreadRecoveryCause = 'restart' | 'shutdown'
 
+/** A late tool record must not invalidate an already confirmed provider result. */
+export function settleUnfinishedTools(snapshot: ThreadSnapshot, completedAt = Date.now()): boolean {
+  let changed = false
+  for (const event of snapshot.events) {
+    if (event.type !== 'tool' || event.state !== 'running') continue
+    interruptTool(event, completedAt)
+    if (event.files) event.files = event.files.map(file => file.state === 'running' ? { ...file, state: 'unknown' } : file)
+    changed = true
+  }
+  return changed
+}
+
+/** The queue can be committed before the provider turn starts. Preserve the last confirmed turn. */
+export function settleUnconfirmedSends(snapshot: ThreadSnapshot, cause: ThreadRecoveryCause): boolean {
+  const queue = snapshot.thread.queue
+  if (!queue?.some(item => item.state === 'sending')) return false
+  const reason = cause === 'restart' ? 'OXESpace restarted' : 'OXESpace closed'
+  snapshot.thread.queue = queue.map(item => item.state === 'sending' ? { ...item, state: 'unknown', error: `Delivery could not be confirmed because ${reason}.`, messageCode: { code: 'thread.queue.deliveryUnconfirmed', params: {} } } : item)
+  return true
+}
+
 /**
  * Settles process-owned state without claiming that a provider operation did or
  * did not happen. Ambiguous delivery remains `unknown` for an explicit choice.
@@ -19,6 +40,7 @@ export function settleVolatileThreadSnapshot(snapshot: ThreadSnapshot, cause: Th
   const resolvedRequests = new Set(snapshot.events.filter(event => event.type === 'request-resolved').map(event => event.id))
   const resolvedApprovals = new Set(snapshot.events.filter(event => event.type === 'approval-resolved').map(event => event.id))
   const requestResolutions: ThreadEvent[] = [], approvalResolutions: ThreadEvent[] = []
+  settleUnfinishedTools(snapshot, completedAt)
   for (const event of snapshot.events) {
     if (event.type === 'request' && event.request.state === 'pending') {
       event.request.state = 'cancelled'
@@ -27,9 +49,6 @@ export function settleVolatileThreadSnapshot(snapshot: ThreadSnapshot, cause: Th
       if (!resolvedRequests.has(event.id)) requestResolutions.push({ type: 'request-resolved', id: event.id, state: 'cancelled', resolution: 'connection-lost', resolvedAt: event.request.resolvedAt })
     } else if (event.type === 'approval' && !resolvedApprovals.has(event.id)) {
       approvalResolutions.push({ type: 'approval-resolved', id: event.id })
-    } else if (event.type === 'tool' && event.state === 'running') {
-      interruptTool(event, completedAt)
-      if (event.files) event.files = event.files.map(file => file.state === 'running' ? { ...file, state: 'unknown' } : file)
     } else if (event.type === 'subagent' && event.state === 'running') {
       // The agent process that ran it ended with OXESpace, so the task ended too (OXE-585): never left running.
       event.state = 'interrupted'; event.completedAt = completedAt
@@ -47,6 +66,6 @@ export function settleVolatileThreadSnapshot(snapshot: ThreadSnapshot, cause: Th
     const alreadySettled = turnStart >= 0 && snapshot.events.slice(turnStart).some(event => event.type === 'completed')
     if (!alreadySettled) snapshot.events.push({ type: 'completed', status: 'interrupted', error: `${reason} before this turn completed.` })
   }
-  snapshot.thread.queue = snapshot.thread.queue?.map(item => item.state === 'sending' ? { ...item, state: 'unknown', error: `Delivery could not be confirmed because ${reason}.`, messageCode: { code: 'thread.queue.deliveryUnconfirmed', params: {} } } : item)
+  settleUnconfirmedSends(snapshot, cause)
   snapshot.thread.cliActive = false
 }

@@ -1,9 +1,9 @@
 //! Native unified diff & worktree numstat engine powered by `similar` + `gix` + `rayon`.
 
-use crate::{read_git_status, show_git_blob};
+use crate::read_git_branch;
 use oxed_protocol::{DiffHunkEntry, DiffLineEntry, GitDiffSummaryEntry, GitWorktreeDiffSummaryResult, TextDiffResult};
 use rayon::prelude::*;
-use similar::{ChangeTag, TextDiff};
+use similar::{ChangeTag, DiffTag, TextDiff};
 use std::fs;
 use std::path::Path;
 
@@ -71,127 +71,179 @@ pub fn diff_text_unified(old_text: &str, new_text: &str, context_lines: usize) -
 
 /// Computes worktree diff summary (status + additions + deletions + binary) vs HEAD in parallel with zero `git.exe` spawns.
 pub fn worktree_diff_summary(root: &str) -> Result<GitWorktreeDiffSummaryResult, String> {
-    let status = read_git_status(root)?;
-    let root_path = Path::new(root);
+    complete_summary(root).map_err(|err| format!("worktree_diff_unsupported: {err}"))
+}
 
-    let files: Vec<GitDiffSummaryEntry> = status
-        .files
-        .into_par_iter()
-        .take(MAX_DIFF_FILES)
-        .map(|entry| {
-            let abs = root_path.join(&entry.path);
-            if entry.untracked {
-                let Ok(meta) = fs::metadata(&abs) else {
-                    return GitDiffSummaryEntry {
-                        path: entry.path,
-                        status: "A".into(),
-                        additions: 0,
-                        deletions: 0,
-                        binary: false,
-                    };
+fn complete_summary(root: &str) -> Result<GitWorktreeDiffSummaryResult, String> {
+    use gix::status::index_worktree::Item;
+    use gix::status::plumbing::index_as_worktree::{Change, EntryStatus};
+    let repo = gix::discover(root).map_err(|err| err.to_string())?;
+    let root_path = fs::canonicalize(root).map_err(|err| err.to_string())?;
+    let checkout = repo.workdir().ok_or("bare repository")?;
+    if fs::canonicalize(checkout).map_err(|err| err.to_string())? != root_path {
+        return Err("expected worktree root".into());
+    }
+    let head = repo.head_tree_id().map_err(|err| err.to_string())?.detach();
+    let mut platform = repo.status(gix::progress::Discard).map_err(|err| err.to_string())?;
+    let mut scans_untracked = false;
+    platform.dirwalk_options_mut(|_| scans_untracked = true);
+    if !scans_untracked {
+        return Err("untracked file scan disabled".into());
+    }
+    let iter = platform
+        .head_tree(head)
+        .untracked_files(gix::status::UntrackedFiles::Files)
+        .into_iter(Vec::new())
+        .map_err(|err| err.to_string())?;
+    let mut changes = Vec::new();
+    for item in iter {
+        let gix::status::Item::IndexWorktree(item) = item.map_err(|err| err.to_string())? else {
+            return Err("staged changes".into());
+        };
+        let path = std::str::from_utf8(item.rela_path().as_ref())
+            .map_err(|_| "non-UTF-8 path")?
+            .to_owned();
+        let (status, blob) = match item {
+            Item::Modification { entry, status, .. } => {
+                let code = match status {
+                    EntryStatus::Change(Change::Removed) => "D",
+                    EntryStatus::Change(Change::Modification { .. }) => "M",
+                    _ => return Err("unsupported index entry".into()),
                 };
-                if meta.len() > MAX_FILE_BYTES {
-                    return GitDiffSummaryEntry {
-                        path: entry.path,
-                        status: "A".into(),
-                        additions: 0,
-                        deletions: 0,
-                        binary: true,
-                    };
+                (code, Some(entry.id))
+            }
+            Item::DirectoryContents { entry, .. } => {
+                if !matches!(entry.status, gix::dir::entry::Status::Untracked) {
+                    continue;
                 }
-                let Ok(bytes) = fs::read(&abs) else {
-                    return GitDiffSummaryEntry {
-                        path: entry.path,
-                        status: "A".into(),
-                        additions: 0,
-                        deletions: 0,
-                        binary: false,
-                    };
-                };
-                let binary = bytes[..bytes.len().min(8000)].contains(&0);
-                let newlines = bytes.iter().filter(|&&b| b == b'\n').count();
-                let additions = if binary || bytes.is_empty() {
-                    0
-                } else if bytes.last() == Some(&b'\n') {
-                    newlines
-                } else {
-                    newlines + 1
-                };
-                return GitDiffSummaryEntry {
-                    path: entry.path,
-                    status: "A".into(),
-                    additions,
-                    deletions: 0,
-                    binary,
-                };
+                ("A", None)
             }
-
-            let head_blob = show_git_blob(root, "HEAD", &entry.path).ok();
-            let old_text = match &head_blob {
-                Some(b) if !b.missing && !b.binary => b.content.as_str(),
-                _ => "",
-            };
-            let head_binary = head_blob.as_ref().map(|b| b.binary).unwrap_or(false);
-
-            if entry.worktree_status == "D" || !abs.exists() {
-                let deletions = if head_binary || old_text.is_empty() {
-                    0
-                } else {
-                    old_text.lines().count()
-                };
-                return GitDiffSummaryEntry {
-                    path: entry.path,
-                    status: "D".into(),
-                    additions: 0,
-                    deletions,
-                    binary: head_binary,
-                };
+            Item::Rewrite { .. } => return Err("unsupported rewrite".into()),
+        };
+        changes.push((path, status, blob));
+        if changes.len() > MAX_DIFF_FILES {
+            return Err("diff file limit exceeded".into());
+        }
+    }
+    changes.sort_unstable_by(|left, right| {
+        (left.2.is_none(), &left.0).cmp(&(right.2.is_none(), &right.0))
+    });
+    if changes.iter().any(|change| change.2.is_some()) {
+        let mut attributes = repo
+            .worktree()
+            .ok_or("bare repository")?
+            .attributes_only()
+            .map_err(|err| err.to_string())?;
+        let mut matches = attributes.selected_attribute_matches([
+            "diff", "filter", "working-tree-encoding", "ident",
+        ]);
+        for (path, _, blob) in &changes {
+            if blob.is_none() {
+                continue;
             }
-
-            let Ok(bytes) = fs::read(&abs) else {
-                return GitDiffSummaryEntry {
-                    path: entry.path,
-                    status: "M".into(),
-                    additions: 0,
-                    deletions: 0,
-                    binary: head_binary,
-                };
-            };
-            let disk_binary = bytes[..bytes.len().min(8000)].contains(&0);
-            if head_binary || disk_binary {
-                return GitDiffSummaryEntry {
-                    path: entry.path,
-                    status: "M".into(),
-                    additions: 0,
-                    deletions: 0,
-                    binary: true,
-                };
+            attributes
+                .at_path(path, None)
+                .map_err(|err| err.to_string())?
+                .matching_attributes(&mut matches);
+            if matches.iter_selected().any(|item| !item.assignment.state.is_unspecified()) {
+                return Err("custom diff or conversion attributes".into());
             }
-            let new_text = String::from_utf8_lossy(&bytes);
-            let td = diff_text_unified(old_text, &new_text, 0);
-            GitDiffSummaryEntry {
-                path: entry.path,
-                status: if head_blob.map(|b| b.missing).unwrap_or(true) {
-                    "A".into()
-                } else {
-                    "M".into()
-                },
-                additions: td.additions,
-                deletions: td.deletions,
-                binary: false,
-            }
-        })
-        .collect();
+        }
+    }
+    let files: Vec<GitDiffSummaryEntry> = changes
+        .into_par_iter()
+        .with_min_len(8)
+        .map_init(
+            || gix::open(root),
+            |repo, (path, status, blob)| {
+                let repo = repo.as_ref().map_err(|err| err.to_string())?;
+                summarize_entry(repo, &root_path, path, status, blob)
+            },
+        )
+        .collect::<Result<_, _>>()?;
+    if repo.head_tree_id().map_err(|err| err.to_string())?.detach() != head {
+        return Err("HEAD changed during scan".into());
+    }
 
     let total_additions = files.iter().map(|f| f.additions).sum();
     let total_deletions = files.iter().map(|f| f.deletions).sum();
+    let branch = read_git_branch(root, None);
 
     Ok(GitWorktreeDiffSummaryResult {
-        branch: status.branch,
+        branch: branch.branch.or_else(|| branch.detached_head.map(|_| "(detached)".into())),
         files,
         additions: total_additions,
         deletions: total_deletions,
     })
+}
+
+fn summarize_entry(
+    repo: &gix::Repository,
+    root_path: &Path,
+    path: String,
+    status: &str,
+    blob_id: Option<gix::ObjectId>,
+) -> Result<GitDiffSummaryEntry, String> {
+    let mut file = GitDiffSummaryEntry {
+        path,
+        status: status.into(),
+        additions: 0,
+        deletions: 0,
+        binary: false,
+    };
+
+    let mut old_text = String::new();
+    if let Some(id) = blob_id {
+        let mut blob = repo.find_object(id).map_err(|err| err.to_string())?;
+        if !blob.kind.is_blob() || blob.data.len() > MAX_FILE_BYTES as usize {
+            return Err("missing or oversized HEAD blob".into());
+        }
+        file.binary = blob.data[..blob.data.len().min(8000)].contains(&0);
+        if !file.binary {
+            old_text = String::from_utf8(std::mem::take(&mut blob.data)).map_err(|_| "non-UTF-8 blob")?;
+        }
+        if file.status == "D" {
+            file.deletions = old_text.lines().count();
+            return Ok(file);
+        }
+    }
+
+    let absolute = root_path.join(&file.path);
+    let metadata = fs::symlink_metadata(&absolute).map_err(|err| err.to_string())?;
+    if !metadata.is_file() || metadata.len() > MAX_FILE_BYTES {
+        return Err("unsupported file type or size".into());
+    }
+    let resolved = fs::canonicalize(&absolute).map_err(|err| err.to_string())?;
+    if !resolved.starts_with(root_path) {
+        return Err("file outside worktree".into());
+    }
+    let bytes = fs::read(resolved).map_err(|err| err.to_string())?;
+    if bytes.len() > MAX_FILE_BYTES as usize {
+        return Err("file size limit exceeded".into());
+    }
+    file.binary |= bytes[..bytes.len().min(8000)].contains(&0);
+    if blob_id.is_none() {
+        file.binary |= bytes.len() > 1024 * 1024;
+        if !file.binary {
+            file.additions = bytes.iter().filter(|&&byte| byte == b'\n').count()
+                + usize::from(!bytes.is_empty() && bytes.last() != Some(&b'\n'));
+        }
+    } else if !file.binary {
+        let new_text = std::str::from_utf8(&bytes).map_err(|_| "non-UTF-8 file")?;
+        if old_text.contains("\r\n") != new_text.contains("\r\n") {
+            return Err("line ending conversion".into());
+        }
+        // Git splits only at LF. A standalone CR belongs to the line's contents.
+        let old_lines: Vec<_> = old_text.split_inclusive('\n').collect();
+        let new_lines: Vec<_> = new_text.split_inclusive('\n').collect();
+        for op in TextDiff::from_slices(&old_lines, &new_lines).ops() {
+            if op.tag() != DiffTag::Equal {
+                file.additions += op.new_range().len();
+                file.deletions += op.old_range().len();
+            }
+        }
+    }
+    Ok(file)
 }
 
 #[cfg(test)]

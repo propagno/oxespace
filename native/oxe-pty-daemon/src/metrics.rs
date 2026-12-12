@@ -1,7 +1,9 @@
 //! Aggregated CPU & memory accounting across process trees (PTY sessions, agent CLIs, MCP servers).
 
 use crate::job::ProcessTreeGuard;
-use crate::protocol::{OsProcessSampleResult, ProcessGroupUsage, ResourceUsageResult};
+use crate::protocol::{
+    OsProcessSampleResult, ProcessGroupUsage, ResourceSample, ResourceUsageResult,
+};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
@@ -36,7 +38,7 @@ impl ResourceCollector {
         let mut out = Vec::with_capacity(self.sys.processes().len());
         for (pid, proc_info) in self.sys.processes() {
             let pid_num = pid.as_u32();
-            if pid_num == 0 {
+            if pid_num == 0 || proc_info.thread_kind().is_some() {
                 continue;
             }
             let ppid = proc_info.parent().map(|p| p.as_u32()).unwrap_or(0);
@@ -60,12 +62,44 @@ impl ResourceCollector {
         self.sys.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,
-            ProcessRefreshKind::nothing().with_memory().with_cpu(),
+            ProcessRefreshKind::nothing()
+                .with_memory()
+                .with_cpu()
+                .with_disk_usage(),
         );
+        let cpus = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1) as f32;
+        let cpu = |p: &sysinfo::Process| (p.cpu_usage() / cpus).max(0.0);
+        let samples = self
+            .sys
+            .processes()
+            .iter()
+            // Linux sysinfo also lists each task with the process's entire RSS.
+            .filter(|(pid, p)| pid.as_u32() > 0 && p.thread_kind().is_none())
+            .map(|(pid, p)| {
+                let io = p.disk_usage();
+                let name = p.name().to_string_lossy();
+                ResourceSample {
+                    pid: pid.as_u32(),
+                    ppid: p.parent().map(|id| id.as_u32()).unwrap_or(0),
+                    started: p.start_time(),
+                    cpu_percent: cpu(p),
+                    memory_bytes: p.memory(),
+                    read_bytes: io.total_read_bytes,
+                    written_bytes: io.total_written_bytes,
+                    app_instance: name.eq_ignore_ascii_case("oxespace.exe")
+                        || name.eq_ignore_ascii_case("oxespace"),
+                }
+            })
+            .collect();
 
         // Build parent -> children map to also include descendants outside Job Objects (Linux / fallback).
         let mut children_map: HashMap<u32, Vec<u32>> = HashMap::new();
         for (pid, proc_info) in self.sys.processes() {
+            if proc_info.thread_kind().is_some() {
+                continue;
+            }
             if let Some(ppid) = proc_info.parent() {
                 children_map
                     .entry(ppid.as_u32())
@@ -83,7 +117,12 @@ impl ResourceCollector {
 
         let mut group_results = Vec::with_capacity(groups.len());
         let mut total_memory_bytes = daemon_memory_bytes;
-        let mut total_cpu_percent: f32 = 0.0;
+        let mut total_cpu_percent = self
+            .sys
+            .process(Pid::from_u32(daemon_pid))
+            .map(cpu)
+            .unwrap_or(0.0);
+        let mut counted = HashSet::from([daemon_pid]);
         let mut total_processes: usize = 1; // includes daemon itself
 
         for group in groups.values() {
@@ -111,19 +150,24 @@ impl ResourceCollector {
             let mut cpu_pct: f32 = 0.0;
             for pid in visited {
                 if let Some(proc_info) = self.sys.process(Pid::from_u32(pid)) {
+                    if proc_info.thread_kind().is_some() {
+                        continue;
+                    }
                     live_pids.push(pid);
                     mem_bytes = mem_bytes.saturating_add(proc_info.memory());
-                    cpu_pct += proc_info.cpu_usage();
+                    let usage = cpu(proc_info);
+                    cpu_pct += usage;
+                    if counted.insert(pid) {
+                        total_cpu_percent += usage;
+                        total_memory_bytes = total_memory_bytes.saturating_add(proc_info.memory());
+                        total_processes += 1;
+                    }
                 }
             }
             live_pids.sort_unstable();
             if live_pids.is_empty() {
                 continue;
             }
-
-            total_memory_bytes = total_memory_bytes.saturating_add(mem_bytes);
-            total_cpu_percent += cpu_pct;
-            total_processes += live_pids.len();
 
             group_results.push(ProcessGroupUsage {
                 group_id: group.group_id.clone(),
@@ -146,6 +190,29 @@ impl ResourceCollector {
             total_cpu_percent: (total_cpu_percent * 10.0).round() / 10.0,
             total_processes,
             groups: group_results,
+            samples,
         }
     }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn metrics_exclude_secondary_threads() {
+    let pid = std::process::id();
+    let tid: u32 = std::fs::read_link("/proc/thread-self")
+        .unwrap()
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_ne!(pid, tid);
+    let mut collector = ResourceCollector::new();
+    let usage = collector.collect(&HashMap::new());
+    assert!(usage.samples.iter().any(|s| s.pid == pid));
+    assert!(!usage.samples.iter().any(|s| s.pid == tid));
+    let processes = collector.sample_os_processes();
+    assert!(processes.iter().any(|p| p.pid == pid));
+    assert!(!processes.iter().any(|p| p.pid == tid));
 }

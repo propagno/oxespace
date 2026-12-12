@@ -225,6 +225,26 @@ export function loopStat(histogram: Pick<IntervalHistogram, 'count' | 'mean' | '
 let journal: PerfJournal | undefined
 let loop: IntervalHistogram | undefined
 
+type GitPhase =
+  | 'collisions:idle' | 'collisions:sql' | 'collisions:roots' | 'collisions:status'
+  | 'changed-count:cache' | 'changed-count:cli' | 'changed-count:refresh'
+  | 'diff-summary:native-attempt' | 'diff-summary:fallback' | 'diff-summary:cli'
+  | 'diff-summary:staged' | 'diff-summary:comparison'
+
+export function recordGitDuration(phase: GitPhase, start: number): void {
+  try { journal?.add(`git:${phase}`, performance.now() - start) } catch { /* diagnostics are best effort */ }
+}
+
+export async function measureGit<T>(phase: GitPhase, read: () => Promise<T>): Promise<T> {
+  if (!journal) return read()
+  const start = performance.now()
+  try {
+    return await read()
+  } finally {
+    recordGitDuration(phase, start)
+  }
+}
+
 /**
  * Starts the journal once; `onIpc` is handed the measuring function (the IPC sender guard's hook). It holds no timer:
  * a window is written by the first measurement after its five minutes (the window reports every 30 seconds) and on

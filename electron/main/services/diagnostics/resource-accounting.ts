@@ -1,0 +1,85 @@
+import type { ResourceKind, ResourceGroup, ResourceTotals, ResourceSnapshot } from '../../../../shared/types/resources'
+
+export interface Sample {
+  pid: number
+  ppid: number
+  started: number
+  memoryBytes: number
+  cpuPercent: number
+  readBytes: number
+  writtenBytes: number
+  appInstance: boolean
+}
+export type Root = Pick<ResourceGroup, 'kind' | 'rootPid' | 'provider' | 'threadId' | 'workspaceId' | 'jobId' | 'paneId'>
+export const backgroundRoots = new Map<number, Root>()
+
+function empty(): ResourceTotals {
+  return { processes: 0, memoryBytes: 0, cpuPercent: 0, readBps: 0, writeBps: 0 }
+}
+
+export interface SampleFrame { at: number; samples: Map<number, Sample> }
+
+// Attribute each PID to the nearest registered owner. A Job Object is also
+// evidence for a detached descendant whose parent is no longer present.
+export function accountResources(
+  current: SampleFrame, previous: SampleFrame | undefined, roots: Map<number, Root>,
+  detached: Map<number, Root>, systemMemory: number, availableMemory: number, partial: boolean
+): ResourceSnapshot {
+  const { at, samples } = current
+  const seconds = previous ? (at - previous.at) / 1000 : 0
+  const warming = seconds <= 0 || seconds > 60
+  const groups = new Map<number, ResourceGroup>()
+  const totals = empty()
+  const owners = new Map<number, Root | null>()
+  function owner(sample: Sample): Root | undefined {
+    const path: Sample[] = []
+    const seen = new Set<number>()
+    let node: Sample | undefined = sample
+    let root: Root | undefined
+    while (node && !seen.has(node.pid)) {
+      if (owners.has(node.pid)) { root = owners.get(node.pid) ?? undefined; break }
+      seen.add(node.pid)
+      path.push(node)
+      root = roots.get(node.pid)
+      if (root) break
+      const parent: Sample | undefined = samples.get(node.ppid)
+      if (!parent || parent.started > node.started) break
+      node = parent
+    }
+    for (const entry of path.reverse()) {
+      root ??= detached.get(entry.pid)
+      if (root && !roots.has(entry.pid)) {
+        if (entry.appInstance && root.kind !== 'instance') root = { kind: 'instance', rootPid: entry.pid }
+        else if (root.kind === 'app') root = { kind: 'other', rootPid: entry.pid }
+      }
+      owners.set(entry.pid, root ?? null)
+    }
+    return root
+  }
+
+  for (const s of samples.values()) {
+    const root = owner(s)
+    if (!root) continue
+    let group = groups.get(root.rootPid)
+    if (!group) {
+      group = { ...root, ...empty(), pids: [] }
+      groups.set(root.rootPid, group)
+    }
+    group.pids.push(s.pid)
+    const last = previous?.samples.get(s.pid)
+    for (const target of [group, totals]) {
+      target.processes++
+      target.memoryBytes += s.memoryBytes
+      target.cpuPercent += s.cpuPercent
+      if (!warming && last && last.started === s.started) {
+        target.readBps += Math.max(0, s.readBytes - last.readBytes) / seconds
+        target.writeBps += Math.max(0, s.writtenBytes - last.writtenBytes) / seconds
+      }
+    }
+  }
+  return { ...totals, at, partial, warming, ioAvailable: !warming, systemMemory, availableMemory, groups: [...groups.values()].sort((a, b) => b.memoryBytes - a.memoryBytes) }
+}
+
+export function trackedKind(kind: string): ResourceKind {
+  return kind === 'terminal' || kind === 'agent' || kind === 'mcp' ? kind : 'other'
+}

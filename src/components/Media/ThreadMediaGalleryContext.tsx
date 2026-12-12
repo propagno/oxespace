@@ -1,5 +1,6 @@
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import type { ThreadMediaGalleryItem } from '../../../shared/types/media'
+import type { ThreadSyncCursor } from '../../../shared/types/thread'
 
 const LazyMediaLightbox = lazy(() => import('./MediaLightbox').then(mod => ({ default: mod.MediaLightbox })))
 
@@ -25,15 +26,28 @@ interface ActiveLightboxState {
 export function ThreadMediaGalleryProvider({
   threadId,
   eventCount,
+  sync,
+  workspaceId,
+  rootPath,
   children
 }: {
   threadId: string
   eventCount: number
+  sync?: ThreadSyncCursor
+  workspaceId?: string
+  rootPath?: string
   children: ReactNode
 }): ReactElement {
   const [items, setItems] = useState<ThreadMediaGalleryItem[]>([])
   const [lightbox, setLightbox] = useState<ActiveLightboxState | null>(null)
   const seqRef = useRef(0)
+  const scope = JSON.stringify([threadId, workspaceId, rootPath, sync?.epoch])
+  const [previousScope, setPreviousScope] = useState(scope)
+  if (scope !== previousScope) {
+    setPreviousScope(scope)
+    setItems([])
+    setLightbox(null)
+  }
 
   const refresh = useCallback(() => {
     const api = window.oxe?.media?.threadGallery
@@ -44,7 +58,9 @@ export function ThreadMediaGalleryProvider({
     const seq = ++seqRef.current
     void api(threadId).then(
       next => {
-        if (seq === seqRef.current && Array.isArray(next)) setItems(next)
+        if (seq === seqRef.current && Array.isArray(next)) {
+          setItems(current => !current.length && !next.length ? current : next)
+        }
       },
       () => {
         if (seq === seqRef.current) setItems([])
@@ -53,9 +69,13 @@ export function ThreadMediaGalleryProvider({
   }, [threadId])
 
   useEffect(() => {
+    seqRef.current++
+  }, [scope])
+
+  useEffect(() => {
     const timer = window.setTimeout(() => refresh(), 120)
     return () => window.clearTimeout(timer)
-  }, [threadId, eventCount, refresh])
+  }, [scope, eventCount, sync?.revision, refresh])
 
   const openAt = useCallback((index: number, customItems?: readonly ThreadMediaGalleryItem[]) => {
     const list = customItems && customItems.length > 0 ? customItems : items

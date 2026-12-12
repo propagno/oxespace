@@ -726,10 +726,10 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
   // Esc first gives a maximized panel its place back, then closes it; Ctrl+F / Cmd+F opens transcript search.
   return <div ref={workbench} className={`thread-workbench${drawer ? ' is-drawer' : ''}${active ? ' is-active-cell' : ''}${reviewMaximized ? ' is-review-maximized' : ''}`} onPointerDown={onActivate} onKeyDown={event => { if (active && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f' && !(event.target instanceof Element && event.target.closest('.monaco-editor'))) { event.preventDefault(); event.stopPropagation(); openFind(); return } if (event.key === 'Escape' && review?.panel && !panel && !commandsRef.current?.isOpen() && !openControl && event.target instanceof Element && event.target.closest('.thread-review-host')) { event.preventDefault(); if (reviewMaximized) useThreadWorkbenchStore.getState().setMaximized(null); else { closeReview(); returnFocusFromPanel() } } }}>
     <ThreadCodeBlockActionsContext.Provider value={codeBlockActions}>
-    <ThreadMediaGalleryProvider threadId={snapshot?.thread.id ?? ''} eventCount={events.length}>
+    <ThreadMediaGalleryProvider threadId={snapshot?.thread.id ?? ''} eventCount={events.length} sync={snapshot?.sync} workspaceId={snapshot?.thread.workspaceId} rootPath={snapshot?.thread.rootPath}>
     <section className="thread-view" aria-label={t('view.region')} data-agent-tinted={agentTint ? 'true' : undefined} style={{ '--thread-reader-font-size': `${threadFontSize}px`, ...(agentTint ? { '--agent-tint': agentTint } : {}) } as React.CSSProperties}>
     <ThreadContextMenu onQuote={handleQuote} />
-    {!hideHeader && <ThreadHeader thread={snapshot?.thread} workspace={workspace} branch={branch?.branch ?? undefined} pending={pending} running={running} activePanel={review?.panel} changesCount={changesCount} toolPanels={toolPanels} cell={cell}
+    {!hideHeader && <ThreadHeader agentSnapshot={snapshot ?? undefined} thread={snapshot?.thread} workspace={workspace} branch={branch?.branch ?? undefined} pending={pending} running={running} activePanel={review?.panel} changesCount={changesCount} toolPanels={toolPanels} cell={cell}
       hasPullRequest={hasPullRequest} personalSpace={isPersonalAgentThread} onNowAction={stableNowAction}
       onTogglePanel={stableTogglePanel} onCloseCell={onCloseCell} onOpenInCode={requestThreadOpenInCode}
       onCommand={stableHeaderCommand}

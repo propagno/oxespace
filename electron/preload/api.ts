@@ -162,7 +162,7 @@ export function createOxeApi(
     diagnostics: bind(C.diagnostics, {
       watch: invDef(C.diagnostics.watch, {}),
       incidents: invDef(C.diagnostics.incidents, {})
-    }, ['resourceUsage', 'killProcessGroup']),
+    }, ['killProcessGroup']),
     policy: bind(C.policy, { get: invDef(C.policy.get, null) }),
     httpAudit: bind(C.httpAudit, { onChanged: sub(HTTP_AUDIT_CHANGED_CHANNEL) }),
     android: bind({ ...C.android, ...C.androidActions }, {

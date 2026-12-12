@@ -388,6 +388,22 @@ pub struct ResourceUsageResult {
     pub total_cpu_percent: f32,
     pub total_processes: usize,
     pub groups: Vec<ProcessGroupUsage>,
+    #[serde(default)]
+    pub samples: Vec<ResourceSample>,
+}
+
+/// Internal daemon-to-main telemetry. Never forward the OS inventory to a renderer.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceSample {
+    pub pid: u32,
+    pub ppid: u32,
+    pub started: u64,
+    pub memory_bytes: u64,
+    pub cpu_percent: f32,
+    pub read_bytes: u64,
+    pub written_bytes: u64,
+    pub app_instance: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]

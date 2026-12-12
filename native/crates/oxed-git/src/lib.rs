@@ -472,6 +472,39 @@ mod tests {
         assert!(status.files.iter().any(|f| f.path == "hello.txt" && f.unstaged));
         assert!(status.files.iter().any(|f| f.path == "new.txt" && f.untracked));
 
+        let root = base.to_str().unwrap();
+        let summary = worktree_diff_summary(root).unwrap();
+        assert_eq!(summary.files.len(), 2);
+        assert_eq!((summary.additions, summary.deletions), (2, 0));
+
+        assert!(run(&["add", "new.txt"]).status.success());
+        assert_eq!(
+            worktree_diff_summary(root).unwrap_err(),
+            "worktree_diff_unsupported: staged changes"
+        );
+        assert!(read_git_status(root).is_ok());
+        fs::write(base.join("new.txt"), "edited after stage\n").unwrap();
+        assert!(worktree_diff_summary(root).is_err());
+
+        assert!(run(&["reset", "--", "new.txt"]).status.success());
+        fs::remove_file(base.join("hello.txt")).unwrap();
+        fs::create_dir(base.join("nested")).unwrap();
+        fs::write(base.join("nested/other.txt"), "without newline").unwrap();
+        let summary = worktree_diff_summary(root).unwrap();
+        assert_eq!((summary.additions, summary.deletions), (2, 2));
+        assert!(summary.files.iter().any(|file| file.path == "nested/other.txt"));
+
+        assert!(run(&["config", "status.showUntrackedFiles", "no"]).status.success());
+        assert!(worktree_diff_summary(root).is_err());
+        assert!(run(&["config", "--unset", "status.showUntrackedFiles"]).status.success());
+        for index in 0..298 {
+            fs::write(base.join(format!("extra-{index}")), "new").unwrap();
+        }
+        assert_eq!(
+            worktree_diff_summary(root).unwrap_err(),
+            "worktree_diff_unsupported: diff file limit exceeded"
+        );
+
         let _ = fs::remove_dir_all(&base);
     }
 }

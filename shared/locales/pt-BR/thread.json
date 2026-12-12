@@ -1966,6 +1966,15 @@
     "projectsFailed": "Não foi possível carregar as pastas dos projetos.",
     "catalogFailed": "Não foi possível carregar as conversas."
   },
+  "agentRoster": {
+    "title": "Agentes da sessão",
+    "summary": "Em execução · Principal {{main}} · Subagentes {{children}}",
+    "primary": "Principal",
+    "parent": "Origem {{id}}",
+    "waiting": "Aguardando resposta",
+    "idle": "Inativo",
+    "scope": "Exibimos os agentes informados pelo provedor no histórico carregado. Comandos e mensagens em fila ficam fora da contagem."
+  },
   "subagent": {
     "actions": {
       "spawnAgent": "Iniciou um agente",

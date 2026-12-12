@@ -1,3 +1,4 @@
+import { ResourceStatus } from '../Background/ResourceStatus'
 import { FolderGit2, GitBranch, Moon, WifiOff } from 'lucide-react'
 import { Suspense, useEffect, useMemo, useState, type ReactElement } from 'react'
 import type { Workspace } from '../../../shared/types/workspace'
@@ -137,6 +138,7 @@ export function AppStatusBar({
         ) : null}
       </div>
       <div className={styles.group}>
+        {settled && <ResourceStatus />}
         {offline ? <span className={cx(styles.item, styles.offline)} role="status" title={i18n.t('ui.offline.message')} data-testid="offline-indicator"><WifiOff size={12} aria-hidden="true" />{i18n.t('ui.offline.title')}</span> : null}
         {settled ? <Suspense fallback={null}>
           <UsageStatus activeProvider={provider} />

@@ -183,6 +183,37 @@
     "clearFilter": "Limpar filtro de arquivos",
     "noFilterMatch": "Nenhum arquivo corresponde ao filtro"
   },
+  "resources": {
+    "cpu": "CPU",
+    "ram": "RAM",
+    "projects": "Atribuído aos projetos",
+    "tab": "Recursos",
+    "title": "Recursos do OXESpace",
+    "partial": "Medição parcial. Alguns processos ou contadores de E/S estão indisponíveis.",
+    "failed": "Falha ao medir recursos. A leitura será repetida automaticamente.",
+    "loading": "Medindo recursos…",
+    "processes": "processos",
+    "high": "Uso elevado de CPU por pelo menos 15 segundos.",
+    "low": "Menos de 10% da memória disponível na máquina.",
+    "read": "Leitura",
+    "write": "Escrita",
+    "history": "Histórico de CPU",
+    "peak": "Pico",
+    "stop": "Parar tarefa",
+    "confirm": "Parar esta tarefa local e seus processos filhos?",
+    "stopFailed": "Não foi possível parar a tarefa.",
+    "note": "CPU em relação à máquina. A soma da memória pode repetir páginas compartilhadas. O histórico cobre a atividade visível nesta janela. Instâncias independentes ficam de fora.",
+    "kinds": {
+      "app": "OXESpace",
+      "daemon": "Serviço de terminais",
+      "terminal": "Terminal",
+      "agent": "Agente",
+      "mcp": "MCP",
+      "job": "Tarefa local",
+      "instance": "Instância filha do OXESpace",
+      "other": "Processo filho"
+    }
+  },
   "background": {
     "jobs_zero": "0 tarefas",
     "jobs_one": "{{count}} tarefa",

@@ -2,6 +2,7 @@ import { existsSync, promises as fsp, watch as fsWatch, type FSWatcher } from 'n
 import { spawn, type SpawnOptions } from 'node:child_process'
 import { join, resolve as resolvePath } from 'node:path'
 import { prepareGit, runGit } from '../utils/safe-git'
+import { measureGit } from './perf/perf-journal'
 import { getActivePtyDaemonClient } from './terminal/daemon-pty'
 import { gitMergeBaseNative, showGitCommitNative, worktreeDiffSummaryNative } from './terminal/oxed-domain-clients'
 import { listGitWorktreesNative } from './terminal/oxed-wave3-clients'
@@ -36,7 +37,7 @@ const MAX_LINES_PER_FILE = 2000
 const SPAWN_TIMEOUT_MS = 30_000
 // New files an agent creates are untracked, so `git diff` never lists them. They are
 // added to the summary, bounded: how many are read for a line count and how large.
-const MAX_UNTRACKED_FILES = 500
+const UNTRACKED_HASH_BATCH = 500
 const MAX_UNTRACKED_COUNT_BYTES = 1024 * 1024
 const UNTRACKED_READS_AT_ONCE = 16
 /** The summary's one diff process: names, statuses and line counts together (`buildDiffSummaryFilesFromRaw`). */
@@ -402,6 +403,7 @@ export class GitService {
   private readonly customSpawn: boolean
   private readonly watchers = new Map<string, WatchEntry>()
   private readonly lastStatus = new Map<string, { status: GitControlStatus; startedAt: number }>()
+  private readonly pendingStatus = new Map<string, Promise<GitControlStatus>>()
   /** Line counts of untracked files by root, valid while the file keeps its size and mtime. */
   private readonly untrackedCounts = new Map<string, Map<string, { size: number; mtimeMs: number; additions: number; binary: boolean }>>()
   /** The absolute git dir of a root whose HEAD named a branch (getBranch's fast path). */
@@ -414,18 +416,35 @@ export class GitService {
     this.spawnGit = options?.spawnGit ?? spawnGitAsync
   }
 
-  /** A fresh status of `rootPath`, every call (one git process); the last good one is kept for `cachedStatus`. */
-  async getStatus(rootPath: string): Promise<GitControlStatus> {
+  invalidateStatus(rootPath: string): void {
+    this.pendingStatus.delete(rootPath)
+    this.lastStatus.delete(rootPath)
+  }
+
+  async getStatus(rootPath: string, sharePending = false): Promise<GitControlStatus> {
+    const pending = this.pendingStatus.get(rootPath)
+    if (sharePending && pending && process.env.OXE_DISABLE_CHANGED_COUNT_DEDUP !== '1') return pending
     const startedAt = Date.now()
-    const result = await this.spawnGit(['-c', 'core.quotePath=false', 'status', '--porcelain=v2', '--branch', '-z', '--untracked-files=normal'], rootPath)
-    if (result.status !== 0) {
-      this.lastStatus.delete(rootPath)
-      return { branch: null, ahead: 0, behind: 0, files: [], checkedAt: Date.now(), error: result.stderr || 'Git status is unavailable.' }
+    this.lastStatus.delete(rootPath)
+    const latest = () => this.pendingStatus.get(rootPath) ?? this.lastStatus.get(rootPath)?.status ?? this.getStatus(rootPath, true)
+    const request: Promise<GitControlStatus> = this.spawnGit(['-c', 'core.quotePath=false', 'status', '--porcelain=v2', '--branch', '-z', '--untracked-files=normal'], rootPath).then(result => {
+      if (this.pendingStatus.get(rootPath) !== request) return latest()
+      if (result.status !== 0) {
+        return { branch: null, ahead: 0, behind: 0, files: [], checkedAt: Date.now(), error: result.stderr || 'Git status is unavailable.' }
+      }
+      const status = parseGitControlStatus(result.stdout)
+      this.lastStatus.set(rootPath, { status, startedAt })
+      return status
+    }, error => {
+      if (this.pendingStatus.get(rootPath) !== request) return latest()
+      throw error
+    })
+    this.pendingStatus.set(rootPath, request)
+    try {
+      return await request
+    } finally {
+      if (this.pendingStatus.get(rootPath) === request) this.pendingStatus.delete(rootPath)
     }
-    const status = parseGitControlStatus(result.stdout)
-    // Two reads that overlap: the one that started later describes the newer tree.
-    if ((this.lastStatus.get(rootPath)?.startedAt ?? -1) <= startedAt) this.lastStatus.set(rootPath, { status, startedAt })
-    return status
   }
 
   /**
@@ -586,15 +605,16 @@ export class GitService {
    * file contents are fetched one file at a time by `getFileOriginal`.
    */
   async getDiffSummary(rootPath: string, base: string, includeUncommitted: boolean, head?: string, mode: GitCompareMode = 'merge-base'): Promise<GitDiffSummary> {
-    if (mode === 'staged') return this.getStagedSummary(rootPath, base)
-    if (head || mode === 'direct') return this.getComparisonSummary(rootPath, base, includeUncommitted, head, mode)
-    const empty = { files: [], additions: 0, deletions: 0, base, mergeBase: null as string | null, includeUncommitted, compiledAt: Date.now() }
+    if (mode === 'staged') return measureGit('diff-summary:staged', () => this.getStagedSummary(rootPath, base))
+    if (head || mode === 'direct') return measureGit('diff-summary:comparison', () => this.getComparisonSummary(rootPath, base, includeUncommitted, head, mode))
+    const compiledAt = Date.now()
     // Zero-spawn native fast path when comparing the worktree against HEAD.
-    if (base === 'HEAD' && includeUncommitted && !this.customSpawn) {
-      const [nativeSummary, headCommit] = await Promise.all([
+    if (base === 'HEAD' && includeUncommitted && !this.customSpawn &&
+      process.env.OXESPACE_NATIVE_GIT_SUMMARY !== '0' && getActivePtyDaemonClient()?.supportsCheckedWorktreeDiff) {
+      const [nativeSummary, headCommit] = await measureGit('diff-summary:native-attempt', () => Promise.all([
         worktreeDiffSummaryNative(rootPath),
         showGitCommitNative(rootPath, 'HEAD')
-      ])
+      ]))
       if (nativeSummary && headCommit?.found && headCommit.hash) {
         const files: GitDiffSummaryFile[] = nativeSummary.files.map(file => ({
           path: file.path,
@@ -613,7 +633,13 @@ export class GitService {
           compiledAt: Date.now()
         }
       }
+      return measureGit('diff-summary:fallback', () => this.getMergeBaseSummary(rootPath, base, includeUncommitted, compiledAt))
     }
+    return measureGit('diff-summary:cli', () => this.getMergeBaseSummary(rootPath, base, includeUncommitted, compiledAt))
+  }
+
+  private async getMergeBaseSummary(rootPath: string, base: string, includeUncommitted: boolean, compiledAt: number): Promise<GitDiffSummary> {
+    const empty = { files: [], additions: 0, deletions: 0, base, mergeBase: null as string | null, includeUncommitted, compiledAt }
     // One round (OXE-501): the merge base (for the answer), the untracked list and the diff itself, which finds the same
     // merge base on its own (`--merge-base`, git 2.30+). An unknown base, or a git without `--merge-base`, takes the
     // two-step path below.
@@ -630,6 +656,7 @@ export class GitService {
     const range = [from ?? 'HEAD', ...(includeUncommitted ? [] : ['HEAD'])]
     const changes = from && together.status === 0 ? together : await this.spawnGit([...SUMMARY_DIFF, ...range, '--'], rootPath)
     if (changes.status !== 0) return { ...empty, mergeBase: from, error: changes.stderr || 'Git diff is unavailable.' }
+    if (typeof untracked === 'string') return { ...empty, mergeBase: from, error: untracked }
     const files = buildDiffSummaryFilesFromRaw(changes.stdout)
     if (includeUncommitted) {
       const known = new Set(files.map(file => file.path))
@@ -661,6 +688,7 @@ export class GitService {
       withUntracked ? this.untrackedPaths(rootPath) : Promise.resolve([])
     ])
     if (changes.status !== 0) return { ...empty, mergeBase: from, error: changes.stderr || 'Git diff is unavailable.' }
+    if (typeof untracked === 'string') return { ...empty, mergeBase: from, error: untracked }
     const files = buildDiffSummaryFilesFromRaw(changes.stdout)
     if (withUntracked) {
       const known = new Set(files.map(file => file.path))
@@ -719,9 +747,9 @@ export class GitService {
   }
 
   /** Untracked, non-ignored files (`ls-files --others`), as git lists them. */
-  private async untrackedPaths(rootPath: string): Promise<string[]> {
+  private async untrackedPaths(rootPath: string): Promise<string[] | string> {
     const listed = await this.spawnGit(['-c', 'core.quotePath=false', 'ls-files', '--others', '--exclude-standard', '-z'], rootPath)
-    return listed.status === 0 ? listed.stdout.split('\0').filter(Boolean) : []
+    return listed.status === 0 ? listed.stdout.split('\0').filter(Boolean) : listed.stderr || 'Git could not list untracked files.'
   }
 
   /**
@@ -729,12 +757,20 @@ export class GitService {
    * the other, a hundred new files cost a file-system round trip each on the main process's critical path.
    */
   private async untrackedSummary(rootPath: string, paths: string[]): Promise<GitDiffSummaryFile[]> {
-    const capped = paths.slice(0, MAX_UNTRACKED_FILES)
-    if (!this.customSpawn && capped.length > 0) {
+    if (!this.customSpawn && paths.length > 0) {
       const daemon = getActivePtyDaemonClient()
       if (daemon) {
         try {
-          const entries = await daemon.hashFiles(rootPath, capped)
+          const entries = []
+          for (let offset = 0; offset < paths.length; offset += UNTRACKED_HASH_BATCH) {
+            const batch = paths.slice(offset, offset + UNTRACKED_HASH_BATCH)
+            const hashes = await daemon.hashFiles(rootPath, batch)
+            const expected = new Set(batch)
+            if (hashes.length !== batch.length || hashes.some(entry => !expected.delete(entry.path))) {
+              throw new Error('Incomplete untracked file batch')
+            }
+            entries.push(...hashes)
+          }
           return entries
             .filter(entry => entry.exists)
             .map(entry => {
@@ -749,7 +785,7 @@ export class GitService {
     // A file whose size and mtime did not move keeps its count: the panel's poll stats it and reads nothing.
     const before = this.untrackedCounts.get(rootPath)
     const after = new Map<string, { size: number; mtimeMs: number; additions: number; binary: boolean }>()
-    const counted = await mapBounded(capped, UNTRACKED_READS_AT_ONCE, async (path): Promise<GitDiffSummaryFile | null> => {
+    const counted = await mapBounded(paths, UNTRACKED_READS_AT_ONCE, async (path): Promise<GitDiffSummaryFile | null> => {
       try {
         const absolute = resolvePath(rootPath, path)
         const stat = await fsp.stat(absolute)
@@ -828,6 +864,7 @@ export class GitService {
 
     try {
       watcher = fsWatch(gitIndexPath, () => {
+        this.invalidateStatus(rootPath)
         timeout = debounce(timeout)
         const entry = this.watchers.get(rootPath)
         if (entry) entry.timeout = timeout

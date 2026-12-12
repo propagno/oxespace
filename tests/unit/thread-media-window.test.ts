@@ -1,0 +1,129 @@
+import Database from 'better-sqlite3'
+import { mkdtempSync, renameSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, expect, it, vi } from 'vitest'
+import type { ConversationThread, ThreadEvent } from '../../shared/types/thread'
+import { createThreadMediaWindow } from '../../electron/main/services/media/thread-media-window'
+import { buildThreadMediaGalleryAsync, clearThreadMediaGalleryCache, extractThreadMediaFromEvents } from '../../electron/main/services/media/thread-media-index'
+import { removeTempDir } from '../helpers/removeTempDir'
+
+const cleanup: Array<() => void> = []
+afterEach(() => {
+  vi.unstubAllEnvs()
+  clearThreadMediaGalleryCache()
+  for (const dispose of cleanup.splice(0)) dispose()
+})
+
+function fixture() {
+  const db = new Database(':memory:')
+  const root = mkdtempSync(join(tmpdir(), 'oxe-media-window-'))
+  cleanup.push(() => db.close(), () => removeTempDir(root))
+  db.exec(`
+    CREATE TABLE conversation_threads (id TEXT PRIMARY KEY, epoch TEXT, revision INTEGER);
+    CREATE TABLE conversation_events (thread_id TEXT, seq INTEGER, rev INTEGER, data_json TEXT, PRIMARY KEY (thread_id, seq));
+    INSERT INTO conversation_threads VALUES ('chat', 'initial', 0);`)
+  const read = createThreadMediaWindow(db)
+  const write = (seq: number, event: ThreadEvent) => {
+    db.prepare("UPDATE conversation_threads SET revision = revision + 1 WHERE id = 'chat'").run()
+    db.prepare("INSERT OR REPLACE INTO conversation_events SELECT id, ?, revision, ? FROM conversation_threads").run(seq, JSON.stringify(event))
+  }
+  const thread = { id: 'chat', workspaceId: 'workspace', rootPath: root } as ConversationThread
+  const extract = vi.fn(async (events: readonly ThreadEvent[]) => extractThreadMediaFromEvents(events))
+  const roots = vi.fn(() => ({ allowedRoots: [root], searchRoots: [root] }))
+  const gallery = async () => {
+    const window = read(thread.id)!
+    return buildThreadMediaGalleryAsync(thread.id, { thread, events: window.events }, roots, { cacheKey: window.cacheKey, extract })
+  }
+  return { db, root, write, gallery, extract, roots, thread }
+}
+
+it('coalesces concurrent reads and ignores prose while tracking same-ID edits, window eviction and rewind', async () => {
+  const { db, root, write, gallery, extract } = fixture()
+  writeFileSync(join(root, 'first.png'), 'one')
+  writeFileSync(join(root, 'second.png'), 'two')
+  const message = (text: string): ThreadEvent => ({ type: 'message', role: 'assistant', id: 'same', text })
+  write(0, message('first.png'))
+  const [first, second] = await Promise.all([gallery(), gallery()])
+  expect(second).toBe(first)
+  expect(first[0].name).toBe('first.png')
+  for (let seq = 1; seq < 200; seq++) write(seq, { type: 'message', role: 'assistant', id: String(seq), text: 'No media.' })
+  expect(await gallery()).toBe(first)
+  expect(extract).toHaveBeenCalledTimes(1)
+  write(0, message('second.png'))
+  expect((await gallery())[0].name).toBe('second.png')
+  write(200, { type: 'reasoning', id: 'thought', text: 'done' })
+  expect(await gallery()).toEqual([])
+  db.exec("DELETE FROM conversation_events WHERE seq > 0; UPDATE conversation_threads SET epoch = 'rewound', revision = revision + 1")
+  expect((await gallery())[0].name).toBe('second.png')
+  write(0, message('Text removed'))
+  expect(await gallery()).toEqual([])
+})
+
+it('re-resolves moved files and permissions without caching an outside path, preserving attachment order and turn identity', async () => {
+  const { root, write, gallery, roots, thread } = fixture()
+  const file = join(root, 'a.png')
+  writeFileSync(file, 'image')
+  write(0, { type: 'message', role: 'user', id: 'turn', text: 'request', attachments: [
+    { id: 'a'.repeat(64) + '-12345678', bytes: 10, name: 'private.png', mimeType: 'image/png' }
+  ] })
+  expect((await gallery())[0].thumbUrl).toContain('&w=160')
+  expect(roots).not.toHaveBeenCalled()
+  write(1, { type: 'tool', id: 'tool', name: 'Read', state: 'completed', detail: JSON.stringify({ path: file }) })
+  write(2, { type: 'message', role: 'assistant', id: 'response', text: 'a.png' })
+  const items = await gallery()
+  expect(items.map(item => item.source)).toEqual(['attachment', 'tool'])
+  expect(items[1].turnId).toBe('turn')
+  expect(items[1].previewUrl).toContain('&w=720')
+  thread.workspaceId = 'other'
+  roots.mockReturnValue({ allowedRoots: [], searchRoots: [] })
+  expect(await gallery()).toHaveLength(1)
+  roots.mockReturnValue({ allowedRoots: [root], searchRoots: [root] })
+  expect(await gallery()).toHaveLength(2)
+  renameSync(file, join(root, 'moved.png'))
+  expect(await gallery()).toHaveLength(1)
+})
+
+it('retries a failed extraction and never reuses a missing epoch', async () => {
+  const { db, write, gallery, extract } = fixture()
+  write(0, { type: 'message', role: 'assistant', id: 'item', text: 'missing.png' })
+  extract.mockRejectedValueOnce(new Error('retry'))
+  await expect(gallery()).rejects.toThrow('retry')
+  expect(await gallery()).toEqual([])
+  db.exec('UPDATE conversation_threads SET epoch = NULL')
+  await gallery()
+  await gallery()
+  expect(extract).toHaveBeenCalledTimes(4)
+})
+
+it('falls back to the uncached full 200-event tail when incremental gallery is disabled', async () => {
+  vi.stubEnv('OXESPACE_DISABLE_INCREMENTAL_GALLERY', '1')
+  const { write, gallery, extract, root } = fixture()
+  writeFileSync(join(root, 'old.png'), 'old')
+  writeFileSync(join(root, 'new.png'), 'new')
+  for (let seq = 0; seq <= 200; seq++) {
+    write(seq, { type: 'message', role: 'assistant', id: String(seq), text: seq <= 1 ? 'old.png' : 'No media.' })
+  }
+  expect((await gallery())[0].eventId).toBe('1')
+  expect(extract.mock.calls[0][0]).toHaveLength(200)
+  await gallery()
+  expect(extract).toHaveBeenCalledTimes(2)
+  write(1, { type: 'message', role: 'assistant', id: '1', text: 'new.png' })
+  expect((await gallery()).map(item => item.name)).toEqual(['new.png'])
+})
+
+it('retains order and attribution when older text becomes media or a turn is replaced', async () => {
+  const { write, gallery, root } = fixture()
+  writeFileSync(join(root, 'early.png'), 'early')
+  writeFileSync(join(root, 'latest.png'), 'latest')
+  write(0, { type: 'message', role: 'user', id: 'old-turn', text: 'Question' })
+  write(1, { type: 'message', role: 'assistant', id: 'early', text: 'No media yet' })
+  write(2, { type: 'message', role: 'assistant', id: 'latest', text: 'latest.png' })
+  expect((await gallery()).map(item => item.name)).toEqual(['latest.png'])
+  write(1, { type: 'message', role: 'assistant', id: 'early', text: 'early.png' })
+  expect((await gallery()).map(item => item.name)).toEqual(['early.png', 'latest.png'])
+  write(0, { type: 'message', role: 'user', id: 'new-turn', text: 'Replacement' })
+  expect((await gallery()).map(item => item.turnId)).toEqual(['new-turn', 'new-turn'])
+  write(1, { type: 'message', role: 'assistant', id: 'early', text: 'Removed' })
+  expect((await gallery()).map(item => item.name)).toEqual(['latest.png'])
+})

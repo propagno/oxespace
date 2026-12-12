@@ -1,9 +1,11 @@
 import { basename, isAbsolute } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import type { ThreadEvent, ThreadSnapshot } from '../../../../shared/types/thread'
 import type { ThreadMediaGalleryItem } from '../../../../shared/types/media'
-import { buildAttachmentMediaUrl, classifyMediaKind, resolveMediaTarget, type MediaResolveContext } from './media-protocol'
+import { buildAttachmentMediaUrl, classifyMediaKind, isPathWithinRoots, resolveMediaTarget, type MediaResolveContext } from './media-protocol'
 
 const MEDIA_EXT_RE = '(?:png|jpe?g|webp|gif|avif|svg|bmp|mp4|webm|mov|mkv|mp3|wav|ogg|m4a)'
+export const MEDIA_HINT = new RegExp(`\\.(?:${MEDIA_EXT_RE}|ico|m4v|flac)`, 'i')
 const FILE_URI_MEDIA_RE = new RegExp(`file:\\/\\/\\/[^\\s)"'<>\\]]+\\.${MEDIA_EXT_RE}`, 'gi')
 const PATH_MEDIA_RE = new RegExp(`(?:[A-Za-z]:[\\\\/]|\\.{1,2}[\\\\/]|\\/)?(?:[\\w.@+-]+[\\\\/])*[\\w.@+-]+\\.${MEDIA_EXT_RE}(?![\\w.-])`, 'gi')
 const MEDIA_JSON_KEYS = ['path', 'file_path', 'filePath', 'Path', 'target', 'outputPath', 'screenshotPath', 'imagePath']
@@ -160,7 +162,7 @@ export function extractThreadMediaFromEvents(events: readonly ThreadEvent[]): Ex
 }
 
 const MAX_GALLERY_CACHE = 32
-const galleryCache = new Map<string, ThreadMediaGalleryItem[]>()
+const galleryCache = new Map<string, { extraction: Promise<ExtractedThreadMedia>; items?: ThreadMediaGalleryItem[] }>()
 
 function resolveExtractedThreadMedia(
   threadId: string,
@@ -174,6 +176,7 @@ function resolveExtractedThreadMedia(
   }
   const items: ThreadMediaGalleryItem[] = []
   const seen = new Set<string>()
+  const resolvedTargets = new Set<string>()
 
   // 1. User-sent image attachments (private oxe-media://attachment/ route)
   for (const att of extracted.attachments) {
@@ -199,8 +202,11 @@ function resolveExtractedThreadMedia(
     target: string,
     meta: { source: 'tool' | 'markdown'; eventId: string; turnId?: string; toolName?: string; createdAt?: number }
   ) => {
+    if (resolvedTargets.has(target)) return
+    resolvedTargets.add(target)
     const res = resolveMediaTarget({ target, threadId, workspaceId }, enrichedContext)
     if (!res.ok || !res.mediaUrl || !res.fullPath) return
+    if (!isPathWithinRoots(res.fullPath, context.allowedRoots)) return
     if (res.kind !== 'image' && res.kind !== 'video' && res.kind !== 'audio') return
     const key = process.platform === 'win32' ? res.fullPath.toLowerCase() : res.fullPath
     if (seen.has(key)) return
@@ -270,33 +276,34 @@ export function clearThreadMediaGalleryCache(): void {
 export async function buildThreadMediaGalleryAsync(
   threadId: string,
   snapshot: Pick<ThreadSnapshot, 'thread' | 'events'>,
-  context: MediaResolveContext,
+  context: MediaResolveContext | (() => MediaResolveContext),
   opts?: {
     cacheKey?: string
     extract?: (events: readonly ThreadEvent[]) => Promise<ExtractedThreadMedia>
   }
 ): Promise<ThreadMediaGalleryItem[]> {
-  const cacheKey = opts?.cacheKey
-  if (cacheKey) {
-    const cached = galleryCache.get(cacheKey)
-    if (cached) {
-      galleryCache.delete(cacheKey)
-      galleryCache.set(cacheKey, cached)
-      return cached
-    }
+  const cacheKey = opts?.cacheKey && JSON.stringify([threadId, opts.cacheKey])
+  let entry = cacheKey ? galleryCache.get(cacheKey) : undefined
+  if (!entry) {
+    const extraction = opts?.extract
+      ? opts.extract(snapshot.events)
+      : Promise.resolve(extractThreadMediaFromEvents(snapshot.events))
+    entry = { extraction }
   }
-  const extracted = opts?.extract
-    ? await opts.extract(snapshot.events)
-    : extractThreadMediaFromEvents(snapshot.events)
-  const items = resolveExtractedThreadMedia(threadId, snapshot.thread.workspaceId, extracted, context)
   if (cacheKey) {
-    if (galleryCache.has(cacheKey)) {
-      galleryCache.delete(cacheKey)
-    } else if (galleryCache.size >= MAX_GALLERY_CACHE) {
-      const oldestKey = galleryCache.keys().next().value
-      if (oldestKey !== undefined) galleryCache.delete(oldestKey)
-    }
-    galleryCache.set(cacheKey, items)
+    galleryCache.delete(cacheKey)
+    galleryCache.set(cacheKey, entry)
+    if (galleryCache.size > MAX_GALLERY_CACHE) galleryCache.delete(galleryCache.keys().next().value!)
   }
+  let extracted: ExtractedThreadMedia
+  try { extracted = await entry.extraction } catch (error) {
+    if (cacheKey && galleryCache.get(cacheKey) === entry) galleryCache.delete(cacheKey)
+    throw error
+  }
+  const paths = extracted.toolTargets.length || extracted.markdownTargets.length
+  const roots = typeof context === 'function' ? (paths ? context() : { searchRoots: [], allowedRoots: [] }) : context
+  const items = resolveExtractedThreadMedia(threadId, snapshot.thread.workspaceId, extracted, roots)
+  if (entry.items && isDeepStrictEqual(entry.items, items)) return entry.items
+  entry.items = items
   return items
 }

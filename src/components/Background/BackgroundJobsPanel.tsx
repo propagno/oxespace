@@ -1,3 +1,5 @@
+import { ResourcePanel } from './ResourcePanel'
+import { refreshResources } from './useResources'
 import { Activity, Check, CircleDot, RotateCw, Square, Trash2, X, Zap } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
 import type { BackgroundJob, BackgroundJobStatus } from '../../../shared/types/background'
@@ -52,7 +54,7 @@ export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false, inCon
   const expandedJobId = useBackgroundStore((s) => s.expandedJobId)
   const setExpanded = useBackgroundStore((s) => s.setExpanded)
   const [filter, setFilter] = useState<'all' | BackgroundJobStatus>('all')
-  const [source, setSource] = useState<'jobs' | 'delegated'>('jobs')
+  const [source, setSource] = useState<'jobs' | 'delegated' | 'resources'>('jobs')
   const [delegated, setDelegated] = useState<DelegationTask[]>([])
   const [delegatedError, setDelegatedError] = useState('')
   const [delegatedLoading, setDelegatedLoading] = useState(false)
@@ -159,7 +161,7 @@ export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false, inCon
 
   const quiet = quietWhenEmpty && source === 'jobs' && jobs.length === 0
   const showStatusFilters = source === 'jobs' && !quiet && (!inConversation || jobs.length > 0 || filter !== 'all')
-  const countText = quiet
+  const countText = source === 'resources' ? t('resources.title') : quiet
     ? t('background.localEmpty')
     : source === 'jobs'
       ? (inConversation && jobs.length === 0 ? '' : t('background.jobs', { count: jobs.length }))
@@ -178,7 +180,7 @@ export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false, inCon
             variant="ghost" size="sm" square
             aria-label={t('background.refresh')}
             title={t('background.refresh')}
-            onClick={() => { if (source === 'jobs') void loadJobs(workspaceId); else setDelegatedRefresh(value => value + 1) }}
+            onClick={() => { if (source === 'jobs') void loadJobs(workspaceId); else if (source === 'resources') void refreshResources(); else setDelegatedRefresh(value => value + 1) }}
           >
             <RotateCw size={12} aria-hidden="true" />
           </Button>
@@ -191,6 +193,7 @@ export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false, inCon
           {t('background.delegated')}
           {delegated.length > 0 ? <span className="bg-jobs-dock-filter-count" aria-hidden="true" data-testid="delegated-work-count">{delegated.length}</span> : null}
         </button>
+        <Button size="sm" variant="ghost" type="button" aria-current={source === 'resources' ? 'page' : undefined} onClick={() => setSource('resources')}>{t('resources.tab')}</Button>
       </nav>
 
       {showStatusFilters ? <nav className="bg-jobs-dock-filters" aria-label={t('background.statusFilter')}>
@@ -208,7 +211,7 @@ export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false, inCon
         ))}
       </nav> : null}
 
-      {source === 'delegated' ? <div className="bg-jobs-dock-list" aria-busy={delegatedLoading}>
+      {source === 'resources' ? <ResourcePanel /> : source === 'delegated' ? <div className="bg-jobs-dock-list" aria-busy={delegatedLoading}>
         {delegatedError ? <ErrorState compact title={t('background.delegatedFailed')} message={delegatedError} onRetry={() => setDelegatedRefresh(value => value + 1)} /> : null}
         {delegatedLoading && delegated.length === 0 ? <Skeleton lines={3} label={t('background.delegatedLoading')} /> : null}
         {!delegatedLoading && !delegatedError && delegated.length === 0 ? <EmptyState icon={<Activity size={16} />} title={t('background.delegatedEmpty')}>{t('background.delegatedEmptyHint')}</EmptyState> : null}

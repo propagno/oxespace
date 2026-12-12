@@ -1,0 +1,18 @@
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--bd-default);
+  color: var(--tx-primary);
+  background: var(--fill-selected);
+  border-radius: var(--radius-full);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.trigger:hover { background: var(--fill-hover); }
+.trigger:focus-visible { outline: 2px solid var(--focus-ring); }
+.panel { max-height: 60vh; overflow: auto; overflow-wrap: anywhere; }
+.row { display: grid; gap: var(--space-1); padding-block: var(--space-3); border-bottom: 1px solid var(--bd-subtle); }
+.row small, .panel p { color: var(--tx-secondary); }

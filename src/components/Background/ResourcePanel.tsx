@@ -1,0 +1,88 @@
+import { useState, type ReactElement } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useThreadStore } from '../../store/thread.store'
+import { useWorkspaceStore } from '../../store/workspace.store'
+import { useBackgroundStore } from '../../store/background.store'
+import { Button, ConfirmDialog, ErrorState } from '../../ui'
+import { cpu, memory, rate, refreshResources, resourceAlert, useResources } from './useResources'
+import styles from './Resources.module.css'
+
+export function ResourcePanel(): ReactElement {
+  const { t } = useTranslation('code')
+  const state = useResources()
+  const { sample, failed, history } = state
+  const [minutes, setMinutes] = useState(5)
+  const [job, setJob] = useState<string | null>(null)
+  const [stopFailed, setStopFailed] = useState(false)
+  const threads = useThreadStore(s => s.threads)
+  const workspaces = useWorkspaceStore(s => s.workspaces)
+  const jobs = useBackgroundStore(s => s.jobsByWorkspace)
+  if (!sample) return <p role="status">{t(failed ? 'resources.failed' : 'resources.loading')}</p>
+  const rows = sample.groups.map(group => {
+    const thread = group.threadId ? threads.find(item => item.id === group.threadId) : undefined
+    const workspace = workspaces.find(item => item.id === (group.workspaceId ?? thread?.workspaceId)
+      || (group.paneId && item.panes.some(pane => pane.id === group.paneId)))
+    return { group, thread, workspace }
+  })
+  const projects = new Map<string, { name: string; memory: number; cpu: number }>()
+  for (const { group, workspace } of rows) {
+    if (!workspace) continue
+    const entry = projects.get(workspace.id) ?? { name: workspace.name, memory: 0, cpu: 0 }
+    entry.cpu += group.cpuPercent
+    entry.memory += group.memoryBytes
+    projects.set(workspace.id, entry)
+  }
+  const span = minutes * 60000
+  const recent = history.filter(p => p.at >= sample.at - span && p.partial === sample.partial)
+  const peaks = recent.reduce((max, p) => ({ cpu: Math.max(max.cpu, p.cpu), memory: Math.max(max.memory, p.memory) }), { cpu: 0, memory: 0 })
+  const alert = resourceAlert(state)
+  const ready = !sample.warming
+  return <section className={styles.panel} aria-label={t('resources.title')}>
+    <header className={styles.line}>
+      <strong>{sample.processes} {t('resources.processes')}</strong>
+      <span>{new Date(sample.at).toLocaleTimeString()}</span>
+    </header>
+    {sample.partial && <p role="status">{t('resources.partial')}</p>}
+    {alert && <p className={styles.warning} role="status">{t(alert === 'low' ? 'resources.low' : 'resources.high')}</p>}
+    <div className={styles.metrics}>
+      <span>{t('resources.cpu')} <b>{ready ? cpu(sample) : '…'}</b></span>
+      <span>{t('resources.ram')} <b>{memory(sample.memoryBytes)}</b></span>
+      <span>{t('resources.read')} <b>{sample.ioAvailable ? rate(sample.readBps) : '—'}</b></span>
+      <span>{t('resources.write')} <b>{sample.ioAvailable ? rate(sample.writeBps) : '—'}</b></span>
+    </div>
+    <div className={styles.line}>
+      <span>{t('resources.peak')} {recent.length ? peaks.cpu.toFixed(1) + '% · ' + memory(peaks.memory) : '—'}</span>
+      <select aria-label={t('resources.history')} value={minutes} onChange={event => setMinutes(Number(event.target.value))}>
+        {[5, 15, 60].map(n => <option key={n} value={n}>{n} min</option>)}
+      </select>
+    </div>
+    <svg viewBox="0 0 360 54" preserveAspectRatio="none" className={styles.chart} role="img" aria-label={t('resources.history')}>
+      {recent.map(p => <path key={p.at} stroke="currentColor" strokeWidth={Math.max(0.5, 1500 / (minutes * 60))}
+        d={'M' + (359 - (sample.at - p.at) * 358 / span) + ' 54 v-' + Math.min(53, p.cpu * 0.52 + 1)} />)}
+    </svg>
+    {projects.size > 0 && <details className={styles.row}>
+      <summary><strong>{t('resources.projects')}</strong></summary>
+      {[...projects].map(([id, project]) => <p className={styles.line} key={id}><strong>{project.name}</strong>
+        <span>{ready ? project.cpu.toFixed(1) + '%' : '…'} · {memory(project.memory)}</span></p>)}
+    </details>}
+    {rows.map(({ group, thread, workspace }) => {
+      const local = group.workspaceId && group.jobId ? jobs[group.workspaceId]?.find(item => item.id === group.jobId) : null
+      const label = [group.provider || t(`resources.kinds.${group.kind}`), workspace?.name, thread?.title, local?.label].filter(Boolean).join(' · ')
+      return <details key={group.rootPid} className={styles.row}>
+        <summary><strong>{label}</strong> <span>{group.processes} PID · {ready ? cpu(group) : '…'} · {memory(group.memoryBytes)}</span></summary>
+        <p>PID {group.pids.join(', ')}</p>
+        {sample.ioAvailable && <p>↓ {rate(group.readBps)} · ↑ {rate(group.writeBps)}</p>}
+        {local?.status === 'running' && <Button size="sm" variant="ghost" onClick={() => setJob(local.id)}>{t('resources.stop')}</Button>}
+      </details>
+    })}
+    <p>{t('resources.note')}</p>
+    {stopFailed && <ErrorState compact title={t('resources.stopFailed')} />}
+    {job && <ConfirmDialog danger title={t('resources.stop')} description={t('resources.confirm')}
+      confirmLabel={t('resources.stop')} cancelLabel={t('delegated.confirmCancel.keep')} onCancel={() => setJob(null)}
+      onConfirm={() => {
+        setJob(null)
+        setStopFailed(false)
+        void useBackgroundStore.getState().stopJob(job).then(refreshResources).catch(() => setStopFailed(true))
+      }} />}
+  </section>
+}
