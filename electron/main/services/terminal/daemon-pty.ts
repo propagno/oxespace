@@ -56,9 +56,7 @@ export class DaemonPtyClient {
   private buffer = ''
   private checkedWorktreeDiff = false
 
-  get supportsCheckedWorktreeDiff(): boolean {
-    return this.connected && this.checkedWorktreeDiff
-  }
+  get supportsCheckedWorktreeDiff(): boolean { return this.connected && this.checkedWorktreeDiff }
 
   constructor(private readonly options: DaemonPtyClientOptions) {
     assertLocalDaemonEndpoint(options.endpoint, options.platform ?? process.platform)

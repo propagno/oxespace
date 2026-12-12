@@ -219,3 +219,19 @@ node scripts/bench-rust-matrix.mjs $old out/native/oxe-pty-daemon.exe 90 5000 40
 $env:OXESPACE_PACKAGED_EXECUTABLE = (Resolve-Path dist/recovery-check-r4/OXESpace.exe).Path
 node_modules/.bin/playwright.cmd test --config playwright.tools.config.ts packaged-recovery.spec.ts --workers=1
 ```
+
+### Verificação da interface e decisão de entrega
+
+O comando npm run bench:ui no Linux passou em 19 dos 20 testes. A verificação de primeiro conteúdo falhou e foi repetida isoladamente com os mesmos limites. Medianas a frio em milissegundos que excederam o limite nas duas execuções.
+
+| Superfície | Limite | Primeira | Repetição |
+|---|---:|---:|---:|
+| OxeChat | 178,7 | 203,9 | 185,9 |
+| Configurações de agentes | 54,7 | 79,1 | 64,0 |
+| Aparência | 51,7 | 66,8 | 59,6 |
+
+Na primeira execução, OxeQuery a frio e Aparência a quente também excederam o limite. Na repetição, Configurações de agentes a quente excedeu o limite. Com 5 mil eventos, 0 de 150 intervalos de rolagem passaram de 50 ms e a digitação até a pintura durante streaming teve p95 de 41,3 ms. São medições do chat. O ensaio de eco PTY mede outro caminho.
+
+Typecheck do projeto e E2E passaram. ESLint direcionado e controle de tamanho passaram após extrair o auxiliar de socket e preservar a causa do erro de perfil. O pacote Linux reutiliza o renderer da primeira compilação Windows da mesma fonte. O contêiner foi encerrado ao fim das medições.
+
+Manter a qualificação aberta. Não há comparação pareada com a 1.6.17 nem validação do binário consolidado 1.6.18. As medições não comprovam uma regressão causada pelo Rust. Preservar o Git CLI para status. Condicionar a promoção das alterações experimentais do fluxo PTY a uma comparação pareada em ambiente dedicado. Faltam a investigação dos encerramentos, a matriz completa de sessões e pintura, a comparação com voluntários e a qualificação macOS. Esta worktree não publica versões.

@@ -184,6 +184,8 @@
     "noFilterMatch": "Nenhum arquivo corresponde ao filtro"
   },
   "resources": {
+    "cpu": "CPU",
+    "ram": "RAM",
     "projects": "Atribuído aos projetos",
     "tab": "Recursos",
     "title": "Recursos do OXESpace",

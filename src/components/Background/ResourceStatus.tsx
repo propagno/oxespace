@@ -18,6 +18,7 @@ function Indicator(): ReactElement {
   const alert = resourceAlert(state)
   const [open, setOpen] = useState(false)
   const { t } = useTranslation('code')
+  if (!sample && !open) return null
   const title = t('resources.title')
   const note = alert ? t(alert === 'low' ? 'resources.low' : 'resources.high')
     : sample?.partial ? t('resources.partial') : title

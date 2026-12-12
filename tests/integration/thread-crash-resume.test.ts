@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import { NODE_EXECUTABLE } from '../helpers/node-child'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -71,8 +72,8 @@ describe('restart with an idle conversation and unfinished work', () => {
     const { snapshot, history, recover, path } = fixture()
     snapshot.events.pop()
     history.write(snapshot)
-    const writer = spawnSync(process.execPath, ['-e', `
-      const db = new (require('better-sqlite3'))(process.argv[1], { fileMustExist: true })
+    const writer = spawnSync(NODE_EXECUTABLE, ['-e', `
+      const db = new (require('node:sqlite').DatabaseSync)(process.argv[1])
       const write = db.prepare("UPDATE conversation_threads SET data_json = json_set(data_json, '$.queue', json(?)) WHERE id = 'thread'")
       write.run(JSON.stringify([{ id: 'q1', text: 'check', createdAt: 2, state: 'sending' }]))
       db.exec('BEGIN IMMEDIATE')

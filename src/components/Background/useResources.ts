@@ -28,13 +28,20 @@ export function resourceAlert({ sample, history }: State): 'low' | 'high' | unde
     && last.every(p => p.partial === sample.partial && p.cpu >= 80)) return 'high'
 }
 
+// Older or partial IPC implementations can return an empty object.
+export function validResourceSample(sample: ResourceSnapshot | null | undefined): sample is ResourceSnapshot {
+  const totals = (row: ResourceTotals): boolean => !!row && [row.cpuPercent, row.processes, row.memoryBytes, row.readBps, row.writeBps].every(Number.isFinite)
+  return !!sample && totals(sample) && [sample.at, sample.availableMemory, sample.systemMemory].every(Number.isFinite)
+    && Array.isArray(sample.groups) && sample.groups.every(group => totals(group) && Array.isArray(group.pids))
+}
+
 export async function refreshResources(): Promise<void> {
   if (reading || document.hidden || !listeners.size) return
   reading = true
   window.clearTimeout(timer)
   try {
     const sample = await window.oxe.diagnostics.resourceUsage?.()
-    if (!sample) throw new Error('Unavailable')
+    if (!validResourceSample(sample)) throw new Error('Unavailable')
     const history = state.history.filter(p => p.at > sample.at - 3600000 && p.at < sample.at)
     if (!sample.warming) history.push({ at: sample.at, cpu: sample.cpuPercent, memory: sample.memoryBytes, partial: sample.partial })
     state = { sample, history }

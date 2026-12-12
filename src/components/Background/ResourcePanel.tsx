@@ -45,8 +45,8 @@ export function ResourcePanel(): ReactElement {
     {sample.partial && <p role="status">{t('resources.partial')}</p>}
     {alert && <p className={styles.warning} role="status">{t(alert === 'low' ? 'resources.low' : 'resources.high')}</p>}
     <div className={styles.metrics}>
-      <span>CPU <b>{ready ? cpu(sample) : '…'}</b></span>
-      <span>RAM <b>{memory(sample.memoryBytes)}</b></span>
+      <span>{t('resources.cpu')} <b>{ready ? cpu(sample) : '…'}</b></span>
+      <span>{t('resources.ram')} <b>{memory(sample.memoryBytes)}</b></span>
       <span>{t('resources.read')} <b>{sample.ioAvailable ? rate(sample.readBps) : '—'}</b></span>
       <span>{t('resources.write')} <b>{sample.ioAvailable ? rate(sample.writeBps) : '—'}</b></span>
     </div>

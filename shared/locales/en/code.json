@@ -181,6 +181,8 @@
     "noFilterMatch": "No files match the filter"
   },
   "resources": {
+    "cpu": "CPU",
+    "ram": "RAM",
     "projects": "Attributed to projects",
     "tab": "Resources",
     "title": "OXESpace resources",

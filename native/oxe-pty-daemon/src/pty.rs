@@ -14,9 +14,7 @@ use crate::ring_buffer::{PtyRingBuffer, DEFAULT_RING_CAPACITY_BYTES};
 use crate::screen::NativeScreen;
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 use std::collections::HashMap;
-use std::io::Write;
-
-mod output;
+use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc::UnboundedSender;
@@ -48,13 +46,7 @@ impl PtySessionState {
             session_id: self.session_id.clone(),
             data,
         };
-        let mut serialized = serde_json::to_string(&evt).unwrap();
-        serialized.push('\n');
-        if self.subscribers.len() == 1 {
-            self.subscribers
-                .retain(|_, tx| tx.send(std::mem::take(&mut serialized)).is_ok());
-            return;
-        }
+        let serialized = format!("{}\n", serde_json::to_string(&evt).unwrap());
         let mut dead = Vec::new();
         for (&cid, tx) in &self.subscribers {
             if tx.send(serialized.clone()).is_err() {
@@ -96,7 +88,11 @@ impl ManagedPtySession {
         }
     }
 
-    pub fn attach(&self, client_id: u64, tx: UnboundedSender<String>) -> PtyDaemonAttachResult {
+    pub fn attach(
+        &self,
+        client_id: u64,
+        tx: UnboundedSender<String>,
+    ) -> PtyDaemonAttachResult {
         let mut s = self.state.lock().unwrap();
         s.flush_coalescer();
         s.subscribers.insert(client_id, tx);
@@ -378,54 +374,87 @@ pub fn spawn_pty_session(
         let writer_reader = Arc::clone(&writer_arc);
         let notify_reader = Arc::clone(&flush_notify);
         std::thread::spawn(move || {
-            let mut reader = output::OutputReader::new(reader);
-            while let Some((chunk, short_read)) = reader.next_chunk() {
-                if chunk.is_empty() {
-                    continue;
-                }
-                let now = Instant::now();
-                let (to_answer, arm_timer) = {
-                    let mut st = state_reader.lock().unwrap();
-                    let answer_da1 = st.subscribers.is_empty();
-                    let (filtered, answered) = st.da1.filter(&chunk, answer_da1);
-                    let mut should_arm_timer = false;
-                    if !filtered.is_empty() {
-                        st.modes.consume(&filtered);
-                        st.ring.push(&filtered);
-                        st.screen.process(&filtered);
+            let mut reader = reader;
+            let mut buf = [0u8; 8192];
+            let mut pending_utf8: Vec<u8> = Vec::new();
 
-                        if st.subscribers.is_empty() {
-                            st.coalescer.clear();
-                        } else {
-                            let was_empty = st.coalescer.is_empty();
-                            if let Some(payload) = st.coalescer.push_at(&filtered, now) {
-                                st.broadcast_data(payload);
-                            } else if short_read {
-                                // Blocking read drained the OS pipe buffer: flush
-                                // immediately so interactive keystrokes and burst tails
-                                // have 0ms added latency and never stall behind read().
-                                st.flush_coalescer();
-                            } else if was_empty {
-                                should_arm_timer = true;
+            loop {
+                match reader.read(&mut buf) {
+                    Ok(0) | Err(_) => {
+                        {
+                            let mut st = state_reader.lock().unwrap();
+                            st.flush_coalescer();
+                        }
+                        notify_reader.notify_one();
+                        break;
+                    }
+                    Ok(n) => {
+                        pending_utf8.extend_from_slice(&buf[..n]);
+                        let chunk = match std::str::from_utf8(&pending_utf8) {
+                            Ok(valid) => {
+                                let s = valid.to_string();
+                                pending_utf8.clear();
+                                s
+                            }
+                            Err(err) => {
+                                let valid_up_to = err.valid_up_to();
+                                let mut s = String::from_utf8_lossy(&pending_utf8[..valid_up_to])
+                                    .into_owned();
+                                if let Some(err_len) = err.error_len() {
+                                    s.push('\u{FFFD}');
+                                    pending_utf8.drain(..valid_up_to + err_len);
+                                } else {
+                                    pending_utf8.drain(..valid_up_to);
+                                }
+                                s
+                            }
+                        };
+                        if chunk.is_empty() {
+                            continue;
+                        }
+                        let now = Instant::now();
+                        let (to_answer, arm_timer) = {
+                            let mut st = state_reader.lock().unwrap();
+                            let answer_da1 = st.subscribers.is_empty();
+                            let (filtered, answered) = st.da1.filter(&chunk, answer_da1);
+                            let mut should_arm_timer = false;
+                            if !filtered.is_empty() {
+                                st.modes.consume(&filtered);
+                                st.ring.push(&filtered);
+                                st.screen.process(&filtered);
+
+                                if st.subscribers.is_empty() {
+                                    st.coalescer.clear();
+                                } else {
+                                    let was_empty = st.coalescer.is_empty();
+                                    if let Some(payload) = st.coalescer.push_at(&filtered, now) {
+                                        st.broadcast_data(payload);
+                                    } else if n < buf.len() {
+                                        // Blocking read drained the OS pipe buffer: flush
+                                        // immediately so interactive keystrokes and burst tails
+                                        // have 0ms added latency and never stall behind read().
+                                        st.flush_coalescer();
+                                    } else if was_empty {
+                                        should_arm_timer = true;
+                                    }
+                                }
+                            }
+                            (answered, should_arm_timer)
+                        };
+                        if arm_timer {
+                            notify_reader.notify_one();
+                        }
+                        if to_answer > 0 {
+                            if let Ok(mut w) = writer_reader.lock() {
+                                for _ in 0..to_answer {
+                                    let _ = w.write_all(DA1_REPLY.as_bytes());
+                                }
+                                let _ = w.flush();
                             }
                         }
                     }
-                    (answered, should_arm_timer)
-                };
-                if arm_timer {
-                    notify_reader.notify_one();
-                }
-                if to_answer > 0 {
-                    if let Ok(mut w) = writer_reader.lock() {
-                        for _ in 0..to_answer {
-                            let _ = w.write_all(DA1_REPLY.as_bytes());
-                        }
-                        let _ = w.flush();
-                    }
                 }
             }
-            state_reader.lock().unwrap().flush_coalescer();
-            notify_reader.notify_one();
         });
     }
 
