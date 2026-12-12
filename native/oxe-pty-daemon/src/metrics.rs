@@ -38,7 +38,7 @@ impl ResourceCollector {
         let mut out = Vec::with_capacity(self.sys.processes().len());
         for (pid, proc_info) in self.sys.processes() {
             let pid_num = pid.as_u32();
-            if pid_num == 0 {
+            if pid_num == 0 || proc_info.thread_kind().is_some() {
                 continue;
             }
             let ppid = proc_info.parent().map(|p| p.as_u32()).unwrap_or(0);
@@ -75,7 +75,8 @@ impl ResourceCollector {
             .sys
             .processes()
             .iter()
-            .filter(|(pid, _)| pid.as_u32() > 0)
+            // Linux sysinfo also lists each task with the process's entire RSS.
+            .filter(|(pid, p)| pid.as_u32() > 0 && p.thread_kind().is_none())
             .map(|(pid, p)| {
                 let io = p.disk_usage();
                 let name = p.name().to_string_lossy();
@@ -96,6 +97,9 @@ impl ResourceCollector {
         // Build parent -> children map to also include descendants outside Job Objects (Linux / fallback).
         let mut children_map: HashMap<u32, Vec<u32>> = HashMap::new();
         for (pid, proc_info) in self.sys.processes() {
+            if proc_info.thread_kind().is_some() {
+                continue;
+            }
             if let Some(ppid) = proc_info.parent() {
                 children_map
                     .entry(ppid.as_u32())
@@ -146,6 +150,9 @@ impl ResourceCollector {
             let mut cpu_pct: f32 = 0.0;
             for pid in visited {
                 if let Some(proc_info) = self.sys.process(Pid::from_u32(pid)) {
+                    if proc_info.thread_kind().is_some() {
+                        continue;
+                    }
                     live_pids.push(pid);
                     mem_bytes = mem_bytes.saturating_add(proc_info.memory());
                     let usage = cpu(proc_info);
@@ -186,4 +193,26 @@ impl ResourceCollector {
             samples,
         }
     }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn metrics_exclude_secondary_threads() {
+    let pid = std::process::id();
+    let tid: u32 = std::fs::read_link("/proc/thread-self")
+        .unwrap()
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_ne!(pid, tid);
+    let mut collector = ResourceCollector::new();
+    let usage = collector.collect(&HashMap::new());
+    assert!(usage.samples.iter().any(|s| s.pid == pid));
+    assert!(!usage.samples.iter().any(|s| s.pid == tid));
+    let processes = collector.sample_os_processes();
+    assert!(processes.iter().any(|p| p.pid == pid));
+    assert!(!processes.iter().any(|p| p.pid == tid));
 }
