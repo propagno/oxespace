@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useRef, useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
+import type { ResourceSnapshot } from '../../shared/types/resources'
 import { useComposerLayout } from '../../src/components/Threads/useComposerLayout'
 import { ResourcePanel } from '../../src/components/Background/ResourcePanel'
 
@@ -46,10 +47,11 @@ it('uses compact width for soft wraps and stays expanded until the draft fits ag
 })
 
 it('renders scoped resources with the project, conversation and partial warning', async () => {
-  const resourceUsage = vi.fn(async () => ({
+  const totals = { processes: 2, memoryBytes: 2048, cpuPercent: 12.5, readBps: 0, writeBps: 0 }
+  const resourceUsage = vi.fn(async (): Promise<ResourceSnapshot> => ({
     at: Date.now(), partial: true, warming: false, ioAvailable: false, systemMemory: 10000, availableMemory: 1000,
-    processes: 2, memoryBytes: 2048, cpuPercent: 12.5,
-    groups: [{ kind: 'agent', provider: 'Codex', threadId: 'thread', rootPid: 12, pids: [12, 13], processes: 2, memoryBytes: 2048, cpuPercent: 12.5 }]
+    ...totals,
+    groups: [{ kind: 'agent', provider: 'Codex', threadId: 'thread', rootPid: 12, pids: [12, 13], ...totals }]
   }))
   vi.stubGlobal('oxe', { diagnostics: { resourceUsage } })
   render(<ResourcePanel />)
