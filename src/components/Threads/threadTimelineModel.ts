@@ -270,6 +270,57 @@ export function flattenThreadTimeline(turns: ThreadTimelineTurn[]): ThreadTimeli
 
 const flatCache = new WeakMap<ThreadTimelineTurn, ThreadTimelineItem[]>()
 
+interface TimelineProjection {
+  turns: ThreadTimelineTurn[]
+  timelineRows: ThreadTimelineItem[]
+}
+
+/** Keep one immutable projection per viewer. Only a replacement of the final assistant
+ * message can skip splitting, folding and checking row keys across the history. */
+export function createThreadTimelineProjection() {
+  const build = createThreadTimelineBuilder()
+  let previous: (TimelineProjection & {
+    events: ThreadEvent[]
+    mode: ThreadViewMode
+    expanded: ReadonlySet<string> | null
+    pending: string
+  }) | undefined
+
+  return (events: ThreadEvent[], mode: ThreadViewMode, expanded: ReadonlySet<string> | null, pending: string): TimelineProjection => {
+    const fold = (turns: ThreadTimelineTurn[]) => expanded
+      ? foldWorkRuns(foldFinishedTurns(turns, expanded, new Set(pending ? pending.split('\n') : [])), expanded)
+      : turns
+    const last = events.at(-1)
+    const prior = previous?.events.at(-1)
+    const turn = previous?.turns.at(-1)
+    if (previous && turn && previous.mode === mode && previous.expanded === expanded && previous.pending === pending
+      && last?.type === 'message' && last.role === 'assistant' && prior?.type === 'message' && prior.role === 'assistant'
+      && turn.events.at(-1) === prior && prior.id === last.id && events.length === previous.events.length
+      && events.every((event, i) => i === events.length - 1 || event === previous?.events[i])) {
+      const tail = turn.events.slice()
+      tail[tail.length - 1] = last
+      const [updated] = fold([buildTurn({ id: turn.id, events: tail }, mode)])
+      const turns = previous.turns.slice()
+      turns[turns.length - 1] = updated
+      let timelineRows: ThreadTimelineItem[]
+      if (updated.rows.length === turn.rows.length && updated.rows.every((row, i) => row.key === turn.rows[i].key)) {
+        // Same raw key sequence, so even duplicate keys keep the original disambiguation.
+        timelineRows = previous.timelineRows.slice()
+        const start = timelineRows.length - updated.rows.length
+        flattenThreadTimeline([updated]).forEach((row, i) => {
+          const key = timelineRows[start + i].key
+          timelineRows[start + i] = row.key === key ? row : { ...row, key }
+        })
+      } else timelineRows = flattenThreadTimeline(turns)
+      previous = { events, mode, expanded, pending, turns, timelineRows }
+    } else {
+      const turns = fold(build(events, mode))
+      previous = { events, mode, expanded, pending, turns, timelineRows: flattenThreadTimeline(turns) }
+    }
+    return previous
+  }
+}
+
 const EXPLORE_TOOL_NAMES = new Set(['Read', 'LS', 'Grep', 'Glob', 'read_file', 'list_dir', 'grep_files'])
 
 function isPureExploreGroupRow(row: ThreadTimelineRow): boolean {

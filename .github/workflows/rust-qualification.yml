@@ -1,8 +1,8 @@
 name: Rust qualification
-run-name: Rust · ${{ inputs.mode || 'full' }} · ${{ github.ref_name }}
+run-name: Rust · ${{ inputs.mode || (github.ref_name == 'feat/runtime-next' && 'stress') || 'full' }} · ${{ github.ref_name }}
 on:
   push:
-    branches: [feat/rust-chat-qualification-1618]
+    branches: [feat/rust-chat-qualification-1618, feat/runtime-next]
   workflow_dispatch:
     inputs:
       mode:
@@ -14,7 +14,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: rust-qualification-${{ github.ref }}-${{ inputs.mode || 'full' }}
+  group: rust-qualification-${{ github.ref }}-${{ inputs.mode || (github.ref_name == 'feat/runtime-next' && 'stress') || 'full' }}
   cancel-in-progress: true
 defaults:
   run:
@@ -34,7 +34,7 @@ jobs:
           - { os: macos-15-intel, arch: x64 }
           - { os: windows-2022, arch: x64 }
     env:
-      MODE: ${{ inputs.mode || 'full' }}
+      MODE: ${{ inputs.mode || (github.ref_name == 'feat/runtime-next' && 'stress') || 'full' }}
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       CARGO_BUILD_JOBS: '2'
       CARGO_INCREMENTAL: '0'
@@ -73,6 +73,15 @@ jobs:
         run: |
           npm run fix:native
           npx --no-install vitest run --maxWorkers=1 tests/integration/rust-pty-daemon.test.ts tests/unit/packaged-native.test.ts tests/unit/perf-profile.test.ts tests/unit/thread-stream-replay.test.ts tests/unit/thread-git-status.test.ts tests/unit/checkpoint-counts.test.ts tests/unit/daemon-pty-attach.test.ts tests/integration/thread-crash-resume.test.ts tests/thread-crash-recovery.test.ts 2>&1 | tee reports/contracts.log
+      - name: Turn integrity, native admission and incremental rendering
+        run: |
+          npx --no-install vitest run --maxWorkers=1 \
+            tests/integration/project-brief.test.ts tests/unit/thread-turn-git-baseline.test.ts \
+            tests/unit/chat-launch-timing.test.ts tests/integration/search-native-admission.test.ts \
+            tests/integration/thread-send-origin.native.test.ts tests/integration/mcp-thread-handoff.test.ts \
+            tests/integration/thread-faults.test.ts tests/unit/thread-turn-finalize-and-queue.test.ts \
+            tests/acceptance/f6/a21-steer-queued.native.test.ts tests/unit/thread-stream-projection.test.ts \
+            tests/unit/thread-markdown-streaming-shift.test.tsx 2>&1 | tee reports/turns.log
       - name: Production build
         id: build
         if: ${{ !cancelled() && steps.native.outcome == 'success' && env.MODE != 'quick' }}

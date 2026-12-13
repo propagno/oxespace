@@ -99,7 +99,7 @@ describe('bounded turn finalization and queued follow-up draining', () => {
     expect(send).toHaveBeenCalledWith('t-queue', 'ambos', [], undefined)
   })
 
-  it('keeps a queued native message when the provider is still handing off the previous turn', async () => {
+  it.each(['ready', 'stopped', 'uncertain', 'exhausted'])('keeps one native turn during queue handoff (%s)', async scenario => {
     vi.useFakeTimers()
     try {
       const snapshot: ThreadSnapshot = {
@@ -111,15 +111,18 @@ describe('bounded turn finalization and queued follow-up draining', () => {
         events: [], turns: []
       }
       const startQueued = vi.fn()
-        .mockRejectedValueOnce(new Error('Conversation is not ready to start queued input'))
-        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error(scenario === 'uncertain' ? 'Turn is still running' : 'Conversation is not ready to start queued input'))
+      if (scenario === 'exhausted') startQueued.mockRejectedValue(new Error('Conversation is not ready to start queued input'))
+      else startQueued.mockResolvedValue(undefined)
       const adapter = { startQueued } as unknown as AgentConversationAdapter
+      let busy = false
+      let stopping = false
       const host: QueueHost = {
-        isStopping: () => false,
-        isBusy: () => false,
-        blocksDrain: () => false,
+        isStopping: () => stopping,
+        isBusy: () => busy,
+        blocksDrain: () => busy,
         adapter: () => adapter,
-        setBusy: () => {},
+        setBusy: (_, value) => { busy = value },
         markSendNowAfterStop: () => {},
         takeSendNowAfterStop: () => false,
         read: () => snapshot,
@@ -127,16 +130,29 @@ describe('bounded turn finalization and queued follow-up draining', () => {
         transitionOperation: () => {},
         resolveAttachments: async () => [],
         releaseAttachments: async () => {},
-        beginTurn: async () => {},
+        beginTurn: vi.fn(async () => {}),
         send: async () => {},
         interrupt: async () => {}
       }
 
+      const draining = drainQueue(host, 't-native-queue')
+      await vi.advanceTimersByTimeAsync(0)
+      expect(startQueued).toHaveBeenCalledOnce()
+      expect(busy).toBe(scenario !== 'uncertain')
       await drainQueue(host, 't-native-queue')
-      expect(snapshot.thread.queue).toMatchObject([{ id: 'q-1', state: 'queued' }])
-      await vi.advanceTimersByTimeAsync(100)
-      expect(startQueued).toHaveBeenCalledTimes(2)
-      expect(snapshot.thread.queue).toEqual([])
+      stopping = scenario === 'stopped'
+      await vi.advanceTimersByTimeAsync(1100)
+      await draining
+      expect(startQueued).toHaveBeenCalledTimes(scenario === 'ready' ? 2 : scenario === 'exhausted' ? 11 : 1)
+      expect(host.beginTurn).toHaveBeenCalledOnce()
+      expect(snapshot.events.filter(event => event.type === 'message' && event.id === 'q-1')).toHaveLength(1)
+      expect(snapshot.turns?.map(turn => turn.id)).toEqual(['q-1'])
+      if (scenario === 'uncertain' || scenario === 'exhausted') {
+        expect(snapshot.thread.queue).toMatchObject([{ id: 'q-1', state: scenario === 'uncertain' ? 'unknown' : 'failed' }])
+        expect(snapshot.turns?.[0].status).toBe(scenario === 'uncertain' ? 'interrupted' : 'failed')
+        expect(snapshot.events.filter(event => event.type === 'completed')).toHaveLength(1)
+        expect(busy).toBe(false)
+      } else expect(snapshot.thread.queue).toEqual([])
     } finally {
       vi.useRealTimers()
     }

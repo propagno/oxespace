@@ -5,6 +5,8 @@ pub mod blame_stats;
 pub mod checkpoint;
 pub mod commit;
 pub mod diff;
+mod hash;
+pub use hash::hash_files;
 pub mod history;
 pub mod hunk_selector;
 pub mod pr_readiness;
@@ -34,16 +36,10 @@ pub use worktree_mgr::{
     WorktreeInfo, WorktreePruneCandidate, WorktreePrunePlan,
 };
 
-use oxed_protocol::{
-    FileHashEntry, GitBranchResult, GitShowBlobResult, GitStatusEntry, GitStatusResult,
-};
-use rayon::prelude::*;
-use sha2::{Digest, Sha256};
+use oxed_protocol::{GitBranchResult, GitShowBlobResult, GitStatusEntry, GitStatusResult};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const MAX_HASH_FILE_BYTES: u64 = 2 * 1024 * 1024;
-const MAX_HASH_FILES: usize = 500;
 const MAX_BLOB_BYTES: usize = 5 * 1024 * 1024;
 const MAX_STATUS_FILES: usize = 1_000;
 
@@ -151,76 +147,6 @@ pub fn read_git_branch(cwd: &str, home: Option<&str>) -> GitBranchResult {
         top_level: None,
         detached_head: None,
     }
-}
-
-/// Computes SHA-256 + byte size + line count + binary flag in parallel (via rayon) for up to 500 relative paths under `root`.
-/// Enforces canonical containment inside `root` (refuses traversal and escaping symlinks).
-pub fn hash_files(root: &str, paths: &[String]) -> Result<Vec<FileHashEntry>, String> {
-    let root_canon = fs::canonicalize(root).map_err(|e| format!("Invalid root {root}: {e}"))?;
-    let capped = &paths[..paths.len().min(MAX_HASH_FILES)];
-    let results = capped
-        .par_iter()
-        .map(|rel| {
-            let missing = || FileHashEntry {
-                path: rel.clone(),
-                exists: false,
-                bytes: 0,
-                sha256: None,
-                line_count: 0,
-                binary: false,
-            };
-            if rel.is_empty() || rel.contains('\0') || Path::new(rel).is_absolute() {
-                return missing();
-            }
-            let joined = root_canon.join(rel);
-            let Ok(canon) = fs::canonicalize(&joined) else {
-                return missing();
-            };
-            if !canon.starts_with(&root_canon) || !canon.is_file() {
-                return missing();
-            }
-            let Ok(meta) = fs::metadata(&canon) else {
-                return missing();
-            };
-            if meta.len() > MAX_HASH_FILE_BYTES {
-                return FileHashEntry {
-                    path: rel.clone(),
-                    exists: true,
-                    bytes: meta.len(),
-                    sha256: None,
-                    line_count: 0,
-                    binary: true,
-                };
-            }
-            match fs::read(&canon) {
-                Ok(data) => {
-                    let mut hasher = Sha256::new();
-                    hasher.update(&data);
-                    let digest = hex::encode(hasher.finalize());
-                    let binary = data[..data.len().min(8000)].contains(&0);
-                    let newlines = data.iter().filter(|&&b| b == b'\n').count();
-                    let line_count = if binary || data.is_empty() {
-                        0
-                    } else if data.last() == Some(&b'\n') {
-                        newlines
-                    } else {
-                        newlines + 1
-                    };
-                    FileHashEntry {
-                        path: rel.clone(),
-                        exists: true,
-                        bytes: data.len() as u64,
-                        sha256: Some(digest),
-                        line_count,
-                        binary,
-                    }
-                }
-                Err(_) => missing(),
-            }
-        })
-        .collect();
-
-    Ok(results)
 }
 
 /// Reads a single file blob from Git object database (`<rev>:<path>`) without spawning `git show`.

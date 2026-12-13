@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { threadGitStatus } from './thread-git-status'
+import { threadGitBaseline, threadGitStatus } from './thread-git-status'
 import { markChat } from './chat-timing'
 import type { ThreadEvent, ThreadFileChange, ThreadSnapshot } from '../../../../shared/types/thread'
 import { splitThreadPatch } from '../../../../shared/threadPatch'
@@ -74,13 +74,16 @@ export class ThreadTurnTracker {
     roots.add(key)
     this.roots.set(id, { turnId, roots })
     markChat('gitStart')
-    // Keep the two reads in the same turn. Never cache HEAD across turns.
-    const [statusOutput, baseCommit] = baseline ? await Promise.all([
-      threadGitStatus(root).catch(() => undefined),
-      execGit(root, ['rev-parse', '--verify', '--quiet', 'HEAD'], { timeout: 20000 })
-        .then(result => result.stdout.trim()).catch((error: unknown) =>
-          (error as { code?: number } | null)?.code === 1 ? '' : undefined)
-    ]) : [undefined, undefined]
+    // Read the commit and paths together. Older Git or truncated output still gets the independent probes.
+    const { statusOutput, baseCommit } = baseline ? await threadGitBaseline(root).catch(async () => {
+      const [statusOutput, baseCommit] = await Promise.all([
+        threadGitStatus(root).catch(() => undefined),
+        execGit(root, ['rev-parse', '--verify', '--quiet', 'HEAD'], { timeout: 20000 })
+          .then(result => result.stdout.trim()).catch((error: unknown) =>
+            (error as { code?: number } | null)?.code === 1 ? '' : undefined)
+      ])
+      return { statusOutput, baseCommit }
+    }) : { statusOutput: undefined, baseCommit: undefined }
     markChat('gitRead')
     const [checkpointId, state] = await Promise.all([
       // No checkpoint means this turn cannot be undone; say so in diagnostics instead of dropping the reason.

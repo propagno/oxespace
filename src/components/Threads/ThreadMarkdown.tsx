@@ -18,7 +18,7 @@ import type { CodeToken } from './codeHighlight'
 import type { MediaResolveResult } from '../../../shared/types/media'
 import { MEDIA_MENTION_RE, sanitizeThreadHast, type ThreadHastElement, type ThreadHastRoot, type ThreadNodeData } from './threadMarkdownParse'
 import { getCachedThreadTree, hasRenderWorker, parseThreadMarkdownSync, parseWhileWarming, requestThreadTree } from './threadRenderClient'
-import { splitStreamingMarkdownBlocks } from './streamingMarkdownBlocks'
+import { createStreamingMarkdownSplitter } from './streamingMarkdownBlocks'
 import { chunk, lazyFrom } from '../../lib/chunk'
 import { detectMediaKind, extractLocalFilePath } from '../Media/mediaTypes'
 const MediaCard = lazyFrom(chunk(() => import('../Media/MediaCard')), m => m.MediaCard)
@@ -520,31 +520,30 @@ const LARGE_TAIL_THROTTLE_MS = 50
 
 /** Throttles synchronous Markdown re-parsing only when a single unclosed tail grows large (e.g. long code block or table). */
 function useThrottledStreamingTail(tail: string): string {
-  const [throttled, setThrottled] = useState(tail)
+  const [visible, setVisible] = useState<string | null>(null)
   const lastAtRef = useRef(0)
-  const effective = tail.length <= LARGE_TAIL_THRESHOLD ? tail : throttled
+  const large = tail.length > LARGE_TAIL_THRESHOLD
+  // Only throttle appends to a large block. Reset on a replacement or a block
+  // boundary so a new diff cannot flash stale content, even for a single frame.
+  const effective = large && visible && tail.startsWith(visible) ? visible : tail
   useEffect(() => {
-    if (tail.length <= LARGE_TAIL_THRESHOLD) {
+    if (!large) return
+    if (visible === tail) {
       lastAtRef.current = performance.now()
       return
     }
     const elapsed = performance.now() - lastAtRef.current
-    if (elapsed >= LARGE_TAIL_THROTTLE_MS) {
-      lastAtRef.current = performance.now()
-      setThrottled(tail)
-      return
-    }
-    const timer = setTimeout(() => {
-      lastAtRef.current = performance.now()
-      setThrottled(tail)
-    }, LARGE_TAIL_THROTTLE_MS - elapsed)
+    const timer = setTimeout(() => setVisible(tail), Math.max(0, LARGE_TAIL_THROTTLE_MS - elapsed))
     return () => clearTimeout(timer)
-  }, [tail])
+  }, [tail, large, visible])
+  if (!large && visible !== null) setVisible(null)
+  if (large && effective === tail && visible !== tail) setVisible(tail)
   return effective
 }
 
 function StreamingMarkdownContent({ text, components }: { text: string; components: Components }): ReactElement {
-  const { stableBlocks, activeTail } = useMemo(() => splitStreamingMarkdownBlocks(text), [text])
+  const [split] = useState(createStreamingMarkdownSplitter)
+  const { stableBlocks, activeTail } = useMemo(() => split(text), [split, text])
   const parsedTail = useThrottledStreamingTail(activeTail)
   const tailTree = useMemo(() => (parsedTail ? parseThreadMarkdownSync(parsedTail) : null), [parsedTail])
   const tailContent = useMemo(() => (tailTree ? renderHastTree(tailTree, components) : null), [tailTree, components])

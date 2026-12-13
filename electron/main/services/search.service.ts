@@ -145,6 +145,7 @@ function emptyResult(startedAt: number, error?: string): SearchResult {
 
 export class SearchService {
   private currentChild: ChildProcess | null = null
+  private readonly pendingLists = new Map<string, Promise<SearchFilesResult>>()
 
   /** Cancel any in-flight search (new search supersedes the old, or panel closed). */
   cancel(): void {
@@ -158,11 +159,31 @@ export class SearchService {
    *  Independent of the content search; capped and timeout-guarded. */
   async listFiles(rootPath: string): Promise<SearchFilesResult> {
     if (!existsSync(rootPath)) return { files: [], truncated: false, error: 'Search root does not exist' }
+    // Share concurrent scans only. A later request must see filesystem changes.
+    const pending = this.pendingLists.get(rootPath)
+    if (pending) {
+      const result = await pending
+      return { ...result, files: [...result.files] }
+    }
+    const scan = this.scanFiles(rootPath)
+    this.pendingLists.set(rootPath, scan)
+    try {
+      return await scan
+    } finally {
+      this.pendingLists.delete(rootPath)
+    }
+  }
+
+  private async scanFiles(rootPath: string): Promise<SearchFilesResult> {
     const daemon = getActivePtyDaemonClient()
     if (daemon) {
       try {
         return await daemon.listFiles(rootPath, MAX_FILE_LIST)
-      } catch {
+      } catch (error) {
+        // An overloaded daemon must not trigger an additional ripgrep process.
+        if (error instanceof Error && error.message === 'native_read_busy') {
+          return { files: [], truncated: false, error: error.message }
+        }
         // Fall back to external ripgrep CLI when daemon is unavailable.
       }
     }
@@ -243,7 +264,11 @@ export class SearchService {
             truncated: file.matches.length >= MAX_MATCHES_PER_FILE
           }))
         }
-      } catch {
+      } catch (error) {
+        // An overloaded daemon must not trigger an additional ripgrep process.
+        if (error instanceof Error && error.message === 'native_read_busy') {
+          return emptyResult(startedAt, error.message)
+        }
         // Fall back to external ripgrep CLI when daemon is unavailable.
       }
     }

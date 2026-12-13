@@ -30,7 +30,7 @@ import { PrStatusBar } from '../GitHub/PrStatusBar'
 import { usePrArchiveOffer } from './usePrArchiveOffer'
 import { ThreadLiveActivity } from './ThreadLiveActivity'
 import { threadQuickReplies } from './threadQuickReplies'
-import { createThreadTimelineBuilder, flattenThreadTimeline, foldFinishedTurns, foldWorkRuns, summarizeThreadEvents } from './threadTimelineModel'
+import { createThreadTimelineProjection, summarizeThreadEvents } from './threadTimelineModel'
 import { errorText, humanizeError } from '../../utils/humanizeError'
 
 const EMPTY_FOLDS: ReadonlySet<string> = new Set()
@@ -289,14 +289,10 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
     return { threadId: shownThreadId, turns }
   }), [shownThreadId])
   // Rebuilds only the turns a streamed delta changed (threadTimelineModel.ts).
-  const [buildTimeline] = useState(createThreadTimelineBuilder)
-  const turns = useMemo(() => {
-    const built = buildTimeline(events, viewMode)
-    if (viewMode === 'verbose' || finding || !foldCompletedTurns) return built
-    // Lane Q: what is not folded as a whole shows at most one work line between two of the agent's texts.
-    return foldWorkRuns(foldFinishedTurns(built, expandedFolds, new Set(pendingRequestKey ? pendingRequestKey.split('\n') : [])), expandedFolds)
-  }, [buildTimeline, events, viewMode, finding, foldCompletedTurns, expandedFolds, pendingRequestKey])
-  const timelineRows = useMemo(() => flattenThreadTimeline(turns), [turns])
+  const [projectTimeline] = useState(createThreadTimelineProjection)
+  const folds = viewMode === 'verbose' || finding || !foldCompletedTurns ? null : expandedFolds
+  const { turns, timelineRows } = useMemo(() => projectTimeline(events, viewMode, folds, pendingRequestKey),
+    [projectTimeline, events, viewMode, folds, pendingRequestKey])
   // Precompute effective turn durations (combining trailing continuation turns) once per structural change, not per 60fps text delta.
   const eventsRef = useRef(events)
   eventsRef.current = events

@@ -21,6 +21,13 @@ afterEach(() => {
 const pending = (container: HTMLElement): number => container.querySelectorAll('.thread-markdown-pending').length
 
 describe('OXE-511 · a streaming answer keeps its size while its blocks settle', () => {
+  it('replaces a large diff immediately when the active block changes', () => {
+    const { container, rerender } = render(<ThreadMarkdown streaming text="previous" />)
+    rerender(<ThreadMarkdown streaming text={'~~~diff\n+new ' + 'x'.repeat(2100)} />)
+    expect(container.querySelector('code')?.textContent).toContain('+new')
+    expect(container.textContent).not.toContain('previous')
+  })
+
   it('a block that settles keeps the tree the tail drew until the worker answers', () => {
     installStubWorker()
     const first = 'The client retries with **full jitter**'

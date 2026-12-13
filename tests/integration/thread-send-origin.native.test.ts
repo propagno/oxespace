@@ -120,6 +120,22 @@ async function busy(t: ReturnType<typeof setup>): Promise<string> {
   return id
 }
 
+it('rolls back a failed prompt write and releases the launch for retry', async () => {
+  const t = setup(), id = t.create()
+  const before = t.manager.read(id)
+  const status = before.thread.status, count = before.events.length
+  t.db.exec("CREATE TRIGGER fail_prompt BEFORE INSERT ON conversation_events BEGIN SELECT RAISE(ABORT, 'prompt write failed'); END")
+  await expect(t.manager.send(id, 'First')).rejects.toThrow('prompt write failed')
+  expect(t.factory).not.toHaveBeenCalled()
+  expect(t.db.prepare("SELECT id FROM conversation_operations WHERE thread_id = ? AND kind = 'turn'").all(id)).toEqual([])
+  expect(t.manager.read(id).events).toHaveLength(count)
+  expect(t.manager.read(id).thread.status).toBe(status)
+  t.db.exec('DROP TRIGGER fail_prompt')
+  await t.manager.send(id, 'Retry')
+  expect(t.factory).toHaveBeenCalledTimes(1)
+  expect(t.manager.read(id).turns).toHaveLength(1)
+})
+
 describe('agents', () => {
   it('oxespace_thread_send cannot change access', async () => {
     const t = setup(), { ctx, child } = await t.handoff()

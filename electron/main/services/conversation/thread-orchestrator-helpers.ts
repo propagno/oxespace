@@ -206,17 +206,17 @@ export async function prepareTurnPrompt(params: {
   return { input, mentioned, brief, checking, briefing }
 }
 
-export function recordTurnStart(params: { id: string; snapshot: ThreadSnapshot; text: string; attachmentIds: string[]; attachments: ThreadAttachment[]; mentionedFiles: Awaited<ReturnType<typeof resolveMentionContext>>['files']; brief: string; origin?: ThreadSendOrigin; author?: Author; history: ThreadHistory }): { turnId: string; operationId: string; eventsFrom: number } {
-  const { id, snapshot, text, attachmentIds, attachments, mentionedFiles, brief, origin, author, history } = params
+export function recordTurnStart(params: { snapshot: ThreadSnapshot; text: string; attachmentIds: string[]; attachments: ThreadAttachment[]; mentionedFiles: Awaited<ReturnType<typeof resolveMentionContext>>['files']; brief: string; origin?: ThreadSendOrigin; author?: Author }): { turnId: string; operationId: string; eventsFrom: number } {
+  const { snapshot, text, attachmentIds, attachments, mentionedFiles, brief, origin, author } = params
   snapshot.thread.status = 'running'; delete snapshot.thread.providerObservation; delete snapshot.thread.queuePause
   if (!snapshot.thread.nativeSessionId && !text.trim().startsWith('/')) delete snapshot.thread.pendingForkContext
   if (isUnnamedThreadTitle(snapshot.thread.title) && !text.trim().startsWith('/')) snapshot.thread.title = deriveThreadTitle(text)
-  const turnId = randomUUID(), operation = history.beginOperation({ threadId: id, turnId, generation: snapshot.thread.generation ?? 1, kind: 'turn' }), eventsFrom = snapshot.events.length
+  const turnId = randomUUID(), operationId = randomUUID(), eventsFrom = snapshot.events.length
   snapshot.events.push({ type: 'message', id: turnId, role: 'user', text, ...(attachments.length ? { attachments: stripAttachmentPaths(attachments) } : {}), ...(mentionedFiles.length ? { context: mentionedFiles } : {}), ...(brief ? { brief } : {}), ...(origin === 'execute-plan' ? { origin } : {}), ...(author ? { author } : {}) })
   snapshot.turns ??= []
-  snapshot.turns.push({ id: turnId, operationId: operation.id, sequence: snapshot.turns.length + 1, startedAt: Date.now(), status: 'running', configuration: turnConfiguration(snapshot.thread), ...(attachmentIds.length ? { attachmentIds: [...attachmentIds] } : {}) })
+  snapshot.turns.push({ id: turnId, operationId, sequence: snapshot.turns.length + 1, startedAt: Date.now(), status: 'running', configuration: turnConfiguration(snapshot.thread), ...(attachmentIds.length ? { attachmentIds: [...attachmentIds] } : {}) })
   snapshot.events.push({ type: 'activity', id: `activity:${turnId}:preparing`, phase: 'preparing', at: Date.now() })
-  return { turnId, operationId: operation.id, eventsFrom }
+  return { turnId, operationId, eventsFrom }
 }
 
 export function normalizeLaunchFailure(error: unknown): ThreadFailure {

@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { launchApp, openDemoWorkspace } from './helpers/launch'
 import { installThreadFixtures, openThreadWithState, registerThreadProject } from './helpers/thread-fixtures'
@@ -147,10 +148,16 @@ test('OxeChat conversation from Enter through live IPC to visible frames', async
     const columns = ['enter-user', 'enter-ipc', 'ipc-frame', 'enter-frame', 'worst-gap', 'enter-end', 'typing']
     const metrics = columns.map((label, index) => ({ label, times: samples.map(row => row[index]) }))
     metrics.push({ label: 'ipc-item-frame', times: waits }, { label: 'ipc-gap', times: arrivals }, { label: 'frame-gap', times: frameGaps })
+    if (process.env.OXE_CHAT_REPORT === '1') {
+      writeFileSync('reports/chat-samples.json', JSON.stringify({
+        commit: process.env.GITHUB_SHA, platform: process.platform, arch: process.arch,
+        warmups: 1, runs, unit: 'ms', metrics
+      }))
+    }
     for (const { label, times } of metrics) {
       times.sort((a, b) => a - b)
       const p = (q: number) => times[Math.ceil(times.length * q) - 1].toFixed(1)
-      console.log(label, 'n', times.length, 'p50', p(0.5), 'p95', p(0.95), 'max', p(1), 'ms')
+      console.log(label, 'n', times.length, 'p50', p(0.5), 'p95', p(0.95), 'p99', p(0.99), 'max', p(1), 'ms')
     }
   } finally {
     await app.close()

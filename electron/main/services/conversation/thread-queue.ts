@@ -41,12 +41,12 @@ const nativeIdsOf = (items: Array<{ nativeId?: string }>): string[] => items.map
 // released the orchestrator. Do not turn that short hand-off window into a
 // permanent failure for a queued message.
 const TRANSIENT_QUEUE_RETRY_LIMIT = 10
-const transientQueueRetries = new Map<string, number>()
 const queueErrorDetail = (error: unknown): string =>
   error instanceof ThreadAgentError ? error.failure.detail || error.failure.message
     : error instanceof Error ? error.message : 'Could not send queued input'
 const isTransientQueueStartError = (error: unknown): boolean =>
-  /conversation is not ready to start queued input|already running|turn is still running/i.test(queueErrorDetail(error))
+  // Both adapters emit this exact refusal before dispatching any native request.
+  error instanceof Error && !(error instanceof ThreadAgentError) && error.message === 'Conversation is not ready to start queued input'
 
 export async function updateQueued(host: QueueHost, id: string, itemId: string, text: string): Promise<void> {
   assertThreadMessage(text)
@@ -118,15 +118,39 @@ export async function steerQueued(host: QueueHost, id: string, itemId: string): 
   if (!host.isBusy(id) || !adapter?.steer) {
     throw new MainMessageError(mainMessage('thread.steer.unavailable', {}), 'Cannot steer the current turn right now')
   }
+  const turnId = snapshot.turns?.at(-1)?.id
+  const originalText = item.text
   const attachmentIds = item.attachmentIds ?? []
   const attachments = attachmentIds.length ? await host.resolveAttachments(id, attachmentIds) : []
-  await adapter.steer(wrapTeammateText(item.author, item.text), attachments)
+  // Reserve durably before crossing the provider boundary. A restart during
+  // steering must never turn this item back into an automatic follow-up.
+  const reserved = attachmentIds.length ? host.read(id) : snapshot
+  const pending = reserved.thread.queue?.find(value => value.id === itemId)
+  if (host.isStopping() || !host.isBusy(id) || host.adapter(id) !== adapter || reserved.turns?.at(-1)?.id !== turnId
+    || pending?.state !== 'queued' || pending.text !== originalText) throw Error('Queued input is unavailable')
+  pending.state = 'sending'
+  savePlain(host, reserved)
+  if (item.operationId) host.transitionOperation(id, item.operationId, 'sent')
+  try {
+    await adapter.steer(wrapTeammateText(item.author, item.text), attachments)
+  } catch (error) {
+    const current = host.read(id)
+    const failed = current.thread.queue?.find(value => value.id === itemId)
+    if (failed?.state === 'sending') {
+      failed.state = 'unknown'
+      failed.error = queueErrorDetail(error)
+      failed.messageCode = { code: 'thread.queue.deliveryUnconfirmed', params: {} }
+      if (item.operationId) host.transitionOperation(id, item.operationId, 'unknown', failed.error)
+      savePlain(host, current)
+    }
+    throw error
+  }
   if (item.nativeId && adapter.deleteQueued) await adapter.deleteQueued(item.nativeId).catch(() => {})
   const latest = host.read(id)
   latest.thread.queue = latest.thread.queue?.filter(value => value.id !== itemId)
   if (!latest.thread.queue?.some(value => value.state === 'queued')) delete latest.thread.queuePause
   if (item.operationId) host.transitionOperation(id, item.operationId, 'completed')
-  const turn = latest.turns?.at(-1)
+  const turn = latest.turns?.find(value => value.id === turnId)
   if (turn && attachmentIds.length) turn.attachmentIds = [...new Set([...(turn.attachmentIds ?? []), ...attachmentIds])]
   const eventsFrom = latest.events.length
   latest.events.push({ type: 'message', id: item.id, role: 'user', text: item.text, ...(attachments.length ? { attachments: attachments.map(({ path: _path, ...attachment }) => attachment) } : {}), ...(item.author ? { author: item.author } : {}) })
@@ -171,19 +195,39 @@ export async function drainQueue(host: QueueHost, id: string): Promise<void> {
   savePlain(host, snapshot)
   try {
     if (item.nativeId && adapter?.startQueued) {
+      host.setBusy(id, true)
+      const attachments = await host.resolveAttachments(id, item.attachmentIds ?? [])
+      await host.beginTurn(id, item.id, snapshot.thread, item.text.trim().slice(0, 80), false)
       const latest = host.read(id)
+      if (host.isStopping() || !host.isBusy(id)) return
+      if (latest.thread.queue?.find(value => value.id === item.id)?.state !== 'sending') {
+        host.setBusy(id, false)
+        return
+      }
       latest.thread.queue = latest.thread.queue?.filter(value => value.id !== item.id)
       latest.thread.status = 'running'
       delete latest.thread.providerObservation
-      const attachments = await host.resolveAttachments(id, item.attachmentIds ?? [])
       latest.events.push({ type: 'message', id: item.id, role: 'user', text: item.text, ...(attachments.length ? { attachments: attachments.map(({ path: _path, ...attachment }) => attachment) } : {}), ...(item.author ? { author: item.author } : {}) })
       latest.turns ??= []
       latest.turns.push({ id: item.id, ...(item.operationId ? { operationId: item.operationId } : {}), sequence: latest.turns.length + 1, startedAt: Date.now(), status: 'running', configuration: turnConfiguration(latest.thread), ...(item.attachmentIds?.length ? { attachmentIds: [...item.attachmentIds] } : {}) })
-      await host.beginTurn(id, item.id, latest.thread, item.text.trim().slice(0, 80), false)
       if (item.operationId) host.transitionOperation(id, item.operationId, 'running')
-      host.setBusy(id, true); host.save(latest, { eventsFrom: latest.events.length - 1, ...(item.operationId ? { operationId: item.operationId } : {}) })
-      await adapter.startQueued(item.nativeId)
-      transientQueueRetries.delete(id)
+      host.save(latest, { eventsFrom: latest.events.length - 1, ...(item.operationId ? { operationId: item.operationId } : {}) })
+      // Retry only the refused native start. Re-entering drainQueue would
+      // duplicate the user message, checkpoint and turn and could reorder work.
+      for (let attempt = 0; ; attempt++) {
+        if (host.isStopping()) return
+        if (host.adapter(id) !== adapter || adapter.closed) throw Error('Provider connection closed')
+        try {
+          await adapter.startQueued(item.nativeId)
+          break
+        } catch (error) {
+          if (attempt >= TRANSIENT_QUEUE_RETRY_LIMIT || !isTransientQueueStartError(error)) throw error
+          await new Promise(resolve => setTimeout(resolve, 100))
+          if (host.isStopping() || !host.isBusy(id)) return
+          const active = host.read(id).turns?.at(-1)
+          if (active?.id !== item.id || active.status !== 'running') return
+        }
+      }
     } else {
       const latest = host.read(id)
       latest.thread.queue = latest.thread.queue?.filter(value => value.id !== item.id)
@@ -193,27 +237,22 @@ export async function drainQueue(host: QueueHost, id: string): Promise<void> {
     }
   } catch (error) {
     const latest = host.read(id)
+    const eventsFrom = latest.events.length
     latest.thread.queue ??= []
     let failed = latest.thread.queue.find(value => value.id === item.id)
-    if (!failed) { failed = { ...item }; latest.thread.queue.push(failed) }
-    if (item.nativeId && isTransientQueueStartError(error)) {
-      const retries = transientQueueRetries.get(id) ?? 0
-      if (retries < TRANSIENT_QUEUE_RETRY_LIMIT) {
-        transientQueueRetries.set(id, retries + 1)
-        failed.state = 'queued'
-        delete failed.error
-        if (failed.operationId) host.transitionOperation(id, failed.operationId, 'acknowledged')
-        host.setBusy(id, false)
-        savePlain(host, latest)
-        setTimeout(() => { void drainQueue(host, id).catch(() => {}) }, 100)
-        return
-      }
-      transientQueueRetries.delete(id)
-    }
-    const uncertain = item.nativeId && /timed out|connection.*closed|invalid agent response/i.test(queueErrorDetail(error))
+    if (!failed) { failed = { ...item }; latest.thread.queue.unshift(failed) }
+    const uncertain = item.nativeId && /timed out|connection.*closed|invalid agent response|already running|turn is still running/i.test(queueErrorDetail(error))
     failed.state = uncertain ? 'unknown' : 'failed'
     failed.error = queueErrorDetail(error)
+    const turn = latest.turns?.at(-1)
+    if (item.nativeId && turn?.id === item.id && turn.status === 'running') {
+      turn.status = uncertain ? 'interrupted' : 'failed'
+      turn.completedAt = Date.now()
+      latest.thread.status = turn.status
+      latest.events.push({ type: 'completed', status: turn.status, error: failed.error })
+    }
     if (failed.operationId) host.transitionOperation(id, failed.operationId, failed.state, failed.error)
-    host.setBusy(id, false); savePlain(host, latest)
+    host.setBusy(id, false)
+    host.save(latest, { eventsFrom, ...(item.operationId ? { operationId: item.operationId } : {}) })
   }
 }

@@ -41,6 +41,8 @@ async function historyCandidates(rows: DebugRecord[], filter: string): Promise<D
 }
 
 export interface ThreadHistoryWriteOptions {
+  /** Create the operation in the same transaction as its first message. */
+  startTurnId?: string
   /** Only the explicit person-initiated Continue command sets these IDs. */
   continuedToolIds?: ReadonlySet<string>
   /** First event that may have changed. Earlier rows remain untouched. */
@@ -458,6 +460,10 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
       ? pendingInterruptedTools(snapshot).filter(tool => options.continuedToolIds!.has(tool.id))
       : undefined
     this.db.transaction(() => {
+      if (options.startTurnId) {
+        if (!options.operationId) throw Error('Missing turn operation id')
+        this.beginOperation({ id: options.operationId, threadId: snapshot.thread.id, turnId: options.startTurnId, generation: snapshot.thread.generation ?? 1, kind: 'turn' })
+      }
       const stamp = this.prepare('SELECT epoch, revision FROM conversation_threads WHERE id = ?').get(snapshot.thread.id) as { epoch: string | null; revision: number } | undefined
       const revision = (stamp?.revision ?? 0) + 1
       const operationFrom = Math.max(0, Math.min(options.eventsFrom ?? 0, snapshot.events.length))

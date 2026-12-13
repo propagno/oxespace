@@ -13,7 +13,7 @@ run_playwright() {
 }
 case "$1" in
   runtime)
-    export OXE_CHAT_BENCH=1 OXE_CHAT_RUNS=30
+    export OXE_CHAT_REPORT=1 OXE_CHAT_BENCH=1 OXE_CHAT_RUNS=30
     if [[ "$MODE" == stress ]]; then export OXE_CHAT_RUNS=80; fi
     run_playwright --workers=1 --retries=0 \
       oxechat-stream-perf.spec.ts quit-many-shells.spec.ts 2>&1 | tee reports/runtime.log

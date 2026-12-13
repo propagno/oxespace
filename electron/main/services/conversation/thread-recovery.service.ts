@@ -32,10 +32,14 @@ export function settleUnconfirmedSends(snapshot: ThreadSnapshot, cause: ThreadRe
 export function settleVolatileThreadSnapshot(snapshot: ThreadSnapshot, cause: ThreadRecoveryCause, completedAt = Date.now()): void {
   const reason = cause === 'restart' ? 'OXESpace restarted' : 'OXESpace closed'
   if (snapshot.thread.cliActive) snapshot.thread.cliNotice = 'This conversation needs to recover its saved session. Choose Recover conversation.'
-  snapshot.thread.status = 'interrupted'
-  snapshot.thread.providerObservation = { state: 'unknown', source: 'unavailable', observedAt: completedAt,
-    nativeTurnId: snapshot.turns?.at(-1)?.nativeId,
-    detail: `${reason} before the native result was confirmed. The local execution was closed; the provider outcome remains unknown. No queued message was resent.` }
+  // A background task may outlive a confirmed foreground turn.
+  if (snapshot.thread.cliActive || snapshot.thread.status === 'running' || snapshot.thread.status === 'approval'
+    || snapshot.turns?.some(turn => turn.status === 'running')) {
+    snapshot.thread.status = 'interrupted'
+    snapshot.thread.providerObservation = { state: 'unknown', source: 'unavailable', observedAt: completedAt,
+      nativeTurnId: snapshot.turns?.at(-1)?.nativeId,
+      detail: `${reason} before the native result was confirmed. The local execution was closed; the provider outcome remains unknown. No queued message was resent.` }
+  }
   for (const turn of snapshot.turns ?? []) if (turn.status === 'running') { turn.status = 'interrupted'; turn.completedAt = completedAt }
   const resolvedRequests = new Set(snapshot.events.filter(event => event.type === 'request-resolved').map(event => event.id))
   const resolvedApprovals = new Set(snapshot.events.filter(event => event.type === 'approval-resolved').map(event => event.id))
@@ -46,8 +50,12 @@ export function settleVolatileThreadSnapshot(snapshot: ThreadSnapshot, cause: Th
       event.request.state = 'cancelled'
       event.request.resolution = 'connection-lost'
       event.request.resolvedAt = completedAt
-      if (!resolvedRequests.has(event.id)) requestResolutions.push({ type: 'request-resolved', id: event.id, state: 'cancelled', resolution: 'connection-lost', resolvedAt: event.request.resolvedAt })
+      if (!resolvedRequests.has(event.id)) {
+        resolvedRequests.add(event.id)
+        requestResolutions.push({ type: 'request-resolved', id: event.id, state: 'cancelled', resolution: 'connection-lost', resolvedAt: event.request.resolvedAt })
+      }
     } else if (event.type === 'approval' && !resolvedApprovals.has(event.id)) {
+      resolvedApprovals.add(event.id)
       approvalResolutions.push({ type: 'approval-resolved', id: event.id })
     } else if (event.type === 'subagent' && event.state === 'running') {
       // The agent process that ran it ended with OXESpace, so the task ended too (OXE-585): never left running.

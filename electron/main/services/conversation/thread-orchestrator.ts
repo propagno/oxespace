@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { markChat } from './chat-timing'
+import { observeLaunch } from './chat-timing'
 import type { AppDatabase } from '../../db'
 import type { AgentConversationAdapter, ConversationThread, ThreadCommandCatalog, ThreadEvent, ThreadSnapshot, ThreadRequest, ThreadRequestResponse, ThreadContextReport, ThreadAuditEntry, ThreadFailure, ThreadFileHunk, ThreadPermissionRule, ThreadUsageSummary, ThreadDebugPage, ThreadModelCatalog, ThreadConfiguration, ThreadCommandResult, ThreadAgentInput } from '../../../../shared/types/thread'
 import type { ThreadNativeCli } from './thread-cli'
@@ -402,6 +402,7 @@ export class ThreadOrchestrator {
     if (deferred) await this.configure(id, deferred, this.read(id).thread.configurationRevision ?? 0)
     let snapshot = this.read(id)
     this.assertNativeSessionAvailable(id, snapshot.thread.provider, snapshot.thread.nativeSessionId)
+    const measure = observeLaunch()
     this.busy.add(id) // reserve before any asynchronous launch
     this.launches.begin(id)
     let input: ThreadAgentInput, mentioned: Awaited<ReturnType<typeof resolveMentionContext>>, brief: string
@@ -414,13 +415,24 @@ export class ThreadOrchestrator {
       ;({ input, mentioned, brief, checking, briefing } = prepared)
       snapshot = this.read(id)
       if (this.stopping) throw new Error('Application is shutting down')
-    } catch (error) { this.busy.delete(id); this.launches.end(id); throw error }
-    markChat('prepared')
-    const { turnId, operationId, eventsFrom } = recordTurnStart({
-      id, snapshot, text, attachmentIds, attachments, mentionedFiles: mentioned.files, brief, origin, author, history: this.history
-    })
-    this.save(snapshot, { eventsFrom, operationId, ...(continuedToolIds ? { continuedToolIds } : {}) })
-    markChat('persisted')
+    } catch (error) { this.busy.delete(id); this.launches.end(id); measure('failed'); throw error }
+    measure('prepared')
+    let turnId: string, operationId: string
+    try {
+      const start = recordTurnStart({
+        snapshot, text, attachmentIds, attachments, mentionedFiles: mentioned.files, brief, origin, author
+      })
+      ;({ turnId, operationId } = start)
+      this.save(snapshot, { eventsFrom: start.eventsFrom, operationId, startTurnId: turnId, ...(continuedToolIds ? { continuedToolIds } : {}) })
+    } catch (error) {
+      // The cached snapshot was mutated in place. Retry from the committed history.
+      this.snapshots.delete(id)
+      this.busy.delete(id)
+      this.launches.end(id)
+      measure('failed')
+      throw error
+    }
+    measure('persisted')
     accepted?.()
     try {
       // A14: restore tokens end at the conversation's next turn.
@@ -428,31 +440,33 @@ export class ThreadOrchestrator {
       // A15 read point: the turn's begin.
       this.placeObserver.queuePlaceRead(id)
       // Overlap repository baseline/checkpoint with adapter connection once preflight settles.
-      void checking?.then(() => markChat('checked'))
-      void briefing?.then(() => markChat('briefed'))
+      void checking?.then(() => measure('checked'))
+      void briefing?.then(() => measure('briefed'))
       const connecting = checking
         ? checking.then(err => err ? undefined : this.connectAdapter(id, snapshot.thread, false))
         : this.connectAdapter(id, snapshot.thread, false)
       connecting.catch(() => undefined)
       const baseline = this.turns.begin(id, turnId, workingRootOf(snapshot.thread), text.trim().slice(0, 80))
-      const [refused, lateBrief] = await Promise.all([checking, briefing, baseline.then(() => markChat('baseline'))])
-      markChat('ready')
+      const [refused, lateBrief] = await Promise.all([checking, briefing, baseline.then(() => measure('baseline'))])
+      measure('ready')
       if (refused) throw preflightFailure(refused) // after the window's answer: the turn fails, on authentication when that was it
       if (accepted && lateBrief) { input = { ...input, text: input.text + briefBlock(lateBrief) }; const held = this.read(id), at = briefOnPrompt(held.events, turnId, lateBrief); if (at >= 0) this.save(held, { eventsFrom: at }) }
       this.launches.check(id)
       this.event(id, { type: 'activity', id: `activity:${turnId}:connecting`, phase: 'connecting', at: Date.now() })
       const adapter = (await connecting) ?? await this.connectAdapter(id, snapshot.thread, false)
-      markChat('connected')
+      measure('connected')
       this.launches.check(id)
       this.history.transitionOperation(id, operationId, 'sent')
       if (attachments.length) await adapter.send(input.text, input.skill, attachments)
       else await adapter.send(input.text, input.skill)
       this.history.transitionOperation(id, operationId, 'acknowledged')
+      measure('acknowledged')
       // A Stop the adapter could not act on while its process was starting: the turn is with the agent now.
       if (this.launches.end(id) && this.busy.has(id)) await adapter.interrupt().catch(() => undefined)
     } catch (error) {
       // The person stopped the turn while it was starting. That is a stopped turn, not a failure to run the agent.
       const stopped = this.launches.end(id)
+      measure(stopped ? 'cancelled' : 'failed')
       const failure = normalizeLaunchFailure(error)
       if (this.busy.has(id)) this.event(id, stopped ? { type: 'completed', status: 'interrupted' } : { type: 'completed', status: 'failed', error: failure.message, errorCode: failure.code, failure })
       const adapter = this.adapters.get(id)
@@ -911,7 +925,7 @@ export class ThreadOrchestrator {
     }
     if (!preserveUpdatedAt && !metadataOnly) snapshot.thread.updatedAt = Date.now()
     if (!options) this.history.rewriteHistory(snapshot)
-    else if (options.continuedToolIds) this.history.write(snapshot, options)
+    else if (options.startTurnId || options.continuedToolIds) this.history.write(snapshot, options)
     else if (metadataOnly) this.history.updateThreadMetadata(snapshot.thread)
     else this.history.persistFrom(snapshot, options.eventsFrom ?? 0, options.operationId)
     this.snapshots.delete(snapshot.thread.id); this.snapshots.set(snapshot.thread.id, snapshot)

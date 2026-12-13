@@ -4,7 +4,7 @@ import { ThreadTurnTracker } from '../../electron/main/services/conversation/thr
 import type { ThreadCheckpointService } from '../../electron/main/services/conversation/thread-checkpoints'
 
 const reads = vi.hoisted(() => ({ status: vi.fn(), git: vi.fn() }))
-vi.mock('../../electron/main/services/conversation/thread-git-status', () => ({ threadGitStatus: reads.status }))
+vi.mock('../../electron/main/services/conversation/thread-git-status', () => ({ threadGitStatus: reads.status, threadGitBaseline: async () => { throw Error('legacy git') } }))
 vi.mock('../../electron/main/utils/safe-git', () => ({ execGit: reads.git }))
 
 const begin = vi.fn(async (_input: unknown) => 'checkpoint')
@@ -21,6 +21,7 @@ it('reads HEAD concurrently and skips binary diff only for a verified clean chec
   reads.status.mockReturnValueOnce(new Promise<string>(resolve => { finish = resolve }))
   const turns = tracker()
   const task = turns.begin('id', 'turn', process.cwd(), 'test')
+  await Promise.resolve()
   expect(reads.git).toHaveBeenCalledWith(process.cwd(), ['rev-parse', '--verify', '--quiet', 'HEAD'], expect.anything())
   expect(begin).not.toHaveBeenCalled()
   finish('')

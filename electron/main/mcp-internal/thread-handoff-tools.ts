@@ -20,6 +20,11 @@ function origin(ctx: ToolContext): string {
   return execution.owner.id
 }
 
+// An execution can end while the thread service or a worktree is being resolved.
+function assertLiveOrigin(ctx: ToolContext, expected: string): void {
+  if (origin(ctx) !== expected) throw new Error('The originating Thread execution changed')
+}
+
 type Db = NonNullable<ToolContext['db']>
 
 /** The model a Thread last reported (its latest configuration event), or null when it never said. */
@@ -118,6 +123,7 @@ export const THREAD_HANDOFF_TOOLS: ToolEntry[] = [
       const originId = origin(ctx), requestKey = key(values.key)
       if (!ctx.db || !ctx.threads) throw new Error('Thread service is unavailable')
       const manager = await ctx.threads
+      assertLiveOrigin(ctx, originId)
       const author = manager.read(originId)
       const source = author.thread
       let targetProvider: ThreadProvider = source.provider
@@ -128,14 +134,19 @@ export const THREAD_HANDOFF_TOOLS: ToolEntry[] = [
         targetProvider = values.provider
       }
       const project = new ThreadProjectService(ctx.db).context(source.projectId, source.rootPath)
-      const existing = ctx.db.prepare('SELECT destination_thread_id FROM mcp_thread_handoffs WHERE origin_thread_id = ? AND request_key = ?')
-        .get(originId, requestKey) as { destination_thread_id: string } | undefined
+      const lookup = ctx.db.prepare('SELECT destination_thread_id FROM mcp_thread_handoffs WHERE origin_thread_id = ? AND request_key = ?')
+      const existing = lookup.get(originId, requestKey) as { destination_thread_id: string } | undefined
       if (existing) return result({ threadId: existing.destination_thread_id, created: false, projectId: project.projectId })
       const worktreeArg = typeof values.worktree === 'string' && values.worktree.trim() ? values.worktree.trim() : undefined
       const gitRefArg = typeof values.gitRef === 'string' && values.gitRef.trim() ? values.gitRef.trim() : undefined
       const target = worktreeArg || gitRefArg
         ? await (await import('../services/handoff/worktree-ref')).resolveHandoffWorktreeRef(project.rootPath, { worktree: worktreeArg, gitRef: gitRefArg })
         : { worktreePath: project.rootPath, branch: null, gitRef: null, commit: null, isDefault: true }
+      if (worktreeArg || gitRefArg) {
+        assertLiveOrigin(ctx, originId)
+        const concurrent = lookup.get(originId, requestKey) as { destination_thread_id: string } | undefined
+        if (concurrent) return result({ threadId: concurrent.destination_thread_id, created: false, projectId: project.projectId })
+      }
       const count = ctx.db.prepare('SELECT COUNT(*) AS value FROM mcp_thread_handoffs WHERE origin_thread_id = ?').get(originId) as { value: number }
       if (count.value >= 5) throw new Error('This origin Thread has reached the limit of 5 MCP-created destinations')
       const created = ctx.db.transaction(() => {
@@ -167,6 +178,9 @@ export const THREAD_HANDOFF_TOOLS: ToolEntry[] = [
       const threadId = values.threadId
       const message = values.text
       if (typeof threadId !== 'string' || !threadId || typeof message !== 'string' || !message.trim() || Buffer.byteLength(message) > 65536) throw new Error('Provide a destination threadId and a nonempty message up to 65536 bytes')
+      // Resolve the service before reserving a key. No asynchronous gap between lookup and reservation.
+      const manager = await ctx.threads
+      assertLiveOrigin(ctx, originId)
       const owned = ctx.db.prepare('SELECT 1 FROM mcp_thread_handoffs WHERE origin_thread_id = ? AND destination_thread_id = ?').get(originId, threadId)
       if (!owned) throw new Error('Destination Thread was not created by this origin execution')
       const hash = createHash('sha256').update(message).digest('hex')
@@ -178,10 +192,9 @@ export const THREAD_HANDOFF_TOOLS: ToolEntry[] = [
       }
       const count = ctx.db.prepare('SELECT COUNT(*) AS value FROM mcp_thread_handoff_sends WHERE destination_thread_id = ?').get(threadId) as { value: number }
       if (count.value >= 20) throw new Error('This destination Thread has reached the limit of 20 MCP messages')
+      const author = manager.read(originId)
       ctx.db.prepare('INSERT INTO mcp_thread_handoff_sends (destination_thread_id, request_key, text_sha256, state, updated_at) VALUES (?, ?, ?, ?, ?)')
         .run(threadId, requestKey, hash, 'started', Date.now())
-      const manager = await ctx.threads
-      const author = manager.read(originId)
       try {
         // The destination's model reads this as a teammate's request, never as the person's (see teammate-envelope).
         await manager.send(threadId, message, [], { author: { kind: 'agent', label: author.thread.title, threadId: originId, provider: author.thread.provider } })
@@ -212,12 +225,14 @@ export const THREAD_HANDOFF_TOOLS: ToolEntry[] = [
       if (!ctx.db || !ctx.threads) throw new Error('Thread service is unavailable')
       const threadId = values.threadId
       if (typeof threadId !== 'string' || !threadId) throw new Error('Provide the destination threadId')
+      const manager = await ctx.threads
+      assertLiveOrigin(ctx, originId)
       // Only the lineage this origin created is readable: its handoffs.
       const owned = ctx.db.prepare('SELECT 1 FROM mcp_thread_handoffs WHERE origin_thread_id = ? AND destination_thread_id = ?').get(originId, threadId)
       if (!owned) throw new Error('Destination Thread was not created by this origin execution')
       const limit = typeof values.limit === 'number' && Number.isInteger(values.limit) ? Math.min(50, Math.max(1, values.limit)) : 20
       const cursor = typeof values.cursor === 'number' && Number.isInteger(values.cursor) && values.cursor >= 0 ? values.cursor : undefined
-      return result({ threadId, ...threadReadout((await ctx.threads).read(threadId), cursor, limit), trail: handoffTrail(ctx.db, threadId) })
+      return result({ threadId, ...threadReadout(manager.read(threadId), cursor, limit), trail: handoffTrail(ctx.db, threadId) })
     }
   }
 ]

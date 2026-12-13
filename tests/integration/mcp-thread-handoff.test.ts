@@ -42,6 +42,7 @@ describe('MCP normal Thread handoff', () => {
       expect(repeated).toMatchObject({ threadId: first.threadId, created: false })
       expect(db.prepare('SELECT COUNT(*) AS n FROM mcp_thread_handoffs').get()).toEqual({ n: 1 })
       const message = { threadId: first.threadId, key: 'send-12345', text: `${root}\\screenshots` }
+      await expect(send.handler(message, { ...ctx, threads: Promise.reject(new Error('Service restarting')) })).rejects.toThrow('Service restarting')
       const submitted = await send.handler(message, ctx)
       expect(JSON.parse(submitted.content[0].text!)).toMatchObject({ threadId: first.threadId, state: 'submitted' })
       expect(JSON.parse((await send.handler(message, ctx)).content[0].text!)).toMatchObject({ repeated: true, state: 'submitted' })
@@ -64,6 +65,21 @@ describe('MCP normal Thread handoff', () => {
       expect(next.truncated).toBe(true)
       // Conversations outside this origin's lineage stay private.
       await expect(read.handler({ threadId: source.id }, ctx)).rejects.toThrow('not created by this origin')
+      manager.send.mockRejectedValueOnce(new Error('Lost acknowledgement'))
+      const uncertain = { ...message, key: 'send-unknown' }
+      const deliveries = await Promise.all([send.handler(uncertain, ctx), send.handler(uncertain, ctx)])
+      expect(deliveries.map(reply => JSON.parse(reply.content[0].text!).delivery)).toEqual(['unknown', 'unknown'])
+      expect(JSON.parse((await send.handler(uncertain, ctx)).content[0].text!)).toMatchObject({ state: 'unknown', repeated: true })
+      expect(manager.send).toHaveBeenCalledTimes(2)
+      const pending = [
+        send.handler({ ...message, key: 'send-expired' }, ctx),
+        create.handler({ key: 'create-expired' }, ctx),
+        findTool('oxespace_thread_read')!.handler({ threadId: first.threadId }, ctx)
+      ]
+      executions.endOwner({ kind: 'thread', id: source.id })
+      for (const operation of pending) await expect(operation).rejects.toThrow()
+      expect(manager.send).toHaveBeenCalledTimes(2)
+      expect(snapshots.size).toBe(2)
     } finally { db.close() }
   })
 })

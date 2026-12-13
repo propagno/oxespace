@@ -24,6 +24,16 @@ function runningSnapshot(): ThreadSnapshot {
 }
 
 describe('Thread fault corpus', () => {
+  it('settles replayed approvals and requests exactly once even after a second restart', () => {
+    const snapshot = runningSnapshot()
+    snapshot.events.push(...structuredClone(snapshot.events.filter(e => e.type === 'request' || e.type === 'approval')))
+    settleVolatileThreadSnapshot(snapshot, 'restart', 99)
+    settleVolatileThreadSnapshot(snapshot, 'restart', 100)
+    expect(snapshot.events.filter(e => e.type === 'request-resolved')).toHaveLength(1)
+    expect(snapshot.events.filter(e => e.type === 'approval-resolved')).toHaveLength(1)
+    expect(snapshot.events.filter(e => e.type === 'completed')).toHaveLength(1)
+  })
+
   it.each(['restart', 'shutdown'] as const)('settles every volatile phase after %s without replaying queue delivery', cause => {
     const snapshot = runningSnapshot()
     settleVolatileThreadSnapshot(snapshot, cause, 99)
@@ -45,6 +55,9 @@ describe('Thread fault corpus', () => {
   it('ends a background task left running and clears the background summary after a restart', () => {
     const snapshot = runningSnapshot()
     snapshot.thread.status = 'idle'
+    snapshot.thread.cliActive = false
+    snapshot.events = snapshot.events.filter(e => e.type === 'message')
+    snapshot.events.push({ type: 'completed', status: 'completed' })
     snapshot.thread.background = { running: 1, since: 5 }
     snapshot.turns![0].status = 'completed'
     snapshot.events.push({ type: 'subagent', id: 'claude-task:native:count', action: 'Background agent', state: 'running', prompt: 'Count lines of notes.txt',
@@ -54,6 +67,8 @@ describe('Thread fault corpus', () => {
     expect(task).toMatchObject({ state: 'interrupted', completedAt: 99, agents: [{ threadId: 'count', status: 'interrupted', message: 'Task ended because OXESpace restarted.' }] })
     expect(snapshot.events.some(event => event.type === 'subagent' && (event.state === 'running' || event.state === 'unknown'))).toBe(false)
     expect(snapshot.thread.background).toBeUndefined()
+    expect(snapshot.thread.status).toBe('idle')
+    expect(snapshot.thread.providerObservation).toBeUndefined()
     expect(backgroundSummary(snapshot.events, 100)).toBeUndefined()
   })
 })

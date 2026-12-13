@@ -5,6 +5,28 @@ export interface StreamingMarkdownSplit {
   activeTail: string
 }
 
+/** Reparse just the open block on append. A partial first line can still become a
+ * continuation of a preceding list or indented code block. Reference definitions
+ * can change earlier blocks, so keep the full parser for either ambiguity. */
+export function createStreamingMarkdownSplitter() {
+  let previous = ''
+  let split: StreamingMarkdownSplit = { stableBlocks: [], activeTail: '' }
+  return (text: string): StreamingMarkdownSplit => {
+    if (text === previous) return split
+    const { stableBlocks, activeTail } = split
+    const settledBoundary = activeTail.includes('\n') || /^[^\s\d+*-]/.test(activeTail)
+    if (stableBlocks.length && settledBoundary && text.startsWith(previous) && !text.includes(']:')) {
+      const next = splitStreamingMarkdownBlocks(text.slice(previous.length - activeTail.length))
+      split = {
+        stableBlocks: next.stableBlocks.length ? stableBlocks.concat(next.stableBlocks) : stableBlocks,
+        activeTail: next.activeTail
+      }
+    } else split = splitStreamingMarkdownBlocks(text)
+    previous = text
+    return split
+  }
+}
+
 interface FenceState {
   char: '`' | '~'
   length: number
