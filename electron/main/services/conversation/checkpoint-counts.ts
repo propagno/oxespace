@@ -49,6 +49,7 @@ export class CheckpointCounts {
   private readonly files: Images[] = []
   private readonly targets: Destination[] = []
   private bytes = 0
+  private retryAfter = 0
 
   add(target: Destination, before: string, after: string): void | Promise<void> {
     const file = { before, after }
@@ -74,11 +75,19 @@ export class CheckpointCounts {
       files.forEach((file, i) => local(file, targets[i]))
       return
     }
+    // Back off only for this checkpoint. A missing/busy addon must not cost
+    // a round trip for each remaining batch in the same turn.
+    if (this.automatic && performance.now() < this.retryAfter) {
+      report?.('busy')
+      files.forEach((file, i) => local(file, targets[i]))
+      return
+    }
     const response = this.inProcess || this.automatic
       ? await import('./checkpoint-native').then(m => m.countNative(files)).catch(() => undefined)
       : await rustChat<unknown>(CHECKPOINT_RPC, { files }).catch(() => undefined)
     // Walk the submitted files because Array.every skips holes in a sparse response.
     if (!Array.isArray(response) || response.length !== files.length || !files.every((file, i) => valid(response[i], file))) {
+      if (this.automatic) this.retryAfter = performance.now() + 1000
       report?.(response === undefined ? 'unavailable' : 'invalid')
       files.forEach((file, i) => local(file, targets[i]))
       return

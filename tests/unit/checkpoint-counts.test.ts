@@ -63,6 +63,31 @@ describe('batched checkpoint counts', () => {
     expect(targets).toEqual(targets.map(() => ({ additions: 1, deletions: 1 })))
   })
 
+  it('backs off per checkpoint and probes the addon again after recovery', async () => {
+    vi.mocked(rustChatEnabled).mockImplementation(operation => operation === 'checkpoint-auto')
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1)
+    const batch = new CheckpointCounts()
+    const base = 'a\n'.repeat(1200)
+    const run = async () => {
+      const targets = Array.from({ length: 32 }, () => ({}))
+      for (const target of targets) await batch.add(target, base, base + 'x')
+      await batch.flush()
+      expect(targets).toEqual(targets.map(() => ({ additions: 1, deletions: 1 })))
+    }
+    try {
+      vi.mocked(countNative).mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce(Array.from({ length: 32 }, () => ({ additions: 1, deletions: 1 })))
+      await run()
+      await run()
+      expect(countNative).toHaveBeenCalledOnce()
+      clock.mockReturnValue(1002)
+      await run()
+      expect(countNative).toHaveBeenCalledTimes(2)
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
   it('recomputes the entire batch after disconnect, malformed result or version mismatch', async () => {
     vi.mocked(rustChat).mockRejectedValueOnce(Error('disconnected'))
       .mockResolvedValueOnce([null, null, null, { additions: -1, deletions: 0 }])
