@@ -19,6 +19,14 @@ export interface FileListCacheLookup {
 
 const cache = new Map<string, FileListCacheEntry>()
 let cacheEpoch = 0
+type Scan = { root: string; result: Promise<string[] | null> }
+const activeScans = new Map<string, Scan>()
+
+/** A watcher invalidates only the affected checkout. A late scan must not resurrect it. */
+export function invalidateFileList(rootPath: string): void {
+  cache.delete(rootPath)
+  for (const [key, scan] of activeScans) if (scan.root === rootPath) activeScans.delete(key)
+}
 
 /** Returns the current cache generation (incremented on `clearFileListCache`). */
 export function getFileListCacheEpoch(): number {
@@ -71,6 +79,7 @@ export function setCachedFileList(
 export function clearFileListCache(): void {
   cacheEpoch += 1
   cache.clear()
+  activeScans.clear()
 }
 
 /**
@@ -80,9 +89,21 @@ export function clearFileListCache(): void {
 export async function listFilesCached(input: { workspaceId: string; rootPath: string }, now = Date.now): Promise<string[] | null> {
   const cached = getCachedFileList(input.rootPath, now())
   if (cached?.fresh) return cached.files
-  const epoch = getFileListCacheEpoch()
-  const listed = await window.oxe.search?.listFiles(input).catch(() => null)
-  if (!listed || listed.error || !Array.isArray(listed.files)) return cached?.files ?? null
-  setCachedFileList(input.rootPath, listed.files, now(), epoch)
-  return listed.files
+  const key = JSON.stringify([input.workspaceId, input.rootPath])
+  const existing = activeScans.get(key)
+  if (existing) return existing.result
+  if (activeScans.size >= FILE_LIST_CACHE_MAX_ENTRIES) return cached?.files ?? null
+  const root = input.rootPath
+  const load = async (): Promise<string[] | null> => {
+    const listed = await window.oxe.search?.listFiles(input).catch(() => null)
+    if (activeScans.get(key) !== scan) return null
+    if (!listed || listed.error || !Array.isArray(listed.files)) return cached?.files ?? null
+    setCachedFileList(root, listed.files, now())
+    return listed.files
+  }
+  const scan: Scan = { root, result: load().finally(() => {
+    if (activeScans.get(key) === scan) activeScans.delete(key)
+  }) }
+  activeScans.set(key, scan)
+  return scan.result
 }

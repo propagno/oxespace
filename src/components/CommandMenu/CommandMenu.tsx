@@ -8,12 +8,12 @@ import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, C
 import { useEditorStore } from '../../store/editor.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
 import { useCommandHistoryStore } from '../../store/command-history.store'
-import { fuzzyScore, rankBy, rankText } from '../../utils/fuzzy'
+import { fuzzyScore, rankBy, rankText, topRankedPaths } from '../../utils/fuzzy'
 import { KEYBINDINGS, chordsFor, type KeybindingId } from '../../keyboard/keybindings'
 import { KeyChord } from '../Keyboard/KeyChord'
 import { commandCategoryLabel } from '../../commands/commandText'
 import { goToPane, goToWorkspace } from '../../commands/goTo'
-import { getCachedFileList, getFileListCacheEpoch, setCachedFileList } from './fileListCache'
+import { getCachedFileList, listFilesCached } from './fileListCache'
 
 interface CommandMenuProps {
   open: boolean
@@ -91,22 +91,11 @@ export function CommandMenu({
     if (cached?.fresh) return
     // Cold miss or stale entry: fetch (or revalidate in background) the tracked file list.
     let active = true
-    const epoch = getFileListCacheEpoch()
-    window.oxe.search
-      .listFiles({ workspaceId, rootPath })
-      .then((r) => {
-        if (r?.error) {
-          if (active && !cached) setFetched({ rootPath, files: [] })
-          return
-        }
-        const nextFiles = Array.isArray(r?.files) ? r.files : []
-        setCachedFileList(rootPath, nextFiles, Date.now(), epoch)
-        if (active) setFetched({ rootPath, files: nextFiles })
-      })
-      .catch(() => {
-        // Keep existing cached list intact when a background revalidation fails.
-        if (active && !cached) setFetched({ rootPath, files: [] })
-      })
+    void listFilesCached({ workspaceId, rootPath }).then(files => {
+      if (active && (files || !cached)) setFetched({ rootPath, files: files ?? [] })
+    }).catch(() => {
+      if (active && !cached) setFetched({ rootPath, files: [] })
+    })
     return () => { active = false }
   }, [open, workspace])
 
@@ -183,12 +172,10 @@ export function CommandMenu({
 
   const files = results?.files ?? []
   const nameMatches = q
-    ? fileList
-        .map((p) => ({ p, s: fuzzyScore(p, q) }))
-        .filter((x) => x.s > 0)
-        .sort((a, b) => b.s - a.s)
-        .slice(0, MAX_NAME_MATCHES)
-        .map((x) => x.p)
+    ? topRankedPaths(fileList, MAX_NAME_MATCHES, path => {
+        const score = fuzzyScore(path, q)
+        return score > 0 ? 1 / score : -1
+      })
     : []
 
   const splitPath = (p: string): { name: string; dir: string } => {

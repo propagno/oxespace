@@ -1,3 +1,4 @@
+import { invalidateFileList } from '../lib/fileListCache'
 import { create } from 'zustand'
 import { i18n } from '../i18n'
 import type { GitDiff, GitDiffFile } from '../../shared/types/git'
@@ -122,6 +123,7 @@ export const useGitStore = create<GitStoreState>((set, get) => ({
       if (ws.head || diff.base !== ws.base) return
       // Every window and workspace hears every watcher.
       if (diff.rootPath !== undefined && diff.rootPath !== ws.rootPath) return
+      if (diff.rootPath) invalidateFileList(diff.rootPath)
       patch(set, workspaceId, { diff, error: null })
     }),
 
