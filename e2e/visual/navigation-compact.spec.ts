@@ -60,6 +60,21 @@ for (const locale of locales) for (const appearance of ['light', 'dark'] as cons
       await expect(page.locator('html')).toHaveAttribute('data-mode', appearance)
       await modeButton(page, 'code').click()
       await openDemoWorkspace(page, workspaceRoot)
+      // Keep the last input transitions for diagnosing platform-specific focus loss.
+      // The fixture has no user data. Record only roles, node names and geometry.
+      await page.evaluate(() => {
+        const trail: string[] = []
+        for (const type of ['focusin', 'focusout', 'keydown', 'pointermove', 'blur', 'focus']) {
+          window.addEventListener(type, event => {
+            const el = event.target
+            const target = el instanceof HTMLElement ? [el.tagName, el.role, el.tabIndex, el.getAttribute('aria-checked')] : ['window']
+            const key = event instanceof KeyboardEvent ? event.key : undefined
+            trail.push(JSON.stringify([Math.round(performance.now()), innerWidth, type, key, document.hasFocus(), ...target]))
+            if (trail.length > 25) trail.shift()
+          }, true)
+        }
+        Object.assign(window, { compactFocusTrail: trail })
+      })
       const button = page.getByRole('button', { name: locale.menu, exact: true })
       await page.mouse.move(2, 2)
       await resize(session, 601)
@@ -104,7 +119,6 @@ for (const locale of locales) for (const appearance of ['light', 'dark'] as cons
           await page.mouse.move(2, 2)
           const reopened = await submenu(page, button, locale.view)
           await expect(reopened.getByRole('menuitemradio', { checked: true })).toHaveAccessibleName(/^OxeChat/)
-          await capture(`view-${width}.png`, reopened)
           // Traverse the real menu from the first enabled item. Wait for each
           // roving focus change before sending the next key.
           const code = reopened.getByRole('menuitemradio', { name: /^OxeCode/ })
@@ -122,6 +136,7 @@ for (const locale of locales) for (const appearance of ['light', 'dark'] as cons
           await expect(chat).toBeFocused()
           await page.keyboard.press('ArrowUp')
           await expect(code).toBeFocused()
+          await capture(`view-${width}.png`, reopened)
           await page.keyboard.press('Enter')
           await expect(modeButton(page, 'code')).toHaveAttribute('aria-selected', 'true')
           await expect(modeButton(page, 'code')).toHaveAttribute('aria-busy', 'false')
@@ -162,6 +177,10 @@ for (const locale of locales) for (const appearance of ['light', 'dark'] as cons
           await input.fill('')
         }
       })
+    } catch (error) {
+      const trail = await page.evaluate(() => Reflect.get(window, 'compactFocusTrail')).catch(() => undefined)
+      if (trail) console.log('Compact navigation focus', trail)
+      throw error
     } finally {
       await app.close()
     }
