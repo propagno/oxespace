@@ -2,6 +2,7 @@ import { freemem, totalmem } from 'node:os'
 import { app } from 'electron'
 import type { ResourceSnapshot } from '../../../../shared/types/resources'
 import { getActivePtyDaemonClient } from '../terminal/daemon-pty'
+import { rustChatEnabled } from '../conversation/rust-chat'
 import { managedAgentProcessRegistry } from './agent-process-registry'
 import { accountResources, backgroundRoots, trackedKind, type Root, type SampleFrame, type Sample } from './resource-accounting'
 
@@ -12,7 +13,18 @@ let pending: Promise<ResourceSnapshot> | undefined
 
 async function sample(shells: readonly { pid: number; contextId: string }[]): Promise<ResourceSnapshot> {
   const daemon = getActivePtyDaemonClient()
-  const usage = await daemon?.getResourceUsage().catch(() => undefined)
+  // Capture the same roots for filtering and attribution. Only numeric PIDs cross
+  // the wire. Older daemons ignore rootPids and the TS path still filters samples.
+  const scoped = daemon && rustChatEnabled('resources') ? {
+    metrics: app.getAppMetrics(),
+    agents: managedAgentProcessRegistry.listManaged(),
+    jobs: new Map(backgroundRoots)
+  } : undefined
+  const rootPids = scoped ? [...new Set([
+    process.pid, ...scoped.metrics.map(m => m.pid), ...shells.map(s => s.pid),
+    ...scoped.jobs.keys(), ...scoped.agents.map(a => a.rootPid)
+  ].filter(pid => Number.isInteger(pid) && pid > 0 && pid <= 0xffffffff))] : undefined
+  const usage = await daemon?.getResourceUsage(rootPids).catch(() => undefined)
   const at = Date.now()
   const roots = new Map<number, Root>()
   const detached = new Map<number, Root>()
@@ -23,7 +35,7 @@ async function sample(shells: readonly { pid: number; contextId: string }[]): Pr
   if (!native) samples.clear()
   const appRoot: Root = { kind: 'app', rootPid: process.pid }
   roots.set(process.pid, appRoot)
-  for (const metric of app.getAppMetrics()) {
+  for (const metric of scoped?.metrics ?? app.getAppMetrics()) {
     roots.set(metric.pid, appRoot)
     if (!samples.has(metric.pid)) {
       partial = true
@@ -40,8 +52,8 @@ async function sample(shells: readonly { pid: number; contextId: string }[]): Pr
       const paneId = shell.contextId.startsWith('pane:') ? shell.contextId.slice(5) : undefined
       roots.set(shell.pid, { kind: 'terminal', rootPid: shell.pid, paneId })
     }
-    for (const [pid, root] of backgroundRoots) roots.set(pid, root)
-    for (const agent of managedAgentProcessRegistry.listManaged()) {
+    for (const [pid, root] of scoped?.jobs ?? backgroundRoots) roots.set(pid, root)
+    for (const agent of scoped?.agents ?? managedAgentProcessRegistry.listManaged()) {
       const threadId = agent.contextId.startsWith('thread:') ? agent.contextId.slice(7) : undefined
       roots.set(agent.rootPid, { kind: 'agent', rootPid: agent.rootPid, provider: agent.provider, threadId })
     }

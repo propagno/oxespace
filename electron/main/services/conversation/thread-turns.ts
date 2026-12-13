@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { threadGitStatus } from './thread-git-status'
+import { markChat } from './chat-timing'
 import type { ThreadEvent, ThreadFileChange, ThreadSnapshot } from '../../../../shared/types/thread'
 import { splitThreadPatch } from '../../../../shared/threadPatch'
 import { canonicalPath } from '../git-common-dir'
@@ -73,13 +73,19 @@ export class ThreadTurnTracker {
     if (roots.has(key)) return
     roots.add(key)
     this.roots.set(id, { turnId, roots })
-    const statusOutput = baseline && existsSync(join(root, '.git'))
-      ? await execGit(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all'], { maxBuffer: 16 * 1024 * 1024, timeout: 15000 }).then(result => result.stdout, () => undefined)
-      : undefined
+    markChat('gitStart')
+    // Keep the two reads in the same turn. Never cache HEAD across turns.
+    const [statusOutput, baseCommit] = baseline ? await Promise.all([
+      threadGitStatus(root).catch(() => undefined),
+      execGit(root, ['rev-parse', '--verify', '--quiet', 'HEAD'], { timeout: 20000 })
+        .then(result => result.stdout.trim()).catch((error: unknown) =>
+          (error as { code?: number } | null)?.code === 1 ? '' : undefined)
+    ]) : [undefined, undefined]
+    markChat('gitRead')
     const [checkpointId, state] = await Promise.all([
       // No checkpoint means this turn cannot be undone; say so in diagnostics instead of dropping the reason.
-      this.checkpoints.begin({ threadId: id, turnId, rootPath: root, label, ...(statusOutput !== undefined ? { statusOutput } : {}) }).catch((error: unknown) => { recordRuntime('checkpoint-failed', { thread: id, turn: turnId, state: error instanceof Error ? error.message.slice(0, 200) : 'unknown' }); return undefined }),
-      baseline ? this.workingState(root, statusOutput) : Promise.resolve(undefined)
+      this.checkpoints.begin({ threadId: id, turnId, rootPath: root, label, baseCommit, ...(statusOutput !== undefined ? { statusOutput } : {}) }).catch((error: unknown) => { recordRuntime('checkpoint-failed', { thread: id, turn: turnId, state: error instanceof Error ? error.message.slice(0, 200) : 'unknown' }); return undefined }),
+      baseline ? this.workingState(root, statusOutput, baseCommit) : Promise.resolve(undefined)
     ])
     // The turn may have finished while these reads ran (a move reported right before completion). Its records
     // were already finalized, so this late pair must not leak into the next turn.
@@ -101,7 +107,7 @@ export class ThreadTurnTracker {
         const baselines = captureDiff ? (this.baselines.get(id) ?? []) : []
         const primaryRoot = baselines.length === 1 && checkpointIds.length === 1 ? baselines[0].root : undefined
         const sharedStatus = primaryRoot
-          ? await execGit(primaryRoot, ['status', '--porcelain=v1', '-z', '--untracked-files=all'], { maxBuffer: 16 * 1024 * 1024, timeout: 15000 }).then(r => r.stdout).catch(() => undefined)
+          ? await threadGitStatus(primaryRoot).catch(() => undefined)
           : undefined
         await boundedFinalize(Promise.all([
           captureDiff ? this.captureDiff(id, status, turnId, primaryRoot, sharedStatus) : Promise.resolve(),
@@ -118,12 +124,17 @@ export class ThreadTurnTracker {
   }
 
   /** The working tree of one checkout: its diff against HEAD and its untracked files. Undefined outside a repository. */
-  async workingState(rootPath: string, precomputedStatus?: string): Promise<WorkingState | undefined> {
+  async workingState(rootPath: string, precomputedStatus?: string, baseCommit?: string): Promise<WorkingState | undefined> {
+    // rev-parse --verify --quiet explicitly reported no HEAD. A diff against it
+    // would fail. Other Git errors still take the original fallback path.
+    if (baseCommit === '') return undefined
+    // Only a successful porcelain read AND a verified HEAD prove a clean baseline.
+    if (baseCommit && precomputedStatus === '') return { patch: '', untracked: new Set() }
     const run = async (args: string[]) => (await execGit(rootPath, args, { maxBuffer: 16 * 1024 * 1024, timeout: 15000 })).stdout
     try {
       const [patch, status] = await Promise.all([
-        run(['--no-pager', 'diff', '--no-ext-diff', '--no-textconv', '--binary', 'HEAD', '--']),
-        precomputedStatus !== undefined ? Promise.resolve(precomputedStatus) : run(['status', '--porcelain=v1', '-z', '--untracked-files=all'])
+        run(['--no-pager', 'diff', '--relative', '--no-ext-diff', '--no-textconv', '--binary', 'HEAD', '--', '.']),
+        precomputedStatus !== undefined ? Promise.resolve(precomputedStatus) : threadGitStatus(rootPath)
       ])
       const untracked = new Set(status.split('\0').flatMap(entry => entry.startsWith('?? ') ? [entry.slice(3)] : []))
       return { patch, untracked }

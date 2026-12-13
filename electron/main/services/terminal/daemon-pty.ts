@@ -1,5 +1,5 @@
 import { connect, type Socket } from 'node:net'
-import type { IPty } from 'node-pty'
+import type { DaemonPtyClientOptions, DaemonSpawnInput, DaemonAttachedSession } from './daemon-pty-transport'
 import {
   DaemonPtyProxy,
   launchOrConnectPtyDaemon,
@@ -19,27 +19,7 @@ import {
 
 export { DaemonPtyProxy, resolveDaemonNodeExecutable, resolveRustDaemonExecutable }
 
-export interface DaemonPtyClientOptions {
-  endpoint: string
-  token: string
-  connectTimeoutMs?: number
-  platform?: NodeJS.Platform
-  reconnect?: () => Promise<{ endpoint: string; token: string }>
-}
-
-export interface DaemonSpawnInput {
-  sessionId: string
-  file: string
-  args: string[]
-  cwd: string
-  cols: number
-  rows: number
-  env?: Record<string, string>
-}
-
-export interface DaemonAttachedSession extends PtyDaemonAttachResult {
-  pty: IPty
-}
+export type { DaemonPtyClientOptions, DaemonSpawnInput, DaemonAttachedSession }
 
 type PtyDaemonPayload = PtyDaemonRequest extends infer T ? (T extends PtyDaemonRequest ? Omit<T, 'id'> : never) : never
 
@@ -55,6 +35,7 @@ export class DaemonPtyClient {
   private readonly proxies = new Map<string, DaemonPtyProxy>()
   private buffer = ''
   private checkedWorktreeDiff = false
+  private shuttingDown = false
 
   get supportsCheckedWorktreeDiff(): boolean { return this.connected && this.checkedWorktreeDiff }
 
@@ -67,6 +48,7 @@ export class DaemonPtyClient {
   }
 
   async connect(): Promise<{ protocolVersion: number; pid: number }> {
+    if (this.shuttingDown) throw new Error('PTY daemon client is shutting down')
     if (this.connected) {
       return this.request<{ protocolVersion: number; pid: number }>({
         type: 'hello',
@@ -95,6 +77,10 @@ export class DaemonPtyClient {
       sock.once('error', onError)
     })
 
+    if (this.shuttingDown) {
+      socket.destroy()
+      throw new Error('PTY daemon client is shutting down')
+    }
     socket.setEncoding('utf8')
     this.checkedWorktreeDiff = false
     this.socket = socket
@@ -135,8 +121,13 @@ export class DaemonPtyClient {
     })
   }
 
-  async attachSession(sessionId: string): Promise<DaemonAttachedSession> {
-    const result = await this.request<PtyDaemonAttachResult>({ type: 'attachSession', sessionId })
+  attachSession(sessionId: string): Promise<DaemonAttachedSession> {
+    // O mesmo bloco do socket pode trazer dados e saída após a resposta.
+    return this.request({ type: 'attachSession', sessionId }, undefined, value =>
+      this.registerAttachment(sessionId, value as PtyDaemonAttachResult))
+  }
+
+  private registerAttachment(sessionId: string, result: PtyDaemonAttachResult): DaemonAttachedSession {
     let proxy = this.proxies.get(sessionId)
     if (!proxy) {
       proxy = new DaemonPtyProxy(sessionId, this, {
@@ -145,7 +136,8 @@ export class DaemonPtyClient {
         cols: result.session.cols,
         rows: result.session.rows
       })
-      this.proxies.set(sessionId, proxy)
+      proxy.deferInitialEvents()
+      if (result.session.alive) this.proxies.set(sessionId, proxy)
     } else {
       proxy.pid = result.session.pid
       proxy.cols = result.session.cols
@@ -254,8 +246,8 @@ export class DaemonPtyClient {
     return this.request<{ terminated: boolean }>({ type: 'killGroup', groupId })
   }
 
-  async getResourceUsage(): Promise<PtyDaemonResourceUsageResult> {
-    return this.request<PtyDaemonResourceUsageResult>({ type: 'getResourceUsage' })
+  async getResourceUsage(rootPids?: number[]): Promise<PtyDaemonResourceUsageResult> {
+    return this.request<PtyDaemonResourceUsageResult>({ type: 'getResourceUsage', ...(rootPids && { rootPids }) })
   }
 
   /** Disconnects this client cleanly without killing any daemon-owned PTY sessions. */
@@ -284,6 +276,7 @@ export class DaemonPtyClient {
 
   /** Explicitly terminates all active PTY trees in the daemon and shuts the daemon down. */
   async shutdown(timeoutMs = 1_500): Promise<{ terminated: number }> {
+    this.shuttingDown = true
     try {
       return await this.request<{ terminated: number }>({ type: 'shutdown' }, timeoutMs)
     } finally {
@@ -305,18 +298,24 @@ export class DaemonPtyClient {
     if (!this.socket || this.socket.destroyed) throw new Error('PTY daemon client is not connected')
     return this.socket
   }
-  private request<T>(payload: PtyDaemonPayload, timeoutMs?: number): Promise<T> {
+  private request<T>(payload: PtyDaemonPayload, timeoutMs?: number, decode?: (value: unknown) => T): Promise<T> {
+    // Delayed PTY cleanup must never start a replacement daemon during quit.
+    if (this.shuttingDown && payload.type !== 'shutdown') return Promise.reject(new Error('PTY daemon client is shutting down'))
     const socket = this.socket
     if (!socket || socket.destroyed) {
       if (payload.type === 'hello' || payload.type === 'shutdown' || !this.options.reconnect) return Promise.reject(new Error('PTY daemon client is not connected'))
-      return this.ensureConnected().then(() => this.request<T>(payload, timeoutMs))
+      return this.ensureConnected().then(() => this.request<T>(payload, timeoutMs, decode))
     }
     const id = this.nextId++
     return new Promise<T>((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined
       const cleanup = (): void => { if (timer) clearTimeout(timer) }
       this.pending.set(id, {
-        resolve: value => { cleanup(); resolve(value as T) },
+        resolve: value => {
+          cleanup()
+          try { resolve(decode ? decode(value) : value as T) }
+          catch (error) { reject(error) }
+        },
         reject: error => { cleanup(); reject(error) }
       })
       if (timeoutMs !== undefined && timeoutMs > 0) {

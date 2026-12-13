@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { markChat } from './chat-timing'
 import type { AppDatabase } from '../../db'
 import type { AgentConversationAdapter, ConversationThread, ThreadAgentInput, ThreadAttachment, ThreadConfiguration, ThreadEvent, ThreadFailure, ThreadModelCatalog, ThreadQueuedInput, ThreadRequest, ThreadRequestResponse, ThreadSnapshot } from '../../../../shared/types/thread'
 import { backgroundSummary } from '../../../../shared/threadBackground'
@@ -375,7 +376,11 @@ export async function openAndStartAdapter(params: {
   const { id, thread, runPreflight, suspending, adapters, lastActivity, sessionGrants, sessions, isStopping, assertNativeSessionAvailable, preflight, hostsProxy, factory, read, save, onEvent } = params
   await suspending.get(id)
   const existing = adapters.get(id)
-  if (existing && !existing.closed && await existing.canReuse?.() !== false) { lastActivity.set(id, Date.now()); return existing }
+  if (existing && !existing.closed && await existing.canReuse?.() !== false) {
+    markChat('reused')
+    lastActivity.set(id, Date.now())
+    return existing
+  }
   if (existing) {
     adapters.delete(id)
     if (!existing.closed) await existing.dispose()

@@ -28,6 +28,34 @@ describe('tool crash recovery state transitions', () => {
     expect(text).toMatch(/may or may not have taken effect/)
     expect(text).toMatch(/Do not repeat these actions blindly/)
   })
+  it('keeps tools beyond the prompt limit pending until explicitly requested again', async () => {
+    const snapshot = snapshotWith(...Array.from({ length: 11 }, (_, i) => tool(String(i))))
+    settleVolatileThreadSnapshot(snapshot, 'restart', 10)
+    const send = vi.fn(async (_id: string, _text: string) => undefined)
+    const host = { read: () => snapshot, save: vi.fn(), send }
+    await runCrashRecoveryCommand(host, 't', '/continue-interrupted')
+    expect(send.mock.calls[0][1]).not.toContain('cmd 10')
+    expect(pendingInterruptedTools(snapshot).map(event => event.id)).toEqual(['10'])
+    await runCrashRecoveryCommand(host, 't', '/continue-interrupted')
+    expect(send.mock.calls[1][1]).toContain('cmd 10')
+    expect(pendingInterruptedTools(snapshot)).toEqual([])
+  })
+  it('prevents duplicate clicks during send and preserves new events in the latest snapshot', async () => {
+    let snapshot = snapshotWith(tool('a'), tool('b'))
+    settleVolatileThreadSnapshot(snapshot, 'restart', 10)
+    let finish!: () => void
+    const send = vi.fn(() => new Promise<void>(resolve => { finish = resolve }))
+    const host = { read: () => structuredClone(snapshot), save: (value: ThreadSnapshot) => { snapshot = value }, send }
+    const first = runCrashRecoveryCommand(host, 't', '/continue-interrupted a')
+    await runCrashRecoveryCommand(host, 't', '/continue-interrupted a')
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(pendingInterruptedTools(snapshot).map(event => event.id)).toEqual(['a', 'b'])
+    snapshot.events.push(tool('new', 'completed'))
+    finish()
+    await first
+    expect(snapshot.events.at(-1)).toMatchObject({ id: 'new' })
+    expect(pendingInterruptedTools(snapshot).map(event => event.id)).toEqual(['b'])
+  })
   it('ignores unrelated commands and resends nothing when nothing is pending', async () => {
     const send = vi.fn(async () => undefined), save = vi.fn()
     const host = { read: () => snapshotWith(), save, send }

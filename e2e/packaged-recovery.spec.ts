@@ -104,6 +104,27 @@ test('Windows packaged recovers an interrupted send and tool exactly once after 
     await close()
     expect(await boot()).toMatchObject(expected)
     expect(await inspect(database, id)).toEqual(first)
+    // Load the packaged bridge itself. A successful local TS fallback would
+    // otherwise hide a missing addon or an ABI mismatch on this platform.
+    const probe = await app!.evaluate(async ({ app: main }) => {
+      const { join } = process.getBuiltinModule('node:path')
+      const { readdirSync } = process.getBuiltinModule('node:fs')
+      const { createRequire } = process.getBuiltinModule('node:module')
+      const chunks = join(main.getAppPath(), 'out', 'main', 'chunks')
+      const matches = readdirSync(chunks).filter(name => /^checkpoint-native-.*\.js$/.test(name))
+      if (matches.length !== 1) throw new Error('Expected one packaged checkpoint bridge')
+      const started = performance.now()
+      const bridge = createRequire(process.execPath)(join(chunks, matches[0])) as typeof import('../electron/main/services/conversation/checkpoint-native')
+      const pair = { before: 'base\nação', after: 'base\n🚀' }
+      const cold = await bridge.countNative([pair])
+      const coldMs = performance.now() - started
+      const refused = await bridge.countNative(Array(65).fill(pair))
+      const warm = await bridge.countNative([pair])
+      return { cold, coldMs, rejected: refused === undefined, warm }
+    })
+    const counts = [{ additions: 1, deletions: 1 }]
+    expect(probe).toMatchObject({ cold: counts, rejected: true, warm: counts })
+    console.log('[packaged] first native checkpoint including module load (ms)', probe.coldMs)
     await close()
   } finally {
     await close()

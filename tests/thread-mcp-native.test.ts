@@ -15,7 +15,10 @@ it.skipIf(process.env.OXESPACE_THREAD_SMOKE !== '1')('installed Codex discovers 
       const call = JSON.parse(body)
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ jsonrpc: '2.0', id: call.id, result: { tools: [
-        { name: 'oxespace_memory_search', description: 'Search this project', inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } },
+        { name: 'oxespace_thread_read', description: 'Read a thread', inputSchema: { type: 'object', properties: { threadId: { type: 'string' } }, required: ['threadId'] } },
+        { name: 'oxespace_thread_send', description: 'Send to a thread', inputSchema: { type: 'object', properties: {} } },
+        // Absent from the default Thread catalog. Code has its own script tools.
+        { name: 'oxespace_memory_search', description: 'Legacy lookup', inputSchema: { type: 'object', properties: {} } },
         { name: 'oxespace_run_script', description: 'Run an authorized workspace script', inputSchema: { type: 'object', properties: {} } },
         { name: 'oxespace_unknown_unsafe_tool', description: 'Must not cross the Thread allowlist', inputSchema: { type: 'object', properties: {} } }
       ] } }))
@@ -33,10 +36,11 @@ it.skipIf(process.env.OXESPACE_THREAD_SMOKE !== '1')('installed Codex discovers 
   try {
     await peer.request('initialize', { clientInfo: { name: 'oxespace', version: '0.13.0' } }); peer.notify('initialized')
     const started = await peer.request('thread/start', { cwd: process.cwd(), ephemeral: true, sandbox: 'read-only', approvalPolicy: 'on-request' }) as { thread: { id: string } }
-    await expect.poll(async () => JSON.stringify(await peer.request('mcpServerStatus/list', { limit: 100, threadId: started.thread.id })), { timeout: 40000 }).toContain('oxespace_memory_search')
-    const status = await peer.request('mcpServerStatus/list', { limit: 100, threadId: started.thread.id }) as { data: { name: string; tools: Record<string, unknown> }[] }
-    expect(Object.keys(status.data.find(entry => entry.name === 'oxespace-delegation')!.tools).sort()).toEqual(['oxespace_memory_search', 'oxespace_run_script'])
-    expect(JSON.stringify(status)).not.toContain('oxespace_unknown_unsafe_tool')
+    await expect.poll(async () => {
+      const status = await peer.request('mcpServerStatus/list', { limit: 100, threadId: started.thread.id }) as { data: { name: string; tools: Record<string, unknown> }[] }
+      const server = status.data.find(entry => entry.name === 'oxespace-delegation')
+      return Object.keys(server?.tools ?? {}).sort()
+    }, { timeout: 40000 }).toEqual(['oxespace_thread_read', 'oxespace_thread_send'])
     expect(scopes).toContain('thread-native-project')
   } catch (error) {
     throw new Error(`${error instanceof Error ? error.message : 'Native MCP failed'}; bridge requests=${scopes.length}; missing bridge env=${diagnostics.includes('missing OXESPACE_MCP')}; notices=${notices.join(',')}`, { cause: error })

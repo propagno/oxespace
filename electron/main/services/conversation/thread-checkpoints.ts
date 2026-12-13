@@ -3,8 +3,10 @@ import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import type { AppDatabase } from '../../db'
 import type { ThreadFileHunk } from '../../../../shared/types/thread'
-import { countLineChanges, diffLines, joinLines, revertHunk, splitLines, type LineHunk } from '../../../../shared/lineDiff'
+import { diffLines, joinLines, revertHunk, splitLines, type LineHunk } from '../../../../shared/lineDiff'
+import { CheckpointCounts } from './checkpoint-counts'
 import { execGit } from '../../utils/safe-git'
+import { threadGitStatus } from './thread-git-status'
 import { canonicalPath } from '../git-common-dir'
 import { getActivePtyDaemonClient } from '../terminal/daemon-pty'
 import type { PtyDaemonFileHashEntry } from '../terminal/pty-daemon-protocol'
@@ -65,11 +67,11 @@ interface CheckpointFileRow {
 export class ThreadCheckpointService {
   constructor(private readonly db: AppDatabase) {}
 
-  async begin(input: { threadId: string; turnId: string; rootPath: string; label?: string; statusOutput?: string }): Promise<string> {
+  async begin(input: { threadId: string; turnId: string; rootPath: string; label?: string; statusOutput?: string; baseCommit?: string }): Promise<string> {
     const root = await canonicalRoot(input.rootPath)
     const id = randomUUID(), createdAt = Date.now()
     const [baseCommit, beforePaths] = await Promise.all([
-      gitText(root, ['rev-parse', '--verify', 'HEAD']).catch(() => ''),
+      input.baseCommit ?? gitText(root, ['rev-parse', '--verify', 'HEAD']).catch(() => ''),
       input.statusOutput !== undefined ? Promise.resolve(parseStatusPaths(input.statusOutput)) : statusPaths(root)
     ])
     if (beforePaths.size > MAX_CHECKPOINT_FILES) {
@@ -490,6 +492,7 @@ async function evaluateCheckpointFiles(
   const withPre = (file: CheckpointFileRow): CheckpointFileRow =>
     file.pre_content || !file.pre_exists || !loadPreContent ? file : { ...file, pre_content: loadPreContent(file.path) }
   const states: CheckpointFileStatus[] = []
+  const counts = new CheckpointCounts()
   for (const file of files) {
     const hashed = hashMap?.get(file.path)
     if (hashed && (!hashed.exists || hashed.bytes <= FILE_LIMIT)) {
@@ -505,7 +508,10 @@ async function evaluateCheckpointFiles(
         continue
       }
       if (!hashed.exists) {
-        states.push({ path: file.path, root: rawRoot, state: 'pending', preExists: Boolean(file.pre_exists), postExists: Boolean(file.post_exists), ...turnLines(withPre(file), { exists: false }) })
+        const target: CheckpointFileStatus = { path: file.path, root: rawRoot, state: 'pending', preExists: Boolean(file.pre_exists), postExists: Boolean(file.post_exists) }
+        states.push(target)
+        const flush = turnLines(counts, target, withPre(file), { exists: false })
+        if (flush) await flush
         continue
       }
     }
@@ -513,8 +519,14 @@ async function evaluateCheckpointFiles(
     const state: CheckpointFileState = current && matches(current, imageFromRow(file, 'pre')) ? 'reverted'
       : current && current.exists === Boolean(file.post_exists) && current.hash === (file.post_hash ?? undefined) ? 'pending'
         : 'modified'
-    states.push({ path: file.path, root: rawRoot, state, preExists: Boolean(file.pre_exists), postExists: Boolean(file.post_exists), ...(state === 'pending' && current ? turnLines(withPre(file), current) : {}) })
+    const target: CheckpointFileStatus = { path: file.path, root: rawRoot, state, preExists: Boolean(file.pre_exists), postExists: Boolean(file.post_exists) }
+    states.push(target)
+    if (state === 'pending' && current) {
+      const flush = turnLines(counts, target, withPre(file), current)
+      if (flush) await flush
+    }
   }
+  await counts.flush()
   return states
 }
 
@@ -542,11 +554,11 @@ async function resolveSafe(root: string, path: string): Promise<string> {
  * content now. The working tree's diff counts every line changed since the last commit, so a second turn that added
  * one line to a file read "+2". Nothing for a binary side, a content that was not kept, or too many edits to compare.
  */
-function turnLines(file: CheckpointFileRow, current: FileImage): { additions?: number; deletions?: number } {
+function turnLines(counts: CheckpointCounts, target: CheckpointFileStatus, file: CheckpointFileRow, current: FileImage): void | Promise<void> {
   const before = !file.pre_exists ? '' : file.pre_content ? text(Buffer.from(file.pre_content)) : null
   const after = !current.exists ? '' : current.content ? text(current.content) : null
-  if (before === null || after === null) return {}
-  return countLineChanges(splitLines(before), splitLines(after)) ?? {}
+  if (before === null || after === null) return
+  return counts.add(target, before, after)
 }
 
 async function readImage(root: string, path: string): Promise<FileImage> {
@@ -606,12 +618,11 @@ function parseStatusPaths(raw: string): Set<string> {
 }
 
 async function statusPaths(root: string): Promise<Set<string>> {
-  const output = await gitBuffer(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all'])
-  return parseStatusPaths(output.toString('utf8'))
+  return parseStatusPaths(await threadGitStatus(root))
 }
 
 async function gitNameDiff(root: string, baseCommit: string): Promise<Set<string>> {
-  const output = await gitBuffer(root, ['diff', '--name-only', '-z', baseCommit, 'HEAD', '--'])
+  const output = await gitBuffer(root, ['diff', '--relative', '--name-only', '-z', baseCommit, 'HEAD', '--', '.'])
   return new Set(output.toString('utf8').split('\0').filter(Boolean).map(safeRelative))
 }
 
@@ -624,7 +635,7 @@ async function gitNameDiff(root: string, baseCommit: string): Promise<Set<string
  */
 async function gitImage(root: string, commit: string, path: string, post: FileImage): Promise<FileImage> {
   try {
-    const spec = `${commit}:${safeRelative(path)}`
+    const spec = `${commit}:./${safeRelative(path)}`
     const raw = await gitBuffer(root, ['show', spec])
     if (raw.byteLength > FILE_LIMIT) throw Error(`Checkpoint file exceeds 2 MiB: ${path}`)
     const crlf = (content?: Buffer) => Boolean(content?.includes('\r\n'))

@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { removeTempDir } from '../helpers/removeTempDir'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { openInMemoryDatabase, type AppDatabase } from '../../electron/main/db'
 import { ThreadCheckpointService } from '../../electron/main/services/conversation/thread-checkpoints'
+import { threadGitStatus } from '../../electron/main/services/conversation/thread-git-status'
 
 const roots: string[] = [], databases: AppDatabase[] = []
 afterEach(() => {
@@ -27,6 +28,30 @@ function fixture() {
 }
 
 describe('Thread per-file undo', () => {
+  it('scopes a nested conversation to its folder and restores the correct tracked file', async () => {
+    const { root, service } = fixture()
+    const sub = join(root, 'nested project')
+    mkdirSync(sub)
+    writeFileSync(join(sub, 'tracked.txt'), 'nested base\n')
+    execFileSync('git', ['add', '.'], { cwd: root })
+    execFileSync('git', ['commit', '-m', 'nested'], { cwd: root })
+    writeFileSync(join(root, 'tracked.txt'), 'outside edit\n')
+    writeFileSync(join(root, 'outside.txt'), 'outside untracked\n')
+    writeFileSync(join(sub, 'mine.txt'), 'original\n')
+    const statusOutput = await threadGitStatus(sub)
+    expect(statusOutput).toBe('?? mine.txt\0')
+    const checkpoint = await service.begin({ threadId: 'thread', turnId: 'nested', rootPath: sub, statusOutput })
+    writeFileSync(join(sub, 'tracked.txt'), 'changed\n')
+    writeFileSync(join(sub, 'mine.txt'), 'changed\n')
+    await service.finalize(checkpoint)
+    expect((await service.fileStates('thread', checkpoint)).map(file => file.path).sort()).toEqual(['mine.txt', 'tracked.txt'])
+    for (const name of ['mine.txt', 'tracked.txt']) expect(await service.restoreFile('thread', checkpoint, name)).toBe('reverted')
+    expect(readFileSync(join(sub, 'tracked.txt'), 'utf8').replace(/\r\n/g, '\n')).toBe('nested base\n')
+    expect(readFileSync(join(sub, 'mine.txt'), 'utf8')).toBe('original\n')
+    expect(readFileSync(join(root, 'tracked.txt'), 'utf8')).toBe('outside edit\n')
+    expect(readFileSync(join(root, 'outside.txt'), 'utf8')).toBe('outside untracked\n')
+  })
+
   it('undoes one file of a turn, leaves the others, and reports each file state', async () => {
     const { root, service } = fixture()
     const checkpoint = await service.begin({ threadId: 'thread', turnId: 'turn-1', rootPath: root })

@@ -92,7 +92,7 @@ describe('Item 1 · Windows path resolution and fs root authorization', () => {
 })
 
 describe('Item 6 · Bounded terminal & PTY shutdown timeouts', () => {
-  it('bounds stopAllAndDrain when a PTY daemon hangs on shutdown and disposes the client', async () => {
+  it.each([true, false])('bounds daemon shutdown even when shell exits are pending (exit delivered=%s)', async deliverExit => {
     vi.useFakeTimers()
     const db = openInMemoryDatabase()
     try {
@@ -112,7 +112,7 @@ describe('Item 6 · Bounded terminal & PTY shutdown timeouts', () => {
             clear: vi.fn(),
             pause: vi.fn(),
             resume: vi.fn(),
-            kill: vi.fn(() => { for (const fn of exits) fn({ exitCode: 0 }) }),
+            kill: vi.fn(() => { if (deliverExit) for (const fn of exits) fn({ exitCode: 0 }) }),
             onData: vi.fn(() => ({ dispose: vi.fn() })),
             onExit: vi.fn((fn: (ev: { exitCode: number }) => void) => { exits.push(fn); return { dispose: vi.fn() } })
           }
@@ -129,6 +129,7 @@ describe('Item 6 · Bounded terminal & PTY shutdown timeouts', () => {
 
       let resolved = false
       const done = manager.stopAllAndDrain({ deadlineMs: 400 }).then(() => { resolved = true })
+      expect(daemon.shutdown).toHaveBeenCalledOnce()
       await vi.advanceTimersByTimeAsync(450)
       await done
       expect(resolved).toBe(true)

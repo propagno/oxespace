@@ -13,6 +13,27 @@ const answer = (snapshot: ThreadSnapshot | null): string | undefined => {
 }
 
 describe('live text in the window (OXE-520)', () => {
+  it('stops matching at the newest answer and ignores reused IDs in older turns', () => {
+    const older = read('older').events[1]
+    const snapshot = read('new')
+    snapshot.events.unshift(older)
+    const tails: LiveTails = new Map()
+    extendTail(tails, { id: 'answer', at: 3, text: '!' })
+    const next = applyTails(snapshot, tails)
+    expect(next.settled).toEqual([])
+    expect(next.snapshot?.events.at(-1)).toMatchObject({ text: 'new!' })
+    expect(next.snapshot?.events[0]).toBe(older)
+  })
+
+  it('matches distinct answers even when an ID repeats between them', () => {
+    const snapshot = read('one', [read('old').events[1], read('two').events[1]])
+    snapshot.events[1] = { type: 'message', id: 'first', role: 'assistant', text: 'one' }
+    const tails: LiveTails = new Map()
+    for (const id of ['first', 'answer']) extendTail(tails, { id, at: 3, text: '!' })
+    const next = applyTails(snapshot, tails).snapshot!
+    expect(next.events.slice(1)).toMatchObject([{ text: 'one!' }, { text: 'old' }, { text: 'two!' }])
+  })
+
   it('a live chunk is applied at its offset and survives an older read', () => {
     const tails: LiveTails = new Map(), ours = new WeakSet<ThreadEvent>()
     extendTail(tails, { id: 'answer', at: 5, text: ' wor' })

@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import type { AppDatabase } from '../db/index'
 import { terminatePty } from '../utils/process-tree'
-import { collectLiveShellProcesses, findReclaimableIdleSession, forceKillPty, raceWithTimeout, trackManagedTerminalAgent, unregisterManagedTerminalPid } from './terminal/lifecycle-helpers'
+import { collectLiveShellProcesses, findReclaimableIdleSession, forceKillPty, raceWithTimeout, shutdownDaemon, trackManagedTerminalAgent, unregisterManagedTerminalPid } from './terminal/lifecycle-helpers'
 import { PtyInputQueue } from './pty-input-queue'
 import { PtyOutputBatcher } from './pty-output-batcher'
 import { PtyRingBuffer } from './pty-ring-buffer'
@@ -722,19 +722,17 @@ export class TerminalManager {
     let clean = false
     try {
       this.stopAll()
-      const drained = await this.exitDrain.drain({ ...options, forceKill: options.forceKill ?? (pty => this.forceKill(pty)) })
+      const shutdown = shutdownDaemon(this.daemon, options.deadlineMs)
+      const forceKill = options.forceKill ?? (pty => forceKillPty(pty, this.platform, QUIT_TREE_GRACE_MS))
+      const [drained] = await Promise.all([
+        this.exitDrain.drain({ ...options, forceKill }),
+        shutdown
+      ])
       clean = drained.pending === 0
-      if (this.daemon) {
-        await raceWithTimeout(this.daemon.shutdown(), options.deadlineMs ?? 1_500, () => this.daemon?.dispose())
-      }
       return drained
     } finally {
       if (!clean) { try { this.utilityPty?.dispose() } catch { /* already gone */ } }
     }
-  }
-
-  private forceKill(pty: StartedProcess['ptyProcess']): void {
-    forceKillPty(pty, this.platform, QUIT_TREE_GRACE_MS)
   }
 
   hasSession(paneId: string): boolean {

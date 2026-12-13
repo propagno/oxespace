@@ -3,6 +3,12 @@ import { managedAgentProcessRegistry } from '../diagnostics/agent-process-regist
 import { externalProviderForName } from '../diagnostics/agent-executables'
 import { killProcessTree } from '../../utils/process-tree'
 import type { StartedProcess } from './session-start'
+import type { DaemonPtyModule } from './daemon-pty-module'
+
+/** Start shutdown while main still owns the socket, before waiting for shell exits. */
+export function shutdownDaemon(daemon?: DaemonPtyModule, deadlineMs = 1_500): Promise<void> | undefined {
+  if (daemon) return raceWithTimeout(daemon.shutdown(), deadlineMs, () => daemon.dispose())
+}
 
 /** Bounds an async teardown step with an unreffed timeout so quit cannot hang on a stalled daemon/socket. */
 export async function raceWithTimeout(work: Promise<unknown>, timeoutMs: number, onTimeout?: () => void): Promise<void> {

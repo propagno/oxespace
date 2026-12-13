@@ -18,24 +18,26 @@ pub const PTY_DAEMON_DEFAULT_IDLE_SHUTDOWN_MS: u64 = 5 * 60 * 1000;
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct PtyDaemonSessionInfo {
-    pub session_id: String,
-    pub pid: u32,
-    pub cols: u16,
-    pub rows: u16,
-    pub cwd: String,
-    pub started_at: u64,
+    // A resposta direta de attach segue a ordem das chaves de serde_json::Value.
     pub alive: bool,
+    pub cols: u16,
+    pub cwd: String,
+    pub pid: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub process: Option<String>,
+    pub rows: u16,
+    pub session_id: String,
+    pub started_at: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PtyDaemonAttachResult {
-    pub session: PtyDaemonSessionInfo,
-    pub snapshot: String,
+    // Manter a mesma ordem lexicográfica da resposta anterior.
     pub prologue: String,
     pub ring_tail: String,
+    pub session: PtyDaemonSessionInfo,
+    pub snapshot: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -1221,7 +1223,11 @@ pub enum PtyDaemonRequest {
     #[serde(rename = "killGroup", rename_all = "camelCase")]
     KillGroup { id: u64, group_id: String },
     #[serde(rename = "getResourceUsage")]
-    GetResourceUsage { id: u64 },
+    GetResourceUsage {
+        id: u64,
+        #[serde(default, rename = "rootPids", skip_serializing_if = "Option::is_none")]
+        root_pids: Option<Vec<u32>>,
+    },
     #[serde(rename = "shutdown")]
     Shutdown { id: u64 },
 }
@@ -1290,7 +1296,7 @@ impl PtyDaemonRequest {
             | Self::Bm25Search { id, .. }
             | Self::TrackProcess { id, .. }
             | Self::KillGroup { id, .. }
-            | Self::GetResourceUsage { id }
+            | Self::GetResourceUsage { id, .. }
             | Self::Shutdown { id } => *id,
         }
     }
@@ -1302,20 +1308,24 @@ impl PtyDaemonRequest {
 
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
-pub enum PtyDaemonResponse {
-    Ok {
-        id: u64,
-        ok: bool,
-        result: serde_json::Value,
-    },
-    Err {
-        id: u64,
-        ok: bool,
-        error: String,
-    },
+pub enum PtyDaemonResponse<T = serde_json::Value> {
+    Ok { id: u64, ok: bool, result: T },
+    Err { id: u64, ok: bool, error: String },
 }
 
 impl PtyDaemonResponse {
+    // Evita copiar o replay para um Value sob o mutex da sessão.
+    pub fn attached(
+        id: u64,
+        result: PtyDaemonAttachResult,
+    ) -> PtyDaemonResponse<PtyDaemonAttachResult> {
+        PtyDaemonResponse::Ok {
+            id,
+            ok: true,
+            result,
+        }
+    }
+
     pub fn ok<T: Serialize>(id: u64, result: T) -> Self {
         Self::Ok {
             id,
@@ -1335,19 +1345,19 @@ impl PtyDaemonResponse {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "event")]
-pub enum PtyDaemonEvent {
+pub enum PtyDaemonEvent<T: AsRef<str> = String> {
     #[serde(rename = "data", rename_all = "camelCase")]
-    Data { session_id: String, data: String },
+    Data { session_id: T, data: T },
     #[serde(rename = "exit", rename_all = "camelCase")]
     Exit {
-        session_id: String,
+        session_id: T,
         exit_code: i32,
         #[serde(skip_serializing_if = "Option::is_none")]
         signal: Option<i32>,
     },
     #[serde(rename = "process", rename_all = "camelCase")]
     #[allow(dead_code)]
-    Process { session_id: String, process: String },
+    Process { session_id: T, process: T },
 }
 
 /// Constant-time token comparison matching `tokensEqual` in TS.

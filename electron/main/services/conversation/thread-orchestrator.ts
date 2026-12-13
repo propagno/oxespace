@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { markChat } from './chat-timing'
 import type { AppDatabase } from '../../db'
 import type { AgentConversationAdapter, ConversationThread, ThreadCommandCatalog, ThreadEvent, ThreadSnapshot, ThreadRequest, ThreadRequestResponse, ThreadContextReport, ThreadAuditEntry, ThreadFailure, ThreadFileHunk, ThreadPermissionRule, ThreadUsageSummary, ThreadDebugPage, ThreadModelCatalog, ThreadConfiguration, ThreadCommandResult, ThreadAgentInput } from '../../../../shared/types/thread'
 import type { ThreadNativeCli } from './thread-cli'
@@ -354,7 +355,11 @@ export class ThreadOrchestrator {
   async projectDiff(id: string): Promise<import('../../../../shared/types/git').GitDiff> { return projectDiffAt(this.readThread(id), () => { this.readThread(id) }) }
 
   /** `accept` (the window's send, OXE-515): answers once the prompt is saved; a launch failure after it ends the turn in the conversation. */
-  async send(id: string, text: string, attachmentIds: string[] = [], origin?: ThreadSendOrigin, accept = false): Promise<void> {
+  send(id: string, text: string, attachmentIds: string[] = [], origin?: ThreadSendOrigin, accept = false): Promise<void> {
+    return this.submit(id, text, attachmentIds, origin, accept)
+  }
+
+  private async submit(id: string, text: string, attachmentIds: string[], origin: ThreadSendOrigin | undefined, accept: boolean, continuedToolIds?: ReadonlySet<string>): Promise<void> {
     if (this.stopping) throw new Error('Application is shutting down')
     assertThreadSend(this.readThread(id).provider, text, origin)
     if (this.configuring.has(id)) throw new Error('Configuration is already being updated')
@@ -366,7 +371,7 @@ export class ThreadOrchestrator {
     const acceptance = accept && !queue ? new Promise<void>(resolve => { accepted = resolve }) : undefined
     const run = (async () => { try {
       if (!queue && this.finalizing.has(id)) await this.turns.waitForFinalization(id)
-      await this.sendReserved(id, text, attachmentIds, queue, origin, accepted)
+      await this.sendReserved(id, text, attachmentIds, queue, origin, accepted, continuedToolIds)
       done = true
     } finally {
       if (!queue) {
@@ -379,7 +384,7 @@ export class ThreadOrchestrator {
     return acceptance ? Promise.race([acceptance, run]) : run
   }
 
-  private async sendReserved(id: string, text: string, attachmentIds: string[], queue: boolean, origin?: ThreadSendOrigin, accepted?: () => void): Promise<void> {
+  private async sendReserved(id: string, text: string, attachmentIds: string[], queue: boolean, origin?: ThreadSendOrigin, accepted?: () => void, continuedToolIds?: ReadonlySet<string>): Promise<void> {
     const attachments = attachmentIds.length ? await this.resolveAttachments(id, attachmentIds) : []
     recordRuntime('turn-submit', { thread: id, kind: 'thread' })
     const author = originAuthor(origin)
@@ -387,7 +392,7 @@ export class ThreadOrchestrator {
       await enqueueThreadInput({
         id, text, attachmentIds, attachments, author, origin, snapshot: this.read(id),
         adapter: this.adapters.get(id), isBusy: this.busy.has(id), history: this.history,
-        save: (snap, options) => this.save(snap, options)
+        save: (snap, options) => this.save(snap, continuedToolIds ? { ...options, continuedToolIds } : options)
       })
       return
     }
@@ -410,10 +415,12 @@ export class ThreadOrchestrator {
       snapshot = this.read(id)
       if (this.stopping) throw new Error('Application is shutting down')
     } catch (error) { this.busy.delete(id); this.launches.end(id); throw error }
+    markChat('prepared')
     const { turnId, operationId, eventsFrom } = recordTurnStart({
       id, snapshot, text, attachmentIds, attachments, mentionedFiles: mentioned.files, brief, origin, author, history: this.history
     })
-    this.save(snapshot, { eventsFrom, operationId })
+    this.save(snapshot, { eventsFrom, operationId, ...(continuedToolIds ? { continuedToolIds } : {}) })
+    markChat('persisted')
     accepted?.()
     try {
       // A14: restore tokens end at the conversation's next turn.
@@ -421,16 +428,21 @@ export class ThreadOrchestrator {
       // A15 read point: the turn's begin.
       this.placeObserver.queuePlaceRead(id)
       // Overlap repository baseline/checkpoint with adapter connection once preflight settles.
+      void checking?.then(() => markChat('checked'))
+      void briefing?.then(() => markChat('briefed'))
       const connecting = checking
         ? checking.then(err => err ? undefined : this.connectAdapter(id, snapshot.thread, false))
         : this.connectAdapter(id, snapshot.thread, false)
       connecting.catch(() => undefined)
-      const [refused, lateBrief] = await Promise.all([checking, briefing, this.turns.begin(id, turnId, workingRootOf(snapshot.thread), text.trim().slice(0, 80))])
+      const baseline = this.turns.begin(id, turnId, workingRootOf(snapshot.thread), text.trim().slice(0, 80))
+      const [refused, lateBrief] = await Promise.all([checking, briefing, baseline.then(() => markChat('baseline'))])
+      markChat('ready')
       if (refused) throw preflightFailure(refused) // after the window's answer: the turn fails, on authentication when that was it
       if (accepted && lateBrief) { input = { ...input, text: input.text + briefBlock(lateBrief) }; const held = this.read(id), at = briefOnPrompt(held.events, turnId, lateBrief); if (at >= 0) this.save(held, { eventsFrom: at }) }
       this.launches.check(id)
       this.event(id, { type: 'activity', id: `activity:${turnId}:connecting`, phase: 'connecting', at: Date.now() })
       const adapter = (await connecting) ?? await this.connectAdapter(id, snapshot.thread, false)
+      markChat('connected')
       this.launches.check(id)
       this.history.transitionOperation(id, operationId, 'sent')
       if (attachments.length) await adapter.send(input.text, input.skill, attachments)
@@ -663,6 +675,7 @@ export class ThreadOrchestrator {
       configure: (id, input, revision) => this.configure(id, input, revision),
       interrupt: id => this.interrupt(id),
       send: (id, text) => this.send(id, text),
+      sendContinuation: (id, text, ids) => this.submit(id, text, [], undefined, false, ids),
       connectAdapter: (id, thread) => this.connectAdapter(id, thread),
       assertNativeSessionAvailable: (id, provider, nativeSessionId) => this.assertNativeSessionAvailable(id, provider, nativeSessionId),
       adapterCapabilities: id => this.adapters.get(id)?.capabilities,
@@ -855,9 +868,9 @@ export class ThreadOrchestrator {
   }
 
   /** Saved events of a conversation, newest matches read first and returned oldest first, for the debug inspector. */
-  debugEvents(id: string, options: { filter?: string; before?: number; limit?: number } = {}): ThreadDebugPage {
+  async debugEvents(id: string, options: { filter?: string; before?: number; limit?: number } = {}): Promise<ThreadDebugPage> {
     this.readThread(id)
-    return this.history.debugEvents(id, options)
+    return this.history.searchDebugEvents(id, options)
   }
 
   autoApproveReads(): boolean { return this.policy.autoApproveReads() }
@@ -891,13 +904,14 @@ export class ThreadOrchestrator {
   }
 
   private save(snapshot: ThreadSnapshot, options?: ThreadHistoryWriteOptions, preserveUpdatedAt = false): void {
-    const metadataOnly = Boolean(options && options.eventsFrom === snapshot.events.length && !options.operationId)
+    const metadataOnly = Boolean(options && options.eventsFrom === snapshot.events.length && !options.operationId && !options.continuedToolIds)
     if (!metadataOnly) {
       const nextPrs = mergeLinkedPrs(snapshot.thread.linkedPrs, extractLinkedPrsFromEvents(snapshot.events.slice(options?.eventsFrom ?? 0)))
       if (nextPrs) snapshot.thread.linkedPrs = nextPrs
     }
     if (!preserveUpdatedAt && !metadataOnly) snapshot.thread.updatedAt = Date.now()
     if (!options) this.history.rewriteHistory(snapshot)
+    else if (options.continuedToolIds) this.history.write(snapshot, options)
     else if (metadataOnly) this.history.updateThreadMetadata(snapshot.thread)
     else this.history.persistFrom(snapshot, options.eventsFrom ?? 0, options.operationId)
     this.snapshots.delete(snapshot.thread.id); this.snapshots.set(snapshot.thread.id, snapshot)

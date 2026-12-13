@@ -27,11 +27,17 @@ export function applyTails(snapshot: ThreadSnapshot, tails: LiveTails, ours: Wea
   const settled: string[] = []
   if (!tails.size) return { snapshot: null, settled }
   let events: ThreadEvent[] | null = null
-  for (let index = snapshot.events.length - 1; index >= 0; index--) {
+  // Match the reducer's latest assistant message for each ID. In the common
+  // single-answer case there is no need to scan older turns or allocate a Set.
+  const matched = tails.size === 1 ? undefined : new Set<string>()
+  let remaining = tails.size
+  for (let index = snapshot.events.length - 1; index >= 0 && remaining; index--) {
     const event = snapshot.events[index]
     if (event.type !== 'message' || event.role !== 'assistant') continue
     const tail = tails.get(event.id)
-    if (!tail) continue
+    if (!tail || matched?.has(event.id)) continue
+    matched?.add(event.id)
+    remaining--
     const have = event.text.length, end = tail.start + tail.text.length
     if (have >= end) { if (!ours.has(event)) settled.push(event.id); continue }
     if (have < tail.start) continue

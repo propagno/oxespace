@@ -3,7 +3,9 @@ import type { AppDatabase } from '../../db'
 import type { Statement } from 'better-sqlite3'
 import type { ThreadDebugPage, ThreadDebugRow, ConversationThread, ThreadArtifact, ThreadDelivery, ThreadDelta, ThreadSyncCursor, ThreadRequest, ThreadEvent, ThreadTurn, ThreadSnapshot, ThreadHistoryPage, ThreadOperation, ThreadOperationKind, ThreadOperationState, ThreadPendingRequestSummary } from '../../../../shared/types/thread'
 import { parseThreadPatch } from '../../../../shared/threadPatch'
-import { compileDebugFilter, summarizeThreadEvent } from '../../../../shared/threadDebug'
+import { compileDebugFilter, debugFilterTerms, summarizeThreadEvent } from '../../../../shared/threadDebug'
+import { rustChat, rustChatEnabled } from './rust-chat'
+import { pendingInterruptedTools } from './thread-crash-recovery'
 import { canTransitionThreadOperation, createThreadEventEnvelope, deriveThreadDelivery } from './thread-event-envelope'
 import { MainRefusal } from '../main-refusal'
 import { parseThreadRow, readThreadTitle } from './thread-title'
@@ -17,8 +19,30 @@ const ARTIFACT_LIMIT = 64 * 1024 * 1024
 const DEBUG_SCAN_LIMIT = 20000
 const DEBUG_PAYLOAD_LIMIT = 20000
 const DEBUG_SEARCH_LIMIT = 100000
+type DebugOptions = { filter?: string; before?: number; limit?: number }
+type DebugRecord = { seq: number; turn_id: string | null; data_json: string; event_id: string | null; operation_id: string | null; created_at: number | null }
+
+async function historyCandidates(rows: DebugRecord[], filter: string): Promise<DebugRecord[]> {
+  const { include, exclude } = debugFilterTerms(filter)
+  if (include.length + exclude.length === 0 || include.length + exclude.length > 32) return rows
+  let bytes = 0
+  for (const row of rows) {
+    bytes += Buffer.byteLength(row.data_json)
+    if (bytes > 1024 * 1024) return rows
+  }
+  const result = await rustChat<{ version: number; candidates: number[] }>('history', { include, exclude, rows: rows.map(row => row.data_json) })
+  if (result?.version !== 1 || !Array.isArray(result.candidates) || result.candidates.length > rows.length) return rows
+  let previous = -1
+  for (const index of result.candidates) {
+    if (!Number.isInteger(index) || index <= previous || index >= rows.length) return rows
+    previous = index
+  }
+  return result.candidates.map(index => rows[index])
+}
 
 export interface ThreadHistoryWriteOptions {
+  /** Only the explicit person-initiated Continue command sets these IDs. */
+  continuedToolIds?: ReadonlySet<string>
   /** First event that may have changed. Earlier rows remain untouched. */
   eventsFrom?: number
   /** First turn that may have changed. Defaults to the current tail. */
@@ -275,13 +299,28 @@ export class ThreadHistory {
    * Events with their envelopes, filtered, newest matches read first and returned oldest first.
    * `before` is a sequence number: only earlier events are read, which is how older rows are paged in.
    */
-  debugEvents(threadId: string, options: { filter?: string; before?: number; limit?: number } = {}): ThreadDebugPage {
-    const limit = Math.min(Math.max(options.limit ?? 200, 1), 500)
-    const keep = compileDebugFilter(options.filter ?? '')
-    const rows = this.prepare(`SELECT e.seq, e.turn_id, e.data_json, v.event_id, v.operation_id, v.created_at
+  debugEvents(threadId: string, options: DebugOptions = {}): ThreadDebugPage {
+    return this.debugPage(this.debugRecords(threadId, options), options)
+  }
+
+  async searchDebugEvents(threadId: string, options: DebugOptions = {}): Promise<ThreadDebugPage> {
+    const rows = this.debugRecords(threadId, options)
+    // One immutable SQLite read, even if the daemon goes away or the conversation changes in flight.
+    const selected = options.filter && rows.length >= 256 && rustChatEnabled('history')
+      ? await historyCandidates(rows, options.filter) : rows
+    return this.debugPage(selected, options, rows.length)
+  }
+
+  private debugRecords(threadId: string, options: DebugOptions): DebugRecord[] {
+    return this.prepare(`SELECT e.seq, e.turn_id, e.data_json, v.event_id, v.operation_id, v.created_at
       FROM conversation_events e LEFT JOIN conversation_event_envelopes v ON v.thread_id = e.thread_id AND v.seq = e.seq
       WHERE e.thread_id = ? AND (? IS NULL OR e.seq < ?) ORDER BY e.seq DESC LIMIT ?`)
-      .all(threadId, options.before ?? null, options.before ?? null, DEBUG_SCAN_LIMIT) as { seq: number; turn_id: string | null; data_json: string; event_id: string | null; operation_id: string | null; created_at: number | null }[]
+      .all(threadId, options.before ?? null, options.before ?? null, DEBUG_SCAN_LIMIT) as DebugRecord[]
+  }
+
+  private debugPage(rows: DebugRecord[], options: DebugOptions, scanned = rows.length): ThreadDebugPage {
+    const limit = Math.min(Math.max(options.limit ?? 200, 1), 500)
+    const keep = compileDebugFilter(options.filter ?? '')
     const picked: ThreadDebugRow[] = []
     let matched = 0
     for (const row of rows) {
@@ -305,7 +344,7 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
         ...(json.length > DEBUG_PAYLOAD_LIMIT ? { payloadTruncated: true } : {})
       })
     }
-    return { rows: picked.reverse(), matched, hasMore: matched > picked.length, scanLimited: rows.length >= DEBUG_SCAN_LIMIT }
+    return { rows: picked.reverse(), matched, hasMore: matched > picked.length, scanLimited: scanned >= DEBUG_SCAN_LIMIT }
   }
 
   page(threadId: string, before?: number, limit = 200): ThreadHistoryPage {
@@ -415,11 +454,18 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
     if (snapshot.page?.hasMore || snapshot.page?.before !== undefined || snapshot.page && snapshot.events.length !== snapshot.page.total) {
       throw Error('Cannot persist a paginated Thread projection as complete history')
     }
+    const continued = options.continuedToolIds
+      ? pendingInterruptedTools(snapshot).filter(tool => options.continuedToolIds!.has(tool.id))
+      : undefined
     this.db.transaction(() => {
       const stamp = this.prepare('SELECT epoch, revision FROM conversation_threads WHERE id = ?').get(snapshot.thread.id) as { epoch: string | null; revision: number } | undefined
       const revision = (stamp?.revision ?? 0) + 1
-      const eventsFrom = Math.max(0, Math.min(options.eventsFrom ?? 0, snapshot.events.length))
+      const operationFrom = Math.max(0, Math.min(options.eventsFrom ?? 0, snapshot.events.length))
+      const eventsFrom = continued?.length ? Math.min(operationFrom, snapshot.events.indexOf(continued[0])) : operationFrom
       const pending = snapshot.events.slice(eventsFrom)
+      // Persist the decision with the prompt or queue in this same transaction.
+      // Stage copies so a rollback leaves the cached tools available for retry.
+      if (continued) for (const tool of continued) pending[pending.indexOf(tool)] = { ...tool, interruptedHandled: 'continued' }
       const needsArtifacts = pending.some(event => (event.type === 'tool' || event.type === 'turn-diff') && event.files?.some(file => file.patch !== undefined))
       let bytes = needsArtifacts
         ? (this.prepare('SELECT COALESCE(SUM(bytes), 0) AS bytes FROM conversation_artifacts WHERE thread_id = ?').get(snapshot.thread.id) as { bytes: number }).bytes
@@ -458,7 +504,8 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
         if (changed) upsertEvent!.run(snapshot.thread.id, seq, turnId, data, revision)
         const existing = envelopes.get(seq)
         if (changed || !existing) {
-          const envelope = createThreadEventEnvelope({ payload: event, threadId: snapshot.thread.id, sequence: seq, generation: snapshot.thread.generation ?? 1, eventId: existing?.event_id, operationId: options.operationId ?? existing?.operation_id ?? undefined, turnId: turnId ?? undefined, createdAt: existing?.created_at })
+          const operationId = (seq >= operationFrom ? options.operationId : undefined) ?? existing?.operation_id ?? undefined
+          const envelope = createThreadEventEnvelope({ payload: event, threadId: snapshot.thread.id, sequence: seq, generation: snapshot.thread.generation ?? 1, eventId: existing?.event_id, operationId, turnId: turnId ?? undefined, createdAt: existing?.created_at })
           upsertEnvelope!.run(snapshot.thread.id, seq, envelope.eventId, envelope.operationId ?? null, envelope.turnId ?? null, envelope.generation, envelope.schemaVersion, envelope.createdAt, envelope.updatedAt)
         }
       })
@@ -474,6 +521,7 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
       if (eventsFrom === 0 && turnsFrom === 0) this.prepare('DELETE FROM conversation_turns WHERE thread_id = ? AND id NOT IN (SELECT turn_id FROM conversation_events WHERE thread_id = ? AND turn_id IS NOT NULL)').run(snapshot.thread.id, snapshot.thread.id)
       this.prepare("UPDATE conversation_threads SET data_json = ?, events_json = '[]', history_version = 1, epoch = ?, revision = ? WHERE id = ?").run(JSON.stringify(snapshot.thread), epoch, revision, snapshot.thread.id)
     })()
+    if (continued) for (const tool of continued) tool.interruptedHandled = 'continued'
   }
 
   private operationFromRow(row: { id: string; thread_id: string; turn_id: string | null; generation: number; kind: ThreadOperationKind; state: ThreadOperationState; error: string | null; created_at: number; updated_at: number }): ThreadOperation {

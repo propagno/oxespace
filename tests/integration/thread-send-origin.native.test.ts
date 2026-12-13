@@ -318,6 +318,22 @@ describe('what the app sends again or by itself', () => {
     expect(t.access(id)).toBe('read-only')
   })
 
+  it('crash recovery atomically queues one continuation without a window origin', async () => {
+    const t = setup(), id = await busy(t)
+    const snapshot = t.manager.read(id)
+    const start = snapshot.events.length
+    snapshot.events.push({ type: 'tool', id: 'lost', name: 'Read', detail: 'index.ts', state: 'unknown', interrupted: true })
+    t.save(snapshot, start)
+    await t.manager.command(id, '/continue-interrupted lost')
+    await t.manager.command(id, '/continue-interrupted lost')
+    const { ThreadHistory } = await import('../../electron/main/services/conversation/thread-history')
+    const persisted = new ThreadHistory(t.db).read(id)
+    expect(persisted.thread.queue).toHaveLength(1)
+    expect(persisted.thread.queue?.[0].text).toContain('index.ts')
+    expect(persisted.thread.queue?.[0]).not.toHaveProperty('origin')
+    expect(persisted.events[start]).toMatchObject({ id: 'lost', interruptedHandled: 'continued' })
+  })
+
   it('crash recovery sends without the window origin', async () => {
     const { runCrashRecoveryCommand } = await import('../../electron/main/services/conversation/thread-crash-recovery')
     const send = vi.fn(async () => {})

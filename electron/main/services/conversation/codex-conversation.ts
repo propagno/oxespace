@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { markChat } from './chat-timing'
 import type { AgentConversationAdapter, ConversationProtocolEvidence, ThreadAgentInput, ThreadEvent, ThreadConfiguration, ThreadCommandResult, ThreadFailure, ThreadUsage, ThreadAttachment, ThreadQueuedInput, ThreadRequestResponse } from '../../../../shared/types/thread'
 import { AgentRpcPeer, type AgentRpcMessage } from './rpc-peer'
 import { parseThreadUsage, threadFailure, ThreadAgentError } from './thread-failure'
@@ -154,7 +155,9 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
       void this.dispose()
     })
     try {
+      markChat('initializing')
       const handshake = record(await rpc.request('initialize', { clientInfo: { name: 'oxespace', title: 'OXESpace', version: '0.13.0' }, capabilities: { experimentalApi: true } }))
+      markChat('initialized')
       const serverInfo = record(handshake.serverInfo)
       const providerVersion = text(serverInfo.version) || text(handshake.version) || text(handshake.userAgent)
       const protocolVersion = text(handshake.protocolVersion)
@@ -179,6 +182,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
         ...(context.model ? { model: context.model } : {}), ...(context.reasoningEffort ? { effort: context.reasoningEffort } : {})
       }))
       this.threadId = text(record(response.thread).id)
+      markChat('session')
       this.model = context.model || text(response.model)
       this.effort = context.reasoningEffort || text(response.reasoningEffort)
       if (!this.threadId) throw new Error('Agent did not return a conversation identifier')
@@ -316,13 +320,16 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
       const check = this.modelCheck
       this.modelCheck = undefined
       if (check) await check
-      const turnStart = (): Promise<unknown> => rpc.request('turn/start', buildTurnStartParams(
-        this.threadId,
-        buildCodexInput(input, skill, attachments),
-        this.model,
-        this.effort,
-        this.mode
-      ))
+      const turnStart = (): Promise<unknown> => {
+        markChat('turnRequest')
+        return rpc.request('turn/start', buildTurnStartParams(
+          this.threadId,
+          buildCodexInput(input, skill, attachments),
+          this.model,
+          this.effort,
+          this.mode
+        ))
+      }
       // OXE-519: a turn refused for its model was not accepted, so it is sent once more on a model the account lists.
       const result = record(await turnStart().catch(async error => {
         const fallback = refusedForModel(error) ? fallbackModel(this.model, await readCodexCatalog(rpc), true) : null
@@ -761,6 +768,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
       if (this.turnId) this.emit({ type: 'turn-accepted', nativeTurnId: this.turnId, at: Date.now() })
     }
     else if (message.method === 'item/agentMessage/delta') {
+      markChat('delta')
       this.emit({ type: 'delta', id: text(params.itemId), text: text(params.delta) })
     } else if (message.method === 'item/started' || message.method === 'item/completed') {
       const item = record(params.item)

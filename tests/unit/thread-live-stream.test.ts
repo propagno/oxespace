@@ -47,6 +47,20 @@ describe('live streamed text (OXE-520)', () => {
     expect(seen).not.toHaveBeenCalled()
   })
 
+  it('makes a new row readable on the first frame and keeps subsequent deltas batched', async () => {
+    vi.useFakeTimers({ now: 0 })
+    const f = stream()
+    f.deltas.push('t', delta('Olá'))
+    await f.tick(DELTA_LIVE_MS)
+    expect(f.persisted).toEqual([{ id: 'answer', text: 'Olá' }])
+    f.deltas.push('t', delta(' 🚀'))
+    await f.tick(DELTA_LIVE_MS)
+    expect(f.sent[1].chunks).toEqual([{ id: 'answer', at: 3, text: ' 🚀' }])
+    expect(f.persisted).toHaveLength(1)
+    await f.tick(DELTA_PERSIST_MS)
+    expect(f.persisted).toHaveLength(2)
+  })
+
   it('persistence keeps its batch while the window is fed every frame', async () => {
     vi.useFakeTimers({ now: 0 })
     const f = stream()

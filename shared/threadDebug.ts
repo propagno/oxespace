@@ -81,13 +81,19 @@ export function parseDebugTimeToken(text: string, prefix: 'before' | 'after'): n
   return new Date(year!, 11, 31, 23, 59, 59, 999).getTime()
 }
 
+/** The optional native prefilter shares this parser; local dates stay on the host. */
+export function debugFilterTerms(filter: string): { include: string[]; exclude: string[] } {
+  const terms = filter.replace(TIME_TOKEN, '').split(',').map((term) => term.trim().toLowerCase()).filter(Boolean)
+  const include = terms.filter((term) => !term.startsWith('!'))
+  const exclude = terms.filter((term) => term.startsWith('!')).map((term) => term.slice(1).trim()).filter(Boolean)
+  return { include, exclude }
+}
+
 /** A predicate for the filter text; an empty filter keeps every row. */
 export function compileDebugFilter(filter: string): (row: DebugFilterRow) => boolean {
   const before = parseDebugTimeToken(filter, 'before')
   const after = parseDebugTimeToken(filter, 'after')
-  const terms = filter.replace(TIME_TOKEN, '').split(',').map((term) => term.trim().toLowerCase()).filter(Boolean)
-  const include = terms.filter((term) => !term.startsWith('!'))
-  const exclude = terms.filter((term) => term.startsWith('!')).map((term) => term.slice(1).trim()).filter(Boolean)
+  const { include, exclude } = debugFilterTerms(filter)
   return (row) => {
     if (before !== null && row.createdAt > before) return false
     if (after !== null && row.createdAt < after) return false

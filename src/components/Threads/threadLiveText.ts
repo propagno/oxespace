@@ -57,13 +57,35 @@ function runLiveText(frame: (run: () => void) => unknown, cancelFrame: (handle: 
     const secondaryId = state.secondaryId
     if (event.threadId !== primaryId && event.threadId !== secondaryId) return
     const live = tails.get(event.threadId) ?? new Map()
-    for (const chunk of event.chunks) extendTail(live, chunk)
+    const target = event.threadId === primaryId ? state.snapshot : state.snapshotCache[event.threadId]
+    let missing = false
+    for (const chunk of event.chunks) {
+      // A new assistant message may precede the batched thread:changed read.
+      // Read its actual position once, never append a synthetic timeline row.
+      if (!missing && chunk.at === 0 && !live.has(chunk.id) && target?.thread.status === 'running') {
+        missing = true
+        for (let i = target.events.length - 1; i >= 0; i--) {
+          const row = target.events[i]
+          if (row.type === 'message' && row.role === 'assistant' && row.id === chunk.id) {
+            missing = false
+            break
+          }
+        }
+      }
+      extendTail(live, chunk)
+    }
     for (const id of [...tails.keys()]) if (id !== primaryId && id !== secondaryId) tails.delete(id)
     tails.set(event.threadId, live)
+    if (missing) void state.refresh(event.threadId).catch(() => { /* The regular change batch retries. */ })
     if (pending === undefined) pending = frame(() => paint(true))
   })
   // A read of main that holds less than what was streamed is extended at once, so the text never moves back.
   const unsubscribeStore = useThreadStore.subscribe(state => {
+    // Keep only visible snapshots. A strong reference here would otherwise
+    // outlive eviction from the conversation cache until the last view closes.
+    for (const id of produced.keys()) {
+      if (id !== state.snapshot?.thread.id && id !== state.secondaryId) produced.delete(id)
+    }
     const primaryNeeds = Boolean(state.snapshot && state.snapshot !== produced.get(state.snapshot.thread.id) && tails.has(state.snapshot.thread.id))
     const secSnap = state.secondaryId ? state.snapshotCache[state.secondaryId] : undefined
     const secondaryNeeds = Boolean(secSnap && secSnap !== produced.get(secSnap.thread.id) && tails.has(secSnap.thread.id))

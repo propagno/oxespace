@@ -1,6 +1,15 @@
 const { pathToFileURL } = require('node:url')
 const { dirname, join } = require('node:path')
 const { app, dialog } = require('electron')
+// The isolated Codex spec runs one conversation at a time. Capture only
+// the first observation per stage and reset before each submitted prompt.
+if (process.env.OXE_CHAT_LIVE === 'codex') {
+  const timing = require('node:diagnostics_channel').channel('oxespace.chat.timing')
+  timing.subscribe(stage => {
+    const sample = globalThis.chatMainSample
+    if (sample && sample.dispatch === undefined) sample[stage] ??= performance.now()
+  })
+}
 const { installNativeDialogStubs } = require('./helpers/native-dialogs.cjs')
 const { leaveFirstRunScript, leavesFirstRun } = require('./helpers/leave-first-run.cjs')
 

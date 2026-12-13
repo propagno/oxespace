@@ -1,4 +1,8 @@
 mod batcher;
+mod chat_batch;
+mod chat_git;
+mod chat_history;
+mod chat_resources;
 mod da1;
 pub use oxed_git as git_fast;
 mod job;

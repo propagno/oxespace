@@ -42,6 +42,65 @@ afterEach(() => {
 })
 
 describe('OxeChat Frontend Performance & Quality Proofs (Waves 1-4)', () => {
+  it('reads a missing first answer once and keeps the server order when the row arrives', () => {
+    const initial = useThreadStore.getState()
+    const refresh = vi.fn(async () => {})
+    const prompt: ThreadEvent = { type: 'message', id: 'u', role: 'user', text: 'hey' }
+    const snapshot = makeSnapshot('live', 'running', [prompt])
+    useThreadStore.setState({ selectedId: 'live', snapshot, secondaryId: null, refresh })
+    let emit!: (event: ThreadStreamEvent) => void
+    vi.stubGlobal('oxe', { thread: { onStream: (cb: typeof emit) => { emit = cb; return () => {} } } })
+    const stop = startLiveText(() => 1, () => {})
+    try {
+      for (let at = 0; at < 50; at++) emit({ threadId: 'live', chunks: [{ id: 'new', at, text: 'x' }] })
+      expect(refresh).toHaveBeenCalledExactlyOnceWith('live')
+      expect(useThreadStore.getState().snapshot).toBe(snapshot)
+      useThreadStore.setState({ snapshot: makeSnapshot('live', 'running', [
+        prompt, { type: 'message', role: 'assistant', id: 'new', text: '' }
+      ]) })
+      expect(useThreadStore.getState().snapshot?.events).toEqual([prompt,
+        { type: 'message', role: 'assistant', id: 'new', text: 'x'.repeat(50) }])
+    } finally {
+      stop()
+      vi.unstubAllGlobals()
+      useThreadStore.setState(initial, true)
+    }
+  })
+
+  it('batches a burst on a long history and isolates a switch before the next frame', () => {
+    const history = Array.from({ length: 10_000 }, (_, i): ThreadEvent =>
+      ({ type: 'message', id: String(i), role: 'assistant', text: 'old' }))
+    const answer: ThreadEvent = { type: 'message', id: 'answer', role: 'assistant', text: '' }
+    const a = makeSnapshot('long', 'running', [...history, answer])
+    const b = makeSnapshot('other', 'running', [{ ...answer }])
+    const initial = useThreadStore.getState()
+    useThreadStore.setState({ selectedId: 'long', snapshot: a, secondaryId: null })
+    let emit!: (event: ThreadStreamEvent) => void
+    vi.stubGlobal('oxe', { thread: { onStream: (cb: typeof emit) => { emit = cb; return () => {} } } })
+    const frames: Array<() => void> = []
+    const stop = startLiveText(cb => frames.push(cb), () => {})
+    try {
+      for (let at = 0; at < 1000; at++) {
+        emit({ threadId: 'long', chunks: [{ id: 'answer', at, text: 'x' }] })
+      }
+      expect(frames).toHaveLength(1)
+      frames.shift()!()
+      const painted = useThreadStore.getState().snapshot!
+      expect(painted.events.at(-1)).toMatchObject({ text: 'x'.repeat(1000) })
+      expect(painted.events[0]).toBe(history[0])
+      emit({ threadId: 'long', chunks: [{ id: 'answer', at: 1000, text: 'private' }] })
+      useThreadStore.setState({ selectedId: 'other', snapshot: b })
+      emit({ threadId: 'other', chunks: [{ id: 'answer', at: 0, text: 'Olá 🚀' }] })
+      expect(frames).toHaveLength(1)
+      frames.shift()!()
+      expect(useThreadStore.getState().snapshot?.events.at(-1)).toMatchObject({ text: 'Olá 🚀' })
+    } finally {
+      stop()
+      vi.unstubAllGlobals()
+      useThreadStore.setState(initial, true)
+    }
+  })
+
   it('Proof 6: thread.store.refresh() preserves state.threads reference when sidebar metadata is unchanged', async () => {
     const base = makeSnapshot('t1', 'running', [{ type: 'message', id: 'u1', role: 'user', text: 'Hi' }])
     useThreadStore.setState({

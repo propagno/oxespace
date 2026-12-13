@@ -52,6 +52,55 @@ describe('restart with an idle conversation and unfinished work', () => {
     return { snapshot, history, recover, path: join(dir, 'x.db') }
   }
 
+  it('keeps a rejected continuation pending on disk until the person retries', async () => {
+    const { snapshot, history, recover, path } = fixture()
+    history.write(snapshot)
+    recover()
+    const host = {
+      read: () => history.read('thread'),
+      save: (value: ThreadSnapshot) => history.write(value),
+      send: async () => { throw Error('Configuration is already being updated') }
+    }
+    await expect(runCrashRecoveryCommand(host, 'thread', '/continue-interrupted rm')).rejects.toThrow('Configuration')
+    const db = openDatabase(path)
+    open.push(db)
+    const reopened = new ThreadHistory(db)
+    expect(pendingInterruptedTools(reopened.read('thread')).map(event => event.id)).toEqual(['rm'])
+    await runCrashRecoveryCommand({ ...host, send: async () => {} }, 'thread', '/continue-interrupted rm')
+    expect(pendingInterruptedTools(reopened.read('thread'))).toEqual([])
+  })
+
+  it('commits the continuation and the original tool decision together, preserving operation identity', async () => {
+    const { snapshot, history, recover, path } = fixture()
+    history.write(snapshot, { operationId: 'previous' })
+    recover()
+    const db = openDatabase(path)
+    open.push(db)
+    const reopened = new ThreadHistory(db)
+    const before = db.prepare('SELECT event_id, operation_id FROM conversation_event_envelopes WHERE seq = 2').get()
+    const next = history.read('thread')
+    const eventsFrom = next.events.length
+    next.events.push({ type: 'message', id: 'u2', role: 'user', text: 'Continuation' })
+    const options = { eventsFrom, operationId: 'continuation', continuedToolIds: new Set(['rm']) }
+    db.exec("CREATE TRIGGER fail_continuation BEFORE UPDATE ON conversation_threads BEGIN SELECT RAISE(ABORT, 'write interrupted'); END")
+    expect(() => history.write(next, options)).toThrow('write interrupted')
+    expect(pendingInterruptedTools(next)).toHaveLength(1)
+    expect(pendingInterruptedTools(reopened.read('thread'))).toHaveLength(1)
+    expect(reopened.read('thread').events).toHaveLength(eventsFrom)
+    db.exec('DROP TRIGGER fail_continuation')
+    history.write(next, options)
+    // A second connection sees the choice even before the provider acknowledges the turn.
+    expect(pendingInterruptedTools(reopened.read('thread'))).toEqual([])
+    expect(reopened.read('thread').events.at(-1)).toMatchObject({ id: 'u2' })
+    expect(db.prepare('SELECT event_id, operation_id FROM conversation_event_envelopes WHERE seq = 2').get()).toEqual(before)
+    expect(db.prepare('SELECT operation_id FROM conversation_event_envelopes WHERE seq = ?').get(eventsFrom)).toEqual({ operation_id: 'continuation' })
+    await runCrashRecoveryCommand({
+      read: () => reopened.read('thread'),
+      save() { throw Error('unexpected write') },
+      async send() { throw Error('unexpected duplicate send') }
+    }, 'thread', '/continue-interrupted rm')
+  })
+
   it('rolls back both journal and snapshot on a second interruption and retries once', () => {
     const { snapshot, history, recover } = fixture()
     history.write(snapshot)

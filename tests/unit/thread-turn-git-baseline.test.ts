@@ -1,0 +1,59 @@
+// @vitest-environment node
+import { beforeEach, expect, it, vi } from 'vitest'
+import { ThreadTurnTracker } from '../../electron/main/services/conversation/thread-turns'
+import type { ThreadCheckpointService } from '../../electron/main/services/conversation/thread-checkpoints'
+
+const reads = vi.hoisted(() => ({ status: vi.fn(), git: vi.fn() }))
+vi.mock('../../electron/main/services/conversation/thread-git-status', () => ({ threadGitStatus: reads.status }))
+vi.mock('../../electron/main/utils/safe-git', () => ({ execGit: reads.git }))
+
+const begin = vi.fn(async (_input: unknown) => 'checkpoint')
+const tracker = () => new ThreadTurnTracker({ begin } as unknown as ThreadCheckpointService, vi.fn(), vi.fn())
+
+beforeEach(() => {
+  begin.mockClear()
+  reads.git.mockReset().mockResolvedValue({ stdout: 'abcdef\n' })
+  reads.status.mockReset().mockResolvedValue('')
+})
+
+it('reads HEAD concurrently and skips binary diff only for a verified clean checkout', async () => {
+  let finish!: (text: string) => void
+  reads.status.mockReturnValueOnce(new Promise<string>(resolve => { finish = resolve }))
+  const turns = tracker()
+  const task = turns.begin('id', 'turn', process.cwd(), 'test')
+  expect(reads.git).toHaveBeenCalledWith(process.cwd(), ['rev-parse', '--verify', '--quiet', 'HEAD'], expect.anything())
+  expect(begin).not.toHaveBeenCalled()
+  finish('')
+  await task
+  expect(reads.git).toHaveBeenCalledOnce()
+  expect(begin).toHaveBeenCalledWith(expect.objectContaining({ statusOutput: '', baseCommit: 'abcdef' }))
+  expect(turns.hasBaseline('id')).toBe(true)
+})
+
+it('keeps tracked changes and untracked paths on the full diff path', async () => {
+  const status = ' M tracked\0?? new\0'
+  reads.status.mockResolvedValue(status)
+  reads.git.mockResolvedValue({ stdout: 'binary patch' })
+  expect(await tracker().workingState(process.cwd(), status, 'abcdef')).toEqual({
+    patch: 'binary patch', untracked: new Set(['new'])
+  })
+  expect(reads.git.mock.calls[0][1]).toContain('--binary')
+})
+
+it('preserves checkpoints without pretending a repository without HEAD has a baseline', async () => {
+  reads.git.mockRejectedValue(Object.assign(new Error('no HEAD'), { code: 1 }))
+  const turns = tracker()
+  await turns.begin('id', 'turn', process.cwd(), 'test')
+  expect(begin).toHaveBeenCalledWith(expect.objectContaining({ baseCommit: '' }))
+  expect(turns.hasBaseline('id')).toBe(false)
+  expect(turns.hasCheckpoints('turn')).toBe(true)
+  expect(reads.git).toHaveBeenCalledOnce()
+})
+
+it('retries the full baseline after an inconclusive HEAD lookup', async () => {
+  reads.git.mockRejectedValueOnce(new Error('timeout'))
+  const turns = tracker()
+  await turns.begin('id', 'turn', process.cwd(), 'test')
+  expect(reads.git.mock.calls[1][1]).toContain('--binary')
+  expect(turns.hasBaseline('id')).toBe(true)
+})

@@ -2,6 +2,7 @@
 //! Eliminates `git.exe` spawns for branch polling, status, file originals, and checkpoints.
 
 pub mod blame_stats;
+pub mod checkpoint;
 pub mod commit;
 pub mod diff;
 pub mod history;

@@ -23,6 +23,9 @@ const { getMainFileMatchers } = req('app-builder-lib/out/fileMatcher')
 const { computeFileSets, getDestinationPath } = req('app-builder-lib/out/util/appFileCopier')
 
 const FAKE_FILES = [
+  'out/native/oxe-chat.node',
+  'out/native/oxe-pty-daemon',
+  'out/native/oxe-pty-daemon.exe',
   'out/main/index.js',
   'out/main/index.js.map',
   'out/main/chunks/activity-x1.js',
@@ -64,6 +67,10 @@ afterAll(() => {
 })
 
 describe('electron-builder files', () => {
+  test('Rust binaries stay outside app.asar', () => {
+    expect(packaged.filter(file => file.startsWith('out/native/'))).toEqual([])
+  })
+
   test('no source map under out/ reaches the package', () => {
     expect(packaged.filter(file => file.startsWith('out/') && file.endsWith('.map'))).toEqual([])
   })

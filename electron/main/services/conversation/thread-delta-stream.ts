@@ -1,6 +1,31 @@
 import type { ThreadEvent, ThreadStreamChunk } from '../../../../shared/types/thread'
+import { rustChat, rustChatEnabled } from './rust-chat'
 
-/** Deltas reach the history, and the window's reads, in one write per this many ms (as before OXE-520). */
+function append(chunks: ThreadStreamChunk[], chunk: ThreadStreamChunk): void {
+  const last = chunks.at(-1)
+  if (last && last.id === chunk.id && last.at + last.text.length === chunk.at) last.text += chunk.text
+  else chunks.push(chunk)
+}
+
+// Check the exact contiguous runs without joining a second copy of their text.
+// Offsets and string lengths are UTF-16 units on the renderer boundary.
+function matchesBatch(source: ThreadStreamChunk[], count: number, result: ThreadStreamChunk[]): boolean {
+  let next = 0
+  for (const row of result) {
+    if (!row || typeof row.text !== 'string' || next >= count ||
+        row.id !== source[next].id || row.at !== source[next].at) return false
+    let length = 0
+    do {
+      const part = source[next++]
+      if (!row.text.startsWith(part.text, length)) return false
+      length += part.text.length
+    } while (next < count && source[next].id === row.id && source[next].at === row.at + length)
+    if (row.text.length !== length) return false
+  }
+  return next === count
+}
+
+/** After the first visible frame, persist one batch per interval. */
 export const DELTA_PERSIST_MS = 80
 /** The window's live feed of the same deltas: one frame. */
 export const DELTA_LIVE_MS = 16
@@ -11,13 +36,15 @@ type Delta = Extract<ThreadEvent, { type: 'delta' }>
 
 /**
  * OXE-520: streamed text was painted in ~130 ms steps (an 80 ms batch here, then 100 ms and a read in the window). The
- * history keeps its 80 ms batch; each delta also goes to the window within a frame, with the offset at which it lands
+ * history publishes a new row on its first frame, then keeps its 80 ms batch. Each delta goes to the window with the offset at which it lands
  * in the message, so the window can append it at once and later reads never move it backwards.
  */
 export class ThreadDeltaStream {
   private readonly pending = new Map<string, Map<string, { text: string; generation?: number }>>()
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly live = new Map<string, ThreadStreamChunk[]>()
+  private readonly native = rustChatEnabled('events')
+  private readonly prepared = new WeakMap<ThreadStreamChunk[], { count: number; merged: ThreadStreamChunk[] }>()
   private readonly liveTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private listener?: (threadId: string, chunks: ThreadStreamChunk[]) => void
   private readonly lastText = new Map<string, number>()
@@ -68,18 +95,41 @@ export class ThreadDeltaStream {
 
   private queueLive(id: string, chunk: ThreadStreamChunk): void {
     const chunks = this.live.get(id) ?? []
-    const last = chunks.at(-1)
-    if (last && last.id === chunk.id && last.at + last.text.length === chunk.at) last.text += chunk.text
-    else chunks.push(chunk)
+    if (!this.native) append(chunks, chunk)
+    else {
+      chunks.push(chunk)
+      // One speculative batch per burst. The frame timer never awaits the daemon.
+      if (chunks.length === 32) queueMicrotask(() => {
+        if (this.live.get(id) !== chunks || chunks.length > 4096) return
+        const count = chunks.length
+        void rustChat<ThreadStreamChunk[]>('events', chunks.slice()).then(merged => {
+          if (this.live.get(id) !== chunks || !Array.isArray(merged) || !merged.length || merged.length > count) return
+          if (matchesBatch(chunks, count, merged)) {
+            this.prepared.set(chunks, { count, merged: merged.map(({ id, at, text }) => ({ id, at, text })) })
+          }
+        }).catch(() => { /* An unavailable batch leaves the local fragments intact. */ })
+      })
+    }
     this.live.set(id, chunks)
-    if (!this.liveTimers.has(id)) this.liveTimers.set(id, setTimeout(() => this.sendLive(id), DELTA_LIVE_MS))
+    if (!this.liveTimers.has(id)) this.liveTimers.set(id, setTimeout(() => {
+      // The renderer can append only to a row with a known sequence number.
+      // Make the first frame readable immediately, then resume 80 ms batches.
+      if (chunks.some(part => part.at === 0)) this.flush(id)
+      else this.sendLive(id)
+    }, DELTA_LIVE_MS))
   }
 
   private sendLive(id: string): void {
     clearTimeout(this.liveTimers.get(id)); this.liveTimers.delete(id)
-    const chunks = this.live.get(id)
+    const pending = this.live.get(id)
     this.live.delete(id)
-    if (!chunks?.length) return
+    if (!pending?.length) return
+    let chunks = pending
+    if (this.native) {
+      const ready = this.prepared.get(pending)
+      chunks = ready?.merged ?? []
+      for (let i = ready?.count ?? 0; i < pending.length; i++) append(chunks, pending[i])
+    }
     try { this.listener?.(id, chunks) } catch { /* A window that went away misses one frame; its next read catches up. */ }
   }
 }

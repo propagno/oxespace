@@ -1,6 +1,7 @@
 import { win32 } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
 import { NODE_EXECUTABLE } from './helpers/node-child'
+import { DaemonPtyClient, getActivePtyDaemonClient, setActivePtyDaemonClient } from '../electron/main/services/terminal/daemon-pty'
 import { MAX_PLAN_PIDS, descendantsFromPs, endRunningHelpers, killProcessTree, planPosixKill, runHelper, terminatePty, type ProcessTreeDeps } from '../electron/main/utils/process-tree'
 
 /** A fake process table: `alive` holds pids and `-pgid` groups; signals remove them per the rules given. */
@@ -74,6 +75,24 @@ describe('process tree cleanup (BE-M-08)', () => {
     await killProcessTree(4200011, os.deps)
     expect(alive.has(4200011)).toBe(false)
     expect(os.calls.some(([pid]) => pid < 0)).toBe(false)
+  })
+
+  test.runIf(process.platform === 'win32')('Windows quit uses the daemon even with a POSIX grace period', async () => {
+    const previous = getActivePtyDaemonClient()
+    const client = new DaemonPtyClient({ endpoint: String.raw`\\.\pipe\oxe-quit-test`, platform: 'win32', token: '' })
+    vi.spyOn(client, 'connected', 'get').mockReturnValue(true)
+    const terminate = vi.spyOn(client, 'killProcessTree').mockResolvedValue({ terminated: true })
+    try {
+      setActivePtyDaemonClient(client)
+      await killProcessTree(4200013, { graceMs: 120 })
+      expect(terminate).toHaveBeenCalledExactlyOnceWith(4200013)
+      const os = fakeOs('win32', new Set())
+      await killProcessTree(4200013, os.deps)
+      expect(terminate).toHaveBeenCalledOnce()
+      expect(os.runs).toHaveLength(1)
+    } finally {
+      setActivePtyDaemonClient(previous)
+    }
   })
 
   test('Windows: the parent of this process and pid 4 (System) are refused before taskkill', async () => {

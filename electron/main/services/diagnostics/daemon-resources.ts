@@ -1,4 +1,5 @@
 import { app } from 'electron'
+import { rustChatEnabled } from '../conversation/rust-chat'
 import type { PtyDaemonProcessGroupUsage, PtyDaemonResourceUsageResult } from '../terminal/pty-daemon-protocol'
 import { getActivePtyDaemonClient } from '../terminal/daemon-pty'
 import {
@@ -71,7 +72,8 @@ export async function collectAggregatedResourceUsage(): Promise<AggregatedResour
   let daemonUsage: PtyDaemonResourceUsageResult | null = null
   if (daemon) {
     try {
-      daemonUsage = await daemon.getResourceUsage()
+      // Aggregates use group totals only. Ask a capable daemon to omit unrelated OS processes.
+      daemonUsage = await daemon.getResourceUsage(rustChatEnabled('resources') ? [] : undefined)
     } catch {
       daemonUsage = null
     }
@@ -102,7 +104,6 @@ export interface NativeResolveShellEnvResult {
   strippedKeys: string[]
 }
 
-// eslint-disable-next-line no-control-regex
 const ANSI_ESCAPE_RE = /\u001b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)|[@-Z\\-_])/g
 const SENSITIVE_ENV_KEY_RE = /(?:_KEY|_SECRET|_TOKEN|_PASSWORD|_PASSWD|_CREDENTIAL|API_KEY|PRIVATE_KEY|AUTH_TOKEN|ACCESS_KEY)$/i
 const TS_DIAG_RE = /^(.+?)(?:\((\d+),(\d+)\)|:(\d+):(\d+))\s*[-:]\s*(error|warning|info)\s+([A-Z]+\d+)?\s*:?\s*(.+)$/i

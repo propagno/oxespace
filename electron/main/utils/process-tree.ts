@@ -275,7 +275,9 @@ export function killProcessTree(pid: number | undefined | null, overrides: Parti
   if (deps.platform === 'win32' && (pid === 4 || pid === deps.self.ppid || pid === process.ppid)) return Promise.resolve()
   const existing = inFlight.get(pid)
   if (existing) return existing
-  const useDaemon = Object.keys(overrides).length === 0
+  // Quit supplies a POSIX grace period. On Windows that must not force a
+  // taskkill process per pane instead of the already connected Rust daemon.
+  const useDaemon = Object.keys(overrides).every(key => key === 'graceMs' && deps.platform === 'win32')
   const work = (async () => {
     if (useDaemon) {
       const daemon = getActivePtyDaemonClient()
@@ -289,6 +291,12 @@ export function killProcessTree(pid: number | undefined | null, overrides: Parti
       }
     }
     if (deps.platform === 'win32') {
+      // A daemon exit can precede the PTY exit event and the drain retry.
+      if (useDaemon) {
+        try { process.kill(pid, 0) } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'ESRCH') return
+        }
+      }
       await deps.run(TASKKILL, ['/pid', String(pid), '/T', '/F'], TASKKILL_TIMEOUT_MS)
     } else {
       await killPosixTree(pid, deps)

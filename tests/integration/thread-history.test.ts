@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import * as rust from '../../electron/main/services/conversation/rust-chat'
 import { openInMemoryDatabase, type AppDatabase } from '../../electron/main/db'
 import { ThreadHistory } from '../../electron/main/services/conversation/thread-history'
 import type { ThreadSnapshot } from '../../shared/types/thread'
@@ -244,6 +245,37 @@ describe('thread history incremental reads', () => {
 })
 
 describe('Thread debug events', () => {
+  it('preserves the same page and count with native candidates, bad responses or offline transport', async () => {
+    const f = fixture()
+    for (let i = 0; i < 300; i++) f.snapshot.events.push({ type: 'message', role: 'assistant', id: 'm' + i, text: i % 5 ? 'ordinary' : 'found' })
+    f.history.write(f.snapshot)
+    const options = { filter: 'found, !unused, before:2099', limit: 3, before: 290 }
+    const expected = f.history.debugEvents('thread', options)
+    expect(expected.hasMore).toBe(true)
+    const enable = vi.spyOn(rust, 'rustChatEnabled').mockReturnValue(true)
+    const transport = vi.spyOn(rust, 'rustChat').mockImplementation(async (_op, input) => {
+      const { rows } = input as { rows: string[] }
+      return { version: 1, candidates: rows.flatMap((row, i) => row.includes('found') ? [i] : []) }
+    })
+    try {
+      expect(await f.history.searchDebugEvents('thread', options)).toEqual(expected)
+      expect(transport).toHaveBeenCalledWith('history', expect.objectContaining({ include: ['found'], exclude: ['unused'] }))
+      for (const result of [undefined, { version: 1, candidates: [5, 5] }, { version: 1, candidates: [999] }, { version: 2, candidates: [] }]) {
+        transport.mockResolvedValueOnce(result)
+        expect(await f.history.searchDebugEvents('thread', options)).toEqual(expected)
+      }
+      transport.mockClear()
+      await f.history.searchDebugEvents('thread', { filter: 'before:2020' })
+      await f.history.searchDebugEvents('thread', { filter: 'found', before: 20 })
+      enable.mockReturnValue(false)
+      expect(await f.history.searchDebugEvents('thread', options)).toEqual(expected)
+      expect(transport).not.toHaveBeenCalled()
+    } finally {
+      enable.mockRestore()
+      transport.mockRestore()
+    }
+  })
+
   function withTimeline() {
     const f = fixture()
     f.snapshot.events.push(

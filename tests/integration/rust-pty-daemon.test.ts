@@ -7,6 +7,8 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { sendRawAndWaitForClose } from '../helpers/daemon-socket'
 import { NODE_EXECUTABLE } from '../helpers/node-child'
+import { measureParallelEcho } from '../helpers/parallel-pty-echo'
+import { checkChatWaves } from '../helpers/chat-waves'
 import { buildDiffSummaryFilesFromRaw, GitService } from '../../electron/main/services/git.service'
 import type { PtyDaemonWorktreeDiffSummaryResult } from '../../electron/main/services/terminal/pty-daemon-protocol'
 import { DaemonPtyClient, resolveRustDaemonExecutable, setActivePtyDaemonClient } from '../../electron/main/services/terminal/daemon-pty'
@@ -188,6 +190,24 @@ describe.skipIf(!rustBin && !requireRustDaemon)('oxe-pty-daemon (Rust) — end-t
     }
     await client.shutdown()
   }, 180_000)
+
+  it.runIf(process.env.OXE_CHAT_CONTRACT === '1')('checks chat waves on the native daemon', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'oxe-chat-'))
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+    const { client } = await startRustDaemon(dir, 'chat', 180_000)
+    try { await checkChatWaves(client) } finally { await client.shutdown() }
+  }, 180_000)
+
+  it.runIf(process.env.OXE_BENCH_PARALLEL_PTY === '1')('measures simultaneous echo on eight PTYs', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'oxe-parallel-'))
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+    const { client } = await startRustDaemon(dir, 'parallel')
+    try {
+      console.log('Parallel PTY echo', await measureParallelEcho(client, dir))
+    } finally {
+      await client.shutdown()
+    }
+  }, 90_000)
 
   it.runIf(process.env.OXE_BENCH_PTY_ROOT)('measures PTY echo while a worktree summary is running', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'oxe-echo-'))

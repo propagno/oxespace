@@ -17,6 +17,7 @@ import { ThreadProjectService } from '../services/conversation/thread-projects'
 import { parsePermissionRuleInput } from '../services/conversation/thread-permissions'
 import type { ThreadMcpBindings } from '../services/conversation/thread-mcp'
 import { windowOrigin } from '../services/conversation/thread-send-origin'
+import { markChat } from '../services/conversation/chat-timing'
 import { createThreadWorktree, discardThreadWorktree, ThreadWorktreeError, type ThreadWorktreeHost } from '../services/conversation/thread-worktree'
 import { tagThreadWorktreeError } from '../../../shared/threadWorktree'
 import { registerThreadWorktreeIpc } from './thread-worktree.ipc'
@@ -252,7 +253,10 @@ export function registerThreadIpc(
   const manager: Promise<ThreadManager> = import('../services/conversation/thread-runtime').then(async module => {
     const service = module.createThreadManager(db, await accounts, mcp, await sharedModels, accountsRegistry)
     // OXE-520: streamed text reaches the window within a frame, ahead of the batched thread:changed.
-    service.configureStream((threadId, chunks) => { for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send(IPC_CHANNELS.thread.onStream, { threadId, chunks }) })
+    service.configureStream((threadId, chunks) => {
+      markChat('dispatch')
+      for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send(IPC_CHANNELS.thread.onStream, { threadId, chunks })
+    })
     if (sideTerminal) service.configureTerminal(sideTerminal)
     return service
   })
@@ -519,9 +523,12 @@ export function registerThreadIpc(
       throw error
     }
   })
-  ipcMain.handle(IPC_CHANNELS.thread.send, (event, id: unknown, text: unknown, attachmentIds: unknown, marker?: unknown) =>
+  ipcMain.handle(IPC_CHANNELS.thread.send, (event, id: unknown, text: unknown, attachmentIds: unknown, marker?: unknown) => {
+    markChat('received')
     // OXE-515: the window's send answers once its prompt is saved; the agent starts after the answer.
-    manager.then(service => service.send(string(id), message(text), stringList(attachmentIds, 8), windowOrigin(marker), true)))
+    return manager.then(service => service.send(string(id), message(text), stringList(attachmentIds, 8), windowOrigin(marker), true))
+      .then(result => { markChat('saved'); return result })
+  })
   ipcMain.handle(IPC_CHANNELS.thread.turnFiles, (event, id: unknown, turnId: unknown) => manager.then(service => service.turnFiles(string(id), string(turnId))))
   ipcMain.handle(IPC_CHANNELS.thread.turnsFiles, (event, id: unknown, turnIds: unknown) => manager.then(service => service.turnsFiles(string(id), stringList(turnIds, 50))))
   ipcMain.handle(IPC_CHANNELS.thread.undoTurnFile, (event, id: unknown, turnId: unknown, path: unknown) => manager.then(service => service.undoTurnFile(string(id), string(turnId), string(path))))

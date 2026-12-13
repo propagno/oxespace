@@ -46,7 +46,7 @@ export async function projectBrief(rootPath: string, provider: ThreadProvider): 
   try { if (!statSync(rootPath).isDirectory()) return '' } catch { return '' }
   const config = await loadRepoConfig(rootPath)
   if (config?.thread?.brief === false) return ''
-  const [branch, status] = await Promise.all([git(rootPath, ['rev-parse', '--abbrev-ref', 'HEAD']), git(rootPath, ['status', '--porcelain=v1', '--untracked-files=normal'])])
+  const [branch, status] = await Promise.all([git(rootPath, ['rev-parse', '--abbrev-ref', 'HEAD']), git(rootPath, ['status', '--porcelain=v1', '--untracked-files=normal', '--', '.'])])
   const changes = status.split('\n').filter(Boolean).length
   const stack = [...new Set(MARKERS.filter(([file]) => existsSync(join(rootPath, file))).map(([, name]) => name))]
   const instructions = instructionSources(provider, rootPath).map(source => instructionLabel(source, rootPath))

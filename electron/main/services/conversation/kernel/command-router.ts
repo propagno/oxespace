@@ -33,6 +33,7 @@ export interface CommandHost {
   configure(id: string, input: ThreadConfiguration, revision: number): Promise<unknown>
   interrupt(id: string): Promise<void>
   send(id: string, text: string): Promise<void>
+  sendContinuation?(id: string, text: string, tools: ReadonlySet<string>): Promise<void>
   connectAdapter(id: string, thread: ConversationThread): Promise<AgentConversationAdapter>
   assertNativeSessionAvailable(id: string, provider: ConversationThread['provider'], nativeSessionId: string | null): void
   adapterCapabilities(id: string): ConversationCapabilities | undefined
