@@ -26,6 +26,7 @@ const ALLOWED_WORKFLOWS = new Set([
   'merge-train.yml',
   'nightly.yml',
   'release.yml',
+  'validation.yml',
   'visual.yml'
 ])
 

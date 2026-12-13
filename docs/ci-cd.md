@@ -142,3 +142,7 @@ Preserve a complete offline copy of the profile and rehearse recovery on an isol
 
 Workflow changes are ordinary commits: revert the PR (`git revert -m 1 <merge sha>` on a branch, then a PR). A
 revert of a `.github/workflows/**` change is merged by hand, like the change itself.
+
+## Shared checks
+
+CI calls `validation.yml` for Android and visual checks at the resolved SHA. It runs with read-only contents access. Android scheduled notifications and manual visual baseline writes stay in the standalone workflows. GitHub checks permission ceilings even for skipped jobs in reusable workflows.

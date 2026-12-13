@@ -68,9 +68,9 @@ A árvore local de revisão em `integration/stable-1619` parte dos sete commits 
 
 ### Evidências locais de 13/12/2026
 
-- O teste de pareamento com gateway real passou nos cinco casos em OXE_GRADLE_TESTS=1. A primeira execução completa de Paparazzi após revisão passou nos 409 casos do aplicativo. O lint identificou uma string sem uso, removida nos dois idiomas.
+- O teste de pareamento com gateway real passou nos cinco casos em OXE_GRADLE_TESTS=1. A primeira execução completa de Paparazzi após revisão passou nos 409 casos do aplicativo. O lint identificou uma string sem uso, removida nos dois idiomas. O novo lint, os testes, a verificação visual e a montagem do APK debug passaram.
 - T8 com consentimento, diretório temporário e catálogo sintético de leitura servido pela ponte real. O Codex registrou 15.692 tokens de entrada com MCP e 15.622 sem ele. Claude com busca habilitada registrou 25.301 e 23.744 contando cache. Uma amostra por condição não isola variação entre sessões. Antigravity respondeu com a ponte e catálogo de teste, sem comparação de custo. Os três consultaram tools/list, sem executar ações. Isso não certifica delegação ou seleção de ferramentas.
-- O caminho de contingência do Windows ultrapassou dois segundos nas três tentativas iniciais com 16 terminais, sem sobreviventes entre os PIDs observados. Limitar a abertura simultânea não resolveu o atraso e a mudança experimental foi descartada. A qualificação de produção segue pendente.
+- O caminho de contingência do Windows ultrapassou dois segundos nas três tentativas iniciais com 16 terminais, sem sobreviventes entre os PIDs observados. Limitar a abertura simultânea não resolveu o atraso e a mudança experimental foi descartada. Com o daemon Rust compilado na candidata, as três criações e três reaberturas passaram em 573 a 1.418 ms, sem sobreviventes entre os PIDs observados. A qualificação de produção segue pendente.
 
 ## Ativação pelo titular
 

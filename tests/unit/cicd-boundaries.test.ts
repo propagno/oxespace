@@ -41,8 +41,21 @@ describe('CI and release trust boundaries', () => {
   it('requires selected checks and never requires internal tooling for a fork', () => {
     expect(ci['ci-result'].needs).toEqual(expect.arrayContaining(['check-origin', 'documents', 'android', 'visual']))
     expect(JSON.stringify(ci['check-origin'])).not.toMatch(/oxe-cc|secrets\./)
-    expect(ci.android.uses).toBe('./.github/workflows/android.yml')
-    expect(ci.visual.uses).toBe('./.github/workflows/visual.yml')
+    const checks = jobs('validation')
+    for (const suite of ['android', 'visual']) {
+      expect(ci[suite]).toMatchObject({
+        uses: './.github/workflows/validation.yml',
+        permissions: { contents: 'read' },
+        with: { suite, branch: '${{ needs.changes.outputs.sha }}' }
+      })
+    }
+    for (const key of ['build', 'instrumented', 'compare']) {
+      expect(checks[key].steps?.find(step => step.uses?.startsWith('actions/checkout@'))?.with)
+        .toMatchObject({ ref: '${{ inputs.branch || github.sha }}', 'persist-credentials': false })
+    }
+    expect(JSON.stringify(checks)).not.toMatch(/"write"|secrets\./)
+    expect(jobs('android')['instrumented-notify'].permissions).toEqual({ issues: 'write' })
+    expect(jobs('visual')['compare-issue'].permissions).toEqual({ issues: 'write' })
     expect(JSON.stringify(ci['ci-result'])).toContain('commits/main')
   })
 

@@ -221,12 +221,22 @@ jobs:
   android:
     needs: changes
     if: needs.changes.outputs.android == 'true'
-    uses: ./.github/workflows/android.yml
+    permissions:
+      contents: read
+    uses: ./.github/workflows/validation.yml
+    with:
+      suite: android
+      branch: ${{ needs.changes.outputs.sha }}
 
   visual:
     needs: changes
     if: needs.changes.outputs.visual == 'true'
-    uses: ./.github/workflows/visual.yml
+    permissions:
+      contents: read
+    uses: ./.github/workflows/validation.yml
+    with:
+      suite: visual
+      branch: ${{ needs.changes.outputs.sha }}
 
   quick:
     name: Quick checks (linux-x64)
