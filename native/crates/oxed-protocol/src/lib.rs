@@ -941,10 +941,7 @@ pub enum PtyDaemonRequest {
         path: String,
     },
     #[serde(rename = "gitStatus")]
-    GitStatus {
-        id: u64,
-        root: String,
-    },
+    GitStatus { id: u64, root: String },
     #[serde(rename = "discoverNativeSessions", rename_all = "camelCase")]
     DiscoverNativeSessions {
         id: u64,
@@ -1394,7 +1391,9 @@ pub fn assert_local_daemon_endpoint(endpoint: &str, is_win32: bool) -> Result<()
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'.' | b'-'))
         {
-            return Err(format!("PTY daemon refuses URL/network endpoint: {trimmed}"));
+            return Err(format!(
+                "PTY daemon refuses URL/network endpoint: {trimmed}"
+            ));
         }
     }
     let lower = trimmed.to_ascii_lowercase();

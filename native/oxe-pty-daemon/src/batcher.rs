@@ -563,7 +563,10 @@ mod tests {
         let t0 = Instant::now();
 
         assert_eq!(coalescer.push_at("hel", t0), None);
-        assert_eq!(coalescer.push_at("lo ", t0 + Duration::from_millis(1)), None);
+        assert_eq!(
+            coalescer.push_at("lo ", t0 + Duration::from_millis(1)),
+            None
+        );
         assert_eq!(
             coalescer.push_at("world", t0 + Duration::from_millis(3)),
             None

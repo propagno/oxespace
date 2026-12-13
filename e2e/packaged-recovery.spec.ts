@@ -43,14 +43,14 @@ async function inspect(database: string, id: string) {
   } finally { db.close() }
 }
 
-test('Windows packaged recovers an interrupted send and tool exactly once after forced exit', async () => {
+test('packaged app recovers an interrupted send and tool exactly once after forced exit', async () => {
   const executable = process.env.OXESPACE_PACKAGED_EXECUTABLE
-  test.skip(process.platform !== 'win32' || !executable, 'Requires a packaged Windows test copy')
+  test.skip(!executable, 'Requires a packaged test copy')
   test.setTimeout(180_000)
   const dist = realpathSync.native(join(process.cwd(), 'dist'))
   expect(realpathSync.native(executable!).startsWith(dist + sep), 'Only launch test copies under this worktree’s dist').toBe(true)
   const scratch = mkdtempSync(join(tmpdir(), 'oxe-packaged-recovery-'))
-  const profile = join(scratch, 'profile')
+  const profile = join(realpathSync.native(scratch), 'profile')
   const root = join(scratch, 'project')
   mkdirSync(profile)
   mkdirSync(root)

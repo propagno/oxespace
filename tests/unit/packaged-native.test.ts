@@ -12,12 +12,49 @@ let project: string
 beforeEach(() => { project = mkdtempSync(join(tmpdir(), 'oxe-native-pack-')) })
 afterEach(() => { removeTempDir(project) })
 
-function check(platform: string, target: string) {
+function check(platform: string, target: string, arch = 1) {
   return hook({
     appOutDir: join(project, 'stage'), packager: { projectDir: project },
-    electronPlatformName: platform, targets: [{ name: target }]
+    electronPlatformName: platform, targets: [{ name: target }], arch
   })
 }
+
+it.each(['linux', 'darwin'])('rejects a mismatched CPU and swapped artifacts on %s', async platform => {
+  const mac = platform === 'darwin'
+  const stage = join(project, 'stage', mac ? 'OXESpace.app/Contents/Resources' : 'resources', 'bin')
+  for (const arch of [1, 3]) {
+    const data = Buffer.alloc(64)
+    if (mac) {
+      data.writeUInt32LE(0xfeedfacf)
+      data.writeUInt32LE(arch === 3 ? 0x0100000c : 0x01000007, 4)
+      data.writeUInt32LE(2, 12)
+      data.writeUInt32LE(1, 16)
+      data.writeUInt32LE(8, 20)
+    } else {
+      data.writeUInt32BE(0x7f454c46)
+      data[4] = 2
+      data[5] = 1
+      data.writeUInt16LE(2, 16)
+      data.writeUInt16LE(arch === 3 ? 183 : 62, 18)
+    }
+    const addon = Buffer.from(data)
+    if (mac) addon.writeUInt32LE(6, 12)
+    else addon.writeUInt16LE(3, 16)
+    for (const directory of [join(project, 'out', 'native'), stage]) {
+      mkdirSync(directory, { recursive: true })
+      writeFileSync(join(directory, 'oxe-pty-daemon'), data, { mode: 0o755 })
+      writeFileSync(join(directory, 'oxe-chat.node'), addon)
+    }
+    await expect(check(platform, 'dir', arch === 1 ? 3 : 1)).rejects.toThrow(mac ? 'Mach-O' : 'ELF')
+    if (process.platform === 'win32') {
+      await expect(check(platform, 'dir', arch)).rejects.toThrow('executable bit')
+    } else {
+      await check(platform, 'dir', arch)
+      writeFileSync(join(stage, 'oxe-chat.node'), data)
+      await expect(check(platform, 'dir', arch)).rejects.toThrow(mac ? 'Mach-O' : 'ELF')
+    }
+  }
+})
 
 it.each(['linux', 'win32'])('checks both %s artifacts before distribution', async platform => {
   const win = platform === 'win32'

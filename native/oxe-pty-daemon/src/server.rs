@@ -6,19 +6,18 @@ use crate::git_fast::{
 };
 use crate::job::ProcessTreeGuard;
 use crate::metrics::{ResourceCollector, TrackedGroup};
-use crate::sessions::{
-    aggregate_usage, discover_native_sessions, index_workspace_symbols, list_workspace_files,
-    parse_markdown_outline, search_transcripts, search_workspace_files,
-};
 use crate::protocol::{
     assert_local_daemon_endpoint, tokens_equal, PtyDaemonRequest, PtyDaemonResponse,
     PTY_DAEMON_MAX_FRAME_BYTES, PTY_DAEMON_PROTOCOL_VERSION,
 };
 use crate::pty::{spawn_pty_session, ManagedPtySession, SpawnParams, Subscriptions};
+use crate::sessions::{
+    aggregate_usage, discover_native_sessions, index_workspace_symbols, list_workspace_files,
+    parse_markdown_outline, search_transcripts, search_workspace_files,
+};
 use oxed_index::{bm25_search, fuzzy_rank};
 use oxed_mcp::{parse_mcp_frames, validate_mcp_tool_call};
 use oxed_patch::{apply_patch_to_workspace_file, apply_unified_patch_text};
-use oxed_workflow::plan_execution_waves;
 use oxed_query::{
     analyze_explain_plan, analyze_sql, execute_pg_query, export_rows, extract_ddl_schema,
     format_sql, inject_safe_limit,
@@ -32,6 +31,7 @@ use oxed_security::{
     audit_http_command, classify_shell_risk, evaluate_shell_policy, parse_shell_command,
     redact_secrets, scan_workspace_secrets, validate_workspace_path,
 };
+use oxed_workflow::plan_execution_waves;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -194,23 +194,23 @@ async fn run_unix_socket(endpoint: &str, state: Arc<DaemonState>) -> Result<(), 
     tokio::pin!(shutdown);
     loop {
         tokio::select! {
-            _ = &mut shutdown => {
-                state.terminate_all();
-                if let Some(parent) = std::path::Path::new(endpoint).parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let _ = std::fs::remove_file(endpoint);
-                return Ok(());
-            }
-            res = listener.accept() => {
-                match res {
-                    Ok((stream, _)) => {
-                        tokio::spawn(handle_connection(stream, Arc::clone(&state)));
+                _ = &mut shutdown => {
+                    state.terminate_all();
+                    if let Some(parent) = std::path::Path::new(endpoint).parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::remove_file(endpoint);
+                    return Ok(());
+                }
+                res = listener.accept() => {
+                    match res {
+                        Ok((stream, _)) => {
+                            tokio::spawn(handle_connection(stream, Arc::clone(&state)));
+                        }
+                        Err(e) => return Err(format!("Unix socket accept error: {e}")),
                     }
-                    Err(e) => return Err(format!("Unix socket accept error: {e}")),
                 }
             }
-        }
     }
 }
 
@@ -289,7 +289,8 @@ where
                                 continue;
                             }
                             // Never block a terminal write behind a large conversation batch.
-                            static LIMIT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+                            static LIMIT: tokio::sync::Semaphore =
+                                tokio::sync::Semaphore::const_new(2);
                             let Ok(permit) = LIMIT.try_acquire() else {
                                 send_response(&tx, PtyDaemonResponse::err(id, "chat_busy"));
                                 continue;
@@ -536,7 +537,10 @@ fn handle_authenticated_request(
         }
         PtyDaemonRequest::DetachSession { session_id, .. } => {
             attached_sessions.detach(&session_id);
-            send_response(tx, PtyDaemonResponse::ok(id, serde_json::json!({ "ok": true })));
+            send_response(
+                tx,
+                PtyDaemonResponse::ok(id, serde_json::json!({ "ok": true })),
+            );
         }
         PtyDaemonRequest::Write {
             session_id, data, ..
@@ -547,7 +551,10 @@ fn handle_authenticated_request(
             };
             match session {
                 Some(s) => match s.write(&data) {
-                    Ok(()) => send_response(tx, PtyDaemonResponse::ok(id, serde_json::json!({ "ok": true }))),
+                    Ok(()) => send_response(
+                        tx,
+                        PtyDaemonResponse::ok(id, serde_json::json!({ "ok": true })),
+                    ),
                     Err(e) => send_response(tx, PtyDaemonResponse::err(id, e)),
                 },
                 None => send_response(
@@ -568,7 +575,10 @@ fn handle_authenticated_request(
             };
             match session {
                 Some(s) => match s.resize(cols, rows) {
-                    Ok(()) => send_response(tx, PtyDaemonResponse::ok(id, serde_json::json!({ "ok": true }))),
+                    Ok(()) => send_response(
+                        tx,
+                        PtyDaemonResponse::ok(id, serde_json::json!({ "ok": true })),
+                    ),
                     Err(e) => send_response(tx, PtyDaemonResponse::err(id, e)),
                 },
                 None => send_response(
@@ -592,7 +602,10 @@ fn handle_authenticated_request(
                 }
             }
             state.idle_activity_notify.notify_one();
-            send_response(tx, PtyDaemonResponse::ok(id, serde_json::json!({ "ok": true })));
+            send_response(
+                tx,
+                PtyDaemonResponse::ok(id, serde_json::json!({ "ok": true })),
+            );
         }
         PtyDaemonRequest::ReadScreen { session_id, .. } => {
             let session = {
@@ -742,7 +755,10 @@ fn handle_authenticated_request(
             send_response(tx, PtyDaemonResponse::ok(id, parse_sse_batch(&chunk)));
         }
         PtyDaemonRequest::ScrubRemoteText { text, roots, .. } => {
-            send_response(tx, PtyDaemonResponse::ok(id, scrub_remote_text(&text, &roots)));
+            send_response(
+                tx,
+                PtyDaemonResponse::ok(id, scrub_remote_text(&text, &roots)),
+            );
         }
         PtyDaemonRequest::DiffText {
             old_text,
@@ -1029,7 +1045,10 @@ fn handle_authenticated_request(
                 );
                 send_response(
                     tx,
-                    PtyDaemonResponse::ok(id, serde_json::json!({ "groupId": group_id, "pid": pid })),
+                    PtyDaemonResponse::ok(
+                        id,
+                        serde_json::json!({ "groupId": group_id, "pid": pid }),
+                    ),
                 );
             }
             Err(err) => send_response(tx, PtyDaemonResponse::err(id, err)),

@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Run only in the disposable qualification checkout. No signing credentials or release.
+set -euo pipefail
+[[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_WORKFLOW:-}" == 'Rust qualification' ]] || exit 2
+mkdir -p reports
+gui=()
+if [[ "$RUNNER_OS" == Linux ]]; then gui=(bash scripts/run-with-xvfb.sh); fi
+case "$1" in
+  runtime)
+    export OXE_CHAT_BENCH=1 OXE_CHAT_RUNS=30
+    if [[ "$MODE" == stress ]]; then export OXE_CHAT_RUNS=80; fi
+    "${gui[@]}" npx --no-install playwright test --workers=1 --retries=0 \
+      oxechat-stream-perf.spec.ts quit-many-shells.spec.ts 2>&1 | tee reports/runtime.log
+    ;;
+  package)
+    case "$RUNNER_OS" in
+      Linux) flag=--linux; executable=oxespace ;;
+      Windows) flag=--win; executable=OXESpace.exe ;;
+      macOS) flag=--mac; executable=OXESpace.app/Contents/MacOS/OXESpace ;;
+      *) exit 2 ;;
+    esac
+    arch=$(node -p process.arch)
+    npx --no-install electron-builder "$flag" "--$arch" --dir --config.npmRebuild=false \
+      --config.directories.output=dist/qualification --publish never 2>&1 | tee reports/package.log
+    case "$RUNNER_OS" in
+      Linux) dirs=(dist/qualification/linux*-unpacked) ;;
+      Windows) dirs=(dist/qualification/win-unpacked) ;;
+      macOS) dirs=(dist/qualification/mac*) ;;
+    esac
+    [[ ${#dirs[@]} == 1 && -d "${dirs[0]}" ]]
+    source_dir=${dirs[0]}
+    npm run verify:packaged-native -- "$source_dir"
+    if [[ "$RUNNER_OS" == Linux ]]; then
+      executable=$(find "$source_dir" -maxdepth 1 -type f -perm -u+x -iname 'oxespace*' -printf '%f\n')
+      [[ -n "$executable" && -f "$source_dir/$executable" ]]
+    fi
+    fuse="$executable"
+    if [[ "$RUNNER_OS" == macOS ]]; then fuse=OXESpace.app; fi
+    node scripts/check-fuses.mjs --app "$source_dir/$fuse"
+    copy=dist/qualification/test-copy
+    [[ ! -e "$copy" ]]
+    cp -R "$source_dir" "$copy"
+    npx --no-install @electron/fuses write --app "$copy/$fuse" EnableNodeCliInspectArguments=on
+    node scripts/check-fuses.mjs --app "$copy/$fuse" --test-copy-of "$source_dir/$fuse"
+    if [[ "$RUNNER_OS" == macOS ]]; then
+      # The test copy needs a new local ad hoc signature after changing the inspector fuse.
+      codesign --force --deep --sign - "$copy/OXESpace.app"
+    fi
+    export OXESPACE_PACKAGED_EXECUTABLE
+    OXESPACE_PACKAGED_EXECUTABLE=$(node -p "require('node:fs').realpathSync.native(process.argv[1])" "$copy/$executable")
+    "${gui[@]}" npx --no-install playwright test --config playwright.tools.config.ts \
+      packaged-recovery.spec.ts --workers=1 --retries=0 2>&1 | tee reports/recovery.log
+    ;;
+  *) exit 2 ;;
+esac

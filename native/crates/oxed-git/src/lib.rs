@@ -34,7 +34,9 @@ pub use worktree_mgr::{
     WorktreeInfo, WorktreePruneCandidate, WorktreePrunePlan,
 };
 
-use oxed_protocol::{FileHashEntry, GitBranchResult, GitShowBlobResult, GitStatusEntry, GitStatusResult};
+use oxed_protocol::{
+    FileHashEntry, GitBranchResult, GitShowBlobResult, GitStatusEntry, GitStatusResult,
+};
 use rayon::prelude::*;
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -228,7 +230,9 @@ pub fn show_git_blob(root: &str, rev: &str, rel_path: &str) -> Result<GitShowBlo
     let normalized = rel_path.replace('\\', "/");
 
     let raw_bytes: Vec<u8> = if rev.is_empty() {
-        let index = repo.index().map_err(|e| format!("index read failed: {e}"))?;
+        let index = repo
+            .index()
+            .map_err(|e| format!("index read failed: {e}"))?;
         let Some(entry) = index.entry_by_path(normalized.as_str().into()) else {
             return Ok(GitShowBlobResult {
                 content: String::new(),
@@ -311,7 +315,8 @@ pub fn read_git_status(root: &str) -> Result<GitStatusResult, String> {
         .or_else(|| branch_info.detached_head.map(|_| "(detached)".to_string()));
 
     let mut files: Vec<GitStatusEntry> = Vec::new();
-    let mut by_path: std::collections::BTreeMap<String, (char, char)> = std::collections::BTreeMap::new();
+    let mut by_path: std::collections::BTreeMap<String, (char, char)> =
+        std::collections::BTreeMap::new();
 
     // 1. Index-to-worktree + untracked files via gix status platform
     let status_platform = repo
@@ -324,7 +329,9 @@ pub fn read_git_status(root: &str) -> Result<GitStatusResult, String> {
     for item in iter {
         let Ok(item) = item else { continue };
         match item {
-            gix::status::index_worktree::Item::Modification { rela_path, status, .. } => {
+            gix::status::index_worktree::Item::Modification {
+                rela_path, status, ..
+            } => {
                 let p = rela_path.to_string();
                 let code = match status {
                     gix::status::plumbing::index_as_worktree::EntryStatus::Change(
@@ -470,8 +477,14 @@ mod tests {
         // Status should detect modified hello.txt and untracked new.txt
         let status = read_git_status(base.to_str().unwrap()).unwrap();
         assert_eq!(status.branch.as_deref(), Some("main"));
-        assert!(status.files.iter().any(|f| f.path == "hello.txt" && f.unstaged));
-        assert!(status.files.iter().any(|f| f.path == "new.txt" && f.untracked));
+        assert!(status
+            .files
+            .iter()
+            .any(|f| f.path == "hello.txt" && f.unstaged));
+        assert!(status
+            .files
+            .iter()
+            .any(|f| f.path == "new.txt" && f.untracked));
 
         let root = base.to_str().unwrap();
         let summary = worktree_diff_summary(root).unwrap();
@@ -493,11 +506,18 @@ mod tests {
         fs::write(base.join("nested/other.txt"), "without newline").unwrap();
         let summary = worktree_diff_summary(root).unwrap();
         assert_eq!((summary.additions, summary.deletions), (2, 2));
-        assert!(summary.files.iter().any(|file| file.path == "nested/other.txt"));
+        assert!(summary
+            .files
+            .iter()
+            .any(|file| file.path == "nested/other.txt"));
 
-        assert!(run(&["config", "status.showUntrackedFiles", "no"]).status.success());
+        assert!(run(&["config", "status.showUntrackedFiles", "no"])
+            .status
+            .success());
         assert!(worktree_diff_summary(root).is_err());
-        assert!(run(&["config", "--unset", "status.showUntrackedFiles"]).status.success());
+        assert!(run(&["config", "--unset", "status.showUntrackedFiles"])
+            .status
+            .success());
         for index in 0..298 {
             fs::write(base.join(format!("extra-{index}")), "new").unwrap();
         }

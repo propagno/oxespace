@@ -199,6 +199,20 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
+mac:
+  extraResources:
+    - from: THIRD_PARTY_NOTICES.md
+      to: THIRD_PARTY_NOTICES.md
+    - from: resources/icons
+      to: icons
+    - from: resources/icon.png
+      to: icon.png
+    - from: resources/mcp-bridge
+      to: mcp-bridge
+    - from: out/native/oxe-pty-daemon
+      to: bin/oxe-pty-daemon
+    - from: out/native/oxe-chat.node
+      to: bin/oxe-chat.node
 linux:
   # Linux cannot read the multi-resolution .ico. The desktop entry takes every
   # size from resources/icons (16–1024, rendered by `npm run generate:icon`);
