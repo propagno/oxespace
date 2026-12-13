@@ -100,8 +100,16 @@ for (const locale of locales) for (const appearance of ['light', 'dark'] as cons
           const reopened = await submenu(page, button, locale.view)
           await expect(reopened.getByRole('menuitemradio', { checked: true })).toHaveAccessibleName(/^OxeChat/)
           await capture(`view-${width}.png`, reopened)
-          await reopened.getByRole('menuitemradio', { name: /^OxeChat/ }).press('ArrowUp')
-          await expect(reopened.getByRole('menuitemradio', { name: /^OxeCode/ })).toBeFocused()
+          // Follow Radix roving focus through real keyboard events. Locator.press
+          // otherwise forces focus onto a radio before the submenu settles.
+          const code = reopened.getByRole('menuitemradio', { name: /^OxeCode/ })
+          const chat = reopened.getByRole('menuitemradio', { name: /^OxeChat/ })
+          await code.focus()
+          await expect(code).toBeFocused()
+          await page.keyboard.press('ArrowDown')
+          await expect(chat).toBeFocused()
+          await page.keyboard.press('ArrowUp')
+          await expect(code).toBeFocused()
           await page.keyboard.press('Enter')
           await expect(modeButton(page, 'code')).toHaveAttribute('aria-selected', 'true')
           await expect(modeButton(page, 'code')).toHaveAttribute('aria-busy', 'false')
