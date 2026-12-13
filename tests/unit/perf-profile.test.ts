@@ -13,9 +13,9 @@ it('prevents packaged performance runs from using the live updater or rewriting 
   const file = join(root, 'update-preferences.json')
   const db = join(root, 'db.sqlite3')
   try {
-    expect(preparePerfProfile(db)).toBe(realpathSync(root))
+    expect(preparePerfProfile(db)).toBe(realpathSync.native(root))
     expect(JSON.parse(readFileSync(file, 'utf8')).mode).toBe('off')
-    expect(preparePerfProfile(db)).toBe(realpathSync(root))
+    expect(preparePerfProfile(join(realpathSync.native(root), 'db.sqlite3'))).toBe(realpathSync.native(root))
     const existing = JSON.stringify({ mode: 'auto' })
     writeFileSync(file, existing)
     expect(() => preparePerfProfile(db)).toThrow(/updates enabled/)

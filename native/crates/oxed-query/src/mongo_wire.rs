@@ -119,7 +119,9 @@ impl BsonValue {
                 }
                 Ok(BsonValue::Array(out))
             }
-            serde_json::Value::Object(_) => Ok(BsonValue::Document(BsonDocument::from_json(value)?)),
+            serde_json::Value::Object(_) => {
+                Ok(BsonValue::Document(BsonDocument::from_json(value)?))
+            }
         }
     }
 }
@@ -133,7 +135,11 @@ fn write_cstring(buf: &mut Vec<u8>, s: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn encode_document_inner(doc: &BsonDocument, out: &mut Vec<u8>, depth: usize) -> Result<(), String> {
+fn encode_document_inner(
+    doc: &BsonDocument,
+    out: &mut Vec<u8>,
+    depth: usize,
+) -> Result<(), String> {
     if depth > MAX_BSON_DEPTH {
         return Err("BSON document exceeds maximum nesting depth".to_string());
     }
@@ -251,7 +257,11 @@ fn read_cstring(bytes: &[u8], offset: &mut usize, end: usize) -> Result<String, 
     Ok(key)
 }
 
-fn decode_document_at(bytes: &[u8], offset: &mut usize, depth: usize) -> Result<BsonDocument, String> {
+fn decode_document_at(
+    bytes: &[u8],
+    offset: &mut usize,
+    depth: usize,
+) -> Result<BsonDocument, String> {
     if depth > MAX_BSON_DEPTH {
         return Err("BSON document exceeds maximum nesting depth".to_string());
     }
@@ -546,7 +556,7 @@ mod tests {
         doc.insert("str", BsonValue::String("hello world".to_string()));
         doc.insert("i32", BsonValue::Int32(-42));
         doc.insert("i64", BsonValue::Int64(9_000_000_000_123));
-        doc.insert("dbl", BsonValue::Double(3.14159));
+        doc.insert("dbl", BsonValue::Double(std::f64::consts::PI));
         doc.insert("bool_t", BsonValue::Boolean(true));
         doc.insert("bool_f", BsonValue::Boolean(false));
         doc.insert("null_v", BsonValue::Null);
@@ -648,7 +658,8 @@ mod tests {
 
                 let mut reply = BsonDocument::new();
                 reply.insert("ok", BsonValue::Double(1.0));
-                let reply_bytes = encode_op_msg(999, req.request_id, 0, &reply).expect("encode reply");
+                let reply_bytes =
+                    encode_op_msg(999, req.request_id, 0, &reply).expect("encode reply");
                 sock.write_all(&reply_bytes).await.expect("write reply");
                 sock.flush().await.expect("flush reply");
             });

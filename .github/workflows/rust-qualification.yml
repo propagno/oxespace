@@ -72,12 +72,12 @@ jobs:
         id: contracts
         run: |
           npm run fix:native
-          npx --no-install vitest run --maxWorkers=1 tests/integration/rust-pty-daemon.test.ts tests/unit/packaged-native.test.ts tests/unit/thread-stream-replay.test.ts tests/unit/thread-git-status.test.ts tests/unit/checkpoint-counts.test.ts tests/unit/daemon-pty-attach.test.ts tests/integration/thread-crash-resume.test.ts tests/thread-crash-recovery.test.ts 2>&1 | tee reports/contracts.log
+          npx --no-install vitest run --maxWorkers=1 tests/integration/rust-pty-daemon.test.ts tests/unit/packaged-native.test.ts tests/unit/perf-profile.test.ts tests/unit/thread-stream-replay.test.ts tests/unit/thread-git-status.test.ts tests/unit/checkpoint-counts.test.ts tests/unit/daemon-pty-attach.test.ts tests/integration/thread-crash-resume.test.ts tests/thread-crash-recovery.test.ts 2>&1 | tee reports/contracts.log
       - name: Production build
         id: build
         if: ${{ !cancelled() && steps.native.outcome == 'success' && env.MODE != 'quick' }}
         run: |
-          npm run build 2>&1 | tee reports/build.log
+          NODE_OPTIONS=--max-old-space-size=4096 npm run build 2>&1 | tee reports/build.log
           node scripts/check-bundle-imports.mjs
       - name: OxeChat and terminal lifecycle
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
