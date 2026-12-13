@@ -3,7 +3,7 @@ import { launchApp, openDemoWorkspace } from './helpers/launch'
 import { installThreadFixtures, openThreadWithState, registerThreadProject } from './helpers/thread-fixtures'
 
 type Probe = Record<'enter' | 'ipc' | 'user' | 'first' | 'end' | 'chunks' | 'typed', number> &
-  { frames: number[]; waits: number[]; arrivals: number[] }
+  { frames: number[]; waits: number[]; arrivals: number[]; markers: string[] }
 type ProbeWindow = Window & { chatProbe: Probe }
 
 // The first frame containing the marker is a proxy for presentation, not a GPU timestamp.
@@ -17,6 +17,7 @@ test('OxeChat conversation from Enter through live IPC to visible frames', async
     await registerThreadProject(app, page, workspaceRoot)
     await openThreadWithState(app, page, workspaceRoot, 'conversation')
     await page.locator('.thread-message-assistant').first().waitFor()
+    await page.bringToFront()
     await app.evaluate(({ ipcMain }) => {
       const apply = (globalThis as unknown as { applyThreadState: (state: unknown) => void }).applyThreadState
       ipcMain.removeHandler('thread:send')
@@ -24,17 +25,25 @@ test('OxeChat conversation from Enter through live IPC to visible frames', async
         const id = 'reply-' + text
         const answer = { type: 'message', role: 'assistant', id, text: '' }
         const events = [{ type: 'message', role: 'user', id: text, text }, answer]
-        const update = (status: string) => apply({ status, title: 'Local benchmark', events })
+        // Publish immutable snapshots. The actual stream makes the first
+        // answer available immediately, then persists deltas every 80 ms.
+        const update = (status: string) => apply({ status, title: 'Local benchmark', events: events.map(row => ({ ...row })) })
         update('running')
         const chunks = ['Resposta' + text, ...Array.from({ length: 20 }, (_, i) => ' item' + i),
           '\n\n```ts\n', 'const n = 42\n', '```\n\n', 'Fim' + text]
         let at = 0
+        let published = 0
         const timer = setInterval(() => {
           if (event.sender.isDestroyed()) { clearInterval(timer); return }
           const part = chunks.shift()!
           event.sender.send('thread:stream', { threadId, chunks: [{ id, at, text: part }] })
           at += part.length
           answer.text += part
+          const now = performance.now()
+          if (!published || now - published >= 80) {
+            published = now
+            update('running')
+          }
           if (!chunks.length) {
             clearInterval(timer)
             setTimeout(() => update('idle'), 300)
@@ -53,7 +62,7 @@ test('OxeChat conversation from Enter through live IPC to visible frames', async
       const prompt = 'Probe' + i + 'X'
       await composer.fill(prompt)
       await page.evaluate(key => {
-        const state: Probe = { enter: 0, user: 0, ipc: 0, first: 0, end: 0, frames: [], chunks: 0, waits: [], arrivals: [], typed: 0 }
+        const state: Probe = { enter: 0, user: 0, ipc: 0, first: 0, end: 0, frames: [], chunks: 0, waits: [], arrivals: [], typed: 0, markers: [] }
         const pending = new Map<string, number>()
         let last = 0
         Object.assign(window, { chatProbe: state })
@@ -85,8 +94,12 @@ test('OxeChat conversation from Enter through live IPC to visible frames', async
             state.first ||= now
             state.frames.push(now)
             previous = body
+            // textContent concatenates the last paragraph and the code
+            // block without whitespace. Match whole numeric IDs even when
+            // the first observed frame already contains the adjacent block.
+            state.markers = body.match(/\bitem\d+/g) ?? []
             for (const [marker, arrived] of pending) {
-              if (new RegExp('\\b' + marker + '\\b').test(body)) {
+              if (state.markers.includes(marker)) {
                 state.waits.push(now - arrived)
                 pending.delete(marker)
               }
@@ -115,6 +128,7 @@ test('OxeChat conversation from Enter through live IPC to visible frames', async
       await page.waitForFunction(() => (window as unknown as ProbeWindow).chatProbe.end, undefined, { timeout: 9000 })
       const s = await page.evaluate(() => (window as unknown as ProbeWindow).chatProbe)
       expect(s.chunks).toBe(25)
+      expect(s.markers).toEqual(Array.from({ length: 20 }, (_, index) => 'item' + index))
       expect(s.waits).toHaveLength(20)
       expect(s.typed).toBeGreaterThan(0)
       await expect(composer).toHaveValue('x')
