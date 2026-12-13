@@ -136,10 +136,17 @@ for (const locale of locales) for (const appearance of ['light', 'dark'] as cons
           await expect(chat).toBeFocused()
           await page.keyboard.press('ArrowUp')
           await expect(code).toBeFocused()
-          await capture(`view-${width}.png`, reopened)
           await page.keyboard.press('Enter')
           await expect(modeButton(page, 'code')).toHaveAttribute('aria-selected', 'true')
           await expect(modeButton(page, 'code')).toHaveAttribute('aria-busy', 'false')
+
+          // On Windows a locator screenshot can dispatch pointermove over a
+          // different Radix item. Collect evidence outside the key sequence.
+          const selected = await submenu(page, button, locale.view)
+          await expect(selected.getByRole('menuitemradio', { checked: true })).toHaveAccessibleName(/^OxeCode/)
+          await capture('view-' + width + '.png', selected)
+          await page.keyboard.press('Escape')
+          await expect(button).toBeFocused()
         }
       })
 
