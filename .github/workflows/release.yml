@@ -245,16 +245,24 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         env:
-          EXPECTED: ${{ vars.WINDOWS_SIGNER_THUMBPRINT }}
+          EXPECTED: ${{ vars.WINDOWS_SIGNER_THUMBPRINT || 'unconfigured' }}
+          REQUIRED: ${{ vars.WINDOWS_AUTHENTICODE_REQUIRED != '' }}
+          HAS_CERTIFICATE: ${{ secrets.WIN_CSC_LINK != '' }}
+          HAS_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD != '' }}
+          VERSION: ${{ needs.plan.outputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $paths = @("dist/OXESpace-${{ needs.plan.outputs.version }}-x64.exe", "dist/win-unpacked/OXESpace.exe")
-          foreach ($file in $paths) {
+          $paths = @("dist/OXESpace-$env:VERSION-x64.exe", "dist/win-unpacked/OXESpace.exe")
+          $records = foreach ($file in $paths) {
             $signature = Get-AuthenticodeSignature -LiteralPath $file
-            if (!$env:EXPECTED -or $signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate -or $signature.SignerCertificate.Thumbprint -ne $env:EXPECTED) {
-              throw "Unsigned, untimestamped or unexpected publisher for $file"
+            @{
+              status = [string]$signature.Status
+              signer = [string]$signature.SignerCertificate.Thumbprint
+              timestamp = [bool]$signature.TimeStamperCertificate
             }
           }
+          $env:SIGNATURES = ConvertTo-Json -InputObject $records -Compress
+          node scripts/ci/windows-publisher.mjs
 
       - name: E2E packaged Linux build
         if: runner.os == 'Linux'
