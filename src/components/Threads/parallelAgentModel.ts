@@ -1,5 +1,5 @@
 import type { ThreadEvent, ThreadSnapshot, ThreadSubagent } from '../../../shared/types/thread'
-import { BACKGROUND_TRUST_MS, backgroundRunning } from '../../../shared/threadBackground'
+import { recentBackgroundSignal } from '../../../shared/threadBackground'
 
 export interface ParallelAgent {
   id: string
@@ -46,11 +46,12 @@ export function indexAgents(events: ThreadEvent[]): ReadonlyMap<string, Parallel
 
 export function parallelAgents(snapshot: ThreadSnapshot, now: number): ParallelAgent[] {
   const waiting = new Set(snapshot.pendingRequests?.filter(r => r.state === 'pending').map(r => r.taskId))
-  const live = snapshot.thread.status === 'running' || snapshot.thread.status === 'approval' || backgroundRunning(snapshot.thread, now)
+  const live = snapshot.thread.status === 'running' || snapshot.thread.status === 'approval'
+    || (snapshot.thread.status === 'idle' && Boolean(snapshot.thread.background?.running))
   return Array.from(indexAgents(snapshot.events).values(), row => {
     if (row.status !== 'running' && row.status !== 'pending') return row
     if (waiting.has(row.id)) return { ...row, status: 'waiting' }
-    if (!live || row.signal === undefined || row.signal < 0 || now - row.signal >= BACKGROUND_TRUST_MS) return { ...row, status: 'unknown' }
+    if (!live || !recentBackgroundSignal(row.signal, now)) return { ...row, status: 'unknown' }
     return row
   })
 }

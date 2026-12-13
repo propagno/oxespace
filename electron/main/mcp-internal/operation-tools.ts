@@ -31,9 +31,9 @@ async function owned(args: Args, ctx: ToolContext) {
 const properties = { operationId: { type: 'string', minLength: 1, maxLength: 64 } }
 const required = ['operationId']
 
-export const operationsTool = domainTool('oxespace_operations', 'Inspect your MCP calls, recover result pages or request cancellation. A running job has its own jobId.', {
+export const operationsTool = domainTool('oxespace_operations', 'Manage your MCP calls.', {
   list: {
-    level: 'read', description: 'Recent calls in this execution.',
+    level: 'read', description: 'Recent calls.',
     run: async (_args, _scope, ctx) => {
       const { ledger, scope } = access(ctx)
       const allowed = (await import('./tool-policy')).createToolCallBlocker(ctx, undefined, undefined, { recordIncidents: false })
@@ -41,11 +41,11 @@ export const operationsTool = domainTool('oxespace_operations', 'Inspect your MC
     }
   },
   status: {
-    level: 'read', properties, required, description: 'Read lifecycle and job status.',
+    level: 'read', properties, required, description: 'Call and job status.',
     run: async (args, _scope, ctx) => receipt(await owned(args, ctx))
   },
   result: {
-    level: 'read', required, description: 'Read the next page of a retained result. Pass nextOffset as offset.',
+    level: 'read', required, description: 'Use nextOffset as offset.',
     properties: { ...properties, offset: { type: 'integer', minimum: 0 } },
     run: async (args, _scope, ctx) => {
       const item = await owned(args, ctx)
@@ -54,7 +54,7 @@ export const operationsTool = domainTool('oxespace_operations', 'Inspect your MC
     }
   },
   cancel: {
-    level: 'write', properties, required, description: 'Request cooperative cancellation. Stop a running script with oxespace_stop_background_job.',
+    level: 'write', properties, required, description: 'Request cancellation. Scripts use oxespace_stop_background_job.',
     run: async (args, _scope, ctx) => {
       const item = await owned(args, ctx)
       const { ledger, scope } = access(ctx)

@@ -80,7 +80,27 @@ case "$phase" in
     ;;
 
   verify-shipped-bin)
-    if [ "$OXESPACE_INSTALL_KIND" = deb ]; then sudo cp "$RUNNER_TEMP/oxespace.shipped" "$SHIPPED_BIN"; else cp "$RUNNER_TEMP/oxespace.shipped" "$SHIPPED_BIN"; fi
+    # Playwright can exit before its last helper releases the inspected ELF.
+    # Wait only for this inode, without signalling unrelated processes.
+    deadline=$((SECONDS + 15))
+    while :; do
+      holders=()
+      for exe in /proc/[0-9]*/exe; do
+        if [[ "$exe" -ef "$SHIPPED_BIN" ]]; then holders+=("$exe"); fi
+      done
+      if (( ${#holders[@]} == 0 )); then break; fi
+      if (( SECONDS >= deadline )); then
+        echo "::error::Inspected executable still in use after 15s by ${holders[*]}"
+        exit 1
+      fi
+      sleep 0.2
+    done
+    elevate=()
+    if [ "$OXESPACE_INSTALL_KIND" = deb ]; then elevate=(sudo); fi
+    replacement=$("${elevate[@]}" mktemp "$SHIPPED_BIN.restore.XXXXXX")
+    "${elevate[@]}" install -m 0755 "$RUNNER_TEMP/oxespace.shipped" "$replacement"
+    cmp "$RUNNER_TEMP/oxespace.shipped" "$replacement"
+    "${elevate[@]}" mv -fT "$replacement" "$SHIPPED_BIN"
     node scripts/check-fuses.mjs --app "$SHIPPED_BIN"
     out=upgrade-state/shipped-exe && mkdir -p "$out"
     profile="$HOME/.config/OXESpace"; [ -d "$profile" ] || profile="$HOME/.config/oxespace"

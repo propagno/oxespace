@@ -43,3 +43,14 @@ it('separates pending input from active background tasks and stops counting afte
   s.thread.status = 'interrupted'
   expect(parallelAgents(s, 30).map(a => a.status)).toEqual(['unknown', 'unknown'])
 })
+
+it('trusts recent individual signals while an idle background summary ages, never future events', () => {
+  const state = snapshot(report('Background agent', 'old', 'running', 1),
+    report('Background agent', 'current', 'running', 8_000_000),
+    report('Background agent', 'future', 'running', 8_000_002))
+  state.thread.status = 'idle'
+  state.thread.background = { running: 3, since: 1 }
+  expect(parallelAgents(state, 8_000_001).map(row => row.status)).toEqual(['unknown', 'running', 'unknown'])
+  state.thread.status = 'interrupted'
+  expect(parallelAgents(state, 8_000_001).every(row => row.status === 'unknown')).toBe(true)
+})

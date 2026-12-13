@@ -36,8 +36,7 @@
     "cardProblem": "Sem conexão",
     "benefitFollow": "Veja o que cada agente está fazendo, na hora",
     "benefitAnswer": "Responda aprovações e perguntas",
-    "benefitTerminal": "Leia seus terminais e digite nos que você permitir",
-    "sameWifi": "Só na mesma Wi-Fi: este celular fala direto com o seu computador."
+    "benefitTerminal": "Leia seus terminais e digite nos que você permitir"
   },
   "pairing": {
     "title": "Parear com o computador",

@@ -844,7 +844,7 @@ export interface OxeApi {
   agentActivity: import('./agent-activity').AgentActivityApi
   paneConversation?: PaneConversationApi
   featureUsage: FeatureUsageApi
-  hostsProxy: HostsProxyApi
+  hostsProxy: import('./hosts-proxy').HostsProxyApi
   repository?: import('./repo-config').RepositoryWorktreeTemplateApi
   remoteHosts?: import('./remote-hosts').RemoteHostsApi
   oxeAgents?: import('./ipc/oxe-agents').OxeAgentsApi
@@ -973,29 +973,4 @@ export interface FeatureUsageApi {
   onChanged(listener: (status?: import('../feature-usage').FeatureUsageStatus) => void): () => void
 }
 
-export interface HostsProxyRow {
-  host: string
-  port: number
-  count: number
-  lastSeen: number
-  firstSeen: number
-  conversationId?: string
-  conversationTitle?: string
-}
-
-export type HostsProxyStateKind = 'running' | 'stopped' | 'failed'
-
-export interface HostsProxyStatus {
-  enabled: boolean
-  state: HostsProxyStateKind
-  reason?: import('../messages').MainMessage
-  hosts: HostsProxyRow[]
-}
-
-export interface HostsProxyApi {
-  state(): Promise<HostsProxyStatus>
-  setEnabled(enabled: boolean): Promise<HostsProxyStatus | void>
-  clear(): Promise<HostsProxyStatus | void>
-  retry(): Promise<HostsProxyStatus | void>
-  onChanged(listener: (status?: HostsProxyStatus) => void): () => void
-}
+export type { HostsProxyRow, HostsProxyStateKind, HostsProxyStatus, HostsProxyApi } from './hosts-proxy'

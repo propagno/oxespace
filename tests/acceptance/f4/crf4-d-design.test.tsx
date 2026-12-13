@@ -148,7 +148,7 @@ describe('CR-F4-D1 to D8 · DESIGN\'s pass on the F4 place UI, the Pull request 
     const { CollisionChips } = await load<{ CollisionChips: (props: { threadId: string }) => JSX.Element }>('src/components/Threads/CollisionChips')
     render(<CollisionChips threadId="thread" />)
     const chip = await screen.findByRole('button', { name: /Also edited by Login refactor/ })
-    expect(chip).toHaveAttribute('title', 'src/x.ts')
+    expect(chip).toHaveAttribute('title', 'Login refactor\nsrc/x.ts')
     expect(within(chip).getByText('src/x.ts', { selector: 'code' })).toBeInTheDocument()
     expect(chip.closest('[data-intent="warning"], [data-tone="warning"]')).not.toBeNull()
 

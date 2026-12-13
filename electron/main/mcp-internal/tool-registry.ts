@@ -175,7 +175,7 @@ const TOOL_GROUP_PURPOSES = {
 const toolsEnable: ToolEntry = {
   descriptor: {
     name: 'oxespace_tools_enable',
-    description: 'Turn on a group of OXESpace tools for this session: orchestration, data, docs, preview, android, app, or code (a Code terminal\'s worktrees, tasks, agents and integrations). Read-only: it changes which tools you see, not what they may do; groups the project turned off stay off.',
+    description: 'Show a tool group for this session. Project exclusions and approvals still apply.',
     inputSchema: { type: 'object', properties: { group: { type: 'string', enum: [...TOOL_GROUP_NAMES, 'code'] } }, required: ['group'], additionalProperties: false },
     // True: it changes nothing outside the session; each tool it lists keeps its own level and approval.
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
@@ -264,7 +264,7 @@ export function discoveryTools(catalogue: () => ToolEntry[]): ToolEntry[] {
 const projectContext: ToolEntry = {
   descriptor: {
     name: 'oxespace_project_context',
-    description: 'Read this checkout at a glance: its folder, Git branch and HEAD, the instruction files at its root (CLAUDE.md, AGENTS.md) and its top-level entries. Use oxespace_search for text and oxespace_git for history.',
+    description: 'Read root path, entries, Git branch, HEAD and instruction files.',
     inputSchema: { type: 'object', properties: { query: { type: 'string', maxLength: 1000, description: 'Filter top-level names.' }, offset: { type: 'integer', minimum: 0 } }, additionalProperties: false }
   },
   requiresWorkspace: true,
@@ -328,7 +328,7 @@ export const TOOL_REGISTRY: ToolEntry[] = [
   {
     descriptor: {
       name: 'oxespace_list_panes',
-      description: 'List the panes (terminals) of the current workspace with status, agent and root path.',
+      description: 'List workspace panes, status, agent and root.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false }
     },
     requiresWorkspace: true,
@@ -383,7 +383,7 @@ export const TOOL_REGISTRY: ToolEntry[] = [
   {
     descriptor: {
       name: 'oxespace_list_scripts',
-      description: 'List root package.json scripts plus `.ps1` and `.sh` scripts discovered in the current workspace tree.',
+      description: 'List package.json, .ps1 and .sh scripts.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false }
     },
     requiresWorkspace: true,
@@ -392,7 +392,7 @@ export const TOOL_REGISTRY: ToolEntry[] = [
   {
     descriptor: {
       name: 'oxespace_run_script',
-      description: 'Run a discovered workspace script as a background job after a person approves its command, working directory and content digest. Returns the job id.',
+      description: 'Start a script after approval of command, directory and digest. Returns jobId.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -409,7 +409,7 @@ export const TOOL_REGISTRY: ToolEntry[] = [
   {
     descriptor: {
       name: 'oxespace_list_background_jobs',
-      description: 'List background jobs for the current workspace, optionally filtered by status.',
+      description: 'List workspace jobs by status.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -438,7 +438,7 @@ export const TOOL_REGISTRY: ToolEntry[] = [
   {
     descriptor: {
       name: 'oxespace_get_job_output',
-      description: 'Read buffered stdout/stderr of a background job. Pass sinceOffset (from prior nextOffset) or delta: true to read only new output.',
+      description: 'Read job output. Use nextOffset as sinceOffset or delta for new output.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -456,7 +456,7 @@ export const TOOL_REGISTRY: ToolEntry[] = [
   {
     descriptor: {
       name: 'oxespace_open_web_preview',
-      description: 'Queue a URL for the current Code or Thread Web Preview. Returns queued, not loaded; confirm with oxespace_preview_interact status/inspect. http(s) on localhost, *.localhost, 127.0.0.1 or [::1] opens directly; any other host waits for a person to approve that exact URL (call again with the same URL once approved). Other schemes, file: included, are refused. External sites also require External preview.',
+      description: 'Queue HTTP(S) in Web Preview. Check status via oxespace_preview_interact. External hosts require External preview and exact URL approval. Retry that URL after approval.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -472,7 +472,7 @@ export const TOOL_REGISTRY: ToolEntry[] = [
   {
     descriptor: {
       name: 'oxespace_capture_web_preview',
-      description: 'Capture the active opted-in Web Preview tab with private inputs redacted. Returns a PNG image; optional fileName also saves it under the OXESpace capture directory and returns the absolute path. With element, returns that saved element capture instead (no live preview needed).',
+      description: 'Capture opted-in preview as PNG with private inputs redacted. fileName saves it. element retrieves a saved capture.',
       inputSchema: { type: 'object', properties: { fileName: { type: 'string', description: 'Optional PNG name such as aba-1.png; letters, digits, underscore and hyphen only.' }, element: { type: 'string', description: 'File name of an element capture named in a Web Preview message, such as element-x-1a2b.png.' } }, additionalProperties: false }
     },
     requiresWorkspace: true,
@@ -481,16 +481,16 @@ export const TOOL_REGISTRY: ToolEntry[] = [
   {
     descriptor: {
       name: 'oxespace_preview_interact',
-      description: 'Inspect, diagnose and drive the opted-in browser session. inspect returns short refs (e1, e2...), disabled state, contentEditable flag, icon-only buttons, clickable media cards, and rects. click and hover accept selector/ref or viewport {x, y} (hover reveals :hover menus). fill supports inputs, textareas, and contenteditable editors. pressKey sends whitelisted navigation/confirmation keys. uploadFile uploads a workspace-scoped file via hidden <input type="file"> or dynamic File Chooser trigger button. downloads lists saved download paths.',
+      description: 'Drive opted-in preview. inspect returns refs and bounds. Click or hover by ref, CSS or viewport point. Fill editable content, press allowed keys or upload workspace files via input or chooser.',
       inputSchema: {
         type: 'object',
         properties: {
           action: { enum: ['inspect', 'status', 'console', 'network', 'downloads', 'tabs', 'newTab', 'selectTab', 'closeTab', 'click', 'hover', 'fill', 'navigate', 'wait', 'scroll', 'pressKey', 'uploadFile'] },
           expectedUrl: { type: 'string' },
-          selector: { type: 'string', description: 'Unique CSS selector or short ref from inspect (e.g. "e1").' },
-          ref: { type: 'string', description: 'Short element ref returned by inspect (e.g. "e1").' },
-          x: { type: 'number', description: 'Optional viewport X coordinate for click or uploadFile trigger.' },
-          y: { type: 'number', description: 'Optional viewport Y coordinate for click or uploadFile trigger.' },
+          selector: { type: 'string', description: 'Unique CSS selector or inspect ref.' },
+          ref: { type: 'string', description: 'Element ref from inspect.' },
+          x: { type: 'number', description: 'Viewport X.' },
+          y: { type: 'number', description: 'Viewport Y.' },
           text: { type: 'string' },
           url: { type: 'string' },
           tabId: { type: 'string' },
@@ -509,7 +509,7 @@ export const TOOL_REGISTRY: ToolEntry[] = [
   {
     descriptor: {
       name: 'oxespace_device_screenshot',
-      description: 'Capture a PNG screenshot from a connected Android device when Agents can see is enabled by the person and approved once per session.',
+      description: 'Android PNG requires Agents can see and session approval.',
       inputSchema: {
         type: 'object',
         properties: {

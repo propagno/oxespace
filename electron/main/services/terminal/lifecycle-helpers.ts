@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs'
+import { resolveExecutable as resolveWithProbe } from './executable'
 import { basename } from 'node:path'
 import { managedAgentProcessRegistry } from '../diagnostics/agent-process-registry'
 import { externalProviderForName } from '../diagnostics/agent-executables'
@@ -148,4 +150,13 @@ export function trackManagedTerminalAgent(options: ManagedTerminalRegistrationOp
       managedAgentProcessRegistry.unregister(options.ptyProcess.pid)
     }
   }
+}
+
+/** Windows PATH and PATHEXT resolution, with this file's existence probe (see terminal/executable.ts). */
+export function resolveExecutable(
+  executable: string,
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform
+): string {
+  return resolveWithProbe(executable, env, platform, existsSync)
 }

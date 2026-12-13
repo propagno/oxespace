@@ -35,8 +35,7 @@
     "cardProblem": "Not connected",
     "benefitFollow": "See what every agent is doing, as it happens",
     "benefitAnswer": "Answer approvals and questions",
-    "benefitTerminal": "Read your terminals and type in the ones you allow",
-    "sameWifi": "Same Wi-Fi only: this phone talks straight to your computer."
+    "benefitTerminal": "Read your terminals and type in the ones you allow"
   },
   "pairing": {
     "title": "Pair with your computer",

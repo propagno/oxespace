@@ -193,9 +193,9 @@ export const APP_READ_TOOLS: ToolEntry[] = [
     }
   }),
 
-  domainTool('oxespace_terminal', `Read what the terminals of your Code workspace printed. ${UNTRUSTED} Secrets that look like passwords or tokens are masked.`, {
+  domainTool('oxespace_terminal', `Read terminal output. ${UNTRUSTED} Likely secrets are masked.`, {
     output: {
-      level: 'read', description: 'The recent output of a pane (see oxespace_list_panes), cleaned of escape codes. Reading a pane in another workspace asks the person first.',
+      level: 'read', description: 'Recent pane text. Other workspaces require approval.',
       properties: {
         paneId: { type: 'string', maxLength: 200 },
         workspaceId: { type: 'string', maxLength: 200, description: 'Optional id of another Code workspace (requires explicit user authorization).' },

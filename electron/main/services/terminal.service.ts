@@ -21,7 +21,7 @@ import { readSnapshotCappedNative } from './terminal/oxed-wave2-clients'
 import type { PtyDaemonSessionInfo } from './terminal/pty-daemon-protocol'
 import { startedFreshStatus } from './agent-state/pane-resume'
 import { PtyModeTracker } from './pty-mode-tracker'
-import { resolveExecutable as resolveWithProbe } from './terminal/executable'
+export { resolveExecutable } from './terminal/lifecycle-helpers'
 import { SessionStarter, type ManagedTerminalStart, type PtyModule, type SessionStartOptions, type StartedProcess } from './terminal/session-start'
 import { CONPTY_START_SCREEN, isDirectHostedPty, SessionOutput, type TerminalSession } from './terminal/session-output'
 import { SessionExits } from './terminal/session-exit'
@@ -789,13 +789,4 @@ export class TerminalManager {
     let live = ''; try { live = s.pty.process } catch { /* exited or unavailable */ }
     return live?.trim() || s.agentCommand?.trim() || s.executable?.trim() || undefined
   }
-}
-
-/** Windows PATH and PATHEXT resolution, with this file's existence probe (see terminal/executable.ts). */
-export function resolveExecutable(
-  executable: string,
-  env: NodeJS.ProcessEnv = process.env,
-  platform: NodeJS.Platform = process.platform
-): string {
-  return resolveWithProbe(executable, env, platform, existsSync)
 }

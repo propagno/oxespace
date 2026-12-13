@@ -147,8 +147,8 @@ jobs:
           files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)')
           test -n "$files" && test "$(wc -l <<<"$files")" -lt 3000 || { echo "::error::Incomplete change set"; exit 1; }
           android=false; visual=false
-          if grep -Eq '^(mobile/|shared/(remote/|locales/[^/]+/mobile\.json|approval-rules|reserved-names)|src/design/|scripts/android/|\.github/(actions/setup-android|workflows/(android|ci)\.yml))' <<<"$files"; then android=true; fi
-          if grep -Eq '^(src/|shared/locales/|e2e/visual/|playwright.visual.config.ts|\.github/workflows/(visual|ci)\.yml)' <<<"$files"; then visual=true; fi
+          if grep -Eq '^(mobile/|shared/(remote/|locales/[^/]+/mobile\.json|approval-rules|reserved-names)|src/design/|scripts/android/|\.github/(actions/setup-android|workflows/(android|ci|validation)\.yml))' <<<"$files"; then android=true; fi
+          if grep -Eq '^(src/|shared/locales/|e2e/visual/|playwright.visual.config.ts|\.github/workflows/(visual|ci|validation)\.yml)' <<<"$files"; then visual=true; fi
           echo "android=$android" >> "$GITHUB_OUTPUT"
           echo "visual=$visual" >> "$GITHUB_OUTPUT"
           echo "$files" | sed 's/^/  /'
