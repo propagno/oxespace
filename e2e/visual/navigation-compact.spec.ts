@@ -100,11 +100,18 @@ for (const locale of locales) for (const appearance of ['light', 'dark'] as cons
           const reopened = await submenu(page, button, locale.view)
           await expect(reopened.getByRole('menuitemradio', { checked: true })).toHaveAccessibleName(/^OxeChat/)
           await capture(`view-${width}.png`, reopened)
-          // Follow Radix roving focus through real keyboard events. Locator.press
-          // otherwise forces focus onto a radio before the submenu settles.
+          // Traverse the real menu from the first enabled item. Wait for each
+          // roving focus change before sending the next key.
           const code = reopened.getByRole('menuitemradio', { name: /^OxeCode/ })
           const chat = reopened.getByRole('menuitemradio', { name: /^OxeChat/ })
-          await code.focus()
+          const items = reopened.locator('[role^="menuitem"]:not([aria-disabled="true"])')
+          await page.keyboard.press('Home')
+          for (let i = 0; i < await items.count(); i++) {
+            const item = items.nth(i)
+            await expect(item).toBeFocused()
+            if (await item.getAttribute('role') === 'menuitemradio') break
+            await page.keyboard.press('ArrowDown')
+          }
           await expect(code).toBeFocused()
           await page.keyboard.press('ArrowDown')
           await expect(chat).toBeFocused()
