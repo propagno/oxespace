@@ -301,7 +301,8 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
   async deleteQueued(nativeId: string): Promise<void> {
     if (!this.connection?.rpc || this.disposed) throw new Error('Conversation is not connected')
     const index = this.queued.findIndex(candidate => candidate.nativeId === nativeId)
-    if (index >= 0) this.queued.splice(index, 1)
+    if (index < 0) throw new Error('Queued input is unavailable')
+    this.queued.splice(index, 1)
   }
 
   async reorderQueued(nativeIds: string[]): Promise<void> {
@@ -691,6 +692,9 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
         this.pendingBackgroundUntil = Math.max(this.pendingBackgroundUntil, Date.now() + holdMs)
       }
       const call = mergeToolCall(this.tools, update)
+      if (!call && text(update.toolCallId) && this.tools.size >= 500) {
+        this.emit({ type: 'tool', id: 'acp:overflow:' + this.turn, turnId: this.turn, name: 'Tool result', state: 'unknown', detail: 'Concurrent tool limit reached. Some operations could not be tracked.' })
+      }
       if (call) {
         this.emit(buildToolEvent(call, this.turn))
         const sub = buildAntigravitySubagentEvent({ sessionId: this.sessionId, update, call, existing: this.subagents.get(call.id) })

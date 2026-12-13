@@ -519,7 +519,7 @@ export function WorktreePanelBody({ activePane, workspaceId, workspaceRootPath }
 
           <div className="worktree-menu-create-actions">
             <Button
-              variant="ghost"
+              variant="secondary"
               onClick={() => { setCreating(false); setLocalError(null); resetCreateForm() }}
               disabled={busy}
             >

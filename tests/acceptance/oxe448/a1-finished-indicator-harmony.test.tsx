@@ -110,7 +110,7 @@ describe('OXE-448 · Harmonize completed (Finished) indicator in OxeChat sidebar
     expect(ruleBody(css, '.glyph svg')).toMatch(/flex-shrink:\s*0/)
   })
 
-  it('A2: actionable states keep one prominent glyph each and a second line; calm states stay quiet and described', async () => {
+  it('A2: working shows one glyph and only attention or failure adds a line; calm states stay quiet and described', async () => {
     const cases: Array<{
       name: string
       overrides: Partial<ConversationThread>
@@ -139,9 +139,12 @@ describe('OXE-448 · Harmonize completed (Finished) indicator in OxeChat sidebar
         expect(glyphs.length, item.name).toBe(0)
         expect(row?.querySelector('[data-ui="row-meta"]'), item.name).toBeNull()
       } else {
-        expect(row, item.name).toHaveAttribute('data-lines', '2')
-        expect(row, item.name).toHaveAttribute('data-variant', 'signal')
-        expect(row?.querySelector('[data-ui="row-meta"]'), item.name).toHaveTextContent(item.label)
+        const working = item.kind === 'running'
+        expect(row, item.name).toHaveAttribute('data-lines', working ? '1' : '2')
+        expect(row, item.name).toHaveAttribute('data-variant', working ? 'calm' : 'signal')
+        const meta = row?.querySelector('[data-ui="row-meta"]')
+        if (working) expect(meta).toBeNull()
+        else expect(meta).toHaveTextContent(item.label)
         // Exactly one glyph, the state's own StatusSignal shape, and decorative (the words say the state).
         expect(glyphs.length, item.name).toBe(1)
         expect(glyphs[0], item.name).toHaveAttribute('data-status', item.kind)

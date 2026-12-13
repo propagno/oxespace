@@ -67,7 +67,7 @@ function GroupPanel({ group, rules, busy, unread = false, locked = false, onMode
   const ruled = groupRules.filter(rule => rule.source !== 'default' && rule.source !== 'reads').length
   const off = group.mode === 'off'
   const groupDesc = t(`tools.groups.${group.id}.description`, { defaultValue: '' })
-  return <Panel className={styles.group} label={name} title={<span className="settings-title-row">{name}{groupDesc ? <InfoHint content={groupDesc} /> : null}</span>} actions={<>
+  return <Panel className={styles.group} label={name} title={<span className="settings-title-row">{name}{groupDesc ? <InfoHint field={name} content={groupDesc} /> : null}</span>} actions={<>
     {unread && group.configurable ? <Badge intent="warning">{t('tools.invalidYaml.modeUnread')}</Badge> : <>
       <Badge intent={MODE_INTENT[group.mode]}>{modeName(t, group.mode)}</Badge>
       <Badge title={t(`tools.sourceHint.${group.source}`)}>{t(`tools.source.${group.source}`)}</Badge>
@@ -191,7 +191,7 @@ export function ToolsSettings({ rootPath: propRootPath, workspaceId: propWorkspa
       <div className={styles.titleBlock}>
         <div className="settings-title-row">
           <SettingsPageTitle>{t('center.sections.mcp.label')}</SettingsPageTitle>
-          {tab === 'mcp' && <InfoHint content={<>{t('tools.intro')} <code title={rootPath || undefined}>{OXE_YAML}</code> · <code>{THREAD_TOOLS_KEY}</code></>} />}
+          {tab === 'mcp' && <InfoHint field={t('center.sections.mcp.label')} content={<>{t('tools.intro')} <code title={rootPath || undefined}>{OXE_YAML}</code> · <code>{THREAD_TOOLS_KEY}</code></>} />}
         </div>
       </div>
       {tab === 'mcp' && <div className={styles.headerActions}>

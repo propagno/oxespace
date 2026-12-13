@@ -16,6 +16,30 @@ function fixture() {
 }
 const patch = '--- a/file.ts\n+++ b/file.ts\n@@ -1,2 +1,2 @@\n-old\n+new\n context\n'
 describe('indexed Thread history', () => {
+  it('retains the complete file manifest across writes and reloads beyond 100 paths', () => {
+    const f = fixture()
+    const files = Array.from({ length: 101 }, (_, i) => ({ path: `src/${i}.ts`, kind: 'update' as const }))
+    f.snapshot.events.push({ type: 'turn-diff', id: 'diff', turnId: 'turn', files },
+      { type: 'tool', id: 'tool', name: 'Edit', detail: '', state: 'completed', files })
+    f.history.write(f.snapshot)
+    for (const snapshot of [f.snapshot, f.history.read('thread')]) {
+      for (const event of snapshot.events.slice(-2)) expect(event).toMatchObject({ files })
+    }
+  })
+
+  it('filters credentials before debug labels, search and payload rendering', () => {
+    const f = fixture()
+    f.snapshot.events.push({ type: 'tool', id: 'shell', name: 'Shell', state: 'completed',
+      detail: 'password=synthetic-canary', output: 'Authorization: Bearer synthetic-canary' })
+    f.history.write(f.snapshot)
+    expect(JSON.stringify(f.history.readWindow('thread').events)).not.toContain('synthetic-canary')
+    // Legacy rows must also be redacted on read, before matching the filter.
+    f.db.prepare('UPDATE conversation_events SET data_json = ? WHERE thread_id = ? AND seq = 1')
+      .run(JSON.stringify(f.snapshot.events[1]), 'thread')
+    expect(JSON.stringify(f.history.debugEvents('thread'))).not.toContain('synthetic-canary')
+    expect(f.history.debugEvents('thread', { filter: 'synthetic-canary' }).matched).toBe(0)
+  })
+
   it('reads a conversation\'s metadata without its events, and leaves a pre-journal row to read()', () => {
     const f = fixture()
     // A legacy row has no journal yet: the metadata read declines so the caller migrates it first.

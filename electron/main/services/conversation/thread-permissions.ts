@@ -131,10 +131,16 @@ export class ThreadPermissionStore {
     return row ? toRule(row) : undefined
   }
 
-  audit(entry: Omit<ThreadAuditEntry, 'id' | 'at'> & { at?: number }): void {
+  audit(entry: Omit<ThreadAuditEntry, 'id' | 'at'> & { at?: number }): number {
     const at = entry.at ?? Date.now()
-    this.db.prepare('INSERT INTO thread_audit (thread_id, project_root, at, action, actor, summary, detail) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    const result = this.db.prepare('INSERT INTO thread_audit (thread_id, project_root, at, action, actor, summary, detail) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .run(entry.threadId ?? null, entry.projectRoot ?? null, at, entry.action, entry.actor, entry.summary.slice(0, MAX_AUDIT_TEXT), entry.detail?.slice(0, MAX_AUDIT_TEXT) ?? null)
+    return Number(result.lastInsertRowid)
+  }
+
+  confirmGrant(id: number, threadId: string, summary: string): void {
+    this.db.prepare('UPDATE thread_audit SET summary = ? WHERE id = ? AND thread_id = ?')
+      .run(summary.slice(0, MAX_AUDIT_TEXT), id, threadId)
   }
 
   auditLog(filter: { threadId?: string; projectRoot?: string; before?: number; limit?: number } = {}): ThreadAuditEntry[] {

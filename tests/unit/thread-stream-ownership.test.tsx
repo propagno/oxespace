@@ -1,0 +1,139 @@
+import { describe, expect, it, vi } from 'vitest'
+import { reduceThreadEvent, type ReduceContext } from '../../electron/main/services/conversation/kernel/event-reducer'
+import { streamPosition, ThreadDeltaStream } from '../../electron/main/services/conversation/thread-delta-stream'
+import type { ThreadEvent, ThreadSnapshot, ThreadStreamEvent } from '../../shared/types/thread'
+import { applyTails, extendTail, type LiveTails } from '../../src/store/threadLiveStream'
+import { startLiveText } from '../../src/components/Threads/threadLiveText'
+import { useThreadStore } from '../../src/store/thread.store'
+
+const ctx: ReduceContext = {
+  now: () => 1, pendingRequestCount: () => 0, invalidated: [], needsVerifiedDiff: false, needsCheckpoint: false
+}
+const answer = (text: string): ThreadEvent => ({ type: 'message', role: 'assistant', id: 'm', text })
+const prompt = (id: string): ThreadEvent => ({ type: 'message', role: 'user', id, text: 'go' })
+function snapshot(id = 'B', text = ''): ThreadSnapshot {
+  return {
+    thread: { id: 't', status: 'running', workspaceId: 'w' } as ThreadSnapshot['thread'],
+    turns: [{ id, sequence: 2, status: 'running', configuration: {} }],
+    events: [prompt('old'), answer('old'), prompt(id), answer(text)]
+  }
+}
+
+describe('stream ownership', () => {
+  it('updates only the latest assistant row and never edits a final answer', () => {
+    const s = snapshot('B', 'new')
+    s.events.push({ type: 'message', role: 'user', phase: 'steer', id: 'extra', text: 'continue' })
+    const tails: LiveTails = new Map()
+    extendTail(tails, { id: 'm', at: 3, text: '!' })
+    const live = applyTails(s, tails)
+    expect(live.snapshot?.events[1]).toBe(s.events[1])
+    expect(live.snapshot?.events[3]).toEqual(answer('new!'))
+    s.events[3] = { type: 'message', role: 'assistant', phase: 'final', id: 'm', text: 'new' }
+    expect(applyTails(s, tails)).toEqual({ snapshot: null, settled: ['m'] })
+    expect(streamPosition(s, 'm')).toBe(-1)
+  })
+
+  it('waits for a new message after a prompt or a continuation without a prompt', () => {
+    for (const boundary of [prompt('B'), { type: 'completed', status: 'completed' } as const,
+      { type: 'activity', id: 'B', phase: 'responding', at: 2 } as const]) {
+      const s = snapshot()
+      s.events = [answer('old'), boundary]
+      const tails: LiveTails = new Map()
+      extendTail(tails, { id: 'm', at: 3, text: '!' })
+      expect(applyTails(s, tails)).toEqual({ snapshot: null, settled: [] })
+      expect(streamPosition(s, 'm')).toBe(0)
+      reduceThreadEvent(s, { type: 'delta', id: 'm', text: 'new' }, ctx)
+      expect(s.events).toEqual([answer('old'), boundary, answer('new')])
+    }
+  })
+
+  it('drops an unpainted frame when the turn changes without an idle read', () => {
+    const prior = useThreadStore.getState()
+    let send!: (event: ThreadStreamEvent) => void
+    let paint!: () => void
+    vi.stubGlobal('oxe', { thread: { onStream: (cb: typeof send) => { send = cb; return () => {} } } })
+    useThreadStore.setState({ snapshot: snapshot('A', 'one'), secondaryId: null })
+    const stop = startLiveText(run => { paint = run; return 1 }, () => {})
+    try {
+      send({ threadId: 't', chunks: [{ id: 'm', at: 3, text: ' stale' }] })
+      const next = snapshot('B', 'two')
+      useThreadStore.setState({ snapshot: next })
+      paint()
+      expect(useThreadStore.getState().snapshot).toBe(next)
+      send({ threadId: 't', chunks: [{ id: 'm', at: 3, text: ' fresh' }] })
+      paint()
+      expect(useThreadStore.getState().snapshot?.events.at(-1)).toEqual(answer('two fresh'))
+    } finally {
+      stop()
+      useThreadStore.setState(prior, true)
+      vi.unstubAllGlobals()
+    }
+  })
+})
+
+describe('overlapping UTF-16 fragments', () => {
+  it.each(['012345', '543210', '241503', '413025'])('reconstructs main and live text in order %s', order => {
+    const text = 'ab🌵cdefghij'
+    const ranges = [[0, 3], [2, 6], [4, 8], [7, 10], [7, 12], [4, 8]]
+    const stream = new ThreadDeltaStream(() => {}, () => 0)
+    const s = snapshot(), owner = s.turns![0], tails: LiveTails = new Map()
+    for (const index of order) {
+      const [offset, end] = ranges[Number(index)]
+      const delta = { type: 'delta', id: 'm', offset, text: text.slice(offset, end) } as const
+      const ready = stream.ordered(owner, delta, streamPosition(s, 'm'))
+      if (ready) reduceThreadEvent(s, ready, ctx)
+      extendTail(tails, { id: 'm', at: offset, text: delta.text })
+    }
+    expect(s.events.at(-1)).toEqual(answer(text))
+    expect(applyTails(snapshot(), tails).snapshot?.events.at(-1)).toEqual(answer(text))
+  })
+
+  it('isolates gaps by turn and message, skipping only the persisted prefix', () => {
+    const stream = new ThreadDeltaStream(() => {}, () => 0)
+    const a = {}, b = {}
+    const part = (owner: object, id: string, offset: number, text: string, length = 0) =>
+      stream.ordered(owner, { type: 'delta', id, offset, text }, length)
+    expect(part(a, 'm', 3, 'def')).toBeUndefined()
+    expect(part(b, 'm', 0, 'abc')?.text).toBe('abc')
+    expect(part(a, 'other', 0, 'abc')?.text).toBe('abc')
+    expect(part(a, 'm', 1, 'bcde', 2)).toMatchObject({ offset: 2, text: 'cdef', originalLength: 4 })
+    expect(part(a, 'm', 1, 'bcde', 6)).toBeUndefined()
+    const s = snapshot('B', 'abc')
+    reduceThreadEvent(s, { type: 'delta', id: 'm', offset: 1, text: 'bcdef' }, ctx)
+    expect(s.events.at(-1)).toEqual(answer('abcdef'))
+  })
+
+  it('keeps disjoint tails while a history read fills the missing middle', () => {
+    const tails: LiveTails = new Map()
+    extendTail(tails, { id: 'm', at: 0, text: 'ab' })
+    extendTail(tails, { id: 'm', at: 4, text: 'ef' })
+    expect(applyTails(snapshot(), tails).snapshot?.events.at(-1)).toEqual(answer('ab'))
+    expect(applyTails(snapshot('B', 'abcd'), tails).snapshot?.events.at(-1)).toEqual(answer('abcdef'))
+  })
+})
+
+describe('plan revisions', () => {
+  const plan = (label: string, revision?: number): ThreadEvent =>
+    ({ type: 'plan', id: 'p', steps: [{ label, status: 'pending' }], revision })
+
+  it('records a higher revision with identical content and rejects stale or duplicate changes', () => {
+    const s = snapshot()
+    for (const revision of [1, 5]) expect(reduceThreadEvent(s, plan('current', revision), ctx).save).not.toBeNull()
+    s.events.push({ type: 'message', role: 'user', id: 'task', text: '<task-notification>done</task-notification>' })
+    for (const revision of [4, 5, 2, undefined, NaN]) expect(reduceThreadEvent(s, plan('old', revision), ctx).save).toBeNull()
+    expect(s.events.at(-2)).toEqual(plan('current', 5))
+  })
+
+  it('restarts revisions in a new turn and keeps unversioned providers working', () => {
+    const s = snapshot()
+    s.events = [plan('prior', 10), { type: 'completed', status: 'completed' }]
+    reduceThreadEvent(s, plan('new'), ctx)
+    reduceThreadEvent(s, plan('second'), ctx)
+    reduceThreadEvent(s, plan('update'), ctx)
+    expect(reduceThreadEvent(s, plan('update'), ctx).save).toBeNull()
+    expect(s.events[0]).toEqual(plan('prior', 10))
+    expect(s.events.at(-1)).toEqual(plan('update'))
+    reduceThreadEvent(s, plan('numbered', 1), ctx)
+    expect(s.events.at(-1)).toEqual(plan('numbered', 1))
+  })
+})

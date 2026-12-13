@@ -102,7 +102,9 @@ export function createInternalMcpHandle(deps: InternalMcpDeps): InternalMcpHandl
   actionAudit.prune()
   const toolOutputRoot = join(app.getPath('userData'), 'tool-output')
   pruneToolOutputs(toolOutputRoot)
+  const broker = new ApprovalBroker(appApprovalPrompter)
   const rpc: LocalRpcServer = createLocalRpcServer({
+    externalReadBroker: broker,
     toolOutputRoot,
     captureRoot: join(app.getPath('userData'), 'web-preview-captures'),
     db: deps.db, threads: deps.threads,
@@ -111,7 +113,7 @@ export function createInternalMcpHandle(deps: InternalMcpDeps): InternalMcpHandl
     delegation: deps.delegation, executions: deps.executions, delegationAgents: deps.delegationAgents, team: deps.team,
     oxeQuery: deps.oxeQuery,
     oxeQueryError: deps.oxeQueryError,
-    agentActions: new AgentActions({ broker: new ApprovalBroker(appApprovalPrompter), audit: actionAudit }),
+    agentActions: new AgentActions({ broker, audit: actionAudit }),
     git: deps.git,
     app: deps.app,
     workspaceServ: deps.workspaceServ,

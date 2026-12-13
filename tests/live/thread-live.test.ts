@@ -69,6 +69,8 @@ async function scenario(provider: ThreadProvider): Promise<void> {
     if (provider === 'codex') expect(first.turns![0].nativeId).toBeTruthy()
 
     // 2. The context report comes from the provider itself.
+    // Codex can publish token usage after the last message. Wait for the actual report, never synthesize one.
+    if (provider === 'codex') await h.until('Codex context report', () => manager.read(id).thread.contextReport?.source === 'codex-token-usage', 15_000)
     const context = await manager.contextUsage(id)
     expect(context, 'provider context report').not.toBeNull()
     expect(context!.windowTokens).toBeGreaterThan(1000)

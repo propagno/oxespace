@@ -16,7 +16,7 @@ describe('Thread timeline model', () => {
     const ids = buildThreadTimeline(events)[0].rows.map(row => (row.event as { id?: string }).id)
     expect(ids).toEqual(['user-1', 'agent-1', 'answer-1'])
   })
-  it('builds stable turns, filters protocol events and groups adjacent tool activity', () => {
+  it('builds stable turns, filters protocol events and separates different tool operations', () => {
     const events: ThreadEvent[] = [
       { type: 'session', nativeSessionId: 'native' },
       { type: 'message', id: 'user-1', role: 'user', text: 'Inspect' },
@@ -34,9 +34,9 @@ describe('Thread timeline model', () => {
     expect(timeline.map(turn => turn.id)).toEqual(['user-1', 'user-2'])
     expect(timeline[0].rows).toEqual([
       expect.objectContaining({ key: 'user-1:message:user-1', event: expect.objectContaining({ type: 'message' }) }),
-      expect.objectContaining({ key: 'user-1:activity:read-1', event: expect.objectContaining({ type: 'activity-group', events: [expect.objectContaining({ id: 'read-1' }), expect.objectContaining({ id: 'read-2' })] }) }),
+      ...['read-1','read-2'].map(id => expect.objectContaining({ key: 'user-1:activity:' + JSON.stringify(['turn-1',null,null,id]), event: expect.objectContaining({ type: 'activity-group', events: [expect.objectContaining({ id })] }) })),
       expect.objectContaining({ key: 'user-1:message:answer-1', event: expect.objectContaining({ type: 'message' }) }),
-      expect.objectContaining({ key: 'user-1:completed:3', event: expect.objectContaining({ type: 'completed' }) })
+      expect.objectContaining({ key: 'user-1:completed', event: expect.objectContaining({ type: 'completed' }) })
     ])
     expect(timeline[1].rows[0].key).toBe('user-2:message:user-2')
     expect(timeline[0].events.some(event => event.type === 'turn-diff')).toBe(true)
@@ -65,6 +65,29 @@ describe('Thread timeline model', () => {
     expect(range.end).toBeGreaterThan(5_000)
   })
 })
+it('keeps steering and actionable rows in one turn in all four modes', () => {
+  const events: ThreadEvent[] = [
+    { type: 'message', id: 'prompt', role: 'user', text: 'run' },
+    { type: 'message', id: 'steering', role: 'user', text: 'wait', phase: 'steer' },
+    { type: 'approval', id: 'auth', title: 'Check', detail: 'Write' },
+    { type: 'tool', id: 'cancel', name: 'Read', state: 'cancelled', detail: 'x' }
+  ]
+  for (const mode of ['summary', 'normal', 'verbose', 'debug'] as const) {
+    const turns = buildThreadTimeline(events, mode)
+    expect(turns).toHaveLength(1)
+    expect(turns[0].rows.map(row => row.event.type)).toEqual(['message','message','approval','activity-group'])
+  }
+  expect(summarizeThreadEvents(events).lastPrompt?.id).toBe('prompt')
+})
+
+it('bounds exploration by agent, operation count and time even after a successful turn', () => {
+  const reads: ThreadEvent[] = Array.from({ length: 53 }, (_, i) => ({
+    type: 'tool', id: String(i), name: 'Read', detail: 'a', state: 'completed', agentId: i === 52 ? 'two' : 'one', startedAt: i < 51 ? i : 6000
+  }))
+  const turns = buildThreadTimeline([...reads, { type: 'completed', status: 'completed' }], 'normal')
+  expect(turns[0].rows.flatMap(r => r.event.type === 'activity-group' ? [r.event.events.length] : [])).toEqual([50,1,1,1])
+  expect(foldFinishedTurns(turns, new Set())[0]).toBe(turns[0])
+})
 
 describe('folding finished turns', () => {
   const tool = (id: string): ThreadEvent => ({ type: 'tool', id, name: 'Read', state: 'completed', detail: id, turnId: 't' })
@@ -77,29 +100,26 @@ describe('folding finished turns', () => {
   const draft: ThreadEvent = { type: 'message', id: 'draft', role: 'assistant', text: 'Looking' }
   const answer: ThreadEvent = { type: 'message', id: 'answer', role: 'assistant', text: 'Done' }
 
-  it('keeps the prompt, every answer and the plan, and folds only the tools between them (OXE-529)', () => {
+  it('keeps the plan between its action segments', () => {
     const keys = keysOf(turn('ask', [draft, tool('a'), plan, tool('b')], [answer, { type: 'completed', status: 'completed' }]))
-    expect(keys).toEqual(['ask:message:ask', 'ask:message:draft', 'ask:turn-fold', 'ask:plan:plan-1', 'ask:message:answer', 'ask:completed:6'])
+    expect(keys).toEqual(['ask:message:ask', 'ask:message:draft', 'ask:activity:["t",null,null,"a"]', 'ask:plan:plan-1', 'ask:activity:["t",null,null,"b"]', 'ask:message:answer', 'ask:completed'])
   })
 
   it('shows every row again, after the fold line, once the turn is opened', () => {
-    const keys = keysOf(turn('ask', [draft, tool('a'), plan, tool('b')], [answer, { type: 'completed', status: 'completed' }]), ['ask'])
+    const keys = keysOf(turn('ask', [draft, tool('a'), tool('b')], [answer, { type: 'completed', status: 'completed' }]), ['ask'])
     expect(keys.slice(0, 3)).toEqual(['ask:message:ask', 'ask:message:draft', 'ask:turn-fold'])
-    expect(keys).toContain('ask:activity:a')
-    expect(keys).toContain('ask:plan:plan-1')
+    expect(keys).toContain('ask:activity:["t",null,null,"a"]')
+    expect(keys).toContain('ask:message:answer')
   })
 
-  it('folds failed actions inside the pill and counts them in the fold label so failures never leak out of the conversation rhythm', () => {
+  it('preserves failed actions and their causal order', () => {
     const failed: ThreadEvent = { type: 'tool', id: 'bad', name: 'Bash', state: 'failed', detail: 'npm test', exitCode: 1, turnId: 't' }
     const exitOnly: ThreadEvent = { type: 'tool', id: 'exit', name: 'Bash', state: 'completed', detail: 'npm run lint', exitCode: 2, turnId: 't' }
     const folded = foldFinishedTurns(buildThreadTimeline(turn('ask', [tool('a'), failed, tool('b'), exitOnly], [answer, { type: 'completed', status: 'completed' }]), 'normal'), new Set())
     const rows = folded[0].rows
-    const fold = rows.find(row => row.event.type === 'turn-fold')!.event as { steps: number; work: ThreadEvent[] }
-    expect(fold.steps).toBe(4)
-    expect(fold.work.map(event => event.type === 'tool' ? event.id : '')).toEqual(['a', 'bad', 'b', 'exit'])
-    expect(turnFoldLabel(fold.steps, fold.work)).toBe('4 actions · 2 commands · 2 reads · 2 failed')
+    expect(rows.some(row => row.event.type === 'turn-fold')).toBe(false)
     const outside = rows.flatMap(row => row.event.type === 'activity-group' ? row.event.events.map(event => event.id) : [])
-    expect(outside).toEqual([])
+    expect(outside).toEqual(['a','bad','b','exit'])
     expect(rows.at(-2)?.event).toMatchObject({ type: 'message', id: 'answer' })
   })
 
@@ -116,12 +136,12 @@ describe('folding finished turns', () => {
     ], [answer, { type: 'completed', status: 'completed' }])
     const rows = foldWorkRuns(foldFinishedTurns(buildThreadTimeline(events, 'normal'), new Set()), new Set())[0].rows
     expect(rows.map(r => r.event.type === 'message' ? r.event.id : r.event.type)).toEqual([
-      'ask', 'turn-fold', 'm1', 'turn-fold', 'm2', 'turn-fold', 'answer', 'completed'
+      'ask', 'turn-fold', 'm1', 'activity-group', 'activity-group', 'm2', 'turn-fold', 'answer', 'completed'
     ])
     const folds = rows.flatMap(r => r.event.type === 'turn-fold' ? [r.event] : [])
     expect(turnFoldLabel(folds[0].steps, folds[0].work)).toBe('Thought 3s')
-    expect(turnFoldLabel(folds[1].steps, folds[1].work)).toBe('2 actions · 1 command · 1 read · 1 failed')
-    expect(turnFoldLabel(folds[2].steps, folds[2].work)).toBe('1 action · 1 command')
+    expect(rows[4].event).toMatchObject({ events: [{ id: 'c1', state: 'failed' }] })
+    expect(turnFoldLabel(folds[1].steps, folds[1].work)).toBe('1 action · 1 command')
   })
 
   it('omits redundant "N other actions" when every action in a fold is uncategorized', () => {
@@ -180,7 +200,7 @@ describe('folding finished turns', () => {
     expect((folded[0].rows.find(row => row.event.type === 'turn-fold')!.event as { steps: number }).steps).toBe(2)
   })
 
-  it('encapsulates completed and failed intermediate thoughts and tools during an active running turn while keeping currently-running tools visible', () => {
+  it('encapsulates only completed intermediate thoughts and tools during an active running turn while keeping currently-running tools visible', () => {
     const thought1: ThreadEvent = { type: 'reasoning', id: 'th-1', text: 'Inspecting files', startedAt: 0, completedAt: 2_000 }
     const thought2: ThreadEvent = { type: 'reasoning', id: 'th-2', text: 'Checking command output', startedAt: 3_000, completedAt: 5_000 }
     const cmd: ThreadEvent = { type: 'tool', id: 'cmd-1', name: 'Bash', state: 'completed', detail: 'git status', turnId: 't' }
@@ -194,14 +214,13 @@ describe('folding finished turns', () => {
       new Set()
     )
     const rows = folded[0].rows
-    // Completed and failed thoughts + reads + bash are encapsulated into one collapsible turn-fold while active.
     const fold = rows.find(row => row.event.type === 'turn-fold')?.event
     expect(fold?.type).toBe('turn-fold')
     if (fold?.type === 'turn-fold') {
-      expect(turnFoldLabel(fold.steps, fold.work)).toContain('1 failed')
+      expect(turnFoldLabel(fold.steps, fold.work)).not.toContain('1 failed')
     }
     expect(rows.some(row => row.event.type === 'reasoning')).toBe(false)
-    // Only currently-running tools remain visible outside the fold.
+    // Failed and currently-running tools remain visible outside the fold.
     const visibleToolIds = rows.flatMap(row =>
       row.event.type === 'activity-group'
         ? row.event.events.map(e => e.id)
@@ -209,7 +228,7 @@ describe('folding finished turns', () => {
           ? [row.event.id]
           : []
     )
-    expect(visibleToolIds).toEqual(['cmd-2'])
+    expect(visibleToolIds).toEqual(['cmd-bad','cmd-2'])
   })
 
   it('folds a single merged activity-group of 2+ completed tools and splits mixed completed prefixes from running/failed tools', () => {
@@ -231,7 +250,7 @@ describe('folding finished turns', () => {
       buildThreadTimeline(turn('explore', [tool('r1'), tool('r2'), tool('r3'), runningTool], []), 'normal'),
       new Set()
     )
-    expect(pureExplore[0].rows.map(row => row.event.type)).toEqual(['message', 'activity-group'])
+    expect(pureExplore[0].rows.map(row => row.event.type)).toEqual(['message', 'activity-group', 'activity-group'])
   })
 
   it('disambiguates duplicate flattened row keys so imported threads with colliding native ids never emit React duplicate-key warnings', () => {

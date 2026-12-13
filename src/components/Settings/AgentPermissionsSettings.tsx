@@ -173,7 +173,7 @@ export function AgentPermissionsSettings({ workspaceId }: { workspaceId: string 
     <section className="settings-general" data-testid="agent-permissions-settings">
       <div className="settings-title-row">
         <h2>{t('agentPermissions.title')}</h2>
-        <InfoHint content={t('agentPermissions.description')} />
+        <InfoHint field={t('agentPermissions.title')} content={t('agentPermissions.description')} />
       </div>
 
       <SettingsSection title={t('agentPermissions.sections.commands')}>

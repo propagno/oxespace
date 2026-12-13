@@ -27,14 +27,69 @@ export interface ObserveHost {
   changed(id: string): void
 }
 
+function observationKey({ thread, turns }: ThreadSnapshot): string {
+  const turn = turns?.at(-1)
+  return JSON.stringify([thread.generation, thread.provider, thread.nativeSessionId, thread.rootPath, thread.status,
+    turn?.id, turn?.nativeId, turn?.status, thread.connection?.state, thread.connection?.lastNativeSignalAt])
+}
+
+const changed = 'The conversation changed during this check. Check its current state again.'
+
+/** Bound ownership even when the transport never settles. Late reads cannot commit recovery. */
+export class ThreadObservations {
+  private readonly pending = new Map<string, {
+    key: string
+    operation: Promise<ThreadProviderObservation>
+    controller: AbortController
+  }>()
+
+  has(id: string): boolean { return this.pending.has(id) }
+
+  invalidate(id: string, thread: ConversationThread): void {
+    delete thread.providerObservation
+    this.pending.get(id)?.controller.abort(Error(changed))
+  }
+
+  stop() {
+    const operations = [...this.pending.values()]
+    for (const { controller } of operations) controller.abort(Error('Thread service is shutting down'))
+    return Promise.allSettled(operations.map(item => item.operation))
+  }
+
+  observe(host: ObserveHost, id: string): Promise<ThreadProviderObservation> {
+    const key = observationKey(host.read(id))
+    const previous = this.pending.get(id)
+    if (previous?.key === key && !previous.controller.signal.aborted) return previous.operation
+    previous?.controller.abort(Error(changed))
+    const controller = new AbortController()
+    const cancelled = new Promise<never>((_, reject) => {
+      controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true })
+    })
+    const timer = setTimeout(() => controller.abort(Error('Provider state check timed out')), 30_000)
+    const operation = Promise.race([observeThread(host, id, controller.signal), cancelled]).finally(() => {
+      clearTimeout(timer)
+      if (this.pending.get(id)?.controller === controller) this.pending.delete(id)
+    })
+    this.pending.set(id, { key, controller, operation })
+    return operation
+  }
+}
+
 /**
  * Asks the provider (or its journal) for the state of the last turn and, when it can, recovers the public answer
  * without resending input. A conversation that changed during the check is never overwritten.
  */
-export async function observeThread(host: ObserveHost, id: string): Promise<ThreadProviderObservation> {
+export async function observeThread(host: ObserveHost, id: string, signal?: AbortSignal): Promise<ThreadProviderObservation> {
   const snapshot = host.read(id), adapter = host.adapter(id), reader = host.stateReader
-  const generation = snapshot.thread.generation, nativeSessionId = snapshot.thread.nativeSessionId, rootPath = snapshot.thread.rootPath
-  const nativeTurnId = snapshot.turns?.at(-1)?.nativeId, localTurnId = snapshot.turns?.at(-1)?.id
+  const generation = snapshot.thread.generation, nativeTurnId = snapshot.turns?.at(-1)?.nativeId
+  const key = observationKey(snapshot)
+  const currentSnapshot = () => {
+    signal?.throwIfAborted()
+    if (host.isStopping()) throw Error('Thread service is shutting down')
+    const current = host.read(id)
+    if (observationKey(current) !== key || host.adapter(id) !== adapter) throw Error(changed)
+    return current
+  }
   const connected = Boolean(adapter?.observe && snapshot.thread.connection?.state !== 'closed')
   const liveRecovery = Boolean(connected && adapter?.commitRecoveredTurn && host.isBusy(id) && snapshot.thread.status === 'running' && !host.openRequests(id, generation ?? 1))
   const canRecover = liveRecovery || !host.isBusy(id) && (snapshot.turns?.at(-1)?.status !== 'completed' || hasUnconfirmedTurnTools(snapshot))
@@ -43,17 +98,18 @@ export async function observeThread(host: ObserveHost, id: string): Promise<Thre
     : canRecover && reader?.recover ? await reader.recover({ ...snapshot.thread }, nativeTurnId)
     : reader ? await reader.observe({ ...snapshot.thread }, nativeTurnId)
     : { state: 'unknown', observedAt: Date.now(), source: 'unavailable', detail: 'No connected provider supports a state query for this conversation. The execution outcome remains unconfirmed.', messageCode: { code: 'thread.observe.unsupported', params: {} } }
+  let current = currentSnapshot()
+  if (nativeTurnId && result.nativeTurnId && result.nativeTurnId !== nativeTurnId) throw Error(changed)
   if (connected && canRecover && reader?.recover && ['completed', 'failed'].includes(result.state)) {
     const recovered = await reader.recover({ ...snapshot.thread }, nativeTurnId)
+    currentSnapshot()
     const confirmed = await adapter!.observe!(nativeTurnId)
+    current = currentSnapshot()
     // An intervening execution or conflicting provider result must not be
     // overwritten by a passive journal snapshot.
-    if (confirmed.state === recovered.state && confirmed.nativeTurnId === nativeTurnId) result = recovered
+    if (confirmed.state === recovered.state && confirmed.nativeTurnId === nativeTurnId && recovered.nativeTurnId === nativeTurnId) result = recovered
     else result = { ...confirmed, state: 'unknown', detail: 'Provider state changed during recovery. The local conversation was preserved; check again.', messageCode: { code: 'thread.observe.changed', params: {} } }
   }
-  if (host.isStopping()) throw Error('Thread service is shutting down')
-  const current = host.read(id)
-  if (current.thread.generation !== generation || current.thread.nativeSessionId !== nativeSessionId || current.thread.rootPath !== rootPath || current.turns?.at(-1)?.nativeId !== nativeTurnId || current.turns?.at(-1)?.id !== localTurnId) throw Error('The conversation changed during this check. Check its current state again.')
   const { recoveredMessages: _messages, recoveredItems: _items, ...observation } = result
   const recoverLive = liveRecovery && host.isBusy(id) && current.thread.status === 'running' && !host.openRequests(id, generation ?? 1)
   const recovered = canRecover && (!host.isBusy(id) || recoverLive) && (!connected || host.adapter(id) === adapter && current.thread.connection?.state !== 'closed') ? recoverPublicTurn(current, result, recoverLive) : undefined

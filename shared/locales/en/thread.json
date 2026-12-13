@@ -1,4 +1,18 @@
 {
+  "presentation": {
+    "title": "Execution details",
+    "summary": "Minimal",
+    "normal": "Standard",
+    "verbose": "Detailed",
+    "debug": "Debug",
+    "inspect": "Inspect execution events",
+    "steer": "Follow-up in this turn",
+    "clipped": "Partial message ({{count}} UTF-16 units received)",
+    "blocked": "Blocked",
+    "skipped": "Skipped",
+    "failed": "Failed",
+    "cancelled": "Cancelled"
+  },
   "accounts": {
     "needProject": "Add a project first",
     "needProjectText": "Agent accounts are checked inside an OxeChat project.",
@@ -1721,6 +1735,8 @@
     "openFailed": "Could not open conversation.",
     "actionsFor": "Actions for {{name}}",
     "openToSide": "Open to the side",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
     "renameMenu": "Rename conversation…",
     "pin": "Pin conversation",
     "unpin": "Unpin conversation",
@@ -1904,12 +1920,14 @@
   },
   "agentRoster": {
     "title": "Session agents",
-    "summary": "Running · Primary {{main}} · Subagents {{children}}",
     "primary": "Primary",
-    "parent": "Parent {{id}}",
-    "waiting": "Waiting for input",
-    "idle": "Inactive",
-    "scope": "Only agents reported in the loaded conversation are shown. Counts exclude commands and queued messages."
+    "child": "Subagent {{number}}",
+    "summary": "Active subagents: {{active}} of {{total}}",
+    "active": "In progress ({{count}})",
+    "history": "History ({{count}})",
+    "parent": "Parent: {{id}}",
+    "waiting": "Needs input",
+    "idle": "Idle"
   },
   "subagent": {
     "actions": {
@@ -2029,6 +2047,7 @@
     "doneNoNumbers": "Conversation compacted."
   },
   "turnTiming": {
+    "uncertain": "Turn ended",
     "completedWarnings": "Finished with warnings",
     "completed": "Finished",
     "failed": "Failed",
@@ -2390,6 +2409,7 @@
     "switched": "On {{branch}}, switched from {{from}}"
   },
   "collision": {
+    "sharedFiles": "Files edited in other conversations ({{count}})",
     "alsoEditedBy": "Also edited by {{title}}",
     "more_one": "and {{count}} more",
     "more_other": "and {{count}} more",
@@ -2656,6 +2676,7 @@
   },
   "f7": {
     "card": {
+      "inspectCommand": "Inspect full command",
       "needsApproval": "{{agent}} needs your approval",
       "defaultAgent": "Agent",
       "allow": "Allow",
@@ -3266,6 +3287,14 @@
     "failureHint": "Add backup models in the model menu, and a limit or an outage moves this conversation to the next one on its own."
   },
   "channels": {
+    "setup": "After creating the channel, add agents and use @name to choose who replies.",
+    "listAgents": "Agents",
+    "firstMember": "Add the first agent to start chatting.",
+    "name": "Channel name",
+    "createChannel": "Create channel",
+    "mention": "Message @{{name}}",
+    "fullWarning": "Full access allows changes without asking for confirmation.",
+
     "title": "Channels (beta)",
     "description": "Rooms where you and several agents work together in this project. Each member keeps its own provider and model.",
     "needProject": "Open a conversation in a project first.",
@@ -3304,12 +3333,12 @@
     "channelAccess": "Channel access",
     "access": "Access",
     "accessDefault": "Channel default",
-    "accessReadOnly": "read-only",
-    "accessAsk": "ask",
-    "accessFull": "full",
+    "accessReadOnly": "Read-only",
+    "accessAsk": "Ask first",
+    "accessFull": "Full access",
     "accessReadOnlyOption": "Read-only",
-    "accessAskOption": "Ask before writing (ask)",
-    "accessFullOption": "Full access (full)",
+    "accessAskOption": "Ask before writing",
+    "accessFullOption": "Full access",
     "deleteChannelNamed": "Delete channel #{{name}}",
     "deleteChannel": "Delete channel",
     "deleteChannelConfirmTitle": "Delete channel #{{name}}?",
@@ -3328,6 +3357,8 @@
     }
   },
   "media": {
+    "openItem": "Open {{name}}",
+    "outsideScope": "Outside allowed scope",
     "fileNotFound": "File not found on disk",
     "previewReadyWhenActive": "Preview ready when media service is active",
     "close": "Close",

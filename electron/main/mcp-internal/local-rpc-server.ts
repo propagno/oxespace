@@ -1,3 +1,6 @@
+import { redactSecrets } from '../../../shared/secrets'
+import { redactToolResult } from './rpc-protection'
+import { ExecutionLedger } from './execution-ledger'
 import http from 'node:http'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import type {
@@ -5,10 +8,9 @@ import type {
   InternalMcpJsonRpcResponse
 } from '../../../shared/types/mcp-internal'
 import { INTERNAL_MCP_ERROR_CODES } from '../../../shared/types/mcp-internal'
-import { activeTools, findTool, type ToolContext } from './tool-registry'
+import { capabilities, findTool, type ToolContext } from './tool-registry'
 import { errorResult } from './tool-registry'
-import { boundToolResult, DEFAULT_TOOL_OUTPUT_LIMIT, toolOutputSaver } from './tool-result-bound'
-import { extractFreshFlag, getToolCachePolicy, ToolResultCache, type ToolCacheContext } from './tool-result-cache'
+import { ToolResultCache } from './tool-result-cache'
 
 /**
  * Localhost JSON-RPC server that backs the OXESpace MCP bridge.
@@ -21,18 +23,19 @@ import { extractFreshFlag, getToolCachePolicy, ToolResultCache, type ToolCacheCo
  * Hardened defaults:
  *   - Bound to 127.0.0.1 ONLY (no LAN exposure)
  *   - Bearer token with constant-time compare
- *   - X-OXE-Workspace-Id preferred when valid; handlers fall back to the active
- *     workspace when the header is missing or points at a deleted id
+ *   - Require live credentials or a one-time external read approval for the requested workspace
  *   - JSON-RPC errors stay in the -32000..-32099 server-error range
  *   - Request body capped at 64 KB to keep a renegade bridge from OOM'ing main
  */
 
 const MAX_BODY_BYTES = 64 * 1024
+const MAX_CONCURRENT_CALLS = 64
 const STARTED_AT = Date.now()
 
 export interface LocalRpcDeps extends Omit<ToolContext, 'workspaceId'> {
   /** Where a cut tool result keeps its full text. Without it, a cut result only says how much was left out. */
   toolOutputRoot?: string
+  externalReadBroker?: import('../services/agent-actions/approval-broker').ApprovalBroker
   /** Optional shared/custom read-through tool result cache (defaults to a per-server LRU cache). */
   toolResultCache?: ToolResultCache
 }
@@ -45,6 +48,8 @@ export interface LocalRpcServer {
 }
 
 export function createLocalRpcServer(deps: LocalRpcDeps): LocalRpcServer {
+  const ledger = new ExecutionLedger(deps.db, deps.background)
+  let inFlight = 0
   let token: string | null = null
   let server: http.Server | null = null
   let actualPort: number | null = null
@@ -106,9 +111,12 @@ export function createLocalRpcServer(deps: LocalRpcDeps): LocalRpcServer {
   const dispatchRpc = async (
     parsed: InternalMcpJsonRpcRequest,
     workspaceId: string | null,
+    requestId: string,
+    controller: AbortController,
     memoryRunId?: string,
     executionId?: string,
-    executionToken?: string
+    executionToken?: string,
+    clientNonce?: string
   ): Promise<InternalMcpJsonRpcResponse> => {
     const id = parsed.id ?? null
     if (parsed.method === 'memory/session') {
@@ -120,8 +128,17 @@ export function createLocalRpcServer(deps: LocalRpcDeps): LocalRpcServer {
     }
 
     if (parsed.method === 'tools/list') {
-      const tools = activeTools().map((entry) => entry.descriptor)
-      return { jsonrpc: '2.0', id, result: { tools } }
+      const { names, ifNoneMatch } = (parsed.params ?? {}) as { names?: string[]; ifNoneMatch?: string }
+      const ctx = { ...deps, workspaceId, executionId, executionToken }
+      if (executionId || executionToken) {
+        try {
+          if (!deps.executions?.authenticate(executionId, executionToken, workspaceId)) throw new Error()
+        } catch { return { jsonrpc: '2.0', id, result: { tools: [] } } }
+      }
+      const blocked = (await import('./tool-policy')).createToolCallBlocker(ctx, undefined, undefined, { recordIncidents: false })
+      const { result, count } = capabilities.list(Array.isArray(names) ? new Set(names) : undefined, name => !blocked(name), ifNoneMatch)
+      ledger.listed(count)
+      return { jsonrpc: '2.0', id, result }
     }
 
     if (parsed.method === 'tools/call') {
@@ -139,112 +156,29 @@ export function createLocalRpcServer(deps: LocalRpcDeps): LocalRpcServer {
         return {
           jsonrpc: '2.0',
           id,
-          error: { code: INTERNAL_MCP_ERROR_CODES.TOOL_NOT_FOUND, message: `Unknown tool: ${name}` }
+          error: { code: INTERNAL_MCP_ERROR_CODES.TOOL_NOT_FOUND, message: `Unknown tool: ${redactSecrets(name).slice(0, 128)}` }
         }
       }
-      // Workspace-scoped tools no longer hard-fail when the header is missing.
-      // Handlers call requireWorkspace(), which prefers a valid header id and
-      // otherwise falls back to the active workspace (stale/missing bridge env).
+      if (inFlight >= MAX_CONCURRENT_CALLS) return { jsonrpc: '2.0', id, result: errorResult('Too many simultaneous MCP calls. Retry later.') }
+      const credentials = [token, executionToken, clientNonce]
+      inFlight++
       try {
-          const ctx: ToolContext = {
-          documentation: deps.documentation,
-          captureRoot: deps.captureRoot,
-          db: deps.db, threads: deps.threads,
-            delegation: deps.delegation, executions: deps.executions, delegationAgents: deps.delegationAgents, executionId, executionToken,
-          memory: deps.memory,
-          oxeQuery: deps.oxeQuery,
-          oxeQueryError: deps.oxeQueryError,
-          agentActions: deps.agentActions,
-          git: deps.git,
-          app: deps.app,
-          memoryRunId,
-          workspaceId,
-          workspaceServ: deps.workspaceServ,
-          github: deps.github,
-          background: deps.background,
-          fileSystem: deps.fileSystem,
-          webPreview: deps.webPreview,
-          worktree: deps.worktree,
-          androidDevices: deps.androidDevices,
-          androidAccess: deps.androidAccess,
-          askAndroidScreenshot: deps.askAndroidScreenshot,
-          askAndroidLifecycle: deps.askAndroidLifecycle,
-          openAndroidPanel: deps.openAndroidPanel,
-          oxeAgents: deps.oxeAgents,
-          openOxeAgent: deps.openOxeAgent,
-          openDelegationCreateDialog: deps.openDelegationCreateDialog
+        const offered = (params as { offered?: unknown }).offered
+        const ctx: ToolContext = {
+          ...deps, workspaceId, memoryRunId, executionId, executionToken,
+          offered: Array.isArray(offered) ? new Set(offered.filter((name): name is string => typeof name === 'string')) : undefined
         }
-        // A tool the project's, user's or organization's policy blocks never runs, whichever client calls it.
-        const blocked = (await import('./tool-policy')).toolCallBlocked(tool.descriptor.name, ctx)
-        if (blocked) return { jsonrpc: '2.0', id, result: errorResult(blocked) }
-
-        const toolDefinesFresh = Object.hasOwn(tool.descriptor.inputSchema.properties, 'fresh')
-        const { fresh, sanitizedArgs } = extractFreshFlag(params.arguments, toolDefinesFresh)
-        const cachePolicy = getToolCachePolicy(name, sanitizedArgs)
-
-        let authFailedDuringCall = false
-        let resolvedWorkspaceScope = workspaceId ?? 'global'
-        let resolvedCwd: string | undefined
-        let resolvedSessionKey = executionId ?? `ws:${resolvedWorkspaceScope}`
-
-        if (deps.executions && (executionId !== undefined || executionToken !== undefined || cachePolicy?.requiresAuthCheck)) {
-          try {
-            const auth = deps.executions.authenticate(executionId, executionToken, workspaceId)
-            resolvedWorkspaceScope = auth.workspaceId
-            resolvedCwd = auth.canonicalRoot || auth.cwd
-            resolvedSessionKey = auth.id
-          } catch {
-            // Never bypass auth failures through the cache; let the tool handler reject the call.
-            authFailedDuringCall = true
-          }
-        } else {
-          const explicitWs = workspaceId ? deps.workspaceServ.get(workspaceId) : null
-          const activeWs = explicitWs ?? deps.workspaceServ.list().find((ws) => ws.isActive === true) ?? null
-          if (activeWs) {
-            resolvedWorkspaceScope = activeWs.id
-            resolvedCwd = activeWs.rootPath
-            if (!executionId) resolvedSessionKey = `ws:${activeWs.id}`
-          }
-        }
-
-        const cacheCtx: ToolCacheContext = {
-          sessionKey: resolvedSessionKey,
-          workspaceScope: resolvedWorkspaceScope,
-          ...(resolvedCwd ? { cwd: resolvedCwd } : {})
-        }
-
-        if (cachePolicy && !authFailedDuringCall) {
-          const hit = toolResultCache.lookup(name, sanitizedArgs, cacheCtx, { fresh })
-          if (hit.hit) {
-            return { jsonrpc: '2.0', id, result: hit.result }
-          }
-        }
-
-        const result = await tool.handler(sanitizedArgs, ctx)
-        const save = deps.toolOutputRoot ? toolOutputSaver(deps.toolOutputRoot, name) : undefined
-        const finalResult = (await import('./untrusted-output')).fenceUntrusted(
-          name,
-          sanitizedArgs,
-          boundToolResult(result, tool.outputLimit ?? DEFAULT_TOOL_OUTPUT_LIMIT, save)
-        )
-
-        if (cachePolicy && !authFailedDuringCall && !finalResult.isError) {
-          toolResultCache.set(name, sanitizedArgs, cacheCtx, cachePolicy, finalResult)
-        } else if (!cachePolicy) {
-          toolResultCache.invalidateForTool(name, sanitizedArgs, {
-            workspaceScope: resolvedWorkspaceScope,
-            cwd: resolvedCwd
-          })
-        }
-
-        return { jsonrpc: '2.0', id, result: finalResult }
+        const { executeTool } = await import('./tool-executor')
+        const result = await executeTool({ ctx, entry: tool, args: params.arguments, requestId, controller,
+          clientNonce, credentials, ledger, cache: toolResultCache, deps })
+        return { jsonrpc: '2.0', id, result }
       } catch (caught) {
         const message = caught instanceof Error ? caught.message : String(caught)
-        const errBlock = errorResult(message)
+        const errBlock = redactToolResult(errorResult(message), credentials)
         // Surface the failure as an MCP "isError" content payload — agents
         // render this inline rather than treating it as transport failure.
         return { jsonrpc: '2.0', id, result: errBlock }
-      }
+      } finally { inFlight-- }
     }
 
     return {
@@ -309,6 +243,7 @@ export function createLocalRpcServer(deps: LocalRpcDeps): LocalRpcServer {
     const runHeader = req.headers['x-oxe-memory-run-id']
     const executionId = req.headers['x-oxe-execution-id']
     const executionToken = req.headers['x-oxe-execution-token']
+    const nonce = req.headers['x-oxe-client-nonce']
     const rawRequestId = req.headers['x-oxe-request-id']
     const requestId = typeof rawRequestId === 'string' && /^[a-f\d-]{36}$/i.test(rawRequestId) ? rawRequestId : randomUUID()
     const rawToolName = parsed.method === 'tools/call' && parsed.params && typeof parsed.params === 'object'
@@ -317,12 +252,15 @@ export function createLocalRpcServer(deps: LocalRpcDeps): LocalRpcServer {
     const started = Date.now()
     const slow = setTimeout(() => console.warn(`[internal-mcp] slow request=${requestId} tool=${toolName} elapsedMs=${Date.now() - started}`), 5000)
     slow.unref?.()
+    const controller = new AbortController()
     res.once('close', () => {
+      if (!res.writableEnded) controller.abort()
       if (!res.writableEnded) console.warn(`[internal-mcp] client-disconnected request=${requestId} tool=${toolName} elapsedMs=${Date.now() - started}`)
     })
     try {
-      const envelope = await dispatchRpc(parsed, workspaceId, typeof runHeader === 'string' ? runHeader : undefined,
-        typeof executionId === 'string' ? executionId : undefined, typeof executionToken === 'string' ? executionToken : undefined)
+      const envelope = await dispatchRpc(parsed, workspaceId, requestId, controller, typeof runHeader === 'string' ? runHeader : undefined,
+        typeof executionId === 'string' && executionId ? executionId : undefined, typeof executionToken === 'string' && executionToken ? executionToken : undefined,
+        typeof nonce === 'string' ? nonce : undefined)
       respond(res, 200, envelope)
       if (Date.now() - started >= 2000 || 'error' in envelope || 'result' in envelope && (envelope.result as { isError?: boolean })?.isError) {
         console.warn(`[internal-mcp] completed request=${requestId} tool=${toolName} elapsedMs=${Date.now() - started} status=${'error' in envelope ? 'rpc-error' : 'result' in envelope && (envelope.result as { isError?: boolean })?.isError ? 'tool-error' : 'ok'}`)
@@ -335,8 +273,8 @@ export function createLocalRpcServer(deps: LocalRpcDeps): LocalRpcServer {
       if (server) throw new Error('LocalRpcServer already started')
       return new Promise<{ port: number }>((resolve, reject) => {
         const s = http.createServer((req, res) => {
-          void handle(req, res).catch((err) => {
-            try { respondText(res, 500, err instanceof Error ? err.message : 'internal error') } catch { /* socket closed */ }
+          void handle(req, res).catch(() => {
+            try { respondText(res, 500, 'internal error') } catch { /* socket closed */ }
           })
         })
         s.once('error', (err) => reject(err))
@@ -354,6 +292,7 @@ export function createLocalRpcServer(deps: LocalRpcDeps): LocalRpcServer {
     },
     async stop(): Promise<void> {
       if (!server) return
+      ledger.dispose()
       await new Promise<void>((resolve, reject) => {
         server!.close((err) => (err ? reject(err) : resolve()))
       })

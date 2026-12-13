@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
+import { effectiveAccess } from '../../../../shared/access-ceiling'
 import type { ConversationThread } from '../../../../shared/types/thread'
 import type { AppDatabase } from '../../db'
 import type {
@@ -258,12 +259,18 @@ export class DelegationApplicationService {
       project, cwd, branch: checkout.branch, path: checkout.path, checkout,
       baseSha: checkout.baseSha, localChanges, state: 'preparing', createdAt: Date.now(), updatedAt: Date.now() }
     this.db.transaction(() => {
+      const requester = this.deps.executions.authenticate(origin.id, origin.token, origin.workspaceId)
+      const ceilingFor = (workspace: string) => workspace.startsWith('thread:') ? undefined : this.deps.workspace.get(workspace)?.accessCeiling
+      const ceiling = effectiveAccess(ceilingFor(origin.workspaceId), ceilingFor(targetId))
+      if (!fromPerson && (requester.access === 'read-only' || ceiling === 'read-only')) throw new Error('Read-only executions cannot launch delegated work.')
+      this.deps.executions.budget?.reserve(requester, 'delegation:' + id, ceiling)
       this.save(task); this.coordinator.initialize(task)
       this.db.prepare('INSERT INTO coordination_requests VALUES (?, ?, ?, ?)').run(origin.paneId, input.key, payloadHash, id)
       this.coordinator.receipt(id, 'queued')
     })()
     try { await this.coordinator.bind(task, 'requester', origin) }
     catch (error) {
+      this.deps.executions.budget?.release('delegation:' + id)
       task.state = 'failed'; task.error = 'Origin authorization expired before launch. Reconnect the task from settings.'
       this.save(task); this.event(task, 'failed', task.error); throw error
     }
@@ -295,6 +302,7 @@ export class DelegationApplicationService {
     const lockKey = `${task.project}:${task.branch}`
     const prior = this.locks.get(lockKey) ?? Promise.resolve()
     const next = prior.catch(() => {}).then(() => this.provision(id)).finally(() => {
+      this.deps.executions.budget?.release('delegation:' + id)
       this.pending.delete(id)
       if (this.locks.get(lockKey) === next) this.locks.delete(lockKey)
     })
@@ -378,7 +386,9 @@ export class DelegationApplicationService {
       const launchGeneration = (t.nativeSession?.generation ?? 0) + 1
       this.repository.journal(id, 'provider-start', launchGeneration, 'running')
       if (t.surface === 'thread' && this.deps.threadHost) {
+        if (t.destinationThreadId) this.deps.executions.budget?.bindDelegation(id, { kind: 'thread', id: t.destinationThreadId })
         const result = await this.deps.threadHost.start(t, threadId => {
+          this.deps.executions.budget?.bindDelegation(id, { kind: 'thread', id: threadId })
           t.destinationThreadId = threadId
           this.save(t)
           this.coordinator.receipt(id, 'thread-created')
@@ -399,6 +409,7 @@ export class DelegationApplicationService {
         this.event(t, 'starting', 'OxeChat conversation started and bound to its native provider session.')
         return
       }
+      this.deps.executions.budget?.bindDelegation(id, { kind: 'pane', id: t.paneId! })
       await this.deps.launch(t)
       // Capture the launched execution before checking cancellation so a
       // cancellation during start can stop that process, not an unrelated one.
@@ -559,6 +570,7 @@ export class DelegationApplicationService {
       if (t.state === 'approved') throw new Error('Task already approved')
       t.state = 'cancelled'; this.save(t)
       this.stopOwned(t)
+      this.deps.executions.revokeBranch?.('delegation:' + id)
     } else if (action === 'approve') {
       if (t.state !== 'review') throw new Error('Task has no result awaiting review')
       t.state = 'approved'; this.save(t)
@@ -577,6 +589,9 @@ export class DelegationApplicationService {
         if (current && current.id !== t.destinationExecutionId) throw new Error('Destination terminal belongs to another execution. Close it before retrying.')
         this.stopOwned(t)
       }
+      const replaceClosedPane = !!t.paneId && !this.surfaceProject(t.workspaceId)?.panes.some(pane => pane.id === t.paneId)
+      if (replaceClosedPane) this.deps.executions.revokeBranch?.('delegation:' + id)
+      this.deps.executions.budget?.retryDelegation(id, replaceClosedPane)
       t.state = 'preparing'; t.destinationExecutionId = undefined; this.save(t); this.schedule(id)
     } else if (action === 'new-session') {
       if (!isRecoverableDelegationState(t.state) || this.pending.has(id)) throw new Error('Task is not ready for a new session')
@@ -585,10 +600,12 @@ export class DelegationApplicationService {
       if (t.destinationThreadId && this.deps.threadHost) await this.deps.threadHost.stop(t)
       t = this.active(id)
       this.repository.journal(id, 'session-replaced', Date.now(), 'succeeded', { threadId: t.destinationThreadId, nativeSession: t.nativeSession })
+      this.deps.executions.revokeBranch?.('delegation:' + id)
       t.destinationThreadId = undefined; t.destinationExecutionId = undefined; t.nativeSession = undefined
       const bundle = this.knowledge.build(t, buildNewSessionRecoveryContext(t))
       bundle.revision = (t.knowledgeBundle?.revision ?? 0) + 1
       t.knowledgeBundle = bundle; t.context = bundle.context
+      this.deps.executions.budget?.retryDelegation(id, true)
       t.state = 'preparing'; t.error = undefined
       this.save(t); this.schedule(id)
     } else if (action === 'resume') {
@@ -601,6 +618,7 @@ export class DelegationApplicationService {
       this.coordinator.checkTask(t)
       const resumeGeneration = t.nativeSession.generation + 1
       if (this.repository.activeCount() >= GLOBAL_ACTIVE_DELEGATION_LIMIT || this.repository.activeCount(t.project) >= PROJECT_ACTIVE_DELEGATION_LIMIT) throw new Error('Delegation concurrency limit reached')
+      this.deps.executions.budget?.retryDelegation(id)
       t.state = 'starting'; t.error = undefined; t.destinationExecutionId = undefined; this.save(t)
       this.repository.journal(id, 'provider-resume', resumeGeneration, 'running')
       try {
@@ -622,6 +640,8 @@ export class DelegationApplicationService {
         if (t.state === 'cancelled' || this.closing) { this.stopOwned(t); return }
         t.state = 'failed'; t.error = error instanceof Error ? error.message : 'Resume failed'; this.save(t)
         this.repository.journal(id, 'provider-resume', resumeGeneration, 'failed', undefined, t.error); throw error
+      } finally {
+        this.deps.executions.budget?.release('delegation:' + id)
       }
     } else if (action === 'open' || action === 'continue') {
       if (!t.destinationThreadId && !t.paneId) throw new Error('Delegation has no destination to open')

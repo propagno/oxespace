@@ -1,0 +1,60 @@
+{
+  "legacy": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "protocolVersion": "2025-06-18",
+        "capabilities": {
+          "tools": {
+            "listChanged": true
+          }
+        },
+        "serverInfo": {
+          "name": "oxespace",
+          "version": "0.1.0"
+        },
+        "instructions": "OXESpace tools for this project and app: oxespace_project_context for the project at a glance, oxespace_search for exact text and the file list, oxespace_git for history and diffs. oxespace_capabilities lists what this session offers; search tools with oxespace_tools_search or turn a group on with oxespace_tools_enable."
+      }
+    },
+    {
+      "id": 2,
+      "names": [
+        "oxespace_tools_enable"
+      ]
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "notifications/tools/list_changed"
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 3,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"status\":\"ok\",\"group\":\"app\",\"tools\":[\"oxespace_git\"],\"note\":\"If these tools do not appear in your tool list, this client did not reload it: ask the person to start a new conversation, or to set the group to always in Settings > Tools.\"}"
+          }
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "names": [
+        "oxespace_tools_enable",
+        "oxespace_git"
+      ]
+    }
+  ],
+  "modern": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+        "code": -32601,
+        "message": "Method not found: server/discover"
+      }
+    }
+  ]
+}

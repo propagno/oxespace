@@ -37,7 +37,12 @@ export function forceKillPty(pty: StartedProcess['ptyProcess'], platform: NodeJS
     return
   }
   if (platform === 'win32' && Number.isInteger(pid) && pid > 1) {
-    void killProcessTree(pid, { graceMs })
+    // During shutdown multiple ConPTYs can miss the grace interval together.
+    // Snapshot their trees in one pass before releasing the consoles.
+    void killProcessTree(pid, { graceMs, batchWindowsQuit: true }).finally(() => {
+      try { pty.kill() } catch { /* already gone */ }
+    })
+    return
   }
   try { pty.kill() } catch { /* already gone */ }
 }

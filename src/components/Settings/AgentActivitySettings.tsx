@@ -181,7 +181,7 @@ export function AgentActivitySettings(): ReactElement {
     <section className="settings-general agent-activity-page" data-testid="agent-activity">
       <div className="settings-title-row">
         <h2>{t('activity.title')}</h2>
-        <InfoHint content={t('activity.hint')} />
+        <InfoHint field={t('activity.title')} content={t('activity.hint')} />
       </div>
 
       <div className="agent-activity-sources">

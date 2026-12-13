@@ -189,7 +189,7 @@ export function ThreadPlanReview({
                     <div className={styles.composerActions}>
                       <Button
                         size="sm"
-                        variant="ghost"
+                        variant="secondary"
                         disabled={disabled}
                         onClick={() => { setEditingId(null); setEditDraft('') }}
                       >
@@ -265,7 +265,7 @@ export function ThreadPlanReview({
               <div className={styles.composerActions}>
                 <Button
                   size="sm"
-                  variant="ghost"
+                  variant="secondary"
                   disabled={disabled}
                   onClick={() => { setComposingSection(null); setDraft('') }}
                 >
@@ -312,7 +312,7 @@ export function ThreadPlanReview({
       ) : (
         <Button
           size="sm"
-          variant="ghost"
+          variant="secondary"
           data-action="toggle-general-note"
           disabled={disabled}
           icon={<MessageSquarePlus size={13} aria-hidden="true" />}

@@ -445,7 +445,7 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
               const input = record(block.input), path = typeof input.file_path === 'string' ? input.file_path : ''
               if (block.name === 'TodoWrite' && Array.isArray(input.todos)) this.todoTools.set(block.id, input.todos.slice(0, 100).map(value => {
                 const todo = record(value)
-                return { label: typeof todo.content === 'string' ? todo.content.slice(0, 2000) : '', status: todo.status === 'completed' ? 'completed' as const : todo.status === 'in_progress' ? 'inProgress' as const : 'pending' as const }
+                return { ...(typeof todo.id === 'string' && todo.id ? { id: todo.id } : {}), label: typeof todo.content === 'string' ? todo.content.slice(0, 2000) : '', status: todo.status === 'failed' || todo.status === 'blocked' || todo.status === 'skipped' ? todo.status as 'failed' | 'blocked' | 'skipped' : todo.status === 'completed' ? 'completed' as const : todo.status === 'in_progress' ? 'inProgress' as const : 'pending' as const }
               }).filter(todo => Boolean(todo.label)))
               if (block.name === 'EnterWorktree' || block.name === 'ExitWorktree') this.worktreeTools.set(block.id, block.name)
               const files: ThreadFileChange[] = path && ['Edit', 'Write', 'MultiEdit'].includes(String(block.name)) ? [{ path, kind: 'update', source: 'tool-input', authorship: 'indeterminate', state: 'running', patch: JSON.stringify(input, null, 2) }] : []

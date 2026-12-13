@@ -120,9 +120,10 @@ The window's own captures go through `browserPreview.captureClipboard`, `browser
 | Id | Capability | MCP tools by level, or the decision |
 |---|---|---|
 | `context.discovery` | Discover tools, the caller's execution and the project context | **read**: `oxespace_capabilities`, `oxespace_tools_enable`, `oxespace_execution_context`, `oxespace_project_context` |
-| `code.workspaces` | List workspaces | **read**: `oxespace_list_workspaces` |
+| `context.operations` | Inspect owned operations | **read** list, status, result. **write** cancel. |
+| `code.workspaces` | List, create or activate workspaces | **read**: `oxespace_list_workspaces`, **confirm**: `oxespace_workspace_change#create`, `oxespace_workspace_change#activate` |
 | `code.workspace_settings` | Read the workspace's settings | **read**: `oxespace_settings#workspace` |
-| `code.workspace_admin` | Create, delete, reorder or switch workspaces; change their settings and panel layout | Excluded: The person's layout and preferences. Deleting a workspace is never exposed. |
+| `code.workspace_admin` | Delete or reorder workspaces; change their settings and panel layout | Excluded: The person's layout and preferences. Deleting a workspace is never exposed. |
 | `code.panes` | Panes, and agents started in panes | **read**: `oxespace_list_panes`<br>**write**: `oxespace_agents_change#start`<br>**confirm**: `oxespace_agents_change#close_pane` |
 | `code.agents` | Agents running in panes: state, output, prompt, stop a turn | **read**: `oxespace_agents#list`, `oxespace_agents#read`, `oxespace_agents#explain`, `oxespace_agents#wait`<br>**confirm**: `oxespace_agents_change#prompt`, `oxespace_agents_change#interrupt` |
 | `code.activity` | Activity center (the title-bar bell) | Excluded: A window-only list of the person's notifications. The states behind it are read with oxespace_agents list and oxespace_threads list. |
@@ -132,7 +133,7 @@ The window's own captures go through `browserPreview.captureClipboard`, `browser
 | `code.pane_branch` | A pane's branch and the branch it started on (switched from) | Excluded: The person's pane header. Agents read the branch with oxespace_git branch. |
 | `code.agent_profiles` | Agent profiles an agent can delegate to | **read**: `oxespace_list_agents` |
 | `code.agent_profiles_admin` | Create, edit, delete or discover agent profiles | Excluded: A profile chooses an executable and arguments that run on this machine; the person edits it. |
-| `code.scripts` | Project scripts | **read**: `oxespace_list_scripts`<br>**write**: `oxespace_run_script` |
+| `code.scripts` | Project scripts | **read**: `oxespace_list_scripts`<br>**confirm**: `oxespace_run_script` |
 | `code.background_jobs` | Background jobs | **read**: `oxespace_list_background_jobs`, `oxespace_get_job_output`<br>**write**: `oxespace_stop_background_job` |
 | `code.background_cleanup` | Remove a finished job from the list | Excluded: Tidies the person's list; nothing for an agent to gain. |
 | `code.worktrees` | Git worktrees | **read**: `oxespace_list_worktrees`<br>**write**: `oxespace_create_worktree`<br>**confirm**: `oxespace_remove_worktree` |

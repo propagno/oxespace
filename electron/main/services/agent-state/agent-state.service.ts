@@ -184,16 +184,24 @@ export class AgentStateService {
   }
 
   /** Resolves with the state once it is one of `until`, or with the current state (or null) at the timeout. */
-  waitFor(paneId: string, until: AgentState[], timeoutMs: number): Promise<{ state: PaneAgentState | null; timedOut: boolean }> {
+  waitFor(paneId: string, until: AgentState[], timeoutMs: number, signal?: AbortSignal): Promise<{ state: PaneAgentState | null; timedOut: boolean }> {
+    signal?.throwIfAborted()
     const current = this.get(paneId)
     if (current && until.includes(current.state)) return Promise.resolve({ state: current, timedOut: false })
     if (!this.panes.has(paneId)) return Promise.resolve({ state: null, timedOut: false })
-    return new Promise(resolve => {
+    return new Promise((resolve, reject) => {
+      const cleanup = () => {
+        this.waiters.delete(waiter)
+        clearTimeout(waiter.timer)
+        signal?.removeEventListener('abort', abort)
+      }
+      const abort = () => { cleanup(); reject(signal?.reason) }
       const waiter: Waiter = {
         paneId, until: new Set(until),
-        resolve: state => { this.waiters.delete(waiter); clearTimeout(waiter.timer); resolve({ state, timedOut: false }) },
-        timer: setTimeout(() => { this.waiters.delete(waiter); resolve({ state: this.get(paneId), timedOut: true }) }, timeoutMs)
+        resolve: state => { cleanup(); resolve({ state, timedOut: false }) },
+        timer: setTimeout(() => { cleanup(); resolve({ state: this.get(paneId), timedOut: true }) }, timeoutMs)
       }
+      signal?.addEventListener('abort', abort, { once: true })
       this.waiters.add(waiter)
     })
   }

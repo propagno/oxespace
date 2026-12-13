@@ -24,6 +24,7 @@ function parseBadgeQuery(value: unknown): AgentActivityBadgeQuery {
 }
 
 export function registerAgentActivityIpc(activity: AgentActivity): void {
+  ipcMain.handle(IPC_CHANNELS.mcpReceipts.timeline, (_event, id: unknown) => activity.mcpTimeline(parseBoundedId(id, 'threadId')))
   ipcMain.handle(IPC_CHANNELS.agentActivity.list, (_event, query: unknown) => activity.list(parseListQuery(query)))
   ipcMain.handle(IPC_CHANNELS.agentActivity.detail, (_event, id: unknown) => activity.detail(parseBoundedId(id, 'id')))
   ipcMain.handle(IPC_CHANNELS.agentActivity.badge, (_event, query: unknown) => activity.badge(parseBadgeQuery(query)))

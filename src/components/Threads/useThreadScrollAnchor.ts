@@ -93,10 +93,13 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
     } else if (following.current && !pointerHeld.current && el.scrollHeight - el.scrollTop - el.clientHeight > 1.5) {
       el.scrollTop = el.scrollHeight
     }
-    if (!following.current && snapshot.events.length > lastCount.current) setNewMessages(count => count + snapshot.events.length - lastCount.current)
+    if (!following.current && !loadingEarlier && snapshot.events.length > lastCount.current) {
+      const added = snapshot.events.slice(lastCount.current).filter(event => event.type === 'message' && event.role === 'assistant').length
+      if (added) setNewMessages(count => count + added)
+    }
     lastCount.current = snapshot.events.length
     setShowEnd(!following.current)
-  }, [snapshot])
+  }, [snapshot, loadingEarlier])
   useEffect(() => {
     const node = content.current
     if (!node) return

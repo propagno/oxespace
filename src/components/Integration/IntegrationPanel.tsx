@@ -506,11 +506,11 @@ export function IntegrationPanel({ activePaneId, onRunInTerminal, onSelectWorksp
             onToggle={() => setShowContext((value) => !value)}
           >
             <div className="integration-actions">
-              <Button variant="ghost" size="sm" onClick={() => void handleBuildContext(false)}>{t('integration.generateBrief')}</Button>
-              <Button variant="ghost" size="sm" onClick={handleSendContext} disabled={!activeGroup || !contextText.trim()}>{t('integration.sendBrief')}</Button>
+              <Button variant="secondary" size="sm" onClick={() => void handleBuildContext(false)}>{t('integration.generateBrief')}</Button>
+              <Button variant="secondary" size="sm" onClick={handleSendContext} disabled={!activeGroup || !contextText.trim()}>{t('integration.sendBrief')}</Button>
               <Button
                
-                variant="ghost" size="sm"
+                variant="secondary" size="sm"
                 onClick={() => { void navigator.clipboard.writeText(contextText); setPanelNotice(t('integration.copied')) }}
                 disabled={!contextText}
               >

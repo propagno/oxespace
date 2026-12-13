@@ -1,9 +1,10 @@
 import { lazy, Suspense, useEffect, useState, type ReactElement } from 'react'
+import { OPEN_ABOUT_EVENT } from '../../commands/settings.events'
 
 const AboutDialog = lazy(() => import('./AboutDialog').then(module => ({ default: module.AboutDialog })))
 
 /** Event the palette and the Help menu send to open About OXESpace. */
-export const OPEN_ABOUT_EVENT = 'oxe:open-about'
+export { OPEN_ABOUT_EVENT }
 
 /** Mounts About OXESpace on request. Its code loads the first time it is opened. */
 export function AboutHost(): ReactElement | null {

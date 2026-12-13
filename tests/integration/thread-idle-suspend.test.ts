@@ -63,8 +63,13 @@ describe('idle conversation suspension', () => {
     f.callbacks.at(-1)!({ type: 'subagent', id: 'task', action: 'Background command', state: 'running', receiverThreadIds: ['task'], agents: [] })
 
     const granted = f.create()
-    await f.turn(granted)
+    await f.manager.send(granted, 'Request approval')
+    f.callbacks.at(-1)!({ type: 'approval', id: 'request-1', title: 'Approve command', detail: 'npm test' })
     await f.manager.respond(granted, 'request-1', { decision: 'acceptForSession' })
+    expect(f.adapters.at(-1)!.approve).toHaveBeenCalledWith('request-1', 'accept')
+    f.callbacks.at(-1)!({ type: 'approval-resolved', id: 'request-1' })
+    f.callbacks.at(-1)!({ type: 'completed', status: 'completed' })
+    await vi.waitFor(() => expect(f.manager.read(granted).thread.status).toBe('idle'))
 
     expect(await f.manager.suspendIdle(Date.now() + LATER)).toEqual([])
     expect(f.adapters.every(adapter => !vi.mocked(adapter.dispose).mock.calls.length)).toBe(true)

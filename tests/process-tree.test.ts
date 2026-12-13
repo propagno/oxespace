@@ -28,6 +28,21 @@ function fakeOs(platform: NodeJS.Platform, alive: Set<number>, ps = '', ignoresT
  * pid 900 (job 141547987828), as a fake 1100 once did below (FL-16).
  */
 describe('process tree cleanup (BE-M-08)', () => {
+  test('Windows quit batches only eligible roots and releases each console after the walk', async () => {
+    const os = fakeOs('win32', new Set())
+    const deps = { ...os.deps, batchWindowsQuit: true }
+    const kill = vi.fn()
+    const stopped = [4200001, 4200003].map(pid => terminatePty({ pid, kill }, deps))
+    stopped.push(...[4, process.pid, process.ppid, 4200001].map(pid => killProcessTree(pid, deps)))
+    expect(kill).not.toHaveBeenCalled()
+    await Promise.all(stopped)
+    expect(os.runs).toHaveLength(1)
+    expect(os.runs[0][1]).toEqual(['/pid', '4200001', '/pid', '4200003', '/T', '/F'])
+    expect(kill).toHaveBeenCalledTimes(2)
+    await killProcessTree(4200005, deps)
+    expect(os.runs[1][1]).toEqual(['/pid', '4200005', '/T', '/F'])
+  })
+
   test('reads descendants from ps output, across job groups, closest first', () => {
     const ps = ' 1 0 1\n 100 1 100\n 101 100 100\n 102 101 102\n 103 101 102\n 200 1 200\n 104 102 102\n garbage\n'
     expect(descendantsFromPs(ps, 100)).toEqual([101, 102, 103, 104])
@@ -77,14 +92,14 @@ describe('process tree cleanup (BE-M-08)', () => {
     expect(os.calls.some(([pid]) => pid < 0)).toBe(false)
   })
 
-  test.runIf(process.platform === 'win32')('Windows quit uses the daemon even with a POSIX grace period', async () => {
+  test.runIf(process.platform === 'win32').each([{ graceMs: 120 }, { graceMs: 150, batchWindowsQuit: true }])('Windows quit uses the daemon before the OS fallback with %j', async options => {
     const previous = getActivePtyDaemonClient()
     const client = new DaemonPtyClient({ endpoint: String.raw`\\.\pipe\oxe-quit-test`, platform: 'win32', token: '' })
     vi.spyOn(client, 'connected', 'get').mockReturnValue(true)
     const terminate = vi.spyOn(client, 'killProcessTree').mockResolvedValue({ terminated: true })
     try {
       setActivePtyDaemonClient(client)
-      await killProcessTree(4200013, { graceMs: 120 })
+      await killProcessTree(4200013, options)
       expect(terminate).toHaveBeenCalledExactlyOnceWith(4200013)
       const os = fakeOs('win32', new Set())
       await killProcessTree(4200013, os.deps)

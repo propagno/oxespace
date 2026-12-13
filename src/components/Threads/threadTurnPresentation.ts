@@ -5,6 +5,20 @@ export function failedTool(event: Extract<ThreadEvent, { type: 'tool' }>): boole
   return event.state === 'failed' || (typeof event.exitCode === 'number' && event.exitCode !== 0 && event.state !== 'running')
 }
 
+/** A provider's explicit final answer takes priority over legacy, unclassified text. */
+export function answerCandidate(events: ThreadEvent[]) {
+  let fallback: Extract<ThreadEvent, { type: 'message' }> | undefined
+  for (let index = events.length - 1; index >= 0; index--) {
+    const event = events[index]
+    if (event.type !== 'message') continue
+    if (event.role === 'user' && event.phase !== 'steer') break
+    if (event.role !== 'assistant') continue
+    if (event.phase === 'final') return event
+    if (event.phase === undefined) fallback ??= event
+  }
+  return fallback
+}
+
 /** Presentation facts derived from a turn, without guessing what the provider did. */
 export function threadTurnPresentation(events: ThreadEvent[]) {
   const completed = [...events].reverse().find((event): event is Extract<ThreadEvent, { type: 'completed' }> => event.type === 'completed')
@@ -14,7 +28,7 @@ export function threadTurnPresentation(events: ThreadEvent[]) {
     if (['tool', 'subagent', 'request', 'approval'].includes(events[index].type)) { lastAction = index; break }
   }
   const finalMessage = completed?.status === 'completed'
-    ? [...events.slice(lastAction + 1)].reverse().find((event): event is Extract<ThreadEvent, { type: 'message' }> => event.type === 'message' && event.role === 'assistant')
+    ? answerCandidate(events.slice(lastAction + 1))
     : undefined
   return {
     finalMessageId: finalMessage?.id,

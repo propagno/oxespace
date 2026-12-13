@@ -39,6 +39,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
+import com.oxespace.mobile.ui.icons.OxeIcons
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
@@ -130,9 +136,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** A pane's output, read-only, in the desktop's terminal colors; follows the newest line. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun TerminalScreen(pane: RemotePane, watched: Watched<TerminalBuffer>, commands: CommandApi, presence: PresenceGate, conversation: PaneConversation? = null, computer: String? = null, sizing: TerminalSizeHold? = null, onBack: () -> Unit) {
+fun TerminalScreen(pane: RemotePane, watched: Watched<TerminalBuffer>, commands: CommandApi, presence: PresenceGate, conversation: PaneConversation? = null, computer: String? = null, sizing: TerminalSizeHold? = null, imeVisible: Boolean = WindowInsets.isImeVisible, onBack: () -> Unit) {
     SecureScreen()
     val tick by watched.changes.collectAsStateWithLifecycle()
     // CR-34: the desktop hid this pane from the phone; nothing of it stays, the title and last frame included.
@@ -144,7 +150,7 @@ fun TerminalScreen(pane: RemotePane, watched: Watched<TerminalBuffer>, commands:
     val lines = remember(tick) { watched.store.lines() }
     val cursor = remember(tick) { watched.store.cursor() }
     val redacted = watched.store.redacted
-    val list = rememberLazyListState()
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = lines.lastIndex.coerceAtLeast(0))
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboard.current
     var copied by remember { mutableStateOf(false) }
@@ -166,6 +172,14 @@ fun TerminalScreen(pane: RemotePane, watched: Watched<TerminalBuffer>, commands:
     var follow by remember { mutableStateOf(true) }
     LaunchedEffect(list) {
         snapshotFlow { list.isScrollInProgress }.collect { scrolling -> if (!scrolling) follow = !list.canScrollForward }
+    }
+    // The IME can resize the viewport even while a shell waits without emitting another frame.
+    LaunchedEffect(list) {
+        snapshotFlow { list.layoutInfo.viewportSize.height }.collect { height ->
+            if (height > 0 && follow && !list.isScrollInProgress && list.layoutInfo.totalItemsCount > 0) {
+                list.scrollToItem(list.layoutInfo.totalItemsCount - 1)
+            }
+        }
     }
     LaunchedEffect(tick) { if (follow && lines.isNotEmpty()) list.scrollToItem(lines.lastIndex) }
     // The desktop's redactor holds output up to 250 ms, so a first snapshot can be empty while the pane runs:
@@ -209,6 +223,8 @@ fun TerminalScreen(pane: RemotePane, watched: Watched<TerminalBuffer>, commands:
             settling = false
         }
     }
+    val typing = imeVisible && pane.phoneWrite && !reading && !hidden
+    val compact = LocalDensity.current.fontScale > 1.3f || typing
     Scaffold(
         containerColor = colors.surfaceCanvas,
         topBar = {
@@ -225,6 +241,7 @@ fun TerminalScreen(pane: RemotePane, watched: Watched<TerminalBuffer>, commands:
                             modifier = Modifier.semantics { heading() },
                         )
                     } else {
+                        val permission = stringResource(if (pane.phoneWrite) R.string.live_phone_write else R.string.live_read_only)
                         val pillShape = RoundedCornerShape(OxeRadius.full)
                         val pillBg = if (pane.phoneWrite) colors.accentSoft else colors.surfaceRaised
                         val pillStroke = if (pane.phoneWrite) colors.accentBorder.copy(alpha = 0.55f) else colors.borderSubtle.copy(alpha = 0.42f)
@@ -238,10 +255,13 @@ fun TerminalScreen(pane: RemotePane, watched: Watched<TerminalBuffer>, commands:
                                 style = MaterialTheme.typography.titleMedium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false).semantics { heading() },
+                                modifier = Modifier.weight(1f, fill = false).semantics {
+                                    heading()
+                                    if (compact && pane.phoneWrite) stateDescription = permission
+                                },
                             )
-                            Text(
-                                stringResource(if (pane.phoneWrite) R.string.live_phone_write else R.string.live_read_only),
+                            if (!compact || !pane.phoneWrite) Text(
+                                permission,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = pillFg,
                                 maxLines = 1,
@@ -262,7 +282,8 @@ fun TerminalScreen(pane: RemotePane, watched: Watched<TerminalBuffer>, commands:
                     )
                 },
                 actions = {
-                    if (!hidden && !reading && lines.any { it.text.isNotEmpty() }) {
+                    val canCopy = !hidden && !reading && lines.any { it.text.isNotEmpty() }
+                    if (canCopy && !compact) {
                         val copyLabel = stringResource(if (copied) R.string.terminal_copied else R.string.terminal_copy_screen)
                         OxeButton(
                             text = stringResource(if (copied) R.string.terminal_copied else R.string.terminal_copy),
@@ -278,7 +299,11 @@ fun TerminalScreen(pane: RemotePane, watched: Watched<TerminalBuffer>, commands:
                     }
                     if (!hidden) Box {
                         val label = stringResource(R.string.terminal_text_size)
-                        OxeButton(
+                        if (compact) OxeIconButton(
+                            icon = ImageVector.vectorResource(R.drawable.ic_more),
+                            contentDescription = stringResource(R.string.live_menu),
+                            onClick = { sizeMenu = true },
+                        ) else OxeButton(
                             text = "Aa",
                             onClick = { sizeMenu = true },
                             kind = OxeButtonKind.GHOST,
@@ -290,6 +315,11 @@ fun TerminalScreen(pane: RemotePane, watched: Watched<TerminalBuffer>, commands:
                             containerColor = colors.surfaceOverlay,
                             shape = RoundedCornerShape(OxeRadius.xl),
                         ) {
+                            if (compact && canCopy) DropdownMenuItem(
+                                text = { Text(stringResource(if (copied) R.string.terminal_copied else R.string.terminal_copy_screen)) },
+                                onClick = { sizeMenu = false; copyText(terminalScreenText(lines)) },
+                            )
+                            if (compact) Text(label, modifier = Modifier.padding(horizontal = OxeSpace.space4), style = MaterialTheme.typography.labelMedium)
                             for (option in TerminalTextSize.entries) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(sizeLabel(option))) },
@@ -302,7 +332,7 @@ fun TerminalScreen(pane: RemotePane, watched: Watched<TerminalBuffer>, commands:
                 },
             )
         },
-        bottomBar = { if (pane.phoneWrite && !hidden && !reading) TerminalInput(pane.id, commands, presence) },
+        bottomBar = { if (pane.phoneWrite && !hidden && !reading) TerminalInput(pane.id, commands, presence, compact, typing) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).background(colors.surfaceCanvas)) {
             if (hidden) {
@@ -453,9 +483,13 @@ private fun TerminalLines(
     val copyLineLabel = stringResource(R.string.terminal_copy_line)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // 1.5.0 · The grid that fits this view at this font, for the desktop to draw the CLI in.
+        val verticalInset = if (maxHeight < 144.dp) OxeSpace.space1 else padding
         if (onGrid != null) {
             val inset = with(density) { (padding * 2).roundToPx() }
-            val fits = if (constraints.hasBoundedWidth && constraints.hasBoundedHeight) terminalGridFor(constraints.maxWidth - inset, constraints.maxHeight - inset, charWidth, lineHeight) else null
+            val vertical = with(density) { (verticalInset * 2).roundToPx() }
+            val fits = if (constraints.hasBoundedWidth && constraints.hasBoundedHeight) {
+                terminalGridFor(constraints.maxWidth - inset, constraints.maxHeight - vertical, charWidth, lineHeight)
+            } else null
             LaunchedEffect(fits) { onGrid(fits) }
         }
         val view = maxWidth
@@ -467,19 +501,26 @@ private fun TerminalLines(
         val content = if (fitted) view else grid + padding * 2
         Column(Modifier.fillMaxSize()) {
             if (wider) {
+                val short = density.fontScale > 1.3f
+                val hint = stringResource(R.string.terminal_pan_hint, longest.toString())
+                val fitLabel = stringResource(R.string.terminal_fit_width)
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = OxeSpace.space3),
                     horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        if (fitted) "" else stringResource(R.string.terminal_pan_hint, longest.toString()),
+                        if (fitted) "" else if (short) stringResource(R.string.terminal_pan_short) else hint,
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.textMuted,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).semantics { if (short && !fitted) contentDescription = hint },
                     )
                     OxeButton(
-                        text = stringResource(R.string.terminal_fit_width),
+                        text = if (short) stringResource(R.string.terminal_fit_short) else fitLabel,
+                        modifier = Modifier.semantics {
+                            selected = fitted
+                            if (short) contentDescription = fitLabel
+                        },
                         onClick = { fit = !fit },
                         kind = if (fitted) OxeButtonKind.PRIMARY else OxeButtonKind.GHOST,
                     )
@@ -488,7 +529,7 @@ private fun TerminalLines(
             Box(Modifier.weight(1f).fillMaxWidth().then(if (fitted) Modifier else Modifier.horizontalScroll(rememberScrollState()))) {
                 LazyColumn(
                     state = list,
-                    contentPadding = PaddingValues(padding),
+                    contentPadding = PaddingValues(horizontal = padding, vertical = verticalInset),
                     modifier = Modifier.fillMaxHeight().width(maxOf(content, view)),
                 ) {
                     items(lines.size) { index ->
@@ -569,7 +610,7 @@ private const val COPIED_RESET_MS = 2_000L
  * says so and keeps the text.
  */
 @Composable
-private fun TerminalInput(paneId: String, commands: CommandApi, presence: PresenceGate) {
+private fun TerminalInput(paneId: String, commands: CommandApi, presence: PresenceGate, compact: Boolean, typing: Boolean) {
     val scope = rememberCoroutineScope()
     // Opening a terminal the phone can type into asks right away (MB-M-01); inside the window nothing is shown.
     var unlocked by remember(paneId) { mutableStateOf(if (presence.windowOpen()) Presence.CONFIRMED else null) }
@@ -646,12 +687,13 @@ private fun TerminalInput(paneId: String, commands: CommandApi, presence: Presen
     Column(Modifier.fillMaxWidth().background(Oxe.colors.surfaceCanvas).navigationBarsPadding().imePadding()) {
         HorizontalDivider(color = Oxe.colors.borderSubtle.copy(alpha = 0.42f))
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space2),
+            Modifier.fillMaxWidth().padding(horizontal = OxeSpace.space3, vertical = if (typing) OxeSpace.space1 else OxeSpace.space2),
             verticalArrangement = Arrangement.spacedBy(OxeSpace.space1_5),
         ) {
             message?.let { Notice(NoticeIntent.WARNING, title = stringResource(it), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
             val clipboard = LocalClipboard.current
-            KeyRow(
+            var showKeys by remember(typing) { mutableStateOf(!typing) }
+            if (showKeys || ctrlActive) KeyRow(
                 enabled = !busy,
                 ctrlActive = ctrlActive,
                 onToggleCtrl = { ctrlActive = !ctrlActive },
@@ -673,6 +715,12 @@ private fun TerminalInput(paneId: String, commands: CommandApi, presence: Presen
                 fadeColor = Oxe.colors.surfaceCanvas,
             )
             Row(Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
+                if (typing) OxeIconButton(
+                    icon = OxeIcons.Keyboard,
+                    contentDescription = stringResource(R.string.terminal_keys_toggle),
+                    modifier = Modifier.semantics { selected = showKeys || ctrlActive },
+                    onClick = { showKeys = !showKeys; ctrlActive = false },
+                )
                 OxeTextField(
                     value = text,
                     onValueChange = { next ->
@@ -686,7 +734,7 @@ private fun TerminalInput(paneId: String, commands: CommandApi, presence: Presen
                             message = null
                         }
                     },
-                    placeholder = stringResource(R.string.terminal_input_placeholder),
+                    placeholder = stringResource(if (compact) R.string.terminal_input_short else R.string.terminal_input_placeholder),
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = OxeFonts.mono),
                     modifier = Modifier.weight(1f),
@@ -694,7 +742,12 @@ private fun TerminalInput(paneId: String, commands: CommandApi, presence: Presen
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { if (!busy && text.isNotEmpty()) submit() }),
                 )
-                OxeButton(
+                if (compact) OxeIconButton(
+                    icon = ImageVector.vectorResource(R.drawable.ic_send),
+                    contentDescription = stringResource(R.string.terminal_input_send),
+                    onClick = { submit() },
+                    enabled = !busy && text.isNotEmpty(),
+                ) else OxeButton(
                     stringResource(R.string.terminal_input_send),
                     onClick = { submit() },
                     // OXE-102 CA-4: off with an empty field (the key row's Enter key covers a bare Enter); as tall as the field.

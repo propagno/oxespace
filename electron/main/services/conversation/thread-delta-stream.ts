@@ -1,5 +1,15 @@
-import type { ThreadEvent, ThreadStreamChunk } from '../../../../shared/types/thread'
+import type { ThreadEvent, ThreadSnapshot, ThreadStreamChunk } from '../../../../shared/types/thread'
+import { MESSAGE_LIMIT } from '../../../../shared/threadExecution'
+import { mergeRanges, rangeLength, streamMessageIndex, type TextRange } from '../../../../shared/threadStreaming'
 import { rustChat, rustChatEnabled } from './rust-chat'
+
+export function streamPosition(snapshot: ThreadSnapshot | undefined, messageId: string, generation?: number): number {
+  if (!snapshot || generation !== undefined && generation !== (snapshot.thread.generation ?? 1)) return -1
+  if (snapshot.turns?.length && snapshot.turns.at(-1)?.status !== 'running') return -1
+  const item = snapshot.events[streamMessageIndex(snapshot, messageId)]
+  if (item?.type === 'message') return item.phase === 'final' ? -1 : item.originalLength ?? item.text.length
+  return 0
+}
 
 function append(chunks: ThreadStreamChunk[], chunk: ThreadStreamChunk): void {
   const last = chunks.at(-1)
@@ -29,8 +39,6 @@ function matchesBatch(source: ThreadStreamChunk[], count: number, result: Thread
 export const DELTA_PERSIST_MS = 80
 /** The window's live feed of the same deltas: one frame. */
 export const DELTA_LIVE_MS = 16
-/** The reducer keeps a message's first 256 KiB; nothing past it is streamed live. */
-const MAX_MESSAGE_TEXT = 256 * 1024
 
 type Delta = Extract<ThreadEvent, { type: 'delta' }>
 
@@ -40,7 +48,40 @@ type Delta = Extract<ThreadEvent, { type: 'delta' }>
  * in the message, so the window can append it at once and later reads never move it backwards.
  */
 export class ThreadDeltaStream {
-  private readonly pending = new Map<string, Map<string, { text: string; generation?: number }>>()
+  private readonly gaps = new WeakMap<object, Map<string, TextRange[]>>()
+
+  /** Native byte streams without an offset retain arrival order. Indexed chunks use UTF-16 positions. */
+  ordered(owner: object, event: Delta, length: number): Delta | undefined {
+    const gaps = this.gaps.get(owner)
+    if (length < 0) { gaps?.delete(event.id); return }
+    if (event.offset === undefined) return event
+    const part = { start: event.offset, text: event.text, originalLength: event.originalLength }
+    const ranges = mergeRanges([...(gaps?.get(event.id) ?? []), part])
+    let ready: TextRange | undefined
+    while (ranges.length && ranges[0].start <= length) {
+      const next = ranges.shift()!
+      if (next.start + rangeLength(next) > length) ready = next
+    }
+    // Bound all unresolved gaps together, including fragments for other IDs.
+    if (ranges.length) {
+      const pending = gaps ?? new Map<string, TextRange[]>()
+      let count = ranges.length, size = ranges.reduce((n, r) => n + r.text.length, 0)
+      for (const [id, others] of pending) {
+        if (id === event.id) continue
+        count += others.length
+        for (const other of others) size += other.text.length
+      }
+      if (count <= 64 && size <= MESSAGE_LIMIT) {
+        pending.set(event.id, ranges)
+        this.gaps.set(owner, pending)
+      }
+    } else gaps?.delete(event.id)
+    if (!ready) return
+    const skip = length - ready.start
+    return { ...event, offset: length, text: ready.text.slice(skip), originalLength: rangeLength(ready) - skip }
+  }
+
+  private readonly pending = new Map<string, Map<string, { text: string; generation?: number; originalLength: number }>>()
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly live = new Map<string, ThreadStreamChunk[]>()
   private readonly native = rustChatEnabled('events')
@@ -62,16 +103,19 @@ export class ThreadDeltaStream {
   sinceText(id: string): number | undefined { const at = this.lastText.get(id); return at === undefined ? undefined : Date.now() - at }
 
   push(id: string, event: Delta, generation?: number): void {
-    const buffer = this.pending.get(id) ?? new Map<string, { text: string; generation?: number }>()
+    const buffer = this.pending.get(id) ?? new Map<string, { text: string; generation?: number; originalLength: number }>()
     const previous = buffer.get(event.id)
     this.lastText.set(id, Date.now())
     if (this.listener && event.text) {
       const saved = this.persistedLength(id, event.id, generation ?? previous?.generation)
-      const at = saved < 0 ? -1 : saved + (previous?.text.length ?? 0)
-      if (at >= 0 && at + event.text.length <= MAX_MESSAGE_TEXT) this.queueLive(id, { id: event.id, at, text: event.text })
+      const at = saved < 0 ? -1 : saved + (previous?.originalLength ?? 0)
+      if (at >= 0 && at + event.text.length <= MESSAGE_LIMIT) this.queueLive(id, { id: event.id, at, text: event.text })
     }
-    buffer.set(event.id, { text: ((previous?.text ?? '') + event.text).slice(0, MAX_MESSAGE_TEXT), generation: generation ?? previous?.generation })
+    const originalLength = (previous?.originalLength ?? 0) + Math.max(event.text.length, event.originalLength ?? 0)
+    const text = previous && previous.originalLength > previous.text.length ? previous.text : (previous?.text ?? '') + event.text
+    buffer.set(event.id, { originalLength, text: text.slice(0, MESSAGE_LIMIT), generation: generation ?? previous?.generation })
     this.pending.set(id, buffer)
+    if (originalLength >= 32_768 || buffer.size >= 128) { this.flush(id); return }
     if (!this.timers.has(id)) this.timers.set(id, setTimeout(() => this.flush(id), DELTA_PERSIST_MS))
   }
 
@@ -82,7 +126,7 @@ export class ThreadDeltaStream {
     if (!buffer) return
     this.pending.delete(id)
     clearTimeout(this.timers.get(id)); this.timers.delete(id)
-    for (const [messageId, delta] of buffer) this.persist(id, { type: 'delta', id: messageId, text: delta.text }, delta.generation)
+    for (const [messageId, delta] of buffer) this.persist(id, { type: 'delta', id: messageId, text: delta.text, ...(delta.originalLength > delta.text.length ? { originalLength: delta.originalLength } : {}) }, delta.generation)
   }
 
   flushAll(): void { for (const id of new Set([...this.pending.keys(), ...this.live.keys()])) this.flush(id) }

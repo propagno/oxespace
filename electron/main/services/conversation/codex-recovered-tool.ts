@@ -19,14 +19,14 @@ export function codexRecoveredTool(item: Record<string, unknown>, turnId: string
     detail: bounded(text(item.command) || [text(item.server) || text(item.namespace), text(item.tool)].filter(Boolean).join('/')),
     ...(output ? { output: bounded(output) } : {}), ...(typeof item.exitCode === 'number' ? { exitCode: item.exitCode } : {}) }
   if (item.type === 'fileChange') {
-    if (!Array.isArray(item.changes) || item.changes.length > 100) throw Error('Native file changes exceed recovery limits')
+    if (!Array.isArray(item.changes)) throw Error('Invalid native file changes')
     result.files = item.changes.map(value => {
       const change = record(value), kind = record(change.kind), moved = text(kind.move_path)
       if (!text(change.path)) throw Error('Native file change has no path')
-      if (typeof change.diff === 'string' && Buffer.byteLength(change.diff) > 512 * 1024) throw Error('Native patch exceeds recovery limits')
+      const tooLarge = typeof change.diff === 'string' && Buffer.byteLength(change.diff) > 512 * 1024
       return { path: moved || text(change.path), ...(moved ? { previousPath: text(change.path) } : {}),
         kind: moved ? 'rename' : kind.type === 'add' ? 'add' : kind.type === 'delete' ? 'delete' : 'update',
-        source: 'native-patch', authorship: 'provider', state, ...(typeof change.diff === 'string' ? { patch: change.diff } : {}) }
+        source: 'native-patch', authorship: 'provider', state, ...(tooLarge ? { truncated: true } : typeof change.diff === 'string' ? { patch: change.diff } : {}) }
     })
     result.detail = bounded(result.files.map(file => file.path).join('\n'))
   }

@@ -257,7 +257,7 @@ export function GitHubPanel({ activeTab: propTab, onOpenFile, onRunCommand, onTa
             <strong>{confirmAction.title}</strong>
             <span>{confirmAction.detail}</span>
           </div>
-          <Button variant="ghost" onClick={() => setConfirmAction(null)}>{tc('github.cancel')}</Button>
+          <Button variant="secondary" onClick={() => setConfirmAction(null)}>{tc('github.cancel')}</Button>
           <Button variant="primary" disabled={state.loading} onClick={() => { const c = confirmAction; setConfirmAction(null); void c.run() }}>{tc('github.confirmAction')}</Button>
         </div>
       ) : null}
@@ -461,7 +461,7 @@ function StatusTab({ loading, status, onFetch, onPullFfOnly, onPush, onStageAll,
         </section>
       </div>
       {(unstagedChanges.length > 0 || stagedChanges.length > 0) && <div className="github-status-footer">
-        {unstagedChanges.length > 0 && <Button variant="ghost" size="sm" disabled={loading} onClick={onStageAll}>
+        {unstagedChanges.length > 0 && <Button variant="secondary" size="sm" disabled={loading} onClick={onStageAll}>
           {tc('github.status.stageAll', { count: unstagedChanges.length })}
         </Button>}
         {stagedChanges.length > 0 && <>
@@ -642,12 +642,12 @@ function ReposTab({ connectedRepositories, rootPath, workspaceId, status, onConn
 
         <div className="github-connected-header">
           <span>{tc('github.repos.connected')}</span>
-          <Button variant="ghost" size="sm" aria-expanded={showConnectForm} onClick={() => setShowConnectForm((v) => !v)}>{tc('github.repos.connectOpen')}</Button>
+          <Button variant="secondary" size="sm" aria-expanded={showConnectForm} onClick={() => setShowConnectForm((v) => !v)}>{tc('github.repos.connectOpen')}</Button>
         </div>
         {showConnectForm ? (
           <div className="github-connect-form">
             <TextField value={connectInput} aria-label={tc('github.repos.repoName')} placeholder="owner/repo" onChange={(e) => setConnectInput(e.target.value)} />
-            <Button variant="ghost" disabled={!/^[\w.-]+\/[\w.-]+$/.test(connectInput.trim())} onClick={() => { onConnect(connectInput.trim()); setConnectInput(''); setShowConnectForm(false) }}>{tc('github.repos.connect')}</Button>
+            <Button variant="secondary" disabled={!/^[\w.-]+\/[\w.-]+$/.test(connectInput.trim())} onClick={() => { onConnect(connectInput.trim()); setConnectInput(''); setShowConnectForm(false) }}>{tc('github.repos.connect')}</Button>
           </div>
         ) : null}
         {connectedRepositories.length === 0 ? (
@@ -736,8 +736,8 @@ function BranchesTab({ branches, status, onCheckout, onCreate, onRefresh }: {
         {showCreate ? (
           <div className="github-connect-form">
             <TextField value={newName} aria-label={tc('worktree.create.branch')} placeholder="new-branch-name" autoFocus onChange={(e) => setNewName(e.target.value)} />
-            <Button variant="ghost" disabled={!newName.trim()} onClick={() => { onCreate(newName.trim()); setNewName(''); setShowCreate(false) }}>{tc('github.create')}</Button>
-            <Button variant="ghost" onClick={() => setShowCreate(false)}>{tc('github.cancel')}</Button>
+            <Button variant="secondary" disabled={!newName.trim()} onClick={() => { onCreate(newName.trim()); setNewName(''); setShowCreate(false) }}>{tc('github.create')}</Button>
+            <Button variant="secondary" onClick={() => setShowCreate(false)}>{tc('github.cancel')}</Button>
           </div>
         ) : null}
 
@@ -1459,7 +1459,7 @@ function RunWorkflowForm({ workflows, loading, onRun, onCancel }: {
         onChange={(e) => setFieldsText(e.currentTarget.value)}
       />
       <div className="github-actions-v2-runform-actions">
-        <Button variant="ghost" onClick={onCancel}>{tc('github.cancel')}</Button>
+        <Button variant="secondary" onClick={onCancel}>{tc('github.cancel')}</Button>
         <Button
           variant="primary"
           disabled={loading || !selected}
@@ -1644,7 +1644,7 @@ function GitHubEmbeddedTerminal({ command, workspaceId, onDismiss }: {
     void window.oxe.terminal.write({ paneId, data: command + '\r' })
   }, [running, paneId, command])
 
-  if (error) return <ErrorState compact title={tc('github.terminal.failed')} message={error} actions={<Button size="sm" variant="ghost" onClick={onDismiss}>{tc('github.terminal.close')}</Button>} />
+  if (error) return <ErrorState compact title={tc('github.terminal.failed')} message={error} actions={<Button size="sm" variant="secondary" onClick={onDismiss}>{tc('github.terminal.close')}</Button>} />
   if (!paneId || !running) return <div className="github-terminal-loading"><Terminal size={12} aria-hidden="true" /><span>{tc('github.terminal.starting')}</span></div>
 
   return (

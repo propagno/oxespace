@@ -111,7 +111,8 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
       const { waitForInternalMcp } = await import('../mcp-internal/ready')
       const meta = await waitForInternalMcp(() => db.prepare('SELECT port, token FROM internal_mcp_meta LIMIT 1').get() as { port: number; token: string } | undefined)
       if (!meta) throw Error('Internal MCP is still starting. Retry shortly.')
-      const execution = executions.register({ owner: { kind: 'thread', id: thread.id }, workspaceId: thread.workspaceId, cwd: thread.rootPath })
+      const execution = executions.register({ owner: { kind: 'thread', id: thread.id }, workspaceId: thread.workspaceId, cwd: thread.rootPath,
+        access: thread.mode === 'ask' || thread.mode === 'plan' ? 'read-only' : thread.access })
       return { ...execution, OXESPACE_MCP_PORT: String(meta.port), OXESPACE_MCP_TOKEN: meta.token, OXESPACE_WORKSPACE_ID: thread.workspaceId }
     },
     end: (threadId, executionId) => {

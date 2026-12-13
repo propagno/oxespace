@@ -394,6 +394,7 @@ describe('OXE-465 · Queue, steering & structured questions', () => {
 
     await f.adapter.updateQueued(q1!, { id: 'i1', text: 'Second edited', createdAt: 1, state: 'queued' })
     await f.adapter.deleteQueued(q3!)
+    await expect(f.adapter.deleteQueued(q3!)).rejects.toThrow('Queued input is unavailable')
     await f.adapter.reorderQueued([q2!, q1!])
 
     f.endTurn({ stopReason: 'end_turn' })

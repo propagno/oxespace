@@ -1,3 +1,5 @@
+import { evidenceText } from './thread-evidence'
+import { createHash } from 'node:crypto'
 import type { AgentHostDecision } from '../../../../shared/types/agent-permissions'
 import type { ThreadAuditEntry, ThreadConfiguration, ThreadPermissionRule, ThreadRequest, ThreadRequestPolicy, ThreadRequestResponse } from '../../../../shared/types/thread'
 import { fullAccessPolicy, mcpToolName } from './kernel/permission-policy'
@@ -62,7 +64,7 @@ export class ThreadPolicy {
     private readonly permissions: ThreadPermissionStore,
     /** The project root of a conversation; throws for one that does not exist. */
     private readonly rootOf: (id: string) => string,
-    private readonly resolve: (id: string, requestId: string, generation: number, response: ThreadRequestResponse) => Promise<unknown>,
+    private readonly resolve: (id: string, requestId: string, generation: number, response: ThreadRequestResponse, beforeSend?: () => void) => Promise<unknown>,
     private readonly hostDecisionFor: (rootPath: string, host: string) => AgentHostDecision = activeHostDecision,
     private readonly isDelegatedWorker: (threadId: string) => boolean = defaultIsDelegatedWorker(permissions)
   ) {}
@@ -101,6 +103,7 @@ export class ThreadPolicy {
     try { policy = this.permissions.evaluate(rootPath, request) } catch { policy = undefined }
     const combined = fullAccessPolicy(request, policy, access)
     if (combined?.decision === 'deny') return combined
+    if (request.artifactReview) return { ...combined, decision: 'ask' as const, reasons: combined?.reasons ?? [] }
     if (threadId && request.kind === 'approval' && combined?.decision !== 'allow' && !combined?.guarded) {
       const mcp = mcpToolName(request.toolName)
       if (mcp && mcp.server === OXESPACE_BRIDGE_KEY && DELEGATED_WORKER_COORDINATION_TOOLS.has(mcp.tool) && this.isDelegatedWorker(threadId)) {
@@ -144,14 +147,32 @@ export class ThreadPolicy {
     const policy = request.policy!, allow = policy.decision === 'allow', decision = allow ? 'accept' as const : 'decline' as const
     if (request.availableDecisions && !request.availableDecisions.includes(decision)) return
     try {
-      await this.resolve(id, request.id, request.generation, allow ? { decision } : { decision, reason: `Blocked by an OXESpace permission rule. ${policy.reasons.join(' ')}`.trim() })
-      this.audit(id, { action: 'policy', actor: 'policy', summary: `${allow ? 'Allowed' : 'Declined'} ${requestSubject(request)}`, detail: policy.reasons.join('\n') })
+      const entry = { action: 'policy', actor: 'policy', summary: (allow ? 'Allowed ' : 'Declined ') + requestSubject(request), detail: policy.reasons.join('\n') } as const
+      let confirm: (() => void) | undefined
+      const response = allow ? { decision } : { decision, reason: ('Blocked by an OXESpace permission rule. ' + policy.reasons.join(' ')).trim() }
+      await this.resolve(id, request.id, request.generation, response,
+        allow ? () => { confirm = this.reserveGrant(id, request, response, entry) } : undefined)
+      if (allow) confirm?.()
+      else this.audit(id, entry)
     } catch { /* Still pending: the person answers it. */ }
   }
 
-  /** Records a decision; auditing never interrupts the action it describes. */
+  /** Run after the registry acquires the request but before any provider or session side effect. */
+  reserveGrant(id: string, request: Pick<ThreadRequest, 'id' | 'generation' | 'command' | 'paths' | 'requestedPermissions' | 'preview' | 'artifactReview'>, response: ThreadRequestResponse, entry: AuditInput): () => void {
+    const digest = createHash('sha256').update(JSON.stringify([request.id, request.generation,
+      request.command, request.paths, request.requestedPermissions, request.preview, request.artifactReview?.version, response])).digest('hex')
+    const summary = evidenceText(entry.summary)
+    const detail = evidenceText('generation=' + request.generation + ' request=' + request.id.slice(0, 200) + ' digest=' + digest + '\n' + (entry.detail ?? ''))
+    const receipt = this.permissions.audit({ ...entry, threadId: id, projectRoot: this.rootOf(id), summary: 'Grant requested, delivery unconfirmed', detail })
+    return () => {
+      try { this.permissions.confirmGrant(receipt, id, summary) }
+      catch { /* The durable intent remains unconfirmed. Never resend a delivered grant. */ }
+    }
+  }
+
+  /** Denials and informational records remain possible if storage is offline. */
   audit(id: string, entry: AuditInput): void {
-    try { this.permissions.audit({ ...entry, threadId: id, projectRoot: this.rootOf(id) }) } catch { /* best effort */ }
+    try { this.permissions.audit({ ...entry, summary: evidenceText(entry.summary), detail: entry.detail && evidenceText(entry.detail), threadId: id, projectRoot: this.rootOf(id) }) } catch { /* best effort */ }
   }
 
   /** Rules that answer this conversation's approvals: its project's and the global ones. */

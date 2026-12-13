@@ -5,7 +5,7 @@ run-name: >-
   || format('Visual regression · {0}', inputs.branch || github.ref_name) }}
 
 # Unified visual testing workflow (OXE-434, Decision A5):
-# - pull_request (renderer/locale/visual paths): automatic Linux + Windows comparison, informative (never blocks PR,
+# - pull_request (renderer/locale/visual paths): automatic Linux + Windows comparison, blocking (called from CI,
 #   never opens issues, read-only token on project-code jobs).
 # - workflow_dispatch (mode=compare): Linux + Windows comparison; on failure opens/updates a per-platform issue from an
 #   isolated write job that runs zero project code.
@@ -14,15 +14,14 @@ run-name: >-
 #   isolated write job.
 
 on:
-  pull_request:
-    branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - "src/**"
-      - "shared/locales/**"
-      - "e2e/visual/**"
-      - "playwright.visual.config.ts"
-      - ".github/workflows/visual.yml"
+  workflow_call:
+    inputs:
+      mode:
+        type: string
+        default: compare
+      branch:
+        type: string
+        default: ''
   workflow_dispatch:
     inputs:
       mode:
@@ -76,7 +75,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.branch || github.ref }}
+          ref: ${{ inputs.branch || github.sha }}
           persist-credentials: false
 
       - name: Setup OXESpace (Electron + native)
@@ -101,7 +100,6 @@ jobs:
 
       - name: Compare with the baselines
         id: compare
-        continue-on-error: ${{ github.event_name == 'pull_request' }}
         run: ${{ matrix.run }} npx playwright test --config playwright.visual.config.ts
 
       - name: Side-by-side review
@@ -287,6 +285,7 @@ jobs:
     needs: [baselines]
     if: >-
       ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'baselines'
+      && github.repository == 'propagno/oxespace' && github.actor == 'propagno' && github.triggering_actor == 'propagno'
       && inputs.commit_to_branch != '' && needs.baselines.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:

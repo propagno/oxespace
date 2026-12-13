@@ -1,4 +1,18 @@
 {
+  "presentation": {
+    "title": "Detalhes da execução",
+    "summary": "Mínimo",
+    "normal": "Padrão",
+    "verbose": "Detalhado",
+    "debug": "Depuração",
+    "inspect": "Inspecionar eventos da execução",
+    "steer": "Orientação neste turno",
+    "clipped": "Mensagem parcial ({{count}} unidades UTF-16 recebidas)",
+    "blocked": "Bloqueada",
+    "skipped": "Ignorada",
+    "failed": "Falhou",
+    "cancelled": "Cancelada"
+  },
   "accounts": {
     "needProject": "Adicione um projeto primeiro",
     "needProjectText": "As contas dos agentes são verificadas dentro de um projeto do OxeChat.",
@@ -1777,6 +1791,8 @@
     "openFailed": "Não foi possível abrir a conversa.",
     "actionsFor": "Ações de {{name}}",
     "openToSide": "Abrir ao lado",
+    "moveUp": "Mover para cima",
+    "moveDown": "Mover para baixo",
     "renameMenu": "Renomear conversa…",
     "pin": "Fixar conversa",
     "unpin": "Desafixar conversa",
@@ -1968,12 +1984,14 @@
   },
   "agentRoster": {
     "title": "Agentes da sessão",
-    "summary": "Em execução · Principal {{main}} · Subagentes {{children}}",
     "primary": "Principal",
-    "parent": "Origem {{id}}",
-    "waiting": "Aguardando resposta",
-    "idle": "Inativo",
-    "scope": "Exibimos os agentes informados pelo provedor no histórico carregado. Comandos e mensagens em fila ficam fora da contagem."
+    "child": "Subagente {{number}}",
+    "summary": "Subagentes ativos: {{active}} de {{total}}",
+    "active": "Em andamento ({{count}})",
+    "history": "Histórico ({{count}})",
+    "parent": "Origem: {{id}}",
+    "waiting": "Aguarda resposta",
+    "idle": "Em espera"
   },
   "subagent": {
     "actions": {
@@ -2094,6 +2112,7 @@
     "doneNoNumbers": "Conversa compactada."
   },
   "turnTiming": {
+    "uncertain": "Turno encerrado",
     "completedWarnings": "Concluído com avisos",
     "completed": "Concluído",
     "failed": "Falhou",
@@ -2466,6 +2485,7 @@
     "switched": "Em {{branch}}, trocou de {{from}}"
   },
   "collision": {
+    "sharedFiles": "Arquivos em edição em outras conversas ({{count}})",
     "alsoEditedBy": "Também editado por {{title}}",
     "more_one": "e mais {{count}}",
     "more_many": "e mais {{count}}",
@@ -2740,6 +2760,7 @@
   },
   "f7": {
     "card": {
+      "inspectCommand": "Ver comando completo",
       "needsApproval": "{{agent}} precisa da sua aprovação",
       "defaultAgent": "Agente",
       "allow": "Permitir",
@@ -3366,6 +3387,14 @@
     "failureHint": "Adicione modelos de reserva no menu de modelo: um limite ou uma falha do provedor passa esta conversa para o próximo sozinho."
   },
   "channels": {
+    "setup": "Depois de criar o canal, adicione agentes e use @nome para escolher quem responde.",
+    "listAgents": "Agentes",
+    "firstMember": "Adicione o primeiro agente para começar.",
+    "name": "Nome do canal",
+    "createChannel": "Criar canal",
+    "mention": "Escrever para @{{name}}",
+    "fullWarning": "Acesso total permite alterações sem pedir confirmação.",
+
     "title": "Canais (beta)",
     "description": "Salas onde você e vários agentes trabalham juntos neste projeto. Cada membro mantém o próprio provedor e modelo.",
     "needProject": "Abra antes uma conversa em um projeto.",
@@ -3405,12 +3434,12 @@
     "channelAccess": "Permissão do canal",
     "access": "Permissão",
     "accessDefault": "Padrão do canal",
-    "accessReadOnly": "read-only",
-    "accessAsk": "ask",
-    "accessFull": "full",
-    "accessReadOnlyOption": "Somente leitura (read-only)",
-    "accessAskOption": "Perguntar antes (ask)",
-    "accessFullOption": "Acesso total (full)",
+    "accessReadOnly": "Só leitura",
+    "accessAsk": "Perguntar",
+    "accessFull": "Acesso total",
+    "accessReadOnlyOption": "Somente leitura",
+    "accessAskOption": "Perguntar antes",
+    "accessFullOption": "Acesso total",
     "deleteChannelNamed": "Excluir canal #{{name}}",
     "deleteChannel": "Excluir canal",
     "deleteChannelConfirmTitle": "Excluir canal #{{name}}?",
@@ -3429,6 +3458,8 @@
     }
   },
   "media": {
+    "openItem": "Abrir {{name}}",
+    "outsideScope": "Fora do escopo permitido",
     "fileNotFound": "Arquivo não encontrado no disco",
     "previewReadyWhenActive": "Pré-visualização disponível com o serviço de mídia",
     "close": "Fechar",

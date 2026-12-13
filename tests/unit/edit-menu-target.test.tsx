@@ -119,14 +119,12 @@ describe('the Edit menu acts where the person was before the menu took the focus
     expect(edit).toHaveBeenCalledWith('copy')
   })
 
-  it('from the menu bar: Window > Edit > Paste lands in the field the person left, and the focus is back in it', async () => {
+  it('from the menu bar: Edit > Paste lands in the field the person left, and the focus is back in it', async () => {
     const user = userEvent.setup()
     render(<><textarea aria-label="Message" /><AppMenuBar context={{ actions: [], applicationView: 'code', setApplicationView: vi.fn(), openSettings: vi.fn(), addThreadProject: vi.fn(), openCommandMenu: vi.fn() }} /></>)
     const field = screen.getByLabelText('Message')
     await user.click(field)
-    await user.click(screen.getByRole('button', { name: 'Window' }))
-    const editTrigger = await screen.findByRole('menuitem', { name: 'Edit' })
-    await user.hover(editTrigger)
+    await user.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: /Paste/ }))
     await vi.waitFor(() => expect(edit).toHaveBeenCalledWith('paste'))
     expect(document.activeElement).toBe(field)

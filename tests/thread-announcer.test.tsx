@@ -18,6 +18,17 @@ describe('threadAnnouncement', () => {
 })
 
 describe('ThreadAnnouncer', () => {
+  it('discards a delayed approval when switching threads', () => {
+    vi.useFakeTimers()
+    const thread = (id: string, status: ConversationThread['status']) => ({ id, status }) as ConversationThread
+    const view = render(<ThreadAnnouncer thread={thread('a', 'idle')} pendingRequests={0} />)
+    view.rerender(<ThreadAnnouncer thread={thread('a', 'running')} pendingRequests={0} />)
+    act(() => { vi.advanceTimersByTime(25) })
+    view.rerender(<ThreadAnnouncer thread={thread('a', 'approval')} pendingRequests={1} />)
+    view.rerender(<ThreadAnnouncer thread={thread('b', 'idle')} pendingRequests={0} />)
+    act(() => { vi.advanceTimersByTime(2500) })
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  })
   it('is silent on open, then throttles to the latest state', () => {
     vi.useFakeTimers()
     const thread = (status: ConversationThread['status'], lastTurnStatus?: ConversationThread['lastTurnStatus']) => ({ id: 't', status, lastTurnStatus }) as ConversationThread

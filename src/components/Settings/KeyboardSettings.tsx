@@ -87,7 +87,7 @@ export function KeyboardSettings(): ReactElement {
   return <section className="settings-general" data-testid="keyboard-settings">
     <div className="settings-title-row">
       <h2>{t('keyboard.title')}</h2>
-      <InfoHint content={<RichText text={t('keyboard.intro')} />} />
+      <InfoHint field={t('keyboard.title')} content={<RichText text={t('keyboard.intro')} />} />
     </div>
     <KeyboardVisualMap keyCounts={keyCounts} selectedKey={selectedKey} onSelectKey={setSelectedKey} />
     <SegmentedControl<'all' | KeybindingScope>

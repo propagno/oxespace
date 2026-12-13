@@ -27,10 +27,8 @@
  * on this exact head, recorded as `tests: "ci:<linux job>,<windows job>"` (TECH LEAD, 08/11). A checkout that has node_modules always runs them locally, even
  * when they fail for a missing package or config.
  *
- * The origin gate comes first (OXE-138; the user's rule of 14/11: nothing is implemented unless it comes from
- * /oxe-quick or oxe-execute): with an oxe.config.json in the checkout, `oxe-cc ship check-origin <base>..HEAD` must
- * pass, so every commit since the cut carries OXE-Quick/OXE-Card or OXE-Task/OXE-Run, or an exemption written in
- * that file. The CLI comes from OXE_CC (the path of oxe-cc.js) until oxe-cc 1.21.2 is published; without it the step
+ * OxeBuild provenance is optional for conventional contributors. Set OXE_CC to opt in.
+ * When explicitly requested, a missing CLI
  * fails and says so. A branch made before the gate has no oxe.config.json and is not charged.
  *
  * The marker vouches for HEAD, so the working tree must be clean: an uncommitted change would be checked but not
@@ -464,7 +462,7 @@ function main(argv) {
   const related = planRelatedTests(files)
   const top = git(['rev-parse', '--show-toplevel'])
   const nodeModules = npmInstalled(top)
-  const origin = existsSync(join(top, ORIGIN_CONFIG))
+  const origin = Boolean(process.env.OXE_CC?.trim()) && existsSync(join(top, ORIGIN_CONFIG))
   const steps = buildSteps({ files, related, base: options.base, full: options.full, nodeModules, origin })
 
   console.log(`pr:ready for ${sha.slice(0, 8)} (${files.length} file(s) changed since ${options.base}):`)

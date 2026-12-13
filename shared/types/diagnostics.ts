@@ -7,7 +7,26 @@ export interface DiagnosticCheck {
   detail: string
 }
 
+export interface McpOperationMetrics {
+  calls: number
+  running: number
+  errors: number
+  unknown: number
+  rejected: number
+  cancelled: number
+  timedOut: number
+  bytes: number
+  cached: number
+  p50: number | null
+  p95: number | null
+  p99: number | null
+  providerTokens: number | null
+  tools: Array<{ tool: string; calls: number; failed: number; bytes: number }>
+  recent: Array<{ operationId: string; tool: string; state: string; startedAt: number; updatedAt: number; origin: string }>
+}
+
 export interface DiagnosticsSnapshot {
+  mcpOperations?: McpOperationMetrics
   generatedAt: number
   appVersion: string
   platform: string

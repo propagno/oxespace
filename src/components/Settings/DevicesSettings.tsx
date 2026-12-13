@@ -80,7 +80,7 @@ export function DevicesSettings(): ReactElement {
     <div className={styles.heroHeader}>
       <div className="settings-title-row">
         <h2>{t('devices.title')}</h2>
-        <InfoHint content={t('devices.intro')} />
+        <InfoHint field={t('devices.title')} content={t('devices.intro')} />
       </div>
       <div className={styles.statusStrip} data-testid="devices-bridge-strip">
         <Badge intent={listening ? 'success' : 'neutral'}>
@@ -149,7 +149,7 @@ export function DevicesSettings(): ReactElement {
             <h3 className={styles.scopeHeading}>
               <Lock size={13} aria-hidden="true" />
               <span>{t('devices.scope.cannot')}</span>
-              <InfoHint content={t('devices.scope.deskOnly')} />
+              <InfoHint field={t('devices.scope.cannot')} content={t('devices.scope.deskOnly')} />
             </h3>
             <ul className={styles.chipList} data-testid="devices-scope-cannot">
               {REMOTE_FORBIDDEN.map(id => <li key={id} className={styles.scopeChip}>{t(`devices.scope.forbidden.${FORBIDDEN_KEYS[id]}`)}</li>)}

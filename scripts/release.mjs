@@ -9,15 +9,14 @@
  *   npm run release -- tag        <version>                  tag v<version> on the release head
  *   npm run release -- status|tag <version> --from-main      the same for a release cut from main (1.5.0): main's
  *                                                            head, its package.json, its notes and its CI
- *   npm run release -- approve    <version>                  approve the `release`, then `android-release` deployment
+ *   npm run release -- approve    <version>                  approve the next protected release environment
  *   npm run release -- verify-apk <version>                  the published APK: sha256, signer, version
  *
  * Every step that writes (a branch, a pick, a push, a dispatch, the tag, an approval) prints its plan and does
  * nothing unless `--run` is given. The reads (fetch, the API, the checks) always run.
  *
- * Who runs what: the tag and the approvals are for the people the user delegated releases to (the TECH LEAD and
- * the coordinator, team/delegation.md), with the user's OK for that version. They need --run typed in a terminal:
- * under CI they refuse. The script checks the release's conditions, it does not grant them.
+ * Only @propagno may create a release tag or approve a deployment. Both require --run
+ * and an authenticated owner terminal. Dry runs do not issue writes.
  *
  * It never deletes a branch or a tag, not even to undo a step: it prints the command for a person instead. `trial`
  * works in a worktree of its own under the temp folder, never in the checkout it runs from.
@@ -43,7 +42,7 @@ import { withNetworkRetry } from './pr-ready.mjs'
 /** mobile/android/RELEASING.md: the release key's certificate, as `apksigner` prints it. */
 export const SIGNER_DIGEST = 'cc65d90afa2fde6518adad92d40769496a043b901f603eff0562e056cd4336e4'
 export const CI_WORKFLOW = '.github/workflows/ci.yml'
-export const ENVIRONMENTS = ['release', 'android-release']
+export const ENVIRONMENTS = ['release', 'android-release', 'windows-signing']
 /** What main runs on a change, dispatched on the trial merge. */
 export const MAIN_JOBS = [
   { file: 'ci.yml' },
@@ -343,7 +342,8 @@ function approve(io, parsed) {
   const sha = tagCommit(io, name)
   if (!sha) throw new Error(`${name} is not a tag on origin`)
   const repo = io.repo()
-  const waiting = runsOn(io, repo, sha).filter(run => run.status === 'waiting')
+  const waiting = runsOn(io, repo, sha).filter(run => run.status === 'waiting' &&
+    run.path === '.github/workflows/release.yml' && run.head_branch === name && run.head_sha === sha)
   const pending = waiting.flatMap(run => JSON.parse(io.gh(['api', `repos/${repo}/actions/runs/${run.id}/pending_deployments`]))
     .map(item => ({ run: run.id, sha: run.head_sha, environment: item.environment?.name, environmentId: item.environment?.id, canApprove: item.current_user_can_approve })))
   const next = approvals(pending, sha)
@@ -366,8 +366,8 @@ function approve(io, parsed) {
       ...idArgs, '-f', 'state=approved', '-f', `comment=${name}: npm run release -- approve`]))
     for (const envName of names) approved.add(envName)
   }
-  if (approved.has('release') && !approved.has('android-release')) io.log(`next: when android-release waits, approve it the same way, then verify-apk ${parsed.version}`)
-  else io.log(`next: npm run release -- verify-apk ${parsed.version}`)
+  if (approved.has('release')) io.log('next: verify the published assets and run verify-apk ' + parsed.version)
+  else io.log('next: inspect and approve the next environment for this release after its checks pass')
   return 0
 }
 
@@ -428,14 +428,20 @@ const STEPS = {
 export const PERSON_STEPS = ['tag', 'approve']
 export function refuseUnattended(args, env = process.env) {
   if (args.run && PERSON_STEPS.includes(args.step) && (env.CI || env.GITHUB_ACTIONS)) {
-    throw new Error(`${args.step} --run is for the TECH LEAD or the coordinator in their terminal, not for CI`)
+    throw new Error(`${args.step} --run is for @propagno in an authenticated terminal, not for CI`)
   }
 }
 
 export function main(argv, io, env = process.env) {
   const args = parseArgs(argv)
   refuseUnattended(args, env)
-  return STEPS[args.step](io ?? makeIo(args.run), args)
+  const client = io ?? makeIo(args.run)
+  if (args.run && PERSON_STEPS.includes(args.step)) {
+    if (client.repo() !== 'propagno/oxespace' || client.gh(['api', 'user', '--jq', '.login']).trim() !== 'propagno') {
+      throw new Error('Only @propagno can tag or approve an OXESpace release')
+    }
+  }
+  return STEPS[args.step](client, args)
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {

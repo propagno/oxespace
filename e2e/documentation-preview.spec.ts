@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { PreviewAutomation, PreviewRequest, ScreenshotOptions } from '../electron/main/services/browser-preview/preview-automation'
+import { modeButton } from './helpers/modes'
 import { togglePanel } from './helpers/panels'
 
 test('documentation uses the real guest, confirms actions and masks capture inputs', async () => {
@@ -13,7 +14,7 @@ test('documentation uses the real guest, confirms actions and masks capture inpu
   const handlersPath=join(root,'handlers.mjs')
   await build({entryPoints:['electron/main/mcp-internal/tool-registry.ts'],outfile:handlersPath,bundle:true,platform:'node',format:'esm',external:['electron']})
   let failPreview = false
-  const server=createServer((req,res)=>{if(failPreview && req.url?.startsWith('/failure')) {res.destroy();return}res.setHeader('Content-Type','text/html');res.end(`<!doctype html><html><body style="margin:20px;background:white"><h1>Customer guide</h1><input id="name" value="PRIVATE" style="width:200px;height:40px;background:red"><button id="save" onclick="document.querySelector('h1').textContent='Saved '+document.querySelector('input').value">Save</button><a id="next" href="/next">Next page</a><div id="panel" style="height:1200px">Details</div></body></html>`)})
+  const server=createServer((req,res)=>{if(failPreview && req.url?.startsWith('/failure')) {res.destroy();return}res.setHeader('Content-Type','text/html');res.end(`<!doctype html><html><body style="margin:20px;background:white"><h1>Customer guide</h1><input id="name" value="PRIVATE" style="width:200px;height:40px;background:red"><button id="details" onclick="document.querySelector('h1').textContent='Details'">Details</button><button id="save" onclick="document.querySelector('h1').textContent='Saved '+document.querySelector('input').value">Save</button><a id="next" href="/next">Next page</a><div id="panel" style="height:1200px">Details</div></body></html>`)})
   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve))
   const address=server.address();const url=`http://127.0.0.1:${typeof address==='object' && address ? address.port : 0}/`
   const app=await electron.launch({args:[join(process.cwd(),'e2e/electron-main.cjs')],env:{...process.env,OXESPACE_E2E_PREVIEW_HANDLERS:handlersPath,OXESPACE_E2E_PREVIEW_SERVICE:'1',OXESPACE_DISABLE_SINGLE_INSTANCE:'1',OXESPACE_E2E_MOCK_NATIVE:'1',OXESPACE_DB_PATH:join(root,'db.sqlite3')}})
@@ -37,7 +38,22 @@ test('documentation uses the real guest, confirms actions and masks capture inpu
       try {return {result:await (globalThis as unknown as {preview:PreviewAutomation}).preview.run(ws,input,()=>{},owner)}}
       catch(e){return {error:(e as Error).message}}
     },{input,ws,owner})
-    expect((await run({action:'inspect'})).error).toContain('enable Agent documentation access')
+    const agentAccess = page.getByLabel('Agent documentation access')
+    await expect(agentAccess).toBeChecked()
+    await expect(page.getByLabel('External',{exact:true})).toBeChecked()
+    await expect.poll(async () => (await run({action:'inspect'})).error).toBeUndefined()
+    const guestId = () => app.evaluate(({ webContents }, base) => webContents.getAllWebContents().find(guest => guest.getURL() === base)?.id, url)
+    const original = await guestId()
+    expect(original).toBeDefined()
+    await modeButton(page, 'thread').click()
+    await expect(view).toBeHidden()
+    await expect.poll(async () => JSON.stringify(await run({ action: 'inspect' }))).toContain('Customer guide')
+    await modeButton(page, 'code').click()
+    await expect(view).toBeVisible()
+    expect(await guestId()).toBe(original)
+    await expect(agentAccess).toBeChecked()
+    await agentAccess.uncheck()
+    await expect.poll(async () => (await run({action:'inspect'})).error).toContain('enable Agent documentation access')
     await page.getByLabel('Agent documentation access').click(); await page.getByRole('button', { name: 'Allow access' }).click()
     await expect.poll(async()=> (await run({action:'inspect'})).error).toBeUndefined()
     const inspected=await run({action:'inspect'})
@@ -75,15 +91,30 @@ test('documentation uses the real guest, confirms actions and masks capture inpu
     expect(saved.bytes).toBeGreaterThan(100)
     expect(existsSync(saved.path)).toBe(true)
     expect((await run({action:'inspect'},'foreign-workspace')).error).toBeTruthy()
-    // 1.6.6 (OXE-590): once the person explicitly confirms the Agent documentation access checkbox,
-    // preview actions execute autonomously without per-action ApprovalCenter modals or native dialogs,
-    // while keeping hard security guards (URL mismatch, sensitive fields, revocation, External opt-in).
+    // Exercise the real tool and guest with an authenticated Full Access pane fixture.
+    const drive = (input: PreviewRequest) => app.evaluate(async (_, { input, workspaceId, repo }) => {
+      const g = globalThis as unknown as { previewHandlers: Promise<typeof import('../electron/main/mcp-internal/tool-registry')>; preview: PreviewAutomation }
+      const { findTool } = await g.previewHandlers
+      const execution = { workspaceId, canonicalRoot: repo, access: 'full-access', owner: { kind: 'pane', id: 'test-pane' } }
+      const response = await findTool('oxespace_preview_interact')!.handler(input, {
+        workspaceId, executionId: 'test', executionToken: 'test', executions: { authenticate: () => execution },
+        workspaceServ: { get: () => ({ id: workspaceId, rootPath: repo, panes: [{ id: 'test-pane' }] }) },
+        documentation: async () => ({ preview: g.preview })
+      } as never)
+      return JSON.parse((response.content[0] as { text: string }).text).status
+    }, { input, workspaceId, repo })
     await app.evaluate(({dialog})=>{ const g = globalThis as unknown as {nativeAsks:number}; g.nativeAsks = 0; dialog.showMessageBox = (async () => { g.nativeAsks++; return {response:0,checkboxChecked:false} }) as typeof dialog.showMessageBox })
     const approval = page.getByTestId('approval-dialog')
-    const filled = await run({action:'fill',selector:'#name',text:'Example',expectedUrl:url})
-    expect(filled.error).toBeUndefined()
-    expect((await run({action:'click',selector:'#save',expectedUrl:url})).error).toBeUndefined()
-    await expect(approval).toHaveCount(0)
+    const exerciseActions = async () => {
+      expect(await drive({ action: 'fill', selector: '#name', text: 'Example', expectedUrl: url })).toBe('ok')
+      expect(await drive({ action: 'click', selector: '#details', expectedUrl: url })).toBe('ok')
+      await expect(approval).toHaveCount(0)
+      const save = drive({ action: 'click', selector: '#save', expectedUrl: url })
+      await approval.locator('[data-intent="allow"]').click()
+      expect(await save).toBe('ok')
+      await expect(approval).toHaveCount(0)
+    }
+    await exerciseActions()
     await expect.poll(async()=>JSON.stringify(await run({action:'inspect'}))).toContain('Saved Example')
     // URL mismatch is still rejected even when autonomous Agent access is active.
     await app.evaluate(({webContents},baseUrl) => webContents.getAllWebContents().find(c=>c.getURL().startsWith(baseUrl))!.executeJavaScript("location.hash='moved'"),url)
@@ -93,8 +124,7 @@ test('documentation uses the real guest, confirms actions and masks capture inpu
     await app.evaluate(({webContents},baseUrl) => webContents.getAllWebContents().find(c=>c.getURL().startsWith(baseUrl))!.loadURL(baseUrl),url)
     await expect.poll(() => app.evaluate(({webContents},baseUrl) => webContents.getAllWebContents().find(c=>c.getURL().startsWith(baseUrl))!.getURL(),url)).toBe(url)
     // Restore the saved heading after reload before testing main-process revocation.
-    expect((await run({action:'fill',selector:'#name',text:'Example',expectedUrl:url})).error).toBeUndefined()
-    expect((await run({action:'click',selector:'#save',expectedUrl:url})).error).toBeUndefined()
+    await exerciseActions()
     await expect.poll(async()=>JSON.stringify(await run({action:'inspect'}))).toContain('Saved Example')
     // Main is the authority (T43): revoking from main immediately blocks actions and unchecks the toggle until re-confirmed.
     await app.evaluate(({webContents},baseUrl) => webContents.getAllWebContents().find(c=>c.getURL().startsWith(baseUrl))!.executeJavaScript("document.querySelector('#name').value='Revoked'"),url)
@@ -139,7 +169,7 @@ test('documentation uses the real guest, confirms actions and masks capture inpu
     expect(JSON.stringify(diagnostics)).not.toContain('DO_NOT_EXPOSE')
     await expect.poll(async()=>JSON.stringify((await run({action:'network'})).result)).toContain('/asset?route=')
     expect(JSON.stringify((await run({action:'network'})).result)).not.toContain('DO_NOT_EXPOSE')
-    expect((await run({action:'scroll',selector:'#panel',deltaY:450,expectedUrl:url})).error).toBeUndefined()
+    expect(await drive({action:'scroll',selector:'#panel',deltaY:450,expectedUrl:url})).toBe('ok')
     await expect.poll(async () => app.evaluate(({webContents},baseUrl) => webContents.getAllWebContents().find(c=>c.getURL().startsWith(baseUrl))!.executeJavaScript('document.scrollingElement.scrollTop'),url)).toBeGreaterThan(0)
     expect((await run({action:'newTab'})).error).toBeUndefined()
     await app.evaluate(({BrowserWindow},{workspaceId,url}) => BrowserWindow.getAllWindows()[0].webContents.send('mcp-internal:on-web-preview',{workspaceId,url,requestedAt:Date.now()}),{workspaceId,url})
@@ -237,6 +267,7 @@ test('documentation uses the real guest, confirms actions and masks capture inpu
     }
     await expect(page.getByText("isn't answering")).toHaveCount(0)
     await expect.poll(async () => app.evaluate(({webContents},baseUrl) => webContents.getAllWebContents().filter(contents => contents.getURL() === `${baseUrl}failure`).length,url)).toBe(1)
+    await page.getByLabel('External',{exact:true}).uncheck()
     const externalUrl = url.replace('127.0.0.1','localhost.')
     await page.locator('.web-preview-address-input').fill(externalUrl)
     await expect(page.getByRole('button',{name:'Go',exact:true})).toBeDisabled()

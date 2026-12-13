@@ -1,0 +1,9 @@
+<resources>
+    <string name="composer_steer_short">Read after this step</string>
+    <string name="home_direct_connection">This phone talks directly to your computer.</string>
+    <string name="terminal_fit_short">Fit</string>
+    <string name="terminal_input_short">Command</string>
+    <string name="terminal_keys_toggle">Terminal keys</string>
+    <string name="terminal_pan_short">Swipe ↔</string>
+    <string name="thread_stop_short">Stop</string>
+</resources>

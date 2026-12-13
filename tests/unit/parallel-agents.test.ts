@@ -17,6 +17,18 @@ it('keeps distinct running receivers after the Codex spawn action finishes', () 
   expect(parallelAgents(snapshot(), 20)).toEqual([])
 })
 
+it('keeps the original assignment and number when follow-ups change the order of activity', () => {
+  const s = snapshot(
+    { ...report('spawnAgent', 'a', 'running', 10), prompt: 'Review navigation' } as ThreadEvent,
+    report('spawnAgent', 'b', 'running', 11),
+    { ...report('sendInput', 'a', 'running', 12), prompt: 'Please continue' } as ThreadEvent
+  )
+  expect(parallelAgents(s, 20)).toMatchObject([
+    { number: 1, id: 'a', task: 'Review navigation' },
+    { number: 2, id: 'b' }
+  ])
+})
+
 it('ignores stale reports and expires uncertain activity', () => {
   const s = snapshot(report('spawnAgent', 'a', 'running', 10), report('wait', 'a', 'completed', 20), report('wait', 'a', 'running', 15))
   expect(parallelAgents(s, 25)[0].status).toBe('completed')

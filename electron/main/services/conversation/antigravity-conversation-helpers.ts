@@ -18,7 +18,7 @@ export const MAX_QUEUED_ITEMS = 100
 export const REACTIVE_END_UPDATES = new Set(['turn_completed', 'turn_end', 'agent_turn_end', 'turn_finished'])
 export const METADATA_UPDATES = new Set(['available_commands_update', 'config_option_update'])
 
-export interface ToolCall { id: string; title: string; kind: string; status: string; paths: string[]; command: string; output: string; diffs: { path: string; added: boolean }[]; startedAt: number; rawInput?: Record<string, unknown> }
+export interface ToolCall { id: string; title: string; kind: string; status: string; paths: string[]; command: string; output: string; diffs: { path: string; added: boolean }[]; startedAt: number; outputTruncated?: boolean; rawInput?: Record<string, unknown> }
 export interface PendingRequest {
   rpcId: string | number
   method: string
@@ -126,7 +126,11 @@ export function commandText(input: Record<string, unknown>): string {
 export function mergeToolCall(tools: Map<string, ToolCall>, update: Record<string, unknown>, now = Date.now()): ToolCall | null {
   const id = text(update.toolCallId)
   if (!id) return null
-  if (!tools.has(id) && tools.size >= 500) return null
+  if (!tools.has(id) && tools.size >= 500) {
+    const finished = [...tools.values()].find(call => ['completed', 'failed', 'cancelled'].includes(call.status))
+    if (finished) tools.delete(finished.id)
+    else return null
+  }
   const call = tools.get(id) ?? { id, title: '', kind: 'other', status: 'pending', paths: [], command: '', output: '', diffs: [], startedAt: now }
   if (text(update.title)) call.title = text(update.title).slice(0, 2000)
   if (text(update.kind)) call.kind = text(update.kind)
@@ -136,30 +140,34 @@ export function mergeToolCall(tools: Map<string, ToolCall>, update: Record<strin
   const command = commandText(input)
   if (command) call.command = command
   const paths = [...list(update.locations).map(value => text(record(value).path)), text(input.path), text(input.file_path), text(input.filePath)].filter(Boolean)
-  if (paths.length) call.paths = [...new Set([...call.paths, ...paths])].slice(0, 100).map(path => path.slice(0, 1000))
+  if (paths.length) call.paths = [...new Set([...call.paths, ...paths])]
+  const diffPaths = new Set(call.diffs.map(diff => diff.path))
   const parts: string[] = []
   for (const value of list(update.content)) {
     const item = record(value)
     if (item.type === 'content') parts.push(text(record(item.content).text))
     else if (item.type === 'diff' && text(item.path)) {
-      const path = text(item.path).slice(0, 1000)
-      if (!call.diffs.some(diff => diff.path === path) && call.diffs.length < 100) call.diffs.push({ path, added: item.oldText === null || item.oldText === undefined })
+      const path = text(item.path)
+      if (diffPaths.has(path)) continue
+      diffPaths.add(path)
+      call.diffs.push({ path, added: item.oldText === null || item.oldText === undefined })
     }
   }
   const raw = update.rawOutput
   const output = parts.filter(Boolean).join('\n') || (typeof raw === 'string' ? raw : text(record(raw).output) || text(record(raw).stdout) || text(record(raw).text))
-  if (output) call.output = output.slice(-65_536)
+  if (output) { call.output = output.slice(-65_536); call.outputTruncated = output.length > 65_536 }
   tools.set(id, call)
   return call
 }
 
 export function buildToolEvent(call: ToolCall, turnId: string, now = Date.now()): ThreadEvent {
-  const state = call.status === 'completed' ? 'completed' as const : call.status === 'failed' || call.status === 'cancelled' ? 'failed' as const : 'running' as const
+  const state = call.status === 'completed' ? 'completed' as const : call.status === 'cancelled' ? 'cancelled' as const : call.status === 'failed' ? 'failed' as const : 'running' as const
   const file = ANTIGRAVITY_FILE_KINDS.has(call.kind)
   const paths = [...new Set([...call.diffs.map(diff => diff.path), ...call.paths])]
-  const files: ThreadFileChange[] = file ? paths.slice(0, 100).map(path => ({
+  const added = new Set(call.diffs.filter(diff => diff.added).map(diff => diff.path))
+  const files: ThreadFileChange[] = file ? paths.map(path => ({
     path,
-    kind: call.kind === 'delete' ? 'delete' as const : call.kind === 'move' ? 'rename' as const : call.diffs.some(diff => diff.path === path && diff.added) ? 'add' as const : 'update' as const,
+    kind: call.kind === 'delete' ? 'delete' as const : call.kind === 'move' ? 'rename' as const : added.has(path) ? 'add' as const : 'update' as const,
     source: 'tool-input' as const,
     authorship: 'indeterminate' as const,
     state
@@ -172,18 +180,20 @@ export function buildToolEvent(call: ToolCall, turnId: string, now = Date.now())
     state,
     detail: (call.kind === 'execute' ? call.command || call.title : file ? paths.join('\n') || call.title : call.title || paths.join('\n')).slice(0, 65_536),
     ...(call.output ? { output: call.output } : {}),
+    ...(call.outputTruncated ? { outputTruncated: true } : {}),
     turnId,
     ...(files.length ? { files } : {}),
     ...(state === 'running' ? { startedAt: call.startedAt } : { startedAt: call.startedAt, completedAt: now })
   }
 }
 
-export function parsePlanSteps(entries: unknown[]): { label: string; status: 'completed' | 'inProgress' | 'pending' }[] {
+export function parsePlanSteps(entries: unknown[]): { id?: string; label: string; status: 'completed' | 'inProgress' | 'pending' | 'blocked' | 'skipped' | 'failed' }[] {
   return list(entries).slice(0, 100).map(value => {
     const entry = record(value)
     return {
+      ...(text(entry.id) ? { id: text(entry.id) } : {}),
       label: text(entry.content).slice(0, 2000),
-      status: entry.status === 'completed' ? 'completed' as const : entry.status === 'in_progress' ? 'inProgress' as const : 'pending' as const
+      status: entry.status === 'blocked' || entry.status === 'skipped' || entry.status === 'failed' ? entry.status as 'blocked' | 'skipped' | 'failed' : entry.status === 'completed' ? 'completed' as const : entry.status === 'in_progress' ? 'inProgress' as const : 'pending' as const
     }
   }).filter(step => Boolean(step.label))
 }
@@ -225,7 +235,7 @@ export function buildQuestionRequest(id: string, method: string, call: Record<st
 export function buildApprovalRequest(id: string, call: Record<string, unknown>, kind: string, options: AntigravityPermissionOption[], turnId: string, known?: ToolCall, now = Date.now()): ThreadRequest {
   const input = record(call.rawInput)
   const command = kind === 'execute' ? (commandText(input) || known?.command || '').slice(0, 12_000) : ''
-  const paths = [...new Set([...list(call.locations).map(value => text(record(value).path)), text(input.path), text(input.file_path), text(input.filePath), ...(known?.paths ?? [])].filter(Boolean))].slice(0, 100).map(path => path.slice(0, 1000))
+  const paths = [...new Set([...list(call.locations).map(value => text(record(value).path)), text(input.path), text(input.file_path), text(input.filePath), ...(known?.paths ?? []), ...(known?.diffs.map(diff => diff.path) ?? [])].filter(Boolean))]
   const file = ANTIGRAVITY_FILE_KINDS.has(kind)
   const title = text(call.title).slice(0, 2000) || known?.title || ''
   const cwd = text(input.cwd) || text(input.workdir)

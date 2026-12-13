@@ -51,6 +51,30 @@
   overflow: hidden;
 }
 
+.thread-heading-title-main .collision-chips { max-width: 38%; }
+.thread-heading-title-main .collision-chips > button { min-width: 0; max-width: 100%; color: var(--intent-warning-fg); }
+.thread-heading-title-main .collision-chips svg { flex: none; }
+.thread-collision-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-collision-entry { display: grid; gap: var(--space-1); padding-block: var(--space-2); overflow-wrap: anywhere; }
+.thread-collision-entry + .thread-collision-entry { border-top: 1px solid var(--bd-subtle); }
+.thread-collision-entry > button { justify-content: start; height: auto; white-space: normal; text-align: start; }
+.thread-collision-entry code { padding-inline: var(--space-2); color: var(--tx-secondary); font-size: var(--fs-xs); white-space: normal; }
+@container thread-heading (max-width: 42rem) {
+  .thread-heading-title-row, .thread-heading-title-main { gap: var(--space-1); }
+  .thread-heading-title-main .collision-chips { flex: none; max-width: none; padding-inline-start: 0; border: 0; }
+  .thread-collision-label { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+}
+@container (max-width: 32rem) {
+  .thread-view .thread-heading { height: auto; flex: none; padding-block: var(--space-1); }
+}
+@container thread-heading (max-width: 30rem) {
+  .thread-heading-title-row { flex-wrap: wrap; }
+  .thread-heading-title-main { flex: 1 1 100%; overflow-x: auto; }
+  .thread-heading-actions { max-width: 100%; overflow-x: auto; scrollbar-width: thin; padding-block: var(--space-1); }
+  .thread-heading .thread-heading-actions > button { padding-inline: var(--space-1); min-width: var(--control-md); }
+  .thread-heading-title-main .thread-heading-agent-hero { max-width: 40%; overflow: hidden; }
+}
+
 .thread-heading-provider-mark {
   display: inline-flex;
   align-items: center;
@@ -159,6 +183,17 @@
 
 /* OXC-4 + OXE-464: quiet resting panel toggles in --tx-muted illuminating on hover/active with subtle accent cue. */
 .thread-heading .thread-header-panel { position: relative; flex-shrink: 0; color: var(--tx-muted); }
+.thread-heading .thread-header-panel:has(.workspace-topbar-alert) {
+  width: auto;
+  gap: var(--space-1);
+  padding-inline: var(--space-1);
+}
+.thread-heading .thread-header-panel .workspace-topbar-alert {
+  position: static;
+  flex: none;
+  background: var(--fill-selected);
+  color: var(--tx-secondary);
+}
 .thread-heading .thread-header-panel:hover:not(:disabled) { background: var(--fill-hover); color: var(--tx-primary); }
 .thread-heading .thread-header-panel[aria-pressed='true'] { background: var(--fill-selected); color: var(--tx-primary); box-shadow: inset 0 -2px 0 var(--accent); }
 .thread-heading-separator { flex-shrink: 0; width: 1px; height: var(--control-sm); background: var(--bd-subtle); }

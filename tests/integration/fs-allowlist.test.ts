@@ -297,9 +297,8 @@ const ALLOWED_FS_IMPORTS = new Set([
   // F3 RPC bus: writes only <userData>/rpc-endpoint.json so out-of-process
   // callers can find the local socket — never a workspace path.
   'electron/main/runtime/rpc/server.ts',
-  // Reads and writes only <userData>/update-preferences.json (how the app
-  // updates itself) — never a workspace path.
-  'electron/main/updater.ts',
+  // Only updater preferences and channel history in userData, plus read-only cached installer verification.
+  'electron/main/update-files.ts',
   // Reads and writes only <userData>/ui-scale.json (the interface zoom the next
   // window starts at, so boot has no 100% first frame) — never a workspace path.
   'electron/main/ipc/appearance.ipc.ts',

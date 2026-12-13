@@ -6,6 +6,8 @@ import { executionSignal, type ExecutionOwner } from '../execution-registry'
 import { browserPreviewService } from '../browser-preview.service'
 import { tMain } from '../../i18n'
 import { approvalCenter } from '../approvals'
+import { activeHostDecision } from '../approvals/agent-permissions'
+import type { WorkspaceAccessLevel } from '../../../../shared/access-ceiling'
 import { previewDraft } from '../approvals/drafts'
 import { requesterFor } from '../approvals/requester'
 import { mainMessage } from '../../../../shared/messages'
@@ -94,6 +96,22 @@ export function safePageUrl(raw: string): string {
 const CONFIRMED_ACTIONS = ['click', 'fill', 'navigate', 'scroll', 'pressKey', 'uploadFile'] as const
 /** How long an allowed action waits for the preview to be reported visible again after the approval modal closes (#243). */
 const PREVIEW_BACK_MS = 1_500
+type PreviewVerify = (refresh?: boolean) => void | { access: WorkspaceAccessLevel; rootPath: string }
+
+/** Evaluate in the isolated world, both before approval and at dispatch.
+ * Unknown controls, form submissions and coordinate clicks require confirmation. */
+const clickTarget = `element => {
+  const control = element?.closest('button,a,input,[role="button"],[role="tab"],summary')
+  if (!control) return { label: '', routine: false }
+  const label = (control.getAttribute('aria-label') || control.getAttribute('title') || control.textContent || '').trim().slice(0, 120)
+  const submit = control.form && ['submit','reset','image'].includes(control.type)
+  const routine = !submit && !control.closest('[data-sensitive],[data-private],[data-destructive]') &&
+    !/delete|remove|destroy|erase|purchase|payment|transfer|logout|excluir|apagar|remover|comprar|pagar|transferir|sair/i.test(
+      [control.id, control.name, control.textContent, control.title, control.href].join(' ')) &&
+    !control.hasAttribute('download') && (!control.href || new URL(control.href,location.href).origin === location.origin) &&
+    /^(?:next|previous|back|search|filter|sort|menu|more|details|expand|collapse|show more|home|help|próximo|anterior|voltar|buscar|pesquisar|filtrar|ordenar|mais|detalhes|expandir|recolher|mostrar mais|início|ajuda)$/i.test(label)
+  return { label, routine }
+}`
 /** The question of the confirmation dialog, in the interface's language. */
 export function actionQuestion(action: PreviewRequest['action']): string {
   const known = CONFIRMED_ACTIONS.find(item => item === action)
@@ -183,14 +201,14 @@ export class PreviewAutomation {
     }
     throw new Error('Open this workspace Web Preview and enable Agent documentation access first')
   }
-  private async manageTabs(workspaceId: string, input: PreviewRequest, verify: () => void, owner?: ExecutionOwner): Promise<unknown> {
+  private async manageTabs(workspaceId: string, input: PreviewRequest, verify: PreviewVerify, owner?: ExecutionOwner): Promise<unknown> {
     verify()
     const window = await this.panel(workspaceId, owner)
     const key = owner?.kind === 'thread' ? `thread:${owner.id}` : workspaceId
     const tabs = browserPreviewService.tabsFor(window,key)
     if (tabs.filter(tab => tab.active).length !== 1) throw new Error('Preview active tab changed; retry after selecting one tab')
     const verifiedTabs = tabs.map(tab => ({id:tab.id,active:tab.active,label:tab.title || (tab.url ? new URL(tab.url).hostname : 'New tab')}))
-    verify()
+    verify(true)
     if (input.action === 'tabs') return { sessionId:this.sessionId(workspaceId, owner), tabs:verifiedTabs }
     if (input.action === 'newTab') {
       browserPreviewService.session(window,{ownerKey:key,action:'new'})
@@ -202,26 +220,17 @@ export class PreviewAutomation {
       const confirmation = await approvalCenter.ask(previewDraft({ requester: previewRequester(owner, workspaceId), action: 'closeTab', page: verifiedTabs.find(tab => tab.id === input.tabId)?.label ?? '', text: verifiedTabs.find(tab => tab.id === input.tabId)?.label ?? '' }), executionSignal(owner))
       if (confirmation.intent !== 'allow') throw new Error('User declined browser action')
     }
-    verify()
-    await this.panel(workspaceId, owner)
+    if (input.action === 'closeTab') {
+      if (await this.panel(workspaceId, owner) !== window) throw new Error('Preview window changed')
+      verify(true)
+    }
     const currentTab = browserPreviewService.tabsFor(window,key).find(tab => tab.id === input.tabId)
     if (!currentTab || (input.action === 'closeTab' && currentTab.title !== tabs.find(tab => tab.id === input.tabId)?.title)) throw new Error('Preview tab changed while awaiting approval; list tabs again')
     browserPreviewService.session(window,{ownerKey:key,action:input.action === 'selectTab' ? 'select' : 'close',tabId:input.tabId})
     return { sessionId:this.sessionId(workspaceId, owner), tabId:input.tabId, dispatched:true, verificationRequired:true }
   }
   /**
-   * #243: the approval modal covers the native preview while it is up, so the window reports it not visible. Once
-   * the person allows, the modal closes and the window reports the preview visible again, a moment later over IPC:
-   * wait for that report (bounded) before the action checks the preview, or every allowed action would be refused.
-   * Access turned off meanwhile still refuses it; the check after this wait is unchanged.
-   */
-  private async previewBack(workspaceId: string, owner?: ExecutionOwner, timeoutMs = PREVIEW_BACK_MS): Promise<void> {
-    const deadline = Date.now() + timeoutMs
-    // A cancelled execution stops waiting at once (#243 security review L3); verify() then refuses it.
-    while (!browserPreviewService.activeFor(workspaceId, owner) && !executionSignal(owner)?.aborted && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 25))
-  }
-  /**
-   * The same wait before any action starts, but only while the preview has access and is merely covered: the agent's
+   * Wait after approval or before an action only while the preview has access and is merely covered: the agent's
    * next action right after a modal closed (#243 CI: a fill sent as the deny modal closed was refused). With access
    * off, or no preview, it refuses at once as before.
    */
@@ -250,18 +259,18 @@ export class PreviewAutomation {
     }
     throw new Error('Open this workspace Web Preview and enable Agent documentation access first')
   }
-  private async exclusive<T>(workspaceId: string, verify: () => void, fn: (guest: WebContents, window: BrowserWindow, external: boolean, tabId: string, ownerKey: string) => Promise<T>, owner?: ExecutionOwner): Promise<T> {
+  private async exclusive<T>(workspaceId: string, verify: PreviewVerify, fn: (guest: WebContents, window: BrowserWindow, external: boolean, tabId: string, ownerKey: string) => Promise<T>, owner?: ExecutionOwner): Promise<T> {
     verify()
     await this.uncovered(workspaceId, owner)
     const target = await this.target(workspaceId, owner)
     if (this.locks.has(target.guest.id)) throw new Error('Preview is busy; retry after the current operation')
     this.locks.add(target.guest.id)
     try {
-      verify()
+      verify(true)
       const result = await fn(target.guest, target.window, target.external, target.tabId, target.ownerKey)
       const current = await this.target(workspaceId, owner)
       if (current.guest.id !== target.guest.id) throw new Error('Preview tab changed during the operation; inspect again')
-      verify()
+      verify(true)
       return result
     }
     finally { this.locks.delete(target.guest.id) }
@@ -279,10 +288,19 @@ export class PreviewAutomation {
     if (!res.__oxeOk) throw new Error(res.error || 'Preview action failed')
     return res.value
   }
-  async run(workspaceId: string, input: PreviewRequest, verify: () => void, owner?: ExecutionOwner): Promise<unknown> {
+  async run(workspaceId: string, input: PreviewRequest, verify: PreviewVerify, owner?: ExecutionOwner): Promise<unknown> {
     if (['tabs','newTab','selectTab','closeTab'].includes(input.action)) return this.manageTabs(workspaceId, input, verify, owner)
     return this.exclusive(workspaceId, verify, async (guest, window, external, tabId, ownerKey) => {
       const initialUrl = guest.getURL()
+      const authority = verify()
+      const hostPolicy = () => {
+        if (!authority) return 'allow'
+        const urls = [initialUrl, input.frameUrl, input.action === 'navigate' ? input.url : undefined]
+        const decisions = urls.filter((url): url is string => !!url).map(url => activeHostDecision(authority.rootPath, new URL(url).hostname))
+        if (decisions.includes('deny')) throw Error('Preview site is blocked by policy')
+        return decisions.includes('ask') ? 'ask' : 'allow'
+      }
+      const policy = hostPolicy()
       if (!['inspect','status','console','network','downloads'].includes(input.action) && (!input.expectedUrl || safePageUrl(initialUrl) !== input.expectedUrl)) throw new Error('Inspect the current page and provide its exact reported URL first')
       if (input.action === 'downloads') {
         await this.assertAccess(workspaceId, verify, owner)
@@ -421,7 +439,7 @@ export class PreviewAutomation {
         uploadTarget = resolveWorkspaceUploadFile(input.workspaceRoot, input.filePath)
       }
       if (input.action === 'pressKey') {
-        if (typeof input.key !== 'string' || !SAFE_PREVIEW_KEYS[input.key]) {
+        if (typeof input.key !== 'string' || !Object.hasOwn(SAFE_PREVIEW_KEYS, input.key)) {
           throw new Error(`Key is not allowed; supported keys: ${Object.keys(SAFE_PREVIEW_KEYS).join(', ')}`)
         }
       }
@@ -433,29 +451,43 @@ export class PreviewAutomation {
           : input.action === 'pressKey'
             ? `${input.shift ? 'Shift+' : ''}${input.key ?? ''}${resolvedSelector ? ` (${resolvedSelector})` : ''}`
             : resolvedSelector ?? (hasCoords ? `(${Math.round(input.x!)}, ${Math.round(input.y!)})` : '')
-      // When the person explicitly turned on the Agent access checkbox for this workspace/tab,
-      // allow autonomous execution (still strictly enforcing sensitive-field blocks, workspace upload
-      // confinement, http(s)-only URLs, and External opt-in). Otherwise use PreviewGrants A49.
+      if (input.action === 'navigate' && !external && judgePreviewUrl(input.url ?? '').kind !== 'loopback') throw Error('Enable External preview before navigating outside localhost')
+      const click = input.action === 'click' && resolvedSelector && resolvedSelector.length <= 1000
+        ? await this.checkedScript<{ label: string; routine: boolean }>(guest, `
+          const matches = document.querySelectorAll(${JSON.stringify(resolvedSelector)})
+          if (matches.length !== 1) throw new Error('Selector must identify exactly one element')
+          return (${clickTarget})(matches[0])
+        `) : undefined
+      const confirmOnce = policy === 'ask' || input.action === 'uploadFile' ||
+        (input.action === 'navigate' && /delete|remove|destroy|erase|purchase|payment|transfer|logout|excluir|apagar|remover|comprar|pagar|transferir|sair/i.test(input.url!)) ||
+        (input.action === 'click' && !click?.routine) ||
+        (input.action === 'pressKey' && ['Enter', 'Space', 'Backspace'].includes(input.key!))
+      const label = click?.label ? `${click.label} (${approvalText})` : approvalText
       const previewSessionId = this.sessionId(workspaceId, owner)
-      const autonomous = browserPreviewService.isAutonomousAccess(window, ownerKey)
-      const allowed = autonomous ? true : await previewGrants.authorize({
+      let prompted = false
+      const allowed = await previewGrants.authorize({
         previewSessionId, url: initialUrl, action: input.action,
+        routineFullAccess: authority?.access === 'full-access', confirmOnce,
         ...(input.action === 'navigate' ? { target: input.url ?? '' } : {}),
         ...(input.frameUrl ? { frameUrl: input.frameUrl } : {}),
         ...(approvalText ? { label: approvalText.slice(0, 200) } : {}),
         ask: async request => {
-          const allowOriginSession = request.scope === 'action' && input.action !== 'navigate' && input.action !== 'uploadFile'
+          prompted = true
+          const allowOriginSession = !confirmOnce && request.scope === 'action' && input.action !== 'navigate' && input.action !== 'uploadFile'
             ? new URL(request.origin).host
             : undefined
           const confirmation = await approvalCenter.ask(previewDraft({
             requester: previewRequester(owner, workspaceId),
             action: input.action,
             page: safePageUrl(initialUrl),
-            text: input.action === 'navigate' ? safePageUrl(request.url) : approvalText,
+            text: input.action === 'navigate' ? safePageUrl(request.url) : label,
             ...(allowOriginSession ? { allowOriginSession } : {})
           }), executionSignal(owner))
+          if (confirmation.intent !== 'allow') return false
+          verify(true)
+          if (guest.isDestroyed() || guest.getURL() !== initialUrl || hostPolicy() !== policy) return false
           if (confirmation.optionId === 'allow-origin-session' && allowOriginSession) return 'session'
-          return confirmation.intent === 'allow'
+          return true
         }
       })
       if (!allowed) {
@@ -464,9 +496,14 @@ export class PreviewAutomation {
       }
       browserPreviewService.emitToTab(window, ownerKey, tabId, { type: 'grant', grant: previewGrants.list(previewSessionId).find(grant => grant.origin === new URL(initialUrl).origin) ?? null })
       verify()
-      await this.previewBack(workspaceId, owner)
-      const current = await this.target(workspaceId, owner)
-      if (current.guest.id !== guest.id || guest.getURL() !== initialUrl) throw new Error('Preview changed while awaiting approval; inspect again')
+      if (prompted) await this.uncovered(workspaceId, owner)
+      const beforeDispatch = async () => {
+        const current = await this.target(workspaceId, owner)
+        verify(true)
+        if (current.guest.id !== guest.id || current.tabId !== tabId || current.external !== external ||
+            guest.getURL() !== initialUrl || hostPolicy() !== policy) throw new Error('Preview changed while awaiting approval; inspect again')
+      }
+      await beforeDispatch()
       if (input.action === 'navigate') {
         const url = new URL(input.url ?? '')
         safePageUrl(url.href)
@@ -475,7 +512,7 @@ export class PreviewAutomation {
         const actionRecord = { id: randomUUID(), kind: step.kind, label: step.label ?? '', ...(step.value !== undefined ? { value: step.value } : {}), at: Date.now() }
         browserPreviewService.emitToTab(window, ownerKey, tabId, { type: 'agent-action', phase: 'before', action: actionRecord })
         try {
-          await bounded(guest.loadURL(url.href), 15000)
+          await bounded(guest.loadURL(url.href))
           this.elementRefs.delete(guest.id)
           browserPreviewService.emitToTab(window, ownerKey, tabId, { type: 'agent-action', phase: 'after', action: actionRecord, result: 'ok' })
         } catch (error) {
@@ -492,7 +529,7 @@ export class PreviewAutomation {
             const matches = document.querySelectorAll(${JSON.stringify(resolvedSelector)});
             if (matches.length !== 1) throw new Error('Selector must identify exactly one element');
             const e = matches[0];
-            if (e.disabled || e.getAttribute('aria-disabled') === 'true') throw new Error('Unsupported sensitive or disabled input; complete it manually');
+            if (e.closest('[data-private],[data-sensitive]') || e.type === 'password' || e.type === 'file' || e.disabled || e.getAttribute('aria-disabled') === 'true') throw new Error('Unsupported sensitive or disabled input; complete it manually');
             e.focus();
             return true;
           `)
@@ -502,7 +539,7 @@ export class PreviewAutomation {
         const actionRecord = { id: randomUUID(), kind: step.kind, label: step.label ?? keyLabel, at: Date.now() }
         browserPreviewService.emitToTab(window, ownerKey, tabId, { type: 'agent-action', phase: 'before', action: actionRecord })
         try {
-          await this.assertAccess(workspaceId, verify, owner)
+          await beforeDispatch()
           guest.focus()
           const modifiers: Array<'shift'> = input.shift ? ['shift'] : []
           guest.sendInputEvent({ type: 'keyDown', keyCode: spec.keyCode, modifiers })
@@ -548,7 +585,7 @@ export class PreviewAutomation {
         let interceptEnabled = false
         const chooserRef: { off?: () => void } = {}
         try {
-          await this.assertAccess(workspaceId, verify, owner)
+          await beforeDispatch()
           await bounded(broker.sendCommand('DOM.enable'))
           if (targetInfo.kind === 'file-input' && resolvedSelector) {
             // Support hidden <input type="file"> (display: none / width: 0) via Runtime.evaluate -> DOM.requestNode.
@@ -560,6 +597,7 @@ export class PreviewAutomation {
             if (objectId) {
               const reqNode = await bounded(broker.sendCommand<{ nodeId?: number }>('DOM.requestNode', { objectId }))
               if (!reqNode?.nodeId) throw new Error('No matching <input type="file"> found')
+              await beforeDispatch()
               await bounded(broker.sendCommand('DOM.setFileInputFiles', { nodeId: reqNode.nodeId, files: [uploadTarget.absPath] }))
             } else {
               const doc = await bounded(broker.sendCommand<{ root?: { nodeId?: number } }>('DOM.getDocument', { depth: -1, pierce: true }))
@@ -567,6 +605,7 @@ export class PreviewAutomation {
               if (!rootNodeId) throw new Error('Preview DOM unavailable for file upload')
               const found = await bounded(broker.sendCommand<{ nodeId?: number }>('DOM.querySelector', { nodeId: rootNodeId, selector: resolvedSelector }))
               if (!found?.nodeId) throw new Error('No matching <input type="file"> found')
+              await beforeDispatch()
               await bounded(broker.sendCommand('DOM.setFileInputFiles', { nodeId: found.nodeId, files: [uploadTarget.absPath] }))
             }
           } else {
@@ -589,6 +628,7 @@ export class PreviewAutomation {
             guest.sendInputEvent({ type: 'mouseUp', x: targetInfo.x!, y: targetInfo.y!, button: 'left', clickCount: 1 })
             const chooser = await chooserPromise
             if (!chooser.backendNodeId) throw new Error('File chooser did not provide an input node')
+            await beforeDispatch()
             await bounded(broker.sendCommand('DOM.setFileInputFiles', { backendNodeId: chooser.backendNodeId, files: [uploadTarget.absPath] }))
           }
           browserPreviewService.emitToTab(window, ownerKey, tabId, { type: 'agent-action', phase: 'after', action: actionRecord, result: 'ok' })
@@ -598,7 +638,7 @@ export class PreviewAutomation {
         } finally {
           chooserRef.off?.()
           if (interceptEnabled) {
-            await broker.sendCommand('Page.setInterceptFileChooserDialog', { enabled: false }).catch(() => {})
+            await bounded(broker.sendCommand('Page.setInterceptFileChooserDialog', { enabled: false })).catch(() => {})
           }
           lease.release()
         }
@@ -629,6 +669,7 @@ export class PreviewAutomation {
           : await this.checkedScript<{x:number;y:number;label:string;type:string|null}>(guest, `
             const matches=document.querySelectorAll(${JSON.stringify(resolvedSelector)}); if(matches.length!==1) throw new Error('Selector must identify exactly one element')
             const e=matches[0];
+            if (e.closest('[data-private],[data-sensitive]')) throw new Error('Unsupported sensitive or disabled input; complete it manually')
             const ac=(e.getAttribute('autocomplete')||'').toLowerCase();
             const fieldHint=((e.getAttribute('name')||'')+' '+(e.id||'')).toLowerCase();
             const isSensitive = e.type==='password' || e.type==='file' || /(?:^|\\s)(?:current-password|new-password|cc-)/.test(ac) || /\\b(?:password|passwd|cardnumber|cvv|cvc)\\b/.test(fieldHint);
@@ -637,6 +678,8 @@ export class PreviewAutomation {
             if(!r.width || !r.height) throw new Error('Element is not visible')
             const x=Math.round(r.left+r.width/2),y=Math.round(r.top+r.height/2)
             const hit=document.elementFromPoint(x,y)
+            ${click ? `const actual = (${clickTarget})(hit)
+              if (actual.label !== ${JSON.stringify(click.label)} || actual.routine !== ${Boolean(click.routine)}) throw new Error('Element changed during approval; inspect again')` : ''}
             const cardSel='a,button,[role="button"],[tabindex],article,figure,li,[data-card]'
             const eCard=e.closest(cardSel), hitCard=hit?.closest?.(cardSel)
             const sameMediaCard=Boolean(hit && (e.contains(hit) || hit.contains(e) || (eCard && eCard===hitCard) || (e.parentElement && e.parentElement.contains(hit) && !hit.closest('[role="dialog"],dialog,[aria-modal="true"]'))))
@@ -659,17 +702,17 @@ export class PreviewAutomation {
           if (input.action === 'scroll') {
             const deltaY = input.deltaY ?? 600
             if (!Number.isFinite(deltaY) || Math.abs(deltaY) > 2000 || deltaY === 0) throw new Error('Scroll delta must be between -2000 and 2000')
-            await this.assertAccess(workspaceId, verify, owner)
+            await beforeDispatch()
             guest.sendInputEvent({ type: 'mouseWheel', x: point.x, y: point.y, deltaX: 0, deltaY })
           } else if (input.action === 'fill') {
             if (typeof input.text !== 'string' || input.text.length > 4000) throw new Error('Text exceeds input limit')
-            await this.assertAccess(workspaceId, verify, owner)
-            await guest.insertText(input.text)
+            await beforeDispatch()
+            await bounded(guest.insertText(input.text))
           } else if (input.action === 'hover') {
-            await this.assertAccess(workspaceId, verify, owner)
+            await beforeDispatch()
             guest.sendInputEvent({ type: 'mouseMove', x: point.x, y: point.y })
           } else if (input.action === 'click') {
-            await this.assertAccess(workspaceId, verify, owner)
+            await beforeDispatch()
             guest.focus()
             guest.sendInputEvent({ type: 'mouseDown', x: point.x, y: point.y, button: 'left', clickCount: 1 })
             guest.sendInputEvent({ type: 'mouseUp', x: point.x, y: point.y, button: 'left', clickCount: 1 })
@@ -680,19 +723,33 @@ export class PreviewAutomation {
           throw error
         } finally {
           if (!guest.isDestroyed()) {
-            await this.script(guest, `document.querySelectorAll('[data-oxe-action-outline="${outlineId}"]').forEach(e=>e.remove())`).catch(() => {})
+            void this.script(guest, `document.querySelectorAll('[data-oxe-action-outline="${outlineId}"]').forEach(e=>e.remove())`, 1000).catch(() => {})
           }
         }
       }
       return { sessionId: this.sessionId(workspaceId, owner), tabId, dispatched: true, url: safePageUrl(guest.getURL()), verificationRequired: true, next: 'Inspect or wait for the expected element; dispatch does not prove business success.' }
     }, owner)
   }
-  async capture(workspaceId: string, options: ScreenshotOptions, verify: () => void, owner?: ExecutionOwner): Promise<CapturedPage> {
-    const attemptCapture = (): Promise<CapturedPage> => this.exclusive(workspaceId, verify, async guest => {
+  async capture(workspaceId: string, options: ScreenshotOptions, verify: PreviewVerify, owner?: ExecutionOwner): Promise<CapturedPage> {
+    // One budget for the whole capture, including the fallback, within the bridge's 10 s window.
+    const deadline = Date.now() + 8500
+    const remaining = (max: number) => {
+      const ms = deadline - Date.now()
+      if (ms <= 0) throw Error('Preview capture timed out')
+      return Math.min(ms, max)
+    }
+    return this.exclusive(workspaceId, verify, async guest => {
       if (guest.isLoading()) throw new Error('Wait for preview loading to complete')
       const broker = brokerForGuest(guest)
       if (broker.state().devToolsOpen) throw new MainMessageError(mainMessage('preview.capture.devtools', {}), "Close the browser's DevTools to let the agent capture.")
       const url = guest.getURL(), marker = `oxe-capture-${randomUUID()}`
+      const authority = verify()
+      const checkPage = () => {
+        verify()
+        if (guest.getURL() !== url) throw Error('Preview changed during capture; inspect again')
+        if (authority && activeHostDecision(authority.rootPath, new URL(url).hostname) === 'deny') throw Error('Preview site is blocked by policy')
+      }
+      checkPage()
       const redact = options.redact ?? [], highlight = options.highlight ?? []
       if (![redact, highlight].every(items => Array.isArray(items) && items.length <= 30 && items.every(s => typeof s === 'string' && s.length <= 1000))) throw new Error('Invalid screenshot selectors')
       const lease = broker.acquire('capture')
@@ -711,42 +768,36 @@ export class PreviewAutomation {
           let rect={x:scrollX,y:scrollY,width:innerWidth,height:innerHeight}
           if(o.mode==='element'){const es=document.querySelectorAll(o.selector||'');if(es.length!==1)throw new Error('Capture target ambiguous');const r=es[0].getBoundingClientRect();rect={x:r.left+scrollX,y:r.top+scrollY,width:r.width,height:r.height}}
           return {...rect,redactionCount:count}
-        `, 2500)
-        const viewport = await this.script<{x:number;y:number;width:number;height:number}>(guest, '({x:scrollX,y:scrollY,width:innerWidth,height:innerHeight})', 2000)
+        `, remaining(2500))
+        const viewport = await this.script<{x:number;y:number;width:number;height:number}>(guest, '({x:scrollX,y:scrollY,width:innerWidth,height:innerHeight})', remaining(2000))
         if (info.x < viewport.x || info.y < viewport.y || info.x + info.width > viewport.x + viewport.width || info.y + info.height > viewport.y + viewport.height) throw new Error('Preview capture must fit the visible viewport; scroll or split the step')
         if (info.width < 1 || info.height < 1 || info.width > 4096 || info.height > 16000 || info.width * info.height > 24000000) throw new Error('Capture too large; use viewport or element mode')
         // Bounded settle: Chromium throttles requestAnimationFrame on background workspaces and heavy video/WebGL pages.
-        await this.script(guest, 'new Promise(resolve => { let done = false; const finish = () => { if (!done) { done = true; resolve(true); } }; setTimeout(finish, 150); requestAnimationFrame(() => requestAnimationFrame(finish)); })', 2000)
+        await this.script(guest, 'new Promise(resolve => { let done = false; const finish = () => { if (!done) { done = true; resolve(true); } }; setTimeout(finish, 150); requestAnimationFrame(() => requestAnimationFrame(finish)); })', remaining(2000))
+        checkPage()
         let pngBuffer: Buffer
         try {
-          const { data } = await bounded(broker.capture({ format: 'png', fromSurface: true, captureBeyondViewport: false, clip: { x:info.x,y:info.y,width:info.width,height:info.height,scale:1 } }), 10000)
+          const timeout = remaining(4500)
+          const { data } = await bounded(broker.capture({ format: 'png', fromSurface: true, captureBeyondViewport: false, clip: { x:info.x,y:info.y,width:info.width,height:info.height,scale:1 } }), timeout)
           pngBuffer = Buffer.from(data, 'base64')
         } catch (cdpError) {
           // Redaction overlays are already painted in the DOM; fall back to Electron capturePage when CDP capture stalls on heavy SPAs.
           if (typeof guest.capturePage !== 'function') throw cdpError
           const rect = { x: Math.max(0, Math.round(info.x - viewport.x)), y: Math.max(0, Math.round(info.y - viewport.y)), width: Math.max(1, Math.round(info.width)), height: Math.max(1, Math.round(info.height)) }
-          const image = await bounded(guest.capturePage(rect), 5000)
+          checkPage()
+          const timeout = remaining(3500)
+          const image = await bounded(guest.capturePage(rect), timeout)
           pngBuffer = image.toPNG()
         }
         await this.assertAccess(workspaceId, verify, owner)
-        if (guest.getURL() !== url) throw new Error('Page navigated during capture; retry after inspecting')
+        checkPage()
         return { png: pngBuffer, pageUrl: safePageUrl(url), width:info.width,height:info.height,redactionCount:info.redactionCount }
       } finally {
         lease.release()
         if (!guest.isDestroyed()) {
-          await this.script(guest, `document.querySelectorAll('[data-oxe-capture="${marker}"]').forEach(e=>e.remove())`, 3000).catch(() => {})
+          await this.script(guest, `document.querySelectorAll('[data-oxe-capture="${marker}"]').forEach(e=>e.remove())`, 750).catch(() => {})
         }
       }
     }, owner)
-    try {
-      return await attemptCapture()
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : ''
-      if (msg.includes('Preview script timed out') || msg.includes('Preview operation timed out')) {
-        await new Promise(resolve => setTimeout(resolve, 250))
-        return attemptCapture()
-      }
-      throw error
-    }
   }
 }

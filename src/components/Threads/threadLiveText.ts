@@ -1,6 +1,7 @@
 import type { ThreadEvent, ThreadSnapshot, ThreadStreamEvent } from '../../../shared/types/thread'
+import { streamMessageIndex } from '../../../shared/threadStreaming'
 import { useThreadStore } from '../../store/thread.store'
-import { applyTails, extendTail, type LiveTails } from '../../store/threadLiveStream'
+import { applyTails, extendTail, liveTurnKey, type LiveTails } from '../../store/threadLiveStream'
 
 let holders = 0
 let stopLive: (() => void) | null = null
@@ -22,15 +23,30 @@ export function startLiveText(frame: (run: () => void) => unknown = run => windo
 }
 
 function runLiveText(frame: (run: () => void) => unknown, cancelFrame: (handle: unknown) => void): () => void {
-  const tails = new Map<string, LiveTails>(), ours = new WeakSet<ThreadEvent>()
+  const tails = new Map<string, { owner: string; chunks: LiveTails }>(), ours = new WeakSet<ThreadEvent>()
   let pending: unknown
   const produced = new Map<string, ThreadSnapshot>()
+  let targetsKey = ''
+  const syncTargets = (state: ReturnType<typeof useThreadStore.getState>): void => {
+    const primary = state.snapshot?.thread
+    const secondary = state.secondaryId && state.secondaryId !== primary?.id ? state.snapshotCache[state.secondaryId]?.thread : undefined
+    const targets = [primary, secondary].flatMap(thread => thread ? [{ id: thread.id, workspaceId: thread.workspaceId }] : [])
+    const key = JSON.stringify(targets)
+    if (key === targetsKey) return
+    targetsKey = key
+    for (const map of [tails, produced]) {
+      for (const id of map.keys()) if (!targets.some(target => target.id === id)) map.delete(id)
+    }
+    // Regular history sync remains available if this window cannot subscribe.
+    void window.oxe?.thread?.setStreamTargets?.(targets).catch(() => { if (targetsKey === key) targetsKey = '' })
+  }
   const applyFor = (target: ThreadSnapshot | undefined): ThreadSnapshot | null => {
     if (!target) return null
     const id = target.thread.id
-    const live = tails.get(id)
-    if (!live) return null
-    if (target.thread.status !== 'running') { tails.delete(id); return null }
+    const entry = tails.get(id)
+    if (!entry) return null
+    if (target.thread.status !== 'running' || entry.owner !== liveTurnKey(target)) { tails.delete(id); return null }
+    const live = entry.chunks
     const { snapshot: next, settled } = applyTails(target, live, ours)
     for (const settledId of settled) live.delete(settledId)
     if (!live.size) tails.delete(id)
@@ -56,40 +72,30 @@ function runLiveText(frame: (run: () => void) => unknown, cancelFrame: (handle: 
     const primaryId = state.snapshot?.thread.id
     const secondaryId = state.secondaryId
     if (event.threadId !== primaryId && event.threadId !== secondaryId) return
-    const live = tails.get(event.threadId) ?? new Map()
     const target = event.threadId === primaryId ? state.snapshot : state.snapshotCache[event.threadId]
+    if (!target || target.thread.status !== 'running') return
+    const owner = liveTurnKey(target)
+    const previous = tails.get(event.threadId)
+    const live: LiveTails = previous?.owner === owner ? previous.chunks : new Map()
     let missing = false
     for (const chunk of event.chunks) {
-      // A new assistant message may precede the batched thread:changed read.
-      // Read its actual position once, never append a synthetic timeline row.
-      if (!missing && chunk.at === 0 && !live.has(chunk.id) && target?.thread.status === 'running') {
-        missing = true
-        for (let i = target.events.length - 1; i >= 0; i--) {
-          const row = target.events[i]
-          if (row.type === 'message' && row.role === 'assistant' && row.id === chunk.id) {
-            missing = false
-            break
-          }
-        }
-      }
+      const first = !missing && chunk.at === 0 && !live.has(chunk.id)
       extendTail(live, chunk)
+      // Only main knows the new row's position in the current turn.
+      if (first && live.has(chunk.id) && streamMessageIndex(target, chunk.id) < 0) missing = true
     }
-    for (const id of [...tails.keys()]) if (id !== primaryId && id !== secondaryId) tails.delete(id)
-    tails.set(event.threadId, live)
+    tails.set(event.threadId, { owner, chunks: live })
     if (missing) void state.refresh(event.threadId).catch(() => { /* The regular change batch retries. */ })
     if (pending === undefined) pending = frame(() => paint(true))
   })
   // A read of main that holds less than what was streamed is extended at once, so the text never moves back.
+  syncTargets(useThreadStore.getState())
   const unsubscribeStore = useThreadStore.subscribe(state => {
-    // Keep only visible snapshots. A strong reference here would otherwise
-    // outlive eviction from the conversation cache until the last view closes.
-    for (const id of produced.keys()) {
-      if (id !== state.snapshot?.thread.id && id !== state.secondaryId) produced.delete(id)
-    }
+    syncTargets(state)
     const primaryNeeds = Boolean(state.snapshot && state.snapshot !== produced.get(state.snapshot.thread.id) && tails.has(state.snapshot.thread.id))
     const secSnap = state.secondaryId ? state.snapshotCache[state.secondaryId] : undefined
     const secondaryNeeds = Boolean(secSnap && secSnap !== produced.get(secSnap.thread.id) && tails.has(secSnap.thread.id))
     if (primaryNeeds || secondaryNeeds) paint(false)
   })
-  return () => { unsubscribeStream?.(); unsubscribeStore(); if (pending !== undefined) cancelFrame(pending) }
+  return () => { unsubscribeStream?.(); unsubscribeStore(); void window.oxe?.thread?.setStreamTargets?.([]).catch(() => {}); if (pending !== undefined) cancelFrame(pending) }
 }

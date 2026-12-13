@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 // T43: main is the authority for agent access to the preview. The window re-sends its state on every tab change, and
 // that must never give back what main took away.
 
+const handlers = new Map<string, (event: unknown, value: unknown) => Promise<unknown>>()
 const sent: Array<[string, unknown]> = []
 let rendererSaysOn = true
 const win = {
@@ -27,7 +28,7 @@ vi.mock('electron', () => {
     setVisible(): void {}
     setBounds(): void {}
   }
-  return { app: { getAppPath: () => '/app', isPackaged: false }, BrowserWindow: { getAllWindows: () => [win], fromWebContents: () => win }, WebContentsView, clipboard: {}, ClipboardItem: class {} }
+  return { ipcMain: { handle: handlers.set.bind(handlers), on: vi.fn() }, app: { getAppPath: () => '/app', isPackaged: false }, BrowserWindow: { getAllWindows: () => [win], fromWebContents: () => win }, WebContentsView, clipboard: {}, ClipboardItem: class {} }
 })
 vi.mock('../../electron/main/services/browser-preview-security', () => ({ guestProbeWebPreferences: () => ({}), previewSessionFor: () => ({}), securePreviewGuest: () => undefined }))
 vi.mock('../../electron/main/ipc/ipc-sender-guard', () => ({ trustPreviewGuest: () => undefined }))
@@ -55,6 +56,67 @@ function rendererResync(service: InstanceType<typeof BrowserPreviewService>, age
 
 describe('T43 · agent access to the preview: main decides, the window asks or reflects', () => {
   beforeEach(() => { sent.length = 0; rendererSaysOn = true })
+
+  it('lists pages through IPC without creating a session or changing background access and revocation', async () => {
+    const { registerBrowserPreviewIpc } = await import('../../electron/main/ipc/browser-preview.ipc')
+    const { IPC_CHANNELS } = await import('../../shared/types/ipc')
+    registerBrowserPreviewIpc()
+    const channels = IPC_CHANNELS.browserPreview
+    const invoke = (channel: string, input: unknown) => handlers.get(channel)!({ sender: win.webContents }, input)
+    const ownerKey = 'thread:outputs'
+    const active = () => browserPreviewService.activeFor('ws-outputs', { kind: 'thread', id: 'outputs' })
+    const read = () => invoke(channels.listTabs, { ownerKey })
+    const open = () => invoke(channels.session, { ownerKey, action: 'open' })
+    const service = browserPreviewService
+
+    await expect(invoke(channels.listTabs, { ownerKey: ' ' })).rejects.toThrow()
+    await expect(invoke(channels.listTabs, { ownerKey, action: 'open', grant: true })).resolves.toEqual([])
+    await expect(read()).resolves.toEqual([])
+    expect(service.tabsFor(window, ownerKey)).toEqual([])
+    expect(service.hasAgentAccess(window, ownerKey)).toBe(false)
+    expect(sent).toHaveLength(0)
+
+    await expect(open()).resolves.toMatchObject({ agentAccess: true, allowExternal: true })
+    await expect(read()).resolves.toEqual([])
+    const tabId = service.tabsFor(window, ownerKey)[0].id
+    await service.mount(window, { ownerKey, threadId: 'outputs', workspaceId: 'ws-outputs', tabId, url: URL, agentAccess: true, allowExternal: true })
+    service.bounds(window, { ownerKey, tabId, x: 0, y: 0, width: 0, height: 0, visible: false, backgroundActive: true })
+    expect(active()?.tabId).toBe(tabId)
+    sent.length = 0
+    await expect(read()).resolves.toEqual([{ id: tabId, url: URL }])
+    expect(active()?.tabId).toBe(tabId)
+    expect(sent).toHaveLength(0)
+
+    expect(service.revokeAgentAccess({ ownerKey })).toBe(1)
+    await expect(read()).resolves.toEqual([{ id: tabId, url: URL }])
+    expect(active()).toBeNull()
+    await expect(open()).resolves.toMatchObject({ agentAccess: false })
+  })
+
+  it('starts the Browser panel with both switches on and respects subsequent opt-outs', async () => {
+    const service = new BrowserPreviewService()
+    const open = () => service.session(window, { ownerKey: OWNER, action: 'open' }, 'panel')
+    const first = open()
+    expect(first).toMatchObject({ agentAccess: true, allowExternal: true })
+    const tabId = await openTab(service, 'open', true)
+    expect(service.activeFor(OWNER)?.tabId).toBe(tabId)
+    service.setAccess(window, { ownerKey: OWNER, tabId, agentAccess: false, allowExternal: false })
+    expect(open()).toMatchObject({ agentAccess: false, allowExternal: false })
+    expect(service.loadState(OWNER, 'https://example.org/')).toBe('failed')
+    rendererResync(service, true)
+    expect(service.activeFor(OWNER)).toBeNull()
+    expect(service.session(window, { ownerKey: 'thread:other', action: 'open' }, 'panel').agentAccess).toBe(true)
+    expect(open().agentAccess).toBe(false)
+  })
+
+  it('does not restore default access after revocation or grant it to an internal tab creation', () => {
+    const service = new BrowserPreviewService()
+    const input = { ownerKey: OWNER, action: 'open' as const }
+    service.session(window, input, 'panel')
+    expect(service.revokeAgentAccess({ workspaceId: OWNER })).toBe(1)
+    expect(service.session(window, input, 'panel').agentAccess).toBe(false)
+    expect(service.session(window, { ownerKey: 'internal', action: 'new' }).agentAccess).toBe(false)
+  })
 
   it('the window cannot turn access on by itself: only the person\'s grant does', async () => {
     const service = new BrowserPreviewService()

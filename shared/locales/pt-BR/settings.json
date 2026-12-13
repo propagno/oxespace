@@ -3,6 +3,7 @@
     "title": "Configurações",
     "searchLabel": "Buscar nas configurações",
     "searchPlaceholder": "Encontrar uma configuração",
+    "searchPlaceholderShort": "Buscar",
     "settingsFor": "Configurações de",
     "scope": "Escopo das configurações",
     "application": "Aplicativo",
@@ -237,6 +238,13 @@
     }
   },
   "diagnostics": {
+    "mcpWindow": "MCP · chamadas recentes ({{count}})",
+    "mcpCounts": "Ativas {{running}} · Erros {{errors}} · Rejeitadas {{rejected}} · Canceladas {{cancelled}} · Prazo excedido {{timedOut}} · Sem confirmação {{unknown}} · Em cache {{cached}}",
+    "mcpLatency": "Duração em ms · p50 {{p50}} · p95 {{p95}} · p99 {{p99}} · {{bytes}} bytes nas respostas",
+    "mcpByTool": "Uso por ferramenta",
+    "mcpTool": "Chamadas {{calls}} · Falhas {{failed}} · Bytes {{bytes}}",
+    "mcpRecent": "Operações recentes",
+    "mcpThread": "Registros de execução MCP ({{count}})",
     "kicker": "Execução",
     "title": "Diagnóstico",
     "description": "Diagnóstico local e compacto: até 1,5 MiB por sete dias. A exportação deixa de fora prompts, saída do terminal e argumentos de comandos.",

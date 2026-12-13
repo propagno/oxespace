@@ -25,7 +25,7 @@ for (const repo of repos) mkdirSync(repo, { recursive: true })
 interface Launched { app: ElectronApplication; page: Page; child: ChildProcess }
 async function launch(): Promise<Launched> {
   const app = await electron.launch({ args: [join(process.cwd(), 'e2e', 'electron-main.cjs')], env: {
-    ...withoutLiveApp(process.env), TZ: 'UTC', OXESPACE_DISABLE_SINGLE_INSTANCE: '1', OXESPACE_E2E_MOCK_NATIVE: '0', OXESPACE_LOCALE: 'en-US',
+    ...withoutLiveApp(process.env), TZ: 'UTC', OXESPACE_DISABLE_SINGLE_INSTANCE: '1', OXESPACE_E2E_MOCK_NATIVE: '0', OXESPACE_QUIT_TRACE: '1', OXESPACE_LOCALE: 'en-US',
     OXESPACE_DB_PATH: join(root, 'oxespace.sqlite3'), CLAUDE_CONFIG_DIR: join(root, 'claude-config'), CODEX_HOME: join(root, 'codex-home'),
     GIT_CEILING_DIRECTORIES: root, ANTHROPIC_API_KEY: '', OPENAI_API_KEY: ''
   } })
@@ -68,27 +68,57 @@ async function shells(page: Page): Promise<{ ids: string[]; running: number; pid
 const wait = <T>(ms: number, value: T): Promise<T> => new Promise(resolve => setTimeout(() => resolve(value), ms))
 const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM' } }
 
-interface QuitResult { exitMs: number | null; code: number | null; signal: string | null; pipesMs: number | null; closeMs: number | null; left: number[] }
+interface QuitResult { closeState: 'resolved' | 'rejected' | 'timeout' | 'no-exit'; observed: number; exitMs: number | null; code: number | null; signal: string | null; pipesMs: number | null; closeMs: number | null; left: number[] }
 
 /** app.quit() as a person's Quit does it; times the exit and the release of every stdio pipe, then looks for survivors. */
 async function quitTimed({ app, page, child }: Launched, pids: number[]): Promise<QuitResult> {
   const started = Date.now()
+  const trace = (chunk: Buffer): void => {
+    for (const line of String(chunk).split(/\r?\n/)) {
+      if (line.startsWith('[quit] ')) console.log('[quit-many-shells] +' + (Date.now() - started) + ' ms ' + line)
+    }
+  }
+  child.stdout?.on('data', trace)
   const exited = new Promise<{ at: number; code: number | null; signal: string | null }>(resolve => {
     child.once('exit', (code, signal) => resolve({ at: Date.now(), code, signal }))
   })
   const closed = new Promise<number>(resolve => { child.once('close', () => resolve(Date.now())) })
-  await app.evaluate(({ app: electronApp }) => { setTimeout(() => electronApp.quit(), 0) }).catch(() => undefined)
+  // Observe shells still starting, without delaying quit or waiting on a destroyed renderer.
+  const observed = new Set(pids)
+  let collecting = true
+  void (async () => {
+    while (collecting && !page.isClosed()) {
+      const sample = await shells(page).catch(() => null)
+      if (!sample || !collecting) return
+      for (const pid of sample.pids) observed.add(pid)
+      await wait(50, undefined)
+    }
+  })()
+  await app.evaluate(({ app: electronApp }) => {
+    const start = Date.now()
+    const mark = (event: string): void => { console.info('[quit] ' + event + ' +' + (Date.now() - start) + ' ms') }
+    electronApp.once('will-quit', () => mark('will-quit'))
+    electronApp.once('window-all-closed', () => mark('windows closed'))
+    process.once('exit', () => mark('process exit'))
+    setTimeout(() => electronApp.quit(), 0)
+  }).catch(() => undefined)
   // If the app asks before quitting (F26 close guard), the person goes ahead. Plain shells never ask.
   void page.getByTestId('running-turns-proceed').or(page.getByTestId('unsaved-work-discard')).click({ timeout: 3_000 }).catch(() => undefined)
   const exit = await Promise.race([exited, wait(15_000, null)])
-  if (!exit) return { exitMs: null, code: null, signal: null, pipesMs: null, closeMs: null, left: pids.filter(alive) }
+  collecting = false
+  const known = [...observed]
+  if (!exit) return { closeState: 'no-exit', observed: known.length, exitMs: null, code: null, signal: null, pipesMs: null, closeMs: null, left: known.filter(alive) }
   const closedAt = await Promise.race([closed, wait(PIPES_AFTER_EXIT_MS + 500, 0)])
   // Playwright's close, what the heavy-user probe times: it also waits for the app's CDP and inspector sockets.
-  const closeDone = await Promise.race([app.close().then(() => Date.now(), () => Date.now()), wait(5_000, 0)])
+  const close = await Promise.race([
+    app.close().then(() => ({ state: 'resolved' as const, at: Date.now() }), () => ({ state: 'rejected' as const, at: 0 })),
+    wait(5_000, { state: 'timeout' as const, at: 0 })
+  ])
+  const closeDone = close.at
   // A process gone with its parent can take a moment to be reaped: up to a second.
-  let left = pids.filter(alive)
+  let left = known.filter(alive)
   for (let tries = 0; left.length && tries < 10; tries++) { await wait(100, undefined); left = left.filter(alive) }
-  return { exitMs: exit.at - started, code: exit.code, signal: exit.signal, pipesMs: closedAt ? closedAt - exit.at : null, closeMs: closeDone ? closeDone - exit.at : null, left }
+  return { closeState: close.state, observed: known.length, exitMs: exit.at - started, code: exit.code, signal: exit.signal, pipesMs: closedAt ? closedAt - exit.at : null, closeMs: closeDone ? closeDone - exit.at : null, left }
 }
 
 function expectQuick(result: QuitResult, what: string): void {
@@ -101,6 +131,7 @@ function expectQuick(result: QuitResult, what: string): void {
   expect(result.left, `${said} (PTY host and shells still alive)`).toEqual([])
   expect(result.pipesMs, `${said} (a child kept the app's stdio after it exited)`).not.toBeNull()
   expect(result.pipesMs!, said).toBeLessThanOrEqual(PIPES_AFTER_EXIT_MS)
+  expect(result.closeState, said).toBe('resolved')
   expect(result.closeMs, `${said} (Playwright's close() still waiting after the exit)`).not.toBeNull()
   expect(result.closeMs!, said).toBeLessThanOrEqual(PIPES_AFTER_EXIT_MS)
 }

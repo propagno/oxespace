@@ -11,6 +11,7 @@ import type { UpdateWorkspaceBackgroundStateInput, UpdateWorkspaceGitHubStateInp
 import { useKeybindings } from '../../keyboard/keybindings'
 import { workspaceColorAttrs } from '../../../shared/workspace-color'
 import { WorkspaceGrid } from '../Grid/WorkspaceGrid'
+import { WorkspacePreviewLifetime } from './WorkspacePreviewLifetime'
 import { WorkspaceSplitGrid } from '../Grid/WorkspaceSplitGrid'
 import { usePaneLayoutStore } from '../../store/pane-layout.store'
 import { useUIStore } from '../../store/ui.store'
@@ -42,7 +43,6 @@ const WorkspaceSearchPanel = lazyFrom(WORKSPACE_PANEL_CHUNKS.search, (m) => m.Wo
 const WorkspaceHttpCallsPanel = lazyFrom(WORKSPACE_HTTP_CALLS_PANEL_CHUNK, (m) => m.WorkspaceHttpCallsPanel)
 const WorkspaceAndroidPanel = lazyFrom(WORKSPACE_ANDROID_PANEL_CHUNK, (m) => m.WorkspaceAndroidPanel)
 const WorkspaceContainersPanel = lazyFrom(WORKSPACE_PANEL_CHUNKS.containers, (m) => m.WorkspaceContainersPanel)
-const WorkspaceWebPreviewPanel = lazyFrom(WORKSPACE_PANEL_CHUNKS.webPreview, (m) => m.WorkspaceWebPreviewPanel)
 const WorkspaceWorktreePanel = lazyFrom(WORKSPACE_PANEL_CHUNKS.worktree, (m) => m.WorkspaceWorktreePanel)
 
 // Warm common panel chunks just after first paint. The earlier idle-only strategy
@@ -90,6 +90,7 @@ import { preloadMcpPanel } from '../MCP/McpHost'
 const tc = i18n.getFixedT(null, 'code')
 
 interface WorkspaceSurfaceProps {
+  previewOnly?: boolean
   workspace: Workspace
   isActive?: boolean
   agentProfiles?: AgentProfile[]
@@ -153,6 +154,7 @@ interface SidePanelEntry {
 }
 
 function WorkspaceSurfaceComponent({
+  previewSlot, webPreviewExpanded,
   isActive = true,
   maximizedPaneId,
   onClosePane,
@@ -180,7 +182,7 @@ function WorkspaceSurfaceComponent({
   workspace,
   workspaces,
   onSelectWorkspace
-}: WorkspaceSurfaceProps): ReactElement {
+}: WorkspaceSurfaceProps & { previewSlot: ReactElement; webPreviewExpanded: boolean }): ReactElement {
   // Subscribes to the interface language: the memoised surface re-renders when it changes.
   const { i18n: activeI18n } = useTranslation('code')
 
@@ -278,7 +280,6 @@ function WorkspaceSurfaceComponent({
   const worktreeVisible = workspace.worktreePanelVisible === true
   const worktreeExpanded = workspace.worktreePanelExpanded === true
   const worktreeWidth = worktreeExpanded ? 70 : workspace.worktreePanelWidthPercent ?? DEFAULT_WORKTREE_WIDTH
-  const [webPreviewExpanded, setWebPreviewExpanded] = useState(false)
   const [integrationExpanded, setIntegrationExpanded] = useState(false)
   const [searchExpanded, setSearchExpanded] = useState(false)
   const [httpCallsExpanded, setHttpCallsExpanded] = useState(false)
@@ -479,15 +480,7 @@ function WorkspaceSurfaceComponent({
       id: 'web-preview',
       defaultSize: toInnerPct(layoutSizes.webPreview),
       onClose: onCloseWebPreview,
-      content: (
-        <WorkspaceWebPreviewPanel
-          workspace={workspace}
-          isExpanded={webPreviewExpanded}
-          onCollapse={onCloseWebPreview}
-          onToggleExpanded={() => setWebPreviewExpanded((value) => !value)}
-          onRunCommand={onRunCommand}
-        />
-      )
+      content: previewSlot
     })
   }
 
@@ -817,7 +810,7 @@ function WorkspaceSurfaceComponent({
                       items={overflowSidePanels.map(panel => ({ label: sideLabels[panel.id] ?? panel.id, onSelect: () => setPreferredSideId(panel.id) }))} />}
                   </nav>}
                   <div id={sidePanelId} className="workspace-panel-stack-content" role={sidePanels.length > 1 ? 'tabpanel' : undefined} aria-label={sidePanels.length > 1 && activeSideId ? sideLabels[activeSideId] : undefined}>
-                    {sidePanels.map(panel => <div key={panel.id} hidden={panel.id !== activeSideId}>
+                    {sidePanels.map(panel => <div key={panel.id} hidden={panel.id !== activeSideId} data-preview-background={panel.id === 'web-preview' || undefined}>
                       <ErrorBoundary id="workspace-panel" label={tc('workspace.panel.this')}><Suspense fallback={<div className="workspace-editor-panel" data-testid="panel-loading" />}>{panel.content}</Suspense></ErrorBoundary>
                     </div>)}
                   </div>
@@ -850,8 +843,13 @@ function WorkspaceSurfaceComponent({
 }
 
 export const WorkspaceSurface = memo(
-  WorkspaceSurfaceComponent,
+  function WorkspaceSurface(props: WorkspaceSurfaceProps) {
+    return <WorkspacePreviewLifetime key={props.workspace.id} {...props}>
+      {(previewSlot, webPreviewExpanded) => <WorkspaceSurfaceComponent {...props} previewSlot={previewSlot} webPreviewExpanded={webPreviewExpanded} />}
+    </WorkspacePreviewLifetime>
+  },
   (previous, next) =>
+    previous.previewOnly === next.previewOnly &&
     previous.workspace === next.workspace &&
     previous.isActive === next.isActive &&
     previous.agentProfiles === next.agentProfiles &&

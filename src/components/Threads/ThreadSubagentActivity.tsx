@@ -1,7 +1,9 @@
+import type { ParallelAgent } from './parallelAgentModel'
 import { useState } from 'react'
 import { Bot, ChevronRight, Square, TerminalSquare } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ThreadEvent } from '../../../shared/types/thread'
+import { activeBackgroundTask, recentBackgroundSignal } from '../../../shared/threadBackground'
 import { Button, StatusSignal, type SignalState } from '../../ui'
 import { SubagentResultCard } from './SubagentResultCard'
 import { formatLiveDuration, useLiveNow } from './liveClock'
@@ -15,12 +17,23 @@ function agentSignal(status: AgentStatus | SubagentEvent['state']): SignalState 
   if (status === 'completed') return 'done'
   if (status === 'failed') return 'failed'
   if (status === 'interrupted') return 'interrupted'
+  if (status === 'unknown') return 'unconfirmed'
   return 'waiting'
 }
 
 const ACTIONS = new Set(['spawnAgent', 'sendInput', 'sendMessage', 'followupTask', 'resumeAgent', 'interruptAgent', 'closeAgent', 'wait', 'listAgents'])
 /** A title this long or with a line break is cut on the row; the whole text is under Instructions. */
 const TITLE_MAX = 96
+
+// Untimed receiver reports get the same minute of silence as the live bar.
+// Keep the deadline across virtual row remounts without inventing a start time.
+const receiverDeadlines = new WeakMap<SubagentEvent, number>()
+function initialReceiverDeadline(event: SubagentEvent): number {
+  if (event.signalAt !== undefined || event.startedAt !== undefined || event.completedAt !== undefined) return 0
+  const deadline = receiverDeadlines.get(event) ?? Date.now() + 60_000
+  receiverDeadlines.set(event, deadline)
+  return deadline
+}
 
 /** The provider's kind of background work, in words: never its raw id (OXE lane Q). */
 export function subagentKindLabel(event: Pick<SubagentEvent, 'action'>, t: (key: string) => string): string {
@@ -36,10 +49,15 @@ export function subagentTitle(event: Pick<SubagentEvent, 'action' | 'prompt'>, t
   return description || subagentKindLabel(event, t)
 }
 
+/** A recorded interval remains useful in history even after live confirmation expires. */
+function recordedInterval(event: SubagentEvent, now: number): event is SubagentEvent & { startedAt: number; signalAt: number } {
+  return event.state === 'running' && event.startedAt !== undefined && event.signalAt !== undefined &&
+    event.startedAt >= 0 && event.signalAt >= event.startedAt && event.signalAt <= now
+}
+
 /** How long it ran (finished) or has been running (live), from the provider's own times. */
-function useElapsed(event: SubagentEvent): string | undefined {
+function elapsedTime(event: SubagentEvent, now: number): string | undefined {
   const live = event.state === 'running' && event.startedAt !== undefined
-  const now = useLiveNow(live)
   if (event.startedAt === undefined) return undefined
   if (event.completedAt !== undefined && event.completedAt >= event.startedAt) return formatLiveDuration(event.completedAt - event.startedAt)
   return live ? formatLiveDuration(now - event.startedAt) : undefined
@@ -52,7 +70,8 @@ function useElapsed(event: SubagentEvent): string | undefined {
  * tree connector.
  */
 export function ThreadSubagentActivity({
-  event,
+  event: reported,
+  roster,
   compact = false,
   onStop,
   stopping = false,
@@ -60,6 +79,7 @@ export function ThreadSubagentActivity({
   awaitingYou = false
 }: {
   event: SubagentEvent
+  roster?: ReadonlyMap<string, ParallelAgent>
   compact?: boolean
   onStop?: () => void
   stopping?: boolean
@@ -69,21 +89,39 @@ export function ThreadSubagentActivity({
 }) {
   const { t } = useTranslation('thread')
   const tr = t as unknown as (key: string, options?: Record<string, unknown>) => string
+  const clock = Date.now()
+  const fresh = reported.state === 'running' ? activeBackgroundTask(reported, clock)
+    : recentBackgroundSignal(reported.signalAt ?? reported.completedAt ?? reported.startedAt, clock)
+  const [deadline] = useState(() => initialReceiverDeadline(reported))
+  const initial = clock < deadline && reported.signalAt === undefined && reported.startedAt === undefined && reported.completedAt === undefined
+  const liveReceivers = reported.agents.some(agent => agent.status === 'running' || agent.status === 'pending')
+  const now = useLiveNow((fresh && reported.state === 'running') || ((fresh || initial) && liveReceivers))
+  const event: SubagentEvent = fresh ? reported : {
+    ...reported,
+    state: reported.state === 'running' && !awaitingYou ? 'unknown' : reported.state,
+    agents: initial ? reported.agents : reported.agents.map(agent => agent.status === 'running' || agent.status === 'pending' ? { ...agent, status: 'unknown' } : agent)
+  }
   const kind = subagentKindLabel(event, tr)
-  const title = subagentTitle(event, tr)
-  const elapsed = useElapsed(event)
+  const receiver = event.agents.length <= 1 && event.receiverThreadIds.length <= 1
+    ? roster?.get(event.agents[0]?.threadId ?? event.receiverThreadIds[0]) : undefined
+  const numbered = receiver !== undefined && ACTIONS.has(event.action)
+  const spawn = numbered && event.action === 'spawnAgent' && event.agents.length === 1
+  const title = numbered ? t('agentRoster.child', { number: receiver.number }) + (spawn ? '' : ' · ' + kind) : subagentTitle(event, tr)
+  const historical = !fresh && recordedInterval(reported, clock)
+  const elapsed = historical ? formatLiveDuration(reported.signalAt - reported.startedAt)
+    : fresh || event.state !== 'running' ? elapsedTime(event, now) : undefined
   const many = event.agents.length > 1 || (!event.agents.length && event.receiverThreadIds.length > 1)
   const single = event.agents.length === 1 ? event.agents[0] : undefined
   const output = single?.message?.trim()
   const prompt = event.prompt?.trim()
-  const longPrompt = Boolean(prompt && (prompt.length > TITLE_MAX || /\n/.test(prompt)))
+  const longPrompt = Boolean(prompt && (numbered || prompt.length > TITLE_MAX || /\n/.test(prompt)))
   const config = [event.model, event.reasoningEffort].filter((value): value is string => Boolean(value)).join(' · ')
   const durationMs = event.startedAt !== undefined && event.completedAt !== undefined && event.completedAt >= event.startedAt ? event.completedAt - event.startedAt : undefined
   const metrics = [event.model, event.reasoningEffort].filter((value): value is string => Boolean(value))
   const waiting = awaitingYou && event.state === 'running'
   const state = waiting ? t('live.waitingInput') : t(`subagent.status.${event.state}`)
   const Icon = event.action === 'Background command' ? TerminalSquare : Bot
-  const stop = onStop && event.state === 'running'
+  const stop = onStop && reported.state === 'running' && (event.state === 'running' || historical || event.action === 'Background command')
   // Only what is not already on the row opens below it.
   const hasBody = many || Boolean(output) || longPrompt || Boolean(config) || Boolean(onOpenAgent && single) || event.receiverThreadIds.length > 0
 
@@ -91,7 +129,7 @@ export function ThreadSubagentActivity({
     {/* Several agents of one event are the content itself: their list starts open. */}
     <details className="thread-task-row" open={many || undefined}>
       <summary title={prompt || undefined} aria-label={`${title} · ${kind} · ${state}${elapsed ? ` · ${elapsed}` : ''}`}>
-        {many ? <Icon size={14} aria-hidden="true" className="thread-task-icon" /> : <StatusSignal state={waiting ? 'needs-you' : agentSignal(event.state)} label={state} size={14} />}
+        {many ? <Icon size={14} aria-hidden="true" className="thread-task-icon" /> : <StatusSignal state={waiting ? 'needs-you' : agentSignal(historical ? reported.state : event.state)} label={state} size={14} />}
         <span className="thread-task-main"><span className="thread-task-title">{title}</span>{title !== kind && <span className="thread-task-kind">{kind}</span>}</span>
         {elapsed && <time className="thread-task-elapsed">{elapsed}</time>}
         {/* A running task's state is its spinner; a finished one says how it ended, in one quiet word. */}
@@ -132,17 +170,27 @@ export function ThreadBackgroundTaskList({ events, onStop, stoppingId, onOpenAge
   const { t } = useTranslation('thread')
   const [showAllFinished, setShowAllFinished] = useState(false)
   const newest = (a: SubagentEvent, b: SubagentEvent) => (b.startedAt ?? 0) - (a.startedAt ?? 0)
-  const running = events.filter(event => event.state === 'running').sort(newest)
-  const finished = events.filter(event => event.state !== 'running').sort(newest)
+  const now = Date.now()
+  const running: SubagentEvent[] = [], unknown: SubagentEvent[] = [], finished: SubagentEvent[] = []
+  let active = 0
+  for (const event of events) {
+    if (activeBackgroundTask(event, now)) { running.push(event); active++ }
+    else if (recordedInterval(event, now)) running.push(event)
+    else if (event.state === 'running' || event.state === 'unknown') unknown.push(event)
+    else finished.push(event)
+  }
+  useLiveNow(active > 0)
+  finished.sort(newest)
   const visibleFinished = showAllFinished ? finished : finished.slice(0, FINISHED_PREVIEW_LIMIT)
   const hiddenFinishedCount = Math.max(0, finished.length - visibleFinished.length)
   const groups = [
-    { id: 'running' as const, items: running, total: running.length },
-    { id: 'finished' as const, items: visibleFinished, total: finished.length }
+    { id: 'running', label: t(active === running.length ? 'subagent.groups.running' : 'live.backgroundReported'), items: running.sort(newest), total: running.length },
+    { id: 'unknown', label: t('subagent.status.unknown'), items: unknown.sort(newest), total: unknown.length },
+    { id: 'finished', label: t('subagent.groups.finished'), items: visibleFinished, total: finished.length }
   ].filter(group => group.total > 0)
   return <div className="thread-task-list" data-ui="background-tasks">
-    {groups.map(group => <section key={group.id} className="thread-task-group" data-group={group.id} aria-label={t(`subagent.groups.${group.id}`)}>
-      <h4>{t(`subagent.groups.${group.id}`)}<small>{group.total}</small></h4>
+    {groups.map(group => <section key={group.id} className="thread-task-group" data-group={group.id} aria-label={group.label}>
+      <h4>{group.label}<small>{group.total}</small></h4>
       <div className="thread-task-group-rows">
         {group.items.map(event => <ThreadSubagentActivity key={event.id} event={event} onStop={onStop ? () => onStop(event) : undefined} stopping={stoppingId === event.id} onOpenAgent={onOpenAgent} />)}
       </div>

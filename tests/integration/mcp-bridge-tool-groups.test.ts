@@ -125,12 +125,50 @@ describe('turning a tool group on in a session (B7.2)', () => {
     try {
       const instructions = async (session: ReturnType<typeof bridge>) => ((await session.request('initialize', {})).result as { instructions?: string }).instructions
       const text = await instructions(bridge(endpoint.port, TOOLS))
-      expect(text).toContain('oxespace_tools_enable')
+      expect(text).toContain('oxespace_search')
+      expect(text).not.toContain('oxespace_tools_enable')
       expect(text!.length).toBeLessThanOrEqual(600)
-      // Whatever the plan lists, the instructions stay: they no longer hang on one tool (R3).
-      expect(await instructions(bridge(endpoint.port, ['oxespace_capabilities']))).toBe(text)
+      const minimal = await instructions(bridge(endpoint.port, ['oxespace_capabilities']))
+      expect(minimal).toContain('oxespace_capabilities')
+      expect(minimal).not.toContain('oxespace_search')
+      const compact = bridge(endpoint.port, ['oxespace_capabilities', 'oxespace_tools_enable'], { data: ['oxespace_db_query'] })
+      expect(await instructions(compact)).toContain('oxespace_tools_enable')
       // A bridge that lists nothing says nothing.
       expect(await instructions(bridge(endpoint.port, TOOLS, undefined, { args: ['--project-entry'], env: { OXESPACE_PANE_BRIDGE: randomUUID() } }))).toBeUndefined()
+    } finally { await endpoint.close() }
+  })
+
+  it('serves a modern request without initialize and never mutates its authorized list when a group is requested', async () => {
+    const endpoint = await server()
+    const version = 'io.modelcontextprotocol/protocolVersion'
+    const _meta = { [version]: '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {} }
+    try {
+      const session = bridge(endpoint.port, ['oxespace_capabilities', 'oxespace_tools_enable'], { data: ['oxespace_db_query'] })
+      const names = ['oxespace_capabilities', 'oxespace_tools_enable', 'oxespace_db_query']
+      const modernList = async () => ((await session.request('tools/list', { _meta })).result as { tools: { name: string }[] }).tools.map(tool => tool.name)
+      expect(await modernList()).toEqual(names)
+      expect((await session.request('server/discover', { _meta })).result).toMatchObject({
+        resultType: 'complete', supportedVersions: ['2026-07-28', '2025-06-18'], capabilities: { tools: {} },
+        _meta: { 'io.modelcontextprotocol/serverInfo': { name: 'oxespace' } }
+      })
+      const probe = (clientVersion: string) => session.request('server/discover', { _meta: {
+        ..._meta, 'io.modelcontextprotocol/clientInfo': { name: 'codex-mcp-client', version: clientVersion }
+      } })
+      expect((await probe('0.177.1')).error).toMatchObject({ code: -32601 })
+      expect((await probe('future')).result).toMatchObject({ resultType: 'complete' })
+      expect((await session.request('server/discover', {})).error).toMatchObject({ code: -32602 })
+      expect((await session.request('tools/list', { _meta: { [version]: '2026-07-28' } })).error).toMatchObject({ code: -32602 })
+      expect((await session.request('tools/list', { _meta: { ..._meta, [version]: '2099-01-01' } })).error)
+        .toMatchObject({ code: -32022, data: { requested: '2099-01-01', supported: ['2026-07-28', '2025-06-18'] } })
+      const call = await session.request('tools/call', { _meta, name: 'oxespace_tools_enable', arguments: { group: 'data' } })
+      expect(call.result).toBeDefined()
+      expect(await modernList()).toEqual(names)
+      expect(session.notifications()).toEqual([])
+      expect(await session.listed()).toEqual(names.slice(0, 2))
+      expect(await bridge(endpoint.port, names.slice(0, 2), { data: ['oxespace_db_query'] }, { args: ['--static-tools'] }).listed()).toEqual(names)
+      const legacy = bridge(endpoint.port, names, undefined, { args: ['--legacy-only'] })
+      expect((await legacy.request('server/discover', { _meta })).error).toMatchObject({ code: -32601 })
+      expect((await legacy.request('initialize')).result).toMatchObject({ protocolVersion: '2025-06-18' })
     } finally { await endpoint.close() }
   })
 

@@ -41,6 +41,21 @@ describe('Thread portable package', () => {
     expect(JSON.stringify(raw)).not.toContain('C:/private/source')
   })
 
+  it('sanitizes exported content before checksumming and keeps artifact references valid', () => {
+    const snapshot = fixture(), service = new ThreadPortableService()
+    const content = '+password=synthetic-canary\n'
+    const hash = createHash('sha256').update(content).digest('hex')
+    const artifact: ThreadArtifact = { id: 'native-patch:' + hash, content, hash, bytes: Buffer.byteLength(content), truncated: false, source: 'native-patch' }
+    snapshot.events.push({ type: 'tool', id: 'shell', name: 'Shell', detail: 'Authorization: Bearer synthetic-canary',
+      state: 'completed', files: [{ path: 'a.ts', kind: 'update', artifactId: artifact.id }] })
+    const raw = service.serialize(snapshot, [artifact])
+    expect(raw).not.toContain('synthetic-canary')
+    const parsed = service.parse(raw)
+    expect(parsed.artifacts[0].truncated).toBe(true)
+    expect(parsed.conversation.events.at(-1)).toMatchObject({ files: [{ artifactId: parsed.artifacts[0].id, truncated: true }] })
+    expect(artifact.content).toBe(content)
+  })
+
   it('rejects tampering, unknown configuration and malformed artifact hashes', () => {
     const service = new ThreadPortableService(), raw = JSON.parse(service.serialize(fixture(), [], 123))
     raw.conversation.title = 'Tampered'

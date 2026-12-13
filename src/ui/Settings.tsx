@@ -32,7 +32,7 @@ export function SettingsSection({ title, description, inlineDescription = false,
       <div>
         <div className={styles.titleRow}>
           <h3 id={`${id}-title`} className={styles.sectionTitle}>{title}</h3>
-          {description && !inlineDescription ? <InfoHint content={description} /> : null}
+          {description && !inlineDescription ? <InfoHint content={description} {...(typeof title === 'string' ? { field: title } : { fieldId: `${id}-title` })} /> : null}
         </div>
         {description && inlineDescription ? <p className={styles.sectionDescription}>{description}</p> : null}
       </div>
@@ -59,11 +59,12 @@ export function SettingRow({ label, description, inlineDescription = false, cont
   /** A test hook on the row itself, for the tests and e2e that read a setting by id. */
   testId?: string
 }): ReactElement {
+  const labelId = useId()
   return <div data-ui="setting-row" data-testid={testId} className={cx(styles.row, wide && styles.wide)}>
     <div className={styles.text}>
       <div className={styles.labelRow}>
-        {htmlFor ? <label htmlFor={htmlFor} className={styles.label}>{label}</label> : <span className={styles.label}>{label}</span>}
-        {description && !inlineDescription ? <InfoHint content={description} /> : null}
+        {htmlFor ? <label id={labelId} htmlFor={htmlFor} className={styles.label}>{label}</label> : <span id={labelId} className={styles.label}>{label}</span>}
+        {description && !inlineDescription ? <InfoHint content={description} {...(typeof label === 'string' ? { field: label } : { fieldId: labelId })} /> : null}
       </div>
       {description && inlineDescription ? <p className={styles.description}>{description}</p> : null}
     </div>

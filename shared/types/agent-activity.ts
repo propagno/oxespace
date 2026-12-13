@@ -65,9 +65,13 @@ export interface AgentActivityChange {
 }
 
 export interface AgentActivityApi {
+  mcpTimeline?(threadId: string): Promise<McpThreadEvent[]>
   list(query?: AgentActivityQuery): Promise<AgentActivityPage>
   detail(id: string): Promise<Record<string, unknown> | null>
   badge(query: AgentActivityBadgeQuery): Promise<AgentActivityBadge>
   /** main -> renderer push on agentActivity:changed; returns the unsubscribe. */
   onChanged(listener: (change: AgentActivityChange) => void): () => void
 }
+
+/** Read-only projection. The provider event writer retains sole ownership of thread history. */
+export type McpThreadEvent = import('./thread').ThreadEventEnvelope<Extract<import('./thread').ThreadEvent, { type: 'tool' }>>

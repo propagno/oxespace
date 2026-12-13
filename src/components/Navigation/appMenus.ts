@@ -18,7 +18,7 @@ export type AppMenuNode =
    */
   | { kind: 'item'; id: string; label: string; shortcut?: string; disabled?: boolean; unavailable?: string; onSelect(): void }
   | { kind: 'radio'; id: string; label: string; shortcut?: string; checked: boolean; onSelect(): void }
-  | { kind: 'separator'; id: string }
+  | { kind: 'separator'; id: string; label?: string }
   | { kind: 'submenu'; id: string; label: string; disabled?: boolean; children: AppMenuNode[] }
 
 export interface AppMenu { id: string; label: string; items: AppMenuNode[] }
@@ -128,6 +128,17 @@ export function buildAppMenus(ctx: AppMenuContext): AppMenu[] {
       ])
     },
     {
+      id: 'edit', label: t('menu.edit'), items: [
+        editItem('undo', 'undo', t('menu.undo'), formatChord('Mod+Z')),
+        editItem('redo', 'redo', t('menu.redo'), formatChord('Mod+Shift+Z')),
+        sep('edit-1'),
+        editItem('cut', 'cut', t('menu.cut'), formatChord('Mod+X')),
+        editItem('copy', 'copy', t('menu.copy'), formatChord('Mod+C')),
+        editItem('paste', 'paste', t('menu.paste'), formatChord('Mod+V')),
+        editItem('select-all', 'selectAll', t('menu.selectAll'), formatChord('Mod+A'))
+      ]
+    },
+    {
       id: 'view', label: t('menu.view'), items: compact([
         { kind: 'item', id: 'zoom-in', label: t('menu.zoomIn'), shortcut: formatChord('Mod+='), disabled: uiScale >= UI_SCALE_MAX, onSelect: () => setUiScale(nextZoomIn(uiScale)) },
         { kind: 'item', id: 'zoom-out', label: t('menu.zoomOut'), shortcut: formatChord('Mod+-'), disabled: uiScale <= UI_SCALE_MIN, onSelect: () => setUiScale(nextZoomOut(uiScale)) },
@@ -150,25 +161,13 @@ export function buildAppMenus(ctx: AppMenuContext): AppMenu[] {
         fromAction('split-vertical', shortcutLabel('pane.splitRight')),
         fromAction('split-horizontal', shortcutLabel('pane.splitDown')),
         fromAction('maximize-pane', shortcutLabel('pane.maximize')),
-        sep('window-1'),
+        { kind: 'separator', id: 'window-1', label: t('menu.tools') },
         fromAction('tool-editor', shortcutLabel('code.files')),
         fromAction('tool-github'),
         fromAction('tool-background'),
         fromAction('tool-http-calls'),
         fromAction('tool-android'),
-        ctx.openContainers ? { kind: 'item', id: 'containers', label: i18n.t('panels.containers', { ns: 'code' }), onSelect: ctx.openContainers } : null,
-        sep('window-2'),
-        {
-          kind: 'submenu', id: 'edit', label: t('menu.edit'), children: [
-            editItem('undo', 'undo', t('menu.undo'), formatChord('Mod+Z')),
-            editItem('redo', 'redo', t('menu.redo'), formatChord('Mod+Shift+Z')),
-            sep('edit-1'),
-            editItem('cut', 'cut', t('menu.cut'), formatChord('Mod+X')),
-            editItem('copy', 'copy', t('menu.copy'), formatChord('Mod+C')),
-            editItem('paste', 'paste', t('menu.paste'), formatChord('Mod+V')),
-            editItem('select-all', 'selectAll', t('menu.selectAll'), formatChord('Mod+A'))
-          ]
-        }
+        ctx.openContainers ? { kind: 'item', id: 'containers', label: i18n.t('panels.containers', { ns: 'code' }), onSelect: ctx.openContainers } : null
       ])
     }
   ]

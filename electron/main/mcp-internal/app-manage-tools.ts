@@ -37,7 +37,39 @@ const SKILLS_CHANGE = domainTool('oxespace_skills_change', 'Add a skill (a reusa
 /** One per process: the limit is per execution, across every call of the tool. */
 export const notifyGate = new NotifyGate()
 
-const WORKSPACE_CHANGE = domainTool('oxespace_workspace_change', 'Small workspace actions: tell the person something with a desktop notification.', {
+const WORKSPACE_CHANGE = domainTool('oxespace_workspace_change', 'Create or activate a workspace with approval, or notify the person. Switching never transfers the agent to another workspace.', {
+  create: {
+    level: 'confirm', description: 'Open an existing absolute folder as a workspace. Reuses an existing entry for the same folder.',
+    properties: { rootPath: { type: 'string', minLength: 1, maxLength: 4096 }, name: { type: 'string', minLength: 1, maxLength: 120 } },
+    required: ['rootPath'],
+    confirm: args => ({
+      summary: 'Create and activate workspace', risk: 'critical',
+      text: JSON.stringify({ createAndActivate: str(args, 'rootPath'), name: str(args, 'name', 120) })
+    }),
+    run: async (args, _scope, ctx) => {
+      const { createWorkspace } = await import('../services/workspace-commands')
+      const created = createWorkspace(ctx.workspaceServ, { rootPath: str(args, 'rootPath')!, name: str(args, 'name', 120) ?? undefined },
+        input => input)
+      if ('refusal' in created) throw new ActionRefused(englishText(created.message), 'invalid')
+      ctx.app?.agents?.workspaceChanged(created)
+      return { workspaceId: created.id, name: created.name, active: created.isActive }
+    }
+  },
+  activate: {
+    level: 'confirm', description: 'Switch the active Code workspace by id.',
+    properties: { workspaceId: { type: 'string', minLength: 1, maxLength: 200 } }, required: ['workspaceId'],
+    confirm: (args, _scope, ctx) => {
+      const ws = ctx.workspaceServ.get(str(args, 'workspaceId', 200)!)
+      if (!ws) throw new ActionRefused('Unknown workspace.', 'not-found')
+      return { summary: 'Activate workspace', risk: 'critical', text: JSON.stringify({ activate: ws.id, root: ws.rootPath }) }
+    },
+    run: async (args, _scope, ctx) => {
+      const { activateWorkspace } = await import('../services/workspace-commands')
+      const active = activateWorkspace(ctx.workspaceServ, str(args, 'workspaceId', 200)!)
+      ctx.app?.agents?.workspaceChanged(active)
+      return { workspaceId: active.id, active: active.isActive }
+    }
+  },
   notify: {
     level: 'write', description: 'Show a desktop notification (for example when a long job ends).',
     properties: { title: { type: 'string', minLength: 1, maxLength: 100 }, body: { type: 'string', maxLength: 500 } }, required: ['title'],

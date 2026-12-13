@@ -77,7 +77,7 @@ export function ThreadApprovalDetails({
   const exact = command.trim()
   // The plan is what is approved: rendered once, as prose. The raw box only when it holds something else (the JSON).
   const planIsExact = plan !== undefined && plan.trim() === exact
-  const copy = <Button size="sm" variant="ghost" icon={<Copy size={14} aria-hidden="true" />} onClick={() => void navigator.clipboard?.writeText(command).then(() => setCopied(true)).catch(() => setCopied(false))}>{copied ? t('approvalDetails.copied') : t('approvalDetails.copyExact')}</Button>
+  const copy = <Button size="sm" variant="secondary" icon={<Copy size={14} aria-hidden="true" />} onClick={() => void navigator.clipboard?.writeText(command).then(() => setCopied(true)).catch(() => setCopied(false))}>{copied ? t('approvalDetails.copied') : t('approvalDetails.copyExact')}</Button>
   const editButton = editable && onToggleEdit
     ? <IconButton size="sm" data-action="edit-command" aria-pressed={editing} disabled={disabled} label={editing ? t('request.doneEditingCommand') : t('request.editCommand')} title={editing ? t('request.doneEditingCommand') : t('request.editCommand')} icon={editing ? <Check size={13} aria-hidden="true" /> : <Pencil size={13} aria-hidden="true" />} onClick={onToggleEdit} />
     : null
@@ -111,7 +111,7 @@ export function ThreadApprovalDetails({
           {commandEmpty && <span className="thread-approval-escalated" role="status">{t('request.commandEmpty')}</span>}
           {!commandEmpty && riskEscalated && <span className="thread-approval-escalated" role="status">{t('request.commandRiskEscalated')}</span>}
         </span>
-        {onResetCommand && <Button size="sm" variant="ghost" icon={<RotateCcw size={12} aria-hidden="true" />} disabled={disabled || !isModified} onClick={onResetCommand}>{t('request.resetCommand')}</Button>}
+        {onResetCommand && <Button size="sm" variant="secondary" icon={<RotateCcw size={12} aria-hidden="true" />} disabled={disabled || !isModified} onClick={onResetCommand}>{t('request.resetCommand')}</Button>}
       </div>}
     </section>}
     {showPreview && <div className="thread-approval-preview" data-testid="approval-readable"><div className="thread-approval-preview-heading"><strong>{isPlan ? t('approvalDetails.plan') : isToolRequest ? t('approvalDetails.toolInput') : fileChanges ? t('approvalDetails.proposedChange') : t('approvalDetails.readable')}</strong>{plan ? copy : <small>{t('approvalDetails.readableHint')}</small>}</div>{plan ? (planReview ?? <div className="thread-approval-plan" tabIndex={0}><ThreadMarkdown text={plan} /></div>) : <pre className={isToolRequest ? 'is-structured' : undefined}>{structured ?? display.preview}</pre>}</div>}

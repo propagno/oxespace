@@ -1,6 +1,6 @@
 import http from 'node:http'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -116,9 +116,22 @@ describe('Internal MCP local RPC server', () => {
     expect(text.length).toBeLessThan(33_000)
     expect(text).toContain('START')
     expect(text).toMatch(/END/)
-    const file = text.match(/is in (.+?\.txt);/)?.[1]
-    expect(file && existsSync(file)).toBe(true)
-    expect(readFileSync(file!, 'utf8')).toContain(blob)
+    const { operationId } = JSON.parse(text)
+    expect(text).not.toContain('.txt')
+    const page = async (offset: number) => {
+      const res = await postRpc(ctx.port, headers, { jsonrpc: '2.0', id: 8, method: 'tools/call',
+        params: { name: 'oxespace_operations', arguments: { action: 'result', operationId, offset } } })
+      return (res.json as { result: { structuredContent: { data: { result: { text: string; nextOffset: number } } } } }).result.structuredContent.data.result
+    }
+    const other = ctx.executions.register({ owner: { kind: 'thread', id: 'other-thread' }, workspaceId: 'workspace', cwd: process.cwd() })
+    const foreign = await postRpc(ctx.port, { ...headers, 'x-oxe-execution-id': other.OXESPACE_EXECUTION_ID,
+      'x-oxe-execution-token': other.OXESPACE_EXECUTION_TOKEN }, { jsonrpc: '2.0', id: 9, method: 'tools/call',
+      params: { name: 'oxespace_operations', arguments: { action: 'result', operationId } } })
+    expect(foreign.json).toMatchObject({ result: { isError: true, structuredContent: { data: { code: 'not-found' } } } })
+    const first = await page(0)
+    expect(first.text).toContain('START')
+    expect(first.nextOffset).toBe(Buffer.byteLength(first.text))
+    expect((await page(first.nextOffset)).text).toMatch(/^x+$/)
     removeTempDir(root)
   })
 
@@ -212,7 +225,7 @@ describe('Internal MCP local RPC server', () => {
     expect(env.result.content[0].text).toMatch(/oxespace_list_workspaces|active workspace/i)
   })
 
-  test('workspace-scoped tool without header falls back to the active workspace', async () => {
+  test('workspace-scoped tool without header refuses to infer the active workspace', async () => {
     const workspace = ctx.workspaceServ.create({ rootPath: process.cwd(), name: 'rpc-fallback' })
     ctx.workspaceServ.setActive(workspace.id)
 
@@ -223,13 +236,11 @@ describe('Internal MCP local RPC server', () => {
     )
     expect(status).toBe(200)
     const env = json as { result: { isError?: boolean; content: Array<{ text: string }> } }
-    expect(env.result.isError).toBeUndefined()
-    expect(env.result.content[0].text).toBeDefined()
-    // Should be a JSON array of panes (possibly empty for a fresh workspace)
-    expect(env.result.content[0].text.trim().startsWith('[')).toBe(true)
+    expect(env.result.isError).toBe(true)
+    expect(env.result.content[0].text).not.toContain(workspace.id)
   })
 
-  test('stale workspace header falls back to the active workspace', async () => {
+  test('stale workspace header never falls back to the active workspace', async () => {
     const workspace = ctx.workspaceServ.create({ rootPath: process.cwd(), name: 'rpc-stale' })
     ctx.workspaceServ.setActive(workspace.id)
 
@@ -243,8 +254,8 @@ describe('Internal MCP local RPC server', () => {
     )
     expect(status).toBe(200)
     const env = json as { result: { isError?: boolean; content: Array<{ text: string }> } }
-    expect(env.result.isError).toBeUndefined()
-    expect(env.result.content[0].text.trim().startsWith('[')).toBe(true)
+    expect(env.result.isError).toBe(true)
+    expect(env.result.content[0].text).not.toContain(workspace.id)
   })
 
   test('returns -32001 for an unknown tool', async () => {
@@ -257,13 +268,13 @@ describe('Internal MCP local RPC server', () => {
     expect(env.error.code).toBe(-32001)
   })
 
-  test('list_workspaces does not require the workspace header', async () => {
+  test('list_workspaces requires an authorized caller', async () => {
     const { json } = await postRpc(
       ctx.port,
       { Authorization: `Bearer ${TOKEN}` },
       { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'oxespace_list_workspaces', arguments: {} } }
     )
     const env = json as { result: { content: Array<{ text: string }> } }
-    expect(env.result.content[0].text).toBeDefined()
+    expect(env.result).toMatchObject({ isError: true })
   })
 })

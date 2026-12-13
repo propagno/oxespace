@@ -97,11 +97,11 @@ Attach MCP servers such as **GitHub**, **Linear**, **Figma**, **Notion**, **Play
 
 | Platform                  | File                                               | Updates                |
 | ------------------------- | -------------------------------------------------- | ---------------------- |
-| Windows 10 or later, x64  | `OXESpace-<version>-x64.exe` (installer, per user) | Automatic              |
-| Linux x64, any distro     | `OXESpace-<version>-x64.AppImage`                  | Automatic              |
+| Windows 10 or later, x64  | `OXESpace-<version>-x64.exe` (installer, per user) | When verified          |
+| Linux x64, compatible glibc     | `OXESpace-<version>-x64.AppImage`                  | When verified          |
 | Ubuntu, Debian x64        | `OXESpace-<version>-amd64.deb`                     | Install the new `.deb` |
 
-Every release publishes `SHA256SUMS.txt` and an SBOM for each platform. The Windows installer is not code-signed yet, so SmartScreen may warn you. Verify the checksum before choosing **More info › Run anyway**:
+Recent releases include SHA256SUMS.txt and desktop SBOMs. Earlier Windows releases may be unsigned. Check the [release verification guide](docs/RELEASE_PIPELINE.md#published-release-payload) before installing. Do not bypass a publisher mismatch. In builds without a trusted update key, install verified downloads manually. Check the download hash with
 
 ```powershell
 Get-FileHash .\OXESpace-<version>-x64.exe -Algorithm SHA256
@@ -155,7 +155,7 @@ Bug reports, ideas, and pull requests are welcome.
 git clone https://github.com/propagno/oxespace.git
 cd oxespace
 npm ci
-npm run rebuild:native:electron
+npm run verify:native
 npm run dev
 ```
 

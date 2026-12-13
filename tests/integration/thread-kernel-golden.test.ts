@@ -1,3 +1,4 @@
+import { requestOutcome } from '../../shared/threadRequestOutcome'
 /**
  * Golden behaviour of the Thread event pipeline, frozen before the kernel
  * refactor. Each scenario drives the real orchestrator through a fake adapter
@@ -103,7 +104,7 @@ describe('Thread event pipeline (golden)', () => {
     emit({ type: 'approval', id: 'ap-1', title: 'Approve Bash', detail: 'rm x' })
     emit({ type: 'approval-resolved', id: 'ap-1' })
     emit({ type: 'request', id: 'rq-1', request: { id: 'rq-1', nativeId: 'rq-1', nativeMethod: 'm', kind: 'approval', title: 'Approve Edit', generation: 0, createdAt: 1, state: 'pending', availableDecisions: ['accept', 'decline'] } })
-    emit({ type: 'request-resolved', id: 'rq-1', state: 'accepted', resolution: 'accepted', resolvedAt: 2 })
+    emit({ type: 'request-resolved', id: 'rq-1', ...requestOutcome('approval', { decision: 'accept' }), resolvedAt: 2 })
     emit({ type: 'request', id: 'rq-2', request: { id: 'rq-2', nativeId: 'rq-2', nativeMethod: 'm', kind: 'question', title: 'Pick one', generation: 0, createdAt: 3, state: 'pending' } })
     emit({ type: 'approval', id: 'ap-2', title: 'Approve Write', detail: 'w' })
     emit({ type: 'completed', status: 'interrupted' })

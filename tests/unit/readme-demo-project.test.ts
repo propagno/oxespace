@@ -13,6 +13,7 @@ import { NODE_EXECUTABLE } from '../helpers/node-child'
 
 const roots: string[] = []
 afterEach(async () => {
+  // Git object files can remain locked briefly on Windows. Propagate persistent cleanup errors.
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true, maxRetries: 5 })
 })
 

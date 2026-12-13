@@ -2,10 +2,15 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { resolve } from 'node:path'
 import type { WorkspaceAccessLevel } from '../../../shared/access-ceiling'
 import type { ExecutionBindingStore, PersistedExecutionBinding } from './execution-binding-store'
+import type { AppDatabase } from '../db'
+import { ExecutionBudget, type ExecutionLimits } from './execution-budget'
 
 export type ExecutionOwner = { kind: 'pane' | 'thread'; id: string }
 export interface AgentExecution {
   id: string
+  rootExecutionId?: string
+  parentExecutionId?: string
+  depth?: number
   /** Compatibility identity for pane-oriented tools. Threads use `thread:<id>`. */
   paneId: string
   owner: ExecutionOwner
@@ -44,6 +49,8 @@ export function executionSignal(owner: ExecutionOwner | undefined): AbortSignal 
 
 export interface ExecutionRegistryOptions {
   store?: ExecutionBindingStore
+  db?: AppDatabase
+  limits?: Partial<ExecutionLimits>
 }
 
 /** Process-lifetime credentials (plus daemon-reconciled pane credentials); unrelated to provider conversation IDs. */
@@ -51,9 +58,24 @@ export class ExecutionRegistry {
   private executions = new Map<string, AgentExecution>()
   private generations = new Map<string, number>()
   private readonly store?: ExecutionBindingStore
+  private bootReconciled = false
+  readonly budget?: ExecutionBudget
 
   constructor(options: ExecutionRegistryOptions = {}) {
     this.store = options.store
+    if (options.db) this.budget = new ExecutionBudget(options.db, options.limits)
+  }
+
+  admitToolCall(execution: AgentExecution, _tool: string, inputBytes: number): void {
+    if (this.executions.get(execution.id) !== execution) throw new Error('Execution has ended.')
+    this.budget?.admit(execution, inputBytes)
+  }
+
+  revokeBranch(nodeId: string): void {
+    for (const id of this.budget?.revoke(nodeId) ?? []) {
+      const execution = this.executions.get(id)
+      if (execution) this.endOwner(execution.owner)
+    }
   }
 
   register(input: ({ paneId: string; workspaceId: string; cwd: string } | { owner: ExecutionOwner; workspaceId: string; cwd: string }) & { access?: WorkspaceAccessLevel }): Record<string, string> {
@@ -64,8 +86,10 @@ export class ExecutionRegistry {
     const generation = (this.generations.get(ownerKey) ?? 0) + 1
     this.generations.set(ownerKey, generation)
     const paneId = owner.kind === 'pane' ? owner.id : `thread:${owner.id}`
-    const execution: AgentExecution = { ...input, paneId, owner, canonicalRoot: resolve(input.cwd), generation,
+    const execution: AgentExecution = { workspaceId: input.workspaceId, cwd: input.cwd, access: input.access,
+      paneId, owner, canonicalRoot: resolve(input.cwd), generation,
       id: randomUUID(), token: randomBytes(32).toString('hex') }
+    this.budget?.attach(execution)
     this.executions.set(execution.id, execution)
     executionSignals.set(owner, new AbortController())
     if (owner.kind === 'pane') this.persistPaneBindings()
@@ -89,9 +113,9 @@ export class ExecutionRegistry {
         purged.push(binding.paneId)
         continue
       }
-      kept.push(binding)
       const existing = this.executions.get(binding.id)
       if (existing && existing.paneId === binding.paneId) {
+        kept.push(binding)
         restored.push(binding.paneId)
         continue
       }
@@ -110,6 +134,11 @@ export class ExecutionRegistry {
         token: binding.token,
         ...(binding.access ? { access: binding.access } : {})
       }
+      if (this.budget?.attach(execution, true) === false) {
+        purged.push(binding.paneId)
+        continue
+      }
+      kept.push(binding)
       this.executions.set(execution.id, execution)
       executionSignals.set(owner, new AbortController())
       restored.push(binding.paneId)
@@ -119,11 +148,16 @@ export class ExecutionRegistry {
     for (const [id, execution] of [...this.executions.entries()]) {
       if (execution.owner.kind === 'pane' && !live.has(execution.paneId)) {
         this.executions.delete(id)
+        this.budget?.ended(execution)
         executionSignals.get(execution.owner)?.abort()
         if (!purged.includes(execution.paneId)) purged.push(execution.paneId)
       }
     }
 
+    if (!this.bootReconciled) {
+      this.budget?.reconcile(new Set(this.executions.keys()))
+      this.bootReconciled = true
+    }
     this.store?.save(this.currentPaneBindings(kept))
     return { restored, purged }
   }
@@ -151,7 +185,10 @@ export class ExecutionRegistry {
     const ended: AgentExecution[] = []
     for (const [id, execution] of this.executions) if (this.key(execution.owner) === key) { this.executions.delete(id); ended.push(execution) }
     // Kept in the map once aborted: a late call carrying this execution's owner gets an aborted signal, so it is refused.
-    for (const execution of ended) executionSignals.get(execution.owner)?.abort()
+    for (const execution of ended) {
+      executionSignals.get(execution.owner)?.abort()
+      this.budget?.ended(execution)
+    }
     for (const execution of ended) for (const listener of endedListeners) {
       try { listener(execution) } catch { /* one listener's failure never keeps another's asks alive */ }
     }

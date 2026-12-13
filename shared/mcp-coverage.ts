@@ -42,15 +42,15 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
   },
 
   // ---- Code: workspaces, panes, terminals --------------------------------------
-  'code.workspaces': { label: 'List workspaces', tools: { oxespace_list_workspaces: 'read' }, ipc: ['workspace.list'] },
+  'code.workspaces': { label: 'List, create and activate workspaces', tools: { oxespace_list_workspaces: 'read', ...each('oxespace_workspace_change', 'confirm', ['create', 'activate']) }, ipc: ['workspace.list', 'workspace.create', 'workspace.setActive'] },
   'code.workspace_settings': {
     label: 'Read the workspace\'s settings',
     tools: each('oxespace_settings', 'read', ['workspace'])
   },
   'code.workspace_admin': {
-    label: 'Create, delete, reorder or switch workspaces; change their settings and panel layout',
+    label: 'Delete or reorder workspaces; change their settings and panel layout',
     excluded: 'The person\'s layout and preferences. Deleting a workspace is never exposed.',
-    ipc: ['workspace.create', 'workspace.setActive', 'workspace.delete', 'workspace.reorder', 'workspace.pickFolder', 'workspace.rootStatus', 'workspace.relink', 'workspace.updateSettings', 'workspace.shellProfiles',
+    ipc: ['workspace.delete', 'workspace.reorder', 'workspace.pickFolder', 'workspace.rootStatus', 'workspace.relink', 'workspace.updateSettings', 'workspace.shellProfiles',
       'workspace.update*State', 'workspace.splitPane', 'workspace.updatePaneType', 'workspace.updatePaneName', 'workspace.setPaneRootPath', 'workspace.createGitHubTerminalPane']
   },
   'code.panes': {
@@ -94,7 +94,10 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
     excluded: 'A profile chooses an executable and arguments that run on this machine; the person edits it.',
     ipc: ['agent.create', 'agent.update', 'agent.delete', 'agent.discover']
   },
-  'code.scripts': { label: 'Project scripts', tools: { oxespace_list_scripts: 'read', oxespace_run_script: 'write' } },
+  'code.scripts': { label: 'Project scripts', tools: { oxespace_list_scripts: 'read', oxespace_run_script: 'confirm' } },
+  'context.operations': { label: 'Execution status, result recovery and cancellation', tools: {
+    ...each('oxespace_operations', 'read', ['list', 'status', 'result']), ...each('oxespace_operations', 'write', ['cancel'])
+  } },
   'code.background_jobs': {
     label: 'Background jobs',
     tools: { oxespace_list_background_jobs: 'read', oxespace_get_job_output: 'read', oxespace_stop_background_job: 'write' },
@@ -161,7 +164,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
     // B15: open_web_preview is confirm, and a local http(s) URL (localhost, *.localhost, 127.0.0.1, [::1], any port,
     // written plainly) skips the question and runs as write. Any other host asks first; other schemes, file: included, are refused.
     tools: { oxespace_open_web_preview: 'confirm', oxespace_preview_interact: 'write', oxespace_capture_web_preview: 'read' },
-    ipc: ['browserPreview.session', 'browserPreview.mount', 'browserPreview.bounds', 'browserPreview.designMode', 'browserPreview.setZoom', 'browserPreview.reload',
+    ipc: ['browserPreview.listTabs', 'browserPreview.session', 'browserPreview.mount', 'browserPreview.bounds', 'browserPreview.designMode', 'browserPreview.setZoom', 'browserPreview.reload',
       'browserPreview.back', 'browserPreview.forward', 'browserPreview.captureElement', 'browserPreview.captureElementFile', 'browserPreview.captureSessionArtifact', 'browserPreview.close', 'browserPreview.setDevice']
   },
   'web_preview.access': { label: 'Let the preview reach external sites or end an agent browser grant', forbidden: 'Raises or revokes person-controlled access.', ipc: ['browserPreview.setAccess', 'browserPreview.revokeGrant'] },
@@ -276,7 +279,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
     label: 'Undo a turn\'s edits, export, import, recover, attach files, slash commands',
     excluded: 'Rewrites or acts inside another conversation\'s session; the person does it. Agents drive Threads with send and steer.',
     ipc: ['thread.undoTurnFile', 'thread.undoTurnHunk', 'thread.exportPortable', 'thread.importPortable', 'thread.recover',
-      'thread.attach', 'thread.removeAttachment', 'thread.command', 'thread.observe', 'thread.debugEvents', 'thread.worktreeInspect', 'thread.worktreeFinish',
+      'thread.attach', 'thread.removeAttachment', 'thread.command', 'thread.observe', 'thread.setStreamTargets', 'thread.debugEvents', 'thread.worktreeInspect', 'thread.worktreeFinish',
       // Run plan (OXE-167): the person's choice to leave Plan; an agent never runs a plan on the person's behalf.
       'thread.executePlan', 'thread.editPrompt']
   },
@@ -496,7 +499,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
   'agent_activity.read': {
     label: 'List, detail and badge of agent activity',
     excluded: "The person's review of what agents did across changes, databases, containers and HTTP.",
-    ipc: ['agentActivity.list', 'agentActivity.detail', 'agentActivity.badge', 'agentActivity.changed']
+    ipc: ['agentActivity.list', 'agentActivity.detail', 'agentActivity.badge', 'agentActivity.changed', 'mcpReceipts.timeline']
   },
   'code.pane_conversation': {
     label: "A terminal agent's conversation on the desktop (A53)",

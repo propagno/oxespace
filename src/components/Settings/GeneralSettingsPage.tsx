@@ -47,7 +47,7 @@ export function GeneralSettingsPage(): ReactElement {
     <section className="settings-general" data-ui="settings-page">
       <div className="settings-title-row">
         <SettingsPageTitle>{t('general.title')}</SettingsPageTitle>
-        <InfoHint content={t('general.description')} />
+        <InfoHint field={t('general.title')} content={t('general.description')} />
       </div>
 
       <SettingsGroup title={t('liveStudios.general.presetsLabel')}>

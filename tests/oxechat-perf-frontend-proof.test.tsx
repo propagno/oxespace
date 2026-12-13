@@ -155,21 +155,26 @@ describe('OxeChat Frontend Performance & Quality Proofs (Waves 1-4)', () => {
     } as never)
 
     let onStream: ((ev: ThreadStreamEvent) => void) | undefined
+    const setStreamTargets = vi.fn(async () => {})
     Object.defineProperty(window, 'oxe', {
       configurable: true,
-      value: { thread: { onStream: (cb: (ev: ThreadStreamEvent) => void) => { onStream = cb; return () => {} } } }
+      value: { thread: { setStreamTargets, onStream: (cb: (ev: ThreadStreamEvent) => void) => { onStream = cb; return () => {} } } }
     })
 
     let queuedFrame: (() => void) | null = null
     const stop = startLiveText(cb => { queuedFrame = cb; return 1 }, () => { queuedFrame = null })
     try {
+      expect(setStreamTargets).toHaveBeenCalledWith([{ id: 't1', workspaceId: 'ws-1' }, { id: 't2', workspaceId: 'ws-1' }])
       onStream?.({ threadId: 't2', chunks: [{ id: 'a2', at: 3, text: 'lo split!' }] })
       expect(queuedFrame).not.toBeNull()
       queuedFrame!()
       const secEvents = useThreadStore.getState().snapshotCache.t2?.events ?? []
       expect(secEvents.at(-1)).toMatchObject({ type: 'message', id: 'a2', text: 'Hello split!' })
+      useThreadStore.setState({ secondaryId: null })
+      expect(setStreamTargets).toHaveBeenLastCalledWith([{ id: 't1', workspaceId: 'ws-1' }])
     } finally {
       stop()
+      expect(setStreamTargets).toHaveBeenLastCalledWith([])
     }
   })
 

@@ -37,6 +37,7 @@ case "$phase" in
     case "$CANDIDATE_VERSION" in *-*) channel=beta ;; *) channel=latest ;; esac
     npm run rebuild:native:node
     npm run build
+    npm run build:rust-daemon
     npm run fix:native
     npm run verify:native
     npx electron-builder --linux --config.npmRebuild=false --config.publish.channel="$channel" --publish never

@@ -21,7 +21,7 @@ type DragRowProps = ReturnType<ReturnType<typeof useSectionDrag>['rowProps']>
  * One conversation in the OxeChat sidebar (BRD-02, OXE-166; calm list OXE-552, CR-S1 PO 29/11): a src/ui SidebarRow whose
  * variant (threadRowVariant.ts) fixes its height. The lead is the provider's icon, line 1 the title ([data-ui=row-title])
  * and, on the right, the age, or the one glyph of a state that asks for something (needs you, failed, working). Line 2
- * ([data-ui=row-meta]) shows only when it says something: the worktree branch and +N −N, and the state word of a
+ * ([data-ui=row-meta]) shows only when it says something: the worktree branch, and the state word of a
  * signalled row. The whole state (stopped, unconfirmed, read-only, the age) is the row's tooltip and its accessible
  * description ([data-ui=row-state]). No provider product name. The mini card of a waiting request comes right after the
  * row (a card with buttons may not nest in the row's role=button), and the hover actions after it. A parallel or
@@ -73,7 +73,7 @@ export const ThreadSidebarRow = memo(function ThreadSidebarRow({ thread, selecte
   const parts: ReactNode[] = []
   if (variant === 'work' || variant === 'signal' || variant === 'resume') {
     if (branch) parts.push(<span key="branch" className={styles.branchName}>{branch}</span>)
-    if (changed) parts.push(<span key="changes" className={styles.changes}>+{changes!.additions} −{changes!.deletions}</span>)
+    if (changed && variant === 'resume') parts.push(<span key="changes" className={styles.changes}>+{changes!.additions} −{changes!.deletions}</span>)
   }
   if (variant === 'signal' || variant === 'resume') {
     parts.push(<span key="state" className={cx('thread-session-state', styles.state)} data-status={status.kind}>{stateWord}</span>)

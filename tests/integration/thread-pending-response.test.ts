@@ -51,6 +51,17 @@ async function setup() {
 }
 
 describe('answering a pending request from any window or device (B1.1)', () => {
+  it('blocks a grant before delivery if its receipt cannot be saved, but permits denial', { timeout: 30_000 }, async () => {
+    const { manager, id, ask, delivered } = await setup()
+    const generation = await ask('receipt')
+    databases.at(-1)!.exec("CREATE TRIGGER fail_receipt BEFORE INSERT ON thread_audit BEGIN SELECT RAISE(ABORT, 'audit offline'); END")
+    await expect(manager.respond(id, 'receipt', { decision: 'accept' }, generation)).rejects.toThrow()
+    expect(delivered).toHaveLength(0)
+    await manager.respond(id, 'receipt', { decision: 'decline' }, generation)
+    expect(delivered).toEqual([{ id: 'receipt', response: { decision: 'decline' } }])
+    await manager.stop()
+  })
+
   it('delivers exactly one of two concurrent answers and refuses the other and any later one', { timeout: 30_000 }, async () => {
     const { manager, id, ask, delivered, holdNext } = await setup()
     const generation = await ask('r1')
@@ -58,6 +69,10 @@ describe('answering a pending request from any window or device (B1.1)', () => {
     const desktop = respondPending(manager, { threadId: id, requestId: 'r1', generation, response: { decision: 'accept' } })
     const phone = respondPending(manager, { threadId: id, requestId: 'r1', generation, response: { decision: 'decline' } })
     await new Promise(resolve => setTimeout(resolve, 20))
+    const pending = manager.auditLog(id).filter(entry => entry.action === 'approval')
+    expect(pending).toHaveLength(1)
+    expect(pending[0].summary).toContain('delivery unconfirmed')
+    expect(pending[0].detail).toContain('request=r1')
     release()
     const results = await Promise.all([desktop, phone])
     expect(results).toEqual([
@@ -69,6 +84,7 @@ describe('answering a pending request from any window or device (B1.1)', () => {
       .toEqual({ ok: false, refusal: 'notPending', message: { code: 'thread.request.notPending', params: {} } })
     expect(delivered).toHaveLength(1)
     expect(manager.auditLog(id).filter(entry => entry.action === 'approval')).toHaveLength(1)
+    expect(manager.auditLog(id).find(entry => entry.id === pending[0].id)?.summary).toContain('Allowed')
     await manager.stop()
   })
 

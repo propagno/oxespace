@@ -217,7 +217,7 @@ export function WhatChangedDialog({ onClose, returnFocusTo, initialState }: What
 
   const footer = (
     <>
-      <Button variant="ghost" size="sm" data-align="start" onClick={handleSeeWhatsNew}>
+      <Button variant="secondary" size="sm" data-align="start" onClick={handleSeeWhatsNew}>
         {t('updates.removedFeatures.seeWhatsNew')}
       </Button>
       {state?.error ? (

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 import { clean, cut, longestMatch, redactCounted, relativeTo, scrubPaths, TERMINAL_SECRET_WINDOW, TerminalWindow, underRoot } from '../../electron/main/services/remote/text'
 import { REMOTE_TEXT_LIMITS } from '../../shared/remote/protocol'
 import { SECRET_PATTERNS } from '../../shared/secrets'
+import { toolEvidence } from '../../electron/main/services/conversation/thread-evidence'
 
 const WIN = ['C:\\Users\\dev\\proj', 'c:\\work\\app']
 const POSIX = ['/work/app', '/home/dev/proj']
@@ -60,6 +61,13 @@ describe('remote paths: relative under a registered root, `…` anywhere else', 
 })
 
 describe('remote redaction', () => {
+  test('persisted tool evidence counts substitutions only once across replay', () => {
+    const evidence = toolEvidence({ type: 'tool', name: 'Read', id: 'one', state: 'completed',
+      detail: 'plain [redacted] token=fake-value', output: 'password=fake-value' })
+    expect(evidence).toMatchObject({ detail: 'plain [redacted] token=[redacted]', output: 'password=[redacted]', evidenceRedactions: 2 })
+    expect(toolEvidence(evidence)).toEqual(evidence)
+  })
+
   test('the redactor\'s replacements are counted; cuts never split a surrogate pair', () => {
     expect(redactCounted(`a ghp_${'a'.repeat(36)} b sk-ant-${'b'.repeat(20)} [redacted]`)).toEqual({ text: 'a [redacted] b [redacted] [redacted]', redacted: 2 })
     expect(cut('ab😀', 3)).toEqual({ text: 'ab', truncated: true })

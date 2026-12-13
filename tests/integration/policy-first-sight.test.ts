@@ -382,7 +382,10 @@ describe('B7.4 first sight: SECURITY round 4', () => {
   it('S4-4: workspace.create reads the project before it returns (the IPC handler, by its source)', () => {
     const source = readFileSync(join('electron', 'main', 'ipc', 'workspace.ipc.ts'), 'utf8')
     const handler = source.slice(source.indexOf('IPC_CHANNELS.workspace.create,'), source.indexOf('IPC_CHANNELS.workspace.setActive'))
-    expect(handler).toMatch(/const created = workspaceService\.create\(parsed\)\s+[^]*firstPolicyRead\(created\.rootPath\)\s+return created/)
+    // IPC and the approved MCP operation now share the same creation command.
+    expect(handler).toContain('return createWorkspace(workspaceService, input, parseWorkspaceCreateInput)')
+    const command = readFileSync(join('electron', 'main', 'services', 'workspace-commands.ts'), 'utf8')
+    expect(command).toMatch(/const created = service\.create\(parsed\)\s+[^]*firstPolicyRead\(created\.rootPath\)\s+return created/)
   })
 
   it('S4-4: resolve() never returns, nor records, anything that grants at first sight (policy and oxe.yaml, invalid included)', { timeout: 60_000 }, async () => {

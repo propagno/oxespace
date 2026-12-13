@@ -157,7 +157,7 @@ export function TableEditor({ connection, schema, table, result, selectedRow, on
         onClick={() => { setEnabled(value => !value); setInserting(false); onClearSelection() }}>{enabled ? t('rows.editing') : t('rows.edit')}</Button>
       {reason && <span className="oq-muted">{reason}</span>}
       {enabled && <>
-        <Button size="sm" variant="ghost" icon={<Plus size={13} aria-hidden="true" />} onClick={startInsert}>{t('rows.add')}</Button>
+        <Button size="sm" variant="secondary" icon={<Plus size={13} aria-hidden="true" />} onClick={startInsert}>{t('rows.add')}</Button>
         <span className="oq-muted">{staged.length === 0 ? t('rows.selectHint') : t('rows.pending', { count: staged.length })}</span>
       </>}
       {connection.environment === 'prod' && enabled && <span className="oq-badge" data-environment="prod">{t('environment.short.prod')}</span>}
@@ -242,7 +242,7 @@ export function ExportButton({ connection, source, label }: {
     <Button size="sm" icon={<Download size={13} aria-hidden="true" />} aria-haspopup="menu" aria-expanded={open} disabled={state.phase === 'running'} onClick={() => setOpen(value => !value)}>{label ?? t('export.label')}</Button>
     {open && <ul role="menu" aria-label={t('export.format')}>{formats.map(format => <li key={format} role="none"><Button size="sm" variant="ghost" role="menuitem" onClick={() => void run(format)}>{format.toUpperCase()}</Button></li>)}</ul>}
     {state.phase === 'running' && <span className="oq-muted" role="status">{t('export.running', { count: state.rows, formatted: formatNumber(state.rows) })}
-      <Button size="sm" variant="ghost" onClick={() => void oq('export.cancel', { exportId }).catch(() => undefined)}>{t('common.cancel')}</Button></span>}
+      <Button size="sm" variant="secondary" onClick={() => void oq('export.cancel', { exportId }).catch(() => undefined)}>{t('common.cancel')}</Button></span>}
     {state.phase === 'done' && <span className="oq-muted" role="status">{state.text}</span>}
     {state.phase === 'error' && <ErrorState compact title={state.text} />}
   </span>

@@ -33,7 +33,7 @@ export function ExplainCard({ explain, onClose }: { explain: MongoExplainSummary
   const { t } = useTranslation('oxequery')
   const scan = explain.stage === 'COLLSCAN'
   return <section className={styles.explain} aria-label={t('explainCard.title')}>
-    <header><strong>{t('explainCard.title')}</strong><Button size="sm" variant="ghost" onClick={onClose}>{t('common.close')}</Button></header>
+    <header><strong>{t('explainCard.title')}</strong><Button size="sm" variant="secondary" onClick={onClose}>{t('common.close')}</Button></header>
     <dl className={styles.facts}>
       <div><dt>{t('explainCard.access')}</dt><dd data-warn={scan || undefined}>{explain.index ? t('explainCard.stageOn', { stage: explain.stage, index: explain.index }) : explain.stage}</dd></div>
       {explain.docsExamined !== undefined && <div><dt>{t('explainCard.docsRead')}</dt><dd>{formatNumber(explain.docsExamined)}</dd></div>}

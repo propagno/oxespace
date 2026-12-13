@@ -42,6 +42,7 @@ export function threadCapabilityManifest(provider: ThreadProvider, native?: Conv
       attachments: feature('attachments', 'The provider does not accept image inputs in this transport'),
       queue: feature('queue', 'Native provider queue is unavailable; follow-ups remain safe in the OXESpace local queue'),
       localQueue: capability(true),
+      usageRefresh: capability(provider === 'codex', 'Live usage lookup unavailable'),
       steering: feature('steering', provider === 'claude' ? 'Claude headless mode cannot steer an active turn' : 'Active-turn steering is unavailable'),
       historyPagination: capability(true),
       projectChanges: capability(true),

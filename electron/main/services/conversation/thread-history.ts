@@ -1,3 +1,5 @@
+import { ExecutionJournal, type Change } from './execution-journal'
+import { evidenceCopy, toolEvidence } from './thread-evidence'
 import { createHash, randomUUID } from 'node:crypto'
 import type { AppDatabase } from '../../db'
 import type { Statement } from 'better-sqlite3'
@@ -5,7 +7,7 @@ import type { ThreadDebugPage, ThreadDebugRow, ConversationThread, ThreadArtifac
 import { parseThreadPatch } from '../../../../shared/threadPatch'
 import { compileDebugFilter, debugFilterTerms, summarizeThreadEvent } from '../../../../shared/threadDebug'
 import { rustChat, rustChatEnabled } from './rust-chat'
-import { pendingInterruptedTools } from './thread-crash-recovery'
+import { selectInterruptedTools } from './thread-crash-recovery'
 import { canTransitionThreadOperation, createThreadEventEnvelope, deriveThreadDelivery } from './thread-event-envelope'
 import { MainRefusal } from '../main-refusal'
 import { parseThreadRow, readThreadTitle } from './thread-title'
@@ -20,7 +22,7 @@ const DEBUG_SCAN_LIMIT = 20000
 const DEBUG_PAYLOAD_LIMIT = 20000
 const DEBUG_SEARCH_LIMIT = 100000
 type DebugOptions = { filter?: string; before?: number; limit?: number }
-type DebugRecord = { seq: number; turn_id: string | null; data_json: string; event_id: string | null; operation_id: string | null; created_at: number | null }
+type DebugRecord = { seq: number; turn_id: string | null; data_json: string; event_id: string | null; operation_id: string | null; created_at: number | null; execution_seq: number | null; execution_id: string | null }
 
 async function historyCandidates(rows: DebugRecord[], filter: string): Promise<DebugRecord[]> {
   const { include, exclude } = debugFilterTerms(filter)
@@ -44,7 +46,7 @@ export interface ThreadHistoryWriteOptions {
   /** Create the operation in the same transaction as its first message. */
   startTurnId?: string
   queuedInputId?: string
-  /** Only the explicit person-initiated Continue command sets these IDs. */
+  /** Only the explicit person-initiated Continue command sets these occurrence references or unambiguous legacy IDs. */
   continuedToolIds?: ReadonlySet<string>
   /** First event that may have changed. Earlier rows remain untouched. */
   eventsFrom?: number
@@ -65,7 +67,10 @@ export interface ThreadOperationInput {
 
 /** Indexed events and separately fetched immutable evidence. Legacy JSON stays readable. */
 export class ThreadHistory {
-  constructor(private readonly db: AppDatabase) {}
+  private readonly journal: ExecutionJournal
+  constructor(private readonly db: AppDatabase) { this.journal = new ExecutionJournal(db) }
+
+  replayExecution(id: string) { return this.journal.replay(id) }
 
   /** OXE-351 (b): each SQL text is compiled once for this database and reused; a better-sqlite3 statement can run again. */
   private readonly statements = new Map<string, Statement<unknown[]>>()
@@ -83,7 +88,9 @@ export class ThreadHistory {
     const row = this.prepare('SELECT data_json, events_json, history_version FROM conversation_threads WHERE id = ?').get(id) as { data_json: string; events_json: string; history_version: number } | undefined
     if (!row) throw new MainRefusal('thread.notFound', {})
     if (!row.history_version) this.write({ thread: JSON.parse(row.data_json), events: JSON.parse(row.events_json) })
-    return { thread: parseThreadRow<ConversationThread>(row.data_json),
+    const thread = parseThreadRow<ConversationThread>(row.data_json)
+    this.journal.reconcile(thread, true)
+    return { thread,
       events: (this.prepare('SELECT data_json FROM conversation_events WHERE thread_id = ? ORDER BY seq').all(id) as { data_json: string }[]).map(value => JSON.parse(value.data_json)),
       turns: (this.prepare("SELECT data_json FROM conversation_turns WHERE thread_id = ? ORDER BY json_extract(data_json, '$.sequence')").all(id) as { data_json: string }[]).map(value => JSON.parse(value.data_json)) }
   }
@@ -154,8 +161,9 @@ export class ThreadHistory {
       this.write({ thread: JSON.parse(row.data_json), events: JSON.parse(row.events_json) })
       row = this.prepare('SELECT data_json, events_json, history_version FROM conversation_threads WHERE id = ?').get(id) as typeof row
     }
-    const page = this.page(id, undefined, limit)
     const thread = parseThreadRow<ConversationThread>(row!.data_json)
+    this.journal.reconcile(thread)
+    const page = this.page(id, undefined, limit)
     if (!thread.parentThreadId) {
       const origin = this.handoffOrigin(id)
       if (origin) thread.parentThreadId = origin
@@ -256,7 +264,7 @@ export class ThreadHistory {
 
   private pendingRequests(id: string, thread: ConversationThread): ThreadRequest[] {
     if (thread.status !== 'approval') return []
-    return (this.prepare("SELECT data_json FROM conversation_events WHERE thread_id = ? AND json_extract(data_json, '$.type') = 'request' AND json_extract(data_json, '$.request.state') = 'pending' ORDER BY seq LIMIT 100").all(id) as { data_json: string }[])
+    return (this.prepare("SELECT data_json FROM conversation_events WHERE thread_id = ? AND json_extract(data_json, '$.type') = 'request' AND json_extract(data_json, '$.request.state') = 'pending' ORDER BY seq").all(id) as { data_json: string }[])
       .map(value => (JSON.parse(value.data_json) as Extract<ThreadEvent, { type: 'request' }>).request)
   }
 
@@ -315,8 +323,12 @@ export class ThreadHistory {
   }
 
   private debugRecords(threadId: string, options: DebugOptions): DebugRecord[] {
-    return this.prepare(`SELECT e.seq, e.turn_id, e.data_json, v.event_id, v.operation_id, v.created_at
+    return this.prepare(`SELECT e.seq, e.turn_id, e.data_json, v.event_id, v.operation_id, v.created_at,
+        f.seq AS execution_seq, f.event_id AS execution_id
       FROM conversation_events e LEFT JOIN conversation_event_envelopes v ON v.thread_id = e.thread_id AND v.seq = e.seq
+      LEFT JOIN thread_execution_v3 f ON f.thread_id = e.thread_id AND f.seq = (
+        SELECT seq FROM thread_execution_v3 WHERE thread_id = e.thread_id AND slot = e.seq ORDER BY seq DESC LIMIT 1
+      )
       WHERE e.thread_id = ? AND (? IS NULL OR e.seq < ?) ORDER BY e.seq DESC LIMIT ?`)
       .all(threadId, options.before ?? null, options.before ?? null, DEBUG_SCAN_LIMIT) as DebugRecord[]
   }
@@ -328,7 +340,7 @@ export class ThreadHistory {
     let matched = 0
     for (const row of rows) {
       let event: ThreadEvent
-      try { event = JSON.parse(row.data_json) as ThreadEvent } catch { continue }
+      try { event = evidenceCopy(JSON.parse(row.data_json) as ThreadEvent) } catch { continue }
       const summary = summarizeThreadEvent(event)
       const createdAt = row.created_at ?? 0
       const search = `${event.type}
@@ -339,7 +351,10 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
       matched += 1
       if (picked.length >= limit) continue
       const json = JSON.stringify(event, null, 2)
+      const execution = row.execution_seq !== null && row.execution_id !== null
+        ? { sequence: row.execution_seq, eventId: row.execution_id } : undefined
       picked.push({
+        ...(execution ? { execution } : {}),
         seq: row.seq, createdAt, type: event.type, label: summary.label,
         ...(row.event_id ? { eventId: row.event_id } : {}), ...(row.operation_id ? { operationId: row.operation_id } : {}), ...(row.turn_id ? { turnId: row.turn_id } : {}),
         ...(summary.state ? { state: summary.state } : {}), ...(summary.durationMs !== undefined ? { durationMs: summary.durationMs } : {}), ...(summary.exitCode !== undefined ? { exitCode: summary.exitCode } : {}),
@@ -457,10 +472,12 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
     if (snapshot.page?.hasMore || snapshot.page?.before !== undefined || snapshot.page && snapshot.events.length !== snapshot.page.total) {
       throw Error('Cannot persist a paginated Thread projection as complete history')
     }
-    const continued = options.continuedToolIds
-      ? pendingInterruptedTools(snapshot).filter(tool => options.continuedToolIds!.has(tool.id))
+    const continued = options.continuedToolIds?.size
+      ? selectInterruptedTools(snapshot, options.continuedToolIds)
       : undefined
     this.db.transaction(() => {
+      // Resolve external edits before this write can acknowledge them with a new head.
+      this.journal.reconcile(snapshot.thread)
       if (options.startTurnId) {
         if (!options.operationId) throw Error('Missing turn operation id')
         if (options.queuedInputId) {
@@ -494,10 +511,12 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
       const upsertEnvelope = pending.length ? this.prepare(`INSERT INTO conversation_event_envelopes (thread_id, seq, event_id, operation_id, turn_id, generation, schema_version, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(thread_id, seq) DO UPDATE SET event_id = excluded.event_id, operation_id = excluded.operation_id, turn_id = excluded.turn_id, generation = excluded.generation, schema_version = excluded.schema_version, updated_at = excluded.updated_at`) : null
+      const changes: Change[] = []
       pending.forEach((event, offset) => {
         const seq = eventsFrom + offset
-        if (event.type === 'message' && event.role === 'user') turnId = event.id
-        if ((event.type === 'tool' || event.type === 'turn-diff') && event.files) event.files = event.files.slice(0, 100).map(file => {
+        if (event.type === 'message' && event.role === 'user' && event.phase !== 'steer') turnId = event.id
+        // The patch byte budget limits content only. Never discard the file manifest.
+        if ((event.type === 'tool' || event.type === 'turn-diff') && event.files) event.files = event.files.map(file => {
           const { patch, ...metadata } = file
           if (patch === undefined) return metadata
           const input = Buffer.from(patch), truncated = input.length > PATCH_LIMIT || Boolean(file.truncated)
@@ -512,18 +531,28 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
           const parsed = parseThreadPatch(content)
           return { ...metadata, artifactId: id, truncated, ...(metadata.source !== 'tool-input' && parsed.hunks.length && !truncated ? { additions: parsed.additions, deletions: parsed.deletions } : {}) }
         })
-        const data = JSON.stringify(event)
+        const data = JSON.stringify(event.type === 'tool' ? toolEvidence(event) : event)
         const changed = previous.get(seq) !== data
         if (changed) upsertEvent!.run(snapshot.thread.id, seq, turnId, data, revision)
         const existing = envelopes.get(seq)
+        const operationId = (seq >= operationFrom ? options.operationId : undefined) ?? existing?.operation_id ?? undefined
+        if (changed) changes.push({ slot: seq, event, turnId: turnId ?? undefined, operationId })
         if (changed || !existing) {
-          const operationId = (seq >= operationFrom ? options.operationId : undefined) ?? existing?.operation_id ?? undefined
           const envelope = createThreadEventEnvelope({ payload: event, threadId: snapshot.thread.id, sequence: seq, generation: snapshot.thread.generation ?? 1, eventId: existing?.event_id, operationId, turnId: turnId ?? undefined, createdAt: existing?.created_at })
           upsertEnvelope!.run(snapshot.thread.id, seq, envelope.eventId, envelope.operationId ?? null, envelope.turnId ?? null, envelope.generation, envelope.schemaVersion, envelope.createdAt, envelope.updatedAt)
         }
       })
       // Removing events (rewind, recovery) cannot be expressed as a delta.
       const truncated = this.prepare('DELETE FROM conversation_events WHERE thread_id = ? AND seq >= ?').run(snapshot.thread.id, snapshot.events.length).changes > 0
+      this.journal.append(snapshot.thread, changes, snapshot.events.length, truncated, () => {
+        let owner: string | undefined
+        return snapshot.events.map((original, slot) => {
+          // Checkpoints must include the same staged decisions as the journal facts.
+          const event = slot < eventsFrom ? original : pending[slot - eventsFrom]
+          if (event.type === 'message' && event.role === 'user' && event.phase !== 'steer') owner = event.id
+          return { event, slot, turnId: owner }
+        })
+      })
       const epoch = truncated || !stamp?.epoch ? randomUUID() : stamp.epoch
       const turns = snapshot.turns ?? []
       const turnsFrom = Math.max(0, Math.min(options.turnsFrom ?? (options.eventsFrom === undefined ? 0 : Math.max(0, turns.length - 1)), turns.length))

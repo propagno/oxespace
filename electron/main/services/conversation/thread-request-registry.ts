@@ -20,7 +20,8 @@ export function attachPolicy(request: ThreadRequest, policy: ThreadRequestPolicy
 }
 
 /** A guarded request is approved once or declined; a session answer or inline modification is refused, still pending. */
-export function assertSessionAllowed(request: Pick<ThreadRequest, 'policy'> | undefined, response: ThreadRequestResponse): void {
+export function assertSessionAllowed(request: Pick<ThreadRequest, 'policy' | 'artifactReview'> | undefined, response: ThreadRequestResponse): void {
+  if (request?.artifactReview && (response.scope === 'session' || response.decision === 'acceptForSession' || response.updatedInput)) throw new ThreadRequestRefusalError('guardedDecision', 'Only the requested patch version can be approved')
   if (response.decision === 'acceptForSession' && request?.policy?.guarded) throw new ThreadRequestRefusalError('guardedDecision', 'A change to agent instructions, MCP settings or hooks is approved once, never for the session')
   if (response.updatedInput && request?.policy?.guarded) throw new ThreadRequestRefusalError('guardedDecision', 'A guarded request cannot be modified inline')
   if (response.updatedInput && response.decision === 'acceptForSession') throw new ThreadRequestRefusalError('guardedDecision', 'An edited command is approved once, never for the session')
@@ -62,7 +63,7 @@ export class ThreadRequestRegistry {
       .filter(request => generation === undefined || request.generation === generation)
   }
 
-  async resolve(threadId: string, requestId: string, generation: number, response: ThreadRequestResponse): Promise<ThreadRequest> {
+  async resolve(threadId: string, requestId: string, generation: number, response: ThreadRequestResponse, beforeSend?: () => void): Promise<ThreadRequest> {
     this.expire(threadId)
     const requests = this.pending.get(threadId)
     const entry = requests?.get(requestId)
@@ -78,6 +79,7 @@ export class ThreadRequestRegistry {
     // the provider. A failed response must not resurrect an invalidated request.
     entry.responding = true
     try {
+      beforeSend?.()
       await entry.respond(response)
       if (this.pending.get(threadId)?.get(requestId) === entry) {
         Object.assign(entry.request, requestOutcome(entry.request.kind, response), { resolvedAt: Date.now() })

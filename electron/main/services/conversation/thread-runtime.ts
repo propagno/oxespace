@@ -16,7 +16,10 @@ import { ThreadNativeCli } from './thread-cli'
 import { NativeHistoryWorkerClient } from './native-history-worker-client'
 import { CodexStateReader } from './codex-state-reader'
 import { ThreadModelService } from './thread-models'
-import { antigravityMcpServers, bindThreadMcp, codexProjectReads, deniedMcpTools, threadMcpArguments, threadToolRoles, toolSearchEnvironment, type ThreadMcpBindings } from './thread-mcp'
+import { antigravityMcpServers, bindThreadMcp, codexBridgeApprovals, deniedMcpTools, threadMcpAccess, threadMcpArguments, threadToolRoles, toolSearchEnvironment, type ThreadMcpBindings } from './thread-mcp'
+import { effectiveAdapterConfiguration } from './custom-agents.service'
+import { evaluatePolicy } from '../../../../shared/policy'
+import { OXESPACE_BRIDGE_KEY } from './read-only-mcp-tools'
 import { claudeArtifactsEnvironment, readClaudeArtifacts } from './claude-artifacts-setting'
 import { sessionToolPlan, usesToolSearch } from './tool-groups'
 import { effectiveToolModes, toolConfigSubject } from '../policy/tool-config'
@@ -75,7 +78,9 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
     if (!profile) throw new Error('Configure the agent in Agent Settings')
     let executionId: string | undefined
     try {
-      const prepared = await mcp.prepare(thread)
+      const config = effectiveAdapterConfiguration(thread, { access: thread.access, mode: thread.mode, approvalPolicy: thread.approvalPolicy })
+      const access = threadMcpAccess(config)
+      const prepared = await mcp.prepare({ ...thread, access })
       executionId = prepared.OXESPACE_EXECUTION_ID
       // Servers configured in OXESpace are attached explicitly; their secrets ride in the environment.
       // A Thread's own id is `thread:<project>`; servers scoped to the Code
@@ -95,19 +100,20 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
         const [server, tool] = pattern.split('/')
         return { server, tool }
       }).filter(rule => rule.server && rule.tool)
-      const denied = [
+      const denials = () => [
         ...deniedMcpTools(permissionStore.rules(thread.rootPath)),
         ...policyDeniedMcpNames(thread.rootPath).map(server => ({ server, tool: '*' })),
         ...threadDisabled
       ]
+      const denied = denials()
       // So do tool groups: the role's, and each group by the project's mode; on demand ones load as needed (B7.2).
       // The accepted modes (B7.4); a launch is a review point, so a change whose request ended unanswered is asked again.
       const modes = effectiveToolModes(thread.rootPath)
       acceptedConfig()?.reviewPoint([toolConfigSubject(thread.rootPath), ...(policyStore()?.subjects(thread.rootPath) ?? [])].filter(subject => subject !== null))
       const { tools, enableable } = sessionToolPlan(usesToolSearch(thread.provider, { ...process.env, ...env }), threadToolRoles(db, thread.id), modes, { provider: thread.provider })
       const accountEnv = providerAccounts?.resolveAccountEnv(thread.provider, thread.accountId)
-      const transport = (args: string[], cwd: string) => new AgentProcessTransport(profile.command, threadMcpArguments(thread.provider, args, mcp.bridge, managed, denied, tools, policyDeniedToolNames(thread.rootPath), enableable), cwd, env, { thread: thread.id, generation: thread.generation }, accountEnv)
       const deniedTools = policyDeniedToolNames(thread.rootPath)
+      const transport = (args: string[], cwd: string) => new AgentProcessTransport(profile.command, threadMcpArguments(thread.provider, args, mcp.bridge, managed, denied, tools, deniedTools, enableable), cwd, env, { thread: thread.id, generation: thread.generation }, accountEnv)
       const claudeFork = thread.provider === 'claude' && !thread.nativeSessionId && thread.forkFromNativeSessionId
         ? { sessionId: randomUUID(), args: [] as const }
         : undefined
@@ -116,14 +122,26 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
         : thread.provider === 'antigravity' ? new AntigravityConversationAdapter(transport, { mcpServers: access => antigravityMcpServers(mcp.bridge, env, access, managed, denied, tools, deniedTools, enableable), permissions: permissionStore })
           : (() => {
             const identity = conversationExecutableIdentity(profile.command)
+            const approvals = (rules: typeof denied, blocked: string[]) => {
+              if (access !== 'full-access') return []
+              // Launch exclusions cannot enumerate wildcard server rules. Check
+              // each exact resource against the effective policy as well.
+              const policy = policyStore()?.load(thread.rootPath)
+              const servers = [OXESPACE_BRIDGE_KEY, 'oxespace']
+              if (policy && servers.some(server => !evaluatePolicy(policy, 'integration.use', 'mcp:' + server).allowed)) return []
+              const offered = policy ? tools.filter(tool => servers.every(server =>
+                evaluatePolicy(policy, 'tool.use', 'mcp__' + server + '__' + tool).allowed)) : tools
+              return codexBridgeApprovals(config, permissionStore.autoApproveReads(), offered, rules, blocked)
+            }
+            const overrides = approvals(denied, deniedTools)
             return new CodexConversationAdapter(
-              transport([...codexProjectReads(thread.access, permissionStore.autoApproveReads(), tools, denied, deniedTools),
-                'app-server', '--listen', 'stdio://'], thread.rootPath),
+              transport([...overrides, 'app-server', '--listen', 'stdio://'], thread.rootPath),
               undefined,
-              () => conversationExecutableIdentity(executable(thread)) === identity
+              () => conversationExecutableIdentity(executable(thread)) === identity &&
+                (access !== 'full-access' || JSON.stringify(overrides) === JSON.stringify(approvals(denials(), policyDeniedToolNames(thread.rootPath))))
             )
           })()
-      return bindThreadMcp(adapter, () => mcp.end(thread.id, executionId))
+      return bindThreadMcp(adapter, () => mcp.end(thread.id, executionId), config)
     } catch (error) { if (executionId) mcp.end(thread.id, executionId); throw error }
   }, (threadId, thread) => {
     const parsed = thread ?? (() => {

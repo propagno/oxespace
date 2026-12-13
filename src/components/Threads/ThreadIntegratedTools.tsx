@@ -36,7 +36,7 @@ export function ThreadIntegratedTools({ rootPath, servers, collapsible = false }
         <Badge intent={MODE_INTENT[group.mode]}>{ts(`tools.modes.${group.mode}` as 'tools.modes.off')}</Badge>
       </li>)}
     </ul>}
-    <div className={styles.actions}><Button size="sm" variant="ghost" onClick={() => useUIStore.getState().openSettingsPage('mcp')}>{t('sessionPanel.tools.configure')}</Button></div>
+    <div className={styles.actions}><Button size="sm" variant="secondary" onClick={() => useUIStore.getState().openSettingsPage('mcp')}>{t('sessionPanel.tools.configure')}</Button></div>
   </>
   if (collapsible) {
     return <section className={styles.integrated} aria-label={t('sessionPanel.tools.integrated')}>

@@ -67,6 +67,8 @@ export function McpToolPickerPopover({
   const tab: McpPickerTab = tabOverride ?? initialTab
   const [query, setQuery] = useState('')
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  // Search opens matches by default without overwriting the unfiltered tree.
+  const [searchExpanded, setSearchExpanded] = useState<Record<string, boolean>>({})
   const [loadingResources, setLoadingResources] = useState<Record<string, boolean>>({})
   const [attachingUri, setAttachingUri] = useState<string | null>(null)
   const requestedResourcesRef = useRef<Set<string>>(new Set())
@@ -280,7 +282,11 @@ export function McpToolPickerPopover({
           aria-label={t('mcpPicker.searchLabel')}
           placeholder={tab === 'tools' ? t('mcpPicker.searchTools') : t('mcpPicker.searchResources')}
           value={query}
-          onChange={event => setQuery(event.target.value)}
+          onChange={event => {
+            const value = event.target.value
+            if (value.trim().toLowerCase() !== needle) setSearchExpanded({})
+            setQuery(value)
+          }}
         />
       </div>
 
@@ -296,7 +302,8 @@ export function McpToolPickerPopover({
               const trust: 'trusted' | 'quarantined' | 'untrusted' = quarantined ? 'quarantined' : server.trusted ? 'trusted' : 'untrusted'
               const counts = countServerEnabledTools(server, disabledPatterns)
               const sKey = serverKeyOf(server)
-              const isExpanded = Boolean(expanded[server.id] || (needle.length > 0 && server.tools.length > 0))
+              const isExpanded = server.tools.length > 0 && (needle ? searchExpanded[server.id] ?? true : expanded[server.id] ?? false)
+              const setGroupExpanded = needle ? setSearchExpanded : setExpanded
               const visibleTools = needle
                 ? server.tools.filter(tool => tool.name.toLowerCase().includes(needle) || tool.description.toLowerCase().includes(needle) || server.name.toLowerCase().includes(needle))
                 : server.tools
@@ -313,7 +320,7 @@ export function McpToolPickerPopover({
                       aria-expanded={isExpanded}
                       disabled={server.tools.length === 0}
                       icon={isExpanded ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />}
-                      onClick={() => setExpanded(prev => ({ ...prev, [server.id]: !prev[server.id] }))}
+                      onClick={() => setGroupExpanded(prev => ({ ...prev, [server.id]: !isExpanded }))}
                     />
                     <div className={styles.serverMain}>
                       <span className={styles.serverName}>{server.name}</span>
@@ -342,7 +349,7 @@ export function McpToolPickerPopover({
                   {quarantined && (
                     <div className={styles.quarantineBanner} role="status" data-testid={`mcp-picker-quarantine-warning-${sKey}`}>
                       <span>{t('mcpPicker.quarantineLocked')}</span>
-                      <Button variant="ghost" size="sm" onClick={() => { onOpenChange(false); useUIStore.getState().openMcpPanel() }}>
+                      <Button variant="secondary" size="sm" onClick={() => { onOpenChange(false); useUIStore.getState().openMcpPanel() }}>
                         {t('mcpPicker.reviewServer')}
                       </Button>
                     </div>
@@ -397,7 +404,7 @@ export function McpToolPickerPopover({
                         <span className={styles.transportTag}>{server.transport}</span>
                       </div>
                       {busyLoading ? <Spinner size="sm" decorative /> : (
-                        <Button variant="ghost" size="sm" onClick={() => void loadServerResources(server)}>
+                        <Button variant="secondary" size="sm" onClick={() => void loadServerResources(server)}>
                           {t('mcpPicker.refreshResources')}
                         </Button>
                       )}
@@ -416,7 +423,7 @@ export function McpToolPickerPopover({
                               <span className={styles.resourceUri} title={resource.uri}>{resource.uri}</span>
                             </div>
                             <Button
-                              variant="ghost"
+                              variant="secondary"
                               size="sm"
                               disabled={attachingUri === keyId}
                               data-testid={`mcp-attach-resource-${resource.name}`}
@@ -437,7 +444,7 @@ export function McpToolPickerPopover({
       </div>
 
       <footer className={styles.footer}>
-        <Button variant="ghost" size="sm" icon={<Plug size={12} aria-hidden="true" />} onClick={() => { onOpenChange(false); useUIStore.getState().openMcpPanel() }}>
+        <Button variant="secondary" size="sm" icon={<Plug size={12} aria-hidden="true" />} onClick={() => { onOpenChange(false); useUIStore.getState().openMcpPanel() }}>
           {t('mcpPicker.manageServers')}
         </Button>
       </footer>

@@ -313,6 +313,7 @@
     "loadingEllipsis": "Loading…",
     "tryAgain": "Try again",
     "details": "Details",
+    "detailsFor": "Details about {{field}}",
     "cancel": "Cancel",
     "undo": "Undo",
     "close": "Close",

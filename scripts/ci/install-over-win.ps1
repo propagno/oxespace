@@ -27,6 +27,7 @@ switch ($Phase) {
     $channel = if ($env:CANDIDATE_VERSION -match '-') { 'beta' } else { 'latest' }
     npm run rebuild:native:node
     npm run build
+    npm run build:rust-daemon
     npm run fix:native
     npm run verify:native
     npx electron-builder --win --config.npmRebuild=false --config.publish.channel=$channel --publish never

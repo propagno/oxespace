@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Packages that are compiled into the app (the OxeQuery worker) instead of being
+ * Packages that are compiled into the app (the OxeQuery worker and UI) instead of being
  * shipped as node_modules. They are devDependencies, so `npm sbom --omit dev`
  * and `npm audit --omit=dev` never see them. This script owns that blind spot:
  *
@@ -8,7 +8,8 @@
  *   node scripts/bundled-dependencies.mjs check             fail when the file is stale or a license is not allowed
  *   node scripts/bundled-dependencies.mjs audit [level]     npm audit restricted to the bundled closure
  *
- * The root list is `oxeBundledDependencies` in package.json.
+ * Worker roots are in `oxeBundledDependencies`. react-i18next is a devDependency
+ * compiled into the renderer (src/i18n/index.ts) and also omitted by npm sbom.
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
@@ -16,7 +17,7 @@ import { join } from 'node:path'
 
 const root = process.cwd()
 const NOTICES = join(root, 'THIRD_PARTY_NOTICES.md')
-const ALLOWED = /^(MIT|ISC|BSD-2-Clause|BSD-3-Clause|Apache-2\.0|0BSD|BlueOak-1\.0\.0|CC0-1\.0|Unlicense|Python-2\.0)$/
+const ALLOWED = /^(MIT|ISC|BSD-2-Clause|BSD-3-Clause|Apache-2\.0|0BSD|BlueOak-1\.0\.0|CC0-1\.0|Unlicense|Python-2\.0|OFL-1\.1)$/
 const DENIED = /(^|[^L])GPL|AGPL|SSPL|BUSL|Commons-Clause/i
 const LEVELS = ['info', 'low', 'moderate', 'high', 'critical']
 
@@ -41,7 +42,7 @@ export function closure() {
   const manifest = readJson(join(root, 'package.json'))
   const roots = manifest.oxeBundledDependencies ?? []
   const seen = new Map()
-  const queue = roots.map(name => ({ name, from: root, required: true }))
+  const queue = [...roots, 'react-i18next'].map(name => ({ name, from: root, required: true }))
   const missing = []
   while (queue.length) {
     const { name, from, required } = queue.shift()
@@ -73,10 +74,10 @@ function licenseText(directory) {
   return file ? readFileSync(join(directory, file), 'utf8').trim() : ''
 }
 
-function allowed(license) {
+export function allowed(license) {
   if (DENIED.test(license)) return false
   const parts = license.replace(/[()]/g, '').split(/\s+(?:OR|AND)\s+/i).map(part => part.trim())
-  return parts.some(part => ALLOWED.test(part))
+  return parts.every(part => ALLOWED.test(part))
 }
 
 /**
@@ -84,7 +85,15 @@ function allowed(license) {
  * their license so the credit ships with the app; the text is copied here because the project is not a
  * dependency and is not in node_modules.
  */
+const MIT = readFileSync(join(root, 'LICENSE'), 'utf8').replace(/\r\n/g, '\n').trim()
 const ACKNOWLEDGEMENTS = [
+  {
+    name: 'Obsidian Minimal',
+    source: 'https://github.com/kepano/obsidian-minimal/blob/6d260b4e0ce60e9563b2d9a268310b88934d0384/LICENSE',
+    use: 'Reference for the palettes, themes and interface design. The respective marks belong to their owners.',
+    license: 'MIT',
+    text: MIT.replace(/^Copyright.*$/m, 'Copyright (c) 2020-2024 Steph Ango (@kepano)')
+  },
   {
     name: 'Orca',
     source: 'https://github.com/stablyai/orca',
@@ -128,6 +137,12 @@ const VENDORED = []
  * because they are security-relevant or reviewed one by one. Version and license text come from the installed package.
  */
 const SHIPPED = [
+  { name: '@fontsource-variable/inter', use: 'Interface typography.' },
+  { name: '@fontsource/ibm-plex-mono', use: 'Monospaced typography.' },
+  { name: 'lucide-react', use: 'Interface icons.' },
+  { name: 'simple-icons', use: 'Brand icons. Trademarks are the property of the respective owners.' },
+  { name: 'node-pty', use: 'Native terminal integration.' },
+  { name: 'better-sqlite3', use: 'Native SQLite integration.' },
   { name: 'ws', use: 'WebSocket framing of the remote gateway (B9 · Settings › Devices); loaded only when the gateway is used.' }
 ]
 
@@ -153,7 +168,7 @@ export function render(packages) {
   const lines = [
     '# Third-party notices',
     '',
-    'OXESpace bundles the following open-source packages into its OxeQuery database worker.',
+    'OXESpace bundles the following open-source packages into its OxeQuery database worker and renderer.',
     'They are listed here because they are compiled into the application rather than shipped as separate files.',
     'Regenerate with `npm run notices:generate`.',
     ''
@@ -165,7 +180,7 @@ export function render(packages) {
     if (text) lines.push('', '```text', text, '```')
     lines.push('')
   }
-  lines.push('# Shipped packages', '', 'OXESpace ships these packages as separate files and loads them at run time.', '')
+  lines.push('# Shipped packages', '', 'These packages supply runtime modules or resources compiled into the application.', '')
   for (const item of shippedPackages()) {
     lines.push(`## ${item.name} ${item.version ?? '(not installed)'}`, '', `- License: ${item.license ?? 'UNKNOWN'}`)
     if (item.repository) lines.push(`- Source: ${item.repository}`)
@@ -174,7 +189,9 @@ export function render(packages) {
     if (text) lines.push('', '```text', text.replace(/\r\n/g, '\n'), '```')
     lines.push('')
   }
-  lines.push('# Vendored source', '', 'OXESpace includes the source of these projects, copied and modified in its repository.', '')
+  const notice = file => readFileSync(join(root, file), 'utf8').replace(/\r\n/g, '\n').trim()
+  lines.push('# Vendored source', '', notice('NOTICE'), '', '## Apache License 2.0', '',
+    '```text', notice('resources/agent-detection/LICENSE-APACHE-2.0'), '```', '')
   for (const item of VENDORED) {
     lines.push(`## ${item.name}`, '', `- License: ${item.license}`, `- Source: ${item.source}`, `- Used for: ${item.use}`, '', '```text', readFileSync(join(VENDOR_ROOT, item.folder, 'LICENSE'), 'utf8').replace(/\r\n/g, '\n').trim(), '```', '')
   }
@@ -201,6 +218,7 @@ function main() {
     const vendor = [
       ...vendorProblems(),
       ...shippedPackages().filter(item => item.missing).map(item => `${item.name} is listed in SHIPPED but not installed`),
+      ...shippedPackages().filter(item => !item.missing && !licenseText(item.directory)).map(item => `${item.name} has no packaged license text`),
       ...shippedPackages().filter(item => !item.missing && !allowed(item.license)).map(item => `${item.name} has license "${item.license}", which is not allowed`)
     ]
     if (vendor.length) { for (const problem of vendor) console.error(`[notices] ${problem}`); process.exit(1) }
@@ -225,6 +243,9 @@ function main() {
     try { raw = execFileSync('npm', ['audit', '--json', '--package-lock-only'], { encoding: 'utf8', shell: process.platform === 'win32', maxBuffer: 32 * 1024 * 1024 }) }
     catch (error) { raw = error.stdout?.toString() ?? '' } // npm exits non-zero when it finds something
     const report = JSON.parse(raw || '{}')
+    if (report.error || !report.vulnerabilities || typeof report.vulnerabilities !== 'object' || Array.isArray(report.vulnerabilities)) {
+      throw new Error('Invalid npm audit report for bundled packages')
+    }
     const names = new Set(packages.map(item => item.name))
     const findings = Object.values(report.vulnerabilities ?? {}).filter(item => names.has(item.name) && LEVELS.indexOf(item.severity) >= threshold)
     for (const item of findings) console.error(`[audit] ${item.name}: ${item.severity} — ${(item.via ?? []).map(via => via.title ?? via).join('; ')}`)

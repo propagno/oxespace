@@ -1,3 +1,4 @@
+import { useUIStore } from '../../src/store/ui.store'
 import { describe, expect, test } from 'vitest'
 import { normalizePreviewUrl } from '../../src/components/WebPreview/WebPreviewPanel'
 
@@ -229,6 +230,19 @@ describe('OXE-442 · OxeChat WebPreview preserves access and settings across cha
   const workspace = { id: 'ws-chat', name: 'Chat Project', rootPath: '', panes: [] } as unknown as Workspace
   const agentToggleLabel = (): string => i18n.t('preview.access.toggleLabel', { ns: 'code' })
   const agentAllowLabel = (): string => i18n.t('preview.access.allow', { ns: 'code' })
+
+  test('an MCP URL cannot re-enable disabled external navigation', async () => {
+    const key = 'thread:external-off'
+    const bridge = installStatefulPreviewBridge({ [key]: 'http://localhost:3000/' })
+    try {
+      render(<WebPreviewPanel workspace={workspace} threadId="external-off" embedded onClose={() => {}} />)
+      await waitFor(() => expect(bridge.mount).toHaveBeenCalled())
+      act(() => useUIStore.getState().setPendingWebPreview(key, 'https://example.com/'))
+      await waitFor(() => expect(useUIStore.getState().pendingWebPreviewByWorkspace[key]).toBeFalsy())
+      expect(screen.getByLabelText('External')).not.toBeChecked()
+      expect(bridge.owners.get(key)).toMatchObject({ allowExternal: false, url: 'http://localhost:3000/' })
+    } finally { bridge.restore() }
+  })
 
   test('unmounting and remounting WebPreviewPanel for Thread A preserves all grants & settings without sending false', async () => {
     const user = userEvent.setup()

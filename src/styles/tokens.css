@@ -6,7 +6,7 @@
    use the semantic tokens (--surface-*, --tx-*, --bd-*, --intent-*).
    Declared on [data-mode] too, so a subtree that forces a mode re-resolves them. */
 :root, [data-mode] {
-  /* Outside the type scale: leaves when the titles that read it move to the scale (BRD-05, BRD-06). */
+  /* Legacy thread welcome only. Keep its editorial measure stable until the thread migration. */
   --fs-2xl:    22px;
 }
 

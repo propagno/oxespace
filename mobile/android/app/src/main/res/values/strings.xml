@@ -35,7 +35,6 @@
     <string name="home_paired_title">Paired with %1$s</string>
     <string name="home_retry">Try again</string>
     <string name="home_revoked">%1$s removed this phone. Pair again to reconnect.</string>
-    <string name="home_same_wifi">Same Wi-Fi only: this phone talks straight to your computer.</string>
     <string name="home_save">Save</string>
     <string name="home_status_connected">Connected to %1$s</string>
     <string name="home_status_connecting">Connecting to %1$s…</string>

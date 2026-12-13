@@ -13,9 +13,9 @@ npm run verify:native
 npm run test:e2e
 ```
 
-`better-sqlite3` is ABI-specific: it is built for Electron (NODE_MODULE_VERSION 125), while system Node is 127. `npm test` therefore fails every DB-backed test with a module-version error — which is easy to mistake for known noise, and once hid a real migration break until release CI caught it. `npm run test:electron` runs vitest through the Electron binary (`ELECTRON_RUN_AS_NODE=1`), so the ABI matches and the suite passes locally exactly as in CI; forward a path with `npm run test:electron -- tests/integration/foo.test.ts`.
+The pinned better-sqlite3 13 package ships Node-API binaries and declares gypfile false. Preserve this flag in the lockfile when refreshing dependencies. With npm 10, losing it can trigger an unwanted node-gyp build and silently drop the optional module before postinstall checks it. Validate a clean install with npm run verify:native.
 
-CI takes the other route — it rebuilds for Node, runs `test:coverage`, then prepares the Electron binary for the packaged build and E2E. Locally you can still do that with `npm run rebuild:native:node` / `npm run rebuild:native:electron`, but prefer `test:electron`: switching runtimes replaces the native binary and the rebuild is slow and occasionally fails. `npm run native:doctor` reports the currently loadable Node modules and both runtime ABIs. A source rebuild on Windows requires the Visual Studio C++ workload and Windows SDK; CI/package flows prefer the pinned prebuilt Electron binary.
+Run npm test under system Node and npm run test:electron under Electron. The latter uses ELECTRON_RUN_AS_NODE=1. Use npm run native:doctor to inspect both runtimes if either fails. A source rebuild on Windows requires the Visual Studio C++ workload and Windows SDK.
 
 ## Linux (Ubuntu/Debian x64)
 
@@ -125,42 +125,7 @@ When adding a platform-dependent default, put it in `electron/main/services/shel
 
 ## Release pipeline
 
-Both platforms are held to the same bar. Every gate below runs on `windows-2022`
-**and** `ubuntu-22.04`; `needs: build` requires *both* legs to succeed, so a
-one-sided failure blocks the release rather than shipping half a payload.
-
-| Gate | Where |
-|---|---|
-| typecheck · lint · unit/integration | every push and PR |
-| E2E smoke | every push and PR (Linux via `scripts/run-with-xvfb.sh`) |
-| UI/PTY performance budgets | every push and PR (`OXESPACE_PERF_GATE=1 npm run bench:ui`) |
-| packaged-artifact smoke | release runs only — `packaged-win.spec.ts` / `packaged-linux.spec.ts` |
-| artifact + checksum verification | release runs only — twice: pre-upload and again against the published draft |
-
-The packaged smokes are the only checks that launch the **real shipped binary**,
-asar-packed with its native modules and extraResources in place. The unpackaged
-E2E suite cannot catch a broken `asarUnpack` entry, a missing `extraResource` or
-a native module built for the wrong ABI, because in dev those all resolve from
-`node_modules`. Both specs share one body in `e2e/packaged-smoke.ts` so the two
-platforms cannot drift apart.
-
-Assets per release: `.exe` + `.blockmap` + `latest.yml`, `.AppImage` + `.deb` +
-`latest-linux.yml`, one SBOM per platform, and a combined `SHA256SUMS.txt`.
-
-`scripts/verify-release-artifacts.mjs --platform win|linux` gates each payload.
-The `.deb` is matched by **pattern**, not exact name: electron-builder renders
-`${arch}` as the Debian architecture (`amd64`), not the Electron one (`x64`), and
-that naming is upstream's to change. Exactly one `.deb` must be present — zero or
-two both fail.
-
-### Cutting a release
-
-1. Bump `version` in `package.json`; the workflow refuses a tag that disagrees with it.
-2. **Dry-run first if anything in the packaging path changed**: `workflow_dispatch`
-   with `publish_release: false` runs both legs including packaging and artifact
-   verification, without publishing.
-3. Push the tag `vX.Y.Z`. The release job creates a **draft**, re-downloads it,
-   re-verifies both payloads, and only then publishes.
+See [the release runbook](RELEASE_PIPELINE.md) for the actual gates, packaging checks, approvals and recovery. Only @propagno authorizes releases. For a local documentation and policy rehearsal run `node scripts/ci/check-docs.mjs` and `node --test scripts/ci/*.test.mjs` in a shell with glob expansion.
 
 ## Adding an IPC capability
 

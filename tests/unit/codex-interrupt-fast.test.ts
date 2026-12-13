@@ -3,8 +3,7 @@ import { CodexConversationAdapter, type ConversationTransport } from '../../elec
 import type { ThreadEvent } from '../../shared/types/thread'
 
 /**
- * OXE-520: Stop on a Codex turn took 933 ms, waiting for the app-server's own end of the turn. The conversation now
- * shows it stopped at once; what the stopped turn still sends is dropped, and the next turn waits for its native end.
+ * The next turn waits for the app-server's own end of the turn.
  * Like the real app-server, this one answers `turn/interrupt` only once the turn is aborted (here: when `abort()` runs).
  */
 function appServer(interruptError?: string) {
@@ -46,22 +45,23 @@ const settled = async <T>(promise: Promise<T>): Promise<boolean> => {
 }
 
 describe('Codex stop (OXE-520)', () => {
-  it('a stopped Codex turn ends at once and its late events are dropped', async () => {
+  it('keeps the turn live until native cancellation and then drops late events', async () => {
     const f = appServer()
     await f.start()
     await f.adapter.send('Long task')
     f.notify('item/agentMessage/delta', { turnId: 'turn-1', itemId: 'answer', delta: 'Working' })
     const stopping = f.adapter.interrupt()
-    // Shown stopped before the app-server answers.
-    expect(f.completed()).toEqual([{ type: 'completed', status: 'interrupted' }])
+    expect(f.completed()).toEqual([])
     expect(await settled(stopping)).toBe(false)
+    f.notify('item/agentMessage/delta', { turnId: 'turn-1', itemId: 'answer', delta: ' still' })
+    expect(f.events.at(-1)).toMatchObject({ type: 'delta', text: ' still' })
+    f.abort('turn-1')
+    await stopping
+    expect(f.completed()).toEqual([{ type: 'completed', status: 'interrupted' }])
     const before = f.events.length
     f.notify('item/agentMessage/delta', { turnId: 'turn-1', itemId: 'answer', delta: ' still' })
     f.notify('item/started', { turnId: 'turn-1', item: { id: 'cmd', type: 'commandExecution', command: 'npm test' } })
     expect(f.events).toHaveLength(before)
-    f.abort('turn-1')
-    await stopping
-    // The native end is not shown a second time.
     expect(f.completed()).toHaveLength(1)
     expect(f.requests.filter(request => request.method === 'turn/interrupt')).toHaveLength(1)
     await f.adapter.dispose()
@@ -82,14 +82,15 @@ describe('Codex stop (OXE-520)', () => {
     f.notify('item/agentMessage/delta', { turnId: 'turn-2', itemId: 'second', delta: 'Shown' })
     expect(f.events.at(-1)).toMatchObject({ type: 'delta', text: 'Shown' })
     await f.adapter.dispose()
-    // A stop the app-server refuses is not a stop: the turn shows as running again and its events are shown.
+    // A refused stop leaves the same turn running.
     const g = appServer('Different error')
     await g.start()
     await g.adapter.send('Long task')
     const refused = g.adapter.interrupt()
     g.abort('none')
     await expect(refused).rejects.toThrow()
-    expect(g.events.some(event => event.type === 'continuation-started')).toBe(true)
+    expect(g.completed()).toEqual([])
+    expect(g.events.some(event => event.type === 'continuation-started')).toBe(false)
     g.notify('item/agentMessage/delta', { turnId: 'turn-1', itemId: 'answer', delta: 'Visible' })
     expect(g.events.at(-1)).toMatchObject({ type: 'delta', text: 'Visible' })
     await g.adapter.dispose()

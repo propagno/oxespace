@@ -13,7 +13,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
  *  pre-migration backup (only back up when an upgrade will actually run).
  *  Exported so the migrations test can catch a constant that drifts from the
  *  version the SQL actually sets. */
-export const LATEST_DB_VERSION = 118
+export const LATEST_DB_VERSION = 122
 /** How many pre-migration backups to retain. */
 const MAX_DB_BACKUPS = 3
 
@@ -623,6 +623,10 @@ export function runMigrations(db: AppDatabase, fresh?: FreshMigrationTransaction
   if (startingVersion < 116) db.transaction(() => db.exec(readMigration('116_channels.sql')))()
   if (startingVersion < 117) db.transaction(() => db.exec(withoutExistingColumns(db, readMigration('117_schedule_custom_agent.sql'))))()
   if (startingVersion < 118) db.transaction(() => db.exec(withoutExistingColumns(db, readMigration('118_channels_agents_and_access.sql'))))()
+  if (startingVersion < 119) db.transaction(() => db.exec(readMigration('119_mcp_operations.sql')))()
+  if (startingVersion < 120) db.transaction(() => db.exec(readMigration('120_mcp_budget.sql')))()
+  if (startingVersion < 121) db.transaction(() => db.exec(readMigration('121_thread_execution.sql')))()
+  if (startingVersion < 122) db.transaction(() => db.exec(readMigration('122_thread_execution_integrity.sql')))()
   if (hasTable(db, 'conversation_operations')) {
     db.exec('CREATE INDEX IF NOT EXISTS idx_conversation_operations_thread_kind_created ON conversation_operations(thread_id, kind, created_at DESC)')
   }

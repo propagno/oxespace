@@ -10,53 +10,16 @@ apps read.
 
 ## The flow
 
-```
-commit ─▶ pull request ─▶ CI (PR)                       first red < 2 min (fast-gate), full ≈ 12–18 min
-                          + Visual (Linux + Windows, informative), Android, Nightly provider-probe (by path)
-       ─▶ label na-fila ─▶ Merge train                  updates the PR with main, dispatches CI on that head,
-                                                        merges when every check is green, one PR at a time
-       ─▶ main ─▶ CI (push)                             everything runs (4 E2E shards/OS + OxeQuery live matrices)
-       ─▶ the release owner pushes the tag vX.Y.Z       Release (release.yml): CI + acceptance-release + unsigned Android APK
-          on the candidate commit of main               in parallel → package-desktop → simultaneous approval gate
-                                                        (`release` + `android-release`) → publish Desktop + attach signed APK
-       ─▶ installed apps                                electron-updater reads the feed; stable installs get
-                                                        stable releases, beta installs also get prereleases
-```
+A ready PR runs CI with read-only validation, documentation checks, GitHub origin checks, and Android and visual checks selected by impact. CI result rejects stale base commits and missing required jobs. Main runs the integrated suite. The eight workflow definitions include scheduled and optional manual workflows whose activation depends on repository settings.
 
-## Pipelines (8 canonical workflows)
+Only @propagno may promote. See [release preparation, signing and verification](RELEASE_PIPELINE.md) and [ownership](GOVERNANCE.md). The health job in manual-ops measures timing, retries, cache use and missing schedules daily. Investigate red schedules before re-enabling them. Retry infrastructure failures only after preserving the original evidence.
 
-| Workflow | Trigger | What it gates |
-|---|---|---|
-| `ci.yml` — **CI** | PR, push to main, dispatch, `workflow_call` | Pure read-only verification: `fast-gate` (`Quick checks (linux-x64)`), single build per OS (`build`), unit shards (5 Windows / 4 Linux), dedicated `brand-conformance`, targeted `e2e-impacted` on PRs, 4-shard full E2E + perf gate on `main`/tags, `a11y`, live DB matrices, dependency review, and optional `packaged_smoke_only`. `CI result` is the required status check in branch protection. See [RELEASE_PIPELINE.md](RELEASE_PIPELINE.md#jobs). |
-| `release.yml` — **Release** | `v*.*.*` tag push, dispatch (`target=full\|android-only`) | Unified Desktop + Android release: calls `ci.yml` (`strict_perf_gate=true`), runs `acceptance-release` and unsigned `android-build` (zero secrets, `SECURITY #231`) in parallel, packages Windows/Linux installers, then pauses on simultaneous `release` + `android-release` environment approvals (`SRE-04`) before publishing Desktop (`ubuntu-24.04`) and signing/attaching the Android APK. |
-| `android.yml` — **Android** | PR (not a draft), push, dispatch (`run_emulator`, `api_level`), nightly schedule (06:30 UTC) | Default: Android lint, unit tests, screenshot goldens (Paparazzi) and debug APK build. With `run_emulator=true`: instrumented tests on a KVM emulator (`api_level` default `36`; `37` resolves `37.0`). Every night on main the emulator runs too, and a failure opens or comments the issue "Nightly Android instrumented tests failing on main", closed when it passes again (OXE-527). |
-| `nightly.yml` — **Nightly** | Schedule (`05:00 UTC`), PR (provider probe paths), dispatch (`suite`) | Consolidated nightly health: Claude/Codex CLI `provider-contract`, `packaged-smoke` (via native `workflow_call` to `ci.yml`), full `acceptance` e2e suite (with issue sync), and `perf-load` (Windows + Linux with cached Electron). |
-| `visual.yml` — **Visual** | PR touching `src/`, locales or visual specs (not a draft); dispatch (`mode=compare\|baselines`) | `compare` (automatic Linux + Windows on PRs, informative/read-only; on dispatch opens per-platform issues from an isolated write job) and `baselines` (regenerates, verifies twice, optionally commits ONLY `e2e/visual/__screenshots__/<platform>/` to `test/visual-baselines-*`). |
-| `manual-ops.yml` — **Manual ops** | dispatch (`operation=acceptance\|hml-packaged-pass\|install-over\|perf-gate`), PR (`e2e/release/**`) | On-demand QA/release operations: single `acceptance` spec across refs (no npm cache), `hml-packaged-pass`, `install-over` (G4/G8/B13 upgrade/rollback/uninstall against `latest-stable`), and `perf-gate` (OXE-105/OXE-163 3-way A/B/C comparison against the previous 2 stable tags). |
-| `merge-train.yml` — **Merge train** | `na-fila` label, `workflow_run` (`CI`), schedule, dispatch | Merges PRs one at a time ([RELEASE_PIPELINE.md#merge-train](RELEASE_PIPELINE.md#merge-train)). PRs that change `.github/workflows/**` can't be merged by its token and are merged by hand. |
-| `jira-sync.yml` — **Jira sync** | PR opened/closed/reopened/ready/edited | Links PRs and syncs card status with Jira. |
+### Native qualification
 
-Shared setup/build/packaging boilerplate lives in 4 local composite actions under `.github/actions/` (`setup-oxespace`, `build-oxespace`, `package-electron`, `setup-android`), enforced by `tests/unit/workflow-governance.test.ts` and `.github/CODEOWNERS`.
-
-Useful dispatches of `ci.yml`, all from the branch chosen in **Use workflow from**:
-
-- no inputs: a full check of that branch (what the train uses);
-- `packaged_smoke_only=true`: builds the installer layout and runs the packaged-app E2E on both platforms, publishes
-  nothing. Use it before any release and on any PR that touches packaging, `electron-builder.yml` or the fuses.
-
-**Publishing a release** is a tag push by the release owner (the user), on the candidate commit of `main`:
-
-```sh
-git tag v1.6.2 <candidate sha>     # package.json on that commit says 1.6.2
-git push origin v1.6.2
-```
-
-The tag push triggers **`Release`** (`.github/workflows/release.yml`, run title `Publish vX.Y.Z`): it validates the tag
-matches `package.json` and is on `main`, runs Desktop CI + `acceptance-release` + unsigned `android-build` in parallel,
-packages Windows & Linux installers, then enters **Review deployments → Approve** for both `release` and
-`android-release` simultaneously (one modal, two isolated protected environments). Once approved, `publish-desktop` and
-`sign-android` complete in parallel (~90 seconds). To re-attach only the Android APK on an already-live release,
-dispatch `release.yml` from the `vX.Y.Z` tag with `target=android-only`.
+From Nightly on main, @propagno can dispatch the rust suite with rust_mode set to quick, full or stress.
+The read-only job checks Windows x64, Linux x64 and ARM64, and macOS Intel and Apple silicon.
+Use full for release qualification and stress to include the PTY stress suite. Download the reports
+for the exact commit being reviewed. This manual run does not publish a release or use signing credentials.
 
 ### Draft pull requests
 
@@ -123,11 +86,7 @@ time through the team's heavy-run lock, with enough free memory.
 
 ## Before publishing a release
 
-1. `main` has a **completed green** `CI` run on the commit to release (a cancelled run is not green).
-2. A `packaged_smoke_only=true` run on that commit is green on both platforms.
-3. `docs/releases/X.Y.Z.md` exists; `PREVIOUS_STABLE` in the upgrade rehearsal points at the last stable tag.
-4. Prefer a prerelease first (`vX.Y.Z-rc.N` or `-beta.N`): only beta installs receive it, so it works as a staged
-   rollout before the stable tag.
+Follow [the release gates](RELEASE_PIPELINE.md) for stable and beta. Run the read-only policy audit before creating a protected tag.
 
 ## When a release goes wrong (runbook)
 
@@ -141,18 +100,7 @@ drafts. Both then download the `latest*.yml` / `beta*.yml` of that release.
 
 ### 1. Stop the spread (minutes)
 
-Pick one; both are reversible. Only the release owner (the user) does this.
-
-- **Pause new updates, keep the release visible:** set `stagingPercentage: 0` in the bad release's manifests and
-  upload them over the old ones. Installs that check from now on skip the update; the Releases page keeps the
-  download.
-  ```sh
-  gh release download vX.Y.Z -p 'latest*.yml' -D bad-feed     # or beta*.yml for a prerelease
-  # add the line  stagingPercentage: 0  to each file
-  gh release upload vX.Y.Z bad-feed/latest.yml bad-feed/latest-linux.yml --clobber
-  ```
-- **Withdraw the release:** `gh release edit vX.Y.Z --draft=true`. `/releases/latest` falls back to the previous
-  stable, so installs still on it see nothing new. The tag stays and points at the same commit.
+@propagno freezes promotion, preserves logs and digests, and warns affected users. Quarantine compromised credentials. Do not replace public assets or move a tag. Prepare a higher verified version and publish explicit recovery instructions. If the verified client cannot safely update, direct users to a separately authenticated installer.
 
 Installs that already updated keep the bad version until the fix ships. If they can't wait for the fix (the app
 doesn't start, or a feature they depend on is broken), they can go back to the previous release.
@@ -169,38 +117,18 @@ the first start of the old version:
    Linux: install the previous `.deb`, or use the previous AppImage). **Don't open it yet.** Untick "Run OXESpace" at
    the end of the installer.
 3. In the user data folder (Windows `%APPDATA%\OXESpace`; Linux `~/.config/oxespace`, lowercase, for both the
-   `.deb` and the AppImage; measured on the CI runners), delete `oxespace.sqlite3`,
+   `.deb` and the AppImage; measured on the CI runners), move aside and preserve `oxespace.sqlite3`,
    `oxespace.sqlite3-wal` and `oxespace.sqlite3-shm`, then copy the newest
    `db-backups/oxespace-v<old schema>-*.sqlite3` there as `oxespace.sqlite3`. For 1.3.3 that's
    `oxespace-v77-*.sqlite3`. The upgrade took this backup just before migrating.
 4. Open OXESpace: the previous release starts on the data it had before the update.
 
-Windows, in PowerShell, for a rollback to 1.3.3:
-
-```powershell
-Get-Process OXESpace -ErrorAction SilentlyContinue | Stop-Process -Force
-$data = "$env:APPDATA\OXESpace"
-Remove-Item "$data\oxespace.sqlite3", "$data\oxespace.sqlite3-wal", "$data\oxespace.sqlite3-shm" -ErrorAction SilentlyContinue
-$backup = Get-ChildItem "$data\db-backups" -Filter 'oxespace-v77-*.sqlite3' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-Copy-Item $backup.FullName "$data\oxespace.sqlite3"
-```
-
-What changed after the update (new workspaces, threads, settings) is not in the backup. When the fixed version
-ships, it upgrades the restored data again, with a new backup.
-
-**Tested:** the `Manual ops` workflow (`.github/workflows/manual-ops.yml`, `operation=install-over`) does exactly these
-steps on clean Windows and Linux runners (against `latest-stable` by default, or an explicit `from_tag`). It installs
-the previous release, creates data, installs the candidate over it, checks the upgrade, reinstalls the previous release,
-checks that it leaves the upgraded database byte-identical, restores the backup, and checks that the previous release
-opens it with the workspace. First green run: 1.4.0-rc.0 over 1.3.3,
-[41318110576](https://github.com/propagno/oxespace/actions/runs/41318110576). That a "pause" in the manifest stops
-updates is tested in `tests/unit/update-feed-pause.test.ts`, against the electron-updater version we ship.
+Preserve a complete offline copy of the profile and rehearse recovery on an isolated copy before replacing any files. Never discard a newer profile just because a previous version cannot open it.
 
 ### 2. Fix forward (hours)
 
-1. Fix on a branch, merge through the train, and wait for a completed green `main` run.
-2. Release **X.Y.(Z+1)** with the steps above. If you withdrew the bad release, leave it as a draft, or delete it
-   once the fix is out.
+1. Fix on a branch, have @propagno merge the reviewed PR, and wait for a completed green `main` run.
+2. Release **X.Y.(Z+1)** with the steps above. Preserve the old identity, logs and evidence.
 3. In the notes (`docs/releases/X.Y.(Z+1).md`), say what was wrong, who was affected and whether they need to act.
 
 ### 3. Afterwards

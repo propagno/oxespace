@@ -161,6 +161,9 @@ test('audited surfaces have targets of at least 24×24 px in both densities', as
     for (const density of ['Compact', 'Comfortable'] as const) {
       const tag = density.toLowerCase()
       await setDensity(page, density)
+      const scope = settingsDialog(page).getByRole('radiogroup', { name: 'Settings scope' }).getByRole('radio')
+      await expect(scope).toHaveCount(2)
+      for (const option of await scope.all()) await expectTarget(tag + ' Settings scope', option)
       await check(page, `${tag}-settings-appearance`, settingsDialog(page))
       for (const row of await settingsDialog(page).getByRole('navigation', { name: 'Settings categories' }).getByRole('button').all()) await expectTarget(`${tag} Settings nav row "${await row.textContent()}"`, row)
       await check(page, `${tag}-settings-updates`, await openSettings(page, 'About'))

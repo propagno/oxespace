@@ -1,8 +1,8 @@
 import type { ToolEntry } from './tool-registry'
 
 /**
- * What a provider receives for tools on every request, in characters: the name, description and input schema of each
- * definition. The same measure drives Settings › Tools and the CI budget test (T8), so both show the same numbers.
+ * Historical comparison for clients projecting name, description and input schema.
+ * verify:mcp separately measures all advertised fields, including outputSchema.
  */
 export function toolDefinitionChars(registry: readonly ToolEntry[], names: readonly string[]): number {
   return JSON.stringify(registry.map(entry => entry.descriptor).filter(descriptor => names.includes(descriptor.name))

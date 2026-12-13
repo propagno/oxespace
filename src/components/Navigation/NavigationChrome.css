@@ -62,6 +62,15 @@
 .sidebar-rail-attention { position: absolute; top: -3px; right: -3px; border-radius: var(--radius-full); background: var(--attn-bg); color: var(--attn-fg); padding: 1px; }
 .sidebar-rail-footer { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: var(--space-1); width: 100%; padding-top: var(--space-2); border-top: 1px solid var(--bd-subtle); }
 
+/* Keep at least one complete workspace in view. The outer rail can scroll on short windows. */
+.nav-rail[data-mode="code"] .sidebar-rail-list {
+  min-height: calc(var(--control-lg) + 2 * var(--space-1) + 2px);
+}
+@media (max-height: 280px) {
+  .nav-rail[data-mode="code"] { padding-block: 0; gap: 0; }
+  .nav-rail[data-mode="code"] .sidebar-rail-footer { gap: 0; padding-top: 0; }
+}
+
 /* Hit targets and contrast raised to the audit baseline (28px, AA text). */
 .pane-header .tile-btn, .workspace-editor-actions .tile-btn { min-width: var(--control-md); min-height: var(--control-md); }
 .pane-row-time { font-size: var(--fs-2xs); }

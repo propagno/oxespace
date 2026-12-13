@@ -71,7 +71,7 @@ function ColorSchemeOptions(): ReactElement {
   return <section className={styles.group} aria-labelledby="appearance-scheme-title">
     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
       <h3 id="appearance-scheme-title" className={styles.groupTitle}>{t('appearance.scheme.title')}</h3>
-      <InfoHint content={t('appearance.scheme.hint')} />
+      <InfoHint field={t('appearance.scheme.title')} content={t('appearance.scheme.hint')} />
     </div>
     <div className={styles.schemeGroups} role="radiogroup" aria-labelledby="appearance-scheme-title">
       {SCHEME_GROUPS.map(group => (
@@ -152,7 +152,7 @@ function ScaleAndDensity(): ReactElement {
     <section className={styles.group} aria-labelledby="appearance-density-title">
       <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
         <h3 id="appearance-density-title" className={styles.groupTitle}>{t('appearance.density.title')}</h3>
-        <InfoHint content={t('appearance.density.hint')} />
+        <InfoHint field={t('appearance.density.title')} content={t('appearance.density.hint')} />
       </div>
       <SegmentedControl label={t('appearance.density.title')} value={density} options={densityOptions} onChange={setDensity} />
       {ownDensity.length > 0 && <p className={styles.override} data-testid="workspace-density-override">
@@ -167,7 +167,7 @@ function ScaleAndDensity(): ReactElement {
     <section className={styles.group} aria-labelledby="appearance-motion-title">
       <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
         <h3 id="appearance-motion-title" className={styles.groupTitle}>{t('appearance.motion.title')}</h3>
-        <InfoHint content={t(`appearance.motion.${motion}.hint`)} />
+        <InfoHint field={t('appearance.motion.title')} content={t(`appearance.motion.${motion}.hint`)} />
       </div>
       <SegmentedControl label={t('appearance.motion.title')} value={motion} options={motionOptions} onChange={setMotion} />
     </section>
@@ -185,7 +185,7 @@ function LanguagePicker(): ReactElement {
   ]
   return <section className={styles.group}>
     <Select
-      label={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>{t('appearance.language.title')}<InfoHint content={t('appearance.language.hint')} /></span>}
+      label={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>{t('appearance.language.title')}<InfoHint field={t('appearance.language.title')} content={t('appearance.language.hint')} /></span>}
       options={languages}
       value={language}
       data-testid="settings-language"

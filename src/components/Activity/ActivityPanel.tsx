@@ -114,7 +114,7 @@ export function ActivityPanel({ onClose, onSelectView }: { onClose: () => void; 
       {groups.length === 0
         ? filter === 'unread' && items.length > 0
           ? <EmptyState compact icon={<CheckCheck size={16} />} title={t('activity.allCaughtUp')}>
-              <Button variant="ghost" size="sm" onClick={() => setFilter('all')}>
+              <Button variant="secondary" size="sm" onClick={() => setFilter('all')}>
                 {t('activity.viewAll')}
               </Button>
             </EmptyState>

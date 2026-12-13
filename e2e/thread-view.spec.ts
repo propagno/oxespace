@@ -1,10 +1,11 @@
 import { modeButton } from './helpers/modes'
+import { threadCapabilityManifest } from '../electron/main/services/conversation/thread-capabilities'
 import { _electron as electron, expect, test } from '@playwright/test'
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { recordThreadVisualAudit } from './helpers/thread-visual-audit'
+import { checkUsageFailureCard, recordThreadVisualAudit } from './helpers/thread-visual-audit'
 import { pressUntilValueChanges } from './helpers/pressUntilValueChanges'
 
 test('Thread UI preserves Code terminals and renders a structured conversation', async () => {
@@ -38,7 +39,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
         return screenshot(options)
       }
     }
-    await app.evaluate(({ ipcMain, BrowserWindow }, fixtureRoot) => {
+    await app.evaluate(({ ipcMain, BrowserWindow }, { fixtureRoot, codexCapabilities }) => {
       // A pull request with one failing check, for the CI status bar.
       ipcMain.removeHandler('github:get-pull-request-status')
       ipcMain.handle('github:get-pull-request-status', () => ({
@@ -204,6 +205,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
         if (text.trim() === '/permissions') { (snapshot!.events as unknown[]).push({ type: 'cli-command', id: 'native-permissions', command: text.trim() }); changed(); return }
         thread.title = 'Authentication flow'
         if (text === 'Usage failure fixture') {
+          if (thread.provider === 'codex') thread.capabilities = codexCapabilities
           thread.status = 'failed'
           thread.lastTurnStatus = 'failed'
           snapshot!.events = [{ type: 'message', id: 'quota-user', role: 'user', text }, { type: 'completed', status: 'failed', errorCode: 'usage', failure: {
@@ -270,7 +272,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
       ipcMain.handle('thread-cli:stop', () => { (snapshot!.thread as Record<string, unknown>).cliActive = false; changed() })
       ipcMain.handle('thread-cli:link', () => {})
 
-    }, repo)
+    }, { fixtureRoot: repo, codexCapabilities: threadCapabilityManifest('codex') })
     await page.getByTestId('btn-new-workspace').click()
     await page.getByTestId('wizard-dir-input').fill(repo)
     await page.getByTestId('wizard-layout-card-1').click()
@@ -493,22 +495,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     expect(failedColor).toBe(await page.evaluate(() => { const el = document.createElement('span'); el.style.color = 'var(--intent-danger-solid)'; document.body.append(el); const color = getComputedStyle(el).color; el.remove(); return color }))
     expect(failedColor).not.toBe(readyIcon.color)
     await expect(page.locator('.workbench-titlebar')).not.toContainText('Authentication flow')
-    const failureCard = page.locator('.thread-failure-card')
-    await expect(failureCard.getByText('Usage allowance exhausted', { exact: true })).toBeVisible()
-    await failureCard.locator('.thread-failure-technical > summary').click()
-    await expect(failureCard.getByLabel('Technical details', { exact: true })).toContainText('hit the session usage limit')
-    await expect(failureCard.getByText(/^Session · 5 hours · 100% used · Resets in (59m|60m|1h)$/)).toBeVisible()
-    await expect(failureCard.locator('.thread-usage-window time')).toHaveCount(2)
-    await failureCard.getByRole('button', { name: 'Refresh usage', exact: true }).click()
-    await expect(failureCard.getByText(/^Weekly · 72% used · Resets in (23h|24h)$/)).toBeVisible()
-    for (const width of [900, 1280]) {
-      await page.setViewportSize({ width, height: 720 })
-      await expect(failureCard.getByRole('button', { name: 'Refresh usage', exact: true })).toBeVisible()
-      expect(await failureCard.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
-      await page.screenshot({ path: `test-results/thread-failure-usage-${width}.png` })
-    }
-    await failureCard.locator(':scope > summary').click()
-    await expect(failureCard).not.toHaveAttribute('open')
+    await checkUsageFailureCard(page)
     await expect(native).toHaveCount(0)
     await page.setViewportSize({ width: 1440, height: 900 })
     await openDraft('Claude', 'Investigate authentication')
@@ -664,6 +651,13 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     expect(await liveActivity.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
     await app.evaluate(() => (globalThis as unknown as Record<string, (enabled: boolean) => void>).longThreadCommandFixture(false))
     const runningDot = page.locator('.thread-session-indicator[data-status="running"]').first()
+    await expect(runningDot).toBeVisible()
+    const activeRow = page.locator('[data-thread-row]').filter({ has: page.locator('.thread-session-indicator[data-status="running"]') }).first()
+    await activeRow.hover()
+    await expect(runningDot).toBeVisible()
+    await activeRow.locator('button').first().focus()
+    await page.mouse.move(0, 0)
+    await expect(activeRow.locator(':focus')).toHaveCount(1)
     await expect(runningDot).toBeVisible()
     const runningSignal = runningDot.locator('[data-ui="status-signal"]')
     await expect(runningSignal).toHaveAttribute('data-state', 'working')

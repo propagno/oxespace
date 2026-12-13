@@ -54,7 +54,7 @@ export function DevicesVpn({ allowVpn, listening, refreshKey = 0, onChange }: { 
   }, [onChange, allowVpn, listening, refreshKey])
 
   if (!result) return null
-  return <Panel title={<span className="settings-title-row">{t('devices.vpn.title')}<InfoHint content={t('devices.vpn.intro')} /></span>} label={t('devices.vpn.title')}>
+  return <Panel title={<span className="settings-title-row">{t('devices.vpn.title')}<InfoHint field={t('devices.vpn.title')} content={t('devices.vpn.intro')} /></span>} label={t('devices.vpn.title')}>
     <div className={styles.stack} data-testid="devices-vpn">
       <ol className={styles.vpnSteps} aria-label={t('devices.vpn.title')}>
         {result.steps.map(step => {

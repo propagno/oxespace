@@ -1,3 +1,4 @@
+import { activateWorkspace, createWorkspace } from '../services/workspace-commands'
 import { BrowserWindow, dialog, ipcMain } from 'electron'
 import type { AppDatabase } from '../db/index'
 import { IPC_CHANNELS } from '../../../shared/types/ipc'
@@ -76,17 +77,7 @@ export function registerWorkspaceIpc(
 
   handle(IPC_CHANNELS.workspace.list, () => workspaceService.list())
   handle(IPC_CHANNELS.workspace.create, (_event, input: unknown) => {
-    // A pasted path loses its surrounding spaces and quotes here, so every caller gets the same root.
-    const rootPath = typeof (input as { rootPath?: unknown } | null)?.rootPath === 'string' ? normalizeWorkspaceRoot((input as { rootPath: string }).rootPath) : undefined
-    // A root that is not an existing folder is refused before the service runs:
-    // no row, no panes, and no terminals started in a folder that is not there.
-    const root = rootPath === undefined ? undefined : checkWorkspaceRoot(rootPath)
-    if (root && !root.ok) return root
-    const parsed = parseWorkspaceCreateInput(rootPath === undefined ? input : { ...(input as object), rootPath })
-    const created = workspaceService.create(parsed)
-    // B7.4: the project's policy is read before any pane of it starts (the floor applies; what needs the person asks).
-    if (created?.rootPath) firstPolicyRead(created.rootPath)
-    return created
+    return createWorkspace(workspaceService, input, parseWorkspaceCreateInput)
   })
   // OXE-367: whether the workspace's folder is still an existing folder that can be listed.
   handle(IPC_CHANNELS.workspace.rootStatus, (_event, id: unknown) => {
@@ -111,7 +102,7 @@ export function registerWorkspaceIpc(
   })
   handle(IPC_CHANNELS.workspace.setActive, (_event, id: unknown) => {
     const workspaceId = parseId(id)
-    return workspaceService.setActive(workspaceId)
+    return activateWorkspace(workspaceService, workspaceId)
   })
   handle(IPC_CHANNELS.workspace.delete, async (_event, id: unknown) => {
     const workspaceId = parseId(id)

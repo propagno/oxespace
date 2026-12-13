@@ -23,7 +23,7 @@ async function fixture() {
   await git('init'); await git('-c','user.name=Test','-c','user.email=test@example.invalid','commit','--allow-empty','-m','initial')
   const db = openInMemoryDatabase(); const workspace = new WorkspaceService(db)
   const ws = workspace.create({ rootPath:root, layout:'1x1',autoStart:false })
-  const executions = new ExecutionRegistry()
+  const executions = new ExecutionRegistry({ db })
   executions.register({ paneId:ws.panes[0].id,workspaceId:ws.id,cwd:root })
   const origin = executions.forPane(ws.panes[0].id)!
   const launch = vi.fn(async (t: { paneId?: string; workspaceId:string; path:string }) => { executions.register({ paneId:t.paneId!, workspaceId:t.workspaceId, cwd:t.path }) })
@@ -230,6 +230,9 @@ describe('delegation lifecycle', () => {
       provider: 'codex', nativeSessionId: 'native-session', canonicalRoot: f.service.get(delegated.id).path, generation: 1, resumable: true
     } })
     expect(f.service.get(delegated.id).paneId).toBeUndefined()
+    expect(f.executions.forOwner({ kind: 'thread', id: 'thread-destination' })).toMatchObject({
+      depth: 1, rootExecutionId: f.origin.id, parentExecutionId: f.origin.id
+    })
     const restarted = new DelegationService(f.db, f.deps)
     expect(restarted.get(delegated.id).state).toBe('interrupted')
     await restarted.control(f.ws.id, delegated.id, 'resume')

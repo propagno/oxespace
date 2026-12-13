@@ -1,0 +1,515 @@
+{
+  "oxespace_capabilities": {
+    "e2e/acceptance/T8-tool-text-budget.spec.ts": 59,
+    "tests/integration/mcp-bridge-tool-groups.test.ts": 8,
+    "tests/mcp-coverage.test.ts": 107,
+    "tests/oxe152/code/oxe108-preview-tool-group.test.ts": 14,
+    "tests/thread-mcp.test.ts": 69,
+    "tests/tools-settings.test.tsx": 20
+  },
+  "oxespace_execution_context": {
+    "tests/integration/mcp-app-manage-tools.test.ts": 103,
+    "tests/integration/mcp-tool-rules.test.ts": 96,
+    "tests/integration/policy-tool-use-enforcement.test.ts": 71
+  },
+  "oxespace_tools_enable": {
+    "e2e/acceptance/T8-tool-text-budget.spec.ts": 59,
+    "tests/integration/mcp-app-manage-tools.test.ts": 122,
+    "tests/integration/mcp-bridge-tool-groups.test.ts": 8,
+    "tests/integration/mcp-tool-groups.test.ts": 175,
+    "tests/integration/thread-mcp-budget.test.ts": 103,
+    "tests/mcp-tools-contract.test.ts": 24,
+    "tests/unit/mcp-agent-launch.test.ts": 87,
+    "tests/unit/tool-group-off-server.test.ts": 48,
+    "tests/unit/tool-groups.test.ts": 41
+  },
+  "oxespace_tools_search": {
+    "tests/mcp-tools-contract.test.ts": 25,
+    "tests/unit/mcp-agent-launch.test.ts": 86,
+    "tests/unit/oxe487-perf-agent-b3.test.ts": 277
+  },
+  "oxespace_project_context": {
+    "tests/integration/mcp-tool-rules.test.ts": 74,
+    "tests/integration/thread-mcp-budget.test.ts": 52,
+    "tests/integration/thread-side-chat-runtime.test.ts": 151,
+    "tests/mcp-coverage.test.ts": 107,
+    "tests/thread-mcp.test.ts": 14,
+    "tests/tools-settings.test.tsx": 20,
+    "tests/unit/antigravity-conversation.test.ts": 391
+  },
+  "oxespace_delegation_preflight": {},
+  "oxespace_delegation_open": {
+    "tests/integration/thread-mcp-budget.test.ts": 110,
+    "tests/unit/internal-mcp-delegation-and-oxeagents.test.ts": 221
+  },
+  "oxespace_delegation_targets": {
+    "tests/integration/coordination.workflow.test.ts": 81
+  },
+  "oxespace_delegation_result": {
+    "tests/integration/coordination.workflow.test.ts": 98,
+    "tests/unit/auto-approve-oxespace-reads.test.ts": 53,
+    "tests/unit/untrusted-output.test.ts": 20
+  },
+  "oxespace_delegation_acknowledge": {
+    "tests/unit/delegated-work-d1-backend.test.ts": 152
+  },
+  "oxespace_list_agents": {
+    "tests/integration/mcp-internal.local-rpc.test.ts": 163,
+    "tests/unit/auto-approve-oxespace-reads.test.ts": 51,
+    "tests/unit/oxe490-antigravity-mcp-cross-provider.test.ts": 73
+  },
+  "oxespace_delegate_task": {
+    "e2e/settings-tools.spec.ts": 63,
+    "tests/integration/mcp-internal.local-rpc.test.ts": 87,
+    "tests/integration/thread-mcp-budget.test.ts": 42,
+    "tests/integration/thread-side-chat-runtime.test.ts": 106,
+    "tests/thread-mcp.test.ts": 72,
+    "tests/tools-settings.test.tsx": 21,
+    "tests/unit/auto-approve-oxespace-reads.test.ts": 45,
+    "tests/unit/internal-mcp-delegation-and-oxeagents.test.ts": 221,
+    "tests/unit/untrusted-output.test.ts": 26
+  },
+  "oxespace_delegation_status": {
+    "tests/unit/auto-approve-oxespace-reads.test.ts": 53,
+    "tests/unit/untrusted-output.test.ts": 20
+  },
+  "oxespace_delegation_context": {
+    "tests/integration/delegation-hosts.test.ts": 45,
+    "tests/integration/delegation.test.ts": 318,
+    "tests/unit/delegated-work-d1-backend.test.ts": 148,
+    "tests/unit/untrusted-output.test.ts": 20
+  },
+  "oxespace_delegation_update": {
+    "tests/integration/thread-mcp-budget.test.ts": 38,
+    "tests/unit/delegated-work-d1-backend.test.ts": 149,
+    "tests/unit/mcp-agent-launch.test.ts": 81,
+    "tests/unit/untrusted-output.test.ts": 26
+  },
+  "oxespace_delegation_checkpoint": {
+    "tests/unit/delegated-work-d1-backend.test.ts": 150
+  },
+  "oxespace_delegation_message": {
+    "tests/unit/delegated-work-d1-backend.test.ts": 153,
+    "tests/unit/untrusted-output.test.ts": 26
+  },
+  "oxespace_delegation_inbox": {
+    "tests/unit/auto-approve-oxespace-reads.test.ts": 53,
+    "tests/unit/delegated-work-d1-backend.test.ts": 151,
+    "tests/unit/untrusted-output.test.ts": 20
+  },
+  "oxespace_delegation_control": {
+    "tests/integration/coordination.workflow.test.ts": 149,
+    "tests/integration/mcp-app-write-tools.test.ts": 46
+  },
+  "oxespace_work_plan": {
+    "tests/acceptance/f2/r13-work-aliases.test.ts": 9,
+    "tests/thread-mcp.test.ts": 49,
+    "tests/unit/auto-approve-oxespace-reads.test.ts": 45
+  },
+  "oxespace_work_status": {
+    "tests/acceptance/f2/r13-work-aliases.test.ts": 9,
+    "tests/tools-settings.test.tsx": 26,
+    "tests/unit/untrusted-output.test.ts": 20
+  },
+  "oxespace_work_result": {
+    "tests/acceptance/f2/r13-work-aliases.test.ts": 9,
+    "tests/unit/untrusted-output.test.ts": 20
+  },
+  "oxespace_work_message": {
+    "tests/acceptance/f2/r13-work-aliases.test.ts": 9
+  },
+  "oxespace_work_cancel": {
+    "tests/acceptance/f2/r13-work-aliases.test.ts": 9
+  },
+  "oxespace_channels": {
+    "tests/unit/auto-approve-oxespace-reads.test.ts": 55
+  },
+  "oxespace_channels_change": {
+    "tests/integration/thread-mcp-budget.test.ts": 111
+  },
+  "oxespace_channel_work": {
+    "tests/integration/channel-flow.test.ts": 203,
+    "tests/integration/thread-mcp-budget.test.ts": 39,
+    "tests/unit/channel-tools.test.ts": 44
+  },
+  "oxespace_oxeagents": {
+    "tests/integration/thread-mcp-budget.test.ts": 110,
+    "tests/unit/auto-approve-oxespace-reads.test.ts": 53,
+    "tests/unit/internal-mcp-delegation-and-oxeagents.test.ts": 44
+  },
+  "oxespace_oxeagent_open": {
+    "tests/integration/thread-mcp-budget.test.ts": 110,
+    "tests/unit/internal-mcp-delegation-and-oxeagents.test.ts": 105
+  },
+  "oxespace_thread_create": {
+    "e2e/acceptance/S3-conversations-survive-restart.spec.ts": 16,
+    "tests/integration/mcp-cross-provider-handoff.test.ts": 85,
+    "tests/integration/mcp-thread-handoff.test.ts": 37,
+    "tests/integration/thread-send-origin.native.test.ts": 107,
+    "tests/oxe152/chat/oxe-346-delegated-child-nesting.test.tsx": 18,
+    "tests/thread-mcp.test.ts": 22,
+    "tests/unit/oxe490-antigravity-mcp-cross-provider.test.ts": 72
+  },
+  "oxespace_thread_send": {
+    "tests/integration/mcp-cross-provider-handoff.test.ts": 86,
+    "tests/integration/mcp-thread-handoff.test.ts": 38,
+    "tests/integration/thread-send-origin.native.test.ts": 124,
+    "tests/integration/thread-side-chat-runtime.test.ts": 106,
+    "tests/thread-mcp.test.ts": 23,
+    "tests/thread-side-chat.test.ts": 213,
+    "tests/unit/auto-approve-oxespace-reads.test.ts": 45
+  },
+  "oxespace_thread_read": {
+    "e2e/settings-tools.spec.ts": 67,
+    "tests/integration/mcp-cross-provider-handoff.test.ts": 92,
+    "tests/integration/mcp-thread-handoff.test.ts": 53,
+    "tests/oxe152/sec/mcp-chat-tools.test.ts": 56
+  },
+  "oxespace_db_connections": {
+    "e2e/acceptance/B7.4-agent-widens-policy.spec.ts": 57,
+    "e2e/acceptance/batch-3b.spec.ts": 74,
+    "tests/integration/oxequery-agent.test.ts": 73,
+    "tests/integration/oxequery-mcp-tools.test.ts": 47,
+    "tests/tools-settings.test.tsx": 22,
+    "tests/unit/oxe486-mcp-compactor-cache-deltas.test.ts": 247
+  },
+  "oxespace_db_describe": {
+    "tests/integration/oxequery-agent.test.ts": 79,
+    "tests/integration/oxequery-mcp-tools.test.ts": 54,
+    "tests/unit/oxe486-mcp-compactor-cache-deltas.test.ts": 245
+  },
+  "oxespace_db_query": {
+    "e2e/polish/pq-07-16.spec.ts": 135,
+    "e2e/polish/pq-07-7.spec.ts": 135,
+    "tests/acceptance/f3/a10-agent-activity.native.test.ts": 24,
+    "tests/acceptance/f3/u31-agent-activity-page.test.tsx": 36,
+    "tests/acceptance/f4/a62-agent-summary.native.test.ts": 21,
+    "tests/acceptance/f6/a20-tool-rows.test.ts": 28,
+    "tests/integration/approvals-routing.test.ts": 58,
+    "tests/integration/audit-export.test.ts": 13,
+    "tests/integration/mcp-bridge-tool-groups.test.ts": 8,
+    "tests/integration/mcp-tool-groups.test.ts": 131,
+    "tests/integration/oxe220-pending-badge.test.ts": 27,
+    "tests/integration/oxequery-agent.test.ts": 68,
+    "tests/integration/oxequery-connections.test.ts": 145,
+    "tests/integration/oxequery-library.test.ts": 85,
+    "tests/integration/oxequery-mcp-tools.test.ts": 35,
+    "tests/integration/thread-agent-summary.native.test.ts": 111,
+    "tests/live/oxequery-writes-live.test.ts": 552,
+    "tests/oxe152/activity/ag09-place-oxequery.test.tsx": 33,
+    "tests/oxe152/polish/pq07-activity-panel-stale.test.tsx": 23,
+    "tests/oxe152/polish/pq07-activity-panel.test.tsx": 124,
+    "tests/oxe152/polish/pq07-audit-actor.test.ts": 19,
+    "tests/oxe152/polish/pq07-audit-paging.test.ts": 21,
+    "tests/unit/antigravity-conversation.test.ts": 403,
+    "tests/unit/mcp-agent-launch.test.ts": 104,
+    "tests/unit/tool-groups.test.ts": 40
+  },
+  "oxespace_mongo_find": {
+    "tests/acceptance/f6/a20-tool-rows.test.ts": 47,
+    "tests/integration/oxequery-agent.test.ts": 239
+  },
+  "oxespace_mongo_aggregate": {},
+  "oxespace_db_execute": {
+    "e2e/acceptance/AOS-real-approval-over-settings.spec.ts": 193,
+    "e2e/acceptance/B7.4-agent-widens-policy.spec.ts": 142,
+    "e2e/polish/pq-07-7.spec.ts": 136,
+    "tests/acceptance/f7/a25-request-impact.test.ts": 40,
+    "tests/integration/mcp-tool-rules.test.ts": 251,
+    "tests/integration/mcp-x21-tools.test.ts": 64,
+    "tests/integration/oxequery-agent.test.ts": 69,
+    "tests/integration/policy-change-gate.test.ts": 515,
+    "tests/integration/policy-first-sight.test.ts": 224,
+    "tests/integration/thread-side-chat-runtime.test.ts": 106,
+    "tests/tools-settings.test.tsx": 22,
+    "tests/ui/oxe477-approval-carousel.test.tsx": 283,
+    "tests/unit/auto-approve-oxespace-reads.test.ts": 45,
+    "tests/unit/oxe486-mcp-compactor-cache-deltas.test.ts": 298,
+    "tests/unit/oxe487-perf-agent-b3.test.ts": 550,
+    "tests/unit/remote-desktop-impact-summary.test.ts": 76
+  },
+  "oxespace_mongo_write": {
+    "tests/integration/oxequery-agent.test.ts": 185
+  },
+  "oxespace_db_explain": {
+    "tests/integration/oxequery-agent.test.ts": 292
+  },
+  "oxespace_db_activity": {
+    "tests/integration/oxequery-agent.test.ts": 304
+  },
+  "oxespace_containers_list": {
+    "tests/acceptance/f2/r15-oxepod-backend-kept.test.ts": 18,
+    "tests/acceptance/f9/a34-containers-panel.native.test.ts": 203,
+    "tests/integration/mcp-bridge-tool-groups.test.ts": 8,
+    "tests/integration/oxequery-agent.test.ts": 269
+  },
+  "oxespace_container_logs": {
+    "tests/acceptance/f2/r15-oxepod-backend-kept.test.ts": 18,
+    "tests/acceptance/f3/a10-agent-activity.native.test.ts": 141,
+    "tests/acceptance/f6/a20-tool-rows.test.ts": 48,
+    "tests/integration/oxequery-agent.test.ts": 271
+  },
+  "oxespace_container_action": {
+    "tests/acceptance/f2/r15-oxepod-backend-kept.test.ts": 18,
+    "tests/acceptance/f3/a10-agent-activity.native.test.ts": 53,
+    "tests/acceptance/f3/u31-agent-activity-page.test.tsx": 37,
+    "tests/acceptance/f4/a62-agent-summary.native.test.ts": 37,
+    "tests/acceptance/f6/a20-tool-rows.test.ts": 30,
+    "tests/acceptance/f7/a25-request-impact.test.ts": 60,
+    "tests/acceptance/f9/a34-containers-panel.native.test.ts": 185,
+    "tests/integration/oxequery-agent.test.ts": 272,
+    "tests/integration/thread-agent-summary.native.test.ts": 112,
+    "tests/unit/remote-desktop-impact-summary.test.ts": 69
+  },
+  "oxespace_git": {
+    "e2e/t53-read-lookups-auto.spec.ts": 23,
+    "tests/integration/mcp-app-tools.test.ts": 120,
+    "tests/integration/mcp-x21-tools.test.ts": 99,
+    "tests/thread-elicitation-card.test.tsx": 44,
+    "tests/tools-settings.test.tsx": 24,
+    "tests/unit/approval-cancel-by-origin.test.ts": 22,
+    "tests/unit/oxe486-mcp-compactor-cache-deltas.test.ts": 243,
+    "tests/unit/oxe487-perf-agent-b3.test.ts": 405,
+    "tests/unit/untrusted-output.test.ts": 35
+  },
+  "oxespace_github": {
+    "tests/integration/mcp-app-read-tools.test.ts": 51,
+    "tests/oxe152/sec/mcp-chat-tools.test.ts": 55,
+    "tests/unit/auto-approve-oxespace-reads.test.ts": 51
+  },
+  "oxespace_threads": {
+    "e2e/t53-read-lookups-auto.spec.ts": 23,
+    "tests/integration/mcp-app-read-tools.test.ts": 65,
+    "tests/integration/mcp-x21-tools.test.ts": 85,
+    "tests/oxe152/sec/mcp-chat-tools.test.ts": 56,
+    "tests/unit/oxe490-antigravity-mcp-cross-provider.test.ts": 68
+  },
+  "oxespace_tasks": {
+    "tests/integration/mcp-app-read-tools.test.ts": 40
+  },
+  "oxespace_skills": {
+    "tests/integration/mcp-app-read-tools.test.ts": 47,
+    "tests/unit/auto-approve-oxespace-reads.test.ts": 51
+  },
+  "oxespace_terminal": {
+    "tests/integration/mcp-agent-tools.test.ts": 279,
+    "tests/integration/mcp-app-read-tools.test.ts": 40,
+    "tests/unit/untrusted-output.test.ts": 14
+  },
+  "oxespace_mcp_servers": {
+    "tests/integration/mcp-app-read-tools.test.ts": 109,
+    "tests/integration/mcp-tool-rules.test.ts": 186,
+    "tests/unit/auto-approve-oxespace-reads.test.ts": 52
+  },
+  "oxespace_search": {
+    "e2e/t53-read-lookups-auto.spec.ts": 23,
+    "tests/integration/mcp-app-read-tools.test.ts": 119,
+    "tests/integration/mcp-bridge-tool-groups.test.ts": 8,
+    "tests/integration/mcp-tool-rules.test.ts": 175,
+    "tests/integration/rust-pty-daemon.test.ts": 627,
+    "tests/thread-side-chat.test.ts": 213,
+    "tests/unit/antigravity-conversation.test.ts": 391,
+    "tests/unit/auto-approve-oxespace-reads.test.ts": 26,
+    "tests/unit/oxe486-mcp-compactor-cache-deltas.test.ts": 244,
+    "tests/unit/untrusted-output.test.ts": 35
+  },
+  "oxespace_diagnostics": {
+    "tests/diagnostics-contract.test.ts": 43,
+    "tests/diagnostics-ipc.test.ts": 141,
+    "tests/integration/mcp-app-read-tools.test.ts": 37,
+    "tests/unit/auto-approve-oxespace-reads.test.ts": 52
+  },
+  "oxespace_usage": {
+    "tests/unit/auto-approve-oxespace-reads.test.ts": 52,
+    "tests/unit/oxe490-antigravity-mcp-cross-provider.test.ts": 70
+  },
+  "oxespace_git_change": {
+    "e2e/acceptance/B7.4-agent-widens-policy.spec.ts": 260,
+    "tests/acceptance/f3/a10-agent-activity.native.test.ts": 19,
+    "tests/acceptance/f3/h1-http-audit.native.test.ts": 37,
+    "tests/acceptance/f4/a62-agent-summary.native.test.ts": 19,
+    "tests/approvals-impl.test.ts": 128,
+    "tests/integration/approvals-lazy.test.ts": 23,
+    "tests/integration/approvals-routing.test.ts": 46,
+    "tests/integration/audit-export.test.ts": 12,
+    "tests/integration/mcp-app-write-tools.test.ts": 55,
+    "tests/integration/mcp-x21-tools.test.ts": 107,
+    "tests/integration/policy-first-sight.test.ts": 225,
+    "tests/oxe152/code/oxe109-agent-opens-panels.test.ts": 122,
+    "tests/unit/antigravity-conversation.test.ts": 391,
+    "tests/unit/auto-approve-oxespace-reads.test.ts": 45,
+    "tests/unit/oxe486-mcp-compactor-cache-deltas.test.ts": 292
+  },
+  "oxespace_github_change": {
+    "tests/integration/mcp-app-write-tools.test.ts": 83
+  },
+  "oxespace_threads_change": {
+    "tests/integration/mcp-app-write-tools.test.ts": 93,
+    "tests/integration/thread-send-origin.native.test.ts": 137,
+    "tests/unit/oxe490-antigravity-mcp-cross-provider.test.ts": 69
+  },
+  "oxespace_tasks_change": {
+    "tests/integration/mcp-app-write-tools.test.ts": 41
+  },
+  "oxespace_skills_change": {
+    "e2e/acceptance/AOS-real-approval-over-settings.spec.ts": 19,
+    "e2e/acceptance/F18-243-approvals-modal.spec.ts": 15,
+    "e2e/t53-read-lookups-auto.spec.ts": 24,
+    "tests/integration/mcp-app-manage-tools.test.ts": 40,
+    "tests/integration/mcp-confirm-close-pane.test.ts": 69,
+    "tests/unit/mcp-confirm-ack-contract.test.ts": 16,
+    "tests/unit/oxe490-antigravity-mcp-cross-provider.test.ts": 71
+  },
+  "oxespace_workspace_change": {
+    "e2e/acceptance/B10-247-reserved-names.spec.ts": 10,
+    "e2e/acceptance/T46-zwj.spec.ts": 69,
+    "e2e/acceptance/batch-2c.spec.ts": 52,
+    "e2e/acceptance/batch-3b.spec.ts": 83,
+    "tests/integration/mcp-app-manage-tools.test.ts": 54
+  },
+  "oxespace_mcp_servers_change": {
+    "tests/integration/mcp-app-manage-tools.test.ts": 72,
+    "tests/integration/mcp-quarantine.test.ts": 213
+  },
+  "oxespace_settings": {
+    "tests/integration/mcp-x21-tools.test.ts": 55,
+    "tests/unit/auto-approve-oxespace-reads.test.ts": 52
+  },
+  "oxespace_integration": {
+    "tests/integration/mcp-x21-tools.test.ts": 75,
+    "tests/oxe152/sec/mcp-chat-tools.test.ts": 56
+  },
+  "oxespace_agents": {
+    "e2e/mcp-cross-provider.spec.ts": 48,
+    "tests/acceptance/oxe445/a2-pane-bus-roundtrip.test.ts": 103,
+    "tests/acceptance/oxe445/a4-screen-mirror-read.test.ts": 9,
+    "tests/acceptance/oxe445/a5-multi-provider-and-persistent-owners.test.ts": 97,
+    "tests/integration/approvals-routing.test.ts": 86,
+    "tests/integration/mcp-agent-tools.test.ts": 62,
+    "tests/unit/untrusted-output.test.ts": 15
+  },
+  "oxespace_agents_change": {
+    "e2e/approval-over-settings.spec.ts": 21,
+    "e2e/approvals.spec.ts": 25,
+    "e2e/mcp-cross-provider.spec.ts": 11,
+    "tests/acceptance/oxe445/a2-pane-bus-roundtrip.test.ts": 90,
+    "tests/acceptance/oxe445/a3-blocked-and-cross-workspace-consent.test.ts": 94,
+    "tests/acceptance/oxe445/a5-multi-provider-and-persistent-owners.test.ts": 96,
+    "tests/agent-state.test.ts": 227,
+    "tests/approvals-dialog.test.tsx": 167,
+    "tests/integration/mcp-agent-tools.test.ts": 62,
+    "tests/integration/mcp-cross-provider-handoff.test.ts": 74,
+    "tests/unit/oxe490-antigravity-mcp-cross-provider.test.ts": 178
+  },
+  "oxespace_list_workspaces": {
+    "tests/integration/mcp-internal.local-rpc.test.ts": 192,
+    "tests/integration/mcp-internal.tool-handlers.test.ts": 166,
+    "tests/integration/mcp-tool-rules.test.ts": 82,
+    "tests/integration/policy-tool-use-enforcement.test.ts": 58,
+    "tests/unit/auto-approve-oxespace-reads.test.ts": 51,
+    "tests/unit/oxe486-mcp-compactor-cache-deltas.test.ts": 217
+  },
+  "oxespace_list_panes": {
+    "tests/integration/mcp-internal.local-rpc.test.ts": 222,
+    "tests/thread-mcp.test.ts": 18,
+    "tests/thread-session-panel.test.tsx": 143,
+    "tests/tools-settings.test.tsx": 27,
+    "tests/unit/untrusted-output.test.ts": 35
+  },
+  "oxespace_list_worktrees": {
+    "tests/integration/mcp-internal.local-rpc.test.ts": 193,
+    "tests/thread-mcp.test.ts": 18
+  },
+  "oxespace_create_worktree": {
+    "tests/acceptance/oxe444/a4-provision-report-propagation.test.ts": 168,
+    "tests/integration/mcp-x21-tools.test.ts": 123,
+    "tests/thread-mcp.test.ts": 18,
+    "tests/unit/auto-approve-oxespace-reads.test.ts": 45
+  },
+  "oxespace_remove_worktree": {
+    "tests/acceptance/f4/a63-worktrees-panel.native.test.ts": 333,
+    "tests/integration/mcp-x21-tools.test.ts": 123,
+    "tests/mcp-tools-contract.test.ts": 70,
+    "tests/thread-mcp.test.ts": 18
+  },
+  "oxespace_list_scripts": {
+    "tests/unit/script-command.test.ts": 9
+  },
+  "oxespace_run_script": {
+    "tests/integration/mcp-internal.bridge.test.ts": 129,
+    "tests/integration/mcp-x21-tools.test.ts": 124,
+    "tests/thread-mcp-native.test.ts": 19,
+    "tests/thread-mcp.test.ts": 18
+  },
+  "oxespace_list_background_jobs": {
+    "tests/thread-mcp.test.ts": 18
+  },
+  "oxespace_stop_background_job": {
+    "tests/integration/mcp-x21-tools.test.ts": 124
+  },
+  "oxespace_get_job_output": {
+    "tests/integration/mcp-internal.local-rpc.test.ts": 195,
+    "tests/integration/mcp-internal.tool-handlers.test.ts": 13,
+    "tests/unit/oxe486-mcp-compactor-cache-deltas.test.ts": 466,
+    "tests/unit/untrusted-output.test.ts": 9
+  },
+  "oxespace_open_web_preview": {
+    "tests/integration/mcp-bridge-tool-groups.test.ts": 8,
+    "tests/integration/mcp-internal.bridge.test.ts": 198,
+    "tests/integration/mcp-internal.local-rpc.test.ts": 194,
+    "tests/integration/mcp-tool-groups.test.ts": 218,
+    "tests/oxe152/code/oxe108-preview-tool-group.test.ts": 9,
+    "tests/oxe152/code/oxe109-agent-opens-panels.test.ts": 22,
+    "tests/oxe152/sec/mcp-chat-tools.test.ts": 71,
+    "tests/preview-mcp-scope.test.ts": 21,
+    "tests/thread-mcp.test.ts": 72,
+    "tests/tools-settings.test.tsx": 23,
+    "tests/unit/approval-buttons.test.tsx": 60,
+    "tests/unit/mcp-agent-launch.test.ts": 105,
+    "tests/unit/tool-group-off-server.test.ts": 45
+  },
+  "oxespace_capture_web_preview": {
+    "e2e/documentation-preview.spec.ts": 54,
+    "tests/oxe152/code/oxe108-preview-tool-group.test.ts": 9,
+    "tests/oxe152/code/oxe110-preview-capture-attach.test.ts": 11,
+    "tests/unit/preview-problems.test.ts": 68
+  },
+  "oxespace_preview_interact": {
+    "e2e/acceptance/T43-preview-access.spec.ts": 10,
+    "tests/integration/documentation-tools.test.ts": 17,
+    "tests/integration/mcp-internal.local-rpc.test.ts": 154,
+    "tests/integration/mcp-tool-rules.test.ts": 72,
+    "tests/oxe152/code/oxe108-preview-tool-group.test.ts": 10,
+    "tests/preview-mcp-scope.test.ts": 43,
+    "tests/thread-mcp.test.ts": 72,
+    "tests/unit/preview-agent-ergonomics.test.ts": 75,
+    "tests/unit/preview-problems.test.ts": 69,
+    "tests/unit/untrusted-output.test.ts": 16
+  },
+  "oxespace_device_screenshot": {
+    "tests/acceptance/f5/a52-android-mirror.test.ts": 108,
+    "tests/acceptance/f5/u52-u53-devices-and-android.test.tsx": 170,
+    "tests/oxe152/code/oxe107-device-screenshot.test.ts": 3,
+    "tests/oxe152/code/oxe108-preview-tool-group.test.ts": 10,
+    "tests/remote-ipc-contract.test.ts": 31
+  },
+  "oxespace_android_avd_start": {
+    "tests/oxe152/lane-c/android-lifecycle-mcp.test.ts": 3
+  },
+  "oxespace_android_apk_install": {
+    "tests/oxe152/lane-c/android-lifecycle-mcp.test.ts": 3
+  },
+  "oxespace_android_app_launch": {
+    "tests/oxe152/lane-c/android-lifecycle-mcp.test.ts": 3
+  },
+  "oxespace_android_logcat_tail": {
+    "tests/oxe152/lane-c/android-lifecycle-mcp.test.ts": 3
+  },
+  "oxespace_quality_check": {
+    "tests/integration/mcp-internal.bridge.test.ts": 176,
+    "tests/integration/mcp-internal.local-rpc.test.ts": 138,
+    "tests/integration/mcp-internal.tool-handlers.test.ts": 59,
+    "tests/thread-activity.test.tsx": 22,
+    "tests/thread-mcp.test.ts": 21
+  }
+}

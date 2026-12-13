@@ -15,6 +15,20 @@ async function setup(onSave = vi.fn(async () => {})) {
   await screen.findByRole('radio', { name: /Compact/ }, { timeout: 10_000 })
   return { onSave, onClose }
 }
+test('compact categories expose the last destination, follow search and retain the active page', async () => {
+  await setup()
+  fireEvent.click(screen.getByRole('radio', { name: 'App' }))
+  const picker = screen.getByRole('combobox', { name: 'Settings category' }) as HTMLSelectElement
+  const last = picker.options[picker.options.length - 1]
+  fireEvent.change(picker, { target: { value: last.value } })
+  expect(picker).toHaveValue(last.value)
+  const search = screen.getByLabelText('Search settings')
+  fireEvent.change(search, { target: { value: 'zzzz-unmatched' } })
+  expect(picker).toBeDisabled()
+  fireEvent.change(search, { target: { value: '' } })
+  expect(picker).toHaveValue(last.value)
+})
+
 // U2 (S-01): workspace settings apply at once, so there is no draft to protect and no "Save your changes?" guard.
 test('a workspace change applies at once and leaving needs no confirmation', async () => {
   const { onSave, onClose } = await setup()

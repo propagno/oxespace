@@ -170,7 +170,7 @@ export function createOxeApi(
       onOpenPanel: sub(IPC_CHANNELS.android.openPanel)
     }, ['frame', 'openPanel']),
     schedules: bind(C.schedules),
-    agentActivity: bind(C.agentActivity),
+    agentActivity: bind({ ...C.agentActivity, mcpTimeline: C.mcpReceipts.timeline }),
     paneConversation: bind(C.paneConversation),
     featureUsage: bind(C.featureUsage),
     hostsProxy: bind(C.hostsProxy),

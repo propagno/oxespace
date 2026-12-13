@@ -168,7 +168,8 @@ export function ThreadFailureCard({ event, latest, current = latest, threadId, p
   return <details className="thread-turn-error thread-failure-card" data-ui="failure-card" data-danger={code === 'authentication' || undefined} open={latest}>
     <summary><AlertCircle size={14} /><strong>{title}</strong>{failure && <time dateTime={new Date(failure.occurredAt).toISOString()}>{usageTime(failure.occurredAt)}</time>}<ChevronDown size={14} /></summary>
     <div className="thread-failure-body">
-      {code === 'authentication'
+      {usage && <ThreadUsageDetails usage={usage} />}
+      {code === 'usage' && failure ? null : code === 'authentication'
         ? <p role={current ? 'alert' : undefined}>{t('failure.reconnect')}</p>
         : <p>{code === 'session-busy' ? t('failure.sessionBusy') : failure ? failureMessage(failure) : event.error ?? t('failure.couldNotFinish')}</p>}
       {(failure?.detail || failure?.providerCode || failure?.httpStatus) && <details className="thread-failure-technical">
@@ -176,13 +177,17 @@ export function ThreadFailureCard({ event, latest, current = latest, threadId, p
         {failure.detail && <pre className="thread-failure-diagnostic" aria-label={t('failure.diagnostic')}>{failure.detail}</pre>}
         {(failure.providerCode || failure.httpStatus) && <div className="thread-failure-codes">{failure.providerCode && <code>{failure.providerCode}</code>}{failure.httpStatus && <code>HTTP {failure.httpStatus}</code>}</div>}
       </details>}
-      {usage && <ThreadUsageDetails usage={usage} />}
       {/* OXE-562: usage and its reset are said only for a quota failure; a lost connection, a full context or a generic
           failure has nothing to do with them. */}
       {!usage && QUOTA_CODES.has(code ?? '') && <p className="thread-failure-note">{failure?.usageUnavailable ? t('failure.usageUnavailable') : refreshUsage && failure ? t('failure.checkingUsage') : t('failure.notRecorded')}</p>}
       {usage && failure?.usageUnavailable && !currentUsage && <p className="thread-failure-note">{t('failure.staleUsage')}</p>}
       {refreshError && <ErrorState compact title={refreshError} />}
-      {current && backupCount === 0 && BACKUP_HINT_CODES.has(code ?? '') && <p className="thread-failure-note" data-ui="failure-backup-hint">{t('backup.failureHint')}</p>}
+      {current && backupCount === 0 && BACKUP_HINT_CODES.has(code ?? '') && (
+        <details className="thread-failure-technical" data-ui="failure-backup-hint">
+          <summary>{t('backup.title')}</summary>
+          <p className="thread-failure-note">{t('backup.failureHint')}</p>
+        </details>
+      )}
       {/* The card is a failed sign-in's one owner (no strip above the composer, AG-11 6.2), so its way back is here: Reconnect
           opens the agent accounts. Signed out it offers no retry; connected again, Try again resends the last prompt.
           Only the current failure announces and offers them: an older one is history (LOGIN A, OXE-388). */}
@@ -231,9 +236,9 @@ export function ThreadFailureCard({ event, latest, current = latest, threadId, p
           <span>{t('failure.changedFiles')}</span>
           <Button size="sm" variant="primary" disabled={disabled} onClick={() => { setChoosingRetry(false); retry(true) }}>{t('failure.undoAndRetry')}</Button>
           <Button size="sm" disabled={disabled} onClick={() => { setChoosingRetry(false); retry(false) }}>{t('failure.retryKeep')}</Button>
-          <Button size="sm" variant="ghost" onClick={() => setChoosingRetry(false)}>{t('common.cancel')}</Button>
+          <Button size="sm" variant="secondary" onClick={() => setChoosingRetry(false)}>{t('common.cancel')}</Button>
         </span>}
-        {refreshUsage && <Button size="sm" variant="ghost" disabled={loading} icon={loading ? <Spinner size="sm" decorative /> : <RefreshCw size={14} />} onClick={() => void refresh()}>{loading ? t('failure.checking') : t('failure.refresh')}</Button>}
+        {refreshUsage && <Button size="sm" variant="secondary" disabled={loading} icon={loading ? <Spinner size="sm" decorative /> : <RefreshCw size={14} />} onClick={() => void refresh()}>{loading ? t('failure.checking') : t('failure.refresh')}</Button>}
       </footer>}
     </div>
   </details>

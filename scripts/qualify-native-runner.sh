@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Run only in the disposable qualification checkout. No signing credentials or release.
 set -euo pipefail
-[[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_WORKFLOW:-}" == 'Rust qualification' ]] || exit 2
+[[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_WORKFLOW:-}" == 'Nightly' && "${GITHUB_JOB:-}" == 'rust-qualification' &&
+   "${GITHUB_EVENT_NAME:-}" == 'workflow_dispatch' && "${GITHUB_REF:-}" == 'refs/heads/main' &&
+   "${GITHUB_REPOSITORY:-}" == 'propagno/oxespace' && "${GITHUB_ACTOR:-}" == 'propagno' &&
+   "${GITHUB_TRIGGERING_ACTOR:-}" == 'propagno' && "${QUALIFICATION_SHA:-}" =~ ^[0-9a-f]{40}$ &&
+   "$(git rev-parse HEAD)" == "$QUALIFICATION_SHA" ]] || exit 2
 mkdir -p reports
 # macOS ships Bash 3.2, where an empty command-prefix array trips nounset.
 run_playwright() {

@@ -22,14 +22,20 @@ export function TurnPath({ path, roots }: { path: string; roots: Array<string | 
 
 /** `root` is the conversation's own checkout; `roots` are others it worked in, such as a worktree. */
 export function ThreadFileActivity({ event, root, roots = [], threadId, workspaceId, onOpen }: { event: Extract<ThreadEvent, { type: 'tool' }>; root: string; roots?: Array<string | null | undefined>; threadId: string; workspaceId?: string; onOpen(entry: ThreadChangeEntry): void }) {
-  return <div className="thread-file-activity">{threadChanges([event]).map(entry => <FileActivityRow key={entry.key} entry={entry} root={root} roots={roots} threadId={threadId} workspaceId={workspaceId} onOpen={onOpen} />)}{event.state === 'failed' && event.output && <ErrorState compact title={event.output} />}</div>
+  const entries = threadChanges([event])
+  const { shown, controls } = useFilePreview(entries, 50)
+  return <div className="thread-file-activity">
+    {shown.map(entry => <FileActivityRow key={entry.key} entry={entry} root={root} roots={roots} threadId={threadId} workspaceId={workspaceId} onOpen={onOpen} />)}
+    {controls}
+    {event.state === 'failed' && event.output && <ErrorState compact title={event.output} />}
+  </div>
 }
 
 /** One changed file: click opens it in OXESpace; right click or Shift+F10 opens the path menu (F33), for files in the project. */
 function FileActivityRow({ entry, root, roots, threadId, workspaceId, onOpen }: { entry: ThreadChangeEntry; root: string; roots: Array<string | null | undefined>; threadId: string; workspaceId?: string; onOpen(entry: ThreadChangeEntry): void }) {
   const { t } = useTranslation('thread')
   const [expanded, setExpanded] = useState(false)
-  const verb = (file: ThreadChangeEntry['file']): string => t(`files.verb.${file.state === 'failed' || file.state === 'running' || file.state === 'unknown' ? file.state
+  const verb = (file: ThreadChangeEntry['file']): string => file.state === 'cancelled' ? t('presentation.cancelled') : t(`files.verb.${file.state === 'failed' || file.state === 'running' || file.state === 'unknown' ? file.state
     : file.source === 'tool-input' ? 'toolInput' : file.source === 'working-tree-observation' ? 'observed' : file.kind === 'add' || file.kind === 'delete' || file.kind === 'rename' ? file.kind : 'update'}`)
   const target = conversationPathMenu(entry.file.path, workspaceId, root, roots)
   const { menu, onContextMenu } = usePathMenu(target?.request ?? null, { openInOxespace: target?.copyOnly ? undefined : () => onOpen(entry), copyOnly: target?.copyOnly })
@@ -42,23 +48,44 @@ function FileActivityRow({ entry, root, roots, threadId, workspaceId, onOpen }: 
 }
 
 export function ThreadInlineEvidence({ threadId, artifactId, onComment }: { threadId: string; artifactId: string; onComment?(line: GitDiffLine, body: string): void }) {
+  const [revision, setRevision] = useState(0)
+  return <FileEvidence key={JSON.stringify([threadId, artifactId, revision])} threadId={threadId} artifactId={artifactId}
+    onComment={onComment} onRetry={() => setRevision(value => value + 1)} />
+}
+
+function FileEvidence({ threadId, artifactId, onComment, onRetry }: {
+  threadId: string; artifactId: string; onComment?(line: GitDiffLine, body: string): void; onRetry(): void
+}) {
   const { t } = useTranslation('thread')
-  const [artifact, setArtifact] = useState<ThreadArtifact | null>(null), [error, setError] = useState(''), [revision, setRevision] = useState(0)
+  const [artifact, setArtifact] = useState<ThreadArtifact | null>(null)
+  const [failed, setFailed] = useState(false)
+  const api = window.oxe?.thread
+  const error = !api?.artifact ? t('files.restartDiff') : failed ? t('files.diffFailed') : ''
   useEffect(() => {
+    if (!api?.artifact) return
     let active = true
-    setArtifact(null); setError('')
-    const api = window.oxe?.thread
-    if (!api?.artifact) { setError(t('files.restartDiff')); return }
-    void api.artifact(threadId, artifactId).then(value => { if (active) setArtifact(value) }, () => { if (active) setError(t('files.diffFailed')) })
+    void api.artifact(threadId, artifactId).then(value => { if (active) setArtifact(value) }, () => { if (active) setFailed(true) })
     return () => { active = false }
-  }, [threadId, artifactId, revision, t])
+  }, [threadId, artifactId, api])
   const parsed = artifact && artifact.source !== 'tool-input' ? parseThreadPatch(artifact.content) : null
-  return <div className="thread-inline-evidence">{error ? <ErrorState compact title={error} onRetry={() => setRevision(value => value + 1)} retryLabel={t('files.retry')} /> : !artifact ? <LoadingState label={t('files.loadingEvidence')} /> : <>{artifact.truncated && <p>{t('files.incomplete')}</p>}{artifact.source === 'tool-input' && <p>{t('files.toolInput')}</p>}{artifact.source === 'working-tree-observation' && <p>{t('files.observation')}</p>}{parsed?.hunks.length ? <ThreadPatch hunks={parsed.hunks} onComment={onComment} /> : <pre>{artifact.content}</pre>}</>}</div>
+  return <div className="thread-inline-evidence">{error ? <ErrorState compact title={error} onRetry={onRetry} retryLabel={t('files.retry')} /> : !artifact ? <LoadingState label={t('files.loadingEvidence')} /> : <>{artifact.truncated && <p>{t('files.incomplete')}</p>}{artifact.source === 'tool-input' && <p>{t('files.toolInput')}</p>}{artifact.source === 'working-tree-observation' && <p>{t('files.observation')}</p>}{parsed?.hunks.length ? <ThreadPatch hunks={parsed.hunks} onComment={onComment} /> : <pre>{artifact.content}</pre>}</>}</div>
 }
 export function FileStats({ file }: { file: ThreadChangeEntry['file'] }) {
   return file.additions !== undefined && file.deletions !== undefined && !file.truncated ? <span className="thread-file-stats"><span>+{file.additions}</span><span>−{file.deletions}</span></span> : null
 }
 const CHANGE_PREVIEW_FILES = 3
+
+function useFilePreview(entries: ThreadChangeEntry[], initial: number) {
+  const { t } = useTranslation('thread')
+  const [limit, setLimit] = useState(initial)
+  const more = Math.min(50, entries.length - limit)
+  const controls = entries.length > initial && <Button variant="ghost" size="sm" className="thread-change-more"
+    aria-expanded={limit > initial} onClick={() => setLimit(more > 0 ? limit + more : initial)}>
+    {more > 0 ? t('files.showMore', { count: more }) : t('files.showLess')}
+    <span>{Math.min(limit, entries.length)} / {entries.length}</span><ChevronDown size={14} aria-hidden="true" />
+  </Button>
+  return { shown: entries.slice(0, limit), controls }
+}
 /** Waits before asking again for a turn's file states that came back empty. */
 const STATE_RETRY_MS = [800, 2000, 5000]
 
@@ -71,7 +98,6 @@ const relativeKey = (path: string, roots: Array<string | null | undefined>): str
 export function ThreadTurnChanges({ events, root, roots = [], workspaceId, onOpen, onViewChanges, onUndo, loadFileStates, onUndoFile, loadHunks, onUndoHunk, onComment, openFirst = false }: { openFirst?: boolean; events: ThreadEvent[]; root: string; roots?: Array<string | null | undefined>; workspaceId?: string; onOpen(entry: ThreadChangeEntry): void; onViewChanges?(): void; onUndo?(): Promise<void>; loadFileStates?(): Promise<ThreadTurnFileStatus[]>; onUndoFile?(path: string): Promise<void>; loadHunks?(path: string): Promise<ThreadFileHunk[]>; onUndoHunk?(path: string, hunkId: string): Promise<void>; onComment?(text: string): void }) {
   const { t } = useTranslation('thread')
   const [expanded, setExpanded] = useState(Boolean(openFirst))
-  const [showAll, setShowAll] = useState(false)
   const [undo, setUndo] = useState<'idle' | 'confirm' | 'working'>('idle')
   const [undoError, setUndoError] = useState('')
   // Per-file standing of this turn's checkpoint, keyed by repository-relative path.
@@ -130,9 +156,9 @@ export function ThreadTurnChanges({ events, root, roots = [], workspaceId, onOpe
     return () => { active = false }
   }, [openFirst, fileStates]) // eslint-disable-line react-hooks/exhaustive-deps
   const summary = changeSummary(entries)
-  if (!entries.length) return events.some(event => event.type === 'turn-diff') ? <p className="thread-turn-timing">{t('files.noRemaining')}</p> : null
   const files = [...new Map(entries.map(entry => [entry.file.path, entry])).values()]
-  const shown = showAll ? files : files.slice(0, CHANGE_PREVIEW_FILES)
+  const { shown, controls } = useFilePreview(files, CHANGE_PREVIEW_FILES)
+  if (!entries.length) return events.some(event => event.type === 'turn-diff') ? <p className="thread-turn-timing">{t('files.noRemaining')}</p> : null
   // What this turn changed, from its checkpoint, when every file has it. The events count each file against the
   // last commit: after two turns on one file the second card read both turns' lines.
   const own = (entry: ThreadChangeEntry): { additions: number; deletions: number } | undefined => {
@@ -184,7 +210,7 @@ export function ThreadTurnChanges({ events, root, roots = [], workspaceId, onOpe
             onUndoHunk={async hunkId => { await onUndoHunk(status.path, hunkId); refreshStates() }} onComment={text => onComment?.(text)} />}
         </div>
       })}</div>
-      {files.length > CHANGE_PREVIEW_FILES && <Button variant="ghost" size="sm" className="thread-change-more" aria-expanded={showAll} onClick={() => setShowAll(value => !value)}>{showAll ? t('files.showLess') : t('files.showMore', { count: files.length - CHANGE_PREVIEW_FILES })}<ChevronDown size={14} aria-hidden="true" /></Button>}
+      {controls}
     </>}
   </section>
 }

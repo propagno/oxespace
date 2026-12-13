@@ -175,7 +175,7 @@ export function MermaidDiagram({ code, streaming = false }: { code: string; stre
           <Button variant="ghost" size="sm" aria-pressed={showCode} aria-labelledby={`${labelId}-code`} onClick={() => setShowCode(true)} icon={<Code2 size={12} aria-hidden="true" />}>{t('markdown.code')}</Button>
         </span>
         : <span data-testid="thread-code-language"><Workflow size={12} aria-hidden="true" /> {t('markdown.diagram')}</span>}
-      {svg !== null && !showCode && <Button variant="ghost" size="sm" ref={enlargeButton} onClick={() => setEnlarged(true)} icon={<Maximize2 size={12} aria-hidden="true" />}>{t('markdown.enlarge')}</Button>}
+      {svg !== null && !showCode && <Button variant="secondary" size="sm" ref={enlargeButton} onClick={() => setEnlarged(true)} icon={<Maximize2 size={12} aria-hidden="true" />}>{t('markdown.enlarge')}</Button>}
       <Button variant="ghost" size="sm" aria-label={t('markdown.copyCode')} onClick={() => { void navigator.clipboard.writeText(code).then(() => setCopied(true), () => undefined) }}
         icon={copied ? <Check size={12} className="oxe-confirm" aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}>{copied ? t('markdown.copied') : t('markdown.copy')}</Button>
     </div>
@@ -250,8 +250,8 @@ export function MermaidEnlarged({ svg }: { svg: string }): ReactElement {
       <Button size="sm" variant="ghost" aria-label={t('markdown.zoomReset', { percent: Math.round(zoom * 100) })} onClick={() => setStep(ZOOM_STEPS.indexOf(1))}>{`${Math.round(zoom * 100)}%`}</Button>
       <IconButton size="sm" variant="ghost" label={t('markdown.zoomIn')} icon={<ZoomIn size={14} aria-hidden="true" />} disabled={step === ZOOM_STEPS.length - 1} onClick={() => zoomBy(1)} />
       <span className="thread-diagram-viewer-spacer" />
-      <Button size="sm" variant="ghost" icon={<Download size={12} aria-hidden="true" />} onClick={() => download('diagram.svg', new Blob([svg], { type: 'image/svg+xml' }))}>{t('markdown.downloadSvg')}</Button>
-      <Button size="sm" variant="ghost" icon={<Download size={12} aria-hidden="true" />} onClick={exportPng}>{t('markdown.downloadPng')}</Button>
+      <Button size="sm" variant="secondary" icon={<Download size={12} aria-hidden="true" />} onClick={() => download('diagram.svg', new Blob([svg], { type: 'image/svg+xml' }))}>{t('markdown.downloadSvg')}</Button>
+      <Button size="sm" variant="secondary" icon={<Download size={12} aria-hidden="true" />} onClick={exportPng}>{t('markdown.downloadPng')}</Button>
     </div>
     <div ref={view} className="thread-diagram thread-diagram-enlarged" role="img" aria-label={t('markdown.diagram')} tabIndex={0} data-zoom={zoom}
       onWheel={event => { if (!event.ctrlKey) return; event.preventDefault(); zoomBy(event.deltaY < 0 ? 1 : -1) }}

@@ -161,7 +161,7 @@ describe('OXE-166 OXC-1 sidebar (A10)', () => {
     expect(before(rowOf('Fix the login bug'), label(tt('sections.none'))), 'the sectioned row comes before Sem seção').toBe(true)
   })
 
-  it('draws each conversation as the SidebarRow of its variant: title, then worktree branch and changes only when there are some, and the stop word in the description', async () => {
+  it('draws each conversation as the SidebarRow of its variant: title, then worktree branch when present, and the stop word in the description', async () => {
     await renderSidebar()
     for (const title of ['Fix the login bug', 'Run the migration', 'Stopped refactor', 'Clean the database', 'Weekly audit']) {
       const row = rowOf(title)
@@ -177,10 +177,11 @@ describe('OXE-166 OXC-1 sidebar (A10)', () => {
       expect(rowOf(title), title).toHaveAttribute('data-lines', '1')
       expect(rowOf(title).querySelector('[data-ui="row-meta"]'), `${title} is calm: no line 2`).toBeNull()
     }
-    await waitFor(() => expect(rowOf('Fix the login bug').querySelector('[data-ui="row-meta"]')).toHaveTextContent(/\+12/))
+    await waitFor(() => expect(rowOf('Fix the login bug')).toHaveAccessibleDescription(/\+12/))
     const meta = rowOf('Fix the login bug').querySelector('[data-ui="row-meta"]')!
     expect(meta).toHaveTextContent('fix/login')
-    expect(meta.textContent).toMatch(/[−-]3/)
+    expect(meta.textContent).not.toMatch(/\+12|[−-]3/)
+    expect(rowOf('Fix the login bug')).toHaveAccessibleDescription(/[−-]3/)
     expect(rowOf('Run the migration').querySelector('[data-ui="row-meta"]')!.textContent, 'no changes, no counts').not.toMatch(/\+\d|[−-]\d/)
     expect(rowOf('Stopped refactor')).toHaveAccessibleDescription(new RegExp(tt('timeline.interrupted')))
     expect(rowOf('Stopped refactor').closest('[data-thread-row]')?.getAttribute('title')).toContain(tt('timeline.interrupted'))

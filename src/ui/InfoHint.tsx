@@ -1,5 +1,6 @@
 import { useId, type CSSProperties, type ReactElement, type ReactNode } from 'react'
 import { CircleAlert } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { FloatingHoverCard } from '../components/Media/FloatingHoverCard'
 import { cx } from './cx'
 import styles from './InfoHint.module.css'
@@ -21,6 +22,9 @@ export interface InfoHintProps {
   content: ReactNode
   /** Accessible label for the trigger button. */
   label?: string
+  /** Localized setting name, or its element id for rich labels. */
+  field?: string
+  fieldId?: string
   /** Optional max width of the floating card (default 290px). */
   maxWidth?: number
   /** Preferred placement side. */
@@ -35,13 +39,16 @@ export interface InfoHintProps {
  */
 export function InfoHint({
   content,
-  label = 'Details',
+  label,
+  field,
+  fieldId,
   maxWidth = 290,
   side = 'top',
   className,
   testId
 }: InfoHintProps): ReactElement | null {
   const hintId = useId()
+  const { t } = useTranslation()
   if (content === null || content === undefined || content === false || content === '') return null
 
   return (
@@ -53,19 +60,21 @@ export function InfoHint({
         closeDelay={80}
         className={cx(styles.wrap, className)}
         testId={testId ? `${testId}-card` : 'info-hint-card'}
-        content={() => <div className={styles.body}>{content}</div>}
+        content={() => <div aria-hidden="true" className={styles.body}>{content}</div>}
       >
-        <button
+        {open => <button
           type="button"
           className={styles.trigger}
-          aria-label={label}
+          id={`${hintId}-button`}
+          aria-label={label ?? (field ? t('ui.detailsFor', { field }) : t('ui.details'))}
+          aria-labelledby={fieldId ? `${hintId}-button ${fieldId}` : undefined}
+          aria-expanded={open}
           aria-describedby={hintId}
           data-ui="info-hint"
           data-testid={testId ?? 'info-hint'}
-          onClick={event => event.stopPropagation()}
         >
           <CircleAlert size={13} strokeWidth={1.9} aria-hidden="true" />
-        </button>
+        </button>}
       </FloatingHoverCard>
       <span id={hintId} style={SR_ONLY_STYLE}>{content}</span>
     </>

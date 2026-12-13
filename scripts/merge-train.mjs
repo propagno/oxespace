@@ -141,7 +141,7 @@ export const CODE_ROOTS = ['src/', 'electron/', 'shared/', 'tests/', 'e2e/']
  * - docs/validation/mcp-coverage-1.4.md: tests/mcp-coverage.test.ts;
  * - THIRD_PARTY_NOTICES.md: ci.yml's "Check third-party notices" step (npm run notices:check).
  */
-export const TEST_READ_DOCS = ['README.md', 'SECURITY.md', 'THIRD_PARTY_NOTICES.md', 'docs/**/*.md']
+export const TEST_READ_DOCS = ['AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', 'mobile/android/RELEASING.md', 'README.md', 'SECURITY.md', 'THIRD_PARTY_NOTICES.md', 'docs/**/*.md']
 export const TEST_READ_DOCS_EXCEPT = ['docs/plans/**', 'docs/audits/**']
 export const isTestReadDoc = (path) => matchesAny(path, TEST_READ_DOCS) && !matchesAny(path, TEST_READ_DOCS_EXCEPT)
 
@@ -1412,6 +1412,8 @@ export function createGitHubApi({ token, repo, base = 'main', fetchImpl = global
       }))
     },
     async collaboratorRole(login) {
+      // Both queue admission and fix-main require the owner's label, even if repository roles drift.
+      if (login !== 'propagno') return null
       const data = (await request('GET', `${r}/collaborators/${encodeURIComponent(login)}/permission`)).data
       return data.role_name ?? data.permission ?? null
     },

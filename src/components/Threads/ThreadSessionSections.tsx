@@ -270,7 +270,7 @@ export function SessionTools({ snapshot }: SessionSectionProps): ReactElement {
     <div className={styles.card}>
       <div className={styles.cardHeader}>
         <h4 className={styles.subheading}>{t('sessionPanel.tools.mcp')}</h4>
-        <Button size="sm" variant="ghost" onClick={() => useUIStore.getState().openMcpPanel()}>{t('sessionPanel.tools.manage')}</Button>
+        <Button size="sm" variant="secondary" onClick={() => useUIStore.getState().openMcpPanel()}>{t('sessionPanel.tools.manage')}</Button>
       </div>
       <ThreadIntegratedTools rootPath={snapshot.thread.rootPath} servers={servers} collapsible />
       <div className={styles.cardBlock}>
@@ -289,14 +289,15 @@ export function SessionOutputs({ snapshot, onOpenPanel }: SessionSectionProps): 
   const summary = changeSummary(entries)
   const root = threadWorkingRoot(snapshot.thread)
   const files = [...new Set(entries.map(entry => threadFileLabel(entry.file.path, root)))]
-  const [pages, setPages] = useState<PreviewPage[] | null>(null)
+  const [result, setResult] = useState<{ threadId: string; pages: PreviewPage[] } | null>(null)
   const id = snapshot.thread.id
+  const pages = result?.threadId === id ? result.pages : []
   useEffect(() => {
     const preview = window.oxe?.browserPreview
-    if (!preview?.session) return
+    if (!preview?.listTabs) return
     let live = true
-    void preview.session({ ownerKey: `thread:${id}`, action: 'open' })
-      .then(session => { if (live) setPages(session.tabs.flatMap(tab => tab.url ? [{ id: tab.id, url: tab.url }] : [])) }, () => { if (live) setPages([]) })
+    const show = (pages: PreviewPage[]) => { if (live) setResult({ threadId: id, pages }) }
+    void preview.listTabs({ ownerKey: `thread:${id}` }).then(show, () => show([]))
     return () => { live = false }
   }, [id])
   return <div className={styles.cardStack}>
@@ -315,7 +316,7 @@ export function SessionOutputs({ snapshot, onOpenPanel }: SessionSectionProps): 
     <div className={styles.card}>
       <div className={styles.cardHeader}>
         <h4 className={styles.subheading}>{t('sessionPanel.outputs.previews')}</h4>
-        <Button size="sm" variant="ghost" onClick={() => onOpenPanel('preview')}>{t('sessionPanel.outputs.openBrowser')}</Button>
+        <Button size="sm" variant="secondary" onClick={() => onOpenPanel('preview')}>{t('sessionPanel.outputs.openBrowser')}</Button>
       </div>
       {pages?.length ? <ul className={styles.list} aria-label={t('sessionPanel.outputs.previews')}>{pages.slice(0, LISTED).map(page => <li key={page.id}><Globe size={13} className={styles.itemIcon} aria-hidden="true" /><span className={styles.name} title={page.url}>{page.url}</span></li>)}</ul>
         : <div className={styles.cardBlock}><p className={styles.emptyLine}>{t('sessionPanel.outputs.noPreviews')}</p></div>}
@@ -332,6 +333,6 @@ export function SessionBackground({ snapshot, onOpenPanel }: SessionSectionProps
       {work.agents > 0 && <li><span className={styles.name}>{t('sessionPanel.background.agents', { count: work.agents })}</span></li>}
       {work.tasks > 0 && <li><span className={styles.name}>{t('sessionPanel.background.tasks', { count: work.tasks })}</span></li>}
     </ul> : <div className={styles.cardBlock}><p className={styles.emptyLine}>{t('sessionPanel.background.none')}</p></div>}
-    <div className={styles.actions}><Button size="sm" variant="ghost" onClick={() => onOpenPanel('background')}>{t('sessionPanel.background.open')}</Button></div>
+    <div className={styles.actions}><Button size="sm" variant="secondary" onClick={() => onOpenPanel('background')}>{t('sessionPanel.background.open')}</Button></div>
   </div>
 }

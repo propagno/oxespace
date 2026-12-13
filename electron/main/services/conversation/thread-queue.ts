@@ -75,6 +75,7 @@ export async function deleteQueued(host: QueueHost, id: string, itemId: string, 
 
 /** Clears a pause and lets the queue continue from its first waiting item. */
 export async function resumeQueue(host: QueueHost, id: string): Promise<void> {
+  await host.waitForFinalization?.(id)
   const snapshot = host.read(id)
   if (!snapshot.thread.queuePause) return
   delete snapshot.thread.queuePause
@@ -118,42 +119,69 @@ export async function steerQueued(host: QueueHost, id: string, itemId: string): 
   if (!host.isBusy(id) || !adapter?.steer) {
     throw new MainMessageError(mainMessage('thread.steer.unavailable', {}), 'Cannot steer the current turn right now')
   }
-  const turnId = snapshot.turns?.at(-1)?.id
-  const originalText = item.text
+  if (item.nativeId && !adapter.deleteQueued) throw Error('Cannot remove the native queued input')
   const attachmentIds = item.attachmentIds ?? []
-  const attachments = attachmentIds.length ? await host.resolveAttachments(id, attachmentIds) : []
-  // Reserve durably before crossing the provider boundary. A restart during
-  // steering must never turn this item back into an automatic follow-up.
-  const reserved = attachmentIds.length ? host.read(id) : snapshot
-  const pending = reserved.thread.queue?.find(value => value.id === itemId)
-  if (host.isStopping() || !host.isBusy(id) || host.adapter(id) !== adapter || reserved.turns?.at(-1)?.id !== turnId
-    || pending?.state !== 'queued' || pending.text !== originalText) throw Error('Queued input is unavailable')
-  pending.state = 'sending'
-  savePlain(host, reserved)
-  if (item.operationId) host.transitionOperation(id, item.operationId, 'sent')
+  const turnId = snapshot.turns?.at(-1)?.id
+  const generation = snapshot.thread.generation
+  const readClaim = (): ThreadSnapshot => {
+    const current = host.read(id)
+    if (current.thread.generation !== generation ||
+        !current.thread.queue?.some(entry => entry.id === itemId && entry.state === 'sending')) {
+      throw Error('Queued input is unavailable')
+    }
+    return current
+  }
+  const checkTurn = (): void => {
+    const current = readClaim()
+    if (host.isStopping() || !host.isBusy(id) || host.adapter(id) !== adapter || adapter.closed ||
+        current.turns?.at(-1)?.id !== turnId) {
+      throw new MainMessageError(mainMessage('thread.steer.unavailable', {}), 'Cannot steer the current turn right now')
+    }
+  }
+
+  // Claim synchronously, including across windows. Recovery never auto-retries an unconfirmed send.
+  item.state = 'sending'
+  let remotePending = false
+  let attachments: ThreadAttachment[]
   try {
+    savePlain(host, snapshot)
+    attachments = attachmentIds.length ? await host.resolveAttachments(id, attachmentIds) : []
+    checkTurn()
+    if (item.nativeId && adapter.deleteQueued) {
+      // Retire the native copy first. Losing the delete acknowledgement must never trigger a second delivery.
+      remotePending = true
+      await adapter.deleteQueued(item.nativeId)
+      remotePending = false
+      const current = readClaim()
+      const claimed = current.thread.queue?.find(entry => entry.id === itemId)
+      if (claimed) delete claimed.nativeId
+      savePlain(host, current)
+      checkTurn()
+    }
+    remotePending = true
     await adapter.steer(wrapTeammateText(item.author, item.text), attachments)
   } catch (error) {
     const current = host.read(id)
-    const failed = current.thread.queue?.find(value => value.id === itemId)
-    if (failed?.state === 'sending') {
-      failed.state = 'unknown'
-      failed.error = queueErrorDetail(error)
-      failed.messageCode = { code: 'thread.queue.deliveryUnconfirmed', params: {} }
-      if (item.operationId) host.transitionOperation(id, item.operationId, 'unknown', failed.error)
+    const claimed = current.thread.queue?.find(entry => entry.id === itemId && entry.state === 'sending')
+    if (claimed && current.thread.generation === generation) {
+      claimed.state = remotePending ? 'unknown' : 'queued'
+      if (remotePending) {
+        claimed.error = 'The provider did not confirm the queue operation.'
+        claimed.messageCode = { code: 'thread.queue.deliveryUnconfirmed', params: {} }
+        if (claimed.operationId) host.transitionOperation(id, claimed.operationId, 'unknown', claimed.error)
+      }
       savePlain(host, current)
     }
     throw error
   }
-  if (item.nativeId && adapter.deleteQueued) await adapter.deleteQueued(item.nativeId).catch(() => {})
-  const latest = host.read(id)
+  const latest = readClaim()
   latest.thread.queue = latest.thread.queue?.filter(value => value.id !== itemId)
   if (!latest.thread.queue?.some(value => value.state === 'queued')) delete latest.thread.queuePause
   if (item.operationId) host.transitionOperation(id, item.operationId, 'completed')
-  const turn = latest.turns?.find(value => value.id === turnId)
+  const turn = latest.turns?.find(entry => entry.id === turnId)
   if (turn && attachmentIds.length) turn.attachmentIds = [...new Set([...(turn.attachmentIds ?? []), ...attachmentIds])]
   const eventsFrom = latest.events.length
-  latest.events.push({ type: 'message', id: item.id, role: 'user', text: item.text, ...(attachments.length ? { attachments: attachments.map(({ path: _path, ...attachment }) => attachment) } : {}), ...(item.author ? { author: item.author } : {}) })
+  latest.events.push({ type: 'message', id: item.id, role: 'user', phase: 'steer', turnId: turn?.id, text: item.text, ...(attachments.length ? { attachments: attachments.map(({ path: _path, ...attachment }) => attachment) } : {}), ...(item.author ? { author: item.author } : {}) })
   host.save(latest, { eventsFrom, ...(turn?.operationId ? { operationId: turn.operationId } : {}) })
 }
 

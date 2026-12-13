@@ -51,8 +51,8 @@ interface TerminalManagerOptions extends SessionStartOptions {
   pty?: PtyModule
   /** OXE-447 · Optional detached PTY daemon client module for restart survival and explicit shutdown. */
   daemon?: DaemonPtyModule
-  /** OXE-500 · The PTY host utility process, ended once the quit's drain is over so no terminal outlives the app. */
-  utilityPty?: { dispose(): void }
+  /** OXE-500 · The dedicated PTY host and its bounded shutdown path. */
+  utilityPty?: { dispose(): void; hostPid?(): number; stopOnQuit?(pty: object): Promise<void> | undefined }
   env?: NodeJS.ProcessEnv
   platform?: NodeJS.Platform
   userDataPath?: string
@@ -97,7 +97,7 @@ export class TerminalManager {
   private readonly onLaunchExit?: TerminalManagerOptions['onLaunchExit']
   private readonly isManagedPane?: TerminalManagerOptions['isManagedPane']
   private readonly daemon?: DaemonPtyModule
-  private readonly utilityPty?: { dispose(): void; hostPid?(): number }
+  private readonly utilityPty?: TerminalManagerOptions['utilityPty']
   private readonly observer?: TerminalObserver
   private readonly resumeSession?: TerminalManagerOptions['resumeSession']
   private readonly clearSession?: TerminalManagerOptions['clearSession']
@@ -604,7 +604,11 @@ export class TerminalManager {
     session.inputQueue.dispose()
     session.outputBatcher.dispose()
     // The whole tree, not just the shell: an MCP server or `npm run dev` it started must not outlive the pane (BE-M-08).
-    const ended = terminatePty(session.pty, this.quitting ? { graceMs: QUIT_TREE_GRACE_MS } : {})
+    const hostStop = this.quitting && this.platform === 'win32' && !this.daemon
+      ? this.utilityPty?.stopOnQuit?.(session.pty)
+      : undefined
+    if (hostStop) this.exitDrain.waitForHost(session.pty, hostStop)
+    const ended = hostStop ?? terminatePty(session.pty, this.quitting ? { graceMs: QUIT_TREE_GRACE_MS, batchWindowsQuit: true } : {})
     this.sessions.delete(input.paneId)
     this.typedCommands.delete(input.paneId)
     this.sizes.forget(input.paneId)

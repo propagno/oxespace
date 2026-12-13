@@ -1,6 +1,6 @@
 {
   "name": "oxespace",
-  "version": "1.6.18",
+  "version": "1.6.19",
   "description": "An open source, AI-native workspace and terminal",
   "license": "MIT",
   "repository": {
@@ -24,7 +24,9 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.e2e.json",
     "pr:ready": "node scripts/pr-ready.mjs",
     "release": "node scripts/release.mjs",
-    "lint": "node scripts/check-file-size.mjs && eslint src electron shared tests e2e scripts",
+    "ui:catalog": "node scripts/ui-catalog.mjs",
+    "verify:mcp": "node scripts/mcp-contracts.mjs",
+    "lint": "npm run verify:mcp && node scripts/check-file-size.mjs && eslint src electron shared tests e2e scripts",
     "test": "vitest run",
     "test:electron": "node scripts/test-electron.mjs",
     "bench:thread": "node scripts/bench-thread.mjs",
@@ -117,6 +119,7 @@
     "tar": "^7.5.24"
   },
   "devDependencies": {
+    "ajv": "8.20.0",
     "@axe-core/playwright": "^4.14.0",
     "@electron/rebuild": "^4.2.1",
     "@eslint/js": "^10.0.1",

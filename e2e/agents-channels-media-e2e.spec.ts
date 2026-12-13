@@ -121,7 +121,12 @@ test('end-to-end real Electron verification: Channels+OxeAgents, oxe-media:// + 
     await panel.getByLabel(/^Permissão$|^Access$/i).selectOption('full')
     await panel.getByRole('button', { name: /Adicionar membro|Add member/i }).click()
 
-    // Must succeed with ZERO error notice and render the added OxeAgent member!
+    // The first member unlocks the composer. Open the roster to verify the saved handle.
+    await expect(panel.getByRole('button', { name: '@' + autoHandle })).toBeVisible()
+    const members = panel.getByRole('button', { name: /^1 (membro|member)$/i })
+    await expect(members).toHaveAttribute('aria-expanded', 'false')
+    await members.click()
+    await expect(members).toHaveAttribute('aria-expanded', 'true')
     await expect(panel.locator('strong', { hasText: `@${autoHandle}` })).toBeVisible()
     await expect(channelsDialog.locator('[data-intent="danger"]')).toHaveCount(0)
 
@@ -265,11 +270,21 @@ test('end-to-end real Electron verification: Channels+OxeAgents, oxe-media:// + 
     await imgEl.click()
     const lightbox = page.getByTestId('media-lightbox')
     await expect(lightbox).toBeVisible()
+    const closePreview = lightbox.getByRole('button', { name: /^(Fechar|Close)$/ })
+    const controls = await lightbox.locator('header button').evaluateAll(buttons =>
+      buttons.map(button => button.getBoundingClientRect().top))
+    expect(Math.min(...controls)).toBeGreaterThanOrEqual(36)
+    await expect(closePreview).toBeVisible()
+    expect(await closePreview.evaluate(button => button.getBoundingClientRect().right < window.innerWidth / 2)).toBe(true)
     await lightbox.getByRole('button', { name: /Aumentar zoom|Zoom in/i }).click()
     await expect(lightbox).toContainText('125%')
     await page.screenshot({ path: join(SHOTS_DIR, '03-media-lightbox-real.png') })
     await page.keyboard.press('Escape')
     await expect(lightbox).toBeHidden()
+    await imgEl.click()
+    await closePreview.click()
+    await expect(lightbox).toBeHidden()
+    await expect(imgEl).toBeVisible()
 
     // Click bare inline code PathLink `demo-banner.png` -> must open fullscreen MediaLightbox directly!
     await page.locator('.path-link', { hasText: 'demo-banner.png' }).click()

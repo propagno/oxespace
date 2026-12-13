@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import { Check, ChevronRight, Menu } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
 import { useTranslation } from 'react-i18next'
@@ -9,12 +9,20 @@ import { runPendingEdit, watchEditTarget } from './editTarget'
 import './AppMenuBar.css'
 
 function Nodes({ nodes }: { nodes: AppMenuNode[] }): ReactElement {
+  const { t } = useTranslation()
+  const views = nodes.filter(node => node.kind === 'radio')
   return <>{nodes.map(node => {
-    if (node.kind === 'separator') return <DropdownMenu.Separator key={node.id} className="app-menu-separator" />
+    if (node.kind === 'separator') return node.label
+      ? <DropdownMenu.Label key={node.id} className="app-menu-label">{node.label}</DropdownMenu.Label>
+      : <DropdownMenu.Separator key={node.id} className="app-menu-separator" />
     if (node.kind === 'radio') {
-      return <DropdownMenu.CheckboxItem key={node.id} className="app-menu-item" checked={node.checked} onSelect={node.onSelect}>
-        <span className="app-menu-indicator"><DropdownMenu.ItemIndicator><Check size={12} aria-hidden="true" /></DropdownMenu.ItemIndicator></span>{node.label}{node.shortcut && <kbd>{node.shortcut}</kbd>}
-      </DropdownMenu.CheckboxItem>
+      if (node !== views[0]) return null
+      return <DropdownMenu.RadioGroup key="views" aria-label={t('nav.applicationView')} value={views.find(view => view.checked)?.id}
+        onValueChange={id => views.find(view => view.id === id)?.onSelect()}>
+        {views.map(view => <DropdownMenu.RadioItem key={view.id} className="app-menu-item" value={view.id}>
+          <span className="app-menu-indicator"><DropdownMenu.ItemIndicator><Check size={12} aria-hidden="true" /></DropdownMenu.ItemIndicator></span>{view.label}{view.shortcut && <kbd>{view.shortcut}</kbd>}
+        </DropdownMenu.RadioItem>)}
+      </DropdownMenu.RadioGroup>
     }
     if (node.kind === 'submenu') return <Submenu key={node.id} label={node.label} nodes={node.children} disabled={node.disabled} />
     if (node.unavailable) return <DropdownMenu.Item key={node.id} className="app-menu-item app-menu-item-unavailable" aria-disabled="true" aria-description={node.unavailable} onSelect={node.onSelect}>
@@ -27,9 +35,33 @@ function Nodes({ nodes }: { nodes: AppMenuNode[] }): ReactElement {
 }
 
 function Submenu({ label, nodes, disabled }: { label: string; nodes: AppMenuNode[]; disabled?: boolean }): ReactElement {
+  const trigger = useRef<HTMLDivElement>(null)
+  const [content, setContent] = useState<HTMLDivElement | null>(null)
+  const [offset, setOffset] = useState(4)
+  useLayoutEffect(() => {
+    const anchor = trigger.current
+    if (!anchor || !content) return
+    const update = (): void => {
+      const { left, right } = anchor.getBoundingClientRect()
+      // Let Radix flip when either side fits. Otherwise overlap the parent just enough
+      // to keep the translated content inside the viewport, including collision padding.
+      const space = window.innerWidth - right - 4
+      const width = content.offsetWidth
+      setOffset(left >= width + 8 ? 4 : Math.min(4, space - width))
+    }
+    update()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
+    observer?.observe(anchor)
+    observer?.observe(content)
+    window.addEventListener('resize', update)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', update)
+    }
+  }, [content])
   return <DropdownMenu.Sub>
-    <DropdownMenu.SubTrigger className="app-menu-item" disabled={disabled}><span className="app-menu-indicator" />{label}<ChevronRight size={12} className="app-menu-chevron" aria-hidden="true" /></DropdownMenu.SubTrigger>
-    <DropdownMenu.Portal><DropdownMenu.SubContent className="app-menu-content" alignOffset={-5} sideOffset={4}><Nodes nodes={nodes} /></DropdownMenu.SubContent></DropdownMenu.Portal>
+    <DropdownMenu.SubTrigger ref={trigger} className="app-menu-item" disabled={disabled}><span className="app-menu-indicator" />{label}<ChevronRight size={12} className="app-menu-chevron" aria-hidden="true" /></DropdownMenu.SubTrigger>
+    <DropdownMenu.Portal><DropdownMenu.SubContent ref={setContent} className="app-menu-content" alignOffset={-5} sideOffset={offset} collisionPadding={4} sticky="always"><Nodes nodes={nodes} /></DropdownMenu.SubContent></DropdownMenu.Portal>
   </DropdownMenu.Sub>
 }
 
@@ -52,7 +84,7 @@ export function AppMenuBar({ context }: { context: AppMenuContext }): ReactEleme
     <DropdownMenu.Root modal={false} onOpenChange={onOpenChange}>
       <DropdownMenu.Trigger className="app-menu-button" aria-label={t('nav.applicationMenu')} title={t('nav.menu')}><Menu size={15} aria-hidden="true" /></DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content className="app-menu-content" align="start" sideOffset={6} onCloseAutoFocus={onCloseAutoFocus}>
+        <DropdownMenu.Content className="app-menu-content" align="start" sideOffset={6} collisionPadding={4} onCloseAutoFocus={onCloseAutoFocus}>
           {menus.map(menu => <Submenu key={menu.id} label={menu.label} nodes={menu.items} />)}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
@@ -64,7 +96,7 @@ export function AppMenuBar({ context }: { context: AppMenuContext }): ReactEleme
             <Button variant="ghost" size="sm" className="app-menubar-trigger">{menu.label}</Button>
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
-            <DropdownMenu.Content className="app-menu-content" align="start" sideOffset={6} onCloseAutoFocus={onCloseAutoFocus}>
+            <DropdownMenu.Content className="app-menu-content" align="start" sideOffset={6} collisionPadding={4} onCloseAutoFocus={onCloseAutoFocus}>
               <Nodes nodes={menu.items} />
             </DropdownMenu.Content>
           </DropdownMenu.Portal>

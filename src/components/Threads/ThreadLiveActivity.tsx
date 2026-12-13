@@ -67,7 +67,7 @@ export function usualToolRun(events: ThreadEvent[], name: string): number | null
 }
 
 export { BACKGROUND_TRUST_MS } from '../../../shared/threadBackground'
-import { BACKGROUND_TRUST_MS } from '../../../shared/threadBackground'
+import { activeBackgroundTask } from '../../../shared/threadBackground'
 
 export type LiveActivityPhase = 'preparing' | 'thinking' | 'working' | 'waiting'
 
@@ -103,11 +103,11 @@ export function deriveThreadLiveActivity(snapshot: ThreadSnapshot, now: number, 
   const thread = snapshot.thread
   // A background task whose end the provider never reported would otherwise keep this panel (and
   // its clock) alive for good; after this long it is no longer shown as active.
-  const background = snapshot.events.filter(event => event.type === 'subagent' && event.state === 'running' && (event.startedAt === undefined || now - event.startedAt < BACKGROUND_TRUST_MS))
+  const background = snapshot.events.filter((event): event is Extract<ThreadEvent, { type: 'subagent' }> => activeBackgroundTask(event, now))
   const turnRunning = thread.status === 'running' || thread.status === 'approval'
   if (!turnRunning && !background.length) return null
   const turn = snapshot.turns?.at(-1)
-  const backgroundStart = Math.min(...background.map(event => event.type === 'subagent' ? event.startedAt ?? now : now))
+  const backgroundStart = Math.min(...background.map(event => event.startedAt ?? event.signalAt!))
   // With the turn finished, the clock measures the background work, not a turn that is over.
   const startedAt = turnRunning ? turn?.startedAt ?? thread.updatedAt : Number.isFinite(backgroundStart) ? backgroundStart : thread.updatedAt
   let startIndex = -1
@@ -243,12 +243,12 @@ export function ThreadLiveActivity({ snapshot, onStop }: { snapshot: ThreadSnaps
       item => (item.eventId && activeEventIds.has(item.eventId)) || (activeTurnId && item.turnId === activeTurnId)
     )
   }, [gallery?.items, snapshot.events, snapshot.turns])
-  const derived = deriveThreadLiveActivity(snapshot, now, viewMode === 'verbose')
+  const derived = deriveThreadLiveActivity(snapshot, now, viewMode === 'verbose' || viewMode === 'debug')
   const keptWaiting = waitingSince?.threadId === snapshot.thread.id && now - waitingSince.at < 60_000
   const activity = derived && keptWaiting && derived.stale ? { ...derived, stale: false } : derived
   const check = useThreadStateCheck(snapshot, activity?.awaitingInput ?? false)
   const terminalObserved = check.observation && ['completed', 'failed', 'interrupted'].includes(check.observation.state)
-  const isVerbose = viewMode === 'verbose'
+  const isVerbose = viewMode === 'verbose' || viewMode === 'debug'
   // The turn is over and only the provider's background work is awaited.
   const backgroundOnly = Boolean(activity && !activity.turnRunning)
   // Waiting on a request whose card is on screen: that card is the status, a banner above it would repeat it.

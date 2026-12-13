@@ -98,6 +98,19 @@ function tokenize(text: string): string[] {
     .filter(token => token.length >= 2)
 }
 
+// Internal descriptors are immutable for the lifetime of a registry. Never
+// retain external schemas or policy decisions between requests.
+const schemaTerms = new WeakMap<object, string>()
+function schemaSearchText(candidate: ToolSearchCandidate) {
+  const schema = candidate.inputSchema
+  if (!schema || candidate.source !== 'internal') return rawSchemaSearchText(schema)
+  const cached = schemaTerms.get(schema)
+  if (cached !== undefined) return cached
+  const terms = rawSchemaSearchText(schema)
+  if (typeof schema === 'object') schemaTerms.set(schema, terms)
+  return terms
+}
+
 function rawSchemaSearchText(schema: Record<string, unknown> | undefined): string {
   if (!schema || typeof schema !== 'object') return ''
   const rawProps = schema.properties && typeof schema.properties === 'object' && !Array.isArray(schema.properties)
@@ -143,6 +156,8 @@ export function rankToolCandidates(
   const limit = Math.max(1, Math.min(MAX_TOOL_SEARCH_LIMIT, Math.floor(options.limit ?? DEFAULT_TOOL_SEARCH_LIMIT)))
   const tokens = query ? tokenize(query) : []
 
+  const intent = tokens.some(t => ['remove', 'delete', 'remover', 'excluir'].includes(t)) ? 'remove'
+    : tokens.some(t => ['create', 'criar', 'new'].includes(t)) ? 'create' : undefined
   const scored: Array<{ candidate: ToolSearchCandidate; score: number }> = []
 
   for (const candidate of candidates) {
@@ -166,7 +181,7 @@ export function rankToolCandidates(
       const descLower = typeof candidate.description === 'string' && candidate.description.length > 0
         ? candidate.description.toLowerCase()
         : ''
-      const schemaLower = rawSchemaSearchText(candidate.inputSchema)
+      const schemaLower = schemaSearchText(candidate)
 
       if (nameLower === query) score += 120
       else if (nameLower.startsWith(query)) score += 65
@@ -182,6 +197,9 @@ export function rankToolCandidates(
       }
 
       if (score === 0) continue
+      if (intent && candidate.source === 'internal' && tokens.some(t => t.startsWith('worktree'))) {
+        if (nameLower === 'oxespace_' + intent + '_worktree') score += 60
+      }
     }
 
     scored.push({ candidate, score })
@@ -293,7 +311,7 @@ function resolveCallerWorkspace(ctx: ToolContext): { workspaceId: string | null;
   }
 
   const explicit = ctx.workspaceId ? ctx.workspaceServ.get(ctx.workspaceId) : null
-  const active = explicit ?? ctx.workspaceServ.list().find(ws => ws.isActive === true) ?? null
+  const active = ctx.workspaceId ? explicit : ctx.workspaceServ.list().find(ws => ws.isActive === true) ?? null
   return { workspaceId: active?.id ?? null, rootPath: active?.rootPath }
 }
 
@@ -341,7 +359,7 @@ export async function runToolsSearch(catalogue: () => ToolEntry[], args: unknown
       for (const entry of catalogue()) {
         const name = entry.descriptor.name
         if (name === 'oxespace_tools_search') continue
-        if (isToolBlocked(name)) continue
+        if ((ctx.offered && !ctx.offered.has(name)) || isToolBlocked(name)) continue
         candidates.push({
           name,
           server: 'oxespace',

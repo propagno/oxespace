@@ -1,3 +1,4 @@
+import { collectToolPages, type McpToolPage } from './mcp-tool-pages'
 import type { McpHttpConfig, McpToolDescriptor } from '../../../shared/types/mcp'
 
 /**
@@ -60,10 +61,19 @@ export async function probeHttpServer(config: McpHttpConfig, fetchImpl: Fetch = 
     if (init instanceof Response) return refused(init)
     if (typeof init?.protocolVersion !== 'string') throw new McpHttpError('Invalid initialize response.')
     await post({ method: 'notifications/initialized' })
-    const listed = await call<{ tools?: McpToolDescriptor[] }>('tools/list', {})
-    if (listed instanceof Response) return refused(listed)
-    if (session) void fetchImpl(config.url, { method: 'DELETE', headers: { ...config.headers, 'Mcp-Session-Id': session }, signal }).catch(() => undefined)
-    return { status: 'healthy', tools: Array.isArray(listed?.tools) ? listed.tools : [] }
+    try {
+      const tools = await collectToolPages(async params => {
+        const page = await call<McpToolPage>('tools/list', params)
+        if (page instanceof Response) throw page
+        return page
+      })
+      return { status: 'healthy', tools }
+    } catch (error) {
+      if (error instanceof Response) return refused(error)
+      throw error
+    } finally {
+      if (session) void fetchImpl(config.url, { method: 'DELETE', headers: { ...config.headers, 'Mcp-Session-Id': session }, signal }).catch(() => undefined)
+    }
   } catch (err) {
     if (err instanceof McpHttpError) throw err
     if (signal.aborted) throw new McpHttpError('The server did not answer in time.')

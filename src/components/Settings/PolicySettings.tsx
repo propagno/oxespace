@@ -20,7 +20,7 @@ export function PolicySettings({ workspaceId, scope = 'workspace', hideHeading =
     return () => { current = false }
   }, [workspaceId, reloads])
 
-  return <section className="settings-general" data-testid="policy-settings">{hideHeading ? null : <div className="settings-title-row"><h2>{scope === 'application' ? t('center.pages.policy.label') : t('policy.title')}</h2><InfoHint content={t('policy.intro')} /></div>}
+  return <section className="settings-general" data-testid="policy-settings">{hideHeading ? null : <div className="settings-title-row"><h2>{scope === 'application' ? t('center.pages.policy.label') : t('policy.title')}</h2><InfoHint field={scope === 'application' ? t('center.pages.policy.label') : t('policy.title')} content={t('policy.intro')} /></div>}
     <PolicyTrustStudio policy={view} />
     {error ? <ErrorState compact title={error} /> : null}
     {view?.problems.map(problem => <Notice key={problem} intent="warning">{t('policy.notApplied', { problem })}</Notice>)}
@@ -29,7 +29,7 @@ export function PolicySettings({ workspaceId, scope = 'workspace', hideHeading =
       return <div key={path}>
         <div className="settings-title-row">
           <h3>{label(layer)}{source?.organization ? ` · ${source.organization}` : ''}</h3>
-          <InfoHint content={t(`policy.layers.${layer}.hint`)} />
+          <InfoHint field={label(layer)} content={t(`policy.layers.${layer}.hint`)} />
         </div>
         <div className="settings-general-card"><div style={{ width: '100%' }}>
           <p title={path}><code>{path}</code></p>

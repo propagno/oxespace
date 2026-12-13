@@ -21,6 +21,33 @@ const stub = (channelApi: object | undefined) => { Object.defineProperty(window,
 afterEach(() => { cleanup(); useThreadStore.setState({ snapshot: null } as never) })
 
 describe('channels beta', () => {
+  it('creates the first channel, adds an agent and addresses the draft without sending it', async () => {
+    useThreadStore.setState({ snapshot: { thread: { id: 'x', workspaceId: 'w', projectId: 'p', rootPath: '/p' } } } as never)
+    let current: Channel = { ...channel, members: [], leadMemberId: null }
+    const list: Channel[] = []
+    const create = vi.fn(async () => { list.push(current); return current })
+    const addMember = vi.fn(async () => { current = { ...current, members: [channel.members[0]] } })
+    const send = vi.fn(async () => ({ seq: 1, taskIds: [] }))
+    stub({ list: async () => [...list], create, addMember, send, read: async () => ({ channel: current, events: [], tasks: [] }), onChanged: () => () => {} })
+    render(<ChannelsDialog onClose={() => {}} />)
+    const input = await screen.findByLabelText('Channel name')
+    expect(screen.queryByRole('complementary')).toBeNull()
+    await userEvent.type(input, 'release')
+    await userEvent.click(screen.getByRole('button', { name: 'Create channel' }))
+    const member = await screen.findByLabelText('Name (used after @)')
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ name: 'release', accessMode: 'ask' }))
+    expect(screen.queryByLabelText('Message')).toBeNull()
+    await userEvent.type(member, 'Ana')
+    await userEvent.click(screen.getByRole('button', { name: 'Add member' }))
+    const message = await screen.findByLabelText('Message')
+    await userEvent.type(message, 'review')
+    await userEvent.click(screen.getByRole('button', { name: 'Message @Ana' }))
+    expect(message).toHaveFocus()
+    expect(message).toHaveValue('@Ana review')
+    expect(send).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(send).toHaveBeenCalledWith('c1', '@Ana review')
+  })
   it('shows nothing and listens to nothing while the beta is off', async () => {
     const state = vi.fn(async () => ({ enabled: false }))
     stub({ state })

@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
@@ -26,10 +26,17 @@ const LIMIT_PX_SPACING = 992
 const WORKSPACE_TINT = /^color-mix\(\s*in\s+srgb\s*,\s*var\(--ws\)\s+\d+%\s*,\s*transparent\s*\)$/
 
 function files(dir: string, match: (path: string) => boolean): string[] {
-  return readdirSync(dir).flatMap(name => {
-    const path = join(dir, name)
-    return statSync(path).isDirectory() ? files(path, match) : match(path) ? [path] : []
+  return readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+    const path = join(dir, entry.name)
+    return entry.isDirectory() ? files(path, match) : match(path) ? [path] : []
   })
+}
+
+// Use one source snapshot for all rules in this suite, including the button and icon counts.
+const sources = new Map(files(join(ROOT, 'src'), path => /\.(tsx|css)$/.test(path))
+  .map(path => [path, readFileSync(path, 'utf8')] as const))
+function sourceText(path: string): string {
+  return sources.get(path) ?? readFileSync(path, 'utf8')
 }
 
 const RULES: Array<{ name: string; pattern: RegExp }> = [
@@ -83,14 +90,14 @@ describe('design lint', () => {
   it('new CSS (src/ui and CSS Modules) uses tokens only', () => {
     const targets = files(join(ROOT, 'src'), path => path.endsWith('.module.css'))
     expect(targets.length).toBeGreaterThan(0)
-    const report = targets.flatMap(path => violations(readFileSync(path, 'utf8')).map(item => `${relative(ROOT, path)}:${item.line} ${item.rule} — ${item.text}`))
+    const report = targets.flatMap(path => violations(sourceText(path)).map(item => `${relative(ROOT, path)}:${item.line} ${item.rule} — ${item.text}`))
     expect(report).toEqual([])
   })
 
   describe('legacy stylesheets', () => {
     const legacy = files(join(ROOT, 'src'), path => path.endsWith('.css') && !path.endsWith('.module.css') && !/tokens\.generated/.test(path))
     const stripComments = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, match => match.replace(/[^\n]/g, ''))
-    const lines = (path: string): string[] => stripComments(readFileSync(path, 'utf8')).split(/\r?\n/)
+    const lines = (path: string): string[] => stripComments(sourceText(path)).split(/\r?\n/)
 
     it('never pins a color scheme; the mode comes from the tokens', () => {
       const report = legacy.flatMap(path => lines(path).flatMap((text, index) => /color-scheme:\s*dark/.test(text) ? [`${relative(ROOT, path)}:${index + 1}`] : []))
@@ -126,13 +133,13 @@ describe('design lint', () => {
   describe('states use the shared primitives (ratchet)', () => {
     const tsx = files(join(ROOT, 'src'), path => path.endsWith('.tsx') && !path.includes(`${join('src', 'ui')}`))
     const css = files(join(ROOT, 'src'), path => path.endsWith('.css') && !/tokens\.generated/.test(path))
-    const count = (paths: string[], pattern: RegExp): number => paths.reduce((sum, path) => sum + (readFileSync(path, 'utf8').match(pattern)?.length ?? 0), 0)
+    const count = (paths: string[], pattern: RegExp): number => paths.reduce((sum, path) => sum + (sourceText(path).match(pattern)?.length ?? 0), 0)
 
     it('hand-made spinners (lucide Loader2) do not grow; use <Spinner>', () => {
       expect(count(tsx, /<Loader2\b/g)).toBeLessThanOrEqual(0)
     })
     it('the app declares its signature keyframes only in src/styles/motion.css (docs/design/motion.md)', () => {
-      const declared = css.flatMap(path => [...readFileSync(path, 'utf8').matchAll(/@keyframes\s+([\w:()-]+)/g)].map(match => `${relative(ROOT, path)} ${match[1]}`))
+      const declared = css.flatMap(path => [...sourceText(path).matchAll(/@keyframes\s+([\w:()-]+)/g)].map(match => `${relative(ROOT, path)} ${match[1]}`))
       expect(declared.map(entry => entry.replace(/\\/g, '/'))).toEqual([
         'src/styles/motion.css oxe-spin',
         'src/styles/motion.css oxe-shimmer',
@@ -158,7 +165,7 @@ describe('design lint', () => {
      * from --space-*. These count the declarations that still hold a pixel value (comments ignored). Measured on main
      * when the scale landed; each area's redesign (BRD-01..07) lowers them. Never raise them.
      */
-    const declarations = (pattern: RegExp): number => css.reduce((sum, path) => sum + readFileSync(path, 'utf8')
+    const declarations = (pattern: RegExp): number => css.reduce((sum, path) => sum + sourceText(path)
       .replace(/\/\*[\s\S]*?\*\//g, '').split(/\r?\n/).filter(text => pattern.test(text)).length, 0)
     it('heights in pixels do not grow; use --control-*, --bar-* or --row-* (1.5.2 scale)', () => {
       expect(declarations(/(^|[\s;{])(min-|max-)?(height|block-size):\s*[^;{}]*\b\d*\.?\d+px/)).toBeLessThanOrEqual(LIMIT_PX_HEIGHT)
@@ -173,7 +180,7 @@ describe('design lint', () => {
     it('dialogs restyled with className do not grow; the box is the primitive\'s, its size is `size` (U1)', () => {
       // Each <Dialog …> tag is read to its end, skipping what is inside braces, so an arrow in a prop does not end it.
       const restyled = tsx.flatMap(path => {
-        const source = readFileSync(path, 'utf8')
+        const source = sourceText(path)
         return [...source.matchAll(/<Dialog\b/g)].flatMap(match => {
           let depth = 0, quote: string | null = null, attributes = ''
           for (let index = match.index + '<Dialog'.length; index < source.length; index++) {
@@ -197,7 +204,7 @@ describe('design lint', () => {
       // intent color (a filter of failed runs is not a selection). Lower the number as areas move; never raise it.
       const SELECTED = /\[aria-selected=['"]?true['"]?\]|\[aria-current(=['"]?(page|true)['"]?)?\]|\[data-state=['"]?(active|checked|on)['"]?\]|\.(?:is-)?selected(?![\w-])|\.(?:is-)?active(?![\w-])|:checked/
       const own = css.filter(path => !/forced-colors\.css$/.test(path)).flatMap(path => {
-        const source = readFileSync(path, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+        const source = sourceText(path).replace(/\/\*[\s\S]*?\*\//g, '')
         return [...source.matchAll(/([^{}]+)\{([^}]*)\}/g)].flatMap(([, selector, body]) => {
           if (!SELECTED.test(selector) || /::?(?:before|after)(?![\w-])/.test(selector)) return []
           const background = /(?:^|;)\s*background(?:-color)?\s*:\s*([^;]+)/.exec(body)?.[1].trim()
@@ -236,26 +243,27 @@ describe('design lint', () => {
       // OXE-152 (Part A: A2 requests/approvals, A3 changes/review, A4 timeline rows, A6 project terminal/commands): 264.
       // OXE-152 (Part B: A1 composer/configuration, A5 conversation frame, A7 src/components/Threads at zero): 223.
       // WorkspaceBackgroundPanel migrated to DockPanel + IconButton: 221; further cleanup: 219.
-      expect(count(tsx, /<button\b/g)).toBeLessThanOrEqual(219)
+      // HunkOpenMenu uses Menu and compact Settings uses Select.
+      expect(count(tsx, /<button\b/g)).toBeLessThanOrEqual(217)
     })
     it('alerts outside the primitives do not grow; use <ErrorState> or a field error', () => {
       expect(count(tsx, /role="alert"/g)).toBeLessThanOrEqual(0)
     })
     it('CSS modules time motion with the --duration tokens; fixed timings do not grow', () => {
       const modules = files(join(ROOT, 'src'), path => path.endsWith('.module.css'))
-      const fixed = modules.reduce((sum, path) => sum + readFileSync(path, 'utf8').split(/\r?\n/)
+      const fixed = modules.reduce((sum, path) => sum + sourceText(path).split(/\r?\n/)
         .filter(text => /(transition|animation)[^;]*\d+m?s\b/.test(text) && !text.includes('var(--duration')).length, 0)
       expect(fixed).toBeLessThanOrEqual(0)
     })
     it('legacy stylesheets time motion with the tokens too (only the reduced-motion reset in base.css is fixed)', () => {
       const legacy = css.filter(path => !path.endsWith('.module.css'))
-      const fixed = legacy.flatMap(path => readFileSync(path, 'utf8').split(/\r?\n/)
+      const fixed = legacy.flatMap(path => sourceText(path).split(/\r?\n/)
         .filter(text => /(transition|animation)[^;]*\d+m?s\b/.test(text) && !text.includes('var(--duration')).map(text => `${relative(ROOT, path)}: ${text.trim()}`))
       expect(fixed.length).toBeLessThanOrEqual(2)
     })
     it('reduced motion is read from data-motion, so the Motion setting can override the operating system', () => {
       // o splash pinta antes de qualquer script, sem data-motion; a preferência do sistema é o único sinal ali (OXE-207)
-      const report = css.flatMap(path => relative(ROOT, path).replace(/\\/g, '/') !== 'src/styles/splash.css' && /prefers-reduced-motion/.test(readFileSync(path, 'utf8')) ? [relative(ROOT, path)] : [])
+      const report = css.flatMap(path => relative(ROOT, path).replace(/\\/g, '/') !== 'src/styles/splash.css' && /prefers-reduced-motion/.test(sourceText(path)) ? [relative(ROOT, path)] : [])
       expect(report).toEqual([])
     })
   })

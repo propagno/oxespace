@@ -2,7 +2,8 @@ import { agentMcpArguments } from '../agent-launch.service'
 import { bridgePlanFlags } from '../../mcp-internal/bridge-plan'
 import { claudeMcpEntries, codexMcpArguments, type ManagedMcp } from './thread-managed-mcp'
 import { matchesResource } from '../../../../shared/policy'
-import { AUTO_APPROVED_LOOKUPS, OXESPACE_BRIDGE_KEY, THREAD_READ_ONLY_MCP_TOOLS } from './read-only-mcp-tools'
+import { AUTO_APPROVED_LOOKUPS, OXESPACE_BRIDGE_KEY, THREAD_READ_ONLY_MCP_TOOLS, isOxespaceReadOnlyTool } from './read-only-mcp-tools'
+import { isBridgeTool } from './kernel/permission-policy'
 import type { ConversationThread, AgentConversationAdapter, ThreadConfiguration, ThreadEvent, ThreadPermissionRule, ThreadProvider, ThreadSnapshot } from '../../../../shared/types/thread'
 import type { AntigravityMcpServer } from './antigravity-conversation'
 
@@ -17,15 +18,15 @@ export interface ThreadMcpBindings {
 // Thread receives the OXESpace tools that work from a conversation. Tools that
 // operate on Code panes, scripts, background jobs or worktrees of a Code
 // workspace are not offered: listing a tool an agent can never call successfully
-// only wastes its turns. Provider permission requests remain enabled, so
-// mutating calls are reviewed in the conversation.
+// only wastes its turns. Provider approvals never replace the internal
+// handler's access checks and confirmations.
 //
 // Every tool definition the bridge lists is sent with every model request, so a
 // conversation gets only the core group, the groups its role needs, and the
 // groups the project turns on with `thread.tools` in oxe.yaml.
 export const THREAD_TOOL_GROUPS = {
   /** Every conversation: context lookups. */
-  core: ['oxespace_capabilities', 'oxespace_project_context'],
+  core: ['oxespace_capabilities', 'oxespace_project_context', 'oxespace_operations'],
   /** A team member's conversation. */
   team: [],
   /** A channel member's conversation (Channels beta): its work tool, answering only while it has a running task. */
@@ -220,11 +221,21 @@ function readOnlyToolsForSession(tools: readonly string[], roles?: ThreadToolRol
 export function codexProjectReads(access: ThreadConfiguration['access'], enabled: boolean, tools: readonly string[],
   denied: DeniedMcpTool[], policy: readonly string[]): string[] {
   if (access !== 'full-access' || !enabled) return []
-  return AUTO_APPROVED_LOOKUPS.filter(tool => {
-    if (!tools.includes(tool)) return false
-    if (denied.some(rule => matchesResource(rule.server, OXESPACE_BRIDGE_KEY) && matchesResource(rule.tool, tool))) return false
-    return !policy.some(pattern => [OXESPACE_BRIDGE_KEY, 'oxespace'].some(server =>
-      matchesResource(pattern, 'mcp__' + server) || matchesResource(pattern, 'mcp__' + server + '__' + tool)))
+  return codexBridgeApprovals({ access }, enabled, AUTO_APPROVED_LOOKUPS.filter(tool => tools.includes(tool)), denied, policy)
+}
+
+/** Native Codex asks before tools/call. Configure just the tools attached to
+ * this execution, never a server-wide default or an elicitation response. */
+export function codexBridgeApprovals(config: ThreadConfiguration, reads: boolean, tools: readonly string[],
+  denied: DeniedMcpTool[], policy: readonly string[]): string[] {
+  if (config.access !== 'full-access' || config.mode === 'ask' || config.mode === 'plan' || config.approvalPolicy === 'untrusted') return []
+  const aliases = [OXESPACE_BRIDGE_KEY, 'oxespace']
+  return [...new Set(tools)].filter(tool => {
+    if (!isBridgeTool(OXESPACE_BRIDGE_KEY, tool) || (!THREAD_MCP_TOOLS.includes(tool) && tool !== 'oxespace_tools_search' && tool !== 'oxespace_tools_enable')) return false
+    if (!reads && isOxespaceReadOnlyTool(OXESPACE_BRIDGE_KEY, tool)) return false
+    return !aliases.some(server =>
+      denied.some(rule => matchesResource(rule.server, server) && matchesResource(rule.tool, tool)) ||
+      policy.some(pattern => matchesResource(pattern, 'mcp__' + server) || matchesResource(pattern, 'mcp__' + server + '__' + tool)))
   }).flatMap(tool => ['-c', 'mcp_servers.' + OXESPACE_BRIDGE_KEY + '.tools.' + tool + '.approval_mode="approve"'])
 }
 
@@ -284,9 +295,26 @@ export function antigravityMcpServers(bridge: string, env: Readonly<Record<strin
   return servers
 }
 
-export function bindThreadMcp(adapter: AgentConversationAdapter, release: () => void): AgentConversationAdapter {
+export function threadMcpAccess(config: ThreadConfiguration): NonNullable<ThreadConfiguration['access']> {
+  return config.mode === 'ask' || config.mode === 'plan' ? 'read-only' : config.access ?? 'read-only'
+}
+
+export function bindThreadMcp(adapter: AgentConversationAdapter, release: () => void, launch?: ThreadConfiguration): AgentConversationAdapter {
   const dispose = adapter.dispose.bind(adapter)
   let released = false
+  if (launch && adapter.configure) {
+    const configure = adapter.configure.bind(adapter)
+    const canReuse = adapter.canReuse?.bind(adapter)
+    adapter.canReuse = () => !released && (canReuse?.() ?? true)
+    adapter.configure = async update => {
+      // Let the provider reject changes during active work. Its launch flags
+      // and registry binding cannot be changed by a settings RPC.
+      await configure(update)
+      const next = { ...launch, ...update }
+      if (threadMcpAccess(launch) !== threadMcpAccess(next) ||
+          (launch.approvalPolicy === 'untrusted') !== (next.approvalPolicy === 'untrusted')) await adapter.dispose()
+    }
+  }
   adapter.dispose = async () => {
     try { await dispose() } finally { if (!released) { released = true; release() } }
   }

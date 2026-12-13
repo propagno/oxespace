@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
-import type { BrowserPreviewMount, BrowserPreviewMountResult } from '../../../shared/types/browser-preview'
+import type { BrowserPreviewBounds, BrowserPreviewMount, BrowserPreviewMountResult } from '../../../shared/types/browser-preview'
 import { useTranslation } from 'react-i18next'
 
 /** How long a re-measure waits for an animation frame before running anyway. */
@@ -9,7 +9,14 @@ const BOUNDS_COALESCE_MS = 48
 /** How many refused bounds reports in a row are retried before waiting for the next change. */
 const MAX_REFUSED_RETRIES = 5
 
-export function NativePreviewHost({ mount, active, zoom, device }: { mount: BrowserPreviewMount; active: boolean; zoom: number; device?: { deviceId: string | null; rotated: boolean } }): ReactElement {
+type HostProps = { mount: BrowserPreviewMount; active: boolean; zoom: number; device?: { deviceId: string | null; rotated: boolean } }
+
+export function NativePreviewHost(props: HostProps): ReactElement {
+  const { ownerKey, workspaceId, threadId, tabId } = props.mount
+  return <LeasedPreview key={JSON.stringify([ownerKey, workspaceId, threadId, tabId])} {...props} />
+}
+
+function LeasedPreview({ mount, active, zoom, device }: HostProps): ReactElement {
   const { t } = useTranslation('code')
   const ref = useRef<HTMLDivElement>(null)
   const leasePromise = useRef<Promise<BrowserPreviewMountResult> | null>(null)
@@ -54,13 +61,15 @@ export function NativePreviewHost({ mount, active, zoom, device }: { mount: Brow
   useEffect(() => {
     if (!mounted) return
     const api = window.oxe.browserPreview
-    type BoundsPayload = { ownerKey: string; tabId: string; x: number; y: number; width: number; height: number; visible: boolean; backgroundActive?: boolean }
+    type BoundsPayload = BrowserPreviewBounds
+    let disposed = false
     let frame = 0
     let timer: ReturnType<typeof setTimeout> | undefined
     let coalesceTimer: ReturnType<typeof setTimeout> | undefined
     let pendingBounds: BoundsPayload | null = null
     let lastBounds = ''
     let lastVisible: boolean | null = null
+    let lastBackground = false
     let lastSentAt = 0
     let refusals = 0
     const boundsSignature = (payload: BoundsPayload): string =>
@@ -73,6 +82,7 @@ export function NativePreviewHost({ mount, active, zoom, device }: { mount: Brow
       if (signature === lastBounds) return
       lastBounds = signature
       lastVisible = payload.visible
+      lastBackground = payload.backgroundActive === true
       lastSentAt = Date.now()
       // A report main refused is not "sent": forget it, so the next measure tries again instead of being deduplicated
       // forever (the preview would stay covered and every agent action on it refused).
@@ -87,16 +97,18 @@ export function NativePreviewHost({ mount, active, zoom, device }: { mount: Brow
       if (!element) return
       const rect = element.getBoundingClientRect()
       const panel = element.closest('.web-preview-panel')
-      const hiddenByAncestor = Boolean(element.closest('[hidden]'))
-      const hiddenByWorkspace = Boolean(element.closest('.workspace-host-hidden, .thread-host-hidden'))
+      // A switched host can retain its last nonzero rectangle under content-visibility.
+      // Only known view switches qualify. Generic hidden ancestors still block access.
+      const switched = Boolean(element.closest('.workspace-host-hidden, .thread-host-hidden, [hidden][data-preview-background]'))
+      const hiddenByAncestor = Boolean(element.closest('[hidden]:not([data-preview-background])'))
       const hasZeroRect = !Number.isFinite(rect.width) || !Number.isFinite(rect.height) || rect.width <= 0 || rect.height <= 0
-      const covered = [...document.querySelectorAll('[role="dialog"]')].some(dialog => dialog !== panel && !dialog.contains(element) && dialog.getBoundingClientRect().width > 0)
+      const covered = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open]')].some(dialog => dialog !== panel && !dialog.contains(element) && dialog.getBoundingClientRect().width > 0)
       const elementVisible = !hiddenByAncestor && !hasZeroRect && (typeof element.checkVisibility === 'function' ? element.checkVisibility() : true)
       const viewportWidth = Math.max(0, Math.floor(window.innerWidth))
       const viewportHeight = Math.max(0, Math.floor(window.innerHeight))
       let next: BoundsPayload
-      if (!active || covered || !elementVisible || viewportWidth <= 0 || viewportHeight <= 0) {
-        const backgroundActive = Boolean(active && !covered && hiddenByWorkspace)
+      if (!active || switched || covered || !elementVisible || viewportWidth <= 0 || viewportHeight <= 0) {
+        const backgroundActive = active && switched && !covered && !hiddenByAncestor
         next = { ownerKey, tabId, x: 0, y: 0, width: 0, height: 0, visible: false, ...(backgroundActive ? { backgroundActive: true } : {}) }
       } else {
         // Clamp and round outgoing coordinates against the viewport so transient frames never exceed window bounds (#243).
@@ -117,7 +129,7 @@ export function NativePreviewHost({ mount, active, zoom, device }: { mount: Brow
         pendingBounds = null
         return
       }
-      const visibilityChanged = lastVisible === null || next.visible !== lastVisible
+      const visibilityChanged = next.visible !== lastVisible || (next.backgroundActive === true) !== lastBackground
       const elapsed = Date.now() - lastSentAt
       if (visibilityChanged || elapsed >= BOUNDS_COALESCE_MS) {
         flush(next)
@@ -133,21 +145,22 @@ export function NativePreviewHost({ mount, active, zoom, device }: { mount: Brow
     }
     // A frame, or a short timer when frames are paused (a window without the system's focus, right after a native
     // dialog): a dialog that closed must report the preview visible again, or main keeps it covered (#243).
-    const schedule = (): void => { if (frame || timer) return; frame = requestAnimationFrame(measure); timer = setTimeout(measure, REMEASURE_FALLBACK_MS) }
+    const schedule = (): void => { if (disposed || frame || timer) return; frame = requestAnimationFrame(measure); timer = setTimeout(measure, REMEASURE_FALLBACK_MS) }
     const resize = new ResizeObserver(schedule)
     if (ref.current) resize.observe(ref.current)
     const mutation = new MutationObserver(schedule)
-    mutation.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['style','class','aria-hidden','hidden']})
+    mutation.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['style','class','aria-hidden','hidden','role','open','data-preview-background']})
     window.addEventListener('resize',schedule)
     window.addEventListener('scroll',schedule,true)
     window.visualViewport?.addEventListener('resize',schedule)
     schedule()
     return () => {
+      disposed = true
       if (frame) cancelAnimationFrame(frame)
       clearTimeout(timer)
       clearTimeout(coalesceTimer)
       pendingBounds = null
-      if (lastVisible !== false) void api.bounds({ownerKey,tabId,x:0,y:0,width:0,height:0,visible:false}).catch(() => {})
+      if (lastVisible !== false || lastBackground) void api.bounds({ownerKey,tabId,x:0,y:0,width:0,height:0,visible:false}).catch(() => {})
       resize.disconnect(); mutation.disconnect()
       window.removeEventListener('resize',schedule)
       window.removeEventListener('scroll',schedule,true)

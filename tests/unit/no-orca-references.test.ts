@@ -39,7 +39,10 @@ const NOT_MENTIONS = /connectorCatalog|editorCandidates/g
 const BINARY = /\.(png|jpe?g|gif|webp|ico|icns|woff2?|ttf|otf|zip|jar|apk|aab|keystore|jks|sqlite3?|wasm|node|exe|dll)$/i
 
 function filesMentioningOrca(): string[] {
-  const tracked = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\0').filter(Boolean)
+  // Preselect tracked working-tree files in Git instead of opening every file through Node on Windows.
+  // Include both removable words in case removing one joins two fragments of the search term.
+  const args = ['grep', '--no-textconv', '-ailz', '-e', 'orca', '-e', 'connectorCatalog', '-e', 'editorCandidates', '--']
+  const tracked = execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\0').filter(Boolean)
   return tracked.filter(file => {
     if (BINARY.test(file)) return false
     let text: string

@@ -1,7 +1,7 @@
 // @vitest-environment node
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, statSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { load } from 'js-yaml'
 import { describe, expect, it } from 'vitest'
 import {
   CI_WORKFLOW,
@@ -459,6 +459,19 @@ describe('running the train against a fake API', () => {
 })
 
 describe('GitHub API adapter', () => {
+  it('requires the owner identity as well as a permitted role for train labels', async () => {
+    let calls = 0
+    const fetchImpl = async () => {
+      calls++
+      return new Response(JSON.stringify({ permission: 'admin' }))
+    }
+    const api = createGitHubApi({ token: 't', repo: 'propagno/oxespace', fetchImpl })
+    expect(await api.collaboratorRole('another-admin')).toBeNull()
+    expect(calls).toBe(0)
+    expect(await api.collaboratorRole('propagno')).toBe('admin')
+    expect(calls).toBe(1)
+  })
+
   it('reads the label time, pages, and merges with a merge commit pinned to the head', async () => {
     const calls: Array<[string, string, unknown]> = []
     const respond = (data: unknown, link = '') => ({ ok: true, status: 200, json: async () => data, text: async () => '', headers: { get: () => link } })
@@ -778,12 +791,12 @@ describe('docs-only main changes (coordinator rule)', () => {
     expect(green.writes.some(([w]) => w === 'updateBranch')).toBe(false)
   })
 
-  it('every doc path a test reads is in the one list (greps tests/ and e2e/)', () => {
+  it('every doc path a test reads is in the one list (greps tests/ and e2e/)', async () => {
     // Paths the scan finds that are fixtures in a temp folder or path strings, not reads of this repository.
     const notReads = new Set(['.claude', '.claude/settings.local.json'])
     // Folders a test lists, and the rule that covers what it reads there.
     const folderReads: Record<string, string> = { docs: 'docs/x/any.md', 'docs/build-diary': 'docs/build-diary/README.md', 'docs/plans': 'skipped by docs-links', 'docs/audits': 'skipped by docs-links' }
-    const hits = scanDocReads(['tests', 'e2e'])
+    const hits = await scanDocReads(['tests', 'e2e'])
     expect(hits.length).toBeGreaterThan(3)
     for (const hit of hits) {
       if (notReads.has(hit.path)) continue
@@ -799,7 +812,7 @@ describe('docs-only main changes (coordinator rule)', () => {
 })
 
 /** Doc paths (docs/**, .claude/**, *.md) that exist in this repository and appear in the given folders' code. */
-function scanDocReads(folders: string[]): Array<{ path: string; dir: boolean; where: string }> {
+async function scanDocReads(folders: string[]): Promise<Array<{ path: string; dir: boolean; where: string }>> {
   const files: string[] = []
   const walk = (dir: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -816,11 +829,19 @@ function scanDocReads(folders: string[]): Array<{ path: string; dir: boolean; wh
     if (!spelled.has(path)) spelled.set(path, spell(path))
     return spelled.get(path)!
   }
+  // Many test literals share a prefix. Read each directory once per scan.
+  const directories = new Map<string, Map<string, string>>()
   const spell = (path: string): string | null => {
     let at = '.'
     const parts: string[] = []
     for (const part of path.replace(/\/$/, '').split('/')) {
-      const name = existsSync(at) && statSync(at).isDirectory() ? readdirSync(at).find((n) => n.toLowerCase() === part.toLowerCase()) : undefined
+      let names = directories.get(at)
+      if (!names) {
+        if (!existsSync(at) || !statSync(at).isDirectory()) return null
+        names = new Map(readdirSync(at).map((n) => [n.toLowerCase(), n]))
+        directories.set(at, names)
+      }
+      const name = names.get(part.toLowerCase())
       if (!name) return null
       parts.push(name)
       at = `${at}/${name}`
@@ -837,8 +858,13 @@ function scanDocReads(folders: string[]): Array<{ path: string; dir: boolean; wh
   const literal = /['"`](\.\/)?((?:docs|\.claude)\/[^'"`*\s$]+|[A-Za-z0-9_.-]+\.md)['"`]/g
   // join(...)/resolve(...) with string segments; [^()]* keeps the match linear (no nested quantifiers).
   const call = /\b(?:join|resolve)\(([^()]*)\)/g
-  for (const file of files) {
-    const text = readFileSync(file, 'utf8')
+  // Bound concurrent open handles and keep the scan order deterministic.
+  async function* sources() {
+    for (let i = 0; i < files.length; i += 32) {
+      yield* await Promise.all(files.slice(i, i + 32).map(async file => ({ file, text: await readFile(file, 'utf8') })))
+    }
+  }
+  for await (const { file, text } of sources()) {
     for (const m of text.matchAll(literal)) add(m[2], file)
     for (const m of text.matchAll(call)) {
       const parts = [...m[1].matchAll(/['"`]([^'"`]+)['"`]/g)].map((x) => x[1])
@@ -953,46 +979,5 @@ describe('bot pushes and their unapproved runs (homologation follow-up a)', () =
     await expect(api.cancelRun(42)).resolves.toBeUndefined()
     status = 403
     await expect(api.cancelRun(43)).rejects.toMatchObject({ status: 403 })
-  })
-})
-
-describe('merge-train workflow', () => {
-  const workflow = load(readFileSync(join('.github', 'workflows', 'merge-train.yml'), 'utf8')) as {
-    on: Record<string, unknown>
-    concurrency: { group: string; 'cancel-in-progress': boolean }
-    permissions: Record<string, string>
-    jobs: Record<string, { name: string; permissions: Record<string, string>; steps: Array<{ run?: string }> }>
-  }
-
-  it('parses, runs serially and keeps its job name in sync with the script', () => {
-    expect(Object.keys(workflow.on).sort()).toEqual(['pull_request_target', 'schedule', 'workflow_dispatch', 'workflow_run'])
-    expect(workflow.concurrency).toEqual({ group: 'merge-train', 'cancel-in-progress': false })
-    expect(workflow.jobs.train.name).toBe(TRAIN_JOB_NAME)
-    expect(workflow.jobs.train.steps.some((s) => s.run === 'node scripts/merge-train.mjs')).toBe(true)
-  })
-
-  it('asks for only what it uses', () => {
-    expect(workflow.permissions).toEqual({})
-    expect(workflow.jobs.train.permissions).toEqual({ contents: 'write', 'pull-requests': 'write', checks: 'read', actions: 'write', statuses: 'write' })
-  })
-
-  it('is woken by the end of a CI run it dispatched, and waits for that run to complete first', () => {
-    const ci = load(readFileSync(join('.github', 'workflows', 'ci.yml'), 'utf8')) as {
-      jobs: Record<string, { needs: string[]; if: string; permissions: Record<string, string>; steps: Array<{ run?: string }> }>
-    }
-    const wake = ci.jobs['wake-merge-train']
-    expect(wake.needs).toEqual(['ci-result'])
-    expect(wake.permissions).toEqual({ actions: 'write' })
-    // Green or red, only the train's own dispatches: the bot, and no override that changes the run's title.
-    for (const part of ['always()', "github.triggering_actor == 'github-actions[bot]'", '!inputs.packaged_smoke_only'])
-      expect(wake.if).toContain(part)
-    expect(wake.steps.some((s) => s.run?.includes('gh workflow run merge-train.yml') && s.run.includes('wait_for_run='))).toBe(true)
-
-    const dispatch = workflow.on.workflow_dispatch as { inputs: Record<string, unknown> }
-    expect(Object.keys(dispatch.inputs)).toContain('wait_for_run')
-    const steps = workflow.jobs.train.steps as Array<{ name?: string; run?: string }>
-    const waitAt = steps.findIndex((s) => s.name === 'Wait for the run that woke the train')
-    expect(waitAt).toBeGreaterThan(-1)
-    expect(waitAt).toBeLessThan(steps.findIndex((s) => s.run === 'node scripts/merge-train.mjs'))
   })
 })

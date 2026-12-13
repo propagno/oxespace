@@ -1,4 +1,8 @@
+import { RECOVERY_PREFIX, recoveryReference } from '../../../../shared/threadRecoveryIdentity'
 import type { ThreadCommandResult, ThreadEvent, ThreadSnapshot } from '../../../../shared/types/thread'
+
+// Hosts can return fresh snapshots on each click. Reserve occurrences until send settles.
+const continuing = new Map<string, Set<string>>()
 
 /**
  * Crash recovery for tools. A tool event is journaled as `running` when the
@@ -23,10 +27,11 @@ export function pendingInterruptedTools(snapshot: ThreadSnapshot): ToolEvent[] {
   return snapshot.events.filter((event): event is ToolEvent => event.type === 'tool' && event.interrupted === true && !event.interruptedHandled)
 }
 
-const MAX_CONTINUE_TOOLS = 10
+const BATCH_SIZE = 10
+
 /** The explicit note sent to the provider. It never asks to redo the tool. */
 export function continuePrompt(tools: ToolEvent[]): string {
-  const list = tools.slice(0, MAX_CONTINUE_TOOLS).map(tool => `- ${tool.name}${tool.detail ? `: ${tool.detail.replace(/\s+/g, ' ').slice(0, 200)}` : ''}`).join('\n')
+  const list = tools.slice(0, BATCH_SIZE).map(tool => `- ${tool.name}${tool.detail ? `: ${tool.detail.replace(/\s+/g, ' ').slice(0, 200)}` : ''}`).join('\n')
   return [
     'OXESpace closed while the following tool call(s) were running. Each one may or may not have taken effect.',
     list,
@@ -44,14 +49,31 @@ export interface CrashRecoveryHost {
 export const CONTINUE_INTERRUPTED = '/continue-interrupted'
 export const DISMISS_INTERRUPTED = '/dismiss-interrupted'
 
-// Command hosts are recreated on each click. Reserve only in memory until
-// send accepts the note so a rejection or shutdown leaves the choice available.
-const continuing = new Map<string, Set<string>>()
+export function selectInterruptedTools(snapshot: ThreadSnapshot, requested: ReadonlySet<string>): ToolEvent[] {
+  const occurrences = new Map<string, ToolEvent | null>()
+  const legacy = new Map<string, ToolEvent | null>()
+  // Count handled occurrences too, so replaying a legacy ID cannot select a sibling.
+  for (const tool of snapshot.events) {
+    if (tool.type !== 'tool' || !tool.interrupted) continue
+    const ref = recoveryReference(tool, snapshot.thread.generation)
+    occurrences.set(ref, occurrences.has(ref) ? null : tool)
+    if (requested.has(tool.id) && !tool.id.startsWith(RECOVERY_PREFIX)) {
+      legacy.set(tool.id, legacy.has(tool.id) ? null : tool)
+    }
+  }
+  const selected: ToolEvent[] = []
+  for (const [ref, tool] of occurrences) {
+    if (!tool || tool.interruptedHandled) continue
+    if (!requested.size || requested.has(ref) || legacy.get(tool.id) === tool) selected.push(tool)
+  }
+  return selected
+}
 
 function handle(snapshot: ThreadSnapshot, tools: ToolEvent[], how: 'continued' | 'dismissed', host: CrashRecoveryHost): void {
-  const first = tools.length ? snapshot.events.indexOf(tools[0]) : -1
+  if (!tools.length) return
+  const first = snapshot.events.indexOf(tools[0])
   for (const tool of tools) tool.interruptedHandled = how
-  if (first >= 0) host.save(snapshot, { eventsFrom: first })
+  host.save(snapshot, { eventsFrom: first })
 }
 
 /**
@@ -63,12 +85,12 @@ export async function runCrashRecoveryCommand(host: CrashRecoveryHost, threadId:
   if (name !== CONTINUE_INTERRUPTED && name !== DISMISS_INTERRUPTED) return undefined
   const ids = new Set(rest)
   const snapshot = host.read(threadId)
-  const pending = pendingInterruptedTools(snapshot).filter(tool => !ids.size || ids.has(tool.id))
+  const pending = selectInterruptedTools(snapshot, ids)
   const busy = continuing.get(threadId) ?? new Set<string>()
-  const tools = name === DISMISS_INTERRUPTED ? pending : pending.slice(0, MAX_CONTINUE_TOOLS)
-  if (!tools.length || tools.some(tool => busy.has(tool.id))) return { kind: 'applied' }
+  const tools = name === DISMISS_INTERRUPTED ? pending : pending.slice(0, BATCH_SIZE)
+  const selected = new Set(tools.map(tool => recoveryReference(tool, snapshot.thread.generation)))
+  if (!tools.length || [...selected].some(ref => busy.has(ref))) return { kind: 'applied' }
   if (name === DISMISS_INTERRUPTED) { handle(snapshot, tools, 'dismissed', host); return { kind: 'applied' } }
-  const selected = new Set(tools.map(tool => tool.id))
   continuing.set(threadId, busy)
   for (const id of selected) busy.add(id)
   try {
@@ -79,7 +101,7 @@ export async function runCrashRecoveryCommand(host: CrashRecoveryHost, threadId:
     await host.send(threadId, continuePrompt(tools))
     // The send can append events or enqueue a message. Never overwrite those changes.
     const latest = host.read(threadId)
-    handle(latest, pendingInterruptedTools(latest).filter(tool => selected.has(tool.id)), 'continued', host)
+    handle(latest, selectInterruptedTools(latest, selected), 'continued', host)
   } finally {
     for (const id of selected) busy.delete(id)
     if (!busy.size) continuing.delete(threadId)

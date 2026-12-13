@@ -70,10 +70,22 @@ export class BackgroundManager {
   private readonly jobs = new Map<string, RuntimeJob>()
   private readonly emitOutput: (event: BackgroundJobOutputEvent) => void
   private readonly emitUpdate: (event: BackgroundJobUpdateEvent) => void
+  private readonly jobListeners = new Set<(job: BackgroundJob) => void>()
+
+  /** Observe lifecycle only. Output, process handles and launch parameters never enter the ledger. */
+  onJobUpdate(listener: (job: BackgroundJob) => void): () => void {
+    this.jobListeners.add(listener)
+    return () => { this.jobListeners.delete(listener) }
+  }
 
   constructor(private readonly db: AppDatabase, options: BackgroundManagerOptions = {}) {
     this.emitOutput = options.emitOutput ?? (() => undefined)
-    this.emitUpdate = options.emitUpdate ?? (() => undefined)
+    this.emitUpdate = event => {
+      for (const listener of this.jobListeners) {
+        try { listener(event.job) } catch { /* observation must never interfere with the process */ }
+      }
+      options.emitUpdate?.(event)
+    }
     // Orphan cleanup is deferred to init() so the UPDATE doesn't run on the
     // critical boot path. background:list shows the prior state for a beat —
     // cosmetic and acceptable.
@@ -191,7 +203,7 @@ export class BackgroundManager {
     }
   }
 
-  start(input: StartBackgroundJobInput): BackgroundJob {
+  start(input: StartBackgroundJobInput, reviewed?: { root: string; cwd: string }): BackgroundJob {
     if (input.confirmed !== true) {
       throw new Error('Background jobs require explicit user confirmation.')
     }
@@ -203,6 +215,10 @@ export class BackgroundManager {
     const cwd = requestedPaneRoot && existsSync(requestedPaneRoot) && isInsideOrEqual(requestedPaneRoot, workspaceRoot)
       ? requestedPaneRoot
       : workspaceRoot
+    // A reviewed command must never silently fall back to a different working directory.
+    if (reviewed && (realpathSync(workspaceRoot) !== reviewed.root || realpathSync(cwd) !== reviewed.cwd)) {
+      throw new Error('The approved workspace or working directory has changed.')
+    }
     const label = input.label?.trim() || deriveLabel(input.command)
     const startedAt = Date.now()
     const persisted = scope.persistedWorkspaceId !== null

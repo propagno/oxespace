@@ -35,6 +35,8 @@ export interface ProcessTreeDeps {
   /** Runs a command and hands back its stdout ('' on failure). */
   run: (file: string, args: string[], timeoutMs: number) => Promise<string>
   graceMs: number
+  /** Only the terminal manager's synchronous stop-all pass on quit. */
+  batchWindowsQuit?: boolean
 }
 
 const POLL_MS = 50
@@ -267,6 +269,25 @@ async function killPosixTree(root: number, deps: ProcessTreeDeps): Promise<void>
   pending.delete(root)
 }
 
+// Windows accepts repeated /PID switches. On quit, use one process walk for
+// all validated pane roots stopped in the same tick. Each PTY still awaits
+// that walk before release and the normal in-flight map deduplicates retries.
+const quitBatches = new WeakMap<ProcessTreeDeps['run'], { pids: number[]; done: Promise<void> }>()
+function stopWindowsBatch(pid: number, run: ProcessTreeDeps['run']): Promise<void> {
+  const pending = quitBatches.get(run)
+  if (pending) {
+    pending.pids.push(pid)
+    return pending.done
+  }
+  const pids = [pid]
+  const done = Promise.resolve().then(async () => {
+    quitBatches.delete(run)
+    await run(TASKKILL, [...pids.flatMap(id => ['/pid', String(id)]), '/T', '/F'], TASKKILL_TIMEOUT_MS)
+  })
+  quitBatches.set(run, { pids, done })
+  return done
+}
+
 export function killProcessTree(pid: number | undefined | null, overrides: Partial<ProcessTreeDeps> = {}): Promise<void> {
   const deps = { ...defaultDeps, ...overrides }
   // Below 2 is "every process" (-1 as a group, 0 our own group) or init; never a tree we were asked to end.
@@ -277,7 +298,8 @@ export function killProcessTree(pid: number | undefined | null, overrides: Parti
   if (existing) return existing
   // Quit supplies a POSIX grace period. On Windows that must not force a
   // taskkill process per pane instead of the already connected Rust daemon.
-  const useDaemon = Object.keys(overrides).every(key => key === 'graceMs' && deps.platform === 'win32')
+  const useDaemon = Object.keys(overrides).every(key =>
+    deps.platform === 'win32' && (key === 'graceMs' || key === 'batchWindowsQuit'))
   const work = (async () => {
     if (useDaemon) {
       const daemon = getActivePtyDaemonClient()
@@ -297,6 +319,7 @@ export function killProcessTree(pid: number | undefined | null, overrides: Parti
           if ((error as NodeJS.ErrnoException).code === 'ESRCH') return
         }
       }
+      if (deps.batchWindowsQuit) return stopWindowsBatch(pid, deps.run)
       await deps.run(TASKKILL, ['/pid', String(pid), '/T', '/F'], TASKKILL_TIMEOUT_MS)
     } else {
       await killPosixTree(pid, deps)

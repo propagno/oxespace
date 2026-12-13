@@ -224,6 +224,8 @@ export interface ThreadRequest {
   toolName?: string
   /** Files an approval would write, when the provider says. */
   paths?: string[]
+  /** One approval of an exact provider-supplied patch set. No reference for path-only requests. */
+  artifactReview?: { itemId?: string; version: string; artifacts: string[]; preview: string; truncated: boolean }
   /** What OXESpace's permission rules say about this approval. */
   policy?: ThreadRequestPolicy
   preview?: ThreadPreviewApproval
@@ -289,6 +291,7 @@ export interface ThreadShellCheck {
 }
 /** One saved event of a conversation as the debug inspector shows it. */
 export interface ThreadDebugRow {
+  execution?: { sequence: number; eventId: string }
   seq: number
   eventId?: string
   operationId?: string
@@ -447,7 +450,7 @@ export interface ThreadFileChange {
   source: 'native-patch' | 'tool-input' | 'working-tree-observation'
   /** Only native provider patches prove provider authorship. */
   authorship?: 'provider' | 'indeterminate'
-  state: 'running' | 'completed' | 'failed' | 'unknown'
+  state: 'running' | 'completed' | 'failed' | 'unknown' | 'cancelled'
   additions?: number
   deletions?: number
   artifactId?: string
@@ -623,11 +626,11 @@ export type ThreadEvent =
   | { type: 'connection-closed'; at: number }
   | { type: 'turn-accepted'; nativeTurnId: string; at: number }
   | { type: 'activity'; id: string; phase: 'preparing' | 'connecting' | 'reasoning' | 'responding'; at: number; summary?: string }
-  | { type: 'message'; id: string; role: 'user' | 'assistant'; text: string; historicalQuestions?: { title: string; options: string[] | null }[]; attachments?: Omit<ThreadAttachment, 'path'>[]; context?: { path: string; bytes: number; truncated?: boolean }[]; brief?: string; /** Set when the prompt came from Run plan (OXE-167). */ origin?: 'execute-plan'; /** Set when an agent or OXESpace wrote it, not the person. */ author?: MessageAuthor }
-  | { type: 'delta'; id: string; text: string }
+  | { type: 'message'; id: string; role: 'user' | 'assistant'; text: string; phase?: 'steer' | 'intermediate' | 'final'; turnId?: string; textTruncated?: boolean; originalLength?: number; historicalQuestions?: { title: string; options: string[] | null }[]; attachments?: Omit<ThreadAttachment, 'path'>[]; context?: { path: string; bytes: number; truncated?: boolean }[]; brief?: string; /** Set when the prompt came from Run plan (OXE-167). */ origin?: 'execute-plan'; /** Set when an agent or OXESpace wrote it, not the person. */ author?: MessageAuthor }
+  | { type: 'delta'; id: string; text: string; originalLength?: number; offset?: number }
   /** The agent's visible reasoning (Claude thinking, Codex summaries), re-emitted whole as it grows. */
   | { type: 'reasoning'; id: string; text: string; startedAt: number; completedAt?: number }
-  | { type: 'tool'; id: string; name: string; state: 'running' | 'completed' | 'failed' | 'unknown'; detail: string; output?: string; outputTruncated?: boolean; exitCode?: number; startedAt?: number; completedAt?: number; turnId?: string; files?: ThreadFileChange[]; /** Set when the app closed while this ran; the effect may or may not have happened. */ interrupted?: boolean; interruptedHandled?: 'continued' | 'dismissed' }
+  | { type: 'tool'; id: string; name: string; agentId?: string; attempt?: number; state: 'running' | 'completed' | 'failed' | 'unknown' | 'cancelled'; detail: string; output?: string; outputTruncated?: boolean; evidenceRedactions?: number; exitCode?: number; startedAt?: number; completedAt?: number; turnId?: string; files?: ThreadFileChange[]; /** Set when the app closed while this ran; the effect may or may not have happened. */ interrupted?: boolean; interruptedHandled?: 'continued' | 'dismissed' }
   | { type: 'subagent'; id: string; action: string; state: 'running' | 'completed' | 'failed' | 'interrupted' | 'unknown'; senderThreadId?: string; receiverThreadIds: string[]; agents: ThreadSubagent[]; prompt?: string; model?: string; reasoningEffort?: string; startedAt?: number; completedAt?: number; signalAt?: number; turnId?: string }
   | { type: 'approval'; id: string; title: string; detail: string }
   | { type: 'approval-resolved'; id: string }
@@ -637,9 +640,9 @@ export type ThreadEvent =
   | { type: 'model-picker'; id: string; models: ThreadModel[]; selectedModel?: string; selectedEffort?: string }
   | { type: 'configuration'; model?: string; reasoningEffort?: string; access?: ThreadConfiguration['access']; networkAccess?: boolean; approvalPolicy?: ThreadConfiguration['approvalPolicy']; hooksEnabled?: boolean; mode?: ThreadConfiguration['mode']; confirmed?: boolean }
   | { type: 'turn-diff'; id: string; turnId: string; files: ThreadFileChange[] }
-  | { type: 'plan'; id: string; turnId?: string; explanation?: string; steps: { label: string; status: 'pending' | 'inProgress' | 'completed' }[] }
+  | { type: 'plan'; id: string; turnId?: string; explanation?: string; revision?: number; steps: { id?: string; label: string; status: 'pending' | 'inProgress' | 'completed' | 'blocked' | 'skipped' | 'failed' }[] }
   | { type: 'cli-command'; id: string; command: string }
-  | { type: 'completed'; status: 'completed' | 'interrupted' | 'failed'; error?: string; errorCode?: ThreadFailure['code']; failure?: ThreadFailure }
+  | { type: 'completed'; turnId?: string; status: 'completed' | 'interrupted' | 'failed'; error?: string; errorCode?: ThreadFailure['code']; failure?: ThreadFailure }
   | { type: 'failure-details'; id: string; usage?: ThreadUsage; usageUnavailable?: boolean }
   /** F4 A15: a place's branch moved under the conversation; saved once per change. `by` is a hint, never certain. */
   | { type: 'place-drift'; placeId: string; from: import('./thread-places').ThreadPlaceHead; to: import('./thread-places').ThreadPlaceHead; by: { kind: 'pane'; id: string; title: string }[]; certain: false; seenAt: number }
@@ -953,6 +956,7 @@ export interface ThreadApi {
   /** Main pushes thread:places-changed when a conversation's places, drift or writes change. */
   onPlacesChanged?(listener: (event: { threadId: string }) => void): () => void
   onChanged(listener: (value: { threadId: string }) => void): () => void
+  setStreamTargets?(targets: { id: string; workspaceId: string }[]): Promise<void>
   /** OXE-520: main pushes thread:stream within a frame of a provider's text, ahead of the batched thread:changed. */
   onStream?(listener: (event: ThreadStreamEvent) => void): () => void
 }

@@ -92,6 +92,11 @@ describe('release script: the tag conditions', () => {
 })
 
 describe('release script: approvals', () => {
+  it('rejects any operator other than propagno before a tag or approval write', () => {
+    for (const step of ['tag', 'approve']) {
+      expect(() => main([step, '1.6.19', '--run'], { repo: () => 'propagno/oxespace', gh: () => 'other' }, {})).toThrow(/Only @propagno/)
+    }
+  })
   it('approves release before android-release, only on the tag commit', () => {
     const pending = [
       { run: 2, sha: HEAD, environment: 'android-release', environmentId: 20 },
@@ -107,8 +112,10 @@ describe('release script: approvals', () => {
     const logs: string[] = []
     const git = (args: string[]) => (args[0] === 'ls-remote' ? `${HEAD}\trefs/tags/v1.6.2\n` : '')
     const gh = (args: string[]) => {
+      if (args[1] === 'user') return 'propagno'
       ghCalls.push(args)
-      if (args[1]?.includes('/actions/runs?head_sha=')) return JSON.stringify([{ id: 500, head_sha: HEAD, status: 'waiting' }])
+      if (args[1]?.includes('/actions/runs?head_sha=')) return JSON.stringify([{ id: 500, path: '.github/workflows/release.yml', head_branch: 'v1.6.2', head_sha: HEAD, status: 'waiting' },
+        { id: 501, path: '.github/workflows/ci.yml', head_branch: 'main', head_sha: HEAD, status: 'waiting' }])
       if (args[1]?.endsWith('/pending_deployments')) {
         return JSON.stringify([
           { environment: { id: 20, name: 'android-release' }, current_user_can_approve: true },

@@ -1,5 +1,5 @@
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
-import { Tooltip } from './Overlay'
+import { Tooltip } from './Tooltip'
 import { cx } from './cx'
 import styles from './Button.module.css'
 
@@ -7,6 +7,8 @@ export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'link
 export type ButtonSize = 'sm' | 'md' | 'lg'
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  /** Standalone text actions use secondary (default) so they read as buttons before hover.
+   * Reserve ghost for controls whose surroundings already signal interaction, such as toolbar icons. */
   variant?: ButtonVariant
   /** md, the default, is `.button` itself and emits no data-size; sm and lg are styled by data-size. */
   size?: ButtonSize

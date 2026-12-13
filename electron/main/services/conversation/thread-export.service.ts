@@ -1,3 +1,4 @@
+import { evidenceText } from './thread-evidence'
 import type { ThreadArtifact, ThreadSnapshot } from '../../../../shared/types/thread'
 import { diagnosticText } from './thread-failure'
 
@@ -49,7 +50,7 @@ export class ThreadExportService {
       else if (event.type === 'plan') lines.push('### Plan', '', ...event.steps.map(step => `- [${step.status === 'completed' ? 'x' : ' '}] ${safe(step.label)} (${step.status})`), '')
       else if (event.type === 'completed') lines.push(`### Turn ${event.status}`, ...(event.failure ? ['', `${safe(event.failure.message)}${event.failure.detail ? `\n\n${safe(event.failure.detail)}` : ''}`] : []), '')
     }
-    const output = lines.join('\n')
+    const output = evidenceText(lines.join('\n'))
     return output.length > MAX_EXPORT_BYTES ? `${output.slice(0, MAX_EXPORT_BYTES)}\n\n_Export truncated at 2 MiB._\n` : output
   }
 }

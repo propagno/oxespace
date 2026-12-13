@@ -80,6 +80,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -829,6 +831,9 @@ private fun Composer(
             }
         }
         val stops = ComposerControl.STOP in mode.controls
+        val enlarged = LocalDensity.current.fontScale > 1.3f
+        val width = LocalWindowInfo.current.containerSize.width
+        val compact = stops && (enlarged || width < with(LocalDensity.current) { 356.dp.roundToPx() })
         // CR-F10-10 (SPEC A47): while the agent works and can be steered, the field says how the message is read.
         val placeholder = stringResource(
             when {
@@ -843,17 +848,18 @@ private fun Composer(
                 .border(BorderStroke(1.dp, Oxe.colors.borderSubtle.copy(alpha = 0.42f)), RoundedCornerShape(OxeRadius.xl))
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
+            val hint = if (compact && steer && !mode.queuedPlaceholder) stringResource(R.string.composer_steer_short) else placeholder
             BasicTextField(
                 value = text,
                 onValueChange = { value -> updateComposerText(value) },
                 enabled = enabled,
-                maxLines = 6,
+                maxLines = if (compact) 2 else 6,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = Oxe.colors.textPrimary),
                 cursorBrush = SolidColor(Oxe.colors.accent),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp).semantics { contentDescription = placeholder },
                 decorationBox = { field ->
                     Box(contentAlignment = Alignment.CenterStart) {
-                        if (text.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = Oxe.colors.textMuted)
+                        if (text.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyLarge, color = Oxe.colors.textMuted)
                         field()
                     }
                 },
@@ -869,7 +875,8 @@ private fun Composer(
                 ) {
                     if (stops && typed) {
                         // Stop stays accessible while typing steer text, and keeps its confirm dialog.
-                        val stopLabel = stringResource(R.string.thread_stop_turn)
+                        val stopDescription = stringResource(R.string.thread_stop_turn)
+                        val stopLabel = if (enlarged) stringResource(R.string.thread_stop_short) else stopDescription
                         OxeButton(
                             text = stopLabel,
                             kind = OxeButtonKind.DANGER,
@@ -878,7 +885,7 @@ private fun Composer(
                                 onStop()
                             },
                             enabled = connected && enabled,
-                            modifier = Modifier.semantics { contentDescription = stopLabel },
+                            modifier = Modifier.semantics { contentDescription = stopDescription },
                         )
                     } else if (running) {
                         Row(

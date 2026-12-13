@@ -11,7 +11,11 @@
   font-size: var(--fs-xs);
   font-weight: var(--weight-medium);
   line-height: var(--leading-snug);
-  pointer-events: none;
+  pointer-events: auto;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+  max-height: calc(100vh - 52px);
+  overflow-y: auto;
   white-space: pre-line;
   transition: opacity var(--duration-fast) var(--ease-standard);
 }

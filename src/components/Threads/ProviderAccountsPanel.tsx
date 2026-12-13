@@ -129,13 +129,13 @@ function AccountCard({
                 {connected ? t('accounts.reconnect') : isIsolated ? t('accounts.multi.signIn') : t('accounts.connect')}
               </Button>
               {connected && (
-                <Button size="sm" variant="ghost" disabled={pending || !window.oxe?.agentAccount} onClick={() => void run(() => useAccountStore.getState().logout(effectiveContext))}>
+                <Button size="sm" variant="secondary" disabled={pending || !window.oxe?.agentAccount} onClick={() => void run(() => useAccountStore.getState().logout(effectiveContext))}>
                   {t('accounts.signOut')}
                 </Button>
               )}
               <Button
                 size="sm"
-                variant="ghost"
+                variant="secondary"
                 icon={<RefreshCw size={12} />}
                 disabled={pending || !window.oxe?.agentAccount}
                 onClick={() => void run(() => useAccountStore.getState().read(effectiveContext))}
@@ -145,7 +145,7 @@ function AccountCard({
               {canSetDefault && accountRecord && (
                 <Button
                   size="sm"
-                  variant="ghost"
+                  variant="secondary"
                   icon={<Star size={12} aria-hidden="true" />}
                   disabled={pending}
                   onClick={() => void run(() => onSetDefault!(accountRecord))}
@@ -156,7 +156,7 @@ function AccountCard({
               {canDelete && accountRecord && (
                 <Button
                   size="sm"
-                  variant="ghost"
+                  variant="secondary"
                   icon={<Trash2 size={12} aria-hidden="true" />}
                   disabled={pending}
                   onClick={() => void run(() => onDelete!(accountRecord))}
@@ -371,7 +371,7 @@ export function ProviderAccountsPanel({ workspaceId, onClose }: { workspaceId: s
             </div>
             {createError && <Notice intent="danger">{createError}</Notice>}
             <div className={routingStyles.addFormActions}>
-              <Button size="sm" variant="ghost" disabled={creating} onClick={() => setAddingAccount(false)}>
+              <Button size="sm" variant="secondary" disabled={creating} onClick={() => setAddingAccount(false)}>
                 {t('common.cancel')}
               </Button>
               <Button size="sm" variant="primary" type="submit" loading={creating} disabled={!newLabel.trim() || creating}>

@@ -1,130 +1,35 @@
-/* Unified Media Preview Card, Thumb Strip, Mention Link & Lightbox (Sergipe Atelier OKLCH tokens, Light & Dark AA, CLS = 0). */
-.card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  width: min(100%, 360px);
-  margin: var(--space-2) 0;
+button.reference {
+  max-width: min(100%, 22rem);
+  min-width: 0;
+  vertical-align: middle;
+  margin-inline-end: var(--space-1);
   border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-lg);
-  background: var(--surface-raised);
-  overflow: hidden;
+  color: var(--tx-secondary);
 }
 
-.card[data-media-kind='image'] {
-  width: fit-content;
-  min-width: 140px;
-  max-width: min(100%, 240px);
-}
-
-.card[data-media-kind='video'] {
-  width: min(100%, 360px);
-}
-
-.card[data-media-kind='video'][data-media-orientation='portrait'] {
-  width: min(100%, 260px);
-}
-
-.card[data-media-kind='audio'] {
-  width: min(100%, 340px);
-}
-
-.cardClean {
-  box-shadow: var(--elevation-1);
-}
-
-.previewStage {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 120px;
-  max-height: 240px;
-  background: var(--surface-sunken);
-  overflow: hidden;
-}
-
-.card[data-media-kind='image'] .previewStage {
-  min-height: 80px;
-  max-height: 160px;
-}
-
-.card[data-media-kind='video'][data-media-orientation='portrait'] .previewStage {
-  max-height: 280px;
-}
-
-.previewButton {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: zoom-in;
-}
-
-.previewImage {
-  display: block;
-  width: auto;
-  max-width: 100%;
-  max-height: 160px;
-  object-fit: contain;
-  background-image:
-    linear-gradient(45deg, color-mix(in srgb, var(--tx-muted) 10%, transparent) 25%, transparent 25%),
-    linear-gradient(-45deg, color-mix(in srgb, var(--tx-muted) 10%, transparent) 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, color-mix(in srgb, var(--tx-muted) 10%, transparent) 75%),
-    linear-gradient(-45deg, transparent 75%, color-mix(in srgb, var(--tx-muted) 10%, transparent) 75%);
-  background-size: 14px 14px;
-  background-position: 0 0, 0 7px, 7px -7px, -7px 0;
-}
-
-.previewVideo {
-  display: block;
-  width: 100%;
-  max-height: 220px;
-  object-fit: contain;
-  background: var(--surface-sunken);
-}
-
-.card[data-media-kind='video'][data-media-orientation='portrait'] .previewVideo {
-  max-height: 280px;
-}
-
-.floatingActions {
-  position: absolute;
-  top: var(--space-2);
-  right: var(--space-2);
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--surface-overlay, var(--surface-raised)) 88%, transparent);
-  backdrop-filter: blur(8px);
-  opacity: 0;
-  transition: opacity var(--duration-fast, 140ms) var(--ease-standard, ease);
-}
-
-.card:hover .floatingActions,
-.card:focus-within .floatingActions {
+button.reference:disabled {
   opacity: 1;
+  cursor: default;
 }
 
-@media (hover: none) {
-  .floatingActions {
-    opacity: 1;
-  }
+.reference img.thumbnail {
+  flex: none;
+  width: var(--space-5);
+  height: var(--space-5);
+  margin: 0;
+  border-radius: var(--radius-xs);
+  object-fit: cover;
 }
 
-.audioStage {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  background: var(--surface-sunken);
+.fileName,
+.status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status {
+  color: var(--tx-muted);
 }
 
 .audioPlayer {
@@ -132,130 +37,6 @@
   height: 36px;
 }
 
-.skeletonStage {
-  width: 100%;
-  height: 160px;
-  background: linear-gradient(90deg, var(--surface-sunken) 25%, var(--surface-chrome) 50%, var(--surface-sunken) 75%);
-  background-size: 200% 100%;
-}
-
-.card[data-media-kind='image'] .skeletonStage {
-  width: 180px;
-  height: 120px;
-}
-
-.card[data-media-kind='video'] .skeletonStage {
-  height: 180px;
-}
-
-.fallbackStage {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2-5, 10px);
-  padding: var(--space-3);
-  color: var(--tx-secondary);
-  font-size: var(--fs-xs);
-  background: var(--surface-sunken);
-}
-
-.fallbackIcon {
-  display: inline-grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 34px;
-  height: 34px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--bd-subtle);
-  background: var(--surface-raised);
-  color: var(--tx-muted);
-}
-
-.fallbackCopy {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.fallbackCopy strong {
-  color: var(--tx-primary);
-  font-size: var(--fs-xs);
-  font-weight: var(--weight-medium);
-}
-
-.fallbackCopy span {
-  color: var(--tx-muted);
-  font-size: var(--fs-2xs);
-}
-
-.footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-2-5, 10px);
-  border-top: 1px solid var(--bd-subtle);
-  background: var(--surface-raised);
-}
-
-.footerMinimal {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: 5px var(--space-2-5, 10px);
-  border-top: 1px solid var(--bd-subtle);
-  background: var(--surface-raised);
-}
-
-.footerMinimal .fileName {
-  font-size: var(--fs-2xs);
-  font-weight: var(--weight-medium);
-  color: var(--tx-secondary);
-}
-
-.footerMinimalMeta {
-  flex-shrink: 0;
-  font-family: var(--font-mono);
-  font-size: var(--fs-2xs);
-  font-variant-numeric: tabular-nums;
-  color: var(--tx-muted);
-}
-
-.meta {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  gap: 1px;
-}
-
-.fileName {
-  font-size: var(--fs-xs);
-  font-weight: var(--weight-semibold);
-  color: var(--tx-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.filePath {
-  font-family: var(--font-mono);
-  font-size: var(--fs-2xs);
-  color: var(--tx-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-.actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
-}
-
-/* ── Activity Thumb Strip (Prints 2, 3, 5, 6) ── */
 .thumbStrip {
   display: inline-flex;
   align-items: center;
@@ -442,15 +223,18 @@ button.mentionLink:focus-visible {
 .lightboxTop {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
+  /* The portal covers the shell. Keep both ends clear of Electron's native window controls. */
+  padding-top: calc(max(var(--bar-lg), env(titlebar-area-height, 0px)) + var(--space-2));
+  -webkit-app-region: no-drag;
   border-bottom: 1px solid var(--bd-subtle);
   background: color-mix(in srgb, var(--surface-chrome) 92%, transparent);
 }
 
 .lightboxTitle {
   display: flex;
+  flex: 1;
   flex-direction: column;
   min-width: 0;
   gap: 2px;

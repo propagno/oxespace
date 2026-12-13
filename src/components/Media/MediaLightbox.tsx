@@ -192,6 +192,7 @@ export function MediaLightbox({
       onClick={event => { if (event.target === event.currentTarget) onClose() }}
     >
       <header className={styles.lightboxTop}>
+        <IconButton variant="secondary" label={t('media.close')} icon={<X size={16} />} onClick={onClose} />
         <div className={styles.lightboxTitle}>
           <strong title={activeFullPath || activeName}>{activeName}</strong>
           {metaParts.length > 0 && <span title={activeFullPath || undefined}>{metaParts.join(' · ')}</span>}
@@ -205,7 +206,6 @@ export function MediaLightbox({
               <IconButton size="sm" label={isPt ? 'Ajustar' : 'Reset zoom'} icon={<RotateCcw size={13} />} onClick={resetZoom} />
             </>
           )}
-          <IconButton size="sm" label={t('media.close')} icon={<X size={15} />} onClick={onClose} />
         </div>
       </header>
 
