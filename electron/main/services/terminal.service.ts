@@ -1,5 +1,6 @@
 import { recordRuntime } from './runtime-diagnostics'
 import { spawn } from 'node-pty'
+import { resolveExecutable as resolveWithProbe } from './terminal/executable'
 import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import type { AppDatabase } from '../db/index'
@@ -21,7 +22,9 @@ import { readSnapshotCappedNative } from './terminal/oxed-wave2-clients'
 import type { PtyDaemonSessionInfo } from './terminal/pty-daemon-protocol'
 import { startedFreshStatus } from './agent-state/pane-resume'
 import { PtyModeTracker } from './pty-mode-tracker'
-export { resolveExecutable } from './terminal/lifecycle-helpers'
+export function resolveExecutable(executable: string, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
+  return resolveWithProbe(executable, env, platform, existsSync)
+}
 import { SessionStarter, type ManagedTerminalStart, type PtyModule, type SessionStartOptions, type StartedProcess } from './terminal/session-start'
 import { CONPTY_START_SCREEN, isDirectHostedPty, SessionOutput, type TerminalSession } from './terminal/session-output'
 import { SessionExits } from './terminal/session-exit'

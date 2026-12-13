@@ -142,7 +142,7 @@ async function openNeedsYouQueue(app: ElectronApplication, page: Page): Promise<
   }
 }
 
-async function measureScene(page: Page, scene: string, density: Density, theme: 'light' | 'dark'): Promise<void> {
+async function measureScene(page: Page, scene: string, density: Density, theme: 'light' | 'dark', include: (id: string) => boolean = () => true): Promise<void> {
   // Settle any finite CSS transitions before reading computed colors so mid-transition frames never look like non-token values.
   await page.evaluate(async () => {
     const finite = document.getAnimations().filter(a => typeof CSSTransition !== 'undefined' && a instanceof CSSTransition)
@@ -154,7 +154,7 @@ async function measureScene(page: Page, scene: string, density: Density, theme: 
     }
     await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
   })
-  const list = measures.filter(measure => measure.scene === scene && measure.densities.includes(density) && measure.themes.includes(theme))
+  const list = measures.filter(measure => measure.scene === scene && include(measure.id) && measure.densities.includes(density) && measure.themes.includes(theme))
   const found = await page.evaluate(({ list, rootSelector, tokenNames }) => {
     const root = document.querySelector(rootSelector) ?? document.body
     const rootStyle = getComputedStyle(document.documentElement)
@@ -349,9 +349,14 @@ test.describe.serial('brand conformance (OXE-149)', () => {
             // thread:changed is applied on a 100ms timer, then the snapshot is read. Measuring in that gap still
             // sees the previous state (an empty conversation) and counts 0 alerts. The four alerts are one answer.
             await page.locator('[data-ui=alert]').nth(3).waitFor({ state: 'visible', timeout: 10_000 })
-            // CR-53: AG-11 folds a finished turn's work under its "N actions" line; open it to measure the steps inside.
-            const fold = page.getByTestId('thread-turn-fold').last()
-            if (await fold.getAttribute('aria-expanded') === 'false') await fold.click()
+            // Each semantic action group can have a separate fold, including the failed command.
+            const folds = page.getByTestId('thread-turn-fold')
+            await folds.first().waitFor()
+            for (const fold of await folds.all()) {
+              if (await fold.getAttribute('aria-expanded') === 'false') await fold.click()
+            }
+            await page.locator('.thread-timeline').evaluate(node => { node.scrollTop = 0 })
+            await page.locator('[data-ui=explore-group]').first().waitFor({ timeout: 3000 })
             const explore = page.locator('[data-ui=explore-group] [aria-expanded=false]').first()
             if (await explore.count()) await explore.click()
             await page.locator('[data-ui=step], [data-ui=reasoning]').first().waitFor({ timeout: 5_000 }).catch(() => console.log('[BRAND] the fold showed no step'))
@@ -371,7 +376,14 @@ test.describe.serial('brand conformance (OXE-149)', () => {
           } catch (error) {
             console.log(`[BRAND] could not set the anatomy state: ${(error as Error).message.split('\n')[0]}`)
           }
-          await measureScene(page, 'chat-anatomy', density, theme)
+          // Virtual rows at opposite ends cannot be mounted simultaneously.
+          // Partition the same measures so each runs exactly once, even for new targets.
+          const atStart = (id: string) => ['BRD-25.step.height', 'BRD-25.reasoning.font'].includes(id)
+          await page.locator('[data-ui=explore-group] [data-ui=step]').first().waitFor()
+          await measureScene(page, 'chat-anatomy', density, theme, atStart)
+          await page.locator('.thread-timeline').evaluate(node => { node.scrollTop = node.scrollHeight })
+          await page.locator('[data-ui=alert]').nth(3).waitFor()
+          await measureScene(page, 'chat-anatomy', density, theme, id => !atStart(id))
           await openSettings(page)
           await page.getByRole('dialog', { name: 'Settings', exact: true }).waitFor()
           // With a workspace open Settings can open in that workspace's scope: open the app's General page, which BRD-06 measures.
