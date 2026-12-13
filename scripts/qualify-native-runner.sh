@@ -3,13 +3,19 @@
 set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_WORKFLOW:-}" == 'Rust qualification' ]] || exit 2
 mkdir -p reports
-gui=()
-if [[ "$RUNNER_OS" == Linux ]]; then gui=(bash scripts/run-with-xvfb.sh); fi
+# macOS ships Bash 3.2, where an empty command-prefix array trips nounset.
+run_playwright() {
+  if [[ "$RUNNER_OS" == Linux ]]; then
+    bash scripts/run-with-xvfb.sh npx --no-install playwright test "$@"
+  else
+    npx --no-install playwright test "$@"
+  fi
+}
 case "$1" in
   runtime)
     export OXE_CHAT_BENCH=1 OXE_CHAT_RUNS=30
     if [[ "$MODE" == stress ]]; then export OXE_CHAT_RUNS=80; fi
-    "${gui[@]}" npx --no-install playwright test --workers=1 --retries=0 \
+    run_playwright --workers=1 --retries=0 \
       oxechat-stream-perf.spec.ts quit-many-shells.spec.ts 2>&1 | tee reports/runtime.log
     ;;
   package)
@@ -48,7 +54,7 @@ case "$1" in
     fi
     export OXESPACE_PACKAGED_EXECUTABLE
     OXESPACE_PACKAGED_EXECUTABLE=$(node -p "require('node:fs').realpathSync.native(process.argv[1])" "$copy/$executable")
-    "${gui[@]}" npx --no-install playwright test --config playwright.tools.config.ts \
+    run_playwright --config playwright.tools.config.ts \
       packaged-recovery.spec.ts --workers=1 --retries=0 2>&1 | tee reports/recovery.log
     ;;
   *) exit 2 ;;
