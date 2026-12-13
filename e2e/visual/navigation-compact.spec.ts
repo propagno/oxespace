@@ -97,6 +97,11 @@ for (const locale of locales) for (const appearance of ['light', 'dark'] as cons
           await page.keyboard.press('Enter')
           await expect(modeButton(page, 'thread')).toHaveAttribute('aria-selected', 'true')
           await expect(modeButton(page, 'thread')).toHaveAttribute('aria-busy', 'false')
+          // Selected mode and the lazy-loaded content settle independently.
+          // Reopen after the destination has mounted, with the pointer away
+          // from the menu so hover does not compete with keyboard navigation.
+          await expect(page.locator('.thread-welcome')).toBeVisible()
+          await page.mouse.move(2, 2)
           const reopened = await submenu(page, button, locale.view)
           await expect(reopened.getByRole('menuitemradio', { checked: true })).toHaveAccessibleName(/^OxeChat/)
           await capture(`view-${width}.png`, reopened)
