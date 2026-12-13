@@ -349,13 +349,16 @@ test.describe.serial('brand conformance (OXE-149)', () => {
             // thread:changed is applied on a 100ms timer, then the snapshot is read. Measuring in that gap still
             // sees the previous state (an empty conversation) and counts 0 alerts. The four alerts are one answer.
             await page.locator('[data-ui=alert]').nth(3).waitFor({ state: 'visible', timeout: 10_000 })
+            // Stop following the latest answer before interacting with the earlier rows.
+            await page.locator('.thread-timeline').press('Home')
             // Each semantic action group can have a separate fold, including the failed command.
             const folds = page.getByTestId('thread-turn-fold')
             await folds.first().waitFor()
             for (const fold of await folds.all()) {
               if (await fold.getAttribute('aria-expanded') === 'false') await fold.click()
             }
-            await page.locator('.thread-timeline').evaluate(node => { node.scrollTop = 0 })
+            // Expansion can reposition the virtual anchor. Return to the first row.
+            await page.locator('.thread-timeline').press('Home')
             await page.locator('[data-ui=explore-group]').first().waitFor({ timeout: 3000 })
             const explore = page.locator('[data-ui=explore-group] [aria-expanded=false]').first()
             if (await explore.count()) await explore.click()
@@ -374,14 +377,14 @@ test.describe.serial('brand conformance (OXE-149)', () => {
               await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
             })
           } catch (error) {
-            console.log(`[BRAND] could not set the anatomy state: ${(error as Error).message.split('\n')[0]}`)
+            throw new Error('Could not prepare the chat anatomy scene', { cause: error })
           }
           // Virtual rows at opposite ends cannot be mounted simultaneously.
           // Partition the same measures so each runs exactly once, even for new targets.
           const atStart = (id: string) => ['BRD-25.step.height', 'BRD-25.reasoning.font'].includes(id)
           await page.locator('[data-ui=explore-group] [data-ui=step]').first().waitFor()
           await measureScene(page, 'chat-anatomy', density, theme, atStart)
-          await page.locator('.thread-timeline').evaluate(node => { node.scrollTop = node.scrollHeight })
+          await page.locator('.thread-timeline').press('End')
           await page.locator('[data-ui=alert]').nth(3).waitFor()
           await measureScene(page, 'chat-anatomy', density, theme, id => !atStart(id))
           await openSettings(page)
