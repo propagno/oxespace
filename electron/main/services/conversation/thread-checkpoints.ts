@@ -233,7 +233,7 @@ export class ThreadCheckpointService {
     if (checkpoint.state === 'open' || checkpoint.state === 'failed') return []
     const root = await canonicalRoot(checkpoint.root_path)
     const files = this.db.prepare('SELECT path, pre_exists, pre_content, pre_hash, post_exists, post_hash FROM conversation_checkpoint_files WHERE checkpoint_id = ? ORDER BY path').all(checkpointId) as CheckpointFileRow[]
-    // Batch-hash all checkpoint files in a single Rust daemon IPC call when available,
+    // Batch-hash all checkpoint files through the Rust daemon when available,
     // avoiding Node.js file reads for reverted/modified files.
     let hashMap: Map<string, PtyDaemonFileHashEntry> | null = null
     if (files.length > 0) {
@@ -252,7 +252,7 @@ export class ThreadCheckpointService {
 
   /**
    * Batched per-file standing for multiple turns of a conversation in one SQLite query
-   * and one daemon `hashFiles` pass (plus deduplicated disk reads) per unique checkout root.
+   * and bounded daemon `hashFiles` batches (plus deduplicated disk reads) per unique checkout root.
    */
   async turnsFileStates(threadId: string, turnIds: string[]): Promise<Record<string, CheckpointFileStatus[]>> {
     const uniqueTurnIds = [...new Set(turnIds.filter(Boolean))]
@@ -328,7 +328,8 @@ export class ThreadCheckpointService {
     const hashByRoot = new Map<string, Map<string, PtyDaemonFileHashEntry> | null>()
     const daemon = getActivePtyDaemonClient()
     if (daemon) {
-      await Promise.all([...pathsByRoot.entries()].map(async ([root, pathSet]) => {
+      const pendingRoots = pathsByRoot.entries()
+      const hashRoot = async ([root, pathSet]: [string, Set<string>]): Promise<void> => {
         if (!pathSet.size) return
         try {
           const entries = await daemon.hashFiles(root, [...pathSet])
@@ -336,7 +337,11 @@ export class ThreadCheckpointService {
         } catch {
           hashByRoot.set(root, null)
         }
-      }))
+      }
+      const worker = async (): Promise<void> => {
+        for (const entry of pendingRoots) await hashRoot(entry)
+      }
+      await Promise.all([worker(), worker()])
     }
 
     // Only cache disk reads for paths referenced by >= 2 turns (avoids retaining hundreds of file buffers in memory).

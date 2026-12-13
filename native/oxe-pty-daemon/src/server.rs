@@ -6,6 +6,7 @@ use crate::git_fast::{
 };
 use crate::job::ProcessTreeGuard;
 use crate::metrics::{ResourceCollector, TrackedGroup};
+use crate::outbound::{self, Outbound, Traffic};
 use crate::protocol::{
     assert_local_daemon_endpoint, tokens_equal, PtyDaemonRequest, PtyDaemonResponse,
     PTY_DAEMON_MAX_FRAME_BYTES, PTY_DAEMON_PROTOCOL_VERSION,
@@ -36,8 +37,8 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::sync::{mpsc, Notify, Semaphore};
+use tokio::io::{AsyncRead, AsyncWrite, BufReader};
+use tokio::sync::{Notify, Semaphore};
 
 mod frame;
 mod idle;
@@ -233,19 +234,9 @@ where
 {
     let state = &guard.state;
     let client_id = state.next_client_id.fetch_add(1, Ordering::Relaxed);
-    let (reader_half, mut writer_half) = tokio::io::split(stream);
-    let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
-
-    let writer_task = tokio::spawn(async move {
-        while let Some(line) = rx.recv().await {
-            if writer_half.write_all(&line).await.is_err() {
-                break;
-            }
-            if writer_half.flush().await.is_err() {
-                break;
-            }
-        }
-    });
+    let (reader_half, writer_half) = tokio::io::split(stream);
+    let (tx, rx) = outbound::channel();
+    let mut writer_task = tokio::spawn(rx.run(writer_half));
 
     let mut reader = BufReader::new(reader_half);
     let mut authenticated = false;
@@ -260,7 +251,10 @@ where
             // A falha de escrita fecha o receptor mesmo com a entrada ainda aberta.
             _ = tx.closed() => break,
             _ = &mut auth_timeout, if !authenticated => break,
-            result = frame::read(&mut reader, &mut raw_buf, PTY_DAEMON_MAX_FRAME_BYTES) => result,
+            result = async {
+                tx.ready().await;
+                frame::read(&mut reader, &mut raw_buf, PTY_DAEMON_MAX_FRAME_BYTES).await
+            } => result,
         };
 
         match read_res {
@@ -270,6 +264,7 @@ where
                 writer_task.abort();
                 break;
             }
+            Ok(true) if tx.is_closed() => break,
             Ok(true) => {}
         }
         let decoded = String::from_utf8_lossy(&raw_buf);
@@ -392,7 +387,15 @@ where
     drop(raw_buf);
     attached_sessions.disconnect();
     drop(tx);
-    let _ = writer_task.await;
+    // A half-closed peer may also stop reading. Bound the entire drain,
+    // including the case where a blocking job still owns a sender.
+    if tokio::time::timeout(Duration::from_secs(5), &mut writer_task)
+        .await
+        .is_err()
+    {
+        writer_task.abort();
+        let _ = writer_task.await;
+    }
 }
 
 fn hello_response(id: u64) -> PtyDaemonResponse {
@@ -407,10 +410,7 @@ fn hello_response(id: u64) -> PtyDaemonResponse {
     )
 }
 
-fn send_response(
-    tx: &mpsc::UnboundedSender<Vec<u8>>,
-    resp: PtyDaemonResponse<impl serde::Serialize>,
-) {
+fn send_response(tx: &Outbound, resp: PtyDaemonResponse<impl serde::Serialize>) {
     if let Ok(mut json) = serde_json::to_vec(&resp) {
         // Se o vetor estiver cheio, o LF sozinho não deve dobrar a reserva.
         let len = json.len();
@@ -420,14 +420,14 @@ fn send_response(
         if json.capacity() > 2 * len {
             json.shrink_to_fit();
         }
-        let _ = tx.send(json);
+        let _ = tx.send(json, Traffic::Control);
     }
 }
 
 fn handle_read_snapshot_capped(
     id: u64,
     req: &serde_json::Value,
-    tx: &mpsc::UnboundedSender<Vec<u8>>,
+    tx: &Outbound,
     state: &Arc<DaemonState>,
 ) {
     let Some(session_id) = req.get("sessionId").and_then(|v| v.as_str()) else {
@@ -472,7 +472,7 @@ fn handle_read_snapshot_capped(
 
 fn handle_authenticated_request(
     req: PtyDaemonRequest,
-    tx: &mpsc::UnboundedSender<Vec<u8>>,
+    tx: &Outbound,
     state: &Arc<DaemonState>,
     attached_sessions: &mut Subscriptions,
 ) -> bool {
@@ -1106,7 +1106,7 @@ mod tests {
 
     #[test]
     fn resposta_na_fila_preserva_json_e_um_unico_lf() {
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx, mut rx) = crate::outbound::channel();
         let resposta = PtyDaemonResponse::ok(42, serde_json::json!({"texto":"ação\r\n🚀"}));
         let esperado = format!("{}\n", serde_json::to_string(&resposta).unwrap());
         send_response(&tx, resposta);
@@ -1122,7 +1122,7 @@ mod tests {
             idle_shutdown_ms: 1000,
         }));
         let _permit = state.diff_slot.try_acquire().unwrap();
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx, mut rx) = crate::outbound::channel();
         let mut sessions = Subscriptions::new(1);
         for request in [
             PtyDaemonRequest::WorktreeDiffSummary {

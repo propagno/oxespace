@@ -1,4 +1,4 @@
-use super::{OutputPhase, PtyDaemonAttachResult, PtySessionState, UnboundedSender};
+use super::{Outbound, OutputPhase, PtyDaemonAttachResult, PtySessionState};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak};
 
@@ -21,7 +21,7 @@ impl Subscriptions {
         &mut self,
         id: String,
         state: &Arc<Mutex<PtySessionState>>,
-        tx: UnboundedSender<Vec<u8>>,
+        tx: Outbound,
         responder: impl FnOnce(PtyDaemonAttachResult) -> T,
     ) -> T {
         if let Some(previous) = self.states.insert(id, Arc::downgrade(state)) {

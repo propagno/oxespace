@@ -244,6 +244,35 @@ describe.skipIf(!rustBin && !requireRustDaemon)('oxe-pty-daemon (Rust) — end-t
     console.log('PTY echo', { p50: samples[44], p95: samples[85], max: samples[89] })
   }, 180_000)
 
+  it('resubscribes after a lost pipe without restarting the PTY or replaying input', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'oxe-rebind-'))
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+    const { endpoint, token, client } = await startRustDaemon(dir, 'rebind')
+    const pane = new DaemonPtyClient({ endpoint, token, reconnect: async () => { throw Error('unexpected launch') } })
+    cleanups.push(() => pane.detachClient())
+    await pane.connect()
+    const sessionId = 'rebind'
+    const info = await client.spawnSession({
+      sessionId, file: NODE_EXECUTABLE, cwd: dir, cols: 80, rows: 24,
+      args: ['-e', "let n=0; require('node:readline').createInterface({input:process.stdin}).on('line',()=>console.log('ack-'+ ++n));console.log('ready')"]
+    })
+    cleanups.push(() => client.killSession(sessionId))
+    const { pty, ringTail } = await pane.attachSession(sessionId)
+    let output = ringTail
+    pty.onData(data => { output += data })
+    await waitFor(async () => output.includes('ready'))
+    await pane.write(sessionId, 'first\r')
+    await waitFor(async () => output.includes('ack-1'))
+    const transport = pane as unknown as { socket: import('node:net').Socket }
+    const old = transport.socket
+    old.destroy()
+    await waitFor(async () => pane.connected && transport.socket !== old)
+    await pane.write(sessionId, 'second\r')
+    await waitFor(async () => output.includes('ack-2'))
+    expect(output.match(/ack-1/g)).toHaveLength(1)
+    expect((await client.listSessions()).find(item => item.sessionId === sessionId)?.pid).toBe(info.pid)
+  }, 30000)
+
   it('enforces auth, survives client detach, and serves native VT readScreen without @xterm/headless', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'oxe-rust-e2e-'))
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }))

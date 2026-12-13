@@ -20,9 +20,9 @@ mod frame_size;
 mod subscriptions;
 pub(crate) use subscriptions::Subscriptions;
 mod output;
+use crate::outbound::{Outbound, Traffic};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::Notify;
 
 #[derive(PartialEq)]
@@ -47,7 +47,7 @@ pub struct PtySessionState {
     pub da1: Da1Filter,
     pub screen: NativeScreen,
     pub coalescer: PtyOutputCoalescer,
-    pub subscribers: HashMap<u64, UnboundedSender<Vec<u8>>>,
+    pub subscribers: HashMap<u64, Outbound>,
 }
 
 impl PtySessionState {
@@ -124,19 +124,19 @@ impl PtySessionState {
         };
         serde_json::to_writer(&mut serialized, &evt).unwrap();
         serialized.push(b'\n');
-        self.broadcast_line(serialized);
+        self.broadcast_line(serialized, Traffic::Data);
     }
 
-    fn broadcast_line(&mut self, mut serialized: Vec<u8>) {
+    fn broadcast_line(&mut self, mut serialized: Vec<u8>, traffic: Traffic) {
         let mut remaining = self.subscribers.len();
         self.subscribers.retain(|_, tx| {
             remaining -= 1;
             // O último destino recebe o vetor original, inclusive no caso de um só cliente.
             if remaining == 0 {
-                return tx.send(std::mem::take(&mut serialized)).is_ok();
+                return tx.send(std::mem::take(&mut serialized), traffic).is_ok();
             }
             // O receptor ainda pode fechar entre a consulta e o envio.
-            !tx.is_closed() && tx.send(serialized.clone()).is_ok()
+            !tx.is_closed() && tx.send(serialized.clone(), traffic).is_ok()
         });
     }
 
@@ -161,7 +161,7 @@ impl PtySessionState {
         }
         self.flush_coalescer();
         self.alive = false;
-        self.broadcast_line(line);
+        self.broadcast_line(line, Traffic::Control);
         self.subscribers.clear();
     }
 }
@@ -562,7 +562,7 @@ mod tests {
     use super::*;
     use tokio::sync::mpsc;
 
-    fn sessao(id: usize, tx: &UnboundedSender<Vec<u8>>) -> PtySessionState {
+    fn sessao(id: usize, tx: &Outbound) -> PtySessionState {
         PtySessionState {
             output_phase: OutputPhase::Reading,
             session_id: format!("s{id}"),
@@ -637,7 +637,7 @@ mod tests {
         use std::io::Read;
         use std::sync::Barrier;
 
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx, mut rx) = crate::outbound::channel();
         let state = Mutex::new(sessao(0, &tx));
         let done = Condvar::new();
         let ready = Barrier::new(2);
@@ -677,7 +677,7 @@ mod tests {
 
     #[test]
     fn eof_antes_da_saida_preserva_substituicao_utf8_e_ordem() {
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx, mut rx) = crate::outbound::channel();
         let state = Mutex::new(sessao(0, &tx));
         let done = Condvar::new();
         let mut reader = output::OutputReader::new(&b"ok\xf0\x9f"[..]);
@@ -701,7 +701,7 @@ mod tests {
 
     #[test]
     fn saida_sem_eof_limita_espera_e_congela_replay() {
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx, mut rx) = crate::outbound::channel();
         let state = Mutex::new(sessao(0, &tx));
         let done = Condvar::new();
         let mut guard = state.lock().unwrap();
@@ -721,7 +721,7 @@ mod tests {
 
     #[test]
     fn reserva_inclui_escapes_e_lf_sem_mudar_os_bytes_do_evento() {
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx, mut rx) = crate::outbound::channel();
         let mut s = sessao(0, &tx);
         s.session_id = "í\"\\\n".into();
         for data in [
@@ -756,8 +756,8 @@ mod tests {
 
     #[test]
     fn eco_direto_respeita_lote_pendente_e_ordem_nos_dois_assinantes() {
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        let (outro, mut rx_outro) = mpsc::unbounded_channel();
+        let (tx, mut rx) = crate::outbound::channel();
+        let (outro, mut rx_outro) = crate::outbound::channel();
         let mut s = sessao(0, &tx);
         s.subscribers.insert(2, outro);
         let agora = Instant::now();
@@ -785,8 +785,8 @@ mod tests {
 
     #[test]
     fn dois_assinantes_recebem_a_mesma_linha_e_um_pode_desconectar() {
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        let (outro, mut rx_outro) = mpsc::unbounded_channel();
+        let (tx, mut rx) = crate::outbound::channel();
+        let (outro, mut rx_outro) = crate::outbound::channel();
         let mut s = sessao(0, &tx);
         s.subscribers.insert(2, outro);
         s.broadcast_data("ação\r\n");
@@ -805,17 +805,17 @@ mod tests {
     #[test]
     fn uma_fila_recebe_o_vetor_original_independentemente_da_ordem_do_mapa() {
         for total in [1, 2, 8] {
-            let (tx, rx) = mpsc::unbounded_channel();
+            let (tx, rx) = crate::outbound::channel();
             let mut s = sessao(0, &tx);
             let mut filas = vec![rx];
             for id in 2..=total {
-                let (tx, rx) = mpsc::unbounded_channel();
+                let (tx, rx) = crate::outbound::channel();
                 s.subscribers.insert(id, tx);
                 filas.push(rx);
             }
             let linha = vec![42u8; 65580];
             let original = linha.as_ptr();
-            s.broadcast_line(linha);
+            s.broadcast_line(linha, Traffic::Data);
             let recebidas: Vec<_> = filas.iter_mut().map(|rx| rx.try_recv().unwrap()).collect();
             assert_eq!(
                 recebidas.iter().filter(|v| v.as_ptr() == original).count(),
@@ -828,12 +828,12 @@ mod tests {
 
     #[test]
     fn consumidor_parado_recebe_cauda_e_saida_apos_desconexao_de_outros() {
-        let (tx, mut ativo) = mpsc::unbounded_channel();
+        let (tx, mut ativo) = crate::outbound::channel();
         let mut s = sessao(0, &tx);
-        let (tx_lento, mut lento) = mpsc::unbounded_channel();
+        let (tx_lento, mut lento) = crate::outbound::channel();
         s.subscribers.insert(2, tx_lento);
         for id in 3..=8 {
-            let (tx, rx) = mpsc::unbounded_channel();
+            let (tx, rx) = crate::outbound::channel();
             drop(rx);
             s.subscribers.insert(id, tx);
         }
@@ -860,7 +860,7 @@ mod tests {
 
     #[test]
     fn captura_temporaria_permite_eco_e_resize_sem_misturar_quadros() {
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx, mut rx) = crate::outbound::channel();
         let mut s = sessao(0, &tx);
         let inicio = "\x1b[32mação🚀\x1b[0m\r\n".repeat(30);
         s.process_read(&inicio, true, Instant::now());
@@ -908,7 +908,7 @@ mod tests {
 
     #[test]
     fn captura_nas_dimensoes_atuais_usa_tela_viva() {
-        let (tx, _rx) = mpsc::unbounded_channel();
+        let (tx, _rx) = crate::outbound::channel();
         let mut s = sessao(0, &tx);
         s.process_read("visível", true, Instant::now());
         s.ring = PtyRingBuffer::new(64);
@@ -928,8 +928,27 @@ mod tests {
     }
 
     #[test]
+    fn saturated_subscriber_detaches_without_losing_other_clients_or_replay() {
+        let (slow, _backlog) = crate::outbound::tiny_channel();
+        let (fast, mut active) = crate::outbound::channel();
+        let mut state = sessao(0, &slow);
+        state.subscribers.insert(2, fast);
+        // Fill the slow connection using tiny frames from a different session.
+        slow.send(vec![0], Traffic::Data).unwrap();
+        let payload = "echo 🚀";
+        state.process_read(payload, true, Instant::now());
+        assert!(slow.is_closed());
+        assert_eq!(state.subscribers.len(), 1);
+        assert!(state.subscribers.contains_key(&2));
+        assert_eq!(state.ring.snapshot(), payload);
+        let event: serde_json::Value = serde_json::from_slice(&active.try_recv().unwrap()).unwrap();
+        assert_eq!(event["data"], payload);
+        assert!(!state.subscribers.is_empty());
+    }
+
+    #[test]
     fn oito_sessoes_preservam_eco_e_replay_com_consumidor_parado() {
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx, mut rx) = crate::outbound::channel();
         let mut sessoes: Vec<_> = (0..8).map(|id| sessao(id, &tx)).collect();
         let inicio = Instant::now();
         let bloco = "0123456789ABCDEF".repeat(512);
@@ -967,7 +986,7 @@ mod tests {
 
     #[test]
     fn leitura_completa_aguarda_quatro_ms_e_desconexao_preserva_replay() {
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx, mut rx) = crate::outbound::channel();
         let mut s = sessao(0, &tx);
         let inicio = Instant::now();
         let bloco = "🚀".repeat(2048);
@@ -992,16 +1011,21 @@ mod tests {
 
     #[test]
     fn assinatura_segue_o_estado_original_e_preserva_outros_clientes() {
-        let (outro, _rx) = mpsc::unbounded_channel();
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (outro, _rx) = crate::outbound::channel();
+        let (tx, mut rx) = crate::outbound::channel();
         let antiga = Arc::new(Mutex::new(sessao(0, &outro)));
         let nova = Arc::new(Mutex::new(sessao(0, &outro)));
         let mut cliente = Subscriptions::new(2);
         cliente.attach("s0".into(), &antiga, tx.clone(), |res| res);
         cliente.attach("s0".into(), &nova, tx.clone(), |res| res);
         assert_eq!(antiga.lock().unwrap().subscribers.len(), 1);
-        antiga.lock().unwrap().broadcast_line(b"antiga".to_vec());
-        nova.lock().unwrap().broadcast_line(b"nova".to_vec());
+        antiga
+            .lock()
+            .unwrap()
+            .broadcast_line(b"antiga".to_vec(), Traffic::Data);
+        nova.lock()
+            .unwrap()
+            .broadcast_line(b"nova".to_vec(), Traffic::Data);
         assert_eq!(rx.try_recv().unwrap(), b"nova");
         cliente.detach("s0");
         cliente.detach("s0");
@@ -1021,8 +1045,8 @@ mod tests {
 
     #[test]
     fn assinatura_enfileira_resposta_antes_dos_dados_e_da_saida() {
-        let (outro, mut controle) = mpsc::unbounded_channel();
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (outro, mut controle) = crate::outbound::channel();
+        let (tx, mut rx) = crate::outbound::channel();
         let estado = Arc::new(Mutex::new(sessao(0, &outro)));
         let mut cliente = Subscriptions::new(2);
         estado
@@ -1036,7 +1060,7 @@ mod tests {
                 Err(std::sync::TryLockError::WouldBlock)
             ));
             assert!(rx.is_empty());
-            tx.send(b"resposta".to_vec()).unwrap();
+            tx.send(b"resposta".to_vec(), Traffic::Control).unwrap();
         });
         let mut s = estado.lock().unwrap();
         s.process_read("ação🚀", true, Instant::now());
@@ -1056,7 +1080,7 @@ mod tests {
     fn assinatura_permite_eco_de_outra_sessao_antes_da_resposta() {
         use std::sync::Barrier;
 
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx, mut rx) = crate::outbound::channel();
         let primeira = Arc::new(Mutex::new(sessao(0, &tx)));
         let segunda = Arc::new(Mutex::new(sessao(1, &tx)));
         let pausa = Barrier::new(2);
@@ -1084,7 +1108,7 @@ mod tests {
 
     #[test]
     fn assinatura_repetida_entrega_lote_e_nao_reabre_saida_encerrada() {
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx, mut rx) = crate::outbound::channel();
         let estado = Arc::new(Mutex::new(sessao(0, &tx)));
         let mut cliente = Subscriptions::new(1);
         cliente.attach("s0".into(), &estado, tx.clone(), |res| res);
