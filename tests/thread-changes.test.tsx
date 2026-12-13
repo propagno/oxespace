@@ -5,13 +5,30 @@ import type { ThreadEvent, ThreadSnapshot } from '../shared/types/thread'
 import { changeSummary, threadChanges, turnChanges } from '../src/components/Threads/threadChanges'
 import { parseThreadPatch, splitThreadPatch } from '../shared/threadPatch'
 import { ThreadChangesPanel } from '../src/components/Threads/ThreadChangesPanel'
-import { ThreadFileActivity } from '../src/components/Threads/ThreadFileActivity'
+import { ThreadFileActivity, ThreadInlineEvidence } from '../src/components/Threads/ThreadFileActivity'
 
 afterEach(cleanup)
 const patch = '--- a/file.ts\n+++ b/file.ts\n@@ -8,2 +8,2 @@\n-old\n+new\n context\n'
 function tool(id: string): ThreadEvent { return { type: 'tool', id, name: 'fileChange', state: 'completed', detail: 'file.ts', files: [{ path: '/repo/file.ts', kind: 'update', state: 'completed', source: 'native-patch', artifactId: id, additions: 1, deletions: 1 }] } }
 const thread: ThreadSnapshot['thread'] = { id: 't', workspaceId: 'ws', projectId: 'p', rootPath: '/repo', provider: 'codex', nativeSessionId: null, title: 'Review', pinned: false, status: 'idle', createdAt: 1, updatedAt: 1 }
 describe('transparent file changes', () => {
+  it('drops the previous artifact immediately on a change of evidence', async () => {
+    const previous = Object.getOwnPropertyDescriptor(window, 'oxe')
+    const artifact = vi.fn().mockResolvedValueOnce({ content: 'first evidence', source: 'tool-input' })
+      .mockResolvedValueOnce({ content: 'second evidence', source: 'tool-input' })
+    Object.defineProperty(window, 'oxe', { configurable: true, value: { thread: { artifact } } })
+    try {
+      const view = render(<ThreadInlineEvidence threadId="t" artifactId="a" />)
+      expect(await screen.findByText('first evidence')).toBeVisible()
+      view.rerender(<ThreadInlineEvidence threadId="t" artifactId="b" />)
+      expect(screen.queryByText('first evidence')).toBeNull()
+      expect(await screen.findByText('second evidence')).toBeVisible()
+    } finally {
+      if (previous) Object.defineProperty(window, 'oxe', previous)
+      else Reflect.deleteProperty(window, 'oxe')
+    }
+  })
+
   it('counts hunk lines correctly, including removed content that starts with dashes', () => {
     expect(parseThreadPatch(patch)).toMatchObject({ additions: 1, deletions: 1, hunks: [{ lines: [{ oldLineNo: 8, newLineNo: null }, { oldLineNo: null, newLineNo: 8 }, { oldLineNo: 9, newLineNo: 9 }] }] })
     expect(parseThreadPatch('@@ -1 +1 @@\n----\n++++\n')).toMatchObject({ additions: 1, deletions: 1 })
@@ -28,6 +45,19 @@ describe('transparent file changes', () => {
     const observation: ThreadEvent = { type: 'turn-diff', id: 'verified-diff:turn', turnId: 'turn', files: [{ path: 'README.md', kind: 'update', source: 'working-tree-observation', state: 'completed' }] }
     expect(turnChanges([aggregate, observation]).map(entry => entry.file.path)).toEqual(['file.ts', 'README.md'])
   })
+  it('opens a large file manifest incrementally through its last path', () => {
+    const event = tool('many')
+    if (event.type !== 'tool') throw Error('Expected tool')
+    event.files = Array.from({ length: 101 }, (_, i) => ({ path: '/repo/file-' + i + '.ts', kind: 'update' }))
+    render(<ThreadFileActivity event={event} root="/repo" threadId="t" onOpen={() => {}} />)
+    expect(screen.queryByText('file-100.ts')).toBeNull()
+    fireEvent.click(screen.getByText('50 / 101'))
+    fireEvent.click(screen.getByText('100 / 101'))
+    expect(screen.getByText('file-100.ts')).toBeVisible()
+    fireEvent.click(screen.getByText('101 / 101'))
+    expect(screen.queryByText('file-100.ts')).toBeNull()
+  })
+
   it('explains why a file operation failed instead of showing only an ambiguous status', () => {
     const event = tool('failed')
     if (event.type === 'tool') {

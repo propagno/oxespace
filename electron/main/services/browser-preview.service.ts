@@ -90,7 +90,7 @@ export class BrowserPreviewService {
   private tabSessions = new Map<string, BrowserPreviewSessionState>()
   private watchedSessions = new WeakSet<Session>()
   /** The agent access main lets each owner have (T43); a tab follows its owner. */
-  private agentGrants = new Map<string, {granted: boolean; autonomous?: boolean; ownerKey: string; workspaceId?: string}>()
+  private agentGrants = new Map<string, {granted: boolean; ownerKey: string; workspaceId?: string}>()
   /** Safe downloads captured from preview sessions, keyed by ownerKey (bounded ring buffer). */
   private downloadsByOwner = new Map<string, BrowserPreviewDownload[]>()
   /** Per-owner preview preferences preserved across tab close / chat switches while the window stays open (OXE-442). */
@@ -170,13 +170,24 @@ export class BrowserPreviewService {
     if (!id) { id = randomUUID(); this.sessions.set(ownerKey, id) }
     return id
   }
-  session(window: BrowserWindow, input: {ownerKey:string;action:'open'|'new'|'select'|'close'|'navigate';tabId?:string;url?:string;allowExternal?:boolean}): BrowserPreviewSessionState {
+  session(window: BrowserWindow, input: {ownerKey:string;action:'open'|'new'|'select'|'close'|'navigate';tabId?:string;url?:string;allowExternal?:boolean}, source: 'panel' | 'internal' = 'internal'): BrowserPreviewSessionState {
     if (!input || typeof input.ownerKey !== 'string' || !input.ownerKey || !['open','new','select','close','navigate'].includes(input.action)) throw new Error('Invalid browser session action')
     const key = this.ownerKey(window,input.ownerKey)
     let state = this.tabSessions.get(key)
     if (!state) {
       const id = randomUUID()
       state = {ownerKey:input.ownerKey,sessionId:this.sessionId(input.ownerKey),activeTabId:id,tabs:[{id,url:null,title:'New tab',loading:false,error:null,canGoBack:false,canGoForward:false}]}
+      // Only the UI opening a new owner initializes access. MCP tab operations, focus, mount and
+      // renderer synchronization cannot restore a revoked grant or opt into autonomous actions.
+      if (source === 'panel' && input.action === 'open') {
+        if (!this.ownerSettings.has(key)) this.settingsFor(window, input.ownerKey).allowExternal = true
+        if (!this.agentGrants.has(key)) {
+          this.agentGrants.set(key, {
+            ownerKey: input.ownerKey, granted: true,
+            workspaceId: input.ownerKey.startsWith('thread:') ? undefined : input.ownerKey
+          })
+        }
+      }
       this.tabSessions.set(key,state)
       window.once('closed',() => { this.tabSessions.delete(key); this.agentGrants.delete(key); this.ownerSettings.delete(key); previewGrants.endSession(this.sessionId(input.ownerKey)) })
     }
@@ -459,6 +470,10 @@ export class BrowserPreviewService {
     let found: 'failed' | 'loading' | null = null
     for (const [key,state] of this.tabSessions) {
       if (state.ownerKey !== ownerKey) continue
+      if (this.ownerSettings.get(key)?.allowExternal === false && judgePreviewUrl(url).kind !== 'loopback') {
+        found ??= 'failed'
+        continue
+      }
       const meta = state.tabs.find(tab => tab.id === state.activeTabId)
       if (meta?.url !== url) continue
       if (meta.error) { found ??= 'failed'; continue }
@@ -471,11 +486,6 @@ export class BrowserPreviewService {
   }
   /** Whether main lets agents drive this owner's preview in this window (T43). */
   hasAgentAccess(window: BrowserWindow, ownerKey: string): boolean { return this.agentGrants.get(this.ownerKey(window,ownerKey))?.granted === true }
-  /** Whether the person explicitly opted into autonomous agent execution via the Agent access checkbox. */
-  isAutonomousAccess(window: BrowserWindow, ownerKey: string): boolean {
-    const entry = this.agentGrants.get(this.ownerKey(window, ownerKey))
-    return Boolean(entry?.granted && entry?.autonomous)
-  }
   /**
    * Main takes agent access away (an approval that blocks the window, a policy): it holds until the person grants it
    * again. It clears the grants of owners with no open tab too, so reopening the panel does not bring access back; a
@@ -499,9 +509,8 @@ export class BrowserPreviewService {
     const key = this.ownerKey(window,ownerKey)
     const known = this.agentGrants.get(key)
     const next = requested && (grant || known?.granted === true)
-    const autonomous = next && (grant || known?.autonomous === true)
     const resolvedWorkspaceId = workspaceId ?? known?.workspaceId ?? (ownerKey.startsWith('thread:') ? undefined : ownerKey)
-    this.agentGrants.set(key,{granted:next,autonomous,ownerKey,workspaceId:resolvedWorkspaceId})
+    this.agentGrants.set(key,{granted:next,ownerKey,workspaceId:resolvedWorkspaceId})
     for (const tab of this.tabs.values()) if (tab.window === window && tab.ownerKey === ownerKey) tab.agentAccess = next
     if (!next) previewGrants.endSession(this.sessionId(ownerKey))
     return next

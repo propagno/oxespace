@@ -66,7 +66,7 @@ export function ServerPanel({ connection, onClose }: { connection: OxeQueryConne
     {dropping && <section className={styles.plan} aria-label={t('server.confirmDrop')}>
       <p className={styles.error}>{t('server.dropWarning', { name: dropping })}</p>
       <Checkbox label={t('server.dropUnderstand', { name: dropping })} checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
-      <div className={styles.actions}><Button size="sm" variant="ghost" onClick={() => setDropping(null)}>{t('common.cancel')}</Button>
+      <div className={styles.actions}><Button size="sm" variant="secondary" onClick={() => setDropping(null)}>{t('common.cancel')}</Button>
         <Button size="sm" variant="danger" loading={busy} disabled={!confirmed} onClick={() => void drop(dropping)}>{t('server.drop')}</Button></div>
     </section>}
     {readOnly && <p role="note" className={styles.note}>{t('structure.readOnly')}</p>}<fieldset className={styles.form} disabled={readOnly}>
@@ -94,7 +94,7 @@ export function ServerPanel({ connection, onClose }: { connection: OxeQueryConne
   </div>
 
   return <Dialog title={t('server.title', { name: connection.name })} description={t('server.description')} size="lg" onClose={onClose} closeLabel={t('common.close')} testId="server-panel"
-    footer={<Button variant="ghost" onClick={onClose}>{t('common.close')}</Button>}>
+    footer={<Button variant="secondary" onClick={onClose}>{t('common.close')}</Button>}>
     <div className="oq-scope">{error && <ErrorState compact title={t('server.failed')} message={error} />}
     {!databases && !error ? <LoadingState label={t('server.loading')} />
       : databases && <Tabs<TabId> label={t('server.tabs')} value={tab} onChange={setTab} tabs={[{ value: 'databases', label: t('server.databases'), content: databasesTab }, { value: 'roles', label: t('server.roles'), content: rolesTab }]} />}</div>

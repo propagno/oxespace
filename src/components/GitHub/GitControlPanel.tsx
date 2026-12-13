@@ -426,12 +426,12 @@ export function GitControlPanel({ workspaceId, rootPath, onOpenFile, draft }: Pr
           <div className="git-control-commit-bar">
             <div className="git-control-commit-helpers">
               {draft && (
-                <Button size="sm" variant="ghost" icon={<Sparkles size={12} aria-hidden="true" />} disabled={busy} onClick={() => setMessage(draft().message)}>
+                <Button size="sm" variant="secondary" icon={<Sparkles size={12} aria-hidden="true" />} disabled={busy} onClick={() => setMessage(draft().message)}>
                   {t('git.control.draft')}
                 </Button>
               )}
               {staged.length === 0 && hasUnstaged && (
-                <Button size="sm" variant="ghost" disabled={busy} onClick={() => void mutate(() => window.oxe.github.stageAll(input))}>
+                <Button size="sm" variant="secondary" disabled={busy} onClick={() => void mutate(() => window.oxe.github.stageAll(input))}>
                   {t('git.control.stageAll')}
                 </Button>
               )}

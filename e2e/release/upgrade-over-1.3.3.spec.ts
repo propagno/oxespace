@@ -98,7 +98,7 @@ interface Installed { proc: ChildProcess; browser: Browser; exited: Promise<numb
 async function launchInstalled(): Promise<{ app: Installed; page: Page | null }> {
   const port = 9300 + Math.floor(Math.random() * 500)
   const proc = spawn(EXE, [...LAUNCH_ARGS, `--remote-debugging-port=${port}`, '--remote-debugging-address=127.0.0.1'],
-    { env: { ...process.env as Record<string, string>, ...LAUNCH_ENV, OXESPACE_DISABLE_SINGLE_INSTANCE: '1' }, stdio: 'ignore' })
+    { detached: process.platform === 'linux', env: { ...process.env as Record<string, string>, ...LAUNCH_ENV, OXESPACE_DISABLE_SINGLE_INSTANCE: '1' }, stdio: 'ignore' })
   // A spawn failure (no such file: e.g. a release with no AppImage) arrives as an 'error' event: turn it into a thrown
   // launch error the callers record, as electron.launch's rejection was.
   let spawnError: Error | undefined
@@ -109,7 +109,10 @@ async function launchInstalled(): Promise<{ app: Installed; page: Page | null }>
     browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => undefined)
   }
   if (spawnError) throw new Error(`could not start ${EXE}: ${spawnError.message}`)
-  if (!browser) throw new Error(`no DevTools endpoint on ${port} (exit ${proc.exitCode})`)
+  if (!browser) {
+    await stopInstalled(proc)
+    throw new Error(`no DevTools endpoint on ${port} (exit ${proc.exitCode})`)
+  }
   let page: Page | null = null
   for (let i = 0; i < 60 && !page; i++) {
     page = browser.contexts().flatMap(c => c.pages()).find(p => !p.url().startsWith('devtools')) ?? null
@@ -120,19 +123,43 @@ async function launchInstalled(): Promise<{ app: Installed; page: Page | null }>
 /** Opens the installed app on its own userData (no test database) and waits for the main window. */
 async function openInstalled(): Promise<{ app: Installed; page: Page }> {
   const { app, page } = await launchInstalled()
-  if (!page) throw new Error('the installed app opened no window')
-  await page.getByTestId('btn-new-workspace').first().waitFor({ timeout: 60_000 })
-  return { app, page }
+  try {
+    if (!page) throw new Error('the installed app opened no window')
+    await page.getByTestId('btn-new-workspace').first().waitFor({ timeout: 60_000 })
+    return { app, page }
+  } catch (error) {
+    await close(app)
+    throw error
+  }
 }
 /** The version the installed build reports (its preload's window.oxe.app.version). */
 const versionOf = (page: Page) => page.evaluate(() => (window as unknown as { oxe: { app: { version: string } } }).oxe.app.version)
 /** Ends the installed app and its process tree. */
 async function close(app: Installed): Promise<void> {
   await app.browser.close().catch(() => undefined)
-  if (app.proc.exitCode === null && app.proc.pid) {
+  await stopInstalled(app.proc)
+}
+
+async function stopInstalled(proc: ChildProcess): Promise<void> {
+  if (!proc.pid) return
+  if (process.platform === 'linux') {
+    // detached gives each test launch its own group. CDP may disconnect after
+    // the parent exits while Chromium helpers still hold the installed ELF.
+    const group = -proc.pid
     try {
-      if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(app.proc.pid), '/T', '/F'], { stdio: 'ignore' })
-      else process.kill(app.proc.pid, 'SIGKILL')
+      process.kill(group, 'SIGTERM')
+      for (let i = 0; i < 30; i++) {
+        await new Promise(resolve => setTimeout(resolve, 100))
+        process.kill(group, 0)
+      }
+      process.kill(group, 'SIGKILL')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
+    }
+  } else if (proc.exitCode === null && proc.signalCode === null) {
+    try {
+      if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { stdio: 'ignore' })
+      else proc.kill('SIGKILL')
     } catch { /* already gone */ }
   }
   await new Promise(resolve => setTimeout(resolve, 1_500))

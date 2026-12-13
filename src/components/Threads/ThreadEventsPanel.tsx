@@ -79,6 +79,7 @@ export default function ThreadEventsPanel({ threadId }: { threadId: string }) {
       {chosen && <section className="thread-events-detail" aria-label={t('events.detail')}>
         <dl>
           <dt>{t('events.sequence')}</dt><dd>{chosen.seq}</dd>
+          {chosen.execution && <><dt>{t('events.event')} v3</dt><dd>#{chosen.execution.sequence} <code>{chosen.execution.eventId}</code></dd></>}
           {chosen.eventId && <><dt>{t('events.event')}</dt><dd><code>{chosen.eventId}</code></dd></>}
           {chosen.turnId && <><dt>{t('events.turn')}</dt><dd><code>{chosen.turnId}</code></dd></>}
           {chosen.operationId && <><dt>{t('events.operation')}</dt><dd><code>{chosen.operationId}</code></dd></>}

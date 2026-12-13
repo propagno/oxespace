@@ -10,7 +10,8 @@
  *
  * To rehearse another release: `OXESPACE_UPGRADE_FROM=v0.15.0 npm run test:electron -- tests/integration/upgrade-rehearsal.native.test.ts`
  *
- * The way back is rehearsed too. The release's own `openDatabase` is run on the upgraded file: it must refuse
+ * An unchanged schema must reopen in both versions without a migration backup. Always rehearse a real
+ * migration from v1.3.3 as well. For changed schemas, the release's own `openDatabase` is run on the upgraded file: it must refuse
  * it without touching a byte, and the verified pre-upgrade backup must restore into a file that release opens
  * with all its data (and that the current build can upgrade again). CI sets OXESPACE_REQUIRE_UPGRADE_TAG=1 so
  * a missing tag fails the job instead of skipping it.
@@ -31,7 +32,8 @@ vi.mock('electron', () => ({
 }))
 
 /** Update when a release becomes the latest stable. */
-const PREVIOUS_STABLE = process.env.OXESPACE_UPGRADE_FROM ?? 'v1.3.3'
+const MIGRATION_TAG = 'v1.3.3'
+const tags = new Set([MIGRATION_TAG, process.env.OXESPACE_UPGRADE_FROM ?? MIGRATION_TAG])
 
 function tagExists(tag: string): boolean {
   try {
@@ -41,13 +43,6 @@ function tagExists(tag: string): boolean {
     return false
   }
 }
-const available = tagExists(PREVIOUS_STABLE)
-
-// A job that is meant to run the rehearsal must not pass by skipping it.
-test.skipIf(!(process.env.OXESPACE_REQUIRE_UPGRADE_TAG === '1'))('the tag to rehearse from is available (CI fetches tags)', () => {
-  expect(available, `git tag ${PREVIOUS_STABLE} is missing; fetch with --tags and full history`).toBe(true)
-})
-
 type Row = Record<string, unknown>
 interface Seeded { table: string; key: Row; values: Row }
 
@@ -71,8 +66,16 @@ export function findLostData(seeded: Seeded[], upgraded: Database.Database): str
   return problems
 }
 
-describe.skipIf(!available)(`upgrading a database created by ${PREVIOUS_STABLE}`, () => {
-  const mirror = resolve('tests/.upgrade-mirror', PREVIOUS_STABLE)
+describe.each([...tags])('upgrading a database created by %s', (PREVIOUS_STABLE) => {
+  if (!/^v\d+\.\d+\.\d+$/.test(PREVIOUS_STABLE)) throw new Error('Expected a stable upgrade tag')
+  const available = tagExists(PREVIOUS_STABLE)
+
+  // A job that is meant to run the rehearsal must not pass by skipping it.
+  test.skipIf(!(process.env.OXESPACE_REQUIRE_UPGRADE_TAG === '1'))('CI fetched ' + PREVIOUS_STABLE, () => {
+    expect(available, `git tag ${PREVIOUS_STABLE} is missing; fetch with --tags and full history`).toBe(true)
+  })
+  if (!available) return
+  const mirror = resolve('tests/.upgrade-mirror', PREVIOUS_STABLE + '-' + process.pid)
   let directory = ''
   let databasePath = ''
   let oldVersion = 0
@@ -90,7 +93,8 @@ describe.skipIf(!available)(`upgrading a database created by ${PREVIOUS_STABLE}`
   beforeAll(async () => {
     rmSync(mirror, { recursive: true, force: true })
     mkdirSync(mirror, { recursive: true })
-    const listing = execFileSync('git', ['ls-tree', '-r', '--name-only', PREVIOUS_STABLE, 'electron/main/db'], { encoding: 'utf8' })
+    const listing = execFileSync('git', ['ls-tree', '-r', '--name-only', PREVIOUS_STABLE, 'electron/main/db',
+      'electron/main/services/diagnostics/incident-sink.ts', 'electron/main/test-switches.ts'], { encoding: 'utf8' })
     for (const file of listing.split(/\r?\n/).filter(Boolean)) {
       const target = join(mirror, file)
       mkdirSync(dirname(target), { recursive: true })
@@ -148,7 +152,8 @@ describe.skipIf(!available)(`upgrading a database created by ${PREVIOUS_STABLE}`
 
   test('starts from the real previous schema', () => {
     expect(oldVersion).toBeGreaterThan(0)
-    expect(oldVersion).toBeLessThan(LATEST_DB_VERSION)
+    if (PREVIOUS_STABLE === MIGRATION_TAG) expect(oldVersion).toBeLessThan(LATEST_DB_VERSION)
+    else expect(oldVersion).toBeLessThanOrEqual(LATEST_DB_VERSION)
   })
 
   test('migrates to the current version, keeps every value the user wrote and passes integrity checks', () => {
@@ -178,8 +183,17 @@ describe.skipIf(!available)(`upgrading a database created by ${PREVIOUS_STABLE}`
     }
   })
 
-  test('took exactly one verified backup of the previous version, holding the original data', () => {
-    const backups = readdirSync(join(directory, 'db-backups')).filter(name => name.endsWith('.sqlite3'))
+  function backupFiles(dir: string): string[] {
+    const folder = join(dir, 'db-backups')
+    return existsSync(folder) ? readdirSync(folder).filter(name => name.endsWith('.sqlite3')).sort() : []
+  }
+
+  test('backs up the original data exactly once when the schema advances', () => {
+    const backups = backupFiles(directory)
+    if (oldVersion === LATEST_DB_VERSION) {
+      expect(backups).toEqual([])
+      return
+    }
     expect(backups).toHaveLength(1)
     expect(backups[0]).toContain(`oxespace-v${oldVersion}-`)
     expect(readdirSync(join(directory, 'db-backups')).filter(name => name.endsWith('.partial'))).toEqual([])
@@ -201,7 +215,7 @@ describe.skipIf(!available)(`upgrading a database created by ${PREVIOUS_STABLE}`
     } finally {
       db.close()
     }
-    expect(readdirSync(join(directory, 'db-backups')).filter(name => name.endsWith('.sqlite3'))).toHaveLength(1)
+    expect(backupFiles(directory)).toHaveLength(oldVersion === LATEST_DB_VERSION ? 0 : 1)
   })
 
   /** A private copy of the upgraded install (database, WAL files and db-backups), so the way back cannot disturb the other tests. */
@@ -209,12 +223,24 @@ describe.skipIf(!available)(`upgrading a database created by ${PREVIOUS_STABLE}`
     const dir = `${directory}-${name}`
     copies.push(dir)
     cpSync(directory, dir, { recursive: true })
-    const backups = (): string[] => readdirSync(join(dir, 'db-backups')).filter(file => file.endsWith('.sqlite3')).sort()
+    const backups = (): string[] => backupFiles(dir)
     return { dir, path: join(dir, 'oxespace.sqlite3'), backups }
   }
 
-  test('the previous release refuses the upgraded database cleanly and changes nothing', () => {
+  function checkUnchangedSchema(install: ReturnType<typeof copyInstall>, reopen: (path: string) => Database.Database): void {
+    const db = reopen(install.path)
+    try {
+      expect(db.pragma('user_version', { simple: true })).toBe(oldVersion)
+      expect(db.pragma('integrity_check', { simple: true })).toBe('ok')
+      expect(db.pragma('foreign_key_check')).toEqual([])
+      expect(findLostData(seeded, db)).toEqual([])
+    } finally { db.close() }
+    expect(install.backups()).toEqual([])
+  }
+
+  test('the previous release reopens an unchanged schema or refuses a newer one cleanly', () => {
     const install = copyInstall('rollback-refused')
+    if (oldVersion === LATEST_DB_VERSION) return checkUnchangedSchema(install, previous.openDatabase)
     const before = install.backups()
     expect(() => previous.openDatabase(install.path)).toThrow(/newer OXESpace version/)
     expect(() => previous.openDatabase(install.path), 'refusing is repeatable and leaves no lock behind').toThrow(/newer OXESpace version/)
@@ -232,6 +258,11 @@ describe.skipIf(!available)(`upgrading a database created by ${PREVIOUS_STABLE}`
 
   test('the verified backup restores a file the previous release opens with all its data, and the current build upgrades it again', () => {
     const install = copyInstall('rollback-restored')
+    if (oldVersion === LATEST_DB_VERSION) {
+      checkUnchangedSchema(install, previous.openDatabase)
+      checkUnchangedSchema(install, openDatabase)
+      return
+    }
     const [backup] = install.backups()
     expect(backup, 'the upgrade left the restore point the refusal message sends people to').toContain(`oxespace-v${oldVersion}-`)
     // What a person does: close the app, put the backup in place of the database (and drop its stale WAL files).

@@ -24,10 +24,9 @@ test('workspace settings navigation and responsive visual review', async () => {
       await page.setViewportSize({ width, height: 900 })
       for (const label of ['General', 'Projects', 'Policy']) {
         if (width < 900) {
-          // Application and workspace pages share one list since 1.5; a workspace page is named "<workspace>: <page>".
-          const category = modal.getByRole('group', { name: 'Settings category' }).getByRole('button', { name: label, exact: true })
-          await category.click()
-          await expect(category).toHaveAttribute('aria-pressed', 'true')
+          const category = modal.getByRole('combobox', { name: 'Settings category', exact: true })
+          await category.selectOption({ label })
+          await expect(category.locator('option:checked')).toHaveText(label)
         } else {
           // The workspace's pages come after the application's; its General is the last of the two.
           const category = modal.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: new RegExp(`(^|: )${label} `) }).last()
@@ -79,6 +78,8 @@ test('workspace settings navigation and responsive visual review', async () => {
     await expect(page.locator('.workspace-topbar-breadcrumb')).toBeHidden()
     await expect(page.locator('.app-statusbar')).toBeVisible()
     const initialPaneId = await page.locator('.split-pane-slot[data-compact-active]').getByTestId('terminal-pane').getAttribute('data-pane-id')
+    await expect(page.locator('.app-shell')).toHaveClass(/sidebar-collapsed/)
+    await page.getByRole('button', { name: /^Expand (the )?sidebar/ }).first().click()
     await page.locator('.sidebar').getByTestId('pane-session-row').nth(1).click()
     await expect.poll(() => page.locator('.split-pane-slot[data-compact-active]').getByTestId('terminal-pane').getAttribute('data-pane-id')).not.toBe(initialPaneId)
     await expect(page.locator('.split-pane-slot[data-compact-active]').getByTestId('terminal-pane')).toBeVisible()

@@ -21,7 +21,7 @@ export function SettingsContentHeader({
         <span className="settings-content-kicker">{kicker}</span>
         <div className="settings-content-title-row">
           <SettingsPageTitle id={titleId}>{title}</SettingsPageTitle>
-          {description && <InfoHint content={description} />}
+          {description && <InfoHint field={title} content={description} />}
         </div>
       </div>
       {actions ? <div className="settings-content-actions">{actions}</div> : null}

@@ -3,6 +3,7 @@
     "title": "Settings",
     "searchLabel": "Search settings",
     "searchPlaceholder": "Find a setting",
+    "searchPlaceholderShort": "Search",
     "settingsFor": "Settings for",
     "scope": "Settings scope",
     "application": "Application",
@@ -234,6 +235,13 @@
     }
   },
   "diagnostics": {
+    "mcpWindow": "MCP · recent calls ({{count}})",
+    "mcpCounts": "Active {{running}} · Errors {{errors}} · Rejected {{rejected}} · Cancelled {{cancelled}} · Timeouts {{timedOut}} · Unconfirmed {{unknown}} · Cached {{cached}}",
+    "mcpLatency": "Duration in ms · p50 {{p50}} · p95 {{p95}} · p99 {{p99}} · {{bytes}} response bytes",
+    "mcpByTool": "Usage by tool",
+    "mcpTool": "Calls {{calls}} · Failed {{failed}} · Bytes {{bytes}}",
+    "mcpRecent": "Recent operations",
+    "mcpThread": "MCP execution receipts ({{count}})",
     "kicker": "Runtime",
     "title": "Diagnostics",
     "description": "Compact local diagnostics: up to 1.5 MiB for seven days. Export excludes prompts, terminal output and command arguments.",

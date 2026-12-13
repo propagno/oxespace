@@ -120,6 +120,22 @@ async function busy(t: ReturnType<typeof setup>): Promise<string> {
   return id
 }
 
+it('rolls back a failed prompt write and releases the launch for retry', async () => {
+  const t = setup(), id = t.create()
+  const before = t.manager.read(id)
+  const status = before.thread.status, count = before.events.length
+  t.db.exec("CREATE TRIGGER fail_prompt BEFORE INSERT ON conversation_events BEGIN SELECT RAISE(ABORT, 'prompt write failed'); END")
+  await expect(t.manager.send(id, 'First')).rejects.toThrow('prompt write failed')
+  expect(t.factory).not.toHaveBeenCalled()
+  expect(t.db.prepare("SELECT id FROM conversation_operations WHERE thread_id = ? AND kind = 'turn'").all(id)).toEqual([])
+  expect(t.manager.read(id).events).toHaveLength(count)
+  expect(t.manager.read(id).thread.status).toBe(status)
+  t.db.exec('DROP TRIGGER fail_prompt')
+  await t.manager.send(id, 'Retry')
+  expect(t.factory).toHaveBeenCalledTimes(1)
+  expect(t.manager.read(id).turns).toHaveLength(1)
+})
+
 describe('agents', () => {
   it('oxespace_thread_send cannot change access', async () => {
     const t = setup(), { ctx, child } = await t.handoff()
@@ -254,6 +270,24 @@ describe('schedules', () => {
 })
 
 describe('the queue', () => {
+  it('retains the durable queue claim until the prompt transaction takes ownership', async () => {
+    const t = setup(), id = t.create(), snapshot = t.manager.read(id)
+    snapshot.thread.queue = [{ id: 'q1', text: 'keep me', createdAt: 1, state: 'queued' }]
+    snapshot.thread.queuePause = { reason: 'interrupted', since: 1 }
+    t.save(snapshot)
+    t.db.exec(`CREATE TRIGGER verify_claim BEFORE INSERT ON conversation_operations
+      WHEN NEW.kind = 'turn' AND NOT EXISTS (
+        SELECT 1 FROM conversation_threads t, json_each(t.data_json, '$.queue') q
+        WHERE t.id = NEW.thread_id AND json_extract(q.value, '$.id') = 'q1'
+          AND json_extract(q.value, '$.state') = 'sending'
+      ) BEGIN SELECT RAISE(ABORT, 'lost queue claim before prompt'); END`)
+    await t.manager.resumeQueue(id)
+    expect(t.manager.read(id).thread.queue ?? []).toEqual([])
+    expect(t.manager.read(id).turns).toHaveLength(1)
+    expect(t.manager.read(id).events.filter(e => e.type === 'message' && e.role === 'user')).toHaveLength(1)
+  })
+
+
   it('refuses a command from any other caller instead of queueing it', async () => {
     const t = setup(), id = await busy(t)
     await expect(t.manager.send(id, RAISE)).rejects.toThrow(REFUSED)
@@ -273,6 +307,19 @@ describe('the queue', () => {
     await t.manager.send(id, '/plan', [], 'window')
     t.emits[0]({ type: 'completed', status: 'completed' })
     await vi.waitFor(() => expect(t.manager.read(id).thread.mode).toBe('plan'), { timeout: 15_000, interval: 250 })
+  })
+
+  it('keeps a failed launch on its turn instead of offering the same input twice', async () => {
+    const t = setup(), id = t.create(), snapshot = t.manager.read(id)
+    snapshot.thread.queue = [{ id: 'q1', text: 'once', createdAt: 1, state: 'queued' }]
+    snapshot.thread.queuePause = { reason: 'interrupted', since: 1 }
+    t.save(snapshot)
+    t.factory.mockRejectedValueOnce(Error('offline'))
+    await t.manager.resumeQueue(id)
+    await t.manager.resumeQueue(id)
+    expect(t.factory).toHaveBeenCalledTimes(1)
+    expect(t.manager.read(id).thread.queue ?? []).toEqual([])
+    expect(t.manager.read(id).turns).toMatchObject([{ status: 'failed' }])
   })
 
   it('an item with no recorded origin never becomes a command', async () => {
@@ -316,6 +363,22 @@ describe('what the app sends again or by itself', () => {
     const call = name === 'planHost' ? host.send(id, RAISE, 'execute-plan') : host.send(id, RAISE, [])
     await expect(call).rejects.toThrow(REFUSED)
     expect(t.access(id)).toBe('read-only')
+  })
+
+  it('crash recovery atomically queues one continuation without a window origin', async () => {
+    const t = setup(), id = await busy(t)
+    const snapshot = t.manager.read(id)
+    const start = snapshot.events.length
+    snapshot.events.push({ type: 'tool', id: 'lost', name: 'Read', detail: 'index.ts', state: 'unknown', interrupted: true })
+    t.save(snapshot, start)
+    await t.manager.command(id, '/continue-interrupted lost')
+    await t.manager.command(id, '/continue-interrupted lost')
+    const { ThreadHistory } = await import('../../electron/main/services/conversation/thread-history')
+    const persisted = new ThreadHistory(t.db).read(id)
+    expect(persisted.thread.queue).toHaveLength(1)
+    expect(persisted.thread.queue?.[0].text).toContain('index.ts')
+    expect(persisted.thread.queue?.[0]).not.toHaveProperty('origin')
+    expect(persisted.events[start]).toMatchObject({ id: 'lost', interruptedHandled: 'continued' })
   })
 
   it('crash recovery sends without the window origin', async () => {

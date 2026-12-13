@@ -17,6 +17,18 @@ it('keeps distinct running receivers after the Codex spawn action finishes', () 
   expect(parallelAgents(snapshot(), 20)).toEqual([])
 })
 
+it('keeps the original assignment and number when follow-ups change the order of activity', () => {
+  const s = snapshot(
+    { ...report('spawnAgent', 'a', 'running', 10), prompt: 'Review navigation' } as ThreadEvent,
+    report('spawnAgent', 'b', 'running', 11),
+    { ...report('sendInput', 'a', 'running', 12), prompt: 'Please continue' } as ThreadEvent
+  )
+  expect(parallelAgents(s, 20)).toMatchObject([
+    { number: 1, id: 'a', task: 'Review navigation' },
+    { number: 2, id: 'b' }
+  ])
+})
+
 it('ignores stale reports and expires uncertain activity', () => {
   const s = snapshot(report('spawnAgent', 'a', 'running', 10), report('wait', 'a', 'completed', 20), report('wait', 'a', 'running', 15))
   expect(parallelAgents(s, 25)[0].status).toBe('completed')
@@ -30,4 +42,15 @@ it('separates pending input from active background tasks and stops counting afte
   s.pendingRequests = []
   s.thread.status = 'interrupted'
   expect(parallelAgents(s, 30).map(a => a.status)).toEqual(['unknown', 'unknown'])
+})
+
+it('trusts recent individual signals while an idle background summary ages, never future events', () => {
+  const state = snapshot(report('Background agent', 'old', 'running', 1),
+    report('Background agent', 'current', 'running', 8_000_000),
+    report('Background agent', 'future', 'running', 8_000_002))
+  state.thread.status = 'idle'
+  state.thread.background = { running: 3, since: 1 }
+  expect(parallelAgents(state, 8_000_001).map(row => row.status)).toEqual(['unknown', 'running', 'unknown'])
+  state.thread.status = 'interrupted'
+  expect(parallelAgents(state, 8_000_001).every(row => row.status === 'unknown')).toBe(true)
 })

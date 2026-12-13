@@ -541,7 +541,7 @@ function TerminalSettingsSection(): ReactElement {
           <div className="settings-toggle-row">
             <span className="settings-title-row">
               <strong>{t('terminal.blink')}</strong>
-              <InfoHint content={t('terminal.blinkHint')} />
+              <InfoHint field={t('terminal.blink')} content={t('terminal.blinkHint')} />
             </span>
             <SettingsSwitch
               checked={global.cursorBlink}
@@ -553,7 +553,7 @@ function TerminalSettingsSection(): ReactElement {
           <div className="settings-toggle-row">
             <span className="settings-title-row">
               <strong>{t('terminal.resume')}</strong>
-              <InfoHint content={t('terminal.resumeHint')} />
+              <InfoHint field={t('terminal.resume')} content={t('terminal.resumeHint')} />
             </span>
             <SettingsSwitch
               checked={global.resumeAgentSessions !== false}
@@ -566,7 +566,7 @@ function TerminalSettingsSection(): ReactElement {
           {resumeBypass !== null && <div className="settings-toggle-row">
             <span className="settings-title-row">
               <strong>{t('terminal.resumeBypass')}</strong>
-              <InfoHint content={t('terminal.resumeBypassHint')} />
+              <InfoHint field={t('terminal.resumeBypass')} content={t('terminal.resumeBypassHint')} />
             </span>
             <SettingsSwitch
               checked={resumeBypass}

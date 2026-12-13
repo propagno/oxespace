@@ -4,6 +4,18 @@ import { BackgroundManager } from '../../electron/main/services/background.servi
 import { WorkspaceService } from '../../electron/main/services/workspace.service'
 
 describe('BackgroundManager gates', () => {
+  test('refuses a reviewed directory mismatch before persisting or launching a job', () => {
+    const db = openInMemoryDatabase()
+    try {
+      const workspace = new WorkspaceService(db).create({ rootPath: process.cwd(), layoutPreset: 1 })
+      const manager = new BackgroundManager(db)
+      expect(() => manager.start({
+        workspaceId: workspace.id, workspaceRootPath: process.cwd(), command: 'echo fixture', confirmed: true
+      }, { root: process.cwd(), cwd: 'no-longer-the-approved-directory' })).toThrow('working directory has changed')
+      expect(manager.list(workspace.id)).toHaveLength(0)
+    } finally { db.close() }
+  })
+
   test('requires explicit confirmation before starting a command', async () => {
     const db = openInMemoryDatabase()
     const workspace = new WorkspaceService(db).create({ rootPath: 'C:/repo', layoutPreset: 1 })

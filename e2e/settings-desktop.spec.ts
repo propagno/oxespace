@@ -41,8 +41,14 @@ test('Settings stays usable in short windows and renders updater states', async 
         expect(layout.mainTop).toBeGreaterThanOrEqual(layout.navBottom)
       }
       for (const [id, label, pageName] of categories) {
-        if (width < 900) await settings.getByRole('group', { name: 'Settings category' }).getByRole('button', { name: label, exact: true }).click()
-        else await settings.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: new RegExp(`^${label}`) }).click()
+        if (width < 900) {
+          const picker = settings.getByRole('combobox', { name: 'Settings category', exact: true })
+          // A category may carry a count, e.g. Agents & Accounts (1).
+          const name = new RegExp('^' + label + '(?: \\(\\d+\\))?$')
+          const option = picker.getByRole('option', { name })
+          await picker.selectOption({ label: await option.innerText() })
+          await expect(picker.locator('option:checked')).toHaveText(name)
+        } else await settings.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: new RegExp(`^${label}`) }).click()
         if (pageName) await settings.getByRole('tablist', { name: 'Pages in this section' }).getByRole('tab', { name: pageName, exact: true }).click()
         expect(await settings.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
         const scroller = settings.locator('.settings-center-content')

@@ -47,7 +47,7 @@ export async function bootstrapCoreServices({ db, rootExists, delegationRef }: C
     filePath: join(app.getPath('userData'), 'execution-bindings.json'),
     cipher: createSecretCipher(safeStorage)
   })
-  const executions = new ExecutionRegistry({ store: executionStore })
+  const executions = new ExecutionRegistry({ store: executionStore, db })
   const personAuditStmt = db.prepare("INSERT INTO person_action_audit (ts, actor, action, target, outcome, code) VALUES (?, 'person', ?, ?, ?, ?)")
   setPreviewGrantAudit(entry => {
     try { personAuditStmt.run(Date.now(), entry.action, entry.target, entry.outcome, null) } catch { /* best-effort audit */ }
@@ -218,7 +218,8 @@ export async function bootstrapCoreServices({ db, rootExists, delegationRef }: C
         ...(meta ? { OXESPACE_MCP_PORT: String(meta.port), OXESPACE_MCP_TOKEN: meta.token, OXESPACE_MCP_BRIDGE: join(binDir, 'oxespace-mcp.cjs') } : {})
       }
     },
-    agentMcpArgs: (executable, args, workspaceId) => codeAgentMcpLaunch(db, providerForExecutable(executable), join(app.getPath('userData'), 'bin', 'oxespace-mcp.cjs'), workspaceId, args),
+    agentMcpArgs: (executable, args, workspaceId, grantedFullAccess) => codeAgentMcpLaunch(db, providerForExecutable(executable),
+      join(app.getPath('userData'), 'bin', 'oxespace-mcp.cjs'), workspaceId, args, process.env, grantedFullAccess),
     emitData: (event) => {
       for (const window of BrowserWindow.getAllWindows()) {
         window.webContents.send(IPC_CHANNELS.terminal.onData, event)

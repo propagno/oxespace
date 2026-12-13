@@ -1,6 +1,8 @@
+import { destinations } from '../../../shared/threadExecution'
+import { answerCandidate } from './threadTurnPresentation'
+import { canFoldTool, toolKey, groupThreadEvents, operations, separateWork, projectPlanRevisions } from './threadPresentation'
 import type { ThreadEvent, ThreadRequest } from '../../../shared/types/thread'
 import { taskNotification } from '../../../shared/native-session-text'
-import { groupThreadEvents } from './ThreadActivityGroup'
 import type { ThreadViewMode } from '../../store/thread-view-mode.store'
 
 /**
@@ -21,36 +23,31 @@ export interface ThreadTimelineRow {
 }
 
 export interface ThreadTimelineTurn {
+  active?: boolean
   id: string
   events: ThreadEvent[]
   rows: ThreadTimelineRow[]
 }
 
 export interface ThreadTimelineItem extends ThreadTimelineRow {
+  active?: boolean
   turnId: string
   turnEvents: ThreadEvent[]
   firstInTurn: boolean
   lastInTurn: boolean
 }
 
-const HIDDEN_EVENTS = new Set<ThreadEvent['type']>(['session', 'native-signal', 'context-usage', 'turn-cost', 'activity', 'configuration', 'approval-resolved', 'request-resolved', 'queue', 'delta', 'model-picker', 'cli-command', 'turn-diff', 'failure-details'])
 
 function rowKey(turnId: string, event: ActivityGroup, ordinal: number): string {
   if (event.type === 'activity-group') return `${turnId}:activity:${event.id}`
+  if (event.type === 'completed') return turnId + ':completed'
+  if (event.type === 'tool') return turnId + ':tool:' + toolKey(event)
   if ('id' in event && typeof event.id === 'string') return `${turnId}:${event.type}:${event.id}`
   return `${turnId}:${event.type}:${ordinal}`
 }
 
 /** The tool calls that start a provider task (Claude's Agent/Task): the task's own row already says what it does. */
 const SPAWN_TOOLS = new Set(['Agent', 'Task'])
-
-function spawnDescription(detail: string): string | undefined {
-  if (!detail.trimStart().startsWith('{')) return undefined
-  try {
-    const value = (JSON.parse(detail) as { description?: unknown }).description
-    return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : undefined
-  } catch { return undefined }
-}
 
 /**
  * Lane Q: the call that started a background task and the task's row said the same thing twice ("Agent · Analyze the
@@ -59,12 +56,18 @@ function spawnDescription(detail: string): string | undefined {
 function withoutSpawnEcho(events: ThreadEvent[]): ThreadEvent[] {
   const subagents = events.filter((event): event is Extract<ThreadEvent, { type: 'subagent' }> => event.type === 'subagent')
   if (!subagents.length) return events
-  const tasks = new Set(subagents.flatMap(event => event.prompt?.trim() ? [event.prompt.replace(/\s+/g, ' ').trim()] : []))
   const taskIds = new Set(subagents.flatMap(event => event.receiverThreadIds))
-  const echoes = events.filter(event => {
-    if (event.type !== 'tool' || !SPAWN_TOOLS.has(event.name) || event.state === 'failed') return false
+  const echoes = events.filter((event, index) => {
+    if (event.type !== 'tool' || !SPAWN_TOOLS.has(event.name) || !canFoldTool(event)) return false
     if (taskIds.has(event.id) || subagents.some(sub => sub.id.endsWith(`:${event.id}`))) return true
-    return tasks.has(spawnDescription(event.detail) ?? '')
+    // Some providers emit a new native task id rather than echoing the
+    // originating call id. Only deduplicate an adjacent, matching launch.
+    const next = events[index + 1]
+    if (next?.type !== 'subagent' || !next.prompt) return false
+    try {
+      const input = JSON.parse(event.detail)
+      return input?.run_in_background === true && input.description === next.prompt
+    } catch { return false }
   })
   return echoes.length ? events.filter(event => !echoes.includes(event)) : events
 }
@@ -83,27 +86,55 @@ function turnCompletion(events: ThreadEvent[]): Extract<ThreadEvent, { type: 'co
   return undefined
 }
 
-function splitTurns(events: ThreadEvent[]): Array<{ id: string; events: ThreadEvent[] }> {
-  const turns: Array<{ id: string; events: ThreadEvent[] }> = []
+// Preserve provider events and stable row identity across incremental builds.
+const uncertain = new WeakMap<ThreadEvent, ThreadEvent>()
+function terminalEvent(event: ThreadEvent): ThreadEvent {
+  if (event.type !== 'tool' || event.state !== 'running') return event
+  const cached = uncertain.get(event)
+  if (cached) return cached
+  const projected: ThreadEvent = {
+    ...event, state: 'unknown',
+    files: event.files?.map(file => file.state === 'running' ? { ...file, state: 'unknown' } : file)
+  }
+  uncertain.set(event, projected)
+  return projected
+}
+
+function splitTurns(events: ThreadEvent[], running = false): Array<{ id: string; events: ThreadEvent[]; active?: boolean }> {
+  const turns: Array<{ id: string; events: ThreadEvent[]; active?: boolean }> = []
   for (const event of events) {
-    if (HIDDEN_EVENTS.has(event.type) && event.type !== 'turn-diff') continue
+    if (event.type !== 'turn-diff' && !['decision', 'item'].includes(destinations[event.type])) continue
     // Background shell commands are listed in the Background activity panel; as cards they split the reply.
     if (event.type === 'subagent' && event.action === 'Background command') continue
-    if (event.type === 'message' && event.role === 'user' && !taskNotification(event.text)) turns.push({ id: event.id, events: [] })
+    if (event.type === 'message' && event.role === 'user' && event.phase !== 'steer' && !taskNotification(event.text)) turns.push({ id: event.id, events: [] })
     if (!turns.length) turns.push({ id: 'initial', events: [] })
     turns[turns.length - 1].events.push(event)
   }
-  for (const turn of turns) turn.events = withoutSpawnEcho(turn.events)
+  for (const turn of turns) {
+    turn.events = withoutSpawnEcho(projectPlanRevisions(turn.events))
+    if (running && turn === turns.at(-1)) turn.active = true
+    else if (turn.events.some(event => event.type === 'completed')) turn.events = turn.events.map(terminalEvent)
+  }
   return turns
 }
 
-function buildTurn(turn: { id: string; events: ThreadEvent[] }, mode: ThreadViewMode): ThreadTimelineTurn {
-  return { ...turn, rows: groupThreadEvents(turn.events.filter(event => event.type !== 'turn-diff'), mode).map((event, ordinal) => ({ key: rowKey(turn.id, event, ordinal), event })) }
+function buildTurn(turn: Omit<ThreadTimelineTurn, 'rows'>, mode: ThreadViewMode): ThreadTimelineTurn {
+  const first = turn.events[0]
+  const completedReplay = !turn.active && first?.type === 'message' && first.role === 'user' && turnCompletion(turn.events)?.status === 'completed'
+  const rows = groupThreadEvents(turn.events, mode, completedReplay).map((event, ordinal): ThreadTimelineRow => {
+    // A single edit has its own compact step, including the diff and comment
+    // control. Multi-file calls still need the full list of file actions.
+    const item = mode === 'normal' && event.type === 'tool' && event.files?.length === 1 && operations.edits.has(event.name)
+      ? { type: 'activity-group' as const, id: toolKey(event), events: [event] }
+      : event
+    return { key: rowKey(turn.id, item, ordinal), event: item }
+  })
+  return { ...turn, rows }
 }
 
 /** Pure projection from provider events to stable, renderable conversation rows. */
-export function buildThreadTimeline(events: ThreadEvent[], mode: ThreadViewMode = 'verbose'): ThreadTimelineTurn[] {
-  return splitTurns(events).map(turn => buildTurn(turn, mode))
+export function buildThreadTimeline(events: ThreadEvent[], mode: ThreadViewMode = 'verbose', running = false): ThreadTimelineTurn[] {
+  return splitTurns(events, running).map(turn => buildTurn(turn, mode))
 }
 
 const sameEvents = (a: ThreadEvent[], b: ThreadEvent[]): boolean => a.length === b.length && a.every((event, index) => event === b[index])
@@ -115,13 +146,13 @@ const sameEvents = (a: ThreadEvent[], b: ThreadEvent[]): boolean => a.length ===
  * (foldFinishedTurns, flattenThreadTimeline). A full reread brings new objects and rebuilds everything,
  * which is what buildThreadTimeline does anyway.
  */
-export function createThreadTimelineBuilder(): (events: ThreadEvent[], mode?: ThreadViewMode) => ThreadTimelineTurn[] {
+export function createThreadTimelineBuilder(): (events: ThreadEvent[], mode?: ThreadViewMode, running?: boolean) => ThreadTimelineTurn[] {
   let previous: { mode: ThreadViewMode; byId: Map<string, ThreadTimelineTurn> } | undefined
-  return (events, mode = 'verbose') => {
+  return (events, mode = 'verbose', running = false) => {
     const reusable = previous?.mode === mode ? previous.byId : undefined
-    const turns = splitTurns(events).map(turn => {
+    const turns = splitTurns(events, running).map(turn => {
       const prior = reusable?.get(turn.id)
-      return prior && sameEvents(prior.events, turn.events) ? prior : buildTurn(turn, mode)
+      return prior && prior.active === turn.active && sameEvents(prior.events, turn.events) ? prior : buildTurn(turn, mode)
     })
     previous = { mode, byId: new Map(turns.map(turn => [turn.id, turn])) }
     return turns
@@ -142,8 +173,9 @@ export function summarizeThreadEvents(events: ThreadEvent[]): ThreadEventSummary
   for (const event of events) {
     if (event.type === 'completed') summary.lastResult = event
     else if (event.type === 'message') {
-      summary.lastMessage = event
-      if (event.role === 'user' && !taskNotification(event.text)) summary.lastPrompt = event
+      if (event.role === 'user' || event.phase === 'final' ||
+        (event.phase === undefined && summary.lastMessage?.phase !== 'final')) summary.lastMessage = event
+      if (event.role === 'user' && event.phase !== 'steer' && !taskNotification(event.text)) summary.lastPrompt = event
     } else if (event.type === 'request' && event.request.state === 'pending') summary.pendingRequests.push(event.request)
   }
   return summary
@@ -162,24 +194,29 @@ function stepCount(rows: ThreadTimelineRow[]): number {
 }
 
 /**
- * What a fold really takes away (OXE-529): tool calls (including failed ones so the timeline stays clean),
+ * What a fold really takes away (OXE-529): tool calls (excluding uncertain or failed actions),
  * thoughts, and provider background-task notifications. What the agent wrote to the person is never hidden unasked.
  */
+function finishedAction(tool: ToolEvent): boolean {
+  return canFoldTool(tool) || (operations.edits.has(tool.name) && tool.state === 'completed' &&
+    !tool.interrupted && !tool.exitCode && tool.files?.length === 1 && tool.files[0].state === 'completed')
+}
+
 function foldsAway(row: ThreadTimelineRow): boolean {
   const event = row.event
   if (event.type === 'message') return isTaskNotificationMessage(event)
-  if (event.type === 'activity-group') return event.events.some(item => item.state !== 'running' && item.name !== 'contextCompaction')
-  if (event.type === 'tool') return event.state !== 'running' && event.name !== 'contextCompaction'
+  if (event.type === 'activity-group') return event.events.every(finishedAction)
+  if (event.type === 'tool') return canFoldTool(event)
   // Lane Q: a background task that failed, stopped or still runs is news, not finished work: it stays out of the fold.
   if (event.type === 'subagent') return event.state === 'completed'
-  return !staysVisible(row, undefined)
+  return event.type === 'reasoning' && event.completedAt !== undefined
 }
 
 /** True when a finished turn has foldable work both before and after an intermediate assistant commentary message. */
 function hasInterleavedAssistantWork(turn: ThreadTimelineTurn): boolean {
   const answers = turn.rows.filter(row => row.event.type === 'message' && row.event.role === 'assistant')
-  if (answers.length < 2) return false
-  const intermediate = answers.slice(0, -1)
+  const intermediate = answers.filter((row, index) => index < answers.length - 1 ||
+    (row.event.type === 'message' && row.event.phase === 'intermediate'))
   return intermediate.some(msg => {
     const idx = turn.rows.indexOf(msg)
     return turn.rows.slice(0, idx).some(foldsAway) && turn.rows.slice(idx + 1).some(foldsAway)
@@ -194,9 +231,15 @@ function hasInterleavedAssistantWork(turn: ThreadTimelineTurn): boolean {
  */
 export function foldFinishedTurns(turns: ThreadTimelineTurn[], expanded: ReadonlySet<string>, unresolvedRequestIds: ReadonlySet<string> = new Set()): ThreadTimelineTurn[] {
   return turns.map(turn => {
+    if (turn.active) return turn
     const completed = turnCompletion(turn.events)
     if (completed?.status !== 'completed') return turn
     if (turn.events.some(event => event.type === 'request' && unresolvedRequestIds.has(event.request.id))) return turn
+    if (turn.events.some(event => event.type === 'turn-diff' && event.files.length > 0 || event.type === 'approval' ||
+      event.type === 'tool' && !finishedAction(event) || event.type === 'plan' ||
+      event.type === 'message' && event.phase === 'steer')) return turn
+    const tools = turn.events.filter(event => event.type === 'tool')
+    if (tools.length > 50 || tools.some((tool, index) => index > 0 && separateWork(tools[index - 1], tool))) return turn
     // Preserve per-segment pills between intermediate commentary messages (handled by foldWorkRuns).
     if (hasInterleavedAssistantWork(turn)) return turn
     const open = expanded.has(turn.id)
@@ -213,7 +256,8 @@ const foldCache = new WeakMap<ThreadTimelineTurn, { open: boolean; folded: Threa
 
 function foldTurn(turn: ThreadTimelineTurn, open: boolean): ThreadTimelineTurn {
   const answers = turn.rows.filter(row => row.event.type === 'message' && row.event.role === 'assistant')
-  const finalAnswerKey = answers.at(-1)?.key
+  const answer = answerCandidate(turn.events)
+  const finalAnswerKey = answers.find(row => row.event === answer)?.key
   // Whether a turn folds is decided as before (the intermediate answers count as work to fold)...
   const between = turn.rows.filter(row => !staysVisible(row, finalAnswerKey))
   const hasTaskNotice = between.some(row => isTaskNotificationMessage(row.event))
@@ -242,6 +286,7 @@ export function flattenThreadTimeline(turns: ThreadTimelineTurn[]): ThreadTimeli
       items = turn.rows.map((row, index) => ({
         ...row,
         turnId: turn.id,
+        active: turn.active,
         turnEvents: turn.events,
         firstInTurn: index === 0,
         lastInTurn: index === turn.rows.length - 1
@@ -270,22 +315,75 @@ export function flattenThreadTimeline(turns: ThreadTimelineTurn[]): ThreadTimeli
 
 const flatCache = new WeakMap<ThreadTimelineTurn, ThreadTimelineItem[]>()
 
-const EXPLORE_TOOL_NAMES = new Set(['Read', 'LS', 'Grep', 'Glob', 'read_file', 'list_dir', 'grep_files'])
+interface TimelineProjection {
+  turns: ThreadTimelineTurn[]
+  timelineRows: ThreadTimelineItem[]
+}
+
+/** Keep one immutable projection per viewer. Only a replacement of the final assistant
+ * message can skip splitting, folding and checking row keys across the history. */
+export function createThreadTimelineProjection() {
+  const build = createThreadTimelineBuilder()
+  let previous: (TimelineProjection & {
+    events: ThreadEvent[]
+    mode: ThreadViewMode
+    expanded: ReadonlySet<string> | null
+    pending: string
+    running: boolean
+  }) | undefined
+
+  return (events: ThreadEvent[], mode: ThreadViewMode, expanded: ReadonlySet<string> | null, pending: string, running = false): TimelineProjection => {
+    const fold = (turns: ThreadTimelineTurn[]) => expanded
+      ? foldWorkRuns(foldFinishedTurns(turns, expanded, new Set(pending ? pending.split('\n') : [])), expanded)
+      : turns
+    const last = events.at(-1)
+    const prior = previous?.events.at(-1)
+    const turn = previous?.turns.at(-1)
+    if (previous && turn && previous.running === running && previous.mode === mode && previous.expanded === expanded && previous.pending === pending
+      && last?.type === 'message' && last.role === 'assistant' && prior?.type === 'message' && prior.role === 'assistant'
+      && turn.events.at(-1) === prior && prior.id === last.id && events.length === previous.events.length
+      && events.every((event, i) => i === events.length - 1 || event === previous?.events[i])) {
+      const tail = turn.events.slice()
+      tail[tail.length - 1] = last
+      const [updated] = fold([buildTurn({ id: turn.id, events: tail, active: turn.active }, mode)])
+      const turns = previous.turns.slice()
+      turns[turns.length - 1] = updated
+      let timelineRows: ThreadTimelineItem[]
+      if (updated.rows.length === turn.rows.length && updated.rows.every((row, i) => row.key === turn.rows[i].key)) {
+        // Same raw key sequence, so even duplicate keys keep the original disambiguation.
+        timelineRows = previous.timelineRows.slice()
+        const start = timelineRows.length - updated.rows.length
+        flattenThreadTimeline([updated]).forEach((row, i) => {
+          const key = timelineRows[start + i].key
+          timelineRows[start + i] = row.key === key ? row : { ...row, key }
+        })
+      } else timelineRows = flattenThreadTimeline(turns)
+      previous = { events, mode, expanded, pending, running, turns, timelineRows }
+    } else {
+      const turns = fold(build(events, mode, running))
+      previous = { events, mode, expanded, pending, running, turns, timelineRows: flattenThreadTimeline(turns) }
+    }
+    return previous
+  }
+}
 
 function isPureExploreGroupRow(row: ThreadTimelineRow): boolean {
-  return row.event.type === 'activity-group' && row.event.events.length > 0 && row.event.events.every(item => EXPLORE_TOOL_NAMES.has(item.name))
+  return row.event.type === 'activity-group' && row.event.events.length > 0 && row.event.events.every(item => operations.reads.has(item.name) || operations.searches.has(item.name))
 }
 
-function toolRunFoldable(item: Extract<ThreadEvent, { type: 'tool' }>): boolean {
-  return item.state !== 'running' && item.name !== 'contextCompaction'
+function toolRunFoldable(item: ToolEvent): boolean {
+  // An ended command failure can be summarized only after the agent has
+  // responded. Its line reports the failure count and opens the output.
+  return finishedAction(item) || (operations.commands.has(item.name) && item.state === 'failed' &&
+    item.completedAt !== undefined && !item.interrupted && !item.files?.length)
 }
 
-/** A row a work run may fold: a finished thought, finished actions (including failed ones), or a background-task notification; never what still runs. */
+/** A row a work run may fold: a finished thought, finished actions (excluding uncertain or failed actions), or a background-task notification; never what still runs. */
 function runFoldable(row: ThreadTimelineRow): boolean {
   const event = row.event
   if (event.type === 'reasoning') return event.completedAt !== undefined && Boolean(event.text.trim())
   if (event.type === 'activity-group') return event.events.every(toolRunFoldable)
-  if (event.type === 'tool') return toolRunFoldable(event) && !event.files?.length
+  if (event.type === 'tool') return canFoldTool(event)
   if (isTaskNotificationMessage(event)) return true
   return false
 }
@@ -317,7 +415,7 @@ export function foldWorkRuns(turns: ThreadTimelineTurn[], expanded: ReadonlySet<
   return turns.map(turn => {
     if (turn.rows.some(row => row.event.type === 'turn-fold')) return turn
     // A failed or stopped turn stays open as OXE-529 left it: its work is what the person reads to understand it.
-    const ended = turnCompletion(turn.events)
+    const ended = !turn.active && turnCompletion(turn.events)
     if (ended && ended.status !== 'completed') return turn
     const isRunning = !ended
     const key = `${isRunning ? '1' : '0'}\n${[...expanded].filter(id => id.startsWith(`${turn.id}:run:`)).join('\n')}`
@@ -328,6 +426,8 @@ export function foldWorkRuns(turns: ThreadTimelineTurn[], expanded: ReadonlySet<
     return folded
   })
 }
+
+type ToolEvent = Extract<ThreadEvent, { type: 'tool' }>
 
 function foldTurnRuns(turn: ThreadTimelineTurn, expanded: ReadonlySet<string>, isRunning: boolean): ThreadTimelineTurn {
   const queue = [...turn.rows]
@@ -363,7 +463,16 @@ function foldTurnRuns(turn: ThreadTimelineTurn, expanded: ReadonlySet<string>, i
       splitRemainder = startSplit.rest
       end = index + 1
     } else {
-      while (end < queue.length && runFoldable(queue[end])) run.push(queue[end++])
+      let last: ToolEvent | undefined
+      let count = 0
+      while (end < queue.length && runFoldable(queue[end]) && run.length < 50) {
+        const item = queue[end].event
+        const tools = item.type === 'activity-group' ? item.events : item.type === 'tool' ? [item] : []
+        if (count + tools.length > 50 || (last && tools.length && separateWork(last, tools[0]))) break
+        last = tools.at(-1) ?? last
+        count += tools.length
+        run.push(queue[end++])
+      }
       if (end < queue.length) {
         const tailSplit = splitMixedActivityPrefix(queue[end])
         if (tailSplit) {
@@ -378,10 +487,15 @@ function foldTurnRuns(turn: ThreadTimelineTurn, expanded: ReadonlySet<string>, i
     // runs also encapsulate into one quiet collapsible pill so the timeline never sprawls with intermediate rows.
     const closed = closer?.type === 'message'
       ? closer.role === 'assistant'
-      : closer?.type === 'subagent' || closer?.type === 'completed'
+      : closer?.type === 'subagent' || closer?.type === 'completed' || closer?.type === 'plan'
+    const answered = closer?.type === 'message' && closer.role === 'assistant' && closer.phase !== 'intermediate'
+    const hasFailure = run.some(row => row.event.type === 'activity-group' && row.event.events.some(tool => tool.state === 'failed'))
+    const loneEdit = run.length === 1 && run[0].event.type === 'activity-group' &&
+      run[0].event.events.length === 1 && operations.edits.has(run[0].event.events[0].name)
     const hasTaskNotice = run.some(row => isTaskNotificationMessage(row.event))
     const singleExploreGroup = !closed && run.length === 1 && isPureExploreGroupRow(run[0])
-    if (singleExploreGroup || (!closed && !isRunning) || (!closed && !hasTaskNotice && run.length < 2 && stepCount(run) < 2)) {
+    if (singleExploreGroup || loneEdit || (hasFailure && (!answered || run.length === 1)) ||
+        (!closed && !isRunning) || (!closed && !hasTaskNotice && run.length < 2 && stepCount(run) < 2)) {
       rows.push(...queue.slice(index, end))
       index = end
       continue

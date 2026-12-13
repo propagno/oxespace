@@ -134,6 +134,19 @@ describe('Thread approvals answered by permission rules', () => {
   }
   const settle = () => new Promise(resolve => setTimeout(resolve, 20))
 
+  it('leaves an automatic grant pending when its receipt fails', { timeout: 30_000 }, async () => {
+    const { manager, id, request, responses } = await setup()
+    manager.addPermissionRule(id, { kind: 'command', pattern: 'npm run test', decision: 'allow', scope: 'project' })
+    databases.at(-1)!.exec("CREATE TRIGGER fail_receipt BEFORE INSERT ON thread_audit BEGIN SELECT RAISE(ABORT, 'audit offline'); END")
+    request('offline', { command: 'npm run test' })
+    await settle()
+    expect(responses).toHaveLength(0)
+    expect(manager.read(id).thread.status).toBe('approval')
+    await manager.respond(id, 'offline', { decision: 'decline' })
+    expect(responses[0].response.decision).toBe('decline')
+    await manager.stop()
+  })
+
   it('approves a covered command, declines a denied one, asks for the rest, and records each decision', { timeout: 30_000 }, async () => {
     const { manager, id, request, responses } = await setup()
     manager.addPermissionRule(id, { kind: 'command', pattern: 'npm run test', decision: 'allow', scope: 'project' })

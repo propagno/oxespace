@@ -132,6 +132,27 @@ impl PtyOutputCoalescer {
         self.push_at(chunk, Instant::now())
     }
 
+    /// Equivale a push_at seguido de flush quando só o eco seria enviado.
+    /// Se houver prazo imediato, rajada ou dados anteriores, manter o fluxo normal.
+    pub fn try_direct_echo(&mut self, chunk: &str) -> bool {
+        if !self.is_empty()
+            || chunk.is_empty()
+            || chunk.len() >= self.config.max_bytes
+            || self.effective_window().is_zero()
+        {
+            return false;
+        }
+        self.record_input(chunk.len());
+        self.reset_if_small(chunk.len());
+        self.record_flush();
+        true
+    }
+
+    fn record_input(&mut self, bytes: usize) {
+        self.stats.total_bytes_in = self.stats.total_bytes_in.saturating_add(bytes);
+        self.stats.total_chunks_in = self.stats.total_chunks_in.saturating_add(1);
+    }
+
     /// Pushes a chunk at timestamp `now`. Flushes immediately if the burst cap or window is reached.
     pub fn push_at(&mut self, chunk: &str, now: Instant) -> Option<String> {
         if chunk.is_empty() {
@@ -141,8 +162,7 @@ impl PtyOutputCoalescer {
             self.first_buffered_at = Some(now);
         }
         self.buffer.push_str(chunk);
-        self.stats.total_bytes_in = self.stats.total_bytes_in.saturating_add(chunk.len());
-        self.stats.total_chunks_in = self.stats.total_chunks_in.saturating_add(1);
+        self.record_input(chunk.len());
 
         if self.buffer.len() >= self.config.max_bytes {
             self.burst_streak = self.burst_streak.saturating_add(1);
@@ -175,10 +195,14 @@ impl PtyOutputCoalescer {
             self.first_buffered_at = None;
             return None;
         }
-        if self.buffer.len() < self.config.max_bytes / 4 {
+        self.reset_if_small(self.buffer.len());
+        self.take_buffer()
+    }
+
+    fn reset_if_small(&mut self, bytes: usize) {
+        if bytes < self.config.max_bytes / 4 {
             self.burst_streak = 0;
         }
-        self.take_buffer()
     }
 
     /// Clears buffered state without emitting.
@@ -202,10 +226,13 @@ impl PtyOutputCoalescer {
             self.first_buffered_at = None;
             return None;
         }
+        self.record_flush();
+        Some(std::mem::take(&mut self.buffer))
+    }
+
+    fn record_flush(&mut self) {
         self.first_buffered_at = None;
         self.stats.total_flushes = self.stats.total_flushes.saturating_add(1);
-        let out = std::mem::take(&mut self.buffer);
-        Some(out)
     }
 }
 
@@ -494,12 +521,52 @@ mod tests {
     use super::*;
 
     #[test]
+    fn eco_direto_equivale_ao_envio_imediato_apos_rajadas() {
+        let agora = Instant::now();
+        for (janela, rajadas) in [(0, 0), (0, 2), (4, 0), (4, 1), (4, 2)] {
+            let mut atual = PtyOutputCoalescer::new(CoalescerConfig {
+                window: Duration::from_millis(janela),
+                max_bytes: 32,
+                ..CoalescerConfig::default()
+            });
+            let rajada = "x".repeat(32);
+            for _ in 0..rajadas {
+                assert!(atual.push_at(&rajada, agora).is_some());
+            }
+            for tamanho in [1, 7, 8, 31, 32, 33] {
+                let eco = "a".repeat(tamanho);
+                let mut referencia = atual.clone();
+                let mut candidato = atual.clone();
+                let esperado = referencia
+                    .push_at(&eco, agora)
+                    .or_else(|| referencia.flush());
+                let direto = candidato.try_direct_echo(&eco);
+                assert_eq!(direto, tamanho < 32 && (janela > 0 || rajadas >= 2));
+                let recebido = if direto {
+                    assert_eq!(candidato.buffer.capacity(), 0);
+                    Some(eco)
+                } else {
+                    candidato.push_at(&eco, agora).or_else(|| candidato.flush())
+                };
+                assert_eq!(recebido, esperado);
+                assert_eq!(candidato.stats(), referencia.stats());
+                assert_eq!(candidato.burst_streak, referencia.burst_streak);
+                assert_eq!(candidato.next_flush_deadline(), None);
+                assert!(candidato.is_empty());
+            }
+        }
+    }
+
+    #[test]
     fn coalesces_small_chunks_until_4ms_window_elapses() {
         let mut coalescer = PtyOutputCoalescer::with_defaults();
         let t0 = Instant::now();
 
         assert_eq!(coalescer.push_at("hel", t0), None);
-        assert_eq!(coalescer.push_at("lo ", t0 + Duration::from_millis(1)), None);
+        assert_eq!(
+            coalescer.push_at("lo ", t0 + Duration::from_millis(1)),
+            None
+        );
         assert_eq!(
             coalescer.push_at("world", t0 + Duration::from_millis(3)),
             None

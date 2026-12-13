@@ -1,3 +1,4 @@
+import { ThreadStreamTargets } from './thread-stream-targets'
 import { BrowserWindow, dialog, ipcMain } from 'electron'
 import { setAccountPoolSource } from '../services/conversation/provider-account-pool'
 import { readAccountPoolStrategy, writeAccountPoolStrategy } from '../services/conversation/account-pool-setting'
@@ -17,6 +18,7 @@ import { ThreadProjectService } from '../services/conversation/thread-projects'
 import { parsePermissionRuleInput } from '../services/conversation/thread-permissions'
 import type { ThreadMcpBindings } from '../services/conversation/thread-mcp'
 import { windowOrigin } from '../services/conversation/thread-send-origin'
+import { markChat } from '../services/conversation/chat-timing'
 import { createThreadWorktree, discardThreadWorktree, ThreadWorktreeError, type ThreadWorktreeHost } from '../services/conversation/thread-worktree'
 import { tagThreadWorktreeError } from '../../../shared/threadWorktree'
 import { registerThreadWorktreeIpc } from './thread-worktree.ipc'
@@ -249,10 +251,14 @@ export function registerThreadIpc(
     thread => runtime.threadAgentProfile(db, thread).command, undefined, undefined,
     thread => accountsRegistry.resolveAccountEnv(thread.provider, thread.accountId)
   ))
+  const streamTargets = new ThreadStreamTargets()
   const manager: Promise<ThreadManager> = import('../services/conversation/thread-runtime').then(async module => {
     const service = module.createThreadManager(db, await accounts, mcp, await sharedModels, accountsRegistry)
     // OXE-520: streamed text reaches the window within a frame, ahead of the batched thread:changed.
-    service.configureStream((threadId, chunks) => { for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send(IPC_CHANNELS.thread.onStream, { threadId, chunks }) })
+    service.configureStream((threadId, chunks) => {
+      markChat('dispatch')
+      streamTargets.publish(threadId, chunks, () => service.streamWorkspace(threadId))
+    })
     if (sideTerminal) service.configureTerminal(sideTerminal)
     return service
   })
@@ -349,6 +355,15 @@ export function registerThreadIpc(
   })
   ipcMain.handle(IPC_CHANNELS.thread.sideSend, (event, sideId: unknown, text: unknown) => sides().then(chats => chats.send(sideId, text)))
   ipcMain.handle(IPC_CHANNELS.thread.sideClose, (event, sideId: unknown) => sides().then(chats => chats.close(sideId)))
+  ipcMain.handle(IPC_CHANNELS.thread.setStreamTargets, async (event, targets: unknown) => {
+    const sender = event.sender, frame = event.senderFrame
+    const service = await manager
+    if (sender.isDestroyed() || !frame || sender.mainFrame !== frame) return
+    streamTargets.clear(sender)
+    if (!Array.isArray(targets) || targets.length > 2) throw Error('Invalid stream targets')
+    const validated = targets.map(target => ({ id: string(target?.id), workspaceId: string(target?.workspaceId) }))
+    streamTargets.replace(sender, validated, id => service.streamWorkspace(id))
+  })
   ipcMain.handle(IPC_CHANNELS.thread.read, (event, id: unknown) => manager.then(service => service.readForRenderer(string(id))))
   ipcMain.handle(IPC_CHANNELS.thread.executePlan, (event, id: unknown, turnId: unknown) => manager.then(service => service.executePlan(string(id), string(turnId))))
   ipcMain.handle(IPC_CHANNELS.thread.retryTurn, (event, id: unknown, turnId: unknown, options: unknown) => {
@@ -519,9 +534,12 @@ export function registerThreadIpc(
       throw error
     }
   })
-  ipcMain.handle(IPC_CHANNELS.thread.send, (event, id: unknown, text: unknown, attachmentIds: unknown, marker?: unknown) =>
+  ipcMain.handle(IPC_CHANNELS.thread.send, (event, id: unknown, text: unknown, attachmentIds: unknown, marker?: unknown) => {
+    markChat('received')
     // OXE-515: the window's send answers once its prompt is saved; the agent starts after the answer.
-    manager.then(service => service.send(string(id), message(text), stringList(attachmentIds, 8), windowOrigin(marker), true)))
+    return manager.then(service => service.send(string(id), message(text), stringList(attachmentIds, 8), windowOrigin(marker), true))
+      .then(result => { markChat('saved'); return result })
+  })
   ipcMain.handle(IPC_CHANNELS.thread.turnFiles, (event, id: unknown, turnId: unknown) => manager.then(service => service.turnFiles(string(id), string(turnId))))
   ipcMain.handle(IPC_CHANNELS.thread.turnsFiles, (event, id: unknown, turnIds: unknown) => manager.then(service => service.turnsFiles(string(id), stringList(turnIds, 50))))
   ipcMain.handle(IPC_CHANNELS.thread.undoTurnFile, (event, id: unknown, turnId: unknown, path: unknown) => manager.then(service => service.undoTurnFile(string(id), string(turnId), string(path))))
@@ -659,7 +677,7 @@ export function registerThreadIpc(
   registerThreadSessionsIpc({ manager })
   forwardPlacesChanged({ manager })
   const cockpit = registerThreadCockpitIpc(manager, background)
-  return { manager, projects: threadProjects, stop: async () => { cockpit.stop(); await sideChats?.then(chats => chats.stop()).catch(() => {}); await (await accounts).stop(); await (await manager).stop() } }
+  return { manager, projects: threadProjects, stop: async () => { streamTargets.stop(); cockpit.stop(); await sideChats?.then(chats => chats.stop()).catch(() => {}); await (await accounts).stop(); await (await manager).stop() } }
 }
 
 /** F6 A19/A22: OXESpace's own background jobs and PR lookup for a conversation. */

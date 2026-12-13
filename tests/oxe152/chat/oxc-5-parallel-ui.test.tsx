@@ -111,10 +111,10 @@ describe('OXE-170 OXC-5 parallel chats in the sidebar and their screen (A15)', (
     expect(order.filter(title => title.includes('Try the cookie route')), 'a child is listed once').toHaveLength(1)
   })
 
-  it('sums the children\'s changes on the parent\'s line 2', async () => {
+  it('keeps only the branch on the parent metadata line when children have changes', async () => {
     await renderSidebar()
-    await waitFor(() => expect(rowOf('Fix the login bug').querySelector('[data-ui="row-meta"]')).toHaveTextContent(/\+9/))
-    expect(rowOf('Fix the login bug').querySelector('[data-ui="row-meta"]')!.textContent).toMatch(/[−-]4/)
+    await waitFor(() => expect(attentionOf(rowOf('Write the migration'))).toBeTruthy())
+    expect(rowOf('Fix the login bug').querySelector('[data-ui="row-meta"]')).toHaveTextContent(/^fix\/login$/)
   })
 
   it('puts a waiting child\'s mini card on the child\'s row, not on the parent\'s', async () => {

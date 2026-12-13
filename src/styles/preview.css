@@ -28,16 +28,16 @@
 .markdown-preview h4,
 .markdown-preview h5,
 .markdown-preview h6 {
-  margin: 28px 0 var(--space-3);
+  margin: var(--space-6) 0 var(--space-3);
   color: var(--tx-primary);
   font-weight: var(--weight-semibold);
-  line-height: 1.3;
+  line-height: var(--leading-tight);
 }
 
-.markdown-preview h1 { font-size: var(--fs-2xl); }
-.markdown-preview h2 { font-size: var(--fs-2xl); }
-.markdown-preview h3 { font-size: var(--fs-xl); }
-.markdown-preview h4 { font-size: var(--fs-lg); }
+.markdown-preview h1 { font-size: var(--fs-display); font-weight: var(--weight-bold); letter-spacing: -0.02em; }
+.markdown-preview h2 { font-size: var(--fs-xl); letter-spacing: -0.02em; }
+.markdown-preview h3 { font-size: var(--fs-lg); }
+.markdown-preview h4 { font-size: var(--fs-md); }
 .markdown-preview h5,
 .markdown-preview h6 { font-size: var(--fs-md); color: var(--tx-muted); }
 

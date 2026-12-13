@@ -168,6 +168,8 @@
     },
     "readOnly": "Somente leitura · edite no seu editor",
     "openInEditor": "Abrir na IDE",
+    "hunkLine": "Linha {{line}}",
+    "openHunkLine": "Abrir no editor na linha {{line}}",
     "quickEdit": "Editar",
     "quickEditActive": "Editando",
     "save": "Salvar",
@@ -1244,11 +1246,11 @@
     "access": {
       "title": "Permitir que os agentes inspecionem esta página?",
       "allow": "Permitir acesso",
-      "body": "Os agentes deste workspace podem ler a página e capturar telas. O conteúdo e as capturas podem ser enviados ao fornecedor do agente. Os campos de entrada são mascarados, mas confira as capturas em busca de outros dados privados. Cada clique, preenchimento ou navegação ainda pede aprovação própria.",
-      "toggleTitle": "Deixa os agentes deste workspace inspecionarem e capturarem esta página. As capturas podem ir para o fornecedor do agente. Os campos são mascarados; outros dados privados não. Cliques, preenchimentos e navegação pedem antes. Desliga quando o navegador fecha.",
+      "body": "Os agentes deste workspace podem ler a página e capturar telas. O conteúdo e as capturas podem ser enviados ao fornecedor do agente. Os campos de entrada são mascarados, mas confira as capturas em busca de outros dados privados. Com acesso total, os agentes podem realizar ações locais rotineiras sem pedir nova confirmação. Ações sensíveis ainda podem exigir aprovação.",
+      "toggleTitle": "Os agentes podem ler a página e enviar capturas ao provedor. Os campos são mascarados. Outros dados privados podem ficar visíveis.",
       "toggleLabel": "Acesso de documentação dos agentes",
       "toggle": "Acesso dos agentes",
-      "on": "As ações pedem aprovação",
+      "on": "Os agentes podem ler esta página",
       "off": "Os agentes não veem esta página"
     },
     "externalRequired": "É preciso acesso externo",

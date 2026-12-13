@@ -899,7 +899,7 @@ export function CommandBar({ open, onOpenChange, context, onRun, actions, places
                   intent="warning"
                   actions={(
                     <>
-                      <Button size="sm" variant="ghost" onClick={() => setConfirmingStop(false)}>
+                      <Button size="sm" variant="secondary" onClick={() => setConfirmingStop(false)}>
                         {t('commandBar.confirmStop.cancel')}
                       </Button>
                       <Button

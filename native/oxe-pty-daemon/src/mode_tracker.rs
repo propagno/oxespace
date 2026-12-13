@@ -6,6 +6,15 @@ use std::collections::BTreeSet;
 
 const MAX_PARTIAL: usize = 32;
 
+// Só esses prefixos podem formar um modo DEC com a próxima leitura.
+fn is_partial(bytes: &[u8]) -> bool {
+    match bytes {
+        b"\x1b" | b"\x1b[" => true,
+        [0x1b, b'[', b'?', params @ ..] => params.iter().all(|b| b.is_ascii_digit() || *b == b';'),
+        _ => false,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CursorState {
     Default,
@@ -42,13 +51,14 @@ impl PtyModeTracker {
         if data.is_empty() {
             return;
         }
+        let mut combined;
         let text = if self.carry.is_empty() {
-            data.to_string()
+            data
         } else {
-            let mut combined = String::with_capacity(self.carry.len() + data.len());
+            combined = String::with_capacity(self.carry.len() + data.len());
             combined.push_str(&self.carry);
             combined.push_str(data);
-            combined
+            combined.as_str()
         };
 
         let bytes = text.as_bytes();
@@ -102,10 +112,12 @@ impl PtyModeTracker {
             safe_start += 1;
         }
         let tail = &text[safe_start..];
+        self.carry.clear();
         if let Some(esc) = tail.rfind('\x1b') {
-            self.carry = tail[esc..].to_string();
-        } else {
-            self.carry.clear();
+            let partial = &tail[esc..];
+            if is_partial(partial.as_bytes()) {
+                self.carry.push_str(partial);
+            }
         }
     }
 
@@ -132,6 +144,62 @@ impl PtyModeTracker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn descarta_cores_da2_e_prefixos_invalidos() {
+        let mut modos = PtyModeTracker::new();
+        for fim in [
+            "\x1b[0m",
+            "\x1b[>0c",
+            "\x1b[?25$",
+            "\x1b[?🚀",
+            "\x1b]0;título",
+        ] {
+            modos.consume(fim);
+            assert!(modos.carry.is_empty());
+        }
+        modos.consume("\x1b[31m\x1b[?1049;2026h\x1b[0m\x1b[?25l\x1b[32m");
+        assert!(modos.carry.is_empty());
+        assert_eq!(modos.prologue(), "\x1b[?2026l\x1b[?1049h\x1b[?25l");
+    }
+
+    #[test]
+    fn preserva_ultimo_prefixo_ate_o_limite_em_bytes() {
+        for tamanho in [MAX_PARTIAL - 1, MAX_PARTIAL, MAX_PARTIAL + 1] {
+            let prefixo = format!("\x1b[?{}1", ";".repeat(tamanho - 4));
+            let mut modos = PtyModeTracker::new();
+            modos.consume("🚀\x1b[?25");
+            for i in 0..prefixo.len() {
+                modos.consume(&prefixo[i..i + 1]);
+                modos.consume("");
+                if i < MAX_PARTIAL {
+                    assert_eq!(modos.carry, &prefixo[..=i]);
+                } else {
+                    assert!(modos.carry.is_empty());
+                }
+            }
+            modos.consume("h");
+            assert_eq!(
+                modos.prologue(),
+                if tamanho <= MAX_PARTIAL {
+                    "\x1b[?1h"
+                } else {
+                    ""
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn restaura_modos_com_utf8_em_qualquer_divisao() {
+        let dados = "ação\x1b[?1049h🚀\x1b[?25l\x1b[?2004h";
+        for (i, _) in dados.char_indices() {
+            let mut modos = PtyModeTracker::new();
+            modos.consume(&dados[..i]);
+            modos.consume(&dados[i..]);
+            assert_eq!(modos.prologue(), "\x1b[?1049h\x1b[?2004h\x1b[?25l");
+        }
+    }
 
     #[test]
     fn tracks_split_alt_screen_and_sync_output() {

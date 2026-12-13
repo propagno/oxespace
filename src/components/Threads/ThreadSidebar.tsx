@@ -5,7 +5,7 @@ import { i18n } from '../../i18n'
 import { Badge, Button, ConfirmDialog, Dialog, EmptyState, ErrorState, IconButton, LoadingState, Menu, Notice, SegmentedControl, SidebarFilter, SidebarGroup, SidebarHeader, SidebarRow, SidebarSection, Skeleton, Spinner, Splitter, cx, TextField } from '../../ui'
 import styles from './ThreadSidebar.module.css'
 import { snippetParts, useThreadContentMatches } from '../../hooks/useThreadContentSearch'
-import { AlignJustify, Archive, ArchiveRestore, CalendarClock, Check, ChevronDown, Circle, Columns2, FolderPlus, Hash, MoreHorizontal, Pencil, Pin, Plus, Search, Sparkles, Trash2, UserRound } from 'lucide-react'
+import { ArrowDown, ArrowUp, AlignJustify, Archive, ArchiveRestore, CalendarClock, Check, ChevronDown, Circle, Columns2, FolderPlus, Hash, MoreHorizontal, Pencil, Pin, Plus, Search, Sparkles, Trash2, UserRound } from 'lucide-react'
 import type { Channel } from '../../../shared/types/channel'
 import type { ConversationThread, ThreadPendingRequestSummary, ThreadProjectSummary } from '../../../shared/types/thread'
 import type { SessionChanges } from '../../../shared/types/thread-session'
@@ -39,6 +39,7 @@ import { displayThreadTitle, namedThreadTitle } from './threadTitle'
 import type { OpenThreadInCodeTarget } from './threadMoreActions'
 import { useListKeyboard } from '../../hooks/useListKeyboard'
 import { useThreadSections } from './sections/useThreadSections'
+import { useConversationOrder, type PlaceConversation } from './sections/useConversationOrder'
 import { useSectionDrag } from './sections/useSectionDrag'
 import { groupBySection } from './sections/sectionsModel'
 import { ThreadSectionGroup, moveToSectionEntry } from './sections/ThreadSectionGroup'
@@ -328,6 +329,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
     return counts
   }, [projects, threads, hiddenProjects, textMatches, isStandaloneAgentThread, personalAgentNameFor])
   const matches = (thread: ConversationThread, name: string) => !thread.archived && !hiddenProjects.includes(thread.projectId) && textMatches(thread, name) && matchesSelectedStates(thread)
+  const { arrange, place } = useConversationOrder()
   const groups = useMemo(() => {
     const catalog = new Map(projects.map(p => [p.projectId, { id: p.projectId, name: p.displayName, path: p.identityLabel, rootPath: p.contexts[0]?.rootPath, threads: [] as ConversationThread[] }]))
     for (const thread of threads) {
@@ -336,12 +338,13 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
       if (!group) continue
       group.threads.push(thread); catalog.set(thread.projectId, group)
     }
-    // Order by creation, not activity: every streamed event bumps updatedAt, and rows that jumped to the top
-    // while an agent worked moved the conversation the person was about to click.
-    return [...catalog.values()].map(g => ({ ...g, threads: g.threads.filter(t => !t.pinned && textMatches(t, g.name) && matchesSelectedStates(t)).sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id)) }))
+    return [...catalog.values()].map(g => {
+      const all = arrange(g.id, g.threads)
+      return { ...g, all, threads: all.filter(t => !t.pinned && textMatches(t, g.name) && matchesSelectedStates(t)) }
+    })
       .filter(g => !hiddenProjects.includes(g.id) && (!hasStateFilter || g.threads.length > 0) && (!query || g.threads.length || (!hasStateFilter && g.name.toLowerCase().includes(query.toLowerCase()))))
       .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
-  }, [projects, threads, query, hiddenProjects, textMatches, matchesSelectedStates, hasStateFilter, isStandaloneAgentThread])
+  }, [arrange, projects, threads, query, hiddenProjects, textMatches, matchesSelectedStates, hasStateFilter, isStandaloneAgentThread])
   const personalThreads = useMemo(
     () => threads
       .filter(thread => isStandaloneAgentThread(thread) && !thread.archived && !thread.pinned && textMatches(thread, personalAgentNameFor(thread)) && matchesSelectedStates(thread))
@@ -461,7 +464,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
     } catch (error) { setActionError(humanizeError(error, t('sidebar.restoreFailed'))) }
     finally { setRestoringId(null) }
   }
-  const row = (thread: ConversationThread, child = false, agentGrouped = false) => {
+  const row = (thread: ConversationThread, child = false, agentGrouped = false, siblings: string[] = [], move?: PlaceConversation, position = -1) => {
     const name = displayThreadTitle(thread.title)
     const isPersonal = isStandaloneAgentThread(thread)
     const linkedPersonalSlug = isPersonal
@@ -477,7 +480,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
     // Found by what was said in it: the line that matched, so the person sees why it is listed.
     const found = query && thread.nativeSessionId ? contentMatches.get(thread.nativeSessionId) : undefined
     return <ThreadSidebarRow key={thread.id} thread={thread} child={child} agentGrouped={agentGrouped} selected={!draft && selectedId === thread.id} unread={unreadIds.includes(thread.id)} changes={child ? undefined : changes.get(thread.id)}
-      request={thread.status === 'approval' ? pending.get(thread.id) : undefined} time={relativeTime(thread.updatedAt)} dragProps={drag.rowProps(thread)} actionCount={parallel ? 3 : 2}
+      request={thread.status === 'approval' ? pending.get(thread.id) : undefined} time={relativeTime(thread.updatedAt)} dragProps={drag.rowProps(thread, siblings, move)} actionCount={parallel ? 3 : 2}
       snippet={found && found.snippet ? <span className={cx('thread-session-snippet', styles.snippet)} data-testid="thread-content-snippet">{snippetParts(found.snippet).map((part, index) => part.match ? <mark key={index}>{part.text}</mark> : part.text)}</span> : undefined}
       onSelect={() => { closeOxeAgents(); onLeaveDraft?.(); void useThreadStore.getState().openInActiveCell(thread.id) }} onMenu={() => setRowMenuId(thread.id)} onOpenRequest={() => { closeOxeAgents(); void select(thread.id) }} onAnswered={refreshPending}
       actions={<>
@@ -494,6 +497,10 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
           ...(parallel ? [{ label: parallel.label, icon: <Plus size={14} />, disabled: parallel.disabled, onSelect: parallel.start }] : []),
           { label: t('sidebar.renameMenu'), icon: <Pencil size={14} />, onSelect: () => { setActionError(''); setRenameTarget(thread); setRenameValue(namedThreadTitle(thread.title)) } },
           { label: thread.pinned ? t('sidebar.unpin') : t('sidebar.pin'), icon: <Pin size={14} />, onSelect: () => void useThreadStore.getState().pinThread(thread.id, !thread.pinned) },
+          ...(move && siblings.length > 1 ? [
+            { label: t('sidebar.moveUp'), icon: <ArrowUp size={14} />, disabled: position === 0, onSelect: () => move(thread.id, siblings[position - 1], false) },
+            { label: t('sidebar.moveDown'), icon: <ArrowDown size={14} />, disabled: position === siblings.length - 1, onSelect: () => move(thread.id, siblings[position + 1], true) }
+          ] : []),
           ...(!isPersonal ? [moveToSectionEntry(thread, sections.sectionsOf(thread.projectId), sections)] : []),
           { label: unreadIds.includes(thread.id) ? t('sidebar.markRead') : t('sidebar.markUnread'), icon: unreadIds.includes(thread.id) ? <Check size={14} /> : <Circle size={14} />, onSelect: () => unreadIds.includes(thread.id) ? markRead(thread.id) : markUnread(thread.id) },
           { type: 'separator' },
@@ -512,13 +519,20 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
    */
   const rowsOf = (list: readonly ConversationThread[], agentGrouped = false) => {
     const shown = new Set(list.map(thread => thread.id))
+    const project = list[0]?.projectId
+    const all = !fromCache && !list[0]?.pinned && groups.find(group => group.id === project)?.all
+    const siblings = all ? list.filter(item => !item.parentThreadId && !isStandaloneAgentThread(item)).map(item => item.id) : []
+    const positions = new Map(siblings.map((id, index) => [id, index]))
+    const move = all && siblings.length > 1 ? place(project, all, siblings) : undefined
     return list.flatMap(thread => {
       if (thread.parentThreadId && shown.has(thread.parentThreadId) && childrenOf.has(thread.parentThreadId)) return []
       const children = (childrenOf.get(thread.id) ?? []).filter(child => shown.has(child.id))
-      if (children.length === 0) return [row(thread, !!thread.parentThreadId, agentGrouped)]
+      const position = positions.get(thread.id)
+      const parent = row(thread, !!thread.parentThreadId, agentGrouped, siblings, position === undefined ? undefined : move, position)
+      if (children.length === 0) return [parent]
       return [
         <div key={thread.id} className={cx('thread-navigation-item', styles.branch)} data-thread-branch={thread.id}>
-          {row(thread, !!thread.parentThreadId, agentGrouped)}
+          {parent}
           <div role="group" aria-label={t('sidebar.childConversations', { name: displayThreadTitle(thread.title) })} className={styles.childGroup} onDragStart={event => event.stopPropagation()}>
             {children.map(child => row(child, true, agentGrouped))}
           </div>
@@ -648,7 +662,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
         onFocus={() => setFilterFocused(true)} onBlur={event => { if (!chipsRef.current?.contains(event.relatedTarget as Node | null)) setFilterFocused(false) }} />
       <SegmentedControl className={cx('sidebar-state-filter', styles.stateFilter)} label={t('sidebar.stateFilter.label')} value={navStateFilter} onChange={value => setNavStateFilter('thread', value)}
         options={NAV_STATE_FILTERS.map(value => ({ value, label: <><span className={styles.stateLabel}><span className={styles.stateLong}>{t(`sidebar.stateFilter.${NAV_STATE_KEYS[value]}`)}</span><span className={styles.stateShort} aria-hidden="true">{t(`sidebar.stateFilter.short.${NAV_STATE_KEYS[value]}`)}</span></span>{' '}<span className={cx('sidebar-state-count', styles.stateCount)} data-attention={value === 'needs-you' && stateCounts[value] > 0 ? 'true' : undefined}>{stateCounts[value]}</span></> }))} />
-      {(filterFocused || stateFilter) && <div ref={chipsRef} role="group" aria-label={t('sidebar.filterByState')} data-ui="thread-state-chips" className={styles.stateChips}
+      {(filterFocused || query || stateFilter) && <div ref={chipsRef} role="group" aria-label={t('sidebar.filterByState')} data-ui="thread-state-chips" className={styles.stateChips}
         onBlur={event => { const next = event.relatedTarget as Node | null; if (next !== search.current && !event.currentTarget.contains(next)) setFilterFocused(false) }}>
         {STATE_CHIPS.map(chip => <Button key={chip.filter} size="sm" variant={stateFilter === chip.filter ? 'secondary' : 'ghost'} aria-pressed={stateFilter === chip.filter}
           onClick={() => setStateFilter(value => value === chip.filter ? null : chip.filter)}>{t(chip.labelKey)}</Button>)}
@@ -856,7 +870,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
         {actionError && <ErrorState compact title={actionError} />}
         {/* Moves and deletes are said here, politely, as they happen. */}
         <p className="sr-only" role="status" aria-live="polite" data-testid="thread-sections-announcer">{sections.announcement}</p>
-        {sections.error && <Notice intent="danger" actions={<Button size="sm" variant="ghost" onClick={sections.clearError}>{t('common.close')}</Button>}>{sections.error}</Notice>}
+        {sections.error && <Notice intent="danger" actions={<Button size="sm" variant="secondary" onClick={sections.clearError}>{t('common.close')}</Button>}>{sections.error}</Notice>}
         {!loading && !coldSkeleton && !groups.length && !pinned.length && !personalThreads.length && (query && stateCounts.all === 0
           ? <EmptyState compact title={t('sidebar.noMatches')} />
           : navStateFilter !== 'all'

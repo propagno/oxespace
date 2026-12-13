@@ -85,7 +85,7 @@ describe('application menus', () => {
     }
   }, 30_000)
 
-  it('uses the 4-menu top bar (OXESpace, Workspace, View, Window) with version info and working UI zoom controls', () => {
+  it('uses the application menu bar (OXESpace, Workspace, Edit, View, Window) with version info and working UI zoom controls', () => {
     useSettingsStore.setState({ uiScale: UI_SCALE_DEFAULT })
     const menus = buildAppMenus({
       actions: MENU_ACTION_IDS.map(id => ({ id, title: id, category: 'Test', run: vi.fn() })),
@@ -96,7 +96,8 @@ describe('application menus', () => {
       openCommandMenu: vi.fn(),
       version: '1.6.3'
     })
-    expect(menus.map(menu => menu.id)).toEqual(['oxespace', 'workspace', 'view', 'window'])
+    expect(menus.map(menu => menu.id)).toEqual(['oxespace', 'workspace', 'edit', 'view', 'window'])
+    expect(menus[2].items.map(item => item.id)).toEqual(['undo', 'redo', 'edit-1', 'cut', 'copy', 'paste', 'select-all'])
     const appItems = menus[0].items
     expect(appItems[0]).toMatchObject({ kind: 'item', id: 'version', label: 'Version 1.6.3', disabled: true })
     expect(menus.flatMap(menu => flat(menu.items)).some(node => node.id === 'help.whats-new')).toBe(false)

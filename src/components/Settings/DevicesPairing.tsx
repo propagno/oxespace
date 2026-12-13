@@ -73,7 +73,7 @@ export function DevicesPairing({ canPair, blockedReason, onOffer, vpnPairing = f
     setOffer(null)
     try { await remoteApi()?.cancelPairing() } catch { /* The code expires on its own. */ }
   }
-  return <Panel title={<span className="settings-title-row">{t('devices.pairing.title')}<InfoHint content={t('devices.pairing.hint')} /></span>} label={t('devices.pairing.title')}>
+  return <Panel title={<span className="settings-title-row">{t('devices.pairing.title')}<InfoHint field={t('devices.pairing.title')} content={t('devices.pairing.hint')} /></span>} label={t('devices.pairing.title')}>
     <div className={styles.stack}>
       {blockedReason ? <p className={styles.meta}>{blockedReason}</p> : null}
       {error ? <ErrorState compact title={error} /> : null}

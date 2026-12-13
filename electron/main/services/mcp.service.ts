@@ -45,6 +45,7 @@ import {
   validateConfig
 } from './mcp-stdio-helpers'
 import { unbridgeRemoteMcpServers, upgradeRetiredMcpEndpoints } from './mcp-retired-endpoints'
+import { collectToolPages, type McpToolPage } from './mcp-tool-pages'
 import { probeHttpServer } from './mcp-http-probe'
 import { recordIncident } from './diagnostics/incident-sink'
 import { checkConfig, parseGuard, summarizeGuard, trustState, configHash, type GuardState, type GuardVerdict } from './mcp-pin'
@@ -71,6 +72,8 @@ interface RuntimeServer {
   pending: Map<number, { resolve: (value: unknown) => void; reject: (err: Error) => void }>
   requestSeq: number
   initialized: boolean
+  reloading?: boolean
+  dirty?: boolean
   /** Browser sign-in page announced by an OAuth bridge such as mcp-remote. */
   authUrl?: string
   browserOpened?: boolean
@@ -551,8 +554,7 @@ export class McpManager {
     try {
       await client.connect(INIT_TIMEOUT_MS)
       runtime.initialized = true
-      const toolsResult = await this.request<{ tools?: McpToolDescriptor[] }>(runtime, 'tools/list', {})
-      const tools = Array.isArray(toolsResult?.tools) ? toolsResult.tools : []
+      const tools = await this.listTools(runtime)
       // Enforce identical MCP Pinning / anti-rug-pull quarantine across remote HTTP/SSE servers!
       await this.verifyTools(server, tools)
       runtime.server = { ...runtime.server, tools, health: 'healthy', healthMessage: null }
@@ -666,12 +668,11 @@ export class McpManager {
         throw new Error('Invalid initialize response')
       }
       this.notify(runtime, 'notifications/initialized')
-      runtime.initialized = true
-
-      const toolsResult = await this.request<{ tools: McpToolDescriptor[] }>(runtime, 'tools/list', {})
-      const tools = Array.isArray(toolsResult.tools) ? toolsResult.tools : []
+      const tools = await this.listTools(runtime)
       await this.verifyTools(server, tools)
 
+      runtime.initialized = true
+      if (runtime.dirty) this.refreshTools(runtime)
       // Cache tools on the runtime; not persisted to DB (refreshed on each connect).
       runtime.server = { ...runtime.server, tools, health: 'healthy', healthMessage: null }
       this.emitHealth({ serverId: server.id, status: 'healthy', message: `${tools.length} tool(s)` })
@@ -775,6 +776,43 @@ export class McpManager {
     return said ? { ...hydrated, tools: said } : hydrated
   }
 
+  private listTools(runtime: RuntimeServer): Promise<McpToolDescriptor[]> {
+    const until = Date.now() + REQUEST_TIMEOUT_MS
+    return collectToolPages(params => {
+      const remaining = until - Date.now()
+      if (remaining <= 0) throw new Error('MCP tool discovery timed out.')
+      return this.request<McpToolPage>(runtime, 'tools/list', params, remaining)
+    })
+  }
+
+  /** Coalesce legacy stdio list-change bursts, and run every snapshot through the same trust pin. */
+  private refreshTools(runtime: RuntimeServer): void {
+    runtime.dirty = true
+    if (runtime.reloading || !runtime.initialized) return
+    runtime.reloading = true
+    const id = runtime.server.id
+    const current = () => this.runtimes.get(id) === runtime
+    const refresh = async () => {
+      runtime.dirty = false
+      const tools = await this.listTools(runtime)
+      if (!current()) return
+      await this.verifyTools(runtime.server, tools)
+      if (!current()) return
+      runtime.server = { ...runtime.server, tools }
+      this.emitHealth({ serverId: id, status: 'healthy', message: `${tools.length} tool(s)` })
+    }
+    void refresh().catch(() => {
+      if (!current()) return
+      this.stopRuntime(id, true)
+      this.emitHealth({ serverId: id, status: 'unhealthy', message: 'MCP tool refresh failed.' })
+    }).finally(() => {
+      setTimeout(() => {
+        runtime.reloading = false
+        if (runtime.dirty && current()) this.refreshTools(runtime)
+      }, 500).unref()
+    })
+  }
+
   private request<T>(runtime: RuntimeServer, method: string, params: unknown, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
     if (runtime.httpClient) {
       return runtime.httpClient.request<T>(method, params, timeoutMs)
@@ -782,26 +820,28 @@ export class McpManager {
     return new Promise((resolve, reject) => {
       runtime.requestSeq += 1
       const id = runtime.requestSeq
-      runtime.pending.set(id, { resolve: resolve as (value: unknown) => void, reject })
+      const timer = setTimeout(() => {
+        if (!runtime.pending.delete(id)) return
+        if (method !== 'initialize') this.notify(runtime, 'notifications/cancelled', { requestId: id })
+        reject(new Error(`MCP request "${method}" timed out`))
+      }, timeoutMs)
+      runtime.pending.set(id, {
+        resolve: value => { clearTimeout(timer); resolve(value as T) },
+        reject: error => { clearTimeout(timer); reject(error) }
+      })
       const message = JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'
       try {
         runtime.process?.stdin.write(message)
       } catch (err) {
         runtime.pending.delete(id)
+        clearTimeout(timer)
         reject(err instanceof Error ? err : new Error(String(err)))
-        return
       }
-      setTimeout(() => {
-        if (runtime.pending.has(id)) {
-          runtime.pending.delete(id)
-          reject(new Error(`MCP request "${method}" timed out`))
-        }
-      }, timeoutMs)
     })
   }
 
-  private notify(runtime: RuntimeServer, method: string): void {
-    const message = JSON.stringify({ jsonrpc: '2.0', method, params: {} }) + '\n'
+  private notify(runtime: RuntimeServer, method: string, params: unknown = {}): void {
+    const message = JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n'
     try { runtime.process?.stdin.write(message) } catch { /* ignore */ }
   }
 
@@ -814,8 +854,10 @@ export class McpManager {
       const line = runtime.buffer.slice(0, newlineIdx).trim()
       runtime.buffer = runtime.buffer.slice(newlineIdx + 1)
       if (!line) continue
-      let parsed: { id?: number; result?: unknown; error?: { message?: string; code?: number } }
+      let parsed: { method?: string; id?: number; result?: unknown; error?: { message?: string; code?: number } }
       try { parsed = JSON.parse(line) } catch { continue }
+      if (!parsed || typeof parsed !== 'object') continue
+      if (parsed.id === undefined && parsed.method === 'notifications/tools/list_changed') this.refreshTools(runtime)
       if (parsed.id !== undefined && runtime.pending.has(parsed.id)) {
         const pending = runtime.pending.get(parsed.id)!
         runtime.pending.delete(parsed.id)

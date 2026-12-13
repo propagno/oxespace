@@ -176,7 +176,7 @@ export function FirstRun({
                     </span>
                     <span className={styles.agentActions}>
                       {agent.status === 'missing' ? (
-                        <Button variant="ghost" size="sm" onClick={() => openInstallDocs(docUrl)}>
+                        <Button variant="secondary" size="sm" onClick={() => openInstallDocs(docUrl)}>
                           {t('firstRun.v2.howToInstall')}
                         </Button>
                       ) : agent.status === 'signed-out' ? (
@@ -186,7 +186,7 @@ export function FirstRun({
                       ) : agent.status === 'signing-in' ? (
                         <>
                           <span className={styles.detail}>{t('firstRun.v2.waiting')}</span>
-                          <Button variant="ghost" size="sm" onClick={() => onCancelSignIn(agent.provider)}>
+                          <Button variant="secondary" size="sm" onClick={() => onCancelSignIn(agent.provider)}>
                             {t('firstRun.v2.cancel')}
                           </Button>
                         </>

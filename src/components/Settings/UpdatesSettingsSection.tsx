@@ -103,7 +103,7 @@ export function UpdatesSettingsSection(): ReactElement {
               <div>
                 <span className="settings-title-row">
                   <strong>OXESpace</strong>
-                  <InfoHint content={t(manualInstall ? 'updates.hint.manual' : asksToDownload ? 'updates.hint.ask' : 'updates.hint.auto')} />
+                  <InfoHint field={t('updates.title')} content={t(manualInstall ? 'updates.hint.manual' : asksToDownload ? 'updates.hint.ask' : 'updates.hint.auto')} />
                 </span>
                 <span>{versionLabel}</span>
               </div>

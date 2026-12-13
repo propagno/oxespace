@@ -106,7 +106,9 @@ export function toThreadItem(event: ThreadEvent, seq: number, rootsIn: readonly 
       const detail = clean(event.detail, roots, REMOTE_TEXT_LIMITS.detail)
       const output = event.output === undefined ? undefined : clean(event.output, roots, REMOTE_TEXT_LIMITS.itemText)
       const changed = event.files?.length ? toToolDiff(event.files, roots, patchOf) : { redacted: 0 }
+      const prior = event.evidenceRedactions
       const redacted = detail.redacted + (output?.redacted ?? 0) + changed.redacted
+        + (typeof prior === 'number' && Number.isSafeInteger(prior) && prior > 0 ? prior : 0)
       return {
         type: 'tool', id: event.id, name: text(event.name, roots, TITLE), state: event.state, detail: detail.text,
         ...(output ? { output: output.text } : {}), ...(output?.truncated ? { outputTruncated: true } : {}),

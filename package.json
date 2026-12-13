@@ -1,6 +1,6 @@
 {
   "name": "oxespace",
-  "version": "1.6.18",
+  "version": "1.6.19",
   "description": "An open source, AI-native workspace and terminal",
   "license": "MIT",
   "repository": {
@@ -16,13 +16,17 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build && npm run verify:bundle",
-    "build:rust-daemon": "node scripts/build-rust-daemon.mjs",
+    "build:rust-daemon": "node scripts/build-rust-daemon.mjs && node scripts/build-chat-node.mjs",
+    "build:chat-node": "node scripts/build-chat-node.mjs",
+    "bench:chat-node": "node scripts/bench-checkpoint-node.mjs",
     "test:rust-daemon": "cargo test --workspace --manifest-path native/Cargo.toml",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.e2e.json",
     "pr:ready": "node scripts/pr-ready.mjs",
     "release": "node scripts/release.mjs",
-    "lint": "node scripts/check-file-size.mjs && eslint src electron shared tests e2e scripts",
+    "ui:catalog": "node scripts/ui-catalog.mjs",
+    "verify:mcp": "node scripts/mcp-contracts.mjs",
+    "lint": "npm run verify:mcp && node scripts/check-file-size.mjs && eslint src electron shared tests e2e scripts",
     "test": "vitest run",
     "test:electron": "node scripts/test-electron.mjs",
     "bench:thread": "node scripts/bench-thread.mjs",
@@ -41,8 +45,9 @@
     "shots:settings": "playwright test --config playwright.tools.config.ts settings-tabs.spec.ts",
     "postinstall": "npm run rebuild:native",
     "dist": "node scripts/dist-host.mjs",
-    "dist:win": "npm run build && npm run fix:native && electron-builder --win --config.npmRebuild=false --publish never",
-    "dist:linux": "npm run build && npm run fix:native && electron-builder --linux --config.npmRebuild=false --publish never",
+    "dist:win": "npm run build && npm run build:rust-daemon && npm run fix:native && electron-builder --win --config.npmRebuild=false --publish never",
+    "dist:linux": "npm run build && npm run build:rust-daemon && npm run fix:native && electron-builder --linux --config.npmRebuild=false --publish never",
+    "verify:packaged-native": "node scripts/verify-packaged-native.cjs",
     "rebuild:native": "node scripts/fix-native-modules.mjs",
     "rebuild:native:electron": "node scripts/fix-native-modules.mjs",
     "rebuild:native:node": "npm rebuild better-sqlite3 node-pty",
@@ -114,6 +119,7 @@
     "tar": "^7.5.24"
   },
   "devDependencies": {
+    "ajv": "8.20.0",
     "@axe-core/playwright": "^4.14.0",
     "@electron/rebuild": "^4.2.1",
     "@eslint/js": "^10.0.1",

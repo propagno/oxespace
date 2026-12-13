@@ -64,6 +64,22 @@ async function queuedWhileRunning(f: ReturnType<typeof fixture>) {
 }
 
 describe('A21 · Steer with this (T76)', () => {
+  test('reserves a steer before delivery and never replays an unconfirmed submission', async () => {
+    const f = fixture({ canSteer: true })
+    const item = await queuedWhileRunning(f)
+    let reject!: (error: Error) => void
+    f.steer.mockImplementationOnce(() => new Promise<void>((_, fail) => { reject = fail }))
+    const action = f.manager.steerQueued(f.id, item.id)
+    const state = f.read().thread.queue?.find(entry => entry.id === item.id)?.state
+    const duplicate = f.manager.steerQueued(f.id, item.id)
+    reject(new Error('Lost acknowledgement'))
+    const outcomes = await Promise.allSettled([action, duplicate])
+    expect(state).toBe('sending')
+    expect(outcomes.map(outcome => outcome.status)).toEqual(['rejected', 'rejected'])
+    expect(f.steer).toHaveBeenCalledOnce()
+    expect(f.read().thread.queue?.find(entry => entry.id === item.id)?.state).toBe('unknown')
+  })
+
   test('A21: while the agent works, a queued message steers the turn and leaves the queue', async () => {
     const f = fixture({ canSteer: true })
     const item = await queuedWhileRunning(f)

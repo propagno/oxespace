@@ -63,7 +63,7 @@ export function OutsideFileTab({ threadId, placeId, relativePath }: { threadId: 
   const absolute = state.place ? joinPlace(state.place.path, state.file?.relativePath ?? relativePath) : relativePath
   const band = state.place?.kind === 'checkout' ? t('outsideFile.bandCheckout', { path: absolute }) : t('outsideFile.band', { path: absolute })
   return <section className="thread-outside-file" aria-label={t('outsideFile.label', { path: absolute })}>
-    <Notice intent="info" actions={<Button size="sm" variant="ghost" icon={<Copy size={12} aria-hidden="true" />}
+    <Notice intent="info" actions={<Button size="sm" variant="secondary" icon={<Copy size={12} aria-hidden="true" />}
       onClick={() => void copyText(absolute, t('outsideFile.path'), t('outsideFile.pathCopied'))}>{t('outsideFile.copyPath')}</Button>}>{band}</Notice>
     {state.failed
       ? <ErrorState compact title={t('outsideFile.failed', { path: relativePath })} />

@@ -554,8 +554,8 @@ export const REMOTE_QUEUE_PREVIEW = { items: 5, text: 200 } as const
 export type RemoteThreadItem =
   | { type: 'message'; id: string; role: 'user' | 'assistant'; text: string; truncated?: boolean; attachments?: number }
   | { type: 'reasoning'; id: string; text: string; truncated?: boolean; completed: boolean }
-  | { type: 'tool'; id: string; name: string; state: 'running' | 'completed' | 'failed' | 'unknown'; detail: string; output?: string; outputTruncated?: boolean; exitCode?: number; filesChanged?: number; interrupted?: boolean; redacted?: number; diff?: RemoteToolDiff }
-  | { type: 'plan'; id: string; steps: { label: string; status: 'pending' | 'inProgress' | 'completed' }[] }
+  | { type: 'tool'; id: string; name: string; state: 'running' | 'completed' | 'failed' | 'unknown' | 'cancelled'; detail: string; output?: string; outputTruncated?: boolean; exitCode?: number; filesChanged?: number; interrupted?: boolean; redacted?: number; diff?: RemoteToolDiff }
+  | { type: 'plan'; id: string; steps: { label: string; status: 'pending' | 'inProgress' | 'completed' | 'blocked' | 'skipped' | 'failed' }[] }
   | { type: 'request'; id: string; requestId: string; kind: 'approval' | 'question' | 'permissions' | 'elicitation' | 'tool'; title: string; state: 'pending' | 'resolved' | 'cancelled' | 'expired' }
   | { type: 'subagent'; id: string; state: 'running' | 'completed' | 'failed' | 'interrupted' | 'unknown'; agents: number }
   | { type: 'completed'; id: string; status: 'completed' | 'interrupted' | 'failed'; errorCode?: string }

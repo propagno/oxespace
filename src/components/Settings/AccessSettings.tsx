@@ -36,7 +36,7 @@ export function NewConversationAccessSetting(): ReactElement | null {
     <div className="settings-form-group" data-testid="new-conversation-access">
       <h3 className="settings-form-group-title">{t('newAccess.title')}</h3>
       <label className="settings-field">
-        <span className="settings-title-row">{t('newAccess.label')}<InfoHint content={`${t(`newAccess.hint.${access}`)} ${t('newAccess.perConversation')}`} /></span>
+        <span className="settings-title-row">{t('newAccess.label')}<InfoHint field={t('newAccess.label')} content={`${t(`newAccess.hint.${access}`)} ${t('newAccess.perConversation')}`} /></span>
         <Select aria-label={t('newAccess.label')} value={access} onChange={(event) => void change(event.target.value)}>
           {THREAD_ACCESS_LEVELS.map((value) => <option key={value} value={value}>{t(`newAccess.options.${value}`)}</option>)}
         </Select>
@@ -74,7 +74,7 @@ export function AgentsFullAccessSetting(): ReactElement | null {
       <div className="settings-toggle-row" data-testid="terminal-agents-full-access">
         <span className="settings-title-row">
           <strong>{t('terminal.agentsFullAccess')}</strong>
-          <InfoHint content={t('terminal.agentsFullAccessHint')} />
+          <InfoHint field={t('terminal.agentsFullAccess')} content={t('terminal.agentsFullAccessHint')} />
         </span>
         <Switch checked={enabled} onChange={change} ariaLabel={t('terminal.agentsFullAccess')} />
       </div>
@@ -108,7 +108,7 @@ export function TerminalQuitBehaviorSetting(): ReactElement | null {
 
   return (
     <label className="settings-field" data-testid="terminal-quit-behavior">
-      <span className="settings-title-row">{t('terminal.quitBehavior')}<InfoHint content={t('terminal.quitBehaviorHint')} /></span>
+      <span className="settings-title-row">{t('terminal.quitBehavior')}<InfoHint field={t('terminal.quitBehavior')} content={t('terminal.quitBehaviorHint')} /></span>
       <Select aria-label={t('terminal.quitBehavior')} value={mode} onChange={(event) => change(event.target.value)}>
         <option value="detach">{t('terminal.quitBehaviorOptions.detach')}</option>
         <option value="kill">{t('terminal.quitBehaviorOptions.kill')}</option>

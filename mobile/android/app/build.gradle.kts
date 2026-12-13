@@ -14,8 +14,9 @@ android {
         applicationId = "com.oxespace.mobile"
         minSdk = 28
         targetSdk = 37
-        // The release workflow passes the tag's version; local builds stay at the default.
-        versionName = providers.environmentVariable("ANDROID_VERSION_NAME").getOrElse("1.4.0")
+        val manifest = rootProject.layout.projectDirectory.file("../../package.json")
+        val desktop = groovy.json.JsonSlurper().parseText(providers.fileContents(manifest).asText.get()) as Map<*, *>
+        versionName = providers.environmentVariable("ANDROID_VERSION_NAME").getOrElse(desktop["version"] as String)
         versionCode = versionCodeOf(versionName!!)
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -121,5 +122,6 @@ dependencies {
 /** 1.4.0 → 10400, 1.12.3 → 11203: always grows with the version, as Android requires for updates. */
 fun versionCodeOf(name: String): Int {
     val (major, minor, patch) = name.substringBefore('-').split('.').map { it.toInt() } + listOf(0, 0)
+    require(major in 0..209999 && minor in 0..99 && patch in 0..99) { "Unsafe Android version code: $name" }
     return major * 10_000 + minor * 100 + patch
 }

@@ -220,7 +220,7 @@ function IdleConversationsSetting(): ReactElement | null {
     <div className="settings-form-group">
       <h3 className="settings-form-group-title">{t('idle.title')}</h3>
       <label className="settings-field">
-        <span className="settings-title-row">{t('idle.after')}<InfoHint content={t('idle.hint')} /></span>
+        <span className="settings-title-row">{t('idle.after')}<InfoHint field={t('idle.after')} content={t('idle.hint')} /></span>
         <Select aria-label={t('idle.afterLabel')} value={minutes} onChange={(event) => void change(Number(event.target.value))}>
           {THREAD_IDLE_SUSPEND_CHOICES.map((value) => (
             <option key={value} value={value}>{value === 0 ? t('idle.never') : t('idle.minutes', { count: value })}</option>

@@ -430,7 +430,7 @@ export function ApprovalQueue({
 
         <footer className={styles.leftFooter}>
           <Button
-            variant="ghost"
+            variant="secondary"
             size="sm"
             icon={<Settings2 size={14} />}
             onClick={() => {
@@ -594,7 +594,7 @@ export function ApprovalQueue({
             ) : null}
             {onOpenTask && selected.threadId ? (
               <span className={styles.openTaskSlot}>
-                <Button variant="ghost" size="sm" onClick={() => onOpenTask(selected)}>
+                <Button variant="secondary" size="sm" onClick={() => onOpenTask(selected)}>
                   {t('f7.queue.openTask')}
                 </Button>
               </span>

@@ -98,9 +98,12 @@ export async function runGated(gate: Gate, raw: unknown, ctx: ToolContext, onAsk
       )
     }
     return await (ctx.agentActions ?? fallbackActions).run(scope.actor, {
-      tool: gate.tool, action: 'call', level: gate.level, target: scope.rootPath, summary: approval?.summary, text: approval?.text, notes: approval?.notes, onAsked,
-      workspaceCeiling: scope.workspaceCeiling, sessionAccess: scope.sessionAccess, requiredAccess
-    }, () => gate.handler(raw, ctx))
+      tool: gate.tool, action: 'call', level: gate.level, target: scope.rootPath, summary: approval?.summary, text: approval?.text, notes: approval?.notes, onAsked: onAsked ?? ctx.onApproval,
+      risk: approval?.risk, workspaceCeiling: scope.workspaceCeiling, sessionAccess: scope.sessionAccess, requiredAccess
+    }, () => {
+      ctx.signal?.throwIfAborted()
+      return gate.handler(raw, ctx)
+    })
   } catch (error) {
     if (!(error instanceof ActionRefused)) throw error
     return { content: [{ type: 'text', text: JSON.stringify({ schemaVersion: 1, ok: false, code: error.code, message: error.message }) }], isError: true }

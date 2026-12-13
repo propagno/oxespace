@@ -6,19 +6,18 @@ use crate::git_fast::{
 };
 use crate::job::ProcessTreeGuard;
 use crate::metrics::{ResourceCollector, TrackedGroup};
-use crate::sessions::{
-    aggregate_usage, discover_native_sessions, index_workspace_symbols, list_workspace_files,
-    parse_markdown_outline, search_transcripts, search_workspace_files,
-};
 use crate::protocol::{
     assert_local_daemon_endpoint, tokens_equal, PtyDaemonRequest, PtyDaemonResponse,
     PTY_DAEMON_MAX_FRAME_BYTES, PTY_DAEMON_PROTOCOL_VERSION,
 };
-use crate::pty::{spawn_pty_session, ManagedPtySession, SpawnParams};
+use crate::pty::{spawn_pty_session, ManagedPtySession, SpawnParams, Subscriptions};
+use crate::sessions::{
+    aggregate_usage, discover_native_sessions, index_workspace_symbols, list_workspace_files,
+    parse_markdown_outline, search_transcripts, search_workspace_files,
+};
 use oxed_index::{bm25_search, fuzzy_rank};
 use oxed_mcp::{parse_mcp_frames, validate_mcp_tool_call};
 use oxed_patch::{apply_patch_to_workspace_file, apply_unified_patch_text};
-use oxed_workflow::plan_execution_waves;
 use oxed_query::{
     analyze_explain_plan, analyze_sql, execute_pg_query, export_rows, extract_ddl_schema,
     format_sql, inject_safe_limit,
@@ -32,12 +31,18 @@ use oxed_security::{
     audit_http_command, classify_shell_risk, evaluate_shell_policy, parse_shell_command,
     redact_secrets, scan_workspace_secrets, validate_workspace_path,
 };
-use std::collections::{HashMap, HashSet};
+use oxed_workflow::plan_execution_waves;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, Notify, Semaphore};
+
+mod frame;
+mod idle;
+mod jobs;
+mod registry;
 
 const AUTH_TIMEOUT_MS: u64 = 5_000;
 
@@ -53,6 +58,8 @@ struct DaemonState {
     tracked_groups: Arc<Mutex<HashMap<String, TrackedGroup>>>,
     collector: Mutex<ResourceCollector>,
     diff_slot: Arc<Semaphore>,
+    reads: jobs::Jobs,
+    samples: jobs::Jobs,
     next_client_id: AtomicU64,
     active_clients: AtomicUsize,
     shutdown_notify: Arc<Notify>,
@@ -68,6 +75,8 @@ impl DaemonState {
             tracked_groups: Arc::new(Mutex::new(HashMap::new())),
             collector: Mutex::new(ResourceCollector::new()),
             diff_slot: Arc::new(Semaphore::new(1)),
+            reads: jobs::Jobs::new(2, 6),
+            samples: jobs::Jobs::new(1, 3),
             next_client_id: AtomicU64::new(1),
             active_clients: AtomicUsize::new(0),
             shutdown_notify: Arc::new(Notify::new()),
@@ -132,30 +141,6 @@ pub async fn run_server(config: ServerConfig) -> Result<(), String> {
 
     let state = Arc::new(DaemonState::new(&config));
 
-    // Idle auto-shutdown watcher: fires only after sessions drop to zero for `idle_shutdown_ms`.
-    if state.idle_shutdown_ms > 0 {
-        let idle_state = Arc::clone(&state);
-        tokio::spawn(async move {
-            loop {
-                idle_state.idle_activity_notify.notified().await;
-                if idle_state.has_active_sessions() || idle_state.has_active_clients() {
-                    continue;
-                }
-                tokio::select! {
-                    _ = tokio::time::sleep(Duration::from_millis(idle_state.idle_shutdown_ms)) => {
-                        if !idle_state.has_active_sessions() && !idle_state.has_active_clients() {
-                            idle_state.shutdown_notify.notify_waiters();
-                            break;
-                        }
-                    }
-                    _ = idle_state.idle_activity_notify.notified() => {
-                        continue;
-                    }
-                }
-            }
-        });
-    }
-
     #[cfg(windows)]
     {
         run_windows_named_pipe(&config.endpoint, state).await
@@ -176,9 +161,11 @@ async fn run_windows_named_pipe(endpoint: &str, state: Arc<DaemonState>) -> Resu
         .create(endpoint)
         .map_err(|e| format!("Failed to create named pipe {endpoint}: {e}"))?;
 
+    let shutdown = idle::wait_for_shutdown(&state);
+    tokio::pin!(shutdown);
     loop {
         tokio::select! {
-            _ = state.shutdown_notify.notified() => {
+            _ = &mut shutdown => {
                 state.terminate_all();
                 return Ok(());
             }
@@ -189,10 +176,7 @@ async fn run_windows_named_pipe(endpoint: &str, state: Arc<DaemonState>) -> Resu
                 server = ServerOptions::new()
                     .create(endpoint)
                     .map_err(|e| format!("Failed to recreate named pipe {endpoint}: {e}"))?;
-                let conn_state = Arc::clone(&state);
-                tokio::spawn(async move {
-                    handle_connection(connected, conn_state).await;
-                });
+                tokio::spawn(handle_connection(connected, Arc::clone(&state)));
             }
         }
     }
@@ -211,43 +195,50 @@ async fn run_unix_socket(endpoint: &str, state: Arc<DaemonState>) -> Result<(), 
         .map_err(|e| format!("Failed to bind unix socket {endpoint}: {e}"))?;
     let _ = std::fs::set_permissions(endpoint, std::fs::Permissions::from_mode(0o600));
 
+    let shutdown = idle::wait_for_shutdown(&state);
+    tokio::pin!(shutdown);
     loop {
         tokio::select! {
-            _ = state.shutdown_notify.notified() => {
-                state.terminate_all();
-                if let Some(parent) = std::path::Path::new(endpoint).parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let _ = std::fs::remove_file(endpoint);
-                return Ok(());
-            }
-            res = listener.accept() => {
-                match res {
-                    Ok((stream, _)) => {
-                        let conn_state = Arc::clone(&state);
-                        tokio::spawn(async move {
-                            handle_connection(stream, conn_state).await;
-                        });
+                _ = &mut shutdown => {
+                    state.terminate_all();
+                    if let Some(parent) = std::path::Path::new(endpoint).parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::remove_file(endpoint);
+                    return Ok(());
+                }
+                res = listener.accept() => {
+                    match res {
+                        Ok((stream, _)) => {
+                            tokio::spawn(handle_connection(stream, Arc::clone(&state)));
+                        }
+                        Err(e) => return Err(format!("Unix socket accept error: {e}")),
                     }
-                    Err(e) => return Err(format!("Unix socket accept error: {e}")),
                 }
             }
-        }
     }
 }
 
-async fn handle_connection<S>(stream: S, state: Arc<DaemonState>)
+// Registrar no aceite, antes que o laço volte a consultar o prazo de ociosidade.
+fn handle_connection<S>(stream: S, state: Arc<DaemonState>) -> impl std::future::Future<Output = ()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let _client_guard = ActiveClientGuard::acquire(Arc::clone(&state));
+    serve_client(stream, ActiveClientGuard::acquire(state))
+}
+
+async fn serve_client<S>(stream: S, guard: ActiveClientGuard)
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let state = &guard.state;
     let client_id = state.next_client_id.fetch_add(1, Ordering::Relaxed);
     let (reader_half, mut writer_half) = tokio::io::split(stream);
-    let (tx, mut rx) = mpsc::unbounded_channel::<String>();
+    let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
 
     let writer_task = tokio::spawn(async move {
         while let Some(line) = rx.recv().await {
-            if writer_half.write_all(line.as_bytes()).await.is_err() {
+            if writer_half.write_all(&line).await.is_err() {
                 break;
             }
             if writer_half.flush().await.is_err() {
@@ -258,46 +249,70 @@ where
 
     let mut reader = BufReader::new(reader_half);
     let mut authenticated = false;
-    let mut attached_sessions: HashSet<String> = HashSet::new();
+    let mut attached_sessions = Subscriptions::new(client_id);
     let mut raw_buf: Vec<u8> = Vec::new();
-    let auth_deadline = tokio::time::Instant::now() + Duration::from_millis(AUTH_TIMEOUT_MS);
+    let auth_timeout = tokio::time::sleep(Duration::from_millis(AUTH_TIMEOUT_MS));
+    tokio::pin!(auth_timeout);
 
     loop {
-        raw_buf.clear();
-        let read_res = if !authenticated {
-            match tokio::time::timeout_at(auth_deadline, reader.read_until(b'\n', &mut raw_buf)).await
-            {
-                Ok(r) => r,
-                Err(_) => break, // auth timeout
-            }
-        } else {
-            reader.read_until(b'\n', &mut raw_buf).await
+        let read_res = tokio::select! {
+            biased;
+            // A falha de escrita fecha o receptor mesmo com a entrada ainda aberta.
+            _ = tx.closed() => break,
+            _ = &mut auth_timeout, if !authenticated => break,
+            result = frame::read(&mut reader, &mut raw_buf, PTY_DAEMON_MAX_FRAME_BYTES) => result,
         };
 
-        let n = match read_res {
-            Ok(0) | Err(_) => break,
-            Ok(n) => n,
-        };
-        if n > PTY_DAEMON_MAX_FRAME_BYTES {
-            break;
+        match read_res {
+            // EOF ou quadro excessivo preservam as respostas anteriores.
+            Ok(false) => break,
+            Err(_) => {
+                writer_task.abort();
+                break;
+            }
+            Ok(true) => {}
         }
-        let line = String::from_utf8_lossy(&raw_buf).trim().to_string();
+        let decoded = String::from_utf8_lossy(&raw_buf);
+        let line = decoded.trim();
         if line.is_empty() {
             continue;
         }
 
-        let req: PtyDaemonRequest = match serde_json::from_str(&line) {
+        let req: PtyDaemonRequest = match serde_json::from_str(line) {
             Ok(r) => r,
             Err(_) => {
                 if !authenticated {
                     send_response(&tx, PtyDaemonResponse::err(0, "invalid_json"));
                     break;
                 }
-                if let Ok(raw_req) = serde_json::from_str::<serde_json::Value>(&line) {
+                if let Ok(raw_req) = serde_json::from_str::<serde_json::Value>(line) {
                     let id = raw_req.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
                     if let Some(req_type) = raw_req.get("type").and_then(|v| v.as_str()) {
+                        if req_type == "chatBatch" {
+                            if line.len() > 2 * 1024 * 1024 + 256 {
+                                send_response(&tx, PtyDaemonResponse::err(id, "chat_batch_limit"));
+                                continue;
+                            }
+                            // Never block a terminal write behind a large conversation batch.
+                            static LIMIT: tokio::sync::Semaphore =
+                                tokio::sync::Semaphore::const_new(2);
+                            let Ok(permit) = LIMIT.try_acquire() else {
+                                send_response(&tx, PtyDaemonResponse::err(id, "chat_busy"));
+                                continue;
+                            };
+                            let reply = tx.clone();
+                            tokio::task::spawn_blocking(move || {
+                                let _permit = permit;
+                                let response = match crate::chat_batch::run(raw_req) {
+                                    Ok(value) => PtyDaemonResponse::ok(id, value),
+                                    Err(reason) => PtyDaemonResponse::err(id, reason),
+                                };
+                                send_response(&reply, response);
+                            });
+                            continue;
+                        }
                         if req_type == "readSnapshotCapped" {
-                            handle_read_snapshot_capped(id, &raw_req, &tx, &state);
+                            handle_read_snapshot_capped(id, &raw_req, &tx, state);
                             continue;
                         }
                         if let Some(result) =
@@ -365,13 +380,7 @@ where
             continue;
         }
 
-        let should_shutdown = handle_authenticated_request(
-            req,
-            client_id,
-            &tx,
-            &state,
-            &mut attached_sessions,
-        );
+        let should_shutdown = handle_authenticated_request(req, &tx, state, &mut attached_sessions);
         if should_shutdown {
             // Allow response frame to flush before triggering global shutdown.
             tokio::time::sleep(Duration::from_millis(25)).await;
@@ -380,15 +389,8 @@ where
         }
     }
 
-    // Detach this client from every session it was subscribed to.
-    {
-        let sessions = state.sessions.lock().unwrap();
-        for sid in &attached_sessions {
-            if let Some(session) = sessions.get(sid) {
-                session.detach(client_id);
-            }
-        }
-    }
+    drop(raw_buf);
+    attached_sessions.disconnect();
     drop(tx);
     let _ = writer_task.await;
 }
@@ -405,16 +407,27 @@ fn hello_response(id: u64) -> PtyDaemonResponse {
     )
 }
 
-fn send_response(tx: &mpsc::UnboundedSender<String>, resp: PtyDaemonResponse) {
-    if let Ok(json) = serde_json::to_string(&resp) {
-        let _ = tx.send(format!("{json}\n"));
+fn send_response(
+    tx: &mpsc::UnboundedSender<Vec<u8>>,
+    resp: PtyDaemonResponse<impl serde::Serialize>,
+) {
+    if let Ok(mut json) = serde_json::to_vec(&resp) {
+        // Se o vetor estiver cheio, o LF sozinho não deve dobrar a reserva.
+        let len = json.len();
+        json.reserve_exact(1);
+        json.push(b'\n');
+        // Evita reter a reserva inicial do serializador em respostas curtas.
+        if json.capacity() > 2 * len {
+            json.shrink_to_fit();
+        }
+        let _ = tx.send(json);
     }
 }
 
 fn handle_read_snapshot_capped(
     id: u64,
     req: &serde_json::Value,
-    tx: &mpsc::UnboundedSender<String>,
+    tx: &mpsc::UnboundedSender<Vec<u8>>,
     state: &Arc<DaemonState>,
 ) {
     let Some(session_id) = req.get("sessionId").and_then(|v| v.as_str()) else {
@@ -459,19 +472,15 @@ fn handle_read_snapshot_capped(
 
 fn handle_authenticated_request(
     req: PtyDaemonRequest,
-    client_id: u64,
-    tx: &mpsc::UnboundedSender<String>,
+    tx: &mpsc::UnboundedSender<Vec<u8>>,
     state: &Arc<DaemonState>,
-    attached_sessions: &mut HashSet<String>,
+    attached_sessions: &mut Subscriptions,
 ) -> bool {
     let id = req.id();
     match req {
         PtyDaemonRequest::Hello { .. } => send_response(tx, hello_response(id)),
         PtyDaemonRequest::ListSessions { .. } => {
-            let list: Vec<_> = {
-                let sessions = state.sessions.lock().unwrap();
-                sessions.values().map(|s| s.info()).collect()
-            };
+            let list = state.session_infos();
             send_response(tx, PtyDaemonResponse::ok(id, list));
         }
         PtyDaemonRequest::SpawnSession {
@@ -484,16 +493,9 @@ fn handle_authenticated_request(
             env,
             ..
         } => {
-            // Return existing alive session if already spawned.
-            {
-                let sessions = state.sessions.lock().unwrap();
-                if let Some(existing) = sessions.get(&session_id) {
-                    let info = existing.info();
-                    if info.alive {
-                        send_response(tx, PtyDaemonResponse::ok(id, info));
-                        return false;
-                    }
-                }
+            if let Some(info) = state.existing_info(&session_id) {
+                send_response(tx, PtyDaemonResponse::ok(id, info));
+                return false;
             }
             let idle_notify = Arc::clone(&state.idle_activity_notify);
             let on_exit = Arc::new(move || {
@@ -501,7 +503,7 @@ fn handle_authenticated_request(
             });
             match spawn_pty_session(
                 SpawnParams {
-                    session_id: session_id.clone(),
+                    session_id,
                     file,
                     args,
                     cwd,
@@ -514,11 +516,7 @@ fn handle_authenticated_request(
                 on_exit,
             ) {
                 Ok(managed) => {
-                    let info = managed.info();
-                    {
-                        let mut sessions = state.sessions.lock().unwrap();
-                        sessions.insert(session_id, managed);
-                    }
+                    let info = managed.state.lock().unwrap().info();
                     state.idle_activity_notify.notify_one();
                     send_response(tx, PtyDaemonResponse::ok(id, info));
                 }
@@ -532,9 +530,9 @@ fn handle_authenticated_request(
             };
             match session {
                 Some(s) => {
-                    attached_sessions.insert(session_id);
-                    let res = s.attach(client_id, tx.clone());
-                    send_response(tx, PtyDaemonResponse::ok(id, res));
+                    attached_sessions.attach(session_id, &s.state, tx.clone(), |res| {
+                        send_response(tx, PtyDaemonResponse::attached(id, res));
+                    });
                 }
                 None => send_response(
                     tx,
@@ -543,15 +541,11 @@ fn handle_authenticated_request(
             }
         }
         PtyDaemonRequest::DetachSession { session_id, .. } => {
-            attached_sessions.remove(&session_id);
-            let session = {
-                let sessions = state.sessions.lock().unwrap();
-                sessions.get(&session_id).cloned()
-            };
-            if let Some(s) = session {
-                s.detach(client_id);
-            }
-            send_response(tx, PtyDaemonResponse::ok(id, serde_json::json!({ "ok": true })));
+            attached_sessions.detach(&session_id);
+            send_response(
+                tx,
+                PtyDaemonResponse::ok(id, serde_json::json!({ "ok": true })),
+            );
         }
         PtyDaemonRequest::Write {
             session_id, data, ..
@@ -562,7 +556,10 @@ fn handle_authenticated_request(
             };
             match session {
                 Some(s) => match s.write(&data) {
-                    Ok(()) => send_response(tx, PtyDaemonResponse::ok(id, serde_json::json!({ "ok": true }))),
+                    Ok(()) => send_response(
+                        tx,
+                        PtyDaemonResponse::ok(id, serde_json::json!({ "ok": true })),
+                    ),
                     Err(e) => send_response(tx, PtyDaemonResponse::err(id, e)),
                 },
                 None => send_response(
@@ -583,7 +580,10 @@ fn handle_authenticated_request(
             };
             match session {
                 Some(s) => match s.resize(cols, rows) {
-                    Ok(()) => send_response(tx, PtyDaemonResponse::ok(id, serde_json::json!({ "ok": true }))),
+                    Ok(()) => send_response(
+                        tx,
+                        PtyDaemonResponse::ok(id, serde_json::json!({ "ok": true })),
+                    ),
                     Err(e) => send_response(tx, PtyDaemonResponse::err(id, e)),
                 },
                 None => send_response(
@@ -607,7 +607,10 @@ fn handle_authenticated_request(
                 }
             }
             state.idle_activity_notify.notify_one();
-            send_response(tx, PtyDaemonResponse::ok(id, serde_json::json!({ "ok": true })));
+            send_response(
+                tx,
+                PtyDaemonResponse::ok(id, serde_json::json!({ "ok": true })),
+            );
         }
         PtyDaemonRequest::ReadScreen { session_id, .. } => {
             let session = {
@@ -635,13 +638,18 @@ fn handle_authenticated_request(
                 ),
             }
         }
-        PtyDaemonRequest::SampleOsProcesses { .. } => {
-            let samples = {
-                let mut collector = state.collector.lock().unwrap();
-                collector.sample_os_processes()
-            };
-            send_response(tx, PtyDaemonResponse::ok(id, samples));
-        }
+        PtyDaemonRequest::SampleOsProcesses { .. } => state.samples.submit(id, tx, {
+            let state = Arc::clone(state);
+            move || {
+                let samples = {
+                    let mut collector = state.collector.lock().unwrap();
+                    let (available, total) = collector.available_ram();
+                    state.reads.update_pressure(available, total);
+                    collector.sample_os_processes()
+                };
+                PtyDaemonResponse::ok(id, samples)
+            }
+        }),
         PtyDaemonRequest::KillProcessTree { pid, .. } => match ProcessTreeGuard::attach(pid) {
             Ok(guard) => {
                 guard.terminate();
@@ -656,49 +664,59 @@ fn handle_authenticated_request(
             let res = read_git_branch(&cwd, home.as_deref());
             send_response(tx, PtyDaemonResponse::ok(id, res));
         }
-        PtyDaemonRequest::HashFiles { root, paths, .. } => match hash_files(&root, &paths) {
-            Ok(entries) => send_response(tx, PtyDaemonResponse::ok(id, entries)),
-            Err(err) => send_response(tx, PtyDaemonResponse::err(id, err)),
-        },
+        PtyDaemonRequest::HashFiles { root, paths, .. } => {
+            state
+                .reads
+                .submit(id, tx, move || match hash_files(&root, &paths) {
+                    Ok(entries) => PtyDaemonResponse::ok(id, entries),
+                    Err(err) => PtyDaemonResponse::err(id, err),
+                })
+        }
         PtyDaemonRequest::GitShowBlob {
             root, rev, path, ..
-        } => match show_git_blob(&root, &rev, &path) {
-            Ok(res) => send_response(tx, PtyDaemonResponse::ok(id, res)),
-            Err(err) => send_response(tx, PtyDaemonResponse::err(id, err)),
-        },
-        PtyDaemonRequest::GitStatus { root, .. } => match read_git_status(&root) {
-            Ok(res) => send_response(tx, PtyDaemonResponse::ok(id, res)),
-            Err(err) => send_response(tx, PtyDaemonResponse::err(id, err)),
-        },
+        } => state
+            .reads
+            .submit(id, tx, move || match show_git_blob(&root, &rev, &path) {
+                Ok(res) => PtyDaemonResponse::ok(id, res),
+                Err(err) => PtyDaemonResponse::err(id, err),
+            }),
+        PtyDaemonRequest::GitStatus { root, .. } => {
+            state
+                .reads
+                .submit(id, tx, move || match read_git_status(&root) {
+                    Ok(res) => PtyDaemonResponse::ok(id, res),
+                    Err(err) => PtyDaemonResponse::err(id, err),
+                })
+        }
         PtyDaemonRequest::DiscoverNativeSessions {
             claude_root,
             codex_root,
             ..
-        } => {
+        } => state.reads.submit(id, tx, move || {
             let files = discover_native_sessions(claude_root.as_deref(), codex_root.as_deref());
-            send_response(tx, PtyDaemonResponse::ok(id, files));
-        }
+            PtyDaemonResponse::ok(id, files)
+        }),
         PtyDaemonRequest::SearchTranscripts {
             query,
             claude_root,
             codex_root,
             limit,
             ..
-        } => {
+        } => state.reads.submit(id, tx, move || {
             let hits = search_transcripts(
                 &query,
                 claude_root.as_deref(),
                 codex_root.as_deref(),
                 limit.unwrap_or(50),
             );
-            send_response(tx, PtyDaemonResponse::ok(id, hits));
-        }
+            PtyDaemonResponse::ok(id, hits)
+        }),
         PtyDaemonRequest::ListFiles {
             root, max_files, ..
-        } => {
+        } => state.reads.submit(id, tx, move || {
             let res = list_workspace_files(&root, max_files);
-            send_response(tx, PtyDaemonResponse::ok(id, res));
-        }
+            PtyDaemonResponse::ok(id, res)
+        }),
         PtyDaemonRequest::SearchFiles {
             root,
             query,
@@ -707,7 +725,7 @@ fn handle_authenticated_request(
             include_ignored,
             globs,
             ..
-        } => {
+        } => state.reads.submit(id, tx, move || {
             let res = search_workspace_files(
                 &root,
                 &query,
@@ -716,8 +734,8 @@ fn handle_authenticated_request(
                 include_ignored,
                 &globs,
             );
-            send_response(tx, PtyDaemonResponse::ok(id, res));
-        }
+            PtyDaemonResponse::ok(id, res)
+        }),
         PtyDaemonRequest::ParseShell { line, .. } => {
             send_response(tx, PtyDaemonResponse::ok(id, parse_shell_command(&line)));
         }
@@ -757,7 +775,10 @@ fn handle_authenticated_request(
             send_response(tx, PtyDaemonResponse::ok(id, parse_sse_batch(&chunk)));
         }
         PtyDaemonRequest::ScrubRemoteText { text, roots, .. } => {
-            send_response(tx, PtyDaemonResponse::ok(id, scrub_remote_text(&text, &roots)));
+            send_response(
+                tx,
+                PtyDaemonResponse::ok(id, scrub_remote_text(&text, &roots)),
+            );
         }
         PtyDaemonRequest::DiffText {
             old_text,
@@ -797,10 +818,10 @@ fn handle_authenticated_request(
             codex_root,
             since_ms,
             ..
-        } => {
+        } => state.reads.submit(id, tx, move || {
             let res = aggregate_usage(claude_root.as_deref(), codex_root.as_deref(), since_ms);
-            send_response(tx, PtyDaemonResponse::ok(id, res));
-        }
+            PtyDaemonResponse::ok(id, res)
+        }),
         PtyDaemonRequest::EvaluateShellPolicy {
             line,
             allow_rules,
@@ -831,20 +852,14 @@ fn handle_authenticated_request(
         }
         PtyDaemonRequest::GitLog {
             root, rev, limit, ..
-        } => {
-            let tx_clone = tx.clone();
-            tokio::task::spawn_blocking(move || {
-                let res = read_git_log(&root, rev.as_deref(), limit.unwrap_or(50));
-                send_response(&tx_clone, PtyDaemonResponse::ok(id, res));
-            });
-        }
-        PtyDaemonRequest::GitRefs { root, .. } => {
-            let tx_clone = tx.clone();
-            tokio::task::spawn_blocking(move || {
-                let res = read_git_refs(&root);
-                send_response(&tx_clone, PtyDaemonResponse::ok(id, res));
-            });
-        }
+        } => state.reads.submit(id, tx, move || {
+            let res = read_git_log(&root, rev.as_deref(), limit.unwrap_or(50));
+            PtyDaemonResponse::ok(id, res)
+        }),
+        PtyDaemonRequest::GitRefs { root, .. } => state.reads.submit(id, tx, move || {
+            let res = read_git_refs(&root);
+            PtyDaemonResponse::ok(id, res)
+        }),
         PtyDaemonRequest::FormatSql { sql, dialect, .. } => {
             let res = format_sql(&sql, dialect.as_deref());
             send_response(tx, PtyDaemonResponse::ok(id, res));
@@ -886,63 +901,47 @@ fn handle_authenticated_request(
         }
         PtyDaemonRequest::SnapshotWorkspaceTree {
             root, max_files, ..
-        } => {
-            let tx_clone = tx.clone();
-            tokio::task::spawn_blocking(move || {
-                let res = snapshot_workspace_tree(&root, max_files);
-                send_response(&tx_clone, PtyDaemonResponse::ok(id, res));
-            });
-        }
+        } => state.reads.submit(id, tx, move || {
+            let res = snapshot_workspace_tree(&root, max_files);
+            PtyDaemonResponse::ok(id, res)
+        }),
         PtyDaemonRequest::ShowGitCommit { root, rev, .. } => {
-            let tx_clone = tx.clone();
-            tokio::task::spawn_blocking(move || {
+            state.reads.submit(id, tx, move || {
                 let res = show_git_commit(&root, &rev);
-                send_response(&tx_clone, PtyDaemonResponse::ok(id, res));
-            });
+                PtyDaemonResponse::ok(id, res)
+            })
         }
         PtyDaemonRequest::ScanWorkspaceSecrets {
             root, max_findings, ..
-        } => {
-            let tx_clone = tx.clone();
-            tokio::task::spawn_blocking(move || {
-                let res = scan_workspace_secrets(&root, max_findings);
-                send_response(&tx_clone, PtyDaemonResponse::ok(id, res));
-            });
-        }
+        } => state.reads.submit(id, tx, move || {
+            let res = scan_workspace_secrets(&root, max_findings);
+            PtyDaemonResponse::ok(id, res)
+        }),
         PtyDaemonRequest::IndexWorkspaceSymbols {
             root, query, limit, ..
-        } => {
-            let tx_clone = tx.clone();
-            tokio::task::spawn_blocking(move || {
-                let res = index_workspace_symbols(&root, query.as_deref(), limit);
-                send_response(&tx_clone, PtyDaemonResponse::ok(id, res));
-            });
-        }
+        } => state.reads.submit(id, tx, move || {
+            let res = index_workspace_symbols(&root, query.as_deref(), limit);
+            PtyDaemonResponse::ok(id, res)
+        }),
         PtyDaemonRequest::ComputeLatencyStats { samples, .. } => {
             let res = compute_latency_stats(&samples);
             send_response(tx, PtyDaemonResponse::ok(id, res));
         }
         PtyDaemonRequest::GitMergeBase {
             root, rev_a, rev_b, ..
-        } => {
-            let tx_clone = tx.clone();
-            tokio::task::spawn_blocking(move || {
-                let res = git_merge_base(&root, &rev_a, &rev_b);
-                send_response(&tx_clone, PtyDaemonResponse::ok(id, res));
-            });
-        }
+        } => state.reads.submit(id, tx, move || {
+            let res = git_merge_base(&root, &rev_a, &rev_b);
+            PtyDaemonResponse::ok(id, res)
+        }),
         PtyDaemonRequest::ListGitTree {
             root,
             rev,
             sub_path,
             ..
-        } => {
-            let tx_clone = tx.clone();
-            tokio::task::spawn_blocking(move || {
-                let res = list_git_tree(&root, &rev, sub_path.as_deref());
-                send_response(&tx_clone, PtyDaemonResponse::ok(id, res));
-            });
-        }
+        } => state.reads.submit(id, tx, move || {
+            let res = list_git_tree(&root, &rev, sub_path.as_deref());
+            PtyDaemonResponse::ok(id, res)
+        }),
         PtyDaemonRequest::AnalyzeExplainPlan { plan_json, .. } => {
             let res = analyze_explain_plan(&plan_json);
             send_response(tx, PtyDaemonResponse::ok(id, res));
@@ -1044,7 +1043,10 @@ fn handle_authenticated_request(
                 );
                 send_response(
                     tx,
-                    PtyDaemonResponse::ok(id, serde_json::json!({ "groupId": group_id, "pid": pid })),
+                    PtyDaemonResponse::ok(
+                        id,
+                        serde_json::json!({ "groupId": group_id, "pid": pid }),
+                    ),
                 );
             }
             Err(err) => send_response(tx, PtyDaemonResponse::err(id, err)),
@@ -1067,14 +1069,22 @@ fn handle_authenticated_request(
                 );
             }
         }
-        PtyDaemonRequest::GetResourceUsage { .. } => {
-            let usage = {
-                let groups = state.tracked_groups.lock().unwrap();
-                let mut collector = state.collector.lock().unwrap();
-                collector.collect(&groups)
-            };
-            send_response(tx, PtyDaemonResponse::ok(id, usage));
-        }
+        PtyDaemonRequest::GetResourceUsage { root_pids, .. } => state.samples.submit(id, tx, {
+            let state = Arc::clone(state);
+            move || {
+                let mut usage = {
+                    let groups = state.tracked_groups.lock().unwrap().clone();
+                    let mut collector = state.collector.lock().unwrap();
+                    let (available, total) = collector.available_ram();
+                    state.reads.update_pressure(available, total);
+                    collector.collect(&groups)
+                };
+                if let Some(roots) = root_pids {
+                    crate::chat_resources::retain_owned(&mut usage, &roots);
+                }
+                PtyDaemonResponse::ok(id, usage)
+            }
+        }),
         PtyDaemonRequest::Shutdown { .. } => {
             let terminated = state.terminate_all();
             send_response(
@@ -1091,6 +1101,19 @@ fn handle_authenticated_request(
 mod tests {
     use super::*;
 
+    mod conexao;
+    mod respostas;
+
+    #[test]
+    fn resposta_na_fila_preserva_json_e_um_unico_lf() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let resposta = PtyDaemonResponse::ok(42, serde_json::json!({"texto":"ação\r\n🚀"}));
+        let esperado = format!("{}\n", serde_json::to_string(&resposta).unwrap());
+        send_response(&tx, resposta);
+        assert_eq!(rx.try_recv().unwrap().as_slice(), esperado.as_bytes());
+        assert!(rx.is_empty());
+    }
+
     #[test]
     fn busy_diff_declines_another_summary_but_answers_branch() {
         let state = Arc::new(DaemonState::new(&ServerConfig {
@@ -1100,7 +1123,7 @@ mod tests {
         }));
         let _permit = state.diff_slot.try_acquire().unwrap();
         let (tx, mut rx) = mpsc::unbounded_channel();
-        let mut sessions = HashSet::new();
+        let mut sessions = Subscriptions::new(1);
         for request in [
             PtyDaemonRequest::WorktreeDiffSummary {
                 id: 41,
@@ -1113,11 +1136,14 @@ mod tests {
             },
         ] {
             assert!(!handle_authenticated_request(
-                request, 1, &tx, &state, &mut sessions
+                request,
+                &tx,
+                &state,
+                &mut sessions
             ));
         }
-        let busy: serde_json::Value = serde_json::from_str(&rx.try_recv().unwrap()).unwrap();
-        let branch: serde_json::Value = serde_json::from_str(&rx.try_recv().unwrap()).unwrap();
+        let busy: serde_json::Value = serde_json::from_slice(&rx.try_recv().unwrap()).unwrap();
+        let branch: serde_json::Value = serde_json::from_slice(&rx.try_recv().unwrap()).unwrap();
         assert_eq!(busy["id"], 41);
         assert_eq!(busy["error"], "worktree_diff_busy");
         assert_eq!(branch["id"], 42);

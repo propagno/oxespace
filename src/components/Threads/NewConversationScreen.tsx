@@ -710,13 +710,13 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
         </Notice></div>}
         {showFolderWarning && <div className={styles.cockpitNotice}><Notice intent="warning" className={styles.collisionNotice} actions={<>
           <Button size="sm" variant="primary" disabled={pending} onClick={() => { setChosenWorktree(true); setFailure(null) }}>{t('collision.createWorktree')}</Button>
-          <Button size="sm" variant="ghost" disabled={pending} onClick={() => setDismissedWarningKey(warningKey)}>{t('collision.continueHere')}</Button>
+          <Button size="sm" variant="secondary" disabled={pending} onClick={() => setDismissedWarningKey(warningKey)}>{t('collision.continueHere')}</Button>
         </>}>
           {t('collision.editingFolder', { conversation: displayThreadTitle(activeWriters[0]?.title), interpolation: { escapeValue: false } })}
         </Notice></div>}
         {showParallelWarning && <div className={styles.cockpitNotice}><Notice intent="warning" className={styles.collisionNotice} actions={<>
           <Button size="sm" variant="primary" disabled={pending} onClick={openIsolated}>{t('collision.openIsolated')}</Button>
-          <Button size="sm" variant="ghost" disabled={pending} onClick={() => setDismissedWarningKey(warningKey)}>{t('collision.continueHere')}</Button>
+          <Button size="sm" variant="secondary" disabled={pending} onClick={() => setDismissedWarningKey(warningKey)}>{t('collision.continueHere')}</Button>
         </>}>
           {t('collision.parallelEditing')}
         </Notice></div>}
@@ -731,7 +731,7 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
               <span className={styles.hintItem}><Kbd>{t('opening.keyShiftEnter')}</Kbd><span>{t('opening.hintNewLine')}</span></span>
             </span>
             <span className={styles.trailing}>
-            {!parallel && <Button variant="ghost" size="sm" data-ui="new-conversation-resume" disabled={pending || !context || !provider} icon={<History size={14} aria-hidden="true" />} title={t('conversationActions.resume')} onClick={() => void openResumeDialog()}>{t('queue.resume')}</Button>}
+            {!parallel && <Button variant="secondary" size="sm" data-ui="new-conversation-resume" disabled={pending || !context || !provider} icon={<History size={14} aria-hidden="true" />} title={t('conversationActions.resume')} onClick={() => void openResumeDialog()}>{t('queue.resume')}</Button>}
             <NewConversationModelPicker provider={provider} installedProviders={installed} onProviderChange={id => { manualProviderOverrideRef.current = true; setChosenAgent(id) }} sourceId={modelSource} rootPath={targetFolder || context?.rootPath || rootPath} value={chosenModel} disabled={pending} onChange={value => { manualModelOverrideRef.current = true; setModelChoice({ key: modelKey, value }) }} />
             <IconButton type="submit" variant="primary" className={styles.sendButton} label={t('composer.send')} title={t('composer.sendTitle', { key: t('opening.keyEnter') })} icon={<ArrowUp size={16} aria-hidden="true" />} disabled={pending || !draft.trim() || !context || !api || !provider || (parallel && !api.createChat)} />
             </span>

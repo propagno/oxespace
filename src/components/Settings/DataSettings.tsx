@@ -64,7 +64,7 @@ export function DataSettings(): ReactElement {
     <section className="settings-general" data-testid="data-settings">
       <div className="settings-title-row">
         <h2>{t('center.pages.privacy.label')}</h2>
-        <InfoHint content={t('data.description')} />
+        <InfoHint field={t('center.pages.privacy.label')} content={t('data.description')} />
       </div>
       <UsageSettings />
       <SettingsSection title={t('data.removedSection')}>

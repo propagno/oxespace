@@ -160,6 +160,11 @@ test('main’s sample: the crash prompt comes first and is acknowledged; a cut t
     await expect(dialog.locator('[data-default="true"]')).toHaveText('Keep working')
     await expect(dialog.locator('[data-default="true"]')).toBeFocused()
     await expect(page.getByTestId('approval-queue')).toHaveText('Request 1 of 4')
+    // The keyboard guard restarts on window activation. A focused DOM button
+    // alone does not establish that Electron owns the keyboard.
+    await page.bringToFront()
+    await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true)
+    await expect(dialog.locator('[data-default="true"]')).toBeFocused()
     await page.waitForTimeout(ARMED)
     await page.keyboard.press('Escape')
     // Same creation time for the rest: by id, the long read whose text was cut comes next.

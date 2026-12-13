@@ -1,4 +1,4 @@
-import { useMemo, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
+import { createContext, useContext, useMemo, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ThreadRequest, ThreadSnapshot } from '../../../shared/types/thread'
@@ -13,12 +13,15 @@ export function pendingRequestIds(events: ThreadSnapshot['events']): string[] {
 }
 
 /** Brings the card of request `id` into view and gives it the focus (its section takes it: tabIndex -1). */
-function focusRequest(id: string | undefined): void {
-  if (!id) return
-  const slot = [...document.querySelectorAll<HTMLElement>('[data-request-id]')].find(node => node.dataset.requestId === id)
+export const RequestNavigation = createContext<((id: string | undefined) => void) | null>(null)
+
+export function focusRequest(id: string | undefined, root: ParentNode = document): boolean {
+  if (!id) return false
+  const slot = [...root.querySelectorAll<HTMLElement>('[data-request-id]')].find(node => node.dataset.requestId === id)
   const card = slot?.querySelector<HTMLElement>('section[tabindex]') ?? slot?.querySelector<HTMLElement>('section')
   card?.scrollIntoView?.({ block: 'nearest' })
   card?.focus()
+  return Boolean(card)
 }
 
 /**
@@ -28,6 +31,7 @@ function focusRequest(id: string | undefined): void {
  */
 export function ThreadRequestSlot({ snapshot, request, children }: { snapshot: ThreadSnapshot; request: ThreadRequest; children: ReactNode }): ReactElement {
   const { t } = useTranslation('thread')
+  const navigate = useContext(RequestNavigation) ?? focusRequest
   const pending = useMemo(() => pendingRequestIds(snapshot.events), [snapshot.events])
   const index = request.state === 'pending' ? pending.indexOf(request.id) : -1
   const several = index >= 0 && pending.length > 1
@@ -37,14 +41,18 @@ export function ThreadRequestSlot({ snapshot, request, children }: { snapshot: T
     const next = index + (event.key === 'ArrowUp' ? -1 : 1)
     if (next < 0 || next >= pending.length) return
     event.preventDefault()
-    focusRequest(pending[next])
+    navigate(pending[next])
   }
   return <div className="thread-timeline-request" data-request-id={request.id} onKeyDown={several ? onKeyDown : undefined}>
     {several && <nav className={styles.position} data-ui="request-position" aria-label={t('requests.positionLabel')} title={t('requests.positionHint')}>
-      <IconButton size="sm" variant="ghost" data-action="previous-request" disabled={index === 0} label={t('requests.previous')} title={t('requests.positionHint')} icon={<ArrowUp size={13} aria-hidden="true" />} onClick={() => focusRequest(pending[index - 1])} />
+      <IconButton size="sm" variant="ghost" data-action="previous-request" disabled={index === 0} label={t('requests.previous')} title={t('requests.positionHint')} icon={<ArrowUp size={13} aria-hidden="true" />} onClick={() => navigate(pending[index - 1])} />
       <span className={styles.counter} data-ui="request-position-counter">{t('requests.position', { current: index + 1, total: pending.length })}</span>
-      <IconButton size="sm" variant="ghost" data-action="next-request" disabled={index === pending.length - 1} label={t('requests.next')} title={t('requests.positionHint')} icon={<ArrowDown size={13} aria-hidden="true" />} onClick={() => focusRequest(pending[index + 1])} />
+      <IconButton size="sm" variant="ghost" data-action="next-request" disabled={index === pending.length - 1} label={t('requests.next')} title={t('requests.positionHint')} icon={<ArrowDown size={13} aria-hidden="true" />} onClick={() => navigate(pending[index + 1])} />
     </nav>}
+    {request.artifactReview && <details className="thread-review-patch" open={request.state === 'pending'}>
+      <summary>SHA-256 · {request.artifactReview.version.slice(0, 16)} {request.artifactReview.truncated && t('fold.truncated')}</summary>
+      <pre>{request.artifactReview.preview}</pre>
+    </details>}
     {children}
   </div>
 }

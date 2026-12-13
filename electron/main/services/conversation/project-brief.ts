@@ -12,6 +12,7 @@ import { basename, join } from 'node:path'
 import { loadRepoConfig } from '../repo-config/loader'
 import type { ThreadProvider } from '../../../../shared/types/thread'
 import { instructionLabel, instructionSources } from './instruction-sources'
+import { branchArgs, parseBranchStatus } from './thread-git-status'
 import { runGit } from '../../utils/safe-git'
 
 // What goes with a message besides the brief: the note for an agent that can see the conversation's preview.
@@ -46,8 +47,8 @@ export async function projectBrief(rootPath: string, provider: ThreadProvider): 
   try { if (!statSync(rootPath).isDirectory()) return '' } catch { return '' }
   const config = await loadRepoConfig(rootPath)
   if (config?.thread?.brief === false) return ''
-  const [branch, status] = await Promise.all([git(rootPath, ['rev-parse', '--abbrev-ref', 'HEAD']), git(rootPath, ['status', '--porcelain=v1', '--untracked-files=normal'])])
-  const changes = status.split('\n').filter(Boolean).length
+  const summary = parseBranchStatus(await git(rootPath, branchArgs('normal')))
+  const branch = summary?.branch ?? '', changes = summary?.changes ?? 0
   const stack = [...new Set(MARKERS.filter(([file]) => existsSync(join(rootPath, file))).map(([, name]) => name))]
   const instructions = instructionSources(provider, rootPath).map(source => instructionLabel(source, rootPath))
   const lines = [

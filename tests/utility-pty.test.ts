@@ -29,6 +29,23 @@ function setup() {
 const OPTIONS = { name: 'xterm-256color', cols: 100, rows: 30, cwd: '/repo', env: { A: '1' } }
 
 describe('the PTY host proxy (OXE-400)', () => {
+  test('quit walks only the owned host once, including shells still awaiting their pid', async () => {
+    const stopTreeOnQuit = vi.fn(async () => {})
+    const host = Object.assign(new FakeHost(), { stopTreeOnQuit })
+    const module = utilityPtyModule(() => host)
+    const one = module.spawn('/bin/bash', [], OPTIONS)
+    const two = module.spawn('/bin/bash', [], OPTIONS)
+    const ended = vi.fn()
+    two.onExit(ended)
+    expect(module.stopOnQuit?.({})).toBeUndefined()
+    expect(stopTreeOnQuit).not.toHaveBeenCalled()
+    await Promise.all([module.stopOnQuit?.(one), module.stopOnQuit?.(two)])
+    expect(stopTreeOnQuit).toHaveBeenCalledTimes(1)
+    expect(ended).not.toHaveBeenCalled()
+    host.die(0)
+    expect(ended).toHaveBeenCalledOnce()
+    expect(module.stopOnQuit?.(one)).toBeUndefined()
+  })
   test('a spawn goes to the host, and the pid and foreground process come from it', () => {
     const { module, hosts } = setup()
     const pty = module.spawn('/bin/bash', ['-l'], OPTIONS)
@@ -130,6 +147,31 @@ describe('the PTY host proxy (OXE-400)', () => {
     hosts[0].emit({ t: 'spawn-failed', id: 1, message: 'File not found: /no/such/shell' })
     expect(data.join('')).toContain('File not found: /no/such/shell')
     expect(exits).toEqual([{ exitCode: 1 }])
+  })
+
+  test('dispose starts the tree walk before releasing the root and ignores stale host events', async () => {
+    let finish!: () => void
+    const walk = new Promise<void>(resolve => { finish = resolve })
+    const old = Object.assign(new FakeHost(), { stopTreeOnQuit: vi.fn(() => walk) })
+    const next = new FakeHost()
+    const factory = vi.fn().mockReturnValueOnce(old).mockReturnValue(next)
+    const module = utilityPtyModule(factory)
+    module.spawn('/bin/bash', [], OPTIONS)
+    module.dispose()
+    expect(old.stopTreeOnQuit).toHaveBeenCalledOnce()
+    expect(old.killed).toBe(false)
+    const term = module.spawn('/bin/bash', [], OPTIONS)
+    const exit = vi.fn()
+    term.onExit(exit)
+    next.emit({ t: 'ready', pid: 202 })
+    old.emit({ t: 'ready', pid: 101 })
+    old.die(0)
+    finish()
+    await walk
+    expect(old.killed).toBe(true)
+    expect(module.hostPid()).toBe(202)
+    expect(exit).not.toHaveBeenCalled()
+    module.dispose()
   })
 
   test('dispose ends the host process', () => {

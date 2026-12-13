@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { TOOL_REGISTRY, type ToolContext } from '../../electron/main/mcp-internal/tool-registry'
+import { capabilities, TOOL_REGISTRY, type ToolContext } from '../../electron/main/mcp-internal/tool-registry'
 import { domainTool, resolveScope } from '../../electron/main/mcp-internal/domain-tool'
 import { GIT_TOOLS, renderDiff } from '../../electron/main/mcp-internal/git-tools'
 import { AgentActions } from '../../electron/main/services/agent-actions/agent-actions'
@@ -133,7 +132,7 @@ describe('oxespace_git', () => {
     expect(TOOL_REGISTRY.filter(entry => entry.descriptor.name === 'oxespace_git')).toHaveLength(1)
     expect(THREAD_MCP_TOOLS).toContain('oxespace_git')
     expect(THREAD_READ_ONLY_MCP_TOOLS).toContain('oxespace_git')
-    expect(readFileSync('resources/mcp-bridge/oxespace-mcp.cjs', 'utf8')).toContain("'oxespace_git'")
+    expect(capabilities.retryable.has('oxespace_git')).toBe(true)
   })
 
   it('reads status in the caller\'s directory', async () => {

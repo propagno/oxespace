@@ -3,6 +3,12 @@ import { managedAgentProcessRegistry } from '../diagnostics/agent-process-regist
 import { externalProviderForName } from '../diagnostics/agent-executables'
 import { killProcessTree } from '../../utils/process-tree'
 import type { StartedProcess } from './session-start'
+import type { DaemonPtyModule } from './daemon-pty-module'
+
+/** Start shutdown while main still owns the socket, before waiting for shell exits. */
+export function shutdownDaemon(daemon?: DaemonPtyModule, deadlineMs = 1_500): Promise<void> | undefined {
+  if (daemon) return raceWithTimeout(daemon.shutdown(), deadlineMs, () => daemon.dispose())
+}
 
 /** Bounds an async teardown step with an unreffed timeout so quit cannot hang on a stalled daemon/socket. */
 export async function raceWithTimeout(work: Promise<unknown>, timeoutMs: number, onTimeout?: () => void): Promise<void> {
@@ -31,7 +37,12 @@ export function forceKillPty(pty: StartedProcess['ptyProcess'], platform: NodeJS
     return
   }
   if (platform === 'win32' && Number.isInteger(pid) && pid > 1) {
-    void killProcessTree(pid, { graceMs })
+    // During shutdown multiple ConPTYs can miss the grace interval together.
+    // Snapshot their trees in one pass before releasing the consoles.
+    void killProcessTree(pid, { graceMs, batchWindowsQuit: true }).finally(() => {
+      try { pty.kill() } catch { /* already gone */ }
+    })
+    return
   }
   try { pty.kill() } catch { /* already gone */ }
 }

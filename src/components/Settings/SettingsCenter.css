@@ -12,16 +12,6 @@
 .settings-search:focus-within { border-color: var(--accent); }
 .settings-search kbd { flex-shrink: 0; color: var(--tx-muted); font-size: var(--fs-2xs); }
 .settings-scope { display: grid; gap: 7px; margin: 0; color: var(--tx-muted); font-size: var(--fs-2xs); }
-.settings-scope-choices { display: grid; gap: 3px; padding: 3px; border: 1px solid var(--bd-default); border-radius: var(--radius-sm); background: var(--surface-canvas); }
-.settings-scope-choices button { display: flex; align-items: center; justify-content: space-between; gap: var(--space-1-5); width: 100%; min-width: 0; min-height: 31px; padding: var(--space-1-5) 9px; border: 0; border-radius: calc(var(--radius-sm) - 2px); color: var(--tx-secondary); background: transparent; text-align: left; font: inherit; font-size: var(--fs-xs); cursor: pointer; }
-.settings-scope-choices button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.settings-scope-choices button small { flex: none; color: var(--tx-muted); font-size: var(--fs-2xs); }
-.settings-scope-choices button:hover { color: var(--tx-primary); background: var(--fill-hover); }
-.settings-scope-choices button[aria-pressed="true"] { color: var(--tx-primary); background: var(--fill-selected); font-weight: var(--weight-semibold); }
-.settings-scope-choices button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.settings-category-choices { display: flex; flex-wrap: wrap; gap: var(--space-1); max-height: 124px; overflow-y: auto; }
-.settings-category-choices button { padding: 5px 7px; border: 1px solid var(--bd-default); border-radius: var(--radius-sm); color: var(--tx-secondary); background: var(--surface-canvas); font: inherit; font-size: var(--fs-2xs); cursor: pointer; }
-.settings-category-choices button[aria-pressed="true"] { color: var(--tx-primary); background: var(--fill-selected); }
 .settings-center-nav > nav { display: flex; flex-direction: column; gap: var(--space-0-5); min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--bd-default) transparent; }
 .settings-nav-caption { padding: var(--space-0-5) 10px var(--space-1-5); color: var(--tx-muted); font-size: var(--fs-2xs); font-weight: var(--weight-medium); }
 .settings-center-nav > nav button { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; height: var(--row-1); min-height: var(--row-1); flex-shrink: 0; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); text-align: left; background: transparent; color: var(--tx-secondary); font-size: var(--fs-xs); cursor: pointer; }
@@ -220,24 +210,30 @@
 @media (max-width: 760px) {
   .settings-center { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .settings-center-main { grid-template-rows: 32px minmax(0, 1fr); }
-  .settings-center-nav { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 30px 34px 34px; gap: var(--space-2) var(--space-3); padding: var(--space-2) var(--space-3); border-right: 0; border-bottom: 1px solid var(--bd-default); }
-  .settings-center-title { grid-column: 1; grid-row: 1; height: 30px; min-height: 30px; margin: 0; padding: 0; border: 0; }
-  .settings-search { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
-  .settings-scope { grid-column: 2; grid-row: 2; display: block; min-width: 0; }
-  .settings-scope > span, .settings-scope-choices button small { display: none; }
-  .settings-scope-choices { display: flex; height: 34px; padding: var(--space-0-5); }
-  .settings-scope-choices button { width: auto; min-height: 28px; max-width: 130px; padding: 3px var(--space-2); white-space: nowrap; }
-  .settings-compact-category { grid-column: 1 / -1; grid-row: 3; display: block; min-width: 0; }
-  .settings-category-choices { flex-wrap: nowrap; height: 34px; max-height: none; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
-  .settings-category-choices button { flex: 0 0 auto; min-height: 29px; padding: 5px 9px; }
-  .settings-nav-footer { grid-column: 2; grid-row: 1; align-self: center; margin: 0; padding: 0; border: 0; }
-  .settings-back { min-height: 30px; padding: var(--space-1) 7px; font-size: var(--fs-xs); }
-  .settings-center-toolbar > .settings-center-close { display: none; }
-  .settings-center-content { padding: var(--space-5) var(--space-4); }
+  .settings-center-nav {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    max-height: 48vh;
+    overflow-y: auto;
+  }
+  .settings-center-title { grid-column: 1; grid-row: 1; height: var(--control-lg); min-height: var(--control-lg); margin: 0; padding: 0; border: 0; }
+  .settings-scope-select { grid-column: 2; grid-row: 1; }
+  .settings-nav-footer { grid-column: 3; grid-row: 1; margin: 0; padding: 0; border: 0; }
+  .settings-search { grid-column: 1; grid-row: 2; min-width: 0; }
+  .settings-compact-category { grid-column: 2 / -1; grid-row: 2; min-width: 0; }
+  .settings-quick-inline { grid-column: 1 / -1; grid-row: 3; }
+  .settings-back { min-height: var(--control-md); padding: var(--space-1); font-size: var(--fs-xs); }
+  .settings-center-content { padding: var(--space-3); }
 }
 @media (max-width: 520px) {
-  .settings-center-nav { grid-template-columns: minmax(0, 1fr) auto; }
-  .settings-scope-choices button { max-width: 95px; }
+  .settings-center-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .settings-nav-footer { grid-column: 2; }
+  .settings-scope-select { grid-column: 1 / -1; grid-row: 3; }
+  .settings-quick-inline { grid-row: auto; }
+  .settings-custom-pill { display: none; }
 }
 
 /* A select keeps the control height of the ui Select: vertical padding on top of it clipped the text

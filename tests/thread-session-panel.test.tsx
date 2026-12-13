@@ -116,6 +116,25 @@ describe('session panel context numbers', () => {
 })
 
 describe('session panel actions', () => {
+  it('reads existing pages without opening the Browser or falling back to open on failure', async () => {
+    const session = vi.fn()
+    const listTabs = vi.fn().mockResolvedValueOnce([{ id: 'page', url: 'http://localhost:5173/' }])
+      .mockRejectedValueOnce(new Error('unavailable'))
+    vi.stubGlobal('oxe', { browserPreview: { listTabs, session } })
+    try {
+      const panel = renderPanel(snapshotWith())
+      expect(await screen.findByText('http://localhost:5173/')).toBeVisible()
+      expect(listTabs).toHaveBeenCalledWith({ ownerKey: 'thread:t1' })
+      panel.rerender(<ThreadSessionPanel snapshot={snapshotWith({ id: 't2' })} running={false} onOpenPanel={vi.fn()} />)
+      await act(async () => { await Promise.resolve() })
+      expect(listTabs).toHaveBeenLastCalledWith({ ownerKey: 'thread:t2' })
+      expect(screen.queryByText('http://localhost:5173/')).toBeNull()
+      expect(session).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('compacts only when idle and there is context, through the conversation command', async () => {
     const user = userEvent.setup()
     const onCompact = vi.fn()

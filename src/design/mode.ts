@@ -1,8 +1,8 @@
 /**
  * Light and dark mode, the Obsidian Minimal surface style (`default` vs `pure`
- * True Black OLED / Pure White), and the active Minimal color scheme
- * (`default`, `obsidian`, `flexoki`, `nord`, `catppuccin`, `dracula`,
- * `gruvbox`, `solarized`). The document root carries `data-mode`,
+ * True Black OLED / Pure White), and the active color scheme. The stored
+ * 'default' selects Minimal explicitly. New profiles use DEFAULT_COLOR_SCHEME.
+ * The document root carries `data-mode`,
  * `data-surface`, and `data-scheme`, which the generated tokens read. Monaco
  * and the terminal subscribe to changes through `onModeChange`,
  * `onSurfaceStyleChange`, and `onColorSchemeChange`.

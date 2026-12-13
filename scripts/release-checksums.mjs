@@ -33,6 +33,8 @@ if (!existsSync(DIST)) {
 // an unchecksummed feed.
 const patterns = [
   /\.exe$/i,
+  /\.apk$/i,
+  /^build-(?:linux|windows)-x64\.json$/,
   /\.AppImage$/i,
   /\.deb$/i,
   /\.blockmap$/i,

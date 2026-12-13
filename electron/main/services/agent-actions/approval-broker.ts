@@ -111,6 +111,13 @@ export class ApprovalBroker {
     for (const key of [...this.sessionReads.keys()]) if (key.startsWith(`${executionKey}|`)) this.sessionReads.delete(key)
   }
 
+  /** An unchanged result consumes no grant. Never supersede a pending question or a denial. */
+  canReportUnchanged(executionKey: string, scope: string, tool: string, hash: string): boolean {
+    const key = this.key(executionKey, scope, tool, hash)
+    return Boolean(this.prompter) && !this.ended.has(executionKey) && !this.pending.has(key) &&
+      !this.grants.has(key) && (this.denials.get(key) ?? 0) <= this.now()
+  }
+
   async require(
     executionKey: string,
     scope: string,
@@ -154,7 +161,7 @@ export class ApprovalBroker {
         // Only this ask's own entry: a newer ask with the same key is never dropped by an older one settling.
         if (this.pending.get(key) === entry) this.pending.delete(key)
         // Cancelled because its execution ended: not the person's decision, so nothing is remembered as one.
-        if (entry.endedBy) return 'deny'
+        if (entry.endedBy || controller.signal.aborted || this.now() >= full.expiresAt) return 'deny'
         if (decision instanceof PrompterRefusal) return decision
         const at = this.now()
         if (decision === 'deny') this.denials.set(key, at + DENY_MEMORY_MS)
@@ -176,7 +183,9 @@ export class ApprovalBroker {
     if (settled instanceof PrompterRefusal) return { state: 'refused', refusal: settled.refusal }
     if (settled === 'deny') return { state: 'denied' }
     // Approved while the caller was waiting: consume the grant now.
-    this.grants.delete(key)
-    return { state: 'approved', via: this.sessionReads.has(`${executionKey}|${scope}|read`) && request.risk === 'read' && settled === 'allow-session' ? 'session' : 'once' }
+    const session = request.risk === 'read' && settled === 'allow-session' && this.sessionReads.has(`${executionKey}|${scope}|read`)
+    // Concurrent callers may have awaited the same prompt. Exactly one consumes a single-use grant.
+    if (!this.grants.delete(key) && !session) return { state: 'denied' }
+    return { state: 'approved', via: session ? 'session' : 'once' }
   }
 }

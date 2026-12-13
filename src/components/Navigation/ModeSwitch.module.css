@@ -86,6 +86,13 @@
   .modeIcon { display: none; }
 }
 
+@media (max-width: 600px) {
+  .switch .option { padding: 0; min-width: var(--control-lg); width: max-content; justify-content: center; }
+  .switch .modeIcon { display: block; }
+  .option > span:first-of-type { display: none; }
+  .switch .badge { flex: none; }
+}
+
 /* What needs you in that view, inline after the name, in the needs-you colours (--attn is only for "Precisa de você"). */
 .badge {
   display: inline-grid;

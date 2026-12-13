@@ -317,6 +317,7 @@
     "loadingEllipsis": "Carregando…",
     "tryAgain": "Tentar de novo",
     "details": "Detalhes",
+    "detailsFor": "Detalhes de {{field}}",
     "cancel": "Cancelar",
     "undo": "Desfazer",
     "close": "Fechar",

@@ -150,7 +150,7 @@ function PromptCardTools({ event, turnId, turnEvents, snapshot, running, copied,
       />
       {changedFiles && <Checkbox label={t('message.undoTurnChanges')} checked={restoreFiles} onChange={changed => setRestoreFiles(changed.target.checked)} />}
       <div className="thread-prompt-editor-actions">
-        <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>{t('common.cancel')}</Button>
+        <Button size="sm" variant="secondary" onClick={() => setEditing(null)}>{t('common.cancel')}</Button>
         <Button size="sm" variant="primary" disabled={!editing.trim()} onClick={send}>{t('composer.send')}</Button>
       </div>
     </div>
@@ -201,19 +201,20 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({ event, turnId, 
   if (!displayText && !event.historicalQuestions?.length && !event.attachments?.length) return null
   const cleanCopySource = event.role === 'user' ? stripPastedTextWrappers(displayText) : displayText
   const copyText = event.historicalQuestions?.length ? [cleanCopySource, t('message.recovered'), ...event.historicalQuestions.flatMap(question => [question.title, ...(question.options ?? []).map(option => `- ${option}`)])].filter(Boolean).join('\n\n') : cleanCopySource
-  const final = event.role === 'assistant' && threadTurnPresentation(turnEvents).finalMessageId === event.id
+  const answer = event.role === 'assistant' && event.phase !== 'intermediate'
+  const final = answer && threadTurnPresentation(turnEvents).finalMessageId === event.id
   const provider = snapshot?.thread.provider ?? 'claude'
   const showAvatar = event.role === 'assistant' && firstAnswerId(snapshot?.events ?? turnEvents) === event.id
   // OXE-534: a reader names who said each message, as the screen does once per conversation.
   const author = event.role === 'user' ? t('message.authorYou') : t('message.authorAgent', { agent: threadAgentName(provider) })
-  const isStreaming = answerStreaming(event, turnEvents, running)
+  const isStreaming = event.phase !== 'final' && answerStreaming(event, turnEvents, running)
   const turnHasCompleted = turnEvents.some(item => item.type === 'completed')
   const eventIndex = event.role === 'assistant' ? turnEvents.findIndex(item => item.type === 'message' && item.id === event.id) : -1
   const followedByWorkOrReply = eventIndex !== -1 && turnEvents.slice(eventIndex + 1).some(item =>
     item.type === 'tool' || item.type === 'subagent' || item.type === 'request' || item.type === 'approval' || (item.type === 'message' && item.role === 'assistant')
   )
   // Show the footer (Copy, Fork, timestamp) only on the final assistant answer of a finished turn (or imported idle history without a completed marker), never on mid-turn progress commentary.
-  const showFooter = event.role === 'assistant' && !isStreaming && (final || (!running && !turnHasCompleted && !followedByWorkOrReply))
+  const showFooter = answer && !isStreaming && (final || (!running && !turnHasCompleted && !followedByWorkOrReply))
   const turnRecord = turnId ? snapshot?.turns?.find(item => item.id === turnId) : undefined
   const messageTimeMs = turnRecord?.completedAt ?? turnRecord?.startedAt ?? snapshot?.thread.updatedAt
   const relativeTime = messageTimeMs ? formatRelative(messageTimeMs).replace(/^(\p{L})/u, char => char.toUpperCase()) : ''
@@ -288,6 +289,8 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({ event, turnId, 
         })}
       </ul>
     ) : null}
+    {event.phase === 'steer' && <small>{t('presentation.steer')}</small>}
+    {event.textTruncated && <p role="status">{t('presentation.clipped', { count: event.originalLength ?? event.text.length })}</p>}
     <ThreadMessageBody text={displayText} role={event.role} streaming={isStreaming} />
     {event.role === 'user' && event.origin === 'execute-plan' && <p className="thread-prompt-origin">{t('plan.run')}</p>}
     {event.role === 'user' && event.author && <p className="thread-prompt-origin" data-author={event.author.kind}>{event.author.kind === 'agent' ? t('message.fromAgent', { name: event.author.label }) : t('message.fromDelegation')}</p>}
@@ -298,7 +301,7 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({ event, turnId, 
     {event.role === 'user' && event.brief ? <details className="thread-sent-brief"><summary>{t('message.brief')}</summary><pre>{event.brief}</pre></details> : null}
     {event.role === 'user' && snapshot?.deliveries?.[event.id] && snapshot.deliveries[event.id].state !== 'delivered' ? <ThreadDeliveryNote delivery={snapshot.deliveries[event.id]} disabled={pending} onResend={() => void action(() => api!.send(snapshot.thread.id, event.text, event.attachments?.map(attachment => attachment.id) ?? []))} /> : null}
     {event.historicalQuestions?.length ? <ThreadHistoricalQuestions questions={event.historicalQuestions} /> : null}
-    {event.role === 'assistant' && quickReplies.length > 0 && <div className="thread-quick-replies" aria-label={t('message.suggested')}><small>{t('message.suggestedHint')}</small><div>{quickReplies.map(option => <Button variant="secondary" size="sm" key={option.value} onClick={() => onQuickReply(option.value)}>{option.label}</Button>)}</div></div>}
+    {answer && quickReplies.length > 0 && <div className="thread-quick-replies" aria-label={t('message.suggested')}><small>{t('message.suggestedHint')}</small><div>{quickReplies.map(option => <Button variant="secondary" size="sm" key={option.value} onClick={() => onQuickReply(option.value)}>{option.label}</Button>)}</div></div>}
     {event.role !== 'user' && event.attachments?.length ? <div className="thread-message-attachments" aria-label={t('message.attachments')}>{event.attachments.map(attachment => <span key={attachment.id}><Paperclip size={12} />{attachment.name}<small>{kilobytes(attachment.bytes)}</small></span>)}</div> : null}
     {event.role === 'user' && <PromptCardTools event={event} turnId={turnId ?? event.id} turnEvents={turnEvents} snapshot={snapshot} running={running} copied={copied} text={cleanCopySource} action={action} onCopy={onCopy} />}
     {showFooter && <div className="thread-message-actions" data-copied={copied ? 'true' : undefined}>

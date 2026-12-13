@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from 'react'
+import { useEffect, useId, useState, type ReactElement } from 'react'
 import { createPortal } from 'react-dom'
 import styles from './TitleTooltips.module.css'
 
@@ -8,7 +8,7 @@ const CHROME = 44
 const EDGE = 8
 const SKIP = '.xterm, iframe, webview, [data-native-title]'
 
-interface Tip { text: string; x: number; y: number; below: boolean }
+interface Tip { text: string; anchor: DOMRect }
 type TriggerSource = 'pointer' | 'keyboard'
 
 function hasLayoutGeometry(): boolean {
@@ -60,11 +60,15 @@ function isTargetInvalid(target: HTMLElement, hadVisibleRect: boolean, source: T
  */
 export function TitleTooltips(): ReactElement | null {
   const [tip, setTip] = useState<Tip | null>(null)
+  const tipId = useId()
 
   useEffect(() => {
     let current: HTMLElement | null = null
     let text = ''
     let timer = 0
+    let leaveTimer = 0
+    let temporaryName = false
+    let visible = false
     let lastWasKey = false
     let triggeredBy: TriggerSource | null = null
     let hadVisibleRect = false
@@ -77,9 +81,19 @@ export function TitleTooltips(): ReactElement | null {
     }
     const restore = (): void => {
       window.clearTimeout(timer)
+      window.clearTimeout(leaveTimer)
       timer = 0
       stopObserving()
+      if (current && temporaryName && current.getAttribute('aria-label') === text) current.removeAttribute('aria-label')
+      const ids = current?.getAttribute('aria-describedby')?.split(/\s+/)
+      if (current && ids?.includes(tipId)) {
+        const remaining = ids.filter(id => id !== tipId).join(' ')
+        if (remaining) current.setAttribute('aria-describedby', remaining)
+        else current.removeAttribute('aria-describedby')
+      }
       if (current && text && !current.hasAttribute('title')) current.setAttribute('title', text)
+      temporaryName = false
+      visible = false
       current = null; text = ''; triggeredBy = null; hadVisibleRect = false
       setTip(null)
     }
@@ -110,6 +124,12 @@ export function TitleTooltips(): ReactElement | null {
       current = target; text = title; triggeredBy = source
       const initialRect = target.getBoundingClientRect()
       hadVisibleRect = initialRect.width > 0 && initialRect.height > 0
+      // Icon-only controls can still depend on the legacy title as their accessible name.
+      temporaryName = target.matches('button, a[href], [role="button"], [role="menuitem"]')
+        && !target.matches('[aria-label], [aria-labelledby]')
+        && !target.textContent?.trim() && !target.querySelector('[alt], [aria-label], [aria-labelledby]')
+        && !(target instanceof HTMLButtonElement && target.labels.length)
+      if (temporaryName) target.setAttribute('aria-label', title)
       target.removeAttribute('title')
       startObserving()
       // Truncation-only tooltips suppress the native OS box while only rendering when ellipsized.
@@ -121,29 +141,42 @@ export function TitleTooltips(): ReactElement | null {
         if (target.hasAttribute('data-truncate-tip') && !isTruncated(target)) { return }
         const rect = target.getBoundingClientRect()
         if (rect.width > 0 && rect.height > 0) hadVisibleRect = true
-        const below = rect.bottom + 40 < window.innerHeight
-        setTip({ text, x: rect.left + rect.width / 2, y: below ? rect.bottom + 6 : Math.max(rect.top - 6, CHROME), below })
+        const name = target.getAttribute('aria-label') ?? target.textContent?.trim()
+        if (text !== name) {
+          const ids = target.getAttribute('aria-describedby')
+          target.setAttribute('aria-describedby', ids ? `${ids} ${tipId}` : tipId)
+        }
+        visible = true
+        setTip({ text, anchor: rect })
       }, DELAY_MS)
     }
     const titled = (node: EventTarget | null): HTMLElement | null =>
       (node instanceof Element ? (node.closest('[title]') as HTMLElement | null) : null)
-    const leave = (next: EventTarget | null): void => {
-      if (!current || (next instanceof Node && current.contains(next))) return
+    const within = (next: EventTarget | null): boolean =>
+      next instanceof Node && Boolean(current?.contains(next) || document.getElementById(tipId)?.contains(next))
+    const leave = (next: EventTarget | null, pointer = false): void => {
+      if (!current || within(next)) return
+      if (pointer && triggeredBy === 'keyboard' && current.contains(document.activeElement)) return
+      if (pointer && visible && hadVisibleRect && next) {
+        window.clearTimeout(leaveTimer)
+        leaveTimer = window.setTimeout(restore, 180)
+        return
+      }
       restore()
     }
     const docListeners: Array<[keyof DocumentEventMap, EventListener]> = [
       ['pointerover', (e) => {
         const pe = e as PointerEvent
         if (pe.pointerType === 'touch' || Date.now() < suppressPointerUntil) return
+        if (current && within(pe.target)) { window.clearTimeout(leaveTimer); return }
         const t = titled(pe.target)
         if (t) begin(t, 'pointer')
       }],
-      ['pointerout', (e) => leave((e as PointerEvent).relatedTarget)],
+      ['pointerout', (e) => leave((e as PointerEvent).relatedTarget, true)],
       ['pointerdown', dismissPointer],
       ['click', dismissPointer],
       ['auxclick', dismissPointer],
       ['contextmenu', dismissPointer],
-      ['keydown', (e) => { lastWasKey = true; if ((e as KeyboardEvent).key !== 'Tab') restore() }],
       ['focusin', (e) => { if (lastWasKey) { const t = titled(e.target); if (t) begin(t, 'keyboard') } }],
       ['focusout', (e) => leave((e as FocusEvent).relatedTarget)],
       ['scroll', (e) => {
@@ -161,24 +194,41 @@ export function TitleTooltips(): ReactElement | null {
       ['hashchange', restore],
       ['popstate', restore]
     ]
+    const onKey = (event: KeyboardEvent): void => {
+      lastWasKey = true
+      if (event.key === 'Escape' && visible) {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+      if (event.key !== 'Tab') restore()
+    }
+    window.addEventListener('keydown', onKey, true)
     for (const [ev, fn] of docListeners) document.addEventListener(ev, fn, true)
     for (const [ev, fn] of winListeners) window.addEventListener(ev, fn)
     return () => {
       restore()
+      window.removeEventListener('keydown', onKey, true)
       for (const [ev, fn] of docListeners) document.removeEventListener(ev, fn, true)
       for (const [ev, fn] of winListeners) window.removeEventListener(ev, fn)
     }
-  }, [])
+  }, [tipId])
 
   if (!tip) return null
   const clamp = (el: HTMLDivElement | null): void => {
     if (!el) return
-    const half = (el.getBoundingClientRect().width || el.offsetWidth) / 2
-    const min = EDGE + half
-    el.style.left = `${Math.min(Math.max(tip.x, min), Math.max(min, window.innerWidth - EDGE - half))}px`
+    const rect = el.getBoundingClientRect()
+    const anchor = tip.anchor
+    const below = window.innerHeight - EDGE - anchor.bottom
+    const above = anchor.top - CHROME
+    const placeBelow = below >= rect.height + 6 || below >= above
+    const top = placeBelow ? anchor.bottom + 6 : anchor.top - rect.height - 6
+    const left = anchor.left + (anchor.width - rect.width) / 2
+    el.style.left = `${Math.max(EDGE, Math.min(left, window.innerWidth - EDGE - rect.width))}px`
+    el.style.top = `${Math.max(CHROME, Math.min(top, window.innerHeight - EDGE - rect.height))}px`
+    el.dataset.side = placeBelow ? 'bottom' : 'top'
   }
   return createPortal(
-    <div ref={clamp} role="tooltip" className={styles.tip} style={{ left: Math.min(Math.max(tip.x, EDGE), Math.max(EDGE, window.innerWidth - EDGE)), top: tip.y, transform: tip.below ? 'translateX(-50%)' : 'translate(-50%, -100%)' }}>{tip.text}</div>,
+    <div id={tipId} ref={clamp} role="tooltip" className={styles.tip}>{tip.text}</div>,
     document.body
   )
 }

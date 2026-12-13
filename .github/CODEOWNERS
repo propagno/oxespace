@@ -9,3 +9,11 @@
 /scripts/ci/                                   @propagno
 /electron-builder.yml                          @propagno
 /scripts/verify-release-artifacts.mjs          @propagno
+/electron/main/updater.ts                      @propagno
+/electron/main/update-*                        @propagno
+/scripts/security-*                            @propagno
+/scripts/reconcile-sbom.mjs                    @propagno
+/tests/fixtures/release-contracts.json         @propagno
+/tests/fixtures/thread-contracts.ts            @propagno
+/tests/unit/release-compatibility.test.ts      @propagno
+/.github/CODEOWNERS                            @propagno

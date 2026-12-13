@@ -203,6 +203,7 @@ export async function bootstrapInternalMcpAndAudit({ core, workspace, delegation
   })
   sharedAgentActivity.current = agentActivity
   registerAgentActivityIpc(agentActivity)
+  agentActivity.observeMcp()
 
   // OXESpace context manifest — prepended to the agent's initial prompt on pane spawn so the CLI knows the
   // workspace state without calling any MCP tool. Read shortcut; MCP is still the action path (see oxe-context.service.ts).

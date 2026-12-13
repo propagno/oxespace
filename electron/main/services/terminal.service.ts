@@ -1,10 +1,11 @@
 import { recordRuntime } from './runtime-diagnostics'
 import { spawn } from 'node-pty'
+import { resolveExecutable as resolveWithProbe } from './terminal/executable'
 import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import type { AppDatabase } from '../db/index'
 import { terminatePty } from '../utils/process-tree'
-import { collectLiveShellProcesses, findReclaimableIdleSession, forceKillPty, raceWithTimeout, trackManagedTerminalAgent, unregisterManagedTerminalPid } from './terminal/lifecycle-helpers'
+import { collectLiveShellProcesses, findReclaimableIdleSession, forceKillPty, raceWithTimeout, shutdownDaemon, trackManagedTerminalAgent, unregisterManagedTerminalPid } from './terminal/lifecycle-helpers'
 import { PtyInputQueue } from './pty-input-queue'
 import { PtyOutputBatcher } from './pty-output-batcher'
 import { PtyRingBuffer } from './pty-ring-buffer'
@@ -21,7 +22,9 @@ import { readSnapshotCappedNative } from './terminal/oxed-wave2-clients'
 import type { PtyDaemonSessionInfo } from './terminal/pty-daemon-protocol'
 import { startedFreshStatus } from './agent-state/pane-resume'
 import { PtyModeTracker } from './pty-mode-tracker'
-import { resolveExecutable as resolveWithProbe } from './terminal/executable'
+export function resolveExecutable(executable: string, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
+  return resolveWithProbe(executable, env, platform, existsSync)
+}
 import { SessionStarter, type ManagedTerminalStart, type PtyModule, type SessionStartOptions, type StartedProcess } from './terminal/session-start'
 import { CONPTY_START_SCREEN, isDirectHostedPty, SessionOutput, type TerminalSession } from './terminal/session-output'
 import { SessionExits } from './terminal/session-exit'
@@ -51,8 +54,8 @@ interface TerminalManagerOptions extends SessionStartOptions {
   pty?: PtyModule
   /** OXE-447 · Optional detached PTY daemon client module for restart survival and explicit shutdown. */
   daemon?: DaemonPtyModule
-  /** OXE-500 · The PTY host utility process, ended once the quit's drain is over so no terminal outlives the app. */
-  utilityPty?: { dispose(): void }
+  /** OXE-500 · The dedicated PTY host and its bounded shutdown path. */
+  utilityPty?: { dispose(): void; hostPid?(): number; stopOnQuit?(pty: object): Promise<void> | undefined }
   env?: NodeJS.ProcessEnv
   platform?: NodeJS.Platform
   userDataPath?: string
@@ -97,7 +100,7 @@ export class TerminalManager {
   private readonly onLaunchExit?: TerminalManagerOptions['onLaunchExit']
   private readonly isManagedPane?: TerminalManagerOptions['isManagedPane']
   private readonly daemon?: DaemonPtyModule
-  private readonly utilityPty?: { dispose(): void; hostPid?(): number }
+  private readonly utilityPty?: TerminalManagerOptions['utilityPty']
   private readonly observer?: TerminalObserver
   private readonly resumeSession?: TerminalManagerOptions['resumeSession']
   private readonly clearSession?: TerminalManagerOptions['clearSession']
@@ -604,7 +607,11 @@ export class TerminalManager {
     session.inputQueue.dispose()
     session.outputBatcher.dispose()
     // The whole tree, not just the shell: an MCP server or `npm run dev` it started must not outlive the pane (BE-M-08).
-    const ended = terminatePty(session.pty, this.quitting ? { graceMs: QUIT_TREE_GRACE_MS } : {})
+    const hostStop = this.quitting && this.platform === 'win32' && !this.daemon
+      ? this.utilityPty?.stopOnQuit?.(session.pty)
+      : undefined
+    if (hostStop) this.exitDrain.waitForHost(session.pty, hostStop)
+    const ended = hostStop ?? terminatePty(session.pty, this.quitting ? { graceMs: QUIT_TREE_GRACE_MS, batchWindowsQuit: true } : {})
     this.sessions.delete(input.paneId)
     this.typedCommands.delete(input.paneId)
     this.sizes.forget(input.paneId)
@@ -722,19 +729,17 @@ export class TerminalManager {
     let clean = false
     try {
       this.stopAll()
-      const drained = await this.exitDrain.drain({ ...options, forceKill: options.forceKill ?? (pty => this.forceKill(pty)) })
+      const shutdown = shutdownDaemon(this.daemon, options.deadlineMs)
+      const forceKill = options.forceKill ?? (pty => forceKillPty(pty, this.platform, QUIT_TREE_GRACE_MS))
+      const [drained] = await Promise.all([
+        this.exitDrain.drain({ ...options, forceKill }),
+        shutdown
+      ])
       clean = drained.pending === 0
-      if (this.daemon) {
-        await raceWithTimeout(this.daemon.shutdown(), options.deadlineMs ?? 1_500, () => this.daemon?.dispose())
-      }
       return drained
     } finally {
       if (!clean) { try { this.utilityPty?.dispose() } catch { /* already gone */ } }
     }
-  }
-
-  private forceKill(pty: StartedProcess['ptyProcess']): void {
-    forceKillPty(pty, this.platform, QUIT_TREE_GRACE_MS)
   }
 
   hasSession(paneId: string): boolean {
@@ -787,13 +792,4 @@ export class TerminalManager {
     let live = ''; try { live = s.pty.process } catch { /* exited or unavailable */ }
     return live?.trim() || s.agentCommand?.trim() || s.executable?.trim() || undefined
   }
-}
-
-/** Windows PATH and PATHEXT resolution, with this file's existence probe (see terminal/executable.ts). */
-export function resolveExecutable(
-  executable: string,
-  env: NodeJS.ProcessEnv = process.env,
-  platform: NodeJS.Platform = process.platform
-): string {
-  return resolveWithProbe(executable, env, platform, existsSync)
 }

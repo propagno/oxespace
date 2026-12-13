@@ -204,6 +204,7 @@ fun LiveHome(
             containerColor = Oxe.colors.surfaceCanvas,
             topBar = {
                 Column(Modifier.background(Oxe.colors.surfaceCanvas)) {
+                    val enlarged = LocalDensity.current.fontScale > 1.3f
                     TopAppBar(
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = Oxe.colors.surfaceCanvas,
@@ -236,12 +237,12 @@ fun LiveHome(
                                         modifier = Modifier.semantics { heading() },
                                     )
                                     // Connected is said too, not only the problems: the header always tells how the phone reaches the computer.
-                                    if (banner == null) {
+                                    if (banner == null && !enlarged) {
                                         Text(
                                             stringResource(R.string.live_connected_hint),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = Oxe.colors.textMuted,
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
@@ -268,6 +269,16 @@ fun LiveHome(
                             }
                         },
                     )
+                    // At large text sizes the title and hint cannot share the fixed app bar height.
+                    if (banner == null && enlarged) {
+                        Text(
+                            stringResource(R.string.live_connected_hint),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Oxe.colors.textMuted,
+                            maxLines = 2,
+                            modifier = Modifier.padding(horizontal = OxeSpace.space4),
+                        )
+                    }
                     if (banner != null) {
                         Row(
                             modifier = Modifier

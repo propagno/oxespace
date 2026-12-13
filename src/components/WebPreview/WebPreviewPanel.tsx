@@ -470,8 +470,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
   // agent opening one preview cannot overwrite another workspace's request.
   const pendingWebPreview = useUIStore((s) => s.pendingWebPreviewByWorkspace[previewKey] ?? null)
   const setPendingWebPreview = useUIStore((s) => s.setPendingWebPreview)
-  // Only pages main let through reach this slot: local ones, and external ones the person allowed on the approval
-  // record (OXE-109). An allowed external page turns External on, so it shows instead of "turn on External".
+  // A URL request must never turn a disabled External option back on.
   const loadingPending = useRef<string | null>(null)
   const loadPending = useCallback((pending: string, tabId: string): void => {
     if (loadingPending.current === pending) return
@@ -481,20 +480,23 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
       setPendingWebPreview(previewKey, null)
       return
     }
-    const external = !normalizePreviewUrl(pending, false)
-    if (external && !allowExternal) setAllowExternal(true)
+    if (!normalizePreviewUrl(pending, allowExternal)) {
+      setCaptureNotice(t('preview.externalRequired'))
+      setPendingWebPreview(previewKey, null)
+      return
+    }
     loadingPending.current = pending
     setCaptureNotice(null)
     updateTab(tabId, tab => ({ ...tab, draftUrl: pending }))
-    void window.oxe.browserPreview.session({ownerKey:previewKey,action:'navigate',tabId,url:nextUrl,allowExternal:allowExternal || external}).then(session => { applySession(session); setPendingWebPreview(previewKey, null) }).catch(error => setCaptureNotice(humanizeError(error, tc('preview.error.open')))).finally(() => { loadingPending.current = null })
-  }, [previewKey, setPendingWebPreview, allowExternal, applySession, setAllowExternal, updateTab])
+    void window.oxe.browserPreview.session({ownerKey:previewKey,action:'navigate',tabId,url:nextUrl,allowExternal}).then(session => { applySession(session); setPendingWebPreview(previewKey, null) }).catch(error => setCaptureNotice(humanizeError(error, tc('preview.error.open')))).finally(() => { loadingPending.current = null })
+  }, [previewKey, setPendingWebPreview, allowExternal, applySession, t, updateTab])
   useEffect(() => {
-    if (!pendingWebPreview || !activeTabId || loadingPending.current === pendingWebPreview) return
+    if (hydratedKey !== previewKey || !pendingWebPreview || !activeTabId || loadingPending.current === pendingWebPreview) return
     // Taken in a microtask, so the effect itself sets no state (OXE-306); a newer request or an unmount drops it.
     let current = true
     queueMicrotask(() => { if (current) loadPending(pendingWebPreview, activeTabId) })
     return () => { current = false }
-  }, [pendingWebPreview, activeTabId, loadPending])
+  }, [pendingWebPreview, activeTabId, loadPending, hydratedKey, previewKey])
   const approvalOwner = useMemo(() => threadId ? { threadId, paneIds: [] } : { paneIds: (workspace.panes ?? []).map(pane => pane.id) }, [threadId, workspace.panes])
   const applyZoom = (next: number): void => {
     updateZoom(next)

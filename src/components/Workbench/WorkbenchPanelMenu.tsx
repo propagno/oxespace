@@ -34,6 +34,7 @@ export function panelMenuEntries(items: WorkbenchPanelItem[]): MenuEntry[] {
     const suggestedHint = item.suggested ? i18n.t('panels.suggested', { ns: 'code' }) : undefined
     return {
       type: 'check' as const,
+      testId: `panel-toggle-${item.id}`,
       label: item.label ?? meta.label,
       icon: <Icon size={14} aria-hidden="true" />,
       shortcut: suggestedHint ?? (shortcut || undefined),
@@ -67,7 +68,7 @@ export function panelMenuEntries(items: WorkbenchPanelItem[]): MenuEntry[] {
  */
 export function WorkbenchPanelToggle({ item, className, iconOnly = false, ui }: { item: WorkbenchPanelItem; className: string; iconOnly?: boolean; ui?: string }): ReactElement {
   // `ui`: the data-ui the brand measures read ("panel-toggle" in the chat header); without it the primitive keeps its own.
-  const own = ui ? { 'data-ui': ui } : undefined
+  const own = { 'data-testid': `panel-toggle-${item.id}`, ...(ui ? { 'data-ui': ui } : {}) }
   useTranslation('code')
   const { icon: Icon } = WORKBENCH_PANELS[item.id], label = item.label ?? WORKBENCH_PANELS[item.id].label
   const ariaLabel = item.ariaLabel ?? label

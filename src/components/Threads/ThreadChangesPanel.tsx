@@ -2,6 +2,7 @@ import { Suspense, useId, useMemo, useState, type KeyboardEvent } from 'react'
 import { ChevronDown, ListTree, Maximize2, Minimize2, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { PreviewElementRef } from '../../../shared/types/design-mode'
+import { latestPlanEvent } from './threadPresentation'
 import type { ThreadEvent, ThreadRequest, ThreadSnapshot } from '../../../shared/types/thread'
 import type { Workspace } from '../../../shared/types/workspace'
 import type { PreviewAttachment } from '../WebPreview/WebPreviewPanel'
@@ -84,7 +85,7 @@ export function ThreadChangesPanel({ snapshot, workspace, panel, onClose, onSend
     }
     : undefined
   const latestPlan = useMemo(
-    () => snapshot.events.filter((event): event is Extract<ThreadEvent, { type: 'plan' }> => event.type === 'plan').at(-1) ?? null,
+    () => latestPlanEvent(snapshot.events) ?? null,
     [snapshot.events]
   )
   const requests = useMemo(() => collectRequests(snapshot), [snapshot])
@@ -101,6 +102,12 @@ export function ThreadChangesPanel({ snapshot, workspace, panel, onClose, onSend
   const turnIds = snapshot.events.flatMap(event => event.type === 'turn-diff' ? [event.turnId] : [])
   const lastTurnId = turnIds.length ? turnIds[turnIds.length - 1] : undefined
   const scopedWorkspace = workspace ? { ...workspace, id: snapshot.thread.workspaceId, rootPath: root } : undefined
+  // Only retain a Browser that was actually opened in this conversation.
+  const previewOwner = JSON.stringify([id, snapshot.thread.workspaceId])
+  const [openedPreview, setOpenedPreview] = useState<string | null>(null)
+  const retainPreview = scopedWorkspace && (panel === 'preview' || openedPreview === previewOwner)
+  const nextPreview = retainPreview ? previewOwner : null
+  if (openedPreview !== nextPreview) setOpenedPreview(nextPreview)
   const openSearchFile = (relativePath: string) => {
     void useEditorStore.getState().openFile({ workspaceId: snapshot.thread.workspaceId, rootPath: root, relativePath })
     useThreadWorkbenchStore.getState().setView(id, { panel: 'files' })
@@ -189,11 +196,17 @@ export function ThreadChangesPanel({ snapshot, workspace, panel, onClose, onSend
       : panel === 'files' ? <div className="thread-review-body thread-tool-surface">{scopedWorkspace ? <Suspense fallback={<LoadingState label={t('workbench.loadingFiles')} />}><EditorPane workspaceId={snapshot.thread.workspaceId} rootPath={root} /></Suspense> : unavailable}</div>
       : panel === 'search' ? <div className="thread-review-body thread-tool-surface">{scopedWorkspace ? <Suspense fallback={<LoadingState label={t('workbench.loadingSearch')} />}><SearchPanel workspace={scopedWorkspace} onOpenFile={openSearchFile} /></Suspense> : unavailable}</div>
       : panel === 'background' ? <div className="thread-review-body thread-tool-surface thread-background-surface">{subagents.length > 0 && <section aria-label={t('workbench.nativeActivity')}><ThreadBackgroundTaskList events={subagents} onStop={stopTask} stoppingId={stoppingTask} /></section>}<Suspense fallback={<LoadingState label={t('workbench.loadingBackground')} />}><BackgroundJobsPanel workspaceId={snapshot.thread.workspaceId} inConversation quietWhenEmpty={subagents.length > 0} /></Suspense></div>
-      : panel === 'preview' ? <div className="thread-review-body thread-tool-surface" role="tabpanel" aria-labelledby={tabId('preview')}>{scopedWorkspace ? <Suspense fallback={<LoadingState label={t('workbench.loadingPreview')} />}><WebPreviewPanel workspace={scopedWorkspace} threadId={id} embedded onClose={onClose} onRunCommand={() => {}} onSendToAgent={onSendToConversation ? prompt => { void onSendToConversation(prompt) } : undefined} onOpenFile={openSearchFile} /></Suspense> : unavailable}</div>
+      : panel === 'preview' ? null
       : panel === 'network' ? <div className="thread-review-body thread-tool-surface"><Suspense fallback={<LoadingState label={t('workbench.loadingNetwork')} />}><ThreadNetworkPanel threadId={id} workspaceId={snapshot.thread.workspaceId} /></Suspense></div>
       : panel === 'android' ? <div className="thread-review-body thread-tool-surface"><Suspense fallback={<LoadingState label={t('workbench.loadingAndroid')} />}><AndroidPanel /></Suspense></div>
       : panel === 'queries' ? <div className="thread-review-body thread-tool-surface"><Suspense fallback={null}><ActivityPanel active scope="database" /></Suspense></div>
       : panel === 'containers' ? <div className="thread-review-body thread-tool-surface"><Suspense fallback={null}><ContainersPanel /></Suspense></div>
       : <div className="thread-review-body thread-tool-surface thread-terminal-surface" role="tabpanel" aria-labelledby={tabId('terminal')}><Suspense fallback={<LoadingState label={t('workbench.loadingTerminal')} />}><ThreadProjectTerminal key={id} thread={snapshot.thread} /></Suspense></div>}
+    {(panel === 'preview' || retainPreview) && <div key={previewOwner} className="thread-review-body thread-tool-surface" role="tabpanel" aria-labelledby={tabId('preview')}
+      hidden={panel !== 'preview'} data-preview-background="" style={panel === 'preview' ? undefined : { display: 'none' }}>
+      {scopedWorkspace ? <Suspense fallback={<LoadingState label={t('workbench.loadingPreview')} />}>
+        <WebPreviewPanel workspace={scopedWorkspace} threadId={id} embedded onClose={onClose} onRunCommand={() => {}} onSendToAgent={onSendToConversation ? prompt => { void onSendToConversation(prompt) } : undefined} onOpenFile={openSearchFile} />
+      </Suspense> : unavailable}
+    </div>}
   </aside>
 }

@@ -151,7 +151,7 @@ export function SubagentResultCard({
               </Button>
             )}
             {onViewDetails && (
-              <Button variant="ghost" size="sm" onClick={onViewDetails}>
+              <Button variant="secondary" size="sm" onClick={onViewDetails}>
                 {t('subagent.result.viewDetails')}
               </Button>
             )}

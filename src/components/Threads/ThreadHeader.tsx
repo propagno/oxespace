@@ -13,7 +13,7 @@ import { useAccountStore } from '../../store/account.store'
 import { useOxeAgentsStore } from '../../store/oxe-agents.store'
 import { SergipeMascot } from '../OxeAgents/mascots'
 import { THREAD_FONT_DEFAULT, THREAD_FONT_MAX, THREAD_FONT_MIN, useThreadPrefs } from '../../store/thread-prefs.store'
-import { useThreadViewModeStore } from '../../store/thread-view-mode.store'
+import { THREAD_VIEW_MODES, useThreadViewModeStore } from '../../store/thread-view-mode.store'
 import type { ThreadPanel } from '../../store/thread-workbench.store'
 import { useUIStore } from '../../store/ui.store'
 import { WorkbenchPanelMenu, WorkbenchPanelToggle, type WorkbenchPanelItem } from '../Workbench/WorkbenchPanelMenu'
@@ -51,6 +51,7 @@ export const ThreadHeader = memo(function ThreadHeader({
   pending,
   running,
   agentSnapshot,
+  hasExecution = false,
   activePanel,
   changesCount = 0,
   toolPanels = [],
@@ -78,6 +79,7 @@ export const ThreadHeader = memo(function ThreadHeader({
   pending: boolean
   running: boolean
   agentSnapshot?: import('../../../shared/types/thread').ThreadSnapshot
+  hasExecution?: boolean
   activePanel?: ThreadPanel | null
   /** The files the Changes panel lists: the own worktree's diff, or the files the turns changed in a shared folder. */
   changesCount?: number
@@ -291,8 +293,8 @@ export const ThreadHeader = memo(function ThreadHeader({
           return {
             type: 'check',
             label: entry.label,
-            checked: viewMode === 'verbose',
-            onSelect: () => useThreadViewModeStore.getState().setMode(viewMode === 'verbose' ? 'normal' : 'verbose')
+            checked: viewMode === 'verbose' || viewMode === 'debug',
+            onSelect: () => useThreadViewModeStore.getState().setMode(viewMode === 'verbose' || viewMode === 'debug' ? 'normal' : 'verbose')
           }
         case 'details':
           return { label: entry.label, icon: iconFor(id), onSelect: () => onTogglePanel('session') }
@@ -328,12 +330,28 @@ export const ThreadHeader = memo(function ThreadHeader({
         })
       }
     }
+    const presentation: MenuEntry = {
+      type: 'submenu', label: t('presentation.title'),
+      items: [{
+        type: 'radio', value: viewMode,
+        options: THREAD_VIEW_MODES.map(mode => ({ value: mode, label: t(`presentation.${mode}`) })),
+        onValueChange: value => {
+          const mode = THREAD_VIEW_MODES.find(item => item === value)
+          if (mode) useThreadViewModeStore.getState().setMode(mode)
+        }
+      }]
+    }
     const openPullRequest: MenuEntry[] = !personalSpace && hasPullRequest && onNowAction
       ? [{ label: t('nowLine.actions.openPr'), icon: <ExternalLink size={14} aria-hidden="true" />, onSelect: () => onNowAction('open-pr') }]
       : []
     return THREAD_MORE_ACTION_GROUPS.flatMap((group, index): MenuEntry[] => [
       ...(index > 0 ? [{ type: 'separator' } as MenuEntry] : []),
-      ...group.flatMap(id => id === 'open-in-code' ? [openInCode] : id === 'open-pull-request' ? openPullRequest : byId.has(id) ? [byId.get(id)!] : [])
+      ...group.flatMap(id => {
+        if (id === 'show-every-tool-call' && (hasExecution || running || viewMode === 'debug')) return [byId.get(id)!, presentation]
+        if (id === 'open-in-code') return [openInCode]
+        if (id === 'open-pull-request') return openPullRequest
+        return byId.has(id) ? [byId.get(id)!] : []
+      })
     ])
   }
 
@@ -457,7 +475,7 @@ export const ThreadHeader = memo(function ThreadHeader({
                 <span>{thread.ownedWorktree.branch}</span>
               </span>
             )}
-            {!personalSpace && thread?.id && <CollisionChips threadId={thread.id} />}
+            {!personalSpace && thread?.id && <CollisionChips key={thread.id} threadId={thread.id} compact />}
           </div>
           <div className="thread-heading-actions">
             {agentSnapshot && <ParallelAgents key={agentSnapshot.thread.id} snapshot={agentSnapshot} />}
@@ -468,6 +486,7 @@ export const ThreadHeader = memo(function ThreadHeader({
             {thread && <span className="thread-heading-separator" aria-hidden="true" />}
             <Menu
               label={t('header.moreActions')}
+              compact
               align="end"
               items={buildMenuItems()}
               trigger={

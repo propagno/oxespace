@@ -166,17 +166,16 @@ export class ThreadPlaceStore {
   }
 
   /**
-   * The base at first touch (§2.3): the checkpoint this turn opened for that checkout, else one opened now while the
-   * turn still runs; the branch from symbolic-ref (null when detached); an unborn branch has a null commit.
+   * Prefer a checkpoint already open at first touch. For a new checkout, capture HEAD before
+   * opening the checkpoint: its asynchronous Git work may finish after another commit.
    */
   private async captureBase(threadId: string, row: PlaceRow, turn: PlaceTurn): Promise<void> {
-    const own = Promise.all([headCommit(row.path), headBranch(row.path)])
-    let opened = this.checkpoints.turnBase(threadId, turn.turnId, row.path)
+    const firstHead = currentOf(row.path)
+    const opened = this.checkpoints.turnBase(threadId, turn.turnId, row.path)
     if (!opened && turn.running()) {
       await this.openCheckpoint(threadId, turn.turnId, row.path).catch(() => undefined)
-      opened = this.checkpoints.turnBase(threadId, turn.turnId, row.path)
     }
-    const [commit, branch] = await own
+    const { commit = null, branch = null } = await firstHead ?? {}
     this.db.prepare(`UPDATE thread_places SET base_commit = ?, base_branch = ?, base_captured_at = ?, base_turn_id = ?
       WHERE thread_id = ? AND id = ? AND base_captured_at IS NULL`).run(opened ? opened.commit : commit, branch, Date.now(), turn.turnId, threadId, row.id)
   }

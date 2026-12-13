@@ -238,7 +238,8 @@ export type PtyDaemonRequest =
   | { id: number; type: 'decompressBlock'; compressedHex: string; maxOutputBytes?: number }
   | { id: number; type: 'trackProcess'; groupId: string; kind: 'terminal' | 'agent' | 'mcp' | string; label: string; pid: number }
   | { id: number; type: 'killGroup'; groupId: string }
-  | { id: number; type: 'getResourceUsage' }
+  | { id: number; type: 'getResourceUsage'; rootPids?: number[] }
+  | { id: number; type: 'chatBatch'; operation: 'events' | 'git' | 'history' | 'text'; input: unknown }
   | { id: number; type: 'shutdown' }
 
 export type PtyDaemonResponse =

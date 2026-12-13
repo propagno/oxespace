@@ -19,9 +19,15 @@ function tabInput<T>(value: unknown): T {
   return value as T
 }
 
+function listTabsInput(value: unknown): Input<'listTabs'> {
+  const input = expectRecord(value, 'browser-preview:list-tabs input')
+  return { ownerKey: parseBoundedId(input.ownerKey, 'ownerKey') }
+}
+
 function sessionInput(value: unknown): Input<'session'> {
   const input = owned(value)
   if (input.tabId !== undefined) parseText(input.tabId, 'tabId', 512)
+  if (input.allowExternal !== undefined) expectBoolean(input.allowExternal, 'allowExternal')
   return value as Input<'session'>
 }
 
@@ -75,7 +81,10 @@ export function registerBrowserPreviewIpc(): void {
   }
   const channels = IPC_CHANNELS.browserPreview
   handle(channels.mount, mountInput, (preview, window, input) => preview.mount(window, input))
-  handle(channels.session, sessionInput, (preview, window, input) => preview.session(window, input))
+  // A session open can initialize grants. Reading Outputs must never create that session.
+  handle(channels.listTabs, listTabsInput, (preview, window, { ownerKey }) =>
+    preview.tabsFor(window, ownerKey).filter(tab => tab.url).map(({ id, url }) => ({ id, url })))
+  handle(channels.session, sessionInput, (preview, window, input) => preview.session(window, input, 'panel'))
   handle(channels.bounds, tabInput<Input<'bounds'>>, (preview, window, input) => preview.bounds(window, input))
   handle(channels.setAccess, accessInput, (preview, window, input) => preview.setAccess(window, input))
   handle(channels.designMode, tabInput<Input<'designMode'>>, (preview, window, input) => preview.designMode(window, input))

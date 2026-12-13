@@ -125,6 +125,48 @@ describe('OXE-500 · the quit budget', () => {
 })
 
 describe('OXE-500 · the PTY host ends with the quit', () => {
+  test.each([false, true])('host walk settles after grace, shell already exited: %s', async exited => {
+    const term = fakePty()
+    let finish!: () => void
+    const walk = new Promise<void>(resolve => { finish = resolve })
+    const host = { dispose: vi.fn(), stopOnQuit: () => walk }
+    const { db, manager } = await managerWith(1, {
+      platform: 'win32', pty: { spawn: () => term }, utilityPty: host
+    })
+    vi.useFakeTimers()
+    try {
+      const drained = manager.stopAllAndDrain()
+      await vi.advanceTimersByTimeAsync(400)
+      expect(term.kill).not.toHaveBeenCalled()
+      if (exited) term.emitExit()
+      finish()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(term.kill).toHaveBeenCalledTimes(exited ? 0 : 1)
+      if (!exited) term.emitExit()
+      expect(await drained).toMatchObject({ pending: 0 })
+      expect(host.dispose).not.toHaveBeenCalled()
+    } finally { db.close() }
+  })
+
+  test('Windows avoids per-shell kills during a host walk but still enforces the deadline', async () => {
+    const term = fakePty()
+    const host = { dispose: vi.fn(), stopOnQuit: vi.fn(() => new Promise<void>(() => {})) }
+    const { db, manager } = await managerWith(1, {
+      platform: 'win32', pty: { spawn: () => term }, utilityPty: host
+    })
+    vi.useFakeTimers()
+    try {
+      const drained = manager.stopAllAndDrain({ warn: vi.fn() })
+      await vi.advanceTimersByTimeAsync(QUIT_DRAIN_GRACE_MS)
+      expect(host.stopOnQuit).toHaveBeenCalledWith(term)
+      expect(term.kill).not.toHaveBeenCalled()
+      expect(host.dispose).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(QUIT_DRAIN_DEADLINE_MS - QUIT_DRAIN_GRACE_MS)
+      expect(await drained).toMatchObject({ pending: 1 })
+      expect(host.dispose).toHaveBeenCalledOnce()
+    } finally { db.close() }
+  })
+
   test('o host de PTY é encerrado depois da drenagem, mesmo quando ela falha', async () => {
     // Every terminal exits: nothing is left in the host, which ends with the app as before (not cut mid-close).
     const ptys: Array<ReturnType<typeof fakePty>> = []

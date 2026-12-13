@@ -1,6 +1,6 @@
 import { useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, cx } from '../../ui'
+import { Button, Popover, cx } from '../../ui'
 import type { ThreadPendingRequestSummary } from '../../../shared/types/thread'
 import styles from './ThreadSidebar.module.css'
 
@@ -43,7 +43,13 @@ export function ThreadRowAttention({ request, onOpen, onAnswered }: { request: T
   }
   return <div data-ui="row-attention" data-kind={kind} className={styles.attention} role="group" aria-label={t('status.attention')}>
     {kind === 'permission' && request.command
-      ? <code className={cx(styles.attentionText, styles.attentionCommand)} title={request.command}>{request.command}</code>
+      ? <Popover key={`${request.requestId}:${request.generation}`} label={t('f7.card.inspectCommand')} side="bottom"
+          trigger={<Button size="sm" variant="ghost" className={styles.inspectCommand}
+            aria-label={`${t('f7.card.inspectCommand')} · ${request.command}`}>
+            <code className={cx(styles.attentionText, styles.attentionCommand)}>{request.command}</code>
+          </Button>}>
+          <pre className={styles.fullCommand} tabIndex={0}>{request.command}</pre>
+        </Popover>
       : kind === 'critical'
         ? <span className={cx(styles.attentionText, styles.attentionRisk)}>{t(riskKey(request))}</span>
         : <span className={styles.attentionText}>{t('status.attention')}</span>}

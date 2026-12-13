@@ -126,7 +126,8 @@ describe('thread queue pause', () => {
     f.callbacks[0]({ type: 'completed', status: 'interrupted' })
     await new Promise(resolve => setTimeout(resolve, 20))
     expect(f.manager.read(id).thread).toMatchObject({ queuePause: { reason: 'interrupted' }, queue: [{ text: 'Third', state: 'queued' }] })
-    expect(sent(f.adapters[0])).toEqual(['First', 'Second'])
+    // Codex resolves queue actions at durable acceptance, before preflight and adapter delivery.
+    await vi.waitFor(() => expect(sent(f.adapters[0])).toEqual(['First', 'Second']), { timeout: 5000 })
     await f.manager.stop()
   })
 })

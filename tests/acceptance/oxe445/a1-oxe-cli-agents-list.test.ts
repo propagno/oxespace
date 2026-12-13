@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { resolve } from 'node:path'
 import { promisify } from 'node:util'
+import { NODE_EXECUTABLE } from '../../helpers/node-child'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { createLocalRpcServer } from '../../../electron/main/mcp-internal/local-rpc-server'
 import { ExecutionRegistry } from '../../../electron/main/services/execution-registry'
@@ -11,7 +12,7 @@ const execFileAsync = promisify(execFile)
 const CLI_PATH = resolve(process.cwd(), 'resources/mcp-bridge/oxe-cli.cjs')
 
 function runCli(args: string[], env: Record<string, string>) {
-  return execFileAsync(process.execPath, [CLI_PATH, ...args], {
+  return execFileAsync(NODE_EXECUTABLE, [CLI_PATH, ...args], {
     env: { PATH: process.env.PATH ?? '', ...env },
     timeout: 10_000
   })

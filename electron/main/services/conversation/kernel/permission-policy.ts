@@ -22,7 +22,8 @@ import { readsOutsideProject } from '../shell-reads'
 import { checkWorkspacePath, type PathSafetyOptions } from '../path-safety'
 import { commandMentionsProtected, commandRewritesTracked, commandWritesProtected, isPlainSafeRead, protectedConfigKind, protectedConfigNote, protectedConfigReason, PROTECTED_CONFIG_WARNING, PROTECTED_CONFIG_WARNING_NOTE, rewritesTrackedNote, rewritesTrackedReason } from './protected-config'
 import type { MainMessage } from '../../../../../shared/messages'
-import { isOxespaceReadOnlyTool } from '../read-only-mcp-tools'
+import { isOxespaceReadOnlyTool, OXESPACE_BRIDGE_KEY } from '../read-only-mcp-tools'
+import { MCP_COVERAGE } from '../../../../../shared/mcp-coverage'
 
 type Decision = ThreadRequestPolicy['decision']
 
@@ -367,6 +368,22 @@ function toolRuleMatches(pattern: string, server: string, tool: string): boolean
   return ruleServer === server && (ruleTool === '*' || ruleTool === tool)
 }
 
+// Only the reserved Thread bridge owns these tools. The internal handler still
+// enforces operation-specific confirmations (including external preview URLs).
+const bridgeTools = new Set(Object.values(MCP_COVERAGE).flatMap(capability =>
+  'tools' in capability ? Object.keys(capability.tools).map(name => name.split('#')[0]) : []))
+
+export function isBridgeTool(server: string, tool: string): boolean {
+  return server === OXESPACE_BRIDGE_KEY && bridgeTools.has(tool)
+}
+
+type ApprovalShape = Pick<ThreadRequest, 'kind' | 'toolName' | 'command' | 'paths' | 'schema' | 'url' | 'questions' | 'requestedPermissions' | 'artifactReview'> & Partial<Pick<ThreadRequest, 'nativeMethod'>>
+
+function requiresInput(request: ApprovalShape): boolean {
+  return request.nativeMethod === 'mcpServer/elicitation/request' || request.schema !== undefined ||
+    request.url !== undefined || request.questions !== undefined || request.requestedPermissions !== undefined || request.artifactReview !== undefined
+}
+
 /**
  * Allow or deny rules for an MCP tool call. With no rule, one of OXESpace's own read-only lookups (its server and
  * name together) is approved while "Auto-approve reads" is on (T53); anything else asks, offering the tool or its
@@ -374,7 +391,8 @@ function toolRuleMatches(pattern: string, server: string, tool: string): boolean
  */
 function evaluateTool(server: string, tool: string, rules: ThreadPermissionRule[], readOnlyList: boolean): ThreadRequestPolicy {
   const toolRules = rules.filter(rule => rule.kind === 'tool')
-  const denied = toolRules.find(rule => rule.decision === 'deny' && toolRuleMatches(rule.pattern, server, tool))
+  const denied = toolRules.find(rule => rule.decision === 'deny' && (toolRuleMatches(rule.pattern, server, tool) ||
+    (server === OXESPACE_BRIDGE_KEY && toolRuleMatches(rule.pattern, 'oxespace', tool))))
   if (denied) return { decision: 'deny', reasons: [`The tool ${server}/${tool} is blocked by the rule ${denied.pattern}.`] }
   if (toolRules.some(rule => rule.decision === 'allow' && toolRuleMatches(rule.pattern, server, tool))) return { decision: 'allow', reasons: ['Covered by the project permission rules.'] }
   if (readOnlyList && isOxespaceReadOnlyTool(server, tool)) return { decision: 'allow', reasons: ['Read-only OXESpace lookup, approved by "Auto-approve reads".'], safeList: true }
@@ -385,7 +403,7 @@ function evaluateTool(server: string, tool: string, rules: ThreadPermissionRule[
 }
 
 export function evaluatePermission(
-  request: Pick<ThreadRequest, 'kind' | 'command' | 'paths' | 'toolName'>,
+  request: ApprovalShape,
   rootPath: string,
   rules: ThreadPermissionRule[],
   options: PathSafetyOptions = {},
@@ -395,7 +413,16 @@ export function evaluatePermission(
   const command = request.command?.trim()
   const paths = (request.paths ?? []).filter(Boolean)
   const mcp = mcpToolName(request.toolName)
-  if (mcp && !command && !paths.length) return evaluateTool(mcp.server, mcp.tool, rules, settings.readOnlyList !== false)
+  if (mcp) {
+    const verdict = evaluateTool(mcp.server, mcp.tool, rules, settings.readOnlyList !== false)
+    if (verdict.decision === 'deny') return verdict
+    if (command || paths.length) {
+      const resource = evaluatePermission({ kind: 'approval', command, paths }, rootPath, rules, options, settings)
+      if (resource?.decision === 'deny' || resource?.guarded) return resource
+    }
+    if (requiresInput(request) || command || paths.length) return { decision: 'ask', guarded: true, reasons: ['Review the additional input requested by the tool.'] }
+    return verdict
+  }
   // Nothing OXESpace can reason about (a web fetch, a native tool): the provider's prompt stands.
   if (!command && !paths.length) return undefined
 
@@ -471,8 +498,18 @@ export function evaluatePermission(
  * bypassPermissions mode, and every one of them stopped the turn. Those approvals are answered here; a deny
  * rule the person saved still wins, and plan approvals, questions and forms keep reaching the person.
  */
-export function fullAccessPolicy(request: Pick<ThreadRequest, 'kind' | 'toolName'>, policy: ThreadRequestPolicy | undefined, access: string | undefined): ThreadRequestPolicy | undefined {
+export function fullAccessPolicy(request: ApprovalShape, policy: ThreadRequestPolicy | undefined, access: string | undefined): ThreadRequestPolicy | undefined {
   if (access !== 'full-access' || request.kind !== 'approval' || request.toolName === 'ExitPlanMode') return policy
   if (policy?.decision === 'deny' || policy?.guarded) return policy
+  if (request.nativeMethod === 'mcpServer/elicitation/request' || (/^mcp__/i.test(request.toolName ?? '') && requiresInput(request))) {
+    return { decision: 'ask', guarded: true, reasons: ['Review the MCP request.'] }
+  }
+  if (/^(?:mcp__|oxespace_)/i.test(request.toolName ?? '')) {
+    const mcp = mcpToolName(request.toolName)
+    // An existing explicit allow remains valid. Never turn another server's
+    // prompt, an unknown tool or a disabled automatic read into a grant.
+    if (!mcp || !isBridgeTool(mcp.server, mcp.tool) || isOxespaceReadOnlyTool(mcp.server, mcp.tool) ||
+        request.command || request.paths?.length || !policy) return policy
+  }
   return { ...(policy ?? { reasons: [] }), decision: 'allow', reasons: ['Full access: run without asking.', ...(policy?.reasons ?? [])] }
 }

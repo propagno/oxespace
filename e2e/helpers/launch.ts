@@ -69,6 +69,8 @@ export async function launchApp(options: { appearance?: Appearance; locale?: str
       ...withoutLiveApp(process.env),
       // Clock formatting ('checked 09:00 local time') must not depend on the machine's zone.
       TZ: 'UTC',
+      // A developer's home can itself be a repository. The demo fixture is independent.
+      GIT_CEILING_DIRECTORIES: root,
       OXESPACE_DISABLE_SINGLE_INSTANCE: '1',
       OXESPACE_E2E_MOCK_NATIVE: '1',
       OXESPACE_DB_PATH: join(root, 'oxespace.sqlite3'),

@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { launchApp, pinWorkspaceColor, resizeWindow, type Appearance } from '../helpers/launch'
+import { togglePanel } from '../helpers/panels'
 import { seedGitRepo } from '../helpers/seed'
 import { expectSurface } from '../helpers/visual'
 
@@ -12,11 +13,6 @@ async function openWorkspace(page: Page, repo: string, layoutCard: 1 | 2 | 4): P
   await page.getByTestId('wizard-launch-btn').click()
   await expect(page.getByTestId('terminal-pane')).toHaveCount(layoutCard)
   await pinWorkspaceColor(page)
-}
-
-async function openTool(page: Page, name: RegExp): Promise<void> {
-  await page.getByTestId('btn-open-tools').click()
-  await page.getByRole('menu', { name: 'Panels' }).getByRole('menuitemcheckbox', { name }).click()
 }
 
 /**
@@ -96,7 +92,7 @@ for (const theme of THEMES) {
       await expectSurface(page, `code-command-palette-${theme}`, { hide: [...liveMasks(page), randomPath] })
       await page.keyboard.press('Escape')
 
-      await openTool(page, /^Changes$/)
+      await togglePanel(page, 'Changes')
       const panel = page.getByTestId('changes-panel')
       await expect(panel).toBeVisible()
       await panel.getByRole('complementary', { name: 'Changed files' }).getByRole('treeitem', { name: 'app.ts' }).click()
@@ -109,11 +105,11 @@ for (const theme of THEMES) {
       await monacoDiffSettled(page, panel.locator('.monaco-diff-editor').first())
       await expectSurface(page, `code-changes-diff-${theme}`, { hide: liveMasks(page) })
 
-      await openTool(page, /^Commit & pull request$/)
+      await togglePanel(page, 'Commit & pull request')
       await expect(page.getByTestId('workspace-github-panel')).toBeVisible()
       await expectSurface(page, `code-github-${theme}`, { hide: liveMasks(page) })
 
-      await openTool(page, /^Find in files$/)
+      await togglePanel(page, 'Find in files')
       // The panel may or may not take focus by the time of the capture; the focus ring then differs between
       // runs (953 px on the Windows runner). The field is focused on purpose so every run captures the same.
       const query = page.getByTestId('workspace-search-panel').getByPlaceholder('Find in files…')
@@ -138,7 +134,7 @@ for (const theme of THEMES) {
       await openWorkspace(page, repo, 4)
       await expectSurface(page, `code-four-terminals-${theme}`, { hide: liveMasks(page) })
 
-      await openTool(page, /^Changes$/)
+      await togglePanel(page, 'Changes')
       const changes = page.getByTestId('changes-panel')
       await expect(changes).toBeVisible()
       // FL-23 (windows 42443679631): one pass shot the panel still on "Loading changes…" with its spinner, the other the

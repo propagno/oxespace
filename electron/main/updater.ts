@@ -1,18 +1,18 @@
 import { app, BrowserWindow } from 'electron'
 import log from 'electron-log/main.js'
 import { e2eMocksEnabled } from './e2e/e2e-mode'
-import { readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { installerDigest, readHistory, readPreferences, saveHistory, savePreferences } from './update-files'
 import { IPC_CHANNELS } from '../../shared/types/ipc'
 import { recordIncident } from './services/diagnostics/incident-sink'
 import { APP_VERSION } from './services/app-info'
 import { bypassCloseGuard } from './window-close-guard'
+import { allowedUpdateVersion, hasUpdateTrust, HEX_DIGEST, requireValid, verifySignedOffer, type Offer, type Options, type VerifiedUpdate } from './update-verification'
 import type { AppUpdateChannel, AppUpdatePreferences, AppUpdateState, AppUpdateStatus } from '../../shared/types/updater'
 
 /**
  * Auto-update via electron-updater against GitHub Releases (electron-builder
  * `publish` field). Behavior:
- * - No-op status in unpackaged/dev builds (UI shows "disabled").
+ * - Manual installs for development, system packages and builds without update keys.
  * - Checks once shortly after startup, then every few hours.
  * - Downloads in the background; installs on quit or when the user clicks
  *   "Restart to update".
@@ -125,14 +125,48 @@ export function updatePolicy(preferences: AppUpdatePreferences): { periodic: boo
   return { periodic: preferences.mode !== 'off' && !pinned, autoDownload: preferences.mode === 'auto' && !pinned, autoInstall: preferences.mode === 'auto' && !pinned }
 }
 
-const preferencesFile = (): string => join(app.getPath('userData'), 'update-preferences.json')
+type LocalUpdateOptions = Options & { userData: string }
+
+export async function verifyOffer(offer: Offer, options: LocalUpdateOptions): Promise<VerifiedUpdate> {
+  const { indexDigest, ...update } = await verifySignedOffer(offer, options)
+  rememberOffer(options, update.version, indexDigest)
+  return update
+}
+
+// Persist the highest accepted version even if the process exits before finishing a download.
+// Changing from beta back to stable must not poison the stable watermark.
+function rememberOffer(options: LocalUpdateOptions, version: string, digest: string): void {
+  const previous = readHistory(options.userData, version)
+  if (previous !== undefined) {
+    requireValid(typeof previous?.version === 'string' && allowedUpdateVersion(previous.version, options.channel)
+      && typeof previous.digest === 'string' && HEX_DIGEST.test(previous.digest), 'local update history')
+    if (previous.version === version) {
+      requireValid(previous.digest === digest, 'index changed for an existing version')
+      return
+    }
+    requireValid(options.newer(version, previous.version), 'replayed release')
+  }
+  saveHistory(options.userData, version, digest)
+}
+
+// electron-updater registers its synchronous quit handler immediately after update-downloaded.
+// Check the bytes before arming it and again at quit, including for an installer recovered from cache.
+export function verifyInstaller(file: string, update: VerifiedUpdate): void {
+  requireValid(update.expires > Date.now(), 'expired or missing installer')
+  requireValid(installerDigest(file, update.size) === update.sha256, 'installer digest')
+}
+
 function loadPreferences(): AppUpdatePreferences {
-  try { return normalizeUpdatePreferences(JSON.parse(readFileSync(preferencesFile(), 'utf8'))) } catch { return normalizeUpdatePreferences(undefined) }
+  try { return normalizeUpdatePreferences(readPreferences(app.getPath('userData'))) } catch { return normalizeUpdatePreferences(undefined) }
 }
 
 type AutoUpdater = typeof import('electron-updater').autoUpdater
 
 let autoUpdaterRef: AutoUpdater | null = null
+let offer: Parameters<typeof verifyOffer>[0] | null = null
+let authorized: VerifiedUpdate | null = null
+let ready: { file: string; update: VerifiedUpdate } | null = null
+let downloadActive = false
 let preferences: AppUpdatePreferences = normalizeUpdatePreferences(undefined)
 let state: AppUpdateState = {
   status: app.isPackaged ? 'idle' : 'disabled',
@@ -161,13 +195,29 @@ export function getAppUpdateState(): AppUpdateState {
   return { ...state, currentVersion: APP_VERSION, preferences }
 }
 
+function manualInstall(): boolean {
+  return !app.isPackaged || !updaterSupportsThisInstall() || (!loopbackUpdateFeed() && !hasUpdateTrust())
+}
+
+function clearOffer(): void {
+  offer = null
+  authorized = null
+  ready = null
+  if (autoUpdaterRef) autoUpdaterRef.autoInstallOnAppQuit = false
+}
+
+function rejectUpdate(): void {
+  clearOffer()
+  setState({ status: 'error', error: 'Update verification failed. Check again or install a verified release manually.', progress: null })
+}
+
 function applyPolicy(): void {
   if (!autoUpdaterRef) return
-  const policy = updatePolicy(preferences)
-  // A loopback smoke feed only ever reads (loopbackUpdateFeed).
-  const readOnly = loopbackUpdateFeed() !== null
-  autoUpdaterRef.autoDownload = policy.autoDownload && !readOnly
-  autoUpdaterRef.autoInstallOnAppQuit = policy.autoInstall && !readOnly
+  // Only downloadAppUpdate may start a download, after authenticating the provider's file list.
+  autoUpdaterRef.autoDownload = false
+  autoUpdaterRef.disableWebInstaller = true
+  autoUpdaterRef.disableDifferentialDownload = true
+  autoUpdaterRef.autoInstallOnAppQuit = Boolean(ready && updatePolicy(preferences).autoInstall && !loopbackUpdateFeed())
   // The channel setter also turns on downgrades; turn them back off, so leaving beta waits for a newer stable.
   autoUpdaterRef.channel = preferences.channel === 'beta' ? 'beta' : 'latest'
   autoUpdaterRef.allowPrerelease = preferences.channel === 'beta'
@@ -175,24 +225,45 @@ function applyPolicy(): void {
 }
 
 export function setUpdatePreferences(value: unknown): AppUpdateState {
-  preferences = normalizeUpdatePreferences(value)
-  try { writeFileSync(preferencesFile(), JSON.stringify(preferences, null, 2)) } catch (err) { log.warn('[updater] could not save preferences', err) }
+  const next = normalizeUpdatePreferences(value)
+  const discard = next.channel !== preferences.channel || next.pinnedVersion !== preferences.pinnedVersion
+    || (next.mode !== preferences.mode && (downloadActive || next.mode === 'off'))
+  preferences = next
+  if (discard) clearOffer()
+  try { savePreferences(app.getPath('userData'), preferences) } catch (err) { log.warn('[updater] could not save preferences', err) }
   applyPolicy()
-  setState({})
+  setState(discard ? { status: 'idle', availableVersion: null, progress: null, error: null } : {})
   return getAppUpdateState()
 }
 
-/** Downloads an update that was found but not downloaded, because the mode asks first. */
+/** Both automatic and user-initiated downloads pass the same verification gate. */
 export async function downloadAppUpdate(): Promise<AppUpdateState> {
-  if (!autoUpdaterRef || state.status !== 'available' || loopbackUpdateFeed() !== null) return getAppUpdateState()
-  try { await autoUpdaterRef.downloadUpdate() } catch (err) { setState({ status: 'error', error: err instanceof Error ? err.message : String(err) }) }
+  const pending = offer
+  if (!autoUpdaterRef || !pending || downloadActive || state.status !== 'available' || preferences.pinnedVersion
+    || loopbackUpdateFeed() || manualInstall()) return getAppUpdateState()
+  downloadActive = true
+  setState({ status: 'downloading', progress: 0, error: null })
+  try {
+    const verified = await verifyOffer(pending, {
+      channel: preferences.channel, current: APP_VERSION, newer: isNewerRelease,
+      platform: process.platform, userData: app.getPath('userData')
+    })
+    if (offer !== pending) return getAppUpdateState()
+    authorized = verified
+    await autoUpdaterRef.downloadUpdate()
+    if (authorized) rejectUpdate()
+  } catch {
+    if (offer === pending) rejectUpdate()
+  } finally {
+    downloadActive = false
+  }
   return getAppUpdateState()
 }
 
 export async function checkForAppUpdates(manual = false): Promise<AppUpdateState> {
   // With updates off or a version pinned, only the person starts a check.
   if (!manual && !updatePolicy(preferences).periodic) return getAppUpdateState()
-  if (!app.isPackaged || !updaterSupportsThisInstall()) {
+  if (manualInstall()) {
     setState({ status: 'checking', installMode: 'manual', error: null })
     try {
       // `latest` never returns a pre-release, so the beta channel reads the list.
@@ -206,6 +277,7 @@ export async function checkForAppUpdates(manual = false): Promise<AppUpdateState
       const tags = items
         .filter((item): item is { tag_name: string; draft?: boolean } => Boolean(item) && typeof (item as { tag_name?: unknown }).tag_name === 'string' && !(item as { draft?: boolean }).draft)
         .map(item => item.tag_name)
+        .filter(tag => allowedUpdateVersion(tag.replace(/^v/, ''), preferences.channel))
       const version = newestVersion(tags) ?? ''
       if (!version) throw new Error('Release version unavailable')
       const available = isNewerRelease(version, APP_VERSION)
@@ -223,15 +295,16 @@ export async function checkForAppUpdates(manual = false): Promise<AppUpdateState
     })
     return getAppUpdateState()
   }
-  if (state.status === 'downloading' || state.status === 'downloaded') {
+  if (downloadActive || state.status === 'checking' || state.status === 'downloading' || state.status === 'downloaded') {
     return getAppUpdateState()
   }
+  clearOffer()
   setState({ status: 'checking', error: null })
   try {
     const result = await autoUpdaterRef.checkForUpdates()
     // Event handlers usually set available/not-available; if check returns null
     // (rate limit / no feed), keep a soft not-available unless manual.
-    if (!result && state.status === 'checking') {
+    if (!result && getAppUpdateState().status === 'checking') {
       setState({
         status: 'not-available',
         lastCheckedAt: Date.now(),
@@ -249,7 +322,9 @@ export async function checkForAppUpdates(manual = false): Promise<AppUpdateState
 }
 
 export function quitAndInstallUpdate(): boolean {
-  if (!autoUpdaterRef || state.status !== 'downloaded' || loopbackUpdateFeed() !== null) return false
+  if (!autoUpdaterRef || !ready || state.status !== 'downloaded' || loopbackUpdateFeed() !== null) return false
+  try { verifyInstaller(ready.file, ready.update) } catch { rejectUpdate(); return false }
+  autoUpdaterRef.autoInstallOnAppQuit = false
   // F26: main does not ask here, on purpose. The window asked before it called this (useUpdaterStore.quitAndInstall
   // awaits confirmClose('quit'): unsaved work or a turn in progress opens the dialog, and Cancel never gets here).
   // Autosaved drafts alone do not cover it: a turn in progress would stop without a word.
@@ -271,7 +346,7 @@ export function quitAndInstallUpdate(): boolean {
 
 export function initAutoUpdater(): void {
   preferences = loadPreferences()
-  if (!app.isPackaged || !updaterSupportsThisInstall()) {
+  if (manualInstall()) {
     setState({ status: 'idle', installMode: 'manual', error: null })
     if (!e2eMocksEnabled(process.env, app.isPackaged)) {
       void checkForAppUpdates(false)
@@ -297,8 +372,18 @@ export function initAutoUpdater(): void {
       const smokeFeed = loopbackUpdateFeed()
       if (smokeFeed) autoUpdater.setFeedURL({ provider: 'generic', url: smokeFeed })
       applyPolicy()
+      // Registered before BaseUpdater adds its own quit handler. A normal quit has already
+      // passed the session/unsaved-work confirmation, unlike a forced restart from a timer.
+      app.on('quit', () => {
+        if (!ready || !updatePolicy(preferences).autoInstall || loopbackUpdateFeed()) {
+          autoUpdater.autoInstallOnAppQuit = false
+          return
+        }
+        try { verifyInstaller(ready.file, ready.update) } catch { autoUpdater.autoInstallOnAppQuit = false }
+      })
 
       autoUpdater.on('error', (err) => {
+        clearOffer()
         log.warn('[updater] error', err)
         setState({
           status: 'error',
@@ -310,6 +395,11 @@ export function initAutoUpdater(): void {
         setState({ status: 'checking', error: null })
       })
       autoUpdater.on('update-available', (info) => {
+        if (!smokeFeed && (!allowedUpdateVersion(info.version, preferences.channel) || !isNewerRelease(info.version, APP_VERSION))) {
+          rejectUpdate()
+          return
+        }
+        offer = info
         log.info('[updater] update available:', info.version)
         setState({
           status: 'available',
@@ -317,6 +407,7 @@ export function initAutoUpdater(): void {
           error: null,
           lastCheckedAt: Date.now()
         })
+        if (updatePolicy(preferences).autoDownload && !smokeFeed) void downloadAppUpdate()
       })
       autoUpdater.on('update-not-available', () => {
         log.info('[updater] up to date')
@@ -329,10 +420,20 @@ export function initAutoUpdater(): void {
         })
       })
       autoUpdater.on('download-progress', (p) => {
+        if (!authorized) return
         const percent = typeof p.percent === 'number' ? Math.round(p.percent) : null
         setState({ status: 'downloading', progress: percent, error: null })
       })
       autoUpdater.on('update-downloaded', (info) => {
+        const update = authorized
+        authorized = null
+        if (!update || info.version !== update.version || !info.downloadedFile || loopbackUpdateFeed()) {
+          rejectUpdate()
+          return
+        }
+        try { verifyInstaller(info.downloadedFile, update) } catch { rejectUpdate(); return }
+        ready = { update, file: info.downloadedFile }
+        autoUpdater.autoInstallOnAppQuit = updatePolicy(preferences).autoInstall
         log.info('[updater] downloaded, ready to install:', info.version)
         setState({
           status: 'downloaded',

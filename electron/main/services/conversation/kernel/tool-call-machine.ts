@@ -7,9 +7,9 @@
  * never be revived by a late report, and an `unknown` call (turn ended without a
  * result) may still learn its real outcome.
  */
-export type ToolCallState = 'running' | 'completed' | 'failed' | 'unknown'
+export type ToolCallState = 'running' | 'completed' | 'failed' | 'unknown' | 'cancelled'
 
-const TERMINAL: ReadonlySet<ToolCallState> = new Set(['completed', 'failed'])
+const TERMINAL: ReadonlySet<ToolCallState> = new Set(['completed', 'failed', 'cancelled'])
 
 export function isTerminalToolState(state: ToolCallState): boolean {
   return TERMINAL.has(state)

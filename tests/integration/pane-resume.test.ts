@@ -49,7 +49,9 @@ function codexRollout(id: string): void {
 function run(db: AppDatabase, agentAccess: boolean | 'as installed' = false) {
   const sessions = new PaneAgentSessions(db)
   const pty = createFakePtyModule()
+  const grants: Array<string | undefined> = []
   const terminals = new TerminalManager(db, {
+    executionEnvironment: input => { grants.push(input.access); return {} },
     pty, platform: 'linux', nativeSessionRoots: roots,
     resumeSession: (paneId, wanted, again) => sessions.take(paneId, wanted, again),
     assignSession: (paneId, agent, sessionId) => sessions.record(paneId, agent, sessionId, 'launch'),
@@ -57,7 +59,7 @@ function run(db: AppDatabase, agentAccess: boolean | 'as installed' = false) {
     currentSession: paneId => sessions.current(paneId)
   })
   if (agentAccess !== 'as installed') terminals.setAgentsFullAccess(agentAccess)
-  return { sessions, pty, terminals }
+  return { sessions, pty, terminals, grants }
 }
 
 function workspace(db: AppDatabase, layout: '1x1' | '1x2' = '1x1', rootPath = root) {
@@ -559,6 +561,19 @@ describe('agents the person starts in a pane skip their permission prompts (Sett
   const SKIP = '--dangerously-skip-permissions'
   const CODEX_SKIP = '--dangerously-bypass-approvals-and-sandbox'
   const lastArgs = (pty: ReturnType<typeof run>['pty']): string[] => pty.spawn.mock.calls.at(-1)![1]
+
+  test.each([
+    ['codex', true, 'full-access'], ['claude', true, 'full-access'], ['agy', true, 'full-access'],
+    ['codex --sandbox read-only', true, undefined], ['codex', false, undefined], ['bash', true, undefined]
+  ] as const)('binds MCP access for %s with terminal setting %s', async (agentCommand, enabled, expected) => {
+    const db = openInMemoryDatabase()
+    const ws = workspace(db)
+    const { terminals, grants } = run(db, enabled)
+    try {
+      await terminals.start({ workspaceId: ws.id, paneId: ws.panes[0].id, agentCommand })
+      expect(grants).toEqual([expected])
+    } finally { terminals.stopAll(); db.close() }
+  })
 
   test('as installed it is on: each agent starts with the option its own CLI has', async () => {
     for (const [agent, option] of [['claude', SKIP], ['codex', CODEX_SKIP], ['agy', SKIP]] as const) {

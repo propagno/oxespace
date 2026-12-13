@@ -342,7 +342,10 @@ async function registerIpcHandlers(): Promise<() => void> {
       disposePtyHost: detachOnQuit ? undefined : () => disposePtyOnQuit(false),
       quitApp: () => app.quit(),
       exitApp: code => { disposePtyOnQuit(detachOnQuit); app.exit(code) },
-      log: line => log.info(line),
+      log: line => {
+        log.info(line)
+        if (process.env.OXESPACE_QUIT_TRACE === '1') console.info(line)
+      },
       warn: line => console.warn(line),
       onComplete: () => { memoryShutdownComplete = true }
     })

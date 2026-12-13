@@ -225,7 +225,7 @@ export function ThreadDockChanges({ snapshot, running, onViewChanges }: { snapsh
       <span className="thread-dock-changes-actions">
         <Button variant="ghost" size="sm" aria-label={t('dockChanges.keepAll')} title={t('dockChanges.keepAll')} disabled={busy !== null} icon={<Check size={13} aria-hidden="true" />} onClick={() => keep(changes)}><span className="thread-dock-changes-action-label">{t('dockChanges.keepAll')}</span></Button>
         <Button variant="ghost" size="sm" aria-label={t('dockChanges.undoAll')} title={t('dockChanges.undoAll')} disabled={busy !== null || !api?.undoTurnFile} icon={busy === 'all' ? <Spinner size="sm" decorative /> : <Undo2 size={13} aria-hidden="true" />} onClick={() => setConfirmUndoAll(true)}><span className="thread-dock-changes-action-label">{t('dockChanges.undoAll')}</span></Button>
-        <Button variant="ghost" size="sm" onClick={() => onViewChanges()}>{t('files.view')}</Button>
+        <Button variant="secondary" size="sm" onClick={() => onViewChanges()}>{t('files.view')}</Button>
       </span>
     </div>
     {error && <ErrorState compact title={error} />}

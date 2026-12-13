@@ -2,8 +2,11 @@
 //! Eliminates `git.exe` spawns for branch polling, status, file originals, and checkpoints.
 
 pub mod blame_stats;
+pub mod checkpoint;
 pub mod commit;
 pub mod diff;
+mod hash;
+pub use hash::hash_files;
 pub mod history;
 pub mod hunk_selector;
 pub mod pr_readiness;
@@ -33,14 +36,10 @@ pub use worktree_mgr::{
     WorktreeInfo, WorktreePruneCandidate, WorktreePrunePlan,
 };
 
-use oxed_protocol::{FileHashEntry, GitBranchResult, GitShowBlobResult, GitStatusEntry, GitStatusResult};
-use rayon::prelude::*;
-use sha2::{Digest, Sha256};
+use oxed_protocol::{GitBranchResult, GitShowBlobResult, GitStatusEntry, GitStatusResult};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const MAX_HASH_FILE_BYTES: u64 = 2 * 1024 * 1024;
-const MAX_HASH_FILES: usize = 500;
 const MAX_BLOB_BYTES: usize = 5 * 1024 * 1024;
 const MAX_STATUS_FILES: usize = 1_000;
 
@@ -150,76 +149,6 @@ pub fn read_git_branch(cwd: &str, home: Option<&str>) -> GitBranchResult {
     }
 }
 
-/// Computes SHA-256 + byte size + line count + binary flag in parallel (via rayon) for up to 500 relative paths under `root`.
-/// Enforces canonical containment inside `root` (refuses traversal and escaping symlinks).
-pub fn hash_files(root: &str, paths: &[String]) -> Result<Vec<FileHashEntry>, String> {
-    let root_canon = fs::canonicalize(root).map_err(|e| format!("Invalid root {root}: {e}"))?;
-    let capped = &paths[..paths.len().min(MAX_HASH_FILES)];
-    let results = capped
-        .par_iter()
-        .map(|rel| {
-            let missing = || FileHashEntry {
-                path: rel.clone(),
-                exists: false,
-                bytes: 0,
-                sha256: None,
-                line_count: 0,
-                binary: false,
-            };
-            if rel.is_empty() || rel.contains('\0') || Path::new(rel).is_absolute() {
-                return missing();
-            }
-            let joined = root_canon.join(rel);
-            let Ok(canon) = fs::canonicalize(&joined) else {
-                return missing();
-            };
-            if !canon.starts_with(&root_canon) || !canon.is_file() {
-                return missing();
-            }
-            let Ok(meta) = fs::metadata(&canon) else {
-                return missing();
-            };
-            if meta.len() > MAX_HASH_FILE_BYTES {
-                return FileHashEntry {
-                    path: rel.clone(),
-                    exists: true,
-                    bytes: meta.len(),
-                    sha256: None,
-                    line_count: 0,
-                    binary: true,
-                };
-            }
-            match fs::read(&canon) {
-                Ok(data) => {
-                    let mut hasher = Sha256::new();
-                    hasher.update(&data);
-                    let digest = hex::encode(hasher.finalize());
-                    let binary = data[..data.len().min(8000)].contains(&0);
-                    let newlines = data.iter().filter(|&&b| b == b'\n').count();
-                    let line_count = if binary || data.is_empty() {
-                        0
-                    } else if data.last() == Some(&b'\n') {
-                        newlines
-                    } else {
-                        newlines + 1
-                    };
-                    FileHashEntry {
-                        path: rel.clone(),
-                        exists: true,
-                        bytes: data.len() as u64,
-                        sha256: Some(digest),
-                        line_count,
-                        binary,
-                    }
-                }
-                Err(_) => missing(),
-            }
-        })
-        .collect();
-
-    Ok(results)
-}
-
 /// Reads a single file blob from Git object database (`<rev>:<path>`) without spawning `git show`.
 /// When `rev` is empty, reads from the index (`:<path>`).
 pub fn show_git_blob(root: &str, rev: &str, rel_path: &str) -> Result<GitShowBlobResult, String> {
@@ -227,7 +156,9 @@ pub fn show_git_blob(root: &str, rev: &str, rel_path: &str) -> Result<GitShowBlo
     let normalized = rel_path.replace('\\', "/");
 
     let raw_bytes: Vec<u8> = if rev.is_empty() {
-        let index = repo.index().map_err(|e| format!("index read failed: {e}"))?;
+        let index = repo
+            .index()
+            .map_err(|e| format!("index read failed: {e}"))?;
         let Some(entry) = index.entry_by_path(normalized.as_str().into()) else {
             return Ok(GitShowBlobResult {
                 content: String::new(),
@@ -310,7 +241,8 @@ pub fn read_git_status(root: &str) -> Result<GitStatusResult, String> {
         .or_else(|| branch_info.detached_head.map(|_| "(detached)".to_string()));
 
     let mut files: Vec<GitStatusEntry> = Vec::new();
-    let mut by_path: std::collections::BTreeMap<String, (char, char)> = std::collections::BTreeMap::new();
+    let mut by_path: std::collections::BTreeMap<String, (char, char)> =
+        std::collections::BTreeMap::new();
 
     // 1. Index-to-worktree + untracked files via gix status platform
     let status_platform = repo
@@ -323,7 +255,9 @@ pub fn read_git_status(root: &str) -> Result<GitStatusResult, String> {
     for item in iter {
         let Ok(item) = item else { continue };
         match item {
-            gix::status::index_worktree::Item::Modification { rela_path, status, .. } => {
+            gix::status::index_worktree::Item::Modification {
+                rela_path, status, ..
+            } => {
                 let p = rela_path.to_string();
                 let code = match status {
                     gix::status::plumbing::index_as_worktree::EntryStatus::Change(
@@ -469,8 +403,14 @@ mod tests {
         // Status should detect modified hello.txt and untracked new.txt
         let status = read_git_status(base.to_str().unwrap()).unwrap();
         assert_eq!(status.branch.as_deref(), Some("main"));
-        assert!(status.files.iter().any(|f| f.path == "hello.txt" && f.unstaged));
-        assert!(status.files.iter().any(|f| f.path == "new.txt" && f.untracked));
+        assert!(status
+            .files
+            .iter()
+            .any(|f| f.path == "hello.txt" && f.unstaged));
+        assert!(status
+            .files
+            .iter()
+            .any(|f| f.path == "new.txt" && f.untracked));
 
         let root = base.to_str().unwrap();
         let summary = worktree_diff_summary(root).unwrap();
@@ -492,11 +432,18 @@ mod tests {
         fs::write(base.join("nested/other.txt"), "without newline").unwrap();
         let summary = worktree_diff_summary(root).unwrap();
         assert_eq!((summary.additions, summary.deletions), (2, 2));
-        assert!(summary.files.iter().any(|file| file.path == "nested/other.txt"));
+        assert!(summary
+            .files
+            .iter()
+            .any(|file| file.path == "nested/other.txt"));
 
-        assert!(run(&["config", "status.showUntrackedFiles", "no"]).status.success());
+        assert!(run(&["config", "status.showUntrackedFiles", "no"])
+            .status
+            .success());
         assert!(worktree_diff_summary(root).is_err());
-        assert!(run(&["config", "--unset", "status.showUntrackedFiles"]).status.success());
+        assert!(run(&["config", "--unset", "status.showUntrackedFiles"])
+            .status
+            .success());
         for index in 0..298 {
             fs::write(base.join(format!("extra-{index}")), "new").unwrap();
         }

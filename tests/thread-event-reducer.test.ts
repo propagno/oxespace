@@ -1,3 +1,5 @@
+import { ThreadDeltaStream, streamPosition } from '../electron/main/services/conversation/thread-delta-stream'
+import { validThreadEvent, MESSAGE_LIMIT } from '../shared/threadExecution'
 import { describe, expect, it } from 'vitest'
 import { reduceThreadEvent, type ReduceContext } from '../electron/main/services/conversation/kernel/event-reducer'
 import type { ThreadSnapshot } from '../shared/types/thread'
@@ -9,6 +11,41 @@ const ctx = (over: Partial<ReduceContext> = {}): ReduceContext => ({
   needsVerifiedDiff: false,
   needsCheckpoint: false,
   ...over
+})
+describe('execution contracts', () => {
+  it('rejects unknown tags and unsafe offsets', () => {
+    expect(validThreadEvent({ type: '__proto__' })).toBe(false)
+    expect(validThreadEvent({ type: 'delta', id: 'a', text: 'x', offset: -1 })).toBe(false)
+  })
+
+  it('orders indexed deltas per turn, ignores redelivery, preserves UTF-16 boundaries and original size', () => {
+    const s = snapshot(), stream = new ThreadDeltaStream(() => {}, () => 0)
+    const push = (offset: number, text: string) => {
+      const event = stream.ordered(s, { type: 'delta', id: 'm', offset, text }, streamPosition(s, 'm'))
+      if (event) reduceThreadEvent(s, event, ctx())
+    }
+    push(2, 'cd')
+    push(2, 'cd')
+    push(0, 'ab')
+    push(0, 'ab')
+    expect(s.events.at(-1)).toMatchObject({ text: 'abcd' })
+    push(4, 'x'.repeat(MESSAGE_LIMIT - 5) + '😀')
+    const message = s.events.at(-1)
+    expect(message).toMatchObject({ originalLength: MESSAGE_LIMIT + 1, textTruncated: true })
+    expect(message?.type === 'message' && message.text.length).toBe(MESSAGE_LIMIT - 1)
+  })
+
+  it('isolates parallel tools and attempts, and settles only once', () => {
+    const s = snapshot()
+    const call = { type: 'tool', name: 'Read', state: 'running', id: 'id', detail: 'a' } as const
+    for (const agentId of ['a','b']) reduceThreadEvent(s, { ...call, agentId }, ctx())
+    reduceThreadEvent(s, { ...call, agentId: 'a', state: 'cancelled' }, ctx())
+    reduceThreadEvent(s, { ...call, agentId: 'a', state: 'completed' }, ctx())
+    reduceThreadEvent(s, { ...call, agentId: 'a', attempt: 2 }, ctx())
+    reduceThreadEvent(s, { type: 'completed', status: 'interrupted' }, ctx())
+    expect(s.events.filter(e => e.type === 'tool').map(e => e.state)).toEqual(['cancelled','unknown','unknown'])
+    expect(reduceThreadEvent(s, { type: 'completed', status: 'completed' }, ctx())).toEqual({ save: null, before: [], after: [] })
+  })
 })
 
 function snapshot(over: Partial<ThreadSnapshot> = {}): ThreadSnapshot {
@@ -23,6 +60,18 @@ function snapshot(over: Partial<ThreadSnapshot> = {}): ThreadSnapshot {
 const kinds = (effects: { kind: string }[]): string[] => effects.map(e => e.kind)
 
 describe('reduceThreadEvent', () => {
+  it('projects consecutive unkeyed legacy results but ignores duplicate and foreign completions', () => {
+    const s = snapshot({ turns: [], events: [] })
+    const failure = { type: 'completed', status: 'failed', errorCode: 'usage' } as const
+    reduceThreadEvent(s, failure, ctx())
+    expect(reduceThreadEvent(s, failure, ctx())).toEqual({ save: null, before: [], after: [] })
+    expect(reduceThreadEvent(s, { type: 'completed', status: 'completed', turnId: 'other' }, ctx()).save).toBeNull()
+    expect(s.thread.lastFailureCode).toBe('usage')
+    reduceThreadEvent(s, { type: 'completed', status: 'completed' }, ctx())
+    expect(s.thread.lastFailureCode).toBeUndefined()
+    expect(s.events).toHaveLength(2)
+  })
+
   it('keeps the model the session reported, for the model chip', () => {
     const s = snapshot()
     reduceThreadEvent(s, { type: 'session', nativeSessionId: 'n-1', model: 'claude-fable-5-2' }, ctx())

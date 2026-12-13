@@ -103,7 +103,7 @@ describe('levels and tool groups', () => {
     expect(retried.filter(name => ![...declared.keys()].some(ref => ref === name || ref.startsWith(`${name}#`)))).toEqual([])
   })
 
-  it('does not grow the core group every ordinary Thread pays for', () => {
-    expect(THREAD_TOOL_GROUPS.core).toEqual(['oxespace_capabilities', 'oxespace_project_context'])
+  it('keeps the core to discovery, project context and execution recovery', () => {
+    expect(THREAD_TOOL_GROUPS.core).toEqual(['oxespace_capabilities', 'oxespace_project_context', 'oxespace_operations'])
   })
 })

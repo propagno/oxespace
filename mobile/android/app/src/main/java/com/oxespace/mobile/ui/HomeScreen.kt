@@ -245,7 +245,7 @@ private fun Unpaired(status: DesktopStatus.Unpaired, onPair: () -> Unit, onSetti
                 modifier = Modifier.size(14.dp),
             )
             Text(
-                stringResource(R.string.home_same_wifi),
+                stringResource(R.string.home_direct_connection),
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.textMuted,
                 textAlign = TextAlign.Center,

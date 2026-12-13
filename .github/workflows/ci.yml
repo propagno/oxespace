@@ -6,7 +6,7 @@ run-name: >-
   || inputs.packaged_smoke_only && format('Packaged smoke · {0}', inputs.branch || github.ref_name)
   || format('Full check · {0}', inputs.branch || github.ref_name) }}
 
-# Canonical CI pipeline (OXE-434): read-only verification (no release publishing or write tokens).
+# Canonical CI pipeline (OXE-434): read-only verification (write tokens isolated from candidate code).
 # Release packaging and publishing live in .github/workflows/release.yml (which calls this workflow).
 #   1) changes — classifies PR paths and pins the single commit SHA every job checks out
 #   2) quick (fast-gate, <2m) — typecheck, lint, fast guardrail tests, notices, audits (parallelized on 4-vCPU runner); gates downstream jobs
@@ -83,6 +83,9 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
+      android: ${{ steps.classify.outputs.android }}
+      visual: ${{ steps.classify.outputs.visual }}
+      stable: ${{ steps.classify.outputs.stable }}
       code: ${{ steps.classify.outputs.code }}
       oxequery: ${{ steps.classify.outputs.oxequery }}
       a11y: ${{ steps.classify.outputs.a11y }}
@@ -127,6 +130,9 @@ jobs:
         run: |
           set -euo pipefail
           manifests='^(package\.json|package-lock\.json|native/.*Cargo\.(toml|lock)|mobile/.*\.gradle(\.kts)?|mobile/.*libs\.versions\.toml|\.github/(workflows|actions)/.*)$'
+          stable=$(gh api "repos/$REPO/releases/latest" --jq .tag_name)
+          [[ "$stable" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          echo "stable=$stable" >> "$GITHUB_OUTPUT"
           if [ "$EVENT" != "pull_request" ]; then
             echo "code=true" >> "$GITHUB_OUTPUT"; echo "oxequery=true" >> "$GITHUB_OUTPUT"; echo "a11y=true" >> "$GITHUB_OUTPUT"; echo "packaging=false" >> "$GITHUB_OUTPUT"
             deps=false; base=
@@ -138,7 +144,13 @@ jobs:
             echo "deps=$deps" >> "$GITHUB_OUTPUT"; echo "base=$base" >> "$GITHUB_OUTPUT"
             echo "not a pull request: everything runs; dependency review: $deps"; exit 0
           fi
-          files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename')
+          files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)')
+          test -n "$files" && test "$(wc -l <<<"$files")" -lt 3000 || { echo "::error::Incomplete change set"; exit 1; }
+          android=false; visual=false
+          if grep -Eq '^(mobile/|shared/(remote/|locales/[^/]+/mobile\.json|approval-rules|reserved-names)|src/design/|scripts/android/|\.github/(actions/setup-android|workflows/(android|ci|validation)\.yml))' <<<"$files"; then android=true; fi
+          if grep -Eq '^(src/|shared/locales/|e2e/visual/|playwright.visual.config.ts|\.github/workflows/(visual|ci|validation)\.yml)' <<<"$files"; then visual=true; fi
+          echo "android=$android" >> "$GITHUB_OUTPUT"
+          echo "visual=$visual" >> "$GITHUB_OUTPUT"
           echo "$files" | sed 's/^/  /'
           code=false; oxequery=false; a11y=false
           if grep -Eqv '^(docs/|\.claude/|.*\.md$)' <<<"$files"; then code=true; fi
@@ -150,7 +162,7 @@ jobs:
           deps=false; if grep -Eq "$manifests" <<<"$files"; then deps=true; fi
           echo "deps=$deps" >> "$GITHUB_OUTPUT"
           packaging=false
-          if grep -Eq '^(electron-builder\.yml|native/|scripts/(build-rust-daemon|check-fuses)\.mjs$|\.github/actions/(package-electron|build-oxespace)/)' <<<"$files"; then packaging=true; fi
+          if grep -Eq '^(electron-builder\.yml|native/|scripts/(build-rust-daemon|build-chat-node|check-fuses)\.mjs$|scripts/verify-packaged-native\.cjs$|tests/(unit/(package-files|packaged-native|checkpoint-counts|rust-chat)\.test|integration/rust-pty-daemon\.test|helpers/(checkpoint-counts|chat-waves))\.ts$|\.github/actions/(package-electron|build-oxespace)/)' <<<"$files"; then packaging=true; fi
           echo "packaging=$packaging" >> "$GITHUB_OUTPUT"
           echo "code=$code oxequery=$oxequery a11y=$a11y deps=$deps packaging=$packaging (files: $(wc -l <<<"$files"), not docs: $nondoc)"
 
@@ -170,72 +182,62 @@ jobs:
           fail-on-severity: high
 
   check-origin:
-    name: Check commit origin
+    name: Verify pull request identity
     needs: changes
-    if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft }}
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.changes.outputs.sha }}
-          path: repo
-          persist-credentials: false
-
-      - name: Checkout oxe-cc (1.22.0)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: propagno/oxe-build
-          ref: f9508df6d6b257bc9b48ffe3985696a48a8fe7e3 # release/1.22.0
-          path: oxe-build
-          persist-credentials: false
-
-      - name: Node.js 22
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "22"
-          package-manager-cache: false
-
-      - name: Check commit origin trailers
+      - name: Match the event to the open PR and the current base
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          out="$RUNNER_TEMP/check-origin.json"
-          ctx="$RUNNER_TEMP/origin-ctx"
-          mkdir -p "$ctx"
-          set +e
-          GIT_CEILING_DIRECTORIES="$RUNNER_TEMP" node oxe-build/bin/oxe-cc.js ship check-origin "$PR_NUMBER" \
-            --dir "$ctx" --config "$PWD/repo/oxe.config.json" --json > "$out"
-          status=$?
-          set -e
-          cat "$out"
-          node - "$out" "$status" <<'EOF'
-          const fs = require('fs')
-          const [file, rawStatus] = process.argv.slice(2)
-          const status = Number(rawStatus)
-          let report = null
-          try { report = JSON.parse(fs.readFileSync(file, 'utf8')) } catch {}
-          if (!report) {
-            console.log(`::error title=Check commit origin failed::oxe-cc exited ${status} without JSON output`)
-            process.exit(status || 1)
-          }
-          for (const p of report.config_problems || []) console.log(`::error title=Invalid origin config::${p}`)
-          for (const v of report.violations || []) {
-            const sha = String(v.sha || '').slice(0, 12)
-            console.log(`::error title=Commit missing origin (${sha})::${sha} ${v.subject || ''} — ${v.reason || 'missing OXE-Task+OXE-Run or OXE-Quick+OXE-Card'}`)
-          }
-          if (!report.ok || status !== 0) process.exit(1)
-          console.log(`Origin verified for ${report.commits} commit(s) in PR #${report.pr}`)
-          EOF
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" | jq -e --arg head "$HEAD" --arg base "$BASE" '.state == "open" and .head.sha == $head and .base.sha == $base and .base.ref == "main"'
 
-  # Stage 1 (fast-gate, <2 min): keeps exact job display name "Quick checks (linux-x64)" read by scripts/pr-ready.mjs.
+  documents:
+    needs: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.changes.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: node scripts/ci/check-docs.mjs
+
+  android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/validation.yml
+    with:
+      suite: android
+      branch: ${{ needs.changes.outputs.sha }}
+
+  visual:
+    needs: changes
+    if: needs.changes.outputs.visual == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/validation.yml
+    with:
+      suite: visual
+      branch: ${{ needs.changes.outputs.sha }}
+
   quick:
     name: Quick checks (linux-x64)
     needs: [changes]
@@ -308,6 +310,8 @@ jobs:
             tests/unit/migration-numbering.test.ts \
             --maxWorkers=1 --testTimeout=15000
           launch "notices-runtime-audit" bash -e -u -o pipefail -c '
+            node --test scripts/ci/*.test.mjs
+            npx vitest run tests/unit/release-compatibility.test.ts
             npm run notices:check
             node scripts/check-runtime-support.mjs
             npm run security:audit
@@ -400,9 +404,17 @@ jobs:
           ref: ${{ needs.changes.outputs.sha }}
           fetch-depth: 1
 
-      - name: Fetch previous stable tag for upgrade rehearsal (v1.3.3)
+      - name: Fetch previous stable tag for upgrade rehearsal
         shell: bash
-        run: git fetch --no-tags --depth=1 origin refs/tags/v1.3.3:refs/tags/v1.3.3
+        env:
+          STABLE: ${{ needs.changes.outputs.stable }}
+        run: |
+          git fetch --no-tags --depth=1 origin "refs/tags/$STABLE:refs/tags/$STABLE"
+          if [[ "$STABLE" != v1.3.3 ]]; then
+            git fetch --no-tags --depth=1 origin refs/tags/v1.3.3:refs/tags/v1.3.3
+          fi
+          echo "OXESPACE_UPGRADE_FROM=$STABLE" >> "$GITHUB_ENV"
+          echo "OXESPACE_REQUIRE_UPGRADE_TAG=1" >> "$GITHUB_ENV"
 
       - name: Setup OXESpace (Node native only)
         uses: ./.github/actions/setup-oxespace
@@ -573,7 +585,9 @@ jobs:
             echo "has_specs=$has_specs"
           } >> "$GITHUB_OUTPUT"
           if [ "$has_specs" = "false" ]; then
-            echo "No impacted E2E specs for this PR; skipping Electron setup."
+            echo "Unmapped impact: running workspace smoke"
+            echo "smoke=e2e/smoke-hub.spec.ts" >> "$GITHUB_OUTPUT"
+            echo "has_specs=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Setup OXESpace (Electron + native)
@@ -663,6 +677,7 @@ jobs:
         shell: pwsh
         env:
           OXESPACE_REQUIRE_UPGRADE_TAG: "1"
+          OXESPACE_UPGRADE_FROM: ${{ needs.changes.outputs.stable }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
@@ -916,9 +931,9 @@ jobs:
           test -f "$OXE_A11Y_REPORT" || { echo "no report written: the scan found no violations at all"; exit 0; }
           echo "entries: $(wc -l < "$OXE_A11Y_REPORT")"
           echo "scan-not-reached: $(grep -c '"rule":"scan-not-reached"' "$OXE_A11Y_REPORT" || true)"
-          bad=$(grep -E '"impact":"(critical|serious)"' "$OXE_A11Y_REPORT" || true)
-          if [ -n "$bad" ]; then echo "$bad" | cut -c1-400; echo "::error::critical or serious accessibility findings"; exit 1; fi
-          echo "no critical or serious findings"
+          bad=$(grep -E '"impact":"(critical|serious)"|"rule":"scan-not-reached"' "$OXE_A11Y_REPORT" || true)
+          if [ -n "$bad" ]; then echo "$bad" | cut -c1-400; echo "::error::missing surfaces or blocking accessibility findings"; exit 1; fi
+          echo "all required surfaces reached, no critical or serious findings"
 
       - name: Upload the report
         if: always()
@@ -1096,15 +1111,13 @@ jobs:
           OXESPACE_PTY_HOST: "rust-daemon"
         run: npx playwright test --config playwright.tools.config.ts packaged-win.spec.ts
 
-  ci-result:
-    name: CI result
-    needs: [changes, dependency-review, check-origin, quick, build, unit, brand-conformance, e2e-impacted, e2e, a11y, perf-plan, perf-recheck, package, oxequery-live, oxequery-live-versions]
-    if: ${{ always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+  e2e-report:
+    needs: [changes, e2e]
+    if: always() && !cancelled() && needs.e2e.result != 'skipped'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
-      statuses: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.e2e.result != 'skipped'
@@ -1148,6 +1161,22 @@ jobs:
           retention-days: 7
           path: e2e-report
 
+  ci-result:
+    name: CI result
+    needs: [changes, documents, android, visual, dependency-review, check-origin, quick, build, unit, brand-conformance, e2e-impacted, e2e, a11y, perf-plan, perf-recheck, package, oxequery-live, oxequery-live-versions]
+    if: ${{ always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Reject stale PR validation
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$BASE"
+
       - name: Decide the run's result
         id: decide
         env:
@@ -1170,7 +1199,7 @@ jobs:
           }
           const nondoc = Number(needs.changes.outputs?.nondoc ?? '0')
           if (pr && !code && nondoc > 0) problems.push(`changes said docs-only (code=false) but counted ${nondoc} file(s) outside docs/, .claude/ and *.md`)
-          const required = ['changes', ...(deps ? ['dependency-review'] : []), ...(pr ? ['check-origin'] : [])]
+          const required = ['changes', 'documents', ...(needs.changes.outputs.android === 'true' ? ['android'] : []), ...(needs.changes.outputs.visual === 'true' ? ['visual'] : []), ...(deps ? ['dependency-review'] : []), ...(pr ? ['check-origin'] : [])]
           if (!pr) required.push('quick', 'build', 'unit', 'brand-conformance', 'e2e', 'a11y', 'oxequery-live', 'oxequery-live-versions')
           else if (code) required.push('quick', 'build', 'unit', 'brand-conformance', 'e2e-impacted', ...(oxequery ? ['oxequery-live', 'oxequery-live-versions'] : []))
           if (pr && a11y) required.push('a11y')
@@ -1189,13 +1218,22 @@ jobs:
           console.log('every job that had to run passed')
           EOF
 
+  post-status:
+    name: Publish checks for internal dispatch
+    needs: [changes, ci-result, brand-conformance]
+    if: always() && github.workflow == 'CI' && github.event_name == 'workflow_dispatch' && github.ref_name != github.event.repository.default_branch && (github.actor == 'propagno' || github.actor == 'github-actions[bot]') && needs.changes.outputs.sha != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
       - name: Post the result as a commit status for the tested commit
         if: ${{ always() && github.workflow == 'CI' && github.event_name == 'workflow_dispatch' && needs.changes.outputs.sha != '' && github.ref_name != github.event.repository.default_branch }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ needs.changes.outputs.sha }}
-          OUTCOME: ${{ steps.decide.outcome }}
+          OUTCOME: ${{ needs.ci-result.result }}
           RUN_URL: ${{ format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) }}
         run: |
           set -euo pipefail
@@ -1203,52 +1241,20 @@ jobs:
           gh api "repos/$REPO/statuses/$SHA" -f state="$state" -f context="CI result" -f description="$text" -f target_url="$RUN_URL" >/dev/null
           echo "status CI result=$state on $SHA"
 
-      - name: Download the brand conformance results
-        if: ${{ !cancelled() && github.workflow == 'CI' && needs.brand-conformance.result != 'skipped' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') }}
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: brand-conformance-*
-          path: brand
-          merge-multiple: true
-
-      - name: Post the brand conformance status (OXE-149)
-        if: ${{ !cancelled() && github.workflow == 'CI' && needs.brand-conformance.result != 'skipped' && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref_name != github.event.repository.default_branch)) }}
-        continue-on-error: true
+      - name: Post the brand job conclusion without reading candidate files
+        if: always() && needs.brand-conformance.result != 'skipped'
         env:
           GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          SHA: ${{ github.event.pull_request.head.sha || needs.changes.outputs.sha }}
-          RUN_URL: ${{ format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) }}
+          SHA: ${{ needs.changes.outputs.sha }}
+          RESULT: ${{ needs.brand-conformance.result }}
         run: |
-          set -euo pipefail
-          node - <<'EOF'
-          const fs = require('fs'), path = require('path')
-          const dir = 'brand'
-          const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(name => name.endsWith('.json')) : []
-          let enforced = 0, pending = 0, checks = 0
-          const lines = []
-          for (const name of files) {
-            const { results } = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'))
-            for (const result of results) {
-              checks++
-              if (result.ok) continue
-              if (result.state === 'enforced') { enforced++; lines.push(`- ${name}: ${result.id} ${result.density}/${result.theme}: ${result.measured}${result.detail ? ` (${result.detail})` : ''}`) } else pending++
-            }
-          }
-          const state = files.length < 2 || enforced ? 'failure' : 'success'
-          const text = files.length < 2 ? `results from ${files.length} of 2 platforms` : `${enforced} enforced divergence(s), ${pending} pending reported, ${checks} checks`
-          const nl = String.fromCharCode(10)
-          fs.writeFileSync(path.join(process.env.RUNNER_TEMP, 'brand-status'), [state, text, ''].join(nl))
-          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, ['### Brand conformance (OXE-149)', '', text, '', ...lines.slice(0, 40), ''].join(nl))
-          EOF
-          { read -r BRAND_STATE; read -r BRAND_TEXT; } < "$RUNNER_TEMP/brand-status"
-          gh api "repos/$REPO/statuses/$SHA" -f state="$BRAND_STATE" -f context="marca/conformidade" -f description="$BRAND_TEXT" -f target_url="$RUN_URL" >/dev/null
-          echo "status marca/conformidade=$BRAND_STATE on $SHA: $BRAND_TEXT"
+          state=failure
+          if [ "$RESULT" = success ]; then state=success; fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$state" -f context="marca/conformidade" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null
 
   wake-merge-train:
     name: Wake the merge train
-    needs: [ci-result]
+    needs: [ci-result, post-status]
     if: >-
       ${{ always() && github.workflow == 'CI' && github.event_name == 'workflow_dispatch'
       && github.triggering_actor == 'github-actions[bot]'

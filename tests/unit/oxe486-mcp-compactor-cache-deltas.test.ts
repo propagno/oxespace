@@ -353,6 +353,7 @@ describe('OXE-486: ToolResultCache LRU, tiered TTLs, mutation invalidation, and 
       panes: []
     }]
     const server = createLocalRpcServer({
+      executions: { authenticate: () => ({ id: 'rpc-fixture', workspaceId: 'ws-rpc', canonicalRoot: '/repo', cwd: '/repo', owner: { kind: 'pane', id: 'p1' } }) } as never,
       workspaceServ: {
         get: (id: string) => workspaces.find(w => w.id === id) ?? null,
         list: () => workspaces
@@ -400,6 +401,8 @@ describe('OXE-486: ToolResultCache LRU, tiered TTLs, mutation invalidation, and 
         headers: {
           Authorization: `Bearer ${token}`,
           'X-OXE-Workspace-Id': 'ws-rpc',
+          'X-OXE-Execution-Id': 'rpc-fixture',
+          'X-OXE-Execution-Token': 'fixture',
           'Content-Type': 'application/json',
           'Content-Length': Buffer.byteLength(payload)
         }

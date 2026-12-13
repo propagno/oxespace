@@ -63,7 +63,7 @@ describe('OXE-552 · calm conversation rows', () => {
     }
   })
 
-  it('only needs-you, failed and working rows take a second line and a coloured glyph', () => {
+  it('working rows keep the glyph and accessible state on a single line', () => {
     const cases = [
       { overrides: { status: 'approval', lastTurnStatus: undefined }, state: 'needs-you', word: 'Needs you', colour: /color:\s*var\(--attn\)/ },
       { overrides: { status: 'failed', lastTurnStatus: 'failed', lastFailureCode: 'authentication' }, state: 'failed', word: 'Failed', colour: /color:\s*var\(--intent-danger-solid\)/ },
@@ -72,15 +72,18 @@ describe('OXE-552 · calm conversation rows', () => {
     for (const item of cases) {
       cleanup()
       const { row } = renderRow(item.overrides as Partial<ConversationThread>)
-      expect(row, item.state).toHaveAttribute('data-variant', 'signal')
-      expect(row, item.state).toHaveAttribute('data-lines', '2')
+      expect(row, item.state).toHaveAttribute('data-variant', item.state === 'working' ? 'calm' : 'signal')
+      expect(row, item.state).toHaveAttribute('data-lines', item.state === 'working' ? '1' : '2')
       const glyphs = row.querySelectorAll('[data-ui="status-signal"]')
       expect(glyphs, item.state).toHaveLength(1)
       expect(glyphs[0], item.state).toHaveAttribute('data-state', item.state)
       // The glyph sits in the age's place, on the title line, not in the lead.
       expect(row.firstElementChild?.contains(glyphs[0]), item.state).toBe(false)
       expect(glyphs[0].closest('[data-ui="row-meta"]'), item.state).toBeNull()
-      expect(row.querySelector('[data-ui="row-meta"]'), item.state).toHaveTextContent(item.word)
+      if (item.state === 'working') {
+        expect(row.querySelector('[data-ui="row-meta"]')).toBeNull()
+        expect(row).toHaveAccessibleDescription(/Working/)
+      } else expect(row.querySelector('[data-ui="row-meta"]'), item.state).toHaveTextContent(item.word)
       // Its colour is the state's token (StatusSignal shapes, the same everywhere).
       expect(rule(SIGNAL_CSS, `.${item.state}`), item.state).toMatch(item.colour)
       // A failure says its title on line 2, after the state word.
@@ -91,11 +94,12 @@ describe('OXE-552 · calm conversation rows', () => {
     expect(rule(SIDEBAR_CSS, ".state[data-status='failed']")).toContain('var(--intent-danger-fg)')
     expect(SIDEBAR_CSS).not.toMatch(/\.state\[data-status='running'\]/)
 
-    // A worktree conversation keeps line 2 for its branch and changes, in the quiet text colour, with no glyph.
+    // A worktree conversation keeps line 2 for its branch, in the quiet text colour, with no glyph.
     cleanup()
     const { row } = renderRow({ ownedWorktree: WORKTREE } as Partial<ConversationThread>, { changes: { additions: 12, deletions: 3 } })
     expect(row).toHaveAttribute('data-variant', 'work')
-    expect(row.querySelector('[data-ui="row-meta"]')).toHaveTextContent('fix/session-cookie · +12 −3')
+    expect(row.querySelector('[data-ui="row-meta"]')).toHaveTextContent(/^fix\/session-cookie$/)
+    expect(row).toHaveAccessibleDescription(/\+12 −3/)
     expect(row.querySelector('[data-ui="status-signal"]')).toBeNull()
     expect(SIDEBAR_CSS).not.toMatch(/\.added|\.deleted/)
     // Only the branch name is code: the wrapper of a parent and its children (.branch) never sets the mono face on titles.
@@ -128,7 +132,7 @@ describe('OXE-552 · calm conversation rows', () => {
     expect(rule(UI_SIDEBAR_CSS, '.twoLine')).toMatch(/(?:^|;)\s*height:\s*var\(--row-2\)/)
     const rendered: Array<[Partial<ConversationThread>, { child?: boolean }, string]> = [
       [{}, {}, 'calm'], [{ parentThreadId: 'p' } as Partial<ConversationThread>, { child: true }, 'child'],
-      [{ ownedWorktree: WORKTREE } as Partial<ConversationThread>, {}, 'work'], [{ status: 'running', lastTurnStatus: undefined }, {}, 'signal'],
+      [{ ownedWorktree: WORKTREE } as Partial<ConversationThread>, {}, 'work'], [{ status: 'running', lastTurnStatus: undefined }, {}, 'calm'],
       [{ parentThreadId: 'p', status: 'approval' } as Partial<ConversationThread>, { child: true }, 'child']
     ]
     for (const [overrides, options, variant] of rendered) {

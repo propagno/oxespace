@@ -142,6 +142,8 @@ export interface BrowserPreviewSessionArtifact {
 }
 
 export interface BrowserPreviewApi {
+  /** Read existing pages without opening a session or changing agent access. */
+  listTabs(input: { ownerKey: string }): Promise<Array<{ id: string; url: string }>>
   session(input: {ownerKey:string;action:'open'|'new'|'select'|'close'|'navigate';tabId?:string;url?:string;allowExternal?:boolean}): Promise<BrowserPreviewSessionState>
   mount(input: BrowserPreviewMount): Promise<BrowserPreviewMountResult>
   bounds(input: BrowserPreviewBounds): Promise<void>

@@ -28,7 +28,15 @@ on:
         required: false
         default: all
         type: choice
-        options: [all, packaged-smoke, acceptance, provider-contract, perf-load]
+        options: [all, packaged-smoke, acceptance, provider-contract, perf-load, rust]
+      rust_mode:
+        type: choice
+        description: Qualification depth for the Rust suite
+        default: quick
+        options: [quick, full, stress]
+      rust_candidate_sha:
+        description: Optional full SHA of integration/stable-1619 for full or stress qualification
+        type: string
       os:
         description: Runner OS for the acceptance suite
         required: false
@@ -103,8 +111,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: write
-      issues: write
+      contents: read
+    outputs:
+      ok: ${{ steps.summary.outputs.ok }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -130,13 +139,36 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: compatibility
-          path: compatibility.json
+          path: |
+            compatibility.json
+            issue.md
+          if-no-files-found: error
+
+      - name: Fail the pull request check
+        if: steps.summary.outputs.ok == 'false' && github.event_name == 'pull_request'
+        run: cat issue.md && exit 1
+
+  provider-publish:
+    needs: provider-report
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.actor == 'propagno'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: write
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compatibility
 
       - name: Publish compatibility.json
-        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          jq -e 'type == "object"' compatibility.json >/dev/null
           mkdir publish && cp compatibility.json publish/ && cd publish
           git init -q -b provider-contract
           git config user.name 'github-actions[bot]'
@@ -145,12 +177,8 @@ jobs:
           git commit -q -m "Provider contract check $(date -u +%Y-%m-%d)"
           git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" provider-contract
 
-      - name: Fail the pull request check
-        if: steps.summary.outputs.ok == 'false' && github.event_name == 'pull_request'
-        run: cat issue.md && exit 1
-
       - name: Open or update the issue
-        if: steps.summary.outputs.ok == 'false' && github.event_name != 'pull_request'
+        if: needs.provider-report.outputs.ok == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -160,7 +188,7 @@ jobs:
           exit 1
 
       - name: Close the issue when the contract holds again
-        if: steps.summary.outputs.ok == 'true' && github.event_name != 'pull_request'
+        if: needs.provider-report.outputs.ok == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -377,3 +405,121 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
           path: results/perf-load/
+
+  rust-qualification:
+    defaults:
+      run:
+        shell: bash
+    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'rust' && github.ref == 'refs/heads/main' && github.repository == 'propagno/oxespace' && github.actor == 'propagno' && github.triggering_actor == 'propagno'
+    name: ${{ matrix.os }} / ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, arch: x64 }
+          - { os: ubuntu-24.04-arm, arch: arm64 }
+          - { os: macos-15, arch: arm64 }
+          - { os: macos-15-intel, arch: x64 }
+          - { os: windows-2022, arch: x64 }
+    env:
+      QUALIFICATION_SHA: ${{ inputs.rust_candidate_sha || github.sha }}
+      MODE: ${{ inputs.rust_mode || 'full' }}
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      OXESPACE_REQUIRE_RUST_DAEMON: '1'
+      OXE_CHAT_CONTRACT: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify qualification commit
+        run: |
+          [[ "$QUALIFICATION_SHA" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$QUALIFICATION_SHA" != "$GITHUB_SHA" ]]; then
+            [[ "$MODE" == full || "$MODE" == stress ]]
+            candidate=$(git rev-parse --verify refs/remotes/origin/integration/stable-1619)
+            [[ "$QUALIFICATION_SHA" == "$candidate" ]]
+            git checkout --detach "$QUALIFICATION_SHA"
+          fi
+          [[ "$(git rev-parse HEAD)" == "$QUALIFICATION_SHA" ]]
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: '1.88.0'
+          components: rustfmt,clippy
+      - uses: ./.github/actions/setup-oxespace
+        with:
+          linux-deps: 'true'
+          electron: 'true'
+          scrub-live-env: 'true'
+      - name: Record environment and verify native host
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p reports
+          { git rev-parse HEAD; uname -sm; node -p 'process.version + " " + process.arch'; rustc -Vv; } | tee reports/host.txt
+          test "$(node -p process.arch)" = "$TARGET_ARCH"
+      - name: Rust workspace and independent Node-API crate
+        id: native
+        run: |
+          cargo test --locked --workspace --manifest-path native/Cargo.toml 2>&1 | tee reports/cargo.log
+          cargo test --locked --manifest-path native/oxe-chat-node/Cargo.toml 2>&1 | tee reports/addon.log
+          npm run build:rust-daemon 2>&1 | tee reports/native.log
+      - name: Native contracts, ordered replay and recovery
+        id: contracts
+        run: |
+          npm run fix:native
+          npx --no-install vitest run --maxWorkers=1 tests/integration/rust-pty-daemon.test.ts tests/unit/packaged-native.test.ts tests/unit/perf-profile.test.ts tests/unit/thread-stream-replay.test.ts tests/unit/thread-git-status.test.ts tests/unit/checkpoint-counts.test.ts tests/unit/daemon-pty-attach.test.ts tests/integration/thread-crash-resume.test.ts tests/thread-crash-recovery.test.ts 2>&1 | tee reports/contracts.log
+      - name: Turn integrity, native admission and incremental rendering
+        env:
+          OXE_STREAM_PROJECTION_BENCH: '1'
+        run: |
+          npx --no-install vitest run --maxWorkers=1 \
+            tests/integration/project-brief.test.ts tests/unit/thread-turn-git-baseline.test.ts \
+            tests/unit/rust-chat.test.ts tests/unit/diagnostics/resource-monitor-scoped.test.ts \
+            tests/unit/chat-launch-timing.test.ts tests/integration/search-native-admission.test.ts \
+            tests/integration/thread-send-origin.native.test.ts tests/integration/mcp-thread-handoff.test.ts \
+            tests/integration/thread-faults.test.ts tests/unit/thread-turn-finalize-and-queue.test.ts \
+            tests/acceptance/f6/a21-steer-queued.native.test.ts tests/unit/thread-stream-projection.test.ts \
+            tests/unit/thread-markdown-streaming-shift.test.tsx 2>&1 | tee reports/turns.log
+      - name: Production build
+        id: build
+        if: ${{ !cancelled() && steps.native.outcome == 'success' && env.MODE != 'quick' }}
+        run: |
+          NODE_OPTIONS=--max-old-space-size=4096 npm run build 2>&1 | tee reports/build.log
+          node scripts/check-bundle-imports.mjs
+      - name: OxeChat and terminal lifecycle
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bash scripts/qualify-native-runner.sh runtime
+      - name: Packaged application and crash recovery
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bash scripts/qualify-native-runner.sh package
+      - name: Sustained PTY and checkpoint workloads
+        if: ${{ !cancelled() && steps.contracts.outcome == 'success' && env.MODE == 'stress' }}
+        env:
+          OXE_BENCH_CHAT: '1'
+          OXE_BENCH_PARALLEL_PTY: '1'
+          OXE_BENCH_PTY_WIDTH: '1'
+        run: npx --no-install vitest run --maxWorkers=1 tests/integration/rust-pty-daemon.test.ts 2>&1 | tee reports/stress.log
+      - name: Check migration source formatting and run workspace Clippy
+        if: ${{ !cancelled() && steps.native.outcome == 'success' }}
+        run: |
+          git diff --name-only --diff-filter=ACMR -z v1.6.18 HEAD -- 'native/*.rs' > reports/rust-files.nul
+          while IFS= read -r -d '' file; do
+            rustfmt --edition 2021 --config skip_children=true --check "$file"
+          done < reports/rust-files.nul
+          cargo fmt --manifest-path native/oxe-chat-node/Cargo.toml --all -- --check
+          for manifest in native/Cargo.toml native/oxe-chat-node/Cargo.toml; do
+            cargo clippy --locked --workspace --all-targets --manifest-path "$manifest"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: qualification-${{ env.QUALIFICATION_SHA }}-${{ env.MODE }}-${{ matrix.os }}-${{ matrix.arch }}-${{ github.run_attempt }}
+          path: reports/
+          retention-days: 7
+          if-no-files-found: warn

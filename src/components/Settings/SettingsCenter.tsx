@@ -1,9 +1,9 @@
 import { Activity, ArrowLeft, ArrowUpCircle, Bell, Bot, Eye, GitBranch, History, Keyboard, KeyRound, Lock, Palette, Settings, Settings2, ShieldCheck, Smartphone, SquareTerminal, Wrench, X, type LucideIcon } from 'lucide-react'
 import { i18n } from '../../i18n'
-import { Suspense, useEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ModalRoot, ModalSurface, ModalTitle } from '../../ui/Modal'
-import { Button, EmptyState, IconButton, InfoHint, SegmentedControl, Skeleton } from '../../ui'
+import { Button, IconButton, InfoHint, SegmentedControl, Select, Skeleton } from '../../ui'
 import { SettingsPageTitle } from '../../ui/Settings'
 import type { SettingsModalProps, SettingsSection } from './SettingsModal'
 import { SETTINGS_PAGES } from '../Workspace/workspaceSettingsPages'
@@ -201,15 +201,27 @@ export function SettingsCenter(props: SettingsModalProps & {
           : null
     : null
   const search = useRef<HTMLInputElement>(null)
+  const [shortSearch, setShortSearch] = useState(false)
   const content = useRef<HTMLDivElement>(null)
   // The application page to return to when the scope goes back to App.
   const lastAppPage = useRef<AppPage>(destination.scope === 'application' ? destination.page : 'general')
   // Ctrl+F (Cmd+F) reaches the search from anywhere in Settings; the field says so to assistive technology. Set when
   // the field mounts: the dialog draws its content after the first effects run.
-  const searchRef = (input: HTMLInputElement | null): void => {
+  const searchRef = useCallback((input: HTMLInputElement | null) => {
     search.current = input
-    input?.setAttribute('aria-keyshortcuts', 'Control+F Meta+F')
-  }
+    if (!input) return
+    input.setAttribute('aria-keyshortcuts', 'Control+F Meta+F')
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(([entry]) => {
+      // Reserve 16em for the full hint, measured after icons and shortcuts.
+      setShortSearch(entry.contentRect.width < 16 * parseFloat(getComputedStyle(input).fontSize))
+    })
+    observer.observe(input)
+    return () => {
+      observer.disconnect()
+      search.current = null
+    }
+  }, [])
   useEffect(() => {
     const focusSearch = (event: KeyboardEvent): void => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
@@ -274,7 +286,7 @@ export function SettingsCenter(props: SettingsModalProps & {
       return {
         key: `app-${section.id}`,
         entry: { id: section.id, label: section.label, hint: section.hint, icon: section.icon },
-        current: currentSection?.id === section.id,
+        current: currentSection?.id === section.id && (!matchedPage || (destination.scope === 'application' && destination.page === matchedPage)),
         onSelect: () => { if (currentSection?.id !== section.id || (matchedPage && destination.scope === 'application' && destination.page !== targetPage)) go({ scope: 'application', page: targetPage }) },
         badge: sectionBadge(section)
       }
@@ -330,17 +342,19 @@ export function SettingsCenter(props: SettingsModalProps & {
           <SegmentedControl<Scope> label={t('center.scope')} value={scope} onChange={chooseScope}
             options={[{ value: 'app', label: t('center.scopeApp') }, { value: 'workspace', label: scopeWorkspace.name }]} />
         </div> : null}
-        <SearchField className="settings-search" ref={searchRef} label={t('center.searchLabel')} placeholder={t('center.searchPlaceholder')} value={query} onChange={setQuery} shortcut="Ctrl F" />
+        <SearchField className="settings-search" ref={searchRef} label={t('center.searchLabel')} placeholder={shortSearch ? t('center.searchPlaceholderShort') : t('center.searchPlaceholder')} value={query} onChange={setQuery} shortcut="Ctrl F" />
         {quickAction ? (
           <div className="settings-quick-inline" data-testid="settings-inline-action">
             <Button size="sm" variant="secondary" onClick={quickAction.run}>{quickAction.label}</Button>
           </div>
         ) : null}
-        <div className="settings-scope settings-compact-category"><span>{t('center.category')}</span>
-          <div className="settings-category-choices" role="group" aria-label={t('center.categoryGroup')}>
-            {entries.map(item => <button type="button" key={item.key} aria-pressed={item.current} onClick={item.onSelect}>{item.entry.label}</button>)}
-            {entries.length === 0 && <EmptyState compact title={t('center.noMatch')} />}
-          </div>
+        <div className="settings-compact-category">
+          <Select aria-label={t('center.categoryGroup')} disabled={!entries.length}
+            value={entries.find(item => item.current)?.key ?? ''}
+            onChange={event => entries.find(item => item.key === event.currentTarget.value)?.onSelect()}>
+            <option value="" disabled>{t(entries.length ? 'center.category' : 'center.noMatch')}</option>
+            {entries.map(({ key, entry, badge }) => <option key={key} value={key}>{entry.label}{badge > 0 ? ` (${badge})` : ''}</option>)}
+          </Select>
         </div>
         <nav aria-label={t('center.categories')}>
           {entries.length > 0 && <>
@@ -365,14 +379,14 @@ export function SettingsCenter(props: SettingsModalProps & {
             icon={<Eye size={16} aria-hidden="true" />}
             onClick={() => setPeeking(p => !p)}
           />
-          <IconButton variant="ghost" className="settings-center-close" label={t('center.close')} title={t('center.closeTitle')} icon={<X size={16} aria-hidden="true" />} onClick={close} />
+          <IconButton variant="ghost" label={t('center.close')} title={t('center.closeTitle')} icon={<X size={16} aria-hidden="true" />} onClick={close} />
         </header>
         <div ref={content} role="region" aria-label={t('center.title')} tabIndex={0} className={`settings-center-content${destination.scope === 'workspace' ? ' is-workspace' : ''}`}><ErrorBoundary id="settings-page" component="SettingsCenter" compact label={t('center.title')} onReset={retryPages}><Suspense fallback={<Skeleton lines={6} label={t('center.title')} />}>
           {destination.scope === 'workspace' ? workspace ? destination.page === 'delegation' ? (
             <section id="ws-page-delegation" className="settings-general" data-ui="settings-page">
               <div className="settings-title-row">
                 <SettingsPageTitle>{SETTINGS_PAGES.find(p => p.id === 'delegation')?.label}</SettingsPageTitle>
-                <InfoHint content={SETTINGS_PAGES.find(p => p.id === 'delegation')?.description} />
+                <InfoHint field={SETTINGS_PAGES.find(p => p.id === 'delegation')?.label} content={SETTINGS_PAGES.find(p => p.id === 'delegation')?.description} />
               </div>
               <DelegationScopeSettings scopeId={workspace.id} currentRootPath={workspace.rootPath} currentName={workspace.name} />
             </section>

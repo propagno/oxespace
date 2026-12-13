@@ -25,6 +25,12 @@ const SMOKE_IGNORED = [
 
 export const DOMAIN_RULES = [
   {
+    name: 'mcp',
+    when: /^(resources\/mcp-bridge\/|electron\/main\/(mcp-internal\/|services\/(conversation\/thread-mcp|mcp[-.])|ipc\/mcp)|shared\/(types\/)?mcp[-.]|src\/components\/MCP\/)/,
+    smoke: ['e2e/mcp-cross-provider.spec.ts', 'e2e/mcp-quarantine.spec.ts', 'e2e/mcp-import.spec.ts'],
+    acceptance: []
+  },
+  {
     name: 'threads',
     when: /^(src\/components\/Threads\/|electron\/main\/services\/conversation\/)/,
     smoke: [
@@ -212,8 +218,9 @@ export function planRelatedE2e(files, { root = process.cwd(), exists = existsSyn
     }
   }
 
-  // Always prioritize directly edited specs before domain-inferred specs when applying caps.
-  const smoke = [...directSmoke, ...[...domainSmoke].filter(spec => !directSmoke.has(spec))].slice(0, MAX_SMOKE_SPECS)
+  // Reserve the MCP boundary checks even if a large PR fills the cap with unrelated specs first.
+  const boundary = reasons.includes('domain:mcp') ? [...domainSmoke].filter(spec => spec.startsWith('e2e/mcp-')) : []
+  const smoke = [...new Set([...boundary, ...directSmoke, ...domainSmoke])].slice(0, MAX_SMOKE_SPECS)
   const acceptance = [...directAcceptance, ...[...domainAcceptance].filter(spec => !directAcceptance.has(spec))].slice(0, MAX_ACCEPTANCE_SPECS)
 
   if (smoke.length === 0 && acceptance.length === 0 && touchesApp) {

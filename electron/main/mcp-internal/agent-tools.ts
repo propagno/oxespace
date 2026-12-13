@@ -1,4 +1,6 @@
 import type { ToolContext, ToolEntry } from './tool-registry'
+import { createHash } from 'node:crypto'
+import { executionSignal } from '../services/execution-registry'
 import { codeWorkspace, crossWorkspaceReadApproval, domainTool, int, resolveReadableWorkspace, service, str, bool, type ActionScope, type Args, type WorkspaceLike } from './domain-tool'
 import { ActionRefused } from '../services/agent-actions/agent-actions'
 import { agentFromCommand } from '../services/agent-state/agents'
@@ -40,6 +42,18 @@ const fallbackBusByDb = new WeakMap<object, PaneBusService>()
 export function _resetAgentOwnersForTests(): void { owners.clear() }
 
 function agents(ctx: ToolContext) { return service(ctx, 'agents') }
+
+function callerSignal(ctx: ToolContext, scope: ActionScope) {
+  const ended = executionSignal(scope.owner)
+  return ended && ctx.signal ? AbortSignal.any([ended, ctx.signal]) : ended ?? ctx.signal
+}
+
+function waitForPane(ctx: ToolContext, scope: ActionScope, id: string, states: AgentLifecycleState[], timeout: number) {
+  const signal = callerSignal(ctx, scope)
+  const wait = () => agents(ctx).state.waitFor(id, states, timeout, signal)
+  return ctx.executions?.budget && scope.owner?.kind === 'pane'
+    ? ctx.executions.budget.waiting(scope.owner.id, id, wait) : wait()
+}
 
 function busOf(ctx: ToolContext): PaneBusService | null {
   const wired = ctx.app?.agents?.bus
@@ -331,7 +345,7 @@ export const AGENT_READ_TOOLS: ToolEntry[] = [
       },
       run: async (args, scope, ctx) => {
         const target = targetPane(args, scope, ctx, true)
-        const result = await agents(ctx).state.waitFor(target.paneId, until(args, ['idle', 'done', 'blocked']), int(args, 'timeoutMs', 60_000, 1000, WAIT_MAX_MS))
+        const result = await waitForPane(ctx, scope, target.paneId, until(args, ['idle', 'done', 'blocked']), int(args, 'timeoutMs', 60_000, 1000, WAIT_MAX_MS))
         return { timedOut: result.timedOut, state: result.state }
       }
     },
@@ -371,7 +385,7 @@ export const AGENT_READ_TOOLS: ToolEntry[] = [
           correlationId: str(args, 'correlationId', 120),
           topic: str(args, 'topic', 120),
           timeoutMs: int(args, 'timeoutMs', 30_000, 100, WAIT_MAX_MS)
-        })
+        }, callerSignal(ctx, scope))
       }
     }
   })
@@ -444,20 +458,31 @@ export const AGENT_CHANGE_TOOLS: ToolEntry[] = [
           : { worktreePath: scope.rootPath, branch: null, gitRef: null, commit: null, isDefault: true }
         const resolved = startLaunch(profile, ctx)
         const modelArgs = modelArguments(resolved.provider, model)
-        const { paneId: created } = service_.createPane(workspaceId)
-        let updatedWorkspace = service_.setPaneAgent(created, profile.agentProfileId, name ?? null)
-        if (!target.isDefault && service_.setPaneRootPath) {
-          updatedWorkspace = service_.setPaneRootPath(created, target.worktreePath)
+        callerSignal(ctx, scope)?.throwIfAborted()
+        const parent = ctx.executions?.authenticate(ctx.executionId, ctx.executionToken, ctx.workspaceId)
+        if (!parent || parent.id !== scope.actor.key) throw new ActionRefused('The origin execution ended.', 'no-execution')
+        const budget = ctx.executions?.budget
+        const reservation = budget?.reserve(parent, undefined, scope.effectiveAccess)
+        let created: string
+        try {
+          created = service_.createPane(workspaceId).paneId
+          if (reservation) budget?.bind(reservation, { kind: 'pane', id: created })
+          let updatedWorkspace = service_.setPaneAgent(created, profile.agentProfileId, name ?? null)
+          if (!target.isDefault && service_.setPaneRootPath) {
+            updatedWorkspace = service_.setPaneRootPath(created, target.worktreePath)
+          }
+          service_.workspaceChanged(updatedWorkspace)
+          recordOwner(created, scope, ctx, workspaceId)
+          await service_.terminal.start({
+            paneId: created,
+            workspaceId,
+            ...(!target.isDefault ? { requireCwd: target.worktreePath } : {}),
+            launch: { executable: resolved.executable, args: [...service_.mcpArgs(resolved.provider), ...modelArgs] }
+          })
+        } finally {
+          if (reservation) budget?.release(reservation)
         }
-        service_.workspaceChanged(updatedWorkspace)
-        recordOwner(created, scope, ctx, workspaceId)
-        await service_.terminal.start({
-          paneId: created,
-          workspaceId,
-          ...(!target.isDefault ? { requireCwd: target.worktreePath } : {}),
-          launch: { executable: resolved.executable, args: [...service_.mcpArgs(resolved.provider), ...modelArgs] }
-        })
-        const ready = await service_.state.waitFor(created, ['idle', 'done', 'blocked'], START_WAIT_MS)
+        const ready = await waitForPane(ctx, scope, created, ['idle', 'done', 'blocked'], START_WAIT_MS)
         const worktreeMeta = worktreeArg || gitRefArg
           ? {
             worktree: target.worktreePath,
@@ -533,6 +558,10 @@ export const AGENT_CHANGE_TOOLS: ToolEntry[] = [
         const { state: before } = liveAgent(ctx, target)
         const text = str(args, 'text', 20_000)
         if (!text?.trim()) throw new ActionRefused('text is required.', 'invalid')
+        callerSignal(ctx, scope)?.throwIfAborted()
+        const parent = ctx.executions?.authenticate(ctx.executionId, ctx.executionToken, ctx.workspaceId)
+        if (!parent || parent.id !== scope.actor.key) throw new ActionRefused('The origin execution ended.', 'no-execution')
+        ctx.executions?.budget?.checkBurst(parent.rootExecutionId ?? parent.id, target.paneId, createHash('sha256').update(text).digest('hex'), before?.stateChangeSeq ?? 0)
         if (!(await agents(ctx).terminal.submit(target.paneId, text))) throw new ActionRefused('The pane is not running.', 'not-agent')
         if (!before) {
           return {
@@ -543,11 +572,11 @@ export const AGENT_CHANGE_TOOLS: ToolEntry[] = [
           }
         }
         if (before.state !== 'working') {
-          const started = await agents(ctx).state.waitFor(target.paneId, ['working', 'blocked'], PROMPT_ACTIVITY_MS)
+          const started = await waitForPane(ctx, scope, target.paneId, ['working', 'blocked'], PROMPT_ACTIVITY_MS)
           if (started.timedOut) return { submitted: true, stalled: true, state: started.state, note: 'No activity within 5 s. The prompt may not have been taken: read the pane before sending it again.' }
         }
         if (!bool(args, 'wait', false)) return { submitted: true, state: agents(ctx).state.get(target.paneId) }
-        const settled = await agents(ctx).state.waitFor(target.paneId, ['idle', 'done', 'blocked'], int(args, 'timeoutMs', 60_000, 1000, WAIT_MAX_MS))
+        const settled = await waitForPane(ctx, scope, target.paneId, ['idle', 'done', 'blocked'], int(args, 'timeoutMs', 60_000, 1000, WAIT_MAX_MS))
         return { submitted: true, timedOut: settled.timedOut, state: settled.state }
       }
     },

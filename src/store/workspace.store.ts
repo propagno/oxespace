@@ -199,7 +199,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   applyWorkspace: (workspace) => {
-    set((state) => ({ workspaces: replaced(state.workspaces, workspace) }))
+    set((state) => {
+      const known = state.workspaces.some(item => item.id === workspace.id)
+      const rows = known ? replaced(state.workspaces, workspace) : [workspace, ...state.workspaces]
+      return workspace.isActive
+        ? { activeWorkspaceId: workspace.id, workspaces: rows.map(item => item.id === workspace.id ? item : { ...item, isActive: false }) }
+        : { workspaces: rows }
+    })
     if (workspace.id === get().activeWorkspaceId) syncActivePane(workspace)
   },
 

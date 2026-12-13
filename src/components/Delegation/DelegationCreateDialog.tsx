@@ -374,7 +374,7 @@ export function DelegationCreateDialog({ thread, workspaceId: suppliedWorkspaceI
   return <Dialog size="xl" title={t('delegate.title')} description={t('delegate.description')} onClose={() => { if (!creating) onClose() }}
     footer={<>
       {createBlockedHint && <span className="delegation-footer-hint" data-align="start">{createBlockedHint}</span>}
-      <Button variant="ghost" disabled={creating} onClick={onClose}>{t('ui.cancel', { ns: 'common' })}</Button>
+      <Button variant="secondary" disabled={creating} onClick={onClose}>{t('ui.cancel', { ns: 'common' })}</Button>
       <Button variant="primary" loading={creating} disabled={!canCreate} onClick={() => void create()}>{t('delegate.create')}</Button>
     </>}>
     <div className="delegation-form-body">

@@ -3,18 +3,25 @@ import { afterEach, expect, it } from 'vitest'
 import { groupThreadEvents, summarizeActivity, ThreadActivityGroup } from '../src/components/Threads/ThreadActivityGroup'
 import type { ThreadEvent } from '../shared/types/thread'
 afterEach(cleanup)
-it('collapses twelve consecutive tools without swallowing messages or approvals', () => {
+it('keeps twelve separate consecutive tools without swallowing messages or approvals', () => {
   const tools: Extract<ThreadEvent, { type: 'tool' }>[] = Array.from({ length: 12 }, (_, i) => ({ type: 'tool', id: String(i), name: 'commandExecution', state: 'completed', detail: `git show ${i}`, output: `result ${i}`, exitCode: 0, turnId: 'turn' }))
   const blocks = groupThreadEvents([...tools, { type: 'approval', id: 'permission', title: 'Approve', detail: 'Write' }, { ...tools[0], id: 'next' }])
-  expect(blocks.map(block => block.type)).toEqual(['activity-group', 'approval', 'activity-group'])
+  expect(blocks.map(block => block.type)).toEqual([...Array(12).fill('activity-group'), 'approval', 'activity-group'])
   render(<ThreadActivityGroup events={tools} />)
   expect(screen.getByText(/12 actions/)).toBeVisible()
   expect(screen.getByText(/result 0/, { selector: 'pre' })).not.toBeVisible()
   fireEvent.click(screen.getByText('Ran commands'))
-  fireEvent.click(screen.getByText('Completed actions'))
   fireEvent.click(screen.getByText('git show 0', { selector: 'small' }))
   fireEvent.click(screen.getAllByText('Technical details')[0])
   expect(screen.getByText(/result 0/, { selector: 'pre' })).toBeVisible()
+})
+it('keeps debug output behind a keyboard-accessible control without losing call identity', () => {
+  const tool = { type: 'tool', id: 'call-123', state: 'completed', name: 'Read', detail: 'sample.ts' } as const
+  render(<ThreadActivityGroup events={[tool]} mode="debug" />)
+  const toggle = screen.getByRole('button', { expanded: false })
+  expect(screen.getByText(/call-123/)).toBeVisible()
+  fireEvent.click(toggle)
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
 })
 
 it('classifies infrastructure failures and keeps verbose MCP payloads behind technical details', () => {
@@ -40,10 +47,10 @@ describe('transcript view modes', () => {
     expect(summarizeActivity([tool('x', 'Bash', { detail: 'rm -rf /' })])).toBe('Ran 1 command')
   })
 
-  it('keeps file edits as separate rows in verbose, folds them in normal and drops tools in summary', () => {
-    expect(groupThreadEvents(events as never, 'verbose').map(block => block.type)).toEqual(['activity-group', 'tool', 'activity-group'])
-    expect(groupThreadEvents(events as never, 'normal').map(block => block.type)).toEqual(['activity-group'])
-    expect(groupThreadEvents([...events, { type: 'message', id: 'm', role: 'assistant', text: 'Done' }] as never, 'summary').map(block => block.type)).toEqual(['message'])
+  it('keeps edits visible in every mode and hides quiet tools in summary', () => {
+    expect(groupThreadEvents(events as never, 'verbose').map(block => block.type)).toEqual(['activity-group', 'activity-group', 'tool', 'activity-group'])
+    expect(groupThreadEvents(events as never, 'normal').map(block => block.type)).toEqual(['activity-group', 'activity-group', 'tool', 'activity-group'])
+    expect(groupThreadEvents([...events, { type: 'message', id: 'm', role: 'assistant', text: 'Done' }] as never, 'summary').map(block => block.type)).toEqual(['tool', 'message'])
   })
 
   it('strips raw <tool_use_error> XML tags and avoids rendering single-line failed command errors twice', () => {

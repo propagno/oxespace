@@ -1,3 +1,4 @@
+import { stopJob } from '../services/job-commands'
 import type {
   CreateWorktreeArgs,
   GetJobOutputArgs,
@@ -6,7 +7,6 @@ import type {
   OpenWebPreviewArgs,
   PaneListItem,
   RemoveWorktreeArgs,
-  RunScriptArgs,
   ScriptListItem,
   StopBackgroundJobArgs,
   WorkspaceListItem
@@ -62,13 +62,8 @@ function asRecord(value: unknown): Record<string, unknown> {
 /**
  * Resolve the workspace for a tool call.
  *
- * Order:
- *  1. Explicit header id (`X-OXE-Workspace-Id` / bridge env) when it still exists.
- *  2. Active workspace in OXESpace (`is_active`) — recovers stale or missing
- *     bridge env without requiring the agent (or user) to know the fix.
- *  3. Actionable error listing available workspaces.
- *
- * Agents should never need product knowledge of OXESPACE_WORKSPACE_ID to recover.
+ * A named workspace must still exist. The RPC layer requires a specific
+ * workspace before dispatching tools on behalf of external clients.
  */
 async function requireWorkspace(ctx: ToolContext): Promise<{ id: string; rootPath: string; name: string }> {
   let execution: ReturnType<NonNullable<typeof ctx.executions>['authenticate']> | undefined
@@ -79,30 +74,9 @@ async function requireWorkspace(ctx: ToolContext): Promise<{ id: string; rootPat
     if (explicit) {
       return { id: explicit.id, rootPath: explicit.rootPath, name: explicit.name }
     }
+    throw new Error('Workspace unavailable (stale MCP bridge env). Reconnect to the intended workspace before calling oxespace_list_workspaces.')
   }
-
-  const all = ctx.workspaceServ.list()
-  const active = all.find((ws) => ws.isActive === true)
-  if (active) {
-    return { id: active.id, rootPath: active.rootPath, name: active.name }
-  }
-
-  const available =
-    all.length > 0
-      ? all.map((ws) => `${ws.name} (${ws.id}${ws.isActive ? ', active' : ''})`).join('; ')
-      : '(none — open a folder as a workspace in OXESpace)'
-
-  if (ctx.workspaceId) {
-    throw new Error(
-      `Workspace ${ctx.workspaceId} not found (stale MCP bridge env) and no active workspace is set. ` +
-        `Focus a workspace in OXESpace, or call oxespace_list_workspaces. Available: ${available}`
-    )
-  }
-
-  throw new Error(
-    `No workspace context (missing X-OXE-Workspace-Id) and no active workspace is set. ` +
-      `Focus a workspace in OXESpace, or call oxespace_list_workspaces. Available: ${available}`
-  )
+  throw new Error('No workspace context (missing X-OXE-Workspace-Id). Connect to the intended workspace before calling oxespace_list_workspaces.')
 }
 
 /**
@@ -139,7 +113,8 @@ export async function requireProjectScope(ctx: ToolContext): Promise<ProjectScop
 
 async function listWorkspaces(_args: unknown, ctx: ToolContext): Promise<InternalMcpToolCallResult> {
   const all = ctx.workspaceServ.list()
-  const items: WorkspaceListItem[] = all.map((ws) => ({
+  const visible = ctx.executionId ? all : all.filter(ws => ws.id === ctx.workspaceId)
+  const items: WorkspaceListItem[] = visible.map((ws) => ({
     id: ws.id,
     name: ws.name,
     rootPath: ws.rootPath,
@@ -217,29 +192,6 @@ async function listScripts(_args: unknown, ctx: ToolContext): Promise<InternalMc
   return textResult(items)
 }
 
-async function runScript(args: unknown, ctx: ToolContext): Promise<InternalMcpToolCallResult> {
-  const ws = await requireWorkspace(ctx)
-  const input = asRecord(args) as Partial<RunScriptArgs>
-  const scriptId = expectString(input.scriptId, 'scriptId')
-  const paneRootPath = input.paneRootPath ?? null
-
-  const scripts = await discoverScripts(ctx.fileSystem, ws.id, ws.rootPath)
-  const target = scripts.find((s) => s.id === scriptId)
-  if (!target) {
-    return errorResult(`Script "${scriptId}" not found. Call oxespace_list_scripts first.`)
-  }
-
-  const job = ctx.background.start({
-    workspaceId: ws.id,
-    workspaceRootPath: ws.rootPath,
-    command: target.command,
-    label: target.name,
-    paneRootPath: typeof paneRootPath === 'string' ? paneRootPath : null,
-    confirmed: true
-  })
-  return textResult({ jobId: job.id, status: job.status })
-}
-
 async function listBackgroundJobs(args: unknown, ctx: ToolContext): Promise<InternalMcpToolCallResult> {
   const ws = await requireWorkspace(ctx)
   const input = asRecord(args) as Partial<ListBackgroundJobsArgs>
@@ -262,7 +214,7 @@ async function stopBackgroundJob(args: unknown, ctx: ToolContext): Promise<Inter
   if (!owned) {
     return errorResult(`Job ${jobId} not found in this workspace`)
   }
-  ctx.background.stop(jobId)
+  stopJob(ctx.background, jobId)
   return textResult({ stopped: true, jobId })
 }
 
@@ -573,7 +525,6 @@ export const handlers = {
   createWorktree,
   removeWorktree,
   listScripts,
-  runScript,
   listBackgroundJobs,
   stopBackgroundJob,
   getJobOutput,

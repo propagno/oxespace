@@ -42,7 +42,7 @@ export function KeyboardVisualMap({
           <Badge intent="info">{visibleBoundKeys} {isPt ? 'teclas no mapa' : 'mapped keys'}</Badge>
         </div>
         {selectedKey ? (
-          <Button size="sm" variant="ghost" onClick={() => onSelectKey(null)}>
+          <Button size="sm" variant="secondary" onClick={() => onSelectKey(null)}>
             {isPt ? `Limpar filtro (${selectedKey})` : `Clear filter (${selectedKey})`}
           </Button>
         ) : (

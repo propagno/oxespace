@@ -33,7 +33,7 @@ export function SkillsList(): ReactElement {
     ? skills.filter(skill => `${skill.name} ${skill.description ?? ''}`.toLowerCase().includes(needle))
     : skills
 
-  return <Panel className={styles.group} label={title} title={<span className="settings-title-row">{title}<InfoHint content={renderWithCode(t('tools.skillsList.intro'))} /></span>} actions={skills.length > 0 ? <Badge intent="info">{skills.length}</Badge> : undefined}>
+  return <Panel className={styles.group} label={title} title={<span className="settings-title-row">{title}<InfoHint field={title} content={renderWithCode(t('tools.skillsList.intro'))} /></span>} actions={skills.length > 0 ? <Badge intent="info">{skills.length}</Badge> : undefined}>
     {skills.length > 3 && (
       <div className={styles.skillsToolbar}>
         <TextField

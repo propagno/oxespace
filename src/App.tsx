@@ -71,7 +71,7 @@ import { useAgentStore } from './store/agent.store'
 // The editor's store is not in the entry (OXE-105): it arrives with the first editor, or right after first paint.
 const EDITOR_STORE_CHUNK = chunk(() => import('./store/editor.store'))
 import { useTerminalStore } from './store/terminal.store'
-import { useUIStore } from './store/ui.store'
+import { useUIStore, watchSidebarFit } from './store/ui.store'
 import { selectActiveWorkspace, useWorkspaceStore } from './store/workspace.store'
 import { usePaneLayoutStore } from './store/pane-layout.store'
 import { selectWorkspacesToEvict } from './components/Terminal/webglBudget'
@@ -136,6 +136,7 @@ export function App(): ReactElement {
   const threadSelection = useThreadStore(state => state.selectedId)
   const threadDraft = useThreadDraft(selectMode)
   const codeSidebarWidth = useNavigationPrefs(state => state.width)
+  useEffect(() => watchSidebarFit(codeSidebarWidth), [codeSidebarWidth])
   const [accountsOpen, setAccountsOpen] = useState(false)
   const [containersOpen, setContainersOpen] = useState(false)
   const { activeWorkspaceId, bootstrap, closePane, closeWorkspace, createWorkspace, error, isLoading, loadShellProfiles, setActiveWorkspace, shellProfiles, splitPane, updateGitHubState, updateReviewState, updateEditorState, updateBackgroundState, updateWorktreeState, updateSettings, workspaces } = useWorkspaceStore(useShallow((state) => ({
@@ -787,7 +788,7 @@ export function App(): ReactElement {
             {hasOpenedThread && <div className={applicationView === 'thread' ? 'thread-host' : 'thread-host thread-host-hidden'} data-view="thread" style={{ display: 'flex', flex: 1, minHeight: 0 }} aria-hidden={applicationView !== 'thread'}><ErrorBoundary id="conversations" label={t('app.boundary.conversations')} onReset={ThreadGrid.retry}><Suspense fallback={<ViewSkeleton name="OxeChat" />}>{threadSidebarTab === 'agents' ? <AgentStudioCanvas activeProjectId={threadProject?.projectId ?? activeDraftProjectId ?? threadProjects.find(item => !item.hidden)?.projectId} activeRootPath={newConversationRoot ?? appThread?.rootPath ?? threadProject?.contexts[0]?.rootPath ?? threadProjects.find(item => !item.hidden)?.contexts[0]?.rootPath ?? activeWorkspace?.rootPath} onLeaveDraft={threadDraft.leave} onOpenAddProject={() => setThreadProjectOpen(true)} onStartWorkspaceAgent={agent => { const targetProject = threadProject ?? threadProjects.find(item => !item.hidden); useUIStore.getState().setThreadSidebarTab('conversations'); void import('./store/oxe-agents.store').then(m => m.useOxeAgentsStore.getState().setComposerAgentId(agent.id)).catch(() => undefined); if (targetProject) threadDraft.setProjectId(targetProject.projectId); else setThreadProjectOpen(true) }} onOpenFileInCode={sourcePath => { const root = newConversationRoot ?? appThread?.rootPath ?? threadProject?.contexts[0]?.rootPath ?? threadProjects.find(item => !item.hidden)?.contexts[0]?.rootPath ?? activeWorkspace?.rootPath; if (!root) return; void openThreadInCode(root).then(() => { const ws = useWorkspaceStore.getState().workspaces.find(w => isSameRootPath(w.rootPath, root, window.oxe.app.platform)); if (!ws) return; const relativePath = sourcePath.replace(/^[\\/]+/, ''); void EDITOR_STORE_CHUNK.load().then(m => m.useEditorStore.getState().openFile({ workspaceId: ws.id, rootPath: ws.rootPath, relativePath })).catch(() => undefined) }) }} /> : activeDraftProjectId !== undefined ? <NewConversationScreen key={`${activeDraftProjectId ?? ''}:${threadDraft.rootPath ?? ''}:${threadDraft.parentId ?? ''}`} projectId={activeDraftProjectId ?? ''} rootPath={threadDraft.rootPath} parentThreadId={threadDraft.parentId} onAddProject={() => setThreadProjectOpen(true)} onCreated={threadDraft.leave} /> : <ThreadGrid onNewThread={newThread} onAccounts={openThreadAccounts} onDelegations={() => setDelegatedWorkOpen(true)} />}</Suspense></ErrorBoundary></div>}
             <ErrorBoundary id="mode-view" label="OxeQuery"><DataHosts view={applicationView} /></ErrorBoundary>
             {workspaces
-              .filter((ws) => ws.id === activeWorkspaceId || visitedWorkspaceIds.includes(ws.id))
+              .filter((ws) => ws.id === activeWorkspaceId || visitedWorkspaceIds.includes(ws.id) || webPreviewOpenByWorkspace[ws.id] === true)
               .map((ws) => {
                 const surfaceVis = resolveWorkspaceSurfaceVisibility({ workspaceId: ws.id, activeWorkspaceId, applicationView, paneIds: ws.panes.map((p) => p.id), maximizedPaneId, activePaneId: activePane?.id ?? null, isIntegrationPanelOpen, isSearchPanelOpen, containersOpen })
                 const { isActive } = surfaceVis
@@ -807,6 +808,7 @@ export function App(): ReactElement {
                       onSplitPane={(paneId, dir) => splitWorkspacePane(ws.id, paneId, dir)}
                       onActivatePane={setActivePane}
                       webPreviewVisible={webPreviewOpenByWorkspace[ws.id] === true}
+                      previewOnly={ws.id !== activeWorkspaceId && !visitedWorkspaceIds.includes(ws.id)}
                       integrationVisible={surfaceVis.integrationVisible}
                       searchVisible={surfaceVis.searchVisible}
                       containersVisible={surfaceVis.containersVisible}

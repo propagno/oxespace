@@ -6,8 +6,8 @@ import type { ThreadNavigationStatus } from './threadNavigationStatus'
  * list can be virtualized.
  *
  * calm    finished, idle or stopped, no worktree branch and no changes: one line, the age on the right
- * work    a worktree branch or +N −N: two lines, line 2 says them in the quiet text colour
- * signal  needs you, failed or working: two lines, one state glyph on the right, line 2 says the state
+ * work    a worktree branch: two lines, line 2 says them in the quiet text colour
+ * signal  needs you or failed: two lines, one state glyph on the right, line 2 says the state
  * child   a parallel or delegated chat under its parent: one line
  * resume  the same conversation outside the list (/resume): two lines with every fact
  */
@@ -22,6 +22,6 @@ export const ROW_SIGNAL: Readonly<Partial<Record<ThreadNavigationStatus, SignalS
 export function threadRowVariant(kind: ThreadNavigationStatus, facts: { child?: boolean; listed?: boolean; branch?: boolean; changes?: boolean }): ThreadRowVariant {
   if (facts.listed === false) return 'resume'
   if (facts.child) return 'child'
-  if (ROW_SIGNAL[kind]) return 'signal'
-  return facts.branch || facts.changes ? 'work' : 'calm'
+  if (kind !== 'running' && ROW_SIGNAL[kind]) return 'signal'
+  return facts.branch ? 'work' : 'calm'
 }

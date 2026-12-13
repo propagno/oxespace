@@ -131,6 +131,31 @@ describe('OXE-482 · McpToolPickerPopover (Tool Picker, Pinning/Quarantine & MCP
     expect(screen.queryByTestId('mcp-picker-server-compromised')).toBeNull()
   })
 
+  it('lets a search result collapse and reopen without changing the unfiltered tree or permissions', () => {
+    const servers = Array.from({ length: 20 }, (_, i) => makeServer({
+      id: `srv-${i}`, name: `group-${i}`,
+      tools: Array.from({ length: 25 }, (_, j) => ({ name: `task_${j}`, description: 'Demo', inputSchema: {} }))
+    }))
+    useMcpStore.setState({ serversByWorkspace: { 'ws-1': servers } })
+    render(<McpToolPickerPopover workspaceId="ws-1" threadId="thread-1" open initialTab="tools"
+      onOpenChange={() => undefined} trigger={<span />} />)
+    const search = screen.getByLabelText(/Filter MCP tools and resources/i)
+    const toggle = screen.getByTestId('mcp-picker-server-group-0').querySelector('button[aria-expanded]')!
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.change(search, { target: { value: 'task_24' } })
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByTestId('mcp-picker-tools-group-0')).toBeNull()
+    expect(screen.getByTestId('mcp-picker-tools-group-1')).toBeVisible()
+    fireEvent.click(toggle)
+    expect(screen.getByTestId('mcp-picker-tools-group-0')).toHaveTextContent('task_24')
+    expect(search).toHaveValue('task_24')
+    fireEvent.change(search, { target: { value: '' } })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(useMcpPickerStore.getState().disabledToolsByThread).toEqual({})
+  })
+
   it('lists and attaches MCP Resources from trusted servers into conversation context', async () => {
     const attached: McpResourceAttachment[] = []
     render(

@@ -1,6 +1,25 @@
-import type { Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
+
+export async function checkUsageFailureCard(page: Page): Promise<void> {
+  const failureCard = page.locator('.thread-failure-card')
+  await expect(failureCard.getByText('Usage allowance exhausted', { exact: true })).toBeVisible()
+  await failureCard.locator('summary').filter({ hasText: /^Technical details$/ }).click()
+  await expect(failureCard.getByLabel('Technical details', { exact: true })).toContainText('hit the session usage limit')
+  await expect(failureCard.getByText(/^Session · 5 hours · 100% used · Resets in (59m|60m|1h)$/)).toBeVisible()
+  await expect(failureCard.locator('.thread-usage-window time')).toHaveCount(2)
+  await failureCard.getByRole('button', { name: 'Refresh usage', exact: true }).click()
+  await expect(failureCard.getByText(/^Weekly · 72% used · Resets in (23h|24h)$/)).toBeVisible()
+  for (const width of [900, 1280]) {
+    await page.setViewportSize({ width, height: 720 })
+    await expect(failureCard.getByRole('button', { name: 'Refresh usage', exact: true })).toBeVisible()
+    expect(await failureCard.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await page.screenshot({ path: `test-results/thread-failure-usage-${width}.png` })
+  }
+  await failureCard.locator(':scope > summary').click()
+  await expect(failureCard).not.toHaveAttribute('open')
+}
 
 /** Optional measurements at existing visual checkpoints; no provider inference. */
 export async function recordThreadVisualAudit(page: Page, checkpoint: string): Promise<void> {

@@ -7,8 +7,31 @@ import {
   daemonUserHash,
   defaultPtyDaemonEndpoint,
   generateDaemonToken,
+  type PtyDaemonAttachResult,
   type PtyDaemonEvent
 } from './pty-daemon-protocol'
+
+export interface DaemonPtyClientOptions {
+  endpoint: string
+  token: string
+  connectTimeoutMs?: number
+  platform?: NodeJS.Platform
+  reconnect?: () => Promise<{ endpoint: string; token: string }>
+}
+
+export interface DaemonSpawnInput {
+  sessionId: string
+  file: string
+  args: string[]
+  cwd: string
+  cols: number
+  rows: number
+  env?: Record<string, string>
+}
+
+export interface DaemonAttachedSession extends PtyDaemonAttachResult {
+  pty: IPty
+}
 
 type ExitEvent = { exitCode: number; signal?: number }
 
@@ -42,6 +65,7 @@ export class DaemonPtyProxy implements IPty {
   private readonly exitEmitter = new Emitter<ExitEvent>()
   private readonly spawnEmitter = new Emitter<number>()
   private ended = false
+  private initialEvents?: (string | ExitEvent)[]
   private spawnReady: boolean
   private readonly pendingWrites: string[] = []
   readonly onData = this.dataEmitter.event
@@ -88,10 +112,26 @@ export class DaemonPtyProxy implements IPty {
   }
 
   /** @internal */
+  deferInitialEvents(): void {
+    // O consumidor instala os ouvintes após await. Guardar apenas até o
+    // próximo turno, sem atrasar os demais IDs nem reanexos do mesmo proxy.
+    const events: (string | ExitEvent)[] = []
+    this.initialEvents = events
+    setImmediate(() => {
+      this.initialEvents = undefined
+      for (const event of events) {
+        if (typeof event === 'string') this.dataEmitter.fire(event)
+        else this.exitEmitter.fire(event)
+      }
+    })
+  }
+
+  /** @internal */
   receiveEvent(event: PtyDaemonEvent): void {
     if (this.ended) return
     if (event.event === 'data') {
-      this.dataEmitter.fire(event.data)
+      if (this.initialEvents) this.initialEvents.push(event.data)
+      else this.dataEmitter.fire(event.data)
     } else if (event.event === 'process') {
       this.process = event.process
     } else if (event.event === 'exit') {
@@ -117,7 +157,8 @@ export class DaemonPtyProxy implements IPty {
   end(event: ExitEvent): void {
     if (this.ended) return
     this.ended = true
-    this.exitEmitter.fire(event)
+    if (this.initialEvents) this.initialEvents.push(event)
+    else this.exitEmitter.fire(event)
   }
 }
 

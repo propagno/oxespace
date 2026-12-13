@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { evidenceText } from './thread-evidence'
 import { splitThreadPatch } from '../../../../shared/threadPatch'
 import type { ThreadAgentInput, ThreadAttachment, ThreadCommandResult, ThreadConfiguration, ThreadEvent, ThreadRequest, ThreadRequestResponse, ThreadSubagent, ThreadUsage } from '../../../../shared/types/thread'
 import type { TurnCost } from './thread-cost'
@@ -26,7 +28,7 @@ export function text(value: unknown): string { return typeof value === 'string' 
 export function codexApprovalPaths(params: Record<string, unknown>): string[] {
   const changes = params.changes
   const paths = Array.isArray(changes) ? changes.map(value => text(record(value).path)) : changes && typeof changes === 'object' ? Object.keys(changes) : []
-  return paths.filter(Boolean).slice(0, 100).map(value => value.slice(0, 1000))
+  return paths.filter(Boolean)
 }
 
 export function subagentStatus(value: unknown): ThreadSubagent['status'] {
@@ -242,17 +244,18 @@ export function buildTurnDiffEvent(params: Record<string, unknown>): ThreadEvent
   const turnId = text(params.turnId)
   if (!turnId) return null
   const files = splitThreadPatch(text(params.diff))
-  return { type: 'turn-diff', id: `turn-diff:${turnId}`, turnId, files: files.slice(0, 100).map(file => (files.length > 100 ? { ...file, truncated: true } : file)) }
+  return { type: 'turn-diff', id: `turn-diff:${turnId}`, turnId, files }
 }
 
 export function parseCodexPlanEvent(params: Record<string, unknown>): ThreadEvent | null {
-  if (!Array.isArray(params.plan)) return null
+  if (!Array.isArray(params.plan) || !text(params.turnId)) return null
   const turnId = text(params.turnId)
   return {
     type: 'plan', id: `plan:${turnId}`, turnId, explanation: text(params.explanation).slice(0, 12000),
     steps: params.plan.slice(0, 100).map(value => {
       const step = record(value)
-      return { label: text(step.step).slice(0, 2000), status: step.status === 'completed' ? 'completed' as const : step.status === 'inProgress' ? 'inProgress' as const : 'pending' as const }
+      const status = step.status === 'failed' || step.status === 'blocked' || step.status === 'skipped' || step.status === 'completed' || step.status === 'inProgress' ? step.status : 'pending'
+      return { ...(text(step.id) ? { id: text(step.id) } : {}), label: text(step.step).slice(0, 2000), status } as Extract<ThreadEvent, { type: 'plan' }>['steps'][number]
     }).filter(step => Boolean(step.label))
   }
 }
@@ -280,26 +283,57 @@ export function parseCodexSubagentEvent(id: string, item: Record<string, unknown
   }
 }
 
-export function parseCodexToolEvent(id: string, item: Record<string, unknown>, params: Record<string, unknown>, started: boolean, bufferedOutput?: string): ThreadEvent {
+function compactionState(status: unknown, started: boolean, failed: boolean): Extract<ThreadEvent, { type: 'tool' }>['state'] {
+  if (status === 'cancelled' || status === 'canceled' || status === 'interrupted') return 'cancelled'
+  if (failed) return 'failed'
+  if (started) return 'running'
+  // Codex can send item/completed with just the compaction id and type.
+  return status === undefined || status === 'completed' ? 'completed' : 'unknown'
+}
+
+export function parseCodexToolEvent(id: string, item: Record<string, unknown>, params: Record<string, unknown>, started: boolean, bufferedOutput?: string, truncated = false): ThreadEvent {
+  const content = record(item.result).content
+  const output = text(item.aggregatedOutput) || bufferedOutput || (item.type === 'mcpToolCall' && Array.isArray(content)
+    ? content.filter(value => ['text', 'inputText'].includes(text(record(value).type))).map(value => text(record(value).text)).join('\n')
+    : dynamicToolOutput(item.contentItems))
   const failed = item.status === 'failed' || item.status === 'declined' || item.success === false || (typeof item.exitCode === 'number' && item.exitCode !== 0) || Boolean(item.error)
   return {
-    type: 'tool', id, name: text(item.type), state: started ? 'running' : failed ? 'failed' : 'completed',
-    detail: (text(item.command) || [text(item.namespace), text(item.tool)].filter(Boolean).join('/') || text(record(item.error).message) || (Array.isArray(item.changes) ? item.changes.map(value => text(record(value).path)).join('\n') : '')).slice(0, 65536),
-    output: (text(item.aggregatedOutput) || bufferedOutput || dynamicToolOutput(item.contentItems)).slice(-65536),
+    type: 'tool', id, name: text(item.type),
+    state: item.type === 'contextCompaction' ? compactionState(item.status, started, failed) : started ? 'running' : failed ? 'failed' : 'completed',
+    detail: (text(item.command) || [text(item.server) || text(item.namespace), text(item.tool)].filter(Boolean).join('/') || text(record(item.error).message) || (Array.isArray(item.changes) ? item.changes.map(value => text(record(value).path)).join('\n') : '')).slice(0, 65536),
+    output: output.slice(-65536), ...(truncated || output.length > 65536 ? { outputTruncated: true } : {}),
     ...(typeof item.exitCode === 'number' ? { exitCode: item.exitCode } : {}), turnId: text(params.turnId),
     ...(item.type === 'fileChange' && Array.isArray(item.changes) ? {
-      files: item.changes.slice(0, 100).map(value => {
+      files: item.changes.map(value => {
         const change = record(value), kind = record(change.kind), move = text(kind.move_path)
         return {
           path: move || text(change.path), ...(move ? { previousPath: text(change.path) } : {}),
           kind: move ? 'rename' as const : kind.type === 'add' ? 'add' as const : kind.type === 'delete' ? 'delete' as const : 'update' as const,
           source: 'native-patch' as const, authorship: 'provider' as const, state: started ? 'running' as const : failed ? 'failed' as const : 'completed' as const,
-          ...(typeof change.diff === 'string' ? { patch: change.diff } : {}), ...(item.changes instanceof Array && item.changes.length > 100 ? { truncated: true } : {})
+          ...(typeof change.diff === 'string' ? { patch: change.diff } : {})
         }
       }).filter(file => Boolean(file.path))
     } : {}),
     ...(started ? { startedAt: Date.now() } : { completedAt: Date.now() })
   }
+}
+
+function reviewEvidence(params: Record<string, unknown>): ThreadRequest['artifactReview'] {
+  if (!Array.isArray(params.changes) || !params.changes.length) return
+  const artifacts: string[] = []
+  const hash = createHash('sha256')
+  let preview = '', truncated = false
+  for (const raw of params.changes) {
+    const change = record(raw)
+    if (!text(change.path) || typeof change.diff !== 'string') return
+    const digest = createHash('sha256').update(change.diff).digest('hex')
+    artifacts.push('native-patch:' + digest)
+    hash.update(JSON.stringify([change.path, change.kind, digest]))
+    const part = text(change.path) + '\n' + evidenceText(change.diff) + '\n'
+    if (part.length + preview.length > 16384) truncated = true
+    preview += part.slice(0, 16384 - preview.length)
+  }
+  return { itemId: text(params.itemId) || undefined, version: hash.digest('hex'), artifacts, preview, truncated }
 }
 
 export function toCodexThreadRequest(id: string, method: string, params: Record<string, unknown>): ThreadRequest {
@@ -331,12 +365,14 @@ export function toCodexThreadRequest(id: string, method: string, params: Record<
   const available = (Array.isArray(params.availableDecisions) ? params.availableDecisions : []).filter((value): value is RequestDecision => typeof value === 'string' && ['accept', 'acceptForSession', 'decline', 'cancel'].includes(value))
   const fileChange = method.includes('file') || method === 'applyPatchApproval'
   const paths = fileChange ? codexApprovalPaths(params) : []
+  const artifactReview = fileChange ? reviewEvidence(params) : undefined
   return {
     id, nativeId: id, nativeMethod: method, kind: 'approval', toolName: fileChange ? 'fileChange' : 'command',
     title: fileChange ? 'Approve file changes' : 'Approve command', detail: detail || 'The agent requests your permission.',
     ...(command ? { command } : {}), ...(paths.length ? { paths } : {}), ...(reason ? { reason } : {}),
     ...(text(params.cwd) ? { cwd: text(params.cwd).slice(0, 1000) } : {}),
     generation: 0, createdAt: Date.now(), state: 'pending', turnId: text(params.turnId),
-    availableDecisions: available.length ? available : ['accept', 'decline']
+    ...(artifactReview ? { artifactReview } : {}),
+    availableDecisions: available.length ? available.filter(value => !artifactReview || value !== 'acceptForSession') : ['accept', 'decline']
   }
 }

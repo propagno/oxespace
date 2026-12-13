@@ -43,7 +43,7 @@ test('an approval that arrives while Settings is open opens on top; Esc denies o
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
     await expect(settings).toBeVisible()
     await settings.locator('nav[aria-label="Settings categories"] button').filter({ hasText: 'General' }).first().click()
-    const field = settings.getByLabel('Recently visited workspaces kept ready')
+    const field = settings.getByRole('spinbutton', { name: 'Recently visited workspaces kept ready', exact: true })
     await field.focus()
     const box = await scroller(page)
     const scrolled = await box.evaluate(node => { const element = node as HTMLElement; element.scrollTop = Math.min(120, element.scrollHeight - element.clientHeight); return element.scrollTop })

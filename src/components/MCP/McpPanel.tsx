@@ -478,16 +478,16 @@ function McpServerRow({ server, agentState, busy, expanded, trustPrompt, removeP
         />
         <McpOAuthAction server={server} disabled={busy} />
         {testing ? (
-          <Button variant="ghost" size="sm" onClick={onStop} title={tc('mcp.stopTest')}>
+          <Button variant="secondary" size="sm" onClick={onStop} title={tc('mcp.stopTest')}>
             <Square size={12} aria-hidden="true" /> {tc('background.stop')}
           </Button>
         ) : quarantined ? (
           // Test never trusts a quarantined server: trusting it again is its own decision, with what changed in view.
-          <Button variant="ghost" size="sm" disabled={busy} onClick={onTrustAgain} aria-label={tc('mcp.trustAgainLabel', { name: server.name })} data-testid="mcp-trust-again-button">
+          <Button variant="secondary" size="sm" disabled={busy} onClick={onTrustAgain} aria-label={tc('mcp.trustAgainLabel', { name: server.name })} data-testid="mcp-trust-again-button">
             <ShieldCheck size={12} aria-hidden="true" /> {tc('mcp.trustAgain')}
           </Button>
         ) : (
-          <Button variant="ghost" size="sm" disabled={busy} onClick={onTest} title={tc('mcp.testServerTitle')}>
+          <Button variant="secondary" size="sm" disabled={busy} onClick={onTest} title={tc('mcp.testServerTitle')}>
             <PlugZap size={12} aria-hidden="true" /> {tc('mcp.testButton')}
           </Button>
         )}
@@ -511,14 +511,14 @@ function McpServerRow({ server, agentState, busy, expanded, trustPrompt, removeP
           {trustPrompt && !quarantined ? (
             <div className="mcp-inline-confirm">
               <span>{tc('mcp.trustQuestion')}</span>
-              <Button variant="ghost" size="sm" disabled={busy} onClick={onCancelTrust}>{tc('github.cancel')}</Button>
+              <Button variant="secondary" size="sm" disabled={busy} onClick={onCancelTrust}>{tc('github.cancel')}</Button>
               <Button variant="primary" size="sm" disabled={busy} onClick={onTrustAndTest}>{tc('mcp.trustAndTest')}</Button>
             </div>
           ) : null}
           {removePrompt ? (
             <div className="mcp-inline-confirm">
               <span>{tc('mcp.removeQuestion', { name: server.name })}</span>
-              <Button variant="ghost" size="sm" disabled={busy} onClick={onCancelRemove}>{tc('github.cancel')}</Button>
+              <Button variant="secondary" size="sm" disabled={busy} onClick={onCancelRemove}>{tc('github.cancel')}</Button>
               <Button variant="danger" size="sm" disabled={busy} onClick={onRemove}>{tc('mcp.remove')}</Button>
             </div>
           ) : null}
@@ -949,7 +949,7 @@ function McpCreateForm({ workspaceId, initial, editing, onCancel, onCreated }: M
 
       {error ? <ErrorState compact title={tc('mcp.form.failed')} message={error} /> : null}
       <div className="mcp-create-actions">
-        <Button variant="ghost" onClick={onCancel} disabled={busy}>{tc('github.cancel')}</Button>
+        <Button variant="secondary" onClick={onCancel} disabled={busy}>{tc('github.cancel')}</Button>
         {mode === 'form' ? (
           <Button type="submit" variant="primary" disabled={busy || !name.trim() || (isEditingRemote ? !url.trim() : (!remote && !command.trim()))}>{isEditing ? tc('mcp.form.save') : tc('mcp.form.add')}</Button>
         ) : (

@@ -404,7 +404,7 @@ export function ThreadRequestCard({ request, agent, disabled: disabledProp, turn
                   {editedCommandEmpty && <span className={styles.commandEscalated} role="status">{t('request.commandEmpty')}</span>}
                   {!editedCommandEmpty && impactRiskEscalated && <span className={styles.commandEscalated} role="status">{t('request.commandRiskEscalated')}</span>}
                 </span>
-                <Button size="sm" variant="ghost" icon={<RotateCcw size={12} aria-hidden="true" />} disabled={disabled || !isCommandModified} onClick={resetEditedCommand}>{t('request.resetCommand')}</Button>
+                <Button size="sm" variant="secondary" icon={<RotateCcw size={12} aria-hidden="true" />} disabled={disabled || !isCommandModified} onClick={resetEditedCommand}>{t('request.resetCommand')}</Button>
               </div>
               <span role="status" className={styles.live}>{copied ? t('markdown.copied') : ''}</span>
             </div>
@@ -417,7 +417,7 @@ export function ThreadRequestCard({ request, agent, disabled: disabledProp, turn
                   {editedCommandEmpty && <span className={styles.commandEscalated} role="status">{t('request.commandEmpty')}</span>}
                   {!editedCommandEmpty && impactRiskEscalated && <span className={styles.commandEscalated} role="status">{t('request.commandRiskEscalated')}</span>}
                 </span>
-                <Button size="sm" variant="ghost" icon={<RotateCcw size={12} aria-hidden="true" />} disabled={disabled} onClick={resetEditedCommand}>{t('request.resetCommand')}</Button>
+                <Button size="sm" variant="secondary" icon={<RotateCcw size={12} aria-hidden="true" />} disabled={disabled} onClick={resetEditedCommand}>{t('request.resetCommand')}</Button>
               </div>}
               <span role="status" className={styles.live}>{copied ? t('markdown.copied') : ''}</span>
             </div>}
@@ -538,7 +538,7 @@ export function ThreadRequestCard({ request, agent, disabled: disabledProp, turn
       <ul>{policy.reasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul>
       {policy.warnings?.map((warning, index) => <p key={index} role="note">{warning}</p>)}
     </div>}
-    {(request.questions?.length ?? 0) > 1 && <nav className={cx('thread-question-steps', styles.steps)} aria-label={t('request.questions')}><Button variant="ghost" size="sm" disabled={step === 0 || disabled} onClick={() => setStep(value => value - 1)}>{t('request.previous')}</Button><span role="status" className={cx('thread-question-progress', styles.progress)}>{request.questions!.map((question, index) => <i key={question.id} aria-hidden="true" className={index === step ? cx('is-current', styles.current) : (answers[question.id]?.some(value => value.trim()) ? cx('is-answered', styles.answered) : undefined)} />)}<span>{t('request.progress', { current: step + 1, total: request.questions!.length })}</span></span><Button variant="ghost" size="sm" disabled={step === request.questions!.length - 1 || disabled} onClick={() => setStep(value => value + 1)}>{t('request.next')}</Button></nav>}
+    {(request.questions?.length ?? 0) > 1 && <nav className={cx('thread-question-steps', styles.steps)} aria-label={t('request.questions')}><Button variant="secondary" size="sm" disabled={step === 0 || disabled} onClick={() => setStep(value => value - 1)}>{t('request.previous')}</Button><span role="status" className={cx('thread-question-progress', styles.progress)}>{request.questions!.map((question, index) => <i key={question.id} aria-hidden="true" className={index === step ? cx('is-current', styles.current) : (answers[question.id]?.some(value => value.trim()) ? cx('is-answered', styles.answered) : undefined)} />)}<span>{t('request.progress', { current: step + 1, total: request.questions!.length })}</span></span><Button variant="secondary" size="sm" disabled={step === request.questions!.length - 1 || disabled} onClick={() => setStep(value => value + 1)}>{t('request.next')}</Button></nav>}
     {request.questions?.length ? <div className={cx('thread-question-body', styles.body)}>{request.questions.map((question, index) => <fieldset key={question.id} disabled={disabled} hidden={index !== step}>
       <legend>{question.header && <small>{question.header}</small>}{question.question}</legend>
       {question.options?.length ? question.options.map((option, optionIndex) => {

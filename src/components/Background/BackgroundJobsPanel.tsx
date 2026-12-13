@@ -172,7 +172,7 @@ export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false, inCon
         <span className="bg-jobs-dock-count" title={countText}>{countText}</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)', flex: 'none' }}>
           {source === 'delegated' ? (
-            <Button variant="ghost" size="sm" onClick={() => openDelegations()}>
+            <Button variant="secondary" size="sm" onClick={() => openDelegations()}>
               {t('delegated.manageAll')}
             </Button>
           ) : null}
@@ -231,19 +231,19 @@ export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false, inCon
               {task.lastReport ? <p>{task.lastReport}</p> : null}
               {task.error ? <Notice intent="danger">{humanizeError(task.error)}</Notice> : null}
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-1)', marginTop: 'var(--space-2)' }}>
-                <Button variant="ghost" size="sm" onClick={() => openDelegatedTask(task)}>
+                <Button variant="secondary" size="sm" onClick={() => openDelegatedTask(task)}>
                   {t('updates.whatsNew.open', { ns: 'common' })}
                 </Button>
-                <Button variant="ghost" size="sm" onClick={() => openDelegations(task.id)}>
+                <Button variant="secondary" size="sm" onClick={() => openDelegations(task.id)}>
                   {t('ui.details', { ns: 'common' })}
                 </Button>
                 {canResume ? (
-                  <Button variant="ghost" size="sm" disabled={busy === task.id} onClick={() => { void handleDelegationControl(task, 'resume') }}>
+                  <Button variant="secondary" size="sm" disabled={busy === task.id} onClick={() => { void handleDelegationControl(task, 'resume') }}>
                     {t('delegated.actions.resume')}
                   </Button>
                 ) : null}
                 {canCancel ? (
-                  <Button variant="ghost" size="sm" disabled={busy === task.id} onClick={() => setCancellingTask(task)}>
+                  <Button variant="secondary" size="sm" disabled={busy === task.id} onClick={() => setCancellingTask(task)}>
                     {t('ui.cancel', { ns: 'common' })}
                   </Button>
                 ) : null}

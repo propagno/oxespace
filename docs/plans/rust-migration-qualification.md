@@ -1,5 +1,7 @@
 # Migração para Rust · Qualificação local da 1.6.16
 
+Na base 1.6.18, a [prioridade P0 passa a ser a experiência conversacional do OxeChat](oxechat-performance-1618.md). Os resultados abaixo continuam como histórico de qualificação.
+
 Base 6237d7a67fc6fd248a193fd47f4e83053b920daa, 5.157 arquivos versionados. Windows x64, i7-11370H, 16 GB, Git 2.53.0.windows.2, Electron 44.12.2. A instalação original serve de controle. Os processos de teste usam pipes e tokens próprios. Nenhuma alteração de conta ou de perfil instalado.
 
 ## Decisões por onda

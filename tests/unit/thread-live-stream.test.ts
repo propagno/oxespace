@@ -47,6 +47,20 @@ describe('live streamed text (OXE-520)', () => {
     expect(seen).not.toHaveBeenCalled()
   })
 
+  it('makes a new row readable on the first frame and keeps subsequent deltas batched', async () => {
+    vi.useFakeTimers({ now: 0 })
+    const f = stream()
+    f.deltas.push('t', delta('Olá'))
+    await f.tick(DELTA_LIVE_MS)
+    expect(f.persisted).toEqual([{ id: 'answer', text: 'Olá' }])
+    f.deltas.push('t', delta(' 🚀'))
+    await f.tick(DELTA_LIVE_MS)
+    expect(f.sent[1].chunks).toEqual([{ id: 'answer', at: 3, text: ' 🚀' }])
+    expect(f.persisted).toHaveLength(1)
+    await f.tick(DELTA_PERSIST_MS)
+    expect(f.persisted).toHaveLength(2)
+  })
+
   it('persistence keeps its batch while the window is fed every frame', async () => {
     vi.useFakeTimers({ now: 0 })
     const f = stream()
@@ -65,7 +79,7 @@ describe('live streamed text (OXE-520)', () => {
     expect(f.persisted.map(entry => entry.text).join('')).toBe('a'.repeat(80))
   })
 
-  it('a running conversation streams its deltas to the window before its history is written', async () => {
+  it('persists the first frame with its live update and batches subsequent history writes', async () => {
     const db = openInMemoryDatabase(); databases.push(db)
     db.prepare("INSERT INTO workspaces (id, name, root_path, layout, default_shell_profile_id) VALUES ('A', 'A', '/project-A', '1x1', 'builtin-claude')").run()
     let emit: (event: ThreadEvent) => void = () => {}
@@ -76,13 +90,22 @@ describe('live streamed text (OXE-520)', () => {
     const live: ThreadStreamChunk[] = []
     manager.configureStream((threadId, chunks) => { if (threadId === id) live.push(...chunks) })
     await manager.send(id, 'Explain')
+    vi.useFakeTimers()
+    const saved = () => db.prepare("SELECT data_json FROM conversation_events WHERE thread_id = ? AND json_extract(data_json, '$.id') = 'answer'").get(id)
     emit({ type: 'delta', id: 'answer', text: 'Part one' })
-    const sentAt = Date.now()
-    await vi.waitFor(() => expect(live).toEqual([{ id: 'answer', at: 0, text: 'Part one' }]), { interval: 2 })
-    expect(Date.now() - sentAt).toBeLessThan(DELTA_PERSIST_MS)
-    await vi.waitFor(() => expect(manager.read(id).events).toContainEqual(expect.objectContaining({ type: 'message', id: 'answer', text: 'Part one' })))
+    await vi.advanceTimersByTimeAsync(DELTA_LIVE_MS - 1)
+    expect(saved()).toBeUndefined()
+    expect(live).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(live).toEqual([{ id: 'answer', at: 0, text: 'Part one' }])
+    expect(saved()).toMatchObject({ data_json: expect.stringContaining('Part one') })
     emit({ type: 'delta', id: 'answer', text: ', part two' })
-    await vi.waitFor(() => expect(live.at(-1)).toEqual({ id: 'answer', at: 8, text: ', part two' }), { interval: 2 })
+    await vi.advanceTimersByTimeAsync(DELTA_LIVE_MS)
+    expect(live.at(-1)).toEqual({ id: 'answer', at: 8, text: ', part two' })
+    expect(saved()).not.toMatchObject({ data_json: expect.stringContaining('part two') })
+    await vi.advanceTimersByTimeAsync(DELTA_PERSIST_MS - DELTA_LIVE_MS)
+    expect(saved()).toMatchObject({ data_json: expect.stringContaining('Part one, part two') })
+    vi.useRealTimers()
     await manager.stop()
   })
 })

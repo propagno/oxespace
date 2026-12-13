@@ -3,7 +3,10 @@ import type { ThreadEvent } from '../../../shared/types/thread'
 import { StatusSignal, type SignalState } from '../../ui'
 
 /** Plan step → signal. Labels are the glossary §5 state words (pending uses idle; that list has no waiting). */
-const STEP: Record<'completed' | 'inProgress' | 'pending', { state: SignalState; word: 'completed' | 'running' | 'idle' }> = {
+const STEP: Record<Extract<ThreadEvent, { type: 'plan' }>['steps'][number]['status'], { state: SignalState; word: 'completed' | 'running' | 'idle' | 'failed' }> = {
+  failed: { state: 'failed', word: 'failed' },
+  blocked: { state: 'waiting', word: 'idle' },
+  skipped: { state: 'waiting', word: 'idle' },
   completed: { state: 'done', word: 'completed' },
   inProgress: { state: 'working', word: 'running' },
   pending: { state: 'waiting', word: 'idle' }
@@ -25,7 +28,7 @@ export function ThreadPlan({ event }: { event: Extract<ThreadEvent, { type: 'pla
     {event.explanation && <p>{event.explanation}</p>}
     <ol>{event.steps.map((step, index) => {
       const signal = STEP[step.status] ?? STEP.pending
-      return <li key={index} className={`is-${step.status}`}><StatusSignal state={signal.state} label={t(`status.${signal.word}`)} size={14} /><span>{step.label}</span></li>
+      return <li key={step.id ?? index} className={`is-${step.status}`}><StatusSignal state={signal.state} label={t(`status.${signal.word}`)} size={14} /><span>{step.label}</span>{(step.status === 'blocked' || step.status === 'skipped' || step.status === 'failed') && <small>{t(`presentation.${step.status}`)}</small>}</li>
     })}</ol>
   </section>
 }

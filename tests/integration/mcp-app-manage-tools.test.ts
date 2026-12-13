@@ -27,6 +27,24 @@ async function call(name: string, args: Record<string, unknown>, ctx: ToolContex
 }
 
 describe('manage tools', () => {
+  it.each(['create', 'activate'])('requires one approval before workspace %s and publishes the resulting workspace', async action => {
+    const workspaceChanged = vi.fn()
+    const app = { agents: { workspaceChanged } } as unknown as ToolContext['app']
+    const args = action === 'create' ? { action, rootPath: process.cwd(), name: 'sample' } : { action, workspaceId: WS.id }
+    const change = vi.fn(() => ({ ...WS, rootPath: process.cwd() }))
+    const denied = setup(app, { decide: 'deny' })
+    Object.assign(denied.ctx.workspaceServ, { create: change, setActive: change })
+    expect(await call('oxespace_workspace_change', args, denied.ctx)).toMatchObject({ ok: false, code: 'denied' })
+    expect(change).not.toHaveBeenCalled()
+    expect(workspaceChanged).not.toHaveBeenCalled()
+    const allowed = setup(app)
+    Object.assign(allowed.ctx.workspaceServ, { create: change, setActive: change })
+    expect(await call('oxespace_workspace_change', args, allowed.ctx)).toMatchObject({ ok: true, result: { workspaceId: WS.id } })
+    expect(allowed.asked).toHaveLength(1)
+    expect(change).toHaveBeenCalledOnce()
+    expect(workspaceChanged).toHaveBeenCalledWith(change.mock.results[0].value)
+  })
+
   it('are offered to normal Threads only and never retried by the bridge', () => {
     const block = /const READ_ONLY_TOOLS = new Set\(\[([\s\S]*?)\]\)/.exec(readFileSync('resources/mcp-bridge/oxespace-mcp.cjs', 'utf8'))![1]
     for (const name of APP_MANAGE_TOOL_NAMES) {

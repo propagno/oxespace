@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ThreadEvent } from '../shared/types/thread'
+import { isTerminalToolState, nextToolState } from '../electron/main/services/conversation/kernel/tool-call-machine'
 import { AntigravityConversationAdapter } from '../electron/main/services/conversation/antigravity-conversation'
 import type { ConversationTransport } from '../electron/main/services/conversation/codex-conversation'
 
@@ -46,7 +47,10 @@ describe('Antigravity adapter tool normalization', () => {
     })
 
     const cancelledTool = events.find(e => e.type === 'tool' && e.id === 'c1')
-    expect(cancelledTool).toMatchObject({ type: 'tool', state: 'failed', detail: 'npm run dev' })
+    expect(cancelledTool).toMatchObject({ type: 'tool', state: 'cancelled', detail: 'npm run dev' })
+    if (cancelledTool?.type !== 'tool') throw new Error('Missing cancellation')
+    expect(isTerminalToolState(cancelledTool.state)).toBe(true)
+    expect(nextToolState(cancelledTool.state, 'running')).toBe('cancelled')
     const listTool = events.find(e => e.type === 'tool' && e.id === 'c2')
     expect(listTool).toMatchObject({ type: 'tool', name: 'LS', state: 'completed' })
     await adapter.dispose()

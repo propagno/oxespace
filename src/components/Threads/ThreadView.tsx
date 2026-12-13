@@ -1,3 +1,4 @@
+import { RequestNavigation, focusRequest } from './ThreadRequestSlot'
 import { Button, cx, ErrorState, Skeleton, Spinner, toast } from '../../ui'
 import type { PreviewAttachment } from '../WebPreview/WebPreviewPanel'
 import { attachmentFile } from '../WebPreview/previewAttachment'
@@ -29,8 +30,9 @@ import { threadAccountId } from './AccountRoutingCanvas'
 import { PrStatusBar } from '../GitHub/PrStatusBar'
 import { usePrArchiveOffer } from './usePrArchiveOffer'
 import { ThreadLiveActivity } from './ThreadLiveActivity'
+import { ThreadMcpReceipts } from './ThreadMcpReceipts'
 import { threadQuickReplies } from './threadQuickReplies'
-import { createThreadTimelineBuilder, flattenThreadTimeline, foldFinishedTurns, foldWorkRuns, summarizeThreadEvents } from './threadTimelineModel'
+import { createThreadTimelineProjection, summarizeThreadEvents } from './threadTimelineModel'
 import { errorText, humanizeError } from '../../utils/humanizeError'
 
 const EMPTY_FOLDS: ReadonlySet<string> = new Set()
@@ -276,6 +278,7 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
   const pendingRequests = running ? (snapshot?.pendingRequests ?? summary.pendingRequests) : NO_REQUESTS
   useCompactFeedback(snapshot)
   const viewMode = useThreadViewModeStore(state => state.mode)
+  const debug = viewMode === 'debug'
   // A stable key, so the timeline is not rebuilt on every render only because this array is new.
   const pendingRequestKey = pendingRequests.map(request => request.id).join('\n')
   const shownThreadId = snapshot?.thread.id
@@ -289,14 +292,26 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
     return { threadId: shownThreadId, turns }
   }), [shownThreadId])
   // Rebuilds only the turns a streamed delta changed (threadTimelineModel.ts).
-  const [buildTimeline] = useState(createThreadTimelineBuilder)
-  const turns = useMemo(() => {
-    const built = buildTimeline(events, viewMode)
-    if (viewMode === 'verbose' || finding || !foldCompletedTurns) return built
-    // Lane Q: what is not folded as a whole shows at most one work line between two of the agent's texts.
-    return foldWorkRuns(foldFinishedTurns(built, expandedFolds, new Set(pendingRequestKey ? pendingRequestKey.split('\n') : [])), expandedFolds)
-  }, [buildTimeline, events, viewMode, finding, foldCompletedTurns, expandedFolds, pendingRequestKey])
-  const timelineRows = useMemo(() => flattenThreadTimeline(turns), [turns])
+  const [projectTimeline] = useState(createThreadTimelineProjection)
+  const folds = viewMode === 'verbose' || debug || finding || !foldCompletedTurns ? null : expandedFolds
+  const { turns, timelineRows } = useMemo(() => projectTimeline(events, viewMode, folds, pendingRequestKey, running),
+    [projectTimeline, events, viewMode, folds, pendingRequestKey, running])
+  const requestFocus = useRef(0)
+  const jumpToRequest = useCallback((id: string | undefined) => {
+    const root = timeline.current
+    if (!root || !id) return
+    const ticket = ++requestFocus.current
+    if (focusRequest(id, root)) return
+    const index = timelineRows.findIndex(row => row.event.type === 'request' && row.event.id === id)
+    if (index < 0) return
+    scrollTo(index)
+    let tries = 0
+    const focus = () => {
+      if (requestFocus.current === ticket && timeline.current === root && !focusRequest(id, root) && ++tries < 30) requestAnimationFrame(focus)
+    }
+    requestAnimationFrame(focus)
+  }, [scrollTo, timeline, timelineRows])
+  useEffect(() => () => { requestFocus.current++ }, [shownThreadId])
   // Precompute effective turn durations (combining trailing continuation turns) once per structural change, not per 60fps text delta.
   const eventsRef = useRef(events)
   eventsRef.current = events
@@ -730,13 +745,15 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
     <section className="thread-view" aria-label={t('view.region')} data-agent-tinted={agentTint ? 'true' : undefined} style={{ '--thread-reader-font-size': `${threadFontSize}px`, ...(agentTint ? { '--agent-tint': agentTint } : {}) } as React.CSSProperties}>
     <ThreadContextMenu onQuote={handleQuote} />
     {!hideHeader && <ThreadHeader agentSnapshot={snapshot ?? undefined} thread={snapshot?.thread} workspace={workspace} branch={branch?.branch ?? undefined} pending={pending} running={running} activePanel={review?.panel} changesCount={changesCount} toolPanels={toolPanels} cell={cell}
-      hasPullRequest={hasPullRequest} personalSpace={isPersonalAgentThread} onNowAction={stableNowAction}
+      hasExecution={events.length > 0} hasPullRequest={hasPullRequest} personalSpace={isPersonalAgentThread} onNowAction={stableNowAction}
       onTogglePanel={stableTogglePanel} onCloseCell={onCloseCell} onOpenInCode={requestThreadOpenInCode}
       onCommand={stableHeaderCommand}
       onExport={stableHeaderExport}
       onImport={stableHeaderImport}
       onDelegate={stableHeaderDelegate} onPin={stableHeaderPin} />}
     {finding && <Suspense fallback={null}><ThreadSearchBar rows={timelineRows} events={events} scrollRoot={timeline} scrollTo={scrollTo} focusToken={findFocusToken} onClose={() => { setFinding(false); requestAnimationFrame(() => textarea.current?.focus()) }} /></Suspense>}
+    {debug && snapshot && <Button size="sm" variant="secondary" onClick={() => setPanel({ kind: 'panel', surface: 'events', title: t('presentation.inspect') })}>{t('presentation.inspect')}</Button>}
+    <RequestNavigation.Provider value={jumpToRequest}>
     <div ref={timeline} className="thread-timeline" role="region" tabIndex={0} aria-label={t('view.history')} {...timelineProps}>
       {!snapshot && !selectedId && <SergipeModeStage modeLabel="OxeChat" hideBadge />}
       {snapshot && <ThreadTurnMinimap rows={timelineRows} activeTurnId={activeTurnId} scrollTo={scrollTo} />}
@@ -775,7 +792,8 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
             {threadStarters().map(starter => <Button key={starter.id} variant="secondary" className="thread-opening-starter" onClick={() => onNewThread(starter.prompt)}><strong>{starter.label}</strong><span>{starter.prompt}</span></Button>)}
           </div>}
         </div>}
-        <ThreadTimelineWindow key={snapshot?.thread.id ?? 'empty'} rows={timelineRows} scrollRef={timeline} followingRef={timelineFollowing} onViewportUpdateRef={updateTimelineViewport} scrollToRef={scrollToRow} estimateRowSize={estimateTimelineRowSize}>{renderTimelineRow}</ThreadTimelineWindow>
+        <ThreadTimelineWindow key={'timeline:' + (snapshot?.thread.id ?? 'empty')} rows={timelineRows} scrollRef={timeline} followingRef={timelineFollowing} onViewportUpdateRef={updateTimelineViewport} scrollToRef={scrollToRow} estimateRowSize={estimateTimelineRowSize}>{renderTimelineRow}</ThreadTimelineWindow>
+        {snapshot && <ThreadMcpReceipts key={snapshot.thread.id} threadId={snapshot.thread.id} events={snapshot.events} />}
         {pendingMessage && <article className="thread-message thread-message-user thread-message-outgoing" aria-label={t('view.sendingMessage')}>{pendingMessage.attachments.length > 0 && <ul className="thread-sent-attachments" aria-label={t('view.attachments')}>{pendingMessage.attachments.map(attachment => <li key={attachment.id} title={attachment.name}><ImageIcon size={14} aria-hidden="true" /><span>{attachment.name}</span><small>{t('view.kilobytes', { size: formatNumber(Math.ceil(attachment.bytes / 1024)) })}</small></li>)}</ul>}<ThreadMessageBody text={pendingMessage.text} role="user" /><small className="thread-message-outgoing-status">{t('view.sending')}</small></article>}
         {snapshot && !pendingMessage && !snapshot.page?.hasMore && !lastPrompt && snapshot.thread.status === 'idle'
           && (personalAgentMeta ? (
@@ -794,8 +812,13 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
         {snapshot && <ThreadLiveActivity snapshot={snapshot} onStop={stopTurn} />}
       </div>
     </div>
+    </RequestNavigation.Provider>
     {(Boolean(snapshot) || Boolean(error) || !api) && <div className="thread-composer-dock"><div className="thread-composer-column">
       {snapshot && <ThreadAnnouncer thread={snapshot.thread} pendingRequests={pendingRequests.length} />}
+      {pendingRequests.length > orphanPendingRequests.length && <nav className="thread-request-links" aria-label={t('requests.positionLabel')}>
+        {pendingRequests.filter(request => !orphanPendingRequests.includes(request)).map(request =>
+          <Button key={request.id} size="sm" variant="secondary" onClick={() => jumpToRequest(request.id)}>{t('announce.needsInput')} · {request.title}</Button>)}
+      </nav>}
       {snapshot && <ThreadDockRequests snapshot={snapshot} pendingRequests={orphanPendingRequests} waiting={pendingRequests.length} pending={pending} action={action} />}
       {showEnd && <Button size="sm" variant="secondary" className="thread-scroll-end" icon={<ArrowDown size={12} aria-hidden="true" />} onClick={scrollEnd}>{newMessages > 0 ? t('view.latestCount', { count: newMessages }) : t('view.latest')}</Button>}
       {snapshot && needsLogin && <div className="thread-connection-notice"><AlertCircle size={14} /><span>{authFailure ? t('view.signIn', { provider: threadProductName(snapshot.thread.provider) }) : accountMessage(account)}</span><Button size="sm" variant={authFailure && account?.state === 'connected' ? 'secondary' : 'primary'} onClick={onAccounts}>{authFailure ? t('view.reconnect') : t('view.connect')}</Button>{authFailure && lastPrompt?.type === 'message' && <Button size="sm" variant={account?.state === 'connected' && account.method === 'subscription' ? 'primary' : 'secondary'} title={t('view.resendTitle')} disabled={pending || account?.state !== 'connected' || account.method !== 'subscription'} onClick={() => void action(() => api!.send(snapshot.thread.id, lastPrompt.text, lastPrompt.attachments?.map(attachment => attachment.id) ?? []))}>{t('view.retry')}</Button>}</div>}
@@ -803,7 +826,7 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
       {snapshot && blocksThreadInput(snapshot.thread) && <div className="thread-connection-notice"><TerminalSquare size={14} /><span>{t('view.recoverBody')}</span><Button size="sm" variant="secondary" disabled={pending} onClick={() => void action(returnFromCli)}>{t('view.recover')}</Button></div>}
       {(error || !api) && <div className="thread-action-error"><ErrorState compact title={error || t('view.serviceUnavailable')} detail={errorDetail || undefined} actions={error && <>
         {errorDetail && onAccounts ? <Button size="sm" onClick={() => { setError(''); setErrorDetail(''); onAccounts() }}>{t('view.connectAgent')}</Button> : null}
-        <Button size="sm" variant="ghost" onClick={() => { setError(''); setErrorDetail('') }}>{t('view.dismissError')}</Button></>} /></div>}
+        <Button size="sm" variant="secondary" onClick={() => { setError(''); setErrorDetail('') }}>{t('view.dismissError')}</Button></>} /></div>}
       {snapshot && <ThreadDockPlan events={snapshot.events} />}
       {snapshot && <ThreadDockQueue snapshot={snapshot} pending={pending} textarea={textarea} action={action} />}
       {snapshot && !isPersonalAgentThread && <PrStatusBar key={snapshot.thread.id} workspaceId={snapshot.thread.workspaceId} rootPath={snapshot.thread.rootPath} onFix={appendToConversation} onStatus={handlePrStatus} />}

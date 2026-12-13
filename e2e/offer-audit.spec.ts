@@ -61,7 +61,7 @@ const PALETTE_EFFECTS: Record<string, Check> = {
   'oxepod.activity': both(view('pods'), async page => { await expect(page.locator('.pod-host').getByRole('region', { name: 'Agent activity' })).toBeVisible() }),
   'oxepod.pruneContainers': both(view('pods'), dialog('Remove every stopped container?')),
   // Kept-ready workspaces is a General preference, shown once.
-  'settings.general': both(settingsPage('General'), async page => { await expect(page.getByLabel('Recently visited workspaces kept ready')).toBeVisible() }),
+  'settings.general': both(settingsPage('General'), async page => { await expect(page.getByRole('spinbutton', { name: 'Recently visited workspaces kept ready', exact: true })).toBeVisible() }),
   'settings.notifications': both(settingsPage('Notifications'), async page => { await expect(page.getByLabel('Number of workspaces to keep mounted')).toHaveCount(0) }),
   'help.whats-new': dialog('What\x27s new in 1.5'),
   'help.shortcuts': dialog('Keyboard shortcuts'),

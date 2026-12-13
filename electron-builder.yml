@@ -1,6 +1,7 @@
 appId: com.oxespace.app
 productName: OXESpace
 compression: maximum
+afterPack: ./scripts/verify-packaged-native.cjs
 electronLanguages:
   - en-US
   - pt-BR
@@ -26,6 +27,8 @@ files:
   # The main process's source maps are private: CI keeps them as the main-sourcemaps artifact, and
   # scripts/symbolicate-stack.mjs reads them to turn a reported stack back into source lines.
   - "!out/**/*.map"
+  # Native binaries run from resources/bin via extraResources on each target.
+  - "!out/native/**"
   # shell-parse.ts loads tree-sitter.wasm and tree-sitter-bash.wasm from app.asar.unpacked;
   # exclude the dev-mode copies in out/main/ so they are not shipped twice (~1.6 MB).
   - "!out/main/wasm/**"
@@ -188,12 +191,28 @@ win:
     # Standalone Rust PTY / Job Object daemon (works with runAsNode: false and zero external Node).
     - from: out/native/oxe-pty-daemon.exe
       to: bin/oxe-pty-daemon.exe
+    - from: out/native/oxe-chat.node
+      to: bin/oxe-chat.node
 nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
+mac:
+  extraResources:
+    - from: THIRD_PARTY_NOTICES.md
+      to: THIRD_PARTY_NOTICES.md
+    - from: resources/icons
+      to: icons
+    - from: resources/icon.png
+      to: icon.png
+    - from: resources/mcp-bridge
+      to: mcp-bridge
+    - from: out/native/oxe-pty-daemon
+      to: bin/oxe-pty-daemon
+    - from: out/native/oxe-chat.node
+      to: bin/oxe-chat.node
 linux:
   # Linux cannot read the multi-resolution .ico. The desktop entry takes every
   # size from resources/icons (16–1024, rendered by `npm run generate:icon`);
@@ -229,6 +248,8 @@ linux:
       to: mcp-bridge
     - from: out/native/oxe-pty-daemon
       to: bin/oxe-pty-daemon
+    - from: out/native/oxe-chat.node
+      to: bin/oxe-chat.node
 appImage:
   # electron-builder renders ${arch} as "x86_64" for AppImage, while the
   # cross-platform release contract uses "x64". Keep the public name stable.

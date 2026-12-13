@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -285,20 +286,18 @@ private fun NeedsYouHeader(request: RemotePendingRequest, critical: Boolean, que
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(15.dp))
-        Text(
-            kind,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = OxeType.weightSemibold),
-            color = fg,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            needsYouTime(request.createdAt),
-            style = MaterialTheme.typography.labelSmall.copy(fontFamily = OxeFonts.mono, fontFeatureSettings = "tnum"),
-            color = fg.copy(alpha = 0.85f),
-            maxLines = 1,
-        )
+        val stacked = LocalDensity.current.fontScale > 1.3f
+        val age = needsYouTime(request.createdAt)
+        val timeStyle = MaterialTheme.typography.labelSmall.copy(fontFamily = OxeFonts.mono, fontFeatureSettings = "tnum")
+        Column(Modifier.weight(1f)) {
+            Text(
+                kind,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = OxeType.weightSemibold),
+                color = fg,
+            )
+            if (stacked) Text(age, style = timeStyle, color = fg.copy(alpha = 0.85f))
+        }
+        if (!stacked) Text(age, style = timeStyle, color = fg.copy(alpha = 0.85f), maxLines = 1)
     }
 }
 

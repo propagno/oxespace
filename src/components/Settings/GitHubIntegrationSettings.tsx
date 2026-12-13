@@ -70,7 +70,7 @@ export function GitHubIntegrationSettings(): ReactElement {
       <div className="settings-git-header">
         <div className="settings-title-row">
           <SettingsPageTitle>{t('github.title')}</SettingsPageTitle>
-          <InfoHint content={t('github.intro')} />
+          <InfoHint field={t('github.title')} content={t('github.intro')} />
         </div>
         <Button size="sm" variant="secondary" disabled={checking} onClick={refreshStatus}>
           <RefreshCw size={13} aria-hidden="true" />

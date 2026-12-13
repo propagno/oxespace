@@ -35,7 +35,6 @@
     <string name="home_paired_title">Pareado com %1$s</string>
     <string name="home_retry">Tentar de novo</string>
     <string name="home_revoked">%1$s removeu este celular. Pareie de novo para reconectar.</string>
-    <string name="home_same_wifi">Só na mesma Wi-Fi: este celular fala direto com o seu computador.</string>
     <string name="home_save">Salvar</string>
     <string name="home_status_connected">Conectado a %1$s</string>
     <string name="home_status_connecting">Conectando a %1$s…</string>

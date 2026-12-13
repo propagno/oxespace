@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
+#[derive(Clone)]
 pub struct TrackedGroup {
     pub group_id: String,
     pub kind: String,
@@ -22,6 +23,12 @@ pub struct ResourceCollector {
 impl ResourceCollector {
     pub fn new() -> Self {
         Self { sys: System::new() }
+    }
+
+    pub fn available_ram(&mut self) -> (u64, u64) {
+        self.sys
+            .refresh_memory_specifics(sysinfo::MemoryRefreshKind::nothing().with_ram());
+        (self.sys.available_memory(), self.sys.total_memory())
     }
 
     /// Samples all OS processes natively (replaces `powershell.exe Get-CimInstance` on Windows and `/bin/ps` on Linux).

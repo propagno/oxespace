@@ -1,4 +1,7 @@
+import { extractLinkedPrsFromEvents, mergeLinkedPrs } from '../pull-request/thread-pr-tracker'
+import type { ThreadSnapshotCache } from './thread-snapshot-cache'
 import { randomUUID } from 'node:crypto'
+import { markChat } from './chat-timing'
 import type { AppDatabase } from '../../db'
 import type { AgentConversationAdapter, ConversationThread, ThreadAgentInput, ThreadAttachment, ThreadConfiguration, ThreadEvent, ThreadFailure, ThreadModelCatalog, ThreadQueuedInput, ThreadRequest, ThreadRequestResponse, ThreadSnapshot } from '../../../../shared/types/thread'
 import { backgroundSummary } from '../../../../shared/threadBackground'
@@ -205,17 +208,17 @@ export async function prepareTurnPrompt(params: {
   return { input, mentioned, brief, checking, briefing }
 }
 
-export function recordTurnStart(params: { id: string; snapshot: ThreadSnapshot; text: string; attachmentIds: string[]; attachments: ThreadAttachment[]; mentionedFiles: Awaited<ReturnType<typeof resolveMentionContext>>['files']; brief: string; origin?: ThreadSendOrigin; author?: Author; history: ThreadHistory }): { turnId: string; operationId: string; eventsFrom: number } {
-  const { id, snapshot, text, attachmentIds, attachments, mentionedFiles, brief, origin, author, history } = params
+export function recordTurnStart(params: { snapshot: ThreadSnapshot; text: string; attachmentIds: string[]; attachments: ThreadAttachment[]; mentionedFiles: Awaited<ReturnType<typeof resolveMentionContext>>['files']; brief: string; origin?: ThreadSendOrigin; author?: Author }): { turnId: string; operationId: string; eventsFrom: number } {
+  const { snapshot, text, attachmentIds, attachments, mentionedFiles, brief, origin, author } = params
   snapshot.thread.status = 'running'; delete snapshot.thread.providerObservation; delete snapshot.thread.queuePause
   if (!snapshot.thread.nativeSessionId && !text.trim().startsWith('/')) delete snapshot.thread.pendingForkContext
   if (isUnnamedThreadTitle(snapshot.thread.title) && !text.trim().startsWith('/')) snapshot.thread.title = deriveThreadTitle(text)
-  const turnId = randomUUID(), operation = history.beginOperation({ threadId: id, turnId, generation: snapshot.thread.generation ?? 1, kind: 'turn' }), eventsFrom = snapshot.events.length
+  const turnId = randomUUID(), operationId = randomUUID(), eventsFrom = snapshot.events.length
   snapshot.events.push({ type: 'message', id: turnId, role: 'user', text, ...(attachments.length ? { attachments: stripAttachmentPaths(attachments) } : {}), ...(mentionedFiles.length ? { context: mentionedFiles } : {}), ...(brief ? { brief } : {}), ...(origin === 'execute-plan' ? { origin } : {}), ...(author ? { author } : {}) })
   snapshot.turns ??= []
-  snapshot.turns.push({ id: turnId, operationId: operation.id, sequence: snapshot.turns.length + 1, startedAt: Date.now(), status: 'running', configuration: turnConfiguration(snapshot.thread), ...(attachmentIds.length ? { attachmentIds: [...attachmentIds] } : {}) })
+  snapshot.turns.push({ id: turnId, operationId, sequence: snapshot.turns.length + 1, startedAt: Date.now(), status: 'running', configuration: turnConfiguration(snapshot.thread), ...(attachmentIds.length ? { attachmentIds: [...attachmentIds] } : {}) })
   snapshot.events.push({ type: 'activity', id: `activity:${turnId}:preparing`, phase: 'preparing', at: Date.now() })
-  return { turnId, operationId: operation.id, eventsFrom }
+  return { turnId, operationId, eventsFrom }
 }
 
 export function normalizeLaunchFailure(error: unknown): ThreadFailure {
@@ -375,7 +378,11 @@ export async function openAndStartAdapter(params: {
   const { id, thread, runPreflight, suspending, adapters, lastActivity, sessionGrants, sessions, isStopping, assertNativeSessionAvailable, preflight, hostsProxy, factory, read, save, onEvent } = params
   await suspending.get(id)
   const existing = adapters.get(id)
-  if (existing && !existing.closed && await existing.canReuse?.() !== false) { lastActivity.set(id, Date.now()); return existing }
+  if (existing && !existing.closed && await existing.canReuse?.() !== false) {
+    markChat('reused')
+    lastActivity.set(id, Date.now())
+    return existing
+  }
   if (existing) {
     adapters.delete(id)
     if (!existing.closed) await existing.dispose()
@@ -409,4 +416,51 @@ export async function openAndStartAdapter(params: {
     try { const degraded = read(id); degraded.thread.connection = sessions.failed(id, error instanceof Error ? error.message : 'Provider connection failed'); save(degraded, { eventsFrom: degraded.events.length }) } catch { /* deleted */ }
     throw error
   }
+}
+
+/** The remote gateway subscribes to '*' for all conversations. Thread ids are UUIDs. */
+export class ThreadChangeListeners {
+  private readonly byThread = new Map<string, Set<(id: string) => void>>()
+
+  subscribe(id: string, listener: (id: string) => void): () => void {
+    const listeners = this.byThread.get(id) ?? new Set<(id: string) => void>()
+    listeners.add(listener)
+    this.byThread.set(id, listeners)
+    return () => {
+      if (listeners.delete(listener) && !listeners.size) this.byThread.delete(id)
+    }
+  }
+
+  emit(id: string): void {
+    for (const listener of [...this.byThread.get(id) ?? [], ...this.byThread.get('*') ?? []]) listener(id)
+  }
+}
+
+/** Concurrent callers must share the same provider process until startup settles. */
+export function connectAdapterOnce(connecting: Map<string, Promise<AgentConversationAdapter>>,
+  params: Parameters<typeof openAndStartAdapter>[0]): Promise<AgentConversationAdapter> {
+  const { id } = params
+  const pending = connecting.get(id)
+  if (pending) return pending
+  const opening = openAndStartAdapter(params)
+  connecting.set(id, opening)
+  const release = (): void => { if (connecting.get(id) === opening) connecting.delete(id) }
+  opening.then(release, release)
+  return opening
+}
+
+/** Make the committed snapshot available to listeners only after the journal write succeeds. */
+export function persistSnapshot(history: ThreadHistory, snapshots: ThreadSnapshotCache, snapshot: ThreadSnapshot, options: ThreadHistoryWriteOptions | undefined, preserveUpdatedAt: boolean): void {
+  const metadataOnly = Boolean(options && options.eventsFrom === snapshot.events.length && !options.operationId && !options.continuedToolIds)
+  if (!metadataOnly) {
+    const nextPrs = mergeLinkedPrs(snapshot.thread.linkedPrs, extractLinkedPrsFromEvents(snapshot.events.slice(options?.eventsFrom ?? 0)))
+    if (nextPrs) snapshot.thread.linkedPrs = nextPrs
+  }
+  if (!preserveUpdatedAt && !metadataOnly) snapshot.thread.updatedAt = Date.now()
+  if (!options) history.rewriteHistory(snapshot)
+  else if (options.startTurnId || options.continuedToolIds) history.write(snapshot, options)
+  else if (metadataOnly) history.updateThreadMetadata(snapshot.thread)
+  else history.persistFrom(snapshot, options.eventsFrom ?? 0, options.operationId)
+  snapshots.delete(snapshot.thread.id); snapshots.set(snapshot.thread.id, snapshot)
+  snapshots.trim()
 }

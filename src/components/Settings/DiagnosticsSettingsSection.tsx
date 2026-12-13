@@ -77,6 +77,34 @@ export function DiagnosticsSettingsSection(): ReactElement {
           })() : null}
         </div>
 
+        {snapshot?.mcpOperations && snapshot.mcpOperations.calls > 0 && (
+          <details className="diagnostics-checks" data-testid="diagnostics-mcp-operations">
+            <summary>{t('diagnostics.mcpWindow', { count: snapshot.mcpOperations.calls })}</summary>
+            <p>{t('diagnostics.mcpCounts', { ...snapshot.mcpOperations })}</p>
+            <p>{t('diagnostics.mcpLatency', {
+              p50: snapshot.mcpOperations.p50 ?? '—', p95: snapshot.mcpOperations.p95 ?? '—',
+              p99: snapshot.mcpOperations.p99 ?? '—', bytes: snapshot.mcpOperations.bytes.toLocaleString()
+            })}</p>
+            <details>
+              <summary>{t('diagnostics.mcpByTool')}</summary>
+              {snapshot.mcpOperations.tools.map(tool => (
+                <div className="diagnostics-check" key={tool.tool}>
+                  <span className="diagnostics-check-label">{tool.tool}</span>
+                  <span>{t('diagnostics.mcpTool', tool)}</span>
+                </div>
+              ))}
+            </details>
+            <details>
+              <summary>{t('diagnostics.mcpRecent')}</summary>
+              {snapshot.mcpOperations.recent.map(op => (
+                <div className="diagnostics-check" key={op.operationId} title={op.operationId}>
+                  <span className="diagnostics-check-label">{new Date(op.startedAt).toLocaleTimeString()} · {op.tool}</span>
+                  <span>{op.origin} · {op.state} · {op.operationId.slice(0, 8)}</span>
+                </div>
+              ))}
+            </details>
+          </details>
+        )}
         <div className="diagnostics-checks" data-testid="diagnostics-checks">
           {snapshot
             ? snapshot.checks.map((check) => (

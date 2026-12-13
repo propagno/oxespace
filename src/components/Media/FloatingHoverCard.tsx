@@ -4,7 +4,7 @@ import styles from './FloatingHoverCard.module.css'
 
 export interface FloatingHoverCardProps {
   /** Trigger element; receives hover/focus handlers via wrapper. */
-  children: ReactNode
+  children: ReactNode | ((open: boolean) => ReactNode)
   /** Card content rendered inside document.body portal while open. */
   content: ReactNode | (() => ReactNode)
   /** Preferred side relative to trigger; flips automatically if viewport clips. */
@@ -121,6 +121,20 @@ export function FloatingHoverCard({
 
   useEffect(() => () => clearTimers(), [clearTimers])
 
+  // Radix dialogs listen at document capture. A visible hint owns the first Escape.
+  useEffect(() => {
+    if (!open) return
+    const dismiss = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      clearTimers()
+      setOpen(false)
+    }
+    window.addEventListener('keydown', dismiss, true)
+    return () => window.removeEventListener('keydown', dismiss, true)
+  }, [open, clearTimers])
+
   useEffect(() => {
     if (disabled && open) setOpen(false)
   }, [disabled, open])
@@ -168,8 +182,15 @@ export function FloatingHoverCard({
       onMouseLeave={scheduleClose}
       onFocus={scheduleOpen}
       onBlur={scheduleClose}
+      onClick={typeof children === 'function' ? event => {
+        if (!event.currentTarget.contains(event.target as Node)) return
+        event.stopPropagation()
+        clearTimers()
+        if (!open && !disabled) onOpen?.()
+        setOpen(!disabled && !open)
+      } : undefined}
     >
-      {children}
+      {typeof children === 'function' ? children(open) : children}
       {open && typeof document !== 'undefined' && createPortal(
         <div
           ref={cardRef}

@@ -16,6 +16,8 @@
 .thread-task-state { flex: none; color: var(--tx-muted); white-space: nowrap; }
 .thread-task-state.is-failed { color: var(--intent-danger-fg); }
 .thread-task-state.is-interrupted, .thread-task-state.is-unknown { color: var(--intent-warning-fg); }
+/* Keep the last reported activity symbol still alongside its unconfirmed label. */
+.thread-task[data-state="unknown"] .thread-task-row > summary [data-state="working"] path { animation: none; }
 .thread-task-icon { color: var(--tx-muted); }
 .thread-task-chevron { color: var(--tx-muted); transition: transform var(--duration-fast) var(--ease-standard); }
 .thread-task-row[open] > summary .thread-task-chevron { transform: rotate(90deg); }

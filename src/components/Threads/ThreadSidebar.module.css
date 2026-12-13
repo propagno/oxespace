@@ -66,6 +66,8 @@
 /* ── Conversation row: whisper-quiet Obsidian Minimal row on --surface-chrome, calm --fill-selected + accent cue ── */
 .row { position: relative; min-width: 0; }
 .row > .item { border-radius: var(--radius-md); }
+.row[data-insert="before"] { box-shadow: inset 0 2px var(--accent); }
+.row[data-insert="after"] { box-shadow: inset 0 -2px var(--accent); }
 /* OXC-5 (OXE-170): a parallel chat is a one-line row under its parent, its text at 40 px (padding, lead and gap), on a
    --bd-default guide that turns toward the row with a --radius-sm elbow. */
 .child > .item { padding-inline-start: var(--space-5); }
@@ -99,7 +101,10 @@
 /* Row actions sit over the row's right edge, on hover and focus; on touch they are always there. The age gives way. */
 .actions { position: absolute; z-index: calc(var(--layer-raised) + 2); inset-block-start: var(--space-1); inset-inline-end: var(--space-1-5); display: flex; align-items: center; gap: var(--space-0-5); opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard); }
 .row:hover > .actions, .row:focus-within > .actions { opacity: 1; }
-.row:hover .time, .row:focus-within .time, .row:hover .rowMetaRight, .row:focus-within .rowMetaRight { display: none; }
+/* Keep the live signal beside the actions, including while navigating with the keyboard. */
+.row:is(:hover, :focus-within) .rowMetaRight:not(:has(.glyph)),
+.row:is(:hover, :focus-within) .rowMetaRight > :not(.time),
+.row:is(:hover, :focus-within) .time > .pin { display: none; }
 /* OXE-533: on hover and focus the row keeps the actions' width free, so the title ellipsizes before them instead of under them. */
 .row:has(> .actions):hover > .item, .row:has(> .actions):focus-within > .item { padding-inline-end: calc(var(--space-1-5) + var(--row-actions-w, 0px) + var(--space-1)); }
 /* OXE-533: the pin sits on the title line, in the age's column, never on a line of its own. */
@@ -112,6 +117,19 @@
 .attention { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-0-5) 0 var(--space-1) var(--space-5); padding: var(--space-1-5) var(--space-2); border: 1px solid var(--bd-subtle); border-inline-start: 2px solid var(--attn); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--tx-secondary); font-size: var(--fs-xs); }
 .attentionText { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attentionCommand { font-family: var(--font-mono); color: var(--tx-primary); }
+.attention .inspectCommand { flex: 1; min-width: 0; padding-inline: var(--space-1); text-align: start; }
+.fullCommand {
+  margin: 0;
+  max-width: min(60ch, calc(var(--radix-popover-content-available-width) - var(--space-8)));
+  max-height: min(40vh, calc(var(--radix-popover-content-available-height) - var(--space-8)));
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--tx-primary);
+}
 .attentionRisk { color: var(--intent-danger-fg); font-weight: var(--weight-medium); }
 
 /* Where the filter matched inside the conversation: two quiet lines under the row, the match itself in the text colour. */

@@ -165,6 +165,8 @@
     },
     "readOnly": "Read only · edit in your editor",
     "openInEditor": "Open in IDE",
+    "hunkLine": "Line {{line}}",
+    "openHunkLine": "Open in editor at line {{line}}",
     "quickEdit": "Edit",
     "quickEditActive": "Editing",
     "save": "Save",
@@ -1193,11 +1195,11 @@
     "access": {
       "title": "Allow agents to inspect this page?",
       "allow": "Allow access",
-      "body": "Agents in this workspace can read the page and capture screenshots. Page content and screenshots may be sent to the agent vendor. Inputs are masked automatically, but check captures for other private data. Each click, fill or navigation still asks for its own approval.",
-      "toggleTitle": "Let agents in this workspace inspect and capture this page. Captures can be sent to the agent vendor. Inputs are masked; other private data is not. Clicks, fills and navigation ask first. Turns off when the browser closes.",
+      "body": "Agents in this workspace can read the page and capture screenshots. Page content and screenshots may be sent to the agent vendor. Inputs are masked automatically, but check captures for other private data. Full Access lets agents perform routine local actions without asking again. Sensitive actions may still require approval.",
+      "toggleTitle": "Agents can read this page and send captures to their provider. Inputs are masked. Other private information may be visible.",
       "toggleLabel": "Agent documentation access",
       "toggle": "Agent access",
-      "on": "Actions ask for approval",
+      "on": "Agents can inspect this page",
       "off": "Agents cannot see this page"
     },
     "externalRequired": "External access required",

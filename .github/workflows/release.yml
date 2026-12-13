@@ -1,28 +1,11 @@
 name: Release
-run-name: Publish ${{ github.ref_name }}${{ inputs.target == 'android-only' && ' (Android only)' || '' }}
+run-name: Publish ${{ github.ref_name }}
 
-# Unified Desktop + Android Release pipeline (OXE-434, User Decision A3 Option A):
-#   1) plan — validates vX.Y.Z[-prerelease] tag, package.json version, and main ancestry for stable releases
-#   2) In parallel:
-#        - verify (workflow_call → ci.yml with strict_perf_gate=true)
-#        - acceptance-release (full e2e/acceptance suite on Linux)
-#        - android-build (unsigned release APK + minified emulator smoke, ZERO secrets per SECURITY #231)
-#   3) package-desktop (Windows + Linux installers, packaged E2E, SBOM, checksums) — gated on verify + acceptance
-#   4) Simultaneous approval gate (1 Review deployments modal, 2 isolated environments per SRE-04 & SECURITY #231):
-#        - publish-desktop (environment: release, ubuntu-24.04) → draft → re-download verify → publish → confirm live
-#        - sign-android (environment: android-release, ubuntu-24.04) → apksigner → attest → wait for live release → attach APK (no --clobber)
-
+# Only propagno may start or retry a protected release. One publisher owns all assets.
 on:
   push:
     tags: ["v*.*.*"]
   workflow_dispatch:
-    inputs:
-      target:
-        description: Release target (must be dispatched from an existing v*.*.* tag)
-        required: false
-        default: full
-        type: choice
-        options: [full, android-only]
 
 concurrency:
   group: release-${{ github.ref_name }}
@@ -36,12 +19,15 @@ env:
 
 jobs:
   plan:
+    if: github.repository == 'propagno/oxespace' && github.actor == 'propagno' && github.triggering_actor == 'propagno' && github.ref_type == 'tag'
     name: Plan release
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
+      actions: read
     outputs:
+      previous: ${{ steps.plan.outputs.previous }}
       sha: ${{ steps.plan.outputs.sha }}
       version: ${{ steps.plan.outputs.version }}
       tag: ${{ steps.plan.outputs.tag }}
@@ -53,80 +39,37 @@ jobs:
       run_desktop: ${{ steps.plan.outputs.run_desktop }}
       run_android: ${{ steps.plan.outputs.run_android }}
     steps:
-      - name: Require a v*.*.* tag ref
-        shell: bash
+      - name: Require protected release tag
         env:
-          REF: ${{ github.ref }}
-          REF_NAME: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          if [[ "$REF" != refs/tags/v* ]] || ! [[ "$REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::Release must run from a vX.Y.Z[-prerelease] tag (got $REF)"
-            exit 1
-          fi
+          PROTECTED: ${{ github.ref_protected }}
+        run: test "$PROTECTED" = true
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: refs/tags/${{ github.ref_name }}
-          fetch-depth: 0
+          ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Validate tag, version, and main ancestry
+      - name: Validate immutable version, ancestry, history and notes
         id: plan
-        shell: bash
         env:
-          TAG: ${{ github.ref_name }}
-          TARGET: ${{ inputs.target || 'full' }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          git fetch --no-tags origin "refs/tags/$TAG:refs/tags/$TAG"
-          sha=$(git rev-parse HEAD)
-          tag_commit=$(git rev-list -n 1 "refs/tags/$TAG")
-          if [ "$sha" != "$tag_commit" ]; then
-            echo "::error::HEAD ($sha) does not match tag $TAG ($tag_commit)"
-            exit 1
-          fi
-          version=$(node -p "require('./package.json').version")
-          if [ "$TAG" != "v$version" ]; then
-            echo "::error::Tag $TAG does not match package.json version $version"
-            exit 1
-          fi
-          channel=$(node -p "const m = /-([a-z]+)(?:[.-]|$)/i.exec(process.argv[1]); m ? m[1].toLowerCase() : 'latest'" "$version")
-          prerelease=false; is_stable=true
-          if [ "$channel" != "latest" ]; then prerelease=true; is_stable=false; fi
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node scripts/ci/release-guard.mjs plan
 
-          if [ "$is_stable" = "true" ]; then
-            git fetch --no-tags origin main:refs/remotes/origin/main
-            if ! git merge-base --is-ancestor "$sha" origin/main; then
-              echo "::error::$TAG is a stable release, and $sha is not on main. Merge the release PR into main first."
-              exit 1
-            fi
-          fi
-
-          run_desktop=true
-          run_android="$is_stable"
-          if [ "$TARGET" = "android-only" ]; then
-            if [ "$is_stable" != "true" ]; then
-              echo "::error::android-only target requires a stable vX.Y.Z tag (got $TAG)"
-              exit 1
-            fi
-            run_desktop=false
-            run_android=true
-          fi
-
-          {
-            echo "sha=$sha"
-            echo "version=$version"
-            echo "tag=$TAG"
-            echo "channel=$channel"
-            echo "prerelease=$prerelease"
-            echo "is_stable=$is_stable"
-            echo "manifest=$channel.yml"
-            echo "manifest_linux=$channel-linux.yml"
-            echo "run_desktop=$run_desktop"
-            echo "run_android=$run_android"
-          } >> "$GITHUB_OUTPUT"
-          echo "tag=$TAG version=$version sha=$sha stable=$is_stable desktop=$run_desktop android=$run_android"
+  install-over:
+    name: Install and recover the candidate
+    needs: [plan, package-desktop]
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    uses: ./.github/workflows/manual-ops.yml
+    with:
+      release_payload: true
+      operation: install-over
+      candidate_version: ${{ needs.plan.outputs.version }}
+      from_tag: ${{ needs.plan.outputs.previous }}
 
   verify:
     name: Verify Desktop (CI)
@@ -209,7 +152,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ needs.plan.outputs.tag }}
+          ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
 
       - name: Setup Android toolchain and KVM
@@ -254,7 +197,8 @@ jobs:
   package-desktop:
     name: Package (${{ matrix.label }})
     needs: [plan, verify, acceptance-release]
-    if: needs.plan.outputs.run_desktop == 'true'
+    if: github.triggering_actor == 'propagno' && needs.plan.outputs.run_desktop == 'true' && needs.verify.outputs.sha == needs.plan.outputs.sha && needs.verify.outputs.version == needs.plan.outputs.version
+    environment: ${{ matrix.label == 'windows-x64' && 'windows-signing' || 'linux-packaging' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     permissions:
@@ -287,12 +231,30 @@ jobs:
 
       - name: Package installer and verify fuses (${{ matrix.label }})
         id: pkg
+        env:
+          WIN_CSC_LINK: ${{ runner.os == 'Windows' && secrets.WIN_CSC_LINK || '' }}
+          WIN_CSC_KEY_PASSWORD: ${{ runner.os == 'Windows' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
         uses: ./.github/actions/package-electron
         with:
           platform-flag: ${{ matrix.builder_flag }}
           channel: ${{ needs.plan.outputs.channel }}
           prepare-inspect-copy: "true"
           verify-deb-sandbox: "true"
+
+      - name: Verify Windows publisher and timestamp
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          EXPECTED: ${{ vars.WINDOWS_SIGNER_THUMBPRINT }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $paths = @("dist/OXESpace-${{ needs.plan.outputs.version }}-x64.exe", "dist/win-unpacked/OXESpace.exe")
+          foreach ($file in $paths) {
+            $signature = Get-AuthenticodeSignature -LiteralPath $file
+            if (!$env:EXPECTED -or $signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate -or $signature.SignerCertificate.Thumbprint -ne $env:EXPECTED) {
+              throw "Unsigned, untimestamped or unexpected publisher for $file"
+            }
+          }
 
       - name: E2E packaged Linux build
         if: runner.os == 'Linux'
@@ -320,6 +282,8 @@ jobs:
         run: |
           set -euo pipefail
           npm sbom --sbom-format spdx --omit dev > dist/sbom.spdx.json
+          node scripts/reconcile-sbom.mjs "$PLATFORM_ARG" dist/sbom.spdx.json
+          node scripts/ci/build-record.mjs "$LABEL"
           node scripts/release-checksums.mjs --output dist/SHA256SUMS.txt
           node scripts/verify-release-artifacts.mjs --dir dist --version "$RELEASE_VERSION" --tag "$RELEASE_TAG" --platform "$PLATFORM_ARG"
           mv -f dist/SHA256SUMS.txt "dist/SHA256SUMS-${LABEL}.txt"
@@ -337,6 +301,7 @@ jobs:
             dist/OXESpace-${{ needs.plan.outputs.version }}-x64.exe.blockmap
             dist/*.yml
             dist/sbom-${{ matrix.label }}.spdx.json
+            dist/build-${{ matrix.label }}.json
             dist/SHA256SUMS-${{ matrix.label }}.txt
 
       - name: Upload immutable release payload (Linux)
@@ -351,16 +316,17 @@ jobs:
             dist/*.deb
             dist/*.yml
             dist/sbom-${{ matrix.label }}.spdx.json
+            dist/build-${{ matrix.label }}.json
             dist/SHA256SUMS-${{ matrix.label }}.txt
 
-  # Enters `waiting` simultaneously with sign-android (1 approval modal, 2 isolated environments).
   publish-desktop:
-    name: Publish Desktop Release
-    needs: [plan, package-desktop, android-build]
+    name: Publish verified release
+    needs: [plan, package-desktop, install-over, sign-android]
     if: >-
-      ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.run_desktop == 'true'
-      && needs.package-desktop.result == 'success'
-      && (needs.plan.outputs.run_android != 'true' || needs.android-build.result == 'success') }}
+      ${{ !cancelled() && github.triggering_actor == 'propagno' && needs.plan.result == 'success'
+      && needs.package-desktop.result == 'success' && needs.install-over.result == 'success'
+      && ((needs.plan.outputs.run_android == 'true' && needs.sign-android.result == 'success')
+      || (needs.plan.outputs.run_android == 'false' && needs.sign-android.result == 'skipped')) }}
     environment:
       name: release
       url: ${{ format('{0}/{1}/releases/tag/{2}', github.server_url, github.repository, needs.plan.outputs.tag) }}
@@ -368,6 +334,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write
+      actions: read
       id-token: write
       attestations: write
     steps:
@@ -395,127 +362,60 @@ jobs:
           name: release-${{ needs.plan.outputs.version }}-linux-x64
           path: dist
 
-      - name: Generate combined checksums
+      - name: Download signed Android payload
+        if: needs.plan.outputs.run_android == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: signed-apk
+          path: dist
+
+      - name: Verify all assets before signing
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          VERSION: ${{ needs.plan.outputs.version }}
         run: |
           set -euo pipefail
           rm -f dist/SHA256SUMS-*.txt
+          if [[ "$TAG" != *-beta.* ]]; then
+            node scripts/reconcile-sbom.mjs android "dist/oxespace-android-$TAG.apk" dist/sbom-android.spdx.json
+          fi
           node scripts/release-checksums.mjs --output dist/SHA256SUMS.txt
+          for platform in win linux; do
+            node scripts/verify-release-artifacts.mjs --dir dist --version "$VERSION" --tag "$TAG" --platform "$platform"
+          done
+          node scripts/ci/release-guard.mjs plan
+          mkdir index
+          echo "ISSUED_AT=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)" >> "$GITHUB_ENV"
 
-      - name: Attest build provenance
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      - name: Sign update index
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          PREVIOUS_STABLE: ${{ needs.plan.outputs.previous }}
+        run: node scripts/ci/release-guard.mjs sign
+
+      - name: Attest final payload and signed index
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
         with:
           subject-path: |
-            dist/OXESpace-${{ needs.plan.outputs.version }}-x64.exe
-            dist/OXESpace-${{ needs.plan.outputs.version }}-x64.AppImage
-            dist/*.deb
-            dist/SHA256SUMS.txt
+            dist/*
+            index/*
 
-      - name: Create or refresh draft GitHub release
-        shell: bash
+      - name: Reconcile draft, verify downloads and publish once
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.plan.outputs.tag }}
-          VERSION: ${{ needs.plan.outputs.version }}
-          MANIFEST: ${{ needs.plan.outputs.manifest }}
-          MANIFEST_LINUX: ${{ needs.plan.outputs.manifest_linux }}
-          PRERELEASE: ${{ needs.plan.outputs.prerelease }}
-          SHA: ${{ needs.plan.outputs.sha }}
-        run: |
-          set -euo pipefail
-          deb=$(ls dist/*.deb | head -1)
-          [ -n "$deb" ] || { echo "::error::No .deb produced by the Linux build"; exit 1; }
-          assets=(
-            "dist/OXESpace-${VERSION}-x64.exe"
-            "dist/OXESpace-${VERSION}-x64.exe.blockmap"
-            "dist/${MANIFEST}"
-            "dist/OXESpace-${VERSION}-x64.AppImage"
-            "$deb"
-            "dist/${MANIFEST_LINUX}"
-            "dist/sbom-windows-x64.spdx.json"
-            "dist/sbom-linux-x64.spdx.json"
-            "dist/SHA256SUMS.txt"
-          )
-          for path in "${assets[@]}"; do
-            [ -f "$path" ] || { echo "::error::Missing release asset after download: $path"; exit 1; }
-          done
-          notes="docs/releases/${VERSION}.md"
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" --clobber "${assets[@]}"
-            gh release edit "$RELEASE_TAG" --draft=true
-            if [ -f "$notes" ]; then gh release edit "$RELEASE_TAG" --notes-file "$notes"; fi
-          else
-            args=(release create "$RELEASE_TAG" --draft --title "OXESpace $RELEASE_TAG" --target "$SHA")
-            if [ -f "$notes" ]; then args+=(--notes-file "$notes"); else args+=(--generate-notes); fi
-            if [ "$PRERELEASE" = "true" ]; then args+=(--prerelease); fi
-            args+=("${assets[@]}")
-            gh "${args[@]}"
-          fi
+        run: node scripts/ci/release-guard.mjs publish
 
-      - name: Download draft and verify the published payload
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.plan.outputs.tag }}
-          VERSION: ${{ needs.plan.outputs.version }}
-        run: |
-          set -euo pipefail
-          dir="$RUNNER_TEMP/release-download"
-          mkdir -p "$dir"
-          gh release download "$RELEASE_TAG" --dir "$dir" --clobber
-          for platform in win linux; do
-            node scripts/verify-release-artifacts.mjs --dir "$dir" --version "$VERSION" --tag "$RELEASE_TAG" --platform "$platform"
-          done
-
-      - name: Publish verified release and confirm live
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.plan.outputs.tag }}
-          VERSION: ${{ needs.plan.outputs.version }}
-          MANIFEST: ${{ needs.plan.outputs.manifest }}
-          MANIFEST_LINUX: ${{ needs.plan.outputs.manifest_linux }}
-          PRERELEASE: ${{ needs.plan.outputs.prerelease }}
-        run: |
-          set -euo pipefail
-          gh release edit "$RELEASE_TAG" --draft=false
-          if [ "$PRERELEASE" = "true" ]; then gh release edit "$RELEASE_TAG" --prerelease; fi
-          json=$(gh release view "$RELEASE_TAG" --json isDraft,isPrerelease,tagName,url,assets)
-          node - "$json" <<'EOF'
-          const rel = JSON.parse(process.argv[2])
-          const tag = process.env.RELEASE_TAG
-          const version = process.env.VERSION
-          const expectedPre = process.env.PRERELEASE === 'true'
-          if (rel.isDraft) throw new Error(`Release ${tag} is still draft after publish`)
-          if (Boolean(rel.isPrerelease) !== expectedPre) throw new Error(`Prerelease mismatch: ${rel.isPrerelease} vs ${expectedPre}`)
-          if (rel.tagName !== tag) throw new Error(`Tag mismatch: ${rel.tagName} vs ${tag}`)
-          const names = (rel.assets || []).map(a => a.name)
-          const required = [
-            `OXESpace-${version}-x64.exe`, `OXESpace-${version}-x64.exe.blockmap`, process.env.MANIFEST,
-            `OXESpace-${version}-x64.AppImage`, process.env.MANIFEST_LINUX,
-            'sbom-windows-x64.spdx.json', 'sbom-linux-x64.spdx.json', 'SHA256SUMS.txt'
-          ]
-          const missing = required.filter(name => !names.includes(name))
-          if (missing.length) throw new Error(`Missing assets: ${missing.join(', ')}`)
-          const debs = names.filter(name => name.endsWith('.deb'))
-          if (debs.length !== 1) throw new Error(`Expected 1 .deb, found ${debs.length}`)
-          console.log(`Release is live: ${rel.url}`)
-          console.log(`Assets: ${names.join(', ')}`)
-          EOF
-
-  # Isolated Android signing job (SECURITY #231): enters `waiting` simultaneously with publish-desktop.
   sign-android:
-    name: Sign, attest and attach Android APK
-    needs: [plan, package-desktop, android-build]
-    if: >-
-      ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.run_android == 'true'
-      && needs.android-build.result == 'success'
-      && (needs.plan.outputs.run_desktop != 'true' || needs.package-desktop.result == 'success') }}
+    name: Sign and attest Android APK
+    needs: [plan, install-over, android-build]
+    if: needs.plan.outputs.run_android == 'true' && github.triggering_actor == 'propagno'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: android-release
     permissions:
-      contents: write
+      contents: read
       id-token: write
       attestations: write
     steps:
@@ -571,11 +471,14 @@ jobs:
         shell: bash
         env:
           TAG: ${{ needs.plan.outputs.tag }}
+          CERT_SHA256: ${{ vars.ANDROID_SIGNER_SHA256 }}
         run: |
           set -euo pipefail
           apk="$RUNNER_TEMP/app-release.apk"
           "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/apksigner.txt"
           grep -Eq "Verified using v(2|3) scheme \(APK Signature Scheme v(2|3)\): true" "$RUNNER_TEMP/apksigner.txt"
+          [[ "$CERT_SHA256" =~ ^[a-fA-F0-9]{64}$ ]]
+          test "$(awk '/^Signer #1 certificate SHA-256 digest:/ { print tolower($NF) }' "$RUNNER_TEMP/apksigner.txt")" = "${CERT_SHA256,,}"
           name="oxespace-android-${TAG}.apk"
           cp "$apk" "$RUNNER_TEMP/$name"
           (cd "$RUNNER_TEMP" && sha256sum "$name" > "$name.sha256")
@@ -593,24 +496,12 @@ jobs:
         with:
           subject-path: ${{ runner.temp }}/${{ env.APK_NAME }}
 
-      # Both publish-desktop and sign-android start at the same instant after simultaneous approval; wait briefly
-      # for publish-desktop to publish the live release, then attach the APK without --clobber.
-      - name: Wait for live release and attach APK
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.plan.outputs.tag }}
-        run: |
-          set -euo pipefail
-          ready=false
-          for _ in $(seq 1 36); do
-            if is_draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
-              if [ "$is_draft" = "false" ]; then ready=true; break; fi
-            fi
-            sleep 5
-          done
-          if [ "$ready" != "true" ]; then
-            echo "::error::Release $TAG did not become published within 3 minutes; retry with target=android-only once live."
-            exit 1
-          fi
-          gh release upload "$TAG" "$RUNNER_TEMP/$APK_NAME" "$RUNNER_TEMP/$APK_NAME.sha256" --repo "$GITHUB_REPOSITORY"
+      - name: Hand signed payload to the single publisher
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: signed-apk
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/${{ env.APK_NAME }}
+            ${{ runner.temp }}/${{ env.APK_NAME }}.sha256

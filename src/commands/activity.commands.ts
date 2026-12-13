@@ -2,7 +2,7 @@ import { Bell, BellRing, CheckCheck } from 'lucide-react'
 import { requestNextAttention } from '../app/nextAttentionRequest'
 import { i18n } from '../i18n'
 import { useActivityStore } from '../store/activity.store'
-import { toast } from '../ui'
+import { toast } from '../ui/Toast'
 import { registerCommands } from '../utils/commandRegistry'
 import { commandText, registerTranslated, tCommand } from './commandText'
 

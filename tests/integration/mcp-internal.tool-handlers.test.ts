@@ -87,7 +87,7 @@ describe('get_job_output handler', () => {
   })
 })
 
-describe('requireWorkspace resolution (active fallback)', () => {
+describe('requireWorkspace resolution (explicit scope)', () => {
   test('uses the explicit header workspace when it still exists (not the active one)', async () => {
     const active = {
       id: 'ws-active',
@@ -116,7 +116,7 @@ describe('requireWorkspace resolution (active fallback)', () => {
     expect(result.content[0].text).not.toContain('pane-active')
   })
 
-  test('falls back to the active workspace when the header id is stale', async () => {
+  test('refuses to infer the active workspace when the header id is stale', async () => {
     const active = {
       id: 'ws-active',
       rootPath: '/active',
@@ -131,12 +131,10 @@ describe('requireWorkspace resolution (active fallback)', () => {
         list: () => [active]
       } as unknown as ToolContext['workspaceServ']
     })
-    const result = await handlers.listPanes({}, ctx)
-    expect(result.isError).toBeUndefined()
-    expect(result.content[0].text).toContain('pane-active')
+    await expect(handlers.listPanes({}, ctx)).rejects.toThrow(/workspace/i)
   })
 
-  test('falls back to the active workspace when the header is missing', async () => {
+  test('refuses to infer the active workspace when the header is missing', async () => {
     const active = {
       id: 'ws-active',
       rootPath: '/active',
@@ -151,9 +149,7 @@ describe('requireWorkspace resolution (active fallback)', () => {
         list: () => [active]
       } as unknown as ToolContext['workspaceServ']
     })
-    const result = await handlers.listPanes({}, ctx)
-    expect(result.isError).toBeUndefined()
-    expect(result.content[0].text).toContain('p1')
+    await expect(handlers.listPanes({}, ctx)).rejects.toThrow(/workspace/i)
   })
 
   test('throws an actionable error when header is stale and nothing is active', async () => {
@@ -164,7 +160,7 @@ describe('requireWorkspace resolution (active fallback)', () => {
     })
     await expect(handlers.listPanes({}, ctx)).rejects.toThrow(/stale MCP bridge env/)
     await expect(handlers.listPanes({}, ctx)).rejects.toThrow(/oxespace_list_workspaces/)
-    await expect(handlers.listPanes({}, ctx)).rejects.toThrow(/Orphan/)
+    await expect(handlers.listPanes({}, ctx)).rejects.not.toThrow(/Orphan/)
   })
 
   test('throws an actionable error when header is missing and nothing is active', async () => {

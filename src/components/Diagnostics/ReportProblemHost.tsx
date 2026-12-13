@@ -1,9 +1,10 @@
 import { lazy, Suspense, useEffect, useState, type ReactElement } from 'react'
+import { OPEN_REPORT_PROBLEM_EVENT } from '../../commands/settings.events'
 
 const ReportProblem = lazy(() => import('./ReportProblem').then(module => ({ default: module.ReportProblem })))
 
 /** Event the palette and the Help menu send to open the report dialog. */
-export const OPEN_REPORT_PROBLEM_EVENT = 'oxe:open-report-problem'
+export { OPEN_REPORT_PROBLEM_EVENT }
 
 /** Mounts the "Report a problem" dialog on request. Its code loads the first time it is opened. */
 export function ReportProblemHost(): ReactElement | null {

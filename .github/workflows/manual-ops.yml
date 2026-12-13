@@ -12,6 +12,23 @@ run-name: >-
 # Also validates e2e/release/** specs on PRs that modify them.
 
 on:
+  schedule:
+    - cron: '15 12 * * *'
+  workflow_call:
+    # A release must install the actual packages produced by this run.
+    inputs:
+      release_payload:
+        required: true
+        type: boolean
+      operation:
+        required: true
+        type: string
+      from_tag:
+        required: true
+        type: string
+      candidate_version:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       operation:
@@ -81,6 +98,21 @@ permissions:
   contents: read
 
 jobs:
+  health:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: node scripts/ci/health.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   # ---------------------------------------------------------------------------
   # 1) acceptance (S0.4 — single spec from spec_ref overlaid onto product_ref)
   # ---------------------------------------------------------------------------
@@ -353,7 +385,7 @@ jobs:
   install-over-plan:
     name: Plan install-over
     if: >-
-      ${{ (github.event_name == 'workflow_dispatch' && inputs.operation == 'install-over')
+      ${{ (inputs.operation == 'install-over')
       || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -415,6 +447,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Setup OXESpace (Electron)
@@ -433,7 +466,15 @@ jobs:
         env:
           OXESPACE_UPGRADE_STEP: seed
 
+      - name: Download the release candidate (${{ env.CANDIDATE_VERSION }})
+        if: inputs.release_payload
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: release-${{ inputs.candidate_version }}-windows-x64
+          path: dist
+
       - name: Build candidate installer (${{ env.CANDIDATE_VERSION }})
+        if: '!inputs.release_payload'
         shell: pwsh
         run: ./scripts/ci/install-over-win.ps1 -Phase build-candidate
 
@@ -516,6 +557,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Setup OXESpace (Linux deps + x11-utils + Electron)
@@ -538,7 +580,26 @@ jobs:
         env:
           OXESPACE_UPGRADE_STEP: seed
 
+      - name: Download the release candidate (${{ env.CANDIDATE_VERSION }})
+        if: inputs.release_payload
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: release-${{ inputs.candidate_version }}-linux-x64
+          path: dist
+
+      - name: Select downloaded packages
+        if: inputs.release_payload
+        run: |
+          set -euo pipefail
+          deb="$PWD/dist/OXESpace-$CANDIDATE_VERSION-amd64.deb"
+          image="$PWD/dist/OXESpace-$CANDIDATE_VERSION-x64.AppImage"
+          test -s "$deb" && test -s "$image"
+          chmod +x "$image"
+          echo "CANDIDATE_DEB=$deb" >> "$GITHUB_ENV"
+          echo "CANDIDATE_APPIMAGE=$image" >> "$GITHUB_ENV"
+
       - name: Build candidate packages (${{ env.CANDIDATE_VERSION }})
+        if: '!inputs.release_payload'
         run: bash scripts/ci/install-over-linux.sh build-candidate
 
       - name: Install candidate over ${{ env.FROM_TAG }}

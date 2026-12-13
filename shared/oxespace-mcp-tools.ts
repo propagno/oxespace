@@ -13,6 +13,12 @@ export interface OxespaceToolSpec {
  * (`oxespace_*`, whether bare, dot-prefixed, or `mcp__oxespace*__oxespace_*`).
  */
 export const OXESPACE_MCP_TOOLS: Record<string, OxespaceToolSpec> = {
+  oxespace_operations: { kind: 'run', label: 'MCP operation', argKeys: ['action', 'operationId'] },
+  oxespace_tools_search: { kind: 'read', label: 'Find tools', argKeys: ['query', 'category'] },
+  oxespace_android_avd_start: { kind: 'run', label: 'Start emulator' },
+  oxespace_android_apk_install: { kind: 'run', label: 'Install APK' },
+  oxespace_android_app_launch: { kind: 'run', label: 'Launch Android app' },
+  oxespace_android_logcat_tail: { kind: 'read', label: 'Device log' },
   // OxeQuery (SQL & Mongo)
   oxespace_db_connections: { kind: 'query', label: 'DB connections' },
   oxespace_db_describe: { kind: 'query', label: 'DB schema', argKeys: ['table', 'schema', 'connection', 'database'] },

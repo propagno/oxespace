@@ -6,8 +6,10 @@ import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 // --user-data-dir. Prevent install-on-quit before Electron can start.
 export function preparePerfProfile(dbPath: string | undefined): string {
   if (!dbPath || !isAbsolute(dbPath)) throw new Error('Packaged performance tests require an isolated OXESPACE_DB_PATH')
-  const profile = realpathSync(dirname(dbPath))
-  const rel = relative(realpathSync(tmpdir()), profile)
+  // Windows runners can expose TEMP in 8.3 form while the launcher passes
+  // the expanded name. Compare both directories using the same native resolver.
+  const profile = realpathSync.native(dirname(dbPath))
+  const rel = relative(realpathSync.native(tmpdir()), profile)
   if (!rel || isAbsolute(rel) || rel.split(sep)[0] === '..') throw new Error('Expected a temporary performance profile')
   const file = join(profile, 'update-preferences.json')
   try {

@@ -37,8 +37,9 @@ describe('NeedsYouPill (BRD-09, BRD-10)', () => {
     const pill = await screen.findByTestId('needs-you-pill')
     expect(pill).toHaveTextContent('3 need you')
     fireEvent.click(pill)
-    expect(document.querySelectorAll('[data-ui="needs-you-queue"]')).toHaveLength(1)
     expect(pill).toHaveAttribute('aria-expanded', 'true')
+    // The popover mounts after its lazy module resolves, even when the click is synchronous.
+    await waitFor(() => expect(document.querySelectorAll('[data-ui="needs-you-queue"]')).toHaveLength(1))
   })
 
   it('follows main\'s pushes: a request answered elsewhere leaves the count', async () => {
