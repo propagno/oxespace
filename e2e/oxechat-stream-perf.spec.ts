@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 import { launchApp, openDemoWorkspace } from './helpers/launch'
 import { installThreadFixtures, openThreadWithState, registerThreadProject } from './helpers/thread-fixtures'
 
-type Probe = Record<'enter' | 'ipc' | 'user' | 'first' | 'end' | 'chunks' | 'typed', number> &
+type Probe = Record<'enter' | 'ipc' | 'user' | 'first' | 'streamFrame' | 'end' | 'chunks' | 'typed', number> &
   { frames: number[]; waits: number[]; arrivals: number[]; markers: string[] }
 type ProbeWindow = Window & { chatProbe: Probe }
 
@@ -63,7 +63,7 @@ test('OxeChat conversation from Enter through live IPC to visible frames', async
       const prompt = 'Probe' + i + 'X'
       await composer.fill(prompt)
       await page.evaluate(key => {
-        const state: Probe = { enter: 0, user: 0, ipc: 0, first: 0, end: 0, frames: [], chunks: 0, waits: [], arrivals: [], typed: 0, markers: [] }
+        const state: Probe = { enter: 0, user: 0, ipc: 0, first: 0, streamFrame: 0, end: 0, frames: [], chunks: 0, waits: [], arrivals: [], typed: 0, markers: [] }
         const pending = new Map<string, number>()
         let last = 0
         Object.assign(window, { chatProbe: state })
@@ -91,6 +91,10 @@ test('OxeChat conversation from Enter through live IPC to visible frames', async
           const now = performance.now()
           if (!state.user && visible('.thread-message-user', key)) state.user = now
           const body = visible('.thread-message-assistant', 'Resposta' + key)
+          // A snapshot read can win the race with the stream notification.
+          // Preserve the actual first frame and measure the first frame showing
+          // the streamed prefix after its receipt separately, even if unchanged.
+          if (body && state.ipc) state.streamFrame ||= now
           if (body && body !== previous) {
             state.first ||= now
             state.frames.push(now)
@@ -99,13 +103,15 @@ test('OxeChat conversation from Enter through live IPC to visible frames', async
             // block without whitespace. Match whole numeric IDs even when
             // the first observed frame already contains the adjacent block.
             state.markers = body.match(/\bitem\d+/g) ?? []
+            if (body.includes('Fim' + key)) state.end = now
+          }
+          if (body && pending.size) {
             for (const [marker, arrived] of pending) {
               if (state.markers.includes(marker)) {
                 state.waits.push(now - arrived)
                 pending.delete(marker)
               }
             }
-            if (body.includes('Fim' + key)) state.end = now
           }
           if (!state.end && now - state.enter < 8000) requestAnimationFrame(read)
         }
@@ -116,9 +122,13 @@ test('OxeChat conversation from Enter through live IPC to visible frames', async
             window.removeEventListener('keydown', onKey, true)
             const field = event.target
             const started = performance.now()
-            requestAnimationFrame(() => {
-              if (field.value.endsWith('x') && !state.end) state.typed = performance.now() - started
-            })
+            // A frame can run between keydown and Chromium committing the input.
+            // Keep keydown as time zero and require a visible draft before stream end.
+            field.addEventListener('input', () => {
+              requestAnimationFrame(() => {
+                if (field.isConnected && field.value === 'x' && !state.end) state.typed = performance.now() - started
+              })
+            }, { once: true })
           }, true)
           requestAnimationFrame(read)
         }, { capture: true, once: true })
@@ -131,26 +141,30 @@ test('OxeChat conversation from Enter through live IPC to visible frames', async
       expect(s.chunks).toBe(25)
       expect(s.markers).toEqual(Array.from({ length: 20 }, (_, index) => 'item' + index))
       expect(s.waits).toHaveLength(20)
-      expect(s.typed).toBeGreaterThan(0)
       await expect(composer).toHaveValue('x')
+      expect(s.typed, 'Draft frame during stream, run ' + i + ', stream duration ' + (s.end - s.first)).toBeGreaterThan(0)
       expect(s.user).toBeGreaterThanOrEqual(s.enter)
-      expect(s.first).toBeGreaterThanOrEqual(s.ipc)
+      expect(s.ipc).toBeGreaterThanOrEqual(s.enter)
+      expect(s.first).toBeGreaterThanOrEqual(s.enter)
+      expect(s.streamFrame).toBeGreaterThanOrEqual(s.ipc)
+      expect(s.streamFrame).toBeGreaterThanOrEqual(s.first)
+      expect(s.streamFrame).toBeLessThanOrEqual(s.end)
       expect(s.frames.length).toBeGreaterThan(1)
       const gaps = s.frames.slice(1).map((t, index) => t - s.frames[index])
       if (i) {
-        samples.push([s.user - s.enter, s.ipc - s.enter, s.first - s.ipc, s.first - s.enter, Math.max(...gaps), s.end - s.enter, s.typed])
+        samples.push([s.user - s.enter, s.ipc - s.enter, s.streamFrame - s.ipc, s.first - s.enter, Math.max(...gaps), s.end - s.enter, s.typed, Math.max(0, s.ipc - s.first)])
         waits.push(...s.waits)
         arrivals.push(...s.arrivals)
         frameGaps.push(...gaps)
       }
       await page.waitForTimeout(500)
     }
-    const columns = ['enter-user', 'enter-ipc', 'ipc-frame', 'enter-frame', 'worst-gap', 'enter-end', 'typing']
+    const columns = ['enter-user', 'enter-ipc', 'ipc-frame', 'enter-frame', 'worst-gap', 'enter-end', 'typing', 'snapshot-lead']
     const metrics = columns.map((label, index) => ({ label, times: samples.map(row => row[index]) }))
     metrics.push({ label: 'ipc-item-frame', times: waits }, { label: 'ipc-gap', times: arrivals }, { label: 'frame-gap', times: frameGaps })
     if (process.env.OXE_CHAT_REPORT === '1') {
       writeFileSync('reports/chat-samples.json', JSON.stringify({
-        commit: process.env.GITHUB_SHA, platform: process.platform, arch: process.arch,
+        probe: 2, commit: process.env.GITHUB_SHA, platform: process.platform, arch: process.arch,
         warmups: 1, runs, unit: 'ms', metrics
       }))
     }

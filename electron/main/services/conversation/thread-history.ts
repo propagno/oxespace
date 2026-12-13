@@ -43,6 +43,7 @@ async function historyCandidates(rows: DebugRecord[], filter: string): Promise<D
 export interface ThreadHistoryWriteOptions {
   /** Create the operation in the same transaction as its first message. */
   startTurnId?: string
+  queuedInputId?: string
   /** Only the explicit person-initiated Continue command sets these IDs. */
   continuedToolIds?: ReadonlySet<string>
   /** First event that may have changed. Earlier rows remain untouched. */
@@ -462,6 +463,12 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
     this.db.transaction(() => {
       if (options.startTurnId) {
         if (!options.operationId) throw Error('Missing turn operation id')
+        if (options.queuedInputId) {
+          const item = snapshot.thread.queue?.find(entry => entry.id === options.queuedInputId)
+          if (item?.state !== 'sending' || item.nativeId) throw Error('Missing local queue claim')
+          snapshot.thread.queue = snapshot.thread.queue?.filter(entry => entry.id !== item.id)
+          if (item.operationId) this.transitionOperation(snapshot.thread.id, item.operationId, 'completed')
+        }
         this.beginOperation({ id: options.operationId, threadId: snapshot.thread.id, turnId: options.startTurnId, generation: snapshot.thread.generation ?? 1, kind: 'turn' })
       }
       const stamp = this.prepare('SELECT epoch, revision FROM conversation_threads WHERE id = ?').get(snapshot.thread.id) as { epoch: string | null; revision: number } | undefined

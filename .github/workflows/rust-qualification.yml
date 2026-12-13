@@ -74,9 +74,12 @@ jobs:
           npm run fix:native
           npx --no-install vitest run --maxWorkers=1 tests/integration/rust-pty-daemon.test.ts tests/unit/packaged-native.test.ts tests/unit/perf-profile.test.ts tests/unit/thread-stream-replay.test.ts tests/unit/thread-git-status.test.ts tests/unit/checkpoint-counts.test.ts tests/unit/daemon-pty-attach.test.ts tests/integration/thread-crash-resume.test.ts tests/thread-crash-recovery.test.ts 2>&1 | tee reports/contracts.log
       - name: Turn integrity, native admission and incremental rendering
+        env:
+          OXE_STREAM_PROJECTION_BENCH: '1'
         run: |
           npx --no-install vitest run --maxWorkers=1 \
             tests/integration/project-brief.test.ts tests/unit/thread-turn-git-baseline.test.ts \
+            tests/unit/rust-chat.test.ts tests/unit/diagnostics/resource-monitor-scoped.test.ts \
             tests/unit/chat-launch-timing.test.ts tests/integration/search-native-admission.test.ts \
             tests/integration/thread-send-origin.native.test.ts tests/integration/mcp-thread-handoff.test.ts \
             tests/integration/thread-faults.test.ts tests/unit/thread-turn-finalize-and-queue.test.ts \

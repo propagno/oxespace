@@ -1,4 +1,5 @@
 import { countLineChanges, splitLines } from '../../../../shared/lineDiff'
+import { observeNative } from './native-timing'
 import { rustChat, rustChatEnabled } from './rust-chat'
 
 interface Counts { additions: number; deletions: number }
@@ -67,7 +68,9 @@ export class CheckpointCounts {
     const targets = this.targets.splice(0)
     const useLocal = this.automatic && !preferWorker(files, this.bytes)
     this.bytes = 0
+    const report = this.inProcess || this.automatic ? observeNative('checkpoint', 'addon') : undefined
     if (useLocal) {
+      report?.('ineligible')
       files.forEach((file, i) => local(file, targets[i]))
       return
     }
@@ -76,9 +79,11 @@ export class CheckpointCounts {
       : await rustChat<unknown>(CHECKPOINT_RPC, { files }).catch(() => undefined)
     // Walk the submitted files because Array.every skips holes in a sparse response.
     if (!Array.isArray(response) || response.length !== files.length || !files.every((file, i) => valid(response[i], file))) {
+      report?.(response === undefined ? 'unavailable' : 'invalid')
       files.forEach((file, i) => local(file, targets[i]))
       return
     }
+    report?.('returned')
     response.forEach((counts, i) => {
       if (counts) {
         targets[i].additions = counts.additions

@@ -8,7 +8,11 @@ import { modeButton } from './helpers/modes'
 import type { ChatStage } from '../electron/main/services/conversation/chat-timing'
 
 type MainSample = Partial<Record<ChatStage, number>>
-type SampleHost = { chatMainSample: MainSample }
+type SampleHost = {
+  chatMainSample: MainSample
+  chatLaunches: { id: number; sequence: number; stage: string; elapsedMs: number }[]
+  chatNativeCounts: Record<string, number>
+}
 
 test('OxeChat live Codex conversation in a disposable project', async () => {
   test.skip(process.env.OXE_CHAT_LIVE !== 'codex', 'Uses the signed-in Codex account')
@@ -48,9 +52,25 @@ test('OxeChat live Codex conversation in a disposable project', async () => {
     ]
     for (const [index, prompt] of prompts.entries()) {
       await composer.fill('Teste sintético. Não use ferramentas nem acesse arquivos. ' + prompt)
-      await app.evaluate(() => { (globalThis as unknown as SampleHost).chatMainSample = {} })
+      await app.evaluate(() => {
+        const host = globalThis as unknown as SampleHost
+        host.chatMainSample = {}
+        host.chatLaunches = []
+        host.chatNativeCounts = {}
+      })
       await page.evaluate(threadId => {
-        const metric = { start: 0, user: 0, ipc: 0, first: 0, last: 0, chunks: 0, frames: 0, chars: 0, maxGap: 0 }
+        const metric = { start: 0, user: 0, ipc: 0, first: 0, last: 0, chunks: 0, frames: 0, chars: 0, maxGap: 0,
+          dom: 0, firstChunk: 0, beforeFrame: 0, blockingMs: 0, maxRaf: 0 }
+        let lastTick = 0
+        const observer = PerformanceObserver.supportedEntryTypes.includes('longtask')
+          ? new PerformanceObserver(list => {
+            for (const task of list.getEntries()) {
+              if (!metric.ipc) continue
+              const overlap = Math.min(task.startTime + task.duration, metric.first || performance.now()) - Math.max(task.startTime, metric.ipc)
+              if (overlap > 0) metric.blockingMs += overlap
+            }
+          }) : undefined
+        observer?.observe({ type: 'longtask' })
         const users = () => document.querySelectorAll('.thread-message-user')
         const userCount = users().length
         const output = () => document.querySelectorAll('.thread-message-assistant')
@@ -63,7 +83,12 @@ test('OxeChat live Codex conversation in a disposable project', async () => {
         let previous = ''
         const stop = window.oxe.thread!.onStream!(event => {
           if (event.threadId !== threadId) return
-          metric.ipc ||= performance.now()
+          if (!metric.ipc) {
+            metric.ipc = performance.now()
+            metric.firstChunk = event.chunks[0]?.text.length ?? 0
+            lastTick = metric.ipc
+          }
+          if (!metric.first) metric.beforeFrame += event.chunks.length
           metric.chunks += event.chunks.length
           for (const chunk of event.chunks) metric.chars += chunk.text.length
         })
@@ -75,6 +100,12 @@ test('OxeChat live Codex conversation in a disposable project', async () => {
           }
           const messages = output()
           const reply = messages[count]
+          if (metric.ipc && !metric.first) {
+            const now = performance.now()
+            metric.maxRaf = Math.max(metric.maxRaf, now - lastTick)
+            lastTick = now
+            if (reply?.textContent) metric.dom ||= now
+          }
           const text = reply && visible(reply) ? reply.textContent : ''
           if (text && text !== previous) {
             const now = performance.now()
@@ -87,7 +118,7 @@ test('OxeChat live Codex conversation in a disposable project', async () => {
           frame = requestAnimationFrame(tick)
         }
         window.addEventListener('keydown', () => { metric.start = performance.now(); tick() }, { capture: true, once: true })
-        Object.assign(window, { finishProbe: () => { cancelAnimationFrame(frame); stop(); return metric } })
+        Object.assign(window, { finishProbe: () => { cancelAnimationFrame(frame); observer?.disconnect(); stop(); return metric } })
       }, id)
       console.log('Submitting', index + 1)
       await composer.press('Enter')
@@ -119,12 +150,19 @@ test('OxeChat live Codex conversation in a disposable project', async () => {
           ipcToFrameMs: metric.first && metric.ipc ? Math.round(metric.first - metric.ipc) : null,
           ipcMs: metric.ipc ? Math.round(metric.ipc - metric.start) : null,
           frameMs: metric.first ? Math.round(metric.first - metric.start) : null,
+          firstChunkChars: metric.firstChunk, chunksBeforeFrame: metric.beforeFrame,
+          ipcToDomFrameMs: metric.dom ? Math.round(metric.dom - metric.ipc) : null,
+          firstFrameLongTasksMs: Math.round(metric.blockingMs), firstFrameMaxRafMs: Math.round(metric.maxRaf),
           chunks: metric.chunks, frames: metric.frames, gap: Math.round(metric.maxGap), chars: text.length,
           marker: text.match(/(ALFA-73|BETA-74|GAMA-75|DELTA-76|FILA-83)/g)?.at(-1), recall: text.includes('ALFA-73'),
           turns: snap.turns?.map(t => t.status), queue: snap.thread.queue?.length ?? 0,
           firstMarker: snap.events.some(e => e.type === 'message' && e.role === 'assistant' && e.text.includes('ALFA-73')) }
       }, id)
-      const main = await app.evaluate(() => (globalThis as unknown as SampleHost).chatMainSample)
+      const { main, launches, native } = await app.evaluate(() => {
+        const host = globalThis as unknown as SampleHost
+        return { main: host.chatMainSample, launches: host.chatLaunches, native: host.chatNativeCounts }
+      })
+      expect(launches.some(mark => mark.stage === 'persisted')).toBe(true)
       const span = (from: keyof MainSample, to: keyof MainSample) => {
         const a = main[from], b = main[to]
         return a === undefined || b === undefined ? null : Math.round((b - a) * 10) / 10
@@ -141,7 +179,7 @@ test('OxeChat live Codex conversation in a disposable project', async () => {
         deltaToDispatchMs: span('delta', 'dispatch')
       }
       // Initialization can overlap prerequisites and is absent on adapter reuse.
-      console.log(JSON.stringify({ ...result, ...timing, handshakeMs: span('initializing', 'initialized'),
+      console.log(JSON.stringify({ ...result, ...timing, launches, native, handshakeMs: span('initializing', 'initialized'),
         sessionMs: span('initialized', 'session'), reused: main.reused !== undefined,
         checkDoneMs: span('received', 'checked'), briefDoneMs: span('received', 'briefed'),
         gitReadMs: span('gitStart', 'gitRead'), baselineMs: span('persisted', 'baseline') }))

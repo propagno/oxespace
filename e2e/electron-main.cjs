@@ -4,7 +4,19 @@ const { app, dialog } = require('electron')
 // The isolated Codex spec runs one conversation at a time. Capture only
 // the first observation per stage and reset before each submitted prompt.
 if (process.env.OXE_CHAT_LIVE === 'codex') {
-  const timing = require('node:diagnostics_channel').channel('oxespace.chat.timing')
+  const { channel } = require('node:diagnostics_channel')
+  const timing = channel('oxespace.chat.timing')
+  channel('oxespace.chat.launch').subscribe(({ id, sequence, stage, elapsedMs }) => {
+    const launches = globalThis.chatLaunches
+    if (launches && launches.length < 64) launches.push({ id, sequence, stage, elapsedMs })
+  })
+  channel('oxespace.chat.native').subscribe(({ operation, route, result }) => {
+    const counts = globalThis.chatNativeCounts
+    if (counts) {
+      const key = [operation, route, result].join('/')
+      counts[key] = (counts[key] ?? 0) + 1
+    }
+  })
   timing.subscribe(stage => {
     const sample = globalThis.chatMainSample
     if (sample && sample.dispatch === undefined) sample[stage] ??= performance.now()

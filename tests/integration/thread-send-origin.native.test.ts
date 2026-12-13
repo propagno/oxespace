@@ -270,6 +270,24 @@ describe('schedules', () => {
 })
 
 describe('the queue', () => {
+  it('retains the durable queue claim until the prompt transaction takes ownership', async () => {
+    const t = setup(), id = t.create(), snapshot = t.manager.read(id)
+    snapshot.thread.queue = [{ id: 'q1', text: 'keep me', createdAt: 1, state: 'queued' }]
+    snapshot.thread.queuePause = { reason: 'interrupted', since: 1 }
+    t.save(snapshot)
+    t.db.exec(`CREATE TRIGGER verify_claim BEFORE INSERT ON conversation_operations
+      WHEN NEW.kind = 'turn' AND NOT EXISTS (
+        SELECT 1 FROM conversation_threads t, json_each(t.data_json, '$.queue') q
+        WHERE t.id = NEW.thread_id AND json_extract(q.value, '$.id') = 'q1'
+          AND json_extract(q.value, '$.state') = 'sending'
+      ) BEGIN SELECT RAISE(ABORT, 'lost queue claim before prompt'); END`)
+    await t.manager.resumeQueue(id)
+    expect(t.manager.read(id).thread.queue ?? []).toEqual([])
+    expect(t.manager.read(id).turns).toHaveLength(1)
+    expect(t.manager.read(id).events.filter(e => e.type === 'message' && e.role === 'user')).toHaveLength(1)
+  })
+
+
   it('refuses a command from any other caller instead of queueing it', async () => {
     const t = setup(), id = await busy(t)
     await expect(t.manager.send(id, RAISE)).rejects.toThrow(REFUSED)
@@ -289,6 +307,19 @@ describe('the queue', () => {
     await t.manager.send(id, '/plan', [], 'window')
     t.emits[0]({ type: 'completed', status: 'completed' })
     await vi.waitFor(() => expect(t.manager.read(id).thread.mode).toBe('plan'), { timeout: 15_000, interval: 250 })
+  })
+
+  it('keeps a failed launch on its turn instead of offering the same input twice', async () => {
+    const t = setup(), id = t.create(), snapshot = t.manager.read(id)
+    snapshot.thread.queue = [{ id: 'q1', text: 'once', createdAt: 1, state: 'queued' }]
+    snapshot.thread.queuePause = { reason: 'interrupted', since: 1 }
+    t.save(snapshot)
+    t.factory.mockRejectedValueOnce(Error('offline'))
+    await t.manager.resumeQueue(id)
+    await t.manager.resumeQueue(id)
+    expect(t.factory).toHaveBeenCalledTimes(1)
+    expect(t.manager.read(id).thread.queue ?? []).toEqual([])
+    expect(t.manager.read(id).turns).toMatchObject([{ status: 'failed' }])
   })
 
   it('an item with no recorded origin never becomes a command', async () => {

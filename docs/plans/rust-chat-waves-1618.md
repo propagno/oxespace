@@ -179,3 +179,52 @@ Quatro observações por variante, sem p95 representativo. A sonda observa o con
 O Cargo passou em 189 testes e omitiu um microbenchmark opcional de busca. O contrato com o daemon release passou em 9 testes, com 3 cenários opcionais fora da execução. A suíte dirigida de 14 arquivos passou em 81 testes. Cinco testes de restauração haviam excedido 5 segundos durante outra carga. Foram repetidos sem concorrência com o build e sem alterar o limite.
 
 Em processos independentes, getResourceUsage devolveu as amostras do daemon e do cliente nos dois sentidos. O cliente novo com o daemon da instalação 1.6.18 recebeu o inventário completo de 361 processos. O cliente daemon-pty.ts da tag v1.6.18 com o daemon novo recebeu 359. Essa checagem cobre o pedido de recursos. A qualificação futura deve verificar a reanexação do PTY entre versões, medir distribuições em uma máquina ociosa e validar a recuperação após reinício antes de publicar.
+
+## Fundação do runtime após 36b03e852
+
+O [primeiro ensaio de carga](https://github.com/propagno/oxespace/actions/runs/49106349622) usou 527718c7d, derivado da 1.6.18. O protocolo público, a versão do pacote, a política de autorização e a seleção padrão de recursos foram preservados. As mudanças seguintes na fila local e na sonda de digitação requerem nova qualificação.
+
+| Prioridade | Onde | Decisão e condição de revisão |
+| --- | --- | --- |
+| P0 | thread-history, thread-orchestrator, thread-queue | Gravar a operação e a primeira mensagem na mesma transação. Transferir a entrada local da fila ao salvar o turno. Falha antes do commit invalida o cache. Uma entrega incerta requer decisão explícita. Reproduzir com os gatilhos SQLite de thread-send-origin.native.test.ts. |
+| P0 | thread-recovery.service e thread-handoff-tools | Preservar o resultado terminal quando só uma tarefa filha caiu. Revalidar o remetente depois de esperas. Não reenviar operações externas no replay. |
+| P1 | ThreadView, ThreadMarkdown, threadTimelineModel, streamingMarkdownBlocks | Reusar o prefixo estável na atualização da última resposta. Voltar à projeção completa em edições anteriores ou mudança de agrupamento. A apresentação continua no renderer. |
+| P1 | server/jobs.rs e search.service | Retirar leituras bloqueantes do leitor RPC. Admitir seis leituras com duas ativas e três amostragens com uma ativa. Saturação devolve native_read_busy. Com até 10% de RAM disponível, novas leituras ocupam os dois slots. A partir de 15% voltam a ocupar um. Depende de amostras e não interrompe trabalhos em curso. A saída do transporte continua sem limite. |
+| P2 | oxed-search e oxed-git | Reter os melhores símbolos por partição e calcular hash em blocos de 32 KiB com limite de tamanho durante a leitura. Manter a ordenação e a contenção na raiz. |
+| P2 | thread-git-status e project-brief | Ler HEAD e caminhos no mesmo status v2. Checkpoints mantêm o formato anterior e as sondas independentes se a leitura for inconclusiva. O resumo e o checkpoint usam granularidades distintas para arquivos novos. |
+
+A decisão de manter a projeção em TypeScript evita uma cópia da conversa por atualização. Um worker, processo auxiliar ou daemon exigiria transferir o histórico ou sincronizar outro estado incremental. Node-API não se aplica diretamente ao renderer isolado. Para indexação e hash, os dados já estão na fronteira do daemon. Não há justificativa medida para uma cópia WebAssembly. Essas comparações são arquiteturais. As medições abaixo cobrem somente as alternativas executadas.
+
+### Evidência local e limites
+
+Windows x64, i7-11370H, máquina compartilhada. Cada linha mostra p50 e p95 em milissegundos. A variabilidade impede usar uma rodada isolada como limite de CI.
+
+| Componente | Antes | Depois | Desenho |
+| --- | ---: | ---: | --- |
+| Projeção de 1.000 turnos | 1,661 / 9,721 | 0,063 / 0,217 | Vitest, cinco aquecimentos e 50 amostras |
+| Markdown com 500 blocos e diff | 0,397 / 4,352 | 0,015 / 0,020 | Mesmo ensaio, sem pintura |
+| Símbolos sem filtro | 175,89 / 261,49 | 36,43 / 131,01 | 128 arquivos, 96 mil funções, 200 resultados, quatro aquecimentos e 20 pares, rustc 1.88 com otimização 3, dependências debug, Rayon com duas threads |
+| Símbolos com filtro seletivo | 34,28 / 57,06 | 34,89 / 56,00 | Inconclusivo, saídas iguais em todos os pares |
+| Duas consultas de contexto Git | 331 / 539 | 296 / 547 | 500 arquivos, um editado, três aquecimentos e 40 pares alternados, CLI sem Electron. Cauda inconclusiva |
+
+Para repetir a projeção, definir OXE_STREAM_PROJECTION_BENCH=1 e executar Vitest com tests/unit/thread-stream-projection.test.ts. O ensaio de Electron usa um aquecimento e 80 turnos em modo stress, com 25 trechos e 20 marcadores por turno. O primeiro quadro é observado via requestAnimationFrame. O ensaio não mede apresentação física nem espera de rede. Em reports/chat-samples.json ficam as séries numéricas. Executar `node scripts/chat-perf-report.mjs atual.json anterior.json` somente com hardware, sonda, carga e configuração equivalentes. O relatório recusa plataformas, arquiteturas ou contagens diferentes e não promove uma rota automaticamente.
+
+### Operação e reversão
+
+Os canais processuais oxespace.chat.launch e oxespace.chat.native informam tempos de lançamento e resultados de transporte. O identificador local de lançamento é efêmero. Uma resposta de RPC não garante uso do resultado pelo consumidor. O ensaio isolado de Codex registra até 64 marcas por coleta e contagens por rota. Não exportar entradas, respostas ou erros brutos do provedor.
+
+Para desativar as rotas opcionais, definir OXE_RUST_CHAT=off antes da inicialização. Para voltar à seleção padrão, remover a variável. Isso não altera o escalonador do daemon nem a projeção visual. Para reverter essas mudanças, reconstruir a versão anterior com os dois binários correspondentes, sem apagar as filas ou os dados do usuário. Não há alteração de schema. Bloquear a promoção em caso de mensagens duplicadas, perda de histórico, regressão de autorização, processos sobreviventes ou falha de recuperação. A matriz de pacotes sem assinatura não comprova upgrade de instalação assinada.
+
+### Validação com a conta Codex e o aplicativo local
+
+Windows x64, Electron em perfil descartável, repositório sintético, acesso somente leitura, gpt-6.3-astra. O daemon e o addon foram compilados em release. O processo principal e o preload incorporaram a segunda correção da fila. O renderer permaneceu o do primeiro build, com fontes idênticas, após interrupção preventiva por RAM. A verificação de bundle passou.
+
+| Roteiro | Enter até mensagem visível (ms) | IPC até resposta visível (ms) |
+| --- | --- | --- |
+| Fila com dois envios, observação inicial | 430 | 17 |
+| Curta, tabela, código e retomada | 41, 21, 14, 17 | 16, 10, 287, 20 |
+| Repetição com sonda de bloqueios | 36, 21, 25, 15 | 27, 17, 26, 12 |
+
+Os dois turnos da fila terminaram com marcadores válidos e fila vazia. A preparação inicial consumiu 384 ms antes de gravar. Na repetição do roteiro de quatro turnos, o tempo entre a solicitação ao Codex e o primeiro delta foi de 2,92 a 6,35 s. A sonda não detectou tarefa longa entre o IPC e o primeiro quadro nessa repetição. Os picos anteriores continuam sem causa confirmada. As amostras não estimam p95 populacional. Para reproduzir com autorização de cota, usar OXE_CHAT_LIVE=codex, OXE_RUST_CHAT=resources e Playwright com oxechat-codex-live.spec.ts, um worker e zero tentativas adicionais. OXE_CHAT_QUEUE=1 seleciona a fila.
+
+O primeiro ensaio macOS revelou dois problemas de medição. Em ARM64, o observador de digitação registrou zero. Agora mede da tecla até o quadro com o valor confirmado pelo evento input, ainda durante o streaming. Em Intel, o quadro com o prefixo precedeu a notificação de streaming em 20,9 ms. A atualização por snapshot também fornece o texto. A série enter-frame usa a primeira aparição por qualquer caminho. A série ipc-frame usa o primeiro quadro com o prefixo após a notificação, inclusive quando o texto já apareceu. A série snapshot-lead registra o quanto a apresentação se antecipou à notificação, sem afirmar qual caminho venceu. Não comparar percentis de sondas diferentes.

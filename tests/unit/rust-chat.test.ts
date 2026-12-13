@@ -1,3 +1,4 @@
+import { channel } from 'node:diagnostics_channel'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ThreadDeltaStream } from '../../electron/main/services/conversation/thread-delta-stream'
 import { rustChat, rustChatEnabled } from '../../electron/main/services/conversation/rust-chat'
@@ -76,4 +77,25 @@ it('does not delay a flush, duplicate a delayed answer or revive a discarded bur
   live.flushAll()
   expect(sent).toHaveLength(1)
   expect(requestRpc).toHaveBeenCalledOnce()
+})
+
+it('distinguishes native congestion and failure without exposing input, errors or results', async () => {
+  vi.stubEnv('OXE_RUST_CHAT', 'text')
+  const records: unknown[] = []
+  const stream = channel('oxespace.chat.native')
+  const capture = (record: unknown) => { records.push(record) }
+  stream.subscribe(capture)
+  try {
+    requestRpc.mockResolvedValueOnce('sensitive result').mockRejectedValueOnce(new Error('sensitive error'))
+    const first = rustChat('text', 'sensitive input')
+    expect(await rustChat('text', 'second')).toBeUndefined()
+    expect(await first).toBe('sensitive result')
+    expect(await rustChat('text', 'third')).toBeUndefined()
+    await rustChat('text', 'x'.repeat(2 ** 21))
+    expect(records).toEqual(['busy', 'returned', 'failed', 'oversize'].map(result => ({
+      operation: 'text', route: 'rpc', result, elapsedMs: expect.any(Number)
+    })))
+  } finally {
+    stream.unsubscribe(capture)
+  }
 })

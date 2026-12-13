@@ -96,7 +96,7 @@ describe('bounded turn finalization and queued follow-up draining', () => {
     expect(send).not.toHaveBeenCalled()
     releaseFinalization()
     await action
-    expect(send).toHaveBeenCalledWith('t-queue', 'ambos', [], undefined)
+    expect(send).toHaveBeenCalledWith('t-queue', 'ambos', [], undefined, 'q-1')
   })
 
   it.each(['ready', 'stopped', 'uncertain', 'exhausted'])('keeps one native turn during queue handoff (%s)', async scenario => {

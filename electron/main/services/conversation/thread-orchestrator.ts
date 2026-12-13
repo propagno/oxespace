@@ -359,19 +359,20 @@ export class ThreadOrchestrator {
     return this.submit(id, text, attachmentIds, origin, accept)
   }
 
-  private async submit(id: string, text: string, attachmentIds: string[], origin: ThreadSendOrigin | undefined, accept: boolean, continuedToolIds?: ReadonlySet<string>): Promise<void> {
+  private async submit(id: string, text: string, attachmentIds: string[], origin: ThreadSendOrigin | undefined, accept: boolean, continuedToolIds?: ReadonlySet<string>, queuedInputId?: string): Promise<void> {
     if (this.stopping) throw new Error('Application is shutting down')
     assertThreadSend(this.readThread(id).provider, text, origin)
     if (this.configuring.has(id)) throw new Error('Configuration is already being updated')
     if (this.readThread(id).cliActive) throw Error('The native CLI already owns this conversation')
     // Decide queue or new turn before the first await; wait briefly for idle post-turn finalization instead of falsely queuing.
     const queue = this.busy.has(id) || this.starting.has(id)
+    if (queue && queuedInputId) throw Error('Conversation is busy')
     if (!queue) this.starting.add(id)
     let done = false, accepted: (() => void) | undefined
     const acceptance = accept && !queue ? new Promise<void>(resolve => { accepted = resolve }) : undefined
     const run = (async () => { try {
       if (!queue && this.finalizing.has(id)) await this.turns.waitForFinalization(id)
-      await this.sendReserved(id, text, attachmentIds, queue, origin, accepted, continuedToolIds)
+      await this.sendReserved(id, text, attachmentIds, queue, origin, accepted, continuedToolIds, queuedInputId)
       done = true
     } finally {
       if (!queue) {
@@ -384,7 +385,7 @@ export class ThreadOrchestrator {
     return acceptance ? Promise.race([acceptance, run]) : run
   }
 
-  private async sendReserved(id: string, text: string, attachmentIds: string[], queue: boolean, origin?: ThreadSendOrigin, accepted?: () => void, continuedToolIds?: ReadonlySet<string>): Promise<void> {
+  private async sendReserved(id: string, text: string, attachmentIds: string[], queue: boolean, origin?: ThreadSendOrigin, accepted?: () => void, continuedToolIds?: ReadonlySet<string>, queuedInputId?: string): Promise<void> {
     const attachments = attachmentIds.length ? await this.resolveAttachments(id, attachmentIds) : []
     recordRuntime('turn-submit', { thread: id, kind: 'thread' })
     const author = originAuthor(origin)
@@ -423,7 +424,7 @@ export class ThreadOrchestrator {
         snapshot, text, attachmentIds, attachments, mentionedFiles: mentioned.files, brief, origin, author
       })
       ;({ turnId, operationId } = start)
-      this.save(snapshot, { eventsFrom: start.eventsFrom, operationId, startTurnId: turnId, ...(continuedToolIds ? { continuedToolIds } : {}) })
+      this.save(snapshot, { eventsFrom: start.eventsFrom, operationId, startTurnId: turnId, queuedInputId, ...(continuedToolIds ? { continuedToolIds } : {}) })
     } catch (error) {
       // The cached snapshot was mutated in place. Retry from the committed history.
       this.snapshots.delete(id)
@@ -981,7 +982,7 @@ export class ThreadOrchestrator {
       takeSendNowAfterStop: id => this.sendNowAfterStop.delete(id), read: id => this.read(id), save: (s, o) => this.save(s, o),
       transitionOperation: (id, op, st, r) => { this.history.transitionOperation(id, op, st, r) },
       resolveAttachments: (id, a) => this.resolveAttachments(id, a), releaseAttachments: (id, a) => this.releaseAttachments(id, a),
-      send: (id, t, a, origin) => this.send(id, t, a, origin, this.readThread(id).provider === 'codex'), interrupt: id => this.interrupt(id),
+      send: (id, t, a, origin, claim) => this.submit(id, t, a, origin, this.readThread(id).provider === 'codex', undefined, claim), interrupt: id => this.interrupt(id),
       beginTurn: (id, turnId, thread, label, baseline) => this.turns.begin(id, turnId, workingRootOf(thread), label, baseline)
     }
   }

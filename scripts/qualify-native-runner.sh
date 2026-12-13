@@ -17,6 +17,9 @@ case "$1" in
     if [[ "$MODE" == stress ]]; then export OXE_CHAT_RUNS=80; fi
     run_playwright --workers=1 --retries=0 \
       oxechat-stream-perf.spec.ts quit-many-shells.spec.ts 2>&1 | tee reports/runtime.log
+    node --test scripts/chat-perf-report.test.mjs
+    node scripts/chat-perf-report.mjs reports/chat-samples.json > reports/chat-summary.md
+    if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then cat reports/chat-summary.md >> "$GITHUB_STEP_SUMMARY"; fi
     ;;
   package)
     case "$RUNNER_OS" in

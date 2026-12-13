@@ -2,6 +2,7 @@ import { freemem, totalmem } from 'node:os'
 import { app } from 'electron'
 import type { ResourceSnapshot } from '../../../../shared/types/resources'
 import { getActivePtyDaemonClient } from '../terminal/daemon-pty'
+import { observeNative } from '../conversation/native-timing'
 import { rustChatEnabled } from '../conversation/rust-chat'
 import { managedAgentProcessRegistry } from './agent-process-registry'
 import { accountResources, backgroundRoots, trackedKind, type Root, type SampleFrame, type Sample } from './resource-accounting'
@@ -24,6 +25,7 @@ async function sample(shells: readonly { pid: number; contextId: string }[]): Pr
     process.pid, ...scoped.metrics.map(m => m.pid), ...shells.map(s => s.pid),
     ...scoped.jobs.keys(), ...scoped.agents.map(a => a.rootPid)
   ].filter(pid => Number.isInteger(pid) && pid > 0 && pid <= 0xffffffff))] : undefined
+  const report = observeNative('resources', 'monitor')
   const usage = await daemon?.getResourceUsage(rootPids).catch(() => undefined)
   const at = Date.now()
   const roots = new Map<number, Root>()
@@ -31,6 +33,7 @@ async function sample(shells: readonly { pid: number; contextId: string }[]): Pr
   const samples = new Map<number, Sample>()
   for (const s of usage?.samples ?? []) samples.set(s.pid, s)
   const native = samples.has(process.pid) && !!usage && samples.has(usage.daemonPid)
+  report?.(native ? 'returned' : usage ? 'invalid' : 'unavailable')
   let partial = !native
   if (!native) samples.clear()
   const appRoot: Root = { kind: 'app', rootPid: process.pid }

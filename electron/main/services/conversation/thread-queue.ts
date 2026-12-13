@@ -30,7 +30,7 @@ export interface QueueHost {
   /** Starts checkpoint and baseline tracking for a turn in the thread's working checkout. */
   beginTurn(id: string, turnId: string, thread: ConversationThread, label: string, baseline: boolean): Promise<void>
   /** `origin` is the one recorded when the item was queued; an item without one is not the window's. */
-  send(id: string, text: string, attachmentIds: string[], origin?: ThreadSendOrigin): Promise<void>
+  send(id: string, text: string, attachmentIds: string[], origin: ThreadSendOrigin | undefined, queuedInputId: string): Promise<void>
   interrupt(id: string): Promise<void>
 }
 
@@ -229,17 +229,23 @@ export async function drainQueue(host: QueueHost, id: string): Promise<void> {
         }
       }
     } else {
+      // A regular send consumes this claim in the prompt transaction. A desktop
+      // command has no turn, so acknowledge it here only after it returns.
+      await host.send(id, item.text, item.attachmentIds ?? [], item.origin ?? (item.author ? { author: item.author } : undefined), item.id)
       const latest = host.read(id)
-      latest.thread.queue = latest.thread.queue?.filter(value => value.id !== item.id)
-      if (item.operationId) host.transitionOperation(id, item.operationId, 'completed')
-      savePlain(host, latest)
-      await host.send(id, item.text, item.attachmentIds ?? [], item.origin ?? (item.author ? { author: item.author } : undefined))
+      if (latest.thread.queue?.some(value => value.id === item.id && value.state === 'sending')) {
+        latest.thread.queue = latest.thread.queue.filter(value => value.id !== item.id)
+        if (item.operationId) host.transitionOperation(id, item.operationId, 'completed')
+        savePlain(host, latest)
+      }
     }
   } catch (error) {
     const latest = host.read(id)
     const eventsFrom = latest.events.length
     latest.thread.queue ??= []
     let failed = latest.thread.queue.find(value => value.id === item.id)
+    // Post-commit failures belong to the new turn, never offer a second delivery.
+    if (!failed && !item.nativeId) return
     if (!failed) { failed = { ...item }; latest.thread.queue.unshift(failed) }
     const uncertain = item.nativeId && /timed out|connection.*closed|invalid agent response|already running|turn is still running/i.test(queueErrorDetail(error))
     failed.state = uncertain ? 'unknown' : 'failed'
