@@ -1,3 +1,4 @@
+import { awaitExecution, executionDuration } from './execution-deadline'
 import { executionSignal } from '../services/execution-registry'
 import { capabilities, errorResult, type ToolContext, type ToolEntry } from './tool-registry'
 import type { ExecutionLedger } from './execution-ledger'
@@ -16,6 +17,8 @@ interface Invocation {
   requestId: string
   controller: AbortController
   clientNonce?: string
+  deadlineAt?: unknown
+  trackDetached: (work: Promise<unknown>) => void
   credentials: Array<string | undefined | null>
   ledger: ExecutionLedger
   cache: ToolResultCache
@@ -55,7 +58,9 @@ export async function executeTool(call: Invocation): Promise<InternalMcpToolCall
   ownerSignal?.addEventListener('abort', abort, { once: true })
   if (ownerSignal?.aborted) abort()
   const { signal } = controller
-  const deadline = setTimeout(() => controller.abort(new Error('deadline')), 120_000)
+  const remaining = executionDuration(call.deadlineAt)
+  if (!remaining) controller.abort(new Error('deadline'))
+  const deadline = setTimeout(() => controller.abort(new Error('deadline')), remaining)
   deadline.unref()
   const unavailable = (message: string, code: string, state: 'denied' | 'rejected' | 'failed' | 'cancelled' | 'timed_out' | 'unknown') => {
     const result = redactToolResult(errorResult(message), credentials)
@@ -72,19 +77,24 @@ export async function executeTool(call: Invocation): Promise<InternalMcpToolCall
     const invalid = inputError(route, sanitizedArgs)
     if (invalid) return unavailable(invalid, 'invalid', 'rejected')
     if (auth) ctx.executions?.admitToolCall?.(auth, name, inputBytes)
-    else op.progress({ state: 'waiting_approval' })
-    const root = auth ? undefined : await approveExternalRead(ctx, name, sanitizedArgs, clientNonce, deps.externalReadBroker)
+    else {
+      if (!route?.policy.external) return unavailable('This call requires a live OXESpace terminal.', 'denied', 'denied')
+      op.progress({ state: 'waiting_approval' })
+    }
+    const root = auth ? undefined : await awaitExecution(signal,
+      () => approveExternalRead(ctx, name, sanitizedArgs, clientNonce, deps.externalReadBroker), call.trackDetached)
     if (root && createToolCallBlocker(ctx)(name)) return unavailable('Access revoked.', 'denied', 'denied')
     signal.throwIfAborted()
     ctx.requestId = requestId
     ctx.operationId = op.operationId
     ctx.signal = signal
     ctx.onApproval = approvalId => op.progress({ state: 'waiting_approval', approvalId })
-    ctx.operations = { ledger, scope, read: (ref, offset) => readPage(deps.toolOutputRoot, ref, offset) }
+    ctx.operations = { ledger, scope, read: (ref, offset, pageBytes) => readPage(deps.toolOutputRoot, ref, offset, pageBytes) }
     if (name === 'oxespace_capabilities' || name === 'oxespace_tools_search') {
       const offered = ctx.offered
       ctx.offered = new Set([...capabilities.routes.keys()].map(id => id.split('#')[0])
-        .filter(candidate => (!offered || offered.has(candidate)) && !blocked(candidate)))
+        .filter(candidate => (!!auth || capabilities.externalReads.has(candidate)) &&
+          (!offered || offered.has(candidate)) && !blocked(candidate)))
     }
     const cacheCtx = { sessionKey: auth?.id ?? 'external', workspaceScope: auth?.workspaceId ?? ctx.workspaceId!,
       cwd: auth?.canonicalRoot || auth?.cwd || root }
@@ -93,23 +103,27 @@ export async function executeTool(call: Invocation): Promise<InternalMcpToolCall
     const hit = cachePolicy ? cache.lookup(name, sanitizedArgs, cacheCtx, { fresh }) : null
     op.progress({ state: 'running' })
     started = true
-    const raw = hit?.hit ? hit.result : redactToolResult(await entry.handler(sanitizedArgs, ctx), credentials)
+    const raw = hit?.hit ? hit.result : redactToolResult(await awaitExecution(signal,
+      () => entry.handler(sanitizedArgs, ctx), call.trackDetached), credentials)
     if (root) await assertWorkspace(ctx, root)
     if (write && auth) cache.invalidateForTool(name, sanitizedArgs, cacheCtx)
     if (signal.aborted && (!write || raw.isError)) signal.throwIfAborted()
     const target = (sanitizedArgs as { workspaceId?: unknown } | null)?.workspaceId
-    const retain = auth && (!target || target === auth.workspaceId) && !name.startsWith('oxespace_db_') && !/_(mongo_|container|operations)/.test(name) && deps.toolOutputRoot
-    const { result, resultRef } = await projectResult(name, sanitizedArgs, raw, op.operationId, retain || undefined, entry.outputLimit)
-    if (!validOutput(result.structuredContent)) return unavailable('Invalid response contract.', 'invalid-output', write ? 'unknown' : 'failed')
+    const retain = auth && ctx.recoveryTool && !blocked(ctx.recoveryTool) && (!target || target === auth.workspaceId) && route?.policy.retain && deps.toolOutputRoot
+    const { result, resultRef } = await projectResult(name, sanitizedArgs, raw, op.operationId, retain || undefined, entry.outputLimit, ctx.recoveryTool ?? undefined)
+    if (!validOutput(result.structuredContent, entry.descriptor.outputSchema)) return unavailable('Invalid response contract.', 'invalid-output', write ? 'unknown' : 'failed')
     if (cachePolicy && !hit?.hit && !result.isError && !result.structuredContent.truncated) cache.set(name, sanitizedArgs, cacheCtx, cachePolicy, raw)
     const code = result.isError ? publicCode(raw) : undefined
-    const jobId = name === 'oxespace_run_script' && !result.isError ? (dataOf(raw) as { jobId?: string })?.jobId : undefined
+    const jobId = route?.policy.job && !result.isError ? (dataOf(raw) as { jobId?: string })?.jobId : undefined
     op.finish({ state: !code ? 'succeeded' : ['denied', 'access-ceiling', 'no-execution'].includes(code) ? 'denied'
       : code === 'approval-pending' || code === 'invalid' ? 'rejected' : 'failed',
       bytes: Buffer.byteLength(JSON.stringify(result)), cached: !!hit?.hit, resultRef, code, jobId })
     return result
   } catch (error) {
     const uncertain = started && write
+    if (uncertain && auth) cache.invalidateForTool(name, sanitizedArgs, {
+      workspaceScope: auth.workspaceId, cwd: auth.canonicalRoot || auth.cwd
+    })
     if (signal.aborted) {
       const timeout = signal.reason?.message === 'deadline'
       return unavailable(uncertain ? 'Delivery uncertain. Check status before retrying.' : timeout ? 'Timed out.' : 'Cancelled.',

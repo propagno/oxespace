@@ -4,7 +4,7 @@
  * Thread can still search the project. Kept apart from
  * thread-mcp.ts so the pure permission kernel reads it without the launch code.
  */
-export const THREAD_READ_ONLY_MCP_TOOLS = ['oxespace_capabilities', 'oxespace_tools_search', 'oxespace_execution_context', 'oxespace_project_context',
+export const THREAD_READ_ONLY_MCP_TOOLS = ['oxespace_operation_read', 'oxespace_capabilities', 'oxespace_tools_search', 'oxespace_execution_context', 'oxespace_project_context',
   'oxespace_list_agents', 'oxespace_list_workspaces', 'oxespace_git',
   'oxespace_github', 'oxespace_threads', 'oxespace_skills', 'oxespace_mcp_servers', 'oxespace_search', 'oxespace_usage', 'oxespace_settings', 'oxespace_diagnostics',
   'oxespace_thread_read', 'oxespace_work_status', 'oxespace_work_result',

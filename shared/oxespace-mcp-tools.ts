@@ -13,6 +13,7 @@ export interface OxespaceToolSpec {
  * (`oxespace_*`, whether bare, dot-prefixed, or `mcp__oxespace*__oxespace_*`).
  */
 export const OXESPACE_MCP_TOOLS: Record<string, OxespaceToolSpec> = {
+  oxespace_operation_read: { kind: 'read', label: 'MCP receipt', argKeys: ['action', 'operationId'] },
   oxespace_operations: { kind: 'run', label: 'MCP operation', argKeys: ['action', 'operationId'] },
   oxespace_tools_search: { kind: 'read', label: 'Find tools', argKeys: ['query', 'category'] },
   oxespace_android_avd_start: { kind: 'run', label: 'Start emulator' },

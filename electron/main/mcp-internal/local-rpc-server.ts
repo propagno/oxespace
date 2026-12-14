@@ -50,6 +50,12 @@ export interface LocalRpcServer {
 export function createLocalRpcServer(deps: LocalRpcDeps): LocalRpcServer {
   const ledger = new ExecutionLedger(deps.db, deps.background)
   let inFlight = 0
+  const detached = new Set<Promise<unknown>>()
+  function trackDetached(work: Promise<unknown>) {
+    detached.add(work)
+    const remove = () => detached.delete(work)
+    void work.then(remove, remove)
+  }
   let token: string | null = null
   let server: http.Server | null = null
   let actualPort: number | null = null
@@ -136,15 +142,21 @@ export function createLocalRpcServer(deps: LocalRpcDeps): LocalRpcServer {
         } catch { return { jsonrpc: '2.0', id, result: { tools: [] } } }
       }
       const blocked = (await import('./tool-policy')).createToolCallBlocker(ctx, undefined, undefined, { recordIncidents: false })
-      const { result, count } = capabilities.list(Array.isArray(names) ? new Set(names) : undefined, name => !blocked(name), ifNoneMatch)
+      // Legacy catalog probes carry no client identity. A workspace-bound
+      // external bridge can only request single-call consent for reviewed reads.
+      const external = !executionId && !!clientNonce && !!workspaceId
+      const { result, count } = capabilities.list(Array.isArray(names) ? new Set(names) : undefined,
+        name => (!external || capabilities.externalReads.has(name)) && !blocked(name), ifNoneMatch)
       ledger.listed(count)
       return { jsonrpc: '2.0', id, result }
     }
 
     if (parsed.method === 'tools/call') {
+      ledger.recordAdmission('attempts')
       const params = (parsed.params ?? {}) as { name?: string; arguments?: unknown }
       const name = params.name
       if (typeof name !== 'string' || !name) {
+        ledger.recordAdmission('malformed')
         return {
           jsonrpc: '2.0',
           id,
@@ -153,26 +165,34 @@ export function createLocalRpcServer(deps: LocalRpcDeps): LocalRpcServer {
       }
       const tool = findTool(name)
       if (!tool) {
+        ledger.recordAdmission('unknownTool')
         return {
           jsonrpc: '2.0',
           id,
           error: { code: INTERNAL_MCP_ERROR_CODES.TOOL_NOT_FOUND, message: `Unknown tool: ${redactSecrets(name).slice(0, 128)}` }
         }
       }
-      if (inFlight >= MAX_CONCURRENT_CALLS) return { jsonrpc: '2.0', id, result: errorResult('Too many simultaneous MCP calls. Retry later.') }
+      if (inFlight + detached.size >= MAX_CONCURRENT_CALLS) {
+        ledger.recordAdmission('busy')
+        return { jsonrpc: '2.0', id, result: errorResult('Too many simultaneous MCP calls. Retry later.') }
+      }
       const credentials = [token, executionToken, clientNonce]
       inFlight++
       try {
         const offered = (params as { offered?: unknown }).offered
+        const recovery = (params as { recovery?: unknown }).recovery
         const ctx: ToolContext = {
           ...deps, workspaceId, memoryRunId, executionId, executionToken,
+          recoveryTool: recovery === 'oxespace_operation_read' || recovery === null ? recovery : 'oxespace_operations',
           offered: Array.isArray(offered) ? new Set(offered.filter((name): name is string => typeof name === 'string')) : undefined
         }
         const { executeTool } = await import('./tool-executor')
         const result = await executeTool({ ctx, entry: tool, args: params.arguments, requestId, controller,
-          clientNonce, credentials, ledger, cache: toolResultCache, deps })
+          clientNonce, credentials, ledger, cache: toolResultCache, deps, trackDetached,
+          deadlineAt: (parsed as { deadlineAt?: unknown }).deadlineAt })
         return { jsonrpc: '2.0', id, result }
       } catch (caught) {
+        ledger.recordAdmission('beforeStart')
         const message = caught instanceof Error ? caught.message : String(caught)
         const errBlock = redactToolResult(errorResult(message), credentials)
         // Surface the failure as an MCP "isError" content payload — agents

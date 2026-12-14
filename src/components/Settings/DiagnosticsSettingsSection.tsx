@@ -77,10 +77,11 @@ export function DiagnosticsSettingsSection(): ReactElement {
           })() : null}
         </div>
 
-        {snapshot?.mcpOperations && snapshot.mcpOperations.calls > 0 && (
+        {snapshot?.mcpOperations && !!(snapshot.mcpOperations.calls || snapshot.mcpOperations.admission?.attempts || snapshot.mcpOperations.admission?.listRequests) && (
           <details className="diagnostics-checks" data-testid="diagnostics-mcp-operations">
             <summary>{t('diagnostics.mcpWindow', { count: snapshot.mcpOperations.calls })}</summary>
             <p>{t('diagnostics.mcpCounts', { ...snapshot.mcpOperations })}</p>
+            {snapshot.mcpOperations.admission && <p>{t('diagnostics.mcpAdmission', { ...snapshot.mcpOperations.admission })}</p>}
             <p>{t('diagnostics.mcpLatency', {
               p50: snapshot.mcpOperations.p50 ?? '—', p95: snapshot.mcpOperations.p95 ?? '—',
               p99: snapshot.mcpOperations.p99 ?? '—', bytes: snapshot.mcpOperations.bytes.toLocaleString()

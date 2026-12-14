@@ -1,4 +1,4 @@
-import { operationsTool } from './operation-tools'
+import { operationReads, operationsTool } from './operation-tools'
 import { capabilityRegistry, resultSchema } from './capability-registry'
 import type { BackgroundManager } from '../services/background.service'
 import type { FileSystemService } from '../services/file-system.service'
@@ -108,6 +108,7 @@ export interface ToolContext {
   onApproval?: (approvalId: string) => void
   signal?: AbortSignal
   offered?: ReadonlySet<string>
+  recoveryTool?: string | null
   operations?: import('./operation-tools').OperationAccess
   executionId?: string
   executionToken?: string
@@ -304,6 +305,7 @@ export const TOOL_REGISTRY: ToolEntry[] = [
   ...discoveryTools(() => TOOL_REGISTRY),
   projectContext,
   operationsTool,
+  operationReads,
   ...DELEGATION_TOOLS,
   ...CHANNEL_TOOLS,
   ...OXE_AGENTS_MCP_TOOLS,
@@ -548,7 +550,16 @@ export function activeTools(): ToolEntry[] {
   return TOOL_REGISTRY
 }
 
-for (const entry of TOOL_REGISTRY) entry.descriptor.outputSchema = resultSchema
+const receiptSchema = {
+  ...resultSchema,
+  properties: { ...resultSchema.properties, data: {
+    type: 'object', properties: { ok: { type: 'boolean' }, schemaVersion: { type: 'integer' }, code: { type: 'string' }, result: { type: ['array', 'object'] } }
+  } },
+  required: ['operationId', 'data']
+}
+for (const entry of TOOL_REGISTRY) {
+  entry.descriptor.outputSchema = entry === operationsTool || entry === operationReads ? receiptSchema : resultSchema
+}
 export const capabilities = capabilityRegistry(TOOL_REGISTRY)
 const index = new Map(TOOL_REGISTRY.map(entry => [entry.descriptor.name, entry]))
 if (index.size !== TOOL_REGISTRY.length) throw new Error('Duplicate MCP binding')

@@ -154,7 +154,8 @@ function err(id, code, message, data) {
 /** One POST attempt to the local OXESpace RPC server. */
 function rpcOnce(method, params, timeoutMs, { requestId, signal }) {
   return new Promise((resolve, reject) => {
-    const body = JSON.stringify({ jsonrpc: '2.0', id: requestId, method, params })
+    const body = JSON.stringify({ jsonrpc: '2.0', id: requestId, method, params,
+      ...(method === 'tools/call' ? { deadlineAt: Date.now() + timeoutMs } : {}) })
     if (Buffer.byteLength(body) > 64 * 1024) return reject({ code: -32602, message: 'MCP request exceeds the local RPC byte budget.' })
     let settled = false
     const finish = (callback, value) => {
@@ -359,7 +360,9 @@ async function dispatch(msg, request) {
     if (dynamic && name === 'oxespace_tools_enable') return ok(id, enableGroup(args))
     if (args !== undefined && !isObject(args)) return err(id, -32602, 'Expected an arguments object.')
     const offered = profile && (name === 'oxespace_capabilities' || name === 'oxespace_tools_search') ? [...profile] : undefined
-    const result = await rpc('tools/call', { name, arguments: args, offered }, retryableTools.has(name), request)
+    const recovery = !profile || profile.has('oxespace_operations') ? 'oxespace_operations'
+      : profile.has('oxespace_operation_read') ? 'oxespace_operation_read' : null
+    const result = await rpc('tools/call', { name, arguments: args, offered, recovery }, retryableTools.has(name), request)
     return ok(id, dynamic && name === 'oxespace_capabilities' ? withSessionGroups(result) : result)
   }
 

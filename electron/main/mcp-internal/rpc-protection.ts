@@ -1,3 +1,4 @@
+import { eligibleExternalRead } from './execution-policy'
 import { createHash } from 'node:crypto'
 import { realpathNative as realpath } from '../services/file-system.service'
 import { mainMessage } from '../../../shared/messages'
@@ -8,21 +9,13 @@ import type { ToolContext } from './tool-registry'
 
 // External clients can request one read from a named workspace. They never acquire
 // a pane/thread identity or inherit the workspace currently focused in the GUI.
-const externalReads = new Set([
-  'oxespace_operations', 'oxespace_list_workspaces', 'oxespace_list_panes', 'oxespace_list_scripts',
-  'oxespace_list_worktrees', 'oxespace_list_background_jobs', 'oxespace_get_job_output',
-  'oxespace_git', 'oxespace_search', 'oxespace_tasks', 'oxespace_threads',
-  'oxespace_terminal', 'oxespace_github', 'oxespace_skills', 'oxespace_settings',
-  'oxespace_mcp_servers', 'oxespace_usage', 'oxespace_diagnostics', 'oxespace_integration',
-  'oxespace_agents', 'oxespace_oxeagents', 'oxespace_tools_search', 'oxespace_quality_check'
-])
+
 
 export async function approveExternalRead(ctx: ToolContext, tool: string, args: unknown, client: string | undefined, broker?: ApprovalBroker) {
   const ws = ctx.workspaceId && ctx.workspaceServ.get(ctx.workspaceId)
-  if (!ws || !client || !broker || !externalReads.has(tool) || !/^[a-f0-9-]{36}$/i.test(client)) {
+  if (!ws || !client || !broker || !eligibleExternalRead(tool, (args as { action?: unknown })?.action) || !/^[a-f0-9-]{36}$/i.test(client)) {
     throw new Error('An authenticated OXESpace execution or a connected bridge with an explicit workspace is required. The active workspace is never inferred.')
   }
-  if (tool === 'oxespace_operations' && (args as { action?: string })?.action === 'cancel') throw new Error('A live execution is required.')
   const targetId = (args as { workspaceId?: unknown } | undefined)?.workspaceId
   if (targetId != null && targetId !== ws.id) throw new Error('External client workspace mismatch.')
   const identity = createHash('sha256').update(client).digest('hex')

@@ -18,7 +18,7 @@ export function dataOf(result: InternalMcpToolCallResult): unknown {
 }
 
 export async function projectResult(name: string, args: unknown, input: InternalMcpToolCallResult,
-  operationId: string, root?: string, limit = DEFAULT_TOOL_OUTPUT_LIMIT) {
+  operationId: string, root?: string, limit = DEFAULT_TOOL_OUTPUT_LIMIT, recoveryTool = 'oxespace_operations') {
   const result = fenceUntrusted(name, args, input)
   const full = result.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')
   const images = result.content.filter(block => block.type === 'image')
@@ -37,7 +37,7 @@ export async function projectResult(name: string, args: unknown, input: Internal
       truncated: true, operationId, totalBytes, mediaBytes,
       head: full.slice(0, boundary(full, preview)),
       tail: full.length > preview ? full.slice(boundary(full, Math.max(preview, full.length - preview))) : '',
-      recovery: resultRef ? 'oxespace_operations action=result offset=0 (UTF-8 bytes)' : 'Full text not retained under the current size or access policy.',
+      recovery: resultRef ? recoveryTool + ' action=result offset=0 (UTF-8 bytes)' : 'Full text not retained under the current size or access policy.',
       ...(mediaBytes > MAX_MEDIA_BYTES ? { mediaOmitted: true, reason: 'Media exceeds the 8 MiB response limit.' } : {})
     }
     result.content = [{ type: 'text', text: JSON.stringify(summary) }, ...(mediaBytes > MAX_MEDIA_BYTES ? [] : images)]

@@ -26,6 +26,7 @@ function report(dataMode: McpToolGroupMode = 'off'): McpToolGroupsReport {
       group('worker', 'always', ['oxespace_work_status']),
       group('code', 'always', ['oxespace_list_panes'])
     ],
+    profiles: [{ profile: 'project', tools: 14, bytes: 8460 }],
     totals: { plainConversation: cost(12_345, 5_144), everythingOnDemand: cost(13_000, 5_417) }
   }
 }
@@ -115,11 +116,13 @@ describe('Settings › Tools', () => {
     expect(within(data).getByText('Off', { selector: 'span' })).toBeVisible()
     expect(within(data).getByText('oxe.yaml')).toHaveAttribute('title', 'Set in the project\'s oxe.yaml (thread.tools).')
     expect(within(data).getAllByText('Not offered')).toHaveLength(3)
+    fireEvent.click(screen.getByText('Planned tools by profile'))
+    expect(screen.getByText('14 tools · 8,460 bytes')).toBeVisible()
     const orchestration = await panel('Orchestration')
     // On demand, Claude's fixed cost is the names; loaded and Codex are the definitions (numbers straight from the contract).
     expect(within(orchestration).getByText('≈ 13 tokens · 31 characters')).toBeVisible()
     expect(within(orchestration).getByText('≈ 417 tokens · 1,000 characters')).toBeVisible()
-    expect(within(orchestration).getByText('On use: ≈ 417 tokens · 1,000 characters')).toBeVisible()
+    expect(within(orchestration).getByText('Estimated ≈ 417 tokens · 1,000 characters')).toBeVisible()
     const core = await panel('Core tools')
     expect(within(core).getAllByText('≈ 834 tokens · 2,000 characters')).toHaveLength(2)
     expect(within(core).queryByRole('radiogroup')).toBeNull()
@@ -134,7 +137,7 @@ describe('Settings › Tools', () => {
 
   it('explains provider-agnostic MCP loading across all connected AI engines', async () => {
     mount()
-    expect(await screen.findByTestId('tools-codex-note')).toHaveTextContent('Every group that is not off is available from the start')
+    expect(await screen.findByTestId('tools-codex-note')).toHaveTextContent('Codex receives enabled groups at startup')
     expect(screen.getByRole('note', { name: 'How AI engines load MCP tools' })).toHaveTextContent('Manage MCP servers')
   })
 
@@ -231,7 +234,7 @@ describe('Settings › Tools', () => {
     expect(await panel('Essenciais')).toBeVisible()
     expect(await panel('Tarefa delegada')).toBeVisible()
     expect(within(data).getAllByText('Não oferecido')).toHaveLength(3)
-    expect(screen.getByTestId('tools-codex-note')).toHaveTextContent('Todo grupo que não está desligado fica disponível desde o início')
+    expect(screen.getByTestId('tools-codex-note')).toHaveTextContent('O Codex recebe os grupos habilitados no início')
     expect(within(await panel('Orquestração')).getByText('≈ 13 tokens · 31 caracteres')).toBeVisible()
   })
 

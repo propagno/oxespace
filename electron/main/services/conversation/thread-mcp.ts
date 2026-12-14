@@ -213,7 +213,8 @@ function readOnlyToolsForSession(tools: readonly string[], roles?: ThreadToolRol
   // A channel member works read-only; its channel tool only talks to the channel, never writes to the project.
   const channel = roles?.channel ? ['oxespace_channel_work'] : []
   const allowed = isWorker ? [...THREAD_READ_ONLY_MCP_TOOLS, ...DELEGATED_WORKER_COORDINATION_TOOLS, ...channel] : [...THREAD_READ_ONLY_MCP_TOOLS, ...channel]
-  return [...new Set(allowed)].filter(tool => tools.includes(tool))
+  return [...new Set(allowed)].filter(tool => tools.includes(tool) ||
+    (tool === 'oxespace_operation_read' && tools.includes('oxespace_operations')))
 }
 
 // Set tool permissions at launch. An elicitation may request data or a URL and

@@ -236,6 +236,7 @@
   },
   "diagnostics": {
     "mcpWindow": "MCP · recent calls ({{count}})",
+    "mcpAdmission": "Since server startup · {{attempts}} attempts · {{listRequests}} catalog requests · {{unknownTool}} unknown · {{malformed}} malformed · {{busy}} at capacity · {{beforeStart}} refused before recording · {{persistenceFailures}} storage failures",
     "mcpCounts": "Active {{running}} · Errors {{errors}} · Rejected {{rejected}} · Cancelled {{cancelled}} · Timeouts {{timedOut}} · Unconfirmed {{unknown}} · Cached {{cached}}",
     "mcpLatency": "Duration in ms · p50 {{p50}} · p95 {{p95}} · p99 {{p99}} · {{bytes}} response bytes",
     "mcpByTool": "Usage by tool",
@@ -963,6 +964,16 @@
     }
   },
   "tools": {
+    "profiles": {
+      "title": "Planned tools by profile",
+      "scope": "Full definitions before session rules. The client decides which definitions to send to the model. Billed usage is unavailable.",
+      "catalog": "Server catalog",
+      "project": "Project file",
+      "codex": "Codex conversation",
+      "claude": "Claude with deferred search",
+      "compact": "Claude with on-demand groups",
+      "size": "{{tools}} tools · {{bytes}} bytes"
+    },
     "tabs": {
       "label": "MCP and Skills sections",
       "mcp": "MCP",
@@ -991,11 +1002,11 @@
     "unavailable": "This version of OXESpace cannot show this yet.",
     "providers": {
       "title": "How AI engines load MCP tools",
-      "claude": "Groups always on send their definitions with every request. Groups on demand send only the tool names, and Claude loads a definition when it searches for it.",
-      "codex": "Every group that is not off is available from the start; there is no turning a group on during a session. Codex sends no definitions up front and loads them as it needs them."
+      "claude": "Claude can load tools on demand. Search settings and project groups determine the initial list.",
+      "codex": "Codex receives enabled groups at startup. Which definitions reach the model depends on the client version and settings."
     },
     "totals": {
-      "title": "Estimated MCP context per turn",
+      "title": "Estimate by configuration",
       "plain": "Base (always on)",
       "everything": "With every group on demand",
       "estimate": "Tokens are estimated from characters."
@@ -1003,10 +1014,10 @@
     "cost": {
       "label": "What {{group}} costs",
       "value": "≈ {{tokens}} tokens · {{chars}} characters",
-      "claudeFixed": "Fixed per turn",
+      "claudeFixed": "Initial estimate",
       "claudeLoaded": "Once loaded",
-      "codex": "Lazy on use",
-      "codexValue": "On use: {{cost}}",
+      "codex": "Codex definitions",
+      "codexValue": "Estimated {{cost}}",
       "notOffered": "Not offered"
     },
     "sections": {

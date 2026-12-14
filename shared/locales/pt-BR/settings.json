@@ -239,6 +239,7 @@
   },
   "diagnostics": {
     "mcpWindow": "MCP · chamadas recentes ({{count}})",
+    "mcpAdmission": "Desde o início do servidor · {{attempts}} tentativas · {{listRequests}} consultas de catálogo · {{unknownTool}} desconhecidas · {{malformed}} inválidas · {{busy}} sem vaga · {{beforeStart}} recusadas antes do registro · {{persistenceFailures}} falhas ao salvar",
     "mcpCounts": "Ativas {{running}} · Erros {{errors}} · Rejeitadas {{rejected}} · Canceladas {{cancelled}} · Prazo excedido {{timedOut}} · Sem confirmação {{unknown}} · Em cache {{cached}}",
     "mcpLatency": "Duração em ms · p50 {{p50}} · p95 {{p95}} · p99 {{p99}} · {{bytes}} bytes nas respostas",
     "mcpByTool": "Uso por ferramenta",
@@ -988,6 +989,16 @@
     }
   },
   "tools": {
+    "profiles": {
+      "title": "Ferramentas previstas por perfil",
+      "scope": "Definições completas antes das regras da sessão. O cliente decide quais enviar ao modelo. O consumo faturado não está disponível.",
+      "catalog": "Catálogo do servidor",
+      "project": "Arquivo do projeto",
+      "codex": "Conversa no Codex",
+      "claude": "Claude com busca diferida",
+      "compact": "Claude com grupos sob demanda",
+      "size": "{{tools}} ferramentas · {{bytes}} bytes"
+    },
     "tabs": {
       "label": "Seções de MCP e Skills",
       "mcp": "MCP",
@@ -1016,11 +1027,11 @@
     "unavailable": "Esta versão do OXESpace ainda não mostra isto.",
     "providers": {
       "title": "Como os motores de IA carregam ferramentas MCP",
-      "claude": "Grupos sempre ligados enviam as definições em toda requisição. Grupos sob demanda enviam só os nomes das ferramentas, e o Claude carrega uma definição quando a procura.",
-      "codex": "Todo grupo que não está desligado fica disponível desde o início; não há como ligar um grupo durante a sessão. O Codex não envia definições de antemão e as carrega quando precisa."
+      "claude": "O Claude pode carregar ferramentas sob demanda. O conjunto inicial depende da busca e dos grupos do projeto.",
+      "codex": "O Codex recebe os grupos habilitados no início. O envio de definições ao modelo depende da versão e das configurações do cliente."
     },
     "totals": {
-      "title": "Estimativa de contexto MCP por turno",
+      "title": "Estimativa por configuração",
       "plain": "Base (sempre ligados)",
       "everything": "Com todos os grupos sob demanda",
       "estimate": "Tokens estimados a partir dos caracteres."
@@ -1028,10 +1039,10 @@
     "cost": {
       "label": "Quanto custa {{group}}",
       "value": "≈ {{tokens}} tokens · {{chars}} caracteres",
-      "claudeFixed": "Fixo por turno",
+      "claudeFixed": "Estimativa inicial",
       "claudeLoaded": "Após carregar",
-      "codex": "Carregamento sob uso",
-      "codexValue": "No uso: {{cost}}",
+      "codex": "Definições do Codex",
+      "codexValue": "Estimativa de {{cost}}",
       "notOffered": "Não oferecido"
     },
     "sections": {

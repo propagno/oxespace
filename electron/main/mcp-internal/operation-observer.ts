@@ -1,6 +1,16 @@
 import type { AppDatabase } from '../db'
 import type { OperationSnapshot } from './execution-ledger'
-import type { McpOperationMetrics } from '../../../shared/types/diagnostics'
+import type { McpAdmissionMetrics, McpOperationMetrics } from '../../../shared/types/diagnostics'
+
+const admissions = new WeakMap<AppDatabase, McpAdmissionMetrics>()
+
+export function admissionMetrics(db?: AppDatabase) {
+  const prior = db && admissions.get(db)
+  if (prior) return prior
+  const counters = { attempts: 0, malformed: 0, unknownTool: 0, busy: 0, beforeStart: 0, listRequests: 0, announced: 0, persistenceFailures: 0 }
+  if (db) admissions.set(db, counters)
+  return counters
+}
 
 const observers = new WeakMap<AppDatabase, () => void>()
 const queued = new WeakSet<AppDatabase>()
@@ -48,6 +58,7 @@ export function summarizeOperations(db?: AppDatabase, fallback: Iterable<{ snaps
   elapsed.sort((a, b) => a - b)
   const percentile = (p: number) => elapsed[Math.ceil(elapsed.length * p) - 1] ?? null
   return {
+    admission: { ...admissionMetrics(db) },
     ...count, calls: values.length, p50: percentile(0.5), p95: percentile(0.95), p99: percentile(0.99),
     tools: Array.from(tools.values()).sort((a,b) => b.calls - a.calls),
     recent: values.slice(0, 20).map(({ operationId, tool, state, startedAt, updatedAt, actor }) =>

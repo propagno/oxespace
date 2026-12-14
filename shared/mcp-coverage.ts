@@ -96,6 +96,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
   },
   'code.scripts': { label: 'Project scripts', tools: { oxespace_list_scripts: 'read', oxespace_run_script: 'confirm' } },
   'context.operations': { label: 'Execution status, result recovery and cancellation', tools: {
+    ...each('oxespace_operation_read', 'read', ['list', 'status', 'result']),
     ...each('oxespace_operations', 'read', ['list', 'status', 'result']), ...each('oxespace_operations', 'write', ['cancel'])
   } },
   'code.background_jobs': {

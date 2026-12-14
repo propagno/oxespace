@@ -21,7 +21,12 @@ authorization. A configured group or tool can still be denied by policy.
 
 Preserve structuredContent.operationId when present. structuredContent.data carries
 the decoded text result, including the existing domain envelope where applicable.
-Call oxespace_operations in the same execution with these arguments.
+Use `oxespace_operations` in the same execution. Restricted sessions may instead
+offer `oxespace_operation_read` for list, status and result. Use the binding
+named in the recovery hint. Only the original operations binding supports cancel,
+subject to write permission. For result, optional `pageBytes` accepts 4–30000
+(default 3500). JSON escaping and UTF-8 boundaries can shorten a page. Continue
+from the returned `nextOffset`, never from the requested size.
 
 |Arguments|Meaning|
 |---|---|

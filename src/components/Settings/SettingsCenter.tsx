@@ -259,6 +259,18 @@ export function SettingsCenter(props: SettingsModalProps & {
   }
   const close = (): void => props.onClose()
   const isMcpPanelOpen = useUIStore(state => state.isMcpPanelOpen)
+  // Switching modal mode remounts the surface and its trigger. Remember
+  // the transition here, outside the remounted subtree.
+  const returningFromMcp = useRef(false)
+  useEffect(() => {
+    if (isMcpPanelOpen) { returningFromMcp.current = true; return }
+    if (!returningFromMcp.current) return
+    const frame = requestAnimationFrame(() => {
+      returningFromMcp.current = false
+      document.querySelector<HTMLButtonElement>('.settings-center [data-mcp-manager-trigger]')?.focus()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [isMcpPanelOpen])
   const mcpCount = useMcpStore(selectMcpServers(scopeWorkspace?.id ?? activeWorkspaceId)).length
   const activityCount = useActivityStore(state => state.items.length)
   const readyAgentsCount = (props.agentReadiness ?? []).filter(r => r.status === 'ready' || r.status === 'partial').length
@@ -325,6 +337,7 @@ export function SettingsCenter(props: SettingsModalProps & {
         }
       }}
       onCloseAutoFocus={event => {
+        if (useUIStore.getState().isMcpPanelOpen || returningFromMcp.current) { event.preventDefault(); return }
         // Opened from a control (the gear, a menu): back to it. Opened from the keyboard inside a terminal: back to the pane.
         if (opener && !opener.closest('[data-testid="pane-container"]')) { event.preventDefault(); requestAnimationFrame(() => { if (opener.isConnected) opener.focus({ preventScroll: true }) }) }
         else if (returnPane.current) { event.preventDefault(); requestAnimationFrame(() => window.dispatchEvent(new CustomEvent('oxe:focus-pane', { detail: { paneId: returnPane.current } }))) }
