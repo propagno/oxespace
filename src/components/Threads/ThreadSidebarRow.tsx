@@ -7,7 +7,7 @@ import { StatusSignal } from '../../ui/StatusSignal'
 import type { ConversationThread, ThreadPendingRequestSummary } from '../../../shared/types/thread'
 import type { SessionChanges } from '../../../shared/types/thread-session'
 import type { useSectionDrag } from './sections/useSectionDrag'
-import { threadNavigationStatus, threadRowStateWord } from './threadNavigationStatus'
+import { threadActivityDescription, threadNavigationStatus, threadRowStateWord } from './threadNavigationStatus'
 import { displayThreadTitle } from './threadTitle'
 import { ROW_SIGNAL, threadRowVariant } from './threadRowVariant'
 import { ThreadRowAttention } from './ThreadRowAttention'
@@ -70,11 +70,7 @@ export const ThreadSidebarRow = memo(function ThreadSidebarRow({ thread, selecte
   // Every variant says the whole state in its tooltip and accessible description: stopped, unconfirmed and read-only
   // are never lost, only kept off the calm row's face (CR-S1).
   const changesText = changed ? `+${changes!.additions} −${changes!.deletions}` : ''
-  // Keep the parent outcome in the accessible description while the spinner tracks its children.
-  const outcome = thread.status === 'idle' ? thread.lastTurnStatus : thread.status
-  const parentOutcome = status.kind === 'running' && (outcome === 'failed' || outcome === 'interrupted')
-    ? t(`status.${outcome}`) : ''
-  const description = [parentOutcome, stateWord, failure, unconfirmed, readOnly, branch ?? '', changesText, time].filter(Boolean).join(' · ')
+  const description = [threadActivityDescription(thread, stateWord), failure, unconfirmed, readOnly, branch ?? '', changesText, time].filter(Boolean).join(' · ')
   const parts: ReactNode[] = []
   if (variant === 'work' || variant === 'signal' || variant === 'resume') {
     if (branch) parts.push(<span key="branch" className={styles.branchName}>{branch}</span>)

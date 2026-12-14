@@ -30,3 +30,12 @@ export function threadNavigationStatus(thread: ConversationThread): { kind: Thre
       return thread.lastTurnStatus === 'completed' ? status('completed', 'completed') : status('ready', 'idle')
   }
 }
+
+/** The row has one current state, but the accessible description also names a failed or stopped parent. */
+export function threadActivityDescription(thread: ConversationThread, stateWord = threadRowStateWord(thread)): string {
+  const outcome = thread.status === 'idle' ? thread.lastTurnStatus : thread.status
+  if ((outcome === 'failed' || outcome === 'interrupted') && threadActivity(thread) === 'background') {
+    return [status(outcome, outcome).label, stateWord].join(' · ')
+  }
+  return stateWord
+}

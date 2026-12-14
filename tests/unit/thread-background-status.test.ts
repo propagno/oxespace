@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { BACKGROUND_TRUST_MS, backgroundRunning, backgroundSummary, sessionBackground, liveBackgroundCount, threadActivity } from '../../shared/threadBackground'
-import { threadNavigationStatus } from '../../src/components/Threads/threadNavigationStatus'
+import { threadActivityDescription, threadNavigationStatus } from '../../src/components/Threads/threadNavigationStatus'
 import type { ConversationThread, ThreadEvent } from '../../shared/types/thread'
 
 const NOW = 1_800_000_000_000
@@ -36,7 +36,8 @@ it('retains the newest sibling and never reports success after an expired snapsh
 it.each(['interrupted', 'failed'] as const)('keeps a %s outcome beside a living child', status => {
   const state = thread({ status, background: { running: 1, since: Date.now() } })
   expect(threadNavigationStatus(state).kind).toBe('running')
-  expect(threadNavigationStatus(state).label).toContain(' · ')
+  expect(threadNavigationStatus(state).label).toBe('Working')
+  expect(threadActivityDescription(state)).toBe(status === 'failed' ? 'Failed · Working' : 'Stopped · Working')
   expect(threadActivity(state, Date.now(), 1)).toBe('attention')
   expect(threadActivity(state, Date.now() + BACKGROUND_TRUST_MS)).toBe(status)
 })
