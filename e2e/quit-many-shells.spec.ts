@@ -6,7 +6,7 @@
 // back and the app quits again. Each quit must end the process within 2 s, leave neither the PTY host nor a known
 // shell alive, and release the app's stdio within 1 s of the exit (no child holding it).
 import type { ChildProcess } from 'node:child_process'
-import { mkdirSync, mkdtempSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readlinkSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
@@ -77,6 +77,15 @@ async function quitTimed({ app, page, child }: Launched, pids: number[]): Promis
   const roles = process.env.OXE_QUIT_ROLES === '1'
     ? await app.evaluate(({ app }) => app.getAppMetrics().map(({ pid, type }) => ({ pid, type })))
     : []
+  const links = new Map<string, number>()
+  if (process.platform === 'linux' && child.pid) {
+    for (const fd of [0, 1, 2, 3, 4, 5]) {
+      try {
+        const link = readlinkSync('/proc/' + child.pid + '/fd/' + fd)
+        if (/^(socket|pipe):/.test(link)) links.set(link, fd)
+      } catch { /* already closed */ }
+    }
+  }
   const started = Date.now()
   const remaining = new Map(roles.map(({ pid, type }) => [pid, type]))
   const times: Array<{ role: string; ms: number }> = []
@@ -130,7 +139,24 @@ async function quitTimed({ app, page, child }: Launched, pids: number[]): Promis
   }
   const known = [...observed]
   if (!exit) return { closeState: 'no-exit', observed: known.length, exitMs: null, code: null, signal: null, pipesMs: null, closeMs: null, left: known.filter(alive) }
+  const traceOwner = links.size && setTimeout(() => {
+    const matching: string[] = []
+    for (const pid of readdirSync('/proc').filter(name => /^\d+$/.test(name))) {
+      try {
+        const dir = '/proc/' + pid
+        for (const fd of readdirSync(dir + '/fd')) {
+          const original = links.get(readlinkSync(dir + '/fd/' + fd))
+          if (original === undefined) continue
+          const name = readFileSync(dir + '/comm', 'utf8').trim()
+          const role = readFileSync(dir + '/cmdline', 'utf8').match(/--type=([a-z-]+)/)?.[1] ?? ''
+          matching.push([pid, name, role, fd, original].join(':'))
+        }
+      } catch { /* gone */ }
+    }
+    console.log('[quit-fd]', links.size, matching)
+  }, 450)
   const closedAt = await Promise.race([closed, wait(PIPES_AFTER_EXIT_MS + 500, 0)])
+  if (traceOwner) clearTimeout(traceOwner)
   // Playwright's close, what the heavy-user probe times: it also waits for the app's CDP and inspector sockets.
   const close = await Promise.race([
     app.close().then(() => ({ state: 'resolved' as const, at: Date.now() }), () => ({ state: 'rejected' as const, at: 0 })),
