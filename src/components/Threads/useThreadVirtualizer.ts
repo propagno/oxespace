@@ -84,11 +84,21 @@ export function useThreadVirtualizer(
     }
     return estimateSize(index)
   }, [estimateSize])
+  const dirty = useRef(new Set<number>())
+  const committed = useRef<{
+    keys: string[]; offsets: number[]; sizes: number[]; estimate: typeof estimateAt; top: number
+  } | null>(null)
   const geometry = useMemo(() => {
-    const offsets = new Array<number>(keys.length)
-    const sizes = new Array<number>(keys.length)
-    let total = 0
-    for (let index = 0; index < keys.length; index++) {
+    // Measurement of a growing tail keeps the prefix unchanged. Copy numeric buffers,
+    // but avoid a map lookup and estimate for every historical row each frame.
+    const prior = committed.current
+    const reuse = prior && prior.keys === keys && prior.estimate === estimateAt ? prior : null
+    const offsets = reuse ? reuse.offsets.slice() : new Array<number>(keys.length)
+    const sizes = reuse ? reuse.sizes.slice() : new Array<number>(keys.length)
+    let start = reuse ? keys.length : 0
+    for (const index of dirty.current) start = Math.min(start, index)
+    let total = start ? offsets[start - 1] + sizes[start - 1] : 0
+    for (let index = start; index < keys.length; index++) {
       offsets[index] = total
       const key = keys[index]
       sizes[index] = sizesRef.current.get(key) ?? estimateAt(index, key)
@@ -127,7 +137,11 @@ export function useThreadVirtualizer(
   // Measurements from overscan rows above the viewport must also compensate
   // scrollTop. Using the mounted range start here lets those rows move the
   // reader's anchor while they settle from estimates to their real height.
-  firstVisibleRef.current = range.visibleStart
+  // Do not compensate transient overscan mounts against an old anchor. The prepend
+  // commit below relocates the reader first, then the new visible rows are measured.
+  const oldKeys = committed.current?.keys
+  firstVisibleRef.current = oldKeys?.length && keys.length > oldKeys.length && keys[0] !== oldKeys[0]
+    ? 0 : range.visibleStart
   const updateViewport = useCallback(() => {
     const scroll = scrollRef.current, space = spaceRef.current
     // display:none reports a zero viewport/scroll position. Preserve the last
@@ -168,8 +182,35 @@ export function useThreadVirtualizer(
     }
   }, [scrollRef, scheduleViewportUpdate, updateViewport, listenToScroll])
   useLayoutEffect(() => {
+    for (const index of dirty.current) {
+      if (index >= keys.length || geometry.sizes[index] === sizesRef.current.get(keys[index])) dirty.current.delete(index)
+    }
+    const previous = committed.current
+    const scroll = scrollRef.current
+    const top = spaceRef.current?.offsetTop ?? 0
+    committed.current = { keys, offsets: geometry.offsets, sizes: geometry.sizes, estimate: estimateAt, top }
+    if (!previous || previous.keys === keys) return
+    // Remove heights of folded or discarded rows. Appending a delta needs no pruning.
+    if (previous.keys.length && !previous.keys.every((key, index) => keys[index] === key)) {
+      const current = new Set(keys)
+      for (const cache of [sizesRef.current, estimatesRef.current]) {
+        for (const key of cache.keys()) if (!current.has(key)) cache.delete(key)
+      }
+    }
+    if (!followingRef.current && scroll?.clientHeight && keys.length > previous.keys.length &&
+        previous.keys.length && previous.keys[0] !== keys[0]) {
+      const old = computeThreadVirtualRange(previous.offsets, previous.sizes,
+        scroll.scrollTop - previous.top, scroll.clientHeight).visibleStart
+      // Re-evaluate the anchor at commit time: a reader may have scrolled while IPC was pending.
+      const next = keys.indexOf(previous.keys[old])
+      if (next > old) {
+        const offset = scroll.scrollTop - previous.top - previous.offsets[old]
+        pendingCompensationRef.current = 0
+        scroll.scrollTop = Math.max(0, top + geometry.offsets[next] + offset)
+      }
+    }
     updateViewport()
-  }, [keys.length, updateViewport])
+  }, [estimateAt, geometry, keys, followingRef, scrollRef, updateViewport])
   useLayoutEffect(() => {
     // Apply deferred scrollTop compensation atomically with the geometry commit so scrollTop and
     // geometryRef.current stay in the exact same coordinate system (zero 1-frame unmount/jump).
@@ -214,6 +255,7 @@ export function useThreadVirtualizer(
     if (hasPrevious && Math.abs(previous - normalized) <= 1) return
     sizesRef.current.set(key, normalized)
     if (!hasPrevious && normalized === previous) return
+    dirty.current.add(index)
     const delta = normalized - previous
     // SCROLL-PERF-FIX (anti-tremedeira): when an unmeasured row mounts above the visible viewport during upward
     // scroll, its real DOM height pushes visible rows down immediately before paint. Compensating scrollTop

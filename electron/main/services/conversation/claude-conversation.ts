@@ -217,11 +217,12 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
     const requestId = `stop-task:${randomUUID()}`
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { this.pendingControl.delete(requestId); reject(Error('The provider did not confirm the stop request')) }, 5_000)
-      // A task the CLI no longer knows is not running: the request is refused, and keeping it listed
-      // as running would leave the conversation waiting for something that cannot end.
       this.pendingControl.set(requestId, { timer, resolve: error => {
         if (error === DISPOSED) { reject(Error(error)); return }
-        if (error) this.markTaskUnknown(taskId)
+        if (error) {
+          if (/^no such task\b/i.test(error)) this.markTaskUnknown(taskId)
+          else { reject(Error('The provider refused the stop request')); return }
+        }
         resolve()
       } })
       try { transport.write(JSON.stringify({ type: 'control_request', request_id: requestId, request: { subtype: 'stop_task', task_id: taskId } }) + '\n') }

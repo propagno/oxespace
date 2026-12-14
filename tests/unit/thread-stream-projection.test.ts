@@ -1,8 +1,11 @@
+import { applyTails } from '../../src/store/threadLiveStream'
+import { sameRowKeys, tailRun } from '../../src/store/threadStreamIdentity'
+import type { ThreadSnapshot } from '../../shared/types/thread'
 import { describe, expect, it } from 'vitest'
 import type { ThreadEvent } from '../../shared/types/thread'
 import { createStreamingMarkdownSplitter, splitStreamingMarkdownBlocks } from '../../src/components/Threads/streamingMarkdownBlocks'
 import {
-  buildThreadTimeline, createThreadTimelineBuilder, createThreadTimelineProjection,
+  summarizeThreadEvents, buildThreadTimeline, createThreadTimelineBuilder, createThreadTimelineProjection,
   flattenThreadTimeline, foldFinishedTurns, foldWorkRuns
 } from '../../src/components/Threads/threadTimelineModel'
 
@@ -79,6 +82,71 @@ it.runIf(process.env.OXE_STREAM_PROJECTION_BENCH === '1')('reports warm componen
   }
   measure('timeline before', i => flattenThreadTimeline(foldWorkRuns(foldFinishedTurns(build(frames[i], 'normal'), expanded), expanded)))
   measure('timeline after', i => project(frames[i], 'normal', expanded, ''))
+  // Time both projections over identical arrays, with and without an attested live prefix.
+  let snapshot = { events: frames[0] } as ThreadSnapshot
+  const live = frames.map((_, index) => {
+    snapshot = applyTails(snapshot, new Map([['live', { start: index, text: 'x' }]])).snapshot!
+    return snapshot.events
+  })
+  const plain = live.map(events => events.slice())
+  const regular = createThreadTimelineProjection()
+  const proven = createThreadTimelineProjection()
+  measure('summary + projection (unmarked)', i => {
+    summarizeThreadEvents(plain[i])
+    regular(plain[i], 'normal', expanded, '', true)
+  })
+  measure('summary + projection (marked)', i => {
+    summarizeThreadEvents(live[i])
+    proven(live[i], 'normal', expanded, '', true)
+  })
   measure('split before', i => splitStreamingMarkdownBlocks(chunks[i]))
   measure('split after', i => split(chunks[i]))
+})
+
+it('uses stream identity only for a proven text extension and keeps full projection equivalence', () => {
+  const project = createThreadTimelineProjection()
+  const state = { events: [
+    message('q', 'user', 'start'), message('a', 'assistant', 'first'),
+    message('q', 'user', 'next'), message('a', 'assistant', 'x')
+  ] } as ThreadSnapshot
+  let current = state
+  let prior = project(current.events, 'normal', null, '', true)
+  for (let index = 1; index <= 32; index++) {
+    const next = applyTails(current, new Map([['a', { start: index, text: 'x' }]])).snapshot!
+    expect(tailRun(next.events)).toBeDefined()
+    expect(tailRun(next.events)).toBe(tailRun(current.events))
+    const projected = project(next.events, 'normal', null, '', true)
+    const full = buildThreadTimeline(next.events, 'normal', true)
+    expect(projected.timelineRows).toEqual(flattenThreadTimeline(full))
+    expect(sameRowKeys(prior.timelineRows, projected.timelineRows)).toBe(true)
+    expect(summarizeThreadEvents(next.events)).toEqual(summarizeThreadEvents(next.events.slice()))
+    current = next
+    prior = projected
+  }
+  const replacement = [message('q', 'user', 'another thread'), ...current.events.slice(1)]
+  expect(tailRun(replacement)).toBeUndefined()
+  expect(project(replacement, 'normal', null, '', true).turns).toEqual(buildThreadTimeline(replacement, 'normal', true))
+  const middle = applyTails({ ...state, events: [...state.events, message('b', 'assistant', 'y')] },
+    new Map([['a', { start: 1, text: 'after' }]])).snapshot!
+  expect(tailRun(middle.events)).toBeUndefined()
+})
+
+it('matches a fresh projection across assistant appends, collisions and changed history', () => {
+  const expanded = new Set<string>()
+  for (const mode of ['normal', 'verbose', 'summary', 'debug'] as const) {
+    const project = createThreadTimelineProjection()
+    let history: ThreadEvent[] = [message('a', 'user', 'one'), message('dup', 'assistant', 'first'),
+      { type: 'completed', status: 'completed' }, message('b', 'user', 'two'),
+      { type: 'tool', id: 'cmd', name: 'Bash', state: 'completed' },
+      message('answer', 'assistant', 'text'), { type: 'completed', status: 'completed' }]
+    const original = project(history, mode, expanded, '')
+    for (const id of ['append', 'dup', 'dup', 'dup#2']) {
+      history = [...history, message(id, 'assistant', id)]
+      const actual = project(history, mode, expanded, '')
+      expect(actual.turns[0]).toBe(original.turns[0])
+      expect(actual).toEqual(createThreadTimelineProjection()(history, mode, expanded, ''))
+    }
+    history = [message('new', 'user', 'changed'), ...history.slice(1), message('end', 'assistant', 'end')]
+    expect(project(history, mode, expanded, '')).toEqual(createThreadTimelineProjection()(history, mode, expanded, ''))
+  }
 })

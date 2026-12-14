@@ -115,7 +115,7 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
   ) {
     this.capabilities = options.sideChat
       ? { resume: false, approvals: false, attachments: false, modelSelection: true, questions: false, permissions: false, elicitation: false, queue: false, steering: false, nativeSessions: false, stopTasks: false }
-      : { resume: true, approvals: true, attachments: true, modelSelection: true, questions: true, permissions: true, elicitation: false, queue: true, steering: true, nativeSessions: true, stopTasks: true }
+      : { resume: true, approvals: true, attachments: true, modelSelection: true, questions: true, permissions: true, elicitation: false, queue: true, steering: true, nativeSessions: true, stopTasks: false }
   }
 
   async start(context: { rootPath: string; nativeSessionId: string | null } & ThreadConfiguration, emit: (event: ThreadEvent) => void): Promise<void> {
@@ -409,7 +409,7 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     for (const event of settleAntigravitySubagents(this.subagents, status, Date.now(), targetIds)) this.emit(event)
   }
 
-  /** Stops waiting on a tracked Antigravity background task or subagent and clears pending background hold when none remain. */
+  /** Local tracking only. ACP provides no independent child cancellation, so stopTasks remains disabled. */
   async stopTask(taskId: string): Promise<void> {
     if (this.disposed) throw new Error('The provider session is not connected')
     this.settleAsyncSubagents('interrupted', new Set([taskId]))

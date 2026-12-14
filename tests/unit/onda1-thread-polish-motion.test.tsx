@@ -133,7 +133,8 @@ describe('Onda 1 · Group B thinking & streaming motion choreography', () => {
     const snapshot = baseSnapshot(15_000)
     snapshot.turns![0].startedAt = 10_000 // 5s turn elapsed
     const { rerender } = render(<ThreadLiveActivity snapshot={snapshot} />)
-    expect(screen.getByRole('status').textContent).toContain('5 s')
+    expect(screen.getByRole('status')).not.toHaveTextContent('5 s')
+    expect(document.querySelector('.thread-live-activity-tool')).toHaveTextContent('5 s')
 
     // Tool starts right at 15_000 (0s tool elapsed), turn continues to 16_000 (6s turn elapsed)
     const withTool: ThreadSnapshot = {
@@ -147,7 +148,8 @@ describe('Onda 1 · Group B thinking & streaming motion choreography', () => {
     rerender(<ThreadLiveActivity snapshot={withTool} />)
     const text = screen.getByRole('status').textContent ?? ''
     expect(text).toContain('Editando arquivos · server.mjs')
-    expect(text).toContain('6 s')
+    expect(text).not.toContain('6 s')
+    expect(document.querySelector('.thread-live-activity-tool')).toHaveTextContent('6 s')
     expect(text).not.toContain('Trabalhando ·')
   })
 

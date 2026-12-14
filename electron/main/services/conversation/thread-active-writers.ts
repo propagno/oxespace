@@ -1,3 +1,4 @@
+import { liveBackgroundCount } from '../../../../shared/threadBackground'
 import { win32 } from 'node:path'
 import type { ConversationThread } from '../../../../shared/types/thread'
 import type { ThreadActiveWriter, ThreadPaneSource } from '../../../../shared/types/thread-places'
@@ -27,7 +28,7 @@ function isReadOnlyAccess(access: unknown): boolean {
 }
 
 function isThreadWorking(thread: ConversationThread): boolean {
-  return thread.status === 'running' || (thread.background?.running ?? 0) > 0
+  return thread.status === 'running' || liveBackgroundCount(thread, Date.now()) > 0
 }
 
 function threadFolder(thread: ConversationThread): string {

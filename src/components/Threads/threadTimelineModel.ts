@@ -1,3 +1,4 @@
+import { markSameRowKeys, tailRun } from '../../store/threadStreamIdentity'
 import { destinations } from '../../../shared/threadExecution'
 import { answerCandidate } from './threadTurnPresentation'
 import { canFoldTool, toolKey, groupThreadEvents, operations, separateWork, projectPlanRevisions } from './threadPresentation'
@@ -76,11 +77,13 @@ function isTaskNotificationMessage(event: ActivityGroup | ThreadEvent): event is
   return event.type === 'message' && event.role === 'user' && taskNotification(event.text) !== null
 }
 
+const isBackgroundShell = (event: ThreadEvent): boolean => event.type === 'subagent' && event.action === 'Background command'
+
 /** The turn's final completion event, ignoring trailing metadata; undefined if work continued after an earlier completion. */
 function turnCompletion(events: ThreadEvent[]): Extract<ThreadEvent, { type: 'completed' }> | undefined {
   for (let index = events.length - 1; index >= 0; index--) {
     const event = events[index]
-    if (event.type === 'turn-diff') continue
+    if (event.type === 'turn-diff' || isBackgroundShell(event)) continue
     return event.type === 'completed' ? event : undefined
   }
   return undefined
@@ -104,8 +107,6 @@ function splitTurns(events: ThreadEvent[], running = false): Array<{ id: string;
   const turns: Array<{ id: string; events: ThreadEvent[]; active?: boolean }> = []
   for (const event of events) {
     if (event.type !== 'turn-diff' && !['decision', 'item'].includes(destinations[event.type])) continue
-    // Background shell commands are listed in the Background activity panel; as cards they split the reply.
-    if (event.type === 'subagent' && event.action === 'Background command') continue
     if (event.type === 'message' && event.role === 'user' && event.phase !== 'steer' && !taskNotification(event.text)) turns.push({ id: event.id, events: [] })
     if (!turns.length) turns.push({ id: 'initial', events: [] })
     turns[turns.length - 1].events.push(event)
@@ -121,7 +122,9 @@ function splitTurns(events: ThreadEvent[], running = false): Array<{ id: string;
 function buildTurn(turn: Omit<ThreadTimelineTurn, 'rows'>, mode: ThreadViewMode): ThreadTimelineTurn {
   const first = turn.events[0]
   const completedReplay = !turn.active && first?.type === 'message' && first.role === 'user' && turnCompletion(turn.events)?.status === 'completed'
-  const rows = groupThreadEvents(turn.events, mode, completedReplay).map((event, ordinal): ThreadTimelineRow => {
+  // Retain shell state for the footer. The background panel owns its visible row.
+  const items = turn.events.some(isBackgroundShell) ? turn.events.filter(event => !isBackgroundShell(event)) : turn.events
+  const rows = groupThreadEvents(items, mode, completedReplay).map((event, ordinal): ThreadTimelineRow => {
     // A single edit has its own compact step, including the diff and comment
     // control. Multi-file calls still need the full list of file actions.
     const item = mode === 'normal' && event.type === 'tool' && event.files?.length === 1 && operations.edits.has(event.name)
@@ -167,17 +170,31 @@ export interface ThreadEventSummary {
   pendingRequests: ThreadRequest[]
 }
 
+const tailSummaries = new WeakMap<object, { summary: ThreadEventSummary; includeLast: boolean }>()
+
 /** The values the conversation view reads from its events on every render, in one pass per events array. */
 export function summarizeThreadEvents(events: ThreadEvent[]): ThreadEventSummary {
+  const run = tailRun(events)
+  const cached = run && tailSummaries.get(run)
+  const last = events.at(-1)
+  if (cached && last?.type === 'message') {
+    return cached.includeLast ? { ...cached.summary, lastMessage: last } : cached.summary
+  }
   const summary: ThreadEventSummary = { pendingRequests: [] }
+  const pending = new Map<string, ThreadRequest>()
   for (const event of events) {
     if (event.type === 'completed') summary.lastResult = event
     else if (event.type === 'message') {
       if (event.role === 'user' || event.phase === 'final' ||
         (event.phase === undefined && summary.lastMessage?.phase !== 'final')) summary.lastMessage = event
       if (event.role === 'user' && event.phase !== 'steer' && !taskNotification(event.text)) summary.lastPrompt = event
-    } else if (event.type === 'request' && event.request.state === 'pending') summary.pendingRequests.push(event.request)
+    } else if (event.type === 'request') {
+      if (event.request.state === 'pending') pending.set(event.id, event.request)
+      else pending.delete(event.id)
+    } else if (event.type === 'request-resolved') pending.delete(event.id)
   }
+  summary.pendingRequests = [...pending.values()]
+  if (run) tailSummaries.set(run, { summary, includeLast: summary.lastMessage === last })
   return summary
 }
 
@@ -320,10 +337,10 @@ interface TimelineProjection {
   timelineRows: ThreadTimelineItem[]
 }
 
-/** Keep one immutable projection per viewer. Only a replacement of the final assistant
- * message can skip splitting, folding and checking row keys across the history. */
+/** A replacement or append at the tail can reuse immutable earlier turns. */
 export function createThreadTimelineProjection() {
   const build = createThreadTimelineBuilder()
+  let prefixKeys: Set<string> | undefined
   let previous: (TimelineProjection & {
     events: ThreadEvent[]
     mode: ThreadViewMode
@@ -337,12 +354,38 @@ export function createThreadTimelineProjection() {
       ? foldWorkRuns(foldFinishedTurns(turns, expanded, new Set(pending ? pending.split('\n') : [])), expanded)
       : turns
     const last = events.at(-1)
+    const run = tailRun(events)
     const prior = previous?.events.at(-1)
     const turn = previous?.turns.at(-1)
-    if (previous && turn && previous.running === running && previous.mode === mode && previous.expanded === expanded && previous.pending === pending
+    const compatible = previous && previous.running === running && previous.mode === mode && previous.expanded === expanded && previous.pending === pending
+    if (compatible && previous && turn && last?.type === 'message' && last.role === 'assistant'
+      && events.length === previous.events.length + 1 && previous.events.every((event, i) => event === events[i])) {
+      // Rebuild from the raw boundary, since the projected turn can have hidden
+      // requests, revised plans, terminalized tools and grouped activities.
+      let boundary = events.length - 2
+      for (; boundary >= 0; boundary--) {
+        const item = events[boundary]
+        if (item.type === 'message' && item.role === 'user' && item.phase !== 'steer' && !taskNotification(item.text)) break
+      }
+      const suffix = splitTurns(events.slice(Math.max(0, boundary)), running)
+      if (suffix.length === 1 && suffix[0].id === turn.id) {
+        const [updated] = fold([buildTurn(suffix[0], mode)])
+        const turns = previous.turns.slice()
+        turns[turns.length - 1] = updated
+        const prefix = previous.timelineRows.slice(0, previous.timelineRows.length - turn.rows.length)
+        prefixKeys ??= new Set(prefix.map(row => row.key))
+        const tail = flattenThreadTimeline([updated])
+        // Disambiguate collisions across turns with the full algorithm.
+        const timelineRows = tail.some(row => prefixKeys!.has(row.key))
+          ? flattenThreadTimeline(turns) : prefix.concat(tail)
+        previous = { events, mode, expanded, pending, running, turns, timelineRows }
+        return previous
+      }
+    }
+    if (compatible && previous && turn
       && last?.type === 'message' && last.role === 'assistant' && prior?.type === 'message' && prior.role === 'assistant'
       && turn.events.at(-1) === prior && prior.id === last.id && events.length === previous.events.length
-      && events.every((event, i) => i === events.length - 1 || event === previous?.events[i])) {
+      && ((run && run === tailRun(previous.events)) || events.every((event, i) => i === events.length - 1 || event === previous?.events[i]))) {
       const tail = turn.events.slice()
       tail[tail.length - 1] = last
       const [updated] = fold([buildTurn({ id: turn.id, events: tail, active: turn.active }, mode)])
@@ -352,6 +395,7 @@ export function createThreadTimelineProjection() {
       if (updated.rows.length === turn.rows.length && updated.rows.every((row, i) => row.key === turn.rows[i].key)) {
         // Same raw key sequence, so even duplicate keys keep the original disambiguation.
         timelineRows = previous.timelineRows.slice()
+        markSameRowKeys(previous.timelineRows, timelineRows)
         const start = timelineRows.length - updated.rows.length
         flattenThreadTimeline([updated]).forEach((row, i) => {
           const key = timelineRows[start + i].key
@@ -360,6 +404,7 @@ export function createThreadTimelineProjection() {
       } else timelineRows = flattenThreadTimeline(turns)
       previous = { events, mode, expanded, pending, running, turns, timelineRows }
     } else {
+      prefixKeys = undefined
       const turns = fold(build(events, mode, running))
       previous = { events, mode, expanded, pending, running, turns, timelineRows: flattenThreadTimeline(turns) }
     }

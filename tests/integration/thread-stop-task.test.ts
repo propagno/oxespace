@@ -31,10 +31,27 @@ describe('stopping a background task from a Thread', () => {
     f.emit(task('running'))
     await f.manager.stopTask(f.id, 'bash_1')
     expect(f.stopTask).toHaveBeenCalledWith('bash_1')
+    expect(f.manager.read(f.id).events.find(event => event.type === 'subagent')).toMatchObject({ state: 'running' })
     await expect(f.manager.stopTask(f.id, 'other')).rejects.toThrow('no longer running')
     f.emit(task('completed'))
     await expect(f.manager.stopTask(f.id, 'bash_1')).rejects.toThrow('no longer running')
     await f.manager.stop()
+  })
+
+  it('coalesces concurrent stops and acknowledgements across views but allows retries on refusal', async () => {
+    const f = fixture(true)
+    try {
+      await f.manager.send(f.id, 'Start')
+      f.emit(task('running'))
+      const stop = () => f.manager.stopTask(f.id, 'bash_1')
+      f.stopTask.mockRejectedValueOnce(new Error('refused'))
+      await expect(stop()).rejects.toThrow('refused')
+      await Promise.all([stop(), stop()])
+      await stop()
+      expect(f.stopTask).toHaveBeenCalledTimes(2)
+      f.emit(task('completed'))
+      await expect(stop()).rejects.toThrow('no longer running')
+    } finally { await f.manager.stop() }
   })
 
   it('refuses when the provider cannot stop tasks', async () => {

@@ -186,7 +186,7 @@ export function reduceThreadEvent(snapshot: ThreadSnapshot, source: ThreadEvent,
       }
     })
     // A background agent's prompt still open after the turn keeps the conversation waiting for the person (OXE-585).
-    snapshot.thread.status = event.status === 'completed' ? ctx.pendingRequestCount() ? 'approval' : 'idle' : event.status
+    snapshot.thread.status = ctx.pendingRequestCount() ? 'approval' : event.status === 'completed' ? 'idle' : event.status
     snapshot.thread.lastTurnStatus = event.status
     if (event.status === 'failed') {
       const code = event.failure?.code ?? event.errorCode
@@ -269,7 +269,10 @@ export function reduceThreadEvent(snapshot: ThreadSnapshot, source: ThreadEvent,
     // Answered after its turn (a background agent's prompt, OXE-585), the conversation is idle again, not running.
     if (event.type === 'approval-resolved' || event.type === 'request-resolved') {
       const waiting = snapshot.thread.status === 'approval' || snapshot.thread.status === 'running'
-      snapshot.thread.status = ctx.pendingRequestCount() ? 'approval' : activeTurn?.status === 'running' ? 'running' : waiting ? 'idle' : snapshot.thread.status
+      const resumed = activeTurn?.status ?? snapshot.thread.lastTurnStatus
+      snapshot.thread.status = ctx.pendingRequestCount() ? 'approval'
+        : !waiting ? snapshot.thread.status
+          : resumed === 'running' || resumed === 'failed' || resumed === 'interrupted' ? resumed : 'idle'
     }
   }
 

@@ -464,7 +464,7 @@ export interface ThreadSubagent {
   status: 'pending' | 'running' | 'interrupted' | 'completed' | 'failed' | 'closed' | 'not-found' | 'unknown'
   message?: string
 }
-export interface ThreadTurn { id: string; operationId?: string; nativeId?: string; sequence: number; startedAt?: number; completedAt?: number; status: 'running' | 'completed' | 'failed' | 'interrupted'; configuration: ThreadConfiguration; attachmentIds?: string[]; /** Set when the person edited this turn's prompt: the id of the turn that sent the edited text (OXE-167). */ editedInto?: string }
+export interface ThreadTurn { id: string; inputAcknowledged?: boolean; operationId?: string; nativeId?: string; sequence: number; startedAt?: number; completedAt?: number; status: 'running' | 'completed' | 'failed' | 'interrupted'; configuration: ThreadConfiguration; attachmentIds?: string[]; /** Set when the person edited this turn's prompt: the id of the turn that sent the edited text (OXE-167). */ editedInto?: string }
 
 /** A worktree created for one conversation; the record that lets archiving clean it up. */
 export interface OwnedThreadWorktree {
@@ -550,7 +550,7 @@ export interface ConversationThread {
    * Background tasks (shells, agents) the provider reported as started and not yet finished, so lists that
    * do not read the events still know the conversation is busy after its turn ended.
    */
-  background?: { running: number; since: number }
+  background?: { running: number; since: number; signals?: number[]; unconfirmed?: boolean }
   createdAt: number
   updatedAt: number
   /** A native interactive CLI exclusively owns this conversation until it exits. */
@@ -630,7 +630,7 @@ export type ThreadEvent =
   | { type: 'delta'; id: string; text: string; originalLength?: number; offset?: number }
   /** The agent's visible reasoning (Claude thinking, Codex summaries), re-emitted whole as it grows. */
   | { type: 'reasoning'; id: string; text: string; startedAt: number; completedAt?: number }
-  | { type: 'tool'; id: string; name: string; agentId?: string; attempt?: number; state: 'running' | 'completed' | 'failed' | 'unknown' | 'cancelled'; detail: string; output?: string; outputTruncated?: boolean; evidenceRedactions?: number; exitCode?: number; startedAt?: number; completedAt?: number; turnId?: string; files?: ThreadFileChange[]; /** Set when the app closed while this ran; the effect may or may not have happened. */ interrupted?: boolean; interruptedHandled?: 'continued' | 'dismissed' }
+  | { type: 'tool'; id: string; name: string; reconcileOnly?: boolean; agentId?: string; attempt?: number; state: 'running' | 'completed' | 'failed' | 'unknown' | 'cancelled'; detail: string; output?: string; outputTruncated?: boolean; evidenceRedactions?: number; exitCode?: number; startedAt?: number; completedAt?: number; turnId?: string; files?: ThreadFileChange[]; /** Set when the app closed while this ran; the effect may or may not have happened. */ interrupted?: boolean; interruptedHandled?: 'continued' | 'dismissed' }
   | { type: 'subagent'; id: string; action: string; state: 'running' | 'completed' | 'failed' | 'interrupted' | 'unknown'; senderThreadId?: string; receiverThreadIds: string[]; agents: ThreadSubagent[]; prompt?: string; model?: string; reasoningEffort?: string; startedAt?: number; completedAt?: number; signalAt?: number; turnId?: string }
   | { type: 'approval'; id: string; title: string; detail: string }
   | { type: 'approval-resolved'; id: string }

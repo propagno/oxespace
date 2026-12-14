@@ -67,7 +67,9 @@ export function usualToolRun(events: ThreadEvent[], name: string): number | null
 }
 
 export { BACKGROUND_TRUST_MS } from '../../../shared/threadBackground'
-import { activeBackgroundTask } from '../../../shared/threadBackground'
+import { ThreadBackgroundStop } from './ThreadBackgroundStop'
+import { tailRun } from '../../store/threadStreamIdentity'
+import { activeBackgroundTask, liveBackgroundCount, runningTaskTargets, threadActivity } from '../../../shared/threadBackground'
 
 export type LiveActivityPhase = 'preparing' | 'thinking' | 'working' | 'waiting'
 
@@ -90,6 +92,7 @@ export interface LiveActivity {
   inlineReasoningActive: boolean
   /** Provider ids of the background tasks still listed as running. */
   taskIds: string[]
+  occurrences: Map<string, string>
   /** How long the running tool has been running, when it reported its start. */
   toolElapsed?: string
   /** The running tool is taking much longer than it usually does here. */
@@ -98,14 +101,34 @@ export interface LiveActivity {
 
 const VISIBLE_TAIL_EVENTS = new Set<ThreadEvent['type']>(['message', 'tool', 'reasoning', 'plan', 'subagent', 'request', 'approval', 'completed'])
 
+// Text-only tail extensions cannot change the set of running tasks. Cache
+// candidates, not their freshness, so an expired task still drops on time.
+type BackgroundTask = Extract<ThreadEvent, { type: 'subagent' }>
+const tasksByHistory = new WeakMap<object, BackgroundTask[]>()
+function backgroundCandidates(events: ThreadEvent[]): BackgroundTask[] {
+  const identity = tailRun(events) ?? events
+  const cached = tasksByHistory.get(identity)
+  if (cached) return cached
+  const tasks = events.filter((event): event is BackgroundTask => event.type === 'subagent' && event.state === 'running')
+  tasksByHistory.set(identity, tasks)
+  return tasks
+}
+
 /** A status is evidence of a provider event or transport data, never an inferred thought. */
 export function deriveThreadLiveActivity(snapshot: ThreadSnapshot, now: number, verbose = true): LiveActivity | null {
   const thread = snapshot.thread
   // A background task whose end the provider never reported would otherwise keep this panel (and
   // its clock) alive for good; after this long it is no longer shown as active.
-  const background = snapshot.events.filter((event): event is Extract<ThreadEvent, { type: 'subagent' }> => activeBackgroundTask(event, now))
+  const candidates = backgroundCandidates(snapshot.events)
+  const terminalParent = thread.status === 'interrupted' || thread.status === 'failed'
+  const background = terminalParent && !liveBackgroundCount(thread, now) ? [] : candidates.filter(event => activeBackgroundTask(event, now))
+  const taskCount = Math.max(background.length, liveBackgroundCount(thread, now))
   const turnRunning = thread.status === 'running' || thread.status === 'approval'
-  if (!turnRunning && !background.length) return null
+  // A paged-out task may have only a summary. A visible task with a missing
+  // or expired signal must never have its lifetime renewed by that summary.
+  const summaryOnly = !turnRunning && !background.length && threadActivity(thread, now, snapshot.pendingRequests?.length) === 'background'
+    && (!candidates.length || Boolean(thread.background?.signals) || Boolean(snapshot.page?.hasMore))
+  if (!turnRunning && !background.length && !summaryOnly) return null
   const turn = snapshot.turns?.at(-1)
   const backgroundStart = Math.min(...background.map(event => event.startedAt ?? event.signalAt!))
   // With the turn finished, the clock measures the background work, not a turn that is over.
@@ -113,13 +136,13 @@ export function deriveThreadLiveActivity(snapshot: ThreadSnapshot, now: number, 
   let startIndex = -1
   for (let index = snapshot.events.length - 1; index >= 0; index--) {
     const event = snapshot.events[index]
-    if (event.type === 'message' && event.role === 'user' && !taskNotification(event.text)) { startIndex = index; break }
+    if (event.type === 'message' && event.role === 'user' && event.phase !== 'steer' && !taskNotification(event.text)) { startIndex = index; break }
   }
   const events = snapshot.events.slice(Math.max(0, startIndex))
   const tools = events.filter((event): event is Tool => event.type === 'tool')
   const activity = events.filter((event): event is ActivityEvent => event.type === 'activity').at(-1)
   const runningTool = [...tools].reverse().find(event => event.state === 'running')
-  const awaitingInput = thread.status === 'approval' || events.some(event => event.type === 'request' && event.request.state === 'pending')
+  const awaitingInput = thread.status === 'approval' || snapshot.pendingRequests?.some(request => request.state === 'pending') || events.some(event => event.type === 'request' && event.request.state === 'pending')
   const actionableRequest = (snapshot.pendingRequests?.length ?? events.filter(event => event.type === 'request' && event.request.state === 'pending').length) > 0 || events.some(event => event.type === 'approval' && !events.some(other => other.type === 'approval-resolved' && other.id === event.id))
   const connection = thread.connection
   const lastSignal = connection?.lastNativeSignalAt && connection.lastNativeSignalAt >= startedAt ? connection.lastNativeSignalAt : undefined
@@ -142,7 +165,10 @@ export function deriveThreadLiveActivity(snapshot: ThreadSnapshot, now: number, 
   const t = i18n.t.bind(i18n)
   let label = t('thread:live.waitingUpdate')
   let phase: LiveActivityPhase = 'waiting'
-  if (awaitingInput) {
+  if (summaryOnly) {
+    label = t('thread:live.waitingBackground', { count: liveBackgroundCount(thread, now) || 1 })
+    phase = 'working'
+  } else if (awaitingInput) {
     label = thread.status === 'approval' && !actionableRequest && signalAgeMs >= 60_000 ? t('thread:live.requestUnavailable') : t('thread:live.waitingInput')
     phase = 'waiting'
   } else if (connection?.state === 'degraded' || connection?.state === 'reconnecting') {
@@ -150,15 +176,15 @@ export function deriveThreadLiveActivity(snapshot: ThreadSnapshot, now: number, 
     phase = 'waiting'
   } else if (background.length && !turnRunning) {
     // Lane Q: one task is named by its description; several are counted (the count is this line's alone, OXE-556).
-    const only = background.length === 1 && background[0].type === 'subagent' ? background[0].prompt?.replace(/\s+/g, ' ').trim() : undefined
-    label = only ? t('thread:live.waitingBackgroundNamed', { name: only }) : t('thread:live.waitingBackground', { count: background.length })
+    const only = taskCount === 1 && background[0].type === 'subagent' ? background[0].prompt?.replace(/\s+/g, ' ').trim() : undefined
+    label = only ? t('thread:live.waitingBackgroundNamed', { name: only }) : t('thread:live.waitingBackground', { count: taskCount })
     phase = 'working'
   } else if (runningTool) {
     label = runningToolLabel(runningTool, verbose)
     phase = 'working'
   } else if (background.length) {
-    const only = background.length === 1 && background[0].type === 'subagent' ? background[0].prompt?.replace(/\s+/g, ' ').trim() : undefined
-    label = only ? t('thread:live.waitingBackgroundNamed', { name: only }) : t('thread:live.waitingBackground', { count: background.length })
+    const only = taskCount === 1 && background[0].type === 'subagent' ? background[0].prompt?.replace(/\s+/g, ' ').trim() : undefined
+    label = only ? t('thread:live.waitingBackgroundNamed', { name: only }) : t('thread:live.waitingBackground', { count: taskCount })
     phase = 'working'
   } else if (activity?.phase === 'preparing') {
     label = t('thread:live.preparing')
@@ -196,7 +222,7 @@ export function deriveThreadLiveActivity(snapshot: ThreadSnapshot, now: number, 
   return {
     label,
     phase: stale ? 'waiting' : phase,
-    elapsed: duration(now - startedAt),
+    elapsed: summaryOnly ? '' : duration(now - startedAt),
     ...(toolRunMs !== undefined ? { toolElapsed: duration(toolRunMs) } : {}),
     slowTool,
     signalAge: !turnRunning ? t('thread:live.backgroundReported') : lastSignal ? t('thread:live.lastSignal', { age: duration(signalAgeMs) }) : t('thread:live.noSignal', { age: duration(signalAgeMs) }),
@@ -207,7 +233,8 @@ export function deriveThreadLiveActivity(snapshot: ThreadSnapshot, now: number, 
     turnRunning,
     thinkingOnly,
     inlineReasoningActive,
-    taskIds: turnRunning ? [] : background.flatMap(event => event.type === 'subagent' ? event.receiverThreadIds : []),
+    occurrences: new Map(background.flatMap(task => runningTaskTargets(task).map(id => [id, JSON.stringify([task.id, task.startedAt])] as const))),
+    taskIds: turnRunning ? [] : Array.from(new Set(background.flatMap(runningTaskTargets))),
     reconnecting: connection?.state === 'degraded' || connection?.state === 'reconnecting'
   }
 }
@@ -218,9 +245,14 @@ export function deriveThreadLiveActivity(snapshot: ThreadSnapshot, now: number, 
  */
 export function ThreadLiveActivity({ snapshot, onStop }: { snapshot: ThreadSnapshot; onStop?: () => void }) {
   const { t } = useTranslation('thread')
-  const now = useLiveNow()
-  const [stopping, setStopping] = useState(false)
-  const [waitingSince, setWaitingSince] = useState<{ threadId: string; at: number } | null>(null)
+  // Read the same external clock used by all rows before deciding whether to subscribe.
+  const at = useLiveNow(false)
+  const hasTasks = backgroundCandidates(snapshot.events).some(event => activeBackgroundTask(event, at))
+  const now = useLiveNow(snapshot.thread.status === 'running' || snapshot.thread.status === 'approval' ||
+    threadActivity(snapshot.thread, at) === 'background' || hasTasks)
+  const sessionKey = JSON.stringify([snapshot.thread.id, snapshot.thread.generation, snapshot.turns?.at(-1)?.id])
+  const [hiddenKey, setHiddenKey] = useState<string | null>(null)
+  const [waitingSince, setWaitingSince] = useState<{ key: string; at: number } | null>(null)
   const viewMode = useThreadViewModeStore(state => state.mode)
   const gallery = useThreadMediaGallery()
   const liveMedia = useMemo(() => {
@@ -229,7 +261,7 @@ export function ThreadLiveActivity({ snapshot, onStop }: { snapshot: ThreadSnaps
     let startIndex = -1
     for (let index = snapshot.events.length - 1; index >= 0; index--) {
       const event = snapshot.events[index]
-      if (event.type === 'message' && event.role === 'user' && !taskNotification(event.text)) {
+      if (event.type === 'message' && event.role === 'user' && event.phase !== 'steer' && !taskNotification(event.text)) {
         startIndex = index
         break
       }
@@ -244,54 +276,52 @@ export function ThreadLiveActivity({ snapshot, onStop }: { snapshot: ThreadSnaps
     )
   }, [gallery?.items, snapshot.events, snapshot.turns])
   const derived = deriveThreadLiveActivity(snapshot, now, viewMode === 'verbose' || viewMode === 'debug')
-  const keptWaiting = waitingSince?.threadId === snapshot.thread.id && now - waitingSince.at < 60_000
+  const trackingKey = JSON.stringify([sessionKey, derived?.taskIds, snapshot.thread.background?.running])
+  const keptWaiting = waitingSince?.key === sessionKey && now - waitingSince.at < 60_000
   const activity = derived && keptWaiting && derived.stale ? { ...derived, stale: false } : derived
   const check = useThreadStateCheck(snapshot, activity?.awaitingInput ?? false)
-  const terminalObserved = check.observation && ['completed', 'failed', 'interrupted'].includes(check.observation.state)
+  const observation = check.observation?.state
+  const terminal = activity?.turnRunning && (observation === 'completed' || observation === 'failed' || observation === 'interrupted')
   const isVerbose = viewMode === 'verbose' || viewMode === 'debug'
-  // The turn is over and only the provider's background work is awaited.
-  const backgroundOnly = Boolean(activity && !activity.turnRunning)
-  // Waiting on a request whose card is on screen: that card is the status, a banner above it would repeat it.
   if (!activity || activity.awaitingInput && activity.actionableRequest && !activity.stale) return null
-  // When an inline streaming Pensando… (reasoning) block is already active at the tail of the turn, avoid repeating "Analisando o pedido" directly beneath it.
-  if (!isVerbose && activity.inlineReasoningActive && activity.thinkingOnly && !activity.stale && !activity.reconnecting && !activity.awaitingInput) return null
-  const primaryLabel = activity.stale && !activity.awaitingInput
-    ? terminalObserved
-      ? t('live.resultAvailable')
-      : check.observation?.state === 'running'
-        ? t('live.confirmsActive')
-        : check.observation?.state === 'awaiting-input'
-          ? t('live.waitingProviderInput')
-          : t('live.waitingConfirmed')
-    : activity.label
-  // Always display the continuous elapsed time of the turn (or background wait) in the primary live bar so starting a tool never jumps the main clock backward to 0s.
+  if (!isVerbose && activity.inlineReasoningActive && activity.thinkingOnly && !activity.stale && !activity.reconnecting && !activity.awaitingInput && !terminal) return null
+
+  const backgroundOnly = !activity.turnRunning
+  const hidden = backgroundOnly && hiddenKey === trackingKey
+  const primaryLabel = terminal ? t('live.reportsState', { state: t(`live.state.${observation}`) })
+    : activity.awaitingInput || activity.reconnecting || !activity.stale ? activity.label
+    : check.checking ? t('live.checking')
+    : observation === 'running' ? t('live.confirmsActive')
+    : observation === 'awaiting-input' ? t('live.waitingInputFull')
+    : t('live.waitingConfirmed')
+  const needsAttention = activity.awaitingInput || observation === 'awaiting-input'
+  const uncertain = activity.stale && !terminal && observation !== 'running'
   const liveDuration = backgroundOnly || !isVerbose ? activity.elapsed : activity.toolElapsed
-  return <section className={`thread-live-activity${activity.stale ? ' is-stale' : ''}${activity.awaitingInput ? ' is-awaiting-input' : ''}${activity.reconnecting ? ' is-reconnecting' : ''}`} data-ui="live-activity" data-mode={viewMode} data-phase={activity.phase} aria-label={t('live.label')}>
+  const canStop = snapshot.thread.capabilities?.features.subagentLifecycle?.enabled && window.oxe.thread?.stopTask
+  return <section className={`thread-live-activity${uncertain ? ' is-stale' : ''}${needsAttention ? ' is-awaiting-input' : ''}${activity.reconnecting ? ' is-reconnecting' : ''}`}
+    data-ui="live-activity" data-mode={viewMode} data-phase={activity.phase} aria-label={t('live.label')}>
     <div className="thread-live-activity-main">
-      {activity.stale || activity.awaitingInput ? <AlertCircle size={14} aria-hidden="true" /> : <OxeMotionMark size={16} phase={activity.phase === 'waiting' ? 'thinking' : activity.phase} />}
-      <span role="status"><strong className={!activity.stale && !activity.awaitingInput ? 'oxe-text-shimmer' : undefined} title={backgroundOnly ? `${primaryLabel} · ${t('live.backgroundReported')}` : primaryLabel}>{primaryLabel}</strong>
-        {/* Always surface a continuous live ticking clock beside the OXESpace motion mark so silent thinking periods never look frozen and tool transitions never jump backward. */}
+      {!hidden && (uncertain || needsAttention || terminal ? <AlertCircle size={14} aria-hidden="true" />
+        : <OxeMotionMark size={16} phase={activity.phase === 'waiting' ? 'thinking' : activity.phase} />)}
+      <span role="status" aria-live={backgroundOnly ? 'off' : undefined} className={hidden ? 'sr-only' : undefined}>
+        <strong className={!activity.stale && !needsAttention && !terminal && !hidden ? 'oxe-text-shimmer' : undefined}
+          title={backgroundOnly ? `${primaryLabel} · ${t('live.backgroundReported')}` : primaryLabel}>{primaryLabel}</strong>
+      </span>
+      {!hidden && !terminal && <>
         {liveDuration && <span className="thread-live-activity-tool"> · {liveDuration}</span>}
-        {activity.slowTool && !activity.stale && <span className="thread-live-activity-slow" title={t('live.slowTitle')}>{t('live.slow')}</span>}</span>
-      {/* The provider's last signal is the clock's tooltip; it is said on screen only once the turn has been silent long enough to matter (OXE-532, 60 s). */}
-      {isVerbose && activity.turnRunning && <time title={`${t('live.turnTitle')} · ${activity.signalAge}`} aria-label={t('live.turnElapsed', { time: activity.elapsed })}>{t('live.turn', { time: activity.elapsed })}</time>}
-      {liveMedia.length > 0 && (
-        <Suspense fallback={null}>
-          <LazyMediaThumbStrip items={liveMedia} />
-        </Suspense>
-      )}
-      {backgroundOnly && activity.taskIds.length > 0 && <Button variant="ghost" size="sm" className="thread-live-activity-stop" disabled={stopping} onClick={() => {
-        setStopping(true)
-        void Promise.allSettled(activity.taskIds.map(taskId => window.oxe.thread?.stopTask?.(snapshot.thread.id, taskId))).finally(() => setStopping(false))
-      }}>{stopping ? t('live.stopping') : t('live.stopWaiting')}</Button>}
+        {activity.slowTool && !activity.stale && <span className="thread-live-activity-slow" title={t('live.slowTitle')}>{t('live.slow')}</span>}
+        {isVerbose && activity.turnRunning && <time title={`${t('live.turnTitle')} · ${activity.signalAge}`} aria-label={t('live.turnElapsed', { time: activity.elapsed })}>{t('live.turn', { time: activity.elapsed })}</time>}
+        {liveMedia.length > 0 && <Suspense fallback={null}><LazyMediaThumbStrip items={liveMedia} /></Suspense>}
+      </>}
+      {backgroundOnly && <Button variant="ghost" size="sm" aria-expanded={!hidden}
+        onClick={() => setHiddenKey(hidden ? null : trackingKey)}>{t(hidden ? 'live.showBackground' : 'live.hideBackground')}</Button>}
+      {backgroundOnly && !hidden && canStop && activity.taskIds.length > 0 &&
+        <ThreadBackgroundStop key={sessionKey} threadId={snapshot.thread.id} ids={activity.taskIds} occurrences={activity.occurrences} />}
     </div>
-    {activity.stale && !terminalObserved && <div className="thread-live-activity-meta">{isVerbose && <span>{activity.signalAge}</span>}<span>{t('live.mayBeActive')}</span></div>}
-    {activity.stale && activity.turnRunning && !terminalObserved && <div className="thread-live-activity-meta" data-ui="live-activity-actions">
+    {activity.stale && !terminal && <div className="thread-live-activity-meta" data-ui="live-activity-actions">
+      {isVerbose && <span>{activity.signalAge}</span>}
       {onStop && <Button variant="secondary" size="sm" onClick={onStop}>{t('live.stopTurn')}</Button>}
-      <Button variant="ghost" size="sm" onClick={() => setWaitingSince({ threadId: snapshot.thread.id, at: now })}>{t('live.keepWaiting')}</Button>
-    </div>}
-    {activity.stale && <div className="thread-live-activity-meta" role="status">
-      {check.checking ? <span>{t('live.checking')}</span> : check.observation && <span>{check.observation.state === 'running' ? t('live.confirmsActiveFull') : check.observation.state === 'awaiting-input' ? t('live.waitingInputFull') : check.observation.state === 'completed' || check.observation.state === 'failed' || check.observation.state === 'interrupted' ? t('live.reportsState', { state: t(`live.state.${check.observation.state}`) }) : t('live.notConfirmed')}</span>}
+      <Button variant="ghost" size="sm" onClick={() => setWaitingSince({ key: sessionKey, at: now })}>{t('live.keepWaiting')}</Button>
     </div>}
   </section>
 }

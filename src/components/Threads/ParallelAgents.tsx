@@ -1,3 +1,4 @@
+import { backgroundRunning } from '../../../shared/threadBackground'
 import { ChevronRight, Users } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -12,7 +13,8 @@ export function ParallelAgents({ snapshot }: { snapshot: ThreadSnapshot }) {
   const { t } = useTranslation('thread')
   const [open, setOpen] = useState(false)
   const { thread } = snapshot
-  const now = useLiveNow(open || Boolean(thread.background?.running))
+  const at = useLiveNow(false)
+  const now = useLiveNow(open || backgroundRunning(thread, at))
   const rows = parallelAgents(snapshot, now)
   if (!rows.length) return null
   const active: ParallelAgent[] = []

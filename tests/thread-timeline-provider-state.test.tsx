@@ -1,3 +1,4 @@
+import { markTailExtension } from '../src/store/threadStreamIdentity'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ThreadEvent, ThreadSnapshot } from '../shared/types/thread'
@@ -92,6 +93,30 @@ it('freezes historical duration at the last signal while preserving the provider
   expect(backgroundSummary([event])).toBeUndefined()
 })
 
+it('accepts a signal between shared ticks without trusting a future timestamp', () => {
+  vi.useFakeTimers()
+  const now = Date.now()
+  const mounted = render(<ThreadBackgroundTaskList events={[{ ...task, signalAt: now }]} />)
+  act(() => { vi.advanceTimersByTime(100) })
+  mounted.rerender(<ThreadBackgroundTaskList events={[{ ...task, signalAt: now + 100 }]} />)
+  expect(mounted.container.querySelector('[data-group="running"] [data-state="running"]')).toBeTruthy()
+  mounted.rerender(<ThreadBackgroundTaskList events={[{ ...task, signalAt: now + 5000 }]} />)
+  expect(mounted.container.querySelector('[data-group="unknown"] [data-state="unknown"]')).toBeTruthy()
+})
+
+it('rechecks an idle clock after a backward time adjustment', () => {
+  vi.useFakeTimers()
+  const now = Date.now()
+  vi.setSystemTime(now + 5000)
+  const first = render(<ThreadBackgroundTaskList events={[{ ...task, signalAt: now }]} />)
+  first.unmount()
+  vi.setSystemTime(now)
+  const view = render(<ThreadBackgroundTaskList events={[{ ...task, signalAt: now - BACKGROUND_TRUST_MS + 500 }]} />)
+  expect(view.container.querySelector('[data-group="running"] [data-state="running"]')).toBeTruthy()
+  act(() => { vi.advanceTimersByTime(1000) })
+  expect(view.container.querySelector('[data-group="unknown"] [data-state="unknown"]')).toBeTruthy()
+})
+
 it('uses a real heartbeat without a start time, then expires it without another event', () => {
   vi.useFakeTimers()
   const now = Date.now()
@@ -125,4 +150,27 @@ it('keeps the highest revision in place across older and duplicate plan replays'
   expect(screen.getByTestId('thread-dock-plan')).toHaveTextContent('Latest')
   const next = plan(1, 'Next turn')
   expect(activePlan([...events, { type: 'message', id: 'next', role: 'user', text: 'Next' }, next])).toBe(next)
+})
+
+it('reuses only text-tail candidates, rechecks expiry and drops completed tasks on snapshot replacement', () => {
+  const running = { ...task, startedAt: 100 }
+  const initial = snapshot(running)
+  const answer = { type: 'message', id: 'reply', role: 'assistant', text: 'ok' } as const
+  initial.events.push(answer)
+  const next = { ...initial, events: [running, { ...answer, text: 'ok!' }] }
+  markTailExtension(initial.events, next.events)
+  expect(deriveThreadLiveActivity(initial, 110)?.taskIds).toEqual(['child'])
+  expect(deriveThreadLiveActivity(next, 120)?.taskIds).toEqual(['child'])
+  expect(deriveThreadLiveActivity(next, 100 + BACKGROUND_TRUST_MS)).toBeNull()
+  const done = { ...initial, thread: { ...initial.thread, background: undefined },
+    events: [{ ...running, state: 'completed' as const }, answer] }
+  expect(deriveThreadLiveActivity(done, 150)).toBeNull()
+})
+
+it('uses the total trusted count while stopping only the visible recipients', () => {
+  const partial = snapshot({ ...task, startedAt: 100 })
+  partial.thread.background = { running: 3, since: 100, signals: [100, 101, 102] }
+  const activity = deriveThreadLiveActivity(partial, 120)
+  expect(activity?.label).toContain('3')
+  expect(activity?.taskIds).toEqual(['child'])
 })

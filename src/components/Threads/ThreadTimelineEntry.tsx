@@ -3,7 +3,7 @@ import { memo, useMemo, useRef, useState } from 'react'
 import { AlertCircle, Check, ChevronDown } from 'lucide-react'
 import { threadAgentName } from '../../../shared/threadProviders'
 import { planExecution } from '../../../shared/threadPlanExecution'
-import { activeBackgroundTask } from '../../../shared/threadBackground'
+import { activeBackgroundTask, threadActivity } from '../../../shared/threadBackground'
 import { useLiveNow } from './liveClock'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '../../i18n'
@@ -213,10 +213,16 @@ export const ThreadTimelineEntry = memo(function ThreadTimelineEntry({ row, snap
       })() : undefined} disabled={pending} /> : null
     return null
   })()
-  const now = Date.now()
-  const hasRunningBackground = lastInTurn && turnEvents.some(value => activeBackgroundTask(value, now))
+  const now = useLiveNow(false)
+  // A paginated snapshot may omit the shell's original event. Only the most
+  // recent terminal row can inherit the session summary.
+  const latestResult = lastInTurn && !!lastResult && turnEvents.includes(lastResult)
+  const session = latestResult && snapshot ? threadActivity(snapshot.thread, now, pendingRequests.length) : undefined
+  const hasRunningBackground = lastInTurn && (session === 'background' || turnEvents.some(value => activeBackgroundTask(value, now)))
+  const uncertainBackground = session === 'unconfirmed' || (lastInTurn && !hasRunningBackground &&
+    turnEvents.some(value => value.type === 'subagent' && value.state === 'running'))
   useLiveNow(hasRunningBackground)
-  const finished = lastInTurn && !row.active && !hasRunningBackground && turnEvents.some(value => value.type === 'completed')
+  const finished = lastInTurn && !row.active && session !== 'attention' && !hasRunningBackground && turnEvents.some(value => value.type === 'completed')
   const resolvedTurn = effectiveTurn ?? snapshot?.turns?.find(value => value.id === turnId)
   const workReveal = event.type === 'activity-group' || event.type === 'tool' || event.type === 'reasoning' || event.type === 'subagent'
   return <section className={`thread-turn thread-virtual-turn${firstInTurn ? ' is-turn-start' : ''}${lastInTurn ? ' is-turn-end' : ''}`} data-ui="turn" data-turn-id={turnId} data-turn-start={firstInTurn ? '' : undefined} data-work-reveal={workReveal ? 'true' : undefined}>{body}
@@ -225,7 +231,7 @@ export const ThreadTimelineEntry = memo(function ThreadTimelineEntry({ row, snap
         loadHunks={snapshot && turnId && api?.turnFileHunks ? path => api.turnFileHunks!(snapshot.thread.id, turnId, path) : undefined}
         onUndoHunk={snapshot && !running && turnId && api?.undoTurnHunk ? async (path, hunkId) => { await api.undoTurnHunk!(snapshot.thread.id, turnId, path, hunkId); await useThreadStore.getState().refresh(snapshot.thread.id) } : undefined}
         onComment={onDraft} />
-      <ThreadTurnTiming turn={resolvedTurn} events={turnEvents} />
+      <ThreadTurnTiming threadId={snapshot?.thread.id} turn={resolvedTurn} events={turnEvents} uncertainBackground={uncertainBackground} />
     </div>}
     {finished && !running && planOnlyTurn(snapshot, turnId) && <ThreadPlanOnlyHint agent={threadAgentName(snapshot!.thread.provider)} onChangeAccess={onPermissions} />}
     {lastInTurn && snapshot && showRunPlan(snapshot, turnId, turnEvents) && <RunPlanButton threadId={snapshot.thread.id} turnId={turnId} />}
@@ -238,7 +244,6 @@ export const ThreadTimelineEntry = memo(function ThreadTimelineEntry({ row, snap
       prev.row.turnId !== next.row.turnId ||
       prev.row.firstInTurn !== next.row.firstInTurn ||
       prev.row.lastInTurn !== next.row.lastInTurn ||
-      prev.row.active !== next.row.active ||
       prev.row.active !== next.row.active ||
       prev.row.event !== next.row.event ||
       prev.row.turnEvents !== next.row.turnEvents

@@ -1,3 +1,4 @@
+import { useBackgroundExpiry } from './useBackgroundExpiry'
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { FileCode2, Folder, GitBranch, Globe } from 'lucide-react'
 import { threadProductName } from '../../../shared/threadProviders'
@@ -327,6 +328,7 @@ export function SessionOutputs({ snapshot, onOpenPanel }: SessionSectionProps): 
 /** Agents and tasks the provider started and has not finished. */
 export function SessionBackground({ snapshot, onOpenPanel }: SessionSectionProps): ReactElement {
   const { t } = useTranslation('thread')
+  useBackgroundExpiry(snapshot.thread)
   const work = sessionBackground(snapshot.events, snapshot.thread.background)
   return <div className={styles.card}>
     {work.agents || work.tasks ? <ul className={styles.list}>

@@ -52,7 +52,12 @@ export const PERF_BUDGETS_MS: Record<string, number> = {
   // One streamed event (delta read) to painted: 142-150 ms, of which 100 ms is App.tsx's deliberate
   // thread:changed coalescing window. 250 ms gives the remaining ~45 ms of read, render and two frames
   // more than 3x headroom.
-  'thread 5k: streaming append': 250
+  'thread 5k: streaming append': 250,
+  'thread 5k: keystroke→paint while streaming': 50,
+  'thread 12k: scroll frame': 50,
+  'thread 12k: keystroke→paint': 50,
+  'thread 12k: keystroke→paint while streaming': 50,
+  'thread 12k: streaming append': 250
 }
 
 export const DEFAULT_INTERACTION_BUDGET_MS = 500

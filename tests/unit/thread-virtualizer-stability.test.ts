@@ -227,3 +227,45 @@ describe('OxeChat virtualizer & scroll anchor stability regressions', () => {
     view.unmount()
   })
 })
+
+it('pins the same key and offset when older history and new work arrive together', () => {
+  const scroll = document.createElement('div')
+  Object.defineProperty(scroll, 'clientHeight', { value: 300 })
+  const scrollRef = { current: scroll }
+  const following = { current: false }
+  const keys = Array.from({ length: 40 }, (_, index) => 'k' + index)
+  const { result, rerender } = renderHook((rows: string[]) =>
+    useThreadVirtualizer(rows, scrollRef, following, 100), { initialProps: keys })
+  const space = document.createElement('div')
+  result.current.spaceRef.current = space
+  scroll.scrollTop = 245
+  act(() => result.current.updateViewport())
+  rerender(['earlier1', 'earlier2', ...keys, 'below1', 'below2', 'below3'])
+  expect(Math.abs(scroll.scrollTop - 445)).toBeLessThanOrEqual(2)
+  expect(result.current.totalSize).toBe(4500)
+  rerender(['earlier1', 'earlier2', ...keys, 'below1', 'below2', 'below3', 'below4'])
+  expect(scroll.scrollTop).toBe(445)
+})
+
+it('drops obsolete measurements and retains a measured prefix during tail resizes', () => {
+  const frames: FrameRequestCallback[] = []
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb))
+  vi.stubGlobal('cancelAnimationFrame', () => undefined)
+  const scroll = document.createElement('div')
+  Object.defineProperty(scroll, 'clientHeight', { value: 300 })
+  const scrollRef = { current: scroll }
+  const following = { current: false }
+  const keys = ['head', 'mid', 'tail']
+  const { result, rerender } = renderHook((rows: string[]) =>
+    useThreadVirtualizer(rows, scrollRef, following, 100), { initialProps: keys })
+  const measure = (key: string, index: number, size: number) => act(() => {
+    result.current.measure(key, index, size)
+    for (const cb of frames.splice(0)) cb(0)
+  })
+  measure('head', 0, 60)
+  measure('tail', 2, 190)
+  expect(result.current.totalSize).toBe(350)
+  rerender(['head', 'mid'])
+  rerender(keys)
+  expect(result.current.totalSize).toBe(260)
+})

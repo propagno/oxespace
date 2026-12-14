@@ -1,3 +1,4 @@
+import { liveBackgroundCount } from '../../../../shared/threadBackground'
 import type { AppDatabase } from '../../db'
 import { mainMessage } from '../../../../shared/messages'
 import { delegationAgentState, paneAgentState, seenSince, threadAgentState, workRunAgentState } from '../../../../shared/agents/agentState'
@@ -169,7 +170,7 @@ export class AgentsReadModel {
       const seenAt = seen.get(AgentSeenStore.key('thread', row.id)) ?? null
       const state = threadAgentState({
         status: thread.status, lastTurnStatus: thread.lastTurnStatus, pendingRequests: pending.length,
-        backgroundRunning: thread.background?.running ?? 0, observation: thread.providerObservation?.state, seen: seenSince(seenAt, since)
+        backgroundRunning: liveBackgroundCount(thread, now), observation: thread.providerObservation?.state, seen: seenSince(seenAt, since)
       })
       const { events, turns } = this.journal(row, thread.turns, eventStmt, sinceStmt, turnStmt)
       const storedRequests = events.flatMap(event => event.type === 'request' && event.request.state === 'pending' ? [event.request] : [])

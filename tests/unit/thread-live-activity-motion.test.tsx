@@ -53,7 +53,8 @@ describe('ThreadLiveActivity OXESpace motion indicator', () => {
     const status = screen.getByRole('status')
     expect(status).toBeInTheDocument()
     expect(container.querySelector('[data-ui="oxespace-motion"]')).not.toBeNull()
-    expect(status).toHaveTextContent(/5s/)
+    expect(status).not.toHaveTextContent(/5s/)
+    expect(document.querySelector('.thread-live-activity-tool')).toHaveTextContent(/5s/)
   })
 
   it('surfaces the active running tool target in normal mode during streaming', () => {
@@ -73,6 +74,7 @@ describe('ThreadLiveActivity OXESpace motion indicator', () => {
     render(<ThreadLiveActivity snapshot={snapshot} />)
     const status = screen.getByRole('status')
     expect(status).toHaveTextContent(/Editing files · server\.mjs/)
-    expect(status).toHaveTextContent(/5s/)
+    expect(status).not.toHaveTextContent(/5s/)
+    expect(document.querySelector('.thread-live-activity-tool')).toHaveTextContent(/5s/)
   })
 })

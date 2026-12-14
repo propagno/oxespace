@@ -191,6 +191,7 @@
     }
   },
   "announce": {
+    "backgroundRunning": "Turno encerrado. Ainda há tarefas em execução.",
     "needsInput": "O agente precisa de você.",
     "needsInputMany": "O agente precisa de você em {{count}} pedidos.",
     "working": "O agente está trabalhando.",
@@ -1097,6 +1098,17 @@
     "add": "Adicionar à mensagem"
   },
   "live": {
+    "hideBackground": "Ocultar acompanhamento",
+    "showBackground": "Mostrar tarefas em segundo plano",
+    "stopRequested": "Interrupção solicitada",
+    "stopTasks_one": "Interromper 1 tarefa",
+    "stopTasks_other": "Interromper {{count}} tarefas",
+    "stopTitle_one": "Interromper 1 tarefa em segundo plano?",
+    "stopTitle_other": "Interromper {{count}} tarefas em segundo plano?",
+    "stopDescription": "O provedor receberá um pedido para interromper as tarefas listadas. As alterações já feitas serão mantidas.",
+    "stopFailed_one": "Falha ao interromper esta tarefa",
+    "stopFailed_other": "Falha ao interromper {{count}} tarefas",
+    "targetsChanged": "A lista de tarefas mudou. Cancele e confira as tarefas restantes.",
     "runningCommand": "Executando um comando",
     "runningCommandDetail": "Executando o comando: {{detail}}",
     "runningACommand": "Executando um comando",
@@ -1605,6 +1617,7 @@
     "allowThisSessionHint": "Só nesta conversa, até ela encerrar ou o app fechar. Nenhuma regra é gravada no projeto."
   },
   "requests": {
+    "jumpTo": "Ir ao pedido {{position}}",
     "waitingMany": "{{count}} pedidos estão esperando a sua resposta",
     "carouselCounter": "{{current}} / {{total}}",
     "previous": "Pedido anterior",
@@ -2112,6 +2125,9 @@
     "doneNoNumbers": "Conversa compactada."
   },
   "turnTiming": {
+    "expand": "Exibir detalhes",
+    "collapse": "Recolher detalhes",
+    "recovered": "Falhas recuperadas · {{count}}",
     "uncertain": "Turno encerrado",
     "completedWarnings": "Concluído com avisos",
     "completed": "Concluído",
@@ -2175,6 +2191,7 @@
     "kilobytes": "{{size}} KB",
     "sending": "Enviando…",
     "latest": "Mensagens mais recentes",
+    "newActivity": "Nova atividade",
     "latestCount": "Mensagens mais recentes · {{count}}",
     "signIn": "Entre no {{provider}}",
     "reconnect": "Reconectar",

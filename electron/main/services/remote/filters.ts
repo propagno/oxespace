@@ -1,3 +1,4 @@
+import { liveBackgroundCount } from '../../../../shared/threadBackground'
 import {
   REMOTE_QUEUE_PREVIEW, REMOTE_TEXT_LIMITS,
   type RemoteAgentRow, type RemoteDelegation, type RemoteJob, type RemotePane, type RemotePendingRequest, type RemoteThreadHeader, type RemoteThreadItem, type RemoteThreadSummary, type RemoteWorkspace
@@ -49,10 +50,11 @@ export function toWorkspace(row: RemoteWorkspaceRow, phoneWrite: ReadonlySet<str
 // ---- threads ------------------------------------------------------------------------------------------------------
 
 export function toThreadSummary(thread: ConversationThread, pending: number, roots: readonly string[]): RemoteThreadSummary {
+  const backgroundRunning = liveBackgroundCount(thread, Date.now())
   return {
     id: thread.id, workspaceId: thread.workspaceId, title: text(thread.title, [thread.rootPath, ...roots], TITLE), provider: thread.provider, status: thread.status,
     ...(thread.lastTurnStatus ? { lastTurnStatus: thread.lastTurnStatus } : {}),
-    ...(thread.background?.running ? { backgroundRunning: thread.background.running } : {}),
+    ...(backgroundRunning ? { backgroundRunning } : {}),
     pendingRequests: pending, updatedAt: thread.updatedAt
   }
 }

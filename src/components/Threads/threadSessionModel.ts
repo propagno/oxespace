@@ -1,3 +1,4 @@
+import { activeBackgroundTask, liveBackgroundCount } from '../../../shared/threadBackground'
 import type { ThreadContextReport, ThreadEvent } from '../../../shared/types/thread'
 
 /** Where the provider's context categories go in the session panel. */
@@ -100,9 +101,10 @@ export function sessionToolUse(events: ThreadEvent[]): Array<{ name: string; cal
 }
 
 /** Background work the provider reported and has not finished. */
-export function sessionBackground(events: ThreadEvent[], reported?: { running: number }): { agents: number; tasks: number } {
-  const agents = events.filter(event => event.type === 'subagent' && event.state === 'running').length
-  return { agents, tasks: Math.max(0, reported?.running ?? 0) }
+export function sessionBackground(events: ThreadEvent[], reported?: { running: number; since: number; signals?: number[] }): { agents: number; tasks: number } {
+  const now = Date.now()
+  const agents = events.filter(event => activeBackgroundTask(event, now)).length
+  return { agents, tasks: Math.max(agents, liveBackgroundCount({ background: reported }, now)) }
 }
 
 export type SessionSectionId = 'environment' | 'context' | 'tools' | 'outputs' | 'background'

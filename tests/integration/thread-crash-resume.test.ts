@@ -52,6 +52,25 @@ describe('restart with an idle conversation and unfinished work', () => {
     return { snapshot, history, recover, path: join(dir, 'x.db') }
   }
 
+  it('expires orphan approvals on an idle parent exactly once across SQLite recovery', () => {
+    const { snapshot, history, recover, path } = fixture()
+    snapshot.events = [{ type: 'request', id: 'r', request: {
+      id: 'r', nativeId: 'native', nativeMethod: 'approve', kind: 'approval',
+      title: 'Approve', generation: 7, createdAt: 2, state: 'pending'
+    } }]
+    history.write(snapshot)
+    recover()
+    recover()
+    const db = openDatabase(path)
+    open.push(db)
+    const restored = new ThreadHistory(db).read('thread')
+    expect(restored.events.filter(event => event.type === 'request-resolved')).toMatchObject([
+      { id: 'r', state: 'cancelled', resolution: 'connection-lost' }
+    ])
+    expect(restored.events[0]).toMatchObject({ request: { state: 'cancelled' } })
+    expect(restored.thread.status).toBe('idle')
+  })
+
   it('keeps a rejected continuation pending on disk until the person retries', async () => {
     const { snapshot, history, recover, path } = fixture()
     history.write(snapshot)

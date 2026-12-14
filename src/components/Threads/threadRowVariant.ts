@@ -17,7 +17,7 @@ export type ThreadRowVariant = 'calm' | 'work' | 'signal' | 'child' | 'resume'
 export const ROW_VARIANT_HEIGHT: Readonly<Record<ThreadRowVariant, '--row-1' | '--row-2'>> = { calm: '--row-1', child: '--row-1', work: '--row-2', signal: '--row-2', resume: '--row-2' }
 
 /** The states that ask for something: the only ones with a glyph and a colour on the row, one StatusSignal shape each. */
-export const ROW_SIGNAL: Readonly<Partial<Record<ThreadNavigationStatus, SignalState>>> = { attention: 'needs-you', running: 'working', failed: 'failed' }
+export const ROW_SIGNAL: Readonly<Partial<Record<ThreadNavigationStatus, SignalState>>> = { attention: 'needs-you', running: 'working', failed: 'failed', unconfirmed: 'unconfirmed' }
 
 export function threadRowVariant(kind: ThreadNavigationStatus, facts: { child?: boolean; listed?: boolean; branch?: boolean; changes?: boolean }): ThreadRowVariant {
   if (facts.listed === false) return 'resume'

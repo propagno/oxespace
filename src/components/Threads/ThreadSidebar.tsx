@@ -24,6 +24,7 @@ import { useNavigationSearch } from '../Navigation/useNavigationSearch'
 import { SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_RESIZE_STEP, SIDEBAR_WIDTH, useNavigationPrefs, type SidebarStateFilter } from '../../store/navigation-prefs.store'
 import { useSettingsStore } from '../../store/settings.store'
 import { resolveDensity } from '../../design/density'
+import { useBackgroundExpiry } from './useBackgroundExpiry'
 import { threadNavigationStatus } from './threadNavigationStatus'
 import { relativeAge } from './threadAge'
 import { GROUP_SIGNAL_WORD, dominantGroupSignal, matchesStateFilter, type StateFilter } from './threadGroupSignal'
@@ -102,9 +103,10 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
   const fromCache = !listLoaded && !!cachedList && !liveThreads.length
   const coldSkeleton = !listLoaded && !cachedList && !liveThreads.length
   const listSource = listLoaded ? 'live' : fromCache ? 'cache' : undefined
+  const expiry = useBackgroundExpiry(liveThreads)
   const threads = useMemo(() => fromCache && cachedList
     ? cachedList.threads.map(row => ({ ...row, workspaceId: '', rootPath: '', nativeSessionId: null }) as unknown as ConversationThread)
-    : liveThreads, [fromCache, cachedList, liveThreads])
+    : expiry ? liveThreads.slice() : liveThreads, [fromCache, cachedList, liveThreads, expiry])
   const projects = useMemo<ThreadProjectSummary[]>(() => fromCache && cachedList
     ? cachedList.projects.map(item => ({ projectId: item.projectId, displayName: item.displayName, identityLabel: '', hidden: false, contexts: [] }))
     : liveProjects, [fromCache, cachedList, liveProjects])

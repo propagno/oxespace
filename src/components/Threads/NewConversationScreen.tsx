@@ -1,3 +1,4 @@
+import { liveBackgroundCount } from '../../../shared/threadBackground'
 import { ArrowRight, ArrowUp, Bot, Bug, Check, ChevronDown, Compass, FolderGit2, FolderPlus, GitBranch, GitPullRequestDraft, History, Settings, Shield, Sparkles } from 'lucide-react'
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -81,7 +82,7 @@ function fallbackActiveWriters(folder: string, threads: readonly ConversationThr
   return threads
     .filter(thread => {
       if (thread.archived) return false
-      const working = thread.status === 'running' || (thread.background?.running ?? 0) > 0
+      const working = thread.status === 'running' || liveBackgroundCount(thread, Date.now()) > 0
       if (!working) return false
       if (thread.access === 'read-only' || (thread.access as string | undefined) === 'readonly') return false
       const activeFolder = thread.observedLocation?.sameRepository && thread.observedLocation.checkoutRoot

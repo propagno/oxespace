@@ -716,7 +716,18 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
       return
     }
     if (params.threadId !== this.threadId) return
-    if (this.settledTurns.has(text(params.turnId)) || this.settledTurns.has(text(record(params.turn).id))) return
+    if (this.settledTurns.has(text(params.turnId)) || this.settledTurns.has(text(record(params.turn).id))) {
+      // A late item may settle an existing unknown result. Never let it reach
+      // live buffers, native activity signals or the current turn's reducer.
+      const item = record(params.item)
+      if (message.method === 'item/completed' && this.settledTurns.has(text(params.turnId))
+        && text(item.id) && CODEX_TOOL_ITEM_TYPES.has(text(item.type))
+        && ['completed', 'failed', 'declined'].includes(text(item.status))) {
+        const result = parseCodexToolEvent(text(item.id), item, params, false)
+        if (result.type === 'tool') this.emit({ ...result, reconcileOnly: true })
+      }
+      return
+    }
     if (params.turnId && this.turnId && params.turnId !== this.turnId) return
     this.nativeSignalRevision++
     if (this.busy && Date.now() - this.lastNativeSignalAt >= 2_000) {

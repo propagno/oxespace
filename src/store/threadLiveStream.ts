@@ -1,3 +1,4 @@
+import { markTailExtension } from './threadStreamIdentity'
 import type { ThreadEvent, ThreadSnapshot, ThreadStreamChunk } from '../../shared/types/thread'
 import { isStreamMessage, mergeRanges, streamBoundary, type TextRange } from '../../shared/threadStreaming'
 import { MESSAGE_LIMIT } from '../../shared/threadExecution'
@@ -69,5 +70,6 @@ export function applyTails(snapshot: ThreadSnapshot, tails: LiveTails, ours: Wea
     ours.add(extended)
     events[index] = extended
   }
+  if (events && tails.size === 1 && events.at(-1) !== snapshot.events.at(-1)) markTailExtension(snapshot.events, events)
   return { snapshot: events ? { ...snapshot, events } : null, settled }
 }

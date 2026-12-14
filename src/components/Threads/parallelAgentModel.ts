@@ -1,5 +1,5 @@
 import type { ThreadEvent, ThreadSnapshot, ThreadSubagent } from '../../../shared/types/thread'
-import { recentBackgroundSignal } from '../../../shared/threadBackground'
+import { backgroundRunning, recentBackgroundSignal } from '../../../shared/threadBackground'
 
 export interface ParallelAgent {
   id: string
@@ -46,12 +46,14 @@ export function indexAgents(events: ThreadEvent[]): ReadonlyMap<string, Parallel
 
 export function parallelAgents(snapshot: ThreadSnapshot, now: number): ParallelAgent[] {
   const waiting = new Set(snapshot.pendingRequests?.filter(r => r.state === 'pending').map(r => r.taskId))
-  const live = snapshot.thread.status === 'running' || snapshot.thread.status === 'approval'
-    || (snapshot.thread.status === 'idle' && Boolean(snapshot.thread.background?.running))
+  const terminal = snapshot.thread.status === 'failed' || snapshot.thread.status === 'interrupted'
+  // A recent per-child heartbeat can outlive an older sibling in a legacy
+  // summary. After a disconnect require a fresh, confirmed background session.
+  const connected = !terminal || backgroundRunning(snapshot.thread, now)
   return Array.from(indexAgents(snapshot.events).values(), row => {
     if (row.status !== 'running' && row.status !== 'pending') return row
     if (waiting.has(row.id)) return { ...row, status: 'waiting' }
-    if (!live || !recentBackgroundSignal(row.signal, now)) return { ...row, status: 'unknown' }
+    if (!connected || !recentBackgroundSignal(row.signal, now)) return { ...row, status: 'unknown' }
     return row
   })
 }

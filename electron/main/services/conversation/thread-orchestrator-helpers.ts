@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { markChat } from './chat-timing'
 import type { AppDatabase } from '../../db'
 import type { AgentConversationAdapter, ConversationThread, ThreadAgentInput, ThreadAttachment, ThreadConfiguration, ThreadEvent, ThreadFailure, ThreadModelCatalog, ThreadQueuedInput, ThreadRequest, ThreadRequestResponse, ThreadSnapshot } from '../../../../shared/types/thread'
-import { backgroundSummary } from '../../../../shared/threadBackground'
+import { sessionBackground, runningTaskTargets, STOP_ACK_RETRY_MS } from '../../../../shared/threadBackground'
 import { hasDesktopCommand } from '../../../../shared/threadDesktopCommands'
 import { blocksThreadInput, PARTIAL_NATIVE_HISTORY_NOTICE } from '../../../../shared/threadHistoryNotice'
 import { formatNativeUserText, taskNotification } from '../../../../shared/native-session-text'
@@ -47,7 +47,8 @@ export const THREADS_NEEDING_RECOVERY = `SELECT id FROM conversation_threads t W
   OR EXISTS (SELECT 1 FROM json_each(t.data_json, '$.queue') q WHERE json_extract(q.value, '$.state') = 'sending')
   OR EXISTS (SELECT 1 FROM conversation_turns v WHERE v.thread_id = t.id AND json_extract(v.data_json, '$.status') = 'running')
   OR EXISTS (SELECT 1 FROM conversation_events e WHERE e.thread_id = t.id
-    AND json_extract(e.data_json, '$.type') IN ('subagent', 'tool') AND json_extract(e.data_json, '$.state') = 'running')`
+    AND ((json_extract(e.data_json, '$.type') IN ('subagent', 'tool') AND json_extract(e.data_json, '$.state') = 'running')
+      OR (json_extract(e.data_json, '$.type') = 'request' AND json_extract(e.data_json, '$.request.state') = 'pending')))`
 /** How often idle conversations are checked for suspension. */
 export const IDLE_SWEEP_MS = 60_000
 export type ThreadCreateContext = Pick<ConversationThread, 'workspaceId' | 'projectId' | 'rootPath' | 'provider' | 'agentProfileId' | 'ownedWorktree' | 'access' | 'parentThreadId' | 'childOrder'>
@@ -89,7 +90,8 @@ export function runStartupRecovery(params: { db: AppDatabase; history: ThreadHis
     let eventsFrom = snapshot.events.length
     if (snapshot.thread.status === 'running' || snapshot.thread.status === 'approval' || snapshot.thread.cliActive
       || snapshot.turns?.some(turn => turn.status === 'running')
-      || snapshot.events.some(event => event.type === 'subagent' && event.state === 'running')) {
+      || snapshot.events.some(event => (event.type === 'subagent' && event.state === 'running') ||
+        (event.type === 'request' && event.request.state === 'pending'))) {
       settleVolatileThreadSnapshot(snapshot, 'restart')
       recovered = true; eventsFrom = 0
     } else {
@@ -232,8 +234,33 @@ export function wrapLaunchError(error: unknown, failure: ThreadFailure): Error {
   return new Error(failure.code === 'session-busy' ? failure.message : 'Could not run thread agent; check Agent Settings', { cause: error })
 }
 
-export const findRunningSubagentTask = (events: ThreadEvent[], taskId: string): Extract<ThreadEvent, { type: 'subagent' }> | undefined =>
-  events.find((event): event is Extract<ThreadEvent, { type: 'subagent' }> => event.type === 'subagent' && event.state === 'running' && event.receiverThreadIds.includes(taskId))
+// A task can be stopped from the timeline and the side panel concurrently.
+// Scope acknowledgements to the live adapter and occurrence, never a provider name.
+const stops = new WeakMap<AgentConversationAdapter, Map<string, Promise<void>>>()
+
+export async function stopRunningTask(adapter: AgentConversationAdapter | undefined, events: ThreadEvent[], taskId: string): Promise<void> {
+  const matches = events.filter((event): event is Extract<ThreadEvent, { type: 'subagent' }> =>
+    event.type === 'subagent' && runningTaskTargets(event).includes(taskId))
+  if (!matches.length) throw Error('That background task is no longer running')
+  if (matches.length !== 1) throw Error('Ambiguous background task')
+  if (!adapter?.capabilities.stopTasks || !adapter.stopTask) throw Error('This provider cannot stop background tasks from OxeChat')
+  const task = matches[0]
+  const key = JSON.stringify([task.id, task.startedAt, taskId])
+  const requests = stops.get(adapter) ?? new Map<string, Promise<void>>()
+  const existing = requests.get(key)
+  if (existing) return existing
+  stops.set(adapter, requests)
+  const request = adapter.stopTask(taskId)
+  requests.set(key, request)
+  try {
+    await request
+    // Acknowledgement is not a terminal event. Allow a deliberate retry after silence.
+    setTimeout(() => requests.delete(key), STOP_ACK_RETRY_MS).unref()
+  } catch (error) {
+    requests.delete(key)
+    throw error
+  }
+}
 
 export function approvalAuditSummary(request: ThreadRequest, response: ThreadRequestResponse, grantSession?: () => void): string {
   const editedCommand = typeof response.updatedInput?.command === 'string' ? response.updatedInput.command : undefined
@@ -355,7 +382,7 @@ export function prepareRequestEvent(params: { id: string; snapshot: ThreadSnapsh
 }
 
 export function syncBackgroundSummary(snapshot: ThreadSnapshot): boolean {
-  const background = backgroundSummary(snapshot.events)
+  const background = sessionBackground(snapshot.events)
   if (JSON.stringify(background) === JSON.stringify(snapshot.thread.background)) return false
   if (background) snapshot.thread.background = background
   else delete snapshot.thread.background

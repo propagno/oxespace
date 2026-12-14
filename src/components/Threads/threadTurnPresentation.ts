@@ -23,6 +23,18 @@ export function answerCandidate(events: ThreadEvent[]) {
 export function threadTurnPresentation(events: ThreadEvent[]) {
   const completed = [...events].reverse().find((event): event is Extract<ThreadEvent, { type: 'completed' }> => event.type === 'completed')
   const tools = events.filter((event): event is Extract<ThreadEvent, { type: 'tool' }> => event.type === 'tool')
+  // A matching name, path or command is insufficient evidence of recovery.
+  // Only explicit retries within the same native call and turn qualify.
+  const successes = new Map<string, number>()
+  const identity = (tool: typeof tools[number]) => JSON.stringify([tool.turnId, tool.agentId, tool.id, tool.name])
+  let recoveredActions = 0
+  for (let i = tools.length - 1; i >= 0; i--) {
+    const tool = tools[i]
+    if (!tool.turnId || !tool.id || !tool.attempt) continue
+    const key = identity(tool)
+    if (tool.state === 'completed' && !failedTool(tool)) successes.set(key, Math.max(successes.get(key) ?? 0, tool.attempt))
+    else if (failedTool(tool) && (successes.get(key) ?? 0) > tool.attempt) recoveredActions++
+  }
   let lastAction = -1
   for (let index = events.length - 1; index >= 0; index--) {
     if (['tool', 'subagent', 'request', 'approval'].includes(events[index].type)) { lastAction = index; break }
@@ -34,7 +46,8 @@ export function threadTurnPresentation(events: ThreadEvent[]) {
     finalMessageId: finalMessage?.id,
     actionCount: tools.length,
     // Lane Q: a background task that failed is a failed action of its turn too.
-    failedActions: tools.filter(failedTool).length + events.filter(event => event.type === 'subagent' && event.state === 'failed').length,
+    recoveredActions,
+    failedActions: tools.filter(failedTool).length - recoveredActions + events.filter(event => event.type === 'subagent' && event.state === 'failed').length,
     unconfirmedActions: tools.filter(event => event.state === 'unknown').length,
     awaitingInput: events.some(event => event.type === 'request' && event.request.state === 'pending')
   }
