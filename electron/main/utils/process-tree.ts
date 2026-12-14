@@ -37,6 +37,7 @@ export interface ProcessTreeDeps {
   graceMs: number
   /** Only the terminal manager's synchronous stop-all pass on quit. */
   batchWindowsQuit?: boolean
+  batchPosixQuit?: boolean
 }
 
 const POLL_MS = 50
@@ -242,9 +243,28 @@ function anyAlive(deps: ProcessTreeDeps, plan: PosixKillPlan): boolean {
   return (plan.group && trySignal(deps, -plan.root, 0)) || planPids(plan).some(pid => trySignal(deps, pid, 0))
 }
 
+// One ps per quit cohort instead of up to two subprocesses per terminal.
+// Drop the entry before starting ps: later callers must never reuse an old
+// snapshot. Keep the post-grace PID/group verification strictly separate.
+type TableBatch = WeakMap<ProcessTreeDeps['run'], Promise<Map<number, PsRow>>>
+const initialTables: TableBatch = new WeakMap()
+const survivorTables: TableBatch = new WeakMap()
+function processTable({ run, batchPosixQuit }: ProcessTreeDeps, batch: TableBatch) {
+  const read = () => run(PS, PS_ARGS, PS_TIMEOUT_MS).then(parsePs)
+  if (!batchPosixQuit) return read()
+  const queued = batch.get(run)
+  if (queued) return queued
+  const table = new Promise<void>(resolve => setImmediate(resolve)).then(() => {
+    batch.delete(run)
+    return read()
+  })
+  batch.set(run, table)
+  return table
+}
+
 async function killPosixTree(root: number, deps: ProcessTreeDeps): Promise<void> {
   if (!signallable(root) || root === deps.self.pid || root === deps.self.ppid) return
-  const first = parsePs(await deps.run(PS, PS_ARGS, PS_TIMEOUT_MS))
+  const first = await processTable(deps, initialTables)
   if (!first.size) console.warn(`[process-tree] ps listed nothing; ending ${root} alone, its descendants may outlive it`)
   const plan = planFromTable(first, root, deps.self)
   if (!plan) return
@@ -262,7 +282,7 @@ async function killPosixTree(root: number, deps: ProcessTreeDeps): Promise<void>
   })
   if (survived) {
     // Pids that left on SIGTERM are free for reuse by now: SIGKILL only what a fresh ps still lists unchanged.
-    const last = replan(plan, first, parsePs(await deps.run(PS, PS_ARGS, PS_TIMEOUT_MS)), deps.self)
+    const last = replan(plan, first, await processTable(deps, survivorTables), deps.self)
     pending.set(root, { deps, plan: last })
     signalAll(deps, last, 'SIGKILL')
   }
