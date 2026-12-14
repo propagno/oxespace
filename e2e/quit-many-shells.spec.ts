@@ -72,7 +72,24 @@ interface QuitResult { closeState: 'resolved' | 'rejected' | 'timeout' | 'no-exi
 
 /** app.quit() as a person's Quit does it; times the exit and the release of every stdio pipe, then looks for survivors. */
 async function quitTimed({ app, page, child }: Launched, pids: number[]): Promise<QuitResult> {
+  // On Windows Playwright launches via cmd.exe. Keep the original launcher
+  // deadline and measure Chromium roles separately in diagnostic runs.
+  const roles = process.env.OXE_QUIT_ROLES === '1'
+    ? await app.evaluate(({ app }) => app.getAppMetrics().map(({ pid, type }) => ({ pid, type })))
+    : []
   const started = Date.now()
+  const remaining = new Map(roles.map(({ pid, type }) => [pid, type]))
+  const times: Array<{ role: string; ms: number }> = []
+  const sample = (): void => {
+    for (const [pid, role] of remaining) {
+      try { process.kill(pid, 0) } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') continue
+        times.push({ role, ms: Date.now() - started })
+        remaining.delete(pid)
+      }
+    }
+  }
+  const timer = roles.length ? setInterval(sample, 25) : undefined
   const trace = (chunk: Buffer): void => {
     for (const line of String(chunk).split(/\r?\n/)) {
       if (line.startsWith('[quit] ')) console.log('[quit-many-shells] +' + (Date.now() - started) + ' ms ' + line)
@@ -106,6 +123,11 @@ async function quitTimed({ app, page, child }: Launched, pids: number[]): Promis
   void page.getByTestId('running-turns-proceed').or(page.getByTestId('unsaved-work-discard')).click({ timeout: 3_000 }).catch(() => undefined)
   const exit = await Promise.race([exited, wait(15_000, null)])
   collecting = false
+  if (timer) {
+    clearInterval(timer)
+    sample()
+    console.log('[quit-roles]', JSON.stringify({ times, unconfirmed: [...remaining.values()] }))
+  }
   const known = [...observed]
   if (!exit) return { closeState: 'no-exit', observed: known.length, exitMs: null, code: null, signal: null, pipesMs: null, closeMs: null, left: known.filter(alive) }
   const closedAt = await Promise.race([closed, wait(PIPES_AFTER_EXIT_MS + 500, 0)])
@@ -143,10 +165,17 @@ test('sair com 16 shells criados nesta sessão leva até 2 s e não deixa proces
   const launched = await launch()
   try {
     for (const [index, panes] of LAYOUTS.entries()) await createWorkspace(launched.page, repos[index], panes)
-    // Straight away, as the probe did: the shells may still be starting.
+    // Keep the immediate-close regression by default. The extra qualification
+    // waits for 16 distinct live shells before starting the same stopwatch.
+    const full = process.env.OXE_BENCH_QUIT_16 === '1'
+    if (full) await expect.poll(async () => {
+      const { running, pids } = await shells(launched.page)
+      return running === TOTAL ? new Set(pids.filter(alive)).size : 0
+    }, { timeout: 30_000 }).toBe(TOTAL)
     const host = await ptyHost(launched.app)
     const { ids, pids } = await shells(launched.page)
     expect(ids).toHaveLength(TOTAL)
+    if (full) expect(new Set(pids.filter(alive)).size).toBe(TOTAL)
     const result = await quitTimed(launched, [...(host.pid ? [host.pid] : []), ...pids])
     expectQuick(result, `${TOTAL} shells created in this session (${pids.length} with a pid, PTY host ${host.pid ?? 'absent'})`)
   } finally {

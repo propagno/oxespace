@@ -189,3 +189,95 @@ do pacote Windows sem assinatura, com inspeção habilitada. Após matar o Elect
 perfil temporário, envio e ferramenta sintéticos foram recuperados como interrompidos
 sem duplicação em duas inicializações. A prova cobre estado local. Retomada do provider
 e qualificação do instalador assinado permanecem fora desse ensaio.
+
+## Encerramento A–E · candidato 1.6.20
+
+Base de release `77f58fe10`, com as dez revisões anteriores reaplicadas até `a982bc531`.
+A matriz da base não qualifica este candidato.
+
+### Decisão e limites
+
+- A. No Windows, o módulo verifica se o proxy pertence ao próprio cliente. Uma única drenagem
+  solicita shutdown ao daemon para esses PTYs. O host local mantém os callbacks de saída.
+  O modo detach não entra nessa rotina. Aos 300 ms o caminho de contingência continua
+  verificando PIDs e tentando encerrar sobreviventes. O daemon impede novas admissões de
+  sessões e grupos durante o fechamento, sinaliza árvores e aguarda a liberação dos consoles
+  com até três auxiliares além da linha atual. O protocolo não mudou.
+- B. A saída aceita bloqueia novos jobs, a inicialização adiada dos serviços, a reabertura
+  de janelas e o recarregamento por crash. Um servidor RPC que termina de iniciar durante
+  o encerramento é fechado. Os mecanismos existentes de parada dos serviços são preservados.
+- C. Após a confirmação do usuário no Windows, a janela principal fecha pelo fluxo normal
+  enquanto o processo principal drena os serviços. A saída ainda espera o coordenador.
+  Não desativar aceleração gráfica, pular a confirmação ou alterar o limite para reproduzir.
+- D. O rascunho é salvo quando a página fica oculta. Uma falha de escrita retém a revisão
+  para o próximo flush. Não há laço automático. No will-quit há um último pedido de descarga
+  do armazenamento. Persistência local não garante a retomada de processos externos.
+- E. Usar o daemon release em OXESPACE_RUST_PTY_DAEMON e OXESPACE_DISABLE_AUTO_UPDATE=1.
+  Rodar `playwright test quit-many-shells.spec.ts --workers=1 --retries=0`. A variável
+  OXE_QUIT_ROLES=1 amostra desaparecimento dos processos por função a cada 25 ms. É um
+  limite superior observado, sujeito a atrasos do event loop. OXE_BENCH_QUIT_16=1 exige
+  16 PIDs distintos vivos antes de iniciar o cronômetro de criação. Sem essa variável,
+  manter também o teste de saída imediata durante a abertura dos terminais.
+
+### Resultados Windows x64
+
+Electron 44.12.2, app de produção, daemon Rust release, perfil novo por rodada, reabertura
+no mesmo perfil, sem retries. Valores em ms. Medição externa inclui o launcher do Playwright.
+
+| Experimento | PIDs iniciais | Criação | Reabertura | PIDs observados restantes |
+| --- | ---: | ---: | ---: | ---: |
+| Primeira implementação, janela apenas oculta | 16 | 2718 | não executada | 0 |
+| Janela fecha em paralelo, imediato | 12 | 928 | 506 | 0 |
+| Janela fecha em paralelo, todos ativos | 16 | 958 | 563 | 0 |
+| Janela fecha em paralelo, imediato | 12 | 1337 | 583 | 0 |
+| Janela fecha em paralelo, todos ativos | 16 | 805 | 471 | 0 |
+
+Na primeira implementação, o renderer foi observado encerrado em 1322 ms, a GPU em
+2353 ms e o processo principal em 2598 ms. As quatro rodadas posteriores passaram
+com o limite de 2000 ms e liberação dos pipes em até 1000 ms. Carga do host variável,
+sem inferência de p95 ou de causalidade exclusiva da GPU. O teste direto com 16 cmd.exe
+registrou 309 e 414 ms, sem incluir o Electron.
+
+O ensaio packaged-recovery passou com um pacote Windows x64 local sem assinatura.
+O teste encerrou à força a instância isolada e conferiu o estado interrompido em duas
+reinicializações. O executável de teste divergiu por um byte para a inspeção. A distribuição
+nativa, os cinco fuses de produção e o hash ASAR foram verificados. Reverter o conjunto
+de commits de encerramento em caso de perda de estado, regressão de detach ou processos
+órfãos. Não há alteração de esquema ou migração de dados.
+
+### Reprodução e cobertura adicional
+
+Windows 11 x64, Intel i7-11370H de 8 processadores lógicos, 16 GB, Node 22.22.2,
+Rust 1.88.0. No ensaio de conversação com IPC real e provider simulado, definir
+`OXE_CHAT_BENCH=1`, `OXE_CHAT_RUNS=30` e executar
+`playwright test oxechat-stream-perf.spec.ts --workers=1 --retries=0`. Após um aquecimento,
+p95 em 30 rodadas foi 13,9 ms do Enter à mensagem do usuário, 19,4 ms do primeiro IPC ao
+quadro e 22,7 ms da tecla à digitação visível. Os 600 marcadores tiveram p95 de 28,0 ms
+e máximo de 90,9 ms. O quadro observado pelo teste é uma aproximação da apresentação.
+
+Para reproduzir o cenário real de recuperação, usar a configuração playwright.tools.config.ts
+e um diretório isolado como em scripts/qualify-native-runner.sh. A cópia de teste e o pacote
+apresentaram o mesmo SHA-256 do daemon produzido pelo build local
+`BE4A301FCD4087B9F9950D035D244A8A84E7BBFF43FB9860290D9B7684526C0F`.
+O primeiro ensaio de regressão excedeu o tempo do teste de varredura dos listeners.
+Na repetição sem ajuste do limite, 192 testes passaram em 16 arquivos e três medições
+opcionais ficaram desativadas. O canário do guard e a detecção de saída anormal passaram.
+Três cenários POSIX de persistência e coleta de PID não rodam no Windows.
+
+A [matriz de 77f58fe10](https://github.com/propagno/oxespace/actions/runs/49196937308)
+passou nos cenários de encerramento. A suíte no macOS ARM64 falhou na observação do
+rascunho durante o streaming. Repetir a matriz para o SHA do candidato antes da promoção.
+
+O teste `quit-clean.spec.ts` cria quatro shells reais. Com o Cargo usando um job, cinco
+saídas tiveram mediana de 1448 ms e máximo de 1812 ms. Outras cinco, sem a compilação
+local e com CPU inicial de 55% e 3775364 KiB livres, tiveram mediana de 1492 ms e máximo
+de 1657 ms. Nenhuma abortou. A máquina não atingiu o critério de repouso em 32 sondagens.
+A meta proposta de 750 ms não foi demonstrada para este cenário. A restauração de quatro
+shells no ensaio de 16 painéis é uma carga diferente.
+
+O teste `cargo test --locked --manifest-path native/Cargo.toml -p oxe-pty-daemon`
+com um job e execução serial passou em 131 casos. O microbenchmark opcional de histórico
+ficou desativado. TypeScript, ESLint direcionado, rustfmt do arquivo alterado e tamanho
+dos arquivos passaram. Após o build completo, a versão final do processo principal foi
+recompilada com a configuração de produção do projeto. O verificador do bundle, os testes
+de saída e o empacotamento utilizaram essa versão final.
