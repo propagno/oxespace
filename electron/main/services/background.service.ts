@@ -204,6 +204,7 @@ export class BackgroundManager {
   }
 
   start(input: StartBackgroundJobInput, reviewed?: { root: string; cwd: string }): BackgroundJob {
+    if (this.closing) throw new Error('Background jobs are shutting down')
     if (input.confirmed !== true) {
       throw new Error('Background jobs require explicit user confirmation.')
     }
@@ -352,6 +353,14 @@ export class BackgroundManager {
     }
     this.jobs.delete(jobId)
     this.db.prepare('DELETE FROM background_jobs WHERE id = ?').run(jobId)
+  }
+
+  private closing = false
+
+  shutdown(): void {
+    if (this.closing) return
+    this.closing = true
+    this.stopAll()
   }
 
   stopAll(): void {

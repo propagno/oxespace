@@ -40,6 +40,12 @@ export function installCloseGuard(window: BrowserWindow): void {
   })
 }
 
+// Called only from the accepted before-quit path. Keep beforeunload and
+// close handlers intact. The regular app.quit() still runs after the drain.
+export function closeApprovedWindow(): void {
+  try { if (target && !target.isDestroyed()) target.close() } catch { /* already closing */ }
+}
+
 /** The updater's install-and-restart: never ask. Returns the undo for an install that failed to start. */
 export function bypassCloseGuard(): () => void {
   return guard?.bypass() ?? (() => {})

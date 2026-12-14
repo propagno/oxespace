@@ -4,6 +4,20 @@ import { BackgroundManager } from '../../electron/main/services/background.servi
 import { WorkspaceService } from '../../electron/main/services/workspace.service'
 
 describe('BackgroundManager gates', () => {
+  test('refuses new jobs during shutdown before persisting or starting a process', () => {
+    const db = openInMemoryDatabase()
+    try {
+      const workspace = new WorkspaceService(db).create({ rootPath: process.cwd(), layoutPreset: 1 })
+      const manager = new BackgroundManager(db)
+      manager.shutdown()
+      manager.shutdown()
+      expect(() => manager.start({
+        workspaceId: workspace.id, workspaceRootPath: process.cwd(), command: 'echo fixture', confirmed: true
+      })).toThrow('shutting down')
+      expect(manager.list(workspace.id)).toEqual([])
+    } finally { db.close() }
+  })
+
   test('refuses a reviewed directory mismatch before persisting or launching a job', () => {
     const db = openInMemoryDatabase()
     try {
