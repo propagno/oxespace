@@ -28,6 +28,17 @@ function fakeOs(platform: NodeJS.Platform, alive: Set<number>, ps = '', ignoresT
  * pid 900 (job 141547987828), as a fake 1100 once did below (FL-16).
  */
 describe('process tree cleanup (BE-M-08)', () => {
+  test.each(['linux', 'darwin'] as const)('quit shares ps on %s and checks fresh groups before escalation', async platform => {
+    const roots = Array.from({ length: 16 }, (_, i) => 4200001 + 2 * i)
+    const os = fakeOs(platform, new Set(roots), '', new Set(roots))
+    const table = (changed: boolean) => roots.map(pid =>
+      [pid, 1, changed && pid === roots[0] ? 999 : 888].join(' ')).join('\n') + '\n'
+    const run = vi.fn().mockResolvedValueOnce(table(false)).mockResolvedValueOnce(table(true))
+    await Promise.all(roots.map(pid => killProcessTree(pid, { ...os.deps, run, graceMs: 0, batchPosixQuit: true })))
+    expect(run).toHaveBeenCalledTimes(2)
+    expect(os.calls.filter(([, sig]) => sig === 'SIGKILL').map(([pid]) => pid)).toEqual(roots.slice(1))
+  })
+
   test('Windows quit batches only eligible roots and releases each console after the walk', async () => {
     const os = fakeOs('win32', new Set())
     const deps = { ...os.deps, batchWindowsQuit: true }

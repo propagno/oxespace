@@ -616,7 +616,7 @@ export class TerminalManager {
     // at grace and falls back to the OS if the daemon fails or stalls.
     const bulk = this.quitting && this.platform === 'win32' && this.daemon?.owns?.(session.pty)
     const ended = bulk ? Promise.resolve()
-      : hostStop ?? terminatePty(session.pty, this.quitting ? { graceMs: QUIT_TREE_GRACE_MS, batchWindowsQuit: true } : {})
+      : hostStop ?? terminatePty(session.pty, this.quitting ? { graceMs: QUIT_TREE_GRACE_MS, ...(this.platform === 'win32' ? { batchWindowsQuit: true } : { batchPosixQuit: true }) } : {})
     this.sessions.delete(input.paneId)
     this.typedCommands.delete(input.paneId)
     this.sizes.forget(input.paneId)
