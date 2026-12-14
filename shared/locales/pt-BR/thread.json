@@ -1806,6 +1806,8 @@
     "openToSide": "Abrir ao lado",
     "moveUp": "Mover para cima",
     "moveDown": "Mover para baixo",
+    "movedPosition": "{{name}}, posição {{position}} de {{total}} nesta lista",
+    "orderUnsaved": "Não foi possível salvar a ordem das conversas. Ela pode mudar ao reabrir a barra lateral.",
     "renameMenu": "Renomear conversa…",
     "pin": "Fixar conversa",
     "unpin": "Desafixar conversa",
@@ -3404,6 +3406,7 @@
     "failureHint": "Adicione modelos de reserva no menu de modelo: um limite ou uma falha do provedor passa esta conversa para o próximo sozinho."
   },
   "channels": {
+    "retry": "Recarregar canais",
     "setup": "Depois de criar o canal, adicione agentes e use @nome para escolher quem responde.",
     "listAgents": "Agentes",
     "firstMember": "Adicione o primeiro agente para começar.",

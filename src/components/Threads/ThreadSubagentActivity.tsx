@@ -108,8 +108,7 @@ export function ThreadSubagentActivity({
   const receiver = event.agents.length <= 1 && event.receiverThreadIds.length <= 1
     ? roster?.get(event.agents[0]?.threadId ?? event.receiverThreadIds[0]) : undefined
   const numbered = receiver !== undefined && ACTIONS.has(event.action)
-  const spawn = numbered && event.action === 'spawnAgent' && event.agents.length === 1
-  const title = numbered ? t('agentRoster.child', { number: receiver.number }) + (spawn ? '' : ' · ' + kind) : subagentTitle(event, tr)
+  const title = numbered ? t('agentRoster.child', { number: receiver.number }) : subagentTitle(event, tr)
   const historical = !fresh && recordedInterval(reported, clock)
   const elapsed = historical ? formatLiveDuration(reported.signalAt - reported.startedAt)
     : fresh || event.state !== 'running' ? elapsedTime(event, now) : undefined
@@ -132,9 +131,9 @@ export function ThreadSubagentActivity({
   return <article className={`thread-task${compact ? ' is-compact' : ''}${stop ? ' has-stop' : ''}`} data-ui="subagent-activity" data-state={event.state}>
     {/* Several agents of one event are the content itself: their list starts open. */}
     <details className="thread-task-row" open={many || undefined}>
-      <summary title={prompt || undefined} aria-label={`${title} · ${kind} · ${state}${elapsed ? ` · ${elapsed}` : ''}`}>
+      <summary title={numbered ? undefined : prompt || undefined} aria-label={[title, title !== kind && kind, state, elapsed].filter(Boolean).join(' · ')}>
         {many ? <Icon size={14} aria-hidden="true" className="thread-task-icon" /> : <StatusSignal state={waiting ? 'needs-you' : agentSignal(historical ? reported.state : event.state)} label={state} size={14} />}
-        <span className="thread-task-main"><span className="thread-task-title">{title}</span>{title !== kind && <span className="thread-task-kind">{kind}</span>}</span>
+        <span className="thread-task-main" data-numbered={numbered || undefined}><span className="thread-task-title">{title}</span>{title !== kind && <span className="thread-task-kind">{kind}</span>}</span>
         {elapsed && <time className="thread-task-elapsed">{elapsed}</time>}
         {/* A running task's state is its spinner; a finished one says how it ended, in one quiet word. */}
         {(event.state !== 'running' || waiting) && <span className={`thread-task-state is-${waiting ? 'waiting' : event.state}`}>{state}</span>}
@@ -142,19 +141,21 @@ export function ThreadSubagentActivity({
       </summary>
       {hasBody && <div className="thread-task-body">
         {config && <p className="thread-task-meta">{config}</p>}
-        {many && <ul className="thread-task-agents">{(event.agents.length ? event.agents : event.receiverThreadIds.map(threadId => ({ threadId, status: 'unknown' as AgentStatus, message: undefined }))).map(agent => (
-          <li key={agent.threadId}>
+        {many && <ul className="thread-task-agents">{(event.agents.length ? event.agents : event.receiverThreadIds.map(threadId => ({ threadId, status: 'unknown' as AgentStatus, message: undefined }))).map(agent => {
+          const child = roster?.get(agent.threadId)
+          const name = child ? t('agentRoster.child', { number: child.number }) : undefined
+          return <li key={agent.threadId}>
             <svg data-ui="subagent-connector" className="thread-task-connector" viewBox="0 0 12 24" width="12" height="24" aria-hidden="true"><path d="M2 0 V12 Q2 16 6 16 H12" fill="none" stroke="currentColor" strokeWidth="1" /></svg>
             {agent.status === 'completed' || agent.status === 'failed'
-              ? <SubagentResultCard agentId={agent.threadId} status={agent.status === 'failed' ? 'failed' : 'done'} output={agent.message} durationMs={durationMs} metrics={metrics} collapsibleOutput flat
+              ? <SubagentResultCard agentId={agent.threadId} title={name} status={agent.status === 'failed' ? 'failed' : 'done'} output={agent.message} durationMs={durationMs} metrics={metrics} collapsibleOutput flat
                 onOpenConversation={onOpenAgent ? () => onOpenAgent(agent.threadId) : undefined} />
               : <span className="thread-task-agent">
                 <StatusSignal state={agentSignal(agent.status)} label={t(`subagent.state.${agent.status}`)} size={14} />
-                <span className="thread-task-agent-id" title={agent.threadId}>{agent.threadId}</span>
+                <span className="thread-task-agent-id" title={agent.threadId}>{name ?? agent.threadId}</span>
                 {agent.message && <span className="thread-task-agent-note">{agent.message}</span>}
               </span>}
           </li>
-        ))}</ul>}
+        })}</ul>}
         {!many && output && <div className="thread-task-section"><span className="thread-task-label">{t('subagent.output')}</span><p className="thread-task-output">{output}</p></div>}
         {!many && !output && <p className="thread-task-meta">{event.state === 'running' ? t('subagent.result.runningSummary') : t('subagent.result.noOutput')}</p>}
         {longPrompt && <div className="thread-task-section"><span className="thread-task-label">{t('subagent.instructions')}</span><p className="thread-task-output">{prompt}</p></div>}

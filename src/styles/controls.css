@@ -81,7 +81,8 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 input[type="range"] { min-height: var(--control-sm); }
 input[type="search"] { min-height: var(--control-md); }
 
-.empty-state .empty-state-alt { display: flex; align-items: center; gap: var(--space-1); margin-top: var(--space-2); color: var(--tx-muted); font-size: var(--fs-xs); }
+.empty-state .empty-state-alt { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; max-width: 100%; gap: var(--space-1); margin-top: var(--space-2); color: var(--tx-muted); font-size: var(--fs-xs); }
+.empty-state-alt > button { flex: none; }
 
 /* Side-panel headers: the workspace name shortens instead of wrapping onto two lines. */
 .workspace-editor-title { min-width: 0; }

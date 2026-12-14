@@ -128,11 +128,11 @@ export function MemberEditor({ member, panes, confirmingRemoval, isRemoving, onC
           <Trash2 size={12} aria-hidden="true" />
           {isRemoving ? t('integration.editor.removing') : confirmingRemoval ? t('integration.editor.confirmRemove') : t('integration.editor.remove')}
         </button>
-        <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>
+        <Button variant="secondary" size="sm" onClick={onClose} disabled={busy || isRemoving}>
           <X size={12} aria-hidden="true" />
           {t('ui.cancel', { ns: 'common' })}
         </Button>
-        <Button variant="primary" size="sm" onClick={() => void handleSave()} disabled={busy}>
+        <Button variant="primary" size="sm" onClick={() => void handleSave()} disabled={busy || isRemoving}>
           <Save size={12} aria-hidden="true" />
           {busy ? t('integration.editor.saving') : t('integration.editor.save')}
         </Button>
@@ -153,6 +153,7 @@ export function MemberEditButton({ onClick, isEditing }: MemberEditButtonProps):
       type="button"
       className={`integration-member-edit-btn${isEditing ? ' active' : ''}`}
       onClick={onClick}
+      aria-expanded={isEditing}
       aria-label={isEditing ? t('integration.editor.close') : t('integration.editor.edit')}
       title={isEditing ? t('ui.close', { ns: 'common' }) : t('integration.editor.edit')}
     >

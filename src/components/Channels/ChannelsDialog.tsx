@@ -15,6 +15,8 @@ import styles from './Channels.module.css'
 
 const api = () => window.oxe?.channel
 
+interface Draft { text: string; sending?: boolean; error?: string }
+
 function toMemberHandle(raw: string): string {
   const cleaned = raw
     .trim()
@@ -40,13 +42,14 @@ export function ChannelsDialog({
   initialChannelId?: string | null
   initialFocusCreate?: boolean
 }): ReactElement {
-  const { t, i18n } = useTranslation('thread')
-  const isPt = i18n.language === 'pt-BR'
+  const { t } = useTranslation('thread')
   const thread = useThreadStore(state => state.snapshot?.thread)
   const workspaces = useWorkspaceStore(state => state.workspaces)
   const activeWorkspaceId = useWorkspaceStore(state => state.activeWorkspaceId)
   const activeWorkspace = workspaces.find(w => w.id === activeWorkspaceId) ?? workspaces[0] ?? null
   const [loaded, setLoaded] = useState(false)
+  const [listFailed, setListFailed] = useState(false)
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [channels, setChannels] = useState<Channel[]>([])
   const [selected, setSelected] = useState<string | null>(initialChannelId)
   const [createOpen, setCreateOpen] = useState(initialFocusCreate)
@@ -76,6 +79,8 @@ export function ChannelsDialog({
     setError('')
     try {
       setChannels(await loadChannels())
+      setListFailed(false)
+      setLoaded(true)
     } catch (cause) {
       setError(humanizeError(cause, t('channels.failed')))
     }
@@ -89,12 +94,13 @@ export function ChannelsDialog({
       next => {
         if (live) {
           setError('')
+          setListFailed(false)
           setChannels(next)
           setLoaded(true)
         }
       },
       cause => {
-        if (live) { setLoaded(true); setError(humanizeError(cause, t('channels.failed'))) }
+        if (live) { setLoaded(true); setListFailed(true); setError(humanizeError(cause, t('channels.failed'))) }
       }
     )
     return () => { live = false }
@@ -110,50 +116,47 @@ export function ChannelsDialog({
         ? { workspaceId: thread.workspaceId, projectId: thread.projectId, rootPath: thread.rootPath }
         : null
 
+  const selectCreated = (created: Channel) => {
+    setChannels(previous => [created, ...previous.filter(entry => entry.id !== created.id)])
+    setSelected(created.id)
+    setCreateOpen(false)
+    setError('')
+  }
+
   return (
     <Dialog size={current ? "xl" : "md"} title={t('channels.title')} onClose={onClose} testId="channels-dialog">
       {!base || !api() ? (
         <EmptyState title={t('channels.needProject')} />
-      ) : !loaded ? <div aria-busy="true">{t('common.loading')}</div> : !current ? (
+      ) : !loaded ? <div aria-busy="true">{t('common.loading')}</div> : listFailed ? (
+        <div className={styles.setup}>
+          {error && <Notice intent="danger">{error}</Notice>}
+          <Button disabled={!error} onClick={() => void refresh()}>{t('channels.retry')}</Button>
+        </div>
+      ) : !current ? (
         <div className={styles.setup}>
           {error && <Notice intent="danger">{error}</Notice>}
           <p className={styles.emptyBody}>{t('channels.setup')}</p>
-          <CreateChannel base={base} autoFocus onCreated={async created => {
-            await refresh()
-            setSelected(created.id)
-            setCreateOpen(false)
-          }} onError={setError} />
+          <CreateChannel base={base} onCreated={selectCreated} />
         </div>
       ) : (
         <div className={styles.layout}>
           <aside className={styles.rail} aria-label={t('channels.list')}>
             <div className={styles.railHead}>
               <span className={styles.railTitle}>
-                {isPt ? 'Canais' : 'Channels'}
+                {t('channels.list')}
                 <span className={styles.railCount}>{channels.length}</span>
                 <InfoHint content={t('channels.description')} side="right" />
               </span>
-              <IconButton
+              <Button
                 size="sm"
-                label={t('channels.newName')}
-                title={t('channels.newName')}
+                variant="secondary"
+                aria-haspopup="dialog"
                 icon={<Plus size={14} aria-hidden="true" />}
-                onClick={() => setCreateOpen(v => !v)}
-              />
+                onClick={() => setCreateOpen(true)}
+              >{t('channels.newName')}</Button>
             </div>
 
-            {createOpen && channels.length > 0 && (
-              <CreateChannel
-                base={base}
-                autoFocus
-                onCreated={async created => {
-                  await refresh()
-                  setSelected(created.id)
-                  setCreateOpen(false)
-                }}
-                onError={setError}
-              />
-            )}
+            {createOpen && <CreateChannel base={base} onCreated={selectCreated} onDismiss={() => setCreateOpen(false)} />}
 
             <div className={styles.railList}>
               {channels.map(entry => (
@@ -162,6 +165,8 @@ export function ChannelsDialog({
                   variant="ghost"
                   type="button"
                   className={styles.channelItem}
+                  title={entry.name}
+                  aria-label={entry.name + ', ' + t('channels.members', { count: entry.members.length })}
                   aria-current={entry.id === current?.id ? 'true' : undefined}
                   onClick={() => { setError(''); setSelected(entry.id) }}
                 >
@@ -176,7 +181,9 @@ export function ChannelsDialog({
 
           <section className={styles.main}>
             {error && <Notice intent="danger">{error}</Notice>}
-            <ChannelPanel key={current.id} channelId={current.id} onChanged={refresh} onError={setError} />
+            <ChannelPanel key={current.id} channelId={current.id} onChanged={refresh} onError={setError}
+              draft={drafts[current.id] ?? { text: '' }}
+              updateDraft={draft => setDrafts(previous => ({ ...previous, [current.id]: draft }))} />
           </section>
         </div>
       )}
@@ -186,45 +193,45 @@ export function ChannelsDialog({
 
 function CreateChannel({
   base,
-  autoFocus = false,
   onCreated,
-  onError
+  onDismiss
 }: {
   base: { workspaceId: string; projectId: string; rootPath: string }
-  autoFocus?: boolean
-  onCreated: (channel: Channel) => Promise<void>
-  onError: (text: string) => void
+  onCreated: (channel: Channel) => void
+  onDismiss?: () => void
 }) {
   const { t, i18n } = useTranslation('thread')
   const isPt = i18n.language === 'pt-BR'
   const [name, setName] = useState('')
+  const [error, setError] = useState('')
+  const clean = name.trim().replace(/^#+/, '').trim()
   const [accessMode, setAccessMode] = useState<ChannelAccessMode>('ask')
   const [busy, setBusy] = useState(false)
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     const ch = api()
-    const clean = name.trim().replace(/^#+/, '')
-    if (!clean || !ch) return
+    if (!clean || !ch || busy) return
     setBusy(true)
-    onError('')
+    setError('')
     try {
       const created = await ch.create({ ...base, name: clean, accessMode })
-      setName('')
-      await onCreated(created)
+      onCreated(created)
     } catch (cause) {
-      onError(humanizeError(cause, t('channels.failed')))
+      setError(humanizeError(cause, t('channels.failed')))
     } finally {
       setBusy(false)
     }
   }
 
-  return (
+  const form = (
     <form className={styles.createForm} onSubmit={event => void submit(event)}>
+      {error && <Notice intent="danger">{error}</Notice>}
       <TextField
         label={t('channels.name')}
         placeholder={isPt ? 'ex.: design-review' : 'e.g. design-review'}
-        autoFocus={autoFocus}
+        autoFocus
+        disabled={busy}
         value={name}
         maxLength={CHANNEL_LIMITS.maxNameLength}
         onChange={event => setName(event.target.value)}
@@ -241,18 +248,15 @@ function CreateChannel({
         ]}
       />
       {accessMode === 'full' && <Notice intent="warning">{t('channels.fullWarning')}</Notice>}
-      <Button
-        size="sm"
-        variant="primary"
-        type="submit"
-        icon={<Plus size={12} aria-hidden="true" />}
-        loading={busy}
-        disabled={!name.trim().replace(/^#+/, '') || busy}
-      >
-        {t('channels.createChannel')}
-      </Button>
+      <div className={styles.createActions}>
+        {onDismiss && <Button size="sm" variant="secondary" type="button" disabled={busy} onClick={onDismiss}>{t('common.cancel')}</Button>}
+        <Button size="sm" variant="primary" type="submit" icon={<Plus size={12} aria-hidden="true" />} loading={busy} disabled={!clean || busy}>
+          {t('channels.createChannel')}
+        </Button>
+      </div>
     </form>
   )
+  return onDismiss ? <Dialog size="md" title={t('channels.newName')} hideClose={busy} onClose={() => { if (!busy) onDismiss() }}>{form}</Dialog> : form
 }
 
 function eventText(t: TFunction<'thread'>, event: ChannelEvent, view: ChannelView): string {
@@ -264,13 +268,15 @@ function eventText(t: TFunction<'thread'>, event: ChannelEvent, view: ChannelVie
   return event.text
 }
 
-function ChannelPanel({ channelId, onChanged, onError }: { channelId: string; onChanged: () => Promise<void>; onError: (text: string) => void }) {
+function ChannelPanel({ channelId, onChanged, onError, draft, updateDraft }: {
+  channelId: string; onChanged: () => Promise<void>; onError: (text: string) => void
+  draft: Draft; updateDraft: (draft: Draft) => void
+}) {
   const { t, i18n } = useTranslation('thread')
   const isPt = i18n.language === 'pt-BR'
   const messageInputId = useId()
   const [view, setView] = useState<ChannelView | null>(null)
-  const [text, setText] = useState('')
-  const [sending, setSending] = useState(false)
+  const { text, sending } = draft
   const [membersOpen, setMembersOpen] = useState(false)
   const hasMembers = Boolean(view?.channel.members.length)
   const firstMember = useRef(false)
@@ -335,15 +341,13 @@ function ChannelPanel({ channelId, onChanged, onError }: { channelId: string; on
     event.preventDefault()
     const ch = api()
     if (!canSend || !ch) return
-    setSending(true)
+    updateDraft({ text, sending: true })
     onError('')
     try {
       await ch.send(channelId, text)
-      setText('')
+      updateDraft({ text: '' })
     } catch (cause) {
-      onError(humanizeError(cause, t('channels.failed')))
-    } finally {
-      setSending(false)
+      updateDraft({ text, error: humanizeError(cause, t('channels.failed')) })
     }
   }
 
@@ -528,20 +532,19 @@ function ChannelPanel({ channelId, onChanged, onError }: { channelId: string; on
       )}
 
       {view.channel.members.length > 0 && <form className={styles.composer} onSubmit={event => void send(event)}>
+        {draft.error && <Notice intent="danger">{draft.error}</Notice>}
         <div className={styles.fieldGroup}>
           <div className={styles.labelRow}>
             <label htmlFor={messageInputId} className={styles.fieldLabel}>{t('channels.message')}</label>
             <InfoHint content={t('channels.messageHint')} />
           </div>
           <div className={styles.recipients}>
-            {view.channel.members.map(member => <Button key={member.id} type="button" size="sm" variant="ghost"
+            {view.channel.members.map(member => <Button key={member.id} type="button" size="sm" variant="secondary" disabled={sending}
               aria-label={t('channels.mention', { name: member.label })}
               onClick={() => {
-                setText(value => {
-                  const [recipient] = value.split(/\s+/)
-                  const addressed = recipient === '@everyone' || view.channel.members.some(item => '@' + item.label === recipient)
-                  return '@' + member.label + ' ' + (addressed ? value.slice(recipient.length).trimStart() : value)
-                })
+                const [recipient] = text.split(/\s+/)
+                const addressed = recipient === '@everyone' || view.channel.members.some(item => '@' + item.label === recipient)
+                updateDraft({ text: '@' + member.label + ' ' + (addressed ? text.slice(recipient.length).trimStart() : text) })
                 document.getElementById(messageInputId)?.focus()
               }}>@{member.label}</Button>)}
           </div>
@@ -551,8 +554,11 @@ function ChannelPanel({ channelId, onChanged, onError }: { channelId: string; on
             value={text}
             maxLength={CHANNEL_LIMITS.maxText}
             rows={2}
-            onChange={event => setText(event.target.value)}
-            onKeyDown={event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && canSend) void send(event) }}
+            readOnly={sending}
+            onChange={event => updateDraft({ text: event.target.value })}
+            onKeyDown={event => {
+              if (!event.nativeEvent.isComposing && !event.repeat && event.key === 'Enter' && (event.ctrlKey || event.metaKey) && canSend) void send(event)
+            }}
           />
         </div>
         <div className={styles.composerFooter}>
@@ -730,10 +736,11 @@ function MemberEditor({ channel, onChanged, onError }: { channel: Channel; onCha
                 { value: 'full', label: t('channels.accessFull') }
               ]}
             />
-            <Button size="sm" variant="secondary" type="submit" icon={<Plus size={12} aria-hidden="true" />} loading={busy} disabled={!label.trim() || busy}>
+            <Button size="sm" variant={channel.members.length ? 'secondary' : 'primary'} type="submit" icon={<Plus size={12} aria-hidden="true" />} loading={busy} disabled={!label.trim() || busy}>
               {t('channels.addMember')}
             </Button>
           </div>
+          {accessMode === 'full' && <Notice intent="warning">{t('channels.fullWarning')}</Notice>}
         </form>
       )}
     </div>

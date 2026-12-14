@@ -6,9 +6,10 @@
 }
 
 .integration-panel {
+  container: integration / inline-size;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-3);
   min-width: 0;
   min-height: 0;
   height: 100%;
@@ -17,7 +18,6 @@
   color: var(--tx-secondary);
 }
 
-.integration-create-card,
 .integration-create-card {
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-sm);
@@ -65,20 +65,6 @@
 .integration-create-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: end;
-}
-
-.integration-panel input,
-.integration-panel select,
-.integration-panel textarea {
-  min-width: 0;
-  width: 100%;
-  border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--surface-canvas);
-  color: var(--tx-primary);
-  padding: var(--space-2) 10px;
-  font: inherit;
-  font-size: var(--fs-xs);
 }
 
 .integration-panel textarea {
@@ -133,8 +119,8 @@
   position: absolute;
   top: 4px;
   right: 4px;
-  width: 20px;
-  height: 20px;
+  width: var(--control-sm);
+  height: var(--control-sm);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -143,14 +129,7 @@
   background: transparent;
   color: var(--tx-muted);
   cursor: pointer;
-  opacity: 0;
-  transition: opacity var(--transition-base), background var(--transition-base), color var(--transition-base);
-}
-
-.integration-member-row:hover .integration-member-edit-btn,
-.integration-member-edit-btn.active,
-.integration-member-edit-btn:focus {
-  opacity: 1;
+  transition: background var(--transition-base), color var(--transition-base);
 }
 
 .integration-member-edit-btn:hover {
@@ -198,34 +177,9 @@
   color: var(--tx-muted);
 }
 
-.integration-member-editor-field input,
-.integration-member-editor-field select,
-.integration-member-editor-field textarea {
-  width: 100%;
-  padding: var(--space-1-5) 9px;
-  border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--surface-canvas);
-  color: var(--tx-primary);
-  font-size: var(--fs-xs);
-  font-family: inherit;
-  transition: border-color var(--transition-base);
-}
-
-.integration-member-editor-field input:focus,
-.integration-member-editor-field select:focus,
-.integration-member-editor-field textarea:focus {
-  border-color: var(--bd-focus);
-}
-
-.integration-member-editor-field textarea {
-  resize: vertical;
-  min-height: 48px;
-  line-height: 1.5;
-}
-
 .integration-member-editor-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-1);
@@ -271,6 +225,7 @@
 }
 
 .integration-status-filter-chip {
+  min-height: var(--control-sm);
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -418,6 +373,8 @@
 }
 
 .integration-handoff-pill {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   padding: 1px var(--space-2);
   border-radius: var(--radius-full);
   background: var(--fill-pressed);
@@ -508,6 +465,7 @@
 
 .integration-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
   justify-content: flex-end;
@@ -534,12 +492,6 @@
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
-@media (max-width: 900px) {
-  .integration-create-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
 /* Integration member status row — pairs the activity dot with the
    provider/state label so a glance reads "claude · Awaiting". Sits inside
    the existing member card layout, no extra wrapping. */
@@ -560,14 +512,11 @@
 
 /* ─── IntegrationPanel — compact redesign ─────────────────────────────── */
 
-.integration-panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
+.integration-panel > * { flex-shrink: 0; min-width: 0; }
 
 .integration-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
@@ -575,34 +524,6 @@
 
 .integration-toolbar-spacer {
   flex: 1;
-}
-
-.integration-toolbar-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 var(--space-3);
-  border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-full);
-  background: var(--ov-1);
-  color: var(--tx-secondary);
-  font-size: var(--fs-2xs);
-  font-weight: var(--weight-semibold);
-  cursor: pointer;
-  transition: background var(--transition-base), color var(--transition-base), border-color var(--transition-base);
-}
-
-.integration-toolbar-action:hover {
-  background: var(--fill-hover);
-  color: var(--tx-primary);
-  border-color: var(--bd-default);
-}
-
-.integration-toolbar-action.active {
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
-  color: var(--accent-hover);
 }
 
 /* No overflow:hidden here — the native <select> popover inside the
@@ -685,138 +606,6 @@
   flex-shrink: 0;
 }
 
-.integration-icon-btn {
-  width: 28px;
-  height: 28px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--tx-muted);
-  cursor: pointer;
-  transition: background var(--transition-base), color var(--transition-base), border-color var(--transition-base);
-}
-
-.integration-icon-btn:hover {
-  background: var(--fill-hover);
-  color: var(--tx-primary);
-  border-color: var(--bd-default);
-}
-
-.integration-icon-btn.active {
-  background: var(--fill-pressed);
-  color: var(--tx-primary);
-  border-color: var(--bd-default);
-}
-
-.integration-active-menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  z-index: var(--layer-dropdown);
-  min-width: 220px;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-0-5);
-  padding: var(--space-1-5);
-  border: 1px solid var(--bd-default);
-  border-radius: var(--radius-md);
-  background: var(--surface-canvas);
-  box-shadow: var(--elevation-3);
-}
-
-.integration-active-menu-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-1-5) var(--space-1-5) var(--space-2);
-  border-bottom: 1px solid var(--bd-subtle);
-  margin-bottom: var(--space-0-5);
-}
-
-.integration-active-menu-label {
-  font-size: var(--fs-2xs);
-  font-weight: var(--weight-semibold);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--tx-muted);
-}
-
-.integration-status-segments {
-  display: flex;
-  gap: var(--space-0-5);
-  padding: var(--space-0-5);
-  background: var(--ov-1);
-  border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-full);
-}
-
-.integration-status-segment {
-  flex: 1;
-  padding: 3px 0;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--tx-muted);
-  font-size: var(--fs-2xs);
-  font-weight: var(--weight-semibold);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  cursor: pointer;
-  transition: background var(--transition-base), color var(--transition-base);
-}
-
-.integration-status-segment:hover {
-  color: var(--tx-secondary);
-}
-
-.integration-status-segment.active.status-active {
-  background: var(--intent-success-bg);
-  color: var(--intent-success-solid);
-}
-
-.integration-status-segment.active.status-paused {
-  background: var(--intent-warning-bg);
-  color: var(--intent-warning-solid);
-}
-
-.integration-status-segment.active.status-done {
-  background: var(--fill-pressed);
-  color: var(--tx-primary);
-}
-
-.integration-active-menu-item {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 7px 10px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--tx-secondary);
-  font-size: var(--fs-xs);
-  text-align: left;
-  cursor: pointer;
-  transition: background var(--transition-base), color var(--transition-base);
-}
-
-.integration-active-menu-item:hover {
-  background: var(--fill-hover);
-  color: var(--tx-primary);
-}
-
-.integration-active-menu-item.danger {
-  color: var(--tx-muted);
-}
-
-.integration-active-menu-item.danger:hover,
-.integration-active-menu-item.danger.confirming {
-  background: var(--intent-danger-bg);
-  color: var(--intent-danger-solid);
-}
-
 .integration-member-rows {
   list-style: none;
   margin: 0;
@@ -827,6 +616,7 @@
 
 .integration-member-row {
   position: relative;
+  flex-wrap: wrap;
   display: flex;
   align-items: stretch;
   border-bottom: 1px solid var(--bd-subtle);
@@ -851,7 +641,7 @@
 }
 
 .integration-member-trigger {
-  flex: 1;
+  flex: 1 1 100%;
   display: grid;
   /* role | alias | branch | status — alias gets the most room, branch and
      status get equal share but with a min so the activity dot isn't pushed
@@ -912,6 +702,7 @@
 }
 
 .integration-member-blockers-strip {
+  max-width: calc(100% - 2 * var(--space-3));
   display: inline-flex;
   align-items: center;
   gap: var(--space-1-5);
@@ -950,53 +741,6 @@
 
 .integration-add-icon {
   color: var(--tx-muted);
-}
-
-.integration-add-select {
-  /* Use min-height + auto so the select grows to fit the selected option
-     instead of clipping descenders. Native <select> on Chromium/Windows
-     ignores explicit height in odd ways when font-size doesn't match the
-     control's internal padding — letting it auto-size avoids that. */
-  min-height: 30px;
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--surface-canvas);
-  color: var(--tx-secondary);
-  font-size: var(--fs-xs);
-  line-height: 20px;
-  font-family: inherit;
-  cursor: pointer;
-  min-width: 0;
-}
-
-.integration-add-select:focus {
-  border-color: var(--bd-focus);
-}
-
-.integration-add-select.compact {
-  font-weight: var(--weight-semibold);
-}
-
-.integration-add-action {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-height: 30px;
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--ov-1);
-  color: var(--tx-primary);
-  font-size: var(--fs-xs);
-  font-weight: var(--weight-semibold);
-  cursor: pointer;
-  transition: background var(--transition-base), border-color var(--transition-base);
-}
-
-.integration-add-action:hover {
-  background: var(--fill-hover);
-  border-color: var(--bd-default);
 }
 
 .integration-disclosure {
@@ -1048,19 +792,38 @@
   gap: var(--space-2);
 }
 
-@media (max-width: 720px) {
+@container integration (max-width: 620px) {
+  .integration-add-member-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .integration-add-icon { display: none; }
+}
+
+@container integration (max-width: 480px) {
   .integration-create-grid,
-  .integration-handoff-composer-fields {
-    grid-template-columns: 1fr;
+  .integration-member-editor-row,
+  .integration-handoff-composer-fields { grid-template-columns: minmax(0, 1fr); }
+  .integration-member-trigger {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--space-1) var(--space-2);
   }
-
-  .integration-add-member-row {
-    grid-template-columns: auto minmax(0, 1fr) minmax(125px, 0.8fr);
+  .integration-member-branch, .integration-member-status { grid-column: 2; }
+  .integration-status-filter {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-radius: var(--radius-md);
+    flex: 1 1 100%;
   }
+  .integration-status-filter-chip { justify-content: space-between; }
+}
 
-  .integration-add-action {
-    grid-column: 2 / -1;
-    justify-content: center;
+@container integration (max-width: 360px) {
+  .integration-add-member-row { grid-template-columns: minmax(0, 1fr); }
+  .integration-handoff-composer-actions button,
+  .integration-member-editor-actions button,
+  .integration-actions button {
+    height: auto;
+    min-height: var(--control-sm);
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 

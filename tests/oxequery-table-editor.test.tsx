@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { TableEditor } from '../src/components/OxeQuery/TableEditor'
+import userEvent from '@testing-library/user-event'
+import { ExportButton, TableEditor } from '../src/components/OxeQuery/TableEditor'
 import type { SqlResult } from '../shared/types/oxequery'
 import { connection, installFakeOxeQuery, refusal, type FakeOxeQuery } from './helpers/oxequery-api'
 
@@ -13,6 +14,21 @@ const editable = { editable: true, columns: [
 let api: FakeOxeQuery
 beforeEach(() => { api = installFakeOxeQuery(); api.on('sql.editability', editable) })
 afterEach(() => cleanup())
+
+it('offers export formats by keyboard and returns focus on Escape without exporting', async () => {
+  const user = userEvent.setup()
+  render(<ExportButton connection={connection()} source={{ kind: 'table', schema: 'public', table: 'users' }} />)
+  const trigger = screen.getByRole('button')
+  trigger.focus()
+  await user.keyboard('{ArrowDown}')
+  const options = await screen.findAllByRole('menuitem')
+  await waitFor(() => expect(options[0]).toHaveFocus())
+  await user.keyboard('{ArrowDown}')
+  expect(options[1]).toHaveFocus()
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(trigger).toHaveFocus())
+  expect(screen.queryByRole('menu')).toBeNull()
+})
 
 function mount(props: { selectedRow?: number | null; environment?: 'dev' | 'prod'; readOnly?: boolean } = {}) {
   const onApplied = vi.fn()

@@ -2639,6 +2639,7 @@
     "removed": "Coordenação removida.",
     "memberRemoved": "{{member}} foi removido desta coordenação.",
     "filter": "Filtrar integrações por status",
+    "groupState": { "active": "Ativo", "paused": "Pausado", "done": "Concluído" },
     "filters": {
       "active": "Ativas",
       "paused": "Pausadas",
@@ -2669,6 +2670,8 @@
     "moreActions": "Mais ações",
     "status": "Status",
     "groupStatus": "Status do grupo",
+    "removeTitle": "Remover “{{name}}”?",
+    "removeDescription": "O grupo, os vínculos dos membros e as passagens de trabalho serão removidos.",
     "confirmAgain": "Clique de novo para confirmar",
     "remove": "Remover integração",
     "members": "Membros",

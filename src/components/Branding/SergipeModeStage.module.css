@@ -5,12 +5,15 @@
 
 .stageBadgeWrap {
   position: relative;
+  container-type: inline-size;
+  width: 100%;
   display: flex;
   justify-content: center;
   margin-bottom: var(--space-2);
 }
 
 .stageBadge {
+  max-width: 100%;
   height: var(--control-md);
   gap: var(--space-1-5);
   padding: 0 var(--space-3) 0 var(--space-1-5);
@@ -47,4 +50,21 @@
   font-family: var(--font-editorial, var(--font-display));
   font-style: italic;
   color: var(--tx-secondary);
+}
+
+/* Keep the origin legible inside a narrow pane, even in a wide window. */
+@container (max-width: 460px) {
+  .stageBadge .coords, .stageBadge .coords + .sep { display: none; }
+  .stageBadge .materiality { white-space: normal; line-height: var(--leading-normal); }
+  .stageBadgeWrap .stageBadge {
+    height: auto;
+    min-height: var(--control-md);
+    padding-block: var(--space-1);
+    border-radius: var(--radius-md);
+  }
+}
+@container (max-width: 300px) {
+  .stageBadgeWrap .stageBadge { flex-wrap: wrap; }
+  .stageBadge .sep { display: none; }
+  .stageBadge .materiality { flex-basis: 100%; }
 }

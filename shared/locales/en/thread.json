@@ -1750,6 +1750,8 @@
     "openToSide": "Open to the side",
     "moveUp": "Move up",
     "moveDown": "Move down",
+    "movedPosition": "{{name}}, position {{position}} of {{total}} in this list",
+    "orderUnsaved": "Couldn’t save the conversation order. It may reset when you reopen the sidebar.",
     "renameMenu": "Rename conversation…",
     "pin": "Pin conversation",
     "unpin": "Unpin conversation",
@@ -3304,6 +3306,7 @@
     "failureHint": "Add backup models in the model menu, and a limit or an outage moves this conversation to the next one on its own."
   },
   "channels": {
+    "retry": "Reload channels",
     "setup": "After creating the channel, add agents and use @name to choose who replies.",
     "listAgents": "Agents",
     "firstMember": "Add the first agent to start chatting.",

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
 import { Button, IconButton } from '../../ui/Button'
+import { Menu } from '../../ui/Overlay'
 import { useTranslation } from 'react-i18next'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import { Download, Eye, Pencil, Plus, Trash2, Undo2, X } from 'lucide-react'
@@ -214,7 +215,6 @@ export function ExportButton({ connection, source, label }: {
   label?: string
 }): ReactElement {
   const { t } = useTranslation('oxequery')
-  const [open, setOpen] = useState(false)
   const [state, setState] = useState<{ phase: 'idle' | 'running' | 'done' | 'error'; rows: number; text: string }>({ phase: 'idle', rows: 0, text: '' })
   const [exportId, setExportId] = useState('')
 
@@ -228,7 +228,7 @@ export function ExportButton({ connection, source, label }: {
 
   const run = async (format: ExportFormat): Promise<void> => {
     const id = `exp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
-    setExportId(id); setOpen(false); setState({ phase: 'running', rows: 0, text: '' })
+    setExportId(id); setState({ phase: 'running', rows: 0, text: '' })
     try {
       const outcome = await oq('export.run', { connectionId: connection.id, exportId: id, source, format })
       if (outcome.dismissed) setState({ phase: 'idle', rows: 0, text: '' })
@@ -239,10 +239,11 @@ export function ExportButton({ connection, source, label }: {
 
   const formats: ExportFormat[] = connection.engine === 'postgres' ? ['csv', 'xlsx', 'json', 'ndjson', 'sql'] : ['json', 'ndjson', 'csv', 'xlsx']
   return <span className="oq-export">
-    <Button size="sm" icon={<Download size={13} aria-hidden="true" />} aria-haspopup="menu" aria-expanded={open} disabled={state.phase === 'running'} onClick={() => setOpen(value => !value)}>{label ?? t('export.label')}</Button>
-    {open && <ul role="menu" aria-label={t('export.format')}>{formats.map(format => <li key={format} role="none"><Button size="sm" variant="ghost" role="menuitem" onClick={() => void run(format)}>{format.toUpperCase()}</Button></li>)}</ul>}
+    <Menu label={t('export.format')} align="end" compact
+      trigger={<Button size="sm" icon={<Download size={13} aria-hidden="true" />} disabled={state.phase === 'running'}>{label ?? t('export.label')}</Button>}
+      items={formats.map(format => ({ label: format.toUpperCase(), onSelect: () => void run(format) }))} />
     {state.phase === 'running' && <span className="oq-muted" role="status">{t('export.running', { count: state.rows, formatted: formatNumber(state.rows) })}
-      <Button size="sm" variant="secondary" onClick={() => void oq('export.cancel', { exportId }).catch(() => undefined)}>{t('common.cancel')}</Button></span>}
+      <Button size="sm" variant="secondary" onClick={() => void oq('export.cancel', { exportId }).catch(cause => toast({ title: errorMessage(cause), intent: 'danger' }))}>{t('common.cancel')}</Button></span>}
     {state.phase === 'done' && <span className="oq-muted" role="status">{state.text}</span>}
     {state.phase === 'error' && <ErrorState compact title={state.text} />}
   </span>

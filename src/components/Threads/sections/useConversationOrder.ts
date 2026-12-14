@@ -15,6 +15,7 @@ export type PlaceConversation = (source: string, target: string, after: boolean)
 /** Local sidebar preference. Move only visible siblings, retaining the slots of filtered and other-section rows. */
 export function useConversationOrder() {
   const [orders, setOrders] = useState(() => new Map<string, string[]>())
+  const [unsaved, setUnsaved] = useState(false)
   const arrange = useCallback((project: string, rows: ConversationThread[]) => {
     const rank = new Map((orders.get(project) ?? readOrder(project)).map((id, i) => [id, i]))
     // Newly created conversations precede the manual order. Streaming activity never changes it.
@@ -22,16 +23,23 @@ export function useConversationOrder() {
       || b.createdAt - a.createdAt || a.id.localeCompare(b.id))
   }, [orders])
 
-  const place = (project: string, all: readonly ConversationThread[], siblings: string[]): PlaceConversation =>
+  const place = (project: string, all: readonly ConversationThread[], siblings: string[], onPlaced: (thread: ConversationThread, position: number) => void): PlaceConversation =>
     (source, target, after) => {
-      if (source === target || !siblings.includes(source) || !siblings.includes(target)) return
+      const thread = all.find(row => row.id === source)
+      if (!thread || source === target || !siblings.includes(source) || !siblings.includes(target)) return
       const next = siblings.filter(id => id !== source)
-      next.splice(next.indexOf(target) + Number(after), 0, source)
+      const position = next.indexOf(target) + Number(after)
+      if (siblings[position] === source) return
+      next.splice(position, 0, source)
       const visible = new Set(siblings)
       let index = 0
       const ids = all.map(row => visible.has(row.id) ? next[index++] : row.id)
       setOrders(previous => new Map(previous).set(project, ids))
-      try { localStorage.setItem(key(project), JSON.stringify(ids)) } catch { /* session only */ }
+      try {
+        localStorage.setItem(key(project), JSON.stringify(ids))
+        setUnsaved(false)
+      } catch { setUnsaved(true) }
+      onPlaced(thread, position + 1)
     }
-  return { arrange, place }
+  return { arrange, place, unsaved, dismissWarning: () => setUnsaved(false) }
 }

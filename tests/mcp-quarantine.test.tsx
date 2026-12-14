@@ -39,6 +39,22 @@ async function openInstalled(): Promise<ReturnType<typeof userEvent.setup>> {
 }
 
 describe('MCP quarantine', () => {
+  it('moves the single tab stop with the active view and keeps its panel labelled', async () => {
+    const user = await openInstalled()
+    const installed = screen.getByRole('tab', { selected: true })
+    installed.focus()
+    await user.keyboard('{ArrowRight}')
+    const catalog = screen.getByRole('tab', { selected: true })
+    expect(catalog).not.toBe(installed)
+    expect(catalog).toHaveFocus()
+    expect(installed.tabIndex).toBe(-1)
+    expect(catalog.tabIndex).toBe(0)
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', catalog.id)
+    await user.keyboard('{End}')
+    expect(installed).toHaveFocus()
+    expect(installed).toHaveAttribute('aria-selected', 'true')
+  })
+
   it('the Installed tab counts the quarantined servers, and each row has an alert chip, not a neutral tag', async () => {
     await openInstalled()
     expect(screen.getByTestId('mcp-installed-quarantined')).toHaveTextContent('2 quarantined')

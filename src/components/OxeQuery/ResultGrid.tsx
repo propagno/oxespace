@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactElement } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ArrowUpDown, Columns3, Copy, Eye, FileJson, Pin, X } from 'lucide-react'
 import { SQL_NULL, displayCell as plainCell, formatRows, normalizeRange, sliceRange, type CellRange, type CopyFormat } from './grid-format'
@@ -68,6 +68,7 @@ export function ResultGrid({ columns, types, rows, onCopy, onSelect, selected, o
 }): ReactElement {
   const { t } = useTranslation('oxequery')
   const label = labelProp ?? t('grid.label')
+  const gridId = useId()
   const scroller = useRef<HTMLDivElement | null>(null)
   const [scrollTop, setScrollTop] = useState(0)
   const [height, setHeight] = useState(360)
@@ -301,8 +302,8 @@ export function ResultGrid({ columns, types, rows, onCopy, onSelect, selected, o
       {filtering && <><small className="oq-muted" role="status">{t('grid.filterCount', { shown: count, total: rows.length })}</small>
         <button type="button" className="oq-icon" aria-label={t('grid.filterClear')} onClick={() => changeFilter(EMPTY_FILTER)}><X size={12} aria-hidden="true" /></button></>}
     </div>
-    <div className="oq-grid" role="grid" aria-label={label} aria-rowcount={count + 1} aria-colcount={visible.length} aria-multiselectable="true" tabIndex={0}
-    aria-activedescendant={focus ? `${label}-cell-${focus.row}-${focus.column}` : undefined} onKeyDown={onKeyDown}
+    <div className="oq-grid" role="grid" aria-label={label} aria-rowcount={count + 1} aria-colcount={visible.length + 1} aria-multiselectable="true" tabIndex={0}
+    aria-activedescendant={focus && focus.row >= start && focus.row < end && focus.column < visible.length ? `${gridId}-cell-${focus.row}-${focus.column}` : undefined} onKeyDown={onKeyDown}
     ref={scroller}
     onScroll={event => {
       const top = event.currentTarget.scrollTop
@@ -340,7 +341,7 @@ export function ResultGrid({ columns, types, rows, onCopy, onSelect, selected, o
             const plain = value === null || value === undefined ? null : plainCell(value)
             const active = focus?.row === position && focus.column === columnPosition
             const classes = [pinLeft.has(column) ? 'is-pinned' : '', value === null || value === undefined ? 'is-null' : typeof value === 'number' ? 'is-number' : '', inRange(position, columnPosition) ? 'is-range' : '', active ? 'is-focus' : ''].filter(Boolean).join(' ')
-            return <span key={`${columns[column]}:${column}`} id={`${label}-cell-${position}-${columnPosition}`} role="gridcell" aria-selected={inRange(position, columnPosition)}
+            return <span key={`${columns[column]}:${column}`} id={`${gridId}-cell-${position}-${columnPosition}`} role="gridcell" aria-selected={inRange(position, columnPosition)}
               className={classes || undefined} style={stickyStyle(column, widthOf(column))} title={plain === null ? t('grid.nullTitle') : plain.slice(0, 500)}
               onMouseDown={event => startDrag({ row: position, column: columnPosition }, event)}
               onMouseEnter={() => { if (dragging.current) setFocus({ row: position, column: columnPosition }) }}

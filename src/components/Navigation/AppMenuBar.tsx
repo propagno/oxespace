@@ -11,7 +11,8 @@ import './AppMenuBar.css'
 function Nodes({ nodes }: { nodes: AppMenuNode[] }): ReactElement {
   const { t } = useTranslation()
   const views = nodes.filter(node => node.kind === 'radio')
-  return <>{nodes.map(node => {
+  return <>{nodes.map((node, index) => {
+    const previous = nodes[index - 1]
     if (node.kind === 'separator') return node.label
       ? <DropdownMenu.Label key={node.id} className="app-menu-label">{node.label}</DropdownMenu.Label>
       : <DropdownMenu.Separator key={node.id} className="app-menu-separator" />
@@ -26,7 +27,9 @@ function Nodes({ nodes }: { nodes: AppMenuNode[] }): ReactElement {
     }
     if (node.kind === 'submenu') return <Submenu key={node.id} label={node.label} nodes={node.children} disabled={node.disabled} />
     if (node.unavailable) return <DropdownMenu.Item key={node.id} className="app-menu-item app-menu-item-unavailable" aria-disabled="true" aria-description={node.unavailable} onSelect={node.onSelect}>
-      <span className="app-menu-indicator" /><span className="app-menu-item-text">{node.label}<small aria-hidden="true">{node.unavailable}</small></span>{node.shortcut && <kbd>{node.shortcut}</kbd>}
+      <span className="app-menu-indicator" /><span className="app-menu-item-text">{node.label}
+        {(previous?.kind !== 'item' || previous.unavailable !== node.unavailable) && <small aria-hidden="true">{node.unavailable}</small>}
+      </span>{node.shortcut && <kbd>{node.shortcut}</kbd>}
     </DropdownMenu.Item>
     return <DropdownMenu.Item key={node.id} className="app-menu-item" disabled={node.disabled} onSelect={node.onSelect}>
       <span className="app-menu-indicator" />{node.label}{node.shortcut && <kbd>{node.shortcut}</kbd>}

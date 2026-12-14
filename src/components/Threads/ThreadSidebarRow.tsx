@@ -28,7 +28,7 @@ type DragRowProps = ReturnType<ReturnType<typeof useSectionDrag>['rowProps']>
  * delegated child (`child`, OXC-5 / OXE-346) is one line under its parent, inside a sibling role="group" outside
  * [data-thread-row]. Outside the list (/resume, `listed` false) the row is the resume variant, with every fact on line 2.
  */
-export const ThreadSidebarRow = memo(function ThreadSidebarRow({ thread, selected, unread, child = false, agentGrouped = false, changes, request, time, snippet, dragProps, actions, actionCount = 0, extraMeta = [], listed = true, onSelect, onMenu, onOpenRequest, onAnswered }: {
+export const ThreadSidebarRow = memo(function ThreadSidebarRow({ thread, selected, unread, child = false, agentGrouped = false, changes, request, time, snippet, dragProps, actions, actionCount = 0, extraMeta = [], listed = true, onSelect, onMenu, onShift, onOpenRequest, onAnswered }: {
   thread: ConversationThread
   /** A parallel or delegated child conversation, drawn under its parent's row (OXE-170, OXE-346). */
   child?: boolean
@@ -50,6 +50,7 @@ export const ThreadSidebarRow = memo(function ThreadSidebarRow({ thread, selecte
   listed?: boolean
   onSelect: () => void
   onMenu: () => void
+  onShift?: (delta: -1 | 1) => void
   onOpenRequest: () => void
   onAnswered?: () => void
 }): ReactElement {
@@ -90,6 +91,13 @@ export const ThreadSidebarRow = memo(function ThreadSidebarRow({ thread, selecte
   const showAge = !glyph || variant === 'resume'
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.defaultPrevented) return
+    if (onShift && event.altKey && event.shiftKey && !event.metaKey && !event.ctrlKey &&
+      (event.key === 'ArrowUp' || event.key === 'ArrowDown') && (event.target as HTMLElement).matches('[data-list-item]')) {
+      event.preventDefault()
+      event.stopPropagation()
+      onShift(event.key === 'ArrowUp' ? -1 : 1)
+      return
+    }
     if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) { event.preventDefault(); onMenu() }
   }
   const onContextMenu = (event: MouseEvent<HTMLDivElement>): void => {
@@ -100,6 +108,7 @@ export const ThreadSidebarRow = memo(function ThreadSidebarRow({ thread, selecte
   const room = actionCount > 0 ? { '--row-actions-w': `calc(${actionCount} * var(--control-sm) + ${actionCount - 1} * var(--space-0-5))` } as CSSProperties : undefined
   return <div className={cx('thread-navigation-row', styles.row, child && styles.child, unread && cx('is-unread', styles.unread))} style={room} title={description} data-variant={variant} data-thread-row={listed ? thread.id : undefined} data-resume-row={listed ? undefined : thread.id} data-parent-thread={child ? thread.parentThreadId : undefined} {...dragProps} onContextMenu={onContextMenu} onKeyDown={onKeyDown}>
     <SidebarRow className={cx('thread-navigation-item', styles.item)} data-list-item data-status={status.kind} data-variant={variant} aria-describedby={descriptionId} selected={selected} onSelect={onSelect}
+      aria-keyshortcuts={onShift ? 'Alt+Shift+ArrowUp Alt+Shift+ArrowDown' : undefined}
       lead={agentGrouped ? <span className={styles.agentThreadBullet} aria-hidden="true" /> : thread.provider ? <AgentProviderIcon provider={thread.provider} size={14} /> : <span aria-hidden="true" />}
       title={<>{unread && <span className={cx('thread-unread-marker', styles.unreadMark)} aria-label={t('sidebar.unread')} />}{unread && ' '}<span className={styles.rowTitleWrap}><span data-ui="row-title" data-truncate-tip title={title} className={cx('thread-session-title', styles.title)}>{title}</span></span></>}
       meta={<span className={styles.rowMetaRight}>{thread.linkedPrs?.length ? <ThreadPrBadge threadId={thread.id} prs={thread.linkedPrs} /> : null}<small className={styles.time}>{thread.pinned && <Pin size={11} className={styles.pin} data-ui="row-pin" aria-label={t('sidebar.pinned')} />}{glyph}{showAge && time}</small></span>}

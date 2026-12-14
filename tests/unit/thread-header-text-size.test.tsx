@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ThreadHeader } from '../../src/components/Threads/ThreadHeader'
@@ -37,6 +37,34 @@ describe('ThreadHeader text size submenu and multi-provider fork', () => {
   afterEach(async () => {
     cleanup()
     await changeLanguage('en')
+  })
+
+  it('exposes inline rename to the keyboard and keeps IME confirmation separate from submitting a title', async () => {
+    const user = userEvent.setup()
+    const onCommand = vi.fn()
+    render(<ThreadHeader thread={baseThread('claude')} pending={false} running={false}
+      onTogglePanel={vi.fn()} onCommand={onCommand} onDelegate={vi.fn()} onPin={vi.fn()} />)
+    const heading = screen.getByRole('heading', { name: 'Check header controls' })
+    heading.focus()
+    await user.tab()
+    const rename = () => screen.getByRole('button', { name: 'Rename' })
+    expect(rename()).toHaveFocus()
+    await user.keyboard('{Enter}')
+    const field = screen.getByRole('textbox', { name: 'Rename' })
+    expect(field).toHaveFocus()
+    fireEvent.change(field, { target: { value: 'Revisão' } })
+    fireEvent.keyDown(field, { key: 'Enter', isComposing: true })
+    fireEvent.keyDown(field, { key: 'Escape', isComposing: true })
+    expect(field).toHaveFocus()
+    expect(onCommand).not.toHaveBeenCalled()
+    await user.keyboard('{Enter}')
+    expect(onCommand).toHaveBeenCalledExactlyOnceWith('/rename Revisão')
+    await waitFor(() => expect(rename()).toHaveFocus())
+    await user.keyboard('{F2}')
+    expect(screen.getByRole('textbox')).toHaveFocus()
+    await user.keyboard('Other title{Escape}')
+    await waitFor(() => expect(rename()).toHaveFocus())
+    expect(onCommand).toHaveBeenCalledTimes(1)
   })
 
   it('offers Larger, Smaller and Reset text size inside a Text size submenu and keeps the menu open', async () => {

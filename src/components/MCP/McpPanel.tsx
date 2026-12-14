@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight, Pencil, Plus, PlugZap, RotateCw, Search, ShieldAlert, ShieldCheck, Square, Trash2, Wrench, X } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState, type ReactElement } from 'react'
+import { navigateTabs } from '../../ui/navigateTabs'
 import { ToolPanel, Button, ConfirmDialog, EmptyState, ErrorState, IconButton, InfoHint, StatusSignal, Switch, TextField, Select, TextArea, toast } from '../../ui'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '../../i18n'
@@ -47,7 +48,10 @@ export function McpPanel({ workspaceId, conversationServers, onClose }: McpPanel
   const updateServer = useMcpStore((s) => s.update)
   const [creating, setCreating] = useState(false)
   const [importing, setImporting] = useState(false)
-  const [view, setView] = useState<'conversation' | 'catalog' | 'installed'>(conversationServers?.length ? 'conversation' : 'catalog')
+  const viewId = useId()
+  const [preferredView, setView] = useState<'conversation' | 'catalog' | 'installed'>(conversationServers?.length ? 'conversation' : 'catalog')
+  const view = preferredView === 'conversation' && !conversationServers?.length ? 'catalog' : preferredView
+  const panelProps = { id: viewId, role: 'tabpanel', 'aria-labelledby': viewId + '-' + view }
   const [catalogBusyId, setCatalogBusyId] = useState<string | null>(null)
   const [formInitial, setFormInitial] = useState<FormInitial | null>(null)
   const [editingServer, setEditingServer] = useState<McpServer | null>(null)
@@ -265,23 +269,23 @@ export function McpPanel({ workspaceId, conversationServers, onClose }: McpPanel
         </div>
       )}
 
-      <div className="mcp-view-tabs" role="tablist" aria-label={t('mcp.views')}>
-        {conversationServers?.length ? <button type="button" role="tab" aria-selected={view === 'conversation'} onClick={() => setView('conversation')}>{t('mcp.view.conversation')}<small>{conversationServers.filter(server => server.status === 'connected').length}</small></button> : null}
-        <button type="button" role="tab" aria-selected={view === 'catalog'} onClick={() => setView('catalog')}>{t('mcp.view.catalog')}</button>
-        <button type="button" role="tab" aria-selected={view === 'installed'} onClick={() => setView('installed')}>{t('mcp.view.installed')}<small>{otherServers.length + (builtInServer ? 1 : 0)}</small>
+      <div className="mcp-view-tabs" role="tablist" onKeyDown={navigateTabs} aria-label={t('mcp.views')}>
+        {conversationServers?.length ? <button type="button" role="tab" id={viewId + '-conversation'} tabIndex={view === 'conversation' ? 0 : -1} aria-controls={viewId} aria-selected={view === 'conversation'} onClick={() => setView('conversation')}>{t('mcp.view.conversation')}<small>{conversationServers.filter(server => server.status === 'connected').length}</small></button> : null}
+        <button type="button" role="tab" id={viewId + '-catalog'} tabIndex={view === 'catalog' ? 0 : -1} aria-controls={viewId} aria-selected={view === 'catalog'} onClick={() => setView('catalog')}>{t('mcp.view.catalog')}</button>
+        <button type="button" role="tab" id={viewId + '-installed'} tabIndex={view === 'installed' ? 0 : -1} aria-controls={viewId} aria-selected={view === 'installed'} onClick={() => setView('installed')}>{t('mcp.view.installed')}<small>{otherServers.length + (builtInServer ? 1 : 0)}</small>
           {quarantined > 0 ? <small className="mcp-tab-alert" data-testid="mcp-installed-quarantined"><ShieldAlert size={11} aria-hidden="true" />{t('mcp.quarantinedCount', { count: quarantined })}</small> : null}</button>
       </div>
 
       {view === 'conversation' && conversationServers ? (
-        <div className="mcp-panel-list mcp-panel-conversation">
+        <div className="mcp-panel-list mcp-panel-conversation" {...panelProps}>
           <ThreadMcpServerList servers={conversationServers.filter(server => `${server.name} ${server.status}`.toLowerCase().includes(query.trim().toLowerCase()))} />
         </div>
       ) : view === 'catalog' ? (
-        <div className="mcp-panel-list">
+        <div className="mcp-panel-list" {...panelProps}>
           <McpCatalog servers={otherServers} query={query} busyId={catalogBusyId} onAdd={(entry) => void handleCatalogAdd(entry)} onTest={(server) => void handleTest(server)} />
         </div>
       ) : (
-      <div className="mcp-panel-list">
+      <div className="mcp-panel-list" {...panelProps}>
         <McpBuiltinCard
           status={builtInStatus}
           busy={builtInBusy}
@@ -685,6 +689,7 @@ function McpCreateForm({ workspaceId, initial, editing, onCancel, onCreated }: M
   // same one Claude Code / Copilot CLI write to .mcp.json). The JSON tab makes
   // it trivial to paste an example from a README and create the server with
   // zero translation by the user.
+  const modeId = useId()
   const [mode, setMode] = useState<'form' | 'json'>('form')
   const [templateId, setTemplateId] = useState('custom')
   const [name, setName] = useState(editing?.name ?? initial?.name ?? '')
@@ -819,10 +824,11 @@ function McpCreateForm({ workspaceId, initial, editing, onCancel, onCreated }: M
       {initial?.note && <p className="mcp-create-note" role="note">{initial.note}</p>}
       {/* Mode toggle — Form vs JSON. Hidden when configuring a remote catalog connector or editing an existing server. */}
       {!hideModeAndTemplate && (
-        <div className="mcp-create-mode-toggle" role="tablist" aria-label={tc('mcp.form.mode')}>
+        <div className="mcp-create-mode-toggle" role="tablist" onKeyDown={navigateTabs} aria-label={tc('mcp.form.mode')}>
           <button
             type="button"
             role="tab"
+            id={modeId + '-form'} tabIndex={mode === 'form' ? 0 : -1} aria-controls={modeId}
             aria-selected={mode === 'form'}
             className={`mcp-create-mode-tab${mode === 'form' ? ' active' : ''}`}
             onClick={() => { setMode('form'); setError(null) }}
@@ -833,6 +839,7 @@ function McpCreateForm({ workspaceId, initial, editing, onCancel, onCreated }: M
           <button
             type="button"
             role="tab"
+            id={modeId + '-json'} tabIndex={mode === 'json' ? 0 : -1} aria-controls={modeId}
             aria-selected={mode === 'json'}
             className={`mcp-create-mode-tab${mode === 'json' ? ' active' : ''}`}
             onClick={() => { setMode('json'); setError(null) }}
@@ -844,6 +851,7 @@ function McpCreateForm({ workspaceId, initial, editing, onCancel, onCreated }: M
         </div>
       )}
 
+      <div className="mcp-create-fields" id={modeId} role={hideModeAndTemplate ? undefined : 'tabpanel'} aria-labelledby={hideModeAndTemplate ? undefined : modeId + '-' + mode}>
       {mode === 'form' ? (
         <>
           {!hideModeAndTemplate && (
@@ -947,6 +955,7 @@ function McpCreateForm({ workspaceId, initial, editing, onCancel, onCreated }: M
         </>
       )}
 
+      </div>
       {error ? <ErrorState compact title={tc('mcp.form.failed')} message={error} /> : null}
       <div className="mcp-create-actions">
         <Button variant="secondary" onClick={onCancel} disabled={busy}>{tc('github.cancel')}</Button>

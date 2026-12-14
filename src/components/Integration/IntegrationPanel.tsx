@@ -10,7 +10,7 @@ import { ActivityDot } from '../Indicators/ActivityDot'
 import { HandoffInboundNoticeBanner } from './HandoffInboundNoticeBanner'
 import { HandoffInbox } from './HandoffInbox'
 import { MemberEditButton, MemberEditor } from './MemberEditor'
-import { Button, TextField, Select, EmptyState, Notice } from '../../ui'
+import { Button, ConfirmDialog, IconButton, Menu, TextArea, TextField, Select, EmptyState, Notice } from '../../ui'
 import { humanizeError } from '../../utils/humanizeError'
 import { i18n } from '../../i18n'
 
@@ -51,9 +51,13 @@ export function IntegrationPanel({ activePaneId, onRunInTerminal, onSelectWorksp
   const [memberRole, setMemberRole] = useState<IntegrationRole>('bff')
   const [memberWorkspaceId, setMemberWorkspaceId] = useState(workspace.id)
   const [memberPaneId, setMemberPaneId] = useState('')
-  const [contextText, setContextText] = useState('')
+  const [briefs, setBriefs] = useState<Record<string, string>>({})
   const [panelNotice, setPanelNotice] = useState<string | null>(null)
-  const [confirmDeleteGroupId, setConfirmDeleteGroupId] = useState<string | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<IntegrationGroup | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [addingMember, setAddingMember] = useState(false)
   const [confirmRemoveMemberId, setConfirmRemoveMemberId] = useState<string | null>(null)
   const [removingMemberId, setRemovingMemberId] = useState<string | null>(null)
   const [memberActionError, setMemberActionError] = useState<string | null>(null)
@@ -67,25 +71,12 @@ export function IntegrationPanel({ activePaneId, onRunInTerminal, onSelectWorksp
   // generated brief remains secondary until the user explicitly requests it.
   const [showHandoffs, setShowHandoffs] = useState(true)
   const [showContext, setShowContext] = useState(false)
-  // Kebab menu on the group header — keeps secondary actions (Send context,
-  // Remove) out of the always-visible toolbar.
-  const [showGroupMenu, setShowGroupMenu] = useState(false)
-  const groupMenuRef = useRef<HTMLDivElement | null>(null)
+  const menuTrigger = useRef<HTMLButtonElement>(null)
+  const setupTrigger = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     void load(null)
   }, [load])
-
-  useEffect(() => {
-    if (!showGroupMenu) return
-    const handler = (event: MouseEvent): void => {
-      if (groupMenuRef.current && !groupMenuRef.current.contains(event.target as Node)) {
-        setShowGroupMenu(false)
-      }
-    }
-    document.addEventListener('mousedown', handler)
-    return () => document.removeEventListener('mousedown', handler)
-  }, [showGroupMenu])
 
   const visibleGroups = useMemo(
     () => statusFilter === 'all' ? groups : groups.filter((group) => group.status === statusFilter),
@@ -98,6 +89,11 @@ export function IntegrationPanel({ activePaneId, onRunInTerminal, onSelectWorksp
     }
     return visibleGroups[0] ?? null
   }, [visibleGroups, activeGroupId])
+  // A brief generated for one group must not be sent from another group's panel.
+  const contextText = activeGroup ? briefs[activeGroup.id] ?? '' : ''
+  const setContextText = (text: string): void => {
+    if (activeGroup) setBriefs(previous => ({ ...previous, [activeGroup.id]: text }))
+  }
   const currentMember = useMemo(() => {
     if (!activeGroup) return null
     return activeGroup.members.find((member) => member.id === activeMemberId)
@@ -113,16 +109,26 @@ export function IntegrationPanel({ activePaneId, onRunInTerminal, onSelectWorksp
   const memberPanes = memberWorkspace?.panes.filter((pane) => pane.type === 'terminal') ?? []
 
   const handleCreateGroup = async (): Promise<void> => {
-    if (!name.trim() || !goal.trim()) return
-    const group = await createGroup({ name, goal, activeWorkspaceId: workspace.id })
-    await addMember({ groupId: group.id, workspaceId: workspace.id, paneId: activePaneId, role: initialRole, alias: workspace.name, rootPath: activePaneRootPath(workspace, activePaneId) })
-    setName('')
-    setGoal('')
-    setShowCreateForm(false)
+    if (creating || !name.trim() || !goal.trim()) return
+    setCreating(true)
+    setMemberActionError(null)
+    try {
+      const group = await createGroup({ name, goal, activeWorkspaceId: workspace.id })
+      setName('')
+      setGoal('')
+      setShowCreateForm(false)
+      setStatusFilter('active')
+      setupTrigger.current?.focus()
+      await addMember({ groupId: group.id, workspaceId: workspace.id, paneId: activePaneId, role: initialRole, alias: workspace.name, rootPath: activePaneRootPath(workspace, activePaneId) })
+    } catch (cause) {
+      setMemberActionError(humanizeError(cause))
+    } finally {
+      setCreating(false)
+    }
   }
 
   const handleAddMember = async (): Promise<void> => {
-    if (!activeGroup || !memberWorkspaceId || !memberWorkspace) return
+    if (addingMember || !activeGroup || !memberWorkspaceId || !memberWorkspace) return
     const targetWorkspace = workspaces.find((item) => item.id === memberWorkspaceId)
     if (!targetWorkspace) return
     if (activeGroup.members.some((member) => member.workspaceId === targetWorkspace.id && member.role === memberRole)) {
@@ -130,36 +136,43 @@ export function IntegrationPanel({ activePaneId, onRunInTerminal, onSelectWorksp
       return
     }
     const targetPane = memberPanes.find((pane) => pane.id === memberPaneId) ?? null
-    await addMember({
-      groupId: activeGroup.id,
-      workspaceId: targetWorkspace.id,
-      paneId: targetPane?.id ?? null,
-      role: memberRole,
-      alias: `${roleLabel(memberRole)} · ${targetWorkspace.name}`,
-      rootPath: targetPane?.rootPath ?? targetWorkspace.rootPath
-    })
-    setMemberPaneId('')
-    setPanelNotice(targetPane
-      ? t('integration.memberReady', { workspace: targetWorkspace.name })
-      : t('integration.memberAdded', { workspace: targetWorkspace.name }))
+    setAddingMember(true)
+    setMemberActionError(null)
+    try {
+      await addMember({
+        groupId: activeGroup.id,
+        workspaceId: targetWorkspace.id,
+        paneId: targetPane?.id ?? null,
+        role: memberRole,
+        alias: `${roleLabel(memberRole)} · ${targetWorkspace.name}`,
+        rootPath: targetPane?.rootPath ?? targetWorkspace.rootPath
+      })
+      setMemberPaneId('')
+      setPanelNotice(targetPane
+        ? t('integration.memberReady', { workspace: targetWorkspace.name })
+        : t('integration.memberAdded', { workspace: targetWorkspace.name }))
+    } catch (cause) {
+      setMemberActionError(humanizeError(cause))
+    } finally {
+      setAddingMember(false)
+    }
   }
 
-  const handleBuildContext = async (send: boolean): Promise<void> => {
+  const handleBuildContext = async (): Promise<void> => {
     if (!activeGroup) return
-    const result = await buildContext(activeGroup.id, currentMember?.id ?? null)
-    setContextText(result.text)
-    if (send) {
-      onRunInTerminal(result.text)
-      setPanelNotice(t('integration.briefSent'))
-    } else {
+    setMemberActionError(null)
+    try {
+      const result = await buildContext(activeGroup.id, currentMember?.id ?? null)
+      setContextText(result.text)
       setPanelNotice(t('integration.briefGenerated'))
+    } catch (cause) {
+      setMemberActionError(humanizeError(cause))
     }
   }
 
   const handlePrepareContext = (): void => {
-    setShowGroupMenu(false)
     setShowContext(true)
-    void handleBuildContext(false)
+    void handleBuildContext()
   }
 
   const handleSendContext = (): void => {
@@ -169,15 +182,17 @@ export function IntegrationPanel({ activePaneId, onRunInTerminal, onSelectWorksp
   }
 
   const handleDeleteGroup = async (): Promise<void> => {
-    if (!activeGroup || confirmDeleteGroupId !== activeGroup.id) {
-      setConfirmDeleteGroupId(activeGroup?.id ?? null)
-      return
+    if (!pendingDelete || deleting) return
+    setDeleting(true)
+    try {
+      await deleteGroup(pendingDelete.id)
+      setPendingDelete(null)
+      setPanelNotice(t('integration.removed'))
+    } catch (cause) {
+      setDeleteError(humanizeError(cause))
+    } finally {
+      setDeleting(false)
     }
-    await deleteGroup(activeGroup.id)
-    setConfirmDeleteGroupId(null)
-    setShowGroupMenu(false)
-    setContextText('')
-    setPanelNotice(t('integration.removed'))
   }
 
   const handleRemoveMember = async (member: IntegrationGroup['members'][number]): Promise<void> => {
@@ -221,17 +236,18 @@ export function IntegrationPanel({ activePaneId, onRunInTerminal, onSelectWorksp
             })}
           </div>
         ) : <div className="integration-toolbar-spacer" />}
-        <button
-          type="button"
-          className={`integration-toolbar-action${showCreateForm ? ' active' : ''}`}
-          onClick={() => setShowCreateForm((value) => !value)}
+        <Button
+          ref={setupTrigger}
+          size="sm"
+          aria-disabled={creating}
+          onClick={() => { if (!creating) setShowCreateForm((value) => !value) }}
           aria-expanded={showCreateForm}
-          aria-controls="integration-create-form"
+          aria-controls={showCreateForm ? "integration-create-form" : undefined}
           title={showCreateForm ? t('integration.closeSetup') : t('integration.setupTitle')}
         >
           {showCreateForm ? <X size={14} aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}
           {showCreateForm ? t('ui.close', { ns: 'common' }) : t('integration.setup')}
-        </button>
+        </Button>
       </div>
 
       {showCreateForm ? (
@@ -240,34 +256,42 @@ export function IntegrationPanel({ activePaneId, onRunInTerminal, onSelectWorksp
             <strong id="integration-setup-title">{t('integration.setupTitle')}</strong>
             <span>{t('integration.setupHint')}</span>
           </div>
-          <div className="integration-create-grid">
+          <form className="integration-create-grid" onSubmit={event => { event.preventDefault(); void handleCreateGroup() }}>
             <label className="integration-field">
               <span>{t('integration.name')}</span>
-              <TextField autoFocus value={name} onChange={(event) => setName(event.currentTarget.value)} placeholder={t('integration.namePlaceholder')} />
+              <TextField required disabled={creating} autoFocus value={name} onChange={(event) => setName(event.currentTarget.value)} placeholder={t('integration.namePlaceholder')} />
             </label>
             <label className="integration-field">
               <span>{t('integration.goal')}</span>
-              <TextField value={goal} onChange={(event) => setGoal(event.currentTarget.value)} placeholder={t('integration.goalPlaceholder')} />
+              <TextField required disabled={creating} value={goal} onChange={(event) => setGoal(event.currentTarget.value)} placeholder={t('integration.goalPlaceholder')} />
             </label>
             <label className="integration-field">
               <span>{t('integration.owns')}</span>
-              <Select value={initialRole} onChange={(event) => setInitialRole(event.currentTarget.value as IntegrationRole)}>
+              <Select disabled={creating} value={initialRole} onChange={(event) => setInitialRole(event.currentTarget.value as IntegrationRole)}>
                 {ROLES.map((role) => <option key={role} value={role}>{roleLabel(role)}</option>)}
               </Select>
             </label>
             <Button
-             
               variant="primary"
-              onClick={() => void handleCreateGroup()}
+              type="submit" loading={creating}
               disabled={!name.trim() || !goal.trim()}
             >
               <Plus size={14} aria-hidden="true" />
               {t('integration.start')}
             </Button>
-          </div>
+          </form>
         </section>
       ) : null}
 
+      {pendingDelete && <ConfirmDialog danger
+        title={t('integration.removeTitle', { name: pendingDelete.name })}
+        description={t('integration.removeDescription')}
+        confirmLabel={t('integration.remove')}
+        busy={deleting} error={deleteError ?? undefined}
+        onConfirm={() => void handleDeleteGroup()}
+        onCancel={() => setPendingDelete(null)}
+        returnFocusTo={() => menuTrigger.current ?? setupTrigger.current}
+      />}
       {error || memberActionError ? <Notice intent="danger">{memberActionError ?? error}</Notice> : null}
       {panelNotice ? <div className="integration-notice" role="status">{panelNotice}</div> : null}
       <HandoffInboundNoticeBanner notices={visibleInboundNotices} onDismiss={dismissInboundNotice} />
@@ -276,15 +300,15 @@ export function IntegrationPanel({ activePaneId, onRunInTerminal, onSelectWorksp
       {visibleGroups.length > 1 ? (
         <nav className="integration-group-tabs" aria-label={t('integration.groups')}>
           {visibleGroups.map((group) => (
-            <button key={group.id} type="button" className={group.id === activeGroup?.id ? 'active' : ''} onClick={() => setActiveGroup(group.id)}>
+            <button key={group.id} type="button" aria-current={group.id === activeGroup?.id ? 'true' : undefined} className={group.id === activeGroup?.id ? 'active' : ''} onClick={() => setActiveGroup(group.id)}>
               {group.name}
-              <span className={`integration-group-tab-status status-${group.status}`}>{t(`integration.filters.${group.status}`)}</span>
+              <span className={`integration-group-tab-status status-${group.status}`}>{t(`integration.groupState.${group.status}`)}</span>
             </button>
           ))}
         </nav>
       ) : null}
 
-      {!activeGroup && !isLoading ? (
+      {!activeGroup && !isLoading && !showCreateForm ? (
         <EmptyState
           icon={<Network size={24} />}
           title={statusFilter !== 'all' && groups.length > 0 ? t('integration.noneWithStatus', { status: t(`integration.filters.${statusFilter}`) }) : t('integration.none')}
@@ -309,70 +333,27 @@ export function IntegrationPanel({ activePaneId, onRunInTerminal, onSelectWorksp
                 <div className="integration-active-title-row">
                   <Zap size={14} aria-hidden="true" className="integration-active-icon" />
                   <strong>{activeGroup.name}</strong>
-                  <span className={`integration-group-tab-status status-${activeGroup.status}`}>{t(`integration.filters.${activeGroup.status}`)}</span>
+                  <span className={`integration-group-tab-status status-${activeGroup.status}`}>{t(`integration.groupState.${activeGroup.status}`)}</span>
                 </div>
                 {activeGroup.goal ? <span className="integration-active-goal">{activeGroup.goal}</span> : null}
               </div>
-              <div className="integration-active-actions" ref={groupMenuRef}>
-                <button
-                  type="button"
-                  className="integration-icon-btn"
-                  onClick={handlePrepareContext}
-                  title={t('integration.generateBriefTitle')}
-                  aria-label={t('integration.generateBrief')}
-                >
-                  <Send size={14} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  className={`integration-icon-btn${showGroupMenu ? ' active' : ''}`}
-                  onClick={() => setShowGroupMenu((value) => !value)}
-                  aria-haspopup="menu"
-                  aria-expanded={showGroupMenu}
-                  aria-label={t('integration.groupActions')}
-                  title={t('integration.moreActions')}
-                >
-                  <MoreHorizontal size={14} aria-hidden="true" />
-                </button>
-                {showGroupMenu ? (
-                  <div className="integration-active-menu" role="menu">
-                    <div className="integration-active-menu-section">
-                      <span className="integration-active-menu-label">{t('integration.status')}</span>
-                      <div className="integration-status-segments" role="radiogroup" aria-label={t('integration.groupStatus')}>
-                        {(['active', 'paused', 'done'] as const).map((value) => (
-                          <button
-                            key={value}
-                            type="button"
-                            role="radio"
-                            aria-checked={activeGroup.status === value}
-                            className={`integration-status-segment status-${value}${activeGroup.status === value ? ' active' : ''}`}
-                            onClick={() => void updateGroup({ groupId: activeGroup.id, status: value })}
-                          >
-                            {t(`integration.filters.${value}`)}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="integration-active-menu-item"
-                      onClick={handlePrepareContext}
-                    >
-                      <Send size={12} aria-hidden="true" />
-                      {t('integration.generateBrief')}
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className={`integration-active-menu-item danger${confirmDeleteGroupId === activeGroup.id ? ' confirming' : ''}`}
-                      onClick={() => void handleDeleteGroup()}
-                    >
-                      <Trash2 size={12} aria-hidden="true" />
-                      {confirmDeleteGroupId === activeGroup.id ? t('integration.confirmAgain') : t('integration.remove')}
-                    </button>
-                  </div>
-                ) : null}
+              <div className="integration-active-actions">
+                <IconButton label={t('integration.generateBrief')} icon={<Send size={14} aria-hidden="true" />} onClick={handlePrepareContext} />
+                <Menu label={t('integration.groupActions')} align="end" compact
+                  trigger={<IconButton ref={menuTrigger} label={t('integration.groupActions')} icon={<MoreHorizontal size={14} aria-hidden="true" />} />}
+                  items={[
+                    { type: 'label', label: t('integration.groupStatus') },
+                    { type: 'radio', value: activeGroup.status, options: (['active', 'paused', 'done'] as const).map(value => ({ value, label: t(`integration.groupState.${value}`) })),
+                      onValueChange: value => {
+                        if (value === activeGroup.status) return
+                        setMemberActionError(null)
+                        void updateGroup({ groupId: activeGroup.id, status: value as IntegrationStatus }).catch(cause => setMemberActionError(humanizeError(cause)))
+                      } },
+                    { type: 'separator' },
+                    { label: t('integration.generateBrief'), icon: <Send size={14} />, onSelect: handlePrepareContext },
+                    { type: 'separator' },
+                    { label: t('integration.remove'), icon: <Trash2 size={14} />, danger: true, onSelect: () => { setDeleteError(null); setPendingDelete(activeGroup) } }
+                  ]} />
               </div>
             </header>
 
@@ -428,6 +409,7 @@ export function IntegrationPanel({ activePaneId, onRunInTerminal, onSelectWorksp
                       isEditing={isEditing}
                       onClick={(event) => {
                         event.stopPropagation()
+                        setConfirmRemoveMemberId(null)
                         setEditingMemberId(isEditing ? null : member.id)
                       }}
                     />
@@ -453,30 +435,28 @@ export function IntegrationPanel({ activePaneId, onRunInTerminal, onSelectWorksp
 
               <li className="integration-add-member-row">
                 <Link2 size={12} aria-hidden="true" className="integration-add-icon" />
-                <select
-                  className="integration-add-select"
+                <Select
                   value={memberWorkspaceId}
                   onChange={(event) => { setMemberWorkspaceId(event.currentTarget.value); setMemberPaneId('') }}
                   aria-label={t('integration.workspaceToAdd')}
                 >
                   {workspaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-                </select>
-                <select
-                  className="integration-add-select compact"
+                </Select>
+                <Select
                   value={memberRole}
                   onChange={(event) => setMemberRole(event.currentTarget.value as IntegrationRole)}
                   aria-label={t('integration.memberRole')}
                 >
                   {ROLES.map((role) => <option key={role} value={role}>{roleLabel(role)}</option>)}
-                </select>
-                <select className="integration-add-select" value={memberPaneId} onChange={(event) => setMemberPaneId(event.currentTarget.value)} aria-label={t('integration.terminalToLink')}>
+                </Select>
+                <Select value={memberPaneId} onChange={(event) => setMemberPaneId(event.currentTarget.value)} aria-label={t('integration.terminalToLink')}>
                   <option value="">{t('integration.noTerminalYet')}</option>
                   {memberPanes.map((pane) => <option key={pane.id} value={pane.id}>{paneLabel(pane)}</option>)}
-                </select>
-                <button type="button" className="integration-add-action" onClick={() => void handleAddMember()} title={t('integration.addTitle')}>
+                </Select>
+                <Button size="sm" loading={addingMember} disabled={!memberWorkspace} onClick={() => void handleAddMember()} title={t('integration.addTitle')}>
                   <Plus size={12} aria-hidden="true" />
                   {t('integration.add')}
-                </button>
+                </Button>
               </li>
             </ul>
           </section>
@@ -506,18 +486,19 @@ export function IntegrationPanel({ activePaneId, onRunInTerminal, onSelectWorksp
             onToggle={() => setShowContext((value) => !value)}
           >
             <div className="integration-actions">
-              <Button variant="secondary" size="sm" onClick={() => void handleBuildContext(false)}>{t('integration.generateBrief')}</Button>
+              <Button variant="secondary" size="sm" onClick={() => void handleBuildContext()}>{t('integration.generateBrief')}</Button>
               <Button variant="secondary" size="sm" onClick={handleSendContext} disabled={!activeGroup || !contextText.trim()}>{t('integration.sendBrief')}</Button>
               <Button
-               
                 variant="secondary" size="sm"
-                onClick={() => { void navigator.clipboard.writeText(contextText); setPanelNotice(t('integration.copied')) }}
+                onClick={() => void navigator.clipboard.writeText(contextText)
+                  .then(() => setPanelNotice(t('integration.copied')))
+                  .catch(cause => setMemberActionError(humanizeError(cause)))}
                 disabled={!contextText}
               >
                 {t('integration.copy')}
               </Button>
             </div>
-            <textarea
+            <TextArea mono aria-label={t('integration.brief')}
               className="integration-context-preview"
               value={contextText}
               onChange={(event) => setContextText(event.currentTarget.value)}

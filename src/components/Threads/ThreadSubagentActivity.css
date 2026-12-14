@@ -57,5 +57,13 @@
 
 /* In a narrow column (compact timeline rows) the description keeps the room; panel rows stack kind cleanly below title. */
 @container thread-task (max-width: 30rem) {
-  .thread-task.is-compact .thread-task-kind { display: none; }
+  .thread-task.is-compact .thread-task-main:not([data-numbered]) .thread-task-kind { display: none; }
+  .thread-task-main[data-numbered] { flex-direction: column; align-items: stretch; gap: var(--space-0-5); }
+  .thread-task-main[data-numbered] .thread-task-kind { white-space: normal; overflow-wrap: anywhere; }
+}
+@container thread-task (max-width: 21rem) {
+  .thread-task-row > summary { flex-wrap: wrap; gap: var(--space-1); padding-block: var(--space-1); }
+  .thread-task-main { flex-basis: 55%; }
+  .thread-task-state { white-space: normal; overflow-wrap: anywhere; }
+  .thread-task-chevron { margin-inline-start: auto; }
 }

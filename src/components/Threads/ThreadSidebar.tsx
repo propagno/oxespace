@@ -331,7 +331,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
     return counts
   }, [projects, threads, hiddenProjects, textMatches, isStandaloneAgentThread, personalAgentNameFor])
   const matches = (thread: ConversationThread, name: string) => !thread.archived && !hiddenProjects.includes(thread.projectId) && textMatches(thread, name) && matchesSelectedStates(thread)
-  const { arrange, place } = useConversationOrder()
+  const { arrange, place, unsaved, dismissWarning } = useConversationOrder()
   const groups = useMemo(() => {
     const catalog = new Map(projects.map(p => [p.projectId, { id: p.projectId, name: p.displayName, path: p.identityLabel, rootPath: p.contexts[0]?.rootPath, threads: [] as ConversationThread[] }]))
     for (const thread of threads) {
@@ -481,7 +481,19 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
       : null
     // Found by what was said in it: the line that matched, so the person sees why it is listed.
     const found = query && thread.nativeSessionId ? contentMatches.get(thread.nativeSessionId) : undefined
+    const shift = (delta: -1 | 1) => {
+      const target = siblings[position + delta]
+      if (!move || !target) return
+      move(thread.id, target, delta === 1)
+      // Give the row keyboard focus before the menu restores its trigger, then reveal its new position.
+      const item = document.querySelector<HTMLElement>(`[data-thread-row="${CSS.escape(thread.id)}"] [data-list-item]`)
+      item?.focus({ preventScroll: true })
+      requestAnimationFrame(() => {
+        if (item && item === document.activeElement) item.scrollIntoView?.({ block: 'nearest' })
+      })
+    }
     return <ThreadSidebarRow key={thread.id} thread={thread} child={child} agentGrouped={agentGrouped} selected={!draft && selectedId === thread.id} unread={unreadIds.includes(thread.id)} changes={child ? undefined : changes.get(thread.id)}
+      onShift={move ? shift : undefined}
       request={thread.status === 'approval' ? pending.get(thread.id) : undefined} time={relativeTime(thread.updatedAt)} dragProps={drag.rowProps(thread, siblings, move)} actionCount={parallel ? 3 : 2}
       snippet={found && found.snippet ? <span className={cx('thread-session-snippet', styles.snippet)} data-testid="thread-content-snippet">{snippetParts(found.snippet).map((part, index) => part.match ? <mark key={index}>{part.text}</mark> : part.text)}</span> : undefined}
       onSelect={() => { closeOxeAgents(); onLeaveDraft?.(); void useThreadStore.getState().openInActiveCell(thread.id) }} onMenu={() => setRowMenuId(thread.id)} onOpenRequest={() => { closeOxeAgents(); void select(thread.id) }} onAnswered={refreshPending}
@@ -500,8 +512,8 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
           { label: t('sidebar.renameMenu'), icon: <Pencil size={14} />, onSelect: () => { setActionError(''); setRenameTarget(thread); setRenameValue(namedThreadTitle(thread.title)) } },
           { label: thread.pinned ? t('sidebar.unpin') : t('sidebar.pin'), icon: <Pin size={14} />, onSelect: () => void useThreadStore.getState().pinThread(thread.id, !thread.pinned) },
           ...(move && siblings.length > 1 ? [
-            { label: t('sidebar.moveUp'), icon: <ArrowUp size={14} />, disabled: position === 0, onSelect: () => move(thread.id, siblings[position - 1], false) },
-            { label: t('sidebar.moveDown'), icon: <ArrowDown size={14} />, disabled: position === siblings.length - 1, onSelect: () => move(thread.id, siblings[position + 1], true) }
+            { label: t('sidebar.moveUp'), icon: <ArrowUp size={14} />, shortcut: 'Alt+Shift+↑', disabled: position === 0, onSelect: () => shift(-1) },
+            { label: t('sidebar.moveDown'), icon: <ArrowDown size={14} />, shortcut: 'Alt+Shift+↓', disabled: position === siblings.length - 1, onSelect: () => shift(1) }
           ] : []),
           ...(!isPersonal ? [moveToSectionEntry(thread, sections.sectionsOf(thread.projectId), sections)] : []),
           { label: unreadIds.includes(thread.id) ? t('sidebar.markRead') : t('sidebar.markUnread'), icon: unreadIds.includes(thread.id) ? <Check size={14} /> : <Circle size={14} />, onSelect: () => unreadIds.includes(thread.id) ? markRead(thread.id) : markUnread(thread.id) },
@@ -525,7 +537,9 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
     const all = !fromCache && !list[0]?.pinned && groups.find(group => group.id === project)?.all
     const siblings = all ? list.filter(item => !item.parentThreadId && !isStandaloneAgentThread(item)).map(item => item.id) : []
     const positions = new Map(siblings.map((id, index) => [id, index]))
-    const move = all && siblings.length > 1 ? place(project, all, siblings) : undefined
+    const move = all && siblings.length > 1 ? place(project, all, siblings, (thread, position) => {
+      sections.announce(t('sidebar.movedPosition', { name: displayThreadTitle(thread.title), position, total: siblings.length }))
+    }) : undefined
     return list.flatMap(thread => {
       if (thread.parentThreadId && shown.has(thread.parentThreadId) && childrenOf.has(thread.parentThreadId)) return []
       const children = (childrenOf.get(thread.id) ?? []).filter(child => shown.has(child.id))
@@ -872,6 +886,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
         {actionError && <ErrorState compact title={actionError} />}
         {/* Moves and deletes are said here, politely, as they happen. */}
         <p className="sr-only" role="status" aria-live="polite" data-testid="thread-sections-announcer">{sections.announcement}</p>
+        {unsaved && <Notice intent="warning" actions={<Button size="sm" variant="secondary" onClick={dismissWarning}>{t('common.close')}</Button>}>{t('sidebar.orderUnsaved')}</Notice>}
         {sections.error && <Notice intent="danger" actions={<Button size="sm" variant="secondary" onClick={sections.clearError}>{t('common.close')}</Button>}>{sections.error}</Notice>}
         {!loading && !coldSkeleton && !groups.length && !pinned.length && !personalThreads.length && (query && stateCounts.all === 0
           ? <EmptyState compact title={t('sidebar.noMatches')} />
