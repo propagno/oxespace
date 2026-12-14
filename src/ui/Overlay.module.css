@@ -45,8 +45,7 @@
 .dialogExtra { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 @media (max-width: 560px), (max-height: 480px) {
   .dialog { max-height: calc(100dvh - var(--bar-lg) - var(--space-4)); top: calc(50% + var(--bar-lg) / 2); }
-  .dialogHeader, .dialogFooter { flex-shrink: 0; padding: var(--space-2) var(--space-3); }
-  .dialogBody { padding: var(--space-3); }
+  .dialogHeader, .dialogFooter { flex-shrink: 0; }
   .dialogFooter { max-height: 38dvh; overflow-y: auto; }
   .dialogExtra { min-width: 0; }
   [data-dialog-footer] [data-ui='button']:not([data-variant='link']) {
@@ -56,6 +55,16 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
+}
+
+/* Compact spacing is for narrow layouts. Short desktop windows keep the
+   normal reading margins and scroll the body between the fixed controls. */
+@media (max-width: 560px) {
+  .dialogHeader, .dialogFooter { padding: var(--space-2) var(--space-3); }
+  .dialogBody { padding: var(--space-3); }
+}
+@media (min-width: 561px) and (max-height: 480px) {
+  .dialog { max-height: min(86vh, calc(100dvh - var(--bar-lg) - var(--space-4))); }
 }
 
 /* Floating surfaces: popover, menus, tooltip */
