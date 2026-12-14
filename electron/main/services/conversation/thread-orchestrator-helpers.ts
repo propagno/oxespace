@@ -243,7 +243,7 @@ export async function stopRunningTask(adapter: AgentConversationAdapter | undefi
     event.type === 'subagent' && runningTaskTargets(event).includes(taskId))
   if (!matches.length) throw Error('That background task is no longer running')
   if (matches.length !== 1) throw Error('Ambiguous background task')
-  if (!adapter?.capabilities.stopTasks || !adapter.stopTask) throw Error('This provider cannot stop background tasks from OxeChat')
+  if (!adapter?.capabilities.stopTasks || adapter.capabilities.taskStopScope === 'tracking' || !adapter.stopTask) throw Error('This provider cannot stop background tasks from OxeChat')
   const task = matches[0]
   const key = JSON.stringify([task.id, task.startedAt, taskId])
   const requests = stops.get(adapter) ?? new Map<string, Promise<void>>()

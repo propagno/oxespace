@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest'
 import { AntigravityConversationAdapter } from '../../electron/main/services/conversation/antigravity-conversation'
 import type { ConversationTransport } from '../../electron/main/services/conversation/codex-conversation'
+import { threadCapabilityManifest } from '../../electron/main/services/conversation/thread-capabilities'
+import { stopRunningTask } from '../../electron/main/services/conversation/thread-orchestrator-helpers'
 import type { ThreadEvent } from '../../shared/types/thread'
 
 function createAcpHarness(onPrompt: (id: number, push: (payload: unknown) => void, turnIndex: number) => void) {
@@ -242,6 +244,13 @@ describe('Item 14 · Antigravity subagent & background command events', () => {
     expect(adapter.capabilities.stopTasks).toBe(true)
     await adapter.send('Run bench')
     await new Promise((resolve) => setTimeout(resolve, 35))
+    expect(adapter.hasPendingBackground()).toBe(true)
+
+    expect(adapter.capabilities.taskStopScope).toBe('tracking')
+    expect(threadCapabilityManifest('antigravity', adapter.capabilities).features.subagentLifecycle.enabled).toBe(false)
+    const count = events.length
+    await expect(stopRunningTask(adapter, events, 'task-bench-1')).rejects.toThrow('cannot stop background tasks')
+    expect(events).toHaveLength(count)
     expect(adapter.hasPendingBackground()).toBe(true)
 
     await adapter.stopTask('task-bench-1')

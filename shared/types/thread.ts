@@ -658,8 +658,9 @@ export interface ConversationCapabilities {
   queue?: boolean
   steering?: boolean
   nativeSessions?: boolean
-  /** The adapter can stop one background task of the provider session. */
+  /** Legacy per-task stop operation. A tracking-only stop cannot cancel provider work. */
   stopTasks?: boolean
+  taskStopScope?: 'tracking' | 'native'
 }
 
 export interface ConversationProtocolEvidence {

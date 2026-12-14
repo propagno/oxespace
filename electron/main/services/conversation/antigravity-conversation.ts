@@ -62,6 +62,7 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     steering: boolean
     nativeSessions: boolean
     stopTasks: boolean
+    taskStopScope?: 'tracking'
   }
   readonly evidence: ConversationProtocolEvidence = { transport: 'antigravity-acp-jsonrpc', verified: 'fixture' }
   private connection: { transport: ConversationTransport; rpc: AgentRpcPeer; args: string } | null = null
@@ -115,7 +116,7 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
   ) {
     this.capabilities = options.sideChat
       ? { resume: false, approvals: false, attachments: false, modelSelection: true, questions: false, permissions: false, elicitation: false, queue: false, steering: false, nativeSessions: false, stopTasks: false }
-      : { resume: true, approvals: true, attachments: true, modelSelection: true, questions: true, permissions: true, elicitation: false, queue: true, steering: true, nativeSessions: true, stopTasks: false }
+      : { resume: true, approvals: true, attachments: true, modelSelection: true, questions: true, permissions: true, elicitation: false, queue: true, steering: true, nativeSessions: true, stopTasks: true, taskStopScope: 'tracking' }
   }
 
   async start(context: { rootPath: string; nativeSessionId: string | null } & ThreadConfiguration, emit: (event: ThreadEvent) => void): Promise<void> {
@@ -409,7 +410,7 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     for (const event of settleAntigravitySubagents(this.subagents, status, Date.now(), targetIds)) this.emit(event)
   }
 
-  /** Local tracking only. ACP provides no independent child cancellation, so stopTasks remains disabled. */
+  /** Legacy adapter operation only. Never route a native cancellation request here. */
   async stopTask(taskId: string): Promise<void> {
     if (this.disposed) throw new Error('The provider session is not connected')
     this.settleAsyncSubagents('interrupted', new Set([taskId]))
