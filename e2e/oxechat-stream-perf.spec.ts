@@ -3,9 +3,9 @@ import { expect, test } from '@playwright/test'
 import { launchApp, openDemoWorkspace } from './helpers/launch'
 import { installThreadFixtures, openThreadWithState, registerThreadProject } from './helpers/thread-fixtures'
 
-type Probe = Record<'enter' | 'ipc' | 'user' | 'first' | 'streamFrame' | 'end' | 'chunks' | 'typed', number> &
+type Probe = Record<'enter' | 'ipc' | 'user' | 'first' | 'streamFrame' | 'end' | 'chunks' | 'typed' | 'keydown', number> &
   { frames: number[]; waits: number[]; arrivals: number[]; markers: string[] }
-type ProbeWindow = Window & { chatProbe: Probe; firstDelivery: Promise<void> }
+type ProbeWindow = Window & { chatProbe: Probe }
 
 // The first frame containing the marker is a proxy for presentation, not a GPU timestamp.
 test('OxeChat conversation from Enter through live IPC to visible frames', async () => {
@@ -63,17 +63,15 @@ test('OxeChat conversation from Enter through live IPC to visible frames', async
       const prompt = 'Probe' + i + 'X'
       await composer.fill(prompt)
       await page.evaluate(key => {
-        const state: Probe = { enter: 0, user: 0, ipc: 0, first: 0, streamFrame: 0, end: 0, frames: [], chunks: 0, waits: [], arrivals: [], typed: 0, markers: [] }
+        const state: Probe = { enter: 0, user: 0, ipc: 0, first: 0, streamFrame: 0, end: 0, frames: [], chunks: 0, waits: [], arrivals: [], typed: 0, keydown: 0, markers: [] }
         const pending = new Map<string, number>()
         let last = 0
-        let delivered!: () => void
-        const firstDelivery = new Promise<void>(resolve => { delivered = resolve })
-        Object.assign(window, { chatProbe: state, firstDelivery })
+        Object.assign(window, { chatProbe: state })
         const stop = window.oxe.thread!.onStream!(event => {
           for (const chunk of event.chunks) {
             if (chunk.id !== 'reply-' + key) continue
             const now = performance.now()
-            if (!state.ipc) { state.ipc = now; delivered() }
+            state.ipc ||= now
             if (last) state.arrivals.push(now - last)
             last = now
             // Track unambiguous text markers only. Markdown fences need not appear in the DOM.
@@ -123,7 +121,7 @@ test('OxeChat conversation from Enter through live IPC to visible frames', async
             if (event.key !== 'x' || !(event.target instanceof HTMLTextAreaElement)) return
             window.removeEventListener('keydown', onKey, true)
             const field = event.target
-            const started = performance.now()
+            const started = state.keydown = performance.now()
             // A frame can run between keydown and Chromium committing the input.
             // Keep keydown as time zero and require a visible draft before stream end.
             field.addEventListener('input', () => {
@@ -136,25 +134,22 @@ test('OxeChat conversation from Enter through live IPC to visible frames', async
         }, { capture: true, once: true })
       }, prompt)
       await composer.press('Enter')
-      // Start typing on delivery. Waiting for paint first can consume the
-      // entire stream on a delayed renderer, before the keystroke is sent.
-      // waitForFunction normally polls on animation frames. Signal the driver
-      // directly from the matching IPC callback, without consuming a paint.
-      await page.waitForFunction(async () => {
-        await (window as unknown as ProbeWindow).firstDelivery
-        return true
-      }, undefined, { timeout: 8000, polling: 5 })
-      // Stream IPC can precede the send acknowledgement and snapshot refresh.
-      // press() can silently drop keys while the textarea is disabled.
-      await expect(composer).toBeEditable()
-      await composer.press('x')
+      // IPC can arrive before send acknowledgement enables the composer.
+      // Wait for both together without frame polling or assertion backoff:
+      // the entire stream can finish during a single long retry interval.
+      const field = await composer.elementHandle()
+      await page.waitForFunction(el => {
+        const { ipc } = (window as unknown as ProbeWindow).chatProbe
+        return ipc > 0 && el instanceof HTMLTextAreaElement && el.isConnected && !el.disabled && !el.readOnly
+      }, field, { timeout: 8000, polling: 5 })
+      try { await field.press('x') } finally { await field.dispose() }
       await page.waitForFunction(() => (window as unknown as ProbeWindow).chatProbe.end, undefined, { timeout: 9000 })
       const s = await page.evaluate(() => (window as unknown as ProbeWindow).chatProbe)
       expect(s.chunks).toBe(25)
       expect(s.markers).toEqual(Array.from({ length: 20 }, (_, index) => 'item' + index))
       expect(s.waits).toHaveLength(20)
       await expect(composer).toHaveValue('x')
-      expect(s.typed, 'Draft frame during stream, run ' + i + ', stream duration ' + (s.end - s.first)).toBeGreaterThan(0)
+      expect(s.typed, 'Draft frame during stream, run ' + i + ', stream duration ' + (s.end - s.first) + ', IPC to key ' + (s.keydown - s.ipc)).toBeGreaterThan(0)
       expect(s.user).toBeGreaterThanOrEqual(s.enter)
       expect(s.ipc).toBeGreaterThanOrEqual(s.enter)
       expect(s.first).toBeGreaterThanOrEqual(s.enter)
