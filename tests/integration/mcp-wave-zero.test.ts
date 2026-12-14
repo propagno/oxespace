@@ -101,6 +101,17 @@ describe('MCP authorization boundaries', () => {
       return (await res.json() as { result: { isError?: boolean; content: Array<{ text: string }> } }).result
     }
     const external = { 'x-oxe-client-nonce': '0'.repeat(36) }
+    // Project discovery can describe the filtered list without acquiring a
+    // privileged execution or forwarding a capability call to the server.
+    const names = ['oxespace_capabilities', 'oxespace_tools_enable', 'oxespace_execution_context']
+    const projected = await fetch('http://127.0.0.1:' + port + '/rpc', {
+      method: 'POST', headers: { authorization: 'Bearer fixture', 'content-type': 'application/json', 'x-oxe-workspace-id': 'a', ...external },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: { names } })
+    })
+    const catalog = await projected.json() as { result: { tools: { name: string }[] } }
+    expect(catalog.result.tools.map(tool => tool.name).sort()).toEqual(['oxespace_capabilities', 'oxespace_tools_enable'])
+    for (const name of names) expect((await call(name, external)).isError).toBe(true)
+    expect(ask).not.toHaveBeenCalled()
     const list = await call('oxespace_list_workspaces', external)
     expect(list.content[0].text).toContain('"a"')
     expect(list.content[0].text).not.toContain('PRIVATE_B')

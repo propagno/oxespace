@@ -65,6 +65,26 @@ function bridge(port: number, allowed: string[], enableable?: Record<string, str
 }
 
 describe('turning a tool group on in a session (B7.2)', () => {
+  it('limits project discovery to the current filtered catalog without requesting execution context', async () => {
+    const endpoint = await server()
+    try {
+      const discovery = ['oxespace_capabilities', 'oxespace_tools_enable']
+      const session = bridge(endpoint.port, discovery, { code: ['oxespace_search', 'oxespace_not_granted'] }, {
+        args: ['--project-entry'], env: { OXESPACE_EXECUTION_ID: '', OXESPACE_EXECUTION_TOKEN: '' }
+      })
+      await session.request('initialize', {})
+      const names = async () => {
+        const { data } = await session.call('oxespace_capabilities', {})
+        return (data as { tools: { name: string }[] }).tools.map(tool => tool.name)
+      }
+      expect(await names()).toEqual(discovery)
+      expect(await session.call('oxespace_tools_enable', { group: 'code' })).toMatchObject({ tools: ['oxespace_search'] })
+      expect(await names()).toEqual([...discovery, 'oxespace_search'])
+      expect(endpoint.calls).toEqual(['tools/list', 'tools/list', 'tools/list'])
+      expect((await session.request('tools/call', { name: 'oxespace_capabilities', arguments: { workspaceId: 'other' } })).error).toMatchObject({ code: -32602 })
+    } finally { await endpoint.close() }
+  })
+
   it('adds the group\'s tools, tells the client the list changed once, and answers locally', async () => {
     const endpoint = await server()
     try {
