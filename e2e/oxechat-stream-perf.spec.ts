@@ -144,6 +144,9 @@ test('OxeChat conversation from Enter through live IPC to visible frames', async
         await (window as unknown as ProbeWindow).firstDelivery
         return true
       }, undefined, { timeout: 8000, polling: 5 })
+      // Stream IPC can precede the send acknowledgement and snapshot refresh.
+      // press() can silently drop keys while the textarea is disabled.
+      await expect(composer).toBeEditable()
       await composer.press('x')
       await page.waitForFunction(() => (window as unknown as ProbeWindow).chatProbe.end, undefined, { timeout: 9000 })
       const s = await page.evaluate(() => (window as unknown as ProbeWindow).chatProbe)
