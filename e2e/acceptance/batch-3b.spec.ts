@@ -95,6 +95,7 @@ test('#210 Settings › Tools on the real app: what the page sets reaches the ag
       tools = await openTools()
       await tools.getByRole('region', { name: 'App', exact: true }).getByText(/^Rules per tool/).click()
       // "Run without asking" asks first; Cancel changes nothing.
+      await tools.getByRole('region', { name: 'OxeCode terminal', exact: true }).getByText(/^Rules per tool/).click()
       const write = ruleFor('oxespace_stop_background_job')
       const previous = await write.inputValue()
       await write.selectOption('allow')
