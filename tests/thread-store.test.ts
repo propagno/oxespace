@@ -4,6 +4,42 @@ import type { ThreadSnapshot } from '../shared/types/thread'
 const snapshot = (id: string, workspaceId = 'ws'): ThreadSnapshot => ({ thread: { id, workspaceId, projectId: 'project', rootPath: '/repo', provider: 'codex', title: id, pinned: false, status: 'idle', nativeSessionId: null, createdAt: 1, updatedAt: 1 }, events: [] })
 beforeEach(() => useThreadStore.setState({ threads: [], selectedId: null, snapshot: null, secondaryId: null, activeCell: 'primary', snapshotCache: {}, snapshotCacheOrder: [], drafts: {}, errors: {}, loading: false, hiddenProjects: [], unreadIds: [] }))
 describe('Thread navigation store', () => {
+  it.each(['select', 'openSecondary'] as const)('publishes the live state to the sidebar and timeline together on %s', async action => {
+    const live = snapshot('live')
+    live.thread.status = 'running'
+    const idle = { ...live.thread, status: 'idle' as const, lastTurnStatus: 'completed' as const }
+    useThreadStore.setState({ threads: [idle] })
+    Object.defineProperty(window, 'oxe', { configurable: true, value: { thread: { read: async () => live } } })
+    await useThreadStore.getState()[action]('live')
+    expect(useThreadStore.getState().snapshotCache.live.thread.status).toBe('running')
+    expect(useThreadStore.getState().threads[0].status).toBe('running')
+  })
+
+  it.each(['select', 'refresh'] as const)('rejects delayed %s across a new turn and accepts a later completion', async action => {
+    const idle = snapshot('race')
+    idle.sync = { epoch: 'a', revision: 1 }
+    idle.thread.lastTurnStatus = 'completed'
+    const live = snapshot('race')
+    live.thread.status = 'running'
+    live.sync = { epoch: 'a', revision: 2 }
+    let resolve!: (value: ThreadSnapshot) => void
+    const read = () => new Promise<ThreadSnapshot>(done => { resolve = done })
+    Object.defineProperty(window, 'oxe', { configurable: true, value: { thread: { read } } })
+    useThreadStore.getState().adopt(idle)
+    const pending = useThreadStore.getState()[action]('race')
+    useThreadStore.getState().updateSnapshot(live)
+    resolve(idle)
+    await pending
+    const state = useThreadStore.getState()
+    expect([state.threads[0].status, state.snapshot?.thread.status, state.snapshotCache.race.thread.status])
+      .toEqual(['running', 'running', 'running'])
+    state.updateSnapshot({ ...idle, sync: { epoch: 'a', revision: 3 } })
+    state.updateSnapshot(live)
+    expect(useThreadStore.getState().snapshot?.thread.status).toBe('idle')
+    state.updateSnapshot({ ...live, sync: { epoch: 'b', revision: 0 } })
+    expect(useThreadStore.getState().threads[0].status).toBe('running')
+  })
+
   it('preserves an earlier native cursor when a streamed snapshot refreshes the recent window', async () => {
     const older = { type: 'message', id: 'older', role: 'user', text: 'Earlier' } as const
     const recent = { type: 'message', id: 'recent', role: 'assistant', text: 'Recent' } as const

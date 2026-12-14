@@ -129,6 +129,23 @@ interface ThreadState {
   adopt: (snapshot: ThreadSnapshot) => void
   updateSnapshot: (snapshot: ThreadSnapshot) => void
 }
+function withSnapshotStatus(state: ThreadState, snapshot: ThreadSnapshot) {
+  return state.threads.map(thread => {
+    if (thread.id !== snapshot.thread.id) return thread
+    const next = snapshot.thread
+    return next.status === 'running' || next.status === 'approval' ? { ...next, updatedAt: thread.updatedAt } : next
+  })
+}
+
+// Revisions are ordered only within a single runtime epoch. Late IPC reads must
+// not overwrite a newer turn already shown in either the timeline or the list.
+function staleSnapshot(state: ThreadState, incoming: ThreadSnapshot): boolean {
+  const id = incoming.thread.id
+  const held = state.snapshot?.thread.id === id ? state.snapshot : state.snapshotCache[id]
+  return Boolean(held?.sync && incoming.sync && held.sync.epoch === incoming.sync.epoch &&
+    held.sync.revision > incoming.sync.revision)
+}
+
 const refreshVersions = new Map<string, number>()
 /** One conversation's metadata changed in the list and, when it is open, in its header. */
 function patchThread(state: ThreadState, id: string, change: Partial<ConversationThread>): Partial<ThreadState> {
@@ -270,9 +287,11 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
     try {
       const snapshot = await window.oxe.thread!.read(id)
       if (version === generation) set(state => {
+        if (staleSnapshot(state, snapshot)) return state
         const cache = cacheThreadSnapshot({ snapshots: state.snapshotCache, order: state.snapshotCacheOrder }, snapshot)
         const nextRegularSelectedId = !isOxeAgentThread(snapshot.thread) ? snapshot.thread.id : state.lastRegularSelectedId
-        return { snapshot, lastRegularSelectedId: nextRegularSelectedId, snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order }
+        const threads = withSnapshotStatus(state, snapshot)
+        return { threads, snapshot, lastRegularSelectedId: nextRegularSelectedId, snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order }
       })
     }
     catch (cause) {
@@ -294,8 +313,10 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
     }
     if (!get().threads.some(thread => thread.id === id)) throw Error(i18n.t('thread:store.gone'))
     set(state => {
+      if (state.selectedId === id) return state
+      if (staleSnapshot(state, snapshot)) snapshot = state.snapshotCache[id]
       const cache = cacheThreadSnapshot({ snapshots: state.snapshotCache, order: state.snapshotCacheOrder }, snapshot)
-      return { secondaryId: id, activeCell: 'secondary', unreadIds: state.unreadIds.filter(value => value !== id), snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order }
+      return { threads: withSnapshotStatus(state, snapshot), secondaryId: id, activeCell: 'secondary', unreadIds: state.unreadIds.filter(value => value !== id), snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order }
     })
   },
   closeSecondary: () => set({ secondaryId: null, activeCell: 'primary' }),
@@ -408,18 +429,19 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
       set(state => {
         if (refreshVersion !== refreshVersions.get(id) || !state.threads.some(t => t.id === id)) return state
         const previous = state.threads.find(t => t.id === id)!
+        if (staleSnapshot(state, resolved)) return state
         const snapshot = resolved
         // Keep sidebar order stable during a streamed turn.
         const metadata = snapshot.thread.status === 'running' || snapshot.thread.status === 'approval' ? { ...snapshot.thread, updatedAt: previous.updatedAt } : snapshot.thread
         const sidebarSame = previous.title === metadata.title && previous.status === metadata.status && previous.pinned === metadata.pinned && previous.archived === metadata.archived && previous.updatedAt === metadata.updatedAt && previous.lastTurnStatus === metadata.lastTurnStatus && previous.model === metadata.model && previous.mode === metadata.mode && previous.background?.running === metadata.background?.running && previous.ownedWorktree?.branch === metadata.ownedWorktree?.branch && previous.projectId === metadata.projectId && previous.rootPath === metadata.rootPath && previous.cliActive === metadata.cliActive
         const nextThreads = sidebarSame ? state.threads : state.threads.map(t => t.id === id ? metadata : t)
-        if (version !== generation || state.selectedId !== id || !state.snapshot || state.snapshot.thread.id !== id) {
+        if (version !== generation || state.selectedId !== id) {
           const keepInCache = state.selectedId === id || state.secondaryId === id || Boolean(state.snapshotCache[id])
           if (!keepInCache) return nextThreads === state.threads ? state : { threads: nextThreads }
           const cache = cacheThreadSnapshot({ snapshots: state.snapshotCache, order: state.snapshotCacheOrder }, snapshot)
           return { threads: nextThreads, snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order }
         }
-        if (incremental) {
+        if (incremental || state.snapshot?.thread.id !== id) {
           const cache = cacheThreadSnapshot({ snapshots: state.snapshotCache, order: state.snapshotCacheOrder }, snapshot)
           return { threads: nextThreads, snapshot, snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order }
         }
@@ -464,6 +486,7 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
     return { snapshot, selectedId: snapshot.thread.id, lastRegularSelectedId: !isOxeAgentThread(snapshot.thread) ? snapshot.thread.id : state.lastRegularSelectedId, syncedProjectId: state.syncedProjectId === snapshot.thread.projectId ? state.syncedProjectId : null, secondaryId: state.secondaryId === snapshot.thread.id ? null : state.secondaryId, activeCell: state.secondaryId === snapshot.thread.id || !state.secondaryId ? 'primary' as const : state.activeCell, unreadIds: state.unreadIds.filter(id => id !== snapshot.thread.id), snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order, hiddenProjects: state.hiddenProjects.filter(id => id !== snapshot.thread.projectId), threads: [snapshot.thread, ...state.threads.filter(t => t.id !== snapshot.thread.id)], loading: false }
   }) },
   updateSnapshot: snapshot => set(state => {
+    if (staleSnapshot(state, snapshot)) return state
     const cache = cacheThreadSnapshot({ snapshots: state.snapshotCache, order: state.snapshotCacheOrder }, snapshot)
     return { ...(state.selectedId === snapshot.thread.id ? { snapshot } : {}), snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order, threads: state.threads.map(thread => thread.id === snapshot.thread.id ? snapshot.thread : thread) }
   })

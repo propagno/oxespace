@@ -41,6 +41,8 @@ test('OxeChat live Codex conversation in a disposable project', async () => {
     const composer = page.locator('[data-ui="composer"] textarea:visible').last()
     await composer.waitFor({ timeout: 10000 })
     console.log('Isolated profile and real Codex conversation ready')
+    const sidebar = page.locator(`[data-thread-row="${id}"] [data-list-item]`).first()
+    const liveActivity = page.locator('[data-ui="live-activity"]')
     const queue = process.env.OXE_CHAT_QUEUE === '1'
     const prompts = queue ? [
       'Responda com 18 linhas numeradas de uma tabela Markdown sobre frutas fictícias, com nome, cor e sabor. Termine com ALFA-73.'
@@ -125,6 +127,8 @@ test('OxeChat live Codex conversation in a disposable project', async () => {
       if (queue) {
         await expect.poll(() => page.evaluate(async id => (await window.oxe.thread!.list()).find(t => t.id === id)?.status, id),
           { timeout: 30000 }).toBe('running')
+        await expect(sidebar).toHaveAttribute('data-status', 'running')
+        await expect(liveActivity).toBeVisible()
         await composer.fill('Não use ferramentas. Escreva um bloco TypeScript de 10 linhas sobre frutas. Termine com FILA-83.')
         await composer.press('Enter')
         await expect(page.locator('.thread-queued-row').first()).toBeVisible({ timeout: 10000 })
@@ -184,6 +188,8 @@ test('OxeChat live Codex conversation in a disposable project', async () => {
         checkDoneMs: span('received', 'checked'), briefDoneMs: span('received', 'briefed'),
         gitReadMs: span('gitStart', 'gitRead'), baselineMs: span('persisted', 'baseline') }))
       expect(result.status).toBe('completed')
+      await expect(sidebar).toHaveAttribute('data-status', 'completed')
+      await expect(liveActivity).toHaveCount(0)
       expect(result.chunks).toBeGreaterThan(0)
       expect(result.frames).toBeGreaterThan(0)
       for (const elapsed of [result.userMs, result.ipcMs, result.frameMs, result.ipcToFrameMs]) {
