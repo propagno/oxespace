@@ -57,7 +57,15 @@ test('three terminals resize in both axes without replacing terminal DOM', async
     expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(650)
     await page.screenshot({ path: test.info().outputPath('layout-menu.png') })
     // FINDING M: a bottom-row pane's menu must not run under the status bar, which took the click on "Close pane".
+    // Escape dismisses one menu level at a time. Focus the nested item
+    // explicitly so the following trigger opens a new menu on both platforms.
+    const balance = page.getByRole('menuitem', { name: 'Balance panes' })
+    await balance.focus()
     await page.keyboard.press('Escape')
+    await expect(balance).toBeHidden()
+    await expect(page.getByRole('menuitem', { name: 'Arrange panes' })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('pane-actions-menu')).toBeHidden()
     await page.setViewportSize({ width: 1280, height: 860 })
     const triggers = page.getByRole('button', { name: 'More pane actions' })
     const tops = await triggers.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top))

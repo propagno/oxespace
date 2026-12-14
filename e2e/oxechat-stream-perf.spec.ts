@@ -5,7 +5,7 @@ import { installThreadFixtures, openThreadWithState, registerThreadProject } fro
 
 type Probe = Record<'enter' | 'ipc' | 'user' | 'first' | 'streamFrame' | 'end' | 'chunks' | 'typed', number> &
   { frames: number[]; waits: number[]; arrivals: number[]; markers: string[] }
-type ProbeWindow = Window & { chatProbe: Probe }
+type ProbeWindow = Window & { chatProbe: Probe; firstDelivery: Promise<void> }
 
 // The first frame containing the marker is a proxy for presentation, not a GPU timestamp.
 test('OxeChat conversation from Enter through live IPC to visible frames', async () => {
@@ -66,12 +66,14 @@ test('OxeChat conversation from Enter through live IPC to visible frames', async
         const state: Probe = { enter: 0, user: 0, ipc: 0, first: 0, streamFrame: 0, end: 0, frames: [], chunks: 0, waits: [], arrivals: [], typed: 0, markers: [] }
         const pending = new Map<string, number>()
         let last = 0
-        Object.assign(window, { chatProbe: state })
+        let delivered!: () => void
+        const firstDelivery = new Promise<void>(resolve => { delivered = resolve })
+        Object.assign(window, { chatProbe: state, firstDelivery })
         const stop = window.oxe.thread!.onStream!(event => {
           for (const chunk of event.chunks) {
             if (chunk.id !== 'reply-' + key) continue
             const now = performance.now()
-            state.ipc ||= now
+            if (!state.ipc) { state.ipc = now; delivered() }
             if (last) state.arrivals.push(now - last)
             last = now
             // Track unambiguous text markers only. Markdown fences need not appear in the DOM.
@@ -136,7 +138,12 @@ test('OxeChat conversation from Enter through live IPC to visible frames', async
       await composer.press('Enter')
       // Start typing on delivery. Waiting for paint first can consume the
       // entire stream on a delayed renderer, before the keystroke is sent.
-      await page.waitForFunction(() => (window as unknown as ProbeWindow).chatProbe.ipc, undefined, { timeout: 8000 })
+      // waitForFunction normally polls on animation frames. Signal the driver
+      // directly from the matching IPC callback, without consuming a paint.
+      await page.waitForFunction(async () => {
+        await (window as unknown as ProbeWindow).firstDelivery
+        return true
+      }, undefined, { timeout: 8000, polling: 5 })
       await composer.press('x')
       await page.waitForFunction(() => (window as unknown as ProbeWindow).chatProbe.end, undefined, { timeout: 9000 })
       const s = await page.evaluate(() => (window as unknown as ProbeWindow).chatProbe)
