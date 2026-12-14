@@ -1,7 +1,7 @@
 import { sendStop, useStopStates } from './threadStopState'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, ConfirmDialog } from '../../ui'
+import { Button, ConfirmDialog, FieldError } from '../../ui'
 
 /** Freeze the exact targets shown to the user. New tasks must never join a pending confirmation. */
 export function ThreadBackgroundStop({ threadId, ids, occurrences }: { threadId: string; ids: string[]; occurrences?: ReadonlyMap<string, string> }) {
@@ -28,9 +28,9 @@ export function ThreadBackgroundStop({ threadId, ids, occurrences }: { threadId:
     {states.some(state => state === 'sending' || state === 'requested') && <span role="status">{t('live.stopRequested')}</span>}
     <Button ref={trigger} variant="ghost" size="sm" disabled={busy || !available.length}
       onClick={() => setTargets(available.map(id => ({ id, key: keyOf(id) })))}>{t('live.stopTasks', { count: available.length || ids.length })}</Button>
-    {errors.length > 0 && <span className="thread-background-error" role="alert">
+    {errors.length > 0 && <FieldError className="thread-background-error">
       {t('live.stopFailed', { count: errors.length })} <bdi>{errors.join(', ')}</bdi>
-    </span>}
+    </FieldError>}
     {pending && <ConfirmDialog danger title={t('live.stopTitle', { count: targets.length })}
       description={t('live.stopDescription')} busy={busy} confirmDisabled={changed}
       error={changed && !busy ? t('live.targetsChanged') : undefined}

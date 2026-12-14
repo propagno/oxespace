@@ -23,12 +23,7 @@ export function threadNavigationStatus(thread: ConversationThread): { kind: Thre
     // Stopped by someone: Stopped, beside its stop square.
     case 'interrupted': return status('interrupted', 'interrupted')
     // The turn is over but work the agent started in the background still runs: not done yet.
-    case 'background': {
-      const outcome = thread.status === 'idle' ? thread.lastTurnStatus : thread.status
-      const active = status('running', 'running')
-      if (outcome !== 'failed' && outcome !== 'interrupted') return active
-      return { ...active, label: [status(outcome, outcome).label, active.label].join(' · ') }
-    }
+    case 'background': return status('running', 'running')
     case 'unconfirmed': return { kind: 'unconfirmed', label: i18n.t('thread:activity.state.unknown') }
     case 'idle':
       // No finished turn yet (a new conversation): nothing runs and nothing waits.
