@@ -54,6 +54,8 @@ pub struct ServerConfig {
 }
 
 struct DaemonState {
+    // A concurrent client cannot publish a shell or job after the final drain.
+    closing: std::sync::RwLock<bool>,
     token: String,
     sessions: Arc<Mutex<HashMap<String, Arc<ManagedPtySession>>>>,
     tracked_groups: Arc<Mutex<HashMap<String, TrackedGroup>>>,
@@ -71,6 +73,7 @@ struct DaemonState {
 impl DaemonState {
     fn new(config: &ServerConfig) -> Self {
         Self {
+            closing: std::sync::RwLock::new(false),
             token: config.token.clone(),
             sessions: Arc::new(Mutex::new(HashMap::new())),
             tracked_groups: Arc::new(Mutex::new(HashMap::new())),
@@ -87,6 +90,7 @@ impl DaemonState {
     }
 
     fn terminate_all(&self) -> usize {
+        *self.closing.write().unwrap_or_else(|e| e.into_inner()) = true;
         let active: Vec<Arc<ManagedPtySession>> = {
             let mut map = self.sessions.lock().unwrap();
             map.drain().map(|(_, s)| s).collect()
@@ -111,7 +115,23 @@ impl DaemonState {
                 group.guard.terminate();
             }
         }
-        active.len()
+        let count = active.len();
+        // ClosePseudoConsole may block on each console host. Join all releases
+        // before acknowledging shutdown, with at most three helper threads.
+        #[cfg(windows)]
+        if count >= 4 {
+            std::thread::scope(|scope| {
+                let mut remaining = active;
+                let size = count.div_ceil(4);
+                while remaining.len() > size {
+                    let batch = remaining.split_off(remaining.len() - size);
+                    // On spawn failure the closure drops its batch locally.
+                    let _ = std::thread::Builder::new().spawn_scoped(scope, move || drop(batch));
+                }
+                drop(remaining);
+            });
+        }
+        count
     }
 
     fn has_active_sessions(&self) -> bool {
@@ -486,6 +506,19 @@ fn handle_authenticated_request(
     attached_sessions: &mut Subscriptions,
 ) -> bool {
     let id = req.id();
+    let _admission = if matches!(
+        req,
+        PtyDaemonRequest::SpawnSession { .. } | PtyDaemonRequest::TrackProcess { .. }
+    ) {
+        let guard = state.closing.read().unwrap_or_else(|e| e.into_inner());
+        if *guard {
+            send_response(tx, PtyDaemonResponse::err(id, "daemon_shutting_down"));
+            return false;
+        }
+        Some(guard)
+    } else {
+        None
+    };
     match req {
         PtyDaemonRequest::Hello { .. } => send_response(tx, hello_response(id)),
         PtyDaemonRequest::ListSessions { .. } => {
@@ -1121,6 +1154,33 @@ mod tests {
         send_response(&tx, resposta);
         assert_eq!(rx.try_recv().unwrap().as_slice(), esperado.as_bytes());
         assert!(rx.is_empty());
+    }
+
+    #[test]
+    fn shutdown_rejects_new_ownership_from_other_clients() {
+        let state = Arc::new(DaemonState::new(&ServerConfig {
+            endpoint: String::new(),
+            token: String::new(),
+            idle_shutdown_ms: 1000,
+        }));
+        assert_eq!(state.terminate_all(), 0);
+        let (tx, mut rx) = crate::outbound::channel();
+        let request = PtyDaemonRequest::TrackProcess {
+            id: 31,
+            group_id: "late".into(),
+            kind: "terminal".into(),
+            label: String::new(),
+            pid: 0,
+        };
+        assert!(!handle_authenticated_request(
+            request,
+            &tx,
+            &state,
+            &mut Subscriptions::new(2)
+        ));
+        let reply: serde_json::Value = serde_json::from_slice(&rx.try_recv().unwrap()).unwrap();
+        assert_eq!(reply["error"], "daemon_shutting_down");
+        assert_eq!(state.terminate_all(), 0);
     }
 
     #[test]
