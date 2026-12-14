@@ -5,6 +5,15 @@ import { killProcessTree } from '../../utils/process-tree'
 import type { StartedProcess } from './session-start'
 import type { DaemonPtyModule } from './daemon-pty-module'
 
+// Never treat an access error, a missing PID or a shutdown acknowledgement as proof of exit.
+export function daemonPtyExited({ pid }: { pid: number }): boolean {
+  if (!Number.isSafeInteger(pid) || pid <= 1) return false
+  try { process.kill(pid, 0) } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ESRCH'
+  }
+  return false
+}
+
 /** Start shutdown while main still owns the socket, before waiting for shell exits. */
 export function shutdownDaemon(daemon?: DaemonPtyModule, deadlineMs = 1_500): Promise<void> | undefined {
   if (daemon) return raceWithTimeout(daemon.shutdown(), deadlineMs, () => daemon.dispose())

@@ -91,18 +91,27 @@ impl DaemonState {
             let mut map = self.sessions.lock().unwrap();
             map.drain().map(|(_, s)| s).collect()
         };
-        let count = active.len();
-        for s in active {
-            s.kill();
+        // Keep the masters alive until every shell has received its stop.
+        // Dropping the last owner may synchronously wait for ConPTY to drain.
+        for session in &active {
+            session.kill();
         }
         let groups: Vec<TrackedGroup> = {
             let mut map = self.tracked_groups.lock().unwrap();
             map.drain().map(|(_, g)| g).collect()
         };
-        for g in groups {
-            g.guard.terminate();
+        // A terminal and its tracked group share one guard. In particular,
+        // never walk a PID tree twice after the original shell has exited.
+        let stopped = active
+            .iter()
+            .filter_map(|session| session.guard.as_ref().map(Arc::as_ptr))
+            .collect::<std::collections::HashSet<_>>();
+        for group in groups {
+            if !stopped.contains(&Arc::as_ptr(&group.guard)) {
+                group.guard.terminate();
+            }
         }
-        count
+        active.len()
     }
 
     fn has_active_sessions(&self) -> bool {

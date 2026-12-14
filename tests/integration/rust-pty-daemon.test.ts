@@ -244,6 +244,19 @@ describe.skipIf(!rustBin && !requireRustDaemon)('oxe-pty-daemon (Rust) — end-t
     console.log('PTY echo', { p50: samples[44], p95: samples[85], max: samples[89] })
   }, 180_000)
 
+  it('shuts down every live shell even when several PTY masters must close together', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'oxe-shutdown-'))
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+    const { client } = await startRustDaemon(dir, 'shutdown')
+    const sessions = await Promise.all(Array.from({ length: 4 }, (_, index) => client.spawnSession({
+      sessionId: 'quit-' + index, file: NODE_EXECUTABLE, cwd: dir, cols: 80, rows: 24,
+      args: ['-e', 'setInterval(() => {}, 1000)']
+    })))
+    expect(sessions.every(session => session.pid > 1 && session.alive)).toBe(true)
+    expect((await client.shutdown()).terminated).toBe(sessions.length)
+    await waitFor(async () => sessions.every(session => !isPidAlive(session.pid)))
+  }, 30000)
+
   it('resubscribes after a lost pipe without restarting the PTY or replaying input', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'oxe-rebind-'))
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }))

@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import type { AppDatabase } from '../db/index'
 import { terminatePty } from '../utils/process-tree'
-import { collectLiveShellProcesses, findReclaimableIdleSession, forceKillPty, raceWithTimeout, shutdownDaemon, trackManagedTerminalAgent, unregisterManagedTerminalPid } from './terminal/lifecycle-helpers'
+import { daemonPtyExited, collectLiveShellProcesses, findReclaimableIdleSession, forceKillPty, raceWithTimeout, shutdownDaemon, trackManagedTerminalAgent, unregisterManagedTerminalPid } from './terminal/lifecycle-helpers'
 import { PtyInputQueue } from './pty-input-queue'
 import { PtyOutputBatcher } from './pty-output-batcher'
 import { PtyRingBuffer } from './pty-ring-buffer'
@@ -729,10 +729,17 @@ export class TerminalManager {
     let clean = false
     try {
       this.stopAll()
-      const shutdown = shutdownDaemon(this.daemon, options.deadlineMs)
+      // The RPC can close the daemon pipe before its last exit events arrive.
+      // Local node-pty must still drain its native callbacks even after OS exit.
+      const shutdown = shutdownDaemon(this.daemon, options.deadlineMs)?.then(() => {
+        if (this.platform === 'win32') this.exitDrain.settleWhere(daemonPtyExited)
+      })
       const forceKill = options.forceKill ?? (pty => forceKillPty(pty, this.platform, QUIT_TREE_GRACE_MS))
       const [drained] = await Promise.all([
-        this.exitDrain.drain({ ...options, forceKill }),
+        this.exitDrain.drain({ ...options, forceKill: pty => {
+          if (this.daemon && this.platform === 'win32' && daemonPtyExited(pty)) this.exitDrain.settle(pty)
+          else forceKill(pty)
+        } }),
         shutdown
       ])
       clean = drained.pending === 0
