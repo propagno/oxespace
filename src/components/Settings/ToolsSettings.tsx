@@ -196,7 +196,7 @@ export function ToolsSettings({ rootPath: propRootPath, workspaceId: propWorkspa
       </div>
       {tab === 'mcp' && <div className={styles.headerActions}>
         {connectedServers.length > 0 && <Badge intent="success"><Plug size={12} aria-hidden="true" />{connectedServers.length} MCP</Badge>}
-        <Button variant="secondary" size="sm" onClick={() => useUIStore.getState().openMcpPanel()}>{t('tools.manageMcp')}</Button>
+        <Button variant="secondary" size="sm" data-mcp-manager-trigger="" onClick={() => useUIStore.getState().openMcpPanel()}>{t('tools.manageMcp')}</Button>
         {rootPath && <Button variant="secondary" size="sm" disabled={busy} onClick={reload}><RefreshCw size={14} aria-hidden="true" /> {t('tools.reload')}</Button>}
       </div>}
     </div>
@@ -227,6 +227,16 @@ export function ToolsSettings({ rootPath: propRootPath, workspaceId: propWorkspa
               {invalid && <Notice intent="warning" title={t('tools.invalidYaml.title', { file: OXE_YAML })}>
                 <code>{yamlPath(rootPath)}</code>: {t(effectiveFrom === 'last-valid' ? 'tools.invalidYaml.bodyLastValid' : effectiveFrom === 'defaults' ? 'tools.invalidYaml.bodyDefaults' : 'tools.invalidYaml.body')}
               </Notice>}
+              {report.profiles && <details data-testid="mcp-profiles">
+                <summary>{t('tools.profiles.title')}</summary>
+                <p className={styles.hint}>{t('tools.profiles.scope')}</p>
+                <dl className={styles.costs}>
+                  {report.profiles.map(row => <div key={row.profile}>
+                    <dt>{t(`tools.profiles.${row.profile}`)}</dt>
+                    <dd>{t('tools.profiles.size', { tools: row.tools, bytes: formatNumber(row.bytes) })}</dd>
+                  </div>)}
+                </dl>
+              </details>}
               <div className={styles.totalsWrap}>
                 <dl className={styles.totals} aria-label={t('tools.totals.title')}>
                   <div><dt>{t('tools.totals.plain')}</dt><dd>{costText(t, report.totals.plainConversation)}</dd></div>

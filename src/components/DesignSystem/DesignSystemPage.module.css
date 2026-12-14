@@ -24,7 +24,7 @@
 .sectionTitle:first-child { margin-top: 0; }
 
 /* Light and dark side by side: each column forces its mode and surface style with data-mode and data-surface. */
-.modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: var(--space-4); }
+.modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: var(--space-4); }
 .mode { display: grid; gap: var(--space-4); align-content: start; padding: var(--space-5); border: 1px solid var(--bd-subtle); border-radius: var(--radius-lg); background: var(--surface-canvas); color: var(--tx-primary); }
 .modeLabel { font-size: var(--fs-xs); font-weight: var(--weight-semibold); letter-spacing: 0; text-transform: none; color: var(--tx-muted); }
 
@@ -73,3 +73,41 @@
 .cardCopy { margin: var(--space-1) 0 0; font-size: var(--fs-xs); color: var(--tx-muted); }
 .sidebarPreview { border: 1px solid var(--bd-subtle); border-radius: var(--radius-md); overflow: hidden; background: var(--surface-chrome); }
 .panePreview { display: grid; border: 1px solid var(--bd-subtle); border-radius: var(--radius-md); overflow: hidden; background: var(--surface-base); }
+
+.sectionPicker { display: none; }
+.page { grid-template-rows: minmax(0, 1fr); }
+.nav { overflow-y: auto; }
+.navItem { flex: none; }
+.header > div:first-child { min-width: 0; }
+.mode, .stack { grid-template-columns: minmax(0, 1fr); }
+
+@media (max-width: 1024px) {
+  .header { flex-direction: column; gap: var(--space-3); }
+  .headerControls { max-width: 100%; }
+  .headerControls > span { width: auto; }
+  .main { padding: var(--space-4); }
+}
+
+@media (max-width: 760px) {
+  .page { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .nav {
+    padding: calc(max(var(--bar-lg), env(titlebar-area-height, 0px)) + var(--space-2)) var(--space-3) var(--space-2);
+    padding-inline-start: calc(var(--space-3) + var(--control-md) + var(--space-2));
+    border: 0;
+    border-bottom: 1px solid var(--bd-subtle);
+  }
+  .navTitle, .navItem, .navFoot, .lead { display: none; }
+  .sectionPicker { display: block; }
+  .headerControls .close {
+    position: absolute;
+    inset-block-start: calc(max(var(--bar-lg), env(titlebar-area-height, 0px)) + var(--space-2));
+    inset-inline-start: var(--space-3);
+  }
+  .main { padding: var(--space-3); overflow-wrap: anywhere; }
+  .title { font-size: var(--fs-xl); }
+  .header { margin-bottom: var(--space-4); }
+  .mode, .brandTile { padding: var(--space-3); }
+  .typeRow { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+  .row > *, .bar { max-width: 100%; }
+  .tokenTable { table-layout: fixed; width: 100%; }
+}

@@ -26,15 +26,14 @@ export function canTransitionThreadOperation(from: ThreadOperationState, to: Thr
 
 /**
  * Delivery is about the *input*, not the turn's outcome: an interrupted or
- * failed turn was still delivered. Only an operation that never reached the
- * provider (`failed` before acknowledgement is indistinguishable here, so the
- * provider error is carried along) is rejected, and `unknown` stays unconfirmed.
+ * failed turn was still delivered. Failure before acknowledgement remains rejected.
+ * A failed turn with saved acknowledgement was delivered.
  */
-export function deriveThreadDelivery(operation: Pick<ThreadOperation, 'state' | 'error' | 'updatedAt'>): ThreadDelivery {
+export function deriveThreadDelivery(operation: Pick<ThreadOperation, 'state' | 'error' | 'updatedAt'> & { inputAcknowledged?: boolean }): ThreadDelivery {
   const { state, error, updatedAt } = operation
   if (state === 'created' || state === 'sent') return { state: 'sending', updatedAt }
   if (state === 'unknown') return { state: 'unconfirmed', ...(error ? { error } : {}), updatedAt }
-  if (state === 'failed') return { state: 'rejected', ...(error ? { error } : {}), updatedAt }
+  if (state === 'failed' && !operation.inputAcknowledged) return { state: 'rejected', ...(error ? { error } : {}), updatedAt }
   return { state: 'delivered', updatedAt }
 }
 

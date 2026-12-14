@@ -7,7 +7,19 @@ export interface DiagnosticCheck {
   detail: string
 }
 
+export interface McpAdmissionMetrics {
+  attempts: number
+  malformed: number
+  unknownTool: number
+  busy: number
+  beforeStart: number
+  listRequests: number
+  announced: number
+  persistenceFailures: number
+}
+
 export interface McpOperationMetrics {
+  admission?: McpAdmissionMetrics
   calls: number
   running: number
   errors: number

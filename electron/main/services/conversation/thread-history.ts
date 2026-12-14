@@ -275,6 +275,7 @@ export class ThreadHistory {
    */
   private deliveries(threadId: string, thread: ConversationThread, turns: ThreadTurn[]): Record<string, ThreadDelivery> {
     const byOperation = new Map<string, string>()
+    const acknowledged = new Set(turns.slice(-DELIVERY_LIMIT).filter(turn => turn.inputAcknowledged).map(turn => turn.operationId))
     for (const turn of turns.slice(-DELIVERY_LIMIT)) if (turn.operationId) byOperation.set(turn.operationId, turn.id)
     for (const item of thread.queue ?? []) if (item.operationId) byOperation.set(item.operationId, item.id)
     if (!byOperation.size) return {}
@@ -283,7 +284,7 @@ export class ThreadHistory {
     const result: Record<string, ThreadDelivery> = {}
     for (const row of rows) {
       const key = byOperation.get(row.id)
-      if (key) result[key] = deriveThreadDelivery({ state: row.state, ...(row.error ? { error: row.error } : {}), updatedAt: row.updated_at })
+      if (key) result[key] = deriveThreadDelivery({ state: row.state, inputAcknowledged: acknowledged.has(row.id), ...(row.error ? { error: row.error } : {}), updatedAt: row.updated_at })
     }
     return result
   }
@@ -421,11 +422,16 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
     return operation
   }
 
-  transitionOperation(threadId: string, operationId: string, state: ThreadOperationState, error?: string): ThreadOperation | undefined {
+  transitionOperation(threadId: string, operationId: string, state: ThreadOperationState, error?: string, owner?: ThreadTurn): ThreadOperation | undefined {
     const row = this.prepare('SELECT * FROM conversation_operations WHERE thread_id = ? AND id = ?').get(threadId, operationId) as {
       id: string; thread_id: string; turn_id: string | null; generation: number; kind: ThreadOperationKind; state: ThreadOperationState; error: string | null; created_at: number; updated_at: number
     } | undefined
     if (!row || !canTransitionThreadOperation(row.state, state)) return row ? this.operationFromRow(row) : undefined
+    // Save the delivery evidence in the owning turn JSON before the terminal
+    // outcome replaces the operation state. A rejected launch never reached ACK.
+    if (state === 'failed' && owner?.operationId === operationId && (row.state === 'acknowledged' || row.state === 'running')) {
+      owner.inputAcknowledged = true
+    }
     const updatedAt = Date.now()
     this.prepare('UPDATE conversation_operations SET state = ?, error = ?, updated_at = ? WHERE thread_id = ? AND id = ?')
       .run(state, error ?? null, updatedAt, threadId, operationId)

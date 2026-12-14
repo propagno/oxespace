@@ -1,5 +1,6 @@
 import { forwardRef, useRef, type HTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode } from 'react'
 import { X } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { IconButton } from './Button'
 import styles from './Sidebar.module.css'
 import { cx } from './cx'
@@ -31,16 +32,17 @@ export const SidebarFilter = forwardRef<HTMLInputElement, InputHTMLAttributes<HT
     if (typeof ref === 'function') ref(element)
     else if (ref) ref.current = element
   }
-  const hasText = rest.value !== undefined ? String(rest.value).length > 0 : false
+  const { t } = useTranslation('common')
+  const canClear = onClear && !rest.disabled && !rest.readOnly && rest.value !== undefined && String(rest.value).length > 0
   const clear = (): void => { onClear?.(); input.current?.focus() }
   return <div data-ui="sidebar-filter" className={cx(styles.filter, className)}>
     {icon ? <span className={styles.filterIcon} aria-hidden="true">{icon}</span> : null}
     <input ref={attach} type="search" className={styles.filterInput} {...rest} onKeyDown={event => {
       onKeyDown?.(event)
-      if (!event.defaultPrevented && event.key === 'Escape' && onClear && hasText) { event.preventDefault(); event.stopPropagation(); clear() }
+      if (!event.defaultPrevented && event.key === 'Escape' && canClear) { event.preventDefault(); event.stopPropagation(); clear() }
     }} />
-    {onClear && hasText
-      ? <IconButton size="sm" variant="ghost" label={clearLabel ?? ''} icon={<X size={12} aria-hidden="true" />} onClick={clear} />
+    {canClear
+      ? <IconButton size="sm" variant="ghost" label={clearLabel || t('nav.clearSearch')} icon={<X size={12} aria-hidden="true" />} onClick={clear} />
       : hint ? <kbd className={styles.filterHint}>{hint}</kbd> : null}
   </div>
 })

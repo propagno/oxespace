@@ -43,6 +43,20 @@
 .dialogFooter > [data-align='start'] { margin-right: auto; }
 /* U1: the footer's `extra` slot holds one or more secondary actions at the start. */
 .dialogExtra { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+@media (max-width: 560px), (max-height: 480px) {
+  .dialog { max-height: calc(100dvh - var(--bar-lg) - var(--space-4)); top: calc(50% + var(--bar-lg) / 2); }
+  .dialogHeader, .dialogFooter { flex-shrink: 0; padding: var(--space-2) var(--space-3); }
+  .dialogBody { padding: var(--space-3); }
+  .dialogFooter { max-height: 38dvh; overflow-y: auto; }
+  .dialogExtra { min-width: 0; }
+  [data-dialog-footer] [data-ui='button']:not([data-variant='link']) {
+    padding: var(--space-1) var(--space-2);
+    height: auto;
+    min-height: var(--button-h);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
 
 /* Floating surfaces: popover, menus, tooltip */
 .floating {
@@ -65,6 +79,8 @@
 .menuCompact .menuSeparator { margin: var(--space-1) var(--space-0-5); }
 .menuItem {
   display: flex;
+  min-width: 0;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: var(--space-2);
   min-height: var(--row-1);
@@ -79,6 +95,10 @@
   transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
 }
 .menuItem[data-highlighted], .menuItem[data-state='open'] { background: var(--fill-hover); color: var(--tx-primary); }
+.menuItem:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+@media (pointer: coarse) {
+  .menu .menuItem { min-height: max(var(--control-lg), 44px); }
+}
 .menuSubChevron { margin-left: auto; padding-left: var(--space-2); box-sizing: content-box; color: var(--tx-muted); }
 .menuItem[data-disabled] { color: var(--tx-disabled); cursor: default; }
 .menuItem.danger { color: var(--intent-danger-fg); }
@@ -87,7 +107,7 @@
 .menuItem[data-highlighted] svg, .menuItem[data-state='open'] svg { color: var(--tx-primary); }
 .menuItem.danger svg, .menuItem.danger[data-highlighted] svg { color: inherit; }
 .menuShortcut { margin-left: auto; padding-left: var(--space-4); font-size: var(--fs-xs); color: var(--tx-muted); white-space: nowrap; }
-.menuLabel { padding: var(--space-1-5) var(--space-2-5, 10px) var(--space-2); margin-bottom: var(--space-1); border-bottom: 1px solid color-mix(in srgb, var(--tx-primary) 10%, transparent); font-size: var(--fs-xs); font-weight: var(--weight-medium); color: var(--tx-muted); }
+.menuLabel { padding: var(--space-1-5) var(--space-2-5, 10px) var(--space-2); margin-bottom: var(--space-1); border-bottom: 1px solid color-mix(in srgb, var(--tx-primary) 10%, transparent); font-size: var(--fs-xs); font-weight: var(--weight-medium); color: var(--tx-muted); overflow-wrap: anywhere; }
 .menuSeparator { height: 1px; margin: var(--space-1-5) var(--space-1); background: color-mix(in srgb, var(--tx-primary) 12%, transparent); }
 /* Keep long command lists compact without shrinking their interactive rows. */
 .menu:has(> :nth-child(12)) { row-gap: 0; }

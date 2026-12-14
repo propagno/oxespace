@@ -24,3 +24,13 @@ describe('Thread turn presentation', () => {
     expect(threadTurnPresentation(events)).toMatchObject({ finalMessageId: undefined, actionCount: 1, unconfirmedActions: 1 })
   })
 })
+
+it('only recovers failed attempts with a later confirmed retry on the same native operation', () => {
+  const first = { type: 'tool', name: 'test', id: 'call', turnId: 'turn', agentId: 'child', attempt: 1, detail: '', state: 'failed' } as const
+  const retry = { ...first, attempt: 2, state: 'completed' } as const
+  expect(threadTurnPresentation([first, retry])).toMatchObject({ failedActions: 0, recoveredActions: 1 })
+  for (const other of [{ agentId: 'other' }, { turnId: 'other' }, { id: 'other' }, { attempt: 1 }, { exitCode: 1 }]) {
+    expect(threadTurnPresentation([first, { ...retry, ...other }]).recoveredActions).toBe(0)
+  }
+  expect(threadTurnPresentation([retry, first]).recoveredActions).toBe(0)
+})

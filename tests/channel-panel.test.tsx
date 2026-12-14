@@ -21,6 +21,38 @@ const stub = (channelApi: object | undefined) => { Object.defineProperty(window,
 afterEach(() => { cleanup(); useThreadStore.setState({ snapshot: null } as never) })
 
 describe('channels beta', () => {
+  it('offers retry instead of creating a duplicate channel when the list fails', async () => {
+    const listAll = vi.fn().mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce([channel])
+    stub({ listAll, read: async () => view, onChanged: () => () => {} })
+    render(<ChannelsDialog onClose={() => {}} />)
+    const retry = await screen.findByRole('button', { name: 'Reload channels' })
+    expect(screen.queryByLabelText('Channel name')).toBeNull()
+    await userEvent.click(retry)
+    expect(await screen.findByLabelText('Message')).toBeInTheDocument()
+  })
+
+  it('keeps drafts separate while switching channels and returns focus after dismissing creation', async () => {
+    const user = userEvent.setup()
+    const other = { ...channel, id: 'c2', name: 'review' }
+    const send = vi.fn()
+    stub({ listAll: async () => [channel, other], read: async (id: string) => ({ ...view, channel: id === 'c1' ? channel : other }), send, onChanged: () => () => {} })
+    render(<ChannelsDialog onClose={() => {}} />)
+    await user.type(await screen.findByLabelText('Message'), 'first')
+    const trigger = screen.getByRole('button', { name: 'New channel' })
+    await user.click(trigger)
+    const name = await screen.findByLabelText('Channel name')
+    await user.type(name, '###  ')
+    expect(screen.getByRole('button', { name: 'Create channel' })).toBeDisabled()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(trigger).toHaveFocus())
+    await user.click(screen.getByRole('button', { name: /^review,/ }))
+    expect(await screen.findByLabelText('Message')).toHaveValue('')
+    await user.type(screen.getByLabelText('Message'), 'second')
+    await user.click(screen.getByRole('button', { name: /^release,/ }))
+    expect(await screen.findByLabelText('Message')).toHaveValue('first')
+    expect(send).not.toHaveBeenCalled()
+  })
+
   it('creates the first channel, adds an agent and addresses the draft without sending it', async () => {
     useThreadStore.setState({ snapshot: { thread: { id: 'x', workspaceId: 'w', projectId: 'p', rootPath: '/p' } } } as never)
     let current: Channel = { ...channel, members: [], leadMemberId: null }
@@ -44,6 +76,8 @@ describe('channels beta', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Message @Ana' }))
     expect(message).toHaveFocus()
     expect(message).toHaveValue('@Ana review')
+    message.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, isComposing: true, bubbles: true }))
+    message.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, repeat: true, bubbles: true }))
     expect(send).not.toHaveBeenCalled()
     await userEvent.click(screen.getByRole('button', { name: 'Send' }))
     expect(send).toHaveBeenCalledWith('c1', '@Ana review')

@@ -61,6 +61,11 @@ export class PtyExitDrain<P extends object> {
     void walk.catch(() => undefined)
   }
 
+  /** After daemon disconnect the pipe can no longer deliver the last exits. */
+  settleWhere(exited: (pty: P) => boolean): void {
+    for (const pty of this.open.keys()) if (exited(pty)) this.settle(pty)
+  }
+
   get size(): number {
     return this.open.size
   }

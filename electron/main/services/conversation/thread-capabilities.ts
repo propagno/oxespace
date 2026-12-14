@@ -61,7 +61,7 @@ export function threadCapabilityManifest(provider: ThreadProvider, native?: Conv
         ? experimental(true, 'Codex reports collaboration events; lifecycle remains owned by the active native turn')
         : provider === 'antigravity' ? capability(false, 'Antigravity does not report its subagents over ACP')
         : experimental(true, 'Native task events are observed after the parent result; real-account lifecycle validation is pending'),
-      subagentLifecycle: native?.stopTasks
+      subagentLifecycle: native?.stopTasks && native.taskStopScope !== 'tracking'
         ? capability(true, 'Running background tasks can be stopped; spawn, resume and retry stay with the provider', 'native')
         : capability(false, provider === 'antigravity' ? 'Antigravity does not expose child agent operations over ACP' : provider === 'codex'
           ? 'The Codex app-server version in use does not expose independent, idempotent child lifecycle operations'

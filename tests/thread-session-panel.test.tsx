@@ -182,9 +182,9 @@ describe('session panel actions', () => {
     const onOpenPanel = vi.fn()
     const events: ThreadEvent[] = [
       { type: 'tool', id: 'f', name: 'fileChange', state: 'completed', detail: 'a', files: [{ path: '/repo/src/a.ts', kind: 'update', state: 'completed', source: 'native-patch', additions: 3, deletions: 1 }] },
-      { type: 'subagent', id: 's', action: 'spawnAgent', state: 'running', receiverThreadIds: ['c'], agents: [] }
+      { type: 'subagent', id: 's', action: 'spawnAgent', state: 'running', startedAt: Date.now(), receiverThreadIds: ['c'], agents: [] }
     ]
-    renderPanel(snapshotWith({ background: { running: 2, since: 1 } }, events), { onOpenPanel })
+    renderPanel(snapshotWith({ background: { running: 2, since: Date.now() } }, events), { onOpenPanel })
     expect(screen.getByRole('list', { name: 'Changed files' })).toHaveTextContent('src/a.ts')
     expect(screen.getByText('+3')).toBeVisible()
     expect(screen.getByText('1 agent running')).toBeVisible()

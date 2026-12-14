@@ -2,7 +2,7 @@ use super::*;
 use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll};
-use tokio::io::{duplex, join, AsyncReadExt, ReadBuf};
+use tokio::io::{duplex, join, AsyncReadExt, AsyncWriteExt, ReadBuf};
 use tokio::time::timeout;
 
 fn estado() -> Arc<DaemonState> {

@@ -1,3 +1,4 @@
+import { DaemonOperations, type PtyDaemonPayload } from './daemon-operations'
 import { connect, type Socket } from 'node:net'
 import type { DaemonPtyClientOptions, DaemonSpawnInput, DaemonAttachedSession } from './daemon-pty-transport'
 import {
@@ -8,38 +9,39 @@ import {
 } from './daemon-pty-transport'
 import {
   PTY_DAEMON_MAX_FRAME_BYTES, PTY_DAEMON_PROTOCOL_VERSION, assertLocalDaemonEndpoint,
-  type PtyDaemonAttachResult, type PtyDaemonFileHashEntry, type PtyDaemonGitBranchResult,
-  type PtyDaemonGitShowBlobResult, type PtyDaemonGitStatusResult, type PtyDaemonNativeSessionFile,
-  type PtyDaemonOsProcessSample, type PtyDaemonParsedShellResult, type PtyDaemonReadScreenResult,
-  type PtyDaemonRedactSecretsResult, type PtyDaemonRequest, type PtyDaemonResourceUsageResult,
-  type PtyDaemonResponse, type PtyDaemonSearchFilesListResult, type PtyDaemonSearchWorkspaceResult,
-  type PtyDaemonServerMessage, type PtyDaemonSessionInfo, type PtyDaemonShellRiskResult,
-  type PtyDaemonSnapshotResult, type PtyDaemonSqlAnalysisResult, type PtyDaemonTranscriptSearchHit
+  type PtyDaemonAttachResult,
+  type PtyDaemonReadScreenResult,
+  type PtyDaemonResponse,
+  type PtyDaemonServerMessage,
+  type PtyDaemonSessionInfo,
+  type PtyDaemonSnapshotResult
 } from './pty-daemon-protocol'
 
 export { DaemonPtyProxy, resolveDaemonNodeExecutable, resolveRustDaemonExecutable }
 
 export type { DaemonPtyClientOptions, DaemonSpawnInput, DaemonAttachedSession }
 
-type PtyDaemonPayload = PtyDaemonRequest extends infer T ? (T extends PtyDaemonRequest ? Omit<T, 'id'> : never) : never
-
 interface PendingRpc {
   resolve: (value: unknown) => void
   reject: (error: Error) => void
 }
 
-export class DaemonPtyClient {
+export class DaemonPtyClient extends DaemonOperations {
   private socket: Socket | null = null
   private nextId = 1
   private readonly pending = new Map<number, PendingRpc>()
   private readonly proxies = new Map<string, DaemonPtyProxy>()
   private buffer = ''
+  private bufferedBytes = 0
   private checkedWorktreeDiff = false
   private shuttingDown = false
+  private generation = 0
+  private lastRecovery = -Infinity
 
   get supportsCheckedWorktreeDiff(): boolean { return this.connected && this.checkedWorktreeDiff }
 
   constructor(private readonly options: DaemonPtyClientOptions) {
+    super()
     assertLocalDaemonEndpoint(options.endpoint, options.platform ?? process.platform)
   }
 
@@ -57,6 +59,7 @@ export class DaemonPtyClient {
       })
     }
 
+    const generation = this.generation
     const timeoutMs = this.options.connectTimeoutMs ?? 5_000
     const socket = await new Promise<Socket>((resolve, reject) => {
       const sock = connect(this.options.endpoint)
@@ -77,7 +80,7 @@ export class DaemonPtyClient {
       sock.once('error', onError)
     })
 
-    if (this.shuttingDown) {
+    if (generation !== this.generation || this.shuttingDown || this.connected) {
       socket.destroy()
       throw new Error('PTY daemon client is shutting down')
     }
@@ -85,21 +88,27 @@ export class DaemonPtyClient {
     this.checkedWorktreeDiff = false
     this.socket = socket
     this.buffer = ''
+    this.bufferedBytes = 0
 
-    socket.on('data', (chunk: string) => this.onData(chunk))
-    socket.on('error', () => this.onSocketClosed())
-    socket.on('close', () => this.onSocketClosed())
+    socket.on('data', (chunk: string) => { if (socket === this.socket) this.onData(chunk) })
+    socket.on('error', () => this.onSocketClosed(socket))
+    socket.on('close', () => this.onSocketClosed(socket))
 
     try {
       const hello = await this.request<{ protocolVersion: number; pid: number; checkedWorktreeDiff?: boolean }>({
         type: 'hello',
         token: this.options.token,
         protocolVersion: PTY_DAEMON_PROTOCOL_VERSION
-      })
+      }, timeoutMs)
+      if (socket !== this.socket) throw Error('PTY daemon connection closed')
       this.checkedWorktreeDiff = hello.checkedWorktreeDiff === true
       return hello
     } catch (error) {
-      await this.detachClient()
+      if (this.socket === socket) {
+        this.socket = null
+        socket.destroy()
+        this.rejectPending(new Error('PTY daemon handshake failed'))
+      }
       throw error
     }
   }
@@ -172,86 +181,9 @@ export class DaemonPtyClient {
     return this.request<PtyDaemonSnapshotResult>({ type: 'readSnapshot', sessionId })
   }
 
-  async sampleOsProcesses(): Promise<PtyDaemonOsProcessSample[]> {
-    return this.request<PtyDaemonOsProcessSample[]>({ type: 'sampleOsProcesses' }, 4_000)
-  }
-
-  async killProcessTree(pid: number): Promise<{ terminated: boolean }> {
-    return this.request<{ terminated: boolean }>({ type: 'killProcessTree', pid }, 3_000)
-  }
-
-  async gitBranch(cwd: string, home?: string): Promise<PtyDaemonGitBranchResult> {
-    return this.request<PtyDaemonGitBranchResult>({ type: 'gitBranch', cwd, ...(home ? { home } : {}) }, 3_000)
-  }
-
-  async hashFiles(root: string, paths: string[]): Promise<PtyDaemonFileHashEntry[]> {
-    return this.request<PtyDaemonFileHashEntry[]>({ type: 'hashFiles', root, paths }, 5_000)
-  }
-
-  async gitShowBlob(root: string, rev: string, path: string): Promise<PtyDaemonGitShowBlobResult> {
-    return this.request<PtyDaemonGitShowBlobResult>({ type: 'gitShowBlob', root, rev, path }, 5_000)
-  }
-
-  async gitStatus(root: string): Promise<PtyDaemonGitStatusResult> {
-    return this.request<PtyDaemonGitStatusResult>({ type: 'gitStatus', root }, 5_000)
-  }
-
-  async discoverNativeSessions(input: { claudeRoot?: string; codexRoot?: string } = {}): Promise<PtyDaemonNativeSessionFile[]> {
-    return this.request<PtyDaemonNativeSessionFile[]>({
-      type: 'discoverNativeSessions',
-      ...(input.claudeRoot ? { claudeRoot: input.claudeRoot } : {}),
-      ...(input.codexRoot ? { codexRoot: input.codexRoot } : {})
-    }, 5_000)
-  }
-
-  async searchTranscripts(input: { query: string; claudeRoot?: string; codexRoot?: string; limit?: number }): Promise<PtyDaemonTranscriptSearchHit[]> {
-    return this.request<PtyDaemonTranscriptSearchHit[]>({
-      type: 'searchTranscripts',
-      query: input.query,
-      ...(input.claudeRoot ? { claudeRoot: input.claudeRoot } : {}),
-      ...(input.codexRoot ? { codexRoot: input.codexRoot } : {}),
-      ...(input.limit !== undefined ? { limit: input.limit } : {})
-    }, 10_000)
-  }
-
-  async listFiles(root: string, maxFiles?: number): Promise<PtyDaemonSearchFilesListResult> {
-    return this.request<PtyDaemonSearchFilesListResult>({ type: 'listFiles', root, ...(maxFiles !== undefined ? { maxFiles } : {}) }, 10_000)
-  }
-
-  async searchFiles(input: { root: string; query: string; caseSensitive?: boolean; isRegex?: boolean; includeIgnored?: boolean; globs?: string[] }): Promise<PtyDaemonSearchWorkspaceResult> {
-    return this.request<PtyDaemonSearchWorkspaceResult>({ type: 'searchFiles', ...input }, 20_000)
-  }
-
-  parseShell(line: string): Promise<PtyDaemonParsedShellResult> { return this.request<PtyDaemonParsedShellResult>({ type: 'parseShell', line }, 2_000) }
-  classifyShellRisk(line: string): Promise<PtyDaemonShellRiskResult> { return this.request<PtyDaemonShellRiskResult>({ type: 'classifyShellRisk', line }, 2_000) }
-  redactSecrets(text: string): Promise<PtyDaemonRedactSecretsResult> { return this.request<PtyDaemonRedactSecretsResult>({ type: 'redactSecrets', text }, 2_000) }
-  analyzeSql(sql: string, dialect?: string): Promise<PtyDaemonSqlAnalysisResult> { return this.request<PtyDaemonSqlAnalysisResult>({ type: 'analyzeSql', sql, ...(dialect ? { dialect } : {}) }, 3_000) }
-
-  async trackProcess(input: {
-    groupId: string
-    kind: 'terminal' | 'agent' | 'mcp' | string
-    label: string
-    pid: number
-  }): Promise<{ groupId: string; pid: number }> {
-    return this.request<{ groupId: string; pid: number }>({
-      type: 'trackProcess',
-      groupId: input.groupId,
-      kind: input.kind,
-      label: input.label,
-      pid: input.pid
-    })
-  }
-
-  async killGroup(groupId: string): Promise<{ terminated: boolean }> {
-    return this.request<{ terminated: boolean }>({ type: 'killGroup', groupId })
-  }
-
-  async getResourceUsage(rootPids?: number[]): Promise<PtyDaemonResourceUsageResult> {
-    return this.request<PtyDaemonResourceUsageResult>({ type: 'getResourceUsage', ...(rootPids && { rootPids }) })
-  }
-
   /** Disconnects this client cleanly without killing any daemon-owned PTY sessions. */
   async detachClient(): Promise<void> {
+    this.generation++
     const socket = this.socket
     this.socket = null
     this.proxies.clear()
@@ -290,8 +222,15 @@ export class DaemonPtyClient {
     if (this.socket && !this.socket.destroyed) return this.socket
     if (!this.options.reconnect) throw new Error('PTY daemon client is not connected')
     if (!this.reconnectPromise) {
+      const generation = this.generation
       this.reconnectPromise = this.options.reconnect()
-        .then(async next => { this.options.endpoint = next.endpoint; this.options.token = next.token; await this.connect() })
+        .then(async next => {
+          if (generation !== this.generation) throw new Error('PTY daemon client detached')
+          assertLocalDaemonEndpoint(next.endpoint, this.options.platform ?? process.platform)
+          this.options.endpoint = next.endpoint
+          this.options.token = next.token
+          await this.connect()
+        })
         .finally(() => { this.reconnectPromise = null })
     }
     await this.reconnectPromise
@@ -301,6 +240,13 @@ export class DaemonPtyClient {
   private request<T>(payload: PtyDaemonPayload, timeoutMs?: number, decode?: (value: unknown) => T): Promise<T> {
     // Delayed PTY cleanup must never start a replacement daemon during quit.
     if (this.shuttingDown && payload.type !== 'shutdown') return Promise.reject(new Error('PTY daemon client is shutting down'))
+    if (this.reconnectPromise && (payload.type === 'write' || payload.type === 'resize' || payload.type === 'killSession')) {
+      const owner = this.proxies.get(payload.sessionId)
+      return this.reconnectPromise.then(() => {
+        if (!owner || this.proxies.get(payload.sessionId) !== owner || !this.connected) throw Error('PTY session unavailable')
+        return this.request<T>(payload, timeoutMs, decode)
+      })
+    }
     const socket = this.socket
     if (!socket || socket.destroyed) {
       if (payload.type === 'hello' || payload.type === 'shutdown' || !this.options.reconnect) return Promise.reject(new Error('PTY daemon client is not connected'))
@@ -336,17 +282,27 @@ export class DaemonPtyClient {
   }
 
   private onData(chunk: string): void {
-    this.buffer += chunk
-    if (this.buffer.length > PTY_DAEMON_MAX_FRAME_BYTES) {
-      void this.detachClient()
-      return
-    }
-    let newlineIdx = this.buffer.indexOf('\n')
-    while (newlineIdx >= 0) {
-      const line = this.buffer.slice(0, newlineIdx).trim()
-      this.buffer = this.buffer.slice(newlineIdx + 1)
+    // Bound each UTF-8 frame, independent of how the pipe grouped the reads.
+    let offset = 0
+    while (offset < chunk.length) {
+      const end = chunk.indexOf('\n', offset)
+      const part = end < 0 ? chunk.slice(offset) : chunk.slice(offset, end)
+      this.bufferedBytes += Buffer.byteLength(part)
+      if (this.bufferedBytes > PTY_DAEMON_MAX_FRAME_BYTES) {
+        this.buffer = ''
+        this.bufferedBytes = 0
+        void this.detachClient()
+        return
+      }
+      if (end < 0) {
+        this.buffer += part
+        return
+      }
+      const line = (this.buffer + part).trim()
+      this.buffer = ''
+      this.bufferedBytes = 0
       if (line) this.handleLine(line)
-      newlineIdx = this.buffer.indexOf('\n')
+      offset = end + 1
     }
   }
 
@@ -372,9 +328,37 @@ export class DaemonPtyClient {
     else pending.reject(new Error(response.error || 'Daemon request failed'))
   }
 
-  private onSocketClosed(): void {
+  private onSocketClosed(socket: Socket): void {
+    if (socket !== this.socket) return
     this.socket = null
     this.rejectPending(new Error('PTY daemon connection closed'))
+    if (this.shuttingDown || !this.options.reconnect || !this.proxies.size || this.reconnectPromise) return
+    const sessions = new Map(this.proxies)
+    const finish = (sessionId: string, proxy: DaemonPtyProxy): void => {
+      if (this.proxies.get(sessionId) !== proxy) return
+      this.proxies.delete(sessionId)
+      proxy.end({ exitCode: 1 })
+    }
+    // One attempt per outage. Never start another daemon or replay user input.
+    if (performance.now() - this.lastRecovery < 5000) {
+      for (const [id, proxy] of sessions) finish(id, proxy)
+      return
+    }
+    this.lastRecovery = performance.now()
+    this.reconnectPromise = this.connect().then(async () => {
+      const replacement = this.socket
+      for (const [sessionId, proxy] of sessions) {
+        if (this.proxies.get(sessionId) !== proxy) continue
+        if (!replacement || this.socket !== replacement || replacement.destroyed) throw Error('Connection lost')
+        await this.request({ type: 'attachSession', sessionId }, 5000, value => {
+          const { session } = value as PtyDaemonAttachResult
+          if (!session.alive || session.sessionId !== sessionId || session.pid !== proxy.pid) finish(sessionId, proxy)
+        }).catch(() => finish(sessionId, proxy))
+      }
+      if (!this.connected) throw Error('Connection lost')
+    }).catch(() => {
+      for (const [id, proxy] of sessions) finish(id, proxy)
+    }).finally(() => { this.reconnectPromise = null })
   }
 
   private rejectPending(error: Error): void {

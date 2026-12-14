@@ -90,6 +90,7 @@ export function useThreadSections(projectIds: readonly string[], threads: readon
       return moved
     },
     announcement,
+    announce: setAnnouncement,
     movedId,
     clearMoved: () => setMovedId(null),
     setCollapsed: (section: ThreadSection, collapsed: boolean) => run(() => api().setSectionCollapsed({ id: section.id, collapsed })),

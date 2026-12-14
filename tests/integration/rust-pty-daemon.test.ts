@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { execFileSync, spawn } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { daemonStarter, isPidAlive, waitFor } from '../helpers/rust-daemon-fixture'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -17,31 +17,6 @@ import {
   PTY_DAEMON_PROTOCOL_VERSION,
   generateDaemonToken
 } from '../../electron/main/services/terminal/pty-daemon-protocol'
-
-function makeEndpoint(dir: string, tag: string): string {
-  return process.platform === 'win32'
-    ? `\\\\.\\pipe\\oxespace-rust-pty-${tag}-${randomUUID()}`
-    : join(dir, `oxespace-rust-pty-${tag}.sock`)
-}
-
-function isPidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
-}
-
-async function waitFor<T>(fn: () => Promise<T | null | false> | T | null | false, timeoutMs = 5_000, stepMs = 50): Promise<T> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    const val = await fn()
-    if (val) return val
-    await new Promise(r => setTimeout(r, stepMs))
-  }
-  throw new Error(`Condition not met within ${timeoutMs}ms`)
-}
 
 const rustBin = resolveRustDaemonExecutable()
 const requireRustDaemon = process.env.OXESPACE_REQUIRE_RUST_DAEMON === '1'
@@ -61,33 +36,7 @@ describe.skipIf(!rustBin && !requireRustDaemon)('oxe-pty-daemon (Rust) — end-t
     }
   })
 
-  async function startRustDaemon(dir: string, tag: string, idleMs = 60_000) {
-    const endpoint = makeEndpoint(dir, tag)
-    const token = generateDaemonToken()
-    const child = spawn(rustBin!, [], {
-      stdio: 'ignore',
-      windowsHide: true,
-      env: {
-        ...process.env,
-        OXESPACE_PTY_DAEMON_ENDPOINT: endpoint,
-        OXESPACE_PTY_DAEMON_TOKEN: token,
-        OXESPACE_PTY_DAEMON_IDLE_MS: String(idleMs)
-      }
-    })
-    cleanups.push(() => { try { child.kill() } catch { /* already gone */ } })
-
-    const client = await waitFor(async () => {
-      try {
-        const c = new DaemonPtyClient({ endpoint, token, connectTimeoutMs: 500 })
-        await c.connect()
-        return c
-      } catch {
-        return null
-      }
-    }, 5_000, 80)
-    cleanups.push(() => client.detachClient())
-    return { endpoint, token, child, client }
-  }
+  const startRustDaemon = daemonStarter(rustBin!, cleanups)
 
   it.each(['unstaged', 'staged-only', 'mixed', 'rename'])('worktreeDiffSummary matches Git HEAD or explicitly declines %s changes', async scenario => {
     const dir = mkdtempSync(join(tmpdir(), 'oxe-git-summary-'))
@@ -243,6 +192,54 @@ describe.skipIf(!rustBin && !requireRustDaemon)('oxe-pty-daemon (Rust) — end-t
     samples.sort((a, b) => a - b)
     console.log('PTY echo', { p50: samples[44], p95: samples[85], max: samples[89] })
   }, 180_000)
+
+  it('shuts down every live shell even when several PTY masters must close together', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'oxe-shutdown-'))
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+    const { client } = await startRustDaemon(dir, 'shutdown')
+    const count = process.env.OXE_BENCH_QUIT_16 === '1' ? 16 : 4
+    const file = process.platform === 'win32' ? 'cmd.exe' : '/bin/sh'
+    const sessions = await Promise.all(Array.from({ length: count }, (_, index) => client.spawnSession({
+      sessionId: 'quit-' + index, file, cwd: dir, cols: 80, rows: 24,
+      args: process.platform === 'win32' ? ['/d'] : ['-i']
+    })))
+    expect(sessions.every(session => session.pid > 1 && session.alive)).toBe(true)
+    expect(new Set(sessions.map(s => s.pid)).size).toBe(count)
+    expect(sessions.every(s => isPidAlive(s.pid))).toBe(true)
+    const start = performance.now()
+    expect((await client.shutdown()).terminated).toBe(sessions.length)
+    await waitFor(() => sessions.every(session => !isPidAlive(session.pid)), 5000, 10)
+    if (count === 16) console.log('16 shells stopped in ms', performance.now() - start)
+  }, 30000)
+
+  it('resubscribes after a lost pipe without restarting the PTY or replaying input', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'oxe-rebind-'))
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+    const { endpoint, token, client } = await startRustDaemon(dir, 'rebind')
+    const pane = new DaemonPtyClient({ endpoint, token, reconnect: async () => { throw Error('unexpected launch') } })
+    cleanups.push(() => pane.detachClient())
+    await pane.connect()
+    const sessionId = 'rebind'
+    const info = await client.spawnSession({
+      sessionId, file: NODE_EXECUTABLE, cwd: dir, cols: 80, rows: 24,
+      args: ['-e', "let n=0; require('node:readline').createInterface({input:process.stdin}).on('line',()=>console.log('ack-'+ ++n));console.log('ready')"]
+    })
+    cleanups.push(() => client.killSession(sessionId))
+    const { pty, ringTail } = await pane.attachSession(sessionId)
+    let output = ringTail
+    pty.onData(data => { output += data })
+    await waitFor(async () => output.includes('ready'))
+    await pane.write(sessionId, 'first\r')
+    await waitFor(async () => output.includes('ack-1'))
+    const transport = pane as unknown as { socket: import('node:net').Socket }
+    const old = transport.socket
+    old.destroy()
+    await waitFor(async () => pane.connected && transport.socket !== old)
+    await pane.write(sessionId, 'second\r')
+    await waitFor(async () => output.includes('ack-2'))
+    expect(output.match(/ack-1/g)).toHaveLength(1)
+    expect((await client.listSessions()).find(item => item.sessionId === sessionId)?.pid).toBe(info.pid)
+  }, 30000)
 
   it('enforces auth, survives client detach, and serves native VT readScreen without @xterm/headless', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'oxe-rust-e2e-'))

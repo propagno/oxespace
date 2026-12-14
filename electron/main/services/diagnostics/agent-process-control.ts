@@ -62,6 +62,7 @@ export interface AgentProcessControllerDeps {
  * External processes on the machine are strictly refused for every control operation.
  */
 export class AgentProcessController {
+  private readonly stopping = new WeakMap<ManagedAgentProcessRecord, Promise<AgentProcessActionResult>>()
   private readonly setOsPriority: (pid: number, priority: number) => void
   private readonly killTreeFn: (pid: number) => Promise<void>
   private readonly governance: ProcessGovernanceBackend
@@ -111,6 +112,9 @@ export class AgentProcessController {
     const samples = await this.deps.sampler().catch(() => [])
     const descendants = (await import('./agent-processes')).walkDescendants(samples, pid)
     const targets = [pid, ...descendants].filter(this.safeTargetFilter(samples))
+    if (this.deps.registry.get(pid) !== entry || !targets.includes(pid)) {
+      return { ok: false, rootPid: pid, priority, appliedPids: [], failedPids: [], jobGoverned: false, error: 'Agent process changed during sampling' }
+    }
     const osValue = priorityToOsValue(priority)
 
     const appliedPids: number[] = []
@@ -135,7 +139,7 @@ export class AgentProcessController {
     }
 
     const ok = appliedPids.length > 0 || jobGoverned
-    if (ok) {
+    if (ok && this.deps.registry.get(pid) === entry) {
       this.deps.registry.setPriorityState(pid, priority, jobGoverned)
     }
 
@@ -182,10 +186,14 @@ export class AgentProcessController {
           ? await this.deps.hibernateManaged(entry)
           : false
       if (!handled) {
+        const current = this.deps.registry.get(pid)
+        if (current !== entry || current.state === 'active' || current.isHeld?.() || this.stopping.has(entry)) {
+          return { ok: false, rootPid: pid, error: 'Agent process is no longer available for hibernation' }
+        }
         if (entry.stop) await entry.stop()
         else await this.killTreeFn(pid)
       }
-      this.deps.registry.unregister(pid)
+      if (this.deps.registry.get(pid) === entry) this.deps.registry.unregister(pid)
       return { ok: true, rootPid: pid }
     } catch (error) {
       return {
@@ -207,17 +215,29 @@ export class AgentProcessController {
       }
     }
 
+    const pending = this.stopping.get(entry)
+    if (pending) return pending
+    const task = this.stopManaged(entry).finally(() => this.stopping.delete(entry))
+    this.stopping.set(entry, task)
+    return task
+  }
+
+  private async stopManaged(entry: ManagedAgentProcessRecord): Promise<AgentProcessActionResult> {
+    const pid = entry.rootPid
+    const changed = { ok: false, rootPid: pid, error: 'Agent process changed during termination' }
     const samples = await this.deps.sampler().catch(() => [])
     const descendants = (await import('./agent-processes')).walkDescendants(samples, pid)
     const terminatedPids = [pid, ...descendants].filter(this.safeTargetFilter(samples))
 
     try {
+      if (this.deps.registry.get(pid) !== entry || !terminatedPids.includes(pid)) return changed
       await this.governance.closeGovernance?.(pid).catch(() => false)
-      if (entry.stop) {
-        await entry.stop().catch(() => undefined)
-      }
-      await this.killTreeFn(pid)
-      this.deps.registry.unregister(pid)
+      if (this.deps.registry.get(pid) !== entry) return changed
+      if (entry.stop) await entry.stop().catch(() => undefined)
+      // A successful transport close can remove its own record. Never signal
+      // that PID a second time once ownership is gone.
+      if (this.deps.registry.get(pid) === entry) await this.killTreeFn(pid)
+      if (this.deps.registry.get(pid) === entry) this.deps.registry.unregister(pid)
       return {
         ok: true,
         rootPid: pid,

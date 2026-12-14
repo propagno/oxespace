@@ -82,6 +82,41 @@ export class ExecutionJournal {
     return { ...expected, event_id: last.event_id }
   }
 
+  /** A checkpoint is a slot projection. All preceding facts remain in the journal
+   * for ordered replay. Truncation always establishes a new checkpoint boundary,
+   * so no earlier truncate can occur between the base and this transaction. */
+  private checkpoint(id: string, prior: number, sequence: number, size: number): ThreadEvent[] {
+    let events: ThreadEvent[] = []
+    if (prior) {
+      const row = this.db.prepare('SELECT seq,digest,data FROM thread_execution_snapshots WHERE thread_id=? AND seq=?').get(id, prior) as Row
+      try {
+        const value = unpack(row)
+        if (!Array.isArray(value) || !value.every(validThreadEvent)) throw Error('Invalid timeline base')
+        events = value
+      } catch {
+        // Use the normal verified fallback when the latest checkpoint is damaged.
+        return this.replay(id).events
+      }
+    }
+    // A stream can revise the same large message 512 times. Decode only its final
+    // evidence. Count all rows to detect a sequence gap before compacting.
+    const tail = this.db.prepare(`SELECT f.seq,f.slot,f.digest,f.data,t.revisions
+      FROM (SELECT slot,MAX(seq) AS latest,COUNT(*) AS revisions FROM thread_execution_v3
+            WHERE thread_id=? AND seq>? AND seq<=? GROUP BY slot) t
+      JOIN thread_execution_v3 f ON f.thread_id=? AND f.seq=t.latest ORDER BY t.slot`)
+    let count = 0
+    for (const row of tail.iterate(id, prior, sequence, id) as Iterable<Row & { slot: number; revisions: number }>) {
+      const fact = unpack(row) as ExecutionFact
+      if (fact.threadId !== id || fact.sequence !== row.seq || fact.slot !== row.slot) throw Error('Timeline gap')
+      // A rewind can discard slots introduced since the last checkpoint.
+      // Their facts count toward continuity but must not follow the truncate.
+      if (row.slot <= size) applyExecutionFact(events, fact)
+      count += row.revisions
+    }
+    if (count !== sequence - prior || events.length !== size) throw Error('Incomplete timeline checkpoint')
+    return events
+  }
+
   append(thread: Thread, changes: Change[], size: number, truncated: boolean, base: () => Change[]): void {
     if (!this.db.inTransaction) throw Error('Timeline writes require a transaction')
     if (!size && !changes.length && !truncated) return
@@ -92,6 +127,11 @@ export class ExecutionJournal {
     let cause = last?.event_id
     const legacy = sequence === 0 && (changes.length !== size || changes.some((entry, i) => entry.slot !== i))
     if (legacy) changes = base()
+    const checkpoint = sequence + changes.length - (prior?.seq ?? 0) >= 512 || truncated
+    // A complete import already visits every slot in order. Keep its sanitized payloads
+    // only until the checkpoint is packed, never across a transaction or a rollback.
+    const complete = checkpoint && changes.length === size && changes.every((entry, index) => entry.slot === index)
+      ? [] as ThreadEvent[] : undefined
     const insert = this.db.prepare('INSERT INTO thread_execution_v3 (thread_id,seq,event_id,slot,size,digest,data) VALUES (?,?,?,?,?,?,?)')
     const write = (slot: number, change?: Change) => {
       const event = change && compatibleEvent(change.event)
@@ -111,6 +151,7 @@ export class ExecutionJournal {
           destination: event ? destinations[event.type] ?? 'quarantine' : 'truncate' },
         body: !event ? { type: 'truncate' } : validThreadEvent(event) ? { type: 'put', payload: safePayload(event) } : { type: 'unsupported' }
       }
+      if (complete && fact.body.type === 'put') complete.push(fact.body.payload)
       const data = pack(fact)
       insert.run(thread.id, sequence, fact.eventId, slot, size, hash(data), data)
       cause = fact.eventId
@@ -123,8 +164,10 @@ export class ExecutionJournal {
       .run(thread.id, sequence)
     if (truncated) this.db.prepare('DELETE FROM thread_execution_deleted_envelopes WHERE thread_id=? AND seq>=?').run(thread.id, size)
     // A checkpoint is a sanitized projection, never a bag of commands to dispatch.
-    if (sequence - (prior?.seq ?? 0) >= 512 || truncated) {
-      const events = base().map(change => safePayload(change.event))
+    if (checkpoint) {
+      // Only use persisted evidence (including this transaction's tail). The
+      // caller's mutable snapshot can contain speculative edits before eventsFrom.
+      const events = complete?.length === size ? complete : this.checkpoint(thread.id, prior?.seq ?? 0, sequence, size)
       const data = pack(events)
       this.db.prepare('INSERT OR REPLACE INTO thread_execution_snapshots(thread_id,seq,digest,data) VALUES (?,?,?,?)').run(thread.id, sequence, hash(data), data)
       const keep = this.db.prepare('SELECT seq FROM thread_execution_snapshots WHERE thread_id=? ORDER BY seq DESC LIMIT 1 OFFSET 1').get(thread.id) as { seq: number } | undefined
@@ -201,9 +244,12 @@ export class ExecutionJournal {
   }
 
   replay(id: string): { events: ThreadEvent[]; sequence: number } {
-    const snapshots = this.db.prepare('SELECT seq,digest,data FROM thread_execution_snapshots WHERE thread_id=? ORDER BY seq DESC').all(id) as Row[]
+    const snapshots = this.db.prepare('SELECT seq,digest,data FROM thread_execution_snapshots WHERE thread_id=? ORDER BY seq DESC')
+    let hadSnapshot = false
     let events: ThreadEvent[] = [], sequence = 0
-    for (const snapshot of snapshots) {
+    // Loading the preceding checkpoint is only necessary on fallback.
+    for (const snapshot of snapshots.iterate(id) as Iterable<Row>) {
+      hadSnapshot = true
       try {
         const value = unpack(snapshot)
         if (!Array.isArray(value) || !value.every(validThreadEvent)) continue
@@ -221,7 +267,7 @@ export class ExecutionJournal {
     }
     const head = this.verifiedHead(id)
     if ((head?.seq ?? 0) !== sequence || (head?.size ?? 0) !== events.length) throw Error('Incomplete timeline replay')
-    if (!sequence && snapshots.length) throw Error('No valid timeline checkpoint')
+    if (!sequence && hadSnapshot) throw Error('No valid timeline checkpoint')
     return { events, sequence }
   }
 }

@@ -325,6 +325,11 @@ export function DesignSystemPage({ onClose }: { onClose: () => void }): ReactEle
     <ScaleVariables />
     <nav className={styles.nav} aria-label="Design system sections">
       <h1 className={styles.navTitle}><OxeLogo size={20} variant="compact" />Design system</h1>
+      <div className={styles.sectionPicker}>
+        <Select aria-label="Design system section" value={section}
+          options={SECTIONS.map(item => ({ value: item.id, label: item.label }))}
+          onChange={event => setSection(event.target.value as Section)} />
+      </div>
       {SECTIONS.map(item => <button key={item.id} type="button" className={styles.navItem} aria-current={item.id === section ? 'page' : undefined} onClick={() => setSection(item.id)}>{item.label}</button>)}
       <p className={styles.navFoot}>Tokens: src/design/tokens · Primitives: src/ui</p>
     </nav>
@@ -351,7 +356,7 @@ export function DesignSystemPage({ onClose }: { onClose: () => void }): ReactEle
             onChange={setDensity}
             options={[{ value: 'compact', label: 'Compact' }, { value: 'comfortable', label: 'Comfortable' }]}
           />
-          <IconButton label="Close design system" icon={<X size={16} />} onClick={onClose} />
+          <IconButton className={styles.close} label="Close design system" icon={<X size={16} />} onClick={onClose} />
         </div>
       </header>
       {section === 'brand' ? <BrandSection surface={surfaceStyle} scheme={colorScheme} /> : section === 'color' ? <ColorSection surface={surfaceStyle} scheme={colorScheme} /> : section === 'type' ? <TypeSection /> : section === 'shape' ? <ShapeSection surface={surfaceStyle} scheme={colorScheme} /> : section === 'motion' ? <MotionSection surface={surfaceStyle} scheme={colorScheme} /> : section === 'primitives' ? <BothModes surface={surfaceStyle} scheme={colorScheme}>{() => <Primitives152Gallery />}</BothModes> : section === 'states' ? <BothModes surface={surfaceStyle} scheme={colorScheme}>{() => <StatesGallery />}</BothModes> : <BothModes surface={surfaceStyle} scheme={colorScheme}>{() => <Gallery />}</BothModes>}

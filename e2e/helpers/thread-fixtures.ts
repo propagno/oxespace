@@ -162,12 +162,14 @@ export const THREAD_STATES: Record<ThreadStateName, ThreadStateDefinition> = {
     ]
   },
   'auth-failure': {
+    provider: 'codex',
     status: 'failed',
     title: 'Sign-in required',
     extra: { lastTurnStatus: 'failed' },
     events: () => [user('u1', 'Hello'), { type: 'completed', status: 'failed', errorCode: 'authentication' }]
   },
   running: {
+    provider: 'codex',
     status: 'running',
     title: 'Checking project files',
     extra: { connection: { state: 'connected', attempt: 0, changedAt: NOW, lastNativeSignalAt: NOW } },
@@ -254,6 +256,7 @@ export const THREAD_STATES: Record<ThreadStateName, ThreadStateDefinition> = {
     ]
   },
   'long-command': {
+    provider: 'codex',
     status: 'idle',
     title: 'Inspect project history',
     events: () => [
@@ -392,7 +395,8 @@ export async function registerThreadProject(app: ElectronApplication, page: Page
 /** Opens Thread mode, starts the fake thread on the new conversation screen (OXC-3: its first message creates it) and applies a named state. */
 export async function openThreadWithState(app: ElectronApplication, page: Page, root: string, state: ExtendedThreadStateName): Promise<void> {
   await modeButton(page, 'thread').click()
-  await page.getByRole('button', { name: 'New conversation in repo' }).click()
+  const language = await page.locator('html').getAttribute('lang')
+  await page.getByRole('button', { name: language === 'pt-BR' ? 'Nova conversa em repo' : 'New conversation in repo' }).click()
   await sendOpeningMessage(app, page)
   await page.locator('.thread-timeline').waitFor()
   await setThreadState(app, root, state)

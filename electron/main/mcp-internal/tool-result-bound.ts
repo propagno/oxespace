@@ -143,7 +143,7 @@ export function pruneToolOutputs(root: string, now = Date.now()): number {
 }
 
 export const MAX_RETAINED_BYTES = 16 * 1024 * 1024
-const PAGE_CHARS = 3500
+const DEFAULT_PAGE_BYTES = 3500
 
 export async function retainToolOutput(root: string, full: string): Promise<string> {
   if (Buffer.byteLength(full) > MAX_RETAINED_BYTES) throw new Error('Result exceeds retention budget.')
@@ -155,7 +155,7 @@ export async function retainToolOutput(root: string, full: string): Promise<stri
 }
 
 /** The caller only supplies an operation id. Its authorized ledger record supplies the file key. */
-export async function readPage(root: string | undefined, ref: string, offset: number) {
+export async function readPage(root: string | undefined, ref: string, offset: number, pageBytes = DEFAULT_PAGE_BYTES) {
   if (!root || !/^[a-f0-9-]{36}$/.test(ref)) throw new ActionRefused('Result unavailable.', 'not-found')
   const path = join(root, ref + '.txt')
   const info = await lstat(path).catch(() => undefined)
@@ -168,10 +168,17 @@ export async function readPage(root: string | undefined, ref: string, offset: nu
     if (current.dev !== info.dev || current.ino !== info.ino || current.size !== info.size) throw new ActionRefused('Result unavailable.', 'not-found')
     // Offsets are UTF-8 byte positions. Resuming at the previous boundary never splits a character.
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > info.size) throw new ActionRefused('Invalid offset.', 'invalid')
-    const buffer = Buffer.alloc(PAGE_CHARS)
+    if (!Number.isSafeInteger(pageBytes) || pageBytes < 4 || pageBytes > 30_000) throw new ActionRefused('Invalid page size.', 'invalid')
+    const buffer = Buffer.alloc(pageBytes)
     const { bytesRead } = await file.read(buffer, 0, buffer.length, offset)
     if (bytesRead && (buffer[0] & 192) === 128) throw new ActionRefused('Invalid UTF-8 boundary.', 'invalid')
-    const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(buffer.subarray(0, bytesRead), { stream: true })
+    let text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(buffer.subarray(0, bytesRead), { stream: true })
+    // Reserve space for the JSON envelope. Control characters can expand sixfold.
+    while (Buffer.byteLength(JSON.stringify(text)) > 30_000) {
+      let cut = Math.floor(text.length * 0.9)
+      if ((text.charCodeAt(cut) & 0xfc00) === 0xdc00) cut--
+      text = text.slice(0, cut)
+    }
     const end = offset + Buffer.byteLength(text)
     return { available: true, untrusted: true, text, offset, totalBytes: info.size, nextOffset: end < info.size ? end : null }
   } finally { await file.close() }

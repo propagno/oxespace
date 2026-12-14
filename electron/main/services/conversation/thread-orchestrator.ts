@@ -21,6 +21,7 @@ import { mainLanguage } from '../../i18n'
 import { deleteQueued, drainQueue, reorderQueued, resumeQueue, sendQueuedNow, steerQueued, updateQueued, type QueueHost } from './thread-queue'
 import { resolveMentionContext } from './thread-context-resolver'
 import { briefBlock } from './project-brief'
+import { reconcileToolResult } from './kernel/tool-call-machine'
 import { reduceThreadEvent, type KernelEffect } from './kernel/event-reducer'
 import { runThreadCommand, type CommandHost } from './kernel/command-router'
 import { assertSessionAllowed, ThreadRequestRefusalError, ThreadRequestRegistry } from './thread-request-registry'
@@ -48,7 +49,7 @@ import { sessionChatIds, type SessionHost } from './thread-sessions'
 import {
   ThreadChangeListeners, applyConfiguredAdapter, applyNativeRecovery, applyPortableImport, applyTurnCostAndUsage, approvalAuditSummary,
   configurationAuditSummary, createInitialThreadSnapshot, enqueueThreadInput, extractToolSummary,
-  findRunningSubagentTask, IDLE_SWEEP_MS, insertInitialThread, isImmediateDesktopSlashCommand,
+  stopRunningTask, IDLE_SWEEP_MS, insertInitialThread, isImmediateDesktopSlashCommand,
   loadNativeHistoryPages, normalizeLaunchFailure, connectAdapterOnce, persistSnapshot, prepareRequestEvent, prepareTurnPrompt,
   recordEventDiagnostic, recordTurnStart, repairRecoveredThreadTitle, resolveNextConfiguration, runStartupRecovery,
   settleBusyThreadsOnShutdown, stripAttachmentPaths, syncBackgroundSummary, workingRootOf, wrapLaunchError,
@@ -535,21 +536,7 @@ export class ThreadOrchestrator {
 
   /** Stops one running background task of the conversation's provider session. */
   async stopTask(id: string, taskId: string): Promise<void> {
-    const adapter = this.adapters.get(id)
-    const task = findRunningSubagentTask(this.read(id).events, taskId)
-    if (!task) throw Error('That background task is no longer running')
-    if (adapter && !adapter.stopTask) throw Error('This provider cannot stop background tasks from OxeChat')
-    if (!adapter?.stopTask) {
-      // No provider session is left to ask: the task cannot be running, so it stops being listed as running.
-      this.applyEvent(id, { ...task, state: 'unknown', completedAt: Date.now(), agents: task.agents.map(agent => ({ ...agent, status: 'unknown' as const })) })
-      return
-    }
-    await adapter.stopTask(taskId)
-    // If the task survived a session restart (not in the fresh adapter's in-memory map), settle it locally so "Stop waiting" always closes the banner.
-    const stillRunning = findRunningSubagentTask(this.read(id).events, taskId)
-    if (stillRunning) {
-      this.applyEvent(id, { ...stillRunning, state: 'interrupted', completedAt: Date.now(), agents: stillRunning.agents.map(agent => ({ ...agent, status: 'interrupted' as const })) })
-    }
+    await stopRunningTask(this.adapters.get(id), this.read(id).events, taskId)
   }
 
   async approve(id: string, requestId: string, decision: 'accept' | 'decline'): Promise<void> { await this.respond(id, requestId, { decision }) }
@@ -761,6 +748,15 @@ export class ThreadOrchestrator {
       recordRuntime('event-rejected', { thread: id, kind: 'invalid-event', state: 'ignored' })
       return
     }
+    if (event.type === 'tool' && event.reconcileOnly) {
+      // A settled conversation may have been evicted while the adapter was alive.
+      if (!owner && !this.threadExistsStmt.get(id)) return
+      const snapshot = owner ?? this.read(id)
+      if (snapshot.thread.provider !== 'codex' || generation !== (snapshot.thread.generation ?? 1)) return
+      const slot = reconcileToolResult(snapshot, event)
+      if (slot !== undefined) this.save(snapshot, { eventsFrom: slot })
+      return
+    }
     this.lastActivity.set(id, Date.now())
     if (event.type === 'delta' && event.offset === undefined) {
       if (!this.deltas.has(id) && !this.threadExistsStmt.get(id)) { this.applyEvent(id, event); return }
@@ -860,7 +856,7 @@ export class ThreadOrchestrator {
     this.runEffects(id, snapshot, event, result.after)
     // Before the queue drains (a microtask the effects just scheduled): a turn the provider refused before it did
     // any work moves to a backup model and runs again first.
-    if (event.type === 'completed' && event.status === 'failed') this.failOver(id, event.failure)
+    if (event.type === 'completed' && event.status === 'failed' && snapshot.thread.status === 'failed') this.failOver(id, event.failure)
     if (event.type === 'request' && event.request.policy && event.request.policy.decision !== 'ask' && this.adapters.get(id)?.respondRequest) {
       // After the adapter has finished announcing the request (Claude emits `approval` right after it).
       const request = event.request
@@ -929,7 +925,7 @@ export class ThreadOrchestrator {
         case 'busy-add': this.busy.add(id); break
         case 'busy-delete': this.busy.delete(id); break
         case 'finalizing-add': this.finalizing.add(id); break
-        case 'operation': this.history.transitionOperation(id, effect.operationId, effect.state, effect.error); break
+        case 'operation': this.history.transitionOperation(id, effect.operationId, effect.state, effect.error, snapshot.turns?.at(-1)); break
         case 'release-attachments': void this.releaseAttachments(id, effect.attachmentIds); break
         case 'refresh-capabilities': {
           const adapter = this.adapters.get(id)

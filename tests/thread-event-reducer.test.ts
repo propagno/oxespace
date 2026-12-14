@@ -130,17 +130,20 @@ describe('reduceThreadEvent', () => {
   })
 
   // OXE-585: a background agent's prompt outlives its turn.
-  it('keeps the conversation waiting for the person when a background prompt outlives the turn, idle once answered', () => {
+  it.each(['completed', 'failed', 'interrupted'] as const)('keeps child requests actionable after a %s parent until the last decision', status => {
     const s = snapshot()
     s.events.push({ type: 'request', id: 'bg', request: { id: 'bg', nativeId: 'bg', nativeMethod: 'can_use_tool:Bash', kind: 'approval', title: 'Run', generation: 1, createdAt: 0, state: 'pending', taskId: 'count' } })
-    reduceThreadEvent(s, { type: 'completed', status: 'completed' }, ctx({ pendingRequestCount: () => 1 }))
+    reduceThreadEvent(s, { type: 'completed', status }, ctx({ pendingRequestCount: () => 2 }))
     expect(s.thread.status).toBe('approval')
-    expect(s.turns?.[0].status).toBe('completed')
+    expect(s.turns?.[0].status).toBe(status)
+    expect(s.thread.lastTurnStatus).toBe(status)
+    reduceThreadEvent(s, { type: 'request-resolved', id: 'another', state: 'resolved', resolution: 'declined' }, ctx({ pendingRequestCount: () => 1 }))
+    expect(s.thread.status).toBe('approval')
     expect(s.events.find(e => e.type === 'request')).toMatchObject({ request: { state: 'pending' } })
     reduceThreadEvent(s, { type: 'request-resolved', id: 'bg', state: 'resolved', resolution: 'approved' }, ctx({ pendingRequestCount: () => 0 }))
-    expect(s.thread.status).toBe('idle')
+    expect(s.thread.status).toBe(status === 'completed' ? 'idle' : status)
     reduceThreadEvent(s, { type: 'approval-resolved', id: 'bg' }, ctx({ pendingRequestCount: () => 0 }))
-    expect(s.thread.status).toBe('idle')
+    expect(s.thread.status).toBe(status === 'completed' ? 'idle' : status)
     // A failed turn keeps saying so when a later prompt is answered.
     s.thread.status = 'failed'
     reduceThreadEvent(s, { type: 'request-resolved', id: 'other', state: 'cancelled', resolution: 'connection-lost' }, ctx({ pendingRequestCount: () => 0 }))

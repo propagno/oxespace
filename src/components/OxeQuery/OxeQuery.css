@@ -27,10 +27,16 @@
 .oq-tabs { display: flex; gap: var(--space-1); min-height: var(--bar-md); padding: var(--space-1-5) var(--space-3) 0; background: var(--surface-chrome); border-bottom: 1px solid color-mix(in srgb, var(--tx-primary) 10%, transparent); overflow-x: auto; }
 .oq-tab { position: relative; display: inline-flex; align-items: center; border-radius: var(--radius-sm) var(--radius-sm) 0 0; color: var(--tx-muted); }
 .oq-tab:hover { color: var(--tx-primary); }
+/* Keep both levels on one line. Only the label shrinks, never the production marker or close control. */
+.oq-tab, .oq-qtab { flex: none; max-width: min(32ch, 100%); }
+.oq-tab button[role='tab'], .oq-qtab button[role='tab'] { display: inline-flex; align-items: center; min-width: 0; white-space: nowrap; }
+.oq-tab button[role='tab'] > span, .oq-qtab button[role='tab'] > span { overflow: hidden; text-overflow: ellipsis; }
+.oq-tab .oq-tab-close, .oq-qtab .oq-tab-close { flex: none; }
+.oq-tab button:focus-visible, .oq-qtab button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--radius-sm); }
 .oq-tab[data-active='true'] { color: var(--tx-primary); background: var(--surface-base); box-shadow: inset 0 -2px 0 var(--accent); }
 .oq-tab button[role='tab'] { padding: 6px 10px; border: 0; color: inherit; background: transparent; font: inherit; font-size: var(--fs-xs); cursor: pointer; }
 .oq-tab .oq-tab-close { display: inline-grid; place-items: center; min-width: var(--control-sm); min-height: var(--control-sm); color: var(--tx-muted); }
-.oq-panels { position: relative; flex: 1; min-height: 0; }
+.oq-panels { position: relative; flex: 1; min-height: 0; container: query-panels / inline-size; }
 .oq-panel { position: absolute; inset: 0; display: flex; min-height: 0; }
 .oq-panel[hidden] { display: none; }
 
@@ -50,6 +56,18 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 
 .oq-workbench { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .oq-workbench-main { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+/* Preserve the desktop split preference when the view is too narrow for two panes. */
+@container query-panels (max-width: 560px) {
+  .oq-panel .oq-workbench { flex-direction: column; overflow-y: auto; }
+  .oq-workbench > .oq-tree {
+    width: 100%;
+    height: clamp(112px, 22vh, 180px);
+    border-right: 0;
+    border-bottom: 1px solid var(--bd-subtle);
+  }
+  .oq-workbench > [role="separator"][aria-orientation="vertical"] { display: none; }
+  .oq-workbench > .oq-workbench-main { flex: 1 0 480px; }
+}
 .oq-editor { position: relative; flex: none; min-height: 80px; overflow: hidden; border-top: 1px solid var(--bd-subtle); }
 .oq-badge { padding: 1px 8px; border: 1px solid var(--bd-subtle); border-radius: var(--radius-full, 999px); font-size: var(--fs-2xs); background: var(--surface-sunken); }
 /* The shortcut beside Run: the one action people repeat, so its key is always in sight. */
@@ -60,8 +78,7 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 .oq-badge[data-policy='true'] { color: var(--intent-danger-fg); }
 /* The table list's width is dragged with the splitter beside it. */
 .oq-tree { display: flex; flex-direction: column; width: var(--oq-tree-width, 200px); flex-shrink: 0; min-height: 0; padding: 8px 0 0; border-right: 1px solid var(--bd-subtle); background: var(--surface-base); font-size: var(--fs-xs); }
-.oq-welcome { flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); padding: 32px 24px; }
-.oq-welcome > :not([data-ui='sergipe-horizon']) { max-width: 480px; margin: 0 auto; }
+.oq-welcome > :not([data-ui='sergipe-horizon']) { max-width: min(100%, 480px); margin: 0 auto; flex-shrink: 0; }
 .oq-tree > p { margin: 4px 8px; }
 .oq-tree-head { display: flex; align-items: center; gap: 4px; padding: 0 8px 6px; }
 .oq-tree-search { display: flex; flex: 1; align-items: center; gap: var(--space-1-5); min-width: 0; padding: 0 var(--space-2); border: 1px solid var(--bd-subtle); border-radius: var(--radius-sm); color: var(--tx-muted); background: var(--surface-base, transparent); }
@@ -111,7 +128,19 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 .oq-documents > details { margin-bottom: var(--space-1); border: 1px solid var(--bd-subtle); border-radius: var(--radius-sm); background: var(--surface-base); }
 .oq-documents > details > summary { padding: 6px 10px; font-size: var(--fs-xs); cursor: pointer; font-family: var(--font-mono, ui-monospace, monospace); }
 
-.oq-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+.oq-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2-5, 10px) var(--space-3); }
+.oq-form > *, .oq-dialog-top-row > *, .oq-form :is(input, textarea, select), .oq-safety > * { min-width: 0; max-width: 100%; }
+.oq-dialog-form :is(.oq-safety, .oq-section-body, .oq-url) { grid-template-columns: minmax(0, 1fr); }
+.oq-dialog-form :is(.oq-form-pair, .oq-connect-by) { flex-wrap: wrap; }
+@media (max-width: 560px) {
+  .oq-dialog-form :is(.oq-form-pair, .oq-connect-by) { gap: var(--space-2); }
+  .oq-scope .oq-form, .oq-form.oq-scope { grid-template-columns: minmax(0, 1fr); }
+  .oq-dialog-form { overflow-wrap: anywhere; }
+  .oq-dialog-form .oq-section-body { padding-left: 0; }
+  .oq-dialog-form .oq-disclosure { white-space: normal; text-align: start; }
+  .oq-dialog-form .oq-engine-choice { flex: 1; }
+  .oq-dialog-form .oq-container-picker-section { width: 100%; }
+}
 .oq-form label { display: grid; gap: 4px; font-size: var(--fs-xs); color: var(--tx-secondary); }
 .oq-form input { padding: 6px 8px; }
 .oq-form .oq-form-wide { grid-column: 1 / -1; }
@@ -218,9 +247,7 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 .oq-staged li[data-kind="insert"] { border-left: 3px solid var(--intent-success-solid); }
 .oq-staged-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
 .oq-sql-preview { margin: 6px 0 0; padding: 8px; max-height: 160px; overflow: auto; font-size: var(--fs-xs); background: var(--surface-base); border-radius: var(--radius-sm); white-space: pre-wrap; }
-.oq-export { position: relative; display: inline-flex; align-items: center; gap: 6px; }
-.oq-export > ul { position: absolute; top: 100%; right: 0; z-index: var(--layer-dropdown); margin: var(--space-1) 0 0; padding: var(--space-1); list-style: none; background: var(--surface-raised); border: 1px solid var(--bd-default); border-radius: var(--radius-sm); min-width: 110px; }
-.oq-export > ul button { width: 100%; text-align: left; }
+.oq-export { display: inline-flex; align-items: center; gap: var(--space-1-5); }
 .oq-doc-actions { float: right; display: inline-flex; gap: 4px; }
 
 .oq-import { width: min(680px, calc(100vw - 48px)); }
@@ -362,7 +389,7 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 .oq-tab[data-color='amber'] { border-top: 3px solid var(--avatar-4); }
 .oq-tab[data-color='green'] { border-top: 3px solid var(--avatar-5); }
 .oq-tab[data-color='teal'] { border-top: 3px solid var(--avatar-6); }
-.oq-tab[data-environment='prod'] button[role='tab']::after { content: 'PROD'; margin-left: 6px; padding: 0 5px; border-radius: var(--radius-sm); font-size: var(--fs-2xs); color: var(--intent-danger-solid); border: 1px solid var(--intent-danger-solid); }
+.oq-tab[data-environment='prod'] button[role='tab']::after { content: 'PROD'; flex: none; margin-left: 6px; padding: 0 5px; border-radius: var(--radius-sm); font-size: var(--fs-2xs); color: var(--intent-danger-solid); border: 1px solid var(--intent-danger-solid); }
 .oq-reconnect { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 10px; padding: 8px 12px; border: 1px solid var(--intent-warning-solid, var(--bd-default)); border-radius: var(--radius-md); font-size: var(--fs-xs); }
 .oq-reconnect span { flex: 1 1 260px; }
 .oq-reconnect em, .oq-reconnect > [role="alert"] { flex-basis: 100%; font-style: normal; color: var(--tx-secondary); }
@@ -546,7 +573,7 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 .oq-array ol { margin: 6px 0 0; padding-left: 28px; }
 .oq-array li.is-null { color: var(--tx-muted); font-style: italic; }
 
-.oq-welcome { flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); padding: 24px; }
+.oq-welcome { flex-direction: column; align-items: center; justify-content: safe center; overflow-y: auto; gap: var(--space-2); padding: var(--space-6); }
 
 /* ── G12 Cockpit visual parity: active connection card, env pills, tab bar & SQL workbench chrome ── */
 .oq-active-conn { display: grid; gap: 4px; margin: 0 4px; padding: 8px 10px; border: 1px solid var(--bd-subtle); border-radius: var(--radius-md); background: var(--surface-raised); }
@@ -564,9 +591,9 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 
 .oq-engine-tag { border-color: var(--bd-subtle); background: var(--surface-sunken); font-family: var(--font-mono); }
 
-.oq-tabs-bar { display: flex; align-items: stretch; justify-content: space-between; gap: var(--space-3); min-height: var(--bar-lg); padding: 0 var(--space-3); border-bottom: 1px solid var(--bd-subtle); background: var(--surface-chrome); }
-.oq-tabs-bar > .oq-tabs { flex: 1; min-width: 0; padding: 4px 0 0; border-bottom: 0; }
-.oq-view-meta { display: inline-flex; align-items: center; gap: var(--space-2); flex: none; color: var(--tx-muted); font-family: var(--font-ui); font-size: var(--fs-2xs); }
+.oq-tabs-bar { display: flex; flex-wrap: wrap; row-gap: var(--space-1); align-items: stretch; justify-content: space-between; column-gap: var(--space-3); min-height: var(--bar-lg); padding: 0 var(--space-3); border-bottom: 1px solid var(--bd-subtle); background: var(--surface-chrome); }
+.oq-tabs-bar > .oq-tabs { flex: 1 1 14rem; min-width: 0; padding: 4px 0 0; border-bottom: 0; }
+.oq-view-meta { display: inline-flex; align-items: center; gap: var(--space-2); max-width: 100%; margin-left: auto; padding-block: var(--space-1); color: var(--tx-muted); font-family: var(--font-ui); font-size: var(--fs-2xs); }
 
 .oq-qtabs { background: var(--surface-chrome); border-bottom-color: var(--bd-subtle); }
 .oq-editor-toolbar { border-bottom: 1px solid var(--bd-subtle); background: var(--surface-base); }

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { AppDatabase } from '../db'
 import type { BackgroundManager } from '../services/background.service'
 import type { BackgroundJob } from '../../../shared/types/background'
-import { mcpOperationChanged, summarizeOperations } from './operation-observer'
+import { admissionMetrics, mcpOperationChanged, summarizeOperations } from './operation-observer'
 
 type Terminal = 'succeeded' | 'failed' | 'denied' | 'rejected' | 'cancelled' | 'timed_out' | 'unknown'
 type Progress = 'running' | 'waiting_approval' | 'cancel_requested'
@@ -65,10 +65,11 @@ export class ExecutionLedger {
   private readonly active = new Map<string, { controller: AbortController; requestCancel: () => void }>()
   private readonly jobs = new Map<string, (state: Terminal) => void>()
   private readonly unsubscribe?: () => void
-  private readonly counters = { listRequests: 0, announced: 0, persistenceFailures: 0 }
+  private readonly counters: ReturnType<typeof admissionMetrics>
   private nextPrune = 0
 
   constructor(db?: AppDatabase, private readonly background?: BackgroundManager) {
+    this.counters = admissionMetrics(db)
     // A test double without a DB may run the same protocol in bounded memory.
     if (db && typeof db.prepare === 'function' && typeof db.transaction === 'function') {
       const ready = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mcp_operations'").get()
@@ -208,13 +209,17 @@ export class ExecutionLedger {
     return true
   }
 
+  recordAdmission(kind: 'attempts' | 'malformed' | 'unknownTool' | 'busy' | 'beforeStart') {
+    this.counters[kind]++
+  }
+
   listed(count: number) {
     this.counters.listRequests++
     this.counters.announced += count
   }
 
   metrics() {
-    return { ...summarizeOperations(this.db, this.memory.values()), ...this.counters }
+    return { ...summarizeOperations(this.db, this.memory.values()), ...this.counters, admission: { ...this.counters } }
   }
 
   dispose() {

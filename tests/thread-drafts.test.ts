@@ -12,6 +12,19 @@ function memoryStorage(initial: Record<string, string> = {}) {
 }
 
 describe('Thread draft persistence', () => {
+  it('retries a failed draft write on lifecycle flush without an unbounded retry timer', () => {
+    const store = memoryStorage()
+    const write = vi.spyOn(store, 'setItem').mockImplementationOnce(() => { throw Error('disk busy') })
+    const writer = createDraftWriter(400, store)
+    writer.schedule({ t: 'última ação' })
+    writer.flush()
+    expect(loadDrafts(store)).toEqual({})
+    writer.flush()
+    writer.flush()
+    expect(loadDrafts(store)).toEqual({ t: 'última ação' })
+    expect(write).toHaveBeenCalledTimes(2)
+  })
+
   describe('sanitizeDrafts', () => {
     it('keeps text drafts and drops blank, non-string and malformed entries', () => {
       expect(sanitizeDrafts({ a: 'keep me', b: '   ', c: 42, d: null, e: '' })).toEqual({ a: 'keep me' })

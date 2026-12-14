@@ -32,18 +32,25 @@ const task = (events: ThreadEvent[]) => events.find((event): event is Extract<Th
 
 // OXE-585: a background agent asked for permission while its parent turn was ending.
 describe('a background agent prompt across the end of its turn', () => {
-  it('survives the parent result, is answered after the turn, reaches the CLI and lets the task complete', async () => {
+  it.each(['completed', 'failed'] as const)('survives a %s parent, is answered after the turn and lets the task complete', async status => {
     const f = fixture()
     await f.manager.send(f.id, 'Count the lines of notes.txt in a background agent')
     await vi.waitFor(() => expect(f.cli.writes.some(message => message.type === 'user')).toBe(true))
     f.emit({ type: 'system', subtype: 'init', session_id: 'native-1' })
     f.emit({ type: 'system', subtype: 'task_started', task_id: 'count', tool_use_id: 'toolu_count', description: 'Count lines of notes.txt', task_type: 'local_agent', uuid: 'b1' })
     f.emit({ type: 'control_request', request_id: 'child-bash', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'touch notes.lock', description: 'Mark notes.txt' }, tool_use_id: 'toolu_bash', agent_id: 'count' } })
-    f.emit({ type: 'result', subtype: 'success', result: 'The agent is running; I will follow up.', uuid: 'b2' })
+    f.emit(status === 'failed'
+      ? { type: 'result', subtype: 'error_during_execution', is_error: true, result: 'Synthetic turn failure', uuid: 'b2' }
+      : { type: 'result', subtype: 'success', result: 'The agent is running; I will follow up.', uuid: 'b2' })
 
-    await vi.waitFor(() => expect(f.manager.read(f.id).turns?.at(-1)?.status).toBe('completed'))
+    await vi.waitFor(() => expect(f.manager.read(f.id).turns?.at(-1)?.status).toBe(status))
     const after = f.manager.read(f.id)
     expect(after.thread.status).toBe('approval')
+    expect(after.thread.lastTurnStatus).toBe(status)
+    const page = new ThreadHistory(f.db).readWindow(f.id, 1)
+    expect(page.events.some(event => event.type === 'request')).toBe(false)
+    expect(page.pendingRequests).toMatchObject([{ id: 'child-bash', state: 'pending' }])
+    expect(Object.values(page.deliveries ?? {})).toMatchObject([{ state: 'delivered' }])
     expect(request(after.events, 'child-bash')?.request).toMatchObject({ state: 'pending', taskId: 'count' })
     // What the approval surfaces and the notifier read: the prompt is still listed for the person.
     expect(new ThreadHistory(f.db).pendingRequestsOf(f.id)).toEqual([expect.objectContaining({ id: 'child-bash', taskId: 'count', state: 'pending' })])
@@ -55,7 +62,8 @@ describe('a background agent prompt across the end of its turn', () => {
     expect(f.cli.writes).toContainEqual(expect.objectContaining({ type: 'control_response', response: expect.objectContaining({ subtype: 'success', request_id: 'child-bash', response: expect.objectContaining({ behavior: 'allow' }) }) }))
     const answered = f.manager.read(f.id)
     expect(request(answered.events, 'child-bash')?.request).toMatchObject({ state: 'resolved', resolution: 'approved' })
-    expect(answered.thread.status).toBe('idle')
+    expect(answered.thread.status).toBe(status === 'completed' ? 'idle' : status)
+    expect(answered.thread.lastTurnStatus).toBe(status)
 
     f.emit({ type: 'system', subtype: 'task_notification', task_id: 'count', status: 'completed', summary: 'Count lines of notes.txt', result: { content: [{ type: 'text', text: 'notes.txt has 12 lines.' }] }, uuid: 'b3' })
     await vi.waitFor(() => expect(task(f.manager.read(f.id).events)).toMatchObject({ state: 'completed', agents: [{ status: 'completed', message: 'notes.txt has 12 lines.' }] }))

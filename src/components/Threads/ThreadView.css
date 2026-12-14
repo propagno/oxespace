@@ -262,13 +262,18 @@
 .thread-live-activity.is-awaiting-input { padding: var(--space-2) var(--space-3); border: 1px solid var(--intent-warning-border); border-radius: var(--radius-md); background: var(--surface-chrome); }
 .thread-live-activity.is-awaiting-input .thread-live-activity-main > svg, .thread-live-activity.is-reconnecting .thread-live-activity-main > svg { color: var(--intent-warning-fg); }
 .thread-live-activity-main, .thread-live-activity-meta { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.thread-live-activity-main, .thread-live-activity-meta { flex-wrap: wrap; }
+.thread-background-targets { max-height: 35vh; overflow-y: auto; overflow-wrap: anywhere; }
+.thread-background-error { flex-basis: 100%; overflow-wrap: anywhere; color: var(--intent-danger-fg); }
 .thread-live-activity-main { color: var(--tx-secondary); }
 .thread-live-activity-main > svg { flex-shrink: 0; }
-.thread-live-activity-main > span[role="status"] { display: flex; align-items: baseline; flex: 1; min-width: 0; overflow: hidden; }
+.thread-live-activity-main > span[role="status"] { display: flex; align-items: baseline; flex: 1 1 10rem; min-width: 0; overflow: hidden; }
 /* The running step's own clock and, past three times its usual run here, a quiet note that it is slow. */
 .thread-live-activity-tool, .thread-live-activity-slow { flex: none; white-space: pre; font-variant-numeric: tabular-nums; color: var(--tx-muted); }
 .thread-live-activity-slow { color: var(--intent-warning-fg); }
 .thread-live-activity-main strong { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); }
+.thread-live-activity.is-stale strong, .thread-live-activity.is-awaiting-input strong,
+.thread-live-activity[data-phase='waiting'] strong { white-space: normal; overflow-wrap: anywhere; }
 .thread-live-activity-main time { margin-left: auto; flex-shrink: 0; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--tx-muted); }
 .thread-permissions { display: grid; gap: 16px; font-size: var(--fs-sm); }
 .thread-permissions h3 { display: flex; align-items: center; gap: var(--space-1-5); margin: 0 0 6px; font-size: var(--fs-sm); }
@@ -768,3 +773,7 @@
 .thread-failover-chip {
   font-variant-numeric: tabular-nums;
 }
+
+.thread-timing-toggle { background: none; border: 0; color: inherit; font: inherit; padding: var(--space-1); cursor: pointer; }
+.thread-timing-toggle:hover { text-decoration: underline; }
+.thread-timing-toggle:focus-visible { outline: 2px solid var(--focus-ring); }

@@ -39,6 +39,28 @@ const type = (text: string): void => { fireEvent.change(screen.getByLabelText('S
 const run = (): void => { fireEvent.click(screen.getAllByRole('button', { name: /^Run/ })[0]!) }
 
 describe('SqlWorkbench', () => {
+  it('moves between query tabs without running SQL and restores focus on close', async () => {
+    render(<SqlWorkbench connection={connection()} />)
+    await screen.findByLabelText('SQL editor')
+    const list = screen.getByRole('tablist', { name: 'Queries' })
+    fireEvent.click(within(list).getByRole('button', { name: 'New query' }))
+    const [first, second] = within(list).getAllByRole('tab')
+    expect(first).toHaveAttribute('tabindex', '-1')
+    expect(second).toHaveAttribute('tabindex', '0')
+    second.focus()
+    fireEvent.keyDown(second, { key: 'ArrowRight' })
+    expect(first).toHaveFocus()
+    expect(first).toHaveAttribute('aria-selected', 'true')
+    const panel = document.getElementById(first.getAttribute('aria-controls')!)
+    expect(panel).toHaveAttribute('aria-labelledby', first.id)
+    fireEvent.keyDown(first, { key: 'End' })
+    expect(second).toHaveFocus()
+    expect(panel).toHaveAttribute('aria-labelledby', second.id)
+    fireEvent.click(second.nextElementSibling!)
+    expect(first).toHaveFocus()
+    expect(api.callsOf('sql.run')).toHaveLength(0)
+  })
+
   it('runs the statement in the editor and shows its rows', async () => {
     render(<SqlWorkbench connection={connection()} />)
     await screen.findByLabelText('SQL editor') // Monaco loads with the first SQL tab, not with the view

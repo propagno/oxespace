@@ -1,5 +1,6 @@
 import { forwardRef, useRef, type InputHTMLAttributes, type KeyboardEvent, type ReactElement } from 'react'
 import { Search, X } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { IconButton } from './Button'
 import { cx } from './cx'
 import styles from './SearchInput.module.css'
@@ -24,7 +25,7 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(functi
     value,
     onChange,
     'aria-label': ariaLabel,
-    clearLabel = 'Clear search',
+    clearLabel,
     onClear,
     size = 'md',
     disabled = false,
@@ -41,7 +42,8 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(functi
     else if (ref) ref.current = element
   }
 
-  const hasValue = value.length > 0
+  const { t } = useTranslation('common')
+  const canClear = value.length > 0 && !disabled && !rest.readOnly
 
   const handleClear = (): void => {
     onChange('')
@@ -51,7 +53,7 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(functi
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
     onKeyDown?.(event)
-    if (!event.defaultPrevented && event.key === 'Escape' && hasValue && !disabled) {
+    if (!event.defaultPrevented && event.key === 'Escape' && canClear) {
       event.preventDefault()
       event.stopPropagation()
       handleClear()
@@ -77,11 +79,11 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(functi
         onChange={event => onChange(event.target.value)}
         onKeyDown={handleKeyDown}
       />
-      {hasValue && !disabled ? (
+      {canClear ? (
         <IconButton
           size="sm"
           variant="ghost"
-          label={clearLabel}
+          label={clearLabel || t('nav.clearSearch')}
           icon={<X size={12} aria-hidden="true" />}
           onClick={handleClear}
           className={styles.clear}

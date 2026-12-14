@@ -53,6 +53,15 @@ describe('Settings › Tools (F10)', () => {
   it('reports every group with its default mode and what it costs', async () => {
     const report = await toolGroupsReport(null)
     expect(report.rootPath).toBeNull()
+    const profiles = report.profiles!
+    expect(profiles.map(item => item.profile)).toEqual(['catalog', 'project', 'codex', 'claude', 'compact'])
+    const { activeTools } = await import('../../electron/main/mcp-internal/tool-registry')
+    const catalog = activeTools().map(entry => entry.descriptor)
+    expect(profiles[0]).toMatchObject({ tools: catalog.length, bytes: Buffer.byteLength(JSON.stringify(catalog)) })
+    for (const profile of profiles.slice(1)) {
+      expect(profile.tools).toBeGreaterThan(0)
+      expect(profile.bytes).toBeLessThan(profiles[0].bytes)
+    }
     expect(report.oxeYaml).toBe('missing')
     expect(report.groups.map(group => [group.id, group.mode, group.source, group.configurable])).toEqual([
       ['core', 'always', 'default', false], ['orchestration', 'on-demand', 'default', true], ['data', 'on-demand', 'default', true],

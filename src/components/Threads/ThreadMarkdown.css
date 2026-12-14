@@ -75,9 +75,10 @@
 .thread-code-block { margin: var(--space-4) 0; max-width: 100%; min-width: 0; overflow: hidden; background: var(--surface-raised); border: 1px solid color-mix(in srgb, var(--bd-subtle) 62%, transparent); border-radius: var(--radius-lg); }
 .thread-code-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) var(--space-3); background: color-mix(in srgb, var(--surface-chrome) 92%, var(--surface-raised)); border-bottom: 1px solid color-mix(in srgb, var(--bd-subtle) 55%, transparent); font-size: var(--fs-2xs); color: var(--tx-muted); }
 .thread-code-block:not(.thread-diagram-block) .thread-code-toolbar > button:last-child { margin-left: auto; }
+.thread-code-toolbar { flex-wrap: wrap; }
 .thread-code-meta { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; overflow: hidden; }
 .thread-code-filename { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); color: var(--tx-secondary); }
-.thread-code-actions { display: inline-flex; align-items: center; gap: var(--space-0-5); margin-left: auto; flex: none; }
+.thread-code-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-0-5); margin-left: auto; max-width: 100%; }
 .thread-code-action { height: var(--control-sm); min-height: var(--control-sm); padding: 0 var(--space-1-5); gap: var(--space-1); }
 .thread-code-action-secondary { opacity: 0.72; color: var(--tx-primary); transition: opacity var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard); }
 .thread-code-block:hover .thread-code-action-secondary,

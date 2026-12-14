@@ -120,7 +120,8 @@ export const ThreadHeader = memo(function ThreadHeader({
   const [switchingAccount, setSwitchingAccount] = useState(false)
   const [renamingTitle, setRenamingTitle] = useState(false)
   const [draftTitle, setDraftTitle] = useState('')
-  const renameInputRef = useRef<HTMLInputElement>(null)
+  const renameButtonRef = useRef<HTMLButtonElement>(null)
+  const renameFromButton = useRef(false)
   const commitGuardRef = useRef(false)
   const canRenameInline = Boolean(thread && !pending)
 
@@ -128,15 +129,19 @@ export const ThreadHeader = memo(function ThreadHeader({
     setRenamingTitle(false)
   }, [thread?.id])
 
-  const startInlineRename = (): void => {
+  const startInlineRename = (fromButton = false): void => {
     if (!canRenameInline) return
+    renameFromButton.current = fromButton
     commitGuardRef.current = false
     setDraftTitle(thread?.title?.trim() ?? '')
     setRenamingTitle(true)
-    setTimeout(() => {
-      renameInputRef.current?.focus()
-      renameInputRef.current?.select()
-    }, 0)
+  }
+
+  const restoreRenameFocus = (): void => {
+    requestAnimationFrame(() => {
+      if (renameFromButton.current && renameButtonRef.current) renameButtonRef.current.focus({ preventScroll: true })
+      else headingRef.current?.focus({ preventScroll: true, focusVisible: false } as FocusOptions)
+    })
   }
 
   const commitInlineRename = (restoreFocus = false): void => {
@@ -147,15 +152,13 @@ export const ThreadHeader = memo(function ThreadHeader({
     if (next && next !== (thread?.title?.trim() ?? '')) {
       onCommand(`/rename ${next}`)
     }
-    if (restoreFocus) {
-      requestAnimationFrame(() => headingRef.current?.focus({ preventScroll: true, focusVisible: false } as FocusOptions))
-    }
+    if (restoreFocus) restoreRenameFocus()
   }
 
   const cancelInlineRename = (): void => {
     commitGuardRef.current = true
     setRenamingTitle(false)
-    requestAnimationFrame(() => headingRef.current?.focus({ preventScroll: true, focusVisible: false } as FocusOptions))
+    restoreRenameFocus()
   }
 
   const currentAccountId = threadAccountId(thread)
@@ -376,7 +379,7 @@ export const ThreadHeader = memo(function ThreadHeader({
   return (
     <header className="thread-heading" data-ui="chat-header" {...(workspace ? workspaceColorAttrs(workspace) : {})}>
       <div className="thread-heading-identity">
-        <div className="thread-heading-title-row">
+        <div className="thread-heading-title-row" data-empty={!thread || undefined}>
           <div className="thread-heading-title-main">
             {linkedPersonalAgent ? (
               <>
@@ -407,9 +410,9 @@ export const ThreadHeader = memo(function ThreadHeader({
             ) : null}
             {renamingTitle ? (
               <input
-                ref={renameInputRef}
                 type="text"
                 autoFocus
+                onFocus={event => event.currentTarget.select()}
                 className="thread-heading-rename-input"
                 aria-label={t('moreActions.rename')}
                 value={draftTitle}
@@ -417,35 +420,38 @@ export const ThreadHeader = memo(function ThreadHeader({
                 onChange={event => setDraftTitle(event.currentTarget.value)}
                 onKeyDown={event => {
                   event.stopPropagation()
+                  if (event.nativeEvent.isComposing) return
                   if (event.key === 'Enter') { event.preventDefault(); commitInlineRename(true) }
                   if (event.key === 'Escape') { event.preventDefault(); cancelInlineRename() }
                 }}
                 onBlur={() => commitInlineRename(false)}
               />
             ) : (
-              <h1
-                ref={headingRef}
-                tabIndex={-1}
-                data-truncate-tip
-                title={heading}
-                data-ui="chat-title"
-                className={[canRenameInline ? 'is-renamable' : '', linkedPersonalAgent ? 'is-agent-subtopic' : ''].filter(Boolean).join(' ') || undefined}
-                onDoubleClick={startInlineRename}
-                onKeyDown={event => {
-                  if (canRenameInline && event.key === 'F2') { event.preventDefault(); startInlineRename() }
-                }}
-              >
-                <span className="thread-heading-title-text">{heading}</span>
+              <div className="thread-heading-title-group">
+                <h1
+                  ref={headingRef}
+                  tabIndex={-1}
+                  data-truncate-tip
+                  title={heading}
+                  data-ui="chat-title"
+                  className={[canRenameInline ? 'is-renamable' : '', linkedPersonalAgent ? 'is-agent-subtopic' : ''].filter(Boolean).join(' ') || undefined}
+                  onDoubleClick={() => startInlineRename()}
+                  onKeyDown={event => {
+                    if (canRenameInline && event.key === 'F2') { event.preventDefault(); startInlineRename() }
+                  }}
+                >
+                  <span className="thread-heading-title-text">{heading}</span>
+                </h1>
                 {canRenameInline && (
-                  <span
-                    className="thread-heading-edit-hint"
-                    aria-hidden="true"
-                    onClick={event => { event.stopPropagation(); startInlineRename() }}
-                  >
-                    <Pencil size={12} />
-                  </span>
+                  <IconButton ref={renameButtonRef} size="sm" label={t('moreActions.rename')} aria-keyshortcuts="F2"
+                    className="thread-heading-edit-hint" icon={<Pencil size={13} aria-hidden="true" />}
+                    onClick={() => startInlineRename(true)}
+                    onKeyDown={event => {
+                      if (event.key === 'F2') { event.preventDefault(); startInlineRename(true) }
+                    }}
+                  />
                 )}
-              </h1>
+              </div>
             )}
             {showAccountChip && (
               <Menu

@@ -6,7 +6,15 @@ import { resultSchema } from './capability-registry'
 // No coercion, removal of unknown keys, defaults or external schema loading.
 const ajv = new Ajv({ strict: true, allowUnionTypes: true, ownProperties: true, messages: true, addUsedSchema: false })
 const compiled = new WeakMap<Route, ValidateFunction>()
-export const validOutput = ajv.compile(resultSchema)
+const outputs = new WeakMap<object, ValidateFunction>()
+export function validOutput(data: unknown, schema: object = resultSchema) {
+  let validate = outputs.get(schema)
+  if (!validate) {
+    validate = ajv.compile(schema)
+    outputs.set(schema, validate)
+  }
+  return validate(data)
+}
 
 export function compileInput(route: Route) {
   const existing = compiled.get(route)

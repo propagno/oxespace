@@ -244,7 +244,7 @@ describe('design lint', () => {
       // OXE-152 (Part B: A1 composer/configuration, A5 conversation frame, A7 src/components/Threads at zero): 223.
       // WorkspaceBackgroundPanel migrated to DockPanel + IconButton: 221; further cleanup: 219.
       // HunkOpenMenu uses Menu and compact Settings uses Select.
-      expect(count(tsx, /<button\b/g)).toBeLessThanOrEqual(217)
+      expect(count(tsx, /<button\b/g)).toBeLessThanOrEqual(210)
     })
     it('alerts outside the primitives do not grow; use <ErrorState> or a field error', () => {
       expect(count(tsx, /role="alert"/g)).toBeLessThanOrEqual(0)

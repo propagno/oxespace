@@ -154,7 +154,7 @@ jobs:
           working-directory: mobile/android
           script: |
             sh -c 'ok=0; for i in $(seq 1 60); do if adb shell pm path android 2>/dev/null | grep -q "^package:"; then ok=$((ok+1)); [ "$ok" -ge 2 ] && echo "package service up" && exit 0; sleep 15; else ok=0; sleep 5; fi; done; echo "::error::the package service never came up"; exit 1'
-            ./gradlew --no-daemon connectedDebugAndroidTest
+            bash ../../scripts/android/connected-tests.sh
 
       - name: Require instrumented test results
         if: steps.sdk.outputs.available == 'true'

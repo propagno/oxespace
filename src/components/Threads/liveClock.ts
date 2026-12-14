@@ -27,15 +27,24 @@ function subscribe(listener: () => void): () => void {
 
 /** The last tick; with no clock mounted, the time of the first read in the last second (stable within a render). */
 function read(): number {
-  if (timer === undefined && Date.now() - now >= 1_000) now = Date.now()
+  const current = Date.now()
+  // An idle clock can outlive a wall-clock adjustment between conversations.
+  if (current < now || (timer === undefined && current - now >= 1_000)) now = current
   return now
 }
 
 const still = (): (() => void) => () => undefined
 
+// A signal may have arrived since the last shared tick. Sample once for
+// this render, keeping repeated React snapshot reads stable without polling.
+function signalReader() {
+  let sampled: number | undefined
+  return () => (sampled ??= Date.now())
+}
+
 /** Date.now(), refreshed once a second while `live` is true, from the shared tick. */
 export function useLiveNow(live = true): number {
-  return useSyncExternalStore(live ? subscribe : still, read)
+  return useSyncExternalStore(live ? subscribe : still, live ? read : signalReader())
 }
 
 /** "45s", "2m 14s" (en) / "45 s", "2 min 14 s" (pt-BR): the live clocks' wording. */

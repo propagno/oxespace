@@ -1,3 +1,4 @@
+import { AttachmentPreview, attachmentMediaUrl } from './AttachmentPreview'
 import { memo, useState } from 'react'
 import { threadAgentName } from '../../../shared/threadProviders'
 import { Check, Clock3, Copy, FileText, Folder, GitCompareArrows, Image as ImageIcon, MessageSquareText, Paperclip, Pencil, Split, TerminalSquare } from 'lucide-react'
@@ -21,10 +22,6 @@ import './ThreadMessagesChrome.css'
 const IMAGE_ATTACHMENT_EXT_RE = /\.(?:png|jpe?g|webp|gif|avif|bmp|svg)$/i
 function isImageAttachment(attachment: { mimeType?: string; name?: string }): boolean {
   return Boolean(attachment.mimeType?.startsWith('image/') || (attachment.name && IMAGE_ATTACHMENT_EXT_RE.test(attachment.name)))
-}
-function attachmentMediaUrl(threadId: string, attachmentId: string, width?: number): string {
-  const base = `oxe-media://attachment/?threadId=${encodeURIComponent(threadId)}&id=${encodeURIComponent(attachmentId)}`
-  return width ? `${base}&w=${width}` : base
 }
 
 export function authText(text: string): boolean { return /^Failed to authenticate:|^OAuth token (?:has expired|revoked)/i.test(text) }
@@ -246,7 +243,7 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({ event, turnId, 
                   testId="sent-attachment-hover"
                   content={() => (
                     <div className="thread-attachment-hover">
-                      <img src={hoverUrl} alt={attachment.name} className="thread-attachment-hover-img" />
+                      <AttachmentPreview src={hoverUrl} original={fullUrl} name={attachment.name} hover />
                       <div className="thread-attachment-hover-footer">
                         <span className="thread-attachment-hover-name">{attachment.name}</span>
                       </div>
@@ -273,7 +270,7 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({ event, turnId, 
                       eventId: event.id
                     })}
                   >
-                    <img src={thumbUrl} alt={attachment.name} loading="lazy" decoding="async" />
+                    <AttachmentPreview src={thumbUrl} original={fullUrl} name={attachment.name} />
                   </Button>
                 </FloatingHoverCard>
               </li>

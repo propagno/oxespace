@@ -210,14 +210,21 @@ button.mentionLink:focus-visible {
 }
 
 /* ── Lightbox Studio Modal (Print 4) ── */
+.lightboxScrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-modal);
+  background: var(--scrim);
+  backdrop-filter: blur(8px);
+}
+
 .lightboxOverlay {
   position: fixed;
   inset: 0;
   z-index: calc(var(--layer-modal) + 10);
   display: flex;
   flex-direction: column;
-  background: var(--scrim);
-  backdrop-filter: blur(8px);
+  overflow-y: auto;
 }
 
 .lightboxTop {
@@ -287,23 +294,26 @@ button.mentionLink:focus-visible {
 }
 
 .lightboxImage {
-  max-width: 92vw;
-  max-height: 78vh;
+  max-width: 100%;
+  max-height: 100%;
   object-fit: contain;
   border-radius: var(--radius-md);
   transition: transform var(--duration-fast) var(--ease-out);
 }
 
 .lightboxVideo {
-  max-width: 90vw;
-  max-height: 74vh;
+  max-width: 100%;
+  max-height: 100%;
   border-radius: var(--radius-md);
   background: var(--surface-sunken);
 }
 
 .lightboxBottom {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-height: 40vh;
+  overflow-y: auto;
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-2-5, 10px) var(--space-4);
@@ -340,6 +350,20 @@ button.mentionLink:focus-visible {
   align-items: center;
   justify-content: flex-end;
   min-width: 0;
+}
+
+.lightboxBottomRight .lightboxTools,
+.videoControls {
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.lightboxBottomLeft:empty,
+.lightboxBottomRight:empty,
+.lightboxNav:empty,
+.lightboxBottom:not(:has(button)) {
+  display: none;
 }
 
 .videoControls {

@@ -134,7 +134,9 @@ test('OxeChat conversation from Enter through live IPC to visible frames', async
         }, { capture: true, once: true })
       }, prompt)
       await composer.press('Enter')
-      await page.waitForFunction(() => (window as unknown as ProbeWindow).chatProbe.first, undefined, { timeout: 8000 })
+      // Start typing on delivery. Waiting for paint first can consume the
+      // entire stream on a delayed renderer, before the keystroke is sent.
+      await page.waitForFunction(() => (window as unknown as ProbeWindow).chatProbe.ipc, undefined, { timeout: 8000 })
       await composer.press('x')
       await page.waitForFunction(() => (window as unknown as ProbeWindow).chatProbe.end, undefined, { timeout: 9000 })
       const s = await page.evaluate(() => (window as unknown as ProbeWindow).chatProbe)

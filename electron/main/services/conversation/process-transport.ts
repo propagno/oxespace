@@ -152,6 +152,7 @@ export class AgentProcessTransport implements ConversationTransport {
   private readonly startedAt: number
   private readonly provider: string
   private registeredPid: number | null = null
+  private readonly stopOwnedProcess = () => this.close()
   private closed = false
   private closeListener: () => void = () => {}
   private dataListener: (chunk: Uint8Array) => void = () => {}
@@ -219,7 +220,7 @@ export class AgentProcessTransport implements ConversationTransport {
     void import('../terminal/daemon-pty')
       .then(({ getActivePtyDaemonClient }) => {
         const daemon = getActivePtyDaemonClient()
-        if (daemon) {
+        if (daemon && managedAgentProcessRegistry.get(pid)?.stop === this.stopOwnedProcess) {
           void daemon.trackProcess({ groupId: `agent:${pid}`, kind: 'agent', label: this.provider, pid }).catch(() => undefined)
         }
       })
@@ -232,7 +233,7 @@ export class AgentProcessTransport implements ConversationTransport {
       label: `${this.provider} ${kind}`,
       startedAt: this.startedAt,
       state: 'active',
-      stop: () => this.close()
+      stop: this.stopOwnedProcess
     })
   }
 
@@ -254,6 +255,7 @@ export class AgentProcessTransport implements ConversationTransport {
     // Only a live child: one that exited or died by a signal long ago may have handed its pid to someone else.
     // `closed` alone is not proof of death (a stdin error ends the transport while the agent may still run).
     if (!pid || this.child.exitCode !== null || this.child.signalCode !== null) { this.end(true); return }
+    if (managedAgentProcessRegistry.get(pid)?.stop !== this.stopOwnedProcess) { this.end(false); return }
     recordRuntime('process-stop', { ...this.diagnosticContext, pid })
     this.child.stdin.end()
     await killProcessTree(pid)
@@ -264,7 +266,9 @@ export class AgentProcessTransport implements ConversationTransport {
     // Only unregister once the OS child is actually gone (or after killProcessTree completes); a stdin error
     // closes the transport stream while the child may still be alive and must remain OXESpace-managed.
     if (processExited && this.registeredPid !== null) {
-      managedAgentProcessRegistry.unregister(this.registeredPid)
+      if (managedAgentProcessRegistry.get(this.registeredPid)?.stop === this.stopOwnedProcess) {
+        managedAgentProcessRegistry.unregister(this.registeredPid)
+      }
       this.registeredPid = null
     }
     if (this.closed) return

@@ -12,7 +12,10 @@ import { recordIncident } from '../services/diagnostics/incident-sink'
  * The policy resources an OXESpace tool answers to: the server key OxeChat gives it (`oxespace-delegation`) and the one
  * agents in OxeCode terminals see (`oxespace`), so a deny written either way holds.
  */
-export const oxespaceToolResources = (tool: string): string[] => [`mcp__oxespace-delegation__${tool}`, `mcp__oxespace__${tool}`]
+export const oxespaceToolResources = (tool: string): string[] => {
+  const bindings = tool === 'oxespace_operation_read' ? [tool, 'oxespace_operations'] : [tool]
+  return bindings.flatMap(name => [`mcp__oxespace-delegation__${name}`, `mcp__oxespace__${name}`])
+}
 
 type CallerContext = Pick<ToolContext, 'db' | 'workspaceServ' | 'executions' | 'executionId' | 'executionToken' | 'workspaceId'>
 type AuthenticatedCaller = { cwd: string; workspaceId: string; owner?: { kind: 'pane' | 'thread'; id: string } }

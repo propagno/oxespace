@@ -52,13 +52,19 @@ export async function freezeClock(page: Page): Promise<void> {
   await page.addInitScript(restoreUserTiming)
 }
 
+// Only a disposable profile actually created by this helper can be reopened.
+const testProfiles = new WeakMap<LaunchedApp, { root: string; child: ReturnType<ElectronApplication['process']> }>()
+
 /** Launches the built app against a temporary database (requires `npm run build` first). */
 /** `env` adds variables for one spec (e.g. OXESPACE_E2E_AGENT_STATE=1), on top of the defaults below. */
 /** `realClock` skips freezeClock, for a spec that needs time to move. */
 /** `firstRun` (OXE-331): 'leave' (default) leaves the first run through its footer OxeCode after a wizard launch, in
  * e2e/electron-main.cjs; 'stay' keeps it on screen, for specs about the first run. */
-export async function launchApp(options: { appearance?: Appearance; locale?: string; density?: Density; env?: Record<string, string>; realClock?: boolean; firstRun?: 'leave' | 'stay' } = {}): Promise<LaunchedApp> {
-  const root = mkdtempSync(join(tmpdir(), 'oxespace-visual-'))
+export async function launchApp(options: { reopen?: LaunchedApp; appearance?: Appearance; locale?: string; density?: Density; env?: Record<string, string>; realClock?: boolean; firstRun?: 'leave' | 'stay' } = {}): Promise<LaunchedApp> {
+  const prior = options.reopen && testProfiles.get(options.reopen)
+  if (options.reopen && prior?.child.exitCode !== 0) throw Error('Expected a cleanly closed test profile')
+  if (options.reopen) testProfiles.delete(options.reopen)
+  const root = prior?.root ?? mkdtempSync(join(tmpdir(), 'oxespace-visual-'))
   const workspaceRoot = join(root, 'demo-repo')
   mkdirSync(workspaceRoot, { recursive: true })
 
@@ -72,6 +78,7 @@ export async function launchApp(options: { appearance?: Appearance; locale?: str
       // A developer's home can itself be a repository. The demo fixture is independent.
       GIT_CEILING_DIRECTORIES: root,
       OXESPACE_DISABLE_SINGLE_INSTANCE: '1',
+      OXESPACE_QUIT_TRACE: '1',
       OXESPACE_E2E_MOCK_NATIVE: '1',
       OXESPACE_DB_PATH: join(root, 'oxespace.sqlite3'),
       // The system language the app sees; e2e/electron-main.cjs pins English when unset.
@@ -98,7 +105,9 @@ export async function launchApp(options: { appearance?: Appearance; locale?: str
   if (!options.realClock) await freezeClock(page)
 
   if (options.appearance || options.density) await setAppearance(page, options.appearance ?? 'light', options.density)
-  return { app, page, root, workspaceRoot, consoleErrors }
+  const launched = { app, page, root, workspaceRoot, consoleErrors }
+  testProfiles.set(launched, { root, child: app.process() })
+  return launched
 }
 
 export type Density = 'compact' | 'comfortable'

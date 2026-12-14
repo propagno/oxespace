@@ -184,6 +184,7 @@
     }
   },
   "announce": {
+    "backgroundRunning": "Turn ended. Background work is still running.",
     "needsInput": "The agent needs your input.",
     "needsInputMany": "The agent needs your input on {{count}} requests.",
     "working": "The agent is working.",
@@ -1060,6 +1061,17 @@
     "add": "Add to message"
   },
   "live": {
+    "hideBackground": "Hide tracking",
+    "showBackground": "Show background work",
+    "stopRequested": "Stop requested",
+    "stopTasks_one": "Stop 1 task",
+    "stopTasks_other": "Stop {{count}} tasks",
+    "stopTitle_one": "Stop 1 background task?",
+    "stopTitle_other": "Stop {{count}} background tasks?",
+    "stopDescription": "The provider will be asked to interrupt the listed tasks. Changes already made will remain.",
+    "stopFailed_one": "Could not stop this task",
+    "stopFailed_other": "Could not stop {{count}} tasks",
+    "targetsChanged": "The task list changed. Cancel and review the remaining tasks.",
     "runningCommand": "Running command",
     "runningCommandDetail": "Running command: {{detail}}",
     "runningACommand": "Running a command",
@@ -1560,6 +1572,7 @@
     "allowThisSessionHint": "This conversation only, until it ends or the app closes. No project rule is saved."
   },
   "requests": {
+    "jumpTo": "Go to request {{position}}",
     "waitingMany": "{{count}} requests are waiting for your answer",
     "carouselCounter": "{{current}} / {{total}}",
     "previous": "Previous request",
@@ -1737,6 +1750,8 @@
     "openToSide": "Open to the side",
     "moveUp": "Move up",
     "moveDown": "Move down",
+    "movedPosition": "{{name}}, position {{position}} of {{total}} in this list",
+    "orderUnsaved": "Couldn’t save the conversation order. It may reset when you reopen the sidebar.",
     "renameMenu": "Rename conversation…",
     "pin": "Pin conversation",
     "unpin": "Unpin conversation",
@@ -2047,6 +2062,9 @@
     "doneNoNumbers": "Conversation compacted."
   },
   "turnTiming": {
+    "expand": "Show details",
+    "collapse": "Hide details",
+    "recovered": "Recovered failures · {{count}}",
     "uncertain": "Turn ended",
     "completedWarnings": "Finished with warnings",
     "completed": "Finished",
@@ -2109,6 +2127,7 @@
     "kilobytes": "{{size}} KB",
     "sending": "Sending…",
     "latest": "Latest messages",
+    "newActivity": "New activity",
     "latestCount": "Latest messages · {{count}}",
     "signIn": "Sign in to {{provider}}",
     "reconnect": "Reconnect",
@@ -3287,6 +3306,7 @@
     "failureHint": "Add backup models in the model menu, and a limit or an outage moves this conversation to the next one on its own."
   },
   "channels": {
+    "retry": "Reload channels",
     "setup": "After creating the channel, add agents and use @name to choose who replies.",
     "listAgents": "Agents",
     "firstMember": "Add the first agent to start chatting.",

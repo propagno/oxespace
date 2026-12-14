@@ -106,6 +106,8 @@ export class DaemonPtyProxy implements IPty {
   pause(): void { /* noop on remote daemon transport */ }
   resume(): void { /* noop on remote daemon transport */ }
 
+  belongsTo(client: DaemonPtyTransportSink): boolean { return this.client === client }
+
   kill(signal?: string): void {
     if (this.ended) return
     void this.client.killSession(this.sessionId, signal).catch(() => undefined)

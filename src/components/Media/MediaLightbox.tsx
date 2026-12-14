@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
-import { createPortal } from 'react-dom'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import {
   Check,
   ChevronLeft,
@@ -18,6 +17,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import type { ThreadMediaGalleryItem } from '../../../shared/types/media'
 import { Button, IconButton } from '../../ui'
+import { ModalRoot, ModalSurface, ModalTitle } from '../../ui/Modal'
 import { formatMediaBytes, formatTimecode, getMediaBridge, type MediaKind } from './mediaTypes'
 import styles from './Media.module.css'
 
@@ -64,6 +64,7 @@ export function MediaLightbox({
   const [copiedPath, setCopiedPath] = useState(false)
   const [copiedImage, setCopiedImage] = useState(false)
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  const opener = useRef(document.activeElement)
   const bridge = getMediaBridge()
 
   useEffect(() => {
@@ -126,31 +127,17 @@ export function MediaLightbox({
     setZoom(1)
   }, [])
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        onClose()
-      } else if (event.key === 'ArrowLeft' && hasGalleryNav) {
-        event.preventDefault()
-        goPrev()
-      } else if (event.key === 'ArrowRight' && hasGalleryNav) {
-        event.preventDefault()
-        goNext()
-      } else if (activeKind === 'image' && (event.key === '+' || event.key === '=')) {
-        event.preventDefault()
-        zoomIn()
-      } else if (activeKind === 'image' && (event.key === '-' || event.key === '_')) {
-        event.preventDefault()
-        zoomOut()
-      } else if (activeKind === 'image' && event.key === '0') {
-        event.preventDefault()
-        resetZoom()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose, hasGalleryNav, goPrev, goNext, activeKind, zoomIn, zoomOut, resetZoom])
+  const onKey = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey || event.target instanceof HTMLMediaElement) return
+    if (event.key === 'ArrowLeft' && hasGalleryNav) goPrev()
+    else if (event.key === 'ArrowRight' && hasGalleryNav) goNext()
+    else if (activeKind === 'image' && (event.key === '+' || event.key === '=')) zoomIn()
+    else if (activeKind === 'image' && (event.key === '-' || event.key === '_')) zoomOut()
+    else if (activeKind === 'image' && event.key === '0') resetZoom()
+    else return
+    event.preventDefault()
+    event.stopPropagation()
+  }
 
   const stepFrame = (deltaFrames: number): void => {
     const el = videoRef.current
@@ -182,27 +169,33 @@ export function MediaLightbox({
 
   const counterLabel = isPt ? `${currentIdx + 1} de ${total}` : `${currentIdx + 1} of ${total}`
 
-  const overlay = (
-    <div
+  return <ModalRoot open onOpenChange={open => { if (!open) onClose() }}>
+    <ModalSurface
       className={styles.lightboxOverlay}
-      role="dialog"
-      aria-modal="true"
-      aria-label={activeName}
+      scrimClassName={styles.lightboxScrim}
+      aria-describedby={undefined}
+      onKeyDown={onKey}
+      onCloseAutoFocus={event => {
+        event.preventDefault()
+        if (document.activeElement !== document.body) return
+        const target = opener.current
+        if (target instanceof HTMLElement && target.isConnected) target.focus({ preventScroll: true })
+      }}
       data-testid="media-lightbox"
       onClick={event => { if (event.target === event.currentTarget) onClose() }}
     >
       <header className={styles.lightboxTop}>
         <IconButton variant="secondary" label={t('media.close')} icon={<X size={16} />} onClick={onClose} />
         <div className={styles.lightboxTitle}>
-          <strong title={activeFullPath || activeName}>{activeName}</strong>
+          <ModalTitle asChild><strong title={activeFullPath || activeName}>{activeName}</strong></ModalTitle>
           {metaParts.length > 0 && <span title={activeFullPath || undefined}>{metaParts.join(' · ')}</span>}
         </div>
         <div className={styles.lightboxTools}>
           {activeKind === 'image' && (
             <>
-              <IconButton size="sm" label={isPt ? 'Diminuir zoom' : 'Zoom out'} icon={<ZoomOut size={14} />} onClick={zoomOut} />
+              <IconButton size="sm" label={isPt ? 'Diminuir zoom' : 'Zoom out'} icon={<ZoomOut size={14} />} onClick={zoomOut} disabled={zoom <= 0.25} />
               <span className={styles.zoomValue}>{Math.round(zoom * 100)}%</span>
-              <IconButton size="sm" label={isPt ? 'Aumentar zoom' : 'Zoom in'} icon={<ZoomIn size={14} />} onClick={zoomIn} />
+              <IconButton size="sm" label={isPt ? 'Aumentar zoom' : 'Zoom in'} icon={<ZoomIn size={14} />} onClick={zoomIn} disabled={zoom >= 4} />
               <IconButton size="sm" label={isPt ? 'Ajustar' : 'Reset zoom'} icon={<RotateCcw size={13} />} onClick={resetZoom} />
             </>
           )}
@@ -308,7 +301,6 @@ export function MediaLightbox({
           )}
         </div>
       </footer>
-    </div>
-  )
-  return typeof document !== 'undefined' ? createPortal(overlay, document.body) : overlay
+    </ModalSurface>
+  </ModalRoot>
 }

@@ -214,6 +214,20 @@ describe('indexed Thread history', () => {
     expect(f.history.page('thread', undefined, 1)).toMatchObject({ total: 10021, events: [{ id: 'long-next' }] })
     expect(f.history.page('thread', 1, 1).events).toMatchObject([{ id: 'long-0' }])
   })
+  it.each(['sent', 'acknowledged', 'running'] as const)('keeps delivery separate from failure after %s', state => {
+    const f = fixture()
+    const op = f.history.beginOperation({ threadId: 'thread', turnId: 't', generation: 1, kind: 'turn' })
+    f.snapshot.turns = [{ id: 't', operationId: op.id, sequence: 1, status: 'failed', configuration: {} }]
+    f.snapshot.events = [{ type: 'message', id: 't', role: 'user', text: 'First' }, { type: 'completed', status: 'failed' }]
+    f.history.transitionOperation('thread', op.id, state)
+    f.history.transitionOperation('thread', op.id, 'failed', 'Synthetic failure', f.snapshot.turns[0])
+    f.history.write(f.snapshot)
+    const restored = f.history.readWindow('thread', 1)
+    expect(restored.deliveries?.t.state).toBe(state === 'sent' ? 'rejected' : 'delivered')
+    expect(restored.turns?.[0].status).toBe('failed')
+    expect(f.history.operations('thread').find(value => value.id === op.id)?.state).toBe('failed')
+  })
+
   it('projects delivery state for sent turns and queued inputs', () => {
     const f = fixture()
     const sent = f.history.beginOperation({ threadId: 'thread', turnId: 'turn-1', generation: 1, kind: 'turn' })

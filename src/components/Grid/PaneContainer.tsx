@@ -310,8 +310,41 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
         setMenuOpen(false)
       }
     }
+    const popover = popoverRef.current
+    const itemsIn = (menu: HTMLElement) => [...menu.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled):not([aria-disabled="true"])')]
+      .filter(item => item.closest('[role="menu"]') === menu)
+    if (popover) itemsIn(popover)[0]?.focus()
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setMenuOpen(false)
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return
+      const target = event.target instanceof HTMLElement ? event.target : null
+      const menu = target?.closest<HTMLElement>('[role="menu"]')
+      if (menu && popover?.contains(menu)) {
+        if (menu !== popover && (event.key === 'ArrowLeft' || event.key === 'Escape')) {
+          event.preventDefault()
+          setSubmenu(null)
+          if (menu.previousElementSibling instanceof HTMLElement) menu.previousElementSibling.focus()
+          return
+        }
+        if (['Home', 'End', 'ArrowDown', 'ArrowUp'].includes(event.key)) {
+          const items = itemsIn(menu)
+          if (!items.length) return
+          event.preventDefault()
+          const next = items.findIndex(item => item === target) + (event.key === 'ArrowDown' ? 1 : -1)
+          const index = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (next + items.length) % items.length
+          items[index].focus()
+          return
+        }
+        if (event.key === 'Tab') {
+          setMenuOpen(false)
+          menuButtonRef.current?.focus()
+          return
+        }
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setMenuOpen(false)
+        menuButtonRef.current?.focus()
+      }
     }
     // Capture phase so we close even if a pane stops propagation on bubble.
     document.addEventListener('pointerdown', onPointerDown, true)
@@ -379,6 +412,9 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
   // A closed menu forgets its open group, adjusted while rendering (OXE-310).
   if (!menuOpen && submenu !== null) setSubmenu(null)
   const toggleSubmenu = (id: string): void => setSubmenu(current => current === id ? null : id)
+  useEffect(() => {
+    if (submenu) popoverRef.current?.querySelector<HTMLElement>(':scope [role="menu"] [role^="menuitem"]:not(:disabled):not([aria-disabled="true"])')?.focus()
+  }, [submenu])
   // OXE-427: recompute placement when a submenu expands/collapses or lazy items load so "Close pane" is never clipped.
   useEffect(() => {
     if (!menuOpen) return
@@ -549,6 +585,11 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
               ref={menuButtonRef}
               className={`tile-btn${menuOpen ? ' active' : ''}`}
               aria-label={tc('paneMenu.more')}
+                onKeyDown={event => {
+                  if (event.key !== 'ArrowDown' || menuOpen) return
+                  event.preventDefault()
+                  event.currentTarget.click()
+                }}
               title={tc('paneMenu.more')}
               aria-haspopup="menu"
               aria-expanded={menuOpen}
@@ -563,7 +604,7 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
               <MoreHorizontal size={12} aria-hidden="true" />
             </button>
             {menuOpen ? (
-              <div ref={popoverRef} className="pane-actions-popover" role="menu" data-testid="pane-actions-menu" data-placement={menuPlacement.bottom === undefined ? 'below' : 'above'} style={{ position: 'fixed', top: menuPlacement.top ?? 'auto', bottom: menuPlacement.bottom ?? 'auto', right: menuPlacement.right ?? 'auto', left: menuPlacement.left ?? 'auto', maxHeight: menuPlacement.maxHeight, overflowY: 'auto', width: 'min(292px, 80vw)', maxWidth: 'calc(100vw - 32px)' }}>
+              <div ref={popoverRef} className="pane-actions-popover" role="menu" aria-label={tc('paneMenu.more')} data-testid="pane-actions-menu" data-placement={menuPlacement.bottom === undefined ? 'below' : 'above'} style={{ position: 'fixed', top: menuPlacement.top ?? 'auto', bottom: menuPlacement.bottom ?? 'auto', right: menuPlacement.right ?? 'auto', left: menuPlacement.left ?? 'auto', maxHeight: menuPlacement.maxHeight, overflowY: 'auto', width: 'min(292px, 80vw)', maxWidth: 'calc(100vw - 32px)' }}>
                 {isTerminalPane ? <>
                   <Button variant="ghost" role="menuitem" className={paneMenu.item} onClick={event => { event.stopPropagation(); runMenuAction(() => setDetailsOpen(true)) }}><Info size={14} aria-hidden="true" />{tc('paneMenu.details')}</Button>
                   <Button variant="ghost" role="menuitem" className={paneMenu.item} data-testid="pane-why-status" onClick={event => { event.stopPropagation(); runMenuAction(() => setExplainOpen(true)) }}><CircleHelp size={14} aria-hidden="true" />{tc('paneMenu.whyStatus')}</Button>

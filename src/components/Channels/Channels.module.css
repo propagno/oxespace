@@ -21,6 +21,7 @@
 
 .railHead {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
@@ -116,11 +117,15 @@
 
 .createForm {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.createActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
   gap: var(--space-2);
-  padding: var(--space-2-5, 10px);
-  border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-lg);
-  background: var(--surface-raised);
 }
 
 .main {
@@ -135,11 +140,9 @@
   background: var(--surface-canvas);
 }
 
-.setup, .setup .createForm { display: grid; gap: var(--space-3); }
-.setup .createForm { border: 0; padding: 0; background: transparent; }
-.setup .createForm > button { justify-self: end; }
+.setup { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
 .recipients { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-.recipients > button { color: var(--tx-accent); max-width: 100%; overflow-wrap: anywhere; }
+.recipients > button { color: var(--tx-accent); max-width: 100%; white-space: normal; height: auto; min-height: var(--control-sm); overflow-wrap: anywhere; }
 .emptyBody {
   margin: 0;
   font-size: var(--fs-xs);
@@ -161,6 +164,7 @@
 
 .channelHead {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
@@ -178,13 +182,15 @@
 
 .channelActionsGroup {
   display: inline-flex;
+  max-width: 100%;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   flex: none;
 }
 
 .channelAccessWrap {
-  width: 112px;
+  width: 10rem;
   flex: none;
 }
 
@@ -258,8 +264,8 @@
 }
 
 .memberHandle {
-  flex: none;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .memberSub {
@@ -323,6 +329,9 @@
 
 .eventHead {
   display: inline-flex;
+  max-width: 100%;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: var(--space-1-5);
   font-size: var(--fs-xs);
@@ -378,6 +387,7 @@
 
 .running li {
   display: flex;
+  overflow-wrap: anywhere;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
@@ -438,15 +448,16 @@
   .layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); max-height: 76vh; }
   .rail { max-height: 25vh; border-inline-end: 0; border-bottom: 1px solid var(--bd-subtle); }
   .railList { flex-direction: row; overflow-x: auto; flex: none; }
-  .railHead, .rail .createForm { flex: none; }
+  .railHead { flex: none; }
   .railList .channelItem { flex: none; width: auto; max-width: 100%; }
-  .channelHead, .memberRow, .channelActionsGroup { flex-wrap: wrap; max-width: 100%; }
+  .memberIdentity { flex-wrap: wrap; }
+  .memberSub { flex-basis: 100%; }
   .channel { min-height: min-content; }
   .addMemberRowSecondary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 520px) {
   .main { padding: var(--space-2); }
   .channelTitleGroup { flex-basis: 100%; }
-  .channelAccessWrap { width: auto; max-width: 100%; }
+  .channelAccessWrap { width: 100%; }
   .addMemberRowPrimary, .addMemberRowSecondary { grid-template-columns: minmax(0, 1fr); }
 }

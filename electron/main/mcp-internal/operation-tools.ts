@@ -1,12 +1,12 @@
 import type { ExecutionLedger, OperationScope, OperationSnapshot } from './execution-ledger'
-import { domainTool, str, type Args } from './domain-tool'
+import { domainTool, str, type Args, type DomainAction } from './domain-tool'
 import { ActionRefused } from '../services/agent-actions/agent-actions'
 import type { ToolContext } from './tool-registry'
 
 export interface OperationAccess {
   ledger: ExecutionLedger
   scope: OperationScope
-  read: (ref: string, offset: number) => Promise<unknown>
+  read: (ref: string, offset: number, pageBytes?: number) => Promise<unknown>
 }
 
 function access(ctx: ToolContext) {
@@ -31,7 +31,7 @@ async function owned(args: Args, ctx: ToolContext) {
 const properties = { operationId: { type: 'string', minLength: 1, maxLength: 64 } }
 const required = ['operationId']
 
-export const operationsTool = domainTool('oxespace_operations', 'Manage your MCP calls.', {
+const queries = {
   list: {
     level: 'read', description: 'Recent calls.',
     run: async (_args, _scope, ctx) => {
@@ -45,14 +45,20 @@ export const operationsTool = domainTool('oxespace_operations', 'Manage your MCP
     run: async (args, _scope, ctx) => receipt(await owned(args, ctx))
   },
   result: {
-    level: 'read', required, description: 'Use nextOffset as offset.',
-    properties: { ...properties, offset: { type: 'integer', minimum: 0 } },
+    level: 'read', required, description: 'Resume at nextOffset (bytes).',
+    properties: { ...properties, offset: { type: 'integer', minimum: 0 }, pageBytes: { type: 'integer', minimum: 4, maximum: 30000 } },
     run: async (args, _scope, ctx) => {
       const item = await owned(args, ctx)
       if (!item.resultRef) return { available: false, state: item.state, jobId: item.jobId, reason: 'No retained output. Use the original response or job output.' }
-      return access(ctx).read(item.resultRef, Number(args.offset ?? 0))
+      return access(ctx).read(item.resultRef, Number(args.offset ?? 0), args.pageBytes as number | undefined)
     }
-  },
+  }
+} satisfies Record<string, DomainAction>
+
+export const operationReads = domainTool('oxespace_operation_read', 'Read your own MCP receipts and retained output.', queries)
+operationReads.descriptor.annotations = { readOnlyHint: true, destructiveHint: false }
+export const operationsTool = domainTool('oxespace_operations', 'Manage your MCP calls.', {
+  ...queries,
   cancel: {
     level: 'write', properties, required, description: 'Request cancellation. Scripts use oxespace_stop_background_job.',
     run: async (args, _scope, ctx) => {

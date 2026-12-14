@@ -27,6 +27,15 @@
 .label {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+:global(.pane-actions-popover) .item:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+  background: var(--fill-hover);
+}
+@media (pointer: coarse) {
+  :global(.pane-actions-popover) .item { min-height: 44px; }
 }
 /* Unified right-aligned checkmark shared by every checkbox item in the ⋯ menu (OXE-427). */
 .check {

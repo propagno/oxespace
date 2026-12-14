@@ -1,5 +1,6 @@
 @layer oxe-reset, base, oxe-legacy;
-.field { display: grid; gap: var(--space-1); min-width: 0; }
+.field { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); min-width: 0; }
+.label, .hint, .error { overflow-wrap: anywhere; }
 .label { font-size: var(--fs-sm); font-weight: var(--weight-medium); color: var(--tx-primary); }
 .hint { font-size: var(--fs-xs); color: var(--tx-muted); }
 .error { font-size: var(--fs-xs); color: var(--intent-danger-fg); }
@@ -144,6 +145,18 @@
 .segment[aria-checked='true'][data-tone='danger'] { background: var(--intent-danger-solid); color: var(--tx-on-solid); }
 .segment:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .segment:disabled { opacity: 0.5; cursor: not-allowed; }
+@media (max-width: 560px) {
+  .segmented { max-width: 100%; flex-wrap: wrap; }
+  .segmented .segment {
+    height: auto;
+    min-height: max(var(--target-min), var(--control-md));
+    white-space: normal;
+    overflow-wrap: anywhere;
+    justify-content: center;
+    flex: 1 1 auto;
+    padding: var(--space-1) var(--space-2);
+  }
+}
 
 /* SwatchPicker: an 18 px dot drawn inside a 24×24 button, so the dots keep their size and the target meets 2.5.8. */
 .swatches { display: inline-flex; align-items: center; }

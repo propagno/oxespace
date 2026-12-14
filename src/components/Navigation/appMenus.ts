@@ -14,7 +14,8 @@ import { useSettingsStore } from '../../store/settings.store'
 export type AppMenuNode =
   /**
    * `unavailable`: the item can't run here and says why. Unlike `disabled` it stays reachable by keyboard and screen
-   * readers (aria-disabled), shows the reason as a second line, and selecting it says the reason again as a toast.
+   * readers (aria-disabled). Adjacent items share the same visible reason, each retains its accessible
+   * description, and selecting one repeats the reason as a toast.
    */
   | { kind: 'item'; id: string; label: string; shortcut?: string; disabled?: boolean; unavailable?: string; onSelect(): void }
   | { kind: 'radio'; id: string; label: string; shortcut?: string; checked: boolean; onSelect(): void }

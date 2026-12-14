@@ -1,9 +1,10 @@
 use super::{send_response, PtyDaemonResponse};
+use crate::outbound::Outbound;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
 };
-use tokio::sync::{mpsc, Semaphore};
+use tokio::sync::Semaphore;
 
 /// Limit admission before spawning. Waiting on the execution semaphore never
 /// occupies a blocking worker or stalls the connection's PTY/control reader.
@@ -39,7 +40,7 @@ impl Jobs {
     pub(super) fn submit(
         &self,
         id: u64,
-        tx: &mpsc::UnboundedSender<Vec<u8>>,
+        tx: &Outbound,
         work: impl FnOnce() -> PtyDaemonResponse + Send + 'static,
     ) {
         let Ok(admission) = self.admitted.clone().try_acquire_owned() else {
@@ -83,7 +84,7 @@ mod tests {
     async fn pressure_serializes_then_recovers_and_overflow_reports_its_id() {
         let jobs = Jobs::new(2, 2);
         let held = jobs.running.try_acquire().unwrap();
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx, mut rx) = crate::outbound::channel();
         jobs.update_pressure(10, 100);
         jobs.update_pressure(12, 100);
         jobs.update_pressure(0, 0);
@@ -117,7 +118,7 @@ mod tests {
     async fn abandoned_waiter_releases_admission_without_running() {
         let jobs = Jobs::new(1, 1);
         let _held = jobs.running.try_acquire().unwrap();
-        let (tx, rx) = mpsc::unbounded_channel();
+        let (tx, rx) = crate::outbound::channel();
         let ran = Arc::new(AtomicBool::new(false));
         let flag = ran.clone();
         jobs.submit(1, &tx, move || {

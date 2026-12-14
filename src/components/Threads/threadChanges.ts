@@ -54,6 +54,33 @@ export interface ThreadChangeEntry { key: string; toolId: string; file: ThreadFi
 export function threadChanges(events: ThreadEvent[]): ThreadChangeEntry[] {
   return events.flatMap(event => event.type === 'tool' || event.type === 'turn-diff' ? (event.files ?? []).map((file, index) => ({ key: `${event.id}:${index}`, toolId: event.id, file })) : [])
 }
+/**
+ * During live text updates only the assistant message changes. Retain the file count
+ * for the same ordered list of immutable tool/diff events and the same root pair.
+ * Retain only the file lists, never the tool output or the response text.
+ */
+export function createThreadFileCounter() {
+  let previous: ThreadFileChange[][] = []
+  let previousRoots: readonly string[] | undefined
+  let count = 0
+  return (events: ThreadEvent[], roots: readonly string[]): number => {
+    let index = 0
+    let next: ThreadFileChange[][] | undefined
+    for (const event of events) {
+      if ((event.type !== 'tool' && event.type !== 'turn-diff') || !event.files?.length) continue
+      if (!next && previous[index] !== event.files) next = previous.slice(0, index)
+      next?.push(event.files)
+      index++
+    }
+    if (!next && index === previous.length && roots === previousRoots) return count
+    previous = next ?? previous.slice(0, index)
+    previousRoots = roots
+    const paths = new Set<string>()
+    for (const files of previous) for (const file of files) paths.add(changePathKey(file.path, roots))
+    count = paths.size
+    return count
+  }
+}
 export function turnChanges(events: ThreadEvent[], roots?: string | readonly (string | undefined)[]): ThreadChangeEntry[] {
   const aggregates = events.filter(event => event.type === 'turn-diff')
   if (!aggregates.length) return threadChanges(events)

@@ -50,6 +50,10 @@ describe('Claude background task stop', () => {
     // The CLI does not know the task, so it is not running: the request succeeds in clearing it.
     await expect(refused).resolves.toBeUndefined()
 
+    const denied = f.adapter.stopTask('denied')
+    f.answer(f.stopRequests()[1].request_id as string, { subtype: 'error', error: 'Permission denied' })
+    await expect(denied).rejects.toThrow('refused the stop request')
+
     const silent = f.adapter.stopTask('bash_3')
     const assertion = expect(silent).rejects.toThrow('did not confirm')
     await vi.advanceTimersByTimeAsync(5_100)

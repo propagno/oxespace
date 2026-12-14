@@ -742,6 +742,7 @@ jobs:
         continue-on-error: ${{ !inputs.strict_perf_gate }}
         env:
           OXESPACE_PERF_GATE: "1"
+          OXE_TIMELINE_12K: "1"
           OXESPACE_PTY_HOST: "rust-daemon"
         run: |
           set -o pipefail
@@ -754,6 +755,7 @@ jobs:
         shell: bash
         env:
           OXESPACE_PERF_GATE: "1"
+          OXE_TIMELINE_12K: "1"
           OXESPACE_PTY_HOST: "rust-daemon"
         run: |
           set -o pipefail
@@ -866,6 +868,7 @@ jobs:
         shell: bash
         env:
           OXESPACE_PERF_GATE: "1"
+          OXE_TIMELINE_12K: "1"
           OXESPACE_PTY_HOST: "rust-daemon"
         run: |
           set -o pipefail

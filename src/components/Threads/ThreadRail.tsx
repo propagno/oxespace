@@ -2,6 +2,7 @@ import type { CSSProperties, ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Archive, CalendarClock, CircleAlert, Plus, Sparkles, Sun, UserRound } from 'lucide-react'
 import type { AgentFaceConfig } from '../../../shared/types/oxe-agents'
+import type { ThreadNavigationStatus } from './threadNavigationStatus'
 import type { ThreadProvider } from '../../../shared/types/thread'
 import { workspaceColorAttrs } from '../../../shared/workspace-color'
 import { IconButton, Tooltip } from '../../ui'
@@ -25,7 +26,7 @@ export interface ThreadRailConversation {
   subtitle?: string
   needsYou?: boolean
   current?: boolean
-  status?: 'running' | 'ready' | 'completed' | 'attention' | 'failed' | 'interrupted'
+  status?: ThreadNavigationStatus
   provider?: ThreadProvider
   projectId?: string
   color?: string | number | null
@@ -67,7 +68,7 @@ export function ThreadRail({
   const agentConvs = conversations.filter(conv => conv.isPersonalAgent)
 
   const renderConv = (conv: ThreadRailConversation) => {
-    const label = conv.needsYou ? t('sidebar.railNeedsDecision', { name: conv.title }) : conv.title
+    const label = conv.needsYou ? t('sidebar.railNeedsDecision', { name: conv.title }) : conv.status === 'unconfirmed' ? conv.title + ' · ' + t('activity.state.unknown') : conv.title
     const hasColor = conv.color != null || Boolean(conv.projectId)
     const colorAttrs = typeof conv.color !== 'string' && hasColor
       ? workspaceColorAttrs({ id: conv.projectId ?? conv.id, color: conv.color ?? null })
@@ -96,7 +97,7 @@ export function ThreadRail({
           icon={<>
             {conv.needsYou ? (
               <Sun size={15} aria-hidden="true" />
-            ) : conv.status === 'failed' ? (
+            ) : conv.status === 'failed' || conv.status === 'unconfirmed' ? (
               <CircleAlert size={14} aria-hidden="true" />
             ) : conv.agentFace ? (
               <SergipeMascot face={conv.agentFace} size={22} state={conv.status === 'running' ? 'working' : 'idle'} decorative />

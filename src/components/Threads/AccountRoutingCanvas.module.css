@@ -324,7 +324,7 @@
   align-items: center;
   gap: var(--space-1);
   flex: none;
-  max-width: 11rem;
+  max-width: min(11rem, 32%);
   min-height: var(--control-sm);
   padding: 0 var(--space-2);
   border: 1px solid var(--bd-subtle);

@@ -2562,6 +2562,7 @@
     "removed": "Coordination removed.",
     "memberRemoved": "{{member}} was removed from this coordination.",
     "filter": "Filter integrations by status",
+    "groupState": { "active": "Active", "paused": "Paused", "done": "Done" },
     "filters": {
       "active": "Active",
       "paused": "Paused",
@@ -2592,6 +2593,8 @@
     "moreActions": "More actions",
     "status": "Status",
     "groupStatus": "Group status",
+    "removeTitle": "Remove “{{name}}”?",
+    "removeDescription": "This removes the group, its member links and its handoffs.",
     "confirmAgain": "Click again to confirm",
     "remove": "Remove integration",
     "members": "Members",

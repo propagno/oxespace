@@ -1,3 +1,4 @@
+import { useThreadFolds } from './useThreadFolds'
 import { RequestNavigation, focusRequest } from './ThreadRequestSlot'
 import { Button, cx, ErrorState, Skeleton, Spinner, toast } from '../../ui'
 import type { PreviewAttachment } from '../WebPreview/WebPreviewPanel'
@@ -35,7 +36,6 @@ import { threadQuickReplies } from './threadQuickReplies'
 import { createThreadTimelineProjection, summarizeThreadEvents } from './threadTimelineModel'
 import { errorText, humanizeError } from '../../utils/humanizeError'
 
-const EMPTY_FOLDS: ReadonlySet<string> = new Set()
 // Stable empty values, so rows do not get a new prop on every render.
 const NO_EVENTS: import('../../../shared/types/thread').ThreadEvent[] = []
 const NO_REPLIES: ReturnType<typeof threadQuickReplies> = []
@@ -93,7 +93,7 @@ const ThreadReviewHost = lazyFrom(THREAD_REVIEW_HOST_CHUNK, module => module.def
 // OXE-539: the confirmation before a code block reaches a terminal, in a chunk of its own.
 const CodeBlockRunConfirm = lazyFrom(chunk(() => import('./CodeBlockRunConfirm')), module => module.default)
 const DelegationCreateDialog = lazyFrom(chunk(() => import('../Delegation/DelegationCreateDialog')), module => module.DelegationCreateDialog)
-import { changeSummary, threadChanges, threadWorkingRoot } from './threadChanges'
+import { createThreadFileCounter, threadWorkingRoot } from './threadChanges'
 import { useThreadWorktreeFinishStore } from '../../store/thread-worktree-finish.store'
 import type { CodeBlockRunRequest } from './codeBlockRun'
 import { openCodeBlockInEditor, ThreadCodeBlockActionsContext, type ThreadCodeBlockActions } from './threadCodeBlockActions'
@@ -175,7 +175,7 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
     updateTimelineViewport,
     timelineProps,
     showEnd,
-    newMessages,
+    newMessages, newActivity,
     loadingEarlier,
     historyFeedback,
     scrollEnd,
@@ -275,22 +275,14 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
   // One pass per events array instead of several scans per render.
   const events = snapshot?.events ?? NO_EVENTS
   const summary = useMemo(() => summarizeThreadEvents(events), [events])
-  const pendingRequests = running ? (snapshot?.pendingRequests ?? summary.pendingRequests) : NO_REQUESTS
+  const pendingRequests = snapshot?.pendingRequests ?? (summary.pendingRequests.length ? summary.pendingRequests : NO_REQUESTS)
   useCompactFeedback(snapshot)
   const viewMode = useThreadViewModeStore(state => state.mode)
   const debug = viewMode === 'debug'
   // A stable key, so the timeline is not rebuilt on every render only because this array is new.
   const pendingRequestKey = pendingRequests.map(request => request.id).join('\n')
   const shownThreadId = snapshot?.thread.id
-  // Finished turns fold their intermediate work ("Completed N steps in Xs"), except in the verbose view and
-  // while Find is open, so a search never misses a hidden row. The open folds reset with the conversation.
-  const [openFolds, setOpenFolds] = useState<{ threadId: string | undefined; turns: Set<string> }>({ threadId: undefined, turns: new Set() })
-  const expandedFolds = openFolds.threadId === shownThreadId ? openFolds.turns : EMPTY_FOLDS
-  const toggleFold = useCallback((turnId: string) => setOpenFolds(current => {
-    const turns = new Set(current.threadId === shownThreadId ? current.turns : [])
-    if (turns.has(turnId)) turns.delete(turnId); else turns.add(turnId)
-    return { threadId: shownThreadId, turns }
-  }), [shownThreadId])
+  const { expanded: expandedFolds, toggle: toggleFold } = useThreadFolds(shownThreadId)
   // Rebuilds only the turns a streamed delta changed (threadTimelineModel.ts).
   const [projectTimeline] = useState(createThreadTimelineProjection)
   const folds = viewMode === 'verbose' || debug || finding || !foldCompletedTurns ? null : expandedFolds
@@ -538,9 +530,10 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
     () => (threadWorkingRootPath && threadRootPath ? [threadWorkingRootPath, threadRootPath] : []),
     [threadWorkingRootPath, threadRootPath]
   )
+  const [countFiles] = useState(createThreadFileCounter)
   const turnFiles = useMemo(
-    () => (ownWorktreePath ? 0 : changeSummary(threadChanges(events), changeRoots).files),
-    [ownWorktreePath, events, changeRoots]
+    () => (ownWorktreePath ? 0 : countFiles(events, changeRoots)),
+    [ownWorktreePath, countFiles, events, changeRoots]
   )
   const changesCount = ownWorktreePath ? worktreeFiles ?? 0 : turnFiles
   // The tool tabs main lists (read again on every push) open from Mais painéis: the conversation has no tab row (A27).
@@ -739,7 +732,12 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
     [snapshot, running, handleViewChanges]
   )
   // Esc first gives a maximized panel its place back, then closes it; Ctrl+F / Cmd+F opens transcript search.
-  return <div ref={workbench} className={`thread-workbench${drawer ? ' is-drawer' : ''}${active ? ' is-active-cell' : ''}${reviewMaximized ? ' is-review-maximized' : ''}`} onPointerDown={onActivate} onKeyDown={event => { if (active && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f' && !(event.target instanceof Element && event.target.closest('.monaco-editor'))) { event.preventDefault(); event.stopPropagation(); openFind(); return } if (event.key === 'Escape' && review?.panel && !panel && !commandsRef.current?.isOpen() && !openControl && event.target instanceof Element && event.target.closest('.thread-review-host')) { event.preventDefault(); if (reviewMaximized) useThreadWorkbenchStore.getState().setMaximized(null); else { closeReview(); returnFocusFromPanel() } } }}>
+  return <div ref={workbench} className={`thread-workbench${drawer ? ' is-drawer' : ''}${active ? ' is-active-cell' : ''}${reviewMaximized ? ' is-review-maximized' : ''}`} onPointerDown={onActivate} onKeyDown={event => {
+    if (active && event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'j' && pendingRequests.length && !event.repeat) {
+      const request = pendingRequests.find(item => !orphanPendingRequests.includes(item))
+      if (request) { event.preventDefault(); jumpToRequest(request.id); return }
+    }
+    if (active && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f' && !(event.target instanceof Element && event.target.closest('.monaco-editor'))) { event.preventDefault(); event.stopPropagation(); openFind(); return } if (event.key === 'Escape' && review?.panel && !panel && !commandsRef.current?.isOpen() && !openControl && event.target instanceof Element && event.target.closest('.thread-review-host')) { event.preventDefault(); if (reviewMaximized) useThreadWorkbenchStore.getState().setMaximized(null); else { closeReview(); returnFocusFromPanel() } } }}>
     <ThreadCodeBlockActionsContext.Provider value={codeBlockActions}>
     <ThreadMediaGalleryProvider threadId={snapshot?.thread.id ?? ''} eventCount={events.length} sync={snapshot?.sync} workspaceId={snapshot?.thread.workspaceId} rootPath={snapshot?.thread.rootPath}>
     <section className="thread-view" aria-label={t('view.region')} data-agent-tinted={agentTint ? 'true' : undefined} style={{ '--thread-reader-font-size': `${threadFontSize}px`, ...(agentTint ? { '--agent-tint': agentTint } : {}) } as React.CSSProperties}>
@@ -815,12 +813,12 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
     </RequestNavigation.Provider>
     {(Boolean(snapshot) || Boolean(error) || !api) && <div className="thread-composer-dock"><div className="thread-composer-column">
       {snapshot && <ThreadAnnouncer thread={snapshot.thread} pendingRequests={pendingRequests.length} />}
-      {pendingRequests.length > orphanPendingRequests.length && <nav className="thread-request-links" aria-label={t('requests.positionLabel')}>
-        {pendingRequests.filter(request => !orphanPendingRequests.includes(request)).map(request =>
-          <Button key={request.id} size="sm" variant="secondary" onClick={() => jumpToRequest(request.id)}>{t('announce.needsInput')} · {request.title}</Button>)}
+      {pendingRequests.length > orphanPendingRequests.length && <nav className="thread-request-links" aria-label={t('requests.positionLabel')} aria-keyshortcuts="Alt+Shift+J">
+        {pendingRequests.map((request, index) => orphanPendingRequests.includes(request) ? null :
+          <Button key={request.id} size="sm" variant="secondary" aria-label={[t('requests.jumpTo', { position: index + 1 }), request.title].filter(Boolean).join(' · ')} title={request.title} onClick={() => jumpToRequest(request.id)}>{t('requests.jumpTo', { position: index + 1 })}</Button>)}
       </nav>}
       {snapshot && <ThreadDockRequests snapshot={snapshot} pendingRequests={orphanPendingRequests} waiting={pendingRequests.length} pending={pending} action={action} />}
-      {showEnd && <Button size="sm" variant="secondary" className="thread-scroll-end" icon={<ArrowDown size={12} aria-hidden="true" />} onClick={scrollEnd}>{newMessages > 0 ? t('view.latestCount', { count: newMessages }) : t('view.latest')}</Button>}
+      {showEnd && <Button size="sm" variant="secondary" className="thread-scroll-end" icon={<ArrowDown size={12} aria-hidden="true" />} onClick={scrollEnd}>{newMessages > 0 ? t('view.latestCount', { count: newMessages }) : newActivity ? t('view.newActivity') : t('view.latest')}</Button>}
       {snapshot && needsLogin && <div className="thread-connection-notice"><AlertCircle size={14} /><span>{authFailure ? t('view.signIn', { provider: threadProductName(snapshot.thread.provider) }) : accountMessage(account)}</span><Button size="sm" variant={authFailure && account?.state === 'connected' ? 'secondary' : 'primary'} onClick={onAccounts}>{authFailure ? t('view.reconnect') : t('view.connect')}</Button>{authFailure && lastPrompt?.type === 'message' && <Button size="sm" variant={account?.state === 'connected' && account.method === 'subscription' ? 'primary' : 'secondary'} title={t('view.resendTitle')} disabled={pending || account?.state !== 'connected' || account.method !== 'subscription'} onClick={() => void action(() => api!.send(snapshot.thread.id, lastPrompt.text, lastPrompt.attachments?.map(attachment => attachment.id) ?? []))}>{t('view.retry')}</Button>}</div>}
       {degradedConnection && !signInNeeded && <div className="thread-connection-notice is-warning" role="status"><AlertCircle size={14} /><span>{degradedConnection.detail || t('view.connectionUnavailable')}{degradedConnection.nextRetryAt ? ` ${t('view.retryAfter', { time: formatClock(degradedConnection.nextRetryAt, { hour: '2-digit', minute: '2-digit', second: '2-digit' }) })}` : ''}</span></div>}
       {snapshot && blocksThreadInput(snapshot.thread) && <div className="thread-connection-notice"><TerminalSquare size={14} /><span>{t('view.recoverBody')}</span><Button size="sm" variant="secondary" disabled={pending} onClick={() => void action(returnFromCli)}>{t('view.recover')}</Button></div>}

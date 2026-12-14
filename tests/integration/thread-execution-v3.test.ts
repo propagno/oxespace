@@ -85,6 +85,39 @@ describe('execution journal v3', () => {
     expect(() => history.replayExecution('thread')).toThrow('Timeline gap')
   })
 
+  it('never checkpoints speculative cached edits outside the committed tail', () => {
+    const { history, snapshot } = fixture()
+    for (let i = 1; i < 512; i++) snapshot.events.push({ type: 'message', role: 'assistant', text: 'accepted', id: String(i) })
+    history.write(snapshot)
+    snapshot.events[0] = { type: 'message', id: 'user', role: 'user', text: 'speculative' }
+    for (let i = 512; i < 1024; i++) snapshot.events.push({ type: 'message', role: 'assistant', text: 'accepted', id: String(i) })
+    history.write(snapshot, { eventsFrom: 512 })
+    expect(history.replayExecution('thread').events).toEqual(history.read('thread').events)
+  })
+
+  it('does not resurrect appended slots discarded by a rewind', () => {
+    const { history, snapshot } = fixture()
+    for (let i = 1; i < 512; i++) snapshot.events.push({ type: 'message', role: 'assistant', text: 'stored', id: String(i) })
+    history.write(snapshot)
+    for (let i = 512; i < 515; i++) snapshot.events.push({ type: 'message', role: 'assistant', text: 'discard', id: String(i) })
+    history.write(snapshot, { eventsFrom: 512 })
+    snapshot.events.length = 511
+    history.write(snapshot, { eventsFrom: 511 })
+    expect(history.replayExecution('thread')).toEqual({ events: snapshot.events, sequence: 516 })
+  })
+
+  it('aborts the checkpoint transaction if the retained sequence is missing a fact', () => {
+    const { db, history, snapshot } = fixture()
+    for (let i = 1; i < 511; i++) snapshot.events.push({ type: 'message', role: 'assistant', text: 'stored', id: String(i) })
+    history.write(snapshot)
+    db.exec('DELETE FROM thread_execution_v3 WHERE seq=5')
+    snapshot.events.push({ type: 'message', role: 'assistant', text: 'pending', id: 'next' })
+    expect(() => history.write(snapshot, { eventsFrom: 511 })).toThrow()
+    expect(db.prepare('SELECT seq FROM thread_execution_heads').get()).toEqual({ seq: 511 })
+    expect(db.prepare('SELECT COUNT(*) AS n FROM conversation_events').get()).toEqual({ n: 511 })
+    expect(db.prepare('SELECT COUNT(*) AS n FROM thread_execution_snapshots').get()).toEqual({ n: 0 })
+  })
+
   it('replays the persisted 12k item timeline with a bounded window', () => {
     const { history, snapshot } = fixture()
     for (let i = 1; i < 12000; ++i) snapshot.events.push({ type: 'tool', name: 'Read', id: String(i), state: 'completed', detail: 'example.ts' })
@@ -98,3 +131,60 @@ describe('execution journal v3', () => {
     expect(history.readWindow('thread').events).toHaveLength(250)
   }, 60000)
 })
+
+it.runIf(process.env.OXE_JOURNAL_BENCH === '1')('measures transaction, verified replay and window reads at checkpoint boundaries', () => {
+  const { history, snapshot } = fixture()
+  const at = 12000
+  for (let i = 1; i < at; ++i) snapshot.events.push({ type: 'tool', name: 'Read', id: String(i), state: 'completed', detail: 'example.ts' })
+  history.write(snapshot)
+  const metrics: Record<string, number[]> = { append: [], checkpoint: [], replay: [], window: [] }
+  for (let run = 0; run < 23; run++) {
+    const offset = snapshot.events.length
+    snapshot.events.push({ type: 'message', id: String(offset), role: 'assistant', text: 'warm' })
+    const normal = performance.now()
+    history.write(snapshot, { eventsFrom: offset })
+    const done = performance.now()
+    for (let i = 1; i < 511; i++) snapshot.events.push({ type: 'message', id: String(offset + i), role: 'assistant', text: 'São Cristóvão' })
+    history.write(snapshot, { eventsFrom: offset + 1 })
+    const slot = snapshot.events.length - 1
+    snapshot.events[slot] = { type: 'message', id: String(slot), role: 'assistant', text: 'Aracaju 🚀' }
+    const start = performance.now()
+    history.write(snapshot, { eventsFrom: slot })
+    const stored = performance.now()
+    const events = history.replayExecution('thread').events
+    const replayed = performance.now()
+    const window = history.readWindow('thread')
+    const loaded = performance.now()
+    expect(events).toHaveLength(snapshot.events.length)
+    expect(events.at(-1)).toEqual(snapshot.events[slot])
+    expect(window.events).toHaveLength(250)
+    expect(window.events.at(-1)).toEqual(snapshot.events[slot])
+    if (run >= 3) {
+      metrics.checkpoint.push(stored - start)
+      metrics.replay.push(replayed - stored)
+      metrics.window.push(loaded - replayed)
+      metrics.append.push(done - normal)
+    }
+  }
+  for (const [name, times] of Object.entries(metrics)) {
+    const sorted = [...times].sort((a, b) => a - b)
+    console.info('journal-v3-ms', name, 'p50', sorted[9].toFixed(3), 'p95', sorted[18].toFixed(3), 'max', sorted[19].toFixed(3), JSON.stringify(times))
+  }
+}, 90000)
+
+it.runIf(process.env.OXE_JOURNAL_BENCH === '1')('measures a checkpoint after 512 revisions of one streaming slot', () => {
+  const { history, snapshot } = fixture()
+  const content = 'stream line 🚀\n'.repeat(2048)
+  history.write(snapshot)
+  const times: number[] = []
+  for (let i = 2; i <= 2048; ++i) {
+    snapshot.events[1] = { type: 'message', id: 'stream', role: 'assistant', text: content + i }
+    const start = performance.now()
+    history.write(snapshot, { eventsFrom: 1 })
+    if (i % 512 === 0) {
+      times.push(performance.now() - start)
+      expect(history.replayExecution('thread').events).toEqual(snapshot.events)
+    }
+  }
+  console.info('stream-checkpoint-ms', times)
+}, 90000)

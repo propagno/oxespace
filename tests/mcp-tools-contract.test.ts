@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { TOOL_REGISTRY } from '../electron/main/mcp-internal/tool-registry'
-import { CODE_TOOL_GROUP, MCP_TOOL_GROUPS, OPTIONAL_THREAD_TOOL_GROUPS, THREAD_TOOL_GROUPS } from '../electron/main/services/conversation/thread-mcp'
+import { READ_ONLY_SUBSTITUTES, CODE_TOOL_GROUP, MCP_TOOL_GROUPS, OPTIONAL_THREAD_TOOL_GROUPS, THREAD_TOOL_GROUPS } from '../electron/main/services/conversation/thread-mcp'
 import { createOxeApi, type PreloadIpc } from '../electron/preload/api'
 import { FORBIDDEN_CAPABILITIES, MCP_COVERAGE } from '../shared/mcp-coverage'
 import { IPC_CHANNELS } from '../shared/types/ipc'
@@ -21,6 +21,12 @@ describe('Settings › Tools contract (F10)', () => {
 
   it('puts every registered tool in a group, and keeps the Code terminal\'s group out of OxeChat', () => {
     const grouped = new Set<string>(Object.values(MCP_TOOL_GROUPS).flat())
+    for (const [read, parent] of READ_ONLY_SUBSTITUTES) {
+      expect(grouped.has(parent)).toBe(true)
+      expect(grouped.has(read)).toBe(false)
+      expect(TOOL_REGISTRY.some(entry => entry.descriptor.name === read)).toBe(true)
+      grouped.add(read)
+    }
     // Meta-discovery tools belong to no group: `oxespace_tools_enable` is offered when groups can be turned on (B7.2)
     // and `oxespace_tools_search` is offered to providers needing deferred tool search (OXE-487).
     expect(TOOL_REGISTRY.map(entry => entry.descriptor.name).filter(name => !grouped.has(name) && name !== 'oxespace_tools_enable' && name !== 'oxespace_tools_search')).toEqual([])

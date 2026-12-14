@@ -13,6 +13,8 @@ import { createLocalRpcServer, type LocalRpcServer } from '../../electron/main/m
 import { WebPreviewBus } from '../../electron/main/mcp-internal/web-preview-bus'
 import { WorktreeEventBus } from '../../electron/main/mcp-internal/worktree-event-bus'
 import { ExecutionRegistry } from '../../electron/main/services/execution-registry'
+import { findTool } from '../../electron/main/mcp-internal/tool-registry'
+import { summarizeOperations } from '../../electron/main/mcp-internal/operation-observer'
 import { removeTempDir } from '../helpers/removeTempDir'
 
 
@@ -57,7 +59,7 @@ async function start(delegation?: { create: (...args: unknown[]) => Promise<unkn
   const workspaceServ = new WorkspaceService(db)
   const executions = new ExecutionRegistry()
   const server = createLocalRpcServer({
-    toolOutputRoot,
+    toolOutputRoot, db,
     documentation: async () => ({ preview: { run: async () => ({ title: 'RPC preview fixture' }) } }) as never,
     executions, delegation: (delegation ?? {}) as never, delegationAgents: () => [{ agentProfileId: 'codex' }],
     workspaceServ,
@@ -98,6 +100,58 @@ describe('Internal MCP local RPC server', () => {
     ctx.executions.endOwner({ kind: 'thread', id: 'origin-thread' })
     await postRpc(ctx.port, headers, body)
     expect(create).toHaveBeenCalledOnce()
+  })
+
+  test('a read-only execution can resume its own large result but cannot cancel or replay a revoked read', async () => {
+    await ctx.server.stop(); ctx.db.close()
+    const root = mkdtempSync(join(tmpdir(), 'oxe-strict-read-'))
+    ctx = await start(undefined, root)
+    const env = ctx.executions.register({ owner: { kind: 'thread', id: 'reader' }, workspaceId: 'workspace', cwd: process.cwd(), access: 'read-only' })
+    const headers = { Authorization: `Bearer ${TOKEN}`, 'x-oxe-workspace-id': 'workspace',
+      'x-oxe-execution-id': env.OXESPACE_EXECUTION_ID, 'x-oxe-execution-token': env.OXESPACE_EXECUTION_TOKEN }
+    const recovery = 'oxespace_operation_read'
+    const call = async (name: string, args: object, deadlineAt?: number) => (await postRpc(ctx.port, headers, {
+      jsonrpc: '2.0', id: 81, method: 'tools/call', deadlineAt, params: { name, arguments: args, recovery }
+    })).json as { result: { isError?: boolean; structuredContent: { operationId: string; data: {
+      recovery: string; result: { text: string; nextOffset: number | null }; code?: string
+    } } } }
+    const source = 'oxespace_list_workspaces'
+    const text = 'verde🌵'.repeat(17000)
+    const spy = vi.spyOn(findTool(source)!, 'handler').mockResolvedValue({ content: [{ type: 'text', text }] })
+    try {
+      const expired = await call(source, {}, Date.now() - 100)
+      expect(expired.result.structuredContent.data.code).toBe('timeout')
+      expect(spy).not.toHaveBeenCalled()
+      const response = (await call(source, {})).result.structuredContent
+      expect(response.data.recovery).toContain(recovery)
+      const operationId = response.operationId
+      for (const name of [recovery, 'oxespace_operations']) {
+        expect((await call(name, { action: 'cancel', operationId })).result.isError).toBe(true)
+      }
+      expect((await call(recovery, { action: 'result', operationId, pageBytes: 30001 })).result.isError).toBe(true)
+      let offset: number | null = 0
+      let full = ''
+      for (let page = 0; offset !== null && page < 10; page++) {
+        const part: { text: string; nextOffset: number | null } = (await call(recovery,
+          { action: 'result', operationId, offset, pageBytes: 30000 })).result.structuredContent.data.result
+        full += part.text
+        offset = part.nextOffset
+      }
+      expect(offset).toBeNull()
+      expect(full === text).toBe(true)
+      ctx.executions.endOwner({ kind: 'thread', id: 'reader' })
+      expect((await call(recovery, { action: 'result', operationId })).result.isError).toBe(true)
+    } finally { spy.mockRestore(); removeTempDir(root) }
+  })
+
+  test('admission telemetry counts errors outside the execution window without logging input', async () => {
+    const headers = { Authorization: `Bearer ${TOKEN}` }
+    for (const params of [{}, { name: 'not_registered', arguments: { payload: 'marker' } }]) {
+      await postRpc(ctx.port, headers, { jsonrpc: '2.0', id: 89, method: 'tools/call', params })
+    }
+    const stats = summarizeOperations(ctx.db)
+    expect(stats).toMatchObject({ calls: 0, admission: { attempts: 2, malformed: 1, unknownTool: 1 } })
+    expect(JSON.stringify(stats)).not.toContain('marker')
   })
 
   test('a long tool result keeps its beginning and end, and the full text in a file', async () => {
@@ -194,6 +248,17 @@ describe('Internal MCP local RPC server', () => {
   test('rejects requests with the wrong token', async () => {
     const { status } = await postRpc(ctx.port, { Authorization: 'Bearer wrong' }, { jsonrpc: '2.0', id: 1, method: 'tools/list' })
     expect(status).toBe(401)
+  })
+
+  test('a workspace-bound external bridge discovers only consent-eligible reads', async () => {
+    const { json } = await postRpc(ctx.port, {
+      Authorization: `Bearer ${TOKEN}`, 'x-oxe-workspace-id': 'example',
+      'x-oxe-client-nonce': '12345678-1234-1234-1234-123456789abc'
+    }, { jsonrpc: '2.0', id: 1, method: 'tools/list' })
+    const names = (json as { result: { tools: { name: string }[] } }).result.tools.map(t => t.name)
+    expect(names).toContain('oxespace_list_workspaces')
+    expect(names).not.toContain('oxespace_run_script')
+    expect(names).not.toContain('oxespace_delegate_task')
   })
 
   test('returns the tool catalogue on tools/list', async () => {

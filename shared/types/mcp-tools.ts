@@ -68,6 +68,8 @@ export interface McpToolGroupInfo {
 }
 
 export interface McpToolGroupsReport {
+  /** Planned definitions before authorization, never billed provider usage. */
+  profiles?: Array<{ profile: 'catalog' | 'project' | 'codex' | 'claude' | 'compact'; tools: number; bytes: number }>
   /** The project the modes are read from; `null` for the app's defaults. */
   rootPath: string | null
   /**

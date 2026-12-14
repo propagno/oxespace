@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import type { AppDatabase } from '../db/index'
 import { terminatePty } from '../utils/process-tree'
-import { collectLiveShellProcesses, findReclaimableIdleSession, forceKillPty, raceWithTimeout, shutdownDaemon, trackManagedTerminalAgent, unregisterManagedTerminalPid } from './terminal/lifecycle-helpers'
+import { drainTerminalProcesses, collectLiveShellProcesses, findReclaimableIdleSession, raceWithTimeout, trackManagedTerminalAgent, unregisterManagedTerminalPid } from './terminal/lifecycle-helpers'
 import { PtyInputQueue } from './pty-input-queue'
 import { PtyOutputBatcher } from './pty-output-batcher'
 import { PtyRingBuffer } from './pty-ring-buffer'
@@ -97,6 +97,7 @@ export class TerminalManager {
   /** OXE-392: processes whose exit has not reached JS yet; on quit they are waited for before teardown. */
   private readonly exitDrain = new PtyExitDrain<StartedProcess['ptyProcess']>()
   private quitting = false
+  private shutdownDrain?: Promise<QuitDrainResult>
   private readonly onLaunchExit?: TerminalManagerOptions['onLaunchExit']
   private readonly isManagedPane?: TerminalManagerOptions['isManagedPane']
   private readonly daemon?: DaemonPtyModule
@@ -611,7 +612,11 @@ export class TerminalManager {
       ? this.utilityPty?.stopOnQuit?.(session.pty)
       : undefined
     if (hostStop) this.exitDrain.waitForHost(session.pty, hostStop)
-    const ended = hostStop ?? terminatePty(session.pty, this.quitting ? { graceMs: QUIT_TREE_GRACE_MS, batchWindowsQuit: true } : {})
+    // One shutdown RPC owns these trees. The drain still checks for live PIDs
+    // at grace and falls back to the OS if the daemon fails or stalls.
+    const bulk = this.quitting && this.platform === 'win32' && this.daemon?.owns?.(session.pty)
+    const ended = bulk ? Promise.resolve()
+      : hostStop ?? terminatePty(session.pty, this.quitting ? { graceMs: QUIT_TREE_GRACE_MS, batchWindowsQuit: true } : {})
     this.sessions.delete(input.paneId)
     this.typedCommands.delete(input.paneId)
     this.sizes.forget(input.paneId)
@@ -716,25 +721,19 @@ export class TerminalManager {
     }
   }
 
-  /**
-   * OXE-392, on quit: no new start, every launch aborted and every terminal stopped, then each exit awaited while JS
-   * still runs (see quit-drain.ts). A terminal that exits on its signal at once is drained in milliseconds.
-   * OXE-500: a terminal whose exit has not come back by the deadline (or a drain that failed) ends the PTY host, so
-   * the host cannot outlive the app holding it; its end reports every terminal it still held as exited
-   * (utility-pty.ts). A clean drain leaves the host to end with the app, as before: ending it then only cut ConPTY
-   * sessions that were already closing (about 300 ms more on Windows in the heavy-user probe).
-   */
-  async stopAllAndDrain(options: Partial<QuitDrainOptions<StartedProcess['ptyProcess']>> = {}): Promise<QuitDrainResult> {
+  /** Abort launches and drain exits before JS teardown. Dispose the PTY host only on failure
+   * or timeout so a clean ConPTY shutdown can finish naturally (OXE-392, OXE-500). */
+  stopAllAndDrain(options: Partial<QuitDrainOptions<StartedProcess['ptyProcess']>> = {}): Promise<QuitDrainResult> {
+    if (!this.daemon) return this.drainTerminals(options)
+    return this.shutdownDrain ??= this.drainTerminals(options)
+  }
+
+  private async drainTerminals(options: Partial<QuitDrainOptions<StartedProcess['ptyProcess']>>): Promise<QuitDrainResult> {
     this.quitting = true
     let clean = false
     try {
       this.stopAll()
-      const shutdown = shutdownDaemon(this.daemon, options.deadlineMs)
-      const forceKill = options.forceKill ?? (pty => forceKillPty(pty, this.platform, QUIT_TREE_GRACE_MS))
-      const [drained] = await Promise.all([
-        this.exitDrain.drain({ ...options, forceKill }),
-        shutdown
-      ])
+      const drained = await drainTerminalProcesses(this.exitDrain, this.daemon, this.platform, options)
       clean = drained.pending === 0
       return drained
     } finally {

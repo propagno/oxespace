@@ -1,4 +1,5 @@
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, type MutableRefObject, type ReactNode, type RefObject } from 'react'
+import { sameRowKeys } from '../../store/threadStreamIdentity'
+import { memo, useState, useLayoutEffect, useMemo, useRef, type MutableRefObject, type ReactNode, type RefObject } from 'react'
 import { observeElementResize } from './sharedResizeObserver'
 import { useThreadVirtualizer, type ThreadVirtualItem } from './useThreadVirtualizer'
 
@@ -37,6 +38,21 @@ const MeasuredTimelineRow = memo(function MeasuredTimelineRow<T>({
   renderRow: (row: T, index: number) => ReactNode
 }) => ReactNode
 
+// Estimates seed a key sequence once. ResizeObserver owns subsequent changes.
+// Cache only derived values, never publish speculative renders through refs.
+function createGeometryInputs<T extends { key: string }>() {
+  let prior: { rows: T[]; estimate?: (row: T) => number; keys: string[]; estimateAt: number | ((i: number) => number) } | undefined
+  return (rows: T[], estimate?: (row: T) => number) => {
+    const previous = prior
+    if (previous && previous.estimate === estimate && previous.keys.length === rows.length &&
+        (sameRowKeys(previous.rows, rows) || rows.every((row, i) => row.key === previous.keys[i]))) return previous
+    const keys = rows.map(row => row.key)
+    const estimateAt = estimate ? (index: number) => rows[index] ? estimate(rows[index]) : 132 : 132
+    prior = { rows, estimate, keys, estimateAt }
+    return prior
+  }
+}
+
 export function ThreadTimelineWindow<T extends { key: string }>({ rows, scrollRef, followingRef, onViewportUpdateRef, scrollToRef, estimateRowSize, children }: {
   rows: T[]
   scrollRef: RefObject<HTMLElement | null>
@@ -48,21 +64,9 @@ export function ThreadTimelineWindow<T extends { key: string }>({ rows, scrollRe
   estimateRowSize?: (row: T) => number
   children: (row: T, index: number) => ReactNode
 }) {
-  const keysRef = useRef<string[]>([])
-  const rowsRef = useRef(rows)
-  rowsRef.current = rows
-  const keys = useMemo(() => {
-    const prev = keysRef.current
-    if (prev.length === rows.length && rows.every((row, index) => row.key === prev[index])) return prev
-    const next = rows.map(row => row.key)
-    keysRef.current = next
-    return next
-  }, [rows])
-  const estimateAt = useCallback((index: number) => {
-    const row = rowsRef.current[index]
-    return row && estimateRowSize ? estimateRowSize(row) : 132
-  }, [estimateRowSize])
-  const virtual = useThreadVirtualizer(keys, scrollRef, followingRef, estimateRowSize ? estimateAt : 132, !onViewportUpdateRef)
+  const [inputs] = useState(() => createGeometryInputs<T>())
+  const { keys, estimateAt } = useMemo(() => inputs(rows, estimateRowSize), [inputs, rows, estimateRowSize])
+  const virtual = useThreadVirtualizer(keys, scrollRef, followingRef, estimateAt, !onViewportUpdateRef)
   useLayoutEffect(() => {
     if (!onViewportUpdateRef) return
     onViewportUpdateRef.current = virtual.scheduleViewportUpdate

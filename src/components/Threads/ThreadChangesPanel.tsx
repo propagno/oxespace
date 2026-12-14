@@ -75,15 +75,8 @@ export function ThreadChangesPanel({ snapshot, workspace, panel, onClose, onSend
   const { t } = useTranslation('thread')
   const tabBase = useId()
   const subagents = useMemo(() => snapshot.events.filter((event): event is Extract<ThreadEvent, { type: 'subagent' }> => event.type === 'subagent'), [snapshot.events])
-  const [stoppingTask, setStoppingTask] = useState<string | undefined>()
-  const stopTask = snapshot.thread.capabilities?.features.subagentLifecycle?.enabled && window.oxe?.thread?.stopTask
-    ? (event: Extract<ThreadEvent, { type: 'subagent' }>) => {
-      const taskId = event.receiverThreadIds[0]
-      if (!taskId) return
-      setStoppingTask(event.id)
-      void Promise.resolve(window.oxe?.thread?.stopTask?.(snapshot.thread.id, taskId)).catch(() => undefined).finally(() => setStoppingTask(undefined))
-    }
-    : undefined
+  const stopThreadId = snapshot.thread.capabilities?.features.subagentLifecycle?.enabled && window.oxe?.thread?.stopTask
+    ? snapshot.thread.id : undefined
   const latestPlan = useMemo(
     () => latestPlanEvent(snapshot.events) ?? null,
     [snapshot.events]
@@ -195,7 +188,7 @@ export function ThreadChangesPanel({ snapshot, workspace, panel, onClose, onSend
       : panel === 'git' ? <div className="thread-review-body thread-tool-surface"><Suspense fallback={<LoadingState label={t('workbench.loadingGit')} />}><GitControlPanel workspaceId={snapshot.thread.workspaceId} rootPath={root} onOpenFile={openSearchFile} draft={() => threadCommitDraft(snapshot)} /></Suspense></div>
       : panel === 'files' ? <div className="thread-review-body thread-tool-surface">{scopedWorkspace ? <Suspense fallback={<LoadingState label={t('workbench.loadingFiles')} />}><EditorPane workspaceId={snapshot.thread.workspaceId} rootPath={root} /></Suspense> : unavailable}</div>
       : panel === 'search' ? <div className="thread-review-body thread-tool-surface">{scopedWorkspace ? <Suspense fallback={<LoadingState label={t('workbench.loadingSearch')} />}><SearchPanel workspace={scopedWorkspace} onOpenFile={openSearchFile} /></Suspense> : unavailable}</div>
-      : panel === 'background' ? <div className="thread-review-body thread-tool-surface thread-background-surface">{subagents.length > 0 && <section aria-label={t('workbench.nativeActivity')}><ThreadBackgroundTaskList events={subagents} onStop={stopTask} stoppingId={stoppingTask} /></section>}<Suspense fallback={<LoadingState label={t('workbench.loadingBackground')} />}><BackgroundJobsPanel workspaceId={snapshot.thread.workspaceId} inConversation quietWhenEmpty={subagents.length > 0} /></Suspense></div>
+      : panel === 'background' ? <div className="thread-review-body thread-tool-surface thread-background-surface">{subagents.length > 0 && <section aria-label={t('workbench.nativeActivity')}><ThreadBackgroundTaskList events={subagents} stopThreadId={stopThreadId} /></section>}<Suspense fallback={<LoadingState label={t('workbench.loadingBackground')} />}><BackgroundJobsPanel workspaceId={snapshot.thread.workspaceId} inConversation quietWhenEmpty={subagents.length > 0} /></Suspense></div>
       : panel === 'preview' ? null
       : panel === 'network' ? <div className="thread-review-body thread-tool-surface"><Suspense fallback={<LoadingState label={t('workbench.loadingNetwork')} />}><ThreadNetworkPanel threadId={id} workspaceId={snapshot.thread.workspaceId} /></Suspense></div>
       : panel === 'android' ? <div className="thread-review-body thread-tool-surface"><Suspense fallback={<LoadingState label={t('workbench.loadingAndroid')} />}><AndroidPanel /></Suspense></div>
