@@ -164,6 +164,8 @@ describe('Background controls and live status', () => {
     const { container } = render(<ThreadLiveActivity snapshot={snapshot} />)
     await waitFor(() => expect(window.oxe.thread!.observe).toHaveBeenCalledOnce())
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(expected))
+    const notice = screen.queryByText('Execution outcome is not confirmed. Your message was not resent.')
+    expect(Boolean(notice)).toBe(state === 'unknown')
     expect(container.textContent?.split(expected)).toHaveLength(2)
     expect(container).not.toHaveTextContent('Execution may still be active.')
   })

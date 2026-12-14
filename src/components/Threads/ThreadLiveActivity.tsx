@@ -319,6 +319,7 @@ export function ThreadLiveActivity({ snapshot, onStop }: { snapshot: ThreadSnaps
         <ThreadBackgroundStop key={sessionKey} threadId={snapshot.thread.id} ids={activity.taskIds} occurrences={activity.occurrences} />}
     </div>
     {activity.stale && !terminal && <div className="thread-live-activity-meta" data-ui="live-activity-actions">
+      {observation === 'unknown' && <span>{t('live.notConfirmed')}</span>}
       {isVerbose && <span>{activity.signalAge}</span>}
       {onStop && <Button variant="secondary" size="sm" onClick={onStop}>{t('live.stopTurn')}</Button>}
       <Button variant="ghost" size="sm" onClick={() => setWaitingSince({ key: sessionKey, at: now })}>{t('live.keepWaiting')}</Button>
