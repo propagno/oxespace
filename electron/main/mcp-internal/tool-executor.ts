@@ -78,7 +78,7 @@ export async function executeTool(call: Invocation): Promise<InternalMcpToolCall
     if (invalid) return unavailable(invalid, 'invalid', 'rejected')
     if (auth) ctx.executions?.admitToolCall?.(auth, name, inputBytes)
     else {
-      if (!route?.policy.external) return unavailable('This call requires a live OXESpace terminal.', 'denied', 'denied')
+      if (!route?.policy.external) return unavailable('This call requires a live OXESpace terminal with an authenticated execution.', 'denied', 'denied')
       op.progress({ state: 'waiting_approval' })
     }
     const root = auth ? undefined : await awaitExecution(signal,

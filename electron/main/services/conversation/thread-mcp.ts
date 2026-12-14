@@ -208,13 +208,17 @@ const DELEGATED_WORKER_COORDINATION_TOOLS = [
   'oxespace_delegation_acknowledge'
 ] as const
 
+/** Read-only substitutes inherit group membership without advertising the mutable tool. */
+export const READ_ONLY_SUBSTITUTES: ReadonlyMap<string, string> = new Map([
+  ['oxespace_operation_read', 'oxespace_operations']
+])
+
 function readOnlyToolsForSession(tools: readonly string[], roles?: ThreadToolRoles): string[] {
   const isWorker = roles?.worker ?? (tools !== THREAD_MCP_TOOLS && tools.includes('oxespace_delegation_context'))
   // A channel member works read-only; its channel tool only talks to the channel, never writes to the project.
   const channel = roles?.channel ? ['oxespace_channel_work'] : []
   const allowed = isWorker ? [...THREAD_READ_ONLY_MCP_TOOLS, ...DELEGATED_WORKER_COORDINATION_TOOLS, ...channel] : [...THREAD_READ_ONLY_MCP_TOOLS, ...channel]
-  return [...new Set(allowed)].filter(tool => tools.includes(tool) ||
-    (tool === 'oxespace_operation_read' && tools.includes('oxespace_operations')))
+  return [...new Set(allowed)].filter(tool => tools.includes(tool) || (READ_ONLY_SUBSTITUTES.has(tool) && tools.includes(READ_ONLY_SUBSTITUTES.get(tool)!)))
 }
 
 // Set tool permissions at launch. An elicitation may request data or a URL and
