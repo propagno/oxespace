@@ -130,11 +130,14 @@ interface ThreadState {
   updateSnapshot: (snapshot: ThreadSnapshot) => void
 }
 function withSnapshotStatus(state: ThreadState, snapshot: ThreadSnapshot) {
-  return state.threads.map(thread => {
-    if (thread.id !== snapshot.thread.id) return thread
-    const next = snapshot.thread
-    return next.status === 'running' || next.status === 'approval' ? { ...next, updatedAt: thread.updatedAt } : next
-  })
+  // Opening a conversation syncs activity only. The list owns titles and ordering.
+  const { id, status, lastTurnStatus, lastFailureCode, background, cliActive } = snapshot.thread
+  const row = state.threads.find(thread => thread.id === id)
+  if (!row || (row.status === status && row.lastTurnStatus === lastTurnStatus && row.lastFailureCode === lastFailureCode &&
+    row.background === background && row.cliActive === cliActive)) return state.threads
+  return state.threads.map(thread => thread === row
+    ? { ...thread, status, lastTurnStatus, lastFailureCode, background, cliActive }
+    : thread)
 }
 
 // Revisions are ordered only within a single runtime epoch. Late IPC reads must
