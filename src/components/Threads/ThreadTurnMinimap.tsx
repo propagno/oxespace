@@ -23,34 +23,30 @@ export const ThreadTurnMinimap = memo(function ThreadTurnMinimap({
   scrollTo: (index: number) => void
 }): ReactElement | null {
   const { t } = useTranslation('thread')
-  const items = useMemo(() => {
-    const indexes = promptRowIndexes(rows)
-    return indexes.map((rowIndex, turnIndex) => {
-      const row = rows[rowIndex]
-      const ev = row?.event
-      const text = ev?.type === 'message' ? formatStickyPrompt(ev.text) : ''
-      return { rowIndex, turnId: row?.turnId ?? String(rowIndex), turnIndex, label: text || `${turnIndex + 1}` }
-    })
-  }, [rows])
-
-  const resolvedActive = activeTurnId ?? items[items.length - 1]?.turnId
-
+  const indexes = useMemo(() => promptRowIndexes(rows), [rows])
+  const resolvedActive = activeTurnId ?? (indexes.length ? rows[indexes[indexes.length - 1]].turnId : null)
+  // Pick the ticks before parsing Markdown. A streamed update may replace rows
+  // many times per second, even when thousands of earlier prompts are unchanged.
   const visibleItems = useMemo(() => {
-    if (items.length <= MAX_MINIMAP_TICKS) return items
-    const lastIdx = items.length - 1
-    const picked = new Set<number>([0, lastIdx])
-    const activeIdx = items.findIndex(item => item.turnId === resolvedActive)
-    if (activeIdx >= 0) picked.add(activeIdx)
-    const step = lastIdx / (MAX_MINIMAP_TICKS - 1)
-    for (let i = 1; i < MAX_MINIMAP_TICKS - 1; i++) {
-      picked.add(Math.round(i * step))
+    const last = indexes.length - 1
+    const picked = new Set<number>()
+    if (last >= MAX_MINIMAP_TICKS) {
+      const step = last / (MAX_MINIMAP_TICKS - 1)
+      for (let i = 0; i < MAX_MINIMAP_TICKS; i++) picked.add(Math.round(i * step))
+      const active = indexes.findIndex(index => rows[index].turnId === resolvedActive)
+      if (active >= 0) picked.add(active)
+    } else {
+      indexes.forEach((_, i) => picked.add(i))
     }
-    return Array.from(picked)
-      .sort((a, b) => a - b)
-      .map(idx => items[idx])
-  }, [items, resolvedActive])
+    return [...picked].sort((a, b) => a - b).map(turnIndex => {
+      const rowIndex = indexes[turnIndex]
+      const { event, turnId } = rows[rowIndex]
+      const text = event.type === 'message' ? formatStickyPrompt(event.text) : ''
+      return { rowIndex, turnId, turnIndex, label: text || String(turnIndex + 1) }
+    })
+  }, [indexes, rows, resolvedActive])
 
-  if (items.length < 3) return null
+  if (indexes.length < 3) return null
 
   return (
     <nav
@@ -69,7 +65,7 @@ export const ThreadTurnMinimap = memo(function ThreadTurnMinimap({
             data-active={isActive ? 'true' : undefined}
             aria-current={isActive ? 'step' : undefined}
             onClick={() => scrollTo(item.rowIndex)}
-            title={`${item.turnIndex + 1} / ${items.length} · ${item.label}`}
+            title={`${item.turnIndex + 1} / ${indexes.length} · ${item.label}`}
             aria-label={t('minimap.jumpTo', { turn: item.turnIndex + 1, label: item.label })}
           >
             <span className={styles.tick} aria-hidden="true" />

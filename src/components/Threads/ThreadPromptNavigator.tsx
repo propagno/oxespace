@@ -15,7 +15,11 @@ export function ownsPromptKeys(active: Element | null): boolean {
 
 /** Indexes of the rows that hold a person's prompt, in timeline order (skipping provider `<task-notification>` notices). */
 export function promptRowIndexes(rows: Pick<ThreadTimelineItem, 'event'>[]): number[] {
-  return rows.flatMap((row, index) => row.event.type === 'message' && row.event.role === 'user' && !taskNotification(row.event.text) ? [index] : [])
+  const indexes: number[] = []
+  rows.forEach(({ event }, index) => {
+    if (event.type === 'message' && event.role === 'user' && !taskNotification(event.text)) indexes.push(index)
+  })
+  return indexes
 }
 
 /** The prompt to move to from `current` (the prompt of the turn in view), in `direction`. */
