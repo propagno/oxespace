@@ -113,3 +113,79 @@ da diferença. Manter o gate aberto. Repetir em host livre com o daemon de distr
 perfil temporário, sem outras compilações. Registrar a saída do processo principal, o evento
 de saída observado pelo teste e a liberação dos pipes. Comparar o mesmo cenário na base
 antes de atribuir o atraso à alteração. Não ajustar o limite para aprovar o candidato.
+
+## Candidato a 1.6.20
+
+A rodada seguinte usa a mesma branch isolada. A main de referência avançou para `8fb240574`
+e o pacote local ainda carrega a versão 1.6.19. A [matriz verde da main](https://github.com/propagno/oxespace/actions/runs/49185760666)
+qualificou somente aquela revisão. Não reutilizar o resultado para promover o candidato.
+
+### Estado conversacional
+
+O teste de abertura recebeu um snapshot em execução e reteve uma linha ociosa na lista.
+Outras duas reproduções fizeram uma leitura anterior chegar após o início do turno seguinte.
+A seleção agora atualiza lista e janela em conjunto. Revisões inferiores dentro da mesma
+época são rejeitadas também na atualização incremental e no cache. Uma nova época pode
+reiniciar a numeração. Sem cursor, a comparação por revisão não se aplica.
+
+No Windows, `e2e/oxechat-codex-live.spec.ts` com `OXE_CHAT_LIVE=codex` exercitou a conta
+conectada, em projeto descartável e modo de leitura. Repetir com `OXE_CHAT_QUEUE=1` para o cenário
+de fila, que exige indicador de execução e atividade visível durante o primeiro turno.
+Os seis turnos terminaram, a fila voltou a zero e a resposta final preservou o contexto.
+Amostras de uma conversa, em milissegundos, sem inferir percentis de quatro observações.
+
+| Turno | Enter até mensagem | Enter até primeiro IPC | IPC até primeiro quadro | Fragmentos |
+| --- | ---: | ---: | ---: | ---: |
+| Resposta curta | 29 | 9993 | 28 | 1 |
+| Tabela | 22 | 3494 | 24 | 150 |
+| Código e resumo | 24 | 6046 | 265 | 34 |
+| Retomada de contexto | 34 | 7089 | 22 | 3 |
+
+O intervalo até IPC inclui preparação, transporte e provider. O pico local de 265 ms excede
+a meta inicial. Não há dados suficientes para atribuí-lo ao Markdown ou ao provider.
+
+### Decisão de ativação
+
+Manter `resources` como padrão e `checkpoint-auto` opcional. Em
+`node scripts/bench-checkpoint-node.mjs`, três aberturas com 6 aquecimentos e 60 amostras
+por caso verificaram 990 chamadas nativas. Nos lotes densos de 32 arquivos, o p95 local
+foi 2,223 / 1,506 / 1,517 ms e o automático 1,333 / 0,737 / 0,312 ms.
+Lotes esparsos custaram 0,056 / 0,045 / 0,047 ms no modo local e 0,101 / 0,058 / 0,067 ms
+no automático. A primeira carga isolada levou 177,567 ms. No pacote Windows, a primeira
+contagem com carga levou 71,770 ms. Medir a frequência dos lotes elegíveis e o custo frio
+nas demais plataformas antes de mudar o padrão. O rollback consiste em remover a opção.
+
+### Encerramento e recuperação no Windows
+
+Em `b1062c1d6` o daemon sinaliza as árvores de processos antes de liberar os consoles.
+O Electron reconcilia o desaparecimento dos PIDs após a perda do canal. Erros de permissão
+não comprovam saída. A correção de estado do OxeChat está em `a19e9c466`.
+
+Com o daemon release em `OXESPACE_RUST_PTY_DAEMON`, executar
+`playwright test quit-many-shells.spec.ts --workers=1 --retries=0` em perfil descartável.
+Tempos até a saída observada pelo teste, em ms, com limite original de 2000 ms.
+
+| Rodada | Criação | Reabertura | PIDs observados restantes |
+| --- | ---: | ---: | ---: |
+| 1 | 1161 | 480 | 0 |
+| 2 | 1239 | 704 | 0 |
+| 3 | 2602 | não executada | 0 |
+| 4, CPU inicial 18%, 7269092 KiB livres | 1128 | 507 | 0 |
+
+Na terceira rodada, o processo registrou saída em 1230 ms. A diferença até a observação
+externa segue sem causa confirmada. O teste verifica 16 painéis, com inicialização sob
+demanda. A quarta rodada observou 12 PIDs na criação e 4 após reabrir. Manter em aberto
+a estabilidade do limite no Electron. Não inferir melhoria relativa com cargas diferentes.
+
+Para isolar o daemon, definir `OXE_BENCH_QUIT_16=1` e `OXE_CHAT_CONTRACT=1` e executar
+`vitest run tests/integration/rust-pty-daemon.test.ts --maxWorkers=1 --silent=false`.
+Com 16 PIDs de cmd.exe distintos e vivos, do pedido de shutdown até confirmar a saída
+de todos, duas amostras deram 421,629 e 391,127 ms. A sondagem usa intervalo de 10 ms.
+O ensaio exclui inicialização e encerramento do Electron. A suíte com chat passou em
+11 casos, com três medições opcionais desativadas.
+
+O teste `e2e/packaged-recovery.spec.ts` passou com o daemon final em cópia de teste
+do pacote Windows sem assinatura, com inspeção habilitada. Após matar o Electron do
+perfil temporário, envio e ferramenta sintéticos foram recuperados como interrompidos
+sem duplicação em duas inicializações. A prova cobre estado local. Retomada do provider
+e qualificação do instalador assinado permanecem fora desse ensaio.
