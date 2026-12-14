@@ -126,6 +126,18 @@ describe('OXE-547 · switching back to OxeChat', () => {
     })
   })
 
+  test('initial catalog and selection mount only the resolved conversation', () => {
+    const a = snapshot('conv-a')
+    useThreadStore.setState({ selectedId: null, snapshot: null, secondaryId: null, threads: [], projects: [], loading: true, listLoaded: false, errors: {} })
+    const view = render(<ThreadGrid />)
+    expect(view.container.querySelector('[data-view-skeleton]')).toBeTruthy()
+    expect(view.queryByTestId('thread-view')).toBeNull()
+    act(() => useThreadStore.setState({ selectedId: a.thread.id, threads: [a.thread], loading: false, listLoaded: true }))
+    expect(view.queryByTestId('thread-view')).toBeNull()
+    act(() => useThreadStore.setState({ snapshot: a }))
+    expect(view.getByTestId('thread-view')).toBeTruthy()
+  })
+
   test('a parent re-render with new callbacks does not re-render the conversation', () => {
     const a = snapshot('conv-a')
     useThreadStore.setState({ selectedId: 'conv-a', snapshot: a, secondaryId: null, activeCell: 'primary', threads: [a.thread], snapshotCache: {}, snapshotCacheOrder: [], projects: [] } as never)

@@ -274,7 +274,7 @@ function pageCursor(version, offset) {
   return offset + '.' + digest
 }
 
-async function listTools(request, profile, cursor) {
+async function refreshCatalog(request) {
   const previous = snapshot
   const params = { names: projected, ifNoneMatch: previous?.etag }
   // Always ask main to evaluate the current grant, even on a cache hit.
@@ -291,6 +291,12 @@ async function listTools(request, profile, cursor) {
   snapshot = entry
   serverTools = entry.names
   retryableTools = Array.isArray(entry.retryable) ? new Set(entry.retryable) : READ_ONLY_TOOLS
+  return entry
+}
+
+async function listTools(request, profile, cursor) {
+  const entry = await refreshCatalog(request)
+  if (!entry) return
   const tools = profile ? entry.tools.filter(tool => profile.has(tool.name)) : entry.tools
   if (!request.modern) {
     if (cursor !== undefined) throw { code: -32602, message: 'Legacy tool lists use a single page.' }
@@ -357,6 +363,20 @@ async function dispatch(msg, request) {
     if (typeof name !== 'string' || !name) return err(id, -32602, 'Expected a tool name.')
     if (profile && !profile.has(name)) return err(id, -32602, 'This tool is not available in Thread')
     if (OPTIONAL_MEMORY && (!PORT || !TOKEN || !MEMORY_RUN)) return err(id, -32602, 'Memory is not bound to an OXESpace execution')
+    // No authenticated execution: expose only names already available via
+    // tools/list. Never call the privileged workspace discovery handler.
+    if (WSID && projected && !process.env.OXESPACE_EXECUTION_ID && !process.env.OXESPACE_EXECUTION_TOKEN &&
+        process.argv.includes('--project-entry') && (name === 'oxespace_capabilities' || (dynamic && name === 'oxespace_tools_enable'))) {
+      const entry = await refreshCatalog(request)
+      if (!entry) return
+      if (!entry.names.has(name)) return err(id, -32602, 'Discovery is unavailable for this project.')
+      if (name === 'oxespace_capabilities') {
+        if (args !== undefined && (!isObject(args) || Object.keys(args).length)) return err(id, -32602, 'Expected empty arguments.')
+        const tools = entry.tools.filter(tool => profile.has(tool.name)).map(tool => ({ name: tool.name }))
+        const result = textResult({ schemaVersion: 1, requestId: request.requestId, status: 'ok', data: { tools } })
+        return ok(id, dynamic ? withSessionGroups(result) : result)
+      }
+    }
     if (dynamic && name === 'oxespace_tools_enable') return ok(id, enableGroup(args))
     if (args !== undefined && !isObject(args)) return err(id, -32602, 'Expected an arguments object.')
     const offered = profile && (name === 'oxespace_capabilities' || name === 'oxespace_tools_search') ? [...profile] : undefined

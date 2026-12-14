@@ -145,8 +145,12 @@ export function createLocalRpcServer(deps: LocalRpcDeps): LocalRpcServer {
       // Legacy catalog probes carry no client identity. A workspace-bound
       // external bridge can only request single-call consent for reviewed reads.
       const external = !executionId && !!clientNonce && !!workspaceId
+      // Project bridges implement discovery over this filtered catalog locally.
+      // Neither descriptor grants a tools/call route or an execution identity.
+      const bridgeMetadata = (name: string) => Array.isArray(names) &&
+        (name === 'oxespace_capabilities' || name === 'oxespace_tools_enable')
       const { result, count } = capabilities.list(Array.isArray(names) ? new Set(names) : undefined,
-        name => (!external || capabilities.externalReads.has(name)) && !blocked(name), ifNoneMatch)
+        name => (!external || capabilities.externalReads.has(name) || bridgeMetadata(name)) && !blocked(name), ifNoneMatch)
       ledger.listed(count)
       return { jsonrpc: '2.0', id, result }
     }

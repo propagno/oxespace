@@ -3,7 +3,7 @@ import { AgentsFullAccessSetting, NewConversationAccessSetting } from './AccessS
 import { useTranslation } from 'react-i18next'
 import { RichText } from '../../i18n/RichText'
 import { AppearanceSettings } from './AppearanceSettings'
-import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import type { AgentProfile, AgentProvider, AgentReadiness } from '../../../shared/types/agent'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
 import { AgentCliOnboarding, openInstallDocs } from '../Onboarding/AgentCliOnboarding'
@@ -90,6 +90,14 @@ function ReadinessBadge({ status }: { status: ProviderStatus }): ReactElement {
 function SettingsSwitch({ checked, onChange, ariaLabel }: { checked: boolean; onChange: (next: boolean) => void; ariaLabel: string }): ReactElement {
   return <Switch checked={checked} onChange={onChange} ariaLabel={ariaLabel} />
 }
+
+// Readiness and compatibility refresh on open. These controls subscribe to their own preferences.
+const ConversationPreferences = memo(function ConversationPreferences(): ReactElement {
+  return <>
+    <NewConversationAccessSetting />
+    <ConversationSettings />
+  </>
+})
 
 function ProvidersSettingsSection({
   agentProfiles,
@@ -394,8 +402,7 @@ function ProvidersSettingsSection({
           </Button>
         }>{null}</SettingsCard>
 
-        <NewConversationAccessSetting />
-        <ConversationSettings />
+        <ConversationPreferences />
       </div>
     </section>
   )

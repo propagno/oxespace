@@ -5,6 +5,7 @@ import type { ConversationThread } from '../../../shared/types/thread'
 import { i18n } from '../../i18n'
 import { useOxeAgentsStore, type OxeAgentSkillDetail, type OxePersonalAgentView } from '../../store/oxe-agents.store'
 import { useThreadStore } from '../../store/thread.store'
+import { ViewSkeleton } from '../Navigation/ModeViews'
 import { Splitter } from '../../ui'
 import { deriveAgentStarterPrompts } from '../OxeAgents/OxeAgentsStudio'
 import { ThreadView, type ThreadStandaloneAgent } from './ThreadView'
@@ -90,6 +91,13 @@ export function ThreadGrid({ onNewThread, onAccounts, onDelegations }: { onNewTh
   // Markdown is drawn from the main thread a frame later and the worker boots at idle. Once per session; a no-op after.
   warmThreadRenderWorker()
   const selectedId = useThreadStore(state => state.selectedId)
+  // Do not build an empty welcome screen and composer just to tear them
+  // down when the initial catalog picks an existing conversation.
+  const mountedPrimary = useRef(false)
+  const pending = useThreadStore(state => !state.snapshot && !state.secondaryId &&
+    !state.errors.selection && ((!state.listLoaded && state.loading) || !!state.selectedId))
+  const opening = !mountedPrimary.current && pending
+  useLayoutEffect(() => { if (!opening) mountedPrimary.current = true }, [opening])
   const snapshotThreadId = useThreadStore(state => state.snapshot?.thread.id ?? null)
   // The conversation on screen: while the next one loads (F7.2) it is still the previous one, which keeps its view
   // mounted (its scroll position, review state and project) until the next one replaces it.
@@ -173,7 +181,7 @@ export function ThreadGrid({ onNewThread, onAccounts, onDelegations }: { onNewTh
   return <div ref={gridRef} className={`thread-grid${split ? ' is-split' : ''}`} style={style} role="group" aria-label={split ? t('grid.split') : t('grid.single')}
       onPointerDownCapture={split ? measure : undefined}>
     <div className={`thread-cell${activeCell === 'primary' ? ' is-active' : ''}`}>
-      <ErrorBoundary key={shownId ?? 'empty-primary'} id="conversations" label={i18n.t('app.boundary.conversations')} onReset={recoverComposer}><ConversationView threadId={selectedId} workspace={primaryWorkspace} standaloneAgent={primaryStandalone} active={!secondaryId || activeCell === 'primary'} cell={secondaryId ? 'primary' : undefined} onActivate={activatePrimary} {...callbacks} /></ErrorBoundary>
+      {opening ? <ViewSkeleton name="OxeChat" /> : <ErrorBoundary key={shownId ?? 'empty-primary'} id="conversations" label={i18n.t('app.boundary.conversations')} onReset={recoverComposer}><ConversationView threadId={selectedId} workspace={primaryWorkspace} standaloneAgent={primaryStandalone} active={!secondaryId || activeCell === 'primary'} cell={secondaryId ? 'primary' : undefined} onActivate={activatePrimary} {...callbacks} /></ErrorBoundary>}
     </div>
     {secondaryId && <Splitter className="thread-split-handle" orientation="vertical" label={t('grid.resize')} value={splitRatio} min={SPLIT_RATIO_MIN} max={SPLIT_RATIO_MAX}
       defaultValue={SPLIT_RATIO_DEFAULT} step={SPLIT_RATIO_STEP} unit={unit} onChange={setSplitRatio} />}

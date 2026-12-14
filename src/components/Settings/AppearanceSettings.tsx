@@ -194,6 +194,16 @@ function LanguagePicker(): ReactElement {
   </section>
 }
 
+// Mount the preview on the next frame without rendering all the controls again.
+function DeferredAppearanceStage(): ReactElement {
+  const [stageReady, setStageReady] = useState(false)
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => setStageReady(true))
+    return () => window.cancelAnimationFrame(frame)
+  }, [])
+  return stageReady ? <AppearanceLiveStage /> : <div className={styles.stageSlot} aria-hidden="true" />
+}
+
 /**
  * Light, dark or system mode for the whole app. With `global`, also the
  * Minimal color scheme, surface preset, interface scale, app-wide density,
@@ -201,16 +211,9 @@ function LanguagePicker(): ReactElement {
  */
 export function AppearanceSettings({ global = false }: { global?: boolean }): ReactElement {
   const { t } = useTranslation('settings')
-  // Defer the rich live preview stage by one frame so cold Settings › Appearance hits first-content within the 37 ms budget.
-  const [stageReady, setStageReady] = useState(false)
-  useEffect(() => {
-    if (!global) return
-    const frame = window.requestAnimationFrame(() => setStageReady(true))
-    return () => window.cancelAnimationFrame(frame)
-  }, [global])
   if (!global) return <ModeOptions />
   return <div className={styles.stack}>
-    {stageReady ? <AppearanceLiveStage /> : <div className={styles.stageSlot} aria-hidden="true" />}
+    <DeferredAppearanceStage />
     <section className={styles.group} aria-labelledby="appearance-mode-title">
       <h3 id="appearance-mode-title" className={styles.groupTitle}>{t('appearance.mode.title')}</h3>
       <ModeOptions labelledBy="appearance-mode-title" />
