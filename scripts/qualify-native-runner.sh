@@ -17,6 +17,9 @@ run_playwright() {
 }
 case "$1" in
   runtime)
+    if [[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]; then
+      run_playwright --workers=1 --repeat-each=8 --retries=0 quit-many-shells.spec.ts 2>&1 | tee reports/fd-repro.log
+    fi
     export OXE_CHAT_REPORT=1 OXE_CHAT_BENCH=1 OXE_CHAT_RUNS=30
     if [[ "$MODE" == stress ]]; then export OXE_CHAT_RUNS=80; fi
     run_playwright --workers=1 --retries=0 \
