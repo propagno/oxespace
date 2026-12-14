@@ -163,6 +163,40 @@ export function restoreSettingsDestination(
 
 type Scope = 'app' | 'workspace'
 
+// A narrower placeholder only changes the input, so keep resize updates local.
+function SettingsSearch({ query, setQuery }: { query: string; setQuery: (value: string) => void }): ReactElement {
+  const { t } = useTranslation('settings')
+  const search = useRef<HTMLInputElement>(null)
+  const [shortSearch, setShortSearch] = useState(false)
+  // Ctrl+F (Cmd+F) reaches the search from anywhere in Settings; the field says so to assistive technology. Set when
+  // the field mounts: the dialog draws its content after the first effects run.
+  const searchRef = useCallback((input: HTMLInputElement | null) => {
+    search.current = input
+    if (!input) return
+    input.setAttribute('aria-keyshortcuts', 'Control+F Meta+F')
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(([entry]) => {
+      // Reserve 16em for the full hint, measured after icons and shortcuts.
+      setShortSearch(entry.contentRect.width < 16 * parseFloat(getComputedStyle(input).fontSize))
+    })
+    observer.observe(input)
+    return () => {
+      observer.disconnect()
+      search.current = null
+    }
+  }, [])
+  useEffect(() => {
+    const focusSearch = (event: KeyboardEvent): void => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+        event.preventDefault(); event.stopPropagation(); search.current?.focus()
+      }
+    }
+    window.addEventListener('keydown', focusSearch, true)
+    return () => window.removeEventListener('keydown', focusSearch, true)
+  }, [])
+  return <SearchField className="settings-search" ref={searchRef} label={t('center.searchLabel')} placeholder={shortSearch ? t('center.searchPlaceholderShort') : t('center.searchPlaceholder')} value={query} onChange={setQuery} shortcut="Ctrl F" />
+}
+
 export function SettingsCenter(props: SettingsModalProps & {
   workspaces: Workspace[]; initialWorkspaceId?: string; initialPage?: AppPage; shellProfiles: ShellProfile[]; allowWorkspaceScope?: boolean
   onSave: (input: UpdateWorkspaceSettingsInput) => Promise<void>
@@ -200,37 +234,9 @@ export function SettingsCenter(props: SettingsModalProps & {
           ? { label: finishSound ? t('liveStudios.center.muteSound') : t('liveStudios.center.enableSound'), run: () => setFinishSound(!finishSound) }
           : null
     : null
-  const search = useRef<HTMLInputElement>(null)
-  const [shortSearch, setShortSearch] = useState(false)
   const content = useRef<HTMLDivElement>(null)
   // The application page to return to when the scope goes back to App.
   const lastAppPage = useRef<AppPage>(destination.scope === 'application' ? destination.page : 'general')
-  // Ctrl+F (Cmd+F) reaches the search from anywhere in Settings; the field says so to assistive technology. Set when
-  // the field mounts: the dialog draws its content after the first effects run.
-  const searchRef = useCallback((input: HTMLInputElement | null) => {
-    search.current = input
-    if (!input) return
-    input.setAttribute('aria-keyshortcuts', 'Control+F Meta+F')
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(([entry]) => {
-      // Reserve 16em for the full hint, measured after icons and shortcuts.
-      setShortSearch(entry.contentRect.width < 16 * parseFloat(getComputedStyle(input).fontSize))
-    })
-    observer.observe(input)
-    return () => {
-      observer.disconnect()
-      search.current = null
-    }
-  }, [])
-  useEffect(() => {
-    const focusSearch = (event: KeyboardEvent): void => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
-        event.preventDefault(); event.stopPropagation(); search.current?.focus()
-      }
-    }
-    window.addEventListener('keydown', focusSearch, true)
-    return () => window.removeEventListener('keydown', focusSearch, true)
-  }, [])
   useEffect(() => { if (content.current) content.current.scrollTop = 0 }, [destination])
   const requestedPage = useUIStore(state => state.settingsInitialPage)
   const prevRequestedPage = useRef(requestedPage)
@@ -355,7 +361,7 @@ export function SettingsCenter(props: SettingsModalProps & {
           <SegmentedControl<Scope> label={t('center.scope')} value={scope} onChange={chooseScope}
             options={[{ value: 'app', label: t('center.scopeApp') }, { value: 'workspace', label: scopeWorkspace.name }]} />
         </div> : null}
-        <SearchField className="settings-search" ref={searchRef} label={t('center.searchLabel')} placeholder={shortSearch ? t('center.searchPlaceholderShort') : t('center.searchPlaceholder')} value={query} onChange={setQuery} shortcut="Ctrl F" />
+        <SettingsSearch query={query} setQuery={setQuery} />
         {quickAction ? (
           <div className="settings-quick-inline" data-testid="settings-inline-action">
             <Button size="sm" variant="secondary" onClick={quickAction.run}>{quickAction.label}</Button>
