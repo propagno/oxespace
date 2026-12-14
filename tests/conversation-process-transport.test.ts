@@ -101,3 +101,30 @@ it('registers the spawned agent PID immediately and keeps it managed on stdin er
     child.stdin.destroy(); child.stdout.destroy(); child.stderr.destroy()
   }
 })
+
+it('a delayed close and exit cannot stop or unregister a replacement with the same PID', async () => {
+  const pid = 71947
+  const child = Object.assign(new EventEmitter(), {
+    pid, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null, signalCode: null
+  }) as unknown as ChildProcessWithoutNullStreams
+  vi.mocked(spawn).mockReturnValue(child)
+  const kill = vi.spyOn(process, 'kill').mockReturnValue(true)
+  vi.mocked(execFile).mockClear()
+  try {
+    const transport = new AgentProcessTransport(resolve('package.json'), ['acp'], process.cwd())
+    const original = managedAgentProcessRegistry.get(pid)!
+    const stop = vi.fn(async () => {})
+    managedAgentProcessRegistry.register({ ...original, startedAt: original.startedAt + 1, stop })
+    await transport.close()
+    child.emit('exit', 0, null)
+    child.emit('close', 0, null)
+    expect(managedAgentProcessRegistry.get(pid)?.stop).toBe(stop)
+    expect(stop).not.toHaveBeenCalled()
+    expect(execFile).not.toHaveBeenCalled()
+    expect(kill).not.toHaveBeenCalled()
+  } finally {
+    kill.mockRestore()
+    managedAgentProcessRegistry.unregister(pid)
+    child.stdin.destroy(); child.stdout.destroy(); child.stderr.destroy()
+  }
+})

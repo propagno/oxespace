@@ -61,3 +61,28 @@ export function rankBy<T>(items: readonly T[], query: string, score: (item: T) =
     .sort((a, b) => b.score - a.score || a.index - b.index)
     .map(entry => entry.item)
 }
+
+/** Stable top results for small pickers. Lower ranks win, negative ranks are excluded. */
+export function topRankedPaths(paths: readonly string[], limit: number, rank: (path: string) => number, shortestFirst = false): string[] {
+  const compare = (left: number, a: string, right: number, b: string) =>
+    left - right || (shortestFirst ? a.length - b.length : 0)
+  // Preserve Array.slice semantics and avoid quadratic work for large limits.
+  if (!Number.isInteger(limit) || limit < 0 || limit > 64) {
+    return paths.map(path => ({ path, value: rank(path) })).filter(item => item.value >= 0)
+      .sort((a, b) => compare(a.value, a.path, b.value, b.path)).slice(0, limit).map(item => item.path)
+  }
+  if (!limit) return []
+  const best: string[] = []
+  const ranks: number[] = []
+  for (const path of paths) {
+    const value = rank(path)
+    if (value < 0) continue
+    if (best.length === limit && compare(value, path, ranks[limit - 1], best[limit - 1]) >= 0) continue
+    let i = best.length
+    while (i && compare(value, path, ranks[i - 1], best[i - 1]) < 0) i--
+    best.splice(i, 0, path)
+    ranks.splice(i, 0, value)
+    if (best.length > limit) { best.pop(); ranks.pop() }
+  }
+  return best
+}

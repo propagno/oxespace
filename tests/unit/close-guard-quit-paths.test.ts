@@ -133,6 +133,26 @@ function quitListeners() {
 }
 
 describe('the before-quit gate', () => {
+  it('starts normal window unload only after quit has been accepted', async () => {
+    const window = await fakeWindow()
+    window.busy = false
+    binding.installCloseGuard(window as never)
+    fakes.app.once('before-quit', binding.closeApprovedWindow)
+    const answer = fakes.handlers.get('app:close-answer')!
+    const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
+    fakes.app.quit()
+    const first = window.webContents.send.mock.calls[0][1] as CloseRequest
+    answer(event, { requestId: first.requestId, answer: 'cancel' })
+    expect(window.close).not.toHaveBeenCalled()
+    fakes.app.quit()
+    const next = window.webContents.send.mock.calls[1][1] as CloseRequest
+    answer(event, { requestId: next.requestId, answer: 'proceed' })
+    expect(window.close).toHaveBeenCalledOnce()
+    expect(window.destroy).not.toHaveBeenCalled()
+    expect(window.isDestroyed()).toBe(true)
+    expect(window.webContents.send).toHaveBeenCalledTimes(2)
+  })
+
   it('runs none of the other before-quit listeners while the request is pending or held, and all of them once on proceed', async () => {
     const window = await fakeWindow()
     binding.installCloseGuard(window as never)

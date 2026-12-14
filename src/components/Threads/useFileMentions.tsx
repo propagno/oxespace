@@ -10,7 +10,8 @@ import {
   type ComposerContextItem
 } from '../../../shared/types/composer-context'
 import type { ConversationThread } from '../../../shared/types/thread'
-import { getCachedFileList, getFileListCacheEpoch, setCachedFileList } from '../../lib/fileListCache'
+import { topRankedPaths } from '../../utils/fuzzy'
+import { getCachedFileList, listFilesCached } from '../../lib/fileListCache'
 import { useTerminalStore } from '../../store/terminal.store'
 import { useThreadStore } from '../../store/thread.store'
 import { Button, EmptyState } from '../../ui'
@@ -75,27 +76,21 @@ export function rankContextSources(query: string): ContextSourceKey[] {
 export function rankMentionFiles(files: string[], query: string, limit = MAX_RESULTS): string[] {
   const needle = query.trim().toLowerCase().replace(/\\/g, '/')
   if (!needle) return files.slice(0, limit)
-  const scored: Array<{ file: string; score: number }> = []
-  for (const file of files) {
+  return topRankedPaths(files, limit, file => {
     const lower = file.toLowerCase()
     const base = lower.slice(lower.lastIndexOf('/') + 1)
-    const score = base.startsWith(needle) ? 0 : base.includes(needle) ? 1 : lower.includes(needle) ? 2 : -1
-    if (score >= 0) scored.push({ file, score })
-  }
-  return scored.sort((a, b) => a.score - b.score || a.file.length - b.file.length).slice(0, limit).map(entry => entry.file)
+    return base.startsWith(needle) ? 0 : base.includes(needle) ? 1 : lower.includes(needle) ? 2 : -1
+  }, true)
 }
 
 export function rankMentionFolders(folders: readonly string[], query: string, limit = MAX_PICKER_RESULTS): string[] {
   const needle = query.trim().toLowerCase().replace(/\\/g, '/')
   if (!needle) return folders.slice(0, limit)
-  const scored: Array<{ folder: string; score: number }> = []
-  for (const folder of folders) {
+  return topRankedPaths(folders, limit, folder => {
     const lower = folder.toLowerCase()
     const base = lower.slice(lower.lastIndexOf('/') + 1)
-    const score = base.startsWith(needle) ? 0 : base.includes(needle) ? 1 : lower.includes(needle) ? 2 : fuzzySubsequence(lower, needle) ? 3 : -1
-    if (score >= 0) scored.push({ folder, score })
-  }
-  return scored.sort((a, b) => a.score - b.score || a.folder.length - b.folder.length).slice(0, limit).map(entry => entry.folder)
+    return base.startsWith(needle) ? 0 : base.includes(needle) ? 1 : lower.includes(needle) ? 2 : fuzzySubsequence(lower, needle) ? 3 : -1
+  }, true)
 }
 
 export function activeMention(text: string, caret: number): { query: string; start: number } | null {
@@ -201,12 +196,8 @@ export function useFileMentions({ workspaceId, rootPath, threadId, projectId, dr
     const hit = getCachedFileList(rootPath)
     if (hit?.fresh) return
     let active = true
-    const epoch = getFileListCacheEpoch()
-    void window.oxe?.search?.listFiles({ workspaceId, rootPath }).then(result => {
-      if (result?.error) return
-      const list = Array.isArray(result?.files) ? result.files : []
-      setCachedFileList(rootPath, list, Date.now(), epoch)
-      if (active) setFetched({ key, files: list })
+    void listFilesCached({ workspaceId, rootPath }).then(files => {
+      if (active && files) setFetched({ key, files })
     }, () => undefined)
     return () => { active = false }
   }, [hasMention, key, workspaceId, rootPath])

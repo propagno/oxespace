@@ -50,7 +50,9 @@ export class ManagedAgentProcessRegistry {
     if (!Number.isInteger(pid) || pid <= 1) {
       throw new Error('Invalid managed process PID')
     }
-    const existing = this.entries.get(pid)
+    const previous = this.entries.get(pid)
+    // A recycled PID must never inherit another agent's callbacks or grants.
+    const existing = input.startedAt !== undefined && previous?.startedAt !== input.startedAt ? undefined : previous
     const now = Date.now()
     const state: AgentProcessState = input.state ?? existing?.state ?? 'active'
     const idleSinceMs =

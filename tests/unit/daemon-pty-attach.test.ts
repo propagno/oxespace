@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { setImmediate as proximoTurno } from 'node:timers/promises'
-import { test } from 'vitest'
+import { test, vi } from 'vitest'
 import { DaemonPtyClient } from '../../electron/main/services/terminal/daemon-pty'
 
 test('uma limpeza tardia não inicia outro daemon depois de shutdown', async () => {
@@ -94,4 +94,67 @@ test('falha de anexo não cria proxy nem impede a próxima resposta', async () =
   await assert.rejects(falha, /ausente/)
   assert.deepEqual(await lista, [])
   assert.equal(proxies.size, 0)
+})
+
+test('bounded hashing sends every path, one batch at a time', async () => {
+  const { cliente, receber } = simularCliente()
+  const batches: string[][] = []
+  const transport = cliente as unknown as { socket: { write: (line: string) => boolean } }
+  transport.socket.write = line => { batches.push(JSON.parse(line).paths); return true }
+  const paths = Array.from({ length: 1001 }, (_, i) => String(i))
+  const result = cliente.hashFiles('/root', paths)
+  for (let id = 1; id <= 3; id++) {
+    assert.equal(batches.length, id)
+    receber({ id, ok: true, result: batches[id - 1].map(path => ({ path })) })
+    await proximoTurno()
+  }
+  assert.deepEqual(batches.map(batch => batch.length), [500, 500, 1])
+  assert.deepEqual((await result).map(entry => entry.path), paths)
+})
+
+test('restores only the live subscription and ignores late callbacks from the old pipe', async () => {
+  const { cliente, receber } = simularCliente()
+  const state = cliente as unknown as {
+    socket: { write(line: string): boolean }
+    options: { reconnect: () => Promise<never> }
+    onSocketClosed(socket: unknown): void
+    reconnectPromise: Promise<void>
+  }
+  state.options.reconnect = vi.fn(async () => { throw Error('must not launch') })
+  const old = state.socket
+  const attach = cliente.attachSession('a')
+  receber(resposta(1, 'a'))
+  const { pty } = await attach
+  const output: string[] = []
+  pty.onData(chunk => output.push(chunk))
+  const calls: string[] = []
+  vi.spyOn(cliente, 'connect').mockImplementation(async () => {
+    state.socket = { write(line) { calls.push(JSON.parse(line).type); return true } }
+    return { protocolVersion: 1, pid: 45 }
+  })
+  const write = cliente.write('a', 'input')
+  state.onSocketClosed(old)
+  await assert.rejects(write, /connection closed/)
+  state.onSocketClosed(old)
+  receber(resposta(3, 'a'), { event: 'data', sessionId: 'a', data: 'next' })
+  await state.reconnectPromise
+  await proximoTurno()
+  assert.deepEqual(calls, ['attachSession'])
+  assert.deepEqual(output, ['next'])
+  assert.equal(cliente.connected, true)
+  assert.equal(vi.mocked(state.options.reconnect).mock.calls.length, 0)
+})
+
+test('applies the UTF-8 budget per frame even when the socket groups responses', async () => {
+  const { cliente } = simularCliente()
+  const state = cliente as unknown as { bufferedBytes: number; onData(chunk: string): void }
+  const budget = (await import('../../electron/main/services/terminal/pty-daemon-protocol')).PTY_DAEMON_MAX_FRAME_BYTES
+  state.bufferedBytes = budget - 4
+  state.onData('🚀\n{"id":0}\n')
+  assert.equal(state.bufferedBytes, 0)
+  assert.equal(cliente.connected, true)
+  const detach = vi.spyOn(cliente, 'detachClient').mockResolvedValue()
+  state.bufferedBytes = budget - 3
+  state.onData('🚀')
+  assert.equal(detach.mock.calls.length, 1)
 })

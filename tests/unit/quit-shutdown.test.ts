@@ -9,6 +9,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { openInMemoryDatabase } from '../../electron/main/db/index'
 import { WorkspaceService } from '../../electron/main/services/workspace.service'
+import type { DaemonPtyModule } from '../../electron/main/services/terminal/daemon-pty-module'
 import { TerminalManager } from '../../electron/main/services/terminal.service'
 import { HOST_GONE_EXIT_CODE, type PtyHostEvent, type PtyHostRequest } from '../../electron/main/services/terminal/pty-host-protocol'
 import { utilityPtyModule, type PtyHostProcess } from '../../electron/main/services/terminal/utility-pty'
@@ -125,6 +126,29 @@ describe('OXE-500 · the quit budget', () => {
 })
 
 describe('OXE-500 · the PTY host ends with the quit', () => {
+  test.each(['ok', 'unavailable', 'stalled'] as const)('daemon shutdown %s uses a single drain and falls back only for survivors', async mode => {
+    const term = fakePty()
+    const shutdown = vi.fn(async () => {
+      if (mode === 'stalled') return new Promise<never>(() => {})
+      if (mode === 'unavailable') throw Error('pipe closed')
+      term.emitExit()
+      return { terminated: 1 }
+    })
+    const daemon = { shutdown, owns: (pty: unknown) => pty === term, dispose: vi.fn() } as unknown as DaemonPtyModule
+    const { db, manager } = await managerWith(1, { platform: 'win32', pty: { spawn: () => term }, daemon })
+    vi.useFakeTimers()
+    try {
+      const forceKill = vi.fn(() => term.emitExit())
+      const drain = manager.stopAllAndDrain({ forceKill, deadlineMs: 800 })
+      expect(manager.stopAllAndDrain()).toBe(drain)
+      expect(term.kill).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(800)
+      expect(await drain).toMatchObject({ pending: 0 })
+      expect(shutdown).toHaveBeenCalledOnce()
+      expect(forceKill).toHaveBeenCalledTimes(mode === 'ok' ? 0 : 1)
+    } finally { db.close() }
+  })
+
   test.each([false, true])('host walk settles after grace, shell already exited: %s', async exited => {
     const term = fakePty()
     let finish!: () => void

@@ -93,7 +93,7 @@ const ThreadReviewHost = lazyFrom(THREAD_REVIEW_HOST_CHUNK, module => module.def
 // OXE-539: the confirmation before a code block reaches a terminal, in a chunk of its own.
 const CodeBlockRunConfirm = lazyFrom(chunk(() => import('./CodeBlockRunConfirm')), module => module.default)
 const DelegationCreateDialog = lazyFrom(chunk(() => import('../Delegation/DelegationCreateDialog')), module => module.DelegationCreateDialog)
-import { changeSummary, threadChanges, threadWorkingRoot } from './threadChanges'
+import { createThreadFileCounter, threadWorkingRoot } from './threadChanges'
 import { useThreadWorktreeFinishStore } from '../../store/thread-worktree-finish.store'
 import type { CodeBlockRunRequest } from './codeBlockRun'
 import { openCodeBlockInEditor, ThreadCodeBlockActionsContext, type ThreadCodeBlockActions } from './threadCodeBlockActions'
@@ -530,9 +530,10 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
     () => (threadWorkingRootPath && threadRootPath ? [threadWorkingRootPath, threadRootPath] : []),
     [threadWorkingRootPath, threadRootPath]
   )
+  const [countFiles] = useState(createThreadFileCounter)
   const turnFiles = useMemo(
-    () => (ownWorktreePath ? 0 : changeSummary(threadChanges(events), changeRoots).files),
-    [ownWorktreePath, events, changeRoots]
+    () => (ownWorktreePath ? 0 : countFiles(events, changeRoots)),
+    [ownWorktreePath, countFiles, events, changeRoots]
   )
   const changesCount = ownWorktreePath ? worktreeFiles ?? 0 : turnFiles
   // The tool tabs main lists (read again on every push) open from Mais painéis: the conversation has no tab row (A27).

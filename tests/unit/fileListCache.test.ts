@@ -118,3 +118,49 @@ describe('OXE-299 · shared file-list cache', () => {
     expect(shared.getCachedFileList('/root-16')).not.toBeNull()
   })
 })
+
+test('shares simultaneous reads while isolating workspace identity and rejecting invalidated scans', async () => {
+  shared.clearFileListCache()
+  const resolve: Array<(result: { files: string[]; truncated: boolean }) => void> = []
+  const listFiles = vi.fn(() => new Promise<{ files: string[]; truncated: boolean }>(done => resolve.push(done)))
+  const previous = window.oxe
+  try {
+    Object.defineProperty(window, 'oxe', { configurable: true, value: { search: { listFiles } } })
+    const input = { workspaceId: 'w', rootPath: '/one' }
+    const a = shared.listFilesCached(input)
+    const b = shared.listFilesCached(input)
+    expect(listFiles).toHaveBeenCalledTimes(1)
+    shared.clearFileListCache()
+    const c = shared.listFilesCached(input)
+    expect(listFiles).toHaveBeenCalledTimes(2)
+    resolve[1]({ files: ['new'], truncated: false })
+    expect(await c).toEqual(['new'])
+    resolve[0]({ files: ['old'], truncated: false })
+    expect(await a).toBeNull()
+    expect(await b).toBeNull()
+    expect(await shared.listFilesCached(input)).toEqual(['new'])
+  } finally {
+    shared.clearFileListCache()
+    Object.defineProperty(window, 'oxe', { configurable: true, value: previous })
+  }
+})
+
+test('caps concurrent roots without blocking consumers sharing an existing scan', async () => {
+  shared.clearFileListCache()
+  const previous = window.oxe
+  const listFiles = vi.fn(async () => ({ files: ['a'], truncated: false }))
+  try {
+    Object.defineProperty(window, 'oxe', { configurable: true, value: { search: { listFiles } } })
+    const read = (n: number) => shared.listFilesCached({ workspaceId: 'w', rootPath: '/root' + n })
+    const scans = Array.from({ length: FILE_LIST_CACHE_MAX_ENTRIES }, (_, n) => read(n))
+    const same = read(0)
+    expect(await read(100)).toBeNull()
+    expect(await same).toEqual(['a'])
+    await Promise.all(scans)
+    expect(listFiles).toHaveBeenCalledTimes(FILE_LIST_CACHE_MAX_ENTRIES)
+    expect(await read(100)).toEqual(['a'])
+  } finally {
+    shared.clearFileListCache()
+    Object.defineProperty(window, 'oxe', { configurable: true, value: previous })
+  }
+})

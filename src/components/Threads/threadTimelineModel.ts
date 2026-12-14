@@ -353,12 +353,11 @@ export function createThreadTimelineProjection() {
     const fold = (turns: ThreadTimelineTurn[]) => expanded
       ? foldWorkRuns(foldFinishedTurns(turns, expanded, new Set(pending ? pending.split('\n') : [])), expanded)
       : turns
-    const last = events.at(-1)
+    const appended = events.at(-1)
     const run = tailRun(events)
-    const prior = previous?.events.at(-1)
     const turn = previous?.turns.at(-1)
     const compatible = previous && previous.running === running && previous.mode === mode && previous.expanded === expanded && previous.pending === pending
-    if (compatible && previous && turn && last?.type === 'message' && last.role === 'assistant'
+    if (compatible && previous && turn && appended?.type === 'message' && appended.role === 'assistant'
       && events.length === previous.events.length + 1 && previous.events.every((event, i) => event === events[i])) {
       // Rebuild from the raw boundary, since the projected turn can have hidden
       // requests, revised plans, terminalized tools and grouped activities.
@@ -382,10 +381,17 @@ export function createThreadTimelineProjection() {
         return previous
       }
     }
+    const prior = turn?.events.at(-1)
+    // Timeline v3 can append metadata after the visible answer. Only skip the
+    // slot for that exact message; an edited prefix or suffix still rebuilds.
+    const slot = previous && prior?.type === 'message' && prior.role === 'assistant'
+      ? previous.events.lastIndexOf(prior) : -1
+    const last = events[slot]
     if (compatible && previous && turn
       && last?.type === 'message' && last.role === 'assistant' && prior?.type === 'message' && prior.role === 'assistant'
-      && turn.events.at(-1) === prior && prior.id === last.id && events.length === previous.events.length
-      && ((run && run === tailRun(previous.events)) || events.every((event, i) => i === events.length - 1 || event === previous?.events[i]))) {
+      && prior.id === last.id && events.length === previous.events.length
+      && ((slot === events.length - 1 && run && run === tailRun(previous.events))
+        || events.every((event, i) => i === slot || event === previous?.events[i]))) {
       const tail = turn.events.slice()
       tail[tail.length - 1] = last
       const [updated] = fold([buildTurn({ id: turn.id, events: tail, active: turn.active }, mode)])

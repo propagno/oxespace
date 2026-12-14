@@ -6,6 +6,7 @@ use crate::git_fast::{
 };
 use crate::job::ProcessTreeGuard;
 use crate::metrics::{ResourceCollector, TrackedGroup};
+use crate::outbound::{self, Outbound, Traffic};
 use crate::protocol::{
     assert_local_daemon_endpoint, tokens_equal, PtyDaemonRequest, PtyDaemonResponse,
     PTY_DAEMON_MAX_FRAME_BYTES, PTY_DAEMON_PROTOCOL_VERSION,
@@ -36,8 +37,8 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::sync::{mpsc, Notify, Semaphore};
+use tokio::io::{AsyncRead, AsyncWrite, BufReader};
+use tokio::sync::{Notify, Semaphore};
 
 mod frame;
 mod idle;
@@ -53,6 +54,8 @@ pub struct ServerConfig {
 }
 
 struct DaemonState {
+    // A concurrent client cannot publish a shell or job after the final drain.
+    closing: std::sync::RwLock<bool>,
     token: String,
     sessions: Arc<Mutex<HashMap<String, Arc<ManagedPtySession>>>>,
     tracked_groups: Arc<Mutex<HashMap<String, TrackedGroup>>>,
@@ -70,6 +73,7 @@ struct DaemonState {
 impl DaemonState {
     fn new(config: &ServerConfig) -> Self {
         Self {
+            closing: std::sync::RwLock::new(false),
             token: config.token.clone(),
             sessions: Arc::new(Mutex::new(HashMap::new())),
             tracked_groups: Arc::new(Mutex::new(HashMap::new())),
@@ -86,20 +90,46 @@ impl DaemonState {
     }
 
     fn terminate_all(&self) -> usize {
+        *self.closing.write().unwrap_or_else(|e| e.into_inner()) = true;
         let active: Vec<Arc<ManagedPtySession>> = {
             let mut map = self.sessions.lock().unwrap();
             map.drain().map(|(_, s)| s).collect()
         };
-        let count = active.len();
-        for s in active {
-            s.kill();
+        // Keep the masters alive until every shell has received its stop.
+        // Dropping the last owner may synchronously wait for ConPTY to drain.
+        for session in &active {
+            session.kill();
         }
         let groups: Vec<TrackedGroup> = {
             let mut map = self.tracked_groups.lock().unwrap();
             map.drain().map(|(_, g)| g).collect()
         };
-        for g in groups {
-            g.guard.terminate();
+        // A terminal and its tracked group share one guard. In particular,
+        // never walk a PID tree twice after the original shell has exited.
+        let stopped = active
+            .iter()
+            .filter_map(|session| session.guard.as_ref().map(Arc::as_ptr))
+            .collect::<std::collections::HashSet<_>>();
+        for group in groups {
+            if !stopped.contains(&Arc::as_ptr(&group.guard)) {
+                group.guard.terminate();
+            }
+        }
+        let count = active.len();
+        // ClosePseudoConsole may block on each console host. Join all releases
+        // before acknowledging shutdown, with at most three helper threads.
+        #[cfg(windows)]
+        if count >= 4 {
+            std::thread::scope(|scope| {
+                let mut remaining = active;
+                let size = count.div_ceil(4);
+                while remaining.len() > size {
+                    let batch = remaining.split_off(remaining.len() - size);
+                    // On spawn failure the closure drops its batch locally.
+                    let _ = std::thread::Builder::new().spawn_scoped(scope, move || drop(batch));
+                }
+                drop(remaining);
+            });
         }
         count
     }
@@ -233,19 +263,9 @@ where
 {
     let state = &guard.state;
     let client_id = state.next_client_id.fetch_add(1, Ordering::Relaxed);
-    let (reader_half, mut writer_half) = tokio::io::split(stream);
-    let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
-
-    let writer_task = tokio::spawn(async move {
-        while let Some(line) = rx.recv().await {
-            if writer_half.write_all(&line).await.is_err() {
-                break;
-            }
-            if writer_half.flush().await.is_err() {
-                break;
-            }
-        }
-    });
+    let (reader_half, writer_half) = tokio::io::split(stream);
+    let (tx, rx) = outbound::channel();
+    let mut writer_task = tokio::spawn(rx.run(writer_half));
 
     let mut reader = BufReader::new(reader_half);
     let mut authenticated = false;
@@ -260,7 +280,10 @@ where
             // A falha de escrita fecha o receptor mesmo com a entrada ainda aberta.
             _ = tx.closed() => break,
             _ = &mut auth_timeout, if !authenticated => break,
-            result = frame::read(&mut reader, &mut raw_buf, PTY_DAEMON_MAX_FRAME_BYTES) => result,
+            result = async {
+                tx.ready().await;
+                frame::read(&mut reader, &mut raw_buf, PTY_DAEMON_MAX_FRAME_BYTES).await
+            } => result,
         };
 
         match read_res {
@@ -270,6 +293,7 @@ where
                 writer_task.abort();
                 break;
             }
+            Ok(true) if tx.is_closed() => break,
             Ok(true) => {}
         }
         let decoded = String::from_utf8_lossy(&raw_buf);
@@ -392,7 +416,15 @@ where
     drop(raw_buf);
     attached_sessions.disconnect();
     drop(tx);
-    let _ = writer_task.await;
+    // A half-closed peer may also stop reading. Bound the entire drain,
+    // including the case where a blocking job still owns a sender.
+    if tokio::time::timeout(Duration::from_secs(5), &mut writer_task)
+        .await
+        .is_err()
+    {
+        writer_task.abort();
+        let _ = writer_task.await;
+    }
 }
 
 fn hello_response(id: u64) -> PtyDaemonResponse {
@@ -407,10 +439,7 @@ fn hello_response(id: u64) -> PtyDaemonResponse {
     )
 }
 
-fn send_response(
-    tx: &mpsc::UnboundedSender<Vec<u8>>,
-    resp: PtyDaemonResponse<impl serde::Serialize>,
-) {
+fn send_response(tx: &Outbound, resp: PtyDaemonResponse<impl serde::Serialize>) {
     if let Ok(mut json) = serde_json::to_vec(&resp) {
         // Se o vetor estiver cheio, o LF sozinho não deve dobrar a reserva.
         let len = json.len();
@@ -420,14 +449,14 @@ fn send_response(
         if json.capacity() > 2 * len {
             json.shrink_to_fit();
         }
-        let _ = tx.send(json);
+        let _ = tx.send(json, Traffic::Control);
     }
 }
 
 fn handle_read_snapshot_capped(
     id: u64,
     req: &serde_json::Value,
-    tx: &mpsc::UnboundedSender<Vec<u8>>,
+    tx: &Outbound,
     state: &Arc<DaemonState>,
 ) {
     let Some(session_id) = req.get("sessionId").and_then(|v| v.as_str()) else {
@@ -472,11 +501,24 @@ fn handle_read_snapshot_capped(
 
 fn handle_authenticated_request(
     req: PtyDaemonRequest,
-    tx: &mpsc::UnboundedSender<Vec<u8>>,
+    tx: &Outbound,
     state: &Arc<DaemonState>,
     attached_sessions: &mut Subscriptions,
 ) -> bool {
     let id = req.id();
+    let _admission = if matches!(
+        req,
+        PtyDaemonRequest::SpawnSession { .. } | PtyDaemonRequest::TrackProcess { .. }
+    ) {
+        let guard = state.closing.read().unwrap_or_else(|e| e.into_inner());
+        if *guard {
+            send_response(tx, PtyDaemonResponse::err(id, "daemon_shutting_down"));
+            return false;
+        }
+        Some(guard)
+    } else {
+        None
+    };
     match req {
         PtyDaemonRequest::Hello { .. } => send_response(tx, hello_response(id)),
         PtyDaemonRequest::ListSessions { .. } => {
@@ -1106,12 +1148,39 @@ mod tests {
 
     #[test]
     fn resposta_na_fila_preserva_json_e_um_unico_lf() {
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx, mut rx) = crate::outbound::channel();
         let resposta = PtyDaemonResponse::ok(42, serde_json::json!({"texto":"ação\r\n🚀"}));
         let esperado = format!("{}\n", serde_json::to_string(&resposta).unwrap());
         send_response(&tx, resposta);
         assert_eq!(rx.try_recv().unwrap().as_slice(), esperado.as_bytes());
         assert!(rx.is_empty());
+    }
+
+    #[test]
+    fn shutdown_rejects_new_ownership_from_other_clients() {
+        let state = Arc::new(DaemonState::new(&ServerConfig {
+            endpoint: String::new(),
+            token: String::new(),
+            idle_shutdown_ms: 1000,
+        }));
+        assert_eq!(state.terminate_all(), 0);
+        let (tx, mut rx) = crate::outbound::channel();
+        let request = PtyDaemonRequest::TrackProcess {
+            id: 31,
+            group_id: "late".into(),
+            kind: "terminal".into(),
+            label: String::new(),
+            pid: 0,
+        };
+        assert!(!handle_authenticated_request(
+            request,
+            &tx,
+            &state,
+            &mut Subscriptions::new(2)
+        ));
+        let reply: serde_json::Value = serde_json::from_slice(&rx.try_recv().unwrap()).unwrap();
+        assert_eq!(reply["error"], "daemon_shutting_down");
+        assert_eq!(state.terminate_all(), 0);
     }
 
     #[test]
@@ -1122,7 +1191,7 @@ mod tests {
             idle_shutdown_ms: 1000,
         }));
         let _permit = state.diff_slot.try_acquire().unwrap();
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx, mut rx) = crate::outbound::channel();
         let mut sessions = Subscriptions::new(1);
         for request in [
             PtyDaemonRequest::WorktreeDiffSummary {

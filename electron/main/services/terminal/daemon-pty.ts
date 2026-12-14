@@ -34,8 +34,11 @@ export class DaemonPtyClient {
   private readonly pending = new Map<number, PendingRpc>()
   private readonly proxies = new Map<string, DaemonPtyProxy>()
   private buffer = ''
+  private bufferedBytes = 0
   private checkedWorktreeDiff = false
   private shuttingDown = false
+  private generation = 0
+  private lastRecovery = -Infinity
 
   get supportsCheckedWorktreeDiff(): boolean { return this.connected && this.checkedWorktreeDiff }
 
@@ -57,6 +60,7 @@ export class DaemonPtyClient {
       })
     }
 
+    const generation = this.generation
     const timeoutMs = this.options.connectTimeoutMs ?? 5_000
     const socket = await new Promise<Socket>((resolve, reject) => {
       const sock = connect(this.options.endpoint)
@@ -77,7 +81,7 @@ export class DaemonPtyClient {
       sock.once('error', onError)
     })
 
-    if (this.shuttingDown) {
+    if (generation !== this.generation || this.shuttingDown || this.connected) {
       socket.destroy()
       throw new Error('PTY daemon client is shutting down')
     }
@@ -85,21 +89,27 @@ export class DaemonPtyClient {
     this.checkedWorktreeDiff = false
     this.socket = socket
     this.buffer = ''
+    this.bufferedBytes = 0
 
-    socket.on('data', (chunk: string) => this.onData(chunk))
-    socket.on('error', () => this.onSocketClosed())
-    socket.on('close', () => this.onSocketClosed())
+    socket.on('data', (chunk: string) => { if (socket === this.socket) this.onData(chunk) })
+    socket.on('error', () => this.onSocketClosed(socket))
+    socket.on('close', () => this.onSocketClosed(socket))
 
     try {
       const hello = await this.request<{ protocolVersion: number; pid: number; checkedWorktreeDiff?: boolean }>({
         type: 'hello',
         token: this.options.token,
         protocolVersion: PTY_DAEMON_PROTOCOL_VERSION
-      })
+      }, timeoutMs)
+      if (socket !== this.socket) throw Error('PTY daemon connection closed')
       this.checkedWorktreeDiff = hello.checkedWorktreeDiff === true
       return hello
     } catch (error) {
-      await this.detachClient()
+      if (this.socket === socket) {
+        this.socket = null
+        socket.destroy()
+        this.rejectPending(new Error('PTY daemon handshake failed'))
+      }
       throw error
     }
   }
@@ -185,7 +195,13 @@ export class DaemonPtyClient {
   }
 
   async hashFiles(root: string, paths: string[]): Promise<PtyDaemonFileHashEntry[]> {
-    return this.request<PtyDaemonFileHashEntry[]>({ type: 'hashFiles', root, paths }, 5_000)
+    // oxed-git caps each request at 500 paths. Keep one batch in flight per root.
+    const entries: PtyDaemonFileHashEntry[] = []
+    for (let offset = 0; offset < paths.length; offset += 500) {
+      const batch = paths.slice(offset, offset + 500)
+      entries.push(...await this.request<PtyDaemonFileHashEntry[]>({ type: 'hashFiles', root, paths: batch }, 5_000))
+    }
+    return entries
   }
 
   async gitShowBlob(root: string, rev: string, path: string): Promise<PtyDaemonGitShowBlobResult> {
@@ -252,6 +268,7 @@ export class DaemonPtyClient {
 
   /** Disconnects this client cleanly without killing any daemon-owned PTY sessions. */
   async detachClient(): Promise<void> {
+    this.generation++
     const socket = this.socket
     this.socket = null
     this.proxies.clear()
@@ -290,8 +307,15 @@ export class DaemonPtyClient {
     if (this.socket && !this.socket.destroyed) return this.socket
     if (!this.options.reconnect) throw new Error('PTY daemon client is not connected')
     if (!this.reconnectPromise) {
+      const generation = this.generation
       this.reconnectPromise = this.options.reconnect()
-        .then(async next => { this.options.endpoint = next.endpoint; this.options.token = next.token; await this.connect() })
+        .then(async next => {
+          if (generation !== this.generation) throw new Error('PTY daemon client detached')
+          assertLocalDaemonEndpoint(next.endpoint, this.options.platform ?? process.platform)
+          this.options.endpoint = next.endpoint
+          this.options.token = next.token
+          await this.connect()
+        })
         .finally(() => { this.reconnectPromise = null })
     }
     await this.reconnectPromise
@@ -301,6 +325,13 @@ export class DaemonPtyClient {
   private request<T>(payload: PtyDaemonPayload, timeoutMs?: number, decode?: (value: unknown) => T): Promise<T> {
     // Delayed PTY cleanup must never start a replacement daemon during quit.
     if (this.shuttingDown && payload.type !== 'shutdown') return Promise.reject(new Error('PTY daemon client is shutting down'))
+    if (this.reconnectPromise && (payload.type === 'write' || payload.type === 'resize' || payload.type === 'killSession')) {
+      const owner = this.proxies.get(payload.sessionId)
+      return this.reconnectPromise.then(() => {
+        if (!owner || this.proxies.get(payload.sessionId) !== owner || !this.connected) throw Error('PTY session unavailable')
+        return this.request<T>(payload, timeoutMs, decode)
+      })
+    }
     const socket = this.socket
     if (!socket || socket.destroyed) {
       if (payload.type === 'hello' || payload.type === 'shutdown' || !this.options.reconnect) return Promise.reject(new Error('PTY daemon client is not connected'))
@@ -336,17 +367,27 @@ export class DaemonPtyClient {
   }
 
   private onData(chunk: string): void {
-    this.buffer += chunk
-    if (this.buffer.length > PTY_DAEMON_MAX_FRAME_BYTES) {
-      void this.detachClient()
-      return
-    }
-    let newlineIdx = this.buffer.indexOf('\n')
-    while (newlineIdx >= 0) {
-      const line = this.buffer.slice(0, newlineIdx).trim()
-      this.buffer = this.buffer.slice(newlineIdx + 1)
+    // Bound each UTF-8 frame, independent of how the pipe grouped the reads.
+    let offset = 0
+    while (offset < chunk.length) {
+      const end = chunk.indexOf('\n', offset)
+      const part = end < 0 ? chunk.slice(offset) : chunk.slice(offset, end)
+      this.bufferedBytes += Buffer.byteLength(part)
+      if (this.bufferedBytes > PTY_DAEMON_MAX_FRAME_BYTES) {
+        this.buffer = ''
+        this.bufferedBytes = 0
+        void this.detachClient()
+        return
+      }
+      if (end < 0) {
+        this.buffer += part
+        return
+      }
+      const line = (this.buffer + part).trim()
+      this.buffer = ''
+      this.bufferedBytes = 0
       if (line) this.handleLine(line)
-      newlineIdx = this.buffer.indexOf('\n')
+      offset = end + 1
     }
   }
 
@@ -372,9 +413,37 @@ export class DaemonPtyClient {
     else pending.reject(new Error(response.error || 'Daemon request failed'))
   }
 
-  private onSocketClosed(): void {
+  private onSocketClosed(socket: Socket): void {
+    if (socket !== this.socket) return
     this.socket = null
     this.rejectPending(new Error('PTY daemon connection closed'))
+    if (this.shuttingDown || !this.options.reconnect || !this.proxies.size || this.reconnectPromise) return
+    const sessions = new Map(this.proxies)
+    const finish = (sessionId: string, proxy: DaemonPtyProxy): void => {
+      if (this.proxies.get(sessionId) !== proxy) return
+      this.proxies.delete(sessionId)
+      proxy.end({ exitCode: 1 })
+    }
+    // One attempt per outage. Never start another daemon or replay user input.
+    if (performance.now() - this.lastRecovery < 5000) {
+      for (const [id, proxy] of sessions) finish(id, proxy)
+      return
+    }
+    this.lastRecovery = performance.now()
+    this.reconnectPromise = this.connect().then(async () => {
+      const replacement = this.socket
+      for (const [sessionId, proxy] of sessions) {
+        if (this.proxies.get(sessionId) !== proxy) continue
+        if (!replacement || this.socket !== replacement || replacement.destroyed) throw Error('Connection lost')
+        await this.request({ type: 'attachSession', sessionId }, 5000, value => {
+          const { session } = value as PtyDaemonAttachResult
+          if (!session.alive || session.sessionId !== sessionId || session.pid !== proxy.pid) finish(sessionId, proxy)
+        }).catch(() => finish(sessionId, proxy))
+      }
+      if (!this.connected) throw Error('Connection lost')
+    }).catch(() => {
+      for (const [id, proxy] of sessions) finish(id, proxy)
+    }).finally(() => { this.reconnectPromise = null })
   }
 
   private rejectPending(error: Error): void {

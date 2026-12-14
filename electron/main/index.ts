@@ -30,7 +30,7 @@ import { flushStorage } from './storage-flush'
 import { singleInstanceDisabled } from './test-switches'
 import { guardMainWindowLinks, isLoopbackHttpUrl } from './utils/external-open'
 import { endRunningHelpers } from './utils/process-tree'
-import { installCloseGuard } from './window-close-guard'
+import { closeApprovedWindow, installCloseGuard } from './window-close-guard'
 import { messageKey, messageValues } from '../../shared/messages'
 import { IPC_CHANNELS } from '../../shared/types/ipc'
 import { parseWindowsBuildNumber, WINDOWS_BUILD_ARG } from '../../shared/windows-pty'
@@ -84,6 +84,7 @@ if (isDev && !process.env.OXESPACE_DB_PATH) {
   app.setPath('userData', join(app.getPath('appData'), 'oxespace-dev'))
 }
 let ipcRegistered = false
+let memoryShutdownStarted = false
 let onMainWindowCreated: ((window: BrowserWindow) => void) | null = null
 const clipboardImageTempFiles = new Set<string>()
 const CLIPBOARD_IMAGE_TTL_MS = 30 * 60 * 1000
@@ -316,7 +317,6 @@ async function registerIpcHandlers(): Promise<() => void> {
   const { bootstrapInternalMcpAndAudit } = await import('./bootstrap/internal-mcp-and-audit')
   const { internalMcp, runDataExport } = await bootstrapInternalMcpAndAudit({ core, workspace, delegationService, previousDbVersion })
   let memoryShutdownComplete = false
-  let memoryShutdownStarted = false
   // OXE-500: one budget for the whole quit, and a trace that names a slow step. The sequence lives in quit-shutdown.ts,
   // loaded on demand, so the main entry keeps its size budget; if that chunk cannot load, a bare bounded quit runs.
   const disposePtyOnQuit = (detachOnQuit: boolean): void => {
@@ -351,6 +351,8 @@ async function registerIpcHandlers(): Promise<() => void> {
     })
   }
   app.once('will-quit', () => {
+    // The renderer can write its final draft after the initial storage flush.
+    try { session.defaultSession.flushStorageData() } catch { /* session already closed */ }
     const detachOnQuit = Boolean(core.ptyDaemon) && core.terminalManager.quitBehavior() === 'detach'
     disposePtyOnQuit(detachOnQuit)
   })
@@ -359,6 +361,8 @@ async function registerIpcHandlers(): Promise<() => void> {
     event.preventDefault()
     if (memoryShutdownStarted) return
     memoryShutdownStarted = true
+    // Overlap normal renderer unload with the drain only after F26 accepted quit.
+    if (process.platform === 'win32') setImmediate(closeApprovedWindow)
     const detachOnQuit = Boolean(core.ptyDaemon) && core.terminalManager.quitBehavior() === 'detach'
     // At once, before the other before-quit listeners: OXE-392/OXE-447 detach daemon PTYs, or stop every terminal and
     // drain its exit before teardown; OXE-500: the drain then ends the PTY host, so no terminal outlives the app.
@@ -370,10 +374,7 @@ async function registerIpcHandlers(): Promise<() => void> {
   app.once('before-quit', () => {
     for (const filePath of clipboardImageTempFiles) void cleanupTempFile(filePath)
     workspace.fileSystemService.closeAll()
-    if (!(Boolean(core.ptyDaemon) && core.terminalManager.quitBehavior() === 'detach')) {
-      core.terminalManager.stopAll()
-    }
-    workspace.backgroundManager.stopAll()
+    workspace.backgroundManager.shutdown()
     workspace.skillService.dispose()
     workspace.mcpManager.stopAll()
     workspace.oxeService.disposeAll()
@@ -388,6 +389,7 @@ async function registerIpcHandlers(): Promise<() => void> {
   // writes each workspace's .mcp.json from the table; internalMcp.start() then
   // rewrites its own row with the live port last.
   return () => {
+    if (memoryShutdownStarted) return
     workspace.mcpManager.primeConfigs()
     workspace.skillService.init()
     workspace.backgroundManager.init()
@@ -403,7 +405,7 @@ async function registerIpcHandlers(): Promise<() => void> {
     // (CLI now, orchestration coordinator later) reach the same services the
     // renderer reaches over IPC. Failure here must not affect the app.
     void import('./runtime/rpc/server')
-      .then(({ startRpcServer }) => startRpcServer({
+      .then(({ startRpcServer }) => memoryShutdownStarted ? undefined : startRpcServer({
         db,
         gitHubService: workspace.gitHubService,
         appVersion: APP_VERSION,
@@ -411,6 +413,8 @@ async function registerIpcHandlers(): Promise<() => void> {
         onError: (error) => log.warn('[rpc] transport error:', error.message)
       }))
       .then((handle) => {
+        if (!handle) return
+        if (memoryShutdownStarted) return handle.stop()
         rpcServer = handle
         log.info(`[rpc] listening on ${handle.endpoint}`)
       })
@@ -591,9 +595,10 @@ function createMainWindow(): BrowserWindow {
     log.error('Renderer process gone', details)
     if (isDev) console.error('[OXESpace] Renderer process gone', details)
     // Terminals live in the main process, so a reloaded window reattaches to them.
+    if (memoryShutdownStarted) return
     const next = rendererRecovery.decide(details.reason)
     if (next === 'reload' && !mainWindow.isDestroyed()) {
-      setTimeout(() => { if (!mainWindow.isDestroyed()) mainWindow.webContents.reload() }, 250)
+      setTimeout(() => { if (!memoryShutdownStarted && !mainWindow.isDestroyed()) mainWindow.webContents.reload() }, 250)
     } else if (next === 'give-up' && !mainWindow.isDestroyed()) {
       void showRendererGiveUp(mainWindow, { app, t: tMain, show: options => dialog.showMessageBox(mainWindow, options) })
     }
@@ -654,7 +659,7 @@ if (!gotLock) {
     // internal MCP server / config sync always start. setImmediate yields so the first frame lands before the heavy work.
     let kicked = false
     const kick = (): void => {
-      if (kicked) return
+      if (kicked || memoryShutdownStarted) return
       kicked = true
       setImmediate(() => measureStartup('deferred-init', deferredInit))
     }
@@ -663,13 +668,14 @@ if (!gotLock) {
     fallbackTimer.unref?.()
 
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) {
+      if (!memoryShutdownStarted && BrowserWindow.getAllWindows().length === 0) {
         createMainWindow()
       }
     })
   })
 
   app.on('second-instance', () => {
+    if (memoryShutdownStarted) return
     const [window] = BrowserWindow.getAllWindows()
     if (!window) return
     if (window.isMinimized()) window.restore()
@@ -677,7 +683,7 @@ if (!gotLock) {
   })
 
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') {
+    if (!memoryShutdownStarted && process.platform !== 'darwin') {
       app.quit()
     }
   })

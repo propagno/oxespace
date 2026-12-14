@@ -8,6 +8,7 @@ pub use oxed_git as git_fast;
 mod job;
 mod metrics;
 mod mode_tracker;
+mod outbound;
 pub use oxed_protocol as protocol;
 mod pty;
 mod ring_buffer;

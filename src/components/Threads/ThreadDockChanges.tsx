@@ -133,7 +133,8 @@ export function ThreadDockChanges({ snapshot, running, onViewChanges }: { snapsh
   const [confirmUndoAll, setConfirmUndoAll] = useState(false)
   const listId = useId()
   const roots = useMemo(() => [workingRoot, threadRootPath], [workingRoot, threadRootPath])
-  const eventDeltas = useMemo(() => threadEventFileDeltas(snapshot.events ?? [], roots), [snapshot.events, roots])
+  // The dock stays mounted to preserve review state but is hidden during streaming.
+  const eventDeltas = useMemo(() => running ? undefined : threadEventFileDeltas(snapshot.events ?? [], roots), [running, snapshot.events, roots])
   const finished = (snapshot.turns ?? []).filter(turn => turn.status !== 'running').slice(-TURNS_CHECKED).map(turn => turn.id)
   const finishedKey = finished.join('|')
   const stateKey = `${threadId}::${finishedKey}`
@@ -177,7 +178,7 @@ export function ThreadDockChanges({ snapshot, running, onViewChanges }: { snapsh
   }, [load, running])
 
   const changes = useMemo(() => {
-    if (!turnStates || turnStates.key !== stateKey) return []
+    if (!eventDeltas || !turnStates || turnStates.key !== stateKey) return []
     const gitDiff = new Map<string, { additions: number; deletions: number }>()
     for (const file of turnStates.gitSummaryFiles) {
       gitDiff.set(changePathKey(file.path, roots), { additions: file.additions, deletions: file.deletions })

@@ -5,7 +5,7 @@ use crate::protocol::{PtyDaemonAttachResult, PtyDaemonSessionInfo, PtyDaemonSnap
 fn attach_direto_preserva_bytes_capacidade_e_ordem_sem_copiar_replay() {
     use crate::ring_buffer::DEFAULT_RING_CAPACITY_BYTES;
 
-    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = crate::outbound::channel();
     let bloco = "\x1b[31mação🚀\r\n\"\\\0";
     for tamanho in [0, bloco.len(), DEFAULT_RING_CAPACITY_BYTES] {
         for process in [None, Some("ação \"🚀\"".to_owned())] {
@@ -69,7 +69,7 @@ fn recuperacao_e_erro_preservam_bytes_ordem_e_reserva_da_fila() {
         cursor_x: 0,
         cursor_y: 0,
     };
-    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = crate::outbound::channel();
     let mut esperadas = Vec::new();
     for resposta in [
         PtyDaemonResponse::ok(42, attach),
@@ -93,7 +93,7 @@ fn recuperacao_e_erro_preservam_bytes_ordem_e_reserva_da_fila() {
 
 #[test]
 fn lf_no_limite_da_reserva_nao_dobra_a_capacidade() {
-    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = crate::outbound::channel();
     let vazia = serde_json::to_vec(&PtyDaemonResponse::ok(1, "")).unwrap();
     for tamanho in [vazia.capacity() - 1, vazia.capacity(), vazia.capacity() + 1] {
         let resposta = PtyDaemonResponse::ok(1, "x".repeat(tamanho - vazia.len()));

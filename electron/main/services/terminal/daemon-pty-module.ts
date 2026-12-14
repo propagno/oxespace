@@ -11,6 +11,7 @@ import type {
 
 export interface DaemonPtyModule extends PtyModule {
   readonly mode: 'daemon'
+  owns?(pty: IPty): boolean
   listSessions(): Promise<PtyDaemonSessionInfo[]>
   attachSession(sessionId: string): Promise<DaemonAttachedSession>
   readScreen(sessionId: string): Promise<PtyDaemonReadScreenResult>
@@ -37,6 +38,7 @@ export function createDaemonPtyModule(client: DaemonPtyClient): DaemonPtyModule 
   setActivePtyDaemonClient(client)
   return {
     mode: 'daemon',
+    owns: pty => pty instanceof DaemonPtyProxy && pty.belongsTo(client),
     spawn(file: string, args: string[], options: IPtyForkOptions | IWindowsPtyForkOptions): IPty {
       const env = (options.env ?? {}) as Record<string, string>
       const sessionId = env.OXESPACE_PANE_ID || randomUUID()
