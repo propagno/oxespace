@@ -52,7 +52,10 @@ test('#208 per-tool rules: written with what was there, enforced on an agent, li
     const notify = rules.find(r => r.tool === 'oxespace_workspace_change')
     const confirm = rules.find(r => r.confirmLevel)
     expect(notify, 'oxespace_workspace_change is listed').toBeTruthy()
-    expect.soft(notify!.allowedDecisions.sort(), 'a write-level tool offers all three').toEqual(['allow', 'ask', 'deny'])
+    expect.soft(notify!.confirmLevel, 'workspace creation and activation require confirmation').toBe(true)
+    expect.soft(notify!.allowedDecisions.sort()).toEqual(['ask', 'deny'])
+    const write = rules.find(r => r.tool === 'oxespace_stop_background_job')
+    expect.soft(write?.allowedDecisions.sort(), 'a write-level tool offers all three').toEqual(['allow', 'ask', 'deny'])
     expect.soft(confirm?.allowedDecisions.sort(), 'a confirm-level tool never offers allow').toEqual(['ask', 'deny'])
 
     // Before: the agent can notify.
