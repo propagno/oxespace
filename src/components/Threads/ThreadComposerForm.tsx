@@ -1,3 +1,4 @@
+import { AttachmentPreview, attachmentMediaUrl } from './AttachmentPreview'
 import { useComposerLayout } from './useComposerLayout'
 import { lazy, memo, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { ArrowUp, AtSign, ChevronDown, CornerDownLeft, Database, Folder, GitCompareArrows, MessageSquarePlus, MessageSquareText, Paperclip, Plug, Plus, Slash, Square, TerminalSquare, Wrench, X } from 'lucide-react'
@@ -43,10 +44,6 @@ import { useThreadMediaGallery } from '../Media/ThreadMediaGalleryContext'
 const IMAGE_ATTACHMENT_EXT_RE = /\.(?:png|jpe?g|webp|gif|avif|bmp|svg)$/i
 function isImageAttachment(attachment: { mimeType?: string; name?: string }): boolean {
   return Boolean(attachment.mimeType?.startsWith('image/') || (attachment.name && IMAGE_ATTACHMENT_EXT_RE.test(attachment.name)))
-}
-function attachmentMediaUrl(threadId: string, attachmentId: string, width?: number): string {
-  const base = `oxe-media://attachment/?threadId=${encodeURIComponent(threadId)}&id=${encodeURIComponent(attachmentId)}`
-  return width ? `${base}&w=${width}` : base
 }
 
 const CONTEXT_SOURCE_HINT = {
@@ -424,7 +421,7 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
                   testId="composer-attachment-hover"
                   content={() => (
                     <div className="thread-attachment-hover">
-                      <img src={hoverSrc} alt={attachment.name} className="thread-attachment-hover-img" />
+                      <AttachmentPreview src={hoverSrc} original={fullSrc} name={attachment.name} hover />
                       <div className="thread-attachment-hover-footer">
                         <span className="thread-attachment-hover-name">{attachment.name}</span>
                       </div>
@@ -450,7 +447,7 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
                         source: 'attachment'
                       })}
                     >
-                      <img src={thumbSrc} alt={attachment.name} loading="lazy" decoding="async" />
+                      <AttachmentPreview src={thumbSrc} original={fullSrc} name={attachment.name} />
                     </Button>
                     <IconButton
                       size="sm"
