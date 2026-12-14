@@ -92,16 +92,18 @@ export function saveDrafts(
   storage: DraftStorage | null = defaultStorage(),
   stamps: Record<string, number> = {},
   now: number = Date.now()
-): void {
-  if (!storage) return
+): boolean {
+  if (!storage) return false
   try {
     const candidate = Object.fromEntries(Object.entries(drafts).map(([id, text]) => [id, { text, at: stamps[id] ?? now }]))
     const clean = parseStoredDrafts(candidate, now)
     const ids = Object.keys(clean.drafts)
     if (ids.length === 0) storage.removeItem(DRAFTS_STORAGE_KEY)
     else storage.setItem(DRAFTS_STORAGE_KEY, JSON.stringify(Object.fromEntries(ids.map(id => [id, { text: clean.drafts[id], at: clean.stamps[id] }]))))
+    return true
   } catch {
-    // A full or blocked profile must never break typing; the draft just stays in memory.
+    // Retain the latest revision for the next lifecycle flush. No retry timer.
+    return false
   }
 }
 
@@ -122,7 +124,7 @@ export function createDraftWriter(
   let timer: ReturnType<typeof setTimeout> | null = null
   const flush = (): void => {
     if (timer) { clearTimeout(timer); timer = null }
-    if (pending) { saveDrafts(pending, storage, stamps, clock()); pending = null }
+    if (pending && saveDrafts(pending, storage, stamps, clock())) pending = null
   }
   return {
     schedule(drafts) {

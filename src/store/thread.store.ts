@@ -508,6 +508,9 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
 const draftWriter = createDraftWriter(400, undefined, storedDrafts)
 useThreadStore.subscribe((state, previous) => { if (state.drafts !== previous.drafts) draftWriter.schedule(state.drafts) })
 if (typeof window !== 'undefined') {
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
+    if (document.hidden) draftWriter.flush()
+  })
   window.addEventListener('pagehide', () => draftWriter.flush())
   window.addEventListener('beforeunload', () => draftWriter.flush())
 }
