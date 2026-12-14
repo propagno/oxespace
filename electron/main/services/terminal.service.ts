@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import type { AppDatabase } from '../db/index'
 import { terminatePty } from '../utils/process-tree'
-import { daemonPtyExited, collectLiveShellProcesses, findReclaimableIdleSession, forceKillPty, raceWithTimeout, shutdownDaemon, trackManagedTerminalAgent, unregisterManagedTerminalPid } from './terminal/lifecycle-helpers'
+import { drainTerminalProcesses, collectLiveShellProcesses, findReclaimableIdleSession, raceWithTimeout, trackManagedTerminalAgent, unregisterManagedTerminalPid } from './terminal/lifecycle-helpers'
 import { PtyInputQueue } from './pty-input-queue'
 import { PtyOutputBatcher } from './pty-output-batcher'
 import { PtyRingBuffer } from './pty-ring-buffer'
@@ -721,14 +721,8 @@ export class TerminalManager {
     }
   }
 
-  /**
-   * OXE-392, on quit: no new start, every launch aborted and every terminal stopped, then each exit awaited while JS
-   * still runs (see quit-drain.ts). A terminal that exits on its signal at once is drained in milliseconds.
-   * OXE-500: a terminal whose exit has not come back by the deadline (or a drain that failed) ends the PTY host, so
-   * the host cannot outlive the app holding it; its end reports every terminal it still held as exited
-   * (utility-pty.ts). A clean drain leaves the host to end with the app, as before: ending it then only cut ConPTY
-   * sessions that were already closing (about 300 ms more on Windows in the heavy-user probe).
-   */
+  /** Abort launches and drain exits before JS teardown. Dispose the PTY host only on failure
+   * or timeout so a clean ConPTY shutdown can finish naturally (OXE-392, OXE-500). */
   stopAllAndDrain(options: Partial<QuitDrainOptions<StartedProcess['ptyProcess']>> = {}): Promise<QuitDrainResult> {
     if (!this.daemon) return this.drainTerminals(options)
     return this.shutdownDrain ??= this.drainTerminals(options)
@@ -739,19 +733,7 @@ export class TerminalManager {
     let clean = false
     try {
       this.stopAll()
-      // The RPC can close the daemon pipe before its last exit events arrive.
-      // Local node-pty must still drain its native callbacks even after OS exit.
-      const shutdown = shutdownDaemon(this.daemon, options.deadlineMs)?.then(() => {
-        if (this.platform === 'win32') this.exitDrain.settleWhere(daemonPtyExited)
-      })
-      const forceKill = options.forceKill ?? (pty => forceKillPty(pty, this.platform, QUIT_TREE_GRACE_MS))
-      const [drained] = await Promise.all([
-        this.exitDrain.drain({ ...options, forceKill: pty => {
-          if (this.daemon && this.platform === 'win32' && daemonPtyExited(pty)) this.exitDrain.settle(pty)
-          else forceKill(pty)
-        } }),
-        shutdown
-      ])
+      const drained = await drainTerminalProcesses(this.exitDrain, this.daemon, this.platform, options)
       clean = drained.pending === 0
       return drained
     } finally {

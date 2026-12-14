@@ -1,3 +1,4 @@
+import { QUIT_TREE_GRACE_MS, type PtyExitDrain, type QuitDrainOptions, type QuitDrainResult } from './quit-drain'
 import { basename } from 'node:path'
 import { managedAgentProcessRegistry } from '../diagnostics/agent-process-registry'
 import { externalProviderForName } from '../diagnostics/agent-executables'
@@ -157,4 +158,26 @@ export function trackManagedTerminalAgent(options: ManagedTerminalRegistrationOp
       managedAgentProcessRegistry.unregister(options.ptyProcess.pid)
     }
   }
+}
+
+export async function drainTerminalProcesses(
+  exitDrain: PtyExitDrain<StartedProcess['ptyProcess']>,
+  daemon: DaemonPtyModule | undefined,
+  platform: NodeJS.Platform,
+  options: Partial<QuitDrainOptions<StartedProcess['ptyProcess']>>
+): Promise<QuitDrainResult> {
+  // The RPC can close the daemon pipe before its last exit events arrive.
+  // Local node-pty must still drain its native callbacks even after OS exit.
+  const shutdown = shutdownDaemon(daemon, options.deadlineMs)?.then(() => {
+    if (platform === 'win32') exitDrain.settleWhere(daemonPtyExited)
+  })
+  const forceKill = options.forceKill ?? (pty => forceKillPty(pty, platform, QUIT_TREE_GRACE_MS))
+  const [drained] = await Promise.all([
+    exitDrain.drain({ ...options, forceKill: pty => {
+      if (daemon && platform === 'win32' && daemonPtyExited(pty)) exitDrain.settle(pty)
+      else forceKill(pty)
+    } }),
+    shutdown
+  ])
+  return drained
 }

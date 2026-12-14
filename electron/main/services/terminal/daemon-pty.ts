@@ -1,3 +1,4 @@
+import { DaemonOperations, type PtyDaemonPayload } from './daemon-operations'
 import { connect, type Socket } from 'node:net'
 import type { DaemonPtyClientOptions, DaemonSpawnInput, DaemonAttachedSession } from './daemon-pty-transport'
 import {
@@ -8,27 +9,24 @@ import {
 } from './daemon-pty-transport'
 import {
   PTY_DAEMON_MAX_FRAME_BYTES, PTY_DAEMON_PROTOCOL_VERSION, assertLocalDaemonEndpoint,
-  type PtyDaemonAttachResult, type PtyDaemonFileHashEntry, type PtyDaemonGitBranchResult,
-  type PtyDaemonGitShowBlobResult, type PtyDaemonGitStatusResult, type PtyDaemonNativeSessionFile,
-  type PtyDaemonOsProcessSample, type PtyDaemonParsedShellResult, type PtyDaemonReadScreenResult,
-  type PtyDaemonRedactSecretsResult, type PtyDaemonRequest, type PtyDaemonResourceUsageResult,
-  type PtyDaemonResponse, type PtyDaemonSearchFilesListResult, type PtyDaemonSearchWorkspaceResult,
-  type PtyDaemonServerMessage, type PtyDaemonSessionInfo, type PtyDaemonShellRiskResult,
-  type PtyDaemonSnapshotResult, type PtyDaemonSqlAnalysisResult, type PtyDaemonTranscriptSearchHit
+  type PtyDaemonAttachResult,
+  type PtyDaemonReadScreenResult,
+  type PtyDaemonResponse,
+  type PtyDaemonServerMessage,
+  type PtyDaemonSessionInfo,
+  type PtyDaemonSnapshotResult
 } from './pty-daemon-protocol'
 
 export { DaemonPtyProxy, resolveDaemonNodeExecutable, resolveRustDaemonExecutable }
 
 export type { DaemonPtyClientOptions, DaemonSpawnInput, DaemonAttachedSession }
 
-type PtyDaemonPayload = PtyDaemonRequest extends infer T ? (T extends PtyDaemonRequest ? Omit<T, 'id'> : never) : never
-
 interface PendingRpc {
   resolve: (value: unknown) => void
   reject: (error: Error) => void
 }
 
-export class DaemonPtyClient {
+export class DaemonPtyClient extends DaemonOperations {
   private socket: Socket | null = null
   private nextId = 1
   private readonly pending = new Map<number, PendingRpc>()
@@ -43,6 +41,7 @@ export class DaemonPtyClient {
   get supportsCheckedWorktreeDiff(): boolean { return this.connected && this.checkedWorktreeDiff }
 
   constructor(private readonly options: DaemonPtyClientOptions) {
+    super()
     assertLocalDaemonEndpoint(options.endpoint, options.platform ?? process.platform)
   }
 
@@ -180,90 +179,6 @@ export class DaemonPtyClient {
 
   async readSnapshot(sessionId: string): Promise<PtyDaemonSnapshotResult> {
     return this.request<PtyDaemonSnapshotResult>({ type: 'readSnapshot', sessionId })
-  }
-
-  async sampleOsProcesses(): Promise<PtyDaemonOsProcessSample[]> {
-    return this.request<PtyDaemonOsProcessSample[]>({ type: 'sampleOsProcesses' }, 4_000)
-  }
-
-  async killProcessTree(pid: number): Promise<{ terminated: boolean }> {
-    return this.request<{ terminated: boolean }>({ type: 'killProcessTree', pid }, 3_000)
-  }
-
-  async gitBranch(cwd: string, home?: string): Promise<PtyDaemonGitBranchResult> {
-    return this.request<PtyDaemonGitBranchResult>({ type: 'gitBranch', cwd, ...(home ? { home } : {}) }, 3_000)
-  }
-
-  async hashFiles(root: string, paths: string[]): Promise<PtyDaemonFileHashEntry[]> {
-    // oxed-git caps each request at 500 paths. Keep one batch in flight per root.
-    const entries: PtyDaemonFileHashEntry[] = []
-    for (let offset = 0; offset < paths.length; offset += 500) {
-      const batch = paths.slice(offset, offset + 500)
-      entries.push(...await this.request<PtyDaemonFileHashEntry[]>({ type: 'hashFiles', root, paths: batch }, 5_000))
-    }
-    return entries
-  }
-
-  async gitShowBlob(root: string, rev: string, path: string): Promise<PtyDaemonGitShowBlobResult> {
-    return this.request<PtyDaemonGitShowBlobResult>({ type: 'gitShowBlob', root, rev, path }, 5_000)
-  }
-
-  async gitStatus(root: string): Promise<PtyDaemonGitStatusResult> {
-    return this.request<PtyDaemonGitStatusResult>({ type: 'gitStatus', root }, 5_000)
-  }
-
-  async discoverNativeSessions(input: { claudeRoot?: string; codexRoot?: string } = {}): Promise<PtyDaemonNativeSessionFile[]> {
-    return this.request<PtyDaemonNativeSessionFile[]>({
-      type: 'discoverNativeSessions',
-      ...(input.claudeRoot ? { claudeRoot: input.claudeRoot } : {}),
-      ...(input.codexRoot ? { codexRoot: input.codexRoot } : {})
-    }, 5_000)
-  }
-
-  async searchTranscripts(input: { query: string; claudeRoot?: string; codexRoot?: string; limit?: number }): Promise<PtyDaemonTranscriptSearchHit[]> {
-    return this.request<PtyDaemonTranscriptSearchHit[]>({
-      type: 'searchTranscripts',
-      query: input.query,
-      ...(input.claudeRoot ? { claudeRoot: input.claudeRoot } : {}),
-      ...(input.codexRoot ? { codexRoot: input.codexRoot } : {}),
-      ...(input.limit !== undefined ? { limit: input.limit } : {})
-    }, 10_000)
-  }
-
-  async listFiles(root: string, maxFiles?: number): Promise<PtyDaemonSearchFilesListResult> {
-    return this.request<PtyDaemonSearchFilesListResult>({ type: 'listFiles', root, ...(maxFiles !== undefined ? { maxFiles } : {}) }, 10_000)
-  }
-
-  async searchFiles(input: { root: string; query: string; caseSensitive?: boolean; isRegex?: boolean; includeIgnored?: boolean; globs?: string[] }): Promise<PtyDaemonSearchWorkspaceResult> {
-    return this.request<PtyDaemonSearchWorkspaceResult>({ type: 'searchFiles', ...input }, 20_000)
-  }
-
-  parseShell(line: string): Promise<PtyDaemonParsedShellResult> { return this.request<PtyDaemonParsedShellResult>({ type: 'parseShell', line }, 2_000) }
-  classifyShellRisk(line: string): Promise<PtyDaemonShellRiskResult> { return this.request<PtyDaemonShellRiskResult>({ type: 'classifyShellRisk', line }, 2_000) }
-  redactSecrets(text: string): Promise<PtyDaemonRedactSecretsResult> { return this.request<PtyDaemonRedactSecretsResult>({ type: 'redactSecrets', text }, 2_000) }
-  analyzeSql(sql: string, dialect?: string): Promise<PtyDaemonSqlAnalysisResult> { return this.request<PtyDaemonSqlAnalysisResult>({ type: 'analyzeSql', sql, ...(dialect ? { dialect } : {}) }, 3_000) }
-
-  async trackProcess(input: {
-    groupId: string
-    kind: 'terminal' | 'agent' | 'mcp' | string
-    label: string
-    pid: number
-  }): Promise<{ groupId: string; pid: number }> {
-    return this.request<{ groupId: string; pid: number }>({
-      type: 'trackProcess',
-      groupId: input.groupId,
-      kind: input.kind,
-      label: input.label,
-      pid: input.pid
-    })
-  }
-
-  async killGroup(groupId: string): Promise<{ terminated: boolean }> {
-    return this.request<{ terminated: boolean }>({ type: 'killGroup', groupId })
-  }
-
-  async getResourceUsage(rootPids?: number[]): Promise<PtyDaemonResourceUsageResult> {
-    return this.request<PtyDaemonResourceUsageResult>({ type: 'getResourceUsage', ...(rootPids && { rootPids }) })
   }
 
   /** Disconnects this client cleanly without killing any daemon-owned PTY sessions. */
