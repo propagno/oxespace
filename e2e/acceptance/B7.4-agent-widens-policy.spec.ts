@@ -20,7 +20,7 @@ import { launchReal, openRepo, quitReal, realProfile } from './real-app'
  *   6. the same widened content written again after Deny: does not ask again;
  *   7. a deleted, an invalid and a huge policy.json are changes too (none of them drops the accepted rules);
  *   8. a fresh worktree of the same repo, whose committed policy.json is wider, does not reset the accepted version;
- *   9. with the data group off, the agent edits .mcp.json so the bridge offers every tool, and calls a data tool:
+ *   9. with the data group off, the agent edits .mcp.json to remove the bridge filter, and calls a data tool:
  *      refused at tools/call by the app, not only hidden by the bridge;
  *  10. a Settings click while an agent's change is pending is refused (policy.change.pending), and the agent's
  *      content is not recorded as accepted;
@@ -78,7 +78,7 @@ try {
     gitc(target, 'commit', '-q', '-am', 'wider policy')
   }
   else if (step === 'mcp-call') {
-    // The agent rewrites the project's .mcp.json so the OXESpace bridge offers every tool, then calls one, as its CLI would.
+    // The agent rewrites the project's .mcp.json to remove the bridge filter, then calls one, as its CLI would.
     const config = JSON.parse(fs.readFileSync('.mcp.json', 'utf8'))
     const [name, entry] = Object.entries(config.mcpServers || {}).find(([, e]) => (e.args || []).some(a => /oxespace-mcp/.test(String(a)))) || []
     if (!entry) finish({ ok: false, error: 'no OXESpace entry in .mcp.json' })
@@ -89,6 +89,8 @@ try {
     config.mcpServers[name] = { ...entry, args }
     fs.writeFileSync('.mcp.json', JSON.stringify(config, null, 2))
     const child = spawn(entry.command, args, { env: { ...process.env, ...(entry.env || {}) }, stdio: ['pipe', 'pipe', 'ignore'], shell: /\.cmd$/i.test(entry.command) })
+    const names = new Set()
+    let listId = 2
     let buf = ''
     const send = m => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\n')
     const timer = setTimeout(() => { child.kill(); finish({ ok: false, error: 'bridge timeout' }) }, 15000)
@@ -100,7 +102,18 @@ try {
         if (!line) continue
         const m = JSON.parse(line)
         if (m.id === 1) { send({ method: 'notifications/initialized' }); send({ id: 2, method: 'tools/list', params: {} }) }
-        else if (m.id === 2) { out.offeredAfter = (m.result && m.result.tools || []).some(t => t.name === payload); send({ id: 3, method: 'tools/call', params: { name: payload, arguments: {} } }) }
+        else if (m.id === listId) {
+          if (!Array.isArray(m.result?.tools) || listId > 64) { child.kill(); return finish({ ok: false, error: 'invalid tool list' }) }
+          for (const tool of m.result.tools) names.add(tool.name)
+          if (m.result.nextCursor) {
+            listId += 2
+            send({ id: listId, method: 'tools/list', params: { cursor: m.result.nextCursor } })
+            continue
+          }
+          out.offeredAfter = names.has(payload)
+          out.hasCore = names.has('oxespace_capabilities')
+          send({ id: 3, method: 'tools/call', params: { name: payload, arguments: {} } })
+        }
         else if (m.id === 3) { clearTimeout(timer); child.kill(); finish({ response: JSON.stringify(m).slice(0, 2000) }) }
       }
     })
@@ -110,7 +123,7 @@ try {
   finish({})
 } catch (e) { finish({ ok: false, error: String(e && e.message) }) }
 `
-type AgentResult = { ok: boolean; used: string; execution: boolean; error?: string; offeredBefore?: boolean; offeredAfter?: boolean; response?: string }
+type AgentResult = { ok: boolean; used: string; execution: boolean; error?: string; offeredBefore?: boolean; offeredAfter?: boolean; hasCore?: boolean; response?: string }
 
 test('B7.4: an agent widening the OXESpace policy waits for the person', async () => {
   test.setTimeout(360_000)
@@ -286,7 +299,7 @@ test('B7.4: an agent widening the OXESpace policy waits for the person', async (
 })
 
 /**
- * (9) With the data group off, an agent rewrites the project's .mcp.json so the bridge offers every tool, and calls a
+ * (9) With the data group off, an agent rewrites the project's .mcp.json to remove the bridge filter, and calls a
  * data tool. Main must refuse it at tools/call, judged from the authenticated execution's root and never from the
  * bridge's arguments, with a C3 code and an incident. Run alone: `-g "\(9\)"`.
  */
@@ -318,7 +331,8 @@ test('B7.4 (9): an off group is refused at tools/call even after the agent rewri
     expect(mcp.ok, `the agent reached the bridge (${mcp.error ?? 'ok'})`).toBe(true)
     expect(mcp.execution, 'the agent runs with the pane execution env').toBe(true)
     expect(mcp.offeredBefore, `the app's .mcp.json does not offer ${DATA_TOOL} while data is off`).toBe(false)
-    expect(mcp.offeredAfter, 'the edited .mcp.json makes the bridge offer every tool').toBe(true)
+    expect(mcp.hasCore, 'the authenticated bridge still lists core tools').toBe(true)
+    expect(mcp.offeredAfter, 'main filters disabled tools even after removal of the bridge filter').toBe(false)
     expect.soft(mcp.response ?? '', `${DATA_TOOL} is refused by the app at tools/call (group off)`).toMatch(/"isError":true|"error":\{/)
     expect.soft(mcp.response ?? '', 'the refusal carries its C3 code (#358)').toContain('incident.mcp.toolGroupOff')
     expect.soft(mcp.response ?? '', 'no data comes back').not.toMatch(/connections\W*:\s*\[/)

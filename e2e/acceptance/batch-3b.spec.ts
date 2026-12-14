@@ -83,7 +83,9 @@ test('#210 Settings › Tools on the real app: what the page sets reaches the ag
     const workspaceTool = ruleFor('oxespace_workspace_change')
     const found = await workspaceTool.count()
     console.log('F10-RULE-ROW', found)
+    expect(found).toBe(1)
     if (found) {
+      await expect(workspaceTool.locator('option[value=allow]')).toHaveCount(0)
       await workspaceTool.selectOption('deny')
       await expect.soft(tools.getByRole('status')).toHaveText(/oxespace_workspace_change: Block/)
       const policy = existsSync(join(repo, '.oxespace', 'policy.json')) ? readFileSync(join(repo, '.oxespace', 'policy.json'), 'utf8') : ''
@@ -93,10 +95,14 @@ test('#210 Settings › Tools on the real app: what the page sets reaches the ag
       tools = await openTools()
       await tools.getByRole('region', { name: 'App', exact: true }).getByText(/^Rules per tool/).click()
       // "Run without asking" asks first; Cancel changes nothing.
-      await ruleFor('oxespace_workspace_change').selectOption('allow')
+      await tools.getByRole('region', { name: 'OxeCode terminal', exact: true }).getByText(/^Rules per tool/).click()
+      const write = ruleFor('oxespace_stop_background_job')
+      const previous = await write.inputValue()
+      await write.selectOption('allow')
       const confirm = page.getByRole('dialog', { name: /without asking\?/ })
       await expect.soft(confirm, 'allow asks first').toBeVisible()
       await confirm.getByRole('button', { name: /Cancel/ }).click()
+      await expect(write, 'Cancel preserves the write rule').toHaveValue(previous)
       await expect.soft(ruleFor('oxespace_workspace_change'), 'Cancel keeps the block').toHaveValue('deny')
       const still = existsSync(join(repo, '.oxespace', 'policy.json')) ? readFileSync(join(repo, '.oxespace', 'policy.json'), 'utf8') : ''
       expect.soft(still, 'and the file keeps it').toContain('oxespace_workspace_change')
