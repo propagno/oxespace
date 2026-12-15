@@ -1,3 +1,4 @@
+import { useThreadViewModeStore } from '../src/store/thread-view-mode.store'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -29,6 +30,30 @@ function fixture() {
 }
 
 describe('Thread workspace UI', () => {
+  it('only subscribes to additional MCP receipts in Debug', async () => {
+    const f = fixture()
+    const stop = vi.fn()
+    const mcpTimeline = vi.fn(async () => [{ threadId: 'thread', payload: { id: 'external' } }])
+    Object.assign(window.oxe, { agentActivity: { mcpTimeline, onChanged: () => stop } })
+    const mode = useThreadViewModeStore.getState().mode
+    try {
+      render(<ThreadView workspace={f.workspace} />)
+      for (const value of ['summary', 'normal', 'verbose'] as const) {
+        act(() => useThreadViewModeStore.setState({ mode: value }))
+        expect(mcpTimeline).not.toHaveBeenCalled()
+      }
+      act(() => useThreadViewModeStore.setState({ mode: 'debug' }))
+      const receipts = await screen.findByTestId('thread-mcp-receipts')
+      expect(receipts.querySelector('summary')).toBeVisible()
+      expect(receipts).not.toHaveAttribute('open')
+      act(() => useThreadViewModeStore.setState({ mode: 'normal' }))
+      expect(screen.queryByTestId('thread-mcp-receipts')).toBeNull()
+      expect(stop).toHaveBeenCalled()
+    } finally {
+      act(() => useThreadViewModeStore.setState({ mode }))
+    }
+  })
+
   it('renders and copies an empty-text message containing recovered historical questions', async () => {
     const f = fixture()
     f.snapshot.events = [{ type: 'message', id: 'historical', role: 'assistant', text: '', historicalQuestions: [{ title: 'Which branch?', options: ['Current', 'New'] }] }]
