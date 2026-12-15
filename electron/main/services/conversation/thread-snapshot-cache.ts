@@ -1,7 +1,5 @@
 import type { ThreadSnapshot } from '../../../../shared/types/thread'
 
-/** Idle conversations kept parsed in memory. A long conversation is tens of megabytes, so only the latest stays. */
-const MAX_IDLE = 1
 /** How long an idle conversation stays parsed after its last read. The next read loads it from the database. */
 const IDLE_TTL_MS = 30_000
 
@@ -26,13 +24,16 @@ export class ThreadSnapshotCache extends Map<string, ThreadSnapshot> {
 
   trim(): void {
     const now = Date.now()
-    let idle = 0
-    for (const id of [...this.keys()].reverse()) {
+    // touch() orders the map oldest first. Keep only the most recent idle
+    // snapshot without copying and reversing all active keys on every trim.
+    let idle: string | undefined
+    for (const id of this.keys()) {
       if (this.held(id)) continue
-      const usedAt = this.usedAt.get(id) ?? now
-      this.usedAt.set(id, usedAt)
-      if (++idle > MAX_IDLE || now - usedAt > IDLE_TTL_MS) this.delete(id)
+      if (now - (this.usedAt.get(id) ?? now) >= IDLE_TTL_MS) { this.delete(id); continue }
+      if (idle !== undefined) this.delete(idle)
+      idle = id
     }
+    if (idle !== undefined && !this.usedAt.has(idle)) this.usedAt.set(idle, now)
     if (this.size && !this.sweep) {
       this.sweep = setTimeout(() => { this.sweep = undefined; this.trim() }, IDLE_TTL_MS)
       this.sweep.unref?.()

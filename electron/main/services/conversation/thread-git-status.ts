@@ -57,7 +57,15 @@ export async function threadGitBaseline(root: string) {
   const result = await execGit(root, branchArgs('all', nested), options)
   const parsed = parseBranchStatus(result.stdout)
   if (!parsed) throw new Error('Incomplete Git branch status')
-  return { baseCommit: parsed.baseCommit, statusOutput: await relativeStatus(root, nested, parsed.statusOutput) }
+  // A nested checkout disables rename detection. Normal status may also collapse
+  // untracked directories. Only reuse counts where these options agree.
+  const reusable = !parsed.changes || (
+    !nested && Buffer.byteLength(result.stdout) <= 1024 * 1024 && !result.stdout.includes('\0? ')
+  )
+  return {
+    baseCommit: parsed.baseCommit, statusOutput: await relativeStatus(root, nested, parsed.statusOutput),
+    summary: reusable ? { root, branch: parsed.branch, changes: parsed.changes } : undefined
+  }
 }
 
 /** Git porcelain paths are repository-relative even when the caller opened a subdirectory. */

@@ -100,18 +100,23 @@ export class NativeAccountService {
   private readonly probes = new Set<AccountTransport>()
   /** The last connected subscription per provider, executable and account. */
   private readonly verified = new Map<string, AgentAccountSnapshot>()
-  private readonly refreshing = new Map<string, Promise<AgentAccountSnapshot>>()
   /** OXE-577: a check already running for this provider, executable and account, which a second reader joins instead of starting a CLI. */
   private readonly checking = new Map<string, Promise<AgentAccountSnapshot>>()
   constructor(private readonly deps: AccountDependencies, private readonly now: () => number = Date.now) {}
   private accountKey(provider: ThreadProvider, accountId?: string | null): string { return `${provider}:${normalizedAccountId(provider, accountId)}` }
-  private verifiedKey(scope: NativeAuthScope): string { return JSON.stringify([scope.provider, scope.command, normalizedAccountId(scope.provider, scope.accountId)]) }
+  private verifiedKey(scope: NativeAuthScope): string {
+    const account = normalizedAccountId(scope.provider, scope.accountId)
+    return JSON.stringify([scope.provider, authScopeId(scope.provider, scope.command, '', account, scope.accountEnv), account])
+  }
   /** A turn failed on authentication, or the person signs in or out: the next read checks the account again. */
   forget(provider: ThreadProvider, accountId?: string | null): void {
     const target = accountId !== undefined ? normalizedAccountId(provider, accountId) : null
-    for (const key of [...this.verified.keys()]) {
+    for (const key of new Set([...this.verified.keys(), ...this.checking.keys()])) {
       const parsed = JSON.parse(key) as string[]
-      if (parsed[0] === provider && (target === null || parsed[2] === target)) this.verified.delete(key)
+      if (parsed[0] === provider && (target === null || parsed[2] === target)) {
+        this.verified.delete(key)
+        this.checking.delete(key)
+      }
     }
   }
   private transport(scope: NativeAuthScope, args: string[]): AccountTransport {
@@ -128,7 +133,10 @@ export class NativeAccountService {
     return snapshot
   }
   private failure(scope: NativeAuthScope, code: AgentAccountSnapshot['errorCode']): AgentAccountSnapshot {
-    return this.publish({ provider: scope.provider, scopeId: scope.id, ...accountField(scope), state: code === 'installation' ? 'missing-cli' : 'error', method: 'unknown', checkedAt: Date.now(), errorCode: code })
+    return this.publish(this.failureSnapshot(scope, code))
+  }
+  private failureSnapshot(scope: NativeAuthScope, code: AgentAccountSnapshot['errorCode']): AgentAccountSnapshot {
+    return { provider: scope.provider, scopeId: scope.id, ...accountField(scope), state: code === 'installation' ? 'missing-cli' : 'error', method: 'unknown', checkedAt: Date.now(), errorCode: code }
   }
   private async rpc(scope: NativeAuthScope, transport: AccountTransport, notification: (method: string, params: unknown) => void = () => {}): Promise<AgentRpcPeer> {
     const rpc = new AgentRpcPeer(line => transport.write(line), message => notification(message.method ?? '', message.params), message => {
@@ -163,38 +171,47 @@ export class NativeAccountService {
     const active = [...this.attempts.values()].find(attempt => attempt.scope.id === scope.id)
     if (active) return this.snapshots.get(scope.id)!
     if (this.stopped) return this.failure(scope, 'connection')
-    const known = this.verified.get(this.verifiedKey(scope)), age = known ? this.now() - known.checkedAt : Infinity
+    const key = this.verifiedKey(scope)
+    const known = this.verified.get(key), age = known ? this.now() - known.checkedAt : Infinity
     if (!known || age > ACCOUNT_USABLE_MS) {
-      const key = this.verifiedKey(scope), running = this.checking.get(key)
-      if (running) return { ...await running, scopeId: scope.id, ...accountField(scope) }
-      const check: Promise<AgentAccountSnapshot> = this.probe(scope).finally(() => { if (this.checking.get(key) === check) this.checking.delete(key) })
-      this.checking.set(key, check)
-      return check
+      const result = await this.check(scope, key)
+      return { ...result, scopeId: scope.id, ...accountField(scope) }
     }
-    if (age > ACCOUNT_FRESH_MS && !this.refreshing.has(scope.id)) {
-      const refresh = this.probe(scope).finally(() => this.refreshing.delete(scope.id))
-      this.refreshing.set(scope.id, refresh)
-      refresh.catch(() => undefined)
-    }
+    if (age > ACCOUNT_FRESH_MS && !this.checking.has(key)) void this.check(scope, key).catch(() => undefined)
     return { ...known, scopeId: scope.id, ...accountField(scope) }
   }
-  private async probe(scope: NativeAuthScope): Promise<AgentAccountSnapshot> {
+
+  // Cold reads and refreshes share the same account probe across workspaces.
+  // A login or logout invalidates the outstanding probe as well as its cached answer.
+  private check(scope: NativeAuthScope, key: string): Promise<AgentAccountSnapshot> {
+    const running = this.checking.get(key)
+    if (running) return running
+    const check: Promise<AgentAccountSnapshot> = this.probe(scope, () => this.checking.get(key) === check)
+      .finally(() => { if (this.checking.get(key) === check) this.checking.delete(key) })
+    this.checking.set(key, check)
+    return check
+  }
+
+  private async probe(scope: NativeAuthScope, current?: () => boolean): Promise<AgentAccountSnapshot> {
     const snapshot = await this.probeOnce(scope), key = this.verifiedKey(scope)
+    if (this.stopped || (current && !current())) {
+      return this.failureSnapshot(scope, 'connection')
+    }
     if (snapshot.state === 'connected' && snapshot.method === 'subscription') this.verified.set(key, { ...snapshot, checkedAt: this.now() })
     // An answer that could not be read keeps what was known; one that says otherwise replaces it.
     else if (snapshot.state !== 'error') this.verified.delete(key)
-    return snapshot
+    return this.publish(snapshot)
   }
   private async probeOnce(scope: NativeAuthScope): Promise<AgentAccountSnapshot> {
     let transport: AccountTransport
     try { transport = this.transport(scope, ACCOUNT_ARGS[scope.provider].probe) }
-    catch { return this.failure(scope, 'installation') }
+    catch { return this.failureSnapshot(scope, 'installation') }
     this.probes.add(transport)
     let rpc: AgentRpcPeer | undefined
     try {
       if (scope.provider === 'codex') {
         rpc = await this.rpc(scope, transport)
-        return this.publish(codexAccount(scope, await rpc.request('account/read', { refreshToken: true })))
+        return codexAccount(scope, await rpc.request('account/read', { refreshToken: true }))
       }
       if (scope.provider === 'antigravity') {
         // ACP has no account query: listing this folder's sessions answers only for a signed-in account.
@@ -202,9 +219,9 @@ export class NativeAccountService {
         try { await rpc.request('session/list', { cwd: scope.cwd }) }
         catch (error) {
           if (!authRefusal(error)) throw error
-          return this.publish({ provider: scope.provider, scopeId: scope.id, ...accountField(scope), state: 'signed-out', method: 'unknown', checkedAt: Date.now() })
+          return { provider: scope.provider, scopeId: scope.id, ...accountField(scope), state: 'signed-out', method: 'unknown', checkedAt: Date.now() }
         }
-        return this.publish({ provider: scope.provider, scopeId: scope.id, ...accountField(scope), state: 'connected', method: 'subscription', planLabel: 'Google', checkedAt: Date.now() })
+        return { provider: scope.provider, scopeId: scope.id, ...accountField(scope), state: 'connected', method: 'subscription', planLabel: 'Google', checkedAt: Date.now() }
       }
       const json = await new Promise<string>((resolve, reject) => {
         let output = ''; const decoder = new StringDecoder('utf8')
@@ -213,8 +230,8 @@ export class NativeAccountService {
         transport.onClose(() => { clearTimeout(timer); resolve(output + decoder.end()) })
         transport.endInput()
       })
-      return this.publish(claudeAccount(scope, JSON.parse(json)))
-    } catch { return this.failure(scope, 'connection') }
+      return claudeAccount(scope, JSON.parse(json))
+    } catch { return this.failureSnapshot(scope, 'connection') }
     finally { rpc?.close(); this.probes.delete(transport); await transport.close() }
   }
   async requireSubscription(context: AgentAccountContext): Promise<void> {

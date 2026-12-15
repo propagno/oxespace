@@ -20,6 +20,7 @@ import { executePlan, type PlanExecuteHost } from './thread-plan-execute'
 import { mainLanguage } from '../../i18n'
 import { deleteQueued, drainQueue, reorderQueued, resumeQueue, sendQueuedNow, steerQueued, updateQueued, type QueueHost } from './thread-queue'
 import { resolveMentionContext } from './thread-context-resolver'
+import { threadGitBaseline } from './thread-git-status'
 import { briefBlock } from './project-brief'
 import { reconcileToolResult } from './kernel/tool-call-machine'
 import { reduceThreadEvent, type KernelEffect } from './kernel/event-reducer'
@@ -50,7 +51,7 @@ import {
   ThreadChangeListeners, applyConfiguredAdapter, applyNativeRecovery, applyPortableImport, applyTurnCostAndUsage, approvalAuditSummary,
   configurationAuditSummary, createInitialThreadSnapshot, enqueueThreadInput, extractToolSummary,
   stopRunningTask, IDLE_SWEEP_MS, insertInitialThread, isImmediateDesktopSlashCommand,
-  loadNativeHistoryPages, normalizeLaunchFailure, connectAdapterOnce, persistSnapshot, prepareRequestEvent, prepareTurnPrompt,
+  type Briefing, loadNativeHistoryPages, normalizeLaunchFailure, connectAdapterOnce, persistSnapshot, prepareRequestEvent, prepareTurnPrompt,
   recordEventDiagnostic, recordTurnStart, repairRecoveredThreadTitle, resolveNextConfiguration, runStartupRecovery,
   settleBusyThreadsOnShutdown, stripAttachmentPaths, syncBackgroundSummary, workingRootOf, wrapLaunchError,
   type ThreadCreateContext
@@ -395,17 +396,17 @@ export class ThreadOrchestrator {
     if (deferred) await this.configure(id, deferred, this.read(id).thread.configurationRevision ?? 0)
     let snapshot = this.read(id)
     this.assertNativeSessionAvailable(id, snapshot.thread.provider, snapshot.thread.nativeSessionId)
-    const measure = observeLaunch()
+    const measure = observeLaunch(snapshot.thread.provider)
     this.busy.add(id) // reserve before any asynchronous launch
     this.launches.begin(id)
     let input: ThreadAgentInput, mentioned: Awaited<ReturnType<typeof resolveMentionContext>>, brief: string
-    let checking: Promise<unknown> | undefined, briefing: Promise<string> | undefined
+    let checking: Promise<unknown> | undefined, makeBrief: Briefing | undefined
     try {
       const prepared = await prepareTurnPrompt({
         id, snapshot, text, author, origin, accepted, commandService: this.commandService,
         preflight: this.preflight, contextOptions: this.contextOptions(id)
       })
-      ;({ input, mentioned, brief, checking, briefing } = prepared)
+      ;({ input, mentioned, brief, checking, briefing: makeBrief } = prepared)
       snapshot = this.read(id)
       if (this.stopping) throw new Error('Application is shutting down')
     } catch (error) { this.busy.delete(id); this.launches.end(id); measure('failed'); throw error }
@@ -434,12 +435,15 @@ export class ThreadOrchestrator {
       this.placeObserver.queuePlaceRead(id)
       // Overlap repository baseline/checkpoint with adapter connection once preflight settles.
       void checking?.then(() => measure('checked'))
-      void briefing?.then(() => measure('briefed'))
       const connecting = checking
         ? checking.then(err => err ? undefined : this.connectAdapter(id, snapshot.thread, false))
         : this.connectAdapter(id, snapshot.thread, false)
       connecting.catch(() => undefined)
-      const baseline = this.turns.begin(id, turnId, workingRootOf(snapshot.thread), text.trim().slice(0, 80))
+      const root = workingRootOf(snapshot.thread)
+      const shared = accepted && makeBrief && root === snapshot.thread.rootPath ? threadGitBaseline(root) : undefined
+      const baseline = this.turns.begin(id, turnId, root, text.trim().slice(0, 80), shared)
+      const briefing = accepted ? makeBrief?.(shared) : undefined
+      void briefing?.then(() => measure('briefed'))
       const [refused, lateBrief] = await Promise.all([checking, briefing, baseline.then(() => measure('baseline'))])
       measure('ready')
       if (refused) throw preflightFailure(refused) // after the window's answer: the turn fails, on authentication when that was it
@@ -447,7 +451,7 @@ export class ThreadOrchestrator {
       this.launches.check(id)
       this.event(id, { type: 'activity', id: `activity:${turnId}:connecting`, phase: 'connecting', at: Date.now() })
       const adapter = (await connecting) ?? await this.connectAdapter(id, snapshot.thread, false)
-      measure('connected')
+      measure('connected', adapter)
       this.launches.check(id)
       this.history.transitionOperation(id, operationId, 'sent')
       if (attachments.length) await adapter.send(input.text, input.skill, attachments)

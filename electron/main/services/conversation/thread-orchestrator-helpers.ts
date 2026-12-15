@@ -179,14 +179,16 @@ export async function enqueueThreadInput(params: { id: string; text: string; att
   save(snapshot, { eventsFrom: snapshot.events.length })
 }
 
+export type Briefing = (baseline?: Parameters<typeof projectBrief>[2]) => Promise<string>
+
 export async function prepareTurnPrompt(params: {
   id: string; snapshot: ThreadSnapshot; text: string; author?: Author; origin?: ThreadSendOrigin; accepted?: () => void
   commandService?: { prepare(thread: ConversationThread, text: string): Promise<ThreadAgentInput> }
   preflight?: (thread: ConversationThread) => Promise<void>; contextOptions: Parameters<typeof resolveMentionContext>[2]
-}): Promise<{ input: ThreadAgentInput; mentioned: Awaited<ReturnType<typeof resolveMentionContext>>; brief: string; checking?: Promise<unknown>; briefing?: Promise<string> }> {
+}): Promise<{ input: ThreadAgentInput; mentioned: Awaited<ReturnType<typeof resolveMentionContext>>; brief: string; checking?: Promise<unknown>; briefing?: Briefing }> {
   const { id, snapshot, text, author, origin, accepted, commandService, preflight, contextOptions } = params
   let input: ThreadAgentInput = { text }, mentioned: Awaited<ReturnType<typeof resolveMentionContext>> = { block: '', files: [] }, brief = ''
-  let briefing: Promise<string> | undefined
+  let briefing: Briefing | undefined
   input = await commandService?.prepare(snapshot.thread, text) ?? input
   if (input.nativeCli) throw Error('This command does not have an integrated OxeChat handler yet.')
   // Another agent's words reach the model as a teammate's request, never as the person's (slash commands stay commands).
@@ -201,8 +203,9 @@ export async function prepareTurnPrompt(params: {
     mentioned = await resolveMentionContext(workingRootOf(snapshot.thread), text, contextOptions).catch(() => mentioned)
     input = { ...input, text: input.text + (mentioned.block || '') + previewNoteFor(id) + buildModeAndAgentPromptBlock(snapshot.thread).block }
     if (!snapshot.turns?.length && !snapshot.thread.nativeSessionId && !snapshot.thread.forkFromNativeSessionId) {
-      briefing = projectBrief(snapshot.thread.rootPath, snapshot.thread.provider).catch(() => '')
-      if (!accepted) brief = await briefing
+      const { rootPath, provider } = snapshot.thread
+      briefing = baseline => projectBrief(rootPath, provider, baseline).catch(() => '')
+      if (!accepted) brief = await briefing()
       if (brief) input = { ...input, text: input.text + briefBlock(brief) }
     }
   }

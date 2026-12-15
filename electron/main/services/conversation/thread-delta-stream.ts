@@ -41,6 +41,8 @@ export const DELTA_PERSIST_MS = 80
 export const DELTA_LIVE_MS = 16
 
 type Delta = Extract<ThreadEvent, { type: 'delta' }>
+type Fragment = { text: string; generation?: number; originalLength: number }
+const MAX_PENDING_UNITS = 32_768
 
 /**
  * OXE-520: streamed text was painted in ~130 ms steps (an 80 ms batch here, then 100 ms and a read in the window). The
@@ -81,7 +83,7 @@ export class ThreadDeltaStream {
     return { ...event, offset: length, text: ready.text.slice(skip), originalLength: rangeLength(ready) - skip }
   }
 
-  private readonly pending = new Map<string, Map<string, { text: string; generation?: number; originalLength: number }>>()
+  private readonly pending = new Map<string, { messages: Map<string, Fragment>; units: number }>()
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly live = new Map<string, ThreadStreamChunk[]>()
   private readonly native = rustChatEnabled('events')
@@ -103,19 +105,30 @@ export class ThreadDeltaStream {
   sinceText(id: string): number | undefined { const at = this.lastText.get(id); return at === undefined ? undefined : Date.now() - at }
 
   push(id: string, event: Delta, generation?: number): void {
-    const buffer = this.pending.get(id) ?? new Map<string, { text: string; generation?: number; originalLength: number }>()
-    const previous = buffer.get(event.id)
+    let batch = this.pending.get(id)
+    if (!batch) {
+      batch = { messages: new Map(), units: 0 }
+      this.pending.set(id, batch)
+    }
+    let previous = batch.messages.get(event.id)
     this.lastText.set(id, Date.now())
     if (this.listener && event.text) {
       const saved = this.persistedLength(id, event.id, generation ?? previous?.generation)
       const at = saved < 0 ? -1 : saved + (previous?.originalLength ?? 0)
       if (at >= 0 && at + event.text.length <= MESSAGE_LIMIT) this.queueLive(id, { id: event.id, at, text: event.text })
     }
-    const originalLength = (previous?.originalLength ?? 0) + Math.max(event.text.length, event.originalLength ?? 0)
-    const text = previous && previous.originalLength > previous.text.length ? previous.text : (previous?.text ?? '') + event.text
-    buffer.set(event.id, { originalLength, text: text.slice(0, MESSAGE_LIMIT), generation: generation ?? previous?.generation })
-    this.pending.set(id, buffer)
-    if (originalLength >= 32_768 || buffer.size >= 128) { this.flush(id); return }
+    if (!previous) {
+      previous = { text: '', originalLength: 0 }
+      batch.messages.set(event.id, previous)
+    }
+    // Never append across a clipped gap. Charge the whole thread for its pending
+    // UTF-16 units so interleaved messages cannot each consume the full budget.
+    const units = Math.max(event.text.length, event.originalLength ?? 0)
+    if (previous.originalLength === previous.text.length) previous.text = (previous.text + event.text).slice(0, MESSAGE_LIMIT)
+    previous.originalLength += units
+    previous.generation = generation ?? previous.generation
+    batch.units += units
+    if (batch.units >= MAX_PENDING_UNITS || batch.messages.size >= 128) { this.flush(id); return }
     if (!this.timers.has(id)) this.timers.set(id, setTimeout(() => this.flush(id), DELTA_PERSIST_MS))
   }
 
@@ -126,7 +139,7 @@ export class ThreadDeltaStream {
     if (!buffer) return
     this.pending.delete(id)
     clearTimeout(this.timers.get(id)); this.timers.delete(id)
-    for (const [messageId, delta] of buffer) this.persist(id, { type: 'delta', id: messageId, text: delta.text, ...(delta.originalLength > delta.text.length ? { originalLength: delta.originalLength } : {}) }, delta.generation)
+    for (const [messageId, delta] of buffer.messages) this.persist(id, { type: 'delta', id: messageId, text: delta.text, ...(delta.originalLength > delta.text.length ? { originalLength: delta.originalLength } : {}) }, delta.generation)
   }
 
   flushAll(): void { for (const id of new Set([...this.pending.keys(), ...this.live.keys()])) this.flush(id) }

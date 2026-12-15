@@ -9,6 +9,14 @@ export async function checkChatWaves(client: DaemonPtyClient) {
   const batch = (operation: 'events' | 'text', input: unknown) =>
     client.requestRpc({ type: 'chatBatch', operation, input }, 3000)
   expect(await batch('events', events)).toEqual([{ id: 'a', at: 0, text: '🚀a'.repeat(512) }])
+  // Interleave streams with the same UTF-16 offsets. Neither ordering nor
+  // message identity may change across the native transport.
+  for (const count of [2, 4, 8, 16]) {
+    const mixed = Array.from({ length: 4096 }, (_, i) => ({
+      id: String(i % count), at: Math.floor(i / count) * 3, text: 'é🚀'
+    }))
+    expect(await batch('events', mixed)).toEqual(mixed)
+  }
   await expect(batch('events', [{ id: 'a', at: -1, text: 'bad' }])).rejects.toThrow()
   for (const tail of [true, false]) {
     for (const maxBytes of [0, 1, 3, 4, 5, 10001, 160000]) {

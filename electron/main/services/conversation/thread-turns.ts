@@ -66,7 +66,7 @@ export class ThreadTurnTracker {
    * again when the provider moves into another checkout of the repository during the turn, so changes made
    * there are reviewable and undoable too. Both reads finish before the caller lets the agent continue.
    */
-  async begin(id: string, turnId: string, root: string, label: string, baseline = true): Promise<void> {
+  async begin(id: string, turnId: string, root: string, label: string, baseline: boolean | ReturnType<typeof threadGitBaseline> = true): Promise<void> {
     const key = canonicalPath(root)
     const current = this.roots.get(id)
     const roots = current?.turnId === turnId ? current.roots : new Set<string>()
@@ -75,7 +75,7 @@ export class ThreadTurnTracker {
     this.roots.set(id, { turnId, roots })
     markChat('gitStart')
     // Read the commit and paths together. Older Git or truncated output still gets the independent probes.
-    const { statusOutput, baseCommit } = baseline ? await threadGitBaseline(root).catch(async () => {
+    const { statusOutput, baseCommit } = baseline ? await (baseline === true ? threadGitBaseline(root) : baseline).catch(async () => {
       const [statusOutput, baseCommit] = await Promise.all([
         threadGitStatus(root).catch(() => undefined),
         execGit(root, ['rev-parse', '--verify', '--quiet', 'HEAD'], { timeout: 20000 })

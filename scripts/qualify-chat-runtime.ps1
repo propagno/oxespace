@@ -5,6 +5,7 @@ param(
   [string]$From = 'native',
   [string]$TestTempRoot,
   [switch]$Live,
+  [ValidateSet('codex','claude','antigravity')][string]$Provider = 'codex',
   [ValidateRange(0,1800)][int]$WaitSeconds = 180
 )
 $ErrorActionPreference = 'Stop'
@@ -82,7 +83,7 @@ try {
   if ($Live) {
     $steps['live'] = @(3800, {
       $env:OXESPACE_RUST_PTY_DAEMON = (Resolve-Path out/native/oxe-pty-daemon.exe).Path
-      $env:OXE_CHAT_LIVE = 'codex'
+      $env:OXE_CHAT_LIVE = $Provider.ToLowerInvariant()
       $env:OXE_RUST_CHAT = 'resources'
       $env:OXE_CHAT_QUEUE = '0'
       node_modules/.bin/playwright.cmd test e2e/oxechat-codex-live.spec.ts --workers=1 --retries=0
