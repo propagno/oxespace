@@ -39,6 +39,15 @@ describe('ThreadHeader text size submenu and multi-provider fork', () => {
     await changeLanguage('en')
   })
 
+  it('leaves shared-file warnings to Changes and keeps its toggle available', async () => {
+    const onTogglePanel = vi.fn()
+    render(<ThreadHeader thread={baseThread('claude')} pending={false} running={false}
+      onTogglePanel={onTogglePanel} onCommand={vi.fn()} onDelegate={vi.fn()} onPin={vi.fn()} />)
+    expect(window.oxe.thread?.collisions).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Changes' }))
+    expect(onTogglePanel).toHaveBeenCalledWith('changes')
+  })
+
   it('exposes inline rename to the keyboard and keeps IME confirmation separate from submitting a title', async () => {
     const user = userEvent.setup()
     const onCommand = vi.fn()

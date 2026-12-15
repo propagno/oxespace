@@ -164,7 +164,8 @@ describe('Thread workspace UI', () => {
     const newer = screen.getByText('Newer conversation').closest('[role="button"]') as HTMLElement
     await waitFor(() => expect(older.tabIndex).toBe(0))
     expect(newer.tabIndex).toBe(-1)
-    expect(screen.getByRole('button', { name: 'Open Older conversation side by side' }).tabIndex).toBe(-1)
+    expect(screen.queryByRole('button', { name: /Open .* conversation side by side/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Actions for Older conversation' }).tabIndex).toBe(-1)
     older.focus()
     fireEvent.keyDown(older, { key: 'k' })
     expect(newer).toHaveFocus()
@@ -172,9 +173,21 @@ describe('Thread workspace UI', () => {
     expect(document.activeElement).toHaveAttribute('aria-expanded')
     fireEvent.keyDown(document.activeElement!, { key: 'End' })
     expect(older).toHaveFocus()
-    // The side-by-side button is disabled for the open conversation, so Right skips to its menu.
     fireEvent.keyDown(older, { key: 'ArrowRight' })
-    expect(screen.getByRole('button', { name: 'Actions for Older conversation' })).toHaveFocus()
+    const actions = screen.getByRole('button', { name: 'Actions for Older conversation' })
+    expect(actions).toHaveFocus()
+    await userEvent.click(actions)
+    expect(await screen.findByRole('menuitem', { name: 'Open to the side' })).toHaveAttribute('aria-disabled', 'true')
+  })
+  it('opens another conversation to the side through its menu', async () => {
+    const { snapshot, workspace } = fixture()
+    const other = { ...snapshot.thread, id: 'other', title: 'Other conversation' }
+    useThreadStore.setState({ threads: [snapshot.thread, other], snapshotCache: { other: { ...snapshot, thread: other } } })
+    render(<ThreadSidebar workspaces={[workspace]} onCreate={vi.fn()} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for Other conversation' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Open to the side' }))
+    expect(useThreadStore.getState()).toMatchObject({ selectedId: 'thread', secondaryId: 'other' })
+    useThreadStore.getState().closeSecondary()
   })
   it('creates a thread in the project context and requires confirmation before deleting a conversation', async () => {
     const f = fixture(), onCreate = vi.fn()
