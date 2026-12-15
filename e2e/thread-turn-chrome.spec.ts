@@ -56,6 +56,23 @@ test('agent label and turn footer appear only when they say something new', asyn
     expect(drawn[3].text).toContain('42s')
     const footer = footers.nth(3)
     await expect(footer).toContainText('test-model')
+    const msg = timeline.locator('.thread-message-assistant').last()
+    const actions = msg.locator('.thread-message-actions')
+    const text = msg.locator('.thread-markdown')
+    const before = await footer.boundingBox()
+    await msg.hover()
+    await expect(actions).toHaveCSS('opacity', '1')
+    const toolbar = (await actions.boundingBox())!
+    const prose = (await text.boundingBox())!
+    const details = (await footer.boundingBox())!
+    expect(details.y).toBe(before!.y)
+    expect(toolbar.y).toBeGreaterThanOrEqual(prose.y + prose.height)
+    expect(toolbar.y + toolbar.height).toBeLessThanOrEqual(details.y)
+    expect(details.y - prose.y - prose.height).toBeLessThanOrEqual(toolbar.height + 8)
+    await page.mouse.move(0, 0)
+    await actions.getByRole('button').first().focus()
+    await expect(actions).toHaveCSS('opacity', '1')
+    await expect(actions.locator('time')).toBeVisible()
     // A stretched flex item can look centered while its text sits against the top edge.
     const offsets = await footer.evaluate(row => {
       const toggle = row.querySelector('.thread-timing-toggle')!.getBoundingClientRect()

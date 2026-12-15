@@ -63,7 +63,7 @@
 .thread-virtual-turn { min-width: 0; max-width: 100%; overflow-x: clip; margin-bottom: 0; }
 /* BFC contains child turn/message margins so MeasuredTimelineRow matches mounted height 1:1 (eliminates virtualizer oscillation at bottom). */
 .thread-virtual-row { display: flow-root; }
-.thread-virtual-turn.is-turn-start { margin-top: var(--space-6); padding-top: var(--space-5); border-top: 1px solid color-mix(in srgb, var(--bd-subtle) 72%, transparent); }
+.thread-virtual-turn.is-turn-start { margin-top: var(--space-3); padding-top: var(--space-2); border-top: 1px solid color-mix(in srgb, var(--bd-subtle) 72%, transparent); }
 /* The very first row of the conversation, not the first mounted one: a row whose height changed with its mount position fed the virtualizer a new size on every scroll, and the conversation shook. */
 .thread-virtual-row[data-row-index="0"] .thread-virtual-turn.is-turn-start { margin-top: 0; padding-top: 0; border-top: 0; }
 .thread-virtual-turn.is-turn-end { margin-bottom: var(--space-3); }
@@ -80,7 +80,7 @@
 /* Assistant answers span the full centered reading column; mid-turn commentary stays compact without a footer, while final answers reserve bottom room inside the article so the out-of-flow footer (Copy, Fork, relative timestamp with exact date/time tooltip) never collides with the next element or shifts layout. */
 .thread-message-assistant { position: relative; min-width: 0; max-width: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .thread-message-assistant:not(:has(.thread-message-actions)) { margin-bottom: var(--space-3); }
-.thread-message-assistant:has(.thread-message-actions) { padding-bottom: calc(var(--control-sm) + var(--space-2)); }
+.thread-message-assistant:has(.thread-message-actions) { margin-bottom: 0; padding-bottom: calc(var(--control-sm) + var(--space-1)); }
 .thread-message-assistant .thread-message-actions { position: absolute; left: calc(var(--space-1-5) * -1); bottom: 0; justify-content: flex-start; align-items: center; gap: 0; margin-top: 0; border-radius: var(--radius-sm); background: transparent; opacity: 0; pointer-events: none; transition: opacity var(--duration-fast) var(--ease-standard); }
 /* The closing answer of a turn reads as clean prose on the canvas, keeping the reserved footer space below. */
 .thread-message-assistant.is-final-response { border: 0; border-radius: 0; background: transparent; box-shadow: none; }
@@ -164,6 +164,7 @@
 [data-ui="kind-badge"][data-kind="container"] { color: var(--k-box); }
 [data-ui="kind-badge"][data-kind="other"] { color: var(--k-box); }
 /* Unified Delivery Card: fuses changed-files receipt and completion metrics into one crisp closing artifact. */
+.thread-turn-footer > .thread-turn-timing:only-child { margin-top: var(--space-1); }
 .thread-turn-footer[data-ui="turn-footer"] { display: flex; flex-direction: column; max-width: var(--thread-prose-max); }
 .thread-turn-footer[data-ui="turn-footer"]:has(.thread-change-summary):has(.thread-turn-timing:not(.sr-only)) {
   margin: var(--space-3) 0 var(--space-2);
