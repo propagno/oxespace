@@ -20,6 +20,17 @@ describe('CI and release trust boundaries', () => {
   const release = jobs('release')
   const nightly = jobs('nightly')
 
+  it('uploads only the updater manifest for the current platform and channel', () => {
+    const uploads = release['package-desktop'].steps?.filter(s => s.uses?.startsWith('actions/upload-artifact@'))
+    const feed = "${{ contains(needs.plan.outputs.version, '-beta.') && 'beta' || 'latest' }}"
+    for (const [installer, suffix] of [['.exe', ''], ['.AppImage', '-linux']]) {
+      const paths = uploads?.map(s => String(s.with?.path).trim().split(/\s*\n\s*/))
+        .find(paths => paths.some(p => p.endsWith(installer)))
+      expect(paths?.filter(p => p.endsWith('.yml'))).toEqual(['dist/' + feed + suffix + '.yml'])
+      expect(paths).not.toContain('dist/**')
+    }
+  })
+
   it('rehearses the actual strict release jobs on the pinned main commit', () => {
     expect(release.verify).toMatchObject({
       uses: './.github/workflows/ci.yml',

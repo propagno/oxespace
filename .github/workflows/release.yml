@@ -349,7 +349,7 @@ jobs:
           path: |
             dist/OXESpace-${{ needs.plan.outputs.version }}-x64.exe
             dist/OXESpace-${{ needs.plan.outputs.version }}-x64.exe.blockmap
-            dist/*.yml
+            dist/${{ contains(needs.plan.outputs.version, '-beta.') && 'beta' || 'latest' }}.yml
             dist/sbom-${{ matrix.label }}.spdx.json
             dist/build-${{ matrix.label }}.json
             dist/SHA256SUMS-${{ matrix.label }}.txt
@@ -364,7 +364,7 @@ jobs:
           path: |
             dist/OXESpace-${{ needs.plan.outputs.version }}-x64.AppImage
             dist/*.deb
-            dist/*.yml
+            dist/${{ contains(needs.plan.outputs.version, '-beta.') && 'beta' || 'latest' }}-linux.yml
             dist/sbom-${{ matrix.label }}.spdx.json
             dist/build-${{ matrix.label }}.json
             dist/SHA256SUMS-${{ matrix.label }}.txt
