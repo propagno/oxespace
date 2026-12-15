@@ -36,7 +36,7 @@ test('agent label and turn footer appear only when they say something new', asyn
         // 4: a long turn (42 s): its footer gives the time.
         user('u4', 'Run the whole suite.'), { type: 'tool', id: 'b4', name: 'Bash', state: 'completed', detail: 'npm test', exitCode: 0 }, answer('a4', 'All 212 tests pass.'), done
       ],
-      turns: [turn('u1', 1, 3), turn('u2', 2, 4), turn('u3', 3, 6), turn('u4', 4, 42)]
+      turns: [turn('u1', 1, 3), turn('u2', 2, 4), turn('u3', 3, 6), { ...turn('u4', 4, 42), configuration: { model: 'test-model', reasoningEffort: 'medium' } }]
     })
     const timeline = page.locator('.thread-timeline')
     await expect(timeline.getByText('All 212 tests pass.')).toBeVisible()
@@ -54,6 +54,19 @@ test('agent label and turn footer appear only when they say something new', asyn
       expect(footer.height).toBeLessThanOrEqual(1)
     }
     expect(drawn[3].text).toContain('42s')
+    const footer = footers.nth(3)
+    await expect(footer).toContainText('test-model')
+    // A stretched flex item can look centered while its text sits against the top edge.
+    const offsets = await footer.evaluate(row => {
+      const toggle = row.querySelector('.thread-timing-toggle')!.getBoundingClientRect()
+      return Array.from(row.querySelectorAll(':scope > span'), label => {
+        const range = document.createRange()
+        range.selectNodeContents(label)
+        const rect = range.getBoundingClientRect()
+        return Math.abs(rect.y + rect.height / 2 - toggle.y - toggle.height / 2)
+      })
+    })
+    expect(Math.max(...offsets)).toBeLessThanOrEqual(1.5)
   } finally {
     await app.close()
   }

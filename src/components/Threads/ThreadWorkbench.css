@@ -10,7 +10,7 @@
 .thread-inline-evidence { max-height: 360px; min-width: 0; overflow: auto; margin: 6px 0 12px; border: 1px solid color-mix(in srgb, var(--bd-subtle) 55%, transparent); border-radius: var(--radius-sm); background: var(--surface-raised); }
 .thread-inline-evidence p, .thread-inline-evidence > div[role="alert"] { padding: 10px 12px; color: var(--tx-muted); font-size: var(--fs-2xs); }
 .thread-inline-evidence pre { padding: 12px; font: 11px/1.7 var(--font-mono); overflow: auto; }
-.thread-turn-timing { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0; font-size: var(--fs-2xs); color: var(--tx-muted); }
+.thread-turn-timing { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0; font-size: var(--fs-2xs); color: var(--tx-muted); }
 /* Plan mode in a Read only conversation: clear subtle system callout under the turn that wrote it. */
 .thread-plan-only-hint { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5) var(--space-3); margin: var(--space-2) 0 var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid color-mix(in srgb, var(--intent-warning-border) 72%, var(--bd-subtle)); border-radius: var(--radius-md); background: color-mix(in srgb, var(--intent-warning-bg) 42%, var(--surface-raised)); font-size: var(--fs-xs); color: var(--tx-secondary); }
 .thread-turn-outcome { display: inline-flex; align-items: center; gap: 5px; color: var(--tx-primary); font-weight: 600; }
