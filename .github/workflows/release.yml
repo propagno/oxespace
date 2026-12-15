@@ -1,11 +1,17 @@
 name: Release
-run-name: Publish ${{ github.ref_name }}
+run-name: ${{ github.ref_type == 'branch' && format('Rehearse {0}', github.sha) || format('Publish {0}', github.ref_name) }}
 
 # Only propagno may start or retry a protected release. One publisher owns all assets.
 on:
   push:
     tags: ["v*.*.*"]
   workflow_dispatch:
+    inputs:
+      rehearsal_sha:
+        description: "On main, enter the full candidate SHA to rehearse. Leave empty only for publication on a tag."
+        type: string
+        required: false
+        default: ""
 
 concurrency:
   group: release-${{ github.ref_name }}
@@ -19,7 +25,7 @@ env:
 
 jobs:
   plan:
-    if: github.repository == 'propagno/oxespace' && github.actor == 'propagno' && github.triggering_actor == 'propagno' && github.ref_type == 'tag'
+    if: github.repository == 'propagno/oxespace' && github.actor == 'propagno' && github.triggering_actor == 'propagno'
     name: Plan release
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -40,9 +46,11 @@ jobs:
       run_android: ${{ steps.plan.outputs.run_android }}
     steps:
       - name: Require protected release tag
+        if: github.ref_type == 'tag'
         env:
+          REHEARSAL_SHA: ${{ inputs.rehearsal_sha }}
           PROTECTED: ${{ github.ref_protected }}
-        run: test "$PROTECTED" = true
+        run: test "$PROTECTED" = true && test -z "$REHEARSAL_SHA"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -53,13 +61,28 @@ jobs:
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
+          REHEARSAL_SHA: ${{ inputs.rehearsal_sha }}
         run: |
+          set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [[ "$GITHUB_REF_TYPE" != tag ]]; then
+            if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REF" != refs/heads/main || "$REHEARSAL_SHA" != "$GITHUB_SHA" ]]; then
+              echo "::error::Rehearse on main with its exact 40-character SHA."
+              exit 1
+            fi
+            echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            version=$(node -p 'require("./package.json").version')
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+            echo "run_desktop=true" >> "$GITHUB_OUTPUT"
+            echo "run_android=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           node scripts/ci/release-guard.mjs plan
 
   install-over:
     name: Install and recover the candidate
     needs: [plan, package-desktop]
+    if: github.ref_type == 'tag'
     permissions:
       contents: read
       pull-requests: read
@@ -137,11 +160,30 @@ jobs:
           retention-days: 7
           path: test-results/
 
+  rehearsal:
+    name: Pre-tag result
+    needs: [plan, verify, acceptance-release]
+    if: always() && github.ref_type == 'branch' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Require both gates on the candidate
+        env:
+          APPROVED: >-
+            ${{ github.triggering_actor == 'propagno' && needs.plan.result == 'success'
+            && needs.verify.result == 'success' && needs.acceptance-release.result == 'success'
+            && needs.verify.outputs.sha == github.sha && needs.verify.outputs.version != ''
+            && needs.verify.outputs.version == needs.plan.outputs.version }}
+        run: |
+          test "$APPROVED" = true
+          echo "Strict CI and all four Linux acceptance shards passed for $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
+
   # Runs in parallel with Desktop verification; ZERO secrets per SECURITY #231.
   android-build:
     name: Android build and minified smoke test
     needs: [plan]
-    if: needs.plan.outputs.run_android == 'true'
+    if: github.ref_type == 'tag' && needs.plan.outputs.run_android == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     permissions:
@@ -197,7 +239,7 @@ jobs:
   package-desktop:
     name: Package (${{ matrix.label }})
     needs: [plan, verify, acceptance-release]
-    if: github.triggering_actor == 'propagno' && needs.plan.outputs.run_desktop == 'true' && needs.verify.outputs.sha == needs.plan.outputs.sha && needs.verify.outputs.version == needs.plan.outputs.version
+    if: github.ref_type == 'tag' && github.triggering_actor == 'propagno' && needs.plan.outputs.run_desktop == 'true' && needs.verify.outputs.sha == needs.plan.outputs.sha && needs.verify.outputs.version == needs.plan.outputs.version
     environment: ${{ matrix.label == 'windows-x64' && 'windows-signing' || 'linux-packaging' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -331,7 +373,7 @@ jobs:
     name: Publish verified release
     needs: [plan, package-desktop, install-over, sign-android]
     if: >-
-      ${{ !cancelled() && github.triggering_actor == 'propagno' && needs.plan.result == 'success'
+      ${{ !cancelled() && github.ref_type == 'tag' && github.triggering_actor == 'propagno' && needs.plan.result == 'success'
       && needs.package-desktop.result == 'success' && needs.install-over.result == 'success'
       && ((needs.plan.outputs.run_android == 'true' && needs.sign-android.result == 'success')
       || (needs.plan.outputs.run_android == 'false' && needs.sign-android.result == 'skipped')) }}
@@ -418,7 +460,7 @@ jobs:
   sign-android:
     name: Sign and attest Android APK
     needs: [plan, install-over, android-build]
-    if: needs.plan.outputs.run_android == 'true' && github.triggering_actor == 'propagno'
+    if: github.ref_type == 'tag' && needs.plan.outputs.run_android == 'true' && github.triggering_actor == 'propagno'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: android-release

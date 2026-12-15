@@ -20,6 +20,39 @@ describe('CI and release trust boundaries', () => {
   const release = jobs('release')
   const nightly = jobs('nightly')
 
+  it('rehearses the actual strict release jobs on the pinned main commit', () => {
+    expect(release.verify).toMatchObject({
+      uses: './.github/workflows/ci.yml',
+      with: { branch: '${{ needs.plan.outputs.sha }}', strict_perf_gate: true, packaged_smoke_only: false }
+    })
+    const acceptance = release['acceptance-release']
+    expect(acceptance).toMatchObject({
+      'runs-on': 'ubuntu-24.04',
+      strategy: { 'fail-fast': false, matrix: { shard: [1, 2, 3, 4] } }
+    })
+    expect(acceptance.steps?.find(s => s.run?.includes('playwright test'))?.run)
+      .toContain('playwright.acceptance.config.ts --shard=${{ matrix.shard }}/4')
+    expect(release.rehearsal.needs).toEqual(['plan', 'verify', 'acceptance-release'])
+    const result = JSON.stringify(release.rehearsal)
+    for (const job of release.rehearsal.needs!) expect(result).toContain("needs." + job + ".result == 'success'")
+    expect(result).toContain('needs.verify.outputs.sha == github.sha')
+    expect(result).toContain('needs.verify.outputs.version == needs.plan.outputs.version')
+  })
+
+  it('keeps pre-tag dispatch out of all packaging, deployment and signing jobs', () => {
+    const commands = release.plan.steps?.map(step => step.run).join('\n')
+    expect(commands).toContain('test -z "$REHEARSAL_SHA"')
+    expect(commands).toContain('"$GITHUB_REF" != refs/heads/main')
+    expect(commands).toContain('"$REHEARSAL_SHA" != "$GITHUB_SHA"')
+    for (const [name, job] of Object.entries(release)) {
+      if (['plan', 'verify', 'acceptance-release', 'rehearsal'].includes(name)) {
+        expect(JSON.stringify(job)).not.toMatch(/secrets\.|"environment"/)
+      } else {
+        expect(job.if, name).toContain("github.ref_type == 'tag'")
+      }
+    }
+  })
+
   it('restricts visual baseline writes to the owner on dispatch and rerun', () => {
     const { commit } = jobs('visual')
     expect(commit.if).toContain("github.repository == 'propagno/oxespace'")
