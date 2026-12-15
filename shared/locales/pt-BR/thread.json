@@ -3407,8 +3407,7 @@
     "failed": "Não foi possível salvar os modelos de reserva.",
     "using": "Na reserva {{model}}",
     "usingUntil": "Na reserva {{model}} · volta às {{time}}",
-    "chipTitle": "Esta conversa saiu de {{original}} depois de uma mensagem recusada.",
-    "failureHint": "Adicione modelos de reserva no menu de modelo: um limite ou uma falha do provedor passa esta conversa para o próximo sozinho."
+    "chipTitle": "Esta conversa saiu de {{original}} depois de uma mensagem recusada."
   },
   "channels": {
     "retry": "Recarregar canais",

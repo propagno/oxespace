@@ -3304,8 +3304,7 @@
     "failed": "Could not save the backup models.",
     "using": "On backup {{model}}",
     "usingUntil": "On backup {{model}} · back at {{time}}",
-    "chipTitle": "This conversation moved off {{original}} after a refused message.",
-    "failureHint": "Add backup models in the model menu, and a limit or an outage moves this conversation to the next one on its own."
+    "chipTitle": "This conversation moved off {{original}} after a refused message."
   },
   "channels": {
     "retry": "Reload channels",

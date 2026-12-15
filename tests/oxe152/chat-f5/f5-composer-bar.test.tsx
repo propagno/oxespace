@@ -91,7 +91,7 @@ function fixture(events: unknown[], options: FxOptions = {}) {
     commands: vi.fn(async () => ({ commands: [] })), projects: vi.fn(async () => ({ projects: [], unavailable: [] })), list: vi.fn(async () => [snapshot.thread]),
     create: vi.fn(async () => snapshot), read: vi.fn(async () => snapshot),
     models: vi.fn(async () => ({ defaultModel: 'native-model', models: [{ id: 'native-model', label: 'Native model', description: '', efforts: ['low', 'high'], defaultEffort: 'low' }] })),
-    configure: vi.fn(async () => snapshot), send: vi.fn(async () => {}), steer: vi.fn(async () => {}), interrupt: vi.fn(async () => {}), approve: vi.fn(async () => {}),
+    setBackupModels: vi.fn(), configure: vi.fn(async () => snapshot), send: vi.fn(async () => {}), steer: vi.fn(async () => {}), interrupt: vi.fn(async () => {}), approve: vi.fn(async () => {}),
     respond: vi.fn(async () => {}), pin: vi.fn(async () => {}), onChanged: vi.fn(() => () => {}), command: vi.fn(async () => ({ kind: 'applied' })),
     turnFiles: vi.fn(async () => []), places: vi.fn(async () => ({ places: [], capped: false, refused: 0 })), onPlacesChanged: vi.fn(() => () => {}), collisions: vi.fn(async () => []),
     ...options.api
@@ -203,6 +203,7 @@ describe('A12 · the composer bar (AG-10 §2.5)', () => {
     const model = startsWith(controls(toolbar), tt('config.chip.model'))[0]
     await userEvent.click(model)
     expect(await screen.findByRole('button', { name: /^(High|Alto)$/ })).toBeInTheDocument()
+    expect(screen.queryByTestId('thread-backup-models')).toBeNull()
   })
 
   test('while a turn runs, with text typed: Steer, Stop and Queue are in the pill, and no Send', () => {

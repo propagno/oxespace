@@ -7,14 +7,11 @@ afterEach(cleanup)
 const failure: ThreadFailure = { id: 'failure-A', occurredAt: 1790000000000, code: 'usage', message: 'Your session usage is exhausted.', detail: 'You have hit the session usage limit. Try again later.', providerCode: 'usageLimitExceeded', usage: { checkedAt: 1790000010000, windows: [{ label: 'Codex · Session · 5 hours', usedPercent: 100, resetsAt: 1790000500000 }, { label: 'Codex · Weekly', usedPercent: 62, resetsAt: 1790000600000 }] } }
 
 describe('Thread failure card', () => {
-  it('leads with the reset window and keeps optional failover guidance collapsed', () => {
-    render(<ThreadFailureCard event={{ type: 'completed', status: 'failed', failure }} latest current backupCount={0} />)
+  it('leads with the reset window without pointing to removed model controls', () => {
+    render(<ThreadFailureCard event={{ type: 'completed', status: 'failed', failure }} latest current />)
     expect(screen.queryByText('The provider reported an exhausted usage allowance.')).toBeNull()
     expect(screen.getByText(/Session · 5 hours/)).toBeVisible()
-    const hint = screen.getByText(/Add backup models/)
-    expect(hint).not.toBeVisible()
-    fireEvent.click(screen.getByText('Backup models'))
-    expect(hint).toBeVisible()
+    expect(screen.queryByText('Backup models')).toBeNull()
   })
   it('opens the latest failure with actual provider diagnostic under Technical details, compact usage windows and their local reset times', () => {
     const { container } = render(<ThreadFailureCard event={{ type: 'completed', status: 'failed', failure }} latest />)

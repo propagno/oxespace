@@ -129,35 +129,35 @@
 }
 
 .effortFooter {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-2);
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+  padding: var(--space-2);
   border-top: 1px solid var(--bd-subtle);
   background: color-mix(in srgb, var(--surface-chrome) 52%, transparent);
 }
 
 .effortLabel {
-  flex: none;
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
   font-weight: var(--weight-medium);
 }
 
 .effortPills {
-  display: inline-flex;
+  display: flex;
+  min-width: 0;
   flex-wrap: wrap;
-  justify-content: flex-end;
   gap: var(--space-1);
 }
 
 .effortPills .effortPill {
-  height: 22px;
-  padding: 0 var(--space-2);
-  border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-full);
-  background: transparent;
+  flex: 1 0 21%;
+  min-width: max-content;
+  height: 26px;
+  padding: 0 var(--space-1);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
   color: var(--tx-secondary);
   font-size: var(--fs-2xs);
   font-weight: var(--weight-medium);
@@ -178,7 +178,7 @@
   transform: scale(0.96);
 }
 
-.effortPill[aria-pressed='true'] {
+.effortPills .effortPill[aria-pressed='true'] {
   border-color: var(--accent-border);
   background: var(--accent-soft);
   color: var(--tx-accent);
