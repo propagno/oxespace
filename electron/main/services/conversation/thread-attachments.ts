@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { basename, isAbsolute, join, relative, resolve } from 'node:path'
-import type { ThreadAttachment } from '../../../../shared/types/thread'
+import type { ThreadAttachment, ThreadSnapshot } from '../../../../shared/types/thread'
 
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 const extensions: Record<ThreadAttachment['mimeType'], string> = {
@@ -13,6 +13,14 @@ function matchesMime(data: Buffer, mime: ThreadAttachment['mimeType']): boolean 
   if (mime === 'image/jpeg') return data[0] === 0xff && data[1] === 0xd8 && data.at(-2) === 0xff && data.at(-1) === 0xd9
   if (mime === 'image/gif') return data.subarray(0, 6).toString('ascii') === 'GIF87a' || data.subarray(0, 6).toString('ascii') === 'GIF89a'
   return data.subarray(0, 4).toString('ascii') === 'RIFF' && data.subarray(8, 12).toString('ascii') === 'WEBP'
+}
+
+// A retry or edited prompt may share its image with an earlier message.
+// Only discard unreferenced drafts. Sent images live until thread deletion.
+export function attachmentInUse(snapshot: ThreadSnapshot, attachmentId: string): boolean {
+  return Boolean(snapshot.thread.queue?.some(item => item.attachmentIds?.includes(attachmentId)) ||
+    snapshot.turns?.some(turn => turn.attachmentIds?.includes(attachmentId)) ||
+    snapshot.events.some(event => event.type === 'message' && event.attachments?.some(file => file.id === attachmentId)))
 }
 
 /** Private blob store. Renderer receives opaque ids and never supplies filesystem paths. */

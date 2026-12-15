@@ -25,7 +25,7 @@ import { reconcileToolResult } from './kernel/tool-call-machine'
 import { reduceThreadEvent, type KernelEffect } from './kernel/event-reducer'
 import { runThreadCommand, type CommandHost } from './kernel/command-router'
 import { assertSessionAllowed, ThreadRequestRefusalError, ThreadRequestRegistry } from './thread-request-registry'
-import type { ThreadAttachmentStore } from './thread-attachments'
+import { attachmentInUse, type ThreadAttachmentStore } from './thread-attachments'
 import { threadCapabilityManifest } from './thread-capabilities'
 import { ThreadSessionSupervisor } from './thread-session-supervisor'
 import { pruneThreadData } from './thread-retention'
@@ -316,7 +316,6 @@ export class ThreadOrchestrator {
           this.finalizationTasks.add(task)
           void task.finally(() => this.finalizationTasks.delete(task)).catch(() => {})
         }
-        if (turn.status === 'completed' && turn.attachmentIds?.length) void this.releaseAttachments(id, turn.attachmentIds)
       } }
   }
 
@@ -341,9 +340,8 @@ export class ThreadOrchestrator {
   }
 
   async removeAttachment(id: string, attachmentId: string): Promise<void> {
-    this.readThread(id)
     if (!this.attachmentStore) throw Error('Attachments are unavailable')
-    await this.attachmentStore.remove(id, attachmentId)
+    if (!attachmentInUse(this.read(id), attachmentId)) await this.attachmentStore.remove(id, attachmentId)
   }
 
   async projectDiff(id: string): Promise<import('../../../../shared/types/git').GitDiff> { return projectDiffAt(this.readThread(id), () => { this.readThread(id) }) }
@@ -926,7 +924,6 @@ export class ThreadOrchestrator {
         case 'busy-delete': this.busy.delete(id); break
         case 'finalizing-add': this.finalizing.add(id); break
         case 'operation': this.history.transitionOperation(id, effect.operationId, effect.state, effect.error, snapshot.turns?.at(-1)); break
-        case 'release-attachments': void this.releaseAttachments(id, effect.attachmentIds); break
         case 'refresh-capabilities': {
           const adapter = this.adapters.get(id)
           if (adapter) snapshot.thread.capabilities = threadCapabilityManifest(snapshot.thread.provider, adapter.capabilities, snapshot.thread.connection?.state === 'connected', adapter.evidence, snapshot.thread)
@@ -956,7 +953,11 @@ export class ThreadOrchestrator {
   }
 
   private async releaseAttachments(id: string, attachmentIds: string[]): Promise<void> {
-    if (this.attachmentStore && attachmentIds.length) await Promise.allSettled(attachmentIds.map(attachmentId => this.attachmentStore!.remove(id, attachmentId)))
+    const store = this.attachmentStore
+    if (!store || !attachmentIds.length) return
+    const snapshot = this.read(id)
+    const unused = attachmentIds.filter(key => !attachmentInUse(snapshot, key))
+    await Promise.allSettled(unused.map(key => store.remove(id, key)))
   }
 
   private async finalizeTurnThenDrain(id: string, status: 'completed' | 'interrupted' | 'failed', turnId: string | undefined, captureDiff: boolean, drain = true): Promise<void> {
