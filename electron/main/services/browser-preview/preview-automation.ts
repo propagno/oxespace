@@ -100,16 +100,19 @@ type PreviewVerify = (refresh?: boolean) => void | { access: WorkspaceAccessLeve
 
 /** Evaluate in the isolated world, both before approval and at dispatch.
  * Unknown controls, form submissions and coordinate clicks require confirmation. */
-const clickTarget = `element => {
-  const control = element?.closest('button,a,input,[role="button"],[role="tab"],summary')
+const clickTarget = (allowFieldFocus: boolean) => `element => {
+  const control = element?.closest('button,a,input,textarea,[role="button"],[role="tab"],summary')
   if (!control) return { label: '', routine: false }
   const label = (control.getAttribute('aria-label') || control.getAttribute('title') || control.textContent || '').trim().slice(0, 120)
   const submit = control.form && ['submit','reset','image'].includes(control.type)
+  const textField = ${allowFieldFocus} && (control.localName === 'textarea' || (control.localName === 'input' && ['text','search'].includes(control.type))) &&
+    !control.readOnly && !control.disabled && !control.hasAttribute('role') &&
+    !/password|senha|token|otp|one-time-code|cc-|cardnumber|cvv|cvc|secret|pin/i.test([control.autocomplete, control.id, control.name, label].join(' '))
   const routine = !submit && !control.closest('[data-sensitive],[data-private],[data-destructive]') &&
     !/delete|remove|destroy|erase|purchase|payment|transfer|logout|excluir|apagar|remover|comprar|pagar|transferir|sair/i.test(
       [control.id, control.name, control.textContent, control.title, control.href].join(' ')) &&
     !control.hasAttribute('download') && (!control.href || new URL(control.href,location.href).origin === location.origin) &&
-    /^(?:next|previous|back|search|filter|sort|menu|more|details|expand|collapse|show more|home|help|próximo|anterior|voltar|buscar|pesquisar|filtrar|ordenar|mais|detalhes|expandir|recolher|mostrar mais|início|ajuda)$/i.test(label)
+    (textField || /^(?:next|previous|back|search|filter|sort|menu|more|details|expand|collapse|show more|home|help|próximo|anterior|voltar|buscar|pesquisar|filtrar|ordenar|mais|detalhes|expandir|recolher|mostrar mais|início|ajuda)$/i.test(label))
   return { label, routine }
 }`
 /** The question of the confirmation dialog, in the interface's language. */
@@ -452,11 +455,12 @@ export class PreviewAutomation {
             ? `${input.shift ? 'Shift+' : ''}${input.key ?? ''}${resolvedSelector ? ` (${resolvedSelector})` : ''}`
             : resolvedSelector ?? (hasCoords ? `(${Math.round(input.x!)}, ${Math.round(input.y!)})` : '')
       if (input.action === 'navigate' && !external && judgePreviewUrl(input.url ?? '').kind !== 'loopback') throw Error('Enable External preview before navigating outside localhost')
+      const classifyClick = clickTarget(authority?.access === 'full-access' && !input.frameUrl && judgePreviewUrl(initialUrl).kind === 'loopback')
       const click = input.action === 'click' && resolvedSelector && resolvedSelector.length <= 1000
         ? await this.checkedScript<{ label: string; routine: boolean }>(guest, `
           const matches = document.querySelectorAll(${JSON.stringify(resolvedSelector)})
           if (matches.length !== 1) throw new Error('Selector must identify exactly one element')
-          return (${clickTarget})(matches[0])
+          return (${classifyClick})(matches[0])
         `) : undefined
       const confirmOnce = policy === 'ask' || input.action === 'uploadFile' ||
         (input.action === 'navigate' && /delete|remove|destroy|erase|purchase|payment|transfer|logout|excluir|apagar|remover|comprar|pagar|transferir|sair/i.test(input.url!)) ||
@@ -678,7 +682,7 @@ export class PreviewAutomation {
             if(!r.width || !r.height) throw new Error('Element is not visible')
             const x=Math.round(r.left+r.width/2),y=Math.round(r.top+r.height/2)
             const hit=document.elementFromPoint(x,y)
-            ${click ? `const actual = (${clickTarget})(hit)
+            ${click ? `const actual = (${classifyClick})(hit)
               if (actual.label !== ${JSON.stringify(click.label)} || actual.routine !== ${Boolean(click.routine)}) throw new Error('Element changed during approval; inspect again')` : ''}
             const cardSel='a,button,[role="button"],[tabindex],article,figure,li,[data-card]'
             const eCard=e.closest(cardSel), hitCard=hit?.closest?.(cardSel)

@@ -106,6 +106,8 @@ test('documentation uses the real guest, confirms actions and masks capture inpu
     await app.evaluate(({dialog})=>{ const g = globalThis as unknown as {nativeAsks:number}; g.nativeAsks = 0; dialog.showMessageBox = (async () => { g.nativeAsks++; return {response:0,checkboxChecked:false} }) as typeof dialog.showMessageBox })
     const approval = page.getByTestId('approval-dialog')
     const exerciseActions = async () => {
+      expect(await drive({ action: 'click', selector: '#name', expectedUrl: url })).toBe('ok')
+      await expect(approval).toHaveCount(0)
       expect(await drive({ action: 'fill', selector: '#name', text: 'Example', expectedUrl: url })).toBe('ok')
       expect(await drive({ action: 'click', selector: '#details', expectedUrl: url })).toBe('ok')
       await expect(approval).toHaveCount(0)
