@@ -12,6 +12,24 @@
 6. For rotation distribute both public keys under the old signature, then switch signing keys before retiring the old root. Compromise requires independent manual recovery. Track expiry at 60, 30 and 7 days. Signed indexes expire after 60 days. Issue a fresh version rather than changing published bytes.
 7. Rehearse recovery with test credentials under the owner's control. Release immutability should be enabled only after rehearsing containment and draft recovery.
 
+## Pre-tag rehearsal
+
+After merging the version and notes, @propagno runs the following from a shell with GitHub CLI access.
+Replace FULL_SHA with the 40-character commit returned by the first command after reviewing the candidate.
+
+    gh api repos/propagno/oxespace/commits/main --jq .sha
+    gh workflow run release.yml --repo propagno/oxespace --ref main -f rehearsal_sha=FULL_SHA
+
+In Actions, select **Release**, branch **main**, and enter the same SHA. Use either the CLI or the UI once.
+A different branch, a missing or stale SHA, or a rehearsal input on a tag fails validation.
+Wait for **Pre-tag result** on that exact commit. It requires the same strict CI (no performance
+recheck) and all four Linux Playwright acceptance shards as publication. Inspect the failed shard's
+test-results artifact for traces. Fix failures through a PR and repeat on the new SHA.
+
+Record the successful run URL and SHA before tagging. Tag only the rehearsed commit. This is an
+operator check. Tag runs independently repeat the gates and validate release metadata, packages,
+credentials, signatures and uploads. A rehearsal creates no tag and enters no deployment environment.
+
 ## Jobs
 
 | Stage | Gate |
