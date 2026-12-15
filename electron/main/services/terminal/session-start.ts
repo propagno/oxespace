@@ -1,5 +1,7 @@
 import type { IPty, IPtyForkOptions, IWindowsPtyForkOptions } from 'node-pty'
 import { homedir } from 'node:os'
+import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
+import { interactiveConversationCommand } from '../conversation/process-transport'
 import type { AppDatabase } from '../../db/index'
 import { mainMessage } from '../../../../shared/messages'
 import { MainMessageError } from '../../ipc/main-message-error'
@@ -223,9 +225,21 @@ export class SessionStarter {
     const agentName = (input.launch?.executable ?? agentCommand?.trim().split(/\s+/)[0] ?? '').replace(/\\/g, '/').split('/').pop()?.replace(/\.(exe|cmd|bat|ps1)$/i, '').toLowerCase()
     if (agentName === 'claude' || agentName === 'codex') assertProviderAllowed(agentName, launch.workspace_root_path)
     const agentParts = agentCommand ? agentCommand.trim().split(/\s+/) : null
-    const executable = input.launch ? resolveExecutable(input.launch.executable, this.host.env, this.host.platform, this.host.exists) : agentParts
+    const resolved = input.launch ? resolveExecutable(input.launch.executable, this.host.env, this.host.platform, this.host.exists) : agentParts
       ? resolveExecutable(agentParts[0], this.host.env, this.host.platform, this.host.exists)
       : resolveExecutable(launch.shell_executable, this.host.env, this.host.platform, this.host.exists)
+    // npm's codex.cmd routes the entire MCP configuration through cmd.exe (8191 characters).
+    // Pin the native lookup to the selected shim's install, retaining the existing containment checks.
+    let executable = resolved
+    if (this.host.platform === 'win32' && agentName === 'codex' && /^codex\.cmd$/i.test(basename(resolved))) {
+      const { env, exists } = this.host
+      const shim = resolved === basename(resolved)
+        ? (env.PATH ?? env.Path ?? env.path ?? '').split(delimiter).filter(isAbsolute).map(dir => join(dir, resolved)).find(exists)
+        : resolved
+      if (shim && isAbsolute(shim) && exists(join(dirname(shim), 'node_modules', '@openai', 'codex', 'bin', 'codex.js'))) {
+        executable = interactiveConversationCommand(shim, [], {}, 'win32').executable
+      }
+    }
     // T54 · Restore session (the pane's own `--resume <id>`): the session main recorded for this pane starts again in the
     // mode it started in. Only that exact session, only Claude, never a launch an agent or Team asked for.
     const recorded = !input.launch && !threadShell && !oxeShell && agentName === 'claude' && input.agentArgs?.length === 2 && input.agentArgs[0] === '--resume'

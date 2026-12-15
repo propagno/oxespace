@@ -66,6 +66,62 @@ function workspace(db: AppDatabase, layout: '1x1' | '1x2' = '1x1', rootPath = ro
   return new WorkspaceService(db).create({ rootPath, layout, autoStart: false })
 }
 
+describe('Windows Codex panes', () => {
+  test.each(['fresh', 'resume', 'explicit shim', 'custom shim'])('%s preserves long MCP arguments and session identity', async mode => {
+    const bin = join(dir, 'npm bin')
+    const pkg = join(bin, 'node_modules', '@openai', 'codex')
+    const target = process.arch === 'arm64' ? 'aarch64-pc-windows-msvc' : 'x86_64-pc-windows-msvc'
+    const native = join(pkg, 'vendor', target, 'bin')
+    mkdirSync(native, { recursive: true })
+    mkdirSync(join(pkg, 'bin'))
+    writeFileSync(join(bin, 'codex.cmd'), '')
+    writeFileSync(join(native, 'codex.exe'), '')
+    if (mode !== 'custom shim') writeFileSync(join(pkg, 'bin', 'codex.js'), '')
+
+    const db = openInMemoryDatabase()
+    const ws = workspace(db)
+    const paneId = ws.panes[0].id
+    if (mode === 'resume') {
+      new PaneAgentSessions(db).record(paneId, 'codex', B)
+      codexRollout(B)
+    }
+    const sessions = new PaneAgentSessions(db)
+    const pty = createFakePtyModule()
+    const mcp = ['-c', `mcp_servers.fixture.args=${JSON.stringify(['a & b', 'x'.repeat(9000)])}`]
+    const terminals = new TerminalManager(db, {
+      pty, platform: 'win32', env: { PATH: bin, PATHEXT: '.EXE;.CMD' }, nativeSessionRoots: roots,
+      resumeSession: (id, wanted, again) => sessions.take(id, wanted, again),
+      agentMcpArgs: (_file, args) => ({ args: [...mcp, ...args], env: { MCP_FIXTURE: 'present' } })
+    })
+    try {
+      terminals.setAgentsFullAccess(false)
+      const agentCommand = mode === 'explicit shim' ? 'codex.cmd' : 'codex'
+      await terminals.start({ workspaceId: ws.id, paneId, agentCommand, resumeAgent: true })
+      const [file, args, options] = pty.spawn.mock.calls[0]
+      expect(file).toBe(mode === 'custom shim' ? join(bin, 'codex.cmd') : join(native, 'codex.exe'))
+      expect(args).toEqual(mode === 'resume' ? [...mcp, 'resume', B, '--no-alt-screen'] : mcp)
+      expect(options).toMatchObject({ env: { MCP_FIXTURE: 'present' } })
+      if (mode === 'resume') expect(terminals.status(paneId).agentResume).toEqual({ outcome: 'resumed', agent: 'codex', sessionId: B })
+    } finally { terminals.stopAll(); db.close() }
+  })
+
+  test('refuses an incomplete npm install before spawning a shell', async () => {
+    const entry = join(dir, 'node_modules', '@openai', 'codex', 'bin')
+    mkdirSync(entry, { recursive: true })
+    writeFileSync(join(entry, 'codex.js'), '')
+    writeFileSync(join(dir, 'codex.cmd'), '')
+    const db = openInMemoryDatabase()
+    const ws = workspace(db)
+    const pty = createFakePtyModule()
+    const terminals = new TerminalManager(db, { pty, platform: 'win32', env: { PATH: dir } })
+    try {
+      await expect(terminals.start({ workspaceId: ws.id, paneId: ws.panes[0].id, agentCommand: 'codex' }))
+        .rejects.toMatchObject({ code: 'thread.agent.nativeMissing' })
+      expect(pty.spawn).not.toHaveBeenCalled()
+    } finally { terminals.stopAll(); db.close() }
+  })
+})
+
 describe('root causes', () => {
   test('without the agent hooks installed nothing was ever recorded: main now names the Claude session it starts', async () => {
     const db = openInMemoryDatabase()
