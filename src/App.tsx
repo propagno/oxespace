@@ -137,7 +137,7 @@ export function App(): ReactElement {
   const appThread = useAppThread(), commandSnapshot = useCommandSnapshot(), newConversationRoot = useNewConversationTarget(state => state.rootPath)
   const threadSelection = useThreadStore(state => state.selectedId)
   const threadDraft = useThreadDraft(selectMode)
-  useOpenThreadListener(selectMode, threadDraft.leave)
+  useOpenThreadListener(selectMode)
   const codeSidebarWidth = useNavigationPrefs(state => state.width)
   useEffect(() => watchSidebarFit(codeSidebarWidth), [codeSidebarWidth])
   const [accountsOpen, setAccountsOpen] = useState(false)

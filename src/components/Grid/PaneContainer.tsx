@@ -606,16 +606,16 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
             {menuOpen ? (
               <div ref={popoverRef} className="pane-actions-popover" role="menu" aria-label={tc('paneMenu.more')} data-testid="pane-actions-menu" data-placement={menuPlacement.bottom === undefined ? 'below' : 'above'} style={{ position: 'fixed', top: menuPlacement.top ?? 'auto', bottom: menuPlacement.bottom ?? 'auto', right: menuPlacement.right ?? 'auto', left: menuPlacement.left ?? 'auto', maxHeight: menuPlacement.maxHeight, overflowY: 'auto', width: 'min(292px, 80vw)', maxWidth: 'calc(100vw - 32px)' }}>
                 {isTerminalPane ? <>
-                  {isAiAgentPane && <Button variant="ghost" role="menuitem" className={paneMenu.item} onClick={event => {
-                    event.stopPropagation()
-                    runMenuAction(() => { void import('../../app/openPaneInChat').then(({ openPaneInChat }) =>
-                      openPaneInChat(pane.id, pane.rootPath ?? workspace.rootPath, terminalState.agentState === 'working')) })
-                  }}><MessageSquare size={14} aria-hidden="true" />{tc('paneMenu.openSessionChat')}</Button>}
                   <Button variant="ghost" role="menuitem" className={paneMenu.item} onClick={event => { event.stopPropagation(); runMenuAction(() => setDetailsOpen(true)) }}><Info size={14} aria-hidden="true" />{tc('paneMenu.details')}</Button>
                   <Button variant="ghost" role="menuitem" className={paneMenu.item} data-testid="pane-why-status" onClick={event => { event.stopPropagation(); runMenuAction(() => setExplainOpen(true)) }}><CircleHelp size={14} aria-hidden="true" />{tc('paneMenu.whyStatus')}</Button>
                   <div role="separator" className="pane-actions-popover-sep" />
                   {/* BRD-16: what is unavailable is hidden, never shown disabled. Clear terminal is in the terminal's own right-click menu. */}
-                  {(resume?.outcome === 'resumed' || (!onArrange && Boolean(resumeAgent))) ? <PaneSubmenu id="session" label={tc('paneMenu.sessionGroup')} icon={<History size={14} aria-hidden="true" />} open={submenu === 'session'} onToggle={toggleSubmenu}>
+                  {(isAiAgentPane || resume?.outcome === 'resumed' || (!onArrange && Boolean(resumeAgent))) ? <PaneSubmenu id="session" label={tc('paneMenu.sessionGroup')} icon={<History size={14} aria-hidden="true" />} open={submenu === 'session'} onToggle={toggleSubmenu}>
+                    {isAiAgentPane && <Button variant="ghost" role="menuitem" className={paneMenu.item} onClick={event => {
+                      event.stopPropagation()
+                      runMenuAction(() => { void import('../../app/openPaneInChat').then(({ openPaneInChat }) =>
+                        openPaneInChat(pane.id, pane.rootPath ?? workspace.rootPath, terminalState.agentState === 'working')) })
+                    }}><MessageSquare size={14} aria-hidden="true" />{tc('paneMenu.openSessionChat')}</Button>}
                     {terminalCanRestart ? newSessionItem : null}
                     {resumeAgent && <EnableResumeMenuItem agent={resumeAgent} onDone={runMenuAction} />}
                     {resume?.outcome === 'resumed' && <StartFreshMenuItem paneId={pane.id} agent={resume.agent} onDone={runMenuAction} />}

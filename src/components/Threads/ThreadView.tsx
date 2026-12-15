@@ -83,7 +83,7 @@ import { isAccountUnavailable, threadError } from './threadError'
 import { startLiveText } from './threadLiveText'
 import { quoteMarkdown } from './threadComposerState'
 import { ThreadContextMenu } from './ThreadContextMenu'
-import { loadDelegationPanel, loadResumeData, type ThreadPanelState } from './threadCommandPanels'
+import { NATIVE_SESSION_ID, loadDelegationPanel, loadResumeData, type ThreadPanelState } from './threadCommandPanels'
 
 import { chunk, lazyFrom } from '../../lib/chunk'
 
@@ -802,7 +802,7 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
         {debug && snapshot && <ThreadMcpReceipts key={snapshot.thread.id} threadId={snapshot.thread.id} events={snapshot.events} />}
         {pendingMessage && <article className="thread-message thread-message-user thread-message-outgoing" aria-label={t('view.sendingMessage')}>{pendingMessage.attachments.length > 0 && <ul className="thread-sent-attachments" aria-label={t('view.attachments')}>{pendingMessage.attachments.map(attachment => <li key={attachment.id} title={attachment.name}><ImageIcon size={14} aria-hidden="true" /><span>{attachment.name}</span><small>{t('view.kilobytes', { size: formatNumber(Math.ceil(attachment.bytes / 1024)) })}</small></li>)}</ul>}<ThreadMessageBody text={pendingMessage.text} role="user" /><small className="thread-message-outgoing-status">{t('view.sending')}</small></article>}
         {snapshot && !pendingMessage && !snapshot.page?.hasMore && !lastPrompt && !lastConversationMessage && snapshot.thread.status === 'idle'
-          && (snapshot.thread.nativeSessionId ? <p role="status">{t('commandDialog.linkedWithoutHistory')}</p> :
+          && (NATIVE_SESSION_ID.test(snapshot.thread.nativeSessionId ?? '') ? <p role="status">{t('commandDialog.linkedWithoutHistory')}</p> :
           personalAgentMeta ? (
             <StandaloneAgentEmptyState
               agent={personalAgentMeta}
