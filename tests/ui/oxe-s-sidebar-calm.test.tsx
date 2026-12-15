@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ConversationThread, ThreadApi, ThreadProjectSummary } from '../../shared/types/thread'
 import { ThreadSidebar } from '../../src/components/Threads/ThreadSidebar'
@@ -165,6 +165,54 @@ describe('OXE-552 · the list around the rows', () => {
     localStorage.clear()
     resetSectionsForTests()
     useNavigationPrefs.setState({ width: 280, expanded: {}, stateFilter: { code: 'all', thread: 'all' } })
+  })
+
+  it('only warns about missing folders while their projects are visible', async () => {
+    mountSidebar([thread({ id: 'a', title: 'Alpha' })])
+    await screen.findByText('Alpha')
+    vi.mocked(window.oxe.thread.projects).mockResolvedValue({
+      projects: [project('p1', 'Atlas'), { ...project('p2', 'Hidden'), hidden: true }], unavailable: ['p2']
+    })
+    await act(async () => { await useThreadStore.getState().loadProjects() })
+    expect(screen.queryByText(/Some project directories/)).toBeNull()
+    expect(useThreadStore.getState().unavailableProjects).toEqual(['p2'])
+    act(() => useThreadStore.setState({ hiddenProjects: [] }))
+    expect(screen.getByText(/Some project directories/)).toBeVisible()
+    act(() => useThreadStore.setState({ hiddenProjects: ['p2'] }))
+    expect(screen.queryByText(/Some project directories/)).toBeNull()
+  })
+
+  it.each(['en', 'pt-BR'] as const)('dismisses only the current missing folders until recovery (%s)', async lang => {
+    await changeLanguage(lang)
+    const pt = lang === 'pt-BR'
+    mountSidebar([thread({ id: 'a', title: 'Alpha' })])
+    await screen.findByText('Alpha')
+    const projects = vi.mocked(window.oxe.thread.projects)
+    const refresh = async (unavailable: string[]) => {
+      projects.mockResolvedValue({ projects: [project('p1', 'Atlas')], unavailable })
+      await act(async () => { await useThreadStore.getState().loadProjects() })
+    }
+    await refresh(['p1'])
+    const warning = pt ? /Algumas pastas de projeto/ : /Some project directories/
+    const close = () => {
+      const alert = screen.getByText(warning).closest<HTMLElement>('[role="alert"]')!
+      fireEvent.click(within(alert).getByRole('button', { name: pt ? 'Fechar' : 'Close' }))
+      expect(screen.getByLabelText(pt ? 'Filtrar conversas' : 'Filter conversations')).toHaveFocus()
+    }
+    close()
+    expect(screen.queryByText(warning)).toBeNull()
+    expect(useThreadStore.getState().unavailableProjects).toEqual(['p1'])
+    expect(screen.getByText(pt ? /Pasta não encontrada/ : /Directory missing/)).toBeVisible()
+    await refresh(['p1'])
+    expect(screen.queryByText(warning)).toBeNull()
+    await refresh(['p1', 'p2'])
+    close()
+    await refresh([])
+    await refresh(['p1', 'p2'])
+    projects.mockResolvedValue({ projects: [project('p1', 'Atlas')], unavailable: [] })
+    fireEvent.click(screen.getByRole('button', { name: pt ? 'Tentar de novo' : 'Try again' }))
+    await waitFor(() => expect(screen.queryByText(warning)).toBeNull())
+    expect(useThreadStore.getState().unavailableProjects).toEqual([])
   })
 
   it('the state selector is a quiet segmented control and only a waiting count is coloured', async () => {
