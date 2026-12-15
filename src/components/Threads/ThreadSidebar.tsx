@@ -164,6 +164,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
     }
   }
   const [query, setQuery] = useState('')
+  const missingFolders = unavailableProjects.filter(id => !hiddenProjects.includes(id))
   const search = useRef<HTMLInputElement>(null)
   // OXE-133: persisted per-surface state selector (All, Needs you, Working), matching OxeCode's sidebar.
   const navStateFilter = useNavigationPrefs(s => s.stateFilter.thread)
@@ -690,6 +691,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
           ? <div data-testid="thread-sidebar-skeleton"><Skeleton lines={5} label={t('sidebar.loading')} delay={300} /></div>
           : loading && !threads.length && <LoadingState label={t('sidebar.loading')} />}
         {Object.entries(errors).map(([id, error]) => <ErrorState key={id} compact title={error} retryLabel={t('common.tryAgain')} onRetry={() => { void useThreadStore.getState().load(); void useThreadStore.getState().loadProjects() }} />)}
+        {!errors.projects && missingFolders.length > 0 && <MissingFolders key={JSON.stringify(missingFolders.sort())} onDismiss={() => search.current?.focus()} />}
         {pinned.length > 0 && <section data-ui="thread-pinned-section">
           <SidebarSection label={<span role="heading" aria-level={2}>{t('sidebar.pinnedHeading')}</span>} />
           <div className={cx('thread-pinned-rows', styles.rows)}>{rowsOf(pinned)}</div>
@@ -981,4 +983,13 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
         })()
       }} />}
   </aside>
+}
+
+function MissingFolders({ onDismiss }: { onDismiss: () => void }) {
+  const { t } = useTranslation('thread')
+  const [dismissed, setDismissed] = useState(false)
+  if (dismissed) return null
+  return <ErrorState compact title={t('store.projectsUnavailable')} retryLabel={t('common.tryAgain')}
+    onRetry={() => { void useThreadStore.getState().loadProjects() }}
+    actions={<Button variant="secondary" onClick={() => { setDismissed(true); onDismiss() }}>{t('common.close')}</Button>} />
 }

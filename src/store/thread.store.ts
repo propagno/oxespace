@@ -354,8 +354,7 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
     if (!window.oxe?.thread?.projects) { set({ projectsState: 'loaded' }); return }
     try {
       const catalog = await window.oxe.thread.projects()
-      if (version === projectGeneration) set(state => ({ projectsState: 'loaded', projects: catalog.projects, unavailableProjects: catalog.unavailable, hiddenProjects: catalog.projects.filter(project => project.hidden).map(project => project.projectId), errors: { ...Object.fromEntries(Object.entries(state.errors).filter(([key]) => key !== 'projects')),
-        ...(catalog.unavailable.length ? { projects: i18n.t('thread:store.projectsUnavailable') } : {}) } }))
+      if (version === projectGeneration) set(state => ({ projectsState: 'loaded', projects: catalog.projects, unavailableProjects: catalog.unavailable, hiddenProjects: catalog.projects.filter(project => project.hidden).map(project => project.projectId), errors: Object.fromEntries(Object.entries(state.errors).filter(([key]) => key !== 'projects')) }))
       if (version === projectGeneration && get().listLoaded) saveListCache(get())
     } catch { if (version === projectGeneration) set(state => ({ projectsState: state.projectsState === 'loaded' ? 'loaded' : 'failed', errors: { ...state.errors, projects: i18n.t('thread:store.projectsFailed') } })) }
   },
