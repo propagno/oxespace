@@ -35,6 +35,8 @@ export async function extractThreadMediaWithNativeFallback(
 }
 
 export interface MediaIpcHost {
+  images: import('../services/media/temporary-images').TemporaryImages
+  hasThread(id: string): Promise<boolean>
   resolveContext(input: MediaResolveInput): Promise<MediaResolveContext> | MediaResolveContext
   threadGallery?(threadId: string): Promise<ThreadMediaGalleryItem[]> | ThreadMediaGalleryItem[]
   allowedRoots(): string[]
@@ -48,6 +50,23 @@ function assertAllowed(fullPath: unknown, allowedRoots: string[]): string {
 }
 
 export function registerMediaIpc(host: MediaIpcHost): void {
+  ipcMain.handle(MEDIA_IPC.importTemporaryImage, async (_event, raw: unknown) => {
+    const { threadId, target } = (raw ?? {}) as Partial<MediaResolveInput>
+    if (typeof threadId !== 'string' || typeof target !== 'string' ||
+        await host.images.lookup(threadId, target) === undefined || !await host.hasThread(threadId)) {
+      throw Error('Invalid temporary image request')
+    }
+    // No renderer-provided directory is opened automatically.
+    const selection = await dialog.showOpenDialog({ properties: ['openFile'], filters: [
+      { name: basename(target), extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'] }
+    ] })
+    if (selection.canceled || !selection.filePaths[0]) return null
+    if (!await host.hasThread(threadId)) throw Error('Conversation unavailable')
+    const path = await host.images.importSelected(threadId, target, selection.filePaths[0])
+    const result = resolveMediaTarget({ target: path }, await host.resolveContext({ threadId, target }))
+    return { ...result, name: basename(target) }
+  })
+
   ipcMain.handle(MEDIA_IPC.resolve, async (_event, raw: unknown) => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid media resolve input')
     const candidate = raw as Partial<MediaResolveInput> & { path?: unknown }
@@ -59,7 +78,14 @@ export function registerMediaIpc(host: MediaIpcHost): void {
       ...(typeof candidate.threadId === 'string' ? { threadId: candidate.threadId } : {}),
       ...(typeof candidate.agentSlug === 'string' ? { agentSlug: candidate.agentSlug } : {})
     }
-    return resolveMediaTarget(input, await host.resolveContext(input))
+    const context = await host.resolveContext(input)
+    const result = resolveMediaTarget(input, context)
+    if (!result.ok && input.threadId) {
+      const saved = await host.images.lookup(input.threadId, target)
+      if (saved) return { ...resolveMediaTarget({ target: saved }, context), name: basename(target) }
+      if (saved === null && result.outsideScope) return { ...result, canImport: true }
+    }
+    return result
   })
 
   ipcMain.handle(MEDIA_IPC.resolveBatch, async (_event, raw: unknown) => {

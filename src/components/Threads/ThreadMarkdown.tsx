@@ -11,7 +11,7 @@ import { MarkdownCell, MarkdownTable } from './ThreadMarkdownTable'
 import './ThreadMarkdown.css'
 import { InCodeBlockContext, InlineCode, PathScopeContext } from '../PathMenu/PathLink'
 import { PathLink } from './PathLink'
-import { inlineImageSource, MAX_PROJECT_IMAGE_BYTES, projectImagePath } from './markdownImage'
+import { inlineImageSource, MAX_PROJECT_IMAGE_BYTES, projectImagePath, windowsImagePath } from './markdownImage'
 import { mathOf } from './mathSource'
 import { useThreadStore } from '../../store/thread.store'
 import type { CodeToken } from './codeHighlight'
@@ -394,7 +394,8 @@ function MarkdownImage({ src, alt, threadId }: { src?: string; alt?: string; thr
   const scope = useContext(PathScopeContext)
   const workspaceId = scope?.workspaceId ?? thread?.workspaceId, rootPath = scope?.rootPath ?? thread?.rootPath
   const inline = inlineImageSource(src)
-  const localFile = !inline && src ? extractLocalFilePath(src) : null
+  const windowsFile = windowsImagePath(src)
+  const localFile = !inline && src ? windowsFile ?? extractLocalFilePath(src) : null
   const localMediaKind = localFile ? detectMediaKind(localFile) : null
   const file = inline || localFile || !rootPath ? null : projectImagePath(src, rootPath)
   const [loaded, setLoaded] = useState<{ file: string; source: string } | null>(null)
@@ -409,7 +410,7 @@ function MarkdownImage({ src, alt, threadId }: { src?: string; alt?: string; thr
   if (localFile && localMediaKind) {
     return (
       <Suspense fallback={<span className="thread-markdown-reference" title={localFile}>{alt ? t('markdown.imageAlt', { alt }) : t('markdown.image')}</span>}>
-        <MediaCard filePath={localFile} kind={localMediaKind} label={alt || undefined} threadId={threadId} />
+        <MediaCard filePath={localFile} showPreview={Boolean(windowsFile)} kind={localMediaKind} label={alt || undefined} threadId={threadId} />
       </Suspense>
     )
   }
@@ -456,6 +457,7 @@ function MarkdownAlert({ kind, children }: { kind: AlertKind; children?: ReactNo
 function keepInlineImages(url: string, key: string): string {
   if (key === 'src' && inlineImageSource(url)) return url
   if ((key === 'href' || key === 'src') && /^file:\/\//i.test(url.trim())) return url
+  if ((key === 'src' || key === 'href') && windowsImagePath(url)) return url
   return defaultUrlTransform(url)
 }
 
@@ -686,13 +688,14 @@ export const ThreadMarkdown = memo(function ThreadMarkdown({ text, threadId, tur
           </Suspense>
         )
       }
-      const localPath = href ? extractLocalFilePath(href) : null
+      const windowsFile = windowsImagePath(href)
+      const localPath = href ? windowsFile ?? extractLocalFilePath(href) : null
       const mediaKind = localPath ? detectMediaKind(localPath) : null
       if (localPath && mediaKind) {
         const label = typeof children === 'string' ? children : undefined
         return (
           <Suspense fallback={<span className="thread-markdown-reference" title={href}>{children}</span>}>
-            <MediaCard filePath={localPath} kind={mediaKind} label={label} threadId={threadId} />
+            <MediaCard filePath={localPath} showPreview={Boolean(windowsFile)} kind={mediaKind} label={label} threadId={threadId} />
           </Suspense>
         )
       }

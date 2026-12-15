@@ -3486,6 +3486,8 @@
     "openItem": "Abrir {{name}}",
     "outsideScope": "Fora do escopo permitido",
     "fileNotFound": "Arquivo não encontrado no disco",
+    "importTemporary": "Selecionar e salvar cópia na conversa",
+    "importFailed": "Falha ao importar. Selecione a imagem original",
     "previewReadyWhenActive": "Pré-visualização disponível com o serviço de mídia",
     "close": "Fechar",
     "next": "Próximo",

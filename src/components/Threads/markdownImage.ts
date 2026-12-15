@@ -1,8 +1,8 @@
 /**
  * Which images an answer may show. An image an agent writes into its answer is a request the agent makes on the
  * person's behalf: one that goes to the network tells a server that the answer was read, and can carry text in its
- * address. So only two kinds are drawn: an image the answer carries itself (`data:`), and an image file of the
- * project. Anything else stays a reference the person may open.
+ * address. Inline data and project images can render directly. Local Windows paths must go through the media
+ * bridge, which checks allowed roots and handles explicitly selected temporary images.
  */
 
 const INLINE = /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*$/
@@ -11,6 +11,17 @@ export const MAX_INLINE_IMAGE_CHARS = 4_000_000
 /** A project image larger than this is not read into the window. */
 export const MAX_PROJECT_IMAGE_BYTES = 6 * 1024 * 1024
 const IMAGE_FILE = /\.(?:png|jpe?g|gif|webp)$/i
+
+/** Windows drive paths would otherwise be stripped as unknown URL schemes. */
+export function windowsImagePath(raw?: string): string | null {
+  if (!raw || raw.length > 4096 || !/^[a-z]:(?:[\\/]|%5c)/i.test(raw)) return null
+  try {
+    const path = decodeURIComponent(raw).replace(/\\/g, '/')
+    if (!IMAGE_FILE.test(path) || /[:?#\0]/.test(path.slice(2)) ||
+        path.slice(3).split('/').some(part => !part || part === '.' || part === '..')) return null
+    return path
+  } catch { return null }
+}
 
 /** The `data:` address as written, when it is a raster image of a size worth drawing; null otherwise. */
 export function inlineImageSource(src: string | undefined): string | null {

@@ -36,6 +36,7 @@ function MediaReference({ filePath, kind, label, threadId, workspaceId, showPrev
   const [resolved, setResolved] = useState<ResolvedMediaInfo | null>()
   const [lightboxOpen, setLightboxOpen] = useState(false)
   const [thumbnailFailed, setThumbnailFailed] = useState(false)
+  const [importState, setImportState] = useState<'idle' | 'busy' | 'error'>('idle')
   const bridge = getMediaBridge()
   const loading = Boolean(bridge?.resolve && resolved === undefined)
 
@@ -53,7 +54,19 @@ function MediaReference({ filePath, kind, label, threadId, workspaceId, showPrev
   const fullPath = resolved?.fullPath || filePath
   const isOutsideScope = Boolean(resolved?.outsideScope || resolved?.reason === 'outside-scope')
   const mediaUrl = !isOutsideScope && resolved?.ok ? resolved.mediaUrl : undefined
-  const status = loading || mediaUrl ? '' : isOutsideScope
+  const canImport = Boolean(threadId && resolved?.canImport && bridge?.importTemporaryImage)
+  const importImage = async () => {
+    if (!threadId || !bridge?.importTemporaryImage || importState === 'busy') return
+    setImportState('busy')
+    try {
+      const result = await bridge.importTemporaryImage({ threadId, target: filePath })
+      if (result && !result.ok) throw Error('Import failed')
+      if (result) setResolved(result)
+      setImportState('idle')
+    } catch { setImportState('error') }
+  }
+  const status = canImport ? t(importState === 'error' ? 'media.importFailed' : 'media.importTemporary')
+    : loading || mediaUrl ? '' : isOutsideScope
     ? t('media.outsideScope')
     : resolved?.exists === false ? t('media.fileNotFound') : t('media.previewReadyWhenActive')
 
@@ -94,10 +107,10 @@ function MediaReference({ filePath, kind, label, threadId, workspaceId, showPrev
         data-preview={showPreview && mediaUrl && !thumbnailFailed ? 'true' : undefined}
         aria-haspopup={mediaUrl ? 'dialog' : undefined}
         aria-label={mediaUrl ? t('media.openItem', { name: [displayName, description].filter(Boolean).join(' · ') }) : undefined}
-        aria-busy={loading}
-        disabled={!mediaUrl}
+        aria-busy={loading || importState === 'busy'}
+        disabled={(!mediaUrl && !canImport) || importState === 'busy'}
         title={details.filter(Boolean).join(' · ')}
-        onClick={openLightbox}
+        onClick={canImport ? importImage : openLightbox}
       >
         {kind === 'image' && mediaUrl && !thumbnailFailed ? (
           <img className={styles.thumbnail} src={(showPreview ? resolved?.previewUrl : resolved?.thumbUrl) || mediaUrl} alt="" loading="lazy"

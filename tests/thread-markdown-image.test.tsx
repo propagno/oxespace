@@ -28,6 +28,14 @@ describe('images in an answer', () => {
     expect(container.querySelector('[data-testid="media-card"]')?.textContent).toContain('View artwork')
   })
 
+  test.each(['![Preview](C:/project/art%20board.png)', '[Open](C:\\project\\art%20board.png)'])('opens Windows images through the scoped media bridge: %s', async text => {
+    const resolve = vi.fn().mockResolvedValue({ ok: true, mediaUrl: 'oxe-media://local/full', previewUrl: 'oxe-media://local/preview' })
+    vi.stubGlobal('oxe', { media: { resolve } })
+    const { container } = render(<ThreadMarkdown threadId="t" text={text} />)
+    await waitFor(() => expect(container.querySelector('img')?.getAttribute('src')).toBe('oxe-media://local/preview'))
+    expect(resolve).toHaveBeenCalledWith({ target: 'C:/project/art board.png', threadId: 't' })
+  })
+
   test('an image the answer carries is drawn', () => {
     const { container } = render(<ThreadMarkdown text={`Here it is:\n\n![a pixel](${PNG})`} />)
     const image = container.querySelector('img.thread-markdown-image')
