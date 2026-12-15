@@ -3,14 +3,14 @@ import { pathToFileURL } from 'node:url'
 export function verifyPublisher(env, files) {
   if (!Array.isArray(files) || files.length !== 2) throw new Error('Expected installer and executable')
   const temporary = env.GITHUB_REPOSITORY === 'propagno/oxespace' &&
-    env.GITHUB_REF === 'refs/tags/v1.6.21' && env.VERSION === '1.6.21' &&
+    env.GITHUB_REF === 'refs/tags/v1.6.22' && env.VERSION === '1.6.22' &&
     env.REQUIRED === 'false' && env.EXPECTED === 'unconfigured' &&
     env.HAS_CERTIFICATE === 'false' && env.HAS_PASSWORD === 'false'
   if (temporary) {
     if (files.every(f => f.status === 'NotSigned' && f.signer === '' && f.timestamp === false)) {
       return 'unsigned'
     }
-    throw new Error('Only two explicitly unsigned binaries qualify for the 1.6.21 exception')
+    throw new Error('Only two explicitly unsigned binaries qualify for the 1.6.22 exception')
   }
   if (!/^[a-f0-9]{40}$/i.test(env.EXPECTED ?? '') ||
       !files.every(f => f.status === 'Valid' && f.timestamp === true &&
@@ -22,6 +22,6 @@ export function verifyPublisher(env, files) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (verifyPublisher(process.env, JSON.parse(process.env.SIGNATURES)) === 'unsigned') {
-    console.log('::warning::Windows 1.6.21 ships without Authenticode. Signed update index required.')
+    console.log('::warning::Windows 1.6.22 ships without Authenticode. Signed update index required.')
   }
 }
