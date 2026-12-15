@@ -136,12 +136,13 @@ describe('folding finished turns', () => {
     ], [answer, { type: 'completed', status: 'completed' }])
     const rows = foldWorkRuns(foldFinishedTurns(buildThreadTimeline(events, 'normal'), new Set()), new Set())[0].rows
     expect(rows.map(r => r.event.type === 'message' ? r.event.id : r.event.type)).toEqual([
-      'ask', 'turn-fold', 'm1', 'activity-group', 'activity-group', 'm2', 'turn-fold', 'answer', 'completed'
+      'ask', 'turn-fold', 'm1', 'turn-fold', 'm2', 'turn-fold', 'answer', 'completed'
     ])
     const folds = rows.flatMap(r => r.event.type === 'turn-fold' ? [r.event] : [])
     expect(turnFoldLabel(folds[0].steps, folds[0].work)).toBe('Thought 3s')
-    expect(rows[4].event).toMatchObject({ events: [{ id: 'c1', state: 'failed' }] })
-    expect(turnFoldLabel(folds[1].steps, folds[1].work)).toBe('1 action · 1 command')
+    expect(folds[1].work).toMatchObject([{ id: 'r1' }, { id: 'c1', state: 'failed' }])
+    expect(turnFoldLabel(folds[1].steps, folds[1].work)).toContain('1 failed')
+    expect(turnFoldLabel(folds[2].steps, folds[2].work)).toBe('1 action · 1 command')
   })
 
   it('omits redundant "N other actions" when every action in a fold is uncategorized', () => {
@@ -217,10 +218,11 @@ describe('folding finished turns', () => {
     const fold = rows.find(row => row.event.type === 'turn-fold')?.event
     expect(fold?.type).toBe('turn-fold')
     if (fold?.type === 'turn-fold') {
-      expect(turnFoldLabel(fold.steps, fold.work)).not.toContain('1 failed')
+      expect(turnFoldLabel(fold.steps, fold.work)).toContain('1 failed')
+      expect(fold.work).toContainEqual(failedTool)
     }
     expect(rows.some(row => row.event.type === 'reasoning')).toBe(false)
-    // Failed and currently-running tools remain visible outside the fold.
+    // Only the active retry remains outside the fold.
     const visibleToolIds = rows.flatMap(row =>
       row.event.type === 'activity-group'
         ? row.event.events.map(e => e.id)
@@ -228,7 +230,7 @@ describe('folding finished turns', () => {
           ? [row.event.id]
           : []
     )
-    expect(visibleToolIds).toEqual(['cmd-bad','cmd-2'])
+    expect(visibleToolIds).toEqual(['cmd-2'])
   })
 
   it('folds a single merged activity-group of 2+ completed tools and splits mixed completed prefixes from running/failed tools', () => {

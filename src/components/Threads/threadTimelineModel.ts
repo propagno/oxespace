@@ -1,6 +1,6 @@
 import { markSameRowKeys, tailRun } from '../../store/threadStreamIdentity'
 import { destinations } from '../../../shared/threadExecution'
-import { answerCandidate } from './threadTurnPresentation'
+import { answerCandidate, failedTool } from './threadTurnPresentation'
 import { canFoldTool, toolKey, groupThreadEvents, operations, separateWork, projectPlanRevisions } from './threadPresentation'
 import type { ThreadEvent, ThreadRequest } from '../../../shared/types/thread'
 import { taskNotification } from '../../../shared/native-session-text'
@@ -211,7 +211,7 @@ function stepCount(rows: ThreadTimelineRow[]): number {
 }
 
 /**
- * What a fold really takes away (OXE-529): tool calls (excluding uncertain or failed actions),
+ * What a fold really takes away (OXE-529): tool calls (excluding uncertain actions),
  * thoughts, and provider background-task notifications. What the agent wrote to the person is never hidden unasked.
  */
 function finishedAction(tool: ToolEvent): boolean {
@@ -423,13 +423,13 @@ function isPureExploreGroupRow(row: ThreadTimelineRow): boolean {
 }
 
 function toolRunFoldable(item: ToolEvent): boolean {
-  // An ended command failure can be summarized only after the agent has
-  // responded. Its line reports the failure count and opens the output.
-  return finishedAction(item) || (operations.commands.has(item.name) && item.state === 'failed' &&
-    item.completedAt !== undefined && !item.interrupted && !item.files?.length)
+  // A terminal command can lack a timestamp on replay. Keep uncertain calls and file changes visible.
+  return finishedAction(item) || (operations.commands.has(item.name) &&
+    (item.state === 'failed' || item.state === 'completed') && failedTool(item) &&
+    !item.interrupted && !item.files?.length)
 }
 
-/** A row a work run may fold: a finished thought, finished actions (excluding uncertain or failed actions), or a background-task notification; never what still runs. */
+/** A row a work run may fold: a finished thought, finished actions including failed commands, or a background-task notification; never what still runs. */
 function runFoldable(row: ThreadTimelineRow): boolean {
   const event = row.event
   if (event.type === 'reasoning') return event.completedAt !== undefined && Boolean(event.text.trim())
@@ -440,8 +440,8 @@ function runFoldable(row: ThreadTimelineRow): boolean {
 }
 
 /**
- * Splits an activity-group that mixes completed tools with running/failed tools so completed prefixes
- * can fold while running/failed tools stay visible outside.
+ * Splits an activity-group that mixes completed tools with unfinished tools so completed prefixes
+ * can fold while unfinished tools stay visible outside.
  */
 function splitMixedActivityPrefix(row: ThreadTimelineRow): { prefix: ThreadTimelineRow; rest: ThreadTimelineRow } | null {
   if (row.event.type !== 'activity-group') return null
@@ -459,15 +459,16 @@ const runCache = new WeakMap<ThreadTimelineTurn, { key: string; folded: ThreadTi
 
 /**
  * Lane Q, on top of OXE-529: a turn that is not folded as a whole (it still runs, or it does not fold) encapsulates
- * finished runs of two or more thoughts and actions into a single collapsible fold line — both between agent texts and
- * during an active turn (while keeping any currently-running or failed tool visible outside the fold).
+ * finished runs of thoughts and actions (including a single failed command) into a single collapsible fold line — both between agent texts and
+ * during an active turn (while keeping any currently-running tool visible outside the fold).
  */
 export function foldWorkRuns(turns: ThreadTimelineTurn[], expanded: ReadonlySet<string>): ThreadTimelineTurn[] {
   return turns.map(turn => {
     if (turn.rows.some(row => row.event.type === 'turn-fold')) return turn
-    // A failed or stopped turn stays open as OXE-529 left it: its work is what the person reads to understand it.
+    // A failed turn keeps its failure card. Its completed commands still use disclosures.
     const ended = !turn.active && turnCompletion(turn.events)
-    if (ended && ended.status !== 'completed') return turn
+    if (ended && ended.status !== 'completed' && ended.status !== 'failed' &&
+        !turn.events.some(event => event.type === 'tool' && failedTool(event) && toolRunFoldable(event))) return turn
     const isRunning = !ended
     const key = `${isRunning ? '1' : '0'}\n${[...expanded].filter(id => id.startsWith(`${turn.id}:run:`)).join('\n')}`
     const cached = runCache.get(turn)
@@ -488,7 +489,7 @@ function foldTurnRuns(turn: ThreadTimelineTurn, expanded: ReadonlySet<string>, i
     const startRow = queue[index]
     const startSplit = runFoldable(startRow) ? null : splitMixedActivityPrefix(startRow)
     if (!runFoldable(startRow) && !startSplit) {
-      // If a mixed activity-group starts with running/failed tools followed by completed tools, split off the open prefix
+      // If a mixed activity-group starts with unfinished tools followed by completed tools, split off the open prefix
       // so the trailing completed tools can be considered for folding.
       if (startRow.event.type === 'activity-group') {
         const firstDone = startRow.event.events.findIndex(toolRunFoldable)
@@ -540,13 +541,14 @@ function foldTurnRuns(turn: ThreadTimelineTurn, expanded: ReadonlySet<string>, i
     // Compaction is a visible boundary. Never include its status in the preceding work.
     const compaction = closer?.type === 'activity-group' && closer.events[0]?.name === 'contextCompaction'
     const closed = answered || compaction || closer?.type === 'subagent' || closer?.type === 'completed' || closer?.type === 'plan'
-    const hasFailure = run.some(row => row.event.type === 'activity-group' && row.event.events.some(tool => tool.state === 'failed'))
+    const hasFailure = run.some(row => row.event.type === 'activity-group' && row.event.events.some(failedTool))
     const loneEdit = run.length === 1 && run[0].event.type === 'activity-group' &&
       run[0].event.events.length === 1 && operations.edits.has(run[0].event.events[0].name)
     const hasTaskNotice = run.some(row => isTaskNotificationMessage(row.event))
     const singleExploreGroup = !closed && run.length === 1 && isPureExploreGroupRow(run[0])
-    if (singleExploreGroup || loneEdit || (hasFailure && (!answered || run.length === 1)) ||
-        (!closed && !isRunning) || (!closed && !hasTaskNotice && run.length < 2 && stepCount(run) < 2)) {
+    // Failure count and original output remain available even for a single command before a retry.
+    if (!hasFailure && (singleExploreGroup || loneEdit ||
+        (!closed && !isRunning) || (!closed && !hasTaskNotice && run.length < 2 && stepCount(run) < 2))) {
       rows.push(...queue.slice(index, end))
       index = end
       continue
