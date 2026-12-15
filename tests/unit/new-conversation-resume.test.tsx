@@ -24,9 +24,10 @@ let api: Record<string, ReturnType<typeof vi.fn>>
 beforeEach(() => {
   localStorage.clear()
   api = {
+    list: vi.fn(async () => [SAVED]),
     create: vi.fn(async () => ({ thread: { ...SAVED, id: 'thread-new' }, events: [] })),
     send: vi.fn(async () => {}),
-    read: vi.fn(async (id: string) => ({ thread: { ...SAVED, id }, events: [] })),
+    read: vi.fn(async (id: string) => ({ thread: { ...SAVED, id, nativeSessionId: id === 'thread-new' ? null : SAVED.nativeSessionId }, events: [] })),
     command: vi.fn(async (id: string) => ({ kind: 'navigate', threadId: id })),
     newConversationAccess: vi.fn(async () => 'full-access'),
     onChanged: vi.fn(() => () => {})
@@ -91,8 +92,23 @@ describe('NewConversationScreen direct /resume support', () => {
     expect(api.create).not.toHaveBeenCalled()
   })
 
+  it('keeps the manual resume dialog open if the destination is unrelated', async () => {
+    const onCreated = vi.fn()
+    render(<NewConversationScreen projectId="p" onCreated={onCreated} />)
+    fireEvent.click(document.querySelector('[data-ui="new-conversation-resume"]')!)
+    const dialog = await screen.findByRole('dialog')
+    const input = dialog.querySelector('.thread-resume-native input')!
+    fireEvent.change(input, { target: { value: '22222222-2222-4222-8222-222222222222' } })
+    fireEvent.submit(input.closest('form')!)
+    await waitFor(() => expect(api.command).toHaveBeenCalledWith('thread-new', '/delete confirm'))
+    expect(dialog).toBeInTheDocument()
+    expect(onCreated).not.toHaveBeenCalled()
+    expect(api.send).not.toHaveBeenCalled()
+  })
+
   it('cleans up the temporary conversation when /resume <uuid> imports a native session into a different thread', async () => {
     const onCreated = vi.fn()
+    api.read.mockResolvedValueOnce({ thread: { ...SAVED, id: 'thread-imported', nativeSessionId: '22222222-2222-4222-8222-222222222222' }, events: [] })
     api.command.mockImplementation(async (_id: string, cmd: string) => {
       if (cmd.startsWith('/resume ')) return { kind: 'navigate', threadId: 'thread-imported' }
       return { kind: 'applied' }

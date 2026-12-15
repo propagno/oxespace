@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { recordRuntime } from '../runtime-diagnostics'
-import { markChat } from './chat-timing'
+import { markChat, markProvider } from './chat-timing'
 import type { AgentConversationAdapter, ConversationProtocolEvidence, ThreadAgentInput, ThreadEvent, ThreadConfiguration, ThreadCommandResult, ThreadFailure, ThreadUsage, ThreadAttachment, ThreadQueuedInput, ThreadRequestResponse } from '../../../../shared/types/thread'
 import { AgentRpcPeer, type AgentRpcMessage } from './rpc-peer'
 import { parseThreadUsage, threadFailure, ThreadAgentError } from './thread-failure'
@@ -324,7 +324,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
       this.modelCheck = undefined
       if (check) await check
       const turnStart = (): Promise<unknown> => {
-        markChat('turnRequest')
+        markProvider(this, 'turnRequest')
         return rpc.request('turn/start', buildTurnStartParams(
           this.threadId,
           buildCodexInput(input, skill, attachments),
@@ -787,7 +787,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
       if (this.turnId) this.emit({ type: 'turn-accepted', nativeTurnId: this.turnId, at: Date.now() })
     }
     else if (message.method === 'item/agentMessage/delta') {
-      markChat('delta')
+      markProvider(this, 'delta')
       this.emit({ type: 'delta', id: text(params.itemId), text: text(params.delta) })
     } else if (message.method === 'item/started' || message.method === 'item/completed') {
       const item = record(params.item)

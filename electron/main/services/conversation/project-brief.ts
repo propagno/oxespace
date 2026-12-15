@@ -12,7 +12,7 @@ import { basename, join } from 'node:path'
 import { loadRepoConfig } from '../repo-config/loader'
 import type { ThreadProvider } from '../../../../shared/types/thread'
 import { instructionLabel, instructionSources } from './instruction-sources'
-import { branchArgs, parseBranchStatus } from './thread-git-status'
+import { branchArgs, parseBranchStatus, type threadGitBaseline } from './thread-git-status'
 import { runGit } from '../../utils/safe-git'
 
 // What goes with a message besides the brief: the note for an agent that can see the conversation's preview.
@@ -43,11 +43,12 @@ function packageSummary(root: string): string[] {
   } catch { return [] }
 }
 
-export async function projectBrief(rootPath: string, provider: ThreadProvider): Promise<string> {
+export async function projectBrief(rootPath: string, provider: ThreadProvider, baseline?: ReturnType<typeof threadGitBaseline>): Promise<string> {
   try { if (!statSync(rootPath).isDirectory()) return '' } catch { return '' }
   const config = await loadRepoConfig(rootPath)
   if (config?.thread?.brief === false) return ''
-  const summary = parseBranchStatus(await git(rootPath, branchArgs('normal')))
+  const shared = await baseline?.then(result => result.summary, () => undefined)
+  const summary = shared?.root === rootPath ? shared : parseBranchStatus(await git(rootPath, branchArgs('normal')))
   const branch = summary?.branch ?? '', changes = summary?.changes ?? 0
   const stack = [...new Set(MARKERS.filter(([file]) => existsSync(join(rootPath, file))).map(([, name]) => name))]
   const instructions = instructionSources(provider, rootPath).map(source => instructionLabel(source, rootPath))

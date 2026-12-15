@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -33,6 +33,26 @@ it('preserves checkpoint paths and HEAD for staged renames, edits and detached c
   expect(result.statusOutput).toEqual(await threadGitStatus(root))
   expect(result.baseCommit).toBe(git('rev-parse', 'HEAD').trim())
   expect(await projectBrief(root, 'codex')).toContain('Branch: HEAD · 3 uncommitted changes')
+})
+
+it('shares only an equivalent status from this checkout and turn', { timeout: 30_000 }, async () => {
+  const root = repo()
+  const nested = join(root, 'chat')
+  mkdirSync(nested)
+  const clean = threadGitBaseline(nested)
+  expect((await clean).summary).toEqual({ root: nested, branch: 'main', changes: 0 })
+  expect(await projectBrief(nested, 'codex', clean)).toEqual(await projectBrief(nested, 'codex'))
+  expect(await projectBrief(root, 'codex', clean)).toContain('1 uncommitted change')
+
+  writeFileSync(join(nested, 'a.txt'), 'a')
+  writeFileSync(join(nested, 'b.txt'), 'b')
+  const dirty = threadGitBaseline(root)
+  expect((await dirty).summary).toBeUndefined()
+  expect((await dirty).statusOutput).toContain('chat/b.txt')
+  expect(await projectBrief(root, 'codex', dirty)).toContain('2 uncommitted changes')
+  const next = threadGitBaseline(nested)
+  expect((await next).summary).toBeUndefined()
+  expect(await projectBrief(nested, 'codex', next)).toEqual(await projectBrief(nested, 'codex'))
 })
 
 it('handles unborn branches, conflicts and truncated output', () => {

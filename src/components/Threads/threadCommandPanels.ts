@@ -18,7 +18,7 @@ export interface ThreadResumeData {
 /** A command result shown in the conversation dialog, with resume data when it is the resume surface. */
 export type ThreadPanelState = ThreadCommandResult & { resume?: ThreadResumeData }
 
-const NATIVE_SESSION_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
+export const NATIVE_SESSION_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 
 /** The provider's own sessions that /resume can open by ID. */
 export function nativeResumeSessions(provider: ConversationThread['provider'], sessions: SessionSummary[]): SessionSummary[] {

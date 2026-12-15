@@ -21,7 +21,6 @@ import { THREAD_BAR_PANELS, THREAD_MENU_PANELS, WORKBENCH_PANELS, panelTitle, ty
 import { parityState } from './parity'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
 import { ThreadCellClose } from './ThreadCellClose'
-import { CollisionChips } from './CollisionChips'
 import { continueThreadOnAccount, formatProviderAccountLabel, isDefaultProviderAccountId, threadAccountId } from './AccountRoutingCanvas'
 import routingStyles from './AccountRoutingCanvas.module.css'
 import { THREAD_MORE_ACTION_GROUPS, THREAD_MORE_ACTIONS, type NowLineAction, type OpenThreadInCodeTarget, type ThreadMoreActionId } from './threadMoreActions'
@@ -40,7 +39,7 @@ function changesBadge(count: number): string | undefined {
 
 /**
  * The quiet header of AG-10 §2.6 (OXE-167) with OXC-4's panels (OXE-169): the title, the conversation's own worktree
- * when it has one, the collision chip (frozen 1.5.0 CR-F4-8), then the four panel toggles of THREAD_BAR_PANELS, Mais
+ * when it has one, then the four panel toggles of THREAD_BAR_PANELS, Mais
  * painéis, a separator and the ⋯ menu in four groups. The panels open to the right, one at a time. The agent ·
  * workspace?.name · access line and the NowLine strip are no longer drawn here: the sidebar and the composer say them,
  * the request and failure cards own their actions.
@@ -481,7 +480,6 @@ export const ThreadHeader = memo(function ThreadHeader({
                 <span>{thread.ownedWorktree.branch}</span>
               </span>
             )}
-            {!personalSpace && thread?.id && <CollisionChips key={thread.id} threadId={thread.id} compact />}
           </div>
           <div className="thread-heading-actions">
             {agentSnapshot && <ParallelAgents key={agentSnapshot.thread.id} snapshot={agentSnapshot} />}

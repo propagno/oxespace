@@ -1776,6 +1776,8 @@
     "privacy": "A delegação inicia uma sessão separada do Claude, do Codex ou do Antigravity com a continuação escolhida. Seu login da assinatura e as permissões da conversa continuam valendo.",
     "manage": "Gerenciar destinos autorizados ({{count}})",
     "destinations": "Destinos autorizados",
+    "addDestination": "Adicionar destino",
+    "revokeWarning": "Revogar o acesso não recupera o conteúdo já enviado.",
     "destinationsIntro": "Permite que este projeto inicie tarefas em outro repositório local por 30 dias. Os dois projetos precisam ligar a delegação. Nenhum clone, push ou merge é autorizado.",
     "path": "Caminho do repositório de destino",
     "pathPlaceholder": "Caminho absoluto de um repositório Git local",
@@ -2273,6 +2275,9 @@
     }
   },
   "paneMenu": {
+    "openSessionChat": "Abrir sessão no OxeChat",
+    "missingAgentSession": "Ainda não há um ID de sessão do agente. Inicie uma conversa na CLI e tente novamente.",
+    "busyAgentSession": "Aguarde o agente terminar no terminal antes de continuar no OxeChat.",
     "phoneWrite": "Permitir digitar pelo celular",
     "phoneWriteBadge": "Celular pode digitar",
     "phoneWriteBadgeTitle": "Um celular pareado pode digitar neste terminal. Desligue no menu ⋯.",

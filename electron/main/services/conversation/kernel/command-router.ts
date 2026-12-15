@@ -90,16 +90,37 @@ export async function runThreadCommand(host: CommandHost, id: string, text: stri
         const norm = (p: string) => resolve(p.replace(/^\\\\\?\\/, '')).replace(/[\\/]+$/, '')
         return process.platform === 'win32' ? norm(a).toLowerCase() === norm(b).toLowerCase() : norm(a) === norm(b)
       }
-      for (const row of host.db.prepare('SELECT data_json FROM conversation_threads').all() as { data_json: string }[]) {
-        const existing = JSON.parse(row.data_json) as ConversationThread
-        if (!existing.nativeSessionId || existing.nativeSessionId.toLowerCase() !== argument.toLowerCase()) continue
+      const linked = () => (host.db.prepare('SELECT data_json FROM conversation_threads').all() as { data_json: string }[])
+        .map(row => JSON.parse(row.data_json) as ConversationThread)
+        .find(item => item.nativeSessionId?.toLowerCase() === argument.toLowerCase())
+      const existing = linked()
+      if (existing) {
         if (existing.provider !== thread.provider || !sameRoot(existing.rootPath, thread.rootPath)) throw Error('Native session is linked to a different provider or project')
-        if (existing.archived) { const restored = host.read(existing.id); restored.thread.archived = false; host.save(restored, { eventsFrom: restored.events.length }) }
+        const empty = (value: ThreadSnapshot) => !value.events.length && !value.page?.hasMore &&
+          !value.thread.nativeHistoryCursor && value.thread.status === 'idle' && !host.isBusy(existing.id) && !host.isConfiguring(existing.id)
+        let restored = host.read(existing.id)
+        if (host.nativeCli && empty(restored)) {
+          host.assertNativeSessionAvailable(existing.id, thread.provider, argument)
+          const history = await host.nativeCli.read(restored.thread, existing.nativeSessionId!)
+          restored = host.read(existing.id)
+          if (restored.thread.nativeSessionId !== existing.nativeSessionId || restored.thread.provider !== thread.provider ||
+              !sameRoot(restored.thread.rootPath, thread.rootPath)) throw Error('Native session changed during resume')
+          if (empty(restored) && history.events.length) {
+            host.assertNativeSessionAvailable(existing.id, thread.provider, argument)
+            restored.events = history.events
+            restored.thread.nativeHistoryCursor = history.cursor
+            restored.thread.cliNotice = history.truncated ? PARTIAL_NATIVE_HISTORY_NOTICE : undefined
+            host.save(restored, { eventsFrom: 0 })
+          }
+        }
+        if (restored.thread.archived) { restored.thread.archived = false; host.save(restored, { eventsFrom: restored.events.length }) }
         return { kind: 'navigate', threadId: existing.id }
       }
       if (!host.nativeCli) throw Error('Native session import is unavailable')
       host.assertNativeSessionAvailable(id, thread.provider, argument)
       const history = await host.nativeCli.read(thread, argument)
+      if (linked()) throw Error('Native session was linked during import. Retry resume.')
+      host.assertNativeSessionAvailable(id, thread.provider, argument)
       const imported = host.create({ workspaceId: thread.workspaceId, projectId: thread.projectId, rootPath: thread.rootPath, provider: thread.provider, agentProfileId: thread.agentProfileId })
       imported.thread.nativeSessionId = argument
       imported.thread.title = history.title || `Recovered ${thread.provider} session`

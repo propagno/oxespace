@@ -3,6 +3,7 @@
 // kept two pane branch badges, and asked main for the PR state with a thread id. DESIGN U4.4, U4.5, U4.6 and U4.8.
 // Written by the planner; the executor must not edit it. It renders the real ThreadView and PaneContainer over the
 // real preload (crf4-8-preload.ts): only main is fake, so a call the preload doesn't expose never answers.
+import { useThreadWorkbenchStore } from '../../../src/store/thread-workbench.store'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
@@ -74,7 +75,7 @@ function conversation(main: FakeMain = {}) {
 }
 const tabNames = (): string[] => within(screen.getByRole('tablist', { name: 'Conversation tabs' })).getAllByRole('tab').map(tab => tab.textContent?.replace(/\d+/g, '').trim() ?? '')
 
-afterEach(async () => { cleanup(); vi.restoreAllMocks(); await changeLanguage('en') })
+afterEach(async () => { cleanup(); useThreadWorkbenchStore.setState({ views: {} }); vi.restoreAllMocks(); await changeLanguage('en') })
 
 describe('CR-F4-8 · the F4 tabs, chips and badge are mounted and reach main through the preload', () => {
   // Changed on 2026-11-13 by the product owner's decision: the Terminal tab left the conversation (1.5.2). The strip still
@@ -99,12 +100,15 @@ describe('CR-F4-8 · the F4 tabs, chips and badge are mounted and reach main thr
     expect(screen.queryByRole('tab', { name: /^Terminal|Pull request/ })).toBeNull()
   }, 30_000)
 
-  test('CR-F4-8 · the collision chip sits in the conversation header and opens the other conversation', async () => {
+  test('CR-F4-8 · the collision chip appears in Changes and opens the other conversation', async () => {
     const select = vi.fn(async () => undefined)
-    conversation({ 'thread.collisions': () => [{ file: 'src/x.ts', checkoutId: 'co-1', others: [{ conversationId: 'other', title: 'Login refactor' }] }] })
+    // Owner-approved 1.6.23 contract: shared edits belong in Changes.
+    useThreadWorkbenchStore.getState().setView('thread', { panel: 'changes', compare: 'branches' })
+    conversation({ 'git.getBranch': () => ({ branch: 'feat/thread' }), 'thread.collisions': () => [{ file: 'src/x.ts', checkoutId: 'co-1', others: [{ conversationId: 'other', title: 'Login refactor' }] }] })
     useThreadStore.setState({ select } as never)
     const header = screen.getByRole('heading', { level: 1, name: 'Auth investigation' }).closest('header') as HTMLElement
-    const chip = await within(header).findByRole('button', { name: /Also edited by Login refactor/ })
+    expect(within(header).queryByRole('button', { name: /Also edited by/ })).toBeNull()
+    const chip = await screen.findByRole('button', { name: /Also edited by Login refactor/ })
     await userEvent.click(chip)
     expect(select).toHaveBeenCalledWith('other')
   }, 30_000)

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import type { ThreadSnapshot } from '../../shared/types/thread'
+import { OPEN_THREAD_EVENT } from './openThread'
 import { attachOpenThreadDraftListener } from '../components/Terminal/threadDraftBridge'
 import { useThreadStore } from '../store/thread.store'
 
@@ -79,6 +80,15 @@ export function useThreadDraft(selectMode: (view: 'thread') => void): ThreadDraf
     selectThreadMode: () => selectMode('thread'),
     openNewThread: (id, root) => { setParentId(undefined); setProject(id); setRootPath(root) }
   }), [selectMode])
+  // Reopening the selected conversation from a terminal does not change selectedId.
+  useEffect(() => {
+    const onOpen = (event: Event): void => {
+      const id = (event as CustomEvent<{ threadId?: string }>).detail?.threadId
+      if (typeof id === 'string' && id) { setParentId(undefined); setProject(undefined); setRootPath(undefined) }
+    }
+    window.addEventListener(OPEN_THREAD_EVENT, onOpen)
+    return () => window.removeEventListener(OPEN_THREAD_EVENT, onOpen)
+  }, [])
   // Choosing a conversation leaves the new one being written (OXC-3).
   useEffect(() => useThreadStore.subscribe((state, prev) => {
     if (state.selectedId !== prev.selectedId) { setParentId(undefined); setProject(undefined); setRootPath(undefined) }

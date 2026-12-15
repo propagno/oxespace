@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { THREAD_PROVIDERS } from '../shared/threadProviders'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs'
@@ -14,11 +15,11 @@ type SampleHost = {
   chatNativeCounts: Record<string, number>
 }
 
-test('OxeChat live Codex conversation in a disposable project', async () => {
-  test.skip(process.env.OXE_CHAT_LIVE !== 'codex', 'Uses the signed-in Codex account')
+for (const provider of THREAD_PROVIDERS) test('OxeChat live ' + provider + ' conversation in a disposable project', async () => {
+  test.skip(process.env.OXE_CHAT_LIVE !== provider, 'Requires explicit selection of one signed-in provider')
   test.setTimeout(900_000)
   const { app, page, root, workspaceRoot } = await launchApp({
-    realClock: true, env: { OXE_CHAT_LIVE: 'codex', OXESPACE_E2E_MOCK_NATIVE: '0', OXESPACE_DISABLE_AUTO_UPDATE: '1' }
+    realClock: true, env: { OXE_CHAT_LIVE: provider, OXESPACE_E2E_MOCK_NATIVE: '0', OXESPACE_DISABLE_AUTO_UPDATE: '1' }
   })
   try {
     const paths = await app.evaluate(({ app }) => [app.getPath('userData'), process.env.OXESPACE_DB_PATH])
@@ -29,18 +30,18 @@ test('OxeChat live Codex conversation in a disposable project', async () => {
     const dir = join(workspaceRoot, 'chat')
     mkdirSync(dir)
     for (let i = 0; i < 300; i++) writeFileSync(join(workspaceRoot, 'outside-' + i + '.txt'), 'synthetic sibling')
-    const id = await page.evaluate(async dir => {
+    const id = await page.evaluate(async ({ dir, provider }) => {
       const api = window.oxe.thread!
       const project = await api.addProject(dir)
-      const result = await api.create({ projectId: project.projectId, rootPath: dir, provider: 'codex', access: 'read-only' })
-      if (result.thread.provider !== 'codex' || result.thread.rootPath !== dir) throw Error('Unexpected project')
+      const result = await api.create({ projectId: project.projectId, rootPath: dir, provider, access: 'read-only' })
+      if (result.thread.provider !== provider || result.thread.rootPath !== dir) throw Error('Unexpected project')
       return result.thread.id
-    }, dir)
+    }, { dir, provider })
     await modeButton(page, 'thread').click({ timeout: 15000 })
     await page.locator(`[data-thread-row="${id}"] [data-list-item]`).first().click({ timeout: 10000 })
     const composer = page.locator('[data-ui="composer"] textarea:visible').last()
     await composer.waitFor({ timeout: 10000 })
-    console.log('Isolated profile and real Codex conversation ready')
+    console.log('Isolated profile and live conversation ready', provider)
     const sidebar = page.locator(`[data-thread-row="${id}"] [data-list-item]`).first()
     const liveActivity = page.locator('[data-ui="live-activity"]')
     const queue = process.env.OXE_CHAT_QUEUE === '1'
@@ -179,11 +180,12 @@ test('OxeChat live Codex conversation in a disposable project', async () => {
         remainingConnectionMs: span('ready', 'connected'),
         adapterSendMs: span('connected', 'turnRequest'),
         runtimeMs: span('received', 'turnRequest'),
-        codexWaitMs: span('turnRequest', 'delta'),
+        providerWaitMs: span('turnRequest', 'delta'),
+        ...(provider === 'codex' ? { codexWaitMs: span('turnRequest', 'delta') } : {}),
         deltaToDispatchMs: span('delta', 'dispatch')
       }
       // Initialization can overlap prerequisites and is absent on adapter reuse.
-      console.log(JSON.stringify({ ...result, ...timing, launches, native, handshakeMs: span('initializing', 'initialized'),
+      console.log(JSON.stringify({ provider, ...result, ...timing, launches, native, handshakeMs: span('initializing', 'initialized'),
         sessionMs: span('initialized', 'session'), reused: main.reused !== undefined,
         checkDoneMs: span('received', 'checked'), briefDoneMs: span('received', 'briefed'),
         gitReadMs: span('gitStart', 'gitRead'), baselineMs: span('persisted', 'baseline') }))
@@ -203,6 +205,36 @@ test('OxeChat live Codex conversation in a disposable project', async () => {
         expect(result.firstMarker).toBe(true)
         expect(result.queue).toBe(0)
       }
+    }
+  } finally {
+    await app.close()
+  }
+})
+
+test('OxeChat account readiness without inference', async () => {
+  test.skip(process.env.OXE_CHAT_PROBE !== '1', 'Opt in to local provider account checks')
+  test.setTimeout(180_000)
+  const { app, page, root, workspaceRoot } = await launchApp({
+    realClock: true, env: { OXESPACE_E2E_MOCK_NATIVE: '0', OXESPACE_DISABLE_AUTO_UPDATE: '1' }
+  })
+  try {
+    expect(await app.evaluate(({ app }) => [app.getPath('userData'), process.env.OXESPACE_DB_PATH]))
+      .toEqual([join(root, 'user-data'), join(root, 'oxespace.sqlite3')])
+    const projectId = await page.evaluate(async dir => (await window.oxe.thread!.addProject(dir)).projectId, workspaceRoot)
+    for (const provider of THREAD_PROVIDERS) {
+      const measurement = await page.evaluate(async ({ projectId, provider }) => {
+        const { thread } = await window.oxe.thread!.create({ projectId, provider, access: 'read-only' })
+        const context = { provider, threadId: thread.id, workspaceId: thread.workspaceId }
+        const start = performance.now()
+        const first = await window.oxe.agentAccount!.read(context)
+        const elapsed = performance.now() - start
+        if (first.state !== 'connected' || first.method !== 'subscription') return { state: first.state, elapsed }
+        const warm = performance.now()
+        const next = await window.oxe.agentAccount!.read(context)
+        return { state: first.state, elapsed, warm: performance.now() - warm, consistent: next.scopeId === first.scopeId && next.state === first.state }
+      }, { provider, projectId })
+      console.log(JSON.stringify({ provider, ...measurement }))
+      if ('consistent' in measurement) expect(measurement.consistent).toBe(true)
     }
   } finally {
     await app.close()

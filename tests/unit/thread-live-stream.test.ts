@@ -23,6 +23,20 @@ const databases: AppDatabase[] = []
 afterEach(() => { for (const db of databases.splice(0)) db.close() })
 
 describe('live streamed text (OXE-520)', () => {
+  it('bounds pending text across interleaved messages without flushing a different conversation', () => {
+    vi.useFakeTimers()
+    const f = stream()
+    const text = '🚀'.repeat(8192)
+    f.deltas.push('other', delta('held'))
+    f.deltas.push('one', delta(text, 'first'))
+    expect(f.persisted).toHaveLength(0)
+    f.deltas.push('one', delta(text, 'second'))
+    expect(f.persisted).toEqual([{ id: 'first', text }, { id: 'second', text }])
+    expect(f.deltas.has('other')).toBe(true)
+    f.deltas.discard('other')
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('deltas reach the window within one frame, in order, with their offset', async () => {
     vi.useFakeTimers({ now: 0 })
     const f = stream(5)
@@ -84,6 +98,7 @@ describe('live streamed text (OXE-520)', () => {
     db.prepare("INSERT INTO workspaces (id, name, root_path, layout, default_shell_profile_id) VALUES ('A', 'A', '/project-A', '1x1', 'builtin-claude')").run()
     let emit: (event: ThreadEvent) => void = () => {}
     const factory = vi.fn(async (): Promise<AgentConversationAdapter> => ({ capabilities: { resume: true, approvals: true, attachments: false, modelSelection: false },
+      evidence: { transport: 'test', verified: 'fixture' },
       start: vi.fn(async (_context, listener) => { emit = listener }), send: vi.fn(async () => {}), interrupt: vi.fn(async () => {}), approve: vi.fn(async () => {}), dispose: vi.fn(async () => {}) }))
     const manager = new ThreadManager(db, factory, vi.fn())
     const id = manager.create({ workspaceId: 'A', projectId: 'project-A', rootPath: '/project-A', provider: 'codex' }).thread.id

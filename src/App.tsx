@@ -113,7 +113,7 @@ export function App(): ReactElement {
     if (mode === applicationView) { setFirstRunExited(true); if (mode === 'thread') setHasOpenedThread(true); rememberAppView(mode) }
     rawSelectMode(mode)
   }, [applicationView, hasOpenedThread, rawSelectMode])
-  useModeActions(selectMode); useOpenThreadListener(selectMode)
+  useModeActions(selectMode)
   // A schedule's run opened a conversation: the way to it from the notice and from the Schedules dialog.
   const openScheduledThread = useCallback((threadId: string) => { selectMode('thread'); void useThreadStore.getState().load().then(() => useThreadStore.getState().select(threadId)) }, [selectMode])
   // A conversation's Terminal tab opens one of its panes here: OxeCode, the pane's workspace, the pane focused.
@@ -137,6 +137,7 @@ export function App(): ReactElement {
   const appThread = useAppThread(), commandSnapshot = useCommandSnapshot(), newConversationRoot = useNewConversationTarget(state => state.rootPath)
   const threadSelection = useThreadStore(state => state.selectedId)
   const threadDraft = useThreadDraft(selectMode)
+  useOpenThreadListener(selectMode)
   const codeSidebarWidth = useNavigationPrefs(state => state.width)
   useEffect(() => watchSidebarFit(codeSidebarWidth), [codeSidebarWidth])
   const [accountsOpen, setAccountsOpen] = useState(false)

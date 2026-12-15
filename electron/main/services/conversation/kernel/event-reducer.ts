@@ -25,7 +25,6 @@ export type KernelEffect =
   | { kind: 'busy-delete' }
   | { kind: 'finalizing-add' }
   | { kind: 'operation'; operationId: string; state: OperationState; error?: string }
-  | { kind: 'release-attachments'; attachmentIds: string[] }
   | { kind: 'refresh-capabilities' }
   /** Runs after the save, on a microtask, like the original queueMicrotask calls. */
   | { kind: 'finalize'; status: TurnStatus; turnId?: string; captureDiff: boolean }
@@ -212,7 +211,6 @@ export function reduceThreadEvent(snapshot: ThreadSnapshot, source: ThreadEvent,
     for (const approval of unresolved) if (approval.type === 'approval') snapshot.events.push({ type: 'approval-resolved', id: approval.id })
     snapshot.events.push(event)
     if (operationId) before.push({ kind: 'operation', operationId, state: event.status === 'completed' ? 'completed' : event.status === 'interrupted' ? 'cancelled' : 'failed', ...(event.error !== undefined ? { error: event.error } : {}) })
-    if (event.status === 'completed' && turn?.attachmentIds?.length) before.push({ kind: 'release-attachments', attachmentIds: turn.attachmentIds })
     if (ctx.needsVerifiedDiff || ctx.needsCheckpoint) after.push({ kind: 'finalize', status: event.status, turnId: turn?.id, captureDiff: ctx.needsVerifiedDiff })
     else after.push({ kind: 'drain' })
     after.push({ kind: 'refresh-context' })

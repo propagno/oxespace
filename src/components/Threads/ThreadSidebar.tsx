@@ -495,14 +495,12 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
     }
     return <ThreadSidebarRow key={thread.id} thread={thread} child={child} agentGrouped={agentGrouped} selected={!draft && selectedId === thread.id} unread={unreadIds.includes(thread.id)} changes={child ? undefined : changes.get(thread.id)}
       onShift={move ? shift : undefined}
-      request={thread.status === 'approval' ? pending.get(thread.id) : undefined} time={relativeTime(thread.updatedAt)} dragProps={drag.rowProps(thread, siblings, move)} actionCount={parallel ? 3 : 2}
+      request={thread.status === 'approval' ? pending.get(thread.id) : undefined} time={relativeTime(thread.updatedAt)} dragProps={drag.rowProps(thread, siblings, move)} actionCount={parallel ? 2 : 1}
       snippet={found && found.snippet ? <span className={cx('thread-session-snippet', styles.snippet)} data-testid="thread-content-snippet">{snippetParts(found.snippet).map((part, index) => part.match ? <mark key={index}>{part.text}</mark> : part.text)}</span> : undefined}
       onSelect={() => { closeOxeAgents(); onLeaveDraft?.(); void useThreadStore.getState().openInActiveCell(thread.id) }} onMenu={() => setRowMenuId(thread.id)} onOpenRequest={() => { closeOxeAgents(); void select(thread.id) }} onAnswered={refreshPending}
       actions={<>
         {parallel && <IconButton size="sm" data-list-action data-testid="thread-row-action" label={parallel.label} title={parallel.label} disabled={parallel.disabled}
           icon={<Plus size={14} aria-hidden="true" />} onClick={parallel.start} />}
-        <IconButton size="sm" data-list-action data-testid="thread-row-action" label={t('sidebar.openSideNamed', { name })} title={sideBySideBlocked(thread.id) ? t('sidebar.alreadyOpen') : t('sidebar.openSide')} disabled={sideBySideBlocked(thread.id)}
-          icon={<Columns2 size={14} aria-hidden="true" />} onClick={() => void openSecondary(thread.id).catch(error => setActionError(humanizeError(error, t('sidebar.openFailed'))))} />
         <Menu label={t('sidebar.actionsFor', { name })} side="right" open={rowMenuId === thread.id} onOpenChange={open => setRowMenuId(open ? thread.id : null)} items={[
           ...(linkedPersonal ? [
             { label: t('studio.openNamed', { name: linkedPersonal.name }), icon: <Sparkles size={14} />, onSelect: () => useUIStore.getState().openAgentInStudio({ kind: 'personal', id: linkedPersonal.id }) },

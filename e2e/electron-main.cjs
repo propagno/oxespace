@@ -1,9 +1,9 @@
 const { pathToFileURL } = require('node:url')
 const { dirname, join } = require('node:path')
 const { app, dialog } = require('electron')
-// The isolated Codex spec runs one conversation at a time. Capture only
+// The isolated live spec runs one conversation at a time. Capture only
 // the first observation per stage and reset before each submitted prompt.
-if (process.env.OXE_CHAT_LIVE === 'codex') {
+if (process.env.OXE_CHAT_LIVE) {
   const { channel } = require('node:diagnostics_channel')
   const timing = channel('oxespace.chat.timing')
   channel('oxespace.chat.launch').subscribe(({ id, sequence, stage, elapsedMs }) => {

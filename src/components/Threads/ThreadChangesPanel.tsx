@@ -19,6 +19,7 @@ import { Button, EmptyState, IconButton, LoadingState, Menu } from '../../ui'
 import { threadWorkingRoot } from './threadChanges'
 import { ThreadTurnReview } from './ThreadTurnReview'
 import { ThreadSessionPanel } from './ThreadSessionPanel'
+import { CollisionChips } from './CollisionChips'
 import { ThreadChangesCompare } from './ThreadChangesCompare'
 import { placesBridge } from './placesModel'
 import { THREAD_TOOL_PANELS } from './threadToolPanels'
@@ -92,6 +93,7 @@ export function ThreadChangesPanel({ snapshot, workspace, panel, onClose, onSend
   // U4.1: with main's places bridge, Changes groups the conversation's changes by place; without it, the project diff.
   const bridge = placesBridge()
   const hasPlaces = Boolean(bridge?.places && bridge.placeDiff)
+  const comparingBranches = useThreadWorkbenchStore(state => state.views[id]?.compare === 'branches')
   const turnIds = snapshot.events.flatMap(event => event.type === 'turn-diff' ? [event.turnId] : [])
   const lastTurnId = turnIds.length ? turnIds[turnIds.length - 1] : undefined
   const scopedWorkspace = workspace ? { ...workspace, id: snapshot.thread.workspaceId, rootPath: root } : undefined
@@ -179,6 +181,7 @@ export function ThreadChangesPanel({ snapshot, workspace, panel, onClose, onSend
         <IconButton size="sm" label={t('workbench.close')} title={t('common.close')} icon={<X size={14} aria-hidden="true" />} onClick={onClose} />
       </div>
     </header>
+    {panel === 'changes' && (!hasPlaces || turnId || comparingBranches) && <CollisionChips key={id} threadId={id} compact />}
     {panel === 'session' ? <div className="thread-review-body thread-tool-surface"><ThreadSessionPanel snapshot={snapshot} workspace={workspace} running={snapshot.thread.status === 'running' || snapshot.thread.status === 'approval'} onOpenPanel={setPanel} onCompact={onCompact} /></div>
       : panel === 'plan' ? <div className="thread-review-body thread-aux-body" role="tabpanel" aria-labelledby={tabId('plan')}>{latestPlan ? <ThreadPlan event={latestPlan} /> : <EmptyState compact title={t('workbench.tabs.noPlan')} />}</div>
       : panel === 'requests' ? <div className="thread-review-body thread-aux-body thread-aux-requests" role="tabpanel" aria-labelledby={tabId('requests')}>{requests.length ? requests.map(req => <ThreadRequestCard key={req.id} request={req} agent={snapshot.thread.provider} conversationId={id} disabled={req.state !== 'pending'} onRespond={async response => { await window.oxe?.thread?.respond?.(id, req.id, response) }} />) : <EmptyState compact title={t('workbench.tabs.noRequests')} />}</div>

@@ -25,7 +25,7 @@ describe('ThreadSnapshotCache', () => {
     cache.set('a', snapshot('a')); cache.touch('a'); cache.trim()
     vi.advanceTimersByTime(29_000)
     expect(cache.has('a')).toBe(true)
-    vi.advanceTimersByTime(31_000)
+    vi.advanceTimersByTime(1_000)
     expect(cache.has('a')).toBe(false)
   })
 

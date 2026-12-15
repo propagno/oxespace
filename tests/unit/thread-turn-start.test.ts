@@ -56,6 +56,7 @@ function conversation(start: (emit: (event: ThreadEvent) => void) => Promise<voi
   const adapters: AgentConversationAdapter[] = []
   const factory = vi.fn(async () => {
     const adapter: AgentConversationAdapter = { capabilities: { resume: true, approvals: true, attachments: false, modelSelection: false },
+      evidence: { transport: 'test', verified: 'fixture' },
       start: vi.fn(async (_context, emit) => start(emit)), send: vi.fn(async () => {}), interrupt: vi.fn(async () => {}), approve: vi.fn(async () => {}), dispose: vi.fn(async () => {}) }
     adapters.push(adapter); return adapter
   })
@@ -77,6 +78,47 @@ describe('OxeChat turn start (OXE-515)', () => {
     // The window's account read answers from the same cache, with its own scope.
     expect(await f.service.read({ provider: 'claude', workspaceId: 'other-folder' })).toMatchObject({ state: 'connected', method: 'subscription', scopeId: 'scope-other-folder' })
     expect(f.spawned).toHaveLength(1)
+    await f.service.stop()
+  })
+
+  it('separates probes for distinct provider configuration directories', async () => {
+    const transport = vi.fn(() => new StatusProcess(() => ({ loggedIn: true, authMethod: 'claude.ai' }), Promise.resolve()))
+    const service = new NativeAccountService({
+      resolve: async context => ({ id: context.workspaceId, provider: 'claude', command: 'claude', cwd: '/project',
+        accountEnv: { CLAUDE_CONFIG_DIR: '/config/' + context.workspaceId } }),
+      openExternal: vi.fn(), changed: vi.fn(), transport
+    })
+    await Promise.all(['a', 'b', 'a'].map(workspaceId => service.requireSubscription({ provider: 'claude', workspaceId })))
+    expect(transport).toHaveBeenCalledTimes(2)
+    await service.stop()
+  })
+
+  it('shares a pending background refresh across sixteen workspaces and a waiting cold reader', async () => {
+    const f = accounts()
+    await f.turn()
+    f.advance(ACCOUNT_FRESH_MS + 1)
+    f.hold()
+    await Promise.all(Array.from({ length: 16 }, (_, i) => f.turn(String(i))))
+    expect(f.spawned).toHaveLength(2)
+    f.advance(ACCOUNT_USABLE_MS)
+    const waiting = f.turn('cold')
+    expect(await settled(waiting)).toBe(false)
+    expect(f.spawned).toHaveLength(2)
+    f.release()
+    await waiting
+    await f.service.stop()
+  })
+
+  it('cannot reuse an account check invalidated while in flight', async () => {
+    const f = accounts()
+    f.hold()
+    const pending = f.turn()
+    expect(await settled(pending)).toBe(false)
+    f.service.forget('claude')
+    f.release()
+    await expect(pending).rejects.toThrow()
+    await f.turn()
+    expect(f.spawned).toHaveLength(2)
     await f.service.stop()
   })
 

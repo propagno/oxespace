@@ -1,5 +1,79 @@
 # OxeChat · Plano de performance e conversa a partir da 1.6.18
 
+## OxeChat multiprovedor · base 1.6.22 · 15/12/2026
+
+Base 5018ea7d2 com o patch local perf/oxechat-providers. Windows x64, i7-11370H, 16 GB, Node 22.22.2, Rust 1.88.0.
+Medições locais com carga variável. O processo principal foi recompilado em produção. Renderer, preload e binários
+nativos do ensaio visual vieram da mesma versão anterior ao patch. O daemon alterado teve qualificação separada.
+
+| Onda | Entrega e critério de ativação |
+| --- | --- |
+| A | O canal local oxespace.chat.launch informa o provedor. oxespace.chat.provider associa o primeiro delta ao envio por adaptador com o mesmo identificador efêmero. localMs começa na preparação do turno e termina na solicitação. firstDeltaMs inclui transporte, provedor e leitura local até o primeiro delta. Turnos sem delta não geram essa amostra. |
+| B | A leitura de conta que a tela já inicia e a validação no envio compartilham uma consulta por provedor, executável, conta e configuração. Invalidar impede uma resposta antiga de repopular o cache. Conexões seguem exclusivas por conversa. Abertura especulativa de sessão continua pendente pelos efeitos no MCP, histórico e permissões. |
+| C | Git compartilha uma leitura do turno apenas quando o resumo é equivalente. Contagens ambíguas usam a segunda consulta. O daemon consome fragmentos Rust individualmente e move as strings para a resposta. A rota events continua experimental. |
+| D | O fluxo mantém os intervalos de 16 ms para o renderer e 80 ms para persistência. O lote é descarregado ao atingir 32.768 unidades UTF-16 agregadas por conversa ou 128 mensagens. Um único fragmento pode ultrapassar o limiar e dispara descarga imediata. |
+| E | O cache mantém as conversas ocupadas e o último histórico ocioso. A varredura dispensa a cópia das chaves e aceita a expiração aos 30 s exatos. |
+| F | tests/integration/thread-provider-streams.test.ts exercita 1, 2, 3, 4, 8 e 16 fluxos dos três adaptadores com stdio sintético e IDs nativos repetidos. O contrato do daemon verifica ordem e offsets com até 4.096 fragmentos. |
+| G | scripts/qualify-chat-runtime.ps1 aceita -Live -Provider claude, codex ou antigravity. Selecionar uma conta autorizada por rodada. O teste Playwright existente preserva o caminho e a métrica codexWaitMs para consumidores anteriores. |
+
+O ensaio de streaming no Electron usou um aquecimento e dez repetições simuladas. O p95 de envio até a
+mensagem do usuário foi 14,7 ms. De IPC até o quadro observado, 200 itens deram p50 de 19,2 ms e p95 de
+27,2 ms. O quadro é uma aproximação no DOM. A aprovação MCP entre provedores passou no Electron.
+
+Uma conversa real Codex forneceu 1.820,9 ms de preparação na primeira solicitação e 218 / 133,4 / 104,3 ms
+nas seguintes. O primeiro delta demorou mais 5.577,7 ms. A reabertura limpa do perfil recuperou a conversa.
+A rodada real antecedeu o refinamento da chave de configuração da conta. Claude e Antigravity foram testados
+com transporte sintético. Falta medir os dois com conta real e repetir a comparação no pacote final.
+
+### Verificação de conta pelo Electron
+
+Com o processo principal recompilado após o ajuste da chave de conta, OXE_CHAT_PROBE=1 executa
+o teste account readiness em e2e/oxechat-codex-live.spec.ts em perfil temporário. Consultas sequenciais,
+uma amostra por condição, sem inferência. As três integrações retornaram connected e mantiveram o escopo.
+A tela já inicia esta consulta ao abrir a conversa. Abrir uma sessão nativa também iniciaria ferramentas e
+poderia criar histórico antes da confirmação do envio.
+
+| Provedor | Primeira consulta (ms) | Consulta seguinte (ms) |
+| --- | ---: | ---: |
+| Claude Code | 2707,6 | 1,7 |
+| Codex | 2233,8 | 17,1 |
+| Antigravity | 5427,7 | 1,0 |
+
+### Benchmark do processamento nativo de fragmentos
+
+Cargo release com a função chat_batch::run da base e do patch no mesmo executável, operação events.
+Cada lote contém texto é🚀, IDs alternados e offsets UTF-16 consecutivos por mensagem. Entradas clonadas
+fora do intervalo. Quatro aquecimentos e 30 pares alternados, 8192/N chamadas por amostra. Saídas idênticas.
+Medianas em microssegundos por chamada, excluindo Electron e IPC.
+
+| Fragmentos | Mensagens | Base | Patch |
+| ---: | ---: | ---: | ---: |
+| 32 | 1 | 11,26 | 10,18 |
+| 32 | 16 | 24,55 | 21,23 |
+| 512 | 1 | 141,40 | 125,73 |
+| 512 | 16 | 416,65 | 304,18 |
+| 4096 | 1 | 2135,75 | 1651,48 |
+| 4096 | 16 | 4550,40 | 2913,53 |
+
+Na primeira comparação final, o p95 dos lotes com 512 fragmentos da mesma mensagem subiu de 220 para
+258 µs. Repetição após as compilações, com 5,2 GiB disponíveis, mesmo procedimento e p95 pelo posto 29 de 30.
+Os percentis são das médias por lote de chamadas. O p95 depende de poucas observações nesta amostra.
+
+| Fragmentos | Mensagens | Base p50 | Patch p50 | Base p95 | Patch p95 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 32 | 1 | 9,29 | 9,49 | 13 | 13 |
+| 32 | 16 | 19,81 | 16,9 | 28 | 26 |
+| 512 | 1 | 92,71 | 107,82 | 171 | 164 |
+| 512 | 16 | 292,22 | 259,31 | 449 | 405 |
+| 4096 | 1 | 1626,25 | 1372,88 | 2774 | 2479 |
+| 4096 | 16 | 3487,9 | 2193,2 | 4988 | 3351 |
+
+Em Node, com 32.768 deltas e 1 a 16 conversas, a variação de tempo foi inconclusiva. A rota local fica
+como padrão até demonstrar ganho integrado. Reverter a rota experimental removendo events ou all de
+OXE_RUST_CHAT. As demais alterações são de código, sem migração de dados. Reversão pela versão anterior.
+Amostras e programas de comparação locais em .oxe/benchmarks/provider-waves.
+
+
 ## Verificação do build local de produção · 12/12/2026
 
 Base 9f48321bc com o patch de qualificação, Windows x64, i7-11370H, 8 processadores lógicos, 16 GB, Electron 44.12.2, Node 22.22.2, rustc 1.88.0. Playwright com um trabalhador, relógio real, uma rodada de aquecimento e 30 turnos com resposta simulada. O ensaio passa pelo IPC e pelo renderer. A apresentação é estimada pelo primeiro quadro observado no DOM. Log em dist/q11-streamfinal.log.

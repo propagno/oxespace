@@ -39,21 +39,6 @@
   min-width: 0;
 }
 
-.thread-heading-title-main .collision-chips {
-  display: inline-flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: var(--space-1-5);
-  flex: 0 1 auto;
-  min-width: 0;
-  padding-inline-start: var(--space-3);
-  border-inline-start: 1px solid var(--bd-subtle);
-  overflow: hidden;
-}
-
-.thread-heading-title-main .collision-chips { max-width: 38%; }
-.thread-heading-title-main .collision-chips > button { min-width: 0; max-width: 100%; color: var(--intent-warning-fg); }
-.thread-heading-title-main .collision-chips svg { flex: none; }
 .thread-collision-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-collision-entry { display: grid; gap: var(--space-1); padding-block: var(--space-2); overflow-wrap: anywhere; }
 .thread-collision-entry + .thread-collision-entry { border-top: 1px solid var(--bd-subtle); }
@@ -61,7 +46,6 @@
 .thread-collision-entry code { padding-inline: var(--space-2); color: var(--tx-secondary); font-size: var(--fs-xs); white-space: normal; }
 @container thread-heading (max-width: 42rem) {
   .thread-heading-title-row, .thread-heading-title-main { gap: var(--space-1); }
-  .thread-heading-title-main .collision-chips { flex: none; max-width: none; padding-inline-start: 0; border: 0; }
   .thread-collision-label { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
 }
 @container (max-width: 32rem) {

@@ -14,7 +14,7 @@
 //   (+42 −8)" / "3 arquivos alterados (+42 −8)" (dockChanges.files and the totals), aria-expanded, that opens the file
 //   list in place with "Undo turn" / "Desfazer turno" (undoTurnChanges through /checkpoint, after today's confirm step).
 //   An answer's hover actions (Copy, Quote) [css] are out of the flow (position absolute), so they move nothing.
-// - 6.2 collision: CollisionChips in --intent-warning-* ([css]), in the header (frozen CR-F4-8).
+// - 6.2 collision: CollisionChips in --intent-warning-* ([css]), in Changes (CR-F4-8).
 // - 6.2 compaction: a contextCompaction step is one centred [data-ui=compaction-divider] "Context compacted" /
 //   "Contexto compactado" (a new pair), no tool row.
 // - 6.2 failure: ONE ThreadFailureCard: its title (failure.title.*), one sentence that does not repeat the title, the
@@ -24,6 +24,7 @@
 //   failure.reviewPermissions; authentication → failure.reconnect and no retry while signed out. In the conversation, that card is the
 //   failure's one owner: no strip above the composer (no .thread-connection-notice for it), no second "Failed" /
 //   "Falhou" line outside the card.
+import { useThreadWorkbenchStore } from '../../../src/store/thread-workbench.store'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -277,7 +278,7 @@ const failed = (failure: Partial<ThreadFailure> & Pick<ThreadFailure, 'code'>): 
 const buttonNames = (root: HTMLElement): string[] => within(root).queryAllByRole('button').map(button => (button.getAttribute('aria-label') ?? button.textContent ?? '').trim())
 
 beforeEach(() => { localStorage.clear() })
-afterEach(async () => { cleanup(); vi.restoreAllMocks(); await changeLanguage('en') })
+afterEach(async () => { cleanup(); useThreadWorkbenchStore.setState({ views: {} }); vi.restoreAllMocks(); await changeLanguage('en') })
 
 describe('A11 · the turn\'s changes and Undo turn (row 6.1)', () => {
   test.each(['en', 'pt-BR'] as const)('(%s) one bar "3 files changed (+42 −8)" that opens in place with Undo turn', async locale => {
@@ -307,6 +308,8 @@ describe('A11 · the turn\'s changes and Undo turn (row 6.1)', () => {
 
 describe('A11 · collision and compaction (row 6.2)', () => {
   test('[css] the collision pill is in the warning tokens, never the sun', async () => {
+    // Owner-approved 1.6.23 contract: shared edits belong in Changes.
+    useThreadWorkbenchStore.getState().setView('thread', { panel: 'changes', compare: 'branches' })
     view(fixture(THREE, { turns: [{ id: 'u1', sequence: 1, status: 'completed', configuration: {} }], api: { collisions: vi.fn(async () => [{ file: 'src/pix/refund.ts', checkoutId: 'co-1', others: [{ conversationId: 'other', title: 'Login refactor' }] }]) } }))
     const chip = await screen.findByRole('button', { name: /Also edited by Login refactor/ })
     const paint = [chip, chip.parentElement!, ...chip.querySelectorAll('*')].map(node => [css(node, 'color'), css(node, ['background', 'background-color']), css(node, ['border', 'border-color'])].join(' ')).join(' ')

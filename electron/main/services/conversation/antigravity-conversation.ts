@@ -1,3 +1,4 @@
+import { markChat, markProvider } from './chat-timing'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import type {
@@ -162,7 +163,9 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
       if (!this.disposed && this.busy) this.fail('Agent connection closed during the turn')
       void this.dispose()
     })
+    markChat('initializing')
     const handshake = record(await this.request(rpc, 'initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } }))
+    markChat('initialized')
     const agent = record(handshake.agentInfo)
     if (text(agent.version)) this.evidence.providerVersion = text(agent.version).slice(0, 120)
     if (handshake.protocolVersion !== undefined) this.evidence.protocolVersion = String(handshake.protocolVersion).slice(0, 80)
@@ -184,6 +187,7 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     }
     this.sessionId = text(session.sessionId) || nativeSessionId || ''
     if (!this.sessionId) throw new Error('Agent did not return a conversation identifier')
+    markChat('session')
     const available = list(record(session.models).availableModels).map(value => ({ id: text(record(value).modelId), label: text(record(value).name) }))
     if (available.length) this.models = antigravityModels(available)
     const modesInfo = record(session.modes)
@@ -231,6 +235,7 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     const settled = new Promise<void>(resolve => { resolveDone = resolve })
     const priorDone = this.promptDone
     this.promptDone = settled
+    markProvider(this, 'turnRequest')
     void this.request(rpc, 'session/prompt', { sessionId: this.sessionId, prompt }, TURN_TIMEOUT_MS).then(result => {
       resolveDone(); if (this.promptDone === settled) this.promptDone = null; this.finish(turn, record(result))
     }, error => {
@@ -683,7 +688,10 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
         }
       }
       this.segment.text += delta
-      if (wanted === 'message') this.emit({ type: 'delta', id: this.segment.id, text: delta })
+      if (wanted === 'message') {
+        markProvider(this, 'delta')
+        this.emit({ type: 'delta', id: this.segment.id, text: delta })
+      }
       else this.reasoning.append(this.segment.id, delta)
     } else if (isTool) {
       this.closeSegment()

@@ -1,3 +1,4 @@
+import { markChat, markProvider } from './chat-timing'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import type { AgentConversationAdapter, ThreadMcpServerStatus, ConversationProtocolEvidence, ThreadAgentInput, ThreadEvent, ThreadConfiguration, ThreadFileChange, ThreadAttachment, ThreadRequest, ThreadRequestResponse, ThreadContextReport } from '../../../../shared/types/thread'
@@ -173,6 +174,7 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
         if (!this.disposed) this.emit({ type: 'connection-closed', at: Date.now() })
       })
       }
+      if (fresh) markChat('initializing')
       if (fresh) await new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => { this.initialized?.reject(Error('Agent initialization timed out')); void transport.close() }, 30_000)
         this.initialized = {
@@ -183,7 +185,9 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
         catch (error) { this.initialized.reject(error instanceof Error ? error : Error('Agent initialization failed')) }
       })
       if (this.disposed || this.transport !== transport) throw Error('Agent connection ended before input could be sent')
+      if (fresh) markChat('initialized')
       const content = await userContent(text, attachments)
+      markProvider(this, 'turnRequest')
       transport.write(JSON.stringify({ type: 'user', session_id: this.context.nativeSessionId ?? sessionId, parent_tool_use_id: null, message: { role: 'user', content } }) + '\n')
     } catch (error) {
       this.diagnostic = error instanceof Error ? error.message : this.diagnostic
@@ -420,6 +424,7 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
           }
           if (streamed.type === 'content_block_delta' && record(streamed.delta).type === 'text_delta' && typeof record(streamed.delta).text === 'string') {
             if (!this.streamMessageId) this.streamMessageId = randomUUID()
+            markProvider(this, 'delta')
             this.emit({ type: 'delta', id: this.streamMessageId, text: String(record(streamed.delta).text) })
           }
           if (streamed.type === 'content_block_start') {

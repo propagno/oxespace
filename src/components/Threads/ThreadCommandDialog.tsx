@@ -154,7 +154,7 @@ export default function ThreadCommandDialog({ panel, snapshot, pending, error, o
         </div>
       </section>
       <section className={styles.section}><h3 className={styles.sectionHeading}>{t('commandDialog.exactTitle')}</h3>
-        <form className={cx('thread-resume-native', styles.nativeForm)} onSubmit={event => { event.preventDefault(); void action(() => runCommand(`/resume ${nativeResumeId.trim()}`)) }}><label className={cx('thread-resume-native-label', styles.nativeLabel)}>{t('commandDialog.nativeId')}<TextField aria-label={t('commandDialog.nativeId')} value={nativeResumeId} onChange={event => setNativeResumeId(event.target.value)} placeholder={SESSION_ID_SHAPE} /></label><Button type="submit" disabled={pending || !nativeResumeId.trim()}>{t('commandDialog.openSession')}</Button></form>
+        <form className={cx('thread-resume-native', styles.nativeForm)} onSubmit={event => { event.preventDefault(); event.stopPropagation(); void action(() => runCommand(`/resume ${nativeResumeId.trim()}`)) }}><label className={cx('thread-resume-native-label', styles.nativeLabel)}>{t('commandDialog.nativeId')}<TextField aria-label={t('commandDialog.nativeId')} value={nativeResumeId} onChange={event => setNativeResumeId(event.target.value)} placeholder={SESSION_ID_SHAPE} /></label><Button type="submit" disabled={pending || !nativeResumeId.trim()}>{t('commandDialog.openSession')}</Button></form>
       </section>
       {/* OXE-533: one paragraph of help, below the lists, instead of four blocks above them. */}
       <p className={styles.resumeHelp} data-ui="resume-help"><span>{t('commandDialog.savedHint')}</span> <span>{t('commandDialog.resumeHelp')}</span> {t('commandDialog.exactHint')}</p>

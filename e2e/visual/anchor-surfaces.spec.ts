@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { launchApp, openDemoWorkspace, pinWorkspaceColor, resizeWindow, type Appearance } from '../helpers/launch'
 import { expectSurface } from '../helpers/visual'
 import { openSettings } from '../helpers/settings'
@@ -11,6 +11,12 @@ const VIEWPORTS = [
   { name: 'desktop', width: 1280, height: 800 }
 ] as const
 
+// The grid mounts before both terminal.start events reach the sidebar.
+// Compare the ready workspace, with the two prompts emitted by mock-ipc.
+async function waitForDemoPrompts(page: Page): Promise<void> {
+  await expect(page.getByTestId('pane-session-row').filter({ hasText: 'PS>' })).toHaveCount(2)
+}
+
 for (const theme of THEMES) {
   for (const viewport of VIEWPORTS) {
     test(`empty state and workspace home — ${theme} ${viewport.name}`, async () => {
@@ -22,6 +28,7 @@ for (const theme of THEMES) {
 
         await openDemoWorkspace(page, workspaceRoot)
         await pinWorkspaceColor(page)
+        await waitForDemoPrompts(page)
         // Relative times ("Just now"), the random temp path and terminal
         // output change between runs. Terminals are hidden by expectSurface.
         await expectSurface(page, `workspace-${theme}-${viewport.name}`, {
@@ -58,6 +65,7 @@ for (const variant of VARIANTS) {
       await expectSurface(page, `empty-light-desktop-${variant.name}`)
       await openDemoWorkspace(page, workspaceRoot)
       await pinWorkspaceColor(page)
+      await waitForDemoPrompts(page)
       await expectSurface(page, `workspace-light-desktop-${variant.name}`, {
         hide: [page.locator('.pane-row-time'), page.locator('.app-statusbar [class*="path"]')]
       })

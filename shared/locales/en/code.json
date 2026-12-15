@@ -1708,6 +1708,8 @@
     "privacy": "Delegation starts a separate Claude, Codex or Antigravity session with the handoff you chose. Your subscription login and conversation permissions still apply.",
     "manage": "Manage authorized destinations ({{count}})",
     "destinations": "Authorized destinations",
+    "addDestination": "Add destination",
+    "revokeWarning": "Revoking access cannot take back content already delivered.",
     "destinationsIntro": "Allow this project to start tasks in another local repository for 30 days. Both projects must turn delegation on. No clone, push or merge is authorized.",
     "path": "Destination repository path",
     "pathPlaceholder": "Absolute path to a local Git repository",
@@ -2198,6 +2200,9 @@
     }
   },
   "paneMenu": {
+    "openSessionChat": "Open session in OxeChat",
+    "missingAgentSession": "No provider session ID yet. Start a conversation in the CLI and try again.",
+    "busyAgentSession": "Wait for the agent to finish in the terminal before continuing in OxeChat.",
     "phoneWrite": "Allow typing from the phone",
     "phoneWriteBadge": "Phone can type",
     "phoneWriteBadgeTitle": "A paired phone can type in this terminal. Turn it off in the ⋯ menu.",
