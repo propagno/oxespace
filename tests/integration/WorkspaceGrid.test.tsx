@@ -2,6 +2,7 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, test, vi } from 'vitest'
 import type { Workspace } from '../../shared/types/workspace'
+import { PaneContainer } from '../../src/components/Grid/PaneContainer'
 import { WorkspaceGrid } from '../../src/components/Grid/WorkspaceGrid'
 import { useTerminalStore } from '../../src/store/terminal.store'
 
@@ -34,6 +35,17 @@ describe('WorkspaceGrid', () => {
       await user.keyboard('{Escape}')
     } finally { Object.defineProperty(window, 'oxe', { configurable: true, value: previousApi }) }
   })
+  test('keeps keyboard controls reachable alongside chat in an arranged Codex pane', async () => {
+    const workspace = createWorkspace('1x1')
+    const user = userEvent.setup()
+    render(<PaneContainer workspace={workspace} pane={{ ...workspace.panes[0], agentName: 'Codex' }}
+      agentProfile={null} autoStart={false} isMaximized={false} onToggleMaximize={vi.fn()} onArrange={vi.fn()} />)
+    await user.click(screen.getByLabelText('More pane actions'))
+    await user.click(screen.getByRole('menuitem', { name: 'Keys and typing' }))
+    expect(screen.getByRole('menuitem', { name: 'Open session in OxeChat' })).toBeEnabled()
+    expect(await screen.findByRole('menuitemcheckbox', { name: 'Send F6 to the program' })).toBeEnabled()
+  })
+
   test('renders all panes in a 4x4 workspace and toggles maximize', async () => {
     const user = userEvent.setup()
     const onToggleMaximize = vi.fn()
