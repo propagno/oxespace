@@ -536,10 +536,10 @@ function foldTurnRuns(turn: ThreadTimelineTurn, expanded: ReadonlySet<string>, i
     const closer = (splitRemainder ?? queue[end])?.event
     // The agent's text, a subagent, or turn completion closes a run; while a turn is actively running, completed work
     // runs also encapsulate into one quiet collapsible pill so the timeline never sprawls with intermediate rows.
-    const closed = closer?.type === 'message'
-      ? closer.role === 'assistant'
-      : closer?.type === 'subagent' || closer?.type === 'completed' || closer?.type === 'plan'
-    const answered = closer?.type === 'message' && closer.role === 'assistant' && closer.phase !== 'intermediate'
+    const answered = closer?.type === 'message' && closer.role === 'assistant' && Boolean(closer.text.trim())
+    // Compaction is a visible boundary. Never include its status in the preceding work.
+    const compaction = closer?.type === 'activity-group' && closer.events[0]?.name === 'contextCompaction'
+    const closed = answered || compaction || closer?.type === 'subagent' || closer?.type === 'completed' || closer?.type === 'plan'
     const hasFailure = run.some(row => row.event.type === 'activity-group' && row.event.events.some(tool => tool.state === 'failed'))
     const loneEdit = run.length === 1 && run[0].event.type === 'activity-group' &&
       run[0].event.events.length === 1 && operations.edits.has(run[0].event.events[0].name)

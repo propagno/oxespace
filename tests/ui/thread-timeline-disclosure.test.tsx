@@ -39,6 +39,23 @@ it('separates a search from reads in another attempt, agent or exploration windo
   }
 })
 
+it('folds commands before compaction without hiding the divider', () => {
+  const compact: ThreadEvent = { ...read, id: 'compact', name: 'contextCompaction' }
+  const commands = [1, 2, 3, 4, 5].map(n => ({ ...read, id: String(n), name: 'commandExecution' }))
+  const result = rows([...commands, compact, reply, { type: 'completed', status: 'completed' }])
+  expect(result[1].event).toMatchObject({ type: 'turn-fold', steps: 5, work: commands })
+  expect(result[2].event).toMatchObject({ type: 'activity-group', events: [compact] })
+})
+
+it('summarizes a failed command after progress commentary and keeps the output available', () => {
+  const actions = [read, failure, { ...read, id: 'next' }]
+  const progress: ThreadEvent = { ...reply, phase: 'intermediate' }
+  const fold = rows([...actions, progress])[1].event
+  expect(fold).toMatchObject({ type: 'turn-fold', steps: 3, work: actions })
+  if (fold.type !== 'turn-fold') throw Error('missing fold')
+  expect(rows([...actions, progress], [fold.id])[3].event).toMatchObject({ events: [failure] })
+})
+
 afterEach(() => {
   useThreadViewModeStore.setState({ mode: 'normal' })
   localStorage.removeItem('oxe.thread.viewMode')
