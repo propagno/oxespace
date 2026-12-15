@@ -608,6 +608,7 @@ export const ThreadMarkdown = memo(function ThreadMarkdown({ text, threadId, tur
   const { t } = useTranslation('thread')
   const scope = useContext(PathScopeContext)
   const workspaceId = scope?.workspaceId
+  const imageRoot = scope?.roots?.[0] ?? scope?.rootPath
   const streamed = useRef(false)
   if (streaming) streamed.current = true
   const settledReady = useSettledTree(text, !streaming && streamed.current)
@@ -674,6 +675,17 @@ export const ThreadMarkdown = memo(function ThreadMarkdown({ text, threadId, tur
           </InCodeBlockContext.Provider>
         )
       }
+      // Anchor project links to this conversation, never search other workspaces by basename.
+      const relative = imageRoot && href && !/^(?:[a-z]:|[\\/])/i.test(href) && !href.includes('%25')
+        ? projectImagePath(href, imageRoot) : null
+      if (relative && imageRoot && !/[?#:]/.test(relative)) {
+        const path = imageRoot.replace(/[\\/]+$/, '') + '/' + relative
+        return (
+          <Suspense fallback={<span className="thread-markdown-reference">{children}</span>}>
+            <MediaCard filePath={path} kind="image" label={cellPlain(children)} threadId={threadId} showPreview />
+          </Suspense>
+        )
+      }
       const localPath = href ? extractLocalFilePath(href) : null
       const mediaKind = localPath ? detectMediaKind(localPath) : null
       if (localPath && mediaKind) {
@@ -697,7 +709,7 @@ export const ThreadMarkdown = memo(function ThreadMarkdown({ text, threadId, tur
       }
       return <span {...props}>{children}</span>
     }
-  }), [t, threadId, turnId])
+  }), [t, threadId, turnId, imageRoot])
 
   return <StreamingContext.Provider value={streaming}>
     <MediaMentionsContext.Provider value={resolvedMentions}>

@@ -1,13 +1,32 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, test } from 'vitest'
-import { cleanup, render } from '@testing-library/react'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import { PathScopeContext } from '../src/components/PathMenu/PathLink'
+import { cleanup, render, waitFor } from '@testing-library/react'
 import '../src/i18n'
 import { ThreadMarkdown } from '../src/components/Threads/ThreadMarkdown'
 
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg=='
 
 describe('images in an answer', () => {
-  afterEach(cleanup)
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  test('previews a linked raster from the conversation worktree and retains its caption', async () => {
+    const resolve = vi.fn().mockResolvedValue({ ok: true, mediaUrl: 'oxe-media://local/full', previewUrl: 'oxe-media://local/preview' })
+    vi.stubGlobal('oxe', { media: { resolve } })
+    const scope = { workspaceId: 'w', rootPath: 'C:/project', roots: ['C:/worktree', 'C:/project'], openInOxespace: vi.fn() }
+    const { container } = render(
+      <PathScopeContext.Provider value={scope}>
+        <ThreadMarkdown threadId="t" text={'[View artwork](shots/new%20art.png)\n\n[Outside](../other.png)\n\n[Remote](https://example.org/p.png)'} />
+      </PathScopeContext.Provider>
+    )
+    await waitFor(() => expect(container.querySelector('img')?.getAttribute('src')).toBe('oxe-media://local/preview'))
+    expect(resolve).toHaveBeenCalledTimes(1)
+    expect(resolve).toHaveBeenCalledWith({ target: 'C:/worktree/shots/new art.png', threadId: 't', workspaceId: 'w' })
+    expect(container.querySelector('[data-testid="media-card"]')?.textContent).toContain('View artwork')
+  })
 
   test('an image the answer carries is drawn', () => {
     const { container } = render(<ThreadMarkdown text={`Here it is:\n\n![a pixel](${PNG})`} />)

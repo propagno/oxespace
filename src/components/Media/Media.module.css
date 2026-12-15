@@ -21,6 +21,26 @@ button.reference:disabled {
   object-fit: cover;
 }
 
+button.reference[data-preview] {
+  display: inline-flex;
+  flex-direction: column;
+  height: auto;
+  max-width: 100%;
+  padding: var(--space-1);
+}
+
+.reference[data-preview] img.thumbnail {
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: min(480px, 50vh);
+  object-fit: contain;
+}
+
+.reference[data-preview] .fileName {
+  max-width: 100%;
+}
+
 .fileName,
 .status {
   overflow: hidden;
