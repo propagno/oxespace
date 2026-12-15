@@ -1,3 +1,4 @@
+import { resumeConversation, resumeFromProject } from '../../app/resumeConversation'
 import { liveBackgroundCount } from '../../../shared/threadBackground'
 import { ArrowRight, ArrowUp, Bot, Bug, Check, ChevronDown, Compass, FolderGit2, FolderPlus, GitBranch, GitPullRequestDraft, History, Settings, Shield, Sparkles } from 'lucide-react'
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react'
@@ -386,46 +387,13 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
     const target = commandText.trim().replace(/^\/resume\s+/i, '').trim()
     if (!target) { await openResumeDialog(); return }
     const existing = useThreadStore.getState().threads.find(item => item.id === target)
-    if (existing) {
-      if (api.command) {
-        const result = await api.command(existing.id, `/resume ${existing.id}`)
-        const destId = result?.threadId ?? existing.id
-        useThreadStore.getState().adopt(await api.read(destId))
-        setResumePanel(null)
-        setDraft('')
-        onCreated?.(destId)
-        return
-      }
-      useThreadStore.getState().adopt(await api.read(existing.id))
-      setResumePanel(null)
-      setDraft('')
-      onCreated?.(existing.id)
-      return
-    }
-    const created = await api.create({ projectId: context.projectId, rootPath: targetFolder || context.rootPath, provider, ...(accessOverride ? { access: accessOverride } : {}) })
-    if (api.command) {
-      try {
-        const result = await api.command(created.thread.id, `/resume ${target}`)
-        const destId = result?.threadId ?? created.thread.id
-        if (destId !== created.thread.id) {
-          await api.command(created.thread.id, '/delete confirm').catch(() => {})
-        }
-        useThreadStore.getState().adopt(await api.read(destId))
-        if (destId !== created.thread.id) void useThreadStore.getState().load().catch(() => {})
-        setResumePanel(null)
-        setDraft('')
-        onCreated?.(destId)
-        return
-      } catch (cause) {
-        await api.command(created.thread.id, '/delete confirm').catch(() => {})
-        void useThreadStore.getState().load().catch(() => {})
-        throw cause
-      }
-    }
-    useThreadStore.getState().adopt(created)
+    const destination = existing
+      ? await resumeConversation(api, existing.id, existing.id)
+      : await resumeFromProject(api, { projectId: context.projectId, rootPath: targetFolder || context.rootPath, provider, ...(accessOverride ? { access: accessOverride } : {}) }, target)
+    useThreadStore.getState().adopt(destination)
     setResumePanel(null)
     setDraft('')
-    onCreated?.(created.thread.id)
+    onCreated?.(destination.thread.id)
   }
 
   const runDialogAction = async (run: () => Promise<unknown>): Promise<void> => {

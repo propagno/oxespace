@@ -1,5 +1,5 @@
 import { FolderOpen } from 'lucide-react'
-import { useCallback, useEffect, useId, useMemo, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { DelegationSnapshot } from '../../../shared/types/delegation'
 import { normalizeWorkspaceRoot, rootPathKey } from '../../../shared/utils/path'
@@ -11,6 +11,7 @@ import { errorText, humanizeError } from '../../utils/humanizeError'
 import styles from './DelegationScopeSettings.module.css'
 
 export interface DelegationScopeSettingsProps {
+  compact?: boolean
   scopeId: string
   currentRootPath?: string
   currentName?: string
@@ -38,6 +39,7 @@ function normalizedKey(rootPath: string): string {
 }
 
 export function DelegationScopeSettings({
+  compact = false,
   scopeId,
   currentRootPath,
   currentName,
@@ -58,6 +60,7 @@ export function DelegationScopeSettings({
   const [picking, setPicking] = useState(false)
   const [error, setError] = useState('')
 
+  const addSummary = useRef<HTMLElement>(null)
   const pickerId = useId()
   const pathInputId = useId()
 
@@ -172,13 +175,113 @@ export function DelegationScopeSettings({
   const canPickFolder = typeof window !== 'undefined' && typeof window.oxe?.workspace?.pickFolder === 'function'
   const canAuthorize = Boolean(snapshot) && !busy && !unavailable && Boolean(targetPath.trim()) && consent
 
+  const destinationForm = (
+    <div className={styles.form}>
+      <p className={styles.hint}>{t('delegation.destinationsIntro')}</p>
+      <div className={styles.fieldGroup}>
+        <Select
+          id={pickerId}
+          aria-label={pickProjectLabel}
+          value={selectedKnownPath}
+          disabled={!snapshot || busy || unavailable || knownRepositories.length === 0}
+          onChange={event => {
+            const next = event.target.value
+            if (next) {
+              setTargetPath(next)
+              setConsent(false)
+              setError('')
+            }
+          }}
+        >
+          <option value="">{pickProjectLabel}</option>
+          {knownRepositories.map(repo => (
+            <option key={repo.rootPath} value={repo.rootPath}>
+              {repo.label}
+            </option>
+          ))}
+        </Select>
+      </div>
+
+      <div className={styles.fieldGroup}>
+        <label className={styles.fieldLabel} htmlFor={pathInputId}>
+          {t('delegation.path')}
+        </label>
+        <div className={styles.pathRow}>
+          <TextField
+            id={pathInputId}
+            mono
+            value={targetPath}
+            disabled={!snapshot || busy || unavailable}
+            onChange={event => {
+              setTargetPath(event.target.value)
+              setConsent(false)
+            }}
+            placeholder={t('delegation.pathPlaceholder')}
+          />
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<FolderOpen size={14} aria-hidden="true" />}
+            disabled={!snapshot || busy || picking || unavailable || !canPickFolder}
+            loading={picking}
+            onClick={() => void handlePickFolder()}
+          >
+            {pickFolderLabel}
+          </Button>
+        </div>
+      </div>
+
+      <div className={styles.checks}>
+        <Checkbox
+          checked={allowEvidence}
+          disabled={!snapshot || busy || unavailable}
+          onChange={event => {
+            setAllowEvidence(event.target.checked)
+            setConsent(false)
+          }}
+          label={t('delegation.evidence')}
+        />
+        <Checkbox
+          checked={consent}
+          disabled={!snapshot || busy || unavailable}
+          onChange={event => setConsent(event.target.checked)}
+          label={allowEvidence ? t('delegation.consentEvidence') : t('delegation.consent')}
+        />
+      </div>
+
+      <p className={styles.hint}>{t('delegation.analysis')}</p>
+
+      <div className={styles.actions}>
+        <Button
+          variant="primary"
+          size="sm"
+          disabled={!canAuthorize}
+          loading={busy}
+          onClick={() => void apply(async () => {
+            await window.oxe.delegation.configureTarget(scopeId, targetPath.trim(), true, allowEvidence)
+            setTargetPath('')
+            setAllowEvidence(false)
+            setConsent(false)
+            const disclosure = addSummary.current?.closest('details')
+            if (disclosure) {
+              disclosure.open = false
+              addSummary.current?.focus()
+            }
+          })}
+        >
+          {t('delegation.authorize')}
+        </Button>
+      </div>
+    </div>
+  )
+
   return (
     <div className={styles.root} data-delegation-scope={scopeId} data-project-name={currentName}>
       <section className={styles.card}>
-        <div className={styles.header}>
+        {!compact && <div className={styles.header}>
           <SectionLabel as="h4">{activationLabel}</SectionLabel>
           <p className={styles.hint}>{t('delegation.intro')}</p>
-        </div>
+        </div>}
         <Checkbox
           checked={delegationEnabled}
           disabled={!snapshot || busy || unavailable}
@@ -194,101 +297,24 @@ export function DelegationScopeSettings({
       >
         <div className={styles.header}>
           <SectionLabel as="h4">{t('delegation.destinations')}</SectionLabel>
-          <p className={styles.hint}>{t('delegation.destinationsIntro')}</p>
         </div>
 
-        <div className={styles.fieldGroup}>
-          <Select
-            id={pickerId}
-            aria-label={pickProjectLabel}
-            value={selectedKnownPath}
-            disabled={!snapshot || busy || unavailable || knownRepositories.length === 0}
-            onChange={event => {
-              const next = event.target.value
-              if (next) {
-                setTargetPath(next)
-                setConsent(false)
-                setError('')
-              }
-            }}
-          >
-            <option value="">{pickProjectLabel}</option>
-            {knownRepositories.map(repo => (
-              <option key={repo.rootPath} value={repo.rootPath}>
-                {repo.label}
-              </option>
-            ))}
-          </Select>
-        </div>
-
-        <div className={styles.fieldGroup}>
-          <label className={styles.fieldLabel} htmlFor={pathInputId}>
-            {t('delegation.path')}
-          </label>
-          <div className={styles.pathRow}>
-            <TextField
-              id={pathInputId}
-              mono
-              value={targetPath}
-              disabled={!snapshot || busy || unavailable}
-              onChange={event => {
-                setTargetPath(event.target.value)
-                setConsent(false)
-              }}
-              placeholder={t('delegation.pathPlaceholder')}
-            />
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={<FolderOpen size={14} aria-hidden="true" />}
-              disabled={!snapshot || busy || picking || unavailable || !canPickFolder}
-              loading={picking}
-              onClick={() => void handlePickFolder()}
-            >
-              {pickFolderLabel}
-            </Button>
-          </div>
-        </div>
-
-        <div className={styles.checks}>
-          <Checkbox
-            checked={allowEvidence}
-            disabled={!snapshot || busy || unavailable}
-            onChange={event => {
-              setAllowEvidence(event.target.checked)
-              setConsent(false)
-            }}
-            label={t('delegation.evidence')}
-          />
-          <Checkbox
-            checked={consent}
-            disabled={!snapshot || busy || unavailable}
-            onChange={event => setConsent(event.target.checked)}
-            label={allowEvidence ? t('delegation.consentEvidence') : t('delegation.consent')}
-          />
-        </div>
-
-        <p className={styles.hint}>{t('delegation.analysis')}</p>
-
-        <div className={styles.actions}>
-          <Button
-            variant="primary"
-            size="sm"
-            disabled={!canAuthorize}
-            loading={busy}
-            onClick={() => void apply(async () => {
-              await window.oxe.delegation.configureTarget(scopeId, targetPath.trim(), true, allowEvidence)
-              setTargetPath('')
-              setAllowEvidence(false)
-              setConsent(false)
-            })}
-          >
-            {t('delegation.authorize')}
-          </Button>
-        </div>
+        {compact ? (
+          <details className={styles.disclosure} onToggle={event => {
+            if (!event.currentTarget.open) setConsent(false)
+          }}>
+            <summary ref={addSummary}>{t('delegation.addDestination')}</summary>
+            {destinationForm}
+          </details>
+        ) : destinationForm}
 
         {error ? <Notice intent="danger">{error}</Notice> : null}
 
+        {compact && snapshot && (
+          <p className={styles.destinationStatus}>
+            {targets.length > 0 ? t('delegation.revokeWarning') : noTargetsLabel}
+          </p>
+        )}
         {targets.length > 0 ? (
           <ul className={styles.targetsList}>
             {targets.map(target => (
@@ -316,7 +342,7 @@ export function DelegationScopeSettings({
               </li>
             ))}
           </ul>
-        ) : (
+        ) : !compact && (
           <EmptyState compact title={noTargetsLabel} />
         )}
       </section>

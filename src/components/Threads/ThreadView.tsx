@@ -1,3 +1,4 @@
+import { resumeConversation } from '../../app/resumeConversation'
 import { useThreadFolds } from './useThreadFolds'
 import { RequestNavigation, focusRequest } from './ThreadRequestSlot'
 import { Button, cx, ErrorState, Skeleton, Spinner, toast } from '../../ui'
@@ -385,6 +386,13 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
     const ending = /^\/(archive|delete)$/i.exec(text.trim())
     if (ending && snapshot.thread.ownedWorktree) {
       useThreadWorktreeFinishStore.getState().ask(id, ending[1].toLowerCase() as 'archive' | 'delete')
+      if (useThreadStore.getState().drafts[id] === text) useThreadStore.getState().setDraft(id, '')
+      return
+    }
+    const resume = /^\/resume\s+(.+)$/i.exec(text.trim())
+    if (resume) {
+      useThreadStore.getState().adopt(await resumeConversation(api, id, resume[1].trim()))
+      setPanel(null)
       if (useThreadStore.getState().drafts[id] === text) useThreadStore.getState().setDraft(id, '')
       return
     }
@@ -793,8 +801,9 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
         <ThreadTimelineWindow key={'timeline:' + (snapshot?.thread.id ?? 'empty')} rows={timelineRows} scrollRef={timeline} followingRef={timelineFollowing} onViewportUpdateRef={updateTimelineViewport} scrollToRef={scrollToRow} estimateRowSize={estimateTimelineRowSize}>{renderTimelineRow}</ThreadTimelineWindow>
         {snapshot && <ThreadMcpReceipts key={snapshot.thread.id} threadId={snapshot.thread.id} events={snapshot.events} />}
         {pendingMessage && <article className="thread-message thread-message-user thread-message-outgoing" aria-label={t('view.sendingMessage')}>{pendingMessage.attachments.length > 0 && <ul className="thread-sent-attachments" aria-label={t('view.attachments')}>{pendingMessage.attachments.map(attachment => <li key={attachment.id} title={attachment.name}><ImageIcon size={14} aria-hidden="true" /><span>{attachment.name}</span><small>{t('view.kilobytes', { size: formatNumber(Math.ceil(attachment.bytes / 1024)) })}</small></li>)}</ul>}<ThreadMessageBody text={pendingMessage.text} role="user" /><small className="thread-message-outgoing-status">{t('view.sending')}</small></article>}
-        {snapshot && !pendingMessage && !snapshot.page?.hasMore && !lastPrompt && snapshot.thread.status === 'idle'
-          && (personalAgentMeta ? (
+        {snapshot && !pendingMessage && !snapshot.page?.hasMore && !lastPrompt && !lastConversationMessage && snapshot.thread.status === 'idle'
+          && (snapshot.thread.nativeSessionId ? <p role="status">{t('commandDialog.linkedWithoutHistory')}</p> :
+          personalAgentMeta ? (
             <StandaloneAgentEmptyState
               agent={personalAgentMeta}
               thread={snapshot.thread}

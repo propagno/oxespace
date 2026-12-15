@@ -37,6 +37,7 @@
   gap: var(--space-1);
 }
 
+.destinationStatus,
 .hint {
   margin: 0;
   color: var(--tx-muted);
@@ -129,4 +130,40 @@
 .targetMeta {
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
+}
+
+.form {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-3);
+}
+
+.disclosure {
+  min-width: 0;
+}
+
+.disclosure summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--tx-primary);
+  font-size: var(--fs-sm);
+  font-weight: var(--weight-medium);
+}
+
+.disclosure[open] summary {
+  margin-bottom: var(--space-3);
+}
+
+.disclosure .pathRow {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.disclosure .pathRow > :first-child {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.disclosure[open] ~ .destinationStatus {
+  display: none;
 }

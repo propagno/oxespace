@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronRight, CircleHelp, Copy, Globe, History, Info, Keyboard, LayoutGrid, Maximize2, Minimize2, MoreHorizontal, PanelBottom, PanelRight, Pencil, RotateCcw, Search, SquareTerminal, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, CircleHelp, Copy, Globe, History, Info, Keyboard, LayoutGrid, Maximize2, MessageSquare, Minimize2, MoreHorizontal, PanelBottom, PanelRight, Pencil, RotateCcw, Search, SquareTerminal, X } from 'lucide-react'
 import { Suspense, useEffect, useId, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import type { AgentProfile, AgentProvider } from '../../../shared/types/agent'
 import type { TerminalStatusResult } from '../../../shared/types/ipc'
@@ -490,7 +490,7 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
             </span>
           )}
           {isTerminalPane && <PanePhoneHeaderMark paneId={pane.id} />}
-          {isTerminalPane && resume && <PaneResumeMarker paneId={pane.id} outcome={resume} />}
+          {isTerminalPane && terminalState.status === 'running' && resume && <PaneResumeMarker paneId={pane.id} outcome={resume} />}
         </>}
         branch={isTerminalPane ? <PaneBranchBadge paneId={pane.id} workspace={workspace} pane={pane} /> : null}
         meta={headerMeta}
@@ -606,6 +606,11 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
             {menuOpen ? (
               <div ref={popoverRef} className="pane-actions-popover" role="menu" aria-label={tc('paneMenu.more')} data-testid="pane-actions-menu" data-placement={menuPlacement.bottom === undefined ? 'below' : 'above'} style={{ position: 'fixed', top: menuPlacement.top ?? 'auto', bottom: menuPlacement.bottom ?? 'auto', right: menuPlacement.right ?? 'auto', left: menuPlacement.left ?? 'auto', maxHeight: menuPlacement.maxHeight, overflowY: 'auto', width: 'min(292px, 80vw)', maxWidth: 'calc(100vw - 32px)' }}>
                 {isTerminalPane ? <>
+                  {isAiAgentPane && <Button variant="ghost" role="menuitem" className={paneMenu.item} onClick={event => {
+                    event.stopPropagation()
+                    runMenuAction(() => { void import('../../app/openPaneInChat').then(({ openPaneInChat }) =>
+                      openPaneInChat(pane.id, pane.rootPath ?? workspace.rootPath, terminalState.agentState === 'working')) })
+                  }}><MessageSquare size={14} aria-hidden="true" />{tc('paneMenu.openSessionChat')}</Button>}
                   <Button variant="ghost" role="menuitem" className={paneMenu.item} onClick={event => { event.stopPropagation(); runMenuAction(() => setDetailsOpen(true)) }}><Info size={14} aria-hidden="true" />{tc('paneMenu.details')}</Button>
                   <Button variant="ghost" role="menuitem" className={paneMenu.item} data-testid="pane-why-status" onClick={event => { event.stopPropagation(); runMenuAction(() => setExplainOpen(true)) }}><CircleHelp size={14} aria-hidden="true" />{tc('paneMenu.whyStatus')}</Button>
                   <div role="separator" className="pane-actions-popover-sep" />

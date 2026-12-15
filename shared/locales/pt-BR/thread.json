@@ -224,6 +224,8 @@
     "exactFolded": "Texto exato"
   },
   "commandDialog": {
+    "resumeUnavailable": "Não foi possível confirmar a sessão. Confira o ID, a pasta e o provedor.",
+    "linkedWithoutHistory": "Sessão vinculada. O provedor não disponibilizou mensagens anteriores neste computador.",
     "surface": {
       "rename": "O novo nome aparece na lista de sessões e no cabeçalho da conversa.",
       "sessions": "Escolha uma conversa salva ou uma sessão do provedor neste projeto.",
@@ -1479,7 +1481,7 @@
   "projectSettings": {
     "saveFailed": "Não foi possível salvar as configurações do projeto.",
     "title": "Projeto do OxeChat · {{name}}",
-    "description": "Estas configurações valem para este projeto do OxeChat. As configurações do workspace do OxeCode são separadas.",
+    "description": "As configurações do workspace do OxeCode são separadas.",
     "directory": "Diretório do projeto",
     "unavailable": "Este diretório não está disponível. Escolha o novo local para retomar o trabalho.",
     "relinkMissing": "Religar o diretório ausente",

@@ -51,6 +51,8 @@ export function ThreadProjectSettingsDialog({ project, unavailable, onClose, ret
       </div>
       <div className="thread-create-section">
         <DelegationScopeSettings
+          key={scope}
+          compact
           scopeId={scope}
           currentRootPath={project.contexts[0]?.rootPath}
           currentName={project.displayName}

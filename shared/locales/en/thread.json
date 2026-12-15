@@ -217,6 +217,8 @@
     "exactFolded": "Exact text"
   },
   "commandDialog": {
+    "resumeUnavailable": "Could not confirm the session. Check the ID, directory and provider.",
+    "linkedWithoutHistory": "Session linked. The provider supplied no previous messages on this computer.",
     "surface": {
       "rename": "The new name appears in the session list and conversation header.",
       "sessions": "Choose a saved conversation or provider session in this project.",
@@ -1434,7 +1436,7 @@
   "projectSettings": {
     "saveFailed": "Could not save project settings.",
     "title": "OxeChat project · {{name}}",
-    "description": "These settings apply to this OxeChat project. OxeCode workspace settings are separate.",
+    "description": "OxeCode workspace settings are separate.",
     "directory": "Project directory",
     "unavailable": "This directory is unavailable. Choose its new location to resume work.",
     "relinkMissing": "Relink missing directory",
