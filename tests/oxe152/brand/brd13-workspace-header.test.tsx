@@ -105,7 +105,7 @@ describe('OXE-79 BRD-13 the OxeCode workspace header (A29)', () => {
     expect(header()).toHaveTextContent('demo-repo')
     expect(header().querySelectorAll('[data-ui="workspace-branch"]')).toHaveLength(0)
     const text = header().textContent ?? ''
-    expect(text).not.toMatch(/OxeCode\s*·/)
+    expect(text).not.toMatch(/Code\s*·/)
     expect(text).not.toContain(tc('workspace.status.panes', { count: 4 }))
   })
 

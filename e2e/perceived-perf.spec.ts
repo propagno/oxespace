@@ -245,7 +245,7 @@ function probeInPage(probe: Probe): Promise<Sample> {
   })
 }
 
-type View = 'OxeCode' | 'OxeChat' | 'OxeQuery'
+type View = 'Code' | 'Chat' | 'Query'
 interface Surface { name: string; probe: Probe; /** Untimed setup, then tags the control to click. */ arm: (page: Page) => Promise<void>; /** Untimed teardown. */ leave?: (page: Page) => Promise<void> }
 
 const MODE_PROBE = { dialog: false, settleMs: 300, timeoutMs: 10_000 }
@@ -255,11 +255,11 @@ const settingsSurface = (name: string, page: 'providers' | 'appearance'): Surfac
   name,
   probe: { dialog: true, sidebar: false, settleMs: 300, timeoutMs: 10_000, content: ['.settings-center-content :is(h2, h3)', '.settings-center-content :is(button, input, select, textarea, [role="switch"])'] },
   arm: async p => {
-    await modeButton(p, 'OxeCode').click()
+    await modeButton(p, 'Code').click()
     // F7.2: a view switch commits after the selected button has painted, so let it land before tagging a control the
     // commit re-renders (untimed setup).
-    await expect(modeButton(p, 'OxeCode')).toHaveAttribute('aria-selected', 'true')
-    await expect(modeButton(p, 'OxeCode')).not.toHaveAttribute('aria-busy', 'true')
+    await expect(modeButton(p, 'Code')).toHaveAttribute('aria-selected', 'true')
+    await expect(modeButton(p, 'Code')).not.toHaveAttribute('aria-busy', 'true')
     await p.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     await p.evaluate(target => localStorage.setItem('oxe.settings.destination', JSON.stringify({ scope: 'application', page: target })), page)
     await p.getByRole('button', { name: 'Open settings' }).first().evaluate(el => el.setAttribute('data-perf-trigger', ''))
@@ -271,9 +271,9 @@ const settingsSurface = (name: string, page: 'providers' | 'appearance'): Surfac
 })
 
 const SURFACES: Surface[] = [
-  { name: 'OxeChat (Thread)', arm: armMode('OxeChat'), probe: { ...MODE_PROBE, sidebar: true, text: 'How should sessions be stored?', content: ['.thread-host .thread-timeline', 'aside.thread-navigation'] } },
-  { name: 'OxeQuery', arm: armMode('OxeQuery'), probe: { ...MODE_PROBE, sidebar: true, content: ['.oq-host .oq-view', 'aside.oq-sidebar .oq-sidebar-content header'] } },
-  { name: 'OxeCode (Code)', arm: armMode('OxeCode'), probe: { ...MODE_PROBE, sidebar: false, content: ['.workspace-host:not(.workspace-host-hidden) [data-testid="terminal-pane"]'] } },
+  { name: 'OxeChat (Thread)', arm: armMode('Chat'), probe: { ...MODE_PROBE, sidebar: true, text: 'How should sessions be stored?', content: ['.thread-host .thread-timeline', 'aside.thread-navigation'] } },
+  { name: 'OxeQuery', arm: armMode('Query'), probe: { ...MODE_PROBE, sidebar: true, content: ['.oq-host .oq-view', 'aside.oq-sidebar .oq-sidebar-content header'] } },
+  { name: 'OxeCode (Code)', arm: armMode('Code'), probe: { ...MODE_PROBE, sidebar: false, content: ['.workspace-host:not(.workspace-host-hidden) [data-testid="terminal-pane"]'] } },
   settingsSurface('Settings · Agents', 'providers'),
   settingsSurface('Settings · Appearance', 'appearance')
 ]
@@ -287,7 +287,7 @@ const CODE_COLD: Surface = {
   name: 'OxeCode (Code)',
   probe: SURFACES.find(s => s.name === 'OxeCode (Code)')!.probe,
   arm: async page => {
-    await page.getByTestId('first-run').getByRole('button', { name: /^OxeCode\b/ }).evaluate(el => el.setAttribute('data-perf-trigger', ''))
+    await page.getByTestId('first-run').getByRole('button', { name: /^Code\b/ }).evaluate(el => el.setAttribute('data-perf-trigger', ''))
   }
 }
 
@@ -380,7 +380,7 @@ async function session(shots: boolean): Promise<void> {
     // Launch makes the workspace (not measured); the first run stays at Step 2 until its footer OxeCode (OXE-331).
     await page.getByTestId('wizard-launch-btn').click()
     await page.getByTestId('wizard-launch-btn').waitFor({ state: 'hidden', timeout: 30_000 })
-    await page.getByTestId('first-run').getByRole('button', { name: /^OxeCode\b/ }).waitFor({ state: 'visible', timeout: 30_000 })
+    await page.getByTestId('first-run').getByRole('button', { name: /^Code\b/ }).waitFor({ state: 'visible', timeout: 30_000 })
     // Armed and clicked as soon as the footer shows (OXE-391): a fixed wait here let the OxeCode screen preload first.
     const record = (phase: 'cold' | 'warm', name: string, sample: Sample): void => {
       if (shots) return

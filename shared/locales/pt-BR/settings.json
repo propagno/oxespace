@@ -211,15 +211,15 @@
     },
     "density": {
       "title": "Densidade",
-      "hint": "Quão juntos ficam controles e listas. Os workspaces e a lista do OxeChat seguem esta opção, a menos que tenham a própria.",
+      "hint": "Quão juntos ficam controles e listas. Os workspaces e a lista do Chat seguem esta opção, a menos que tenham a própria.",
       "compact": "Compacta",
       "comfortable": "Confortável",
       "workspaceOverride_one": "1 workspace usa a própria densidade.",
       "workspaceOverride_many": "{{count}} workspaces usam a própria densidade.",
       "workspaceOverride_other": "{{count}} workspaces usam a própria densidade.",
       "useAppInWorkspaces": "Usar a densidade do app em todos os workspaces",
-      "threadOverride": "A lista do OxeChat usa a própria densidade: {{density}}.",
-      "useAppInThread": "Usar a densidade do app na lista do OxeChat"
+      "threadOverride": "A lista do Chat usa a própria densidade: {{density}}.",
+      "useAppInThread": "Usar a densidade do app na lista do Chat"
     },
     "motion": {
       "title": "Movimento",
@@ -319,8 +319,8 @@
         "ownership": "Origem"
       },
       "kinds": {
-        "chat": "OxeChat",
-        "terminal": "OxeCode",
+        "chat": "Chat",
+        "terminal": "Code",
         "delegation": "Delegação",
         "automation": "Agendado"
       },
@@ -461,12 +461,12 @@
     "minutes_one": "{{count}} minuto sem atividade",
     "minutes_many": "{{count}} minutos sem atividade",
     "minutes_other": "{{count}} minutos sem atividade",
-    "hint": "Cada conversa aberta do OxeChat mantém um processo de agente e os servidores MCP dele rodando. Encerrar as ociosas libera memória; sua próxima mensagem retoma a mesma sessão. Uma conversa com turno em andamento, pergunta, mensagens na fila, tarefa em segundo plano ou permissão liberada para a sessão continua aberta.",
+    "hint": "Cada conversa aberta do Chat mantém um processo de agente e os servidores MCP dele rodando. Encerrar as ociosas libera memória; sua próxima mensagem retoma a mesma sessão. Uma conversa com turno em andamento, pergunta, mensagens na fila, tarefa em segundo plano ou permissão liberada para a sessão continua aberta.",
     "saveFailed": "Não foi possível salvar esta configuração"
   },
   "conversation": {
     "title": "Conversas",
-    "description": "Padrões enxutos para como o OxeChat mostra raciocínio, comandos e turnos em andamento.",
+    "description": "Padrões enxutos para como o Chat mostra raciocínio, comandos e turnos em andamento.",
     "thinkingStyle": {
       "label": "Estilo de raciocínio",
       "hint": "Escolha como o raciocínio do agente aparece durante a resposta e após terminar.",
@@ -488,7 +488,7 @@
     },
     "claudeArtifacts": {
       "label": "Artefatos do Claude (publicar no claude.ai)",
-      "hint": "Dá às conversas do Claude as ferramentas do claude-artifacts, como no terminal do OxeCode. Soma cerca de 8–13 mil tokens a cada pedido. Exige acesso Ask ou Full; vale quando o Claude da conversa iniciar de novo.",
+      "hint": "Dá às conversas do Claude as ferramentas do claude-artifacts, como no terminal do Code. Soma cerca de 8–13 mil tokens a cada pedido. Exige acesso Ask ou Full; vale quando o Claude da conversa iniciar de novo.",
       "saveFailed": "Não foi possível salvar a configuração de artefatos do Claude."
     },
     "activeTurnAction": {
@@ -975,7 +975,7 @@
         "paneConversation": "Ler mensagens mais antigas de um agente no terminal"
       },
       "forbidden": {
-        "oxequeryApprove": "Aprovar mudanças do OxeQuery",
+        "oxequeryApprove": "Aprovar mudanças do Query",
         "mcpConfirm": "Confirmar chamadas de ferramentas MCP que pedem confirmação",
         "mcpTrust": "Confiar em um servidor MCP",
         "accountsSignIn": "Entrar em uma conta",
@@ -1049,7 +1049,7 @@
       "mcpAndSkills": "Servidores MCP e skills",
       "project": "Grupos que este projeto escolhe",
       "role": "Grupos que seguem o papel",
-      "roleIntro": "Estes vêm com o que a conversa ou o terminal é: membro da Equipe do projeto, uma tarefa delegada ou um agente num terminal OxeCode. Não podem ser mudados aqui."
+      "roleIntro": "Estes vêm com o que a conversa ou o terminal é: membro da Equipe do projeto, uma tarefa delegada ou um agente num terminal Code. Não podem ser mudados aqui."
     },
     "groups": {
       "core": {
@@ -1062,7 +1062,7 @@
       },
       "data": {
         "name": "Dados",
-        "description": "Bancos de dados e contêineres; toda leitura e mudança de dados é aprovada por você no OxeQuery."
+        "description": "Bancos de dados e contêineres; toda leitura e mudança de dados é aprovada por você no Query."
       },
       "docs": {
         "name": "Documentação",
@@ -1093,8 +1093,8 @@
         "description": "A conversa própria de um membro de canal (Canais beta): ler o canal, passar trabalho a outros membros, fazer-lhes uma pergunta curta e postar o resultado."
       },
       "code": {
-        "name": "Terminal OxeCode",
-        "description": "Agentes em terminais OxeCode: painéis, terminais, scripts, jobs em segundo plano, worktrees, tarefas e agentes. Sempre ligado lá, nunca oferecido a uma conversa do OxeChat."
+        "name": "Terminal Code",
+        "description": "Agentes em terminais Code: painéis, terminais, scripts, jobs em segundo plano, worktrees, tarefas e agentes. Sempre ligado lá, nunca oferecido a uma conversa do Chat."
       }
     },
     "toolCount_one": "{{count}} ferramenta.",
@@ -1124,7 +1124,7 @@
       "role": "Segue o que a conversa ou o terminal é."
     },
     "rules": {
-      "intro": "Cada grupo também lista as suas ferramentas: executar sem perguntar, perguntar a você (o padrão) ou bloquear. O bloqueio vale em todo lugar; executar sem perguntar vale nas conversas do OxeChat.",
+      "intro": "Cada grupo também lista as suas ferramentas: executar sem perguntar, perguntar a você (o padrão) ou bloquear. O bloqueio vale em todo lugar; executar sem perguntar vale nas conversas do Chat.",
       "summary_one": "Regras por ferramenta · {{count}} definida",
       "summary_other": "Regras por ferramenta · {{count}} definidas",
       "summary_many": "Regras por ferramenta · {{count}} definidas",
@@ -1136,8 +1136,8 @@
         "deny": "Bloquear"
       },
       "scope": {
-        "everywhere": "Bloqueada em todo lugar: conversas do OxeChat, terminais OxeCode e MCP.",
-        "oxechat": "Executa sem perguntar nas conversas do OxeChat; agentes em terminais OxeCode seguem as permissões da própria CLI."
+        "everywhere": "Bloqueada em todo lugar: conversas do Chat, terminais Code e MCP.",
+        "oxechat": "Executa sem perguntar nas conversas do Chat; agentes em terminais Code seguem as permissões da própria CLI."
       },
       "source": {
         "user": "Definida na sua política de usuário; mude por lá.",
@@ -1152,7 +1152,7 @@
       "otherEmpty": "Nenhuma regra para ferramentas de outros servidores MCP neste projeto.",
       "confirmAllow": {
         "title": "Executar {{tool}} sem perguntar?",
-        "description": "Nas conversas do OxeChat deste projeto, {{tool}} vai executar sem perguntar antes. Agentes em terminais OxeCode continuam seguindo as permissões da própria CLI. Você pode desfazer isso aqui a qualquer momento.",
+        "description": "Nas conversas do Chat deste projeto, {{tool}} vai executar sem perguntar antes. Agentes em terminais Code continuam seguindo as permissões da própria CLI. Você pode desfazer isso aqui a qualquer momento.",
         "confirm": "Executar sem perguntar"
       }
     },

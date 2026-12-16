@@ -24,7 +24,7 @@ const leaveFirstRunScript = `(() => {
     if (document.querySelector('[data-testid="wizard-launch-btn"]')) return
     const firstRun = document.querySelector('[data-testid="first-run"]')
     if (!firstRun) return
-    const button = [...firstRun.querySelectorAll('button')].find((node) => /^OxeCode\\b/.test((node.getAttribute('aria-label') || node.textContent || '').trim()))
+    const button = [...firstRun.querySelectorAll('button')].find((node) => /^Code\\b/.test((node.getAttribute('aria-label') || node.textContent || '').trim()))
     if (!button) return
     stop()
     button.click()

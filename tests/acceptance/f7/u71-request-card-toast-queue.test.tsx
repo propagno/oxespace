@@ -209,7 +209,7 @@ describe('U7.1 · A request comes to you', () => {
     const decidedRegion = screen.getByRole('region', { name: 'Decided today' })
     expect(within(decidedRegion).getByText('Run npm test')).toBeInTheDocument()
     expect(within(decidedRegion).queryAllByRole('button')).toEqual([])
-    expect(await screen.findByText(/Active across OxeChat & OxeCode · 2/)).toBeInTheDocument()
+    expect(await screen.findByText(/Active across Chat & Code · 2/)).toBeInTheDocument()
     expect(screen.getByText('Checkout refactor')).toBeInTheDocument()
     expect(screen.getByText('Codex CLI')).toBeInTheDocument()
     unmount()

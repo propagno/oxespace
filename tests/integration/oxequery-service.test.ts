@@ -158,7 +158,7 @@ describe('OxeQuery service', () => {
     const { service, calls } = fixture()
     expect((await service.call('nope' as never, {})).ok).toBe(false)
     for (const op of ['containers.list', 'containers.action', 'resources.prune', 'containers.createDatabase']) {
-      await expect(service.call(op as never, { id: 'pg-dev', action: 'stop', kind: 'containers', confirmed: true })).resolves.toMatchObject({ ok: false, error: { code: 'invalid', message: 'Unknown OxeQuery operation.' } })
+      await expect(service.call(op as never, { id: 'pg-dev', action: 'stop', kind: 'containers', confirmed: true })).resolves.toMatchObject({ ok: false, error: { code: 'invalid', message: 'Unknown Query operation.' } })
     }
     expect(calls).toEqual([])
     expect((await service.call('connections.list', 'text' as never)).ok).toBe(false)

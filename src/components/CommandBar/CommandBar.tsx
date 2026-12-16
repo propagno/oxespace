@@ -14,7 +14,7 @@ import type { MainMessage } from '../../../shared/messages'
 import type { Workspace } from '../../../shared/types/workspace'
 import { goToWorkspace } from '../../commands/goTo'
 import { formatChord } from '../../keyboard/chords'
-import { KEYBINDINGS, chordsFor, type KeybindingId } from '../../keyboard/keybindings'
+import { VIEW_NAMES, KEYBINDINGS, chordsFor, type KeybindingId } from '../../keyboard/keybindings'
 import { useCommandHistoryStore } from '../../store/command-history.store'
 import { useSkillStore } from '../../store/skill.store'
 import { useThreadStore } from '../../store/thread.store'
@@ -195,26 +195,26 @@ export function CommandBar({ open, onOpenChange, context, onRun, actions, places
     const modeDestinations = [
       {
         id: 'oxecode',
-        label: 'OxeCode',
-        match: 'oxecode',
+        label: VIEW_NAMES.code,
+        match: 'code oxecode',
         secondary: t('commandBar.destinations.oxecode'),
-        also: 'OxeCode',
+        also: VIEW_NAMES.code,
         shortcut: formatChord('Mod+1')
       },
       {
         id: 'oxechat',
-        label: 'OxeChat',
-        match: 'oxechat',
+        label: VIEW_NAMES.thread,
+        match: 'chat oxechat',
         secondary: t('commandBar.destinations.oxechat'),
-        also: 'OxeChat',
+        also: VIEW_NAMES.thread,
         shortcut: formatChord('Mod+2')
       },
       {
         id: 'oxequery',
-        label: 'OxeQuery',
-        match: 'oxequery',
+        label: VIEW_NAMES.data,
+        match: 'query oxequery',
         secondary: t('commandBar.destinations.oxequery'),
-        also: 'OxeQuery',
+        also: VIEW_NAMES.data,
         shortcut: formatChord('Mod+3')
       },
       {
@@ -268,7 +268,7 @@ export function CommandBar({ open, onOpenChange, context, onRun, actions, places
         domId: nextDomId(),
         primary: th.title,
         secondary: t('commandBar.destinations.conversation'),
-        alsoText: t('commandBar.also', { button: 'OxeChat' }),
+        alsoText: t('commandBar.also', { button: VIEW_NAMES.thread }),
         shortcutText: formatChord('Mod+Enter'),
         parsed: { kind: 'open', query: `beside:${th.id}` }
       }))
@@ -380,7 +380,7 @@ export function CommandBar({ open, onOpenChange, context, onRun, actions, places
             domId: nextDomId(),
             primary: `@${agentName}`,
             secondary: promptText || t('commandBar.agentPrompt', { agent: agentName }),
-            alsoText: t('commandBar.also', { button: 'OxeChat' }),
+            alsoText: t('commandBar.also', { button: VIEW_NAMES.thread }),
             shortcutText: null,
             parsed: { kind: 'agent', provider, text: promptText }
           }
@@ -467,7 +467,7 @@ export function CommandBar({ open, onOpenChange, context, onRun, actions, places
             domId: nextDomId(),
             primary: ws.name,
             secondary: ws.rootPath,
-            alsoText: t('commandBar.also', { button: 'OxeCode' }),
+            alsoText: t('commandBar.also', { button: VIEW_NAMES.code }),
             shortcutText: null,
             title: ws.rootPath,
             parsed: { kind: 'open', query: ws.name }
@@ -553,7 +553,7 @@ export function CommandBar({ open, onOpenChange, context, onRun, actions, places
           domId: nextDomId(),
           primary: goToWorkspace(ws).name,
           secondary: ws.rootPath,
-          alsoText: t('commandBar.also', { button: 'OxeCode' }),
+          alsoText: t('commandBar.also', { button: VIEW_NAMES.code }),
           shortcutText: null,
           title: ws.rootPath,
           parsed: { kind: 'open', query: ws.name }

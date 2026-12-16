@@ -250,13 +250,13 @@ describe('AG-09 · the bell is the history, in the brand signals', () => {
   test('[css] every entry with a place says "{project} · OxeChat / OxeCode" in --tx-muted; app-wide ones and an empty project say none', () => {
     renderPanel()
     const placeOf = (title: string) => rowOf(title).querySelector<HTMLElement>('[data-ui="activity-place"]')
-    expect(placeOf('Fix the login bug')?.textContent?.trim()).toBe('shop · OxeChat')
-    expect(placeOf('Codex')?.textContent?.trim()).toBe('api · OxeCode')
+    expect(placeOf('Fix the login bug')?.textContent?.trim()).toBe('shop · Chat')
+    expect(placeOf('Codex')?.textContent?.trim()).toBe('api · Code')
     expect(usesTok(css(placeOf('Fix the login bug')!, 'color'), 'tx-muted'), '[css] --tx-muted').toBe(true)
     expect(placeOf('Claude quota at 90%')).toBeNull()
     expect(placeOf('Warehouse server')).toBeNull()
-    expect(placeOf('Drop the cache'), 'never an empty "· OxeCode" line').toBeNull()
-    expect(document.body.textContent, 'OxeQuery is not in the bell in this phase').not.toContain('OxeQuery')
+    expect(placeOf('Drop the cache'), 'never an empty "· Code" line').toBeNull()
+    expect(document.body.textContent, 'Query is not in the bell in this phase').not.toContain('Query')
   })
 
   test('[css] an answered request leaves Needs you at once: history with its outcome word and time, under a neutral signal', () => {
@@ -280,7 +280,7 @@ describe('AG-09 · the bell is the history, in the brand signals', () => {
     renderPanel()
     expect(cat('common', 'activity.group.failed', {}, 'pt-BR')).toBe('Falhou')
     expect(screen.getByRole('region', { name: 'Falhou' }).textContent).toContain('Build the app')
-    expect(rowOf('Fix the login bug').querySelector('[data-ui="activity-place"]')?.textContent?.trim()).toBe('shop · OxeChat')
+    expect(rowOf('Fix the login bug').querySelector('[data-ui="activity-place"]')?.textContent?.trim()).toBe('shop · Chat')
     expect(rowOf('Ship the release').textContent).toContain('Permitido')
     expect(rowOf('Drop the cache').textContent).toContain('Negado')
   })

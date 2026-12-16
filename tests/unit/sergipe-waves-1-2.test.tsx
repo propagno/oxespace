@@ -201,10 +201,10 @@ describe('Waves 1 & 2 · Emil Kowalski Motion Gate & Sergipe Atelier Identity', 
     expect(motionCss).toContain('::view-transition-group(oxe-composer-shell)')
 
     applyColorScheme('xingo')
-    render(<SergipeModeStage mascot="velho-chico" modeLabel="OxeQuery" />)
+    render(<SergipeModeStage mascot="velho-chico" modeLabel="Query" />)
     const stage = document.querySelector('[data-ui="sergipe-mode-stage"]')!
     expect(stage).not.toBeNull()
-    expect(stage.textContent).toContain('OxeQuery')
+    expect(stage.textContent).toContain('Query')
 
     const { container } = render(
       <SegmentedControl

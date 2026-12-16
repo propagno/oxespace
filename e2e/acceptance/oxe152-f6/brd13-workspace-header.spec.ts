@@ -18,7 +18,7 @@ test('BRD-13 in the app: the workspace header is the workspace, the panel group 
     await page.getByRole('button', { name: /Collapse the sidebar/i }).click()
     await expect(header).toContainText('demo-repo')
     await expect(header).not.toContainText(/\d+\s+(panes?|painéis|painel)/i)
-    await expect(header).not.toContainText(/OxeCode\s*·/)
+    await expect(header).not.toContainText(/Code\s*·/)
     await expect(header).not.toContainText(/branch unavailable/i)
     const buttons = header.locator('[data-ui="panel-group"] button')
     await expect.poll(() => buttons.count()).toBeGreaterThan(1)

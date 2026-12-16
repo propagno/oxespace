@@ -39,7 +39,7 @@ describe('application menus', () => {
     const nodes = menus.flatMap(menu => flat(menu.items))
     for (const id of ['tool-editor', 'tool-github', 'tool-background']) {
       const node = nodes.find(value => value.id === id)
-      expect(node, id).toMatchObject({ kind: 'item', unavailable: 'Open a workspace in OxeCode first' })
+      expect(node, id).toMatchObject({ kind: 'item', unavailable: 'Open a workspace in Code first' })
       expect(node && 'disabled' in node ? node.disabled : undefined, id).toBeFalsy()
       if (node?.kind === 'item') node.onSelect()
     }

@@ -763,7 +763,7 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
     {debug && snapshot && <Button size="sm" variant="secondary" onClick={() => setPanel({ kind: 'panel', surface: 'events', title: t('presentation.inspect') })}>{t('presentation.inspect')}</Button>}
     <RequestNavigation.Provider value={jumpToRequest}>
     <div ref={timeline} className="thread-timeline" role="region" tabIndex={0} aria-label={t('view.history')} {...timelineProps}>
-      {!snapshot && !selectedId && <SergipeModeStage modeLabel="OxeChat" hideBadge />}
+      {!snapshot && !selectedId && <SergipeModeStage modeLabel="Chat" hideBadge />}
       {snapshot && <ThreadTurnMinimap rows={timelineRows} activeTurnId={activeTurnId} scrollTo={scrollTo} />}
       <div ref={timelineContent} className="thread-reading-column" data-ui="chat-column">
         {/* Zero-height sticky anchor: the strip overlays the top edge without shifting the rows below. */}

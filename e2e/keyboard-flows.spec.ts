@@ -134,7 +134,7 @@ test('sidebars: "/" finds the filter, Ctrl+B folds the Code sidebar, the Thread 
     // Thread sidebar: the same "/" reaches its filter, and the width handle answers the arrows, Home and End.
     await registerThreadProject(app, page, workspaceRoot)
     await openThreadWithState(app, page, workspaceRoot, 'conversation')
-    const sidebar = page.getByRole('complementary', { name: 'OxeChat sidebar' })
+    const sidebar = page.getByRole('complementary', { name: 'Chat sidebar' })
     await focusNothing(page)
     await page.keyboard.press('/')
     const threads = sidebar.getByRole('searchbox', { name: 'Filter conversations' })
@@ -144,7 +144,7 @@ test('sidebars: "/" finds the filter, Ctrl+B folds the Code sidebar, the Thread 
     await page.keyboard.press('Control+a')
     await page.keyboard.press('Delete')
 
-    const handle = sidebar.getByRole('separator', { name: 'OxeChat sidebar width' })
+    const handle = sidebar.getByRole('separator', { name: 'Chat sidebar width' })
     await handle.focus()
     const width = async () => Number(await handle.getAttribute('aria-valuenow'))
     const start = await width()
@@ -172,7 +172,7 @@ test('OxeQuery grid: arrows, extend, jump, open a row and let go of the selectio
   try {
     await resizeWindow(app, 1280, 800)
     await openDemoWorkspace(page, workspaceRoot)
-    await page.getByRole('tablist', { name: 'Application view' }).getByRole('tab', { name: 'OxeQuery' }).click()
+    await page.getByRole('tablist', { name: 'Application view' }).getByRole('tab', { name: 'Query' }).click()
     await connectFromContainer(page, 'pg-dev')
     const tree = page.getByRole('tree', { name: 'Schema objects' })
     await tree.getByRole('treeitem', { name: 'users', exact: true }).click({ position: { x: 12, y: 8 } })

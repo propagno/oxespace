@@ -128,7 +128,7 @@ describe('Settings › Tools', () => {
     expect(within(core).queryByRole('radiogroup')).toBeNull()
     expect(screen.getByRole('radiogroup', { name: 'How Data is offered in this project' })).toBeVisible()
     expect(screen.getByText('≈ 5,144 tokens · 12,345 characters')).toBeVisible()
-    for (const name of ['Team', 'Delegated task', 'OxeCode terminal']) {
+    for (const name of ['Team', 'Delegated task', 'Code terminal']) {
       const role = await panel(name)
       expect(within(role).getByText('By role')).toBeVisible()
       expect(within(role).queryByRole('radiogroup')).toBeNull()
@@ -169,7 +169,7 @@ describe('Settings › Tools', () => {
     const select = await within(orchestration).findByRole('combobox', { name: 'Rule for oxespace_delegate_task' })
     fireEvent.change(select, { target: { value: 'deny' } })
     await waitFor(() => expect(api.setToolRule).toHaveBeenCalledWith({ rootPath: ROOT, server: 'oxespace-delegation', tool: 'oxespace_delegate_task', decision: 'deny' }))
-    expect(await within(orchestration).findByText('Blocked everywhere: OxeChat conversations, OxeCode terminals and MCP.')).toBeInTheDocument()
+    expect(await within(orchestration).findByText('Blocked everywhere: Chat conversations, Code terminals and MCP.')).toBeInTheDocument()
     expect(within(orchestration).getByText('Rules per tool · 1 set')).toBeInTheDocument()
 
     fireEvent.change(select, { target: { value: 'allow' } })
@@ -177,7 +177,7 @@ describe('Settings › Tools', () => {
     expect(api.setToolRule).toHaveBeenCalledTimes(1)
     fireEvent.click(within(dialog).getByRole('button', { name: 'Run without asking' }))
     await waitFor(() => expect(api.setToolRule).toHaveBeenLastCalledWith({ rootPath: ROOT, server: 'oxespace-delegation', tool: 'oxespace_delegate_task', decision: 'allow' }))
-    expect(await within(orchestration).findByText(/Runs without asking in OxeChat conversations/)).toBeInTheDocument()
+    expect(await within(orchestration).findByText(/Runs without asking in Chat conversations/)).toBeInTheDocument()
   })
 
   it('does not offer running without asking for a tool you confirm each time, and keeps user rules read only', async () => {

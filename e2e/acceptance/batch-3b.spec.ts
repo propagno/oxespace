@@ -95,7 +95,7 @@ test('#210 Settings › Tools on the real app: what the page sets reaches the ag
       tools = await openTools()
       await tools.getByRole('region', { name: 'App', exact: true }).getByText(/^Rules per tool/).click()
       // "Run without asking" asks first; Cancel changes nothing.
-      await tools.getByRole('region', { name: 'OxeCode terminal', exact: true }).getByText(/^Rules per tool/).click()
+      await tools.getByRole('region', { name: 'Code terminal', exact: true }).getByText(/^Rules per tool/).click()
       const write = ruleFor('oxespace_stop_background_job')
       const previous = await write.inputValue()
       await write.selectOption('allow')
@@ -221,7 +221,7 @@ test('#176 Settings states, #414 the cold switch to OxeChat, and the 1.4.0 notes
       out.filterEmpty = (await settings.innerText()).replace(/\s+/g, ' ').slice(0, 200)
     }
     console.log('B3B', JSON.stringify(out))
-    expect.soft(out.threadColdMs as number, 'OxeChat cold switch').toBeLessThan(1_500)
+    expect.soft(out.threadColdMs as number, 'Chat cold switch').toBeLessThan(1_500)
     expect.soft(out.activity, 'Activity bell opens the activity center (CR OXE-296: Ctrl+Shift+A moved to approvals queue)').toBe(true)
     expect.soft(JSON.stringify([out.menu, out.helpMenu, out.paletteReport]), 'Help › Report a problem').toMatch(/Report a problem/)
     expect.soft(out.categories, 'Settings › Terminal & Shortcuts exists').toContain('Terminal & Shortcuts')

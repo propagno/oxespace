@@ -8,8 +8,8 @@ test('opens in Brazilian Portuguese on a Portuguese system and switches to Engli
   try {
     await expect(page.locator('html')).toHaveAttribute('lang', 'pt-BR')
     const views = page.getByRole('tablist', { name: 'Visão do aplicativo' })
-    await expect(views.getByRole('tab', { name: 'OxeCode', exact: true })).toHaveAttribute('title', /^OxeCode: terminais e agentes nos seus workspaces \(.+\)$/)
-    await expect(views.getByRole('tab', { name: 'OxeChat', exact: true })).toHaveAttribute('title', /^OxeChat: conversas com um agente \(.+\)$/)
+    await expect(views.getByRole('tab', { name: 'Code', exact: true })).toHaveAttribute('title', /^Code: terminais e agentes nos seus workspaces \(.+\)$/)
+    await expect(views.getByRole('tab', { name: 'Chat', exact: true })).toHaveAttribute('title', /^Chat: conversas com um agente \(.+\)$/)
 
     await openSettings(page, 'Abrir configurações')
     await expect(page.getByRole('dialog', { name: 'Configurações', exact: true })).toBeVisible()

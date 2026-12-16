@@ -292,7 +292,7 @@ describe('OXE-63 · BRD-03 · tabbar', () => {
   it('CA-1 · sem tablist feita à mão no OxeCode', () => {
     const found = CODE_DIRS.flatMap(dir => tsxUnder(join(COMPONENTS, dir)))
       .filter(path => /role=["']tablist["']/.test(readFileSync(path, 'utf8'))).map(path => relative(ROOT, path).split('\\').join('/'))
-    expect(found, 'every OxeCode tab bar is the src/ui Tabs').toEqual([])
+    expect(found, 'every Code tab bar is the src/ui Tabs').toEqual([])
   })
 
   it('CA-1 · medidas das abas do BRD-03 em enforced', () => {
@@ -331,7 +331,7 @@ describe('OXE-63 · BRD-03 · buttons', () => {
 
   it('CA-3 · contagem de botões crus cai e a trava desce', () => {
     const files = CODE_DIRS.flatMap(dir => tsxUnder(join(COMPONENTS, dir)))
-    expect(files.length, 'the four OxeCode folders hold their components (38 .tsx on main)').toBeGreaterThan(30)
+    expect(files.length, 'the four Code folders hold their components (38 .tsx on main)').toBeGreaterThan(30)
     const total = files.reduce((sum, path) => sum + rawIn(path), 0)
     expect(total, 'raw <button in src/components/{Workspace,Grid,Panes,Sidebar} (83 on main 24507378b)').toBeLessThan(83)
     const none = ['Sidebar/CodeRail.tsx', 'Sidebar/SidebarCollapseButton.tsx', 'Workspace/WorkspaceSurface.tsx', 'Workbench/WorkbenchPanelMenu.tsx']
@@ -354,6 +354,6 @@ describe('OXE-63 · BRD-03 · buttons', () => {
     expect(fonts.filter(measure => measure !== plain && measure !== large).map(measure => measure.id), 'no other button font target').toEqual([])
     expect([plain?.state, large?.state]).toEqual(['enforced', 'enforced'])
     const raw = measures.find(measure => measure.id === 'BRD-03.raw-button.count')
-    expect(typeof raw?.select === 'string' && !/^button\b/.test(raw.select) && /button:not\(\[data-ui\]\)/.test(raw.select), `the raw-button count is scoped to the OxeCode surface: ${JSON.stringify(raw?.select)}`).toBe(true)
+    expect(typeof raw?.select === 'string' && !/^button\b/.test(raw.select) && /button:not\(\[data-ui\]\)/.test(raw.select), `the raw-button count is scoped to the Code surface: ${JSON.stringify(raw?.select)}`).toBe(true)
   })
 })

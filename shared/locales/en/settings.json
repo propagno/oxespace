@@ -209,14 +209,14 @@
     },
     "density": {
       "title": "Density",
-      "hint": "How tightly controls and lists sit. Workspaces and the OxeChat list follow this unless you set their own.",
+      "hint": "How tightly controls and lists sit. Workspaces and the Chat list follow this unless you set their own.",
       "compact": "Compact",
       "comfortable": "Comfortable",
       "workspaceOverride_one": "1 workspace uses its own density.",
       "workspaceOverride_other": "{{count}} workspaces use their own density.",
       "useAppInWorkspaces": "Use app density in all workspaces",
-      "threadOverride": "The OxeChat list uses its own density: {{density}}.",
-      "useAppInThread": "Use app density in the OxeChat list"
+      "threadOverride": "The Chat list uses its own density: {{density}}.",
+      "useAppInThread": "Use app density in the Chat list"
     },
     "motion": {
       "title": "Motion",
@@ -311,8 +311,8 @@
         "ownership": "Scope"
       },
       "kinds": {
-        "chat": "OxeChat",
-        "terminal": "OxeCode",
+        "chat": "Chat",
+        "terminal": "Code",
         "delegation": "Delegation",
         "automation": "Scheduled"
       },
@@ -436,12 +436,12 @@
     "never": "Never",
     "minutes_one": "{{count}} minute without activity",
     "minutes_other": "{{count}} minutes without activity",
-    "hint": "Each open OxeChat conversation keeps an agent process and its MCP servers running. Closing idle ones frees memory; your next message resumes the same session. A conversation with a running turn, a question, queued messages, a background task or a permission allowed for the session stays open.",
+    "hint": "Each open Chat conversation keeps an agent process and its MCP servers running. Closing idle ones frees memory; your next message resumes the same session. A conversation with a running turn, a question, queued messages, a background task or a permission allowed for the session stays open.",
     "saveFailed": "Could not save this setting"
   },
   "conversation": {
     "title": "Conversations",
-    "description": "Lean defaults for how OxeChat displays reasoning, tool output, and active turns.",
+    "description": "Lean defaults for how Chat displays reasoning, tool output, and active turns.",
     "thinkingStyle": {
       "label": "Thinking style",
       "hint": "Choose how agent reasoning appears while streaming and after it finishes.",
@@ -463,7 +463,7 @@
     },
     "claudeArtifacts": {
       "label": "Claude artifacts (publish to claude.ai)",
-      "hint": "Gives Claude conversations the claude-artifacts tools, as in an OxeCode terminal. Adds about 8–13k tokens to every request. Needs Ask or Full access; applies when the conversation's Claude starts again.",
+      "hint": "Gives Claude conversations the claude-artifacts tools, as in a Code terminal. Adds about 8–13k tokens to every request. Needs Ask or Full access; applies when the conversation's Claude starts again.",
       "saveFailed": "Could not save the Claude artifacts setting."
     },
     "activeTurnAction": {
@@ -950,7 +950,7 @@
         "paneConversation": "Read older messages of a terminal agent"
       },
       "forbidden": {
-        "oxequeryApprove": "Approve OxeQuery changes",
+        "oxequeryApprove": "Approve Query changes",
         "mcpConfirm": "Confirm MCP tool calls that ask for it",
         "mcpTrust": "Trust an MCP server",
         "accountsSignIn": "Sign in to an account",
@@ -1024,7 +1024,7 @@
       "mcpAndSkills": "MCP servers and skills",
       "project": "Groups this project chooses",
       "role": "Groups that follow the role",
-      "roleIntro": "These come with what a conversation or terminal is: a team member, a delegated task, or an agent in an OxeCode terminal. They cannot be changed here."
+      "roleIntro": "These come with what a conversation or terminal is: a team member, a delegated task, or an agent in a Code terminal. They cannot be changed here."
     },
     "groups": {
       "core": {
@@ -1037,7 +1037,7 @@
       },
       "data": {
         "name": "Data",
-        "description": "Databases and containers; every data read and change is approved by you in OxeQuery."
+        "description": "Databases and containers; every data read and change is approved by you in Query."
       },
       "docs": {
         "name": "Documentation",
@@ -1068,8 +1068,8 @@
         "description": "A channel member's own conversation (Channels beta): read the channel, hand work to other members, ask them a short question and post its result."
       },
       "code": {
-        "name": "OxeCode terminal",
-        "description": "Agents in OxeCode terminals: panes, terminals, scripts, background jobs, worktrees, tasks and agents. Always on there, never offered to an OxeChat conversation."
+        "name": "Code terminal",
+        "description": "Agents in Code terminals: panes, terminals, scripts, background jobs, worktrees, tasks and agents. Always on there, never offered to a Chat conversation."
       }
     },
     "toolCount_one": "{{count}} tool.",
@@ -1098,7 +1098,7 @@
       "role": "Follows what the conversation or terminal is."
     },
     "rules": {
-      "intro": "Each group also lists its tools: run without asking, ask you (the default), or block. Blocking holds everywhere; running without asking holds in OxeChat conversations.",
+      "intro": "Each group also lists its tools: run without asking, ask you (the default), or block. Blocking holds everywhere; running without asking holds in Chat conversations.",
       "summary_one": "Rules per tool · {{count}} set",
       "summary_other": "Rules per tool · {{count}} set",
       "listLabel": "Rules for the tools of {{group}}",
@@ -1109,8 +1109,8 @@
         "deny": "Block"
       },
       "scope": {
-        "everywhere": "Blocked everywhere: OxeChat conversations, OxeCode terminals and MCP.",
-        "oxechat": "Runs without asking in OxeChat conversations; agents in OxeCode terminals follow their own CLI's permissions."
+        "everywhere": "Blocked everywhere: Chat conversations, Code terminals and MCP.",
+        "oxechat": "Runs without asking in Chat conversations; agents in Code terminals follow their own CLI's permissions."
       },
       "source": {
         "user": "Set in your user policy; change it there.",
@@ -1125,7 +1125,7 @@
       "otherEmpty": "No rules for other MCP servers' tools in this project.",
       "confirmAllow": {
         "title": "Run {{tool}} without asking?",
-        "description": "In this project's OxeChat conversations, {{tool}} will run without asking you first. Agents in OxeCode terminals keep following their own CLI's permissions. You can change it back here at any time.",
+        "description": "In this project's Chat conversations, {{tool}} will run without asking you first. Agents in Code terminals keep following their own CLI's permissions. You can change it back here at any time.",
         "confirm": "Run without asking"
       }
     },

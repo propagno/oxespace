@@ -87,8 +87,8 @@ export class AgentActions {
     if (!actor.authenticated) {
       throw new ActionRefused(
         request.brokerRisk === 'read'
-          ? 'Cross-workspace reads require an authenticated OXESpace session (an OxeCode pane) and explicit user authorization.'
-          : 'This action changes OXESpace, so it must come from an agent running inside OXESpace (an OxeCode pane or an OxeChat conversation).',
+          ? 'Cross-workspace reads require an authenticated OXESpace session (a Code pane) and explicit user authorization.'
+          : 'This action changes OXESpace, so it must come from an agent running inside OXESpace (a Code pane or a Chat conversation).',
         'no-execution'
       )
     }

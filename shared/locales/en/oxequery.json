@@ -35,7 +35,7 @@
     "failedCode": "failed ({{code}})",
     "loadMore": "Load more",
     "introContainers": "Every container request an AI agent made, and what you decided.",
-    "emptyContainers": "Agents only reach a container when you turn on agent access for a connection to it in OxeQuery. Every request they make appears here, with what you decided.",
+    "emptyContainers": "Agents only reach a container when you turn on agent access for a connection to it in Query. Every request they make appears here, with what you decided.",
     "detail": {
       "title": "Agent request",
       "open": "Show this request in full",
@@ -277,7 +277,7 @@
     "now": "now: {{fingerprint}}",
     "testFailed": "The connection could not be tested",
     "fromContainerDraft": "From the container {{name}}: host and port are filled in.",
-    "containerPassword": "Type the password. OxeQuery never reads it from the container.",
+    "containerPassword": "Type the password. Query never reads it from the container.",
     "source": "Connection source",
     "sourceDetails": "Enter the details",
     "sourceContainer": "From a running container",
@@ -693,16 +693,16 @@
     "selectNoLimit": "No LIMIT: this query may return every row. On production, add a LIMIT."
   },
   "preferences": {
-    "title": "OxeQuery settings",
+    "title": "Query settings",
     "description": "What is kept, and how far agents may go.",
     "loading": "Loading preferences…",
     "loadFailed": "The settings could not be read",
     "saveFailed": "The settings could not be saved",
-    "riskySaved": "OxeQuery settings saved: it keeps less, or agents may be given more",
+    "riskySaved": "Query settings saved: it keeps less, or agents may be given more",
     "history": "Statements kept per connection",
     "historyHint": "The query history under Library. Older statements are dropped.",
     "audit": "Keep the agent audit log for",
-    "auditHint": "Every request an agent made through OxeQuery, with what was decided.",
+    "auditHint": "Every request an agent made through Query, with what was decided.",
     "days_one": "{{count}} day",
     "days_other": "{{count}} days",
     "ceiling": "The most an agent may be given on a connection that is…",
@@ -989,10 +989,10 @@
     }
   },
   "sidebar": {
-    "label": "OxeQuery sidebar",
+    "label": "Query sidebar",
     "refresh": "Refresh connections",
-    "settings": "OxeQuery settings",
-    "width": "OxeQuery sidebar width"
+    "settings": "Query settings",
+    "width": "Query sidebar width"
   },
   "snippet": {
     "sel": "SELECT … FROM … WHERE",
@@ -1012,7 +1012,7 @@
     "locks": "Waiting sessions"
   },
   "client": {
-    "unavailable": "OxeQuery is unavailable. Restart the updated application.",
+    "unavailable": "Query is unavailable. Restart the updated application.",
     "unknown": "Something went wrong.",
     "hint": "Hint: {{hint}}"
   },

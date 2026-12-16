@@ -33,7 +33,7 @@ const NOT_A_VERB: Record<string, string> = { 'help.about': 'conventional "About 
  */
 const SAME_IN_BOTH = new Set([
   // Product names
-  'OxeCode', 'OxeChat', 'OxeQuery', 'OxePod', 'OXESpace',
+  'Code', 'Chat', 'Query', 'OxePod', 'OXESpace',
   // Terms nobody translates
   'Terminal', 'Git', 'Docker', 'MCP', 'SQL'
 ])

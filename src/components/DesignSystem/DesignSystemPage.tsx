@@ -178,7 +178,7 @@ function StatesGallery(): ReactElement {
     <h2 className={styles.sectionTitle}>Failed</h2>
     <Panel title="Pull requests"><ErrorState title="Could not load pull requests" message="GitHub did not answer. Check your connection and try again." detail="HTTP 502 from api.github.com" onRetry={() => {}} /></Panel>
     <Panel title="Branches"><ErrorState compact title="Could not list branches." onRetry={() => {}} /></Panel>
-    <Panel title="A whole view"><ErrorState brand title="Something went wrong while showing OxeQuery." message="The rest of OXESpace keeps working. Try again, and if it happens again, report it from the Help menu." detail="TypeError: rows is undefined" onRetry={() => {}} /></Panel>
+    <Panel title="A whole view"><ErrorState brand title="Something went wrong while showing Query." message="The rest of OXESpace keeps working. Try again, and if it happens again, report it from the Help menu." detail="TypeError: rows is undefined" onRetry={() => {}} /></Panel>
     <h2 className={styles.sectionTitle}>Succeeded</h2>
     <Panel title="Worktree"><SuccessState title="Worktree created" message="feat/login-redirect is ready in its own folder." actions={<Button size="sm" variant="primary">Open it</Button>} /></Panel>
     <h2 className={styles.sectionTitle}>Offline</h2>

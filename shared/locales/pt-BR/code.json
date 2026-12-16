@@ -272,7 +272,7 @@
     },
     "emptyInChat": "Nenhuma atividade em segundo plano",
     "emptyStatus": "Nenhuma tarefa: {{status}}",
-    "emptyHint": "Rode um comando em segundo plano a partir de um terminal: pressione <strong>{{shortcut}}</strong> e digite <strong>/bg npm run build</strong>. Os comandos que um agente roda no OxeChat ficam naquela conversa.",
+    "emptyHint": "Rode um comando em segundo plano a partir de um terminal: pressione <strong>{{shortcut}}</strong> e digite <strong>/bg npm run build</strong>. Os comandos que um agente roda no Chat ficam naquela conversa.",
     "emptyHintInChat": "Este painel mostra comandos observados na conversa e tarefas gerenciadas pelo projeto. Processos externos podem ficar de fora. Para acompanhar um build, execute <strong>/bg npm run build</strong> no Terminal.",
     "removeFailed": "Não foi possível remover {{name}}",
     "stopFailed": "Não foi possível parar {{name}}",
@@ -514,7 +514,7 @@
       "paste": "Colar",
       "selectAll": "Selecionar tudo",
       "clear": "Limpar",
-      "sendToChat": "Enviar seleção ao OxeChat"
+      "sendToChat": "Enviar seleção ao Chat"
     },
     "agentNotFound": "Agente “{{name}}” não encontrado. Tente: {{options}}…",
     "search": {
@@ -1629,7 +1629,7 @@
     "loading": "Carregando…",
     "intro": "Conhecimento local compartilhado entre as worktrees deste repositório. Cada agente mantém a própria sessão.",
     "enabled": "Ligada",
-    "capture": "Capturar a atividade do projeto (hooks nativos do OxeCode e eventos suportados do OxeChat)",
+    "capture": "Capturar a atividade do projeto (hooks nativos do Code e eventos suportados do Chat)",
     "context": "Fornecer contexto relevante às novas sessões de agentes",
     "privacy": "Prompts capturados, atividade de ferramentas e trechos suportados do assistente Claude ficam no serviço de memória local. O contexto dado a um agente na nuvem pode ir para o fornecedor desse agente. Nenhum modelo na nuvem é configurado para o serviço de memória gerenciado.",
     "runtimeTitle": "Configuração do runtime",
@@ -1857,7 +1857,7 @@
     "choose": "Escolha a pasta do projeto",
     "picking": "Escolhendo…",
     "existing": "Workspaces existentes",
-    "alreadyOpen": "Já aberto no OxeCode",
+    "alreadyOpen": "Já aberto no Code",
     "alreadyHint_one": "Esta pasta já tem um workspace. Abri-lo mantém os terminais e o layout dele.",
     "alreadyHint_many": "Esta pasta já tem {{count}} workspaces. Abrir um deles mantém os terminais e o layout.",
     "alreadyHint_other": "Esta pasta já tem {{count}} workspaces. Abrir um deles mantém os terminais e o layout.",
@@ -2026,7 +2026,7 @@
         "disabled": "O agente está com este servidor desligado.",
         "unknown": "O agente não informou.",
         "not-loaded": "A sessão começou sem ele. Conversas novas o carregam.",
-        "not-checked": "Abra uma conversa do OxeChat para ver se o agente conectou. Os terminais o carregam quando o agente reinicia."
+        "not-checked": "Abra uma conversa do Chat para ver se o agente conectou. Os terminais o carregam quando o agente reinicia."
       }
     },
     "health": {
@@ -2115,7 +2115,7 @@
     "failed": "Não foi possível carregar os servidores MCP",
     "search": "Buscar servidores MCP",
     "searchPlaceholder": "Buscar conexões",
-    "installedNote": "Seus agentes se conectam a estes servidores por conta própria: o Claude Code e o Copilot CLI pelo <strong>.mcp.json</strong> na raiz do workspace, o Codex pelas configurações de inicialização. Testar verifica se o servidor responde; se o agente conectou aparece ao lado dele numa conversa do OxeChat. Reinicie a sessão do agente para aplicar as mudanças.",
+    "installedNote": "Seus agentes se conectam a estes servidores por conta própria: o Claude Code e o Copilot CLI pelo <strong>.mcp.json</strong> na raiz do workspace, o Codex pelas configurações de inicialização. Testar verifica se o servidor responde; se o agente conectou aparece ao lado dele numa conversa do Chat. Reinicie a sessão do agente para aplicar as mudanças.",
     "catalogAdded": "{{name}} está ligado: agentes podem usar as ferramentas dele",
     "catalogAddedTesting": "{{name}} adicionado — testando conexão…",
     "catalogTestFailed": "{{name}} falhou ao iniciar",
@@ -2291,9 +2291,9 @@
     }
   },
   "paneMenu": {
-    "openSessionChat": "Abrir sessão no OxeChat",
+    "openSessionChat": "Abrir sessão no Chat",
     "missingAgentSession": "Ainda não há um ID de sessão do agente. Inicie uma conversa na CLI e tente novamente.",
-    "busyAgentSession": "Aguarde o agente terminar no terminal antes de continuar no OxeChat.",
+    "busyAgentSession": "Aguarde o agente terminar no terminal antes de continuar no Chat.",
     "phoneWrite": "Permitir digitar pelo celular",
     "phoneWriteBadge": "Celular pode digitar",
     "phoneWriteBadgeTitle": "Um celular pareado pode digitar neste terminal. Desligue no menu ⋯.",
@@ -2448,8 +2448,8 @@
     "modeChange": "Implementar alterações",
     "modeAnalysis": "Somente análise",
     "openIn": "Abrir o destino em",
-    "surfaceThread": "Conversa do OxeChat",
-    "surfaceTerminal": "Terminal do OxeCode",
+    "surfaceThread": "Conversa do Chat",
+    "surfaceTerminal": "Terminal do Code",
     "brief": "Resumo da tarefa",
     "briefHint": "Dê ao agente um resultado claro e contexto suficiente para trabalhar sozinho.",
     "objective": "Objetivo",
@@ -2851,7 +2851,7 @@
     "inContent": "No conteúdo das conversas:",
     "inContentIndexing": "No conteúdo das conversas (indexação em andamento):",
     "indexing": "Indexando conversas…",
-    "resumeBefore": "No OxeChat, use",
+    "resumeBefore": "No Chat, use",
     "resumeId": "ID da sessão nativa",
     "resumeAfter": "para abrir a mesma conversa neste projeto.",
     "meta_many": "{{model}} · Atualizada em {{updated}} · {{count}} requisições"
@@ -3115,7 +3115,7 @@
     "moreActions": "Mais ações",
     "openShell": "Abrir um shell",
     "copyId": "Copiar ID do contêiner",
-    "connectInOxeQuery": "Conectar no OxeQuery",
+    "connectInOxeQuery": "Conectar no Query",
     "stopStack": "Parar o stack inteiro…",
     "removeContainer": "Remover contêiner…",
     "stoppedToast": "{{name}} parado",

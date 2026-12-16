@@ -74,7 +74,7 @@ export async function runThreadCommand(host: CommandHost, id: string, text: stri
       memory: 'memories', keymap: 'keybindings'
     }
     name = aliases[name] ?? name
-    if (!hasDesktopCommand(thread.provider, name)) throw Error(`/${name} is not available in OxeChat yet. Use /help to see supported commands.`)
+    if (!hasDesktopCommand(thread.provider, name)) throw Error(`/${name} is not available in Chat yet. Use /help to see supported commands.`)
     if (argument && ['help', 'skills', 'accounts', 'settings', 'pwd', 'status', 'capabilities', 'instructions', 'rules', 'spending', 'work', 'events', 'copy', 'export', 'stop', 'new', 'quit', 'diff', 'usage', 'fork', 'experimental', 'debug-config', 'ps', 'tasks', 'agents', 'worktree', 'memories', 'doctor', 'add-dir', 'approve', 'import', 'theme', 'keybindings', 'terminal-setup', 'privacy-settings', 'recap'].includes(name)) throw Error(`/${name} does not accept arguments in Thread.`)
     if (name === 'delegations' && argument && !/^[a-z0-9-]{8,128}$/i.test(argument)) throw Error('Use /delegation <taskId> with an exact delegation ID.')
     if (name === 'resume' && argument) {
@@ -234,7 +234,7 @@ export async function runThreadCommand(host: CommandHost, id: string, text: stri
     }
     if (name === 'capabilities') {
       const manifest = thread.capabilities ?? threadCapabilityManifest(thread.provider, host.adapterCapabilities(id))
-      return { kind: 'panel', title: 'OxeChat capabilities', rows: Object.entries(manifest.features).map(([label, value]) => ({ label, detail: value.implemented ? `${value.verified} · ${value.enabled ? 'enabled' : 'disabled'}` : value.reason ?? 'Unavailable' })) }
+      return { kind: 'panel', title: 'Chat capabilities', rows: Object.entries(manifest.features).map(([label, value]) => ({ label, detail: value.implemented ? `${value.verified} · ${value.enabled ? 'enabled' : 'disabled'}` : value.reason ?? 'Unavailable' })) }
     }
     if (name === 'copy' || name === 'export') return { kind: 'panel', title: name === 'copy' ? 'Copy response' : 'Export conversation', text: name === 'copy'
       ? snapshot.events.filter(event => event.type === 'message' && event.role === 'assistant').map(event => event.type === 'message' ? event.text : '').at(-1) ?? ''

@@ -72,14 +72,14 @@ export const RISKY_SETTING_ROWS: ReadonlyArray<RiskySettingRow> = [
   },
   {
     id: 'R6',
-    label: 'OxeQuery safety preferences',
+    label: 'Query safety preferences',
     read: () => r6State,
     widen: async () => {
       const prev = r6State
       await applyWithUndo({
         apply: async () => { r6State = true },
         undo: async () => { r6State = prev },
-        done: 'OxeQuery preferences saved'
+        done: 'Query preferences saved'
       })
     }
   },

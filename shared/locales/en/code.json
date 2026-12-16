@@ -267,7 +267,7 @@
     },
     "emptyInChat": "No background activity",
     "emptyStatus": "No jobs: {{status}}",
-    "emptyHint": "Run a command in the background from a terminal: press <strong>{{shortcut}}</strong> and type <strong>/bg npm run build</strong>. Commands an agent runs in OxeChat stay in that conversation.",
+    "emptyHint": "Run a command in the background from a terminal: press <strong>{{shortcut}}</strong> and type <strong>/bg npm run build</strong>. Commands an agent runs in Chat stay in that conversation.",
     "emptyHintInChat": "Only commands and processes visible to this conversation or managed by the project appear here. External processes may be missing. Run <strong>/bg npm run build</strong> in Terminal to track a build.",
     "removeFailed": "Could not remove {{name}}",
     "stopFailed": "Could not stop {{name}}",
@@ -498,7 +498,7 @@
       "paste": "Paste",
       "selectAll": "Select all",
       "clear": "Clear",
-      "sendToChat": "Send selection to OxeChat"
+      "sendToChat": "Send selection to Chat"
     },
     "agentNotFound": "Agent “{{name}}” not found. Try: {{options}}…",
     "search": {
@@ -1566,7 +1566,7 @@
     "loading": "Loading…",
     "intro": "Local knowledge shared across this repository's worktrees. Each agent keeps its own session.",
     "enabled": "Enabled",
-    "capture": "Capture project activity (native OxeCode hooks and supported OxeChat events)",
+    "capture": "Capture project activity (native Code hooks and supported Chat events)",
     "context": "Supply relevant context to new agent sessions",
     "privacy": "Captured prompts, tool activity and supported Claude assistant excerpts stay in the local memory service. Context given to a cloud agent can be sent to that agent's vendor. No cloud model is configured for the managed memory service.",
     "runtimeTitle": "Runtime configuration",
@@ -1789,7 +1789,7 @@
     "choose": "Choose a project folder",
     "picking": "Choosing…",
     "existing": "Existing workspaces",
-    "alreadyOpen": "Already open in OxeCode",
+    "alreadyOpen": "Already open in Code",
     "alreadyHint_one": "This folder already has a workspace. Opening it keeps its terminals and layout.",
     "alreadyHint_other": "This folder already has {{count}} workspaces. Opening one keeps its terminals and layout.",
     "oneTerminal": "One terminal",
@@ -1956,7 +1956,7 @@
         "disabled": "The agent has this server turned off.",
         "unknown": "The agent did not say.",
         "not-loaded": "The session started without it. New conversations pick it up.",
-        "not-checked": "Open an OxeChat conversation to see whether the agent connected. Terminals pick it up when the agent restarts."
+        "not-checked": "Open a Chat conversation to see whether the agent connected. Terminals pick it up when the agent restarts."
       }
     },
     "health": {
@@ -2043,7 +2043,7 @@
     "failed": "Could not load the MCP servers",
     "search": "Search MCP servers",
     "searchPlaceholder": "Search connections",
-    "installedNote": "Your agents connect to these servers themselves: Claude Code and Copilot CLI through <strong>.mcp.json</strong> at the workspace root, Codex through its launch settings. Test checks that a server answers; whether the agent connected shows next to it in an OxeChat conversation. Restart the agent session to pick up changes.",
+    "installedNote": "Your agents connect to these servers themselves: Claude Code and Copilot CLI through <strong>.mcp.json</strong> at the workspace root, Codex through its launch settings. Test checks that a server answers; whether the agent connected shows next to it in a Chat conversation. Restart the agent session to pick up changes.",
     "catalogAdded": "{{name}} is on: agents can use its tools",
     "catalogAddedTesting": "{{name}} added — testing connection…",
     "catalogTestFailed": "{{name}} failed to start",
@@ -2216,9 +2216,9 @@
     }
   },
   "paneMenu": {
-    "openSessionChat": "Open session in OxeChat",
+    "openSessionChat": "Open session in Chat",
     "missingAgentSession": "No provider session ID yet. Start a conversation in the CLI and try again.",
-    "busyAgentSession": "Wait for the agent to finish in the terminal before continuing in OxeChat.",
+    "busyAgentSession": "Wait for the agent to finish in the terminal before continuing in Chat.",
     "phoneWrite": "Allow typing from the phone",
     "phoneWriteBadge": "Phone can type",
     "phoneWriteBadgeTitle": "A paired phone can type in this terminal. Turn it off in the ⋯ menu.",
@@ -2372,8 +2372,8 @@
     "modeChange": "Implement changes",
     "modeAnalysis": "Analysis only",
     "openIn": "Open destination in",
-    "surfaceThread": "OxeChat conversation",
-    "surfaceTerminal": "OxeCode terminal",
+    "surfaceThread": "Chat conversation",
+    "surfaceTerminal": "Code terminal",
     "brief": "Task brief",
     "briefHint": "Give the agent a clear outcome and enough context to work independently.",
     "objective": "Objective",
@@ -2772,7 +2772,7 @@
     "inContent": "In conversation content:",
     "inContentIndexing": "In conversation content (indexing in progress):",
     "indexing": "Indexing conversations…",
-    "resumeBefore": "In OxeChat, use",
+    "resumeBefore": "In Chat, use",
     "resumeId": "native session ID",
     "resumeAfter": "to open the same conversation in this project."
   },
@@ -3034,7 +3034,7 @@
     "moreActions": "More actions",
     "openShell": "Open a shell",
     "copyId": "Copy container ID",
-    "connectInOxeQuery": "Connect in OxeQuery",
+    "connectInOxeQuery": "Connect in Query",
     "stopStack": "Stop the whole stack…",
     "removeContainer": "Remove container…",
     "stoppedToast": "Stopped {{name}}",

@@ -49,7 +49,7 @@ for (const appearance of ['light', 'dark'] as Appearance[]) {
     test.setTimeout(120_000)
     const { app, page, consoleErrors } = await launchWith([RICH], { appearance })
     try {
-      const dialog = page.getByRole('dialog', { name: 'OxeQuery · request from an agent' })
+      const dialog = page.getByRole('dialog', { name: 'Query · request from an agent' })
       await expect(dialog).toBeVisible({ timeout: 15_000 })
       await expect(page.getByTestId('approval-production')).toContainText('Production · billing')
       // The target has its own Where row since #243's design review.

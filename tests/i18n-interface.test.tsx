@@ -54,7 +54,7 @@ describe('text built outside components', () => {
     await act(async () => { await changeLanguage('pt-BR') })
     expect(general()).toBe('Configurações: Abrir as configurações gerais')
     expect(commandCategoryLabel('Help')).toBe('Ajuda')
-    expect(commandCategoryLabel('OxeQuery')).toBe('OxeQuery')
+    expect(commandCategoryLabel('OxeQuery')).toBe('Query')
   })
 
   it('names keyboard shortcuts from the catalog', async () => {

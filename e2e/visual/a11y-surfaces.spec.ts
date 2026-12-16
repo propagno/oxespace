@@ -198,7 +198,7 @@ for (const theme of THEMES) {
       }, () => page.getByRole('dialog').last())
       await page.getByRole('button', { name: 'Close settings', exact: true }).click().catch(() => undefined)
       await reach(`${theme}/oxequery`, found, page, async () => {
-        await page.getByRole('tablist', { name: 'Application view' }).getByRole('tab', { name: 'OxeQuery' }).click()
+        await page.getByRole('tablist', { name: 'Application view' }).getByRole('tab', { name: 'Query' }).click()
         await expect(page.locator('.oq-view')).toBeVisible({ timeout: 15_000 })
       })
       await reach(`${theme}/oxequery-connection-dialog`, found, page, async () => {
@@ -284,7 +284,7 @@ for (const theme of THEMES) {
         await actions.locator('xpath=..').hover()
         await actions.click()
         await page.getByRole('menuitem', { name: 'Project settings' }).click()
-      }, () => page.getByRole('dialog', { name: /^OxeChat project/ }))
+      }, () => page.getByRole('dialog', { name: /^Chat project/ }))
       await dialogScan('thread-accounts', () => page.getByRole('button', { name: 'Agent accounts', exact: true }).click(), () => page.getByRole('dialog', { name: 'Agent accounts' }))
       // Command confirmations come from the real command router; Escape cancels them, so nothing is archived.
       // The fixtures stand in for the main process, so the confirmations are opened from the row menu (the

@@ -491,8 +491,8 @@ describe('A5 · the empty conversation (row 1.0)', () => {
 })
 
 const HEADER_THREAD = { id: 't1', workspaceId: 'ws', projectId: 'project', rootPath: '/repo', provider: 'claude', title: 'Fix login', pinned: false, status: 'idle', nativeSessionId: null, createdAt: 1, updatedAt: 1 } as ConversationThread
-const OPEN_IN_CODE = { en: 'Open in OxeCode', 'pt-BR': 'Abrir no OxeCode' } as const
-const OPEN_WORKTREE_IN_CODE = { en: 'Open the worktree in OxeCode', 'pt-BR': 'Abrir a worktree no OxeCode' } as const
+const OPEN_IN_CODE = { en: 'Open in Code', 'pt-BR': 'Abrir no Code' } as const
+const OPEN_WORKTREE_IN_CODE = { en: 'Open the worktree in Code', 'pt-BR': 'Abrir a worktree no Code' } as const
 const headerProps = (thread: ConversationThread, onOpenInCode: (target: unknown) => Promise<void>) => ({
   thread, pending: false, running: false, onCommand: () => {}, onDelegate: () => {}, onPin: () => {}, onExport: () => {}, onTogglePanel: () => {}, onOpenInCode
 }) as unknown as Parameters<typeof ThreadHeader>[0]

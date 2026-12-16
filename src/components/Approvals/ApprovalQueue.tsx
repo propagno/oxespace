@@ -84,7 +84,7 @@ function paneRequestToQueueItem(req: ApprovalRequest, fallbackAgent: string): Ap
   const text = req.agentText.text || summary
   return {
     agent,
-    conversation: req.target || req.environment?.name || 'OxeCode',
+    conversation: req.target || req.environment?.name || 'Code',
     request: {
       id: req.id,
       nativeId: req.id,

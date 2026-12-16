@@ -450,7 +450,7 @@ test('mode switch: Code ↔ Thread ↔ OxeQuery', async () => {
     const nav = page.getByRole('tablist', { name: 'Application view' })
     await modeButton(page, 'thread').click()
     await page.locator('.thread-host').waitFor({ state: 'visible' })
-    await nav.getByRole('tab', { name: 'OxeQuery', exact: true }).click()
+    await nav.getByRole('tab', { name: 'Query', exact: true }).click()
     await page.locator('.oq-host').waitFor({ state: 'visible' })
     await modeButton(page, 'code').click()
     await page.waitForTimeout(250)

@@ -59,7 +59,7 @@ describe('OXE-181 CA-9 · OxeQuery in the Activity bell', () => {
     const placeOf = (title: string) => screen.getByRole('button', { name: new RegExp(title) }).querySelector<HTMLElement>('[data-ui="activity-place"]')
     const query = placeOf('Claude reads orders')
     const chat = placeOf('Fix the login bug')
-    expect(query?.textContent?.trim()).toBe('shop · OxeQuery')
+    expect(query?.textContent?.trim()).toBe('shop · Query')
     // --tx-muted like the other modes: the same element and class as the OxeChat line (A2's frozen test proves its colour).
     expect(query?.tagName).toBe(chat?.tagName)
     expect(query?.className).toBe(chat?.className)

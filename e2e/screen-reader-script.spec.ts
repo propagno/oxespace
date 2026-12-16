@@ -52,9 +52,9 @@ test('screen-reader script: start, palette, Code mode, Settings', async () => {
     // 3.1 · The mode switch: a tablist of the modes, the current one selected (BRD-09).
     await expect(page.getByRole('tablist', { name: 'Application view' })).toMatchAriaSnapshot(`
       - tablist "Application view":
-        - tab /^(Oxe)?Code$/ [selected]
-        - tab /^(Thread|OxeChat)$/
-        - tab "OxeQuery"
+        - tab "Code" [selected]
+        - tab "Chat"
+        - tab "Query"
     `)
 
     // 2.4 · The sidebar's width is a separator with its value, adjustable from the keyboard and read again.
@@ -97,14 +97,14 @@ test('screen-reader script: Thread mode, composer, live announcements', async ()
     await openThreadWithState(app, page, workspaceRoot, 'empty')
 
     // 3.1 · The conversations mode button is pressed.
-    await expect(page.getByRole('tablist', { name: 'Application view' }).getByRole('tab', { name: /^(Thread|OxeChat)$/ })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('tablist', { name: 'Application view' }).getByRole('tab', { name: /^(Thread|Chat)$/ })).toHaveAttribute('aria-selected', 'true')
 
     // 3.2–3.3 · The sidebar: a filter search box, then the project and its conversation; its width is a separator.
-    await expect(page.getByRole('complementary', { name: /(Thread|OxeChat) sidebar/ })).toMatchAriaSnapshot(`
+    await expect(page.getByRole('complementary', { name: /(Thread|Chat) sidebar/ })).toMatchAriaSnapshot(`
       - complementary:
         - searchbox /Filter/
     `)
-    await expect(page.getByRole('separator', { name: /(Thread|OxeChat) sidebar width/ })).toHaveAttribute('aria-valuenow', /\d+/)
+    await expect(page.getByRole('separator', { name: /(Thread|Chat) sidebar width/ })).toHaveAttribute('aria-valuenow', /\d+/)
 
     // 3.4 · The composer: a multi-line text box with its name, focused after creating the conversation.
     const composer = page.getByRole('textbox', { name: 'Message' })

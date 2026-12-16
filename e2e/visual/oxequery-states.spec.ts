@@ -127,8 +127,8 @@ for (const theme of THEMES) {
       await shot('dialog-server', server)
       await page.keyboard.press('Escape')
 
-      await page.getByRole('button', { name: 'OxeQuery settings' }).click()
-      const settings = page.getByRole('dialog', { name: 'OxeQuery settings' })
+      await page.getByRole('button', { name: 'Query settings' }).click()
+      const settings = page.getByRole('dialog', { name: 'Query settings' })
       await settings.waitFor()
       await shot('dialog-settings', settings)
       await page.keyboard.press('Escape')

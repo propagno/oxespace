@@ -7,10 +7,10 @@ import { launchApp } from './helpers/launch'
  */
 const LANGUAGES = [
   { locale: 'en', placeholder: 'Search files and commands…', button: 'Files & commands', goTo: 'Go to',
-    labels: ['Help: Show keyboard shortcuts', 'View: Toggle sidebar', 'Activity: Mark all as read', 'OxeQuery: Open', 'Layout: Use 2 panes', 'OxeChat: Start a new conversation'],
+    labels: ['Help: Show keyboard shortcuts', 'View: Toggle sidebar', 'Activity: Mark all as read', 'Query: Open', 'Layout: Use 2 panes', 'Chat: Start a new conversation'],
     oldName: ['Keyboard shortcuts', 'Help: Show keyboard shortcuts'] },
   { locale: 'pt-BR', placeholder: 'Buscar arquivos e comandos…', button: 'Arquivos e comandos', goTo: 'Ir para',
-    labels: ['Ajuda: Mostrar os atalhos de teclado', 'Exibir: Mostrar ou ocultar a barra lateral', 'Atividade: Marcar tudo como lido', 'OxeQuery: Abrir', 'Layout: Usar 2 painéis', 'OxeChat: Iniciar uma nova conversa'],
+    labels: ['Ajuda: Mostrar os atalhos de teclado', 'Exibir: Mostrar ou ocultar a barra lateral', 'Atividade: Marcar tudo como lido', 'Query: Abrir', 'Layout: Usar 2 painéis', 'Chat: Iniciar uma nova conversa'],
     oldName: ['Atalhos de teclado', 'Ajuda: Mostrar os atalhos de teclado'] }
 ] as const
 

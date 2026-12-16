@@ -28,7 +28,7 @@ test('AG-08 in the app: sends terminal selection to matching OxeChat thread draf
     await terminal.click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Select all' }).click()
     await terminal.click({ button: 'right' })
-    const sendItem = page.getByRole('menuitem', { name: 'Send selection to OxeChat' })
+    const sendItem = page.getByRole('menuitem', { name: 'Send selection to Chat' })
     await expect(sendItem).toBeVisible()
     await sendItem.click()
 

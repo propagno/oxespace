@@ -54,7 +54,7 @@ export class OxeQueryWorkerClient {
   constructor(private readonly path: string, private readonly timeoutMs = 120_000, private readonly onFault?: (detail: string) => void, private readonly probeMs = PROBE_MS) {}
 
   async call<T>(op: string, connection?: ResolvedConnection, input?: unknown, onProgress?: (progress: unknown) => void): Promise<T> {
-    if (this.closed) throw new OxeQueryError('invalid', 'OxeQuery is shutting down.')
+    if (this.closed) throw new OxeQueryError('invalid', 'Query is shutting down.')
     if (this.pending.size >= 32) throw new OxeQueryError('invalid', 'Too many database requests are running. Wait for one to finish.')
 
     // Zero-worker native fast-path via oxed daemon BEFORE spawning the ~40 MB Node worker thread.
@@ -92,7 +92,7 @@ export class OxeQueryWorkerClient {
       }
     }
 
-    if (this.closed) throw new OxeQueryError('invalid', 'OxeQuery is shutting down.')
+    if (this.closed) throw new OxeQueryError('invalid', 'Query is shutting down.')
     const worker = this.worker ?? this.start()
     const requestId = ++this.sequence
     // A connection may allow statements of up to an hour; the worker must not be
@@ -113,7 +113,7 @@ export class OxeQueryWorkerClient {
     if (this.closed) return
     if (this.worker) await this.call('closeAll').catch(() => undefined)
     this.closed = true
-    await this.reset('OxeQuery closed.')
+    await this.reset('Query closed.')
   }
 
   private start(): Worker {

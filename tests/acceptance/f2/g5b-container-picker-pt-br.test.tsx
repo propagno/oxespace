@@ -45,7 +45,7 @@ describe('G5b · the container picker in pt-BR', () => {
       .toEqual(['billing-db · PostgreSQL · porta 5433', 'events-db · MongoDB · porta 27018']))
     const billing = [...select.querySelectorAll('option')].find(option => option.textContent?.startsWith('billing-db')) as HTMLOptionElement
     fireEvent.change(select, { target: { value: billing.value } })
-    expect(await dialog.findByText('Digite a senha. O OxeQuery nunca a lê do contêiner.')).toBeInTheDocument()
+    expect(await dialog.findByText('Digite a senha. O Query nunca a lê do contêiner.')).toBeInTheDocument()
   })
 
   test('with no database container running, the reason reads in pt-BR', async () => {

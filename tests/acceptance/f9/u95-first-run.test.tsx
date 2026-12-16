@@ -64,12 +64,12 @@ describe('U9.5 · First run', () => {
     expect(props.onSignIn).toHaveBeenCalledWith('claude')
   })
 
-  // Released 15/11 (coordination, BRD-12): one line with OxeCode and OxeQuery, no mode tiles.
-  test('the line below the steps offers only OxeCode and OxeQuery', async () => {
+  // Released 15/11 (coordination, BRD-12): one line with Code and Query, no mode tiles.
+  test('the line below the steps offers only Code and Query', async () => {
     const props = await renderFirstRun([{ provider: 'claude', status: 'ready', model: 'Opus 5.5' }])
-    const opens = ['OxeCode', 'OxeQuery'].map(name => screen.getAllByText(name).map(el => el.closest('a, button')).find(Boolean) as HTMLElement)
+    const opens = ['Code', 'Query'].map(name => screen.getAllByText(name).map(el => el.closest('a, button')).find(Boolean) as HTMLElement)
     expect(opens.every(Boolean)).toBe(true)
-    expect(screen.queryByText(/OxeChat|OxePod|OxePost/)).toBeNull()
+    expect(screen.queryByText(/Chat|OxePod|OxePost/)).toBeNull()
     await userEvent.click(opens[1])
     expect(props.onOpenMode).toHaveBeenCalledWith('data')
   })
@@ -79,7 +79,7 @@ describe('U9.5 · First run', () => {
     await renderFirstRun([{ provider: 'claude', status: 'signed-out' }])
     // Released 15/11 (coordination, BRD-12): the card's pt-BR copy.
     for (const step of ['Pasta do projeto', 'Conectar um agente', 'Primeira conversa']) expect(screen.getByRole('heading', { name: step })).toBeInTheDocument()
-    expect([...document.querySelectorAll('*')].some(el => (el.textContent ?? '').replace(/\s+/g, ' ').trim() === 'Ou abra o OxeCode ou o OxeQuery sozinhos')).toBe(true)
+    expect([...document.querySelectorAll('*')].some(el => (el.textContent ?? '').replace(/\s+/g, ' ').trim() === 'Ou abra o Code ou o Query sozinhos')).toBe(true)
     expect(screen.getByText('Abre quando um agente estiver conectado')).toBeInTheDocument()
   })
 

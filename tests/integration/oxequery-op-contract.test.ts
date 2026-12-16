@@ -53,7 +53,7 @@ describe('OxeQuery op contract', () => {
 
   test('refuses a moved operation, an unknown one and a malformed request before the service sees it', async () => {
     for (const request of [...MOVED_TO_OXEPOD.map(op => ({ op, input: {} })), { op: 'containers.createDatabase' }, { op: 'nope' }, { op: 7 }, {}, null, 'sql.run', { op: '__proto__' }]) {
-      await expect(ipcMain.invoke('oxeQuery:call', request), JSON.stringify(request)).rejects.toThrow('Unknown OxeQuery operation')
+      await expect(ipcMain.invoke('oxeQuery:call', request), JSON.stringify(request)).rejects.toThrow('Unknown Query operation')
     }
     expect(service.call).not.toHaveBeenCalled()
   })

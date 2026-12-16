@@ -109,7 +109,7 @@ test('PB-01·3 in the app: in forced colours the selected OxeCode sidebar row is
     await openDemoWorkspace(page, workspaceRoot)
     await page.locator('[data-app-mode="code"]').first().click()
     const rows = page.locator('[data-ui="sidebar-row"][role="button"], [data-ui="sidebar-group"][role="button"]')
-    await expect(rows.first(), 'the OxeCode sidebar shows its rows').toBeVisible({ timeout: 30_000 })
+    await expect(rows.first(), 'the Code sidebar shows its rows').toBeVisible({ timeout: 30_000 })
     await page.emulateMedia({ forcedColors: 'active' })
     await rows.first().click()
     const selected = page.locator('[data-ui="sidebar-row"][aria-current="page"], [data-ui="sidebar-group"][aria-current="page"]').first()

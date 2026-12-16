@@ -173,7 +173,7 @@ async function launchWizardToWorkspace(page: Page): Promise<void> {
   // OXE-331: a workspace made from the first run leaves it on screen; its footer OxeCode opens the workspace.
   await page.getByTestId('wizard-launch-btn').waitFor({ state: 'hidden', timeout: 30_000 })
   const firstRun = page.getByTestId('first-run')
-  if (await firstRun.isVisible()) await firstRun.getByRole('button', { name: /^OxeCode\b/ }).click({ timeout: 5_000 }).catch(() => undefined)
+  if (await firstRun.isVisible()) await firstRun.getByRole('button', { name: /^Code\b/ }).click({ timeout: 5_000 }).catch(() => undefined)
 }
 
 async function openTerminal(page: Page, workspace: string): Promise<string> {

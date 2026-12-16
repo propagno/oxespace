@@ -50,7 +50,7 @@ describe('OXE-539 · run in terminal', () => {
     // The risk and the undo fact the approval card would show for the same command.
     expect(dialog.querySelector('[data-ui="risk-label"]')?.textContent).toMatch(/^Risk: (Low|Medium)$/)
     expect(dialog.querySelector('[data-ui="run-undo"]')?.textContent).toMatch(/be undone/)
-    expect(within(dialog).getByRole('radio', { name: 'Active OxeCode terminal: shop-api · API server' })).toBeChecked()
+    expect(within(dialog).getByRole('radio', { name: 'Active Code terminal: shop-api · API server' })).toBeChecked()
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus()
     expect(terminal.start).not.toHaveBeenCalled()
     expect(terminal.write).not.toHaveBeenCalled()
@@ -84,7 +84,7 @@ describe('OXE-539 · run in terminal', () => {
 
   it('without an OxeCode terminal in that folder, the conversation terminal is the target', () => {
     render(<CodeBlockRunConfirm request={{ ...request('ls'), workingRoot: '/elsewhere' }} onClose={vi.fn()} onFailed={vi.fn()} />)
-    expect(screen.getByRole('radio', { name: 'Active OxeCode terminal (none open in this folder)' })).toBeDisabled()
+    expect(screen.getByRole('radio', { name: 'Active Code terminal (none open in this folder)' })).toBeDisabled()
     expect(screen.getByRole('radio', { name: /This conversation's terminal 1/ })).toBeChecked()
   })
 

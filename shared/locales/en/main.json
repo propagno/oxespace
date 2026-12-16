@@ -86,7 +86,7 @@
         "untrusted": "Not trusted yet. Review its command and trust it before testing."
       },
       "toolGroups": {
-        "unknownProject": "This folder is not a project OXESpace knows. Open it as a workspace or add it to OxeChat first.",
+        "unknownProject": "This folder is not a project OXESpace knows. Open it as a workspace or add it to Chat first.",
         "invalidYaml": "This project’s oxe.yaml is not valid YAML. Fix it by hand, then try again.",
         "notMapping": "This project’s oxe.yaml is not a list of settings. Fix it by hand, then try again.",
         "inlineThread": "thread is written on one line in oxe.yaml. Set the tool groups under thread.tools by hand.",
@@ -166,7 +166,7 @@
         "unknownWorkspace": "This workspace no longer exists."
       },
       "agent": {
-        "scriptUnsupported": "Choose the agent's own executable in Agent Settings: OxeChat does not start agents through .cmd, .ps1 or .bat scripts.",
+        "scriptUnsupported": "Choose the agent's own executable in Agent Settings: Chat does not start agents through .cmd, .ps1 or .bat scripts.",
         "nativeMissing": "The installed Codex is missing its native executable (codex.exe). Reinstall Codex, or choose codex.exe in Agent Settings."
       },
       "restore": {}
@@ -339,7 +339,7 @@
       "test": {
         "connected": "Connected"
       },
-      "startFailed": "OxeQuery did not start: {{reason}}",
+      "startFailed": "Query did not start: {{reason}}",
       "sql": {
         "copyProgram": "COPY … PROGRAM runs a shell command on the database server.",
         "doBlock": "DO runs code in the database; its effect is not known before it runs.",
@@ -368,7 +368,7 @@
     "approvals": {
       "title": {
         "agent": "Request from an agent",
-        "oxequery": "OxeQuery · request from an agent",
+        "oxequery": "Query · request from an agent",
         "previewAutomation": "Agent browser action",
         "crash": "OXESpace hit an unexpected error",
         "policyChange": "The project's rules changed outside OXESpace",
@@ -618,8 +618,8 @@
         "busy": "The local database was busy and a write had to wait."
       },
       "oxequery": {
-        "timeout": "An OxeQuery request ran out of time.",
-        "restartDeferred": "The OxeQuery worker stopped answering. Its restart waits for an open transaction or a running command."
+        "timeout": "A Query request ran out of time.",
+        "restartDeferred": "The Query worker stopped answering. Its restart waits for an open transaction or a running command."
       },
       "updater": {
         "failed": "An update could not be checked or installed."

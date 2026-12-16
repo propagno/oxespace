@@ -277,7 +277,7 @@ describe('OXE-552 · the list around the rows', () => {
 
   it('the sidebar splitter shows a token focus ring on keyboard focus', async () => {
     mountSidebar([thread({ id: 'a', title: 'Alpha' })])
-    const splitter = await screen.findByRole('separator', { name: 'OxeChat sidebar width' })
+    const splitter = await screen.findByRole('separator', { name: 'Chat sidebar width' })
     expect(splitter).toHaveAttribute('tabindex', '0')
     const ring = rule(css('src/ui/Splitter.module.css'), '.splitter.edge:focus-visible')
     expect(ring).toMatch(/background:\s*var\(--focus-ring\)/)
