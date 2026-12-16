@@ -1,7 +1,11 @@
 import type { ThreadEvent, ThreadSnapshot, ThreadStreamChunk } from '../../../../shared/types/thread'
 import { MESSAGE_LIMIT } from '../../../../shared/threadExecution'
-import { mergeRanges, rangeLength, streamMessageIndex, type TextRange } from '../../../../shared/threadStreaming'
+import { liveTurnKey, mergeRanges, rangeLength, streamMessageIndex, type TextRange } from '../../../../shared/threadStreaming'
 import { rustChat, rustChatEnabled } from './rust-chat'
+
+export function streamOwner(snapshot: ThreadSnapshot | undefined): string | undefined {
+  return snapshot && liveTurnKey(snapshot)
+}
 
 export function streamPosition(snapshot: ThreadSnapshot | undefined, messageId: string, generation?: number): number {
   if (!snapshot || generation !== undefined && generation !== (snapshot.thread.generation ?? 1)) return -1

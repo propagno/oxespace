@@ -2,7 +2,7 @@ import { acceptsCompletion, compatibleEvent, validThreadEvent } from '../../../.
 import { randomUUID } from 'node:crypto'
 import { observeLaunch } from './chat-timing'
 import type { AppDatabase } from '../../db'
-import type { AgentConversationAdapter, ConversationThread, ThreadCommandCatalog, ThreadEvent, ThreadSnapshot, ThreadRequest, ThreadRequestResponse, ThreadContextReport, ThreadAuditEntry, ThreadFailure, ThreadFileHunk, ThreadPermissionRule, ThreadUsageSummary, ThreadDebugPage, ThreadModelCatalog, ThreadConfiguration, ThreadCommandResult, ThreadAgentInput } from '../../../../shared/types/thread'
+import type { AgentConversationAdapter, ThreadStreamChunk, ConversationThread, ThreadCommandCatalog, ThreadEvent, ThreadSnapshot, ThreadRequest, ThreadRequestResponse, ThreadContextReport, ThreadAuditEntry, ThreadFailure, ThreadFileHunk, ThreadPermissionRule, ThreadUsageSummary, ThreadDebugPage, ThreadModelCatalog, ThreadConfiguration, ThreadCommandResult, ThreadAgentInput } from '../../../../shared/types/thread'
 import type { ThreadNativeCli } from './thread-cli'
 import type { ThreadModelService } from './thread-models'
 import { assertThreadSend, originAuthor, type ThreadSendOrigin } from './thread-send-origin'
@@ -13,9 +13,7 @@ import type { ThreadAccess } from '../../../../shared/threadAccess'
 import { failoverMove, returnMove, setBackupModels } from './provider-failover'
 import { ThreadHistory, type ThreadHistoryWriteOptions } from './thread-history'
 import { ThreadSnapshotCache } from './thread-snapshot-cache'
-import { ThreadDeltaStream, streamPosition } from './thread-delta-stream'
-import { liveTurnKey } from '../../../../shared/threadStreaming'
-import type { ThreadStreamChunk } from '../../../../shared/types/thread'
+import { ThreadDeltaStream, streamOwner, streamPosition } from './thread-delta-stream'
 import { editPrompt, retryTurn, type RetryHost } from './thread-retry'
 import { executePlan, type PlanExecuteHost } from './thread-plan-execute'
 import { mainLanguage } from '../../i18n'
@@ -70,7 +68,7 @@ export class ThreadOrchestrator {
   /** Deltas batched for the history and sent to the window every frame (thread-delta-stream.ts, OXE-520). */
   private readonly deltas: ThreadDeltaStream = new ThreadDeltaStream((id, event, generation) => this.applyEvent(id, event, generation),
     (id, messageId, generation): number => streamPosition(this.snapshots.get(id), messageId, generation),
-    id => { const snapshot = this.snapshots.get(id); return snapshot && liveTurnKey(snapshot) })
+    id => streamOwner(this.snapshots.get(id)))
   private readonly adapters = new Map<string, AgentConversationAdapter>()
   private readonly observations = new ThreadObservations()
   private readonly requests = new ThreadRequestRegistry()
