@@ -54,7 +54,7 @@ Build reusable agents for recurring engineering and product workflows. Each agen
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/screenshots/oxe-agents-dark.png" />
-    <img src="./docs/assets/screenshots/oxe-agents-light.png" width="100%" alt="OxeAgents Studio showing personal AI teammates with Sergipe mascot avatars, persistent memory, skills, and inline chat composer" />
+    <img src="./docs/assets/screenshots/oxe-agents-light.png" width="100%" alt="Agents in Chat showing a frontend prototyper’s brief, Sergipe mascot, and tabs for execution scope, memory, skills, and routines" />
   </picture>
 </p>
 
@@ -76,7 +76,7 @@ Attach MCP servers such as **GitHub**, **Linear**, **Figma**, **Notion**, **Play
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/screenshots/mcp-catalog-dark.png" />
-    <img src="./docs/assets/screenshots/mcp-catalog-light.png" width="100%" alt="OXESpace MCP servers catalog with one-click connectors and import from Claude Desktop, Cursor, or Windsurf" />
+    <img src="./docs/assets/screenshots/mcp-catalog-light.png" width="100%" alt="MCP server catalog with GitHub, Linear, and other connectors, plus an option to import configuration" />
   </picture>
 </p>
 
