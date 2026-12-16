@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ThreadAttachmentStore } from '../../electron/main/services/conversation/thread-attachments'
-import { TemporaryImages } from '../../electron/main/services/media/temporary-images'
+import { TemporaryImages } from '../../electron/main/services/conversation/thread-attachments'
 import { resolveMediaTarget } from '../../electron/main/services/media/media-protocol'
 
 it('requires selection of the exact temporary image, keeps it across restart, and removes it with its thread', async () => {

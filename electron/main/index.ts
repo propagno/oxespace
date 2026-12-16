@@ -206,7 +206,7 @@ async function registerIpcHandlers(): Promise<() => void> {
     }
   }
   registerMediaProtocol(() => collectMediaRoots().allowedRoots, attachmentsRoot)
-  const { TemporaryImages } = await import('./services/media/temporary-images')
+  const { TemporaryImages } = await import('./services/conversation/thread-attachments')
   registerMediaIpc({
     images: new TemporaryImages(attachmentsRoot, app.getPath('temp')),
     hasThread: async id => Boolean((await workspace.threadManager.manager).readThread(id)),
