@@ -58,5 +58,24 @@ it('renders scoped resources with the project, conversation and partial warning'
   await waitFor(() => expect(screen.getByText('Codex · Workspace · Review')).toBeTruthy())
   expect(screen.getByText('resources.partial')).toBeTruthy()
   expect(screen.getByText('12.5%')).toBeTruthy()
+  expect(screen.queryByText('resources.privateRam')).toBeNull()
   expect(resourceUsage).toHaveBeenCalledTimes(1)
+})
+
+it('shows private resident and committed memory independently of the resident sum', async () => {
+  const totals = {
+    processes: 1, memoryBytes: 4 * 2 ** 20, cpuPercent: 1, readBps: 0, writeBps: 0,
+    privateResidentBytes: 2 ** 20, privateCommitBytes: 6 * 2 ** 20
+  }
+  const resourceUsage = vi.fn(async (): Promise<ResourceSnapshot> => ({
+    at: Date.now(), partial: false, warming: false, ioAvailable: false, systemMemory: 10000, availableMemory: 1000,
+    ...totals, groups: [{ kind: 'agent', rootPid: 1, pids: [2], ...totals }]
+  }))
+  vi.stubGlobal('oxe', { diagnostics: { resourceUsage } })
+  render(<ResourcePanel />)
+  await waitFor(() => expect(screen.getByText('1 MiB')).toBeTruthy())
+  expect(screen.getByText('resources.missingRoot')).toBeTruthy()
+  expect(screen.getByText('6 MiB')).toBeTruthy()
+  expect(screen.getByText('4 MiB')).toBeTruthy()
+  expect(screen.getByText('resources.privateRam · 1 MiB')).toBeTruthy()
 })

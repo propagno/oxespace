@@ -51,6 +51,7 @@ export interface StartRunResult {
 }
 
 export interface SchedulerDeps {
+  lowHeadroom?: () => boolean
   store: ScheduleStore
   /** Opens a conversation for the schedule and sends its request; the conversation's id. Rejects with the reason. */
   start: (schedule: Schedule, context?: StartRunContext) => Promise<StartRunResult>
@@ -473,8 +474,15 @@ export class Scheduler {
     }
   }
 
+  private capacity(): number {
+    const cap = this.deps.store.maxConcurrent()
+    return cap > 1 && this.deps.lowHeadroom?.() ? 1 : cap
+  }
+
   private async look(): Promise<void> {
     if (this.deps.store.paused()) return
+    // Recheck capacity after pressure subsides, even for event-only schedules.
+    if (this.queue.length) await this.drainQueue()
     for (const listed of this.deps.store.list()) {
       // Read again: an earlier run in this look, or the person, may have changed it meanwhile.
       const schedule = this.deps.store.get(listed.id)
@@ -512,8 +520,7 @@ export class Scheduler {
     options?: { eventKey?: string | null; detail?: string | null }
   ): Promise<ScheduleRun> {
     const runId = randomUUID()
-    const maxConcurrent = this.deps.store.maxConcurrent()
-    if (this.activeRuns.size >= maxConcurrent) {
+    if (this.queue.length || this.activeRuns.size >= this.capacity()) {
       const at = this.now()
       const queuedRun = this.deps.store.record({
         id: runId,
@@ -534,6 +541,7 @@ export class Scheduler {
         detail: options?.detail ?? null
       })
       this.emitChanged(schedule, queuedRun)
+      void this.drainQueue()
       return queuedRun
     }
 
@@ -711,7 +719,7 @@ export class Scheduler {
     if (this.draining || this.deps.store.paused()) return
     this.draining = true
     try {
-      while (this.queue.length > 0 && this.activeRuns.size < this.deps.store.maxConcurrent()) {
+      while (this.queue.length > 0 && this.activeRuns.size < this.capacity()) {
         const nextItem = this.queue.shift()!
         const schedule = this.deps.store.get(nextItem.scheduleId)
         if (!schedule || !schedule.enabled) {

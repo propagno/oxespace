@@ -1,3 +1,4 @@
+import { lowHeadroom } from '../resource-pressure'
 import type { ThreadSnapshot } from '../../../../shared/types/thread'
 
 /** How long an idle conversation stays parsed after its last read. The next read loads it from the database. */
@@ -22,7 +23,7 @@ export class ThreadSnapshotCache extends Map<string, ThreadSnapshot> {
     this.usedAt.set(id, Date.now())
   }
 
-  trim(): void {
+  trim(sweeping = false): void {
     const now = Date.now()
     // touch() orders the map oldest first. Keep only the most recent idle
     // snapshot without copying and reversing all active keys on every trim.
@@ -33,9 +34,14 @@ export class ThreadSnapshotCache extends Map<string, ThreadSnapshot> {
       if (idle !== undefined) this.delete(idle)
       idle = id
     }
+    // Sample on the sweep only. The hot path can trim on every event.
+    if (idle !== undefined && sweeping && lowHeadroom()) {
+      this.delete(idle)
+      idle = undefined
+    }
     if (idle !== undefined && !this.usedAt.has(idle)) this.usedAt.set(idle, now)
     if (this.size && !this.sweep) {
-      this.sweep = setTimeout(() => { this.sweep = undefined; this.trim() }, IDLE_TTL_MS)
+      this.sweep = setTimeout(() => { this.sweep = undefined; this.trim(true) }, IDLE_TTL_MS)
       this.sweep.unref?.()
     }
   }

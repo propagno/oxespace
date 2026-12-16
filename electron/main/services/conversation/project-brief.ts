@@ -11,7 +11,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { loadRepoConfig } from '../repo-config/loader'
 import type { ThreadProvider } from '../../../../shared/types/thread'
-import { instructionLabel, instructionSources } from './instruction-sources'
+import { briefInstructionLabels } from './instruction-sources'
 import { branchArgs, parseBranchStatus, type threadGitBaseline } from './thread-git-status'
 import { runGit } from '../../utils/safe-git'
 
@@ -51,13 +51,13 @@ export async function projectBrief(rootPath: string, provider: ThreadProvider, b
   const summary = shared?.root === rootPath ? shared : parseBranchStatus(await git(rootPath, branchArgs('normal')))
   const branch = summary?.branch ?? '', changes = summary?.changes ?? 0
   const stack = [...new Set(MARKERS.filter(([file]) => existsSync(join(rootPath, file))).map(([, name]) => name))]
-  const instructions = instructionSources(provider, rootPath).map(source => instructionLabel(source, rootPath))
+  const instructions = briefInstructionLabels(provider, rootPath)
   const lines = [
     `Project: ${basename(rootPath)} (${rootPath})`,
     ...(branch.trim() ? [`Branch: ${branch.trim()}${changes ? ` · ${changes} uncommitted change${changes === 1 ? '' : 's'}` : ' · clean'}`] : []),
     ...(stack.length ? [`Stack: ${stack.join(', ')}`] : []),
     ...packageSummary(rootPath),
-    ...(instructions.length ? [`Instruction files you already loaded: ${instructions.slice(0, 8).join(', ')}`] : [])
+    ...(instructions.length ? [`Instruction files you already loaded: ${instructions.join(', ')}`] : [])
   ]
   let body = lines.join('\n')
   while (Buffer.byteLength(body) > MAX_BRIEF_BYTES && lines.length > 1) { lines.splice(lines.length - 1, 1); body = lines.join('\n') }

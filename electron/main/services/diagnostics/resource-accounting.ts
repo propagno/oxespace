@@ -5,6 +5,9 @@ export interface Sample {
   ppid: number
   started: number
   memoryBytes: number
+  /** Omitted when any included process lacks the corresponding counter. */
+  privateResidentBytes?: number
+  privateCommitBytes?: number
   cpuPercent: number
   readBytes: number
   writtenBytes: number
@@ -68,6 +71,15 @@ export function accountResources(
     group.pids.push(s.pid)
     const last = previous?.samples.get(s.pid)
     for (const target of [group, totals]) {
+      // Never turn missing counters into a zero reading or a partial total.
+      for (const key of ['privateResidentBytes', 'privateCommitBytes'] as const) {
+        const bytes = s[key]
+        if (bytes === undefined || !Number.isSafeInteger(bytes) || bytes < 0) {
+          delete target[key]
+        } else if (!target.processes || target[key] !== undefined) {
+          target[key] = (target[key] ?? 0) + bytes
+        }
+      }
       target.processes++
       target.memoryBytes += s.memoryBytes
       target.cpuPercent += s.cpuPercent

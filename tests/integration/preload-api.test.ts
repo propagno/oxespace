@@ -282,3 +282,19 @@ function createFakeIpc(): PreloadIpc {
     removeListener: vi.fn()
   }
 }
+
+test('replays native visibility for late subscribers without exposing Electron events', () => {
+  const ipc = createFakeIpc()
+  const api = createOxeApi(ipc, undefined, { listenVisibility: true })
+  const emit = vi.mocked(ipc.on).mock.calls.find(([channel]) => channel === IPC_CHANNELS.diagnostics.onWindowVisible)![1]
+  const event = {} as Parameters<typeof emit>[0]
+  emit(event, false)
+  const listener = vi.fn()
+  const off = api.diagnostics.onWindowVisible!(listener)
+  emit(event, 'true')
+  emit(event, false)
+  emit(event, true)
+  off()
+  emit(event, false)
+  expect(listener.mock.calls).toEqual([[false], [true]])
+})

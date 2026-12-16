@@ -1,5 +1,8 @@
 //! Aggregated CPU & memory accounting across process trees (PTY sessions, agent CLIs, MCP servers).
 
+#[cfg(windows)]
+pub mod private_memory;
+
 use crate::job::ProcessTreeGuard;
 use crate::protocol::{
     OsProcessSampleResult, ProcessGroupUsage, ResourceSample, ResourceUsageResult,
@@ -78,7 +81,7 @@ impl ResourceCollector {
             .map(|n| n.get())
             .unwrap_or(1) as f32;
         let cpu = |p: &sysinfo::Process| (p.cpu_usage() / cpus).max(0.0);
-        let samples = self
+        let samples: Vec<ResourceSample> = self
             .sys
             .processes()
             .iter()
@@ -91,6 +94,8 @@ impl ResourceCollector {
                     pid: pid.as_u32(),
                     ppid: p.parent().map(|id| id.as_u32()).unwrap_or(0),
                     started: p.start_time(),
+                    private_resident_bytes: None,
+                    private_commit_bytes: None,
                     cpu_percent: cpu(p),
                     memory_bytes: p.memory(),
                     read_bytes: io.total_read_bytes,
@@ -101,19 +106,13 @@ impl ResourceCollector {
             })
             .collect();
 
-        // Build parent -> children map to also include descendants outside Job Objects (Linux / fallback).
-        let mut children_map: HashMap<u32, Vec<u32>> = HashMap::new();
-        for (pid, proc_info) in self.sys.processes() {
-            if proc_info.thread_kind().is_some() {
-                continue;
-            }
-            if let Some(ppid) = proc_info.parent() {
-                children_map
-                    .entry(ppid.as_u32())
-                    .or_default()
-                    .push(pid.as_u32());
-            }
-        }
+        // Job membership remains authoritative for detached descendants. Only expand
+        // additional edges supported by process identities from this same snapshot.
+        let children_map = if groups.is_empty() {
+            HashMap::new()
+        } else {
+            crate::chat_resources::children_by_parent(&samples)
+        };
 
         let daemon_pid = std::process::id();
         let daemon_memory_bytes = self

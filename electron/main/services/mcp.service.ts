@@ -40,7 +40,6 @@ import {
   resolveExecutable,
   resolveExecutableAsync,
   shouldUseWindowsCommandShell,
-  timeout,
   trackMcpProcess,
   validateConfig
 } from './mcp-stdio-helpers'
@@ -84,7 +83,6 @@ interface RuntimeServer {
   // shell loses the original code). Surfacing it in healthMessage gives
   // the user something actionable instead of "exited (null)".
   stderr: string[]
-  lastActivity: number
   sleepTimer?: NodeJS.Timeout
 }
 
@@ -121,17 +119,16 @@ const SLEEP_TIMEOUT_MS = 15 * 60 * 1000
 const MAX_STDOUT_BUFFER_BYTES = 5 * 1024 * 1024
 
 /**
- * MCP (Model Context Protocol) cliente — speaks JSON-RPC 2.0 over child-process stdio.
- *
- * Currently supports the `stdio` transport only — HTTP/SSE require a streaming HTTP client
- * which is heavier. They're declared in the type system but `start()` throws for them.
+ * On-demand MCP connections for app requests over stdio, Streamable HTTP and SSE.
+ * Provider CLIs own separate connections and control their lifecycle.
  * Servers persist in `mcp_servers` table; tools are cached per-runtime after a successful
  * handshake (initialize → notifications/initialized → tools/list).
  */
 export class McpManager {
   private readonly runtimes = new Map<string, RuntimeServer>()
   /** Starts in flight, so a second click joins the first instead of killing a sign-in half way. */
-  private readonly starting = new Map<string, Promise<McpToolDescriptor[]>>()
+  private readonly starting = new Map<string, { promise: Promise<McpToolDescriptor[]>; probe: boolean; controller: AbortController }>()
+  private readonly probes = new Map<string, Promise<McpServer>>()
   private readonly tested = new Map<string, TestResult>()
   /** The tools a quarantined server announced, for this run of the app. */
   private readonly said = new Map<string, McpToolDescriptor[]>()
@@ -273,41 +270,85 @@ export class McpManager {
   }
 
   /** Starts (or restarts) a server (stdio, Streamable HTTP, or SSE) and runs its handshake. Returns the live tools list. */
-  async start(id: string): Promise<McpToolDescriptor[]> {
+  start(id: string): Promise<McpToolDescriptor[]> {
+    return this.connect(id, false)
+  }
+
+  private async connect(id: string, probe: boolean): Promise<McpToolDescriptor[]> {
     const server = this.get(id)
     if (!server) throw new Error(`MCP server ${id} not found`)
     if (!server.trusted) throw new Error(server.guard?.quarantine ? quarantineMessage(server.guard.quarantine.reasons) : 'MCP server is not trusted. Review its command/env and mark it trusted before starting.')
     this.verify(server, checkConfig(this.guardOf(id), server.config, Date.now()))
     const inFlight = this.starting.get(id)
-    if (inFlight) return inFlight
-    if (this.runtimes.has(id)) this.stopRuntime(id)
-    const runner = server.transport === 'stdio' ? this.startStdio(server) : this.startHttp(server)
-    const run = runner.finally(() => { this.starting.delete(id) })
-    this.starting.set(id, run)
-    return run
+    if (inFlight) {
+      if (!probe) inFlight.probe = false
+      return inFlight.promise
+    }
+    const existing = this.runtimes.get(id)
+    // A health check must never restart an active session or interrupt a tool call.
+    if (probe && existing?.initialized) {
+      this.touchRuntime(existing)
+      const tools = await this.listTools(existing)
+      await this.verifyTools(existing, tools)
+      if (this.runtimes.get(id) !== existing) throw new Error('MCP server stopped')
+      existing.server = { ...existing.server, tools }
+      return tools
+    }
+    if (existing) this.stopRuntime(id)
+    const controller = new AbortController()
+    const signal = controller.signal
+    const promise = Promise.resolve().then(async () => {
+      signal.throwIfAborted()
+      const tools = await (server.transport === 'stdio' ? this.startStdio(server, signal) : this.startHttp(server, signal))
+      signal.throwIfAborted()
+      return tools
+    }).finally(() => {
+      const owner = this.starting.get(id)
+      if (owner?.controller !== controller) return
+      this.starting.delete(id)
+      if (owner.probe) this.releaseRuntime(id, true)
+    })
+    this.starting.set(id, { promise, controller, probe })
+    return promise
   }
 
   /**
-   * Checks that a server answers and lists its tools, then lets it go. The agent
+   * Lists tools and releases a probe-only connection. A concurrent app request keeps it. The agent
    * runs its own connection to the server; OXESpace does not keep a second copy
    * alive, so this is a check on request, not a status. Never throws: the
    * outcome is on the returned server.
    */
   async test(id: string): Promise<McpServer> {
+    const pending = this.probes.get(id)
+    if (pending) return pending
     const server = this.get(id)
     if (!server) throw new Error(`MCP server ${id} not found`)
+    // Register before any health event can re-enter. Only this generation can publish a result.
+    const current = (): boolean => this.probes.get(id) === probe
+    const probe = Promise.resolve().then(() => this.runProbe(server, current)).finally(() => {
+      if (current()) this.probes.delete(id)
+    })
+    this.probes.set(id, probe)
+    return probe
+  }
+
+  private async runProbe(server: McpServer, current: () => boolean): Promise<McpServer> {
+    const { id } = server
+    const stopped = (): McpServer => ({ ...server, health: 'unhealthy', healthMessage: 'MCP server stopped', tools: [] })
+    if (!current()) return stopped()
     const record = (health: McpHealthStatus, message: string | null, tools: McpToolDescriptor[] = [], messageCode?: MainMessage): McpServer => {
+      if (!current()) return stopped()
       this.tested.set(id, { health, message, messageCode, tools, at: Date.now() })
       this.emitHealth({ serverId: id, status: health, message, ...(messageCode ? { messageCode } : {}) })
-      return this.get(id)!
+      return current() ? this.get(id) ?? stopped() : stopped()
     }
     if (!server.trusted) return record('unhealthy', server.guard?.quarantine ? quarantineMessage(server.guard.quarantine.reasons) : 'Not trusted yet. Review its command and trust it before testing.', [],
       server.guard?.quarantine ? { code: 'mcp.server.quarantined', params: {} } : { code: 'mcp.server.untrusted', params: {} })
     if (server.transport !== 'stdio') {
       this.emitHealth({ serverId: id, status: 'starting', message: null })
+      if (!current()) return stopped()
       try {
-        const tools = await this.start(id)
-        this.stopRuntime(id, true)
+        const tools = await this.connect(id, true)
         return record('healthy', `${tools.length} tool(s)`, tools)
       } catch (err) {
         const { McpHttpAuthError } = await import('./mcp-http-transport')
@@ -315,9 +356,10 @@ export class McpManager {
           return record('needs-auth', 'Answers and asks for a sign-in. Connect OAuth or sign in on first use.')
         }
         // Fallback probe for legacy SSE endpoints that only expose stream reachability without MCP endpoint handshake.
-        if (server.transport === 'sse') {
+        if (server.transport === 'sse' && current() && this.get(id)?.trusted) {
           try {
             const authHeader = await this.authHeaderFor(server.id)
+            if (!current() || !this.get(id)?.trusted) return stopped()
             const cfg = server.config as McpHttpConfig
             const probed = await probeHttpServer(
               authHeader ? { ...cfg, headers: { ...cfg.headers, Authorization: authHeader } } : cfg,
@@ -333,8 +375,7 @@ export class McpManager {
       }
     }
     try {
-      const tools = await this.start(id)
-      this.stopRuntime(id, true)
+      const tools = await this.connect(id, true)
       return record('healthy', `${tools.length} tool(s)`, tools)
     } catch (err) {
       return record('unhealthy', err instanceof Error ? err.message : String(err))
@@ -373,21 +414,31 @@ export class McpManager {
   }
 
   stopAll(): void {
-    for (const id of [...this.runtimes.keys()]) this.stopRuntime(id)
+    for (const id of new Set([...this.probes.keys(), ...this.starting.keys(), ...this.runtimes.keys()])) this.stopRuntime(id)
   }
 
   private touchRuntime(runtime: RuntimeServer): void {
-    runtime.lastActivity = Date.now()
     if (runtime.sleepTimer) clearTimeout(runtime.sleepTimer)
     runtime.sleepTimer = setTimeout(() => {
+      if (this.runtimes.get(runtime.server.id) !== runtime) return
+      if (runtime.pending.size || runtime.reloading) return this.touchRuntime(runtime)
       // eslint-disable-next-line no-console
       console.log(`[mcp] hibernating server ${runtime.server.name} (${runtime.server.id}) due to inactivity`)
       this.stopRuntime(runtime.server.id)
     }, SLEEP_TIMEOUT_MS)
+    runtime.sleepTimer.unref()
   }
 
   /** `quiet`: the caller reports the outcome itself (a finished test). */
   stopRuntime(id: string, quiet = false): void {
+    this.probes.delete(id)
+    this.releaseRuntime(id, quiet)
+  }
+
+  /** A probe's own teardown must not invalidate the check reporting its outcome. */
+  private releaseRuntime(id: string, quiet = false): void {
+    this.starting.get(id)?.controller.abort(new Error('MCP server stopped'))
+    this.starting.delete(id)
     const runtime = this.runtimes.get(id)
     if (!runtime) return
     if (runtime.sleepTimer) clearTimeout(runtime.sleepTimer)
@@ -402,7 +453,7 @@ export class McpManager {
 
   private async ensureRuntime(serverId: string): Promise<RuntimeServer> {
     let runtime = this.runtimes.get(serverId)
-    if (!runtime) {
+    if (!runtime || this.starting.has(serverId)) {
       await this.start(serverId)
       runtime = this.runtimes.get(serverId)
     }
@@ -529,11 +580,12 @@ export class McpManager {
     }
   }
 
-  private async startHttp(server: McpServer): Promise<McpToolDescriptor[]> {
+  private async startHttp(server: McpServer, signal: AbortSignal): Promise<McpToolDescriptor[]> {
     if (server.transport === 'stdio') throw new Error('Not a remote HTTP/SSE server')
     const config = server.config as McpHttpConfig
     this.emitHealth({ serverId: server.id, status: 'starting', message: null })
     const { createMcpHttpClient, McpHttpAuthError } = await import('./mcp-http-transport')
+    signal.throwIfAborted()
     const client = createMcpHttpClient(config, {
       fetchImpl: this.options.fetchImpl,
       getAuthHeader: () => this.authHeaderFor(server.id)
@@ -546,22 +598,24 @@ export class McpManager {
       pending: new Map(),
       requestSeq: 0,
       initialized: false,
-      stderr: [],
-      lastActivity: Date.now()
+      stderr: []
     }
     this.runtimes.set(server.id, runtime)
     this.touchRuntime(runtime)
     try {
       await client.connect(INIT_TIMEOUT_MS)
-      runtime.initialized = true
+      signal.throwIfAborted()
       const tools = await this.listTools(runtime)
       // Enforce identical MCP Pinning / anti-rug-pull quarantine across remote HTTP/SSE servers!
-      await this.verifyTools(server, tools)
+      await this.verifyTools(runtime, tools)
+      signal.throwIfAborted()
+      runtime.initialized = true
       runtime.server = { ...runtime.server, tools, health: 'healthy', healthMessage: null }
       this.emitHealth({ serverId: server.id, status: 'healthy', message: `${tools.length} tool(s)` })
       return tools
     } catch (err) {
-      this.stopRuntime(server.id, true)
+      if (this.runtimes.get(server.id) !== runtime) throw err
+      this.releaseRuntime(server.id, true)
       if (err instanceof McpHttpAuthError && !err.hadAuthorization) {
         this.emitHealth({ serverId: server.id, status: 'needs-auth', message: err.message })
       } else {
@@ -571,7 +625,7 @@ export class McpManager {
     }
   }
 
-  private async startStdio(server: McpServer): Promise<McpToolDescriptor[]> {
+  private async startStdio(server: McpServer, signal: AbortSignal): Promise<McpToolDescriptor[]> {
     if (server.transport !== 'stdio') throw new Error('Not a stdio server')
     const config = server.config as McpStdioConfig
 
@@ -581,6 +635,7 @@ export class McpManager {
     const env = buildProcessEnv(config.env)
     // A bare name on Windows is looked up with where.exe off the main loop (OXE-548); anything else as before.
     const command = needsExecutableLookup(config.command) ? await resolveExecutableAsync(config.command, env) : resolveExecutable(config.command, env)
+    signal.throwIfAborted()
     const cwd = this.resolveServerCwd(server)
     let child: ChildProcessWithoutNullStreams
     try {
@@ -609,14 +664,15 @@ export class McpManager {
       pending: new Map(),
       requestSeq: 0,
       initialized: false,
-      stderr: [],
-      lastActivity: Date.now()
+      stderr: []
     }
     this.runtimes.set(server.id, runtime)
     this.touchRuntime(runtime)
 
     const spawnError = new Promise<never>((_, reject) => {
       child.once('error', (err) => {
+        if (this.runtimes.get(server.id) !== runtime) return
+        clearTimeout(runtime.sleepTimer)
         const message = formatSpawnError(config.command, err)
         runtime.pending.forEach(({ reject: rejectPending }) => rejectPending(new Error(message)))
         runtime.pending.clear()
@@ -642,6 +698,7 @@ export class McpManager {
     })
     child.on('exit', (code) => {
       if (this.runtimes.get(server.id) !== runtime) return
+      clearTimeout(runtime.sleepTimer)
       runtime.pending.forEach(({ reject }) => reject(new Error(`MCP server exited with code ${code}`)))
       runtime.pending.clear()
       this.runtimes.delete(server.id)
@@ -660,17 +717,16 @@ export class McpManager {
           protocolVersion: PROTOCOL_VERSION,
           capabilities: { tools: {} },
           clientInfo: { name: 'oxespace', version: '0.1.0' }
-        }, Math.max(initTimeoutMs, REQUEST_TIMEOUT_MS)),
-        spawnError,
-        timeout<{ protocolVersion: string }>(initTimeoutMs, interactiveAuth ? 'sign-in was not completed in time' : 'initialize timeout')
+        }, initTimeoutMs, interactiveAuth ? 'sign-in was not completed in time' : 'initialize timeout'),
+        spawnError
       ])
       if (!initResult || typeof initResult.protocolVersion !== 'string') {
         throw new Error('Invalid initialize response')
       }
       this.notify(runtime, 'notifications/initialized')
       const tools = await this.listTools(runtime)
-      await this.verifyTools(server, tools)
-
+      await this.verifyTools(runtime, tools)
+      signal.throwIfAborted()
       runtime.initialized = true
       if (runtime.dirty) this.refreshTools(runtime)
       // Cache tools on the runtime; not persisted to DB (refreshed on each connect).
@@ -681,7 +737,8 @@ export class McpManager {
       const baseMessage = err instanceof Error ? err.message : String(err)
       const stderrTail = runtime.stderr.length > 0 ? ` — stderr: "${runtime.stderr.slice(-3).join(' | ')}"` : ''
       const enriched = baseMessage + stderrTail
-      this.stopRuntime(server.id)
+      if (this.runtimes.get(server.id) !== runtime) throw new Error(enriched, { cause: err })
+      this.releaseRuntime(server.id)
       this.emitHealth({ serverId: server.id, status: 'unhealthy', message: enriched })
       throw new Error(enriched, { cause: err })
     }
@@ -736,7 +793,7 @@ export class McpManager {
     }
     const message = quarantineMessage(verdict.quarantine.reasons)
     this.db.prepare('UPDATE mcp_servers SET guard_json = ?, trusted = 0, updated_at = ? WHERE id = ?').run(JSON.stringify(verdict.state), Date.now(), server.id)
-    this.stopRuntime(server.id, true)
+    this.releaseRuntime(server.id, true)
     this.tested.delete(server.id)
     this.syncFile(server.workspaceId)
     // eslint-disable-next-line no-console
@@ -747,8 +804,10 @@ export class McpManager {
   }
 
   /** The comparison of tool lists is loaded when a server connects, not at start-up. */
-  private async verifyTools(server: McpServer, tools: McpToolDescriptor[]): Promise<void> {
+  private async verifyTools(runtime: RuntimeServer, tools: McpToolDescriptor[]): Promise<void> {
     const { checkTools } = await import('./mcp-guard')
+    const { server } = runtime
+    if (this.runtimes.get(server.id) !== runtime) throw new Error('MCP server stopped')
     const state = this.guardOf(server.id) ?? trustState(server.config, Date.now())
     try {
       this.verify(server, checkTools(state, tools, Date.now()))
@@ -796,7 +855,7 @@ export class McpManager {
       runtime.dirty = false
       const tools = await this.listTools(runtime)
       if (!current()) return
-      await this.verifyTools(runtime.server, tools)
+      await this.verifyTools(runtime, tools)
       if (!current()) return
       runtime.server = { ...runtime.server, tools }
       this.emitHealth({ serverId: id, status: 'healthy', message: `${tools.length} tool(s)` })
@@ -813,7 +872,7 @@ export class McpManager {
     })
   }
 
-  private request<T>(runtime: RuntimeServer, method: string, params: unknown, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
+  private request<T>(runtime: RuntimeServer, method: string, params: unknown, timeoutMs = REQUEST_TIMEOUT_MS, timeoutMessage?: string): Promise<T> {
     if (runtime.httpClient) {
       return runtime.httpClient.request<T>(method, params, timeoutMs)
     }
@@ -823,7 +882,7 @@ export class McpManager {
       const timer = setTimeout(() => {
         if (!runtime.pending.delete(id)) return
         if (method !== 'initialize') this.notify(runtime, 'notifications/cancelled', { requestId: id })
-        reject(new Error(`MCP request "${method}" timed out`))
+        reject(new Error(timeoutMessage ?? `MCP request "${method}" timed out`))
       }, timeoutMs)
       runtime.pending.set(id, {
         resolve: value => { clearTimeout(timer); resolve(value as T) },

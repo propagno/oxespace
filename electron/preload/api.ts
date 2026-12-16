@@ -23,9 +23,17 @@ export interface PreloadIpc {
 export function createOxeApi(
   ipc: PreloadIpc,
   getPathForFile?: (file: File) => string,
-  options: { listenPortChannel?: boolean } = {}
+  options: { listenPortChannel?: boolean; listenVisibility?: boolean } = {}
 ): OxeApi {
   const C = IPC_CHANNELS
+  // Keep the latest state for a panel mounted after the window was hidden.
+  let visible = true
+  const visibilityListeners = new Set<(value: boolean) => void>()
+  if (options.listenVisibility) ipc.on(C.diagnostics.onWindowVisible, (_, value) => {
+    if (typeof value !== 'boolean' || visible === value) return
+    visible = value
+    for (const listener of visibilityListeners) listener(value)
+  })
   const terminalBridge = createTerminalPortBridge(ipc, options)
   const terminalExit = createPaneSubscriber<TerminalExitEvent>(ipc, C.terminal.onExit)
   const terminalActivity = createPaneSubscriber<TerminalActivityEvent>(ipc, C.terminal.onActivity)
@@ -160,6 +168,11 @@ export function createOxeApi(
     browserPreview: bind(C.browserPreview),
     oxeContext: bind(C.oxeContext),
     diagnostics: bind(C.diagnostics, {
+      onWindowVisible(listener: (visible: boolean) => void) {
+        listener(visible)
+        visibilityListeners.add(listener)
+        return () => { visibilityListeners.delete(listener) }
+      },
       watch: invDef(C.diagnostics.watch, {}),
       incidents: invDef(C.diagnostics.incidents, {})
     }, ['killProcessGroup']),

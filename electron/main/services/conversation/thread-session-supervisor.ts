@@ -25,9 +25,11 @@ export class ThreadSessionSupervisor {
 
   nativeSignal(threadId: string, at: number): ThreadConnectionStatus {
     const previous = this.states.get(threadId)
-    return this.set(threadId, { state: previous?.state ?? 'connected', attempt: previous?.attempt ?? 0,
-      changedAt: previous?.changedAt ?? at, lastHeartbeatAt: previous?.lastHeartbeatAt,
-      lastNativeSignalAt: at })
+    // A late signal is not a successful reconnect. Preserve the circuit deadline and failure detail.
+    return this.set(threadId, {
+      ...(previous ?? { state: 'connected', attempt: 0, changedAt: at }),
+      lastNativeSignalAt: Math.max(previous?.lastNativeSignalAt ?? at, at)
+    })
   }
 
   failed(threadId: string, detail: string, now = Date.now()): ThreadConnectionStatus {

@@ -3,6 +3,7 @@ import { registerSchedulesIpc, scheduleChangeBroadcaster } from '../../ipc/sched
 import { createNativeAutomationNotifier } from './automation-notifier'
 import { EventTriggerDispatcher, type EventPollProvider } from './event-triggers'
 import { ScheduleStore } from './schedule-store'
+import { lowHeadroom } from '../resource-pressure'
 import { Scheduler } from './scheduler'
 import { scheduleThreadRunner, type ScheduleThreadHost } from './thread-runner'
 
@@ -28,6 +29,7 @@ export interface SchedulesRuntimeHandle {
 export function startSchedules(db: AppDatabase, host: SchedulesRuntimeHost): SchedulesRuntimeHandle {
   const store = new ScheduleStore(db)
   const scheduler = new Scheduler({
+    lowHeadroom,
     store,
     ...scheduleThreadRunner({ ...host, observeLifecycle: true }),
     lifecycle: 'managed',

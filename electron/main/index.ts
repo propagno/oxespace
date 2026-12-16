@@ -550,6 +550,18 @@ function createMainWindow(): BrowserWindow {
     return isMainWindow && ALLOWED_PERMISSIONS.has(permission)
   })
 
+  // With backgroundThrottling disabled, document.hidden can remain false after a native hide.
+  const reportVisibility = (): void => {
+    if (mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return
+    mainWindow.webContents.send(IPC_CHANNELS.diagnostics.onWindowVisible,
+      mainWindow.isVisible() && !mainWindow.isMinimized())
+  }
+  mainWindow.on('hide', reportVisibility)
+  mainWindow.on('show', reportVisibility)
+  mainWindow.on('minimize', reportVisibility)
+  mainWindow.on('restore', reportVisibility)
+  mainWindow.webContents.on('did-finish-load', reportVisibility)
+
   mainWindow.once('ready-to-show', () => {
     mainWindow.show()
   })

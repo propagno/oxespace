@@ -1,3 +1,4 @@
+import { visibleInterval } from './visibleInterval'
 import { useBackgroundExpiry } from './useBackgroundExpiry'
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { Check, Copy, FileCode2, Folder, GitBranch, Globe } from 'lucide-react'
@@ -188,8 +189,7 @@ export function SessionContextSection({ snapshot, running, onCompact }: SessionS
   }, [thread.id, running, stored])
   useEffect(() => {
     if (running || !thread.promptCache) return
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000)
-    return () => window.clearInterval(timer)
+    return visibleInterval(() => setNow(Date.now()), 30_000)
   }, [running, thread.promptCache])
   const candidate = fresh ?? cached
   const report = candidate && (!stored || candidate.capturedAt >= stored.capturedAt) ? candidate : stored

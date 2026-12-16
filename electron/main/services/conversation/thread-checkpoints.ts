@@ -1,3 +1,4 @@
+import { lowHeadroom } from '../resource-pressure'
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
@@ -341,7 +342,8 @@ export class ThreadCheckpointService {
       const worker = async (): Promise<void> => {
         for (const entry of pendingRoots) await hashRoot(entry)
       }
-      await Promise.all([worker(), worker()])
+      if (pathsByRoot.size < 2 || lowHeadroom()) await worker()
+      else await Promise.all([worker(), worker()])
     }
 
     // Only cache disk reads for paths referenced by >= 2 turns (avoids retaining hundreds of file buffers in memory).

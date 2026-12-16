@@ -38,6 +38,7 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
   private transport: PrintTransport | null = null
   private initialized: { resolve(): void; reject(error: Error): void } | null = null
   private completed = true
+  private lastTurnSucceeded = false
   private answerShown = false
   private authenticationFailed = false
   private authRetryInProgress = false
@@ -134,6 +135,7 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
       ...(this.fork && this.context.nativeSessionId && sessionId !== this.fork.sessionId ? ['--fork-session', '--session-id', this.fork.sessionId] : []),
       ...(this.fork?.args ?? [])]
     this.completed = false
+    this.lastTurnSucceeded = false
     this.answerShown = false
     this.authenticationFailed = false
     this.diagnostic = ''
@@ -256,6 +258,7 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
       if (this.completed || this.disposed) return
       // The CLI reports a cooperative interrupt as an errored result; the person asked for it.
       const status = this.interruptRequested ? 'interrupted' : requested
+      this.lastTurnSucceeded = status === 'completed'
       this.interruptRequested = false
       this.completed = true
       this.apiRetries.reset()
@@ -597,10 +600,17 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
   async configure(configuration: ThreadConfiguration): Promise<void> {
     if (!this.context || this.busy || this.disposed) throw Error('Finish the active turn before applying configuration')
     if ([...this.tasks.values()].some(task => task.state === 'running')) throw Error('Finish or stop background work before changing this session configuration.')
-    const transport = this.transport
-    this.transport = null
-    await transport?.close()
-    this.context = { ...this.context, ...configuration }
+    // Reapplying settings after a successful turn needs only the confirmation below.
+    // Compare every supplied key so new settings also invalidate the process by default.
+    const context = this.context
+    const keys = Object.keys(configuration) as (keyof ThreadConfiguration)[]
+    // A side chat must restart on configure and resume its own fork with its restricted launch arguments.
+    if (this.fork || !this.lastTurnSucceeded || keys.some(key => configuration[key] !== context[key])) {
+      const transport = this.transport
+      this.transport = null
+      await transport?.close()
+      this.context = { ...context, ...configuration }
+    }
     this.emit({ type: 'configuration', model: this.context.model, reasoningEffort: this.context.reasoningEffort, access: this.context.access ?? 'read-only', networkAccess: this.context.networkAccess ?? false, approvalPolicy: this.context.approvalPolicy ?? 'on-request', hooksEnabled: this.context.hooksEnabled ?? false, confirmed: true })
   }
   async approve(requestId: string, decision: 'accept' | 'decline'): Promise<void> {

@@ -34,6 +34,47 @@ function fixture(db = openInMemoryDatabase()) {
 }
 
 describe('idle conversation suspension', () => {
+  it('drains an already detached idle adapter before shutdown returns', async () => {
+    const f = fixture()
+    const id = f.create()
+    await f.turn(id)
+    let release!: () => void
+    vi.mocked(f.adapters[0].dispose).mockReturnValueOnce(new Promise<void>(resolve => { release = resolve }))
+    const sweep = f.manager.suspendIdle(Date.now() + LATER)
+    expect(f.adapters[0].dispose).toHaveBeenCalledOnce()
+    let stopped = false
+    const stop = f.manager.stop().then(() => { stopped = true })
+    try {
+      await new Promise(resolve => setImmediate(resolve))
+      expect(stopped).toBe(false)
+    } finally {
+      release()
+      await Promise.all([sweep, stop])
+    }
+    expect(f.adapters[0].dispose).toHaveBeenCalledOnce()
+  })
+
+  it('does not dispose an adapter twice when another sweep finishes first', async () => {
+    const f = fixture()
+    const first = f.create(), second = f.create()
+    await f.turn(first)
+    await f.turn(second)
+    let release!: () => void
+    const closing = new Promise<void>(resolve => { release = resolve })
+    vi.mocked(f.adapters[0].dispose).mockReturnValueOnce(closing)
+    const now = Date.now() + LATER
+    const sweep = f.manager.suspendIdle(now)
+    try {
+      expect(await f.manager.suspendIdle(now)).toEqual([second])
+      // Reconnect and become idle again before the first sweep resumes.
+      await f.turn(second)
+    } finally { release() }
+    expect(await sweep).toEqual([first])
+    expect(f.adapters[1].dispose).toHaveBeenCalledOnce()
+    expect(f.adapters[2].dispose).not.toHaveBeenCalled()
+    await f.manager.stop()
+  })
+
   it('closes the agent process of an idle conversation and resumes the same session with the next message', async () => {
     const f = fixture(), id = f.create()
     await f.turn(id)

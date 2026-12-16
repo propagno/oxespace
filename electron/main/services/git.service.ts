@@ -470,22 +470,27 @@ export class GitService {
   }
 
   async getBranch(rootPath: string): Promise<GitBranchStatus> {
+    // The daemon request has no discovery ceiling. Keep Git's boundary and avoid
+    // reusing a directory discovered under a different environment.
+    const cacheKey = process.env.GIT_CEILING_DIRECTORIES
+      ? rootPath + '\0' + process.env.GIT_CEILING_DIRECTORIES
+      : rootPath
     // A detached HEAD read before: while its HEAD file holds the same commit, the same answer, with no process.
-    const detached = this.detachedHeads.get(rootPath)
+    const detached = this.detachedHeads.get(cacheKey)
     if (detached) {
       const head = await Promise.all([fsp.readFile(join(detached.gitDir, 'HEAD'), 'utf8'), fsp.access(rootPath)]).then(([text]) => text.trim(), () => null)
       if (head === detached.head) return detached.status
-      this.detachedHeads.delete(rootPath)
+      this.detachedHeads.delete(cacheKey)
     }
     // A git dir found before: the branch comes from its HEAD file, with no process (the bar polls every root).
-    const knownDir = this.gitDirs.get(rootPath)
+    const knownDir = this.gitDirs.get(cacheKey)
     if (knownDir) {
       const fast = await this.branchFromHead(rootPath, knownDir)
       if (fast) return fast
-      this.gitDirs.delete(rootPath)
+      this.gitDirs.delete(cacheKey)
     }
     // Wave 3B fast path: resolve branch or detached HEAD in Rust without spawning git.exe.
-    if (!this.customSpawn) {
+    if (!this.customSpawn && !process.env.GIT_CEILING_DIRECTORIES) {
       const daemon = getActivePtyDaemonClient()
       if (daemon) {
         try {
@@ -513,7 +518,7 @@ export class GitService {
     }
     if (gitDir) {
       const fast = await this.branchFromHead(rootPath, gitDir)
-      if (fast) { this.gitDirs.set(rootPath, gitDir); return fast }
+      if (fast) { this.gitDirs.set(cacheKey, gitDir); return fast }
     }
 
     const branchCommands = [
@@ -541,7 +546,7 @@ export class GitService {
     // OXE-516: a worktree on a commit was read with five processes at every poll; its HEAD file names the commit.
     if (shortSha && gitDir) {
       const head = await fsp.readFile(join(gitDir, 'HEAD'), 'utf8').then(text => text.trim(), () => '')
-      if (/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i.test(head)) this.detachedHeads.set(rootPath, { gitDir, head, status })
+      if (/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i.test(head)) this.detachedHeads.set(cacheKey, { gitDir, head, status })
     }
     return status
   }
