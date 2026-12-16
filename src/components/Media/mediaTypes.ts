@@ -32,7 +32,7 @@ export interface OxeMediaBridge {
 }
 
 const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'avif'])
-const VIDEO_EXTS = new Set(['mp4', 'webm', 'mov', 'mkv'])
+const VIDEO_EXTS = new Set(['mp4', 'webm', 'mov', 'mkv', 'm4v'])
 const AUDIO_EXTS = new Set(['mp3', 'wav', 'ogg', 'm4a'])
 
 export function getMediaBridge(): OxeMediaBridge | undefined {

@@ -11,7 +11,7 @@ import { MarkdownCell, MarkdownTable } from './ThreadMarkdownTable'
 import './ThreadMarkdown.css'
 import { InCodeBlockContext, InlineCode, PathScopeContext } from '../PathMenu/PathLink'
 import { PathLink } from './PathLink'
-import { inlineImageSource, MAX_PROJECT_IMAGE_BYTES, projectImagePath, windowsImagePath } from './markdownImage'
+import { inlineImageSource, MAX_PROJECT_IMAGE_BYTES, projectImagePath, windowsVisualPath } from './markdownImage'
 import { mathOf } from './mathSource'
 import { useThreadStore } from '../../store/thread.store'
 import type { CodeToken } from './codeHighlight'
@@ -402,8 +402,9 @@ function MarkdownImage({ src, alt, threadId }: { src?: string; alt?: string; thr
   const scope = useContext(PathScopeContext)
   const workspaceId = scope?.workspaceId ?? thread?.workspaceId, rootPath = scope?.rootPath ?? thread?.rootPath
   const inline = inlineImageSource(src)
-  const windowsFile = windowsImagePath(src)
-  const localFile = !inline && src ? windowsFile ?? extractLocalFilePath(src) : null
+  const windowsFile = windowsVisualPath(src)
+  const video = src && rootPath && detectMediaKind(src) === 'video' ? projectImagePath(src, rootPath, true) : null
+  const localFile = !inline && src ? windowsFile ?? extractLocalFilePath(src) ?? (video ? rootPath + '/' + video : null) : null
   const localMediaKind = localFile ? detectMediaKind(localFile) : null
   const file = inline || localFile || !rootPath ? null : projectImagePath(src, rootPath)
   const [loaded, setLoaded] = useState<{ file: string; source: string } | null>(null)
@@ -418,7 +419,7 @@ function MarkdownImage({ src, alt, threadId }: { src?: string; alt?: string; thr
   if (localFile && localMediaKind) {
     return (
       <Suspense fallback={<span className="thread-markdown-reference" title={localFile}>{alt ? t('markdown.imageAlt', { alt }) : t('markdown.image')}</span>}>
-        <MediaCard filePath={localFile} showPreview={Boolean(windowsFile)} kind={localMediaKind} label={alt || undefined} threadId={threadId} />
+        <MediaCard filePath={localFile} showPreview={localMediaKind !== 'audio'} kind={localMediaKind} label={alt || undefined} threadId={threadId} />
       </Suspense>
     )
   }
@@ -465,7 +466,7 @@ function MarkdownAlert({ kind, children }: { kind: AlertKind; children?: ReactNo
 function keepInlineImages(url: string, key: string): string {
   if (key === 'src' && inlineImageSource(url)) return url
   if ((key === 'href' || key === 'src') && /^file:\/\//i.test(url.trim())) return url
-  if ((key === 'src' || key === 'href') && windowsImagePath(url)) return url
+  if ((key === 'src' || key === 'href') && windowsVisualPath(url)) return url
   return defaultUrlTransform(url)
 }
 
@@ -687,23 +688,23 @@ export const ThreadMarkdown = memo(function ThreadMarkdown({ text, threadId, tur
       }
       // Anchor project links to this conversation, never search other workspaces by basename.
       const relative = imageRoot && href && !/^(?:[a-z]:|[\\/])/i.test(href) && !href.includes('%25')
-        ? projectImagePath(href, imageRoot) : null
+        ? projectImagePath(href, imageRoot, true) : null
       if (relative && imageRoot && !/[?#:]/.test(relative)) {
         const path = imageRoot.replace(/[\\/]+$/, '') + '/' + relative
         return (
           <Suspense fallback={<span className="thread-markdown-reference">{children}</span>}>
-            <MediaCard filePath={path} kind="image" label={cellPlain(children)} threadId={threadId} showPreview />
+            <MediaCard filePath={path} kind={detectMediaKind(path) ?? 'image'} label={cellPlain(children)} threadId={threadId} showPreview />
           </Suspense>
         )
       }
-      const windowsFile = windowsImagePath(href)
+      const windowsFile = windowsVisualPath(href)
       const localPath = href ? windowsFile ?? extractLocalFilePath(href) : null
       const mediaKind = localPath ? detectMediaKind(localPath) : null
       if (localPath && mediaKind) {
-        const label = typeof children === 'string' ? children : undefined
+        const label = cellPlain(children)
         return (
           <Suspense fallback={<span className="thread-markdown-reference" title={href}>{children}</span>}>
-            <MediaCard filePath={localPath} showPreview={Boolean(windowsFile)} kind={mediaKind} label={label} threadId={threadId} />
+            <MediaCard filePath={localPath} showPreview={mediaKind !== 'audio'} kind={mediaKind} label={label} threadId={threadId} />
           </Suspense>
         )
       }

@@ -96,15 +96,20 @@ function MediaReference({ filePath, kind, label, threadId, workspaceId, showPrev
   const description = label && label !== displayName && label !== filePath ? label : undefined
   const details = mediaUrl ? [description, fullPath, formatMediaBytes(resolved?.sizeBytes)] : [displayName, status]
 
+  const inlineVideo = showPreview && kind === 'video' && mediaUrl
   return (
     <>
+      {inlineVideo && !thumbnailFailed && (
+        <video className={styles.inlineVideo} controls playsInline preload="metadata"
+          aria-label={description || displayName} src={mediaUrl} onError={() => setThumbnailFailed(true)} />
+      )}
       <Button
         className={styles.reference}
         size="sm"
         variant="ghost"
         data-testid="media-card"
         data-media-kind={kind}
-        data-preview={showPreview && mediaUrl && !thumbnailFailed ? 'true' : undefined}
+        data-preview={kind === 'image' && showPreview && mediaUrl && !thumbnailFailed ? 'true' : undefined}
         aria-haspopup={mediaUrl ? 'dialog' : undefined}
         aria-label={mediaUrl ? t('media.openItem', { name: [displayName, description].filter(Boolean).join(' · ') }) : undefined}
         aria-busy={loading || importState === 'busy'}
@@ -117,6 +122,7 @@ function MediaReference({ filePath, kind, label, threadId, workspaceId, showPrev
             onError={() => setThumbnailFailed(true)} />
         ) : <Glyph size={15} aria-hidden="true" />}
         <span className={styles.fileName}>{showPreview && description ? description : displayName}</span>
+        {inlineVideo && thumbnailFailed && <span className={styles.status}>{t('media.videoFailed')}</span>}
         {status && <span className={styles.status}>{status}</span>}
       </Button>
 

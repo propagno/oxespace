@@ -52,6 +52,16 @@ button.reference[data-preview] {
   color: var(--tx-muted);
 }
 
+.inlineVideo {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: min(480px, 50vh);
+  margin-bottom: var(--space-1);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+
 .audioPlayer {
   width: 100%;
   height: 36px;

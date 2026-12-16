@@ -3387,6 +3387,7 @@
     "fileNotFound": "File not found on disk",
     "importTemporary": "Select and save a copy in this chat",
     "importFailed": "Import failed. Select the original image",
+    "videoFailed": "Video preview unavailable",
     "previewReadyWhenActive": "Preview ready when media service is active",
     "close": "Close",
     "next": "Next",
