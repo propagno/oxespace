@@ -270,6 +270,7 @@
     "noNative": "Nenhuma sessão nativa encontrada para este provedor e diretório.",
     "exactTitle": "Abrir uma sessão nativa exata",
     "exactHint": "Use o ID de uma sessão do Claude, do Codex ou do Antigravity deste diretório. O OXESpace confere o provedor e o caminho antes de vinculá-la.",
+    "copyNativeId": "Copiar ID da sessão nativa",
     "nativeId": "ID da sessão nativa",
     "openSession": "Abrir sessão",
     "noDelegations": "Nenhum trabalho delegado neste projeto.",

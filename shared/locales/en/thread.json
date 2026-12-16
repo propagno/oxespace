@@ -262,6 +262,7 @@
     "noNative": "No native sessions found for this provider and directory.",
     "exactTitle": "Open an exact native session",
     "exactHint": "Use a Claude, Codex or Antigravity session ID from this directory. OXESpace verifies its provider and path before linking it.",
+    "copyNativeId": "Copy native session ID",
     "nativeId": "Native session ID",
     "openSession": "Open session",
     "noDelegations": "No delegated work in this project.",

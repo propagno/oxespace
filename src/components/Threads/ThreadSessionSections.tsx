@@ -1,6 +1,6 @@
 import { useBackgroundExpiry } from './useBackgroundExpiry'
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
-import { FileCode2, Folder, GitBranch, Globe } from 'lucide-react'
+import { Check, Copy, FileCode2, Folder, GitBranch, Globe } from 'lucide-react'
 import { threadProductName } from '../../../shared/threadProviders'
 import { useTranslation } from 'react-i18next'
 import type { ThreadContextReport, ThreadSnapshot } from '../../../shared/types/thread'
@@ -8,7 +8,7 @@ import type { Workspace } from '../../../shared/types/workspace'
 import type { ThreadPanel } from '../../store/thread-workbench.store'
 import { useUIStore } from '../../store/ui.store'
 import { useGitBranch } from '../../hooks/useGitBranch'
-import { Badge, Button, LoadingState, Meter, Notice } from '../../ui'
+import { Badge, Button, IconButton, LoadingState, Meter, Notice } from '../../ui'
 import { formatMainMessage } from '../../i18n/mainMessage'
 import { worktreeNoticeIntent } from '../Worktree/WorktreeCreationNotices'
 import { formatClock, formatNumber } from '../../utils/formatTime'
@@ -36,6 +36,29 @@ export interface SessionSectionProps {
 }
 
 const lastSegment = (path: string): string => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path
+
+function NativeSessionId({ id }: { id: string }): ReactElement {
+  const { t } = useTranslation('thread')
+  const [status, setStatus] = useState<'copied' | 'failed' | null>(null)
+  useEffect(() => {
+    if (!status) return
+    const timer = setTimeout(() => setStatus(null), 2000)
+    return () => clearTimeout(timer)
+  }, [status])
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(id); setStatus('copied') }
+    catch { setStatus('failed') }
+  }
+  return <div className={styles.sessionId}>
+    <div className={styles.envKey}>
+      <span>{t('commandDialog.nativeId')}</span>
+      <IconButton size="sm" variant="ghost" label={t('commandDialog.copyNativeId')} onClick={() => void copy()}
+        icon={status === 'copied' ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />} />
+      <span aria-live="polite">{status === 'failed' ? t('commandDialog.copyFailed') : status ? t('approvalDetails.copied') : ''}</span>
+    </div>
+    <code>{id}</code>
+  </div>
+}
 
 /** Project, folder, worktree, branch, agent and model as a dense icon-led list. */
 export function SessionEnvironment({ snapshot, workspace }: SessionSectionProps): ReactElement {
@@ -94,6 +117,7 @@ export function SessionEnvironment({ snapshot, workspace }: SessionSectionProps)
           <span className={styles.envMeta}> · <span className="sr-only">{t('sessionPanel.environment.model')}</span>{model ?? t('sessionPanel.environment.modelDefault')}</span>
         </span>
       </div>
+      {thread.nativeSessionId && <NativeSessionId key={thread.nativeSessionId} id={thread.nativeSessionId} />}
     </div>
     {/* DESIGN on #487: what creating the worktree refused stays reachable here after the first message, whatever was
         dismissed on the opening screen; info notices stay there only. Same words as there. */}

@@ -1,5 +1,5 @@
 import { createReadStream } from 'node:fs'
-import { readdir } from 'node:fs/promises'
+import { readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { ConversationThread, ThreadEvent } from '../../../../shared/types/thread'
@@ -167,6 +167,25 @@ export class NativeSessionReader {
     }
     return { ...history, events, ...(events.length < history.events.length ? { truncated: true } : {}) }
   }
+}
+
+// Routing hints only. The reader must still verify identity and project before import.
+export async function localSessionProvider(thread: ConversationThread, id: string): Promise<ConversationThread['provider']> {
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) throw Error('Invalid native session identifier')
+  const { defaultAntigravityHome } = await import('../usage/antigravity-sessions')
+  const claude = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects', encodeClaudeProjectPath(thread.rootPath), id + '.jsonl')
+  const brain = join(defaultAntigravityHome(), 'brain', id)
+  const [hasClaude, hasAntigravity, codex] = await Promise.all([
+    stat(claude).then(info => info.isFile(), () => false),
+    stat(brain).then(info => info.isDirectory(), () => false),
+    findCodexRollout(process.env.CODEX_HOME ?? join(homedir(), '.codex'), id)
+  ])
+  const matches: ConversationThread['provider'][] = []
+  if (hasClaude) matches.push('claude')
+  if (hasAntigravity) matches.push('antigravity')
+  if (codex) matches.push('codex')
+  if (matches.length > 1 && !matches.includes(thread.provider)) throw Error('Multiple providers have this session ID. Select the provider first.')
+  return matches.length === 1 ? matches[0] : thread.provider
 }
 
 async function findCodexRollout(home: string, id: string): Promise<string | null> {

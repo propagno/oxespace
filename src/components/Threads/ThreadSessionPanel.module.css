@@ -61,6 +61,20 @@
   font-size: var(--fs-xs);
   color: var(--tx-primary);
 }
+.sessionId {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+}
+.sessionId .envKey { flex-wrap: wrap; }
+.sessionId code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  color: var(--tx-primary);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
 .envRow:last-child { border-bottom: 0; }
 .envKey {
   display: inline-flex;

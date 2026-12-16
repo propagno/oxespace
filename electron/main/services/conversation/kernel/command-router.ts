@@ -26,7 +26,7 @@ export interface CommandHost {
   readonly history: ThreadHistory
   readonly exports: ThreadExportService
   readonly checkpoints: ThreadCheckpointService
-  readonly nativeCli?: Pick<ThreadNativeCli, 'read'>
+  readonly nativeCli?: Pick<ThreadNativeCli, 'read'> & Partial<Pick<ThreadNativeCli, 'resolveProvider'>>
   read(id: string): ThreadSnapshot
   save(snapshot: ThreadSnapshot, options?: ThreadHistoryWriteOptions): void
   create(context: Pick<ConversationThread, 'workspaceId' | 'projectId' | 'rootPath' | 'provider' | 'agentProfileId'>): ThreadSnapshot
@@ -95,18 +95,18 @@ export async function runThreadCommand(host: CommandHost, id: string, text: stri
         .find(item => item.nativeSessionId?.toLowerCase() === argument.toLowerCase())
       const existing = linked()
       if (existing) {
-        if (existing.provider !== thread.provider || !sameRoot(existing.rootPath, thread.rootPath)) throw Error('Native session is linked to a different provider or project')
+        if (!sameRoot(existing.rootPath, thread.rootPath)) throw Error('Native session is linked to a different project')
         const empty = (value: ThreadSnapshot) => !value.events.length && !value.page?.hasMore &&
           !value.thread.nativeHistoryCursor && value.thread.status === 'idle' && !host.isBusy(existing.id) && !host.isConfiguring(existing.id)
         let restored = host.read(existing.id)
         if (host.nativeCli && empty(restored)) {
-          host.assertNativeSessionAvailable(existing.id, thread.provider, argument)
+          host.assertNativeSessionAvailable(existing.id, existing.provider, existing.nativeSessionId!)
           const history = await host.nativeCli.read(restored.thread, existing.nativeSessionId!)
           restored = host.read(existing.id)
-          if (restored.thread.nativeSessionId !== existing.nativeSessionId || restored.thread.provider !== thread.provider ||
+          if (restored.thread.nativeSessionId !== existing.nativeSessionId || restored.thread.provider !== existing.provider ||
               !sameRoot(restored.thread.rootPath, thread.rootPath)) throw Error('Native session changed during resume')
           if (empty(restored) && history.events.length) {
-            host.assertNativeSessionAvailable(existing.id, thread.provider, argument)
+            host.assertNativeSessionAvailable(existing.id, existing.provider, existing.nativeSessionId!)
             restored.events = history.events
             restored.thread.nativeHistoryCursor = history.cursor
             restored.thread.cliNotice = history.truncated ? PARTIAL_NATIVE_HISTORY_NOTICE : undefined
@@ -117,14 +117,17 @@ export async function runThreadCommand(host: CommandHost, id: string, text: stri
         return { kind: 'navigate', threadId: existing.id }
       }
       if (!host.nativeCli) throw Error('Native session import is unavailable')
-      host.assertNativeSessionAvailable(id, thread.provider, argument)
-      const history = await host.nativeCli.read(thread, argument)
+      const nativeId = argument.toLowerCase()
+      const provider = await host.nativeCli.resolveProvider?.(thread, nativeId) ?? thread.provider
+      const agentProfileId = provider === thread.provider ? thread.agentProfileId : undefined
+      host.assertNativeSessionAvailable(id, provider, nativeId)
+      const history = await host.nativeCli.read({ ...thread, provider, agentProfileId }, nativeId)
       if (linked()) throw Error('Native session was linked during import. Retry resume.')
-      host.assertNativeSessionAvailable(id, thread.provider, argument)
-      const imported = host.create({ workspaceId: thread.workspaceId, projectId: thread.projectId, rootPath: thread.rootPath, provider: thread.provider, agentProfileId: thread.agentProfileId })
-      imported.thread.nativeSessionId = argument
-      imported.thread.title = history.title || `Recovered ${thread.provider} session`
-      if (thread.access) imported.thread.access = thread.access
+      host.assertNativeSessionAvailable(id, provider, nativeId)
+      const imported = host.create({ workspaceId: thread.workspaceId, projectId: thread.projectId, rootPath: thread.rootPath, provider, agentProfileId })
+      imported.thread.nativeSessionId = nativeId
+      imported.thread.title = history.title || `Recovered ${provider} session`
+      if (provider === thread.provider && thread.access) imported.thread.access = thread.access
       imported.events = history.events
       imported.thread.nativeHistoryCursor = history.cursor
       imported.thread.cliNotice = history.truncated ? PARTIAL_NATIVE_HISTORY_NOTICE : undefined
