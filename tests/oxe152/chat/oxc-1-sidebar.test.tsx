@@ -51,8 +51,8 @@ import { changeLanguage, i18n } from '../../../src/i18n'
 import type { ConversationThread, ThreadApi, ThreadProjectSummary } from '../../../shared/types/thread'
 
 const ROOT = process.cwd()
-const tt = (key: string, options: Record<string, unknown> = {}): string => i18n.t(key, { ns: 'thread', ...options }) as string
-const tc = (key: string): string => i18n.t(key, { ns: 'common' }) as string
+const tt = (key: import('i18next').ParseKeys<'thread'>, options: Record<string, unknown> = {}): string => i18n.t(key, { ns: 'thread', ...options }) as string
+const tc = (key: import('i18next').ParseKeys<'common'>): string => i18n.t(key, { ns: 'common' }) as string
 
 /** The card's measures (brd-02.json, #842) are enforced and in the lock (OXE-149: a delivered BRD turns its own on). */
 function notEnforced(ids: readonly string[]): string[] {
@@ -161,26 +161,25 @@ describe('OXE-166 OXC-1 sidebar (A10)', () => {
     expect(before(rowOf('Fix the login bug'), label(tt('sections.none'))), 'the sectioned row comes before Sem seção').toBe(true)
   })
 
-  it('draws each conversation as the SidebarRow of its variant: title, then worktree branch when present, and the stop word in the description', async () => {
+  it('draws each conversation as the SidebarRow of its variant: title with worktree branch and stop state in the description', async () => {
     await renderSidebar()
     for (const title of ['Fix the login bug', 'Run the migration', 'Stopped refactor', 'Clean the database', 'Weekly audit']) {
       const row = rowOf(title)
       expect(row.querySelector('[data-ui="row-title"]'), `${title} has a row-title`).toHaveTextContent(title)
       expect(row.textContent, `${title}: no provider name on the row`).not.toMatch(/\b(Claude|Codex|Antigravity)\b/)
     }
-    // Line 2 only when it says something: the worktree conversation and the ones that need you.
-    for (const title of ['Fix the login bug', 'Run the migration', 'Clean the database']) {
+    // Line 2 only when it says something: the conversations that need you.
+    for (const title of ['Run the migration', 'Clean the database']) {
       expect(rowOf(title), title).toHaveAttribute('data-lines', '2')
       expect(rowOf(title).querySelector('[data-ui="row-meta"]'), `${title} has a row-meta`).toBeTruthy()
     }
-    for (const title of ['Stopped refactor', 'Weekly audit']) {
+    for (const title of ['Fix the login bug', 'Stopped refactor', 'Weekly audit']) {
       expect(rowOf(title), title).toHaveAttribute('data-lines', '1')
       expect(rowOf(title).querySelector('[data-ui="row-meta"]'), `${title} is calm: no line 2`).toBeNull()
     }
     await waitFor(() => expect(rowOf('Fix the login bug')).toHaveAccessibleDescription(/\+12/))
-    const meta = rowOf('Fix the login bug').querySelector('[data-ui="row-meta"]')!
-    expect(meta).toHaveTextContent('fix/login')
-    expect(meta.textContent).not.toMatch(/\+12|[−-]3/)
+    expect(rowOf('Fix the login bug')).toHaveAccessibleDescription(/fix\/login/)
+    expect(rowOf('Fix the login bug').textContent).not.toMatch(/fix\/login|\+12|[−-]3/)
     expect(rowOf('Fix the login bug')).toHaveAccessibleDescription(/[−-]3/)
     expect(rowOf('Run the migration').querySelector('[data-ui="row-meta"]')!.textContent, 'no changes, no counts').not.toMatch(/\+\d|[−-]\d/)
     expect(rowOf('Stopped refactor')).toHaveAccessibleDescription(new RegExp(tt('timeline.interrupted')))
@@ -205,7 +204,7 @@ describe('OXE-166 OXC-1 sidebar (A10)', () => {
     await waitFor(() => expect(api.respondPending).toHaveBeenCalledWith(expect.objectContaining({ threadId: 'b', requestId: 'r-b', generation: 3, response: expect.objectContaining({ decision: 'accept' }) })))
   })
 
-  it.each([['en', 'Clean the database', 'request.highRisk'], ['pt-BR', 'Clean the database', 'request.highRisk'], ['en', 'Purge the cache', 'request.destructive'], ['pt-BR', 'Purge the cache', 'request.destructive']])(
+  it.each([['en', 'Clean the database', 'request.highRisk'], ['pt-BR', 'Clean the database', 'request.highRisk'], ['en', 'Purge the cache', 'request.destructive'], ['pt-BR', 'Purge the cache', 'request.destructive']] as const)(
     'needs you, critical (%s, %s): the request card risk label, never the agent text, and only Ver impacto, which opens it', async (locale, title, key) => {
       await changeLanguage(locale)
       await renderSidebar()
