@@ -187,7 +187,7 @@ export const ThreadTimelineEntry = memo(function ThreadTimelineEntry({ row, snap
     if (event.type === 'request') {
       const root = snapshot!.thread.rootPath
       const place = snapshot!.thread.ownedWorktree?.branch ?? root.split(/[/\\]/).filter(Boolean).at(-1)
-      return <ThreadRequestSlot key={key} snapshot={snapshot!} request={event.request}><ThreadRequestCard conversationId={snapshot!.thread.id} agent={threadAgentName(snapshot!.thread.provider)} place={place} request={event.request} turnResult={turnEvents.find((value): value is Extract<ThreadEvent, { type: 'completed' }> => value.type === 'completed')?.status} disabled={pending} onSeeImpact={() => useOpenRequest.getState().open(event.request.id)} onRespond={response => action(() => api!.respond!(snapshot!.thread.id, event.id, response))} /></ThreadRequestSlot>
+      return <ThreadRequestSlot key={key} snapshot={snapshot!} request={event.request}><ThreadRequestCard conversationId={snapshot!.thread.id} agent={threadAgentName(snapshot!.thread.provider)} place={place} request={event.request} turnResult={turnEvents.find((value): value is Extract<ThreadEvent, { type: 'completed' }> => value.type === 'completed')?.status} disabled={pending} onSeeImpact={() => useOpenRequest.getState().open(event.request.id, snapshot!.thread.id, 'impact')} onRespond={response => action(() => api!.respond!(snapshot!.thread.id, event.id, response))} /></ThreadRequestSlot>
     }
     if (event.type === 'approval') {
       if (snapshot?.events.some(value => value.type === 'request' && value.id === event.id)) return null

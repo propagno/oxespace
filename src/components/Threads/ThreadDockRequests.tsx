@@ -113,7 +113,7 @@ export function ThreadDockRequests({ snapshot, pendingRequests, waiting, pending
       </span>
     </div>}
     {pendingRequests.length > 0 && activeRequest && <section id={listId} className="thread-pending-requests" aria-label={t('requests.label')} hidden={hidden} data-expanded={expanded || undefined}>
-      <ThreadRequestCard key={`${id}:${activeRequest.id}:${activeRequest.generation}`} conversationId={id} agent={agentName} request={activeRequest} disabled={pending || batchBusy} onSeeImpact={() => useOpenRequest.getState().open(activeRequest.id)} onRespond={response => action(() => api!.respond!(id, activeRequest.id, response))}
+      <ThreadRequestCard key={`${id}:${activeRequest.id}:${activeRequest.generation}`} conversationId={id} agent={agentName} request={activeRequest} disabled={pending || batchBusy} onSeeImpact={() => useOpenRequest.getState().open(activeRequest.id, id, 'impact')} onRespond={response => action(() => api!.respond!(id, activeRequest.id, response))}
         onRemember={api?.addPermissionRule ? async suggestions => { for (const item of suggestions) await api.addPermissionRule!(id, { kind: item.kind, pattern: item.pattern, decision: 'allow', scope: 'project' }) } : undefined} />
     </section>}
     {orphanedApproval && <ErrorState compact title={t('requests.orphaned')} actions={<Button size="sm" variant="secondary" disabled={pending} onClick={() => void action(() => useThreadStore.getState().refresh(id))}>{t('requests.refresh')}</Button>} />}
