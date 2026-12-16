@@ -33,6 +33,30 @@ test('Browser keeps iframe history changes out of the tab and follows top-level 
       .find(view => view.getURL() === base)!.executeJavaScript('location.hash="inbox"'), url)
     await expect(input).toHaveValue(url + '#inbox')
     await expect.poll(active).toMatchObject({ url: url + '#inbox' })
+
+    // A renderer screenshot alone cannot detect a native child covering the next chat.
+    const visible = () => app.evaluate(({ BrowserWindow, WebContentsView }, base) =>
+      BrowserWindow.getAllWindows().flatMap(win => win.contentView.children)
+        .some(view => view instanceof WebContentsView && view.webContents.getURL().startsWith(base) && view.getVisible()), url)
+    await expect.poll(visible).toBe(true)
+    const views = page.getByRole('tablist', { name: 'Application view' })
+    for (let i = 0; i < 3; i++) {
+      await views.getByRole('tab', { name: 'Chat', exact: true }).click()
+      await expect.poll(visible).toBe(false)
+      await views.getByRole('tab', { name: 'Code', exact: true }).click()
+      await expect.poll(visible).toBe(true)
+      await expect(input).toHaveValue(url + '#inbox')
+    }
+    await page.evaluate(() => {
+      const dialog = document.createElement('dialog')
+      dialog.id = 'browser-cover-test'
+      dialog.textContent = 'Review request'
+      document.body.append(dialog)
+      dialog.showModal()
+    })
+    await expect.poll(visible).toBe(false)
+    await page.locator('#browser-cover-test').evaluate(dialog => dialog.remove())
+    await expect.poll(visible).toBe(true)
   } finally {
     await quitReal(app)
     server.close()
