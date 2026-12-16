@@ -648,7 +648,8 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await expect(liveActivity.locator('time')).toHaveAttribute('title', /Last provider signal|No provider signal yet/) // lane Q: the clock's tooltip
     await app.evaluate(() => (globalThis as unknown as Record<string, (enabled: boolean) => void>).longThreadCommandFixture(true))
     await expect(liveActivity).toContainText('Running command')
-    await expect(liveActivity.locator('time')).toContainText('Turn ·')
+    await expect(liveActivity.getByLabel(/^Step elapsed /)).toBeVisible()
+    await expect(liveActivity.getByLabel(/^Turn elapsed /)).toContainText('Turn ·')
     expect(await liveActivity.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
     await app.evaluate(() => (globalThis as unknown as Record<string, (enabled: boolean) => void>).longThreadCommandFixture(false))
     const runningDot = page.locator('.thread-session-indicator[data-status="running"]').first()
