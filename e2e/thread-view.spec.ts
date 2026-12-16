@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { checkUsageFailureCard, recordThreadVisualAudit } from './helpers/thread-visual-audit'
+import { checkRunningCommand, checkUsageFailureCard, recordThreadVisualAudit } from './helpers/thread-visual-audit'
 import { pressUntilValueChanges } from './helpers/pressUntilValueChanges'
 
 test('Thread UI preserves Code terminals and renders a structured conversation', async () => {
@@ -647,9 +647,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await expect(liveActivity.getByRole('status')).toHaveText('Analyzing request')
     await expect(liveActivity.locator('time')).toHaveAttribute('title', /Last provider signal|No provider signal yet/) // lane Q: the clock's tooltip
     await app.evaluate(() => (globalThis as unknown as Record<string, (enabled: boolean) => void>).longThreadCommandFixture(true))
-    await expect(liveActivity).toContainText('Running command')
-    await expect(liveActivity.locator('time')).toContainText('Turn ·')
-    expect(await liveActivity.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
+    await checkRunningCommand(liveActivity)
     await app.evaluate(() => (globalThis as unknown as Record<string, (enabled: boolean) => void>).longThreadCommandFixture(false))
     const runningDot = page.locator('.thread-session-indicator[data-status="running"]').first()
     await expect(runningDot).toBeVisible()

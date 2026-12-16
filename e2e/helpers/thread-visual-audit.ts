@@ -1,6 +1,13 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
+
+export async function checkRunningCommand(liveActivity: Locator): Promise<void> {
+  await expect(liveActivity).toContainText('Running command')
+  await expect(liveActivity.getByLabel(/^Step elapsed /)).toBeVisible()
+  await expect(liveActivity.getByLabel(/^Turn elapsed /)).toContainText('Turn ·')
+  expect(await liveActivity.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
+}
 
 export async function checkUsageFailureCard(page: Page): Promise<void> {
   const failureCard = page.locator('.thread-failure-card')

@@ -52,7 +52,7 @@ const PALETTE_EFFECTS: Record<string, Check> = {
   'oxequery.searchObjects': both(view('data'), toast('Nothing to do here yet')),
   'oxequery.newTable': both(view('data'), toast('Nothing to do here yet')),
   'oxequery.exportConnections': both(view('data'), toast('Nothing to do here yet')),
-  'oxequery.settings': both(view('data'), dialog('OxeQuery settings')),
+  'oxequery.settings': both(view('data'), dialog('Query settings')),
   'oxequery.newDatabase': both(view('data'), dialog('New database')),
   'oxequery.activity': both(view('data'), async page => { await expect(page.getByRole('tab', { name: 'Activity' })).toHaveAttribute('aria-selected', 'true') }),
   'oxepod.open': view('pods'),
