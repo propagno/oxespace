@@ -104,8 +104,11 @@ test('command inspection does not approve a request and recovery guidance stays 
     await expect(trigger).toBeFocused()
     await expect(row.getByRole('button', { name: 'Allow once' })).toBeEnabled()
     await setThreadState(app, workspaceRoot, 'usage-failure')
-    await expect(page.locator('[data-ui="failure-backup-hint"]')).toBeVisible()
-    await expect(page.locator('[data-ui="failure-backup-hint"] p')).toBeHidden()
+    const card = page.locator('[data-ui="failure-card"]')
+    await expect(card).toBeVisible()
+    await expect(card.locator('.thread-usage-window')).toHaveCount(2)
+    await expect(card.locator('.thread-usage-window').first()).toBeVisible()
+    await expect(page.locator('[data-ui="failure-backup-hint"]')).toHaveCount(0)
     await capture(session, 'usage')
   } finally {
     await app.close()
