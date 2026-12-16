@@ -173,7 +173,7 @@ export function ThreadTurnChanges({ events, root, roots = [], workspaceId, onOpe
       <Button variant="ghost" size="sm" className="thread-change-toggle" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
         <ChevronRight size={13} aria-hidden="true" className="thread-change-chevron" />
         <FileCode2 size={14} aria-hidden="true" />
-        <strong>{t('dockChanges.files', { count: summary.files })}</strong>
+        <span>{t('dockChanges.turnScope')} · </span><strong>{t('dockChanges.files', { count: summary.files })}</strong>
         {totals ? <span className="thread-file-stats"> (+{totals.additions} −{totals.deletions})</span> : <small>{t('files.operations', { count: summary.operations })}</small>}
       </Button>
       {totals && <span className="thread-sr-only" aria-hidden="true">+{totals.additions}−{totals.deletions}</span>}

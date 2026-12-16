@@ -290,7 +290,7 @@ export async function installThreadFixtures(app: ElectronApplication, root: stri
       g.e2eTurnFiles = state.turnFiles ?? {}
       changed()
     }
-    for (const channel of ['commands', 'list', 'read', 'create', 'send', 'pin', 'projects', 'models', 'configure', 'command', 'artifact', 'project-diff', 'observe', 'respond', 'turn-files', 'turns-files', 'timeline', 'tool-tabs', 'background', 'pending-requests-all']) {
+    for (const channel of ['commands', 'list', 'read', 'create', 'send', 'pin', 'projects', 'models', 'configure', 'command', 'artifact', 'project-diff', 'observe', 'respond', 'respond-pending', 'turn-files', 'turns-files', 'timeline', 'tool-tabs', 'background', 'pending-requests-all']) {
       ipcMain.removeHandler(`thread:${channel}`)
     }
     ipcMain.handle('thread:turn-files', (_event, _threadId: string, turnId: string) => (g.e2eTurnFiles as Record<string, unknown[]> | undefined)?.[turnId] ?? [])
@@ -320,6 +320,7 @@ export async function installThreadFixtures(app: ElectronApplication, root: stri
     ipcMain.handle('thread:pin', () => {})
     ipcMain.handle('thread:observe', () => {})
     ipcMain.handle('thread:respond', () => {})
+    ipcMain.handle('thread:respond-pending', () => ({ ok: true }))
     ipcMain.handle('thread:configure', (_event, _id, configuration, revision) => { Object.assign(snapshot!.thread as object, configuration, { configurationRevision: revision + 1 }); changed(); return snapshot })
     ipcMain.handle('thread:command', () => ({ kind: 'none' }))
     ipcMain.handle('thread:commands', () => ({ commands: [] }))

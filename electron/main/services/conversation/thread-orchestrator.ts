@@ -14,6 +14,7 @@ import { failoverMove, returnMove, setBackupModels } from './provider-failover'
 import { ThreadHistory, type ThreadHistoryWriteOptions } from './thread-history'
 import { ThreadSnapshotCache } from './thread-snapshot-cache'
 import { ThreadDeltaStream, streamPosition } from './thread-delta-stream'
+import { liveTurnKey } from '../../../../shared/threadStreaming'
 import type { ThreadStreamChunk } from '../../../../shared/types/thread'
 import { editPrompt, retryTurn, type RetryHost } from './thread-retry'
 import { executePlan, type PlanExecuteHost } from './thread-plan-execute'
@@ -68,7 +69,8 @@ export class ThreadOrchestrator {
   private readonly snapshots: ThreadSnapshotCache = new ThreadSnapshotCache(id => this.busy.has(id) || this.starting.has(id) || this.finalizing.has(id) || this.configuring.has(id) || this.observations.has(id) || this.nativePageLoads.has(id) || this.deltas.has(id))
   /** Deltas batched for the history and sent to the window every frame (thread-delta-stream.ts, OXE-520). */
   private readonly deltas: ThreadDeltaStream = new ThreadDeltaStream((id, event, generation) => this.applyEvent(id, event, generation),
-    (id, messageId, generation): number => streamPosition(this.snapshots.get(id), messageId, generation))
+    (id, messageId, generation): number => streamPosition(this.snapshots.get(id), messageId, generation),
+    id => { const snapshot = this.snapshots.get(id); return snapshot && liveTurnKey(snapshot) })
   private readonly adapters = new Map<string, AgentConversationAdapter>()
   private readonly observations = new ThreadObservations()
   private readonly requests = new ThreadRequestRegistry()
@@ -795,7 +797,7 @@ export class ThreadOrchestrator {
   }
 
   /** OXE-520: the window's live feed of streamed text (thread:stream). */
-  configureStream(listener: (threadId: string, chunks: ThreadStreamChunk[]) => void): void { this.deltas.setLive(listener) }
+  configureStream(listener: (threadId: string, chunks: ThreadStreamChunk[], owner?: string) => void): void { this.deltas.setLive(listener) }
 
   private applyEvent(id: string, event: ThreadEvent, generation?: number): void {
     if (this.stopping) return

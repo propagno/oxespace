@@ -38,6 +38,7 @@ function shortToolTarget(tool: Tool): string {
 
 function runningToolLabel(tool: Tool, verbose = true): string {
   const t = i18n.t.bind(i18n)
+  if (tool.name === 'contextCompaction') return t('thread:live.compacting')
   const target = shortToolTarget(tool)
   if (tool.name === 'commandExecution' || tool.name === 'Bash') {
     if (verbose) return tool.detail ? t('thread:live.runningCommandDetail', { detail: threadToolSummary(tool) }) : t('thread:live.runningCommand')
@@ -59,11 +60,11 @@ export const CALM_PHASE_SILENCE_MS = 25_000
 /** Antigravity naturally spends longer thinking/running batched commands between ACP frames; avoid premature stall alarms. */
 export const ANTIGRAVITY_STALE_MS = 10 * 60_000
 
-/** The median run of earlier calls of the same tool in this conversation; null when there are none. */
+/** The median run of earlier calls of the same tool in this conversation; require two prior observations before comparing. */
 export function usualToolRun(events: ThreadEvent[], name: string): number | null {
   const runs = events.filter((event): event is Tool => event.type === 'tool' && event.name === name && event.state === 'completed' && event.startedAt !== undefined && event.completedAt !== undefined)
-    .map(event => event.completedAt! - event.startedAt!).filter(run => run >= 0).sort((a, b) => a - b)
-  return runs.length ? runs[Math.floor(runs.length / 2)] : null
+    .map(event => event.completedAt! - event.startedAt!).filter(run => run > 0).sort((a, b) => a - b)
+  return runs.length >= 2 ? runs[Math.floor(runs.length / 2)] : null
 }
 
 export { BACKGROUND_TRUST_MS } from '../../../shared/threadBackground'
@@ -114,8 +115,48 @@ function backgroundCandidates(events: ThreadEvent[]): BackgroundTask[] {
   return tasks
 }
 
+// Recompute only on structural updates. Clock ticks reuse this projection.
+function projectLive(history: ThreadEvent[]) {
+  let startIndex = -1
+  for (let index = history.length - 1; index >= 0; index--) {
+    const event = history[index]
+    if (event.type === 'message' && event.role === 'user' && event.phase !== 'steer' && !taskNotification(event.text)) { startIndex = index; break }
+  }
+  const events = history.slice(Math.max(0, startIndex))
+  const tools = events.filter((event): event is Tool => event.type === 'tool')
+  const activity = events.filter((event): event is ActivityEvent => event.type === 'activity').at(-1)
+  const runningTool = [...tools].reverse().find(event => event.state === 'running')
+  const resolved = new Set<string>()
+  const approvals = new Set<string>()
+  let pending = false
+  for (const event of events) {
+    if (event.type === 'approval-resolved') resolved.add(event.id)
+    if (event.type === 'approval') approvals.add(event.id)
+    if (event.type === 'request' && event.request.state === 'pending') pending = true
+  }
+  return {
+    pending: pending || [...approvals].some(id => !resolved.has(id)),
+    runningTool, activity, hasTools: tools.length > 0,
+    lastToolAt: tools.reduce((at, tool) => Math.max(at, tool.startedAt ?? 0, tool.completedAt ?? 0), 0),
+    lastVisibleEvent: [...events].reverse().find(event => VISIBLE_TAIL_EVENTS.has(event.type)),
+    usual: runningTool ? usualToolRun(history, runningTool.name) : null
+  }
+}
+
+// Same proof as backgroundCandidates: only a text extension of the current
+// assistant row may reuse the timing and approval projection.
+const projections = new WeakMap<object, ReturnType<typeof projectLive>>()
+function liveProjection(events: ThreadEvent[]) {
+  const key = tailRun(events) ?? events
+  const cached = projections.get(key)
+  if (cached) return cached
+  const result = projectLive(events)
+  projections.set(key, result)
+  return result
+}
+
 /** A status is evidence of a provider event or transport data, never an inferred thought. */
-export function deriveThreadLiveActivity(snapshot: ThreadSnapshot, now: number, verbose = true): LiveActivity | null {
+export function deriveThreadLiveActivity(snapshot: ThreadSnapshot, now: number, verbose = true, projection = projectLive(snapshot.events)): LiveActivity | null {
   const thread = snapshot.thread
   // A background task whose end the provider never reported would otherwise keep this panel (and
   // its clock) alive for good; after this long it is no longer shown as active.
@@ -123,7 +164,8 @@ export function deriveThreadLiveActivity(snapshot: ThreadSnapshot, now: number, 
   const terminalParent = thread.status === 'interrupted' || thread.status === 'failed'
   const background = terminalParent && !liveBackgroundCount(thread, now) ? [] : candidates.filter(event => activeBackgroundTask(event, now))
   const taskCount = Math.max(background.length, liveBackgroundCount(thread, now))
-  const turnRunning = thread.status === 'running' || thread.status === 'approval'
+  const state = threadActivity(thread, now)
+  const turnRunning = state === 'running' || state === 'attention'
   // A paged-out task may have only a summary. A visible task with a missing
   // or expired signal must never have its lifetime renewed by that summary.
   const summaryOnly = !turnRunning && !background.length && threadActivity(thread, now, snapshot.pendingRequests?.length) === 'background'
@@ -133,26 +175,15 @@ export function deriveThreadLiveActivity(snapshot: ThreadSnapshot, now: number, 
   const backgroundStart = Math.min(...background.map(event => event.startedAt ?? event.signalAt!))
   // With the turn finished, the clock measures the background work, not a turn that is over.
   const startedAt = turnRunning ? turn?.startedAt ?? thread.updatedAt : Number.isFinite(backgroundStart) ? backgroundStart : thread.updatedAt
-  let startIndex = -1
-  for (let index = snapshot.events.length - 1; index >= 0; index--) {
-    const event = snapshot.events[index]
-    if (event.type === 'message' && event.role === 'user' && event.phase !== 'steer' && !taskNotification(event.text)) { startIndex = index; break }
-  }
-  const events = snapshot.events.slice(Math.max(0, startIndex))
-  const tools = events.filter((event): event is Tool => event.type === 'tool')
-  const activity = events.filter((event): event is ActivityEvent => event.type === 'activity').at(-1)
-  const runningTool = [...tools].reverse().find(event => event.state === 'running')
-  const awaitingInput = thread.status === 'approval' || snapshot.pendingRequests?.some(request => request.state === 'pending') || events.some(event => event.type === 'request' && event.request.state === 'pending')
-  const actionableRequest = (snapshot.pendingRequests?.length ?? events.filter(event => event.type === 'request' && event.request.state === 'pending').length) > 0 || events.some(event => event.type === 'approval' && !events.some(other => other.type === 'approval-resolved' && other.id === event.id))
+  const { runningTool, activity, lastVisibleEvent, hasTools, lastToolAt, pending, usual } = projection
+  const actionableRequest = pending || Boolean(snapshot.pendingRequests?.some(request => request.state === 'pending'))
+  const awaitingInput = state === 'attention' || actionableRequest
   const connection = thread.connection
   const lastSignal = connection?.lastNativeSignalAt && connection.lastNativeSignalAt >= startedAt ? connection.lastNativeSignalAt : undefined
   const signalAgeMs = now - (lastSignal ?? startedAt)
   const turnElapsedMs = Math.max(0, now - startedAt)
-  const lastToolCompletedAt = tools.reduce((latest, tool) => (tool.completedAt !== undefined && tool.completedAt > latest ? tool.completedAt : latest), startedAt)
-  const lastToolStartedAt = tools.reduce((latest, tool) => (tool.startedAt !== undefined && tool.startedAt > latest ? tool.startedAt : latest), startedAt)
-  const lastActivityAt = Math.max(startedAt, lastSignal ?? startedAt, activity?.at ?? startedAt, lastToolCompletedAt, lastToolStartedAt)
+  const lastActivityAt = Math.max(startedAt, lastSignal ?? startedAt, activity?.at ?? startedAt, lastToolAt)
   const quietMs = Math.max(0, now - lastActivityAt)
-  const lastVisibleEvent = [...events].reverse().find(event => VISIBLE_TAIL_EVENTS.has(event.type))
   const inlineReasoningActive = Boolean(
     turnRunning &&
     !runningTool &&
@@ -186,6 +217,15 @@ export function deriveThreadLiveActivity(snapshot: ThreadSnapshot, now: number, 
     const only = taskCount === 1 && background[0].type === 'subagent' ? background[0].prompt?.replace(/\s+/g, ' ').trim() : undefined
     label = only ? t('thread:live.waitingBackgroundNamed', { name: only }) : t('thread:live.waitingBackground', { count: taskCount })
     phase = 'working'
+  } else if (lastVisibleEvent?.type === 'message' && lastVisibleEvent.role === 'assistant' &&
+    turn?.firstTextAt !== undefined && lastVisibleEvent.phase !== 'final' &&
+    turn.firstTextAt >= (activity?.at ?? 0) && now - turn.firstTextAt < 15_000) {
+    label = t('thread:live.receiving')
+    phase = 'working'
+  } else if (activity?.phase === 'connecting' && !activity.summary && turn && (turn.acceptedAt ?? turn.dispatchedAt) !== undefined &&
+    turn.firstTextAt === undefined && !hasTools && !(lastVisibleEvent?.type === 'message' && lastVisibleEvent.role === 'assistant')) {
+    label = turn.acceptedAt !== undefined ? t('thread:live.accepted') : t('thread:live.dispatched')
+    phase = 'waiting'
   } else if (activity?.phase === 'preparing') {
     label = t('thread:live.preparing')
     phase = 'preparing'
@@ -203,7 +243,7 @@ export function deriveThreadLiveActivity(snapshot: ThreadSnapshot, now: number, 
     phase = 'thinking'
   } else if (turnRunning && quietMs < CALM_PHASE_SILENCE_MS) {
     // Progressive calm phases for the first 25s of an active turn so silent thinking never drops into anxious waiting copy at 1s.
-    if (turnElapsedMs < CALM_PHASE_PREPARING_MS && tools.length === 0) {
+    if (turnElapsedMs < CALM_PHASE_PREPARING_MS && !hasTools) {
       label = t('thread:live.preparing')
       phase = 'preparing'
     } else {
@@ -213,8 +253,7 @@ export function deriveThreadLiveActivity(snapshot: ThreadSnapshot, now: number, 
   }
   const thinkingOnly = label === t('thread:live.analyzing')
   const toolRunMs = !awaitingInput && runningTool?.startedAt !== undefined ? now - runningTool.startedAt : undefined
-  const usual = runningTool ? usualToolRun(snapshot.events, runningTool.name) : null
-  const slowTool = toolRunMs !== undefined && toolRunMs >= Math.max(SLOW_TOOL_MIN_MS, (usual ?? 0) * 3)
+  const slowTool = toolRunMs !== undefined && usual !== null && usual > 0 && toolRunMs >= Math.max(SLOW_TOOL_MIN_MS, usual * 3)
   const isAntigravity = thread.provider === 'antigravity'
   const stale = turnRunning
     && (!awaitingInput || !actionableRequest)
@@ -275,7 +314,8 @@ export function ThreadLiveActivity({ snapshot, onStop }: { snapshot: ThreadSnaps
       item => (item.eventId && activeEventIds.has(item.eventId)) || (activeTurnId && item.turnId === activeTurnId)
     )
   }, [gallery?.items, snapshot.events, snapshot.turns])
-  const derived = deriveThreadLiveActivity(snapshot, now, viewMode === 'verbose' || viewMode === 'debug')
+  const projection = liveProjection(snapshot.events)
+  const derived = deriveThreadLiveActivity(snapshot, now, viewMode === 'verbose' || viewMode === 'debug', projection)
   const trackingKey = JSON.stringify([sessionKey, derived?.taskIds, snapshot.thread.background?.running])
   const keptWaiting = waitingSince?.key === sessionKey && now - waitingSince.at < 60_000
   const activity = derived && keptWaiting && derived.stale ? { ...derived, stale: false } : derived
@@ -296,7 +336,12 @@ export function ThreadLiveActivity({ snapshot, onStop }: { snapshot: ThreadSnaps
     : t('live.waitingConfirmed')
   const needsAttention = activity.awaitingInput || observation === 'awaiting-input'
   const uncertain = activity.stale && !terminal && observation !== 'running'
-  const liveDuration = backgroundOnly || !isVerbose ? activity.elapsed : activity.toolElapsed
+  const step = !backgroundOnly && !activity.stale && !needsAttention && !activity.reconnecting ? activity.toolElapsed : undefined
+  // Keep the normal turn counter continuous across commands. Compaction has
+  // its own clock, and detailed modes already have a separate turn counter.
+  const showStep = step && (isVerbose || projection.runningTool?.name === 'contextCompaction')
+  const liveDuration = backgroundOnly ? activity.elapsed : showStep ? step : isVerbose ? undefined : t('live.turn', { time: activity.elapsed })
+  const total = t('live.turnElapsed', { time: activity.elapsed })
   const canStop = snapshot.thread.capabilities?.features.subagentLifecycle?.enabled && window.oxe.thread?.stopTask
   return <section className={`thread-live-activity${uncertain ? ' is-stale' : ''}${needsAttention ? ' is-awaiting-input' : ''}${activity.reconnecting ? ' is-reconnecting' : ''}`}
     data-ui="live-activity" data-mode={viewMode} data-phase={activity.phase} aria-label={t('live.label')}>
@@ -308,8 +353,10 @@ export function ThreadLiveActivity({ snapshot, onStop }: { snapshot: ThreadSnaps
           title={backgroundOnly ? `${primaryLabel} · ${t('live.backgroundReported')}` : primaryLabel}>{primaryLabel}</strong>
       </span>
       {!hidden && !terminal && <>
-        {liveDuration && <span className="thread-live-activity-tool"> · {liveDuration}</span>}
-        {activity.slowTool && !activity.stale && <span className="thread-live-activity-slow" title={t('live.slowTitle')}>{t('live.slow')}</span>}
+        {liveDuration && <span className="thread-live-activity-tool" title={backgroundOnly ? undefined :
+          step && !showStep ? t('live.stepElapsed', { time: step }) : total}>
+          {' · '}{showStep && step ? <time title={isVerbose ? activity.signalAge : total} aria-label={t('live.stepElapsed', { time: step })}>{step}</time> : liveDuration}</span>}
+        {activity.slowTool && step && <span className="thread-live-activity-slow" title={t('live.slowTitle')}>{t('live.slow')}</span>}
         {isVerbose && activity.turnRunning && <time title={`${t('live.turnTitle')} · ${activity.signalAge}`} aria-label={t('live.turnElapsed', { time: activity.elapsed })}>{t('live.turn', { time: activity.elapsed })}</time>}
         {liveMedia.length > 0 && <Suspense fallback={null}><LazyMediaThumbStrip items={liveMedia} /></Suspense>}
       </>}

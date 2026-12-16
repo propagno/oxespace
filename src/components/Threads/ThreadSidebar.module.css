@@ -116,7 +116,9 @@
 /* ── Needs you: calm Obsidian Minimal mini card with subtle amber accent edge ── */
 .attention { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-0-5) 0 var(--space-1) var(--space-5); padding: var(--space-1-5) var(--space-2); border: 1px solid var(--bd-subtle); border-inline-start: 2px solid var(--attn); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--tx-secondary); font-size: var(--fs-xs); }
 .attentionText { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.attentionCommand { font-family: var(--font-mono); color: var(--tx-primary); }
+.attention[data-kind="permission"] { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: end; gap: var(--space-1); }
+.attention[data-kind="permission"] .inspectCommand { width: 100%; height: auto; min-height: var(--control-sm); }
+.attention .attentionCommand { line-height: 1.4; max-height: 2lh; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); color: var(--tx-primary); }
 .attention .inspectCommand { flex: 1; min-width: 0; padding-inline: var(--space-1); text-align: start; }
 .fullCommand {
   margin: 0;

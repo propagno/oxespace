@@ -16,6 +16,11 @@ const MAX_BATCH_TARGETS = 200
 export async function extractThreadMediaWithNativeFallback(
   events: readonly ThreadEvent[]
 ): Promise<ExtractedThreadMedia> {
+  // The current native extractor omits agent and attempt. Preserve this
+  // provenance before crossing IPC whenever a tool has that scope.
+  if (events.some(event => event.type === 'tool' && (event.agentId !== undefined || event.attempt !== undefined))) {
+    return extractThreadMediaFromEvents(events)
+  }
   const native = await extractThreadMediaNative(events)
   if (
     native?.ok &&

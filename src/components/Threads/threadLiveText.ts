@@ -1,7 +1,7 @@
 import type { ThreadEvent, ThreadSnapshot, ThreadStreamEvent } from '../../../shared/types/thread'
-import { streamMessageIndex } from '../../../shared/threadStreaming'
+import { liveTurnKey, streamMessageIndex } from '../../../shared/threadStreaming'
 import { useThreadStore } from '../../store/thread.store'
-import { applyTails, extendTail, liveTurnKey, type LiveTails } from '../../store/threadLiveStream'
+import { applyTails, extendTail, type LiveTails } from '../../store/threadLiveStream'
 
 let holders = 0
 let stopLive: (() => void) | null = null
@@ -75,6 +75,10 @@ function runLiveText(frame: (run: () => void) => unknown, cancelFrame: (handle: 
     const target = event.threadId === primaryId ? state.snapshot : state.snapshotCache[event.threadId]
     if (!target || target.thread.status !== 'running') return
     const owner = liveTurnKey(target)
+    // Never infer the origin of a delayed frame from the current turn. Legacy
+    // sources without identity can only accelerate equally unscoped snapshots.
+    // Regular thread:changed reconciliation supplies any skipped text.
+    if (event.owner === undefined ? target.thread.generation !== undefined || target.turns?.length : event.owner !== owner) return
     const previous = tails.get(event.threadId)
     const live: LiveTails = previous?.owner === owner ? previous.chunks : new Map()
     let missing = false

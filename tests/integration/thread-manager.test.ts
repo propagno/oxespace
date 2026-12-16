@@ -522,6 +522,8 @@ describe('thread persistence and ownership', () => {
   it('coalesces token bursts and flushes them before completion with execution metadata', async () => {
     const f = fixture(), id = f.create()
     await f.manager.send(id, 'First request')
+    const acceptedAt = Date.now()
+    f.callbacks[0]({ type: 'turn-accepted', nativeTurnId: 'burst-1', at: acceptedAt })
     f.callbacks[0]({ type: 'delta', id: 'answer', text: 'First ' })
     f.callbacks[0]({ type: 'delta', id: 'answer', text: 'second' })
     expect(f.manager.read(id).events.filter(event => event.type === 'message' && event.role === 'user')).toHaveLength(1)
@@ -536,6 +538,9 @@ describe('thread persistence and ownership', () => {
     expect(saved.turns![0]).toMatchObject({ id: saved.events[0].type === 'message' ? saved.events[0].id : '', operationId: expect.any(String), status: 'completed', startedAt: expect.any(Number), completedAt: expect.any(Number), configuration: { access: 'read-only' } })
     expect(f.db.prepare('SELECT state FROM conversation_operations WHERE id = ?').get(saved.turns![0].operationId)).toEqual({ state: 'completed' })
     expect(f.db.prepare('SELECT COUNT(*) AS count FROM conversation_event_envelopes WHERE thread_id = ?').get(id)).toEqual({ count: saved.events.length })
+    const timing = f.db.prepare("SELECT json_extract(data_json, '$.acceptedAt') AS accepted, json_extract(data_json, '$.firstTextAt') AS firstText FROM conversation_turns WHERE thread_id = ?").get(id)
+    expect(timing).toEqual({ accepted: acceptedAt, firstText: expect.any(Number) })
+    expect(f.manager.readForRenderer(id).turns?.[0]).toMatchObject({ acceptedAt, firstTextAt: expect.any(Number) })
     await f.manager.stop()
   })
   it('merges late usage by failure ID without interrupting a later turn or creating extra transcript events', async () => {

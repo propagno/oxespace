@@ -182,7 +182,7 @@
       "completed": "Concluída"
     },
     "interrupted": "Interrompida",
-    "interruptedHint": "O app foi fechado enquanto isto rodava. Pode ou não ter surtido efeito. Continuar pede ao agente que verifique primeiro; nada é executado de novo automaticamente.",
+    "interruptedHint": "O app fechou antes da confirmação. Continuar verifica o resultado sem repetir a ação automaticamente.",
     "continue": "Continuar",
     "dismiss": "Dispensar",
     "interruptedHandled": {
@@ -791,6 +791,9 @@
     "addHint": "O projeto aparece na barra lateral do Chat. Você escolhe o motor de IA ao criar cada conversa."
   },
   "dockChanges": {
+    "turnScope": "Neste turno",
+    "sessionScope": "Na conversa",
+    "backgroundCount": "{{count}} em segundo plano",
     "undoFailed": "Não foi possível desfazer esta alteração.",
     "label": "Alterações ainda não revisadas",
     "files_one": "{{count}} arquivo alterado",
@@ -1141,6 +1144,10 @@
     "confirmsActive": "O provedor confirma que a execução está ativa",
     "waitingProviderInput": "O provedor está esperando uma resposta",
     "waitingConfirmed": "Aguardando uma atualização confirmada do provedor",
+    "dispatched": "Solicitação enviada",
+    "compacting": "Compactando contexto",
+    "accepted": "Solicitação recebida pelo provedor",
+    "stepElapsed": "Tempo da etapa {{time}}",
     "slowTitle": "Este passo está demorando muito mais do que o mesmo passo demorou antes nesta conversa",
     "slow": " · mais demorado que o normal",
     "turnTitle": "Tempo total deste turno, incluindo comandos anteriores e a espera pela sua resposta",
@@ -1538,7 +1545,20 @@
     "minutes": "{{minutes}} min {{seconds}} s",
     "seconds": "{{seconds}} s"
   },
+  "queryOutput": {
+    "table": "Resultados da consulta",
+    "preview": "Exibindo as primeiras {{rows}} linhas e {{columns}} colunas",
+    "raw": "Ver saída original"
+  },
   "explore": {
+    "reading": "Lendo",
+    "searching": "Buscando",
+    "listing": "Listando",
+    "listed": "Listou",
+    "running": "Explorando o projeto",
+    "listed_one": "Listou {{count}} diretório",
+    "listed_many": "Listou {{count}} diretórios",
+    "listed_other": "Listou {{count}} diretórios",
     "summaryBoth": "Explorou {{files}} e {{searches}}",
     "summaryFiles": "Leu {{files}}",
     "summarySearches": "Fez {{searches}}",
@@ -1725,7 +1745,10 @@
       "waterfall": "Último turno: {{parts}}",
       "waterfallPrep": "preparo {{time}}",
       "waterfallConnect": "conexão {{time}}",
-      "waterfallTtft": "1º token {{time}}",
+      "waterfallDispatch": "até o envio {{time}}",
+      "waterfallFirstActivity": "até a primeira atividade {{time}}",
+      "waterfallFirstText": "até o primeiro texto {{time}}",
+      "waterfallCompaction": "compactação {{time}}",
       "waterfallTools": "ferramentas {{time}}",
       "waterfallTotal": "total {{time}}",
       "empty": "Sem dados de contexto",

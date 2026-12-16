@@ -30,14 +30,14 @@ export class ThreadStreamTargets {
     sender.removeListener('render-process-gone', binding.release)
   }
 
-  publish(threadId: string, chunks: ThreadStreamChunk[], workspaceOf: () => string): void {
+  publish(threadId: string, chunks: ThreadStreamChunk[], workspaceOf: () => string, owner?: string): void {
     let workspaceId: string | undefined
     for (const [sender, binding] of this.active) {
       if (!binding.threads.has(threadId)) continue
       try {
         workspaceId ??= workspaceOf()
         if (sender.isDestroyed() || binding.threads.get(threadId) !== workspaceId) { this.clear(sender); continue }
-        sender.send(IPC_CHANNELS.thread.onStream, { threadId, chunks })
+        sender.send(IPC_CHANNELS.thread.onStream, { threadId, chunks, owner })
       } catch { this.clear(sender) }
     }
   }

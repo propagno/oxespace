@@ -255,9 +255,9 @@ export function registerThreadIpc(
   const manager: Promise<ThreadManager> = import('../services/conversation/thread-runtime').then(async module => {
     const service = module.createThreadManager(db, await accounts, mcp, await sharedModels, accountsRegistry)
     // OXE-520: streamed text reaches the window within a frame, ahead of the batched thread:changed.
-    service.configureStream((threadId, chunks) => {
+    service.configureStream((threadId, chunks, owner) => {
       markChat('dispatch')
-      streamTargets.publish(threadId, chunks, () => service.streamWorkspace(threadId))
+      streamTargets.publish(threadId, chunks, () => service.streamWorkspace(threadId), owner)
     })
     if (sideTerminal) service.configureTerminal(sideTerminal)
     return service

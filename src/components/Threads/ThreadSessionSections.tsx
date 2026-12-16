@@ -202,7 +202,10 @@ export function SessionContextSection({ snapshot, running, onCompact }: SessionS
     ? [
         ...(waterfall.prepMs !== undefined ? [t('sessionPanel.context.waterfallPrep', { time: formatWaterfallMs(waterfall.prepMs) })] : []),
         ...(waterfall.connectMs !== undefined ? [t('sessionPanel.context.waterfallConnect', { time: formatWaterfallMs(waterfall.connectMs) })] : []),
-        ...(waterfall.ttftMs !== undefined ? [t('sessionPanel.context.waterfallTtft', { time: formatWaterfallMs(waterfall.ttftMs) })] : []),
+        ...(waterfall.dispatchMs !== undefined ? [t('sessionPanel.context.waterfallDispatch', { time: formatWaterfallMs(waterfall.dispatchMs) })] : []),
+        ...(waterfall.firstActivityMs !== undefined ? [t('sessionPanel.context.waterfallFirstActivity', { time: formatWaterfallMs(waterfall.firstActivityMs) })] : []),
+        ...(waterfall.firstTextMs !== undefined ? [t('sessionPanel.context.waterfallFirstText', { time: formatWaterfallMs(waterfall.firstTextMs) })] : []),
+        ...(waterfall.compactionMs !== undefined ? [t('sessionPanel.context.waterfallCompaction', { time: formatWaterfallMs(waterfall.compactionMs) })] : []),
         ...(waterfall.toolsMs !== undefined ? [t('sessionPanel.context.waterfallTools', { time: formatWaterfallMs(waterfall.toolsMs) })] : []),
         ...(waterfall.totalMs !== undefined ? [t('sessionPanel.context.waterfallTotal', { time: formatWaterfallMs(waterfall.totalMs) })] : [])
       ].join(' · ')

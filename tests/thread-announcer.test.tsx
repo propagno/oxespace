@@ -46,3 +46,22 @@ describe('ThreadAnnouncer', () => {
     expect(screen.getByRole('status')).toHaveTextContent('The agent finished.')
   })
 })
+
+it('renews identical live text for a new request but not a rerender', () => {
+  vi.useFakeTimers()
+  const thread = { id: 'one', status: 'approval' } as ConversationThread
+  const card = (key: string) => <ThreadAnnouncer thread={{ ...thread }} pendingRequests={1} requestKey={key} />
+  const view = render(<ThreadAnnouncer thread={{ ...thread, status: 'running' }} pendingRequests={0} />)
+  view.rerender(card('first'))
+  act(() => { vi.advanceTimersByTime(1) })
+  const region = screen.getByRole('status')
+  const first = region.firstChild
+  expect(first).toBeTruthy()
+  view.rerender(card('first'))
+  act(() => { vi.advanceTimersByTime(2100) })
+  expect(region.firstChild).toBe(first)
+  view.rerender(card('second'))
+  act(() => { vi.advanceTimersByTime(1) })
+  expect(region.firstChild).not.toBe(first)
+  expect(region.textContent).toBe(first!.textContent)
+})

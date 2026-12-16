@@ -53,6 +53,32 @@ for (const locale of ['en', 'pt-BR']) for (const appearance of ['light', 'dark']
       await expect(live).toHaveCount(0)
       await expect(page.locator('.thread-turn-outcome')).toHaveText(pt ? 'Concluído' : 'Finished')
       expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false)
+      // The default mode must offer the same recovery as the detailed view.
+      const publishTool = (name: string, state: 'running' | 'unknown') =>
+        app.evaluate((_context, payload) => {
+          ;(globalThis as unknown as Record<string, (s: unknown) => void>).applyThreadState(payload)
+        }, {
+          status: state === 'running' ? 'running' : 'idle', title: 'Timeline',
+          extra: { updatedAt: FIXED_NOW - 1000, connection: { state: 'connected', attempt: 0, changedAt: FIXED_NOW, lastNativeSignalAt: FIXED_NOW } },
+          events: [
+            { type: 'message', id: 'ask', role: 'user', text: 'Check project files' },
+            { type: 'tool', id: 'tool-' + name, name, state, startedAt: FIXED_NOW - 1000,
+              detail: name === 'Grep' ? 'config' : 'npm test', interrupted: state === 'unknown' }
+          ]
+        })
+      await publishTool('Grep', 'running')
+      const explore = page.locator('.thread-explore-toggle')
+      await expect(explore).toBeVisible()
+      await explore.click()
+      const group = page.locator('[data-ui="explore-group"]')
+      await expect(group).toContainText(pt ? /buscando/i : /searching/i)
+      await expect(group).not.toContainText(/0 (achado|hit)|Fez 1 busca|Ran 1 search/i)
+      await page.screenshot({ path: info.outputPath('search.png') })
+      await publishTool('Bash', 'unknown')
+      const recovery = page.locator('.thread-tool-diagnostic-actions')
+      await expect(recovery.getByRole('button', { name: pt ? 'Continuar' : 'Continue' })).toBeVisible()
+      await expect(recovery.getByRole('button', { name: pt ? 'Dispensar' : 'Dismiss' })).toBeVisible()
+      await page.screenshot({ path: info.outputPath('recovery.png') })
       expect(consoleErrors).toEqual([])
     } finally {
       await app.close()

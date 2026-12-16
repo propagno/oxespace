@@ -1,5 +1,5 @@
 import { markTailExtension } from '../src/store/threadStreamIdentity'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen, fireEvent } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ThreadEvent, ThreadSnapshot } from '../shared/types/thread'
 import { BACKGROUND_TRUST_MS, backgroundSummary } from '../shared/threadBackground'
@@ -173,4 +173,15 @@ it('uses the total trusted count while stopping only the visible recipients', ()
   const activity = deriveThreadLiveActivity(partial, 120)
   expect(activity?.label).toContain('3')
   expect(activity?.taskIds).toEqual(['child'])
+})
+
+it('confirms only the active receiver of a compact background event', () => {
+  render(<ThreadSubagentActivity compact stopThreadId="test-compact" event={{
+    ...task, signalAt: Date.now(), receiverThreadIds: ['ended', 'live-receiver'],
+    agents: [{ threadId: 'ended', status: 'completed' }, { threadId: 'live-receiver', status: 'running' }]
+  }} />)
+  fireEvent.click(screen.getByRole('button', { name: /stop/i }))
+  const dialog = screen.getByRole('dialog')
+  expect(dialog).toHaveTextContent('live-receiver')
+  expect(dialog.querySelector('ul')).not.toHaveTextContent('ended')
 })

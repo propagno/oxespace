@@ -583,6 +583,35 @@ async function benchmarkTimeline(count: 5_000 | 12_000): Promise<void> {
     const reads = await app.evaluate(() => (globalThis as Record<string, unknown>).perfReadCounts as { reads: number; deltas: number })
     expect(reads.deltas, 'IPC delivered updates during typing').toBeGreaterThan(baseline)
     expect(reads.deltas, 'streamed events arrive as deltas, not full rereads').toBeGreaterThanOrEqual(repeats)
+    if (count === 12_000) {
+      await composer.focus()
+      const live = await page.evaluateHandle(() => {
+        const box = window as unknown as { __keySamples: number[] }
+        box.__keySamples.length = 0
+        const sent: Promise<unknown>[] = []
+        const parts: string[] = []
+        const timer = window.setInterval(() => {
+          const text = 'same-id-' + parts.length + ' '
+          parts.push(text)
+          sent.push(window.oxe.thread!.send('e2e-thread', text))
+        }, 24)
+        return async () => {
+          window.clearInterval(timer)
+          await Promise.all(sent)
+          return { parts, samples: [...box.__keySamples] }
+        }
+      })
+      await page.keyboard.type('Typing while the same reply is growing', { delay: 40 })
+      await page.waitForTimeout(100)
+      const { parts, samples } = await live.evaluate(stop => stop())
+      await live.dispose()
+      expect(parts.length).toBeGreaterThan(20)
+      await expect(page.locator('.thread-virtual-space')).toContainText(parts.join('').trim())
+      expect(samples.length).toBeGreaterThanOrEqual(30)
+      const p95 = stats(samples).p95
+      console.log('[RESULT] thread 12k same ID: chunks=' + parts.length + ' keys=' + samples.length + ' p95=' + p95.toFixed(1) + ' ms')
+      expect(p95).toBeLessThanOrEqual(PERF_BUDGETS_MS[label + ': keystroke→paint while streaming'])
+    }
   } finally {
     await killApp(app, pid)
   }

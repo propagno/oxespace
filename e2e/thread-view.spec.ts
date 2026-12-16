@@ -87,14 +87,15 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
         windows: [{ kind: 'session', usedPct: 40, resetsAtMs: Date.now() + 3600000 }, { kind: 'weekly', usedPct: 30, resetsAtMs: Date.now() + 86400000 }], display: { kind: 'weekly', usedPct: 30, resetsAtMs: Date.now() + 86400000 } }))
       ipcMain.removeHandler('copilot:credits')
       ipcMain.handle('copilot:credits', () => ({ installed: false, credits: null, plan: null, error: null }))
-      ipcMain.removeHandler('thread:respond')
-      ipcMain.handle('thread:respond', (_event, _id, requestId, response) => {
+      ipcMain.removeHandler('thread:respond-pending')
+      ipcMain.handle('thread:respond-pending', (_event, { requestId, response }) => {
         ;(globalThis as Record<string, unknown>).lastThreadAnswer = response
         delete snapshot!.pendingRequests
         const request = (snapshot!.events as Array<Record<string, unknown>>).find(event => event.type === 'request' && event.id === requestId)
         if (request) Object.assign(request.request as object, { state: response.decision === 'cancel' ? 'cancelled' : 'resolved', resolution: response.decision === 'decline' ? 'declined' : response.decision === 'cancel' ? 'cancelled-by-user' : 'answered', resolvedAt: Date.now() })
         ;(snapshot!.thread as Record<string, unknown>).status = 'idle'
         changed()
+        return { ok: true }
       })
       const reviewPatch = '--- a/src/App.tsx\n+++ b/src/App.tsx\n@@ -12,5 +12,7 @@\n export function App() {\n-  return <ThreadView />\n+  return <ThreadWorkbench>\n+    <ThreadView />\n+  </ThreadWorkbench>\n }\n'
       ipcMain.handle('thread:artifact', (_event, id, artifactId) => {
@@ -1043,6 +1044,10 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await app.evaluate(() => (globalThis as unknown as Record<string, (missing: boolean) => void>).missingInputFixture(false))
     const requestDock = page.getByRole('region', { name: 'Pending agent requests' })
     await expect(requestDock.getByText('Allow this memory update?')).toBeVisible()
+    await page.locator('button[aria-controls="thread-pending-requests-e2e-thread"][aria-expanded="true"]').click()
+    await expect(requestDock).toHaveCount(0)
+    await page.keyboard.press('Alt+Shift+j')
+    await expect(requestDock.locator('section[tabindex="-1"]').first()).toBeFocused()
     await timeline.evaluate(element => { element.scrollTop = 0 })
     // An MCP request with nothing to fill in is a yes or no, with the words of an approval.
     await expect(requestDock.getByRole('button', { name: 'Approve', exact: true })).toBeInViewport()

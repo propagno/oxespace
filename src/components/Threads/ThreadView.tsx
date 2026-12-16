@@ -549,8 +549,9 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
   const toolPanels = useMemo(() => toolTabs.flatMap(entry => entry.tab === 'queries' || entry.tab === 'containers' ? [entry.tab] : []), [toolTabs])
   // The panel width follows the conversation shown in the active cell (one width per conversation, OXC-4).
   useEffect(() => { if (active && shownId) useThreadWorkbenchStore.getState().focus(shownId) }, [active, shownId])
+  const jumpToDockRequest = useRef<((request: (typeof pendingRequests)[number]) => void) | null>(null)
   const orphanPendingRequests = useMemo(
-    () => (snapshot ? pendingRequests.filter(req => !snapshot.events.some(ev => ev.type === 'request' && ev.request.id === req.id)) : NO_REQUESTS),
+    () => (snapshot ? pendingRequests.filter(req => !snapshot.events.some(ev => ev.type === 'request' && ev.request.id === req.id && ev.request.generation === req.generation && ev.request.state === 'pending')) : NO_REQUESTS),
     [snapshot, pendingRequests]
   )
   const actionsThreadId = snapshot?.thread.id ?? null
@@ -744,8 +745,11 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
   // Esc first gives a maximized panel its place back, then closes it; Ctrl+F / Cmd+F opens transcript search.
   return <div ref={workbench} className={`thread-workbench${drawer ? ' is-drawer' : ''}${active ? ' is-active-cell' : ''}${reviewMaximized ? ' is-review-maximized' : ''}`} onPointerDown={onActivate} onKeyDown={event => {
     if (active && event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'j' && pendingRequests.length && !event.repeat) {
-      const request = pendingRequests.find(item => !orphanPendingRequests.includes(item))
-      if (request) { event.preventDefault(); jumpToRequest(request.id); return }
+      event.preventDefault()
+      const request = pendingRequests[0]
+      if (orphanPendingRequests.includes(request)) jumpToDockRequest.current?.(request)
+      else jumpToRequest(request.id)
+      return
     }
     if (active && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f' && !(event.target instanceof Element && event.target.closest('.monaco-editor'))) { event.preventDefault(); event.stopPropagation(); openFind(); return } if (event.key === 'Escape' && review?.panel && !panel && !commandsRef.current?.isOpen() && !openControl && event.target instanceof Element && event.target.closest('.thread-review-host')) { event.preventDefault(); if (reviewMaximized) useThreadWorkbenchStore.getState().setMaximized(null); else { closeReview(); returnFocusFromPanel() } } }}>
     <ThreadCodeBlockActionsContext.Provider value={codeBlockActions}>
@@ -823,12 +827,12 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
     </div>
     </RequestNavigation.Provider>
     {(Boolean(snapshot) || Boolean(error) || !api) && <div className="thread-composer-dock"><div className="thread-composer-column">
-      {snapshot && <ThreadAnnouncer thread={snapshot.thread} pendingRequests={pendingRequests.length} />}
+      {snapshot && <ThreadAnnouncer requestKey={JSON.stringify(pendingRequests.map(item => [item.generation, item.id]))} thread={snapshot.thread} pendingRequests={pendingRequests.length} />}
       {pendingRequests.length > orphanPendingRequests.length && <nav className="thread-request-links" aria-label={t('requests.positionLabel')} aria-keyshortcuts="Alt+Shift+J">
         {pendingRequests.map((request, index) => orphanPendingRequests.includes(request) ? null :
           <Button key={request.id} size="sm" variant="secondary" aria-label={[t('requests.jumpTo', { position: index + 1 }), request.title].filter(Boolean).join(' · ')} title={request.title} onClick={() => jumpToRequest(request.id)}>{t('requests.jumpTo', { position: index + 1 })}</Button>)}
       </nav>}
-      {snapshot && <ThreadDockRequests snapshot={snapshot} pendingRequests={orphanPendingRequests} waiting={pendingRequests.length} pending={pending} action={action} />}
+      {snapshot && <ThreadDockRequests key={`requests:${snapshot.thread.id}`} jumpRef={jumpToDockRequest} snapshot={snapshot} pendingRequests={orphanPendingRequests} waiting={pendingRequests.length} pending={pending} action={action} />}
       {showEnd && <Button size="sm" variant="secondary" className="thread-scroll-end" icon={<ArrowDown size={12} aria-hidden="true" />} onClick={scrollEnd}>{newMessages > 0 ? t('view.latestCount', { count: newMessages }) : newActivity ? t('view.newActivity') : t('view.latest')}</Button>}
       {snapshot && needsLogin && <div className="thread-connection-notice"><AlertCircle size={14} /><span>{authFailure ? t('view.signIn', { provider: threadProductName(snapshot.thread.provider) }) : accountMessage(account)}</span><Button size="sm" variant={authFailure && account?.state === 'connected' ? 'secondary' : 'primary'} onClick={onAccounts}>{authFailure ? t('view.reconnect') : t('view.connect')}</Button>{authFailure && lastPrompt?.type === 'message' && <Button size="sm" variant={account?.state === 'connected' && account.method === 'subscription' ? 'primary' : 'secondary'} title={t('view.resendTitle')} disabled={pending || account?.state !== 'connected' || account.method !== 'subscription'} onClick={() => void action(() => api!.send(snapshot.thread.id, lastPrompt.text, lastPrompt.attachments?.map(attachment => attachment.id) ?? []))}>{t('view.retry')}</Button>}</div>}
       {degradedConnection && !signInNeeded && <div className="thread-connection-notice is-warning" role="status"><AlertCircle size={14} /><span>{degradedConnection.detail || t('view.connectionUnavailable')}{degradedConnection.nextRetryAt ? ` ${t('view.retryAfter', { time: formatClock(degradedConnection.nextRetryAt, { hour: '2-digit', minute: '2-digit', second: '2-digit' }) })}` : ''}</span></div>}
@@ -838,7 +842,7 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
         <Button size="sm" variant="secondary" onClick={() => { setError(''); setErrorDetail('') }}>{t('view.dismissError')}</Button></>} /></div>}
       {snapshot && <ThreadDockPlan events={snapshot.events} />}
       {snapshot && <ThreadDockQueue snapshot={snapshot} pending={pending} textarea={textarea} action={action} />}
-      {snapshot && !isPersonalAgentThread && <PrStatusBar key={snapshot.thread.id} workspaceId={snapshot.thread.workspaceId} rootPath={snapshot.thread.rootPath} onFix={appendToConversation} onStatus={handlePrStatus} />}
+      {snapshot && !isPersonalAgentThread && <PrStatusBar key={`pull-request:${snapshot.thread.id}`} workspaceId={snapshot.thread.workspaceId} rootPath={snapshot.thread.rootPath} onFix={appendToConversation} onStatus={handlePrStatus} />}
       <ThreadComposerForm snapshot={snapshot} pending={pending} running={running} active={active} composerState={composerState} textarea={textarea} fileInput={fileInput} commandsRef={commandsRef} customAgents={customAgents}
         workingSet={workingSetNode}
         openControl={openControl} onControlClosed={stableControlClosed} onError={setError} onSend={stableSend} onRunAction={stableAction} onRunCommand={stableComposerRunCommand} onSideChat={stableSlashSideChat} onAskInSideChat={stableAskInSideChat} onNewThread={onNewThread} onAccounts={onAccounts}

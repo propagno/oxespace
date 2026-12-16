@@ -261,3 +261,6 @@
   height: 100%;
   object-fit: cover;
 }
+
+.thread-query-preview { max-width: 100%; max-height: 18rem; overflow: auto; }
+.thread-query-preview:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: var(--space-1); }

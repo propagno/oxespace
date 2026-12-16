@@ -60,6 +60,8 @@ export interface ThreadMediaGalleryItem {
   turnId?: string
   eventId?: string
   toolName?: string
+  agentId?: string
+  attempt?: number
   createdAt?: number
 }
 

@@ -167,8 +167,8 @@ async function openApprovals(appearance: Appearance, events: unknown[]) {
   await app.evaluate(({ ipcMain }) => {
     const g = globalThis as unknown as { e2eResponses: unknown[] }
     g.e2eResponses = []
-    ipcMain.removeHandler('thread:respond')
-    ipcMain.handle('thread:respond', (_event, _id: string, requestId: string, response: unknown) => { g.e2eResponses.push({ requestId, response }) })
+    ipcMain.removeHandler('thread:respond-pending')
+    ipcMain.handle('thread:respond-pending', (_event, { requestId, response }) => { g.e2eResponses.push({ requestId, response }); return { ok: true } })
   })
   await app.evaluate((_context, state) => { (globalThis as unknown as Record<string, (s: unknown) => void>).applyThreadState(state) }, { status: 'approval', title: 'Check and push', events: [{ type: 'message', id: 'u1', role: 'user', text: 'Check and push.' }, ...events] })
   const responses = () => app.evaluate(() => (globalThis as unknown as { e2eResponses: unknown[] }).e2eResponses)

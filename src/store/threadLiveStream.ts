@@ -11,23 +11,20 @@ import { MESSAGE_LIMIT } from '../../shared/threadExecution'
 export interface LiveTail extends TextRange { gaps?: TextRange[] }
 export type LiveTails = Map<string, LiveTail>
 
-/** Bind queued frames to a turn even when a new read skips the idle state. */
-export function liveTurnKey(snapshot: ThreadSnapshot): string {
-  const turn = snapshot.turns?.at(-1)
-  const generation = snapshot.thread.generation ?? 1
-  if (turn) return JSON.stringify([generation, turn.sequence, turn.id])
-  for (let i = snapshot.events.length - 1; i >= 0; i--) {
-    const event = snapshot.events[i]
-    if (streamBoundary(snapshot, event)) return JSON.stringify([generation, event.type === 'message' ? event.id : i])
-  }
-  return String(generation)
-}
-
 /** Keep disjoint fragments until another frame or a history read fills the gap. */
 export function extendTail(tails: LiveTails, chunk: ThreadStreamChunk): void {
   if (!Number.isSafeInteger(chunk.at) || chunk.at < 0 || !chunk.text || chunk.at + chunk.text.length > MESSAGE_LIMIT) return
   const tail = tails.get(chunk.id)
   if (!tail) { tails.set(chunk.id, { start: chunk.at, text: chunk.text }); return }
+  // Consecutive frames are the common case. No sorted ranges or intermediate
+  // arrays are needed, and only the private tail is mutable.
+  if (!tail.gaps) {
+    const end = tail.start + tail.text.length
+    if (chunk.at >= tail.start && chunk.at <= end) {
+      if (chunk.at + chunk.text.length > end) tail.text += chunk.text.slice(end - chunk.at)
+      return
+    }
+  }
   const [first, ...gaps] = mergeRanges([{ start: tail.start, text: tail.text }, ...(tail.gaps ?? []), { start: chunk.at, text: chunk.text }])
   tails.set(chunk.id, gaps.length ? { ...first, gaps: gaps.slice(0, 64) } : first)
 }

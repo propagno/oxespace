@@ -128,7 +128,7 @@ export function ThreadSubagentActivity({
   // Only what is not already on the row opens below it.
   const hasBody = many || Boolean(output) || longPrompt || Boolean(config) || Boolean(onOpenAgent && single) || event.receiverThreadIds.length > 0
 
-  return <article className={`thread-task${compact ? ' is-compact' : ''}${stop ? ' has-stop' : ''}`} data-ui="subagent-activity" data-state={event.state}>
+  return <article className={`thread-task${compact ? ' is-compact' : ''}${stop || targets.length ? ' has-stop' : ''}`} data-ui="subagent-activity" data-state={event.state}>
     {/* Several agents of one event are the content itself: their list starts open. */}
     <details className="thread-task-row" open={many || undefined}>
       <summary title={numbered ? undefined : prompt || undefined} aria-label={[title, title !== kind && kind, state, elapsed].filter(Boolean).join(' · ')}>

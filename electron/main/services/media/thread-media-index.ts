@@ -69,6 +69,8 @@ export interface ExtractedThreadMedia {
     target: string
     eventId: string
     turnId?: string
+    agentId?: string
+    attempt?: number
     toolName: string
     createdAt?: number
   }>
@@ -139,6 +141,8 @@ export function extractThreadMediaFromEvents(events: readonly ThreadEvent[]): Ex
           eventId: event.id,
           turnId,
           toolName: event.name,
+          agentId: event.agentId,
+          attempt: event.attempt,
           createdAt: event.completedAt ?? event.startedAt
         })
         addTurnPath(target)
@@ -200,7 +204,7 @@ function resolveExtractedThreadMedia(
 
   const pushResolved = (
     target: string,
-    meta: { source: 'tool' | 'markdown'; eventId: string; turnId?: string; toolName?: string; createdAt?: number }
+    meta: { source: 'tool' | 'markdown'; eventId: string; turnId?: string; toolName?: string; agentId?: string; attempt?: number; createdAt?: number }
   ) => {
     if (resolvedTargets.has(target)) return
     resolvedTargets.add(target)
@@ -225,6 +229,8 @@ function resolveExtractedThreadMedia(
       source: meta.source,
       eventId: meta.eventId,
       turnId: meta.turnId,
+      ...(meta.agentId !== undefined ? { agentId: meta.agentId } : {}),
+      ...(meta.attempt !== undefined ? { attempt: meta.attempt } : {}),
       ...(meta.toolName ? { toolName: meta.toolName } : {}),
       ...(meta.createdAt !== undefined ? { createdAt: meta.createdAt } : {})
     })
@@ -236,6 +242,8 @@ function resolveExtractedThreadMedia(
       eventId: entry.eventId,
       turnId: entry.turnId,
       toolName: entry.toolName,
+      agentId: entry.agentId,
+      attempt: entry.attempt,
       createdAt: entry.createdAt
     })
   }

@@ -56,14 +56,16 @@ export function useThreadVirtualizer(
   scrollRef: RefObject<HTMLElement | null>,
   followingRef: MutableRefObject<boolean>,
   estimateSize: number | ((index: number) => number) = 132,
-  listenToScroll = true
+  listenToScroll = true,
+  // A row estimator is stable across different index bindings after an append.
+  estimatorIdentity: unknown = estimateSize
 ) {
   const spaceRef = useRef<HTMLDivElement>(null)
   const sizesRef = useRef(new Map<string, number>())
   const estimatesRef = useRef(new Map<string, number>())
-  const estimateSizeRef = useRef(estimateSize)
-  if (estimateSizeRef.current !== estimateSize) {
-    estimateSizeRef.current = estimateSize
+  const estimateSizeRef = useRef(estimatorIdentity)
+  if (estimateSizeRef.current !== estimatorIdentity) {
+    estimateSizeRef.current = estimatorIdentity
     estimatesRef.current.clear()
   }
   const measurementFrame = useRef<number | null>(null)
@@ -86,16 +88,17 @@ export function useThreadVirtualizer(
   }, [estimateSize])
   const dirty = useRef(new Set<number>())
   const committed = useRef<{
-    keys: string[]; offsets: number[]; sizes: number[]; estimate: typeof estimateAt; top: number
+    keys: string[]; offsets: number[]; sizes: number[]; estimate: unknown; top: number
   } | null>(null)
   const geometry = useMemo(() => {
     // Measurement of a growing tail keeps the prefix unchanged. Copy numeric buffers,
     // but avoid a map lookup and estimate for every historical row each frame.
     const prior = committed.current
-    const reuse = prior && prior.keys === keys && prior.estimate === estimateAt ? prior : null
+    const reuse = prior && prior.estimate === estimatorIdentity &&
+      (prior.keys === keys || (prior.keys.length < keys.length && prior.keys.every((key, i) => key === keys[i]))) ? prior : null
     const offsets = reuse ? reuse.offsets.slice() : new Array<number>(keys.length)
     const sizes = reuse ? reuse.sizes.slice() : new Array<number>(keys.length)
-    let start = reuse ? keys.length : 0
+    let start = reuse?.keys.length ?? 0
     for (const index of dirty.current) start = Math.min(start, index)
     let total = start ? offsets[start - 1] + sizes[start - 1] : 0
     for (let index = start; index < keys.length; index++) {
@@ -104,10 +107,10 @@ export function useThreadVirtualizer(
       sizes[index] = sizesRef.current.get(key) ?? estimateAt(index, key)
       total += sizes[index]
     }
-    return { offsets, sizes, total }
+    return { offsets, sizes, total, appended: Boolean(reuse && reuse.keys !== keys) }
   // Sizes live in a ref; this version invalidates their cached geometry.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [keys, estimateAt, measurementVersion])
+  }, [keys, estimateAt, measurementVersion, estimatorIdentity])
   // OXE-551: a long conversation opens at its end. Its first window used to be the first screen of rows (viewport 0): those
   // rendered (and parsed their Markdown) for nothing in the opening commit, then the scroll to the end rendered the last
   // ones. Following, the first rows that arrive are windowed from the end instead; a restored position moves it later.
@@ -142,11 +145,32 @@ export function useThreadVirtualizer(
   const oldKeys = committed.current?.keys
   firstVisibleRef.current = oldKeys?.length && keys.length > oldKeys.length && keys[0] !== oldKeys[0]
     ? 0 : range.visibleStart
+  const layoutWidth = useRef(0)
   const updateViewport = useCallback(() => {
     const scroll = scrollRef.current, space = spaceRef.current
     // display:none reports a zero viewport/scroll position. Preserve the last
     // visible window until Code switches back to Thread and layout is usable.
     if (!scroll || !space || !scroll.clientHeight) return
+    // Mounted rows are observed independently. Discard only offscreen
+    // heights on reflow and compensate the reader by the lost prefix.
+    const width = space.clientWidth || scroll.clientWidth
+    const prior = committed.current
+    if (width && layoutWidth.current && width !== layoutWidth.current && prior) {
+      const mounted = new Set(Array.from(space.querySelectorAll('.thread-virtual-row'), el => el.getAttribute('data-thread-row')))
+      const anchor = computeThreadVirtualRange(prior.offsets, prior.sizes, scroll.scrollTop - prior.top, scroll.clientHeight).visibleStart
+      let correction = 0
+      for (let index = 0; index < prior.keys.length; index++) {
+        const key = prior.keys[index]
+        if (mounted.has(key) || !sizesRef.current.delete(key)) continue
+        dirty.current.add(index)
+        if (index < anchor) correction += estimateAt(index, key) - prior.sizes[index]
+      }
+      if (dirty.current.size) {
+        if (!followingRef.current) pendingCompensationRef.current += correction
+        setMeasurementVersion(version => version + 1)
+      }
+    }
+    if (width) layoutWidth.current = width
     setViewport(current => {
       const next = { start: Math.max(0, scroll.scrollTop - space.offsetTop), size: scroll.clientHeight || current.size }
       if (next.start === current.start && next.size === current.size) return current
@@ -157,7 +181,7 @@ export function useThreadVirtualizer(
       const after = computeThreadVirtualRange(offsets, sizes, next.start, next.size, overscanRef.current)
       return next.size === current.size && before.start === after.start && before.end === after.end && before.visibleStart === after.visibleStart ? current : next
     })
-  }, [scrollRef])
+  }, [scrollRef, estimateAt, followingRef])
   // SCROLL-PERF-FIX: throttle scroll/resize DOM bursts to rAF while keeping direct updateViewport() calls synchronous.
   const scheduleViewportUpdate = useCallback(() => {
     if (typeof requestAnimationFrame === 'undefined') {
@@ -183,15 +207,15 @@ export function useThreadVirtualizer(
   }, [scrollRef, scheduleViewportUpdate, updateViewport, listenToScroll])
   useLayoutEffect(() => {
     for (const index of dirty.current) {
-      if (index >= keys.length || geometry.sizes[index] === sizesRef.current.get(keys[index])) dirty.current.delete(index)
+      if (index >= keys.length || !sizesRef.current.has(keys[index]) || geometry.sizes[index] === sizesRef.current.get(keys[index])) dirty.current.delete(index)
     }
     const previous = committed.current
     const scroll = scrollRef.current
     const top = spaceRef.current?.offsetTop ?? 0
-    committed.current = { keys, offsets: geometry.offsets, sizes: geometry.sizes, estimate: estimateAt, top }
+    committed.current = { keys, offsets: geometry.offsets, sizes: geometry.sizes, estimate: estimatorIdentity, top }
     if (!previous || previous.keys === keys) return
     // Remove heights of folded or discarded rows. Appending a delta needs no pruning.
-    if (previous.keys.length && !previous.keys.every((key, index) => keys[index] === key)) {
+    if (previous.keys.length && !geometry.appended) {
       const current = new Set(keys)
       for (const cache of [sizesRef.current, estimatesRef.current]) {
         for (const key of cache.keys()) if (!current.has(key)) cache.delete(key)
@@ -210,7 +234,7 @@ export function useThreadVirtualizer(
       }
     }
     updateViewport()
-  }, [estimateAt, geometry, keys, followingRef, scrollRef, updateViewport])
+  }, [estimatorIdentity, geometry, keys, followingRef, scrollRef, updateViewport])
   useLayoutEffect(() => {
     // Apply deferred scrollTop compensation atomically with the geometry commit so scrollTop and
     // geometryRef.current stay in the exact same coordinate system (zero 1-frame unmount/jump).

@@ -66,7 +66,7 @@ export function ThreadTimelineWindow<T extends { key: string }>({ rows, scrollRe
 }) {
   const [inputs] = useState(() => createGeometryInputs<T>())
   const { keys, estimateAt } = useMemo(() => inputs(rows, estimateRowSize), [inputs, rows, estimateRowSize])
-  const virtual = useThreadVirtualizer(keys, scrollRef, followingRef, estimateAt, !onViewportUpdateRef)
+  const virtual = useThreadVirtualizer(keys, scrollRef, followingRef, estimateAt, !onViewportUpdateRef, estimateRowSize)
   useLayoutEffect(() => {
     if (!onViewportUpdateRef) return
     onViewportUpdateRef.current = virtual.scheduleViewportUpdate

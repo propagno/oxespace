@@ -1,6 +1,18 @@
 import type { ThreadEvent, ThreadSnapshot } from './types/thread'
 import { taskNotification } from './native-session-text'
 
+/** Bind queued frames to a turn even when a new read skips the idle state. */
+export function liveTurnKey(snapshot: ThreadSnapshot): string {
+  const turn = snapshot.turns?.at(-1)
+  const generation = snapshot.thread.generation ?? 1
+  if (turn) return JSON.stringify([generation, turn.sequence, turn.id])
+  for (let i = snapshot.events.length - 1; i >= 0; i--) {
+    const event = snapshot.events[i]
+    if (streamBoundary(snapshot, event)) return JSON.stringify([generation, event.type === 'message' ? event.id : i])
+  }
+  return String(generation)
+}
+
 /** A continuation may have no user prompt. A steer stays inside the current turn. */
 export function streamBoundary(snapshot: ThreadSnapshot, event: ThreadEvent): boolean {
   return event.type === 'completed' ||

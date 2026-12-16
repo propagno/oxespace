@@ -464,7 +464,7 @@ export interface ThreadSubagent {
   status: 'pending' | 'running' | 'interrupted' | 'completed' | 'failed' | 'closed' | 'not-found' | 'unknown'
   message?: string
 }
-export interface ThreadTurn { id: string; inputAcknowledged?: boolean; operationId?: string; nativeId?: string; sequence: number; startedAt?: number; completedAt?: number; status: 'running' | 'completed' | 'failed' | 'interrupted'; configuration: ThreadConfiguration; attachmentIds?: string[]; /** Set when the person edited this turn's prompt: the id of the turn that sent the edited text (OXE-167). */ editedInto?: string }
+export interface ThreadTurn { id: string; dispatchedAt?: number; acceptedAt?: number; firstTextAt?: number; inputAcknowledged?: boolean; operationId?: string; nativeId?: string; sequence: number; startedAt?: number; completedAt?: number; status: 'running' | 'completed' | 'failed' | 'interrupted'; configuration: ThreadConfiguration; attachmentIds?: string[]; /** Set when the person edited this turn's prompt: the id of the turn that sent the edited text (OXE-167). */ editedInto?: string }
 
 /** A worktree created for one conversation; the record that lets archiving clean it up. */
 export interface OwnedThreadWorktree {
@@ -813,7 +813,8 @@ export interface ThreadSideChat {
 export interface ThreadSideEvent { sideId: string; event: ThreadEvent }
 /** OXE-520: streamed text of an assistant message, `at` characters into it as main has it. */
 export interface ThreadStreamChunk { id: string; at: number; text: string }
-export interface ThreadStreamEvent { threadId: string; chunks: ThreadStreamChunk[] }
+/** owner binds this entire frame to the generation and local turn at enqueue time. */
+export interface ThreadStreamEvent { threadId: string; owner?: string; chunks: ThreadStreamChunk[] }
 
 /** Opening refused: the provider cannot fork its session, or the conversation has no native session yet. */
 export type ThreadSideOpenResult = { ok: true; side: ThreadSideChat } | { ok: false; message: import('../messages').MainMessage }

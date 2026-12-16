@@ -1,3 +1,6 @@
+import { useLiveNow } from './liveClock'
+import { useBackgroundExpiry } from './useBackgroundExpiry'
+import { liveBackgroundCount } from '../../../shared/threadBackground'
 import { memo, useId, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Pin } from 'lucide-react'
@@ -60,7 +63,14 @@ export const ThreadSidebarRow = memo(function ThreadSidebarRow({ thread, selecte
   const title = displayThreadTitle(thread.title)
   const branch = thread.ownedWorktree?.branch
   const changed = !!changes && (changes.additions > 0 || changes.deletions > 0)
-  const variant = threadRowVariant(status.kind, { child, listed })
+  useBackgroundExpiry(thread)
+  const now = useLiveNow(false)
+  const background = status.kind === 'running' && thread.status !== 'running' ? liveBackgroundCount(thread, now) : 0
+  const parent = thread.status === 'idle' ? thread.lastTurnStatus : thread.status
+  const compound = background && (parent === 'failed' || parent === 'interrupted')
+    ? t(parent === 'failed' ? 'status.failed' : 'status.interrupted') + ' · ' + t('dockChanges.backgroundCount', { count: background })
+    : ''
+  const variant = compound && listed ? 'signal' : threadRowVariant(status.kind, { child, listed })
   const signal = ROW_SIGNAL[status.kind]
   const stateWord = threadRowStateWord(thread)
   const failure = thread.status === 'failed' && thread.lastFailureCode
@@ -77,8 +87,8 @@ export const ThreadSidebarRow = memo(function ThreadSidebarRow({ thread, selecte
     if (changed) parts.push(<span key="changes" className={styles.changes}>+{changes!.additions} −{changes!.deletions}</span>)
   }
   if (variant === 'signal' || variant === 'resume') {
-    parts.push(<span key="state" className={cx('thread-session-state', styles.state)} data-status={status.kind}>{stateWord}</span>)
-    if (failure) parts.push(<span key="failure" className={styles.state} data-status="failed">{failure}</span>)
+    parts.push(<span key="state" className={cx('thread-session-state', styles.state)} data-status={compound ? parent : status.kind}>{compound || stateWord}</span>)
+    if (failure && !compound) parts.push(<span key="failure" className={styles.state} data-status="failed">{failure}</span>)
   }
   if (variant === 'resume') {
     if (unconfirmed) parts.push(<span key="unconfirmed" data-meta-suffix="unconfirmed">{unconfirmed}</span>)

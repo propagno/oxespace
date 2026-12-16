@@ -1,4 +1,5 @@
-import { useMemo, useState, type KeyboardEvent, type RefObject } from 'react'
+import { respondToThreadRequest } from './respondToThreadRequest'
+import { useImperativeHandle, useEffect, useRef, useMemo, useState, type KeyboardEvent, type RefObject } from 'react'
 import { threadAgentName } from '../../../shared/threadProviders'
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Maximize2, Minimize2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -18,7 +19,8 @@ const EXPANDED_KEY = 'oxe.thread.request-expanded'
 const readExpanded = (): boolean => { try { return localStorage.getItem(EXPANDED_KEY) === '1' } catch { return false } }
 
 /** The agent's pending requests above the composer, or a notice when the provider waits on one OXESpace cannot see. */
-export function ThreadDockRequests({ snapshot, pendingRequests, waiting, pending, action }: {
+export function ThreadDockRequests({ snapshot, pendingRequests, waiting, pending, action, jumpRef }: {
+  jumpRef?: RefObject<((request: ThreadRequest) => void) | null>
   snapshot: ThreadSnapshot
   /** The pending requests shown here: those with no card of their own in the conversation. */
   pendingRequests: ThreadRequest[]
@@ -35,7 +37,7 @@ export function ThreadDockRequests({ snapshot, pendingRequests, waiting, pending
   const orphanedApproval = snapshot.thread.status === 'approval' && waiting === 0
     && !snapshot.events.some(event => event.type === 'approval' && !snapshot.events.some(other => other.type === 'approval-resolved' && other.id === event.id))
   // Hiding is per set of requests: a new request shows itself again.
-  const requestKey = pendingRequests.map(request => `${request.id}:${request.generation}`).join(',')
+  const requestKey = JSON.stringify([id, pendingRequests.map(request => [request.id, request.generation])])
   const [hiddenKey, setHiddenKey] = useState<string | null>(null)
   const hidden = hiddenKey === requestKey
   const listId = `thread-pending-requests-${id}`
@@ -64,20 +66,37 @@ export function ThreadDockRequests({ snapshot, pendingRequests, waiting, pending
 
   const isCarousel = pendingRequests.length > 1
   const activeRequest = pendingRequests[activeIndex]
+  const section = useRef<HTMLElement>(null)
+  const focusTarget = useRef<ThreadRequest | null>(null)
+  useImperativeHandle(jumpRef, () => (request: ThreadRequest) => {
+    const index = pendingRequests.findIndex(item => item.id === request.id && item.generation === request.generation)
+    if (index === -1) return
+    focusTarget.current = request
+    setHiddenKey(null)
+    goTo(index)
+  })
+  useEffect(() => {
+    const target = focusTarget.current
+    focusTarget.current = null
+    if (!target || hidden || target.id !== activeRequest?.id || target.generation !== activeRequest.generation) return
+    const card = section.current?.querySelector<HTMLElement>('section[tabindex]')
+    card?.scrollIntoView?.({ block: 'nearest' })
+    card?.focus()
+  })
   const safeRequests = useMemo(
     () => (isCarousel ? pendingRequests.filter(isStrictlySafeApproval) : []),
     [isCarousel, pendingRequests]
   )
 
   const allowAllSafe = async () => {
-    if (batchBusy || pending || !api?.respond) return
+    if (batchBusy || pending || (!api?.respond && !api?.respondPending)) return
     const targets = safeRequests.slice()
     if (targets.length < 2) return
     setBatchBusy(true)
     try {
       await action(async () => {
         for (const req of targets) {
-          await api.respond!(id, req.id, { decision: 'accept' })
+          await respondToThreadRequest(id, req, { decision: 'accept' })
         }
       })
     } finally {
@@ -112,8 +131,8 @@ export function ThreadDockRequests({ snapshot, pendingRequests, waiting, pending
         <IconButton size="sm" className="thread-pending-requests-icon" aria-expanded={!hidden} aria-controls={listId} label={hidden ? t('requests.show') : t('requests.hide')} title={hidden ? t('requests.showTitle') : t('requests.hideTitle')} icon={hidden ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />} onClick={() => setHiddenKey(hidden ? null : requestKey)} />
       </span>
     </div>}
-    {pendingRequests.length > 0 && activeRequest && <section id={listId} className="thread-pending-requests" aria-label={t('requests.label')} hidden={hidden} data-expanded={expanded || undefined}>
-      <ThreadRequestCard key={`${id}:${activeRequest.id}:${activeRequest.generation}`} conversationId={id} agent={agentName} request={activeRequest} disabled={pending || batchBusy} onSeeImpact={() => useOpenRequest.getState().open(activeRequest.id, id, 'impact')} onRespond={response => action(() => api!.respond!(id, activeRequest.id, response))}
+    {pendingRequests.length > 0 && activeRequest && <section ref={section} id={listId} className="thread-pending-requests" aria-label={t('requests.label')} hidden={hidden} data-expanded={expanded || undefined}>
+      <ThreadRequestCard key={`${id}:${activeRequest.id}:${activeRequest.generation}`} conversationId={id} agent={agentName} request={activeRequest} disabled={pending || batchBusy} onSeeImpact={() => useOpenRequest.getState().open(activeRequest.id, id, 'impact')} onRespond={response => action(() => respondToThreadRequest(id, activeRequest, response))}
         onRemember={api?.addPermissionRule ? async suggestions => { for (const item of suggestions) await api.addPermissionRule!(id, { kind: item.kind, pattern: item.pattern, decision: 'allow', scope: 'project' }) } : undefined} />
     </section>}
     {orphanedApproval && <ErrorState compact title={t('requests.orphaned')} actions={<Button size="sm" variant="secondary" disabled={pending} onClick={() => void action(() => useThreadStore.getState().refresh(id))}>{t('requests.refresh')}</Button>} />}

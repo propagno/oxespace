@@ -1,3 +1,4 @@
+import { respondToThreadRequest } from '../Threads/respondToThreadRequest'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import { ThreadMarkdown } from '../Threads/ThreadMarkdown'
 import { threadAgentName } from '../../../shared/threadProviders'
@@ -828,8 +829,10 @@ export function ApprovalQueueModal({
               return
             }
             const threadId = threadById.get(requestId)
-            if (!threadId || !window.oxe?.thread?.respond) return
-            await window.oxe.thread.respond(threadId, requestId, response)
+            if (!threadId || (!window.oxe?.thread?.respondPending && !window.oxe?.thread?.respond)) return
+            const item = items.find(row => row.threadId === threadId && row.request.id === requestId)
+            if (!item) return
+            await respondToThreadRequest(threadId, item.request, response)
             await useThreadStore.getState().refresh(threadId)
           }}
         />

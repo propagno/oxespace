@@ -325,8 +325,8 @@
 
 /* Files the agent changed that are not reviewed yet, docked snugly onto the top edge of the composer. */
 .thread-dock-changes { margin: 0 var(--space-3) calc(var(--space-1) * -1); border: 1px solid var(--bd-subtle, var(--bd-default)); border-bottom: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: color-mix(in srgb, var(--surface-raised) 65%, var(--surface-canvas)); font-size: var(--fs-2xs); }
-.thread-dock-changes-header { display: flex; align-items: center; gap: var(--space-1-5); min-height: 28px; padding: 0 var(--space-2) 0 var(--space-1-5); }
-.thread-dock-changes button.thread-dock-changes-toggle { flex: 1; min-width: 0; justify-content: flex-start; gap: var(--space-1-5); border-color: transparent; border-radius: var(--radius-sm); color: var(--tx-muted); }
+.thread-dock-changes-header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5); min-height: 28px; padding: 0 var(--space-2) 0 var(--space-1-5); }
+.thread-dock-changes button.thread-dock-changes-toggle { flex: 1 1 max-content; min-height: var(--control-sm); height: auto; flex-wrap: wrap; min-width: 0; justify-content: flex-start; gap: var(--space-1-5); border-color: transparent; border-radius: var(--radius-sm); color: var(--tx-muted); }
 .thread-dock-changes-toggle strong { color: var(--tx-secondary); font-weight: var(--weight-medium); white-space: nowrap; }
 .thread-dock-changes-actions { display: inline-flex; flex: none; gap: var(--space-1); }
 .thread-dock-changes button { display: inline-flex; align-items: center; gap: var(--space-1); height: 22px; padding: 0 var(--space-1-5); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--tx-muted); font: inherit; cursor: pointer; }

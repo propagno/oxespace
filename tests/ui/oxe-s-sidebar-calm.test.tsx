@@ -286,3 +286,8 @@ describe('OXE-552 · the list around the rows', () => {
     expect(ring).toMatch(/box-shadow:\s*0 0 0 1px var\(--focus-ring\)/)
   })
 })
+
+it('shows a failed parent alongside a live child on the visible row', () => {
+  const { row } = renderRow({ lastTurnStatus: 'failed', background: { running: 1, since: Date.now() } })
+  expect(row.querySelector('[data-ui="row-meta"]')).toHaveTextContent(/Failed · 1 in background/)
+})

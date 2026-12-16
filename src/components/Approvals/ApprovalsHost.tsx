@@ -1,3 +1,4 @@
+import { respondToThreadRequest } from '../Threads/respondToThreadRequest'
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactElement } from 'react'
 import { threadAgentName } from '../../../shared/threadProviders'
 import type { ThreadRequest } from '../../../shared/types/thread'
@@ -315,8 +316,8 @@ export function ApprovalsHost(): ReactElement | null {
         onClose={() => useOpenRequest.getState().close()}
         onRespond={async response => {
           useOpenRequest.getState().close()
-          if (window.oxe?.thread?.respond) {
-            await window.oxe.thread.respond(openedTarget.threadId, openedTarget.request.id, response)
+          if (window.oxe?.thread?.respondPending || window.oxe?.thread?.respond) {
+            await respondToThreadRequest(openedTarget.threadId, openedTarget.request, response)
             await useThreadStore.getState().refresh(openedTarget.threadId)
           }
         }}
@@ -344,8 +345,8 @@ export function ApprovalsHost(): ReactElement | null {
         }}
         onRespond={async response => {
           setDismissedToastIds(prev => new Set(prev).add(toastTarget.request.id))
-          if (window.oxe?.thread?.respond) {
-            await window.oxe.thread.respond(toastTarget.threadId, toastTarget.request.id, response)
+          if (window.oxe?.thread?.respondPending || window.oxe?.thread?.respond) {
+            await respondToThreadRequest(toastTarget.threadId, toastTarget.request, response)
             await useThreadStore.getState().refresh(toastTarget.threadId)
           }
         }}
