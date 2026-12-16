@@ -81,7 +81,7 @@ describe('G5 · OxeQuery connects from a running container without OxePod', () =
     const password = dialog.getByLabelText('Password')
     expect(password).toHaveValue('')
     await waitFor(() => expect(password).toHaveFocus())
-    expect(dialog.getByText('Type the password. OxeQuery never reads it from the container.')).toBeInTheDocument()
+    expect(dialog.getByText('Type the password. Query never reads it from the container.')).toBeInTheDocument()
     expect(dialog.getByLabelText('Port')).not.toHaveAttribute('readonly')
     // Only the two read operations reach OxePod: nothing asks the container for its password.
     expect([...new Set(api.calls.filter(call => call.channel === 'oxePod').map(call => call.op))].sort()).toEqual(['containers.list', 'containers.suggestConnection'])
@@ -123,7 +123,7 @@ describe('G5 · OxeQuery connects from a running container without OxePod', () =
     // Same signature, so the OxeQuery specs that call it stay unchanged.
     expect(helper.slice(start, helper.indexOf('Promise<void>', start) + 'Promise<void>'.length)).toMatch(/connectFromContainer\(page: Page, name: string, labels = \{[^)]*\}\): Promise<void>/)
     const body = helper.slice(start, helper.indexOf('\n}\n', start))
-    expect(body).not.toMatch(/'pods'|OxePod|in OxeQuery\$/)
+    expect(body).not.toMatch(/'pods'|OxePod|in Query\$/)
     expect(body).toMatch(/From a running container/)
     expect(body).toMatch(/Container/)
     // The bridge stays for F9's Containers panel.

@@ -47,7 +47,7 @@ export function OxeQueryView({ active }: { active: boolean }): ReactElement {
     : undefined
 
   const titleOf = (tab: OxeQueryTab): string => tab.kind === 'connection' ? tab.title : t('view.tab.activity')
-  return <div className="oq-view" aria-label="OxeQuery">
+  return <div className="oq-view" aria-label="Query">
     {tabs.length > 0 && <div className="oq-tabs-bar">
       <div ref={navigation.list} onKeyDown={navigation.onKeyDown} className="oq-tabs" role="tablist" aria-label={t('view.openViews')}>
         {tabs.map((tab, index) => <span key={tab.id} className="oq-tab" data-tab-id={tab.id} data-active={tab.id === activeTab} data-color={tab.kind === 'connection' ? connections.find(item => item.id === tab.connectionId)?.color || undefined : undefined}
@@ -71,7 +71,7 @@ export function OxeQueryView({ active }: { active: boolean }): ReactElement {
       </div>}
     </div>}
     <div className="oq-panels">
-      {tabs.length === 0 && <div className="oq-panel oq-welcome"><SergipeModeStage mascot="velho-chico" modeLabel="OxeQuery" /><EmptyState icon={<Database size={22} aria-hidden="true" />}
+      {tabs.length === 0 && <div className="oq-panel oq-welcome"><SergipeModeStage mascot="velho-chico" modeLabel="Query" /><EmptyState icon={<Database size={22} aria-hidden="true" />}
         title={<span className="oq-title-with-hint"><span>{t('welcome.title')}</span><InfoHint content={connections.length ? t('welcome.textSaved') : t('welcome.text')} /></span>}
         actions={<>
           <Button variant="primary" icon={<Plus size={13} aria-hidden="true" />} ref={navigation.fallback} data-oq-action="newConnection" onClick={() => useOxeQueryStore.getState().openDialog(null)}>{t('connections.new')}</Button>

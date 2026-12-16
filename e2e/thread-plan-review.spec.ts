@@ -34,8 +34,8 @@ async function openPlan(appearance: Appearance, planModes?: string[]) {
   await app.evaluate(({ ipcMain }) => {
     const g = globalThis as unknown as { e2eResponses: unknown[] }
     g.e2eResponses = []
-    ipcMain.removeHandler('thread:respond')
-    ipcMain.handle('thread:respond', (_event, _id: string, requestId: string, response: unknown) => { g.e2eResponses.push({ requestId, response }) })
+    ipcMain.removeHandler('thread:respond-pending')
+    ipcMain.handle('thread:respond-pending', (_event, { requestId, response }) => { g.e2eResponses.push({ requestId, response }); return { ok: true } })
   })
   await app.evaluate((_context, state) => { (globalThis as unknown as Record<string, (s: unknown) => void>).applyThreadState(state) }, planState(planModes))
   const responses = () => app.evaluate(() => (globalThis as unknown as { e2eResponses: Array<{ requestId: string; response: Record<string, unknown> }> }).e2eResponses)

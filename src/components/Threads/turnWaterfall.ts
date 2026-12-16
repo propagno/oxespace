@@ -4,7 +4,10 @@ import { taskNotification } from '../../../shared/native-session-text'
 export interface TurnWaterfall {
   prepMs?: number
   connectMs?: number
-  ttftMs?: number
+  dispatchMs?: number
+  firstActivityMs?: number
+  firstTextMs?: number
+  compactionMs?: number
   toolsMs?: number
   totalMs?: number
 }
@@ -20,74 +23,59 @@ export function formatWaterfallMs(ms: number): string {
   return sec > 0 ? `${min}m ${sec}s` : `${min}m`
 }
 
-/**
- * Pure local telemetry waterfall derived from the latest turn's recorded events:
- * - `prepMs`: `preparing` → `connecting` (Git/checkpoint/brief prep)
- * - `connectMs`: `connecting` → `turn-accepted` (adapter handshake)
- * - `ttftMs`: `turn-accepted` (or turn start) → first provider reasoning/tool/response signal
- * - `toolsMs`: aggregate duration of completed tool executions
- * - `totalMs`: overall turn duration
- */
+/** Wall time, so concurrent commands do not multiply the elapsed time. */
+function coveredMs(intervals: [number, number][]): number | undefined {
+  if (!intervals.length) return undefined
+  let total = 0, end = -Infinity
+  for (const [a, b] of intervals.sort((x, y) => x[0] - y[0])) {
+    total += Math.max(0, b - Math.max(a, end))
+    end = Math.max(end, b)
+  }
+  return total
+}
+
 export function computeTurnWaterfall(events: readonly ThreadEvent[], turn?: ThreadTurn): TurnWaterfall | null {
-  let startIndex = -1
-  for (let i = events.length - 1; i >= 0; i--) {
-    const ev = events[i]
-    if (ev.type === 'message' && ev.role === 'user' && !taskNotification(ev.text)) {
-      startIndex = i
+  let start = events.length
+  while (start > 0) {
+    const e = events[--start]
+    if (e.type === 'message' && e.role === 'user' && e.phase !== 'steer' && !taskNotification(e.text)) {
+      if (turn && e.id !== turn.id && e.turnId !== turn.id) return null
       break
     }
   }
-  const slice = startIndex >= 0 ? events.slice(startIndex + 1) : events
-  if (!slice.length && !turn) return null
-
-  let preparingAt: number | undefined
-  let connectingAt: number | undefined
-  let acceptedAt: number | undefined
-  let firstOutputAt: number | undefined
-  let toolsMs = 0
-  let hasTools = false
-
-  for (const ev of slice) {
-    if (ev.type === 'activity') {
-      if (ev.phase === 'preparing' && preparingAt === undefined) preparingAt = ev.at
-      else if (ev.phase === 'connecting' && connectingAt === undefined) connectingAt = ev.at
-      else if ((ev.phase === 'responding' || ev.phase === 'reasoning') && firstOutputAt === undefined) firstOutputAt = ev.at
-    } else if (ev.type === 'turn-accepted' && acceptedAt === undefined) {
-      acceptedAt = ev.at
-    } else if (ev.type === 'reasoning' && firstOutputAt === undefined) {
-      firstOutputAt = ev.startedAt
-    } else if (ev.type === 'tool') {
-      if (firstOutputAt === undefined && ev.startedAt !== undefined) firstOutputAt = ev.startedAt
-      if (ev.startedAt !== undefined && ev.completedAt !== undefined && ev.completedAt >= ev.startedAt) {
-        toolsMs += ev.completedAt - ev.startedAt
-        hasTools = true
+  const tools: [number, number][] = [], compact: [number, number][] = []
+  let prep: number | undefined, connect: number | undefined, accepted = turn?.acceptedAt
+  let signal = turn?.firstTextAt ?? Infinity
+  for (let i = start; i < events.length; i++) {
+    const e = events[i]
+    if (e.type === 'activity') {
+      if (e.phase === 'preparing') prep ??= e.at
+      if (e.phase === 'connecting') {
+        connect ??= e.at
+      }
+      if (e.phase === 'reasoning' || e.phase === 'responding') signal = Math.min(signal, e.at)
+    } else if (e.type === 'turn-accepted') accepted ??= e.at
+    else if (e.type === 'reasoning') signal = Math.min(signal, e.startedAt)
+    else if (e.type === 'tool' && e.startedAt !== undefined) {
+      signal = Math.min(signal, e.startedAt)
+      if (e.completedAt !== undefined && e.completedAt >= e.startedAt && e.state !== 'unknown') {
+        const intervals = e.name === 'contextCompaction' ? compact : tools
+        intervals.push([e.startedAt, e.completedAt])
       }
     }
   }
-
-  const baseStart = turn?.startedAt ?? preparingAt
-  const prepMs = preparingAt !== undefined && (connectingAt ?? acceptedAt) !== undefined
-    ? Math.max(0, (connectingAt ?? acceptedAt)! - preparingAt)
-    : undefined
-  const connectMs = connectingAt !== undefined && acceptedAt !== undefined
-    ? Math.max(0, acceptedAt - connectingAt)
-    : undefined
-  const ttftBase = acceptedAt ?? connectingAt ?? baseStart
-  const ttftMs = ttftBase !== undefined && firstOutputAt !== undefined && firstOutputAt >= ttftBase
-    ? firstOutputAt - ttftBase
-    : undefined
-  const totalMs = turn?.startedAt !== undefined && turn?.completedAt !== undefined && turn.completedAt >= turn.startedAt
-    ? turn.completedAt - turn.startedAt
-    : undefined
-
-  if (prepMs === undefined && connectMs === undefined && ttftMs === undefined && !hasTools && totalMs === undefined) {
-    return null
+  const result: TurnWaterfall = {}
+  function span(key: keyof TurnWaterfall, from?: number, to?: number) {
+    if (from !== undefined && to !== undefined && Number.isFinite(to - from) && to >= from) result[key] = to - from
   }
-  return {
-    ...(prepMs !== undefined ? { prepMs } : {}),
-    ...(connectMs !== undefined ? { connectMs } : {}),
-    ...(ttftMs !== undefined ? { ttftMs } : {}),
-    ...(hasTools ? { toolsMs } : {}),
-    ...(totalMs !== undefined ? { totalMs } : {})
-  }
+  span('prepMs', prep, connect ?? accepted)
+  span('connectMs', connect, accepted)
+  span('dispatchMs', turn?.startedAt, turn?.dispatchedAt)
+  const origin = turn?.startedAt ?? prep
+  span('firstActivityMs', origin, signal)
+  span('firstTextMs', origin, turn?.firstTextAt)
+  span('toolsMs', 0, coveredMs(tools))
+  span('compactionMs', 0, coveredMs(compact))
+  span('totalMs', turn?.startedAt, turn?.completedAt)
+  return Object.keys(result).length ? result : null
 }

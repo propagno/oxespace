@@ -28,7 +28,7 @@ test('Settings › Devices pairs a phone by QR and removes it', async () => {
     await expect(devices.getByTestId('devices-gateway-state')).toHaveText('Off. No port is open.')
     await expect(devices.getByRole('button', { name: 'Show pairing code' })).toBeDisabled()
     await expect(devices.getByRole('textbox', { name: 'Name phones see' })).toHaveValue('OXESpace')
-    await expect(devices.getByTestId('devices-scope-cannot')).toContainText('Approve OxeQuery changes')
+    await expect(devices.getByTestId('devices-scope-cannot')).toContainText('Approve Query changes')
 
     // The firewall note comes first, and only the first time.
     await devices.getByRole('switch', { name: 'Let phones on this network connect' }).click()

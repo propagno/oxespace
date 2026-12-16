@@ -2,6 +2,7 @@ export type MediaKind = 'image' | 'video' | 'audio' | 'file' | 'folder'
 
 export const MEDIA_IPC = {
   resolve: 'media:resolve',
+  importTemporaryImage: 'media:import-temporary-image',
   resolveBatch: 'media:resolve-batch',
   threadGallery: 'media:thread-gallery',
   revealInFolder: 'media:reveal-in-folder',
@@ -32,6 +33,7 @@ export interface MediaResolveResult {
   kind: MediaKind
   exists: boolean
   outsideScope?: boolean
+  canImport?: boolean
   name: string
   relativePath?: string
   fullPath?: string
@@ -58,10 +60,13 @@ export interface ThreadMediaGalleryItem {
   turnId?: string
   eventId?: string
   toolName?: string
+  agentId?: string
+  attempt?: number
   createdAt?: number
 }
 
 export interface MediaApi {
+  importTemporaryImage(input: { threadId: string; target: string }): Promise<MediaResolveResult | null>
   resolve(input: MediaResolveInput): Promise<MediaResolveResult>
   resolveBatch(input: MediaResolveBatchInput): Promise<Record<string, MediaResolveResult>>
   threadGallery(threadId: string): Promise<ThreadMediaGalleryItem[]>

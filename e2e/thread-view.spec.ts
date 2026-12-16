@@ -87,14 +87,15 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
         windows: [{ kind: 'session', usedPct: 40, resetsAtMs: Date.now() + 3600000 }, { kind: 'weekly', usedPct: 30, resetsAtMs: Date.now() + 86400000 }], display: { kind: 'weekly', usedPct: 30, resetsAtMs: Date.now() + 86400000 } }))
       ipcMain.removeHandler('copilot:credits')
       ipcMain.handle('copilot:credits', () => ({ installed: false, credits: null, plan: null, error: null }))
-      ipcMain.removeHandler('thread:respond')
-      ipcMain.handle('thread:respond', (_event, _id, requestId, response) => {
+      ipcMain.removeHandler('thread:respond-pending')
+      ipcMain.handle('thread:respond-pending', (_event, { requestId, response }) => {
         ;(globalThis as Record<string, unknown>).lastThreadAnswer = response
         delete snapshot!.pendingRequests
         const request = (snapshot!.events as Array<Record<string, unknown>>).find(event => event.type === 'request' && event.id === requestId)
         if (request) Object.assign(request.request as object, { state: response.decision === 'cancel' ? 'cancelled' : 'resolved', resolution: response.decision === 'decline' ? 'declined' : response.decision === 'cancel' ? 'cancelled-by-user' : 'answered', resolvedAt: Date.now() })
         ;(snapshot!.thread as Record<string, unknown>).status = 'idle'
         changed()
+        return { ok: true }
       })
       const reviewPatch = '--- a/src/App.tsx\n+++ b/src/App.tsx\n@@ -12,5 +12,7 @@\n export function App() {\n-  return <ThreadView />\n+  return <ThreadWorkbench>\n+    <ThreadView />\n+  </ThreadWorkbench>\n }\n'
       ipcMain.handle('thread:artifact', (_event, id, artifactId) => {
@@ -348,7 +349,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     expect(threadFooter.every(b => b.height === threadFooter[0].height && b.height > 0)).toBe(true)
     expect(threadFooter[0].height).toBeCloseTo(codeFooter[0].height, 0)
     await expect(page.getByTestId('new-conversation')).toBeVisible()
-    await expect(page.getByRole('navigation', { name: 'OxeChat projects' })).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Chat projects' })).toBeVisible()
     await expect(page.getByRole('navigation', { name: 'Workspaces', exact: true })).toHaveCount(0)
     await expect(page.locator('.thread-navigation [data-ui="sidebar-section"]').getByRole('button', { name: 'Add project' })).toHaveCount(1)
     await expect(page.locator('.thread-navigation [data-ui="sidebar-header"]').getByRole('button', { name: 'New conversation', exact: true })).toHaveCount(1)
@@ -700,12 +701,12 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await page.locator('.thread-navigation').getByRole('button', { name: /^Collapse (the )?sidebar/ }).click()
     await expect(page.getByRole('button', { name: /^Expand (the )?sidebar/ }).first()).toBeVisible()
     await page.getByRole('button', { name: /^Expand (the )?sidebar/ }).filter({ visible: true }).first().click()
-    await expect(page.getByRole('navigation', { name: 'OxeChat projects' })).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Chat projects' })).toBeVisible()
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Unsent draft')
     await page.evaluate(() => window.oxe.thread!.send('e2e-thread', 'Sidebar history fixture'))
     await page.getByRole('button', { name: /^Show \d+ more$/ }).click()
     await expect(page.getByRole('button', { name: /^History conversation 69/ })).toBeAttached()
-    const projects = page.getByRole('navigation', { name: 'OxeChat projects' }); const compactList = page.getByRole('button', { name: 'Compact conversation list', exact: true })
+    const projects = page.getByRole('navigation', { name: 'Chat projects' }); const compactList = page.getByRole('button', { name: 'Compact conversation list', exact: true })
     await expect(projects.locator('.thread-project-rows .thread-navigation-row')).toHaveCount(71)
     await page.screenshot({ path: 'test-results/thread-project-history.png' })
     await compactList.click(); await expect(compactList).toHaveAttribute('aria-pressed', 'true')
@@ -793,7 +794,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await page.screenshot({ path: 'test-results/thread-wide-layout-1440.png' })
     await message.fill('Workbench fixture'); await message.press('Enter')
     await expect(page.locator('.thread-file-activity')).toHaveCount(3)
-    await expect(page.getByRole('complementary', { name: 'OxeChat workbench' })).toHaveCount(0)
+    await expect(page.getByRole('complementary', { name: 'Chat workbench' })).toHaveCount(0)
     await page.getByRole('button', { name: 'Expand file diff src/App.tsx' }).click()
     await expect(page.locator('.thread-inline-evidence')).toContainText('ThreadWorkbench')
     const inlineDiff = page.locator('.thread-inline-evidence')
@@ -805,7 +806,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await page.getByRole('button', { name: 'Expand file diff src/App.tsx' }).click()
     await page.locator('[data-ui="chat-header"]').getByRole('button', { name: 'More tools' }).click()
     await page.getByRole('menu', { name: /Panels|More tools/ }).getByRole('menuitemcheckbox', { name: 'Editor', exact: true }).click()
-    await expect(page.getByRole('complementary', { name: 'OxeChat workbench' })).toBeVisible()
+    await expect(page.getByRole('complementary', { name: 'Chat workbench' })).toBeVisible()
     await expect(page.locator('.thread-workbench')).not.toHaveClass(/is-drawer/)
     // The side panel is as wide as it is dragged, but the conversation keeps 360 px; it can take the whole workbench.
     const reviewHost = page.locator('.thread-review-host'), conversation = page.locator('.thread-workbench > .thread-view')
@@ -934,7 +935,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await page.screenshot({ path: 'test-results/thread-workbench-900.png' })
     await page.getByRole('button', { name: 'Close workbench panel' }).click()
-    await expect(page.getByRole('complementary', { name: 'OxeChat workbench' })).toHaveCount(0)
+    await expect(page.getByRole('complementary', { name: 'Chat workbench' })).toHaveCount(0)
     await expect(message).toBeFocused()
     await expect(page.locator('.xterm')).toHaveCount(terminalCount)
     const actions = page.getByRole('button', { name: 'More actions' })
@@ -1043,6 +1044,10 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await app.evaluate(() => (globalThis as unknown as Record<string, (missing: boolean) => void>).missingInputFixture(false))
     const requestDock = page.getByRole('region', { name: 'Pending agent requests' })
     await expect(requestDock.getByText('Allow this memory update?')).toBeVisible()
+    await page.locator('button[aria-controls="thread-pending-requests-e2e-thread"][aria-expanded="true"]').click()
+    await expect(requestDock).toHaveCount(0)
+    await page.keyboard.press('Alt+Shift+j')
+    await expect(requestDock.locator('section[tabindex="-1"]').first()).toBeFocused()
     await timeline.evaluate(element => { element.scrollTop = 0 })
     // An MCP request with nothing to fill in is a yes or no, with the words of an approval.
     await expect(requestDock.getByRole('button', { name: 'Approve', exact: true })).toBeInViewport()

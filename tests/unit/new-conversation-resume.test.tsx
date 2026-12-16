@@ -92,6 +92,24 @@ describe('NewConversationScreen direct /resume support', () => {
     expect(api.create).not.toHaveBeenCalled()
   })
 
+  it('opens the verified Codex history from the manual ID field in a Claude draft without sending a prompt', async () => {
+    const onCreated = vi.fn()
+    const nativeSessionId = '22222222-2222-4222-8222-222222222222'
+    const thread = { ...SAVED, id: 'from-codex', provider: 'codex', nativeSessionId }
+    const events = [{ type: 'message', id: 'one', role: 'assistant', text: 'Previous answer' }]
+    api.command.mockResolvedValueOnce({ kind: 'navigate', threadId: thread.id })
+    api.read.mockResolvedValueOnce({ thread, events })
+    render(<NewConversationScreen projectId="p" onCreated={onCreated} />)
+    fireEvent.click(document.querySelector('[data-ui="new-conversation-resume"]')!)
+    const dialog = await screen.findByRole('dialog')
+    const input = dialog.querySelector('.thread-resume-native input')!
+    fireEvent.change(input, { target: { value: ' ' + nativeSessionId + ' ' } })
+    fireEvent.submit(input.closest('form')!)
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith(thread.id))
+    expect(useThreadStore.getState().snapshot).toMatchObject({ thread: { provider: 'codex', nativeSessionId }, events })
+    expect(api.send).not.toHaveBeenCalled()
+  })
+
   it('keeps the manual resume dialog open if the destination is unrelated', async () => {
     const onCreated = vi.fn()
     render(<NewConversationScreen projectId="p" onCreated={onCreated} />)

@@ -1,8 +1,9 @@
+import { respondToThreadRequest } from '../Threads/respondToThreadRequest'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import { ThreadMarkdown } from '../Threads/ThreadMarkdown'
 import { threadAgentName } from '../../../shared/threadProviders'
 import { createPortal } from 'react-dom'
-import { Settings2, Sun, X } from 'lucide-react'
+import { Check, Settings2, ShieldCheck, Sun, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ApprovalDatabasePreview, ApprovalRequest } from '../../../shared/types/approvals'
 import type { ThreadRequest, ThreadRequestResponse } from '../../../shared/types/thread'
@@ -12,7 +13,7 @@ import { useUIStore } from '../../store/ui.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
 import { Button, Checkbox, Dialog, EmptyState, FieldError, IconButton, Notice } from '../../ui'
 import { useModalSurface } from '../../ui/useModalSurface'
-import { formatNumber } from '../../utils/formatTime'
+import { formatClock, formatNumber } from '../../utils/formatTime'
 import { AlwaysAllowConfirm, clearAlwaysAllowToast, showAlwaysAllowToast } from './AlwaysAllowConfirm'
 import { approvalsApi } from './approvalsApi'
 import { useApprovalsStore } from './approvals.store'
@@ -35,6 +36,8 @@ export interface ApprovalDecidedItem {
   id: string
   title: string
   agent: string
+  resolvedAt?: number
+  conversation?: string
   outcome: string
 }
 
@@ -82,7 +85,7 @@ function paneRequestToQueueItem(req: ApprovalRequest, fallbackAgent: string): Ap
   const text = req.agentText.text || summary
   return {
     agent,
-    conversation: req.target || req.environment?.name || 'OxeCode',
+    conversation: req.target || req.environment?.name || 'Code',
     request: {
       id: req.id,
       nativeId: req.id,
@@ -128,6 +131,7 @@ export function ApprovalQueue({
   initialSelectedId?: string | null
 }): ReactElement {
   const { t } = useTranslation('thread')
+  const history = useMemo(() => [...decided].sort((a, b) => (b.resolvedAt ?? 0) - (a.resolvedAt ?? 0)), [decided])
   const sorted = useMemo(() => [...items].sort((a, b) => a.request.createdAt - b.request.createdAt), [items])
   const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId ?? null)
   const [activeAgents, setActiveAgents] = useState<ActiveAgentEntry[]>([])
@@ -334,17 +338,22 @@ export function ApprovalQueue({
   return (
     <div
       className={styles.queue}
+      data-clear={!selected || undefined}
       onKeyDown={handleKeyDown}
     >
       <div className={styles.left}>
         <header className={styles.leftHeader}>
+          <ShieldCheck size={19} aria-hidden="true" />
           <h2 id={headingId} className={styles.heading}>{t('f7.queue.heading')}</h2>
-          <p className={styles.subtitle}>
-            {sorted.length > 0
-              ? t('f7.queue.subtitle', { count: sorted.length })
-              : t('f7.queue.subtitleClear')}
-          </p>
+          {sorted.length > 0 ? (
+            <p className={styles.subtitle}>{t('f7.queue.subtitle', { count: sorted.length })}</p>
+          ) : history.length > 0 ? (
+            <span className={styles.clear}><Check size={14} aria-hidden="true" />{t('f7.queue.allClearTitle')}</span>
+          ) : null}
         </header>
+        {!selected && history.length === 0 && (
+          <EmptyState title={t('f7.queue.allClearTitle')}>{t('f7.queue.allClear')}</EmptyState>
+        )}
 
         {sorted.length > 0 ? (
           <div
@@ -389,44 +398,59 @@ export function ApprovalQueue({
           </div>
         ) : null}
 
-        <section aria-label={t('f7.queue.decidedToday')} className={styles.section}>
-          <h3 className={styles.sectionHeading}>{t('f7.queue.decidedToday')}</h3>
-          {decided.length === 0 ? (
-            <p className={styles.emptyLine}>{t('f7.queue.noDecided')}</p>
-          ) : (
+        {history.length > 0 && (
+          <section aria-label={t('f7.queue.decidedToday')} className={styles.section}>
+            <h3 className={styles.sectionHeading}>{t('f7.queue.decidedToday')}</h3>
             <ul className={styles.list}>
-              {decided.map(entry => (
-                <li key={entry.id} className={styles.decidedRow}>
-                  <span className={styles.decidedTitle}>{entry.title}</span>
-                  <span>{` · ${entry.agent} · ${entry.outcome}`}</span>
-                </li>
-              ))}
+              {history.map(entry => {
+                const allowed = ['allow', 'allow-session', 'approved'].includes(entry.outcome)
+                const denied = ['deny', 'declined'].includes(entry.outcome)
+                const origin = [entry.agent, entry.conversation].filter(Boolean).join(' · ')
+                return (
+                  <li key={entry.id} className={styles.decidedRow}>
+                    <div className={styles.source}>
+                      <span className={styles.decidedTitle} title={entry.title}>{entry.title}</span>
+                      <span title={origin}>{origin}</span>
+                    </div>
+                    <span className={styles.result} data-tone={allowed ? 'success' : denied ? 'danger' : undefined}>
+                      {allowed ? <Check size={14} aria-hidden="true" /> : denied ? <X size={14} aria-hidden="true" /> : null}
+                      {entry.outcome === 'allow-session' ? t('f7.queue.session')
+                        : allowed ? t('f7.queue.allowed') : denied ? t('f7.queue.denied')
+                          : t('outcome.' + entry.outcome, { defaultValue: t('outcome.closed') })}
+                    </span>
+                    {entry.resolvedAt != null && (
+                      <time dateTime={new Date(entry.resolvedAt).toISOString()}>
+                        {formatClock(entry.resolvedAt, { hour: '2-digit', minute: '2-digit' })}
+                      </time>
+                    )}
+                  </li>
+                )
+              })}
             </ul>
-          )}
-        </section>
+          </section>
+        )}
 
-        <section aria-label={t('f7.queue.activeHeading', { count: activeAgents.length })} className={styles.section}>
-          <h3 className={styles.sectionHeading}>
-            {t('f7.queue.activeHeading', { count: activeAgents.length })}
-          </h3>
-          {activeAgents.length === 0 ? (
-            <p className={styles.emptyLine}>{t('f7.queue.noActive')}</p>
-          ) : (
+        {activeAgents.length > 0 && (
+          <section aria-label={t('f7.queue.activeHeading', { count: activeAgents.length })} className={styles.section}>
+            <h3 className={styles.sectionHeading}>
+              {t('f7.queue.activeHeading', { count: activeAgents.length })}
+            </h3>
             <ul className={styles.list}>
               {activeAgents.map(entry => (
                 <li key={`${entry.kind}:${entry.id}`}>
-                  <div
+                  <Button variant="ghost"
+                    type="button"
                     className={styles.activeRow}
                     onClick={() => openActiveAgent(entry)}
                   >
                     <span className={styles.activeDot} aria-hidden="true" />
                     <span>{entry.title}</span>
-                  </div>
+                  </Button>
                 </li>
               ))}
             </ul>
-          )}
-        </section>
+          </section>
+        )}
 
         <footer className={styles.leftFooter}>
           <Button
@@ -602,11 +626,7 @@ export function ApprovalQueue({
           </footer>
           )}
         </section>
-      ) : (
-        <section aria-label={t('f7.queue.previewLabel')} className={styles.rightEmpty}>
-          <EmptyState title={t('f7.queue.allClearTitle')}>{t('f7.queue.allClear')}</EmptyState>
-        </section>
-      )}
+      ) : null}
 
       {alwaysAllowOpen && selectedOffer?.offered ? (
         <AlwaysAllowConfirm
@@ -737,6 +757,8 @@ export function ApprovalQueueModal({
             id: event.request.id,
             title: event.request.title,
             agent,
+            conversation,
+            resolvedAt: event.request.resolvedAt,
             outcome: event.request.resolution ?? event.request.state
           })
         }
@@ -758,6 +780,7 @@ export function ApprovalQueueModal({
         id: row.id,
         title: formatMainMessage(row.title),
         agent: requesterText(row.requester) || defaultAgent,
+        resolvedAt: row.resolvedAt,
         outcome: row.outcome
       })
     }
@@ -806,8 +829,10 @@ export function ApprovalQueueModal({
               return
             }
             const threadId = threadById.get(requestId)
-            if (!threadId || !window.oxe?.thread?.respond) return
-            await window.oxe.thread.respond(threadId, requestId, response)
+            if (!threadId || (!window.oxe?.thread?.respondPending && !window.oxe?.thread?.respond)) return
+            const item = items.find(row => row.threadId === threadId && row.request.id === requestId)
+            if (!item) return
+            await respondToThreadRequest(threadId, item.request, response)
             await useThreadStore.getState().refresh(threadId)
           }}
         />

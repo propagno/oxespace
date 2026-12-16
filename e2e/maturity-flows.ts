@@ -83,7 +83,7 @@ async function openSinglePaneWorkspace(page: Page, workspace: string): Promise<v
   // OXE-331: a workspace made from the first run leaves it on screen; its footer OxeCode opens the workspace.
   await page.getByTestId('wizard-launch-btn').waitFor({ state: 'hidden', timeout: 30_000 })
   const firstRun = page.getByTestId('first-run')
-  if (await firstRun.isVisible()) await firstRun.getByRole('button', { name: /^OxeCode\b/ }).click({ timeout: 5_000 }).catch(() => undefined)
+  if (await firstRun.isVisible()) await firstRun.getByRole('button', { name: /^Code\b/ }).click({ timeout: 5_000 }).catch(() => undefined)
   await page.waitForSelector('[data-testid="workspace-grid"], [data-testid="workspace-split-grid"]', { timeout: 30_000 })
 }
 
@@ -221,9 +221,9 @@ export function registerMaturityFlows(options: MaturityFlowsOptions): void {
     const dirs = scratch('oxequery')
     const { app, page } = await boot(options, dirs.database)
     try {
-      await page.getByRole('tablist', { name: 'Application view' }).getByRole('tab', { name: 'OxeQuery' }).click()
+      await page.getByRole('tablist', { name: 'Application view' }).getByRole('tab', { name: 'Query' }).click()
       await expect(page.locator('.oq-view')).toBeVisible({ timeout: 15_000 })
-      await expect(page.getByRole('complementary', { name: 'OxeQuery sidebar' })).toBeVisible()
+      await expect(page.getByRole('complementary', { name: 'Query sidebar' })).toBeVisible()
 
       // The connection dialog: focus moves into it, Escape closes it and focus returns to the trigger.
       const trigger = page.getByRole('button', { name: 'New connection' }).first()

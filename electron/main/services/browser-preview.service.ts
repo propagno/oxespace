@@ -320,7 +320,13 @@ export class BrowserPreviewService {
           this.emit(current, { type: 'grant', grant })
         }
       })
-      view.webContents.on('did-navigate-in-page', (_event,next,isMainFrame) => { if (isMainFrame) inPage = true; emitNavigation(next); if (isMainFrame && isCurrent() && !view.webContents.isLoading()) this.emit(current,{type:'ready'}) })
+      view.webContents.on('did-navigate-in-page', (_event, next, isMainFrame) => {
+        // Publishing a child frame URL makes the renderer remount it as the whole tab.
+        if (!isMainFrame || !isCurrent()) return
+        inPage = true
+        emitNavigation(next)
+        if (!view.webContents.isLoading()) this.emit(current, { type: 'ready' })
+      })
       // What the page writes to its console: stream all levels to the Browser's Console drawer even without an agent
       // CDP observer attached (avoiding duplicates when CDP `observe` is active), and still report errors as
       // `page-error` for the problem counter. Electron hands the level as a word in an event object; the listener

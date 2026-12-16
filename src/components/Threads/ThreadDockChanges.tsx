@@ -218,7 +218,7 @@ export function ThreadDockChanges({ snapshot, running, onViewChanges }: { snapsh
       <Button variant="ghost" size="sm" className="thread-dock-changes-toggle" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(value => !value)}>
         <ChevronDown size={14} aria-hidden="true" className="thread-dock-changes-chevron" />
         <span className="thread-dock-changes-summary">
-          <strong>{t('dockChanges.files', { count: files })}</strong>
+          <span>{t('dockChanges.sessionScope')} · </span><strong>{t('dockChanges.files', { count: files })}</strong>
           {totalAdditions > 0 && <>{' '}<span className="thread-working-set-add">+{totalAdditions}</span></>}
           {totalDeletions > 0 && <>{' '}<span className="thread-working-set-del">−{totalDeletions}</span></>}
         </span>

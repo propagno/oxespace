@@ -20,6 +20,7 @@ export interface MediaCardProps {
   filePath: string
   kind: MediaKind
   label?: string
+  showPreview?: boolean
   threadId?: string
 }
 
@@ -29,12 +30,13 @@ export function MediaCard(props: MediaCardProps): ReactElement {
   return <MediaReference key={key} {...props} workspaceId={scope?.workspaceId} />
 }
 
-function MediaReference({ filePath, kind, label, threadId, workspaceId }: MediaCardProps & { workspaceId?: string }): ReactElement {
+function MediaReference({ filePath, kind, label, threadId, workspaceId, showPreview }: MediaCardProps & { workspaceId?: string }): ReactElement {
   const { t } = useTranslation('thread')
   const gallery = useThreadMediaGallery()
   const [resolved, setResolved] = useState<ResolvedMediaInfo | null>()
   const [lightboxOpen, setLightboxOpen] = useState(false)
   const [thumbnailFailed, setThumbnailFailed] = useState(false)
+  const [importState, setImportState] = useState<'idle' | 'busy' | 'error'>('idle')
   const bridge = getMediaBridge()
   const loading = Boolean(bridge?.resolve && resolved === undefined)
 
@@ -52,7 +54,19 @@ function MediaReference({ filePath, kind, label, threadId, workspaceId }: MediaC
   const fullPath = resolved?.fullPath || filePath
   const isOutsideScope = Boolean(resolved?.outsideScope || resolved?.reason === 'outside-scope')
   const mediaUrl = !isOutsideScope && resolved?.ok ? resolved.mediaUrl : undefined
-  const status = loading || mediaUrl ? '' : isOutsideScope
+  const canImport = Boolean(threadId && resolved?.canImport && bridge?.importTemporaryImage)
+  const importImage = async () => {
+    if (!threadId || !bridge?.importTemporaryImage || importState === 'busy') return
+    setImportState('busy')
+    try {
+      const result = await bridge.importTemporaryImage({ threadId, target: filePath })
+      if (result && !result.ok) throw Error('Import failed')
+      if (result) setResolved(result)
+      setImportState('idle')
+    } catch { setImportState('error') }
+  }
+  const status = canImport ? t(importState === 'error' ? 'media.importFailed' : 'media.importTemporary')
+    : loading || mediaUrl ? '' : isOutsideScope
     ? t('media.outsideScope')
     : resolved?.exists === false ? t('media.fileNotFound') : t('media.previewReadyWhenActive')
 
@@ -82,26 +96,33 @@ function MediaReference({ filePath, kind, label, threadId, workspaceId }: MediaC
   const description = label && label !== displayName && label !== filePath ? label : undefined
   const details = mediaUrl ? [description, fullPath, formatMediaBytes(resolved?.sizeBytes)] : [displayName, status]
 
+  const inlineVideo = showPreview && kind === 'video' && mediaUrl
   return (
     <>
+      {inlineVideo && !thumbnailFailed && (
+        <video className={styles.inlineVideo} controls playsInline preload="metadata"
+          aria-label={description || displayName} src={mediaUrl} onError={() => setThumbnailFailed(true)} />
+      )}
       <Button
         className={styles.reference}
         size="sm"
         variant="ghost"
         data-testid="media-card"
         data-media-kind={kind}
+        data-preview={kind === 'image' && showPreview && mediaUrl && !thumbnailFailed ? 'true' : undefined}
         aria-haspopup={mediaUrl ? 'dialog' : undefined}
         aria-label={mediaUrl ? t('media.openItem', { name: [displayName, description].filter(Boolean).join(' · ') }) : undefined}
-        aria-busy={loading}
-        disabled={!mediaUrl}
+        aria-busy={loading || importState === 'busy'}
+        disabled={(!mediaUrl && !canImport) || importState === 'busy'}
         title={details.filter(Boolean).join(' · ')}
-        onClick={openLightbox}
+        onClick={canImport ? importImage : openLightbox}
       >
         {kind === 'image' && mediaUrl && !thumbnailFailed ? (
-          <img className={styles.thumbnail} src={resolved?.thumbUrl || mediaUrl} alt="" loading="lazy"
+          <img className={styles.thumbnail} src={(showPreview ? resolved?.previewUrl : resolved?.thumbUrl) || mediaUrl} alt="" loading="lazy"
             onError={() => setThumbnailFailed(true)} />
         ) : <Glyph size={15} aria-hidden="true" />}
-        <span className={styles.fileName}>{displayName}</span>
+        <span className={styles.fileName}>{showPreview && description ? description : displayName}</span>
+        {inlineVideo && thumbnailFailed && <span className={styles.status}>{t('media.videoFailed')}</span>}
         {status && <span className={styles.status}>{status}</span>}
       </Button>
 

@@ -51,7 +51,7 @@ export function validThreadEvent(input: unknown): input is ThreadEvent {
     case 'cli-command': return id(e.id) && typeof e.command === 'string'
     case 'continuation-started': return id(e.id) && Number.isFinite(e.at)
     case 'completed': return ['completed','failed','interrupted'].includes(e.status)
-    case 'turn-accepted': return id(e.nativeTurnId)
+    case 'turn-accepted': return id(e.nativeTurnId) && Number.isFinite(e.at)
     case 'session': return id(e.nativeSessionId)
     case 'context-usage': return Boolean(e.report && typeof e.report === 'object')
     case 'location': return id(e.cwd)

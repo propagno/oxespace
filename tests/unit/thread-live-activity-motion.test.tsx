@@ -1,5 +1,7 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { changeLanguage } from '../../src/i18n'
+import { ThreadTimelineEntry } from '../../src/components/Threads/ThreadTimelineEntry'
 import { ThreadLiveActivity } from '../../src/components/Threads/ThreadLiveActivity'
 import type { ThreadSnapshot } from '../../shared/types/thread'
 
@@ -42,6 +44,39 @@ function runningSnapshot(): ThreadSnapshot {
 }
 
 describe('ThreadLiveActivity OXESpace motion indicator', () => {
+  it('shows a single compacting line, in both languages, without scanning the history on ticks', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(10_000)
+    const snapshot = runningSnapshot()
+    const tool = { type: 'tool', id: 'c', name: 'contextCompaction', state: 'running', detail: '', startedAt: 8_000 } as const
+    snapshot.events.unshift(...Array.from({ length: 10_001 }, (_, i) => ({
+      type: 'message' as const, id: 'old-' + i, role: 'assistant' as const, text: 'old'
+    })))
+    snapshot.events.push(tool)
+    const filter = vi.spyOn(snapshot.events, 'filter')
+    const row = { event: tool, key: 'c', turnId: 'turn-1', turnEvents: snapshot.events, firstInTurn: false, lastInTurn: true }
+    const view = render(<>
+      <ThreadTimelineEntry row={row} snapshot={snapshot} running pending={false} viewMode="normal"
+        pendingRequests={[]} quickReplies={[]} copiedMessageId={null} action={vi.fn()} runCommand={vi.fn()}
+        onCopy={vi.fn()} onQuickReply={vi.fn()} onQuote={vi.fn()} onDraft={vi.fn()} onPermissions={vi.fn()} />
+      <ThreadLiveActivity snapshot={snapshot} />
+    </>)
+    expect(screen.queryByRole('separator')).toBeNull()
+    expect(screen.getByRole('status')).toHaveTextContent('Compacting context')
+    expect(view.container).not.toHaveTextContent('contextCompaction')
+    expect(screen.getByLabelText('Step elapsed 2s')).toHaveTextContent('2s')
+    filter.mockClear()
+    act(() => { vi.advanceTimersByTime(1000) })
+    expect(screen.getByLabelText('Step elapsed 3s')).toBeVisible()
+    expect(filter).not.toHaveBeenCalled()
+    try {
+      await act(async () => { await changeLanguage('pt-BR') })
+      expect(screen.getByRole('status')).toHaveTextContent('Compactando contexto')
+    } finally {
+      await act(async () => { await changeLanguage('en') })
+    }
+  })
+
   it('renders the animated OXESpace motion mark and live elapsed clock even during silent thinking periods in normal mode', () => {
     vi.useFakeTimers()
     vi.setSystemTime(10_000)
@@ -75,6 +110,7 @@ describe('ThreadLiveActivity OXESpace motion indicator', () => {
     const status = screen.getByRole('status')
     expect(status).toHaveTextContent(/Editing files · server\.mjs/)
     expect(status).not.toHaveTextContent(/5s/)
-    expect(document.querySelector('.thread-live-activity-tool')).toHaveTextContent(/5s/)
+    expect(document.querySelector('.thread-live-activity-tool')).toHaveTextContent('Turn · 5s')
+    expect(document.querySelector('.thread-live-activity-tool')).toHaveAttribute('title', 'Step elapsed 2s')
   })
 })

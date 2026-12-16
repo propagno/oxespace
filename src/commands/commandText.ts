@@ -26,6 +26,8 @@ const CATEGORY_KEYS: Record<string, string> = {
 
 /** A palette group's heading in the interface language. */
 export function commandCategoryLabel(category: string): string {
+  if (category === 'OxeChat') return 'Chat'
+  if (category === 'OxeQuery') return 'Query'
   const key = CATEGORY_KEYS[category]
   return key ? tCommand(`category.${key}`) : category
 }

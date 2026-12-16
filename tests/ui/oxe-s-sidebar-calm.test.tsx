@@ -14,8 +14,8 @@ import { changeLanguage } from '../../src/i18n'
 
 /**
  * OXE-552 · the calm OxeChat list (CR-S1, approved by the product owner on 29/11). A conversation row has a variant with a
- * fixed height: calm (finished, idle, stopped: one line, provider icon, title, age), work (worktree branch or +N −N on
- * line 2), signal (needs you, failed, working: one StatusSignal glyph on the right and the state on line 2), child (one
+ * fixed height: calm (finished, idle, stopped: one line, provider icon, title, age),
+ * signal (needs you, failed: one StatusSignal glyph on the right and the state on line 2), child (one
  * line). Stopped, unconfirmed and read-only stay in the tooltip and the accessible description. The state selector is a
  * quiet segmented control.
  */
@@ -94,11 +94,13 @@ describe('OXE-552 · calm conversation rows', () => {
     expect(rule(SIDEBAR_CSS, ".state[data-status='failed']")).toContain('var(--intent-danger-fg)')
     expect(SIDEBAR_CSS).not.toMatch(/\.state\[data-status='running'\]/)
 
-    // A worktree conversation keeps line 2 for its branch, in the quiet text colour, with no glyph.
+    // The branch stays available on hover and to screen readers without adding a line.
     cleanup()
     const { row } = renderRow({ ownedWorktree: WORKTREE } as Partial<ConversationThread>, { changes: { additions: 12, deletions: 3 } })
-    expect(row).toHaveAttribute('data-variant', 'work')
-    expect(row.querySelector('[data-ui="row-meta"]')).toHaveTextContent(/^fix\/session-cookie$/)
+    expect(row).toHaveAttribute('data-variant', 'calm')
+    expect(row.querySelector('[data-ui="row-meta"]')).toBeNull()
+    expect(row).toHaveAccessibleDescription(/fix\/session-cookie/)
+    expect(row.closest('[data-thread-row]')?.getAttribute('title')).toContain(WORKTREE.branch)
     expect(row).toHaveAccessibleDescription(/\+12 −3/)
     expect(row.querySelector('[data-ui="status-signal"]')).toBeNull()
     expect(SIDEBAR_CSS).not.toMatch(/\.added|\.deleted/)
@@ -127,12 +129,12 @@ describe('OXE-552 · calm conversation rows', () => {
   })
 
   it('every row variant has a fixed token height', () => {
-    expect(ROW_VARIANT_HEIGHT).toEqual({ calm: '--row-1', child: '--row-1', work: '--row-2', signal: '--row-2', resume: '--row-2' })
+    expect(ROW_VARIANT_HEIGHT).toEqual({ calm: '--row-1', child: '--row-1', signal: '--row-2', resume: '--row-2' })
     expect(rule(SIDEBAR_CSS, ".item[data-variant='calm'], .item[data-variant='child']")).toMatch(/^height:\s*var\(--row-1\);?$/)
     expect(rule(UI_SIDEBAR_CSS, '.twoLine')).toMatch(/(?:^|;)\s*height:\s*var\(--row-2\)/)
     const rendered: Array<[Partial<ConversationThread>, { child?: boolean }, string]> = [
       [{}, {}, 'calm'], [{ parentThreadId: 'p' } as Partial<ConversationThread>, { child: true }, 'child'],
-      [{ ownedWorktree: WORKTREE } as Partial<ConversationThread>, {}, 'work'], [{ status: 'running', lastTurnStatus: undefined }, {}, 'calm'],
+      [{ ownedWorktree: WORKTREE } as Partial<ConversationThread>, {}, 'calm'], [{ status: 'running', lastTurnStatus: undefined }, {}, 'calm'],
       [{ parentThreadId: 'p', status: 'approval' } as Partial<ConversationThread>, { child: true }, 'child']
     ]
     for (const [overrides, options, variant] of rendered) {
@@ -170,7 +172,7 @@ describe('OXE-552 · the list around the rows', () => {
   it('only warns about missing folders while their projects are visible', async () => {
     mountSidebar([thread({ id: 'a', title: 'Alpha' })])
     await screen.findByText('Alpha')
-    vi.mocked(window.oxe.thread.projects).mockResolvedValue({
+    vi.mocked(window.oxe.thread!.projects).mockResolvedValue({
       projects: [project('p1', 'Atlas'), { ...project('p2', 'Hidden'), hidden: true }], unavailable: ['p2']
     })
     await act(async () => { await useThreadStore.getState().loadProjects() })
@@ -187,7 +189,7 @@ describe('OXE-552 · the list around the rows', () => {
     const pt = lang === 'pt-BR'
     mountSidebar([thread({ id: 'a', title: 'Alpha' })])
     await screen.findByText('Alpha')
-    const projects = vi.mocked(window.oxe.thread.projects)
+    const projects = vi.mocked(window.oxe.thread!.projects)
     const refresh = async (unavailable: string[]) => {
       projects.mockResolvedValue({ projects: [project('p1', 'Atlas')], unavailable })
       await act(async () => { await useThreadStore.getState().loadProjects() })
@@ -277,10 +279,15 @@ describe('OXE-552 · the list around the rows', () => {
 
   it('the sidebar splitter shows a token focus ring on keyboard focus', async () => {
     mountSidebar([thread({ id: 'a', title: 'Alpha' })])
-    const splitter = await screen.findByRole('separator', { name: 'OxeChat sidebar width' })
+    const splitter = await screen.findByRole('separator', { name: 'Chat sidebar width' })
     expect(splitter).toHaveAttribute('tabindex', '0')
     const ring = rule(css('src/ui/Splitter.module.css'), '.splitter.edge:focus-visible')
     expect(ring).toMatch(/background:\s*var\(--focus-ring\)/)
     expect(ring).toMatch(/box-shadow:\s*0 0 0 1px var\(--focus-ring\)/)
   })
+})
+
+it('shows a failed parent alongside a live child on the visible row', () => {
+  const { row } = renderRow({ lastTurnStatus: 'failed', background: { running: 1, since: Date.now() } })
+  expect(row.querySelector('[data-ui="row-meta"]')).toHaveTextContent(/Failed · 1 in background/)
 })

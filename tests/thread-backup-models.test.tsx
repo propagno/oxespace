@@ -55,14 +55,10 @@ describe('failover chip', () => {
 })
 
 describe('failure card', () => {
-  it('suggests backups after a limit only for a conversation without any', async () => {
+  it('does not send users to the removed backup editor after a rate limit', async () => {
     const { ThreadFailureCard } = await import('../src/components/Threads/ThreadFailureCard')
     const event = { type: 'completed' as const, status: 'failed' as const, failure: { id: 'f', occurredAt: 1, code: 'rate-limit' as const, message: 'Slow down' } }
-    const { rerender } = render(<ThreadFailureCard event={event} latest current backupCount={0} />)
-    expect(screen.getByText(/Add backup models in the model menu/)).toBeInTheDocument()
-    rerender(<ThreadFailureCard event={event} latest current backupCount={2} />)
-    expect(screen.queryByText(/Add backup models/)).toBeNull()
-    rerender(<ThreadFailureCard event={{ ...event, failure: { ...event.failure, code: 'context' as const } }} latest current backupCount={0} />)
+    render(<ThreadFailureCard event={event} latest current />)
     expect(screen.queryByText(/Add backup models/)).toBeNull()
   })
 })

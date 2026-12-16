@@ -1,7 +1,11 @@
 import type { ThreadEvent, ThreadSnapshot, ThreadStreamChunk } from '../../../../shared/types/thread'
 import { MESSAGE_LIMIT } from '../../../../shared/threadExecution'
-import { mergeRanges, rangeLength, streamMessageIndex, type TextRange } from '../../../../shared/threadStreaming'
+import { liveTurnKey, mergeRanges, rangeLength, streamMessageIndex, type TextRange } from '../../../../shared/threadStreaming'
 import { rustChat, rustChatEnabled } from './rust-chat'
+
+export function streamOwner(snapshot: ThreadSnapshot | undefined): string | undefined {
+  return snapshot && liveTurnKey(snapshot)
+}
 
 export function streamPosition(snapshot: ThreadSnapshot | undefined, messageId: string, generation?: number): number {
   if (!snapshot || generation !== undefined && generation !== (snapshot.thread.generation ?? 1)) return -1
@@ -83,13 +87,13 @@ export class ThreadDeltaStream {
     return { ...event, offset: length, text: ready.text.slice(skip), originalLength: rangeLength(ready) - skip }
   }
 
-  private readonly pending = new Map<string, { messages: Map<string, Fragment>; units: number }>()
+  private readonly pending = new Map<string, { owner?: string; messages: Map<string, Fragment>; units: number }>()
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly live = new Map<string, ThreadStreamChunk[]>()
   private readonly native = rustChatEnabled('events')
   private readonly prepared = new WeakMap<ThreadStreamChunk[], { count: number; merged: ThreadStreamChunk[] }>()
   private readonly liveTimers = new Map<string, ReturnType<typeof setTimeout>>()
-  private listener?: (threadId: string, chunks: ThreadStreamChunk[]) => void
+  private listener?: (threadId: string, chunks: ThreadStreamChunk[], owner?: string) => void
   private readonly lastText = new Map<string, number>()
 
   /**
@@ -97,17 +101,22 @@ export class ThreadDeltaStream {
    * not held in memory or the delta belongs to an older generation (then the window waits for its read, as before).
    */
   constructor(private readonly persist: (id: string, event: Delta, generation?: number) => void,
-    private readonly persistedLength: (id: string, messageId: string, generation?: number) => number) {}
+    private readonly persistedLength: (id: string, messageId: string, generation?: number) => number,
+    private readonly currentOwner?: (id: string) => string | undefined) {}
 
-  setLive(listener: ((threadId: string, chunks: ThreadStreamChunk[]) => void) | undefined): void { this.listener = listener }
+  setLive(listener: ((threadId: string, chunks: ThreadStreamChunk[], owner?: string) => void) | undefined): void { this.listener = listener }
   has(id: string): boolean { return this.pending.has(id) }
   /** OXE-577: ms since the conversation's last streamed text, for the runtime log of a turn's end; undefined without any. */
   sinceText(id: string): number | undefined { const at = this.lastText.get(id); return at === undefined ? undefined : Date.now() - at }
 
   push(id: string, event: Delta, generation?: number): void {
+    const owner = this.currentOwner?.(id)
+    const previousBatch = this.pending.get(id)
+    // A new owner cannot inherit an old timer, persistence prefix or Rust batch.
+    if (previousBatch && previousBatch.owner !== owner) this.discard(id)
     let batch = this.pending.get(id)
     if (!batch) {
-      batch = { messages: new Map(), units: 0 }
+      batch = { owner, messages: new Map(), units: 0 }
       this.pending.set(id, batch)
     }
     let previous = batch.messages.get(event.id)
@@ -139,6 +148,7 @@ export class ThreadDeltaStream {
     if (!buffer) return
     this.pending.delete(id)
     clearTimeout(this.timers.get(id)); this.timers.delete(id)
+    if (buffer.owner !== this.currentOwner?.(id)) return
     for (const [messageId, delta] of buffer.messages) this.persist(id, { type: 'delta', id: messageId, text: delta.text, ...(delta.originalLength > delta.text.length ? { originalLength: delta.originalLength } : {}) }, delta.generation)
   }
 
@@ -181,12 +191,14 @@ export class ThreadDeltaStream {
     const pending = this.live.get(id)
     this.live.delete(id)
     if (!pending?.length) return
+    const owner = this.pending.get(id)?.owner
+    if (owner !== this.currentOwner?.(id)) return
     let chunks = pending
     if (this.native) {
       const ready = this.prepared.get(pending)
       chunks = ready?.merged ?? []
       for (let i = ready?.count ?? 0; i < pending.length; i++) append(chunks, pending[i])
     }
-    try { this.listener?.(id, chunks) } catch { /* A window that went away misses one frame; its next read catches up. */ }
+    try { this.listener?.(id, chunks, owner) } catch { /* A window that went away misses one frame; its next read catches up. */ }
   }
 }

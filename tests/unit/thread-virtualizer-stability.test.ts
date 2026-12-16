@@ -269,3 +269,42 @@ it('drops obsolete measurements and retains a measured prefix during tail resize
   rerender(keys)
   expect(result.current.totalSize).toBe(260)
 })
+
+it('only estimates appended rows when the bound index function changes', () => {
+  const scrollRef = { current: document.createElement('div') }
+  const following = { current: false }
+  const estimate = vi.fn(() => 100)
+  const keys = Array.from({ length: 12_000 }, (_, i) => String(i))
+  const { result, rerender } = renderHook((rows: string[]) =>
+    useThreadVirtualizer(rows, scrollRef, following, () => estimate(), true, estimate), { initialProps: keys })
+  estimate.mockClear()
+  rerender([...keys, 'new'])
+  expect(estimate).toHaveBeenCalledTimes(1)
+  expect(result.current.totalSize).toBe(1_200_100)
+})
+
+it('invalidates unmounted heights on width changes without moving the reading anchor', () => {
+  const frames: FrameRequestCallback[] = []
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb))
+  vi.stubGlobal('cancelAnimationFrame', () => undefined)
+  const scroll = document.createElement('div')
+  Object.defineProperty(scroll, 'clientHeight', { value: 300 })
+  const space = document.createElement('div')
+  let width = 1200
+  Object.defineProperty(space, 'clientWidth', { get: () => width })
+  const ref = { current: scroll }, follow = { current: false }
+  const keys = Array.from({ length: 500 }, (_, i) => String(i))
+  const { result } = renderHook(() => useThreadVirtualizer(keys, ref, follow, 100))
+  result.current.spaceRef.current = space
+  act(() => {
+    result.current.updateViewport()
+    result.current.measure('0', 0, 180)
+    for (const cb of frames.splice(0)) cb(0)
+  })
+  scroll.scrollTop = 5089
+  act(() => result.current.updateViewport())
+  width = 640
+  act(() => result.current.updateViewport())
+  expect(result.current.totalSize).toBe(50000)
+  expect(scroll.scrollTop).toBe(5009)
+})

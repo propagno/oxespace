@@ -105,7 +105,7 @@ async function dispatch(request: Request, connection: ResolvedConnection, input:
     case 'mongo.explain': return core.mongoExplain(connection, input as never)
     case 'mongo.cancel': return { cancelled: await core.mongoCancel(connection) }
     case 'mongo.indexes': return core.mongoIndexes(connection, String(input.database ?? ''), String(input.collection ?? ''))
-    default: throw new OxeQueryError('invalid', 'Unknown OxeQuery operation.')
+    default: throw new OxeQueryError('invalid', 'Unknown Query operation.')
   }
 }
 

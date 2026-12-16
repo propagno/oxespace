@@ -11,7 +11,7 @@ import { MarkdownCell, MarkdownTable } from './ThreadMarkdownTable'
 import './ThreadMarkdown.css'
 import { InCodeBlockContext, InlineCode, PathScopeContext } from '../PathMenu/PathLink'
 import { PathLink } from './PathLink'
-import { inlineImageSource, MAX_PROJECT_IMAGE_BYTES, projectImagePath } from './markdownImage'
+import { inlineImageSource, MAX_PROJECT_IMAGE_BYTES, projectImagePath, windowsVisualPath } from './markdownImage'
 import { mathOf } from './mathSource'
 import { useThreadStore } from '../../store/thread.store'
 import type { CodeToken } from './codeHighlight'
@@ -320,6 +320,14 @@ function CodeBlock({ children, language, languageName: precomputedName, filename
 const PATH_MENTION = /^(?:[A-Za-z]:[\\/]|[\\/]|~[\\/]|\.{1,2}[\\/])?(?:[\w.@+-]+[\\/])*[\w.@+-]*\.[A-Za-z0-9]{1,10}(?::\d+(?::\d+)?)?$|^(?:[A-Za-z]:[\\/]|[\\/]|~[\\/]|\.{1,2}[\\/])?(?:[\w.@+-]+[\\/])+[\w.@+-]+(?::\d+(?::\d+)?)?$/
 const NON_DRIVE_URI_SCHEME = /^[a-z][a-z0-9+.-]+:/i
 
+/** Markdown references are resolved on activation only, in the scope of the originating turn. */
+function relativeFileTarget(href: string): string | null {
+  let path: string
+  try { path = decodeURIComponent(href) } catch { return null }
+  if (!path || path.length > 4096 || /^[\\/]/.test(path) || /[?#%:]/.test(path) || /\p{Cc}/u.test(path)) return null
+  return /\.[a-z0-9]{1,10}$/i.test(path) && !detectMediaKind(path) ? path : null
+}
+
 export function isPathMention(text: string): boolean {
   const value = text.trim()
   if (!value || value.length > 4096 || /\s/.test(value) || /^[a-z][a-z0-9+.-]*:\/\//i.test(value)) return false
@@ -394,7 +402,9 @@ function MarkdownImage({ src, alt, threadId }: { src?: string; alt?: string; thr
   const scope = useContext(PathScopeContext)
   const workspaceId = scope?.workspaceId ?? thread?.workspaceId, rootPath = scope?.rootPath ?? thread?.rootPath
   const inline = inlineImageSource(src)
-  const localFile = !inline && src ? extractLocalFilePath(src) : null
+  const windowsFile = windowsVisualPath(src)
+  const video = src && rootPath && detectMediaKind(src) === 'video' ? projectImagePath(src, rootPath, true) : null
+  const localFile = !inline && src ? windowsFile ?? extractLocalFilePath(src) ?? (video ? rootPath + '/' + video : null) : null
   const localMediaKind = localFile ? detectMediaKind(localFile) : null
   const file = inline || localFile || !rootPath ? null : projectImagePath(src, rootPath)
   const [loaded, setLoaded] = useState<{ file: string; source: string } | null>(null)
@@ -409,7 +419,7 @@ function MarkdownImage({ src, alt, threadId }: { src?: string; alt?: string; thr
   if (localFile && localMediaKind) {
     return (
       <Suspense fallback={<span className="thread-markdown-reference" title={localFile}>{alt ? t('markdown.imageAlt', { alt }) : t('markdown.image')}</span>}>
-        <MediaCard filePath={localFile} kind={localMediaKind} label={alt || undefined} threadId={threadId} />
+        <MediaCard filePath={localFile} showPreview={localMediaKind !== 'audio'} kind={localMediaKind} label={alt || undefined} threadId={threadId} />
       </Suspense>
     )
   }
@@ -456,6 +466,7 @@ function MarkdownAlert({ kind, children }: { kind: AlertKind; children?: ReactNo
 function keepInlineImages(url: string, key: string): string {
   if (key === 'src' && inlineImageSource(url)) return url
   if ((key === 'href' || key === 'src') && /^file:\/\//i.test(url.trim())) return url
+  if ((key === 'src' || key === 'href') && windowsVisualPath(url)) return url
   return defaultUrlTransform(url)
 }
 
@@ -608,6 +619,7 @@ export const ThreadMarkdown = memo(function ThreadMarkdown({ text, threadId, tur
   const { t } = useTranslation('thread')
   const scope = useContext(PathScopeContext)
   const workspaceId = scope?.workspaceId
+  const imageRoot = scope?.roots?.[0] ?? scope?.rootPath
   const streamed = useRef(false)
   if (streaming) streamed.current = true
   const settledReady = useSettledTree(text, !streaming && streamed.current)
@@ -674,18 +686,31 @@ export const ThreadMarkdown = memo(function ThreadMarkdown({ text, threadId, tur
           </InCodeBlockContext.Provider>
         )
       }
-      const localPath = href ? extractLocalFilePath(href) : null
-      const mediaKind = localPath ? detectMediaKind(localPath) : null
-      if (localPath && mediaKind) {
-        const label = typeof children === 'string' ? children : undefined
+      // Anchor project links to this conversation, never search other workspaces by basename.
+      const relative = imageRoot && href && !/^(?:[a-z]:|[\\/])/i.test(href) && !href.includes('%25')
+        ? projectImagePath(href, imageRoot, true) : null
+      if (relative && imageRoot && !/[?#:]/.test(relative)) {
+        const path = imageRoot.replace(/[\\/]+$/, '') + '/' + relative
         return (
-          <Suspense fallback={<span className="thread-markdown-reference" title={href}>{children}</span>}>
-            <MediaCard filePath={localPath} kind={mediaKind} label={label} threadId={threadId} />
+          <Suspense fallback={<span className="thread-markdown-reference">{children}</span>}>
+            <MediaCard filePath={path} kind={detectMediaKind(path) ?? 'image'} label={cellPlain(children)} threadId={threadId} showPreview />
           </Suspense>
         )
       }
-      if (localPath && threadId) {
-        return <PathLink raw={localPath} threadId={threadId} turnId={turnId} />
+      const windowsFile = windowsVisualPath(href)
+      const localPath = href ? windowsFile ?? extractLocalFilePath(href) : null
+      const mediaKind = localPath ? detectMediaKind(localPath) : null
+      if (localPath && mediaKind) {
+        const label = cellPlain(children)
+        return (
+          <Suspense fallback={<span className="thread-markdown-reference" title={href}>{children}</span>}>
+            <MediaCard filePath={localPath} showPreview={mediaKind !== 'audio'} kind={mediaKind} label={label} threadId={threadId} />
+          </Suspense>
+        )
+      }
+      const target = localPath ?? (href && relativeFileTarget(href))
+      if (target && threadId) {
+        return <PathLink raw={target} threadId={threadId} turnId={turnId} label={cellPlain(children)} />
       }
       return <InCodeBlockContext.Provider value><span className="thread-markdown-reference" title={href}>{children}</span></InCodeBlockContext.Provider>
     },
@@ -697,7 +722,7 @@ export const ThreadMarkdown = memo(function ThreadMarkdown({ text, threadId, tur
       }
       return <span {...props}>{children}</span>
     }
-  }), [t, threadId, turnId])
+  }), [t, threadId, turnId, imageRoot])
 
   return <StreamingContext.Provider value={streaming}>
     <MediaMentionsContext.Provider value={resolvedMentions}>

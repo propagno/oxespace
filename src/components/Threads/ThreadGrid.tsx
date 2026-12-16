@@ -181,7 +181,7 @@ export function ThreadGrid({ onNewThread, onAccounts, onDelegations }: { onNewTh
   return <div ref={gridRef} className={`thread-grid${split ? ' is-split' : ''}`} style={style} role="group" aria-label={split ? t('grid.split') : t('grid.single')}
       onPointerDownCapture={split ? measure : undefined}>
     <div className={`thread-cell${activeCell === 'primary' ? ' is-active' : ''}`}>
-      {opening ? <ViewSkeleton name="OxeChat" /> : <ErrorBoundary key={shownId ?? 'empty-primary'} id="conversations" label={i18n.t('app.boundary.conversations')} onReset={recoverComposer}><ConversationView threadId={selectedId} workspace={primaryWorkspace} standaloneAgent={primaryStandalone} active={!secondaryId || activeCell === 'primary'} cell={secondaryId ? 'primary' : undefined} onActivate={activatePrimary} {...callbacks} /></ErrorBoundary>}
+      {opening ? <ViewSkeleton name="Chat" /> : <ErrorBoundary key={shownId ?? 'empty-primary'} id="conversations" label={i18n.t('app.boundary.conversations')} onReset={recoverComposer}><ConversationView threadId={selectedId} workspace={primaryWorkspace} standaloneAgent={primaryStandalone} active={!secondaryId || activeCell === 'primary'} cell={secondaryId ? 'primary' : undefined} onActivate={activatePrimary} {...callbacks} /></ErrorBoundary>}
     </div>
     {secondaryId && <Splitter className="thread-split-handle" orientation="vertical" label={t('grid.resize')} value={splitRatio} min={SPLIT_RATIO_MIN} max={SPLIT_RATIO_MAX}
       defaultValue={SPLIT_RATIO_DEFAULT} step={SPLIT_RATIO_STEP} unit={unit} onChange={setSplitRatio} />}

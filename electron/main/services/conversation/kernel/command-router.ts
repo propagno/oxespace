@@ -26,7 +26,7 @@ export interface CommandHost {
   readonly history: ThreadHistory
   readonly exports: ThreadExportService
   readonly checkpoints: ThreadCheckpointService
-  readonly nativeCli?: Pick<ThreadNativeCli, 'read'>
+  readonly nativeCli?: Pick<ThreadNativeCli, 'read'> & Partial<Pick<ThreadNativeCli, 'resolveProvider'>>
   read(id: string): ThreadSnapshot
   save(snapshot: ThreadSnapshot, options?: ThreadHistoryWriteOptions): void
   create(context: Pick<ConversationThread, 'workspaceId' | 'projectId' | 'rootPath' | 'provider' | 'agentProfileId'>): ThreadSnapshot
@@ -74,7 +74,7 @@ export async function runThreadCommand(host: CommandHost, id: string, text: stri
       memory: 'memories', keymap: 'keybindings'
     }
     name = aliases[name] ?? name
-    if (!hasDesktopCommand(thread.provider, name)) throw Error(`/${name} is not available in OxeChat yet. Use /help to see supported commands.`)
+    if (!hasDesktopCommand(thread.provider, name)) throw Error(`/${name} is not available in Chat yet. Use /help to see supported commands.`)
     if (argument && ['help', 'skills', 'accounts', 'settings', 'pwd', 'status', 'capabilities', 'instructions', 'rules', 'spending', 'work', 'events', 'copy', 'export', 'stop', 'new', 'quit', 'diff', 'usage', 'fork', 'experimental', 'debug-config', 'ps', 'tasks', 'agents', 'worktree', 'memories', 'doctor', 'add-dir', 'approve', 'import', 'theme', 'keybindings', 'terminal-setup', 'privacy-settings', 'recap'].includes(name)) throw Error(`/${name} does not accept arguments in Thread.`)
     if (name === 'delegations' && argument && !/^[a-z0-9-]{8,128}$/i.test(argument)) throw Error('Use /delegation <taskId> with an exact delegation ID.')
     if (name === 'resume' && argument) {
@@ -95,18 +95,18 @@ export async function runThreadCommand(host: CommandHost, id: string, text: stri
         .find(item => item.nativeSessionId?.toLowerCase() === argument.toLowerCase())
       const existing = linked()
       if (existing) {
-        if (existing.provider !== thread.provider || !sameRoot(existing.rootPath, thread.rootPath)) throw Error('Native session is linked to a different provider or project')
+        if (!sameRoot(existing.rootPath, thread.rootPath)) throw Error('Native session is linked to a different project')
         const empty = (value: ThreadSnapshot) => !value.events.length && !value.page?.hasMore &&
           !value.thread.nativeHistoryCursor && value.thread.status === 'idle' && !host.isBusy(existing.id) && !host.isConfiguring(existing.id)
         let restored = host.read(existing.id)
         if (host.nativeCli && empty(restored)) {
-          host.assertNativeSessionAvailable(existing.id, thread.provider, argument)
+          host.assertNativeSessionAvailable(existing.id, existing.provider, existing.nativeSessionId!)
           const history = await host.nativeCli.read(restored.thread, existing.nativeSessionId!)
           restored = host.read(existing.id)
-          if (restored.thread.nativeSessionId !== existing.nativeSessionId || restored.thread.provider !== thread.provider ||
+          if (restored.thread.nativeSessionId !== existing.nativeSessionId || restored.thread.provider !== existing.provider ||
               !sameRoot(restored.thread.rootPath, thread.rootPath)) throw Error('Native session changed during resume')
           if (empty(restored) && history.events.length) {
-            host.assertNativeSessionAvailable(existing.id, thread.provider, argument)
+            host.assertNativeSessionAvailable(existing.id, existing.provider, existing.nativeSessionId!)
             restored.events = history.events
             restored.thread.nativeHistoryCursor = history.cursor
             restored.thread.cliNotice = history.truncated ? PARTIAL_NATIVE_HISTORY_NOTICE : undefined
@@ -117,14 +117,17 @@ export async function runThreadCommand(host: CommandHost, id: string, text: stri
         return { kind: 'navigate', threadId: existing.id }
       }
       if (!host.nativeCli) throw Error('Native session import is unavailable')
-      host.assertNativeSessionAvailable(id, thread.provider, argument)
-      const history = await host.nativeCli.read(thread, argument)
+      const nativeId = argument.toLowerCase()
+      const provider = await host.nativeCli.resolveProvider?.(thread, nativeId) ?? thread.provider
+      const agentProfileId = provider === thread.provider ? thread.agentProfileId : undefined
+      host.assertNativeSessionAvailable(id, provider, nativeId)
+      const history = await host.nativeCli.read({ ...thread, provider, agentProfileId }, nativeId)
       if (linked()) throw Error('Native session was linked during import. Retry resume.')
-      host.assertNativeSessionAvailable(id, thread.provider, argument)
-      const imported = host.create({ workspaceId: thread.workspaceId, projectId: thread.projectId, rootPath: thread.rootPath, provider: thread.provider, agentProfileId: thread.agentProfileId })
-      imported.thread.nativeSessionId = argument
-      imported.thread.title = history.title || `Recovered ${thread.provider} session`
-      if (thread.access) imported.thread.access = thread.access
+      host.assertNativeSessionAvailable(id, provider, nativeId)
+      const imported = host.create({ workspaceId: thread.workspaceId, projectId: thread.projectId, rootPath: thread.rootPath, provider, agentProfileId })
+      imported.thread.nativeSessionId = nativeId
+      imported.thread.title = history.title || `Recovered ${provider} session`
+      if (provider === thread.provider && thread.access) imported.thread.access = thread.access
       imported.events = history.events
       imported.thread.nativeHistoryCursor = history.cursor
       imported.thread.cliNotice = history.truncated ? PARTIAL_NATIVE_HISTORY_NOTICE : undefined
@@ -231,7 +234,7 @@ export async function runThreadCommand(host: CommandHost, id: string, text: stri
     }
     if (name === 'capabilities') {
       const manifest = thread.capabilities ?? threadCapabilityManifest(thread.provider, host.adapterCapabilities(id))
-      return { kind: 'panel', title: 'OxeChat capabilities', rows: Object.entries(manifest.features).map(([label, value]) => ({ label, detail: value.implemented ? `${value.verified} · ${value.enabled ? 'enabled' : 'disabled'}` : value.reason ?? 'Unavailable' })) }
+      return { kind: 'panel', title: 'Chat capabilities', rows: Object.entries(manifest.features).map(([label, value]) => ({ label, detail: value.implemented ? `${value.verified} · ${value.enabled ? 'enabled' : 'disabled'}` : value.reason ?? 'Unavailable' })) }
     }
     if (name === 'copy' || name === 'export') return { kind: 'panel', title: name === 'copy' ? 'Copy response' : 'Export conversation', text: name === 'copy'
       ? snapshot.events.filter(event => event.type === 'message' && event.role === 'assistant').map(event => event.type === 'message' ? event.text : '').at(-1) ?? ''

@@ -92,7 +92,7 @@ export function AgentUsageBreakdown(): ReactElement {
         compact
         title={t('usage.agents.emptyTitle', { defaultValue: 'No agents or conversations recorded yet' })}
       >
-        {t('usage.agents.emptyHint', { defaultValue: 'Create an agent in OxeChat › Agents to track each agent’s activity here.' })}
+        {t('usage.agents.emptyHint', { defaultValue: 'Create an agent in Chat › Agents to track each agent’s activity here.' })}
       </EmptyState>
     )
   }

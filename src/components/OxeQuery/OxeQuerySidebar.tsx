@@ -41,7 +41,7 @@ export function OxeQuerySidebar(): ReactElement {
     {!collapsed && <div className="oq-sidebar-content">
       <header className="oq-sidebar-header">
         <SidebarHeader
-          title="OxeQuery"
+          title="Query"
           actions={<>
             <SidebarHeaderActions actions={railPrimary} />
             <IconButton

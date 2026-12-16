@@ -169,8 +169,8 @@ export function resolveMediaTarget(input: MediaResolveInput, context: MediaResol
     const real = safeRealpath(candidate)
     if (!real) return { ok: false, kind: classifyMediaKind(candidate), exists: false, name: basename(candidate), reason: 'not-found', searchedRoots: context.searchRoots }
     const root = matchedRoot ?? isPathWithinRoots(real, context.allowedRoots)
-    const exactToolMatch = !root && Boolean(context.turnPaths?.some(p => safeRealpath(p) === real))
-    if (!root && !exactToolMatch) {
+    // Mentions and tool output aid discovery, but cannot authorize a file.
+    if (!root) {
       return { ok: false, kind: classifyMediaKind(real), exists: true, outsideScope: true, name: basename(real), reason: 'outside-scope' }
     }
     const stat = statSync(real)

@@ -129,7 +129,7 @@ describe('Thread workspace UI', () => {
         { type: 'completed', status: 'completed' }
       ] } }))
       await waitFor(() => expect(screen.getByRole('button', { name: 'Conversation details' })).toHaveAttribute('aria-pressed', 'false'))
-      expect(screen.queryByLabelText('OxeChat workbench')).toBeNull()
+      expect(screen.queryByLabelText('Chat workbench')).toBeNull()
     } finally { width.mockRestore() }
   })
   it('keeps the composed request when the native session is busy elsewhere', async () => {
@@ -486,7 +486,7 @@ describe('Thread workspace UI', () => {
     await screen.findAllByRole('option')
     const entry = screen.getAllByRole('option').find(option => option.querySelector('strong')?.textContent === '/new')
     expect(entry, 'the list offers /new').toBeDefined()
-    expect(entry).toHaveTextContent('OxeChat')
+    expect(entry).toHaveTextContent('Chat')
     fireEvent.click(entry!)
     await waitFor(() => expect(f.api.command).toHaveBeenCalledWith('thread', '/new'))
     expect(f.api.send).not.toHaveBeenCalled()

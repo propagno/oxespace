@@ -11,7 +11,7 @@ import { ProviderQuotaRing, summarizeProviderQuota } from './ProviderQuotaRing'
 import popoverStyles from './ThreadModelPopover.module.css'
 import { humanizeError } from '../../utils/humanizeError'
 import { compactModelLabel, modelChipName, resolveActiveModelId } from './threadModelName'
-import { BackupModelsEditor, FailoverChip } from './BackupModels'
+import { FailoverChip } from './BackupModels'
 
 const modelCatalogCache = new Map<string, ThreadModelCatalog>()
 
@@ -79,7 +79,6 @@ export function ThreadConfigurationBar({ thread, narrow = false, compact = false
   const modelContent = <>
     {catalog.models.length > 5 && <TextField aria-label={t('config.filterModels')} placeholder={t('config.searchModels')} value={query} onChange={event => setQuery(event.target.value)} />}
     {error ? <ErrorState compact title={error} onRetry={() => setRefresh(value => value + 1)} retryLabel={t('common.tryAgain')} /> : loading ? <LoadingState label={t('config.loadingModels')} /> : !catalog.models.length ? <EmptyState compact title={t('config.noModels')} /> : <div className="thread-config-options">{catalog.models.filter(value => `${value.label} ${value.id}`.toLowerCase().includes(query.toLowerCase())).map(value => <Button variant="ghost" size="sm" key={value.id} aria-pressed={modelId === value.id} onClick={() => void apply({ model: value.id, ...(effort && value.efforts.includes(effort) ? { reasoningEffort: effort } : value.defaultEffort ? { reasoningEffort: value.defaultEffort } : {}) })}><span><strong>{value.label}</strong>{' '}<small>{value.description}</small></span>{modelId === value.id && <Check size={14} aria-hidden="true" />}</Button>)}</div>}
-    <BackupModelsEditor thread={thread} onConfigured={onConfigured} onError={onError} />
   </>
   const activeQuota = summarizeProviderQuota(byProviderCredits[thread.provider], isPt)
   const unifiedModelPopover = (

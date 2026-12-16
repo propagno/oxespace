@@ -11,6 +11,20 @@ const delta = (live: number, events: { seq: number; event: ThreadEvent }[]): Ext
   ({ ok: true, epoch: 'e', revision: 5, live, thread, events, turns: [], deliveries: {}, pendingRequests: [] })
 
 describe('applyThreadDelta', () => {
+  it('preserves the event vector on metadata or offscreen changes and copies on a visible edit', () => {
+    const held = base([message('x98'), message('x99')], 100)
+    Object.freeze(held.events)
+    for (const changes of [[], [{ seq: 2, event: message('earlier') }]]) {
+      const next = applyThreadDelta(held, delta(100, changes))
+      expect(next?.events).toBe(held.events)
+      expect(next?.sync?.revision).toBe(5)
+    }
+    const next = applyThreadDelta(held, delta(101, [{ seq: 99, event: message('updated') }, { seq: 100, event: message('appended') }]))
+    expect(next?.events).not.toBe(held.events)
+    expect(next?.events[0]).toBe(held.events[0])
+    expect(next?.events).toEqual([message('x98'), message('updated'), message('appended')])
+  })
+
   it('patches an event in place and appends new ones', () => {
     const merged = applyThreadDelta(base([message('a'), message('b')], 2), delta(3, [{ seq: 1, event: message('b', 'longer') }, { seq: 2, event: message('c') }]))
     expect(merged?.events.map(event => event.type === 'message' && event.text)).toEqual(['a', 'longer', 'c'])

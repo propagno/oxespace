@@ -62,7 +62,7 @@ export function assertNativeSessionFree(liveIds: Iterable<string>, readThread: (
     if (otherId === id) continue
     try {
       const other = readThread(otherId)
-      if (other.provider === provider && other.nativeSessionId === nativeSessionId) throw Error('This native session is already open in another OxeChat conversation')
+      if (other.provider === provider && other.nativeSessionId === nativeSessionId) throw Error('This native session is already open in another Chat conversation')
     } catch (error) {
       if (error instanceof Error && error.message.includes('already open')) throw error
       // Deleted local owners are ignored and cleaned up by their lifecycle.

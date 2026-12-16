@@ -10,6 +10,26 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it('requests a temporary copy only on activation, supports cancellation, and displays the saved preview', async () => {
+  const user = userEvent.setup()
+  const resolve = vi.fn().mockResolvedValue({ ok: false, outsideScope: true, canImport: true })
+  const importTemporaryImage = vi.fn().mockResolvedValueOnce(null)
+    .mockRejectedValueOnce(Error('Wrong selection'))
+    .mockResolvedValueOnce({ ok: true, mediaUrl: 'oxe-media://local/saved' })
+  vi.stubGlobal('oxe', { media: { resolve, importTemporaryImage } })
+  render(<MediaCard kind="image" showPreview filePath="C:/Temp/art.png" threadId="t" />)
+  const button = screen.getByTestId('media-card')
+  await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false))
+  expect(importTemporaryImage).not.toHaveBeenCalled()
+  await user.click(button)
+  expect(button.querySelector('img')).toBeNull()
+  await user.click(button)
+  expect(button.querySelector('img')).toBeNull()
+  await user.click(button)
+  expect(importTemporaryImage).toHaveBeenCalledWith({ target: 'C:/Temp/art.png', threadId: 't' })
+  await waitFor(() => expect(button.querySelector('img')?.getAttribute('src')).toBe('oxe-media://local/saved'))
+})
+
 it('mounts only the thumbnail until a media reference is activated', async () => {
   const user = userEvent.setup()
   const resolve = vi.fn(async ({ target }: { target: string }) => ({

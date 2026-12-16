@@ -119,9 +119,19 @@ export function reduceThreadEvent(snapshot: ThreadSnapshot, source: ThreadEvent,
     if (activeTurn || event.turnId || previous?.type !== 'completed' || previous.turnId || previous.status === event.status) return ignore
   }
   if (event.type === 'turn-accepted') {
-    if (activeTurn?.nativeId === event.nativeTurnId || !acceptsTurnId(snapshot, event.nativeTurnId)) return ignore
+    if (!acceptsTurnId(snapshot, event.nativeTurnId)) return ignore
+    // ACP reports local dispatch before session/prompt resolves. Only the
+    // app-server acknowledgement confirms provider receipt.
+    const milestone = snapshot.thread.provider === 'codex' ? 'acceptedAt' : 'dispatchedAt'
+    if (activeTurn?.nativeId === event.nativeTurnId) {
+      // A tool can bind the native id before the acknowledgement arrives.
+      if (activeTurn.status !== 'running' || activeTurn[milestone] !== undefined) return ignore
+      activeTurn[milestone] = event.at
+      return { save: { eventsFrom: snapshot.events.length }, before, after }
+    }
     if (activeTurn?.status !== 'running') return { save: null, before, after }
     activeTurn.nativeId = event.nativeTurnId
+    activeTurn[milestone] ??= event.at
     delete snapshot.thread.providerObservation
     delete snapshot.thread.lastFailureCode
     if (operationId) before.push({ kind: 'operation', operationId, state: 'acknowledged' })
@@ -225,6 +235,8 @@ export function reduceThreadEvent(snapshot: ThreadSnapshot, source: ThreadEvent,
     const size = Math.max(event.text.length, event.originalLength ?? 0)
     if (skip < 0 || skip >= size) return ignore
     const content = boundedText((current?.text ?? '') + (current?.textTruncated ? '' : event.text.slice(skip)), length + size - skip)
+    // First nonblank text accepted by the local reducer, not model inference or a paint timestamp.
+    if (activeTurn && activeTurn.firstTextAt === undefined && event.text.slice(skip).trim()) activeTurn.firstTextAt = ctx.now()
     if (current) Object.assign(current, content)
     else snapshot.events.push({ type: 'message', id: event.id, role: 'assistant', ...content })
     eventsFrom = existingIndex >= 0 ? Math.min(eventsFrom, existingIndex) : eventsFrom
@@ -264,6 +276,8 @@ export function reduceThreadEvent(snapshot: ThreadSnapshot, source: ThreadEvent,
         : event
       eventsFrom = Math.min(eventsFrom, index)
     } else snapshot.events.push(event)
+    if (event.type === 'message' && event.role === 'assistant' && activeTurn?.status === 'running' &&
+      activeTurn.firstTextAt === undefined && event.text.trim()) activeTurn.firstTextAt = ctx.now()
     // Answered after its turn (a background agent's prompt, OXE-585), the conversation is idle again, not running.
     if (event.type === 'approval-resolved' || event.type === 'request-resolved') {
       const waiting = snapshot.thread.status === 'approval' || snapshot.thread.status === 'running'

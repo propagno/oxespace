@@ -190,7 +190,7 @@ export async function prepareTurnPrompt(params: {
   let input: ThreadAgentInput = { text }, mentioned: Awaited<ReturnType<typeof resolveMentionContext>> = { block: '', files: [] }, brief = ''
   let briefing: Briefing | undefined
   input = await commandService?.prepare(snapshot.thread, text) ?? input
-  if (input.nativeCli) throw Error('This command does not have an integrated OxeChat handler yet.')
+  if (input.nativeCli) throw Error('This command does not have an integrated Chat handler yet.')
   // Another agent's words reach the model as a teammate's request, never as the person's (slash commands stay commands).
   if (author && !text.trim().startsWith('/')) input = { ...input, text: wrapTeammateText(author, input.text) }
   if (snapshot.thread.cliNotice && blocksThreadInput(snapshot.thread)) throw Error(snapshot.thread.cliNotice)
@@ -246,7 +246,7 @@ export async function stopRunningTask(adapter: AgentConversationAdapter | undefi
     event.type === 'subagent' && runningTaskTargets(event).includes(taskId))
   if (!matches.length) throw Error('That background task is no longer running')
   if (matches.length !== 1) throw Error('Ambiguous background task')
-  if (!adapter?.capabilities.stopTasks || adapter.capabilities.taskStopScope === 'tracking' || !adapter.stopTask) throw Error('This provider cannot stop background tasks from OxeChat')
+  if (!adapter?.capabilities.stopTasks || adapter.capabilities.taskStopScope === 'tracking' || !adapter.stopTask) throw Error('This provider cannot stop background tasks from Chat')
   const task = matches[0]
   const key = JSON.stringify([task.id, task.startedAt, taskId])
   const requests = stops.get(adapter) ?? new Map<string, Promise<void>>()

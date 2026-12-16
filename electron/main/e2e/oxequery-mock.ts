@@ -208,7 +208,7 @@ export function registerOxeQueryMock(): void {
       case 'mongo.explain': return ok({ stage: 'COLLSCAN', keysExamined: 0, docsExamined: 1200, returned: 3, timeMs: 4, stages: ['COLLSCAN'], warnings: ['The whole collection is read: no index serves this query. An index on the filtered or sorted fields would help.'], raw: '{"queryPlanner":{}}' })
       case 'mongo.cancel': return ok({ cancelled: false })
       case 'mongo.indexes': return ok([{ name: '_id_', keys: '{"_id":1}', unique: true }])
-      default: return fail('invalid', 'Unknown OxeQuery operation.')
+      default: return fail('invalid', 'Unknown Query operation.')
     }
   })
 }

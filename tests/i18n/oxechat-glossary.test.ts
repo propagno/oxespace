@@ -26,7 +26,7 @@ describe('OXE-270 · PX-06·1 the OxeChat catalogs speak the glossary', () => {
     const thread = pt('thread.json')
     expect(thread.get('composerModel.steer')).toBe('Oriente: o agente lê depois do passo atual')
     expect(thread.get('composerModel.steerWithThis')).toBe('Orientar com esta')
-    expect(pt('common.json').get('commandBar.fallback.steer')).toBe('Orientar no OxeChat')
+    expect(pt('common.json').get('commandBar.fallback.steer')).toBe('Orientar no Chat')
     expect(pt('settings.json').get('devices.scope.commands.threadSteer')).toBe('Orientar um turno em andamento')
     // "Direcionar", "Direcione", "direcionada"…: a word that starts with "direcion" (not "redirecionam", a shell redirect).
     expect(everywhere(/(?<![\p{L}])direcion/iu)).toEqual([])

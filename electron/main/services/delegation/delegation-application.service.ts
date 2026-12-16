@@ -191,7 +191,7 @@ export class DelegationApplicationService {
     validateDelegationInput(input)
     const originProject = await projectIdentity(origin.cwd)
     const targetId = input.targetWorkspaceId ?? origin.workspaceId
-    if (targetId.startsWith('thread:') && input.surface === 'terminal') throw Error('An OxeCode terminal requires an explicit OxeCode workspace destination')
+    if (targetId.startsWith('thread:') && input.surface === 'terminal') throw Error('A Code terminal requires an explicit Code workspace destination')
     const target = this.surfaceProject(targetId)
     if (!target) throw new Error('Target workspace not found')
     const cwd = targetId === origin.workspaceId ? origin.cwd : target.rootPath
@@ -406,7 +406,7 @@ export class DelegationApplicationService {
         this.repository.journal(id, 'provider-start', launchGeneration, 'succeeded', { threadId: result.threadId,
           provider: result.provider, nativeSessionId: result.nativeSessionId, canonicalRoot: t.path })
         this.coordinator.receipt(id, 'execution-registered')
-        this.event(t, 'starting', 'OxeChat conversation started and bound to its native provider session.')
+        this.event(t, 'starting', 'Chat conversation started and bound to its native provider session.')
         return
       }
       this.deps.executions.budget?.bindDelegation(id, { kind: 'pane', id: t.paneId! })
@@ -610,7 +610,7 @@ export class DelegationApplicationService {
       this.save(t); this.schedule(id)
     } else if (action === 'resume') {
       if (!isRecoverableDelegationState(t.state) || this.pending.has(id)) throw new Error('Task is not ready to resume')
-      if (!this.deps.threadHost || t.surface !== 'thread' || !t.nativeSession?.resumable) throw new Error('This task has no resumable native OxeChat session')
+      if (!this.deps.threadHost || t.surface !== 'thread' || !t.nativeSession?.resumable) throw new Error('This task has no resumable native Chat session')
       if (!this.enabled(t.project) || (t.originProjectId && !this.enabled(t.originProjectId))) {
         const ws = this.surfaceProject(t.workspaceId)
         throw buildEnableSettingsError(ws?.name, 'Enable Agent delegation before resuming')

@@ -27,7 +27,7 @@ for (const [locale, appearance, name] of [['pt-BR', 'dark', 'Nova conexão'], ['
       await resizeWindow(app, 1280, 800)
       await openDemoWorkspace(page, workspaceRoot)
       const size = await viewport(page)
-      await page.getByRole('tab', { name: 'OxeQuery', exact: true }).click()
+      await page.getByRole('tab', { name: 'Query', exact: true }).click()
       await page.getByRole('button', { name, exact: true }).first().click()
       const dialog = page.getByRole('dialog', { name })
       await expect(dialog).toBeVisible()

@@ -102,7 +102,7 @@ export function validateDelegationInput(input: DelegationInput): void {
   if (input.mode !== undefined && !['analysis', 'isolated-change'].includes(input.mode)) throw new Error('Invalid execution mode')
   if (input.schemaVersion !== undefined && input.schemaVersion !== 2) throw new Error('Invalid delegation schema version')
   if (input.surface !== undefined && !['thread', 'terminal'].includes(input.surface)) throw new Error('Invalid delegation surface')
-  if (input.schemaVersion === 2 && !input.surface) throw new Error('Choose OxeChat or an OxeCode terminal as the delegation destination')
+  if (input.schemaVersion === 2 && !input.surface) throw new Error('Choose Chat or a Code terminal as the delegation destination')
   if (input.branchIntent !== undefined && (!input.branchIntent || typeof input.branchIntent !== 'object' || !['existing', 'create', 'generated'].includes(input.branchIntent.strategy))) {
     throw new Error('Invalid branch intent')
   }
@@ -253,7 +253,7 @@ export function buildPreviewResult(previewId: string, workspaceId: string, targe
     reason: enabled ? null : 'PROJECT_OPT_IN_REQUIRED',
     effects: [
       checkout.reuseExistingWorktree ? 'Reuse selected destination worktree' : 'Create isolated destination worktree',
-      'Start an independent persistent OxeChat conversation',
+      'Start an independent persistent Chat conversation',
       'Persist handoff, operation journal and native session binding'
     ]
   }

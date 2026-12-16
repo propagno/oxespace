@@ -21,29 +21,29 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/screenshots/thread-dark.png" />
-    <img src="./docs/assets/screenshots/thread-light.png" width="100%" alt="OxeChat showing a finished coding agent task with its plan, edited files, undo controls, and live GitHub pull request checks" />
+    <img src="./docs/assets/screenshots/thread-light.png" width="100%" alt="Chat showing a finished coding agent task with its plan, edited files, undo controls, and live GitHub pull request checks" />
   </picture>
 </p>
 
 OXESpace runs your coding agents on your machine and brings four focused workspaces into one window:
 
-- **OxeCode** — multi-terminal PTY grid for any CLI, built-in Git changes review with Monaco side-by-side diffs, file explorer, and an isolated Chromium **Web Preview** that agents can inspect, click, upload to, and download from safely.
-- **OxeChat** — structured conversations with **Claude Code**, **Codex**, and **Antigravity**, complete with readable approvals, live plans, per-turn undo, `/resume` for native sessions, isolated Git worktrees, and pull request status through `gh`.
+- **Code** — multi-terminal PTY grid for any CLI, built-in Git changes review with Monaco side-by-side diffs, file explorer, and an isolated Chromium **Web Preview** that agents can inspect, click, upload to, and download from safely.
+- **Chat** — structured conversations with **Claude Code**, **Codex**, and **Antigravity**, complete with readable approvals, live plans, per-turn undo, `/resume` for native sessions, isolated Git worktrees, and pull request status through `gh`.
 - **OxeAgents** — personal AI teammates stored locally under `~/.oxespace/agents/<slug>/` with their own `BRIEF.md`, persistent memory notes, reusable `SKILL.md` packs, scheduled routines, and customizable Sergipe mascot identities.
-- **OxeQuery** — Docker and Podman container discovery alongside a read-only-by-default visual workspace for **PostgreSQL** and **MongoDB**.
+- **Query** — Docker and Podman container discovery alongside a read-only-by-default visual workspace for **PostgreSQL** and **MongoDB**.
 
 Everything runs directly through the official agent CLIs you are already signed in to. There is no OXESpace cloud account, proxy, or telemetry SDK.
 
 ## Inside OXESpace
 
-### OxeCode — Terminal grid, in-place diff review & embedded Web Preview
+### Code — Terminal grid, in-place diff review & embedded Web Preview
 
 Run multiple real terminals side by side (**Claude Code**, **Codex**, **Antigravity**, **Copilot CLI**, **Cursor**, **Grok**, or any shell profile), review changes in a Monaco diff editor with inline line comments sent straight back to your agent, and open an embedded **Web Preview** with per-workspace `Agent access`, safe non-executable downloads, dynamic file uploads, and parallel workspace execution.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/screenshots/code-review-dark.png" />
-    <img src="./docs/assets/screenshots/code-review-light.png" width="100%" alt="OxeCode showing two side-by-side terminals alongside the Changes diff review panel with an inline line comment" />
+    <img src="./docs/assets/screenshots/code-review-light.png" width="100%" alt="Code showing two side-by-side terminals alongside the Changes diff review panel with an inline line comment" />
   </picture>
 </p>
 
@@ -58,14 +58,14 @@ Build reusable agents for recurring engineering and product workflows. Each agen
   </picture>
 </p>
 
-### OxeQuery & OxePod — Containers and read-only-by-default databases
+### Query & OxePod — Containers and read-only-by-default databases
 
 Inspect running Docker or Podman containers, connect to **PostgreSQL** and **MongoDB** in one click, explore schemas, run SQL with `Explain`, `Analyze`, and `Format`, and export tables safely. Connections default to **read-only** until you explicitly allow writes.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/screenshots/oxequery-dark.png" />
-    <img src="./docs/assets/screenshots/oxequery-light.png" width="100%" alt="OxeQuery showing a read-only PostgreSQL connection, schema tree, SQL editor, and query result grid" />
+    <img src="./docs/assets/screenshots/oxequery-light.png" width="100%" alt="Query showing a read-only PostgreSQL connection, schema tree, SQL editor, and query result grid" />
   </picture>
 </p>
 
@@ -84,7 +84,7 @@ Attach MCP servers such as **GitHub**, **Linear**, **Figma**, **Notion**, **Play
 
 - **Your subscriptions & Multi-Account routing.** No OXESpace account required. Register multiple provider accounts with live quota visibility and seamless failover when a window is exhausted.
 - **Readable approvals & local guardrails.** Writes, out-of-workspace reads, sensitive fields, and network/external actions are clearly surfaced before execution.
-- **Worktrees, `/resume` & PR status.** Run conversations in isolated Git worktrees, resume native sessions (`claude --resume`, `codex resume`, `agy --resume`), and follow PR checks directly inside OxeChat.
+- **Worktrees, `/resume` & PR status.** Run conversations in isolated Git worktrees, resume native sessions (`claude --resume`, `codex resume`, `agy --resume`), and follow PR checks directly inside Chat.
 - **Android companion over local Wi-Fi.** Pair your phone directly over your LAN with no cloud relay in between — monitor live terminals and threads and answer approvals behind your device's fingerprint or screen lock.
 - **Sergipe Atelier themes (Light & Dark).** Choose between 5 curated OKLCH palettes (**Mandacaru**, **Xingó**, **Terracota**, **Orla de Atalaia**, and **Xilogravura**) in **Settings › Appearance**, shared across both Desktop and Android.
 - **Local-first & MIT licensed.** Workspaces, history, and agent homes stay on your machine. No analytics or telemetry SDK is bundled.
@@ -119,7 +119,7 @@ Phone pairing is off by default. Enable it in **Settings › Phone and devices**
 
 ### Sign in to an agent
 
-OXESpace works with at least one installed and signed-in agent CLI — for example [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude auth login`), [Codex CLI](https://github.com/openai/codex) (`codex login`), or **Antigravity CLI** (`agy`). You can also manage accounts directly from the account panel in OxeChat.
+OXESpace works with at least one installed and signed-in agent CLI — for example [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude auth login`), [Codex CLI](https://github.com/openai/codex) (`codex login`), or **Antigravity CLI** (`agy`). You can also manage accounts directly from the account panel in Chat.
 
 Optional tools that unlock extra workflows:
 
@@ -128,14 +128,14 @@ Optional tools that unlock extra workflows:
 | [GitHub CLI](https://cli.github.com/) | Pull request status, branches, and releases   | `gh auth login` |
 | Node.js 22 or later                   | Most MCP connectors (`npx`)                   | `node --version`|
 | `uv` (optional)                       | Python-based MCP connectors                   | `uvx --version` |
-| Docker or Podman (optional)           | Local container discovery in OxeQuery / OxePod| `docker ps`     |
+| Docker or Podman (optional)           | Local container discovery in Query / OxePod| `docker ps`     |
 
 ## Documentation
 
 - [User guide](./docs/guide/en/README.md) ([em português](./docs/guide/pt-BR/README.md))
 - [Pairing and answering from your phone](./docs/guide/en/04-phone.md)
-- [OxeChat](./docs/thread-view.md)
-- [OxeQuery](./docs/OXEQUERY.md)
+- [Chat](./docs/thread-view.md)
+- [Query](./docs/OXEQUERY.md)
 - [Platform specification](./docs/PLATFORM_SPEC.md): supported platforms, limits, and data locations
 - [Privacy and data handling](./docs/PRIVACY.md)
 - [Security model](./docs/SECURITY_MODEL.md)

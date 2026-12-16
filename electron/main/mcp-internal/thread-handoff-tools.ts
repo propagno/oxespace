@@ -121,7 +121,7 @@ const requestKey = { type: 'string', minLength: 8, maxLength: 100, description: 
 
 export const THREAD_HANDOFF_TOOLS: ToolEntry[] = [
   {
-    descriptor: { name: 'oxespace_thread_create', description: 'Create a new OxeChat conversation in this project (same provider by default, or pass provider: claude, codex, or antigravity). Requires a stable key; retrying the key returns the same destination.', inputSchema: {
+    descriptor: { name: 'oxespace_thread_create', description: 'Create a new Chat conversation in this project (same provider by default, or pass provider: claude, codex, or antigravity). Requires a stable key; retrying the key returns the same destination.', inputSchema: {
       type: 'object',
       properties: {
         key: requestKey,

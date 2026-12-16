@@ -22,7 +22,7 @@ test('OxeQuery overlays take focus, trap Tab, close on Escape and return focus',
     await page.getByTestId('wizard-dir-input').fill(repo)
     await page.getByTestId('wizard-layout-card-1').click()
     await page.getByTestId('wizard-launch-btn').click()
-    await page.getByRole('tablist', { name: 'Application view' }).getByRole('tab', { name: 'OxeQuery' }).click()
+    await page.getByRole('tablist', { name: 'Application view' }).getByRole('tab', { name: 'Query' }).click()
 
     const insideOverlay = (): Promise<boolean> => page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [aria-modal="true"]')))
     const focusedName = (): Promise<string> => page.evaluate(() => (document.activeElement as HTMLElement | null)?.getAttribute('aria-label') ?? document.activeElement?.textContent?.trim() ?? '')
@@ -49,7 +49,7 @@ test('OxeQuery overlays take focus, trap Tab, close on Escape and return focus',
     // The welcome page.
     await exercise('New connection', () => page.getByRole('button', { name: 'New connection' }).first(), () => page.getByRole('dialog', { name: 'New connection' }))
     await exercise('New database', () => page.getByRole('button', { name: 'New local database' }), () => page.getByRole('dialog', { name: 'New database' }))
-    await exercise('OxeQuery settings', () => page.getByRole('button', { name: 'OxeQuery settings' }), () => page.getByRole('dialog', { name: 'OxeQuery settings' }))
+    await exercise('Query settings', () => page.getByRole('button', { name: 'Query settings' }), () => page.getByRole('dialog', { name: 'Query settings' }))
 
     // SQL workbench.
     await connectFromContainer(page, 'pg-dev')

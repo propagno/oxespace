@@ -3,6 +3,7 @@ import { reduceThreadEvent, type ReduceContext } from '../../electron/main/servi
 import { streamPosition, ThreadDeltaStream } from '../../electron/main/services/conversation/thread-delta-stream'
 import type { ThreadEvent, ThreadSnapshot, ThreadStreamEvent } from '../../shared/types/thread'
 import { applyTails, extendTail, type LiveTails } from '../../src/store/threadLiveStream'
+import { liveTurnKey } from '../../shared/threadStreaming'
 import { startLiveText } from '../../src/components/Threads/threadLiveText'
 import { useThreadStore } from '../../src/store/thread.store'
 
@@ -47,6 +48,53 @@ describe('stream ownership', () => {
     }
   })
 
+  it('rejects a delayed frame even if a new turn or generation reuses both message id and offset', () => {
+    const prior = useThreadStore.getState()
+    let send!: (event: ThreadStreamEvent) => void
+    const frames: (() => void)[] = []
+    vi.stubGlobal('oxe', { thread: { onStream: (cb: typeof send) => { send = cb; return () => {} } } })
+    const next = snapshot('B', 'two')
+    next.thread.generation = 2
+    useThreadStore.setState({ snapshot: next, secondaryId: null })
+    const stop = startLiveText(cb => frames.push(cb), () => {})
+    try {
+      const chunks = [{ id: 'm', at: 3, text: ' stale' }]
+      const otherTurn = snapshot('A')
+      otherTurn.thread.generation = 2
+      for (const owner of [undefined, liveTurnKey(otherTurn), liveTurnKey(snapshot('B'))]) {
+        send({ threadId: 't', owner, chunks })
+      }
+      expect(frames).toHaveLength(0)
+      expect(useThreadStore.getState().snapshot).toBe(next)
+      send({ threadId: 't', owner: liveTurnKey(next), chunks: [{ id: 'm', at: 3, text: ' ok' }] })
+      frames.shift()!()
+      expect(useThreadStore.getState().snapshot?.events.at(-1)).toEqual(answer('two ok'))
+    } finally {
+      stop()
+      useThreadStore.setState(prior, true)
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('drops stale buffered writes and frames on turnover, before merging the same ID', () => {
+    let owner = 'A'
+    const save = vi.fn(), publish = vi.fn()
+    const stream = new ThreadDeltaStream(save, () => 0, () => owner)
+    stream.setLive(publish)
+    const delta = { type: 'delta', id: 'm', text: 'stale' } as const
+    stream.push('t', delta, 1)
+    owner = 'B'
+    stream.flush('t')
+    expect(publish).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
+    stream.push('t', delta, 1)
+    owner = 'C'
+    stream.push('t', { ...delta, text: 'next' }, 2)
+    stream.flush('t')
+    expect(publish).toHaveBeenCalledExactlyOnceWith('t', [{ id: 'm', at: 0, text: 'next' }], 'C')
+    expect(save).toHaveBeenCalledExactlyOnceWith('t', { ...delta, text: 'next' }, 2)
+  })
+
   it('drops an unpainted frame when the turn changes without an idle read', () => {
     const prior = useThreadStore.getState()
     let send!: (event: ThreadStreamEvent) => void
@@ -55,12 +103,12 @@ describe('stream ownership', () => {
     useThreadStore.setState({ snapshot: snapshot('A', 'one'), secondaryId: null })
     const stop = startLiveText(run => { paint = run; return 1 }, () => {})
     try {
-      send({ threadId: 't', chunks: [{ id: 'm', at: 3, text: ' stale' }] })
+      send({ threadId: 't', owner: liveTurnKey(snapshot('A')), chunks: [{ id: 'm', at: 3, text: ' stale' }] })
       const next = snapshot('B', 'two')
       useThreadStore.setState({ snapshot: next })
       paint()
       expect(useThreadStore.getState().snapshot).toBe(next)
-      send({ threadId: 't', chunks: [{ id: 'm', at: 3, text: ' fresh' }] })
+      send({ threadId: 't', owner: liveTurnKey(next), chunks: [{ id: 'm', at: 3, text: ' fresh' }] })
       paint()
       expect(useThreadStore.getState().snapshot?.events.at(-1)).toEqual(answer('two fresh'))
     } finally {

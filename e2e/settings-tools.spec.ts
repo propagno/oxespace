@@ -35,7 +35,7 @@ test('Settings › MCP servers and skills: groups and costs, turning a group on 
     const tools = modal.getByTestId('tools-settings')
 
     // Every group, each with its cost per provider as text, and the Codex note.
-    for (const name of ['Core tools', 'Orchestration', 'Data', 'Documentation', 'App', 'Team', 'Delegated task', 'OxeCode terminal']) {
+    for (const name of ['Core tools', 'Orchestration', 'Data', 'Documentation', 'App', 'Team', 'Delegated task', 'Code terminal']) {
       const group = tools.getByRole('region', { name, exact: true })
       await expect(group).toBeVisible()
       await expect(group.getByRole('definition').first()).toContainText(/tokens · [\d,]+ characters|Not offered/)
@@ -62,7 +62,7 @@ test('Settings › MCP servers and skills: groups and costs, turning a group on 
     await orchestration.getByText(/^Rules per tool/).click()
     await orchestration.getByRole('combobox', { name: 'Rule for oxespace_delegate_task' }).selectOption('deny')
     await expect(tools.getByRole('status')).toHaveText('oxespace_delegate_task: Block.')
-    await expect(orchestration.getByText('Blocked everywhere: OxeChat conversations, OxeCode terminals and MCP.')).toBeVisible()
+    await expect(orchestration.getByText('Blocked everywhere: Chat conversations, Code terminals and MCP.')).toBeVisible()
     await expect(orchestration.getByText(/^Rules per tool · 1 set/)).toBeVisible()
     await orchestration.getByRole('combobox', { name: 'Rule for oxespace_thread_read' }).selectOption('allow')
     const confirm = page.getByRole('dialog', { name: 'Run oxespace_thread_read without asking?' })

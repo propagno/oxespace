@@ -1,3 +1,6 @@
+import { useLiveNow } from './liveClock'
+import { useBackgroundExpiry } from './useBackgroundExpiry'
+import { liveBackgroundCount } from '../../../shared/threadBackground'
 import { memo, useId, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Pin } from 'lucide-react'
@@ -21,7 +24,7 @@ type DragRowProps = ReturnType<ReturnType<typeof useSectionDrag>['rowProps']>
  * One conversation in the OxeChat sidebar (BRD-02, OXE-166; calm list OXE-552, CR-S1 PO 29/11): a src/ui SidebarRow whose
  * variant (threadRowVariant.ts) fixes its height. The lead is the provider's icon, line 1 the title ([data-ui=row-title])
  * and, on the right, the age, or the one glyph of a state that asks for something (needs you, failed, working). Line 2
- * ([data-ui=row-meta]) shows only when it says something: the worktree branch, and the state word of a
+ * ([data-ui=row-meta]) shows only when it says something: the state word of a
  * signalled row. The whole state (stopped, unconfirmed, read-only, the age) is the row's tooltip and its accessible
  * description ([data-ui=row-state]). No provider product name. The mini card of a waiting request comes right after the
  * row (a card with buttons may not nest in the row's role=button), and the hover actions after it. A parallel or
@@ -60,7 +63,14 @@ export const ThreadSidebarRow = memo(function ThreadSidebarRow({ thread, selecte
   const title = displayThreadTitle(thread.title)
   const branch = thread.ownedWorktree?.branch
   const changed = !!changes && (changes.additions > 0 || changes.deletions > 0)
-  const variant = threadRowVariant(status.kind, { child, listed, branch: !!branch, changes: changed })
+  useBackgroundExpiry(thread)
+  const now = useLiveNow(false)
+  const background = status.kind === 'running' && thread.status !== 'running' ? liveBackgroundCount(thread, now) : 0
+  const parent = thread.status === 'idle' ? thread.lastTurnStatus : thread.status
+  const compound = background && (parent === 'failed' || parent === 'interrupted')
+    ? t(parent === 'failed' ? 'status.failed' : 'status.interrupted') + ' · ' + t('dockChanges.backgroundCount', { count: background })
+    : ''
+  const variant = compound && listed ? 'signal' : threadRowVariant(status.kind, { child, listed })
   const signal = ROW_SIGNAL[status.kind]
   const stateWord = threadRowStateWord(thread)
   const failure = thread.status === 'failed' && thread.lastFailureCode
@@ -72,13 +82,13 @@ export const ThreadSidebarRow = memo(function ThreadSidebarRow({ thread, selecte
   const changesText = changed ? `+${changes!.additions} −${changes!.deletions}` : ''
   const description = [threadActivityDescription(thread, stateWord), failure, unconfirmed, readOnly, branch ?? '', changesText, time].filter(Boolean).join(' · ')
   const parts: ReactNode[] = []
-  if (variant === 'work' || variant === 'signal' || variant === 'resume') {
+  if (variant === 'resume') {
     if (branch) parts.push(<span key="branch" className={styles.branchName}>{branch}</span>)
-    if (changed && variant === 'resume') parts.push(<span key="changes" className={styles.changes}>+{changes!.additions} −{changes!.deletions}</span>)
+    if (changed) parts.push(<span key="changes" className={styles.changes}>+{changes!.additions} −{changes!.deletions}</span>)
   }
   if (variant === 'signal' || variant === 'resume') {
-    parts.push(<span key="state" className={cx('thread-session-state', styles.state)} data-status={status.kind}>{stateWord}</span>)
-    if (failure) parts.push(<span key="failure" className={styles.state} data-status="failed">{failure}</span>)
+    parts.push(<span key="state" className={cx('thread-session-state', styles.state)} data-status={compound ? parent : status.kind}>{compound || stateWord}</span>)
+    if (failure && !compound) parts.push(<span key="failure" className={styles.state} data-status="failed">{failure}</span>)
   }
   if (variant === 'resume') {
     if (unconfirmed) parts.push(<span key="unconfirmed" data-meta-suffix="unconfirmed">{unconfirmed}</span>)
@@ -110,7 +120,7 @@ export const ThreadSidebarRow = memo(function ThreadSidebarRow({ thread, selecte
     <SidebarRow className={cx('thread-navigation-item', styles.item)} data-list-item data-status={status.kind} data-variant={variant} aria-describedby={descriptionId} selected={selected} onSelect={onSelect}
       aria-keyshortcuts={onShift ? 'Alt+Shift+ArrowUp Alt+Shift+ArrowDown' : undefined}
       lead={agentGrouped ? <span className={styles.agentThreadBullet} aria-hidden="true" /> : thread.provider ? <AgentProviderIcon provider={thread.provider} size={14} /> : <span aria-hidden="true" />}
-      title={<>{unread && <span className={cx('thread-unread-marker', styles.unreadMark)} aria-label={t('sidebar.unread')} />}{unread && ' '}<span className={styles.rowTitleWrap}><span data-ui="row-title" data-truncate-tip title={title} className={cx('thread-session-title', styles.title)}>{title}</span></span></>}
+      title={<>{unread && <span className={cx('thread-unread-marker', styles.unreadMark)} aria-label={t('sidebar.unread')} />}{unread && ' '}<span className={styles.rowTitleWrap}><span data-ui="row-title" data-truncate-tip title={branch && listed ? [title, branch].join(' · ') : title} className={cx('thread-session-title', styles.title)}>{title}</span></span></>}
       meta={<span className={styles.rowMetaRight}>{thread.linkedPrs?.length ? <ThreadPrBadge threadId={thread.id} prs={thread.linkedPrs} /> : null}<small className={styles.time}>{thread.pinned && <Pin size={11} className={styles.pin} data-ui="row-pin" aria-label={t('sidebar.pinned')} />}{glyph}{showAge && time}</small></span>}
       detail={parts.length ? <span data-ui="row-meta" className={cx('thread-session-meta', styles.meta)}>{line2}</span> : undefined} />
     {request ? <ThreadRowAttention request={request} onOpen={onOpenRequest} onAnswered={onAnswered} /> : null}

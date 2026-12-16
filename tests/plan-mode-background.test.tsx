@@ -16,7 +16,7 @@ vi.mock('../src/hooks/useGitBranch', () => ({
   useGitBranch: () => ({ branch: 'main', detached: false, shortSha: null, error: null })
 }))
 
-function buildSnapshot(overrides: Partial<ThreadSnapshot> & { thread?: Partial<ThreadSnapshot['thread']> } = {}): ThreadSnapshot {
+function buildSnapshot(overrides: Partial<Omit<ThreadSnapshot, 'thread'>> & { thread?: Partial<ThreadSnapshot['thread']> } = {}): ThreadSnapshot {
   return {
     thread: {
       id: 'thread-plan',
@@ -97,6 +97,20 @@ afterEach(() => {
 })
 
 describe('Plan mode with background tasks and continuations', () => {
+  it.each(['default', 'ask', 'plan'] as const)('does not offer execution for a %s turn without a plan', mode => {
+    const snapshot = buildSnapshot({
+      events: [
+        { type: 'message', id: 'u1', role: 'user', text: 'Compare the options' },
+        { type: 'message', id: 'a1', role: 'assistant', text: 'Here are five recommendations.', phase: mode === 'plan' ? 'intermediate' : 'final' },
+        { type: 'completed', status: 'completed' }
+      ],
+      turns: [{ id: 'u1', sequence: 1, status: 'completed', configuration: { mode } }]
+    })
+    expect(planExecution(snapshot, 'u1')).toEqual({ available: false, reason: mode === 'plan' ? 'no-plan' : 'not-plan' })
+    mountThreadView(snapshot)
+    expect(screen.queryByRole('button', { name: /Run plan|Implement in Agent/i })).toBeNull()
+  })
+
   it('blocks Run plan, Finished footer, and Proceed from Plan while background tasks are running, then restores Run plan after continuation completes', () => {
     const runningBg: ThreadEvent = {
       type: 'subagent',

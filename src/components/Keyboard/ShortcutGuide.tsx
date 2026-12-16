@@ -2,13 +2,12 @@ import type { ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Dialog } from '../../ui'
 import { bindingLabel, scopeLabel } from '../../keyboard/labels'
-import { bindingsForView, chordsFor, shortcutLabel, type AppView, type KeybindingId } from '../../keyboard/keybindings'
+import { VIEW_NAMES, bindingsForView, chordsFor, shortcutLabel, type AppView, type KeybindingId } from '../../keyboard/keybindings'
 import { useSettingsStore } from '../../store/settings.store'
 import { useUIStore } from '../../store/ui.store'
 import { KeyChords } from './KeyChord'
 import styles from './Keyboard.module.css'
 
-const VIEW_NAMES: Record<AppView, string> = { code: 'OxeCode', thread: 'OxeChat', data: 'OxeQuery' }
 
 /** The shortcuts that work on the current screen, read from the keybinding registry. */
 export function ShortcutGuide({ view, onClose }: { view: AppView; onClose: () => void }): ReactElement {

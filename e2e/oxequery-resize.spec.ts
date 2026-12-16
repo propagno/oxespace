@@ -29,7 +29,7 @@ test('the query editor, the table list and the sidebar are resized by dragging t
     await page.getByTestId('wizard-dir-input').fill(repo)
     await page.getByTestId('wizard-layout-card-1').click()
     await page.getByTestId('wizard-launch-btn').click()
-    await page.getByRole('tablist', { name: 'Application view' }).getByRole('tab', { name: 'OxeQuery' }).click()
+    await page.getByRole('tablist', { name: 'Application view' }).getByRole('tab', { name: 'Query' }).click()
     await connectFromContainer(page, 'pg-dev')
     await expect(page.getByRole('tab', { name: 'pg-dev' })).toBeVisible()
 
@@ -61,8 +61,8 @@ test('the query editor, the table list and the sidebar are resized by dragging t
     await expect.poll(() => width(tree)).toBe(170)
 
     // App sidebar.
-    const sidebar = page.getByRole('complementary', { name: 'OxeQuery sidebar' })
-    const sidebarSplit = page.getByRole('separator', { name: 'OxeQuery sidebar width' })
+    const sidebar = page.getByRole('complementary', { name: 'Query sidebar' })
+    const sidebarSplit = page.getByRole('separator', { name: 'Query sidebar width' })
     const sidebarBefore = await width(sidebar)
     await drag(page, sidebarSplit, 60, 0)
     await expect.poll(() => width(sidebar)).toBeGreaterThan(sidebarBefore + 40)

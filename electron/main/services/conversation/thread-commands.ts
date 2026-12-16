@@ -124,7 +124,7 @@ export class ThreadCommandService {
       else if (entry.execution === 'cli') entries.set(name, { ...entry, execution: 'unavailable', unavailableReason: 'This provider operation is not exposed by the integrated Thread adapter yet.' })
     }
     // Sent as text, `/compact` would reach the model as a message: Antigravity's own command is not verified over ACP.
-    if (thread.provider === 'antigravity') entries.set('compact', { ...entries.get('compact')!, execution: 'unavailable', unavailableReason: 'Compacting from OxeChat is not verified for Antigravity yet.' })
+    if (thread.provider === 'antigravity') entries.set('compact', { ...entries.get('compact')!, execution: 'unavailable', unavailableReason: 'Compacting from Chat is not verified for Antigravity yet.' })
     if (!entries.has('rules')) entries.set('rules', { name: 'rules', description: 'Permission rules that answer approvals, and the decisions recorded', source: thread.provider, execution: 'desktop' })
     if (!entries.has('work')) entries.set('work', { name: 'work', description: 'Agent Work: tasks this conversation runs in worker conversations', source: thread.provider, execution: 'desktop' })
     if (!entries.has('events')) entries.set('events', { name: 'events', description: 'Inspect the saved events of this conversation: tools, requests, turns and their timing', source: thread.provider, execution: 'desktop' })
@@ -199,7 +199,7 @@ export class ThreadCommandService {
     if (entry?.source === 'codex' && entry.path) return { text: `$${entry.name}${argument ? ` ${argument}` : ''}`, skill: { name: entry.name, path: entry.path } }
     if (thread.provider === 'claude' && entry?.execution === 'conversation') return { text: text.trim() }
     // A TUI-only command is offered as an explicit auxiliary action in Thread.
-    if (entry?.execution === 'unavailable' || entry?.execution === 'cli') throw Error(`/${match[1]} is not available in OxeChat yet. ${entry.unavailableReason ?? ''}`)
+    if (entry?.execution === 'unavailable' || entry?.execution === 'cli') throw Error(`/${match[1]} is not available in Chat yet. ${entry.unavailableReason ?? ''}`)
     if (match[1] === 'compact') {
       if (thread.provider === 'codex' && argument) throw Error('/compact does not take arguments in Codex.')
       return { text: text.trim() }

@@ -160,7 +160,7 @@ function ActivitySignal({ item }: { item: ActivityItem }): ReactElement {
 
 function ActivityRow({ item, onOpen }: { item: ActivityItem; onOpen: (item: ActivityItem) => void }): ReactElement {
   const { t } = useTranslation()
-  const modeName = item.place?.mode === 'chat' ? 'OxeChat' : item.place?.mode === 'query' ? 'OxeQuery' : 'OxeCode'
+  const modeName = item.place?.mode === 'chat' ? 'Chat' : item.place?.mode === 'query' ? 'Query' : 'Code'
   const place = item.place?.project ? `${item.place.project} · ${modeName}` : null
   const tone = signalTone(item)
   return (

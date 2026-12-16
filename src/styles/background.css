@@ -329,3 +329,25 @@
 .bg-jobs-delegated-card small { display: block; margin-top: var(--space-1); color: var(--tx-muted); }
 .bg-jobs-delegated-card p { margin: var(--space-2) 0 0; color: var(--tx-secondary); font-size: var(--fs-xs); }
 .bg-jobs-delegated-card p[role="alert"] { color: var(--intent-danger-solid); }
+
+.bg-observed {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--fs-xs);
+}
+.bg-observed small { display: block; color: var(--tx-muted); line-height: 1.5; }
+.bg-observed-command { min-width: 0; border-top: 1px solid var(--bd-subtle); padding-block: var(--space-2); }
+.bg-observed-command summary { cursor: pointer; overflow-wrap: anywhere; }
+.bg-observed-command summary span { display: block; margin-block: var(--space-1); }
+.bg-observed-command [data-failed] { color: var(--intent-danger-solid); }
+.bg-observed-command pre {
+  max-height: 10rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: var(--space-2);
+  background: var(--surface-sunken);
+  border-radius: var(--radius-sm);
+  font: var(--fs-2xs)/1.5 var(--font-mono);
+}

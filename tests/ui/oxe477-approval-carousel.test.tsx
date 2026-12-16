@@ -1,3 +1,4 @@
+import { mainMessage } from '../../shared/messages'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -114,6 +115,34 @@ afterEach(async () => {
 })
 
 describe('OXE-477 · 1 / N Pending Approval Carousel (ThreadDockRequests)', () => {
+  it('reveals a collapsed off-page request and focuses it without deciding', () => {
+    const respond = mockThreadApi()
+    const items = [makeImpactApproval('first', 'git status'), makeImpactApproval('second', 'npm test')]
+    const jumpRef = { current: null as null | ((request: ThreadRequest) => void) }
+    const { container } = render(<ThreadDockRequests snapshot={makeSnapshot()} jumpRef={jumpRef} pendingRequests={items}
+      waiting={2} pending={false} action={async run => { await run() }} />)
+    fireEvent.click(container.querySelector('button[aria-controls^="thread-pending-requests-"]')!)
+    expect(container.querySelector('section.thread-pending-requests')).not.toBeVisible()
+    act(() => jumpRef.current?.(items[1]))
+    expect(container.querySelector('section.thread-pending-requests')).toBeVisible()
+    expect(document.activeElement).toHaveTextContent('npm test')
+    expect(respond).not.toHaveBeenCalled()
+  })
+
+  it('pins batch responses to the displayed generation and stops on refusal', async () => {
+    const respond = mockThreadApi()
+    const respondPending = vi.fn(async () => ({ok: false, refusal: 'staleGeneration', message: mainMessage('thread.request.staleGeneration', {})}))
+    Object.assign(window.oxe.thread!, { respondPending })
+    const items = [makeImpactApproval('first', 'git status', {generation: 7}), makeImpactApproval('second', 'npm test', {generation: 7})]
+    const failure = vi.fn()
+    render(<ThreadDockRequests snapshot={makeSnapshot()} pendingRequests={items} waiting={2} pending={false}
+      action={async run => { try { await run() } catch (error) { failure(error) } }} />)
+    await userEvent.click(screen.getByRole('button', {name: 'Allow 2 safe'}))
+    await waitFor(() => expect(failure).toHaveBeenCalledOnce())
+    expect(respondPending).toHaveBeenCalledExactlyOnceWith({threadId: 'thread-477', requestId: 'first', generation: 7, response: {decision: 'accept'}})
+    expect(respond).not.toHaveBeenCalled()
+  })
+
   it('renders a single pending request with zero extra carousel chrome', () => {
     mockThreadApi()
     const single = makeImpactApproval('r1', 'npm test')

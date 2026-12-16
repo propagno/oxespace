@@ -13,6 +13,20 @@ function fixture(): ThreadSnapshot {
 }
 
 describe('live Thread activity', () => {
+  it('uses localised compaction, separates clocks and requires history for a slow warning', () => {
+    const snapshot = fixture()
+    snapshot.events.push({ type: 'activity', id: 'connection', phase: 'connecting', at: 1100 })
+    snapshot.turns![0].dispatchedAt = 1150
+    expect(deriveThreadLiveActivity(snapshot, 1175)?.label).toBe('Request sent')
+    snapshot.turns![0].acceptedAt = 1200
+    expect(deriveThreadLiveActivity(snapshot, 1400)?.label).toBe('Provider received request')
+    snapshot.events.push({ type: 'tool', name: 'contextCompaction', id: 'c', startedAt: 5000, state: 'running', detail: '' })
+    snapshot.thread.connection!.lastNativeSignalAt = 64000
+    expect(deriveThreadLiveActivity(snapshot, 66000, false)).toMatchObject({
+      label: 'Compacting context', elapsed: '1m 05s', toolElapsed: '1m 01s', slowTool: false, stale: false
+    })
+  })
+
   it('times the running step and says when it takes much longer than usual here', () => {
     const snapshot = fixture()
     // Earlier test runs in this conversation took 10 to 20 seconds.
@@ -23,7 +37,7 @@ describe('live Thread activity', () => {
     expect(usualToolRun(snapshot.events, 'Bash')).toBe(20_000)
     expect(deriveThreadLiveActivity(snapshot, 82_000)).toMatchObject({ toolElapsed: '42s', slowTool: false })
     expect(deriveThreadLiveActivity(snapshot, 101_000)).toMatchObject({ toolElapsed: '1m 01s', slowTool: true })
-    // A first run has nothing to compare with: slow only after the 30 s floor.
+    // A first run has nothing to compare with.
     expect(usualToolRun(snapshot.events, 'Grep')).toBeNull()
   })
   it('does not mistake earlier assistant text for current output and summarizes structured commands', () => {

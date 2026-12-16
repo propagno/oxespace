@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from 'vitest'
 import type { ThreadEvent } from '../../shared/types/thread'
-import { buildThreadTimeline, foldFinishedTurns, foldWorkRuns } from '../../src/components/Threads/threadTimelineModel'
+import { buildThreadTimeline, createThreadTimelineProjection, foldFinishedTurns, foldWorkRuns } from '../../src/components/Threads/threadTimelineModel'
 import { useThreadViewModeStore } from '../../src/store/thread-view-mode.store'
 
 const question: ThreadEvent = { type: 'message', role: 'user', id: 'prompt', text: 'Check the build' }
@@ -12,11 +12,11 @@ const rows = (events: ThreadEvent[], expanded: string[] = []) => {
   return foldWorkRuns(foldFinishedTurns(buildThreadTimeline([question, ...events], 'normal'), open), open)[0].rows
 }
 
-it('keeps a command failure visible until answered, then restores it in place on expansion', () => {
+it('folds a failed command immediately and restores its detail in place on expansion', () => {
   const actions = [read, failure]
   const types = (events: ThreadEvent[]) => rows(events).map(row => row.event.type)
-  expect(types(actions)).toEqual(['message', 'activity-group', 'activity-group'])
-  expect(types([failure, reply])).toEqual(['message', 'activity-group', 'message'])
+  expect(types(actions)).toEqual(['message', 'turn-fold'])
+  expect(types([failure, reply])).toEqual(['message', 'turn-fold', 'message'])
   expect(types([...actions, reply])).toEqual(['message', 'turn-fold', 'message'])
   const fold = rows([...actions, reply])[1].event
   if (fold.type !== 'turn-fold') throw Error('missing work disclosure')
@@ -37,6 +37,45 @@ it('separates a search from reads in another attempt, agent or exploration windo
   for (const change of [{ agentId: 'other' }, { attempt: 2 }, { startedAt: 5101 }]) {
     expect(rows([read, { ...search, ...change }])).toHaveLength(3)
   }
+})
+
+it('folds commands before compaction without hiding the divider', () => {
+  const compact: ThreadEvent = { ...read, id: 'compact', name: 'contextCompaction' }
+  const commands = [1, 2, 3, 4, 5].map(n => ({ ...read, id: String(n), name: 'commandExecution' }))
+  const result = rows([...commands, compact, reply, { type: 'completed', status: 'completed' }])
+  expect(result[1].event).toMatchObject({ type: 'turn-fold', steps: 5, work: commands })
+  expect(result[2].event).toMatchObject({ type: 'activity-group', events: [compact] })
+})
+
+it('summarizes a failed command after progress commentary and keeps the output available', () => {
+  const actions = [read, failure, { ...read, id: 'next' }]
+  const progress: ThreadEvent = { ...reply, phase: 'intermediate' }
+  const fold = rows([...actions, progress])[1].event
+  expect(fold).toMatchObject({ type: 'turn-fold', steps: 3, work: actions })
+  if (fold.type !== 'turn-fold') throw Error('missing fold')
+  expect(rows([...actions, progress], [fold.id])[3].event).toMatchObject({ events: [failure] })
+})
+
+it.each(['commandExecution', 'Bash', 'PowerShell'])('collapses %s before a retry, after turn failure and on replay', name => {
+  const project = createThreadTimelineProjection()
+  const active: ThreadEvent = { type: 'tool', id: 'retry', name, state: 'running', detail: 'retry' }
+  const failed: ThreadEvent = { ...failure, name, completedAt: undefined, exitCode: 255, output: 'diagnostic' }
+  const actions = [question, read, failed, active]
+  const live = project(actions, 'normal', new Set(), '', true).turns[0].rows
+  expect(live.map(row => row.event.type)).toEqual(['message', 'turn-fold', 'activity-group'])
+  expect(live[2].event).toMatchObject({ events: [active] })
+  const end: ThreadEvent = { type: 'completed', status: 'failed' }
+  const history = [question, read, failed, { ...active, state: 'completed' as const, exitCode: 1 }, end]
+  for (const run of [project, createThreadTimelineProjection()]) {
+    const result = run(structuredClone(history), 'normal', new Set(), '').turns[0].rows
+    expect(result.map(row => row.event.type)).toEqual(['message', 'turn-fold', 'completed'])
+    expect(result[1].event).toMatchObject({ expanded: false, steps: 3, work: history.slice(1, 4) })
+  }
+})
+
+it('keeps a single exit-only error compact even before another message', () => {
+  const command: ThreadEvent = { ...failure, state: 'completed', exitCode: 255 }
+  expect(rows([command])[1].event).toMatchObject({ type: 'turn-fold', steps: 1, work: [command] })
 })
 
 afterEach(() => {

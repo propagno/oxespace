@@ -168,3 +168,18 @@
 :root[data-motion='reduce'] .thread-message-assistant[data-streaming='true'] .thread-markdown > :is(p, li):last-child::after {
   animation: none;
 }
+
+.thread-markdown .thread-path-link .path-link[data-file-label] { font-family: var(--font-ui); color: var(--tx-accent); text-decoration: underline; text-underline-offset: 3px; }
+
+/* Adjacent video and artwork wrap naturally when the message column narrows. */
+.thread-markdown p:has(> video:first-child + [data-media-kind='video']:last-child):has(+ p > [data-media-kind='image'][data-preview]:only-child),
+.thread-markdown p:has(> video:first-child + [data-media-kind='video']:last-child) + p:has(> [data-media-kind='image'][data-preview]:only-child) {
+  display: inline-block;
+  vertical-align: top;
+  max-width: 100%;
+}
+.thread-markdown p:has(> video:first-child + [data-media-kind='video']:last-child):has(+ p > [data-media-kind='image'][data-preview]:only-child) {
+  box-sizing: border-box;
+  padding-inline-end: var(--space-3);
+  padding-top: var(--space-1);
+}

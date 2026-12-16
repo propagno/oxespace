@@ -42,7 +42,7 @@ const NOT_MIGRATED: Array<{ path: string; why: string }> = [
   { path: 'src/design/themeIdentity.ts', why: 'Sergipe signature theme names, regions, and cultural easter eggs (1.6.4)' }
 ]
 /** Text that stays the same in every language: product and tool names, commands and sample values. */
-const UNTRANSLATED = new Set(['OxeCode', 'OxeChat', 'OxeAgents', 'OxeQuery', 'OXESpace', 'Claude Code', 'Codex', 'Electron', 'Node', 'RTK', 'Caveman', 'CodeGraph', 'OxePod', 'OxePost', 'cURL', 'OpenAPI 3', 'claude.ai',
+const UNTRANSLATED = new Set(['Code', 'Chat', 'OxeAgents', 'Query', 'OXESpace', 'Claude Code', 'Codex', 'Electron', 'Node', 'RTK', 'Caveman', 'CodeGraph', 'OxePod', 'OxePost', 'cURL', 'OpenAPI 3', 'claude.ai',
   'GitHub', 'MCP', 'RTK · Caveman · Semantic', 'AI Memory', 'Beta', 'SHA:', '.gitignore', 'gh auth login', 'npm run dev', 'main',
   'owner/repo', 'new-branch-name', 'feat/login-v2', 'v1.0.0', 'C:/projects/my-app', 'http://localhost:3000', 'https://',
   'stdio', 'command:', 'args:', 'env:', 'url:', 'headers:', 'filesystem', 'github', 'npx', '-y @modelcontextprotocol/server-filesystem /tmp',

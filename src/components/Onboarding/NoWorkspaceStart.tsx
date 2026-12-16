@@ -20,7 +20,7 @@ export function NoWorkspaceStart({ onNewWorkspace, onSelectMode }: NoWorkspaceSt
   const { t } = useTranslation()
   return (
     <div className="empty-state">
-      <SergipeModeStage mascot="chapeu" modeLabel="OxeCode" />
+      <SergipeModeStage mascot="chapeu" modeLabel="Code" />
       <OxeLogo size={56} variant="hero" />
       <p className="sergipe-editorial-heading">{t('app.start.prompt')}</p>
       <Button variant="primary" size="lg" icon={<Plus size={14} aria-hidden="true" />} onClick={onNewWorkspace}>{t('app.start.newWorkspace')}</Button>

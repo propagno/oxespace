@@ -1,6 +1,6 @@
 import { i18n } from '../../i18n'
 import type { CommandPaletteAction } from '../../utils/commandRegistry'
-import { shortcutLabel, type AppView } from '../../keyboard/keybindings'
+import { VIEW_NAMES, shortcutLabel, type AppView } from '../../keyboard/keybindings'
 import { formatChord } from '../../keyboard/chords'
 import { tCommand } from '../../commands/commandText'
 import { toast } from '../../ui/Toast'
@@ -39,7 +39,7 @@ export interface AppMenuContext {
 
 const sep = (id: string): AppMenuNode => ({ kind: 'separator', id })
 /** The views in the order of the switch; product names, never translated. */
-const VIEWS: Array<[AppView, string]> = [['code', 'OxeCode'], ['thread', 'OxeChat'], ['data', 'OxeQuery']]
+const VIEWS = Object.entries(VIEW_NAMES) as Array<[AppView, string]>
 
 /** Every palette action a menu points to; tests/app-menus.test.ts checks each one exists, so none disappears silently. */
 export const MENU_ACTION_IDS = ['new-workspace', 'workspace-settings', 'toggle-sidebar', 'tool-editor', 'tool-github', 'tool-background',

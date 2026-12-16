@@ -104,11 +104,11 @@ for (const locale of locales) for (const appearance of ['light', 'dark'] as cons
           await expect(radios).toHaveCount(3)
           await expect(menu.getByRole('menuitemcheckbox')).toHaveCount(0)
           await expect(menu.getByRole('menuitemradio', { checked: true })).toHaveCount(1)
-          await expect(radios.first()).toHaveAccessibleName(/^OxeCode/)
+          await expect(radios.first()).toHaveAccessibleName(/^Code/)
           await expect(radios.first()).toHaveAttribute('aria-checked', 'true')
           await radios.first().press('ArrowDown')
           await expect(radios.nth(1)).toBeFocused()
-          await expect(radios.nth(1)).toHaveAccessibleName(/^OxeChat/)
+          await expect(radios.nth(1)).toHaveAccessibleName(/^Chat/)
           await page.keyboard.press('Enter')
           await expect(modeButton(page, 'thread')).toHaveAttribute('aria-selected', 'true')
           await expect(modeButton(page, 'thread')).toHaveAttribute('aria-busy', 'false')
@@ -118,11 +118,11 @@ for (const locale of locales) for (const appearance of ['light', 'dark'] as cons
           await expect(page.locator('.thread-welcome')).toBeVisible()
           await page.mouse.move(2, 2)
           const reopened = await submenu(page, button, locale.view)
-          await expect(reopened.getByRole('menuitemradio', { checked: true })).toHaveAccessibleName(/^OxeChat/)
+          await expect(reopened.getByRole('menuitemradio', { checked: true })).toHaveAccessibleName(/^Chat/)
           // Traverse the real menu from the first enabled item. Wait for each
           // roving focus change before sending the next key.
-          const code = reopened.getByRole('menuitemradio', { name: /^OxeCode/ })
-          const chat = reopened.getByRole('menuitemradio', { name: /^OxeChat/ })
+          const code = reopened.getByRole('menuitemradio', { name: /^Code/ })
+          const chat = reopened.getByRole('menuitemradio', { name: /^Chat/ })
           const items = reopened.locator('[role^="menuitem"]:not([aria-disabled="true"])')
           await page.keyboard.press('Home')
           for (let i = 0; i < await items.count(); i++) {
@@ -143,7 +143,7 @@ for (const locale of locales) for (const appearance of ['light', 'dark'] as cons
           // On Windows a locator screenshot can dispatch pointermove over a
           // different Radix item. Collect evidence outside the key sequence.
           const selected = await submenu(page, button, locale.view)
-          await expect(selected.getByRole('menuitemradio', { checked: true })).toHaveAccessibleName(/^OxeCode/)
+          await expect(selected.getByRole('menuitemradio', { checked: true })).toHaveAccessibleName(/^Code/)
           await capture('view-' + width + '.png', selected)
           await page.keyboard.press('Escape')
           await expect(button).toBeFocused()

@@ -2,6 +2,7 @@ import { cleanup, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ThreadEvent, ThreadSnapshot, ThreadStreamEvent } from '../shared/types/thread'
 import { deriveThreadLiveActivity } from '../src/components/Threads/ThreadLiveActivity'
+import { liveTurnKey } from '../shared/threadStreaming'
 import { startLiveText } from '../src/components/Threads/threadLiveText'
 import { ThreadUsageRing } from '../src/components/Threads/ThreadUsageRing'
 import { computeTurnWaterfall, formatWaterfallMs } from '../src/components/Threads/turnWaterfall'
@@ -52,7 +53,7 @@ describe('OxeChat Frontend Performance & Quality Proofs (Waves 1-4)', () => {
     vi.stubGlobal('oxe', { thread: { onStream: (cb: typeof emit) => { emit = cb; return () => {} } } })
     const stop = startLiveText(() => 1, () => {})
     try {
-      for (let at = 0; at < 50; at++) emit({ threadId: 'live', chunks: [{ id: 'new', at, text: 'x' }] })
+      for (let at = 0; at < 50; at++) emit({ threadId: 'live', owner: liveTurnKey(snapshot), chunks: [{ id: 'new', at, text: 'x' }] })
       expect(refresh).toHaveBeenCalledExactlyOnceWith('live')
       expect(useThreadStore.getState().snapshot).toBe(snapshot)
       useThreadStore.setState({ snapshot: makeSnapshot('live', 'running', [
@@ -81,16 +82,16 @@ describe('OxeChat Frontend Performance & Quality Proofs (Waves 1-4)', () => {
     const stop = startLiveText(cb => frames.push(cb), () => {})
     try {
       for (let at = 0; at < 1000; at++) {
-        emit({ threadId: 'long', chunks: [{ id: 'answer', at, text: 'x' }] })
+        emit({ threadId: 'long', owner: liveTurnKey(a), chunks: [{ id: 'answer', at, text: 'x' }] })
       }
       expect(frames).toHaveLength(1)
       frames.shift()!()
       const painted = useThreadStore.getState().snapshot!
       expect(painted.events.at(-1)).toMatchObject({ text: 'x'.repeat(1000) })
       expect(painted.events[0]).toBe(history[0])
-      emit({ threadId: 'long', chunks: [{ id: 'answer', at: 1000, text: 'private' }] })
+      emit({ threadId: 'long', owner: liveTurnKey(a), chunks: [{ id: 'answer', at: 1000, text: 'private' }] })
       useThreadStore.setState({ selectedId: 'other', snapshot: b })
-      emit({ threadId: 'other', chunks: [{ id: 'answer', at: 0, text: 'Olá 🚀' }] })
+      emit({ threadId: 'other', owner: liveTurnKey(b), chunks: [{ id: 'answer', at: 0, text: 'Olá 🚀' }] })
       expect(frames).toHaveLength(1)
       frames.shift()!()
       expect(useThreadStore.getState().snapshot?.events.at(-1)).toMatchObject({ text: 'Olá 🚀' })
@@ -165,7 +166,7 @@ describe('OxeChat Frontend Performance & Quality Proofs (Waves 1-4)', () => {
     const stop = startLiveText(cb => { queuedFrame = cb; return 1 }, () => { queuedFrame = null })
     try {
       expect(setStreamTargets).toHaveBeenCalledWith([{ id: 't1', workspaceId: 'ws-1' }, { id: 't2', workspaceId: 'ws-1' }])
-      onStream?.({ threadId: 't2', chunks: [{ id: 'a2', at: 3, text: 'lo split!' }] })
+      onStream?.({ threadId: 't2', owner: liveTurnKey(secondary), chunks: [{ id: 'a2', at: 3, text: 'lo split!' }] })
       expect(queuedFrame).not.toBeNull()
       queuedFrame!()
       const secEvents = useThreadStore.getState().snapshotCache.t2?.events ?? []
@@ -194,7 +195,7 @@ describe('OxeChat Frontend Performance & Quality Proofs (Waves 1-4)', () => {
     expect(live?.label).toBe('API retry 2/3 (reconnecting in 4s)')
 
     const waterfall = computeTurnWaterfall(events, { id: 'u1', sequence: 1, status: 'completed', startedAt: 1_000, completedAt: 6_500, configuration: {} })
-    expect(waterfall).toEqual({ prepMs: 350, connectMs: 450, ttftMs: 500, toolsMs: 500, totalMs: 5_500 })
+    expect(waterfall).toEqual({ prepMs: 350, connectMs: 450, firstActivityMs: 1_300, toolsMs: 500, totalMs: 5_500 })
     expect(formatWaterfallMs(350)).toBe('350 ms')
     expect(formatWaterfallMs(5_500)).toBe('5.5 s')
 

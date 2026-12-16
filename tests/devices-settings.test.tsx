@@ -220,7 +220,7 @@ describe('Settings › Devices', () => {
     expect(can).toHaveTextContent('Type in a terminal you allowed here')
     const cannot = screen.getByTestId('devices-scope-cannot')
     expect(within(cannot).getAllByRole('listitem')).toHaveLength(REMOTE_FORBIDDEN.length)
-    expect(cannot).toHaveTextContent('Approve OxeQuery changes')
+    expect(cannot).toHaveTextContent('Approve Query changes')
     expect(cannot).toHaveTextContent('Read secrets')
     expect(cannot).toHaveTextContent('Change policy')
   })

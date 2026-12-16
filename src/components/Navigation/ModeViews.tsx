@@ -34,7 +34,7 @@ export type DataView = 'data'
 /** The views with their own lazy sidebar and work area, laid out alike. */
 export const isDataView = (view: AppView): view is DataView => view === 'data'
 
-const NAMES: Record<DataView, string> = { data: 'OxeQuery' }
+const NAMES: Record<DataView, string> = { data: 'Query' }
 const HOSTS: Record<DataView, string> = { data: 'oq-host' }
 const ORDER: readonly DataView[] = ['data']
 

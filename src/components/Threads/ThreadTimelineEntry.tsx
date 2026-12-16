@@ -23,6 +23,7 @@ import { ThreadPlan } from './ThreadPlan'
 import { planOnlyTurn, ThreadPlanOnlyHint } from './ThreadPlanOnlyHint'
 import { ThreadReasoning } from './ThreadReasoning'
 import { ThreadRequestCard } from './ThreadRequestCard'
+import { respondToThreadRequest } from './respondToThreadRequest'
 import { ThreadRequestSlot } from './ThreadRequestSlot'
 import { useOpenRequest } from '../Approvals/openRequest'
 import { ThreadSubagentActivity } from './ThreadSubagentActivity'
@@ -152,6 +153,10 @@ export const ThreadTimelineEntry = memo(function ThreadTimelineEntry({ row, snap
   const compaction = (item: Extract<ThreadEvent, { type: 'tool' }>, id: string) => {
     const state = item.state === 'failed' || item.exitCode ? 'failed'
       : item.state === 'cancelled' ? 'cancelled' : item.interrupted ? 'unknown' : item.state
+    // The live line owns the current step. Preserve the divider for replay and terminal outcomes.
+    if (state === 'running' && running && snapshot?.thread.status === 'running' && snapshot.turns?.at(-1)?.id === turnId &&
+      !pendingRequests.length && !['degraded', 'reconnecting'].includes(snapshot.thread.connection?.state ?? '') &&
+      [...turnEvents].reverse().find(e => e.type === 'tool' && e.state === 'running') === item) return null
     const label = state === 'completed' ? t('timeline.contextCompacted')
       : [t('sessionPanel.tools.names.contextCompaction'), state === 'cancelled' ? t('presentation.cancelled') : t(`activity.state.${state}`)].join(' · ')
     return <div key={id} className="thread-compaction-divider" data-ui="compaction-divider" role="separator" aria-label={label}>{label}</div>
@@ -160,7 +165,7 @@ export const ThreadTimelineEntry = memo(function ThreadTimelineEntry({ row, snap
     if (event.type === 'turn-fold') return <ThreadTurnFoldRow key={key} fold={event} turn={snapshot?.turns?.find(value => value.id === turnId)} events={turnEvents} onToggle={() => onToggleFold?.(event.id)} />
     if (event.type === 'activity-group') {
       if (!event.events.some(item => item.name === 'contextCompaction')) {
-        return <ThreadActivityGroup key={key} events={event.events} mode={viewMode} rootPath={snapshot?.thread.rootPath ?? ''} threadId={snapshot?.thread.id} onResolveInterrupted={command => void action(() => runCommand(command))} onDraft={onDraft} />
+        return <ThreadActivityGroup turnId={turnId} turnEvents={turnEvents} key={key} events={event.events} mode={viewMode} rootPath={snapshot?.thread.rootPath ?? ''} threadId={snapshot?.thread.id} onResolveInterrupted={command => void action(() => runCommand(command))} onDraft={onDraft} />
       }
       const parts: Array<{ kind: 'compaction'; item: typeof event.events[number] } | { kind: 'tools'; id: string; events: typeof event.events }> = []
       for (const item of event.events) {
@@ -173,12 +178,12 @@ export const ThreadTimelineEntry = memo(function ThreadTimelineEntry({ row, snap
       }
       return <>{parts.map(part => part.kind === 'compaction'
         ? compaction(part.item, part.item.id)
-        : <ThreadActivityGroup key={part.id} events={part.events} mode={viewMode} rootPath={snapshot?.thread.rootPath ?? ''} threadId={snapshot?.thread.id} onResolveInterrupted={command => void action(() => runCommand(command))} onDraft={onDraft} />)}</>
+        : <ThreadActivityGroup turnId={turnId} turnEvents={turnEvents} key={part.id} events={part.events} mode={viewMode} rootPath={snapshot?.thread.rootPath ?? ''} threadId={snapshot?.thread.id} onResolveInterrupted={command => void action(() => runCommand(command))} onDraft={onDraft} />)}</>
     }
     if (event.type === 'plan') return <ThreadPlan key={key} event={event} />
     if (event.type === 'reasoning') return event.text.trim() ? <ThreadReasoning key={key} event={event} running={running && snapshot?.turns?.at(-1)?.id === turnId} /> : null
     if (event.type === 'subagent') return <ThreadSubagentActivity key={key} event={event} roster={snapshot ? indexAgents(snapshot.events) : undefined} compact stopping={pending}
-      awaitingYou={event.state === 'running' && Boolean(snapshot?.events.some(value => value.type === 'request' && value.request.state === 'pending' && value.request.taskId !== undefined && event.receiverThreadIds.includes(value.request.taskId)))} onStop={snapshot?.thread.capabilities?.features.subagentLifecycle?.enabled && api?.stopTask && event.receiverThreadIds[0] ? () => void action(() => api.stopTask!(snapshot.thread.id, event.receiverThreadIds[0])) : undefined} />
+      awaitingYou={event.state === 'running' && Boolean(snapshot?.events.some(value => value.type === 'request' && value.request.state === 'pending' && value.request.taskId !== undefined && event.receiverThreadIds.includes(value.request.taskId)))} stopThreadId={snapshot?.thread.capabilities?.features.subagentLifecycle?.enabled && api?.stopTask ? snapshot.thread.id : undefined} />
     if (event.type === 'tool' && event.files?.length) return <ThreadFileActivity key={key} event={event} root={snapshot?.thread.rootPath ?? ''} roots={[snapshot?.thread.observedLocation?.checkoutRoot]} threadId={snapshot!.thread.id} workspaceId={snapshot?.thread.workspaceId} onOpen={openFile} />
     if (event.type === 'message') return <PathScopeContext.Provider key={key} value={pathScope}><ThreadMessageRow event={event} turnEvents={turnEvents} snapshot={snapshot} running={running} pending={pending} copied={copiedMessageId === event.id} action={action} onCopy={onCopy} turnId={turnId}
       quickReplies={event.id === lastMessageId ? quickReplies : EMPTY_QUICK_REPLIES} onQuickReply={onQuickReply} onQuote={onQuote} onFork={snapshot && !running ? () => void action(() => runCommand('/fork')) : undefined} /></PathScopeContext.Provider>
@@ -187,14 +192,14 @@ export const ThreadTimelineEntry = memo(function ThreadTimelineEntry({ row, snap
     if (event.type === 'request') {
       const root = snapshot!.thread.rootPath
       const place = snapshot!.thread.ownedWorktree?.branch ?? root.split(/[/\\]/).filter(Boolean).at(-1)
-      return <ThreadRequestSlot key={key} snapshot={snapshot!} request={event.request}><ThreadRequestCard conversationId={snapshot!.thread.id} agent={threadAgentName(snapshot!.thread.provider)} place={place} request={event.request} turnResult={turnEvents.find((value): value is Extract<ThreadEvent, { type: 'completed' }> => value.type === 'completed')?.status} disabled={pending} onSeeImpact={() => useOpenRequest.getState().open(event.request.id)} onRespond={response => action(() => api!.respond!(snapshot!.thread.id, event.id, response))} /></ThreadRequestSlot>
+      return <ThreadRequestSlot key={JSON.stringify([key, event.request.generation])} snapshot={snapshot!} request={event.request}><ThreadRequestCard conversationId={snapshot!.thread.id} agent={threadAgentName(snapshot!.thread.provider)} place={place} request={event.request} turnResult={turnEvents.find((value): value is Extract<ThreadEvent, { type: 'completed' }> => value.type === 'completed')?.status} disabled={pending} onSeeImpact={() => useOpenRequest.getState().open(event.request.id, snapshot!.thread.id, 'impact')} onRespond={response => action(() => respondToThreadRequest(snapshot!.thread.id, event.request, response))} /></ThreadRequestSlot>
     }
     if (event.type === 'approval') {
       if (snapshot?.events.some(value => value.type === 'request' && value.id === event.id)) return null
       const unresolved = snapshot?.thread.status === 'approval' && !snapshot.events.some(e => e.type === 'approval-resolved' && e.id === event.id)
       return <details key={key} className="thread-approval" open={Boolean(unresolved)}><summary><AlertCircle size={14} />{event.title}</summary><ThreadApprovalDetails command={event.detail} /* A legacy saved approval carries no structure: read as a command, never from its title (FE-M-11). */ />{unresolved && <div className="thread-approval-actions"><Button size="sm" variant="primary" disabled={pending} onClick={() => void action(() => api!.approve(snapshot!.thread.id, event.id, 'accept'))}>{t('timeline.approve')}</Button><Button size="sm" variant="secondary" disabled={pending} onClick={() => void action(() => api!.approve(snapshot!.thread.id, event.id, 'decline'))}>{t('timeline.decline')}</Button></div>}</details>
     }
-    if (event.type === 'completed') return event.status === 'failed' ? <ThreadFailureCard key={key} event={event} latest={event === lastResult} current={event === lastResult && !running} threadId={snapshot?.thread.id} provider={snapshot?.thread.provider} accountId={threadAccountId(snapshot?.thread)} backupCount={snapshot ? snapshot.thread.backupModels?.length ?? 0 : undefined} disabled={pending} onCompact={() => void action(() => runCommand('/compact'))} onPermissions={onPermissions} onReconnect={onReconnect} onResend={event === lastResult ? onResend : undefined} onRetry={(() => {
+    if (event.type === 'completed') return event.status === 'failed' ? <ThreadFailureCard key={key} event={event} latest={event === lastResult} current={event === lastResult && !running} threadId={snapshot?.thread.id} provider={snapshot?.thread.provider} accountId={threadAccountId(snapshot?.thread)} disabled={pending} onCompact={() => void action(() => runCommand('/compact'))} onPermissions={onPermissions} onReconnect={onReconnect} onResend={event === lastResult ? onResend : undefined} onRetry={(() => {
       const prompt = turnEvents.find(value => value.type === 'message' && value.role === 'user')
       if (prompt?.type !== 'message') return undefined
       // The orchestrator can undo the failed turn's files first; older builds only resend.

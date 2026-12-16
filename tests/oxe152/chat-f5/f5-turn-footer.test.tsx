@@ -267,7 +267,7 @@ const RETRY = { en: 'Try again', 'pt-BR': 'Tentar de novo' } as const
 const TECHNICAL = { en: 'Technical details', 'pt-BR': 'Detalhes técnicos' } as const
 const COMPACTED = { en: 'Context compacted', 'pt-BR': 'Contexto compactado' } as const
 const UNDO_TURN = { en: 'Undo turn', 'pt-BR': 'Desfazer turno' } as const
-const CHANGED = { en: '3 files changed (+42 −8)', 'pt-BR': '3 arquivos alterados (+42 −8)' } as const
+const CHANGED = { en: 'This turn · 3 files changed (+42 −8)', 'pt-BR': 'Neste turno · 3 arquivos alterados (+42 −8)' } as const
 const view = (f: ReturnType<typeof fixture>) => render(<ThreadView workspace={f.workspace} />)
 const file = (path: string, additions: number, deletions: number) => ({ path: `/repo/${path}`, kind: 'update', source: 'native-patch', state: 'completed', additions, deletions })
 const THREE = [msg('u1', 'user', 'Make refunds idempotent'), tool('e1', 'Edit', { detail: '{}', files: [file('src/pix/refund.ts', 30, 6)] }), tool('e2', 'Edit', { detail: '{}', files: [file('src/pix/client.ts', 8, 2)] }),

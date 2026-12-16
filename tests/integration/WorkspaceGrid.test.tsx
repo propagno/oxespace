@@ -42,7 +42,7 @@ describe('WorkspaceGrid', () => {
       agentProfile={null} autoStart={false} isMaximized={false} onToggleMaximize={vi.fn()} onArrange={vi.fn()} />)
     await user.click(screen.getByLabelText('More pane actions'))
     await user.click(screen.getByRole('menuitem', { name: 'Keys and typing' }))
-    expect(screen.getByRole('menuitem', { name: 'Open session in OxeChat' })).toBeEnabled()
+    expect(screen.getByRole('menuitem', { name: 'Open session in Chat' })).toBeEnabled()
     expect(await screen.findByRole('menuitemcheckbox', { name: 'Send F6 to the program' })).toBeEnabled()
   })
 

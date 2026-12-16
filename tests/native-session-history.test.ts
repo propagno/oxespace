@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { NativeSessionReader } from '../electron/main/services/conversation/native-session-history'
+import { localSessionProvider, NativeSessionReader } from '../electron/main/services/conversation/native-session-history'
 import type { ConversationThread } from '../shared/types/thread'
 import type { ConversationTransport } from '../electron/main/services/conversation/codex-conversation'
 import { removeTempDir } from './helpers/removeTempDir'
@@ -110,6 +110,29 @@ describe('native session history import', () => {
     expect(events).toMatchObject([{ text: 'Original question' }, { text: 'Current branch' }])
     expect(pages).toBeGreaterThan(20)
   })
+  it('detects the local provider independently of the draft and removes injected project context', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'oxe-native-history-')); roots.push(root)
+    const folder = join(root, 'sessions', '2026', '09', '24')
+    await mkdir(folder, { recursive: true })
+    const thread = { provider: 'claude', rootPath: root } as ConversationThread
+    await writeFile(join(folder, 'rollout-test-' + id + '.jsonl'), [
+      JSON.stringify({ type: 'session_meta', payload: { id, cwd: root } }),
+      JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'user', content: [
+        { type: 'input_text', text: 'Continue\n\n<oxespace-project-brief>\nProject: example\n</oxespace-project-brief>' }
+      ] } })
+    ].join('\n'))
+    vi.stubEnv('CODEX_HOME', root)
+    try {
+      const provider = await localSessionProvider(thread, id)
+      expect(provider).toBe('codex')
+      const reader = new NativeSessionReader(() => 'unused')
+      const history = await reader.read({ ...thread, provider }, id)
+      expect(history.events).toMatchObject([{ text: 'Continue' }])
+      expect(history.title).toBe('Continue')
+      await expect(reader.read({ ...thread, provider, rootPath: join(root, 'other') }, id)).rejects.toThrow('different project')
+    } finally { vi.unstubAllEnvs() }
+  })
+
   it('reads a large Codex rollout locally without sending it through the RPC size limit', async () => {
     const root = await mkdtemp(join(tmpdir(), 'oxe-native-history-')); roots.push(root)
     const thread = { provider: 'codex', rootPath: join(root, 'repo') } as ConversationThread

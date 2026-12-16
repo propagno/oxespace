@@ -8,6 +8,7 @@ export interface ResolvedMediaInfo {
   kind?: MediaKind | 'file' | 'folder'
   exists?: boolean
   outsideScope?: boolean
+  canImport?: boolean
   reason?: 'outside-scope' | 'not-found' | 'invalid'
   name?: string
   relativePath?: string
@@ -21,6 +22,7 @@ export interface ResolvedMediaInfo {
 }
 
 export interface OxeMediaBridge {
+  importTemporaryImage?: (input: { threadId: string; target: string }) => Promise<ResolvedMediaInfo | null>
   resolve?: (input: { target: string; workspaceId?: string; threadId?: string; agentSlug?: string }) => Promise<ResolvedMediaInfo>
   resolveBatch?: (input: { targets: string[]; workspaceId?: string; threadId?: string; agentSlug?: string }) => Promise<Record<string, ResolvedMediaInfo>>
   revealInFolder?: (fullPath: string) => Promise<boolean | void>
@@ -30,7 +32,7 @@ export interface OxeMediaBridge {
 }
 
 const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'avif'])
-const VIDEO_EXTS = new Set(['mp4', 'webm', 'mov', 'mkv'])
+const VIDEO_EXTS = new Set(['mp4', 'webm', 'mov', 'mkv', 'm4v'])
 const AUDIO_EXTS = new Set(['mp3', 'wav', 'ogg', 'm4a'])
 
 export function getMediaBridge(): OxeMediaBridge | undefined {

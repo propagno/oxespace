@@ -1,5 +1,5 @@
 import type { ConversationThread } from '../../../../shared/types/thread'
-import { NativeSessionReader } from './native-session-history'
+import { localSessionProvider, NativeSessionReader } from './native-session-history'
 
 interface Options {
   historyReader?: { read(thread: ConversationThread, id: string, cursor?: ConversationThread['nativeHistoryCursor']): Promise<import('./native-session-history').NativeSessionHistory>; close(): Promise<void> }
@@ -12,6 +12,8 @@ interface Options {
  */
 export class ThreadNativeCli {
   constructor(private readonly executable: (thread: ConversationThread) => string, private readonly options: Options = {}) {}
+
+  readonly resolveProvider = localSessionProvider
 
   read(thread: ConversationThread, id: string, cursor?: ConversationThread['nativeHistoryCursor']) {
     return this.options.historyReader ? this.options.historyReader.read(thread, id, cursor) : new NativeSessionReader(this.executable).read(thread, id, cursor)

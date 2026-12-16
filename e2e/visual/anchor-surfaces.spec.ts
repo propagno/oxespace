@@ -99,7 +99,7 @@ for (const theme of THEMES) {
       await expectSurface(page, `forced-colors-settings-appearance-${theme}`, { target: settings })
       await page.keyboard.press('Escape')
       const views = page.getByRole('tablist', { name: 'Application view' })
-      await views.getByRole('tab', { name: 'OxeQuery', exact: true }).click()
+      await views.getByRole('tab', { name: 'Query', exact: true }).click()
       await page.getByRole('button', { name: 'New connection' }).first().click()
       const form = page.getByRole('dialog', { name: 'New connection' })
       await form.getByRole('radiogroup', { name: 'Environment' }).getByRole('radio', { name: 'Production' }).click()

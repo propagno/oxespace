@@ -139,7 +139,7 @@ export async function pendingRequest(chat: RealOxeChat, id: string): Promise<{ i
 /** OxeChat mode, with the conversation selected from the sidebar. */
 export async function openInOxeChat(chat: RealOxeChat, title: string): Promise<void> {
   await chat.page.locator('button[data-app-mode="thread"]').first().click()
-  const row = chat.page.locator('[aria-label="OxeChat sidebar"] [data-ui="sidebar-row"]').filter({ hasText: title }).first()
+  const row = chat.page.locator('[aria-label="Chat sidebar"] [data-ui="sidebar-row"]').filter({ hasText: title }).first()
   await row.waitFor({ timeout: 30_000 })
   await row.click()
 }

@@ -206,7 +206,7 @@ function ownedOrAsk(verb: (thread: ConversationThread, args: Args) => { summary:
   }
 }
 
-const THREADS_CHANGE = domainTool('oxespace_threads_change', 'Communicate with and drive other OxeChat conversations (Claude Code, Codex, and Antigravity) in your project: send, steer, interrupt, configure, rename, archive. Never their access level, approvals or permission rules: those stay with the person.', {
+const THREADS_CHANGE = domainTool('oxespace_threads_change', 'Communicate with and drive other Chat conversations (Claude Code, Codex, and Antigravity) in your project: send, steer, interrupt, configure, rename, archive. Never their access level, approvals or permission rules: those stay with the person.', {
   send: {
     level: 'confirm', description: 'Send a message (queued if the Thread is working).', approvalNote: ownedNote,
     properties: { threadId: { type: 'string', maxLength: 200 }, text: { type: 'string', minLength: 1, maxLength: 20_000 } }, required: ['threadId', 'text'],

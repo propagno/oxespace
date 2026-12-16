@@ -140,7 +140,7 @@ export function NeedsYouQueue({ agents, anchor, onClose }: NeedsYouQueueProps): 
   // OXE-332: the request opens with its conversation (so the host can load it uncached) and the queue closes.
   const seeImpact = (item: QueueItem): void => {
     if (item.kind !== 'request') return
-    openRequest(item.request.requestId, item.row.id)
+    openRequest(item.request.requestId, item.row.id, 'impact')
     onClose(false)
   }
 

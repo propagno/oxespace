@@ -328,6 +328,26 @@ describe('thread persistence and ownership', () => {
     expect(f.factory).not.toHaveBeenCalled()
     await f.manager.stop()
   })
+  it('resolves a Codex ID from Claude, reuses the open session and restores it after archive', async () => {
+    const nativeId = '11111111-1111-4111-8111-1111111111ab'
+    const read = vi.fn(async () => ({ events: [{ type: 'message' as const, id: 'native:1', role: 'assistant' as const, text: 'History' }] }))
+    const cli = { read, resolveProvider: vi.fn(async () => 'codex' as const) }
+    const f = fixture(undefined, undefined, cli)
+    const source = f.manager.create({ workspaceId: 'A', projectId: 'project-A', rootPath: '/project-A', provider: 'claude' })
+    const resume = () => f.manager.command(source.thread.id, '/resume ' + nativeId.toUpperCase())
+    const id = (await resume()).threadId!
+    expect(read).toHaveBeenCalledWith(expect.objectContaining({ provider: 'codex' }), nativeId)
+    expect(f.manager.read(id).thread).toMatchObject({ provider: 'codex', nativeSessionId: nativeId })
+    expect((await resume()).threadId).toBe(id)
+    await f.manager.command(id, '/archive confirm')
+    expect(f.manager.read(id).thread.archived).toBe(true)
+    expect((await resume()).threadId).toBe(id)
+    expect(f.manager.read(id).thread.archived).toBeFalsy()
+    expect(f.manager.read(id).events).toMatchObject([{ text: 'History' }])
+    expect(read).toHaveBeenCalledTimes(1)
+    await expect(f.manager.command(f.create('B'), '/resume ' + nativeId)).rejects.toThrow('different project')
+    await f.manager.stop()
+  })
   it('imports only an explicitly selected native session from the same provider and directory', async () => {
     const nativeId = '11111111-1111-4111-8111-111111111111'
     const read = vi.fn(async () => ({ title: 'Recovered work', events: [{ type: 'message' as const, id: 'native:one', role: 'assistant' as const, text: 'Public result' }] }))
@@ -502,6 +522,8 @@ describe('thread persistence and ownership', () => {
   it('coalesces token bursts and flushes them before completion with execution metadata', async () => {
     const f = fixture(), id = f.create()
     await f.manager.send(id, 'First request')
+    const acceptedAt = Date.now()
+    f.callbacks[0]({ type: 'turn-accepted', nativeTurnId: 'burst-1', at: acceptedAt })
     f.callbacks[0]({ type: 'delta', id: 'answer', text: 'First ' })
     f.callbacks[0]({ type: 'delta', id: 'answer', text: 'second' })
     expect(f.manager.read(id).events.filter(event => event.type === 'message' && event.role === 'user')).toHaveLength(1)
@@ -516,6 +538,9 @@ describe('thread persistence and ownership', () => {
     expect(saved.turns![0]).toMatchObject({ id: saved.events[0].type === 'message' ? saved.events[0].id : '', operationId: expect.any(String), status: 'completed', startedAt: expect.any(Number), completedAt: expect.any(Number), configuration: { access: 'read-only' } })
     expect(f.db.prepare('SELECT state FROM conversation_operations WHERE id = ?').get(saved.turns![0].operationId)).toEqual({ state: 'completed' })
     expect(f.db.prepare('SELECT COUNT(*) AS count FROM conversation_event_envelopes WHERE thread_id = ?').get(id)).toEqual({ count: saved.events.length })
+    const timing = f.db.prepare("SELECT json_extract(data_json, '$.acceptedAt') AS accepted, json_extract(data_json, '$.firstTextAt') AS firstText FROM conversation_turns WHERE thread_id = ?").get(id)
+    expect(timing).toEqual({ accepted: acceptedAt, firstText: expect.any(Number) })
+    expect(f.manager.readForRenderer(id).turns?.[0]).toMatchObject({ acceptedAt, firstTextAt: expect.any(Number) })
     await f.manager.stop()
   })
   it('merges late usage by failure ID without interrupting a later turn or creating extra transcript events', async () => {

@@ -1,3 +1,4 @@
+import { computeTurnWaterfall } from '../src/components/Threads/turnWaterfall'
 import { ThreadDeltaStream, streamPosition } from '../electron/main/services/conversation/thread-delta-stream'
 import { validThreadEvent, MESSAGE_LIMIT } from '../shared/threadExecution'
 import { describe, expect, it } from 'vitest'
@@ -60,6 +61,54 @@ function snapshot(over: Partial<ThreadSnapshot> = {}): ThreadSnapshot {
 const kinds = (effects: { kind: string }[]): string[] => effects.map(e => e.kind)
 
 describe('reduceThreadEvent', () => {
+  it('keeps acceptance and first nonblank text separate across compaction, steering and final replacement', () => {
+    const s = snapshot()
+    const turn = s.turns![0]
+    turn.startedAt = 0
+    s.events.push({ type: 'activity', phase: 'connecting', id: 'activity:turn-1:connecting', at: 100 })
+    const accepted = reduceThreadEvent(s, { type: 'turn-accepted', nativeTurnId: 'n', at: 1000 }, ctx())
+    expect(accepted.save?.eventsFrom).toBe(2)
+    expect(turn.acceptedAt).toBe(1000)
+    reduceThreadEvent(s, { type: 'turn-accepted', nativeTurnId: 'n', at: 1200 }, ctx())
+    s.events.push({ type: 'tool', name: 'contextCompaction', id: 'c', state: 'completed', detail: '', startedAt: 1200, completedAt: 62200 },
+      { type: 'message', role: 'user', id: 'steer', phase: 'steer', text: 'more' },
+      { type: 'activity', phase: 'responding', id: 'responding', at: 62300 })
+    reduceThreadEvent(s, { type: 'delta', id: 'a', text: ' ' }, ctx())
+    const timing = { connectMs: 900, compactionMs: 61000, firstActivityMs: 1200 }
+    expect(computeTurnWaterfall(s.events, turn)).toEqual(timing)
+    reduceThreadEvent(s, { type: 'delta', id: 'a', text: 'yes' }, ctx({ now: () => 63500 }))
+    reduceThreadEvent(s, { type: 'message', role: 'assistant', phase: 'final', id: 'a', text: 'yes' }, ctx({ now: () => 64000 }))
+    const replay: ThreadSnapshot = JSON.parse(JSON.stringify(s))
+    expect(computeTurnWaterfall(replay.events, replay.turns![0])).toEqual({ ...timing, firstTextMs: 63500 })
+  })
+
+  it('distinguishes a local ACP dispatch from a confirmed provider receipt', () => {
+    const s = snapshot()
+    s.thread.provider = 'antigravity'
+    s.turns![0].startedAt = 100
+    reduceThreadEvent(s, { type: 'turn-accepted', nativeTurnId: 'n', at: 900 }, ctx())
+    expect(computeTurnWaterfall(s.events, s.turns![0])).toEqual({ dispatchMs: 800 })
+    expect(s.turns![0].dispatchedAt).toBe(900)
+    expect(s.turns![0].acceptedAt).toBeUndefined()
+  })
+
+  it('records a late acknowledgement once without regressing the operation to acknowledged', () => {
+    const s = snapshot()
+    s.turns![0].nativeId = 'n'
+    const result = reduceThreadEvent(s, { type: 'turn-accepted', nativeTurnId: 'n', at: 900 }, ctx())
+    expect(result.before).toEqual([])
+    expect(s.turns![0].acceptedAt).toBe(900)
+    expect(reduceThreadEvent(s, { type: 'turn-accepted', nativeTurnId: 'n', at: 950 }, ctx()).save).toBeNull()
+    expect(s.turns![0].acceptedAt).toBe(900)
+  })
+
+  it('counts concurrent tools once and omits unknown historical text timings', () => {
+    const s = snapshot()
+    for (const start of [100, 300, 600]) s.events.push({ type: 'tool', id: String(start), name: 'Read', detail: '', state: 'completed', startedAt: start, completedAt: start + 400 })
+    s.events.push({ type: 'message', id: 'old', role: 'assistant', text: 'done' })
+    expect(computeTurnWaterfall(s.events, s.turns![0])).toEqual({ toolsMs: 900 })
+  })
+
   it('projects consecutive unkeyed legacy results but ignores duplicate and foreign completions', () => {
     const s = snapshot({ turns: [], events: [] })
     const failure = { type: 'completed', status: 'failed', errorCode: 'usage' } as const

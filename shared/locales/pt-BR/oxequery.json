@@ -36,7 +36,7 @@
     "failedCode": "falhou ({{code}})",
     "loadMore": "Carregar mais",
     "introContainers": "Cada pedido de contêiner que um agente de IA fez, e o que você decidiu.",
-    "emptyContainers": "Os agentes só chegam a um contêiner quando você ativa o acesso de agentes numa conexão a ele no OxeQuery. Cada pedido que fizerem aparece aqui, com o que você decidiu.",
+    "emptyContainers": "Os agentes só chegam a um contêiner quando você ativa o acesso de agentes numa conexão a ele no Query. Cada pedido que fizerem aparece aqui, com o que você decidiu.",
     "detail": {
       "title": "Pedido do agente",
       "open": "Ver este pedido por inteiro",
@@ -283,7 +283,7 @@
     "now": "agora: {{fingerprint}}",
     "testFailed": "Não foi possível testar a conexão",
     "fromContainerDraft": "Do contêiner {{name}}: host e porta já preenchidos.",
-    "containerPassword": "Digite a senha. O OxeQuery nunca a lê do contêiner.",
+    "containerPassword": "Digite a senha. O Query nunca a lê do contêiner.",
     "source": "Origem da conexão",
     "sourceDetails": "Digitar os dados",
     "sourceContainer": "De um contêiner em execução",
@@ -723,16 +723,16 @@
     "selectNoLimit": "Sem LIMIT: esta consulta pode devolver todas as linhas. Em produção, adicione um LIMIT."
   },
   "preferences": {
-    "title": "Configurações do OxeQuery",
+    "title": "Configurações do Query",
     "description": "O que é guardado, e até onde os agentes podem ir.",
     "loading": "Carregando preferências…",
     "loadFailed": "Não foi possível ler as configurações",
     "saveFailed": "Não foi possível salvar as configurações",
-    "riskySaved": "Configurações do OxeQuery salvas: guarda menos, ou agentes podem receber mais",
+    "riskySaved": "Configurações do Query salvas: guarda menos, ou agentes podem receber mais",
     "history": "Instruções guardadas por conexão",
     "historyHint": "O histórico de consultas da Biblioteca. As instruções mais antigas são descartadas.",
     "audit": "Guardar o registro de auditoria dos agentes por",
-    "auditHint": "Cada pedido que um agente fez pelo OxeQuery, com o que foi decidido.",
+    "auditHint": "Cada pedido que um agente fez pelo Query, com o que foi decidido.",
     "days_one": "{{count}} dia",
     "days_other": "{{count}} dias",
     "ceiling": "O máximo que um agente pode receber numa conexão de…",
@@ -1030,10 +1030,10 @@
     }
   },
   "sidebar": {
-    "label": "Barra lateral do OxeQuery",
+    "label": "Barra lateral do Query",
     "refresh": "Atualizar conexões",
-    "settings": "Configurações do OxeQuery",
-    "width": "Largura da barra lateral do OxeQuery"
+    "settings": "Configurações do Query",
+    "width": "Largura da barra lateral do Query"
   },
   "snippet": {
     "sel": "SELECT … FROM … WHERE",
@@ -1053,7 +1053,7 @@
     "locks": "Sessões em espera"
   },
   "client": {
-    "unavailable": "O OxeQuery está indisponível. Reinicie o aplicativo atualizado.",
+    "unavailable": "O Query está indisponível. Reinicie o aplicativo atualizado.",
     "unknown": "Algo deu errado.",
     "hint": "Dica: {{hint}}"
   },

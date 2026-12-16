@@ -473,7 +473,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
   'media.preview': {
     label: 'Inline media preview, gallery index, reveal in folder, open externally, copy image and save-as (OXE-590)',
     excluded: 'The person\'s visual media viewer and native desktop file actions (reveal, save-as, clipboard, open externally).',
-    ipc: ['media.resolve', 'media.resolveBatch', 'media.threadGallery', 'media.revealInFolder', 'media.openExternal', 'media.copyImage', 'media.saveAs']
+    ipc: ['media.importTemporaryImage', 'media.resolve', 'media.resolveBatch', 'media.threadGallery', 'media.revealInFolder', 'media.openExternal', 'media.copyImage', 'media.saveAs']
   },
   'remote.devices_read': { label: 'Remote gateway status and paired phones', excluded: 'The person\'s devices, shown in Settings › Devices; agents have no use for them.', ipc: ['remote.status', 'remote.devices'] },
   'remote.gateway_admin': {

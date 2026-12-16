@@ -104,7 +104,7 @@ describe('OXE-72 BRD-09 title bar (A24)', () => {
     expect(list).toHaveAccessibleName(t('nav.applicationView'))
     const all = tabs()
     expect(all.map(tab => tab.getAttribute('data-app-mode'))).toEqual(['code', 'thread', 'data'])
-    expect(all.map(tab => (tab.textContent ?? '').trim())).toEqual(['OxeCode', 'OxeChat', 'OxeQuery'])
+    expect(all.map(tab => (tab.textContent ?? '').trim())).toEqual(['Code', 'Chat', 'Query'])
     expect(all.map(tab => tab.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false'])
     for (const tab of all) expect(tab.hasAttribute('aria-pressed'), 'a tab is selected, never pressed').toBe(false)
     fireEvent.click(all[2])

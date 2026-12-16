@@ -10,11 +10,12 @@ function windowSender(): WebContents {
 it('delivers only to the displayed pair and revokes on switch, navigation and workspace change', () => {
   const scope = new ThreadStreamTargets(), a = windowSender(), b = windowSender()
   const left = { id: 'left', workspaceId: 'w' }, right = { id: 'right', workspaceId: 'w' }
-  const publish = (id: string, workspace = 'w') => scope.publish(id, [{ id: 'm', at: 0, text: 'fixture' }], () => workspace)
+  const publish = (id: string, workspace = 'w') => scope.publish(id, [{ id: 'm', at: 0, text: 'fixture' }], () => workspace, 'owner')
   scope.replace(a, [left, right], () => 'w')
   scope.replace(b, [right], () => 'w')
   publish('left')
   expect(a.send).toHaveBeenCalledOnce()
+  expect(a.send).toHaveBeenCalledWith('thread:stream', { threadId: 'left', chunks: [{ id: 'm', at: 0, text: 'fixture' }], owner: 'owner' })
   expect(b.send).not.toHaveBeenCalled()
   scope.replace(a, [right], () => 'w')
   publish('left')

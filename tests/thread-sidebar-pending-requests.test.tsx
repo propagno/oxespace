@@ -1,4 +1,5 @@
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { ThreadRowAttention } from '../src/components/Threads/ThreadRowAttention'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ThreadSidebar } from '../src/components/Threads/ThreadSidebar'
 import { resetSectionsForTests } from '../src/components/Threads/sections/sectionsApi'
@@ -58,6 +59,29 @@ const CRITICAL_REQUEST: ThreadPendingRequestSummary = {
   policy: { decision: 'ask', reasons: ['deletes files'], risk: 'high', level: 'red' },
   impact: { risk: 'critical', reversible: false }
 }
+
+it('reviews a clipped command instead of approving a hidden tail, including resize before click', () => {
+  const onOpen = vi.fn()
+  const respondPending = vi.fn()
+  const previous = Object.getOwnPropertyDescriptor(window, 'oxe')
+  try {
+    Object.defineProperty(window, 'oxe', { configurable: true, value: { thread: { respondPending } } })
+    const { container, rerender } = render(<ThreadRowAttention request={LATE_PERMISSION} onOpen={onOpen} />)
+    const command = container.querySelector('code')!
+    Object.defineProperty(command, 'scrollHeight', { configurable: true, value: 90 })
+    fireEvent.click(screen.getByRole('button', { name: tt('f7.card.allowOnce') }))
+    expect(onOpen).toHaveBeenCalledOnce()
+    expect(respondPending).not.toHaveBeenCalled()
+    rerender(<ThreadRowAttention request={{ ...LATE_PERMISSION, command: 'npm run typecheck -- --long-option' }} onOpen={onOpen} />)
+    fireEvent.click(screen.getByRole('button', { name: tt('dockChanges.review') }))
+    expect(onOpen).toHaveBeenCalledTimes(2)
+    expect(respondPending).not.toHaveBeenCalled()
+  } finally {
+    cleanup()
+    if (previous) Object.defineProperty(window, 'oxe', previous)
+    else Reflect.deleteProperty(window, 'oxe')
+  }
+})
 
 describe('OXE-290 ThreadSidebar pendingRequestsAll reactivity', () => {
   let pendingList: ThreadPendingRequestSummary[]

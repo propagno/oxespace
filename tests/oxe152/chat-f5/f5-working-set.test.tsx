@@ -104,7 +104,7 @@ const msg = (id: string, role: 'user' | 'assistant', text: string) => ({ type: '
 const tool = (id: string, name: string, over: Record<string, unknown> = {}) => ({ type: 'tool', id, name, state: 'completed', detail: '', startedAt: 1_000, completedAt: 1_300, ...over })
 const done = (status: 'completed' | 'failed' | 'interrupted' = 'completed', over: Record<string, unknown> = {}) => ({ type: 'completed', status, ...over })
 const tt = (key: string, options: Record<string, unknown> = {}): string => i18n.t(key, { ns: 'thread', ...options }) as string
-const SUMMARY = { en: '2 files changed +128 −6', 'pt-BR': '2 arquivos alterados +128 −6' } as const
+const SUMMARY = { en: 'Conversation · 2 files changed +128 −6', 'pt-BR': 'Na conversa · 2 arquivos alterados +128 −6' } as const
 const VIEW = { en: 'View changes', 'pt-BR': 'Ver alterações' } as const
 const FILES = [{ path: 'src/pix/refund.ts', state: 'pending', preExists: true, postExists: true, additions: 86, deletions: 6 }, { path: 'tests/pix/refund.test.ts', state: 'pending', preExists: false, postExists: true, additions: 42, deletions: 0 }]
 const EVENTS = [msg('u1', 'user', 'Make refunds idempotent'), msg('a1', 'assistant', 'Done.'), done()]

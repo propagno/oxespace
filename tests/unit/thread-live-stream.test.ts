@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DELTA_LIVE_MS, DELTA_PERSIST_MS, ThreadDeltaStream } from '../../electron/main/services/conversation/thread-delta-stream'
 import { openInMemoryDatabase, type AppDatabase } from '../../electron/main/db'
+import { liveTurnKey } from '../../shared/threadStreaming'
 import { ThreadManager } from '../../electron/main/services/conversation/thread-manager'
 import type { AgentConversationAdapter, ThreadEvent, ThreadStreamChunk } from '../../shared/types/thread'
 
@@ -103,8 +104,10 @@ describe('live streamed text (OXE-520)', () => {
     const manager = new ThreadManager(db, factory, vi.fn())
     const id = manager.create({ workspaceId: 'A', projectId: 'project-A', rootPath: '/project-A', provider: 'codex' }).thread.id
     const live: ThreadStreamChunk[] = []
-    manager.configureStream((threadId, chunks) => { if (threadId === id) live.push(...chunks) })
+    const owners: (string | undefined)[] = []
+    manager.configureStream((threadId, chunks, owner) => { if (threadId === id) { live.push(...chunks); owners.push(owner) } })
     await manager.send(id, 'Explain')
+    const turnKey = liveTurnKey(manager.read(id))
     vi.useFakeTimers()
     const saved = () => db.prepare("SELECT data_json FROM conversation_events WHERE thread_id = ? AND json_extract(data_json, '$.id') = 'answer'").get(id)
     emit({ type: 'delta', id: 'answer', text: 'Part one' })
@@ -112,6 +115,7 @@ describe('live streamed text (OXE-520)', () => {
     expect(saved()).toBeUndefined()
     expect(live).toHaveLength(0)
     await vi.advanceTimersByTimeAsync(1)
+    expect(owners).toEqual([turnKey])
     expect(live).toEqual([{ id: 'answer', at: 0, text: 'Part one' }])
     expect(saved()).toMatchObject({ data_json: expect.stringContaining('Part one') })
     emit({ type: 'delta', id: 'answer', text: ', part two' })

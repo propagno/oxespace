@@ -30,7 +30,7 @@ test('OxeChat: the collapsed rail lists the conversations and opens one', async 
     await expect(page.locator('.thread-timeline')).toBeVisible()
     await expand(page)
     await expect(rail(page)).toHaveCount(0)
-    await expect(page.getByRole('navigation', { name: 'OxeChat projects' }).getByRole('button', { name: /Authentication flow/ }).first()).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Chat projects' }).getByRole('button', { name: /Authentication flow/ }).first()).toBeVisible()
     expect(pageErrors(consoleErrors)).toEqual([])
   } finally {
     await app.close()

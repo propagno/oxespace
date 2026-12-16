@@ -215,7 +215,7 @@ describe('OXE-463 · OxeChat timeline structural reconstruction', () => {
     expect(normalBanner.getAttribute('data-mode')).toBe('normal')
     expect(within(normalBanner).getByRole('status').textContent).toContain('Running a command')
     expect(normalBanner.textContent).not.toContain('Last provider signal')
-    expect(normalBanner.textContent).not.toContain('Turn ·')
+    expect(normalBanner.querySelector('.thread-live-activity-tool')).toHaveTextContent(/Turn · \d+s/)
 
     // Even when stale (>60s silent), normal mode still suppresses raw provider signal telemetry.
     const staleSnapshot: ThreadSnapshot = {

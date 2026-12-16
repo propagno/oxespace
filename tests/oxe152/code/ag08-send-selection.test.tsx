@@ -83,7 +83,7 @@ describe('OXE-190 · AG-08 terminal selection to OxeChat', () => {
     const handle = attachTerminalContextMenu(host, withSel, { onSendToChat })
     try {
       fireEvent.contextMenu(host, { clientX: 40, clientY: 50 })
-      const sendItem = await screen.findByRole('menuitem', { name: 'Send selection to OxeChat' })
+      const sendItem = await screen.findByRole('menuitem', { name: 'Send selection to Chat' })
       expect(sendItem).toBeTruthy()
       fireEvent.click(sendItem)
       expect(onSendToChat).toHaveBeenCalledWith('npm test failed')
@@ -93,7 +93,7 @@ describe('OXE-190 · AG-08 terminal selection to OxeChat', () => {
 
     // In pt-BR, uses the pt-BR catalog label.
     await changeLanguage('pt-BR')
-    expect(labelsOf(terminalContextMenu(withSel, 'erro no build', { onSendToChat: vi.fn() }))).toContain('Enviar seleção ao OxeChat')
+    expect(labelsOf(terminalContextMenu(withSel, 'erro no build', { onSendToChat: vi.fn() }))).toContain('Enviar seleção ao Chat')
   })
 
   test('Send selection to OxeChat appends fenced text block to target thread draft and focuses below without sending', async () => {
