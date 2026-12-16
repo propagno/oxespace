@@ -1,3 +1,6 @@
+import type { ThreadSnapshot } from '../../../shared/types/thread'
+import { observedCommands } from './commandObservations'
+import { ObservedCommands } from './ObservedCommands'
 import { ResourcePanel } from './ResourcePanel'
 import { refreshResources } from './useResources'
 import { Activity, Check, CircleDot, RotateCw, Square, Trash2, X, Zap } from 'lucide-react'
@@ -34,6 +37,7 @@ interface BackgroundJobsPanelProps {
   quietWhenEmpty?: boolean
   /** True when rendered inside OxeChat's auxiliary panel so empty copy stays contextual and avoids stacked empty states. */
   inConversation?: boolean
+  conversation?: ThreadSnapshot
   /** Optional handler to open DelegatedWorkDialog directly; falls back to dispatching `oxe:open-delegations`. */
   onOpenDelegations?: (target?: { workspaceId: string; taskId?: string }) => void
 }
@@ -43,7 +47,7 @@ const STATUS_FILTERS: Array<'all' | BackgroundJobStatus> = ['all', 'running', 'e
 // Onda 4: this used to render its own modal shell with backdrop. After moving
 // background jobs into the right-side dock (see WorkspaceBackgroundPanel),
 // only the list contents live here. The dock wrapper provides the outer chrome.
-export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false, inConversation = false, onOpenDelegations }: BackgroundJobsPanelProps): ReactElement {
+export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false, inConversation = false, conversation, onOpenDelegations }: BackgroundJobsPanelProps): ReactElement {
   const { t } = useTranslation('code')
   const jobsSelector = useCallback(selectJobs(workspaceId), [workspaceId])
   const jobs = useBackgroundStore(jobsSelector)
@@ -159,7 +163,10 @@ export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false, inCon
     }
   }
 
-  const quiet = quietWhenEmpty && source === 'jobs' && jobs.length === 0
+  const events = conversation?.events
+  const active = conversation?.thread.status === 'running' || conversation?.thread.status === 'approval'
+  const observed = useMemo(() => events ? observedCommands(events, active) : [], [events, active])
+  const quiet = !observed.length && quietWhenEmpty && source === 'jobs' && jobs.length === 0
   const showStatusFilters = source === 'jobs' && !quiet && (!inConversation || jobs.length > 0 || filter !== 'all')
   const countText = source === 'resources' ? t('resources.title') : quiet
     ? t('background.localEmpty')
@@ -180,7 +187,7 @@ export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false, inCon
             variant="ghost" size="sm" square
             aria-label={t('background.refresh')}
             title={t('background.refresh')}
-            onClick={() => { if (source === 'jobs') void loadJobs(workspaceId); else if (source === 'resources') void refreshResources(); else setDelegatedRefresh(value => value + 1) }}
+            onClick={() => { if (source === 'jobs') { void loadJobs(workspaceId); if (observed.length) void refreshResources() } else if (source === 'resources') void refreshResources(); else setDelegatedRefresh(value => value + 1) }}
           >
             <RotateCw size={12} aria-hidden="true" />
           </Button>
@@ -252,7 +259,8 @@ export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false, inCon
           )
         })}
       </div> : <div className="bg-jobs-dock-list">
-        {quiet ? null : filtered.length === 0 ? (
+        {filter === 'all' && conversation && observed.length > 0 && <ObservedCommands rows={observed} threadId={conversation.thread.id} />}
+        {quiet || (filter === 'all' && observed.length > 0 && !filtered.length) ? null : filtered.length === 0 ? (
           <EmptyState icon={<Activity size={16} />} title={filter === 'all' ? t(inConversation ? 'background.emptyInChat' : 'background.empty') : t('background.emptyStatus', { status: t(`background.status.${filter}`) })}>
             <RichText text={t(inConversation ? 'background.emptyHintInChat' : 'background.emptyHint', { shortcut: shortcutLabel('terminal.slash') ?? 'Ctrl+/' })} />
           </EmptyState>
