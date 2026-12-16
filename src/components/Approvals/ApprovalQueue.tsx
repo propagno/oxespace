@@ -437,14 +437,14 @@ export function ApprovalQueue({
             <ul className={styles.list}>
               {activeAgents.map(entry => (
                 <li key={`${entry.kind}:${entry.id}`}>
-                  <button
+                  <Button variant="ghost"
                     type="button"
                     className={styles.activeRow}
                     onClick={() => openActiveAgent(entry)}
                   >
                     <span className={styles.activeDot} aria-hidden="true" />
                     <span>{entry.title}</span>
-                  </button>
+                  </Button>
                 </li>
               ))}
             </ul>
