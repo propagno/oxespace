@@ -164,6 +164,21 @@ export async function resolveThreadPath(input: ThreadPathContext, raw: string): 
     return hits
   }
 
+  // A sibling reference may point back into a registered place. Rebase lexically
+  // before probing so an unregistered directory is never inspected.
+  if (/^\.\.[\\/]/.test(path)) {
+    const bases = [input.turnCwd, input.thread.rootPath, input.thread.ownedWorktree?.projectRoot]
+    const roots = new Set([input.thread.rootPath, ...input.places.map(place => place.path)])
+    for (const base of bases) {
+      if (!base || !isAbsolute(base) || refusedForm(base)) continue
+      const target = resolve(base, path)
+      for (const root of roots) {
+        const result = probe(root, relative(root, target))
+        if (result.kind === 'hit') return found({ path: result.path, placeId: placeOf(result.path), via: root === input.thread.rootPath ? 'project-root' : 'task-place' })
+      }
+    }
+  }
+
   // Steps 2 to 5 stop at the first hit.
   const first: [ThreadPathStep, string, string | null | undefined][] = []
   const cwd = input.turnCwd && isAbsolute(input.turnCwd) && !refusedForm(input.turnCwd) ? input.turnCwd : null

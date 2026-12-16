@@ -320,6 +320,14 @@ function CodeBlock({ children, language, languageName: precomputedName, filename
 const PATH_MENTION = /^(?:[A-Za-z]:[\\/]|[\\/]|~[\\/]|\.{1,2}[\\/])?(?:[\w.@+-]+[\\/])*[\w.@+-]*\.[A-Za-z0-9]{1,10}(?::\d+(?::\d+)?)?$|^(?:[A-Za-z]:[\\/]|[\\/]|~[\\/]|\.{1,2}[\\/])?(?:[\w.@+-]+[\\/])+[\w.@+-]+(?::\d+(?::\d+)?)?$/
 const NON_DRIVE_URI_SCHEME = /^[a-z][a-z0-9+.-]+:/i
 
+/** Markdown references are resolved on activation only, in the scope of the originating turn. */
+function relativeFileTarget(href: string): string | null {
+  let path: string
+  try { path = decodeURIComponent(href) } catch { return null }
+  if (!path || path.length > 4096 || /^[\\/]/.test(path) || /[?#%:]/.test(path) || /\p{Cc}/u.test(path)) return null
+  return /\.[a-z0-9]{1,10}$/i.test(path) && !detectMediaKind(path) ? path : null
+}
+
 export function isPathMention(text: string): boolean {
   const value = text.trim()
   if (!value || value.length > 4096 || /\s/.test(value) || /^[a-z][a-z0-9+.-]*:\/\//i.test(value)) return false
@@ -699,8 +707,9 @@ export const ThreadMarkdown = memo(function ThreadMarkdown({ text, threadId, tur
           </Suspense>
         )
       }
-      if (localPath && threadId) {
-        return <PathLink raw={localPath} threadId={threadId} turnId={turnId} />
+      const target = localPath ?? (href && relativeFileTarget(href))
+      if (target && threadId) {
+        return <PathLink raw={target} threadId={threadId} turnId={turnId} label={cellPlain(children)} />
       }
       return <InCodeBlockContext.Provider value><span className="thread-markdown-reference" title={href}>{children}</span></InCodeBlockContext.Provider>
     },

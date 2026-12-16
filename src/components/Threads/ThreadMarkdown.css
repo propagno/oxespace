@@ -168,3 +168,5 @@
 :root[data-motion='reduce'] .thread-message-assistant[data-streaming='true'] .thread-markdown > :is(p, li):last-child::after {
   animation: none;
 }
+
+.thread-markdown .thread-path-link .path-link[data-file-label] { font-family: var(--font-ui); color: var(--tx-accent); text-decoration: underline; text-underline-offset: 3px; }

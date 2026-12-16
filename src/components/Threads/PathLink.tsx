@@ -35,7 +35,7 @@ const withoutLine = (raw: string): string => raw.replace(/:\d+(?::\d+)?$/, '')
  * its checkout, the task worktree, the project root, the task's places, sibling worktrees). Found opens it at its
  * line; ambiguous asks which one, each candidate named by its place; missing says where it looked.
  */
-export function PathLink({ threadId, raw, turnId }: { threadId: string; raw: string; turnId?: string }): ReactElement {
+export function PathLink({ threadId, raw, turnId, label }: { threadId: string; raw: string; turnId?: string; label?: string }): ReactElement {
   const { t } = useTranslation('thread')
   const link = useRef<HTMLAnchorElement>(null)
   const busy = useRef(false)
@@ -123,10 +123,10 @@ export function PathLink({ threadId, raw, turnId }: { threadId: string; raw: str
 
   const display = raw.trim()
   return <span className="thread-path-link">
-    <a ref={link} href="#" className="path-link"
+    <a ref={link} href="#" className="path-link" title={label ? display : undefined} data-file-label={label ? true : undefined}
       onClick={event => { event.preventDefault(); void activate() }}
       onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void activate() } }}>
-      <code>{withPathBreaks(display)}</code>
+      {label || <code>{withPathBreaks(display)}</code>}
     </a>
     {choices && <AnchoredMenu open onOpenChange={open => { if (!open) setChoices(null) }} label={t('pathLink.which')} items={items} returnFocus={() => link.current} />}
     {missing && <span className="thread-path-missing" role="status">
