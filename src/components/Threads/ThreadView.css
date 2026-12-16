@@ -558,24 +558,6 @@
 .thread-create-body .thread-create-section>p { margin: 0; color: var(--tx-muted); font-size: var(--fs-2xs); }
 .thread-create-body .thread-worktree-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
 .thread-create-body .thread-worktree-failure { margin-top: 12px; }
-.thread-worktree-finish { overflow-wrap: anywhere; }
-.thread-worktree-finish [data-dialog-footer] {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-}
-.thread-worktree-finish [data-dialog-footer] > [data-align='start'] { display: contents; }
-.thread-worktree-finish [data-align='start'] > :only-child { grid-column: 1 / -1; }
-.thread-worktree-finish [data-dialog-footer] [data-ui='button'] {
-  min-width: 0;
-  min-height: var(--control-lg);
-  height: auto;
-  padding-block: var(--space-2);
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-@media (max-width: 480px) {
-  .thread-worktree-finish [data-dialog-footer] { grid-template-columns: minmax(0, 1fr); }
-}
 .thread-worktree-finish-body .thread-worktree-finish-list { margin: 0 0 12px; padding-left: 18px; color: var(--tx-primary); font-size: var(--fs-xs); }
 .thread-worktree-finish-body p { margin: 0; color: var(--tx-muted); font-size: var(--fs-2xs); }
 .thread-create-body .thread-create-section select { min-height: 40px; padding-inline: 12px; background: var(--surface-canvas); }

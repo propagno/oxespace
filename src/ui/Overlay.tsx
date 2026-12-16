@@ -26,6 +26,7 @@ export interface DialogPrimaryAction {
  * action at the end. Cancel is always there, always secondary, and says "Cancel" unless a dialog has a reason to differ.
  */
 export interface DialogActions {
+  layout?: 'grid'
   primary?: DialogPrimaryAction
   /** Cancel's words and what it does; defaults to "Cancel" and closing the dialog. */
   cancel?: {
@@ -103,7 +104,7 @@ function submitsOnEnter(event: KeyboardEvent<HTMLElement>): boolean {
 
 function DialogFooter({ actions, onClose }: { actions: DialogActions; onClose: () => void }): ReactElement {
   const { primary, cancel, extra } = actions
-  return <footer className={styles.dialogFooter} data-dialog-footer="">
+  return <footer className={styles.dialogFooter} data-dialog-footer="" data-layout={actions.layout}>
     {extra ? <div className={styles.dialogExtra} data-align="start">{extra}</div> : null}
     <Button variant="secondary" data-dialog-cancel="" autoFocus={cancel?.focus} disabled={cancel?.disabled} aria-disabled={cancel?.unavailable || undefined}
       onClick={cancel?.unavailable ? undefined : cancel?.onClick ?? onClose}>{cancel?.label ?? i18n.t('ui.cancel')}</Button>

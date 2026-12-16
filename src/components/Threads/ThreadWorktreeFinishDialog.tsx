@@ -69,8 +69,9 @@ export function ThreadWorktreeFinishDialog({ thread, action, onOpenInCode, onClo
   }
   // Work in the worktree, or Git could not be read: ask, and offer the choices that lose nothing first.
   const ask = decision?.kind === 'ask' ? decision : null
-  return <Dialog closeLabel={t('common.close')} size="md" className="thread-worktree-finish" title={title} description={t('worktreeFinish.askDescription', { branch })} onClose={() => { if (!busy) onClose() }}
+  return <Dialog closeLabel={t('common.close')} size="md" title={title} description={t('worktreeFinish.askDescription', { branch })} onClose={() => { if (!busy) onClose() }}
     actions={{
+      layout: 'grid',
       extra: (onOpenInCode && owned) || inspection ? <>
         {onOpenInCode && owned && <Button disabled={busy} onClick={() => { void onOpenInCode({ path: owned.path, provider: thread.provider, nativeSessionId: thread.nativeSessionId ?? null, title: thread.title ?? null }).then(onClose, cause => setError(humanizeError(cause, t('sidebar.openInCodeFailed')))) }}>{t('worktreeFinish.openInCode')}</Button>}
         {inspection && <Button variant="danger" disabled={busy} onClick={() => setConfirmingDiscard(true)}>{t('worktreeFinish.discard')}</Button>}
