@@ -1,3 +1,4 @@
+import { visibleInterval } from './visibleInterval'
 import { useEffect, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AgentCreditsSnapshot } from '../../../shared/types/agentCredits'
@@ -32,17 +33,20 @@ export function ThreadUsageRing({ provider, idle, threadId, context, promptCache
   useEffect(() => {
     let active = true
     let retry: number | undefined
+    let pending = false
     const load = (attempt = 0): void => {
+      if (document.hidden || pending || !active) return
+      window.clearTimeout(retry)
+      pending = true
       void window.oxe.agentCredits?.get({ provider, force: false }).then(value => {
         if (!active) return
         // OXE-516: main answered `pending` instead of waiting on a slow source; keep what is shown and ask again.
         if (value?.pending) { if (attempt < 8) retry = window.setTimeout(() => load(attempt + 1), 1_500); return }
         setSnapshot(value)
-      }, () => undefined)
+      }, () => undefined).finally(() => { pending = false })
     }
-    load()
-    const timer = window.setInterval(() => load(), REFRESH_MS)
-    return () => { active = false; window.clearInterval(timer); window.clearTimeout(retry) }
+    const stop = visibleInterval(() => load(), REFRESH_MS, true)
+    return () => { active = false; stop(); window.clearTimeout(retry) }
     // A finished turn is the moment the numbers change; re-read when the thread goes idle.
   }, [provider, idle])
   useEffect(() => {
@@ -53,8 +57,7 @@ export function ThreadUsageRing({ provider, idle, threadId, context, promptCache
   }, [open, idle, threadId])
   useEffect(() => {
     if (!idle || !promptCache) return
-    const timer = window.setInterval(() => setNow(Date.now()), CACHE_TICK_MS)
-    return () => window.clearInterval(timer)
+    return visibleInterval(() => setNow(Date.now()), CACHE_TICK_MS)
   }, [idle, promptCache])
 
   const rawReport = fresh && (!context || fresh.capturedAt >= context.capturedAt) ? fresh : context

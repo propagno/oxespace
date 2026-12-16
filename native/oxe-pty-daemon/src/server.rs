@@ -1123,6 +1123,8 @@ fn handle_authenticated_request(
                 };
                 if let Some(roots) = root_pids {
                     crate::chat_resources::retain_owned(&mut usage, &roots);
+                    #[cfg(windows)]
+                    crate::metrics::private_memory::enrich(&mut usage.samples);
                 }
                 PtyDaemonResponse::ok(id, usage)
             }

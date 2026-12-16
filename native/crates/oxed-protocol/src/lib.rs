@@ -401,6 +401,10 @@ pub struct ResourceSample {
     pub pid: u32,
     pub ppid: u32,
     pub started: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_resident_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_commit_bytes: Option<u64>,
     pub memory_bytes: u64,
     pub cpu_percent: f32,
     pub read_bytes: u64,

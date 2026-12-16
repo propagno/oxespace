@@ -25,7 +25,7 @@ export interface IdleHost {
   db: AppDatabase
   isStopping(): boolean
   adapters(): Array<[string, AgentConversationAdapter]>
-  hasAdapter(id: string): boolean
+  hasAdapter(id: string, expected?: AgentConversationAdapter): boolean
   lastActivity(id: string): number | undefined
   touch(id: string, at: number): void
   /** Removes the adapter and its activity record, so a new message opens a new process. */
@@ -62,6 +62,9 @@ export async function suspendIdle(host: IdleHost, now = Date.now()): Promise<str
   if (!minutes || host.isStopping()) return []
   const suspended: string[] = []
   for (const [id, adapter] of host.adapters()) {
+    // Earlier closes yield to other sweeps, shutdown and provider replacement.
+    if (host.isStopping()) break
+    if (!host.hasAdapter(id, adapter)) continue
     const since = host.lastActivity(id)
     if (since === undefined) { host.touch(id, now); continue }
     if (now - since < minutes * 60_000 || !canSuspend(host, id, adapter, now)) continue

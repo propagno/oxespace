@@ -66,6 +66,37 @@ describe('OXE-446 A3 · event trigger deduplication, global concurrency cap, and
     expect(start).toHaveBeenCalledTimes(1)
   })
 
+  it('serializes new jobs under pressure and restores FIFO capacity without interrupting work', async () => {
+    const db = openInMemoryDatabase(); openDbs.push(db)
+    const store = new ScheduleStore(db)
+    const gate = deferred<{ status: 'completed' }>()
+    let pressure = true
+    const order: string[] = []
+    const scheduler = new Scheduler({
+      store, lifecycle: 'managed', lowHeadroom: () => pressure,
+      start: async schedule => {
+        order.push(schedule.id)
+        return { threadId: 'thread-' + schedule.id, waitForCompletion: gate.promise }
+      },
+      busy: async () => false, knownProject: () => true
+    })
+    const ids = [1, 2].map(index => scheduler.save({
+      name: 'Job ' + index, projectId: 'p1', rootPath: 'C:/work/repo', provider: 'claude',
+      access: 'read-only', prompt: 'Test', rule: { kind: 'event', eventType: 'manual-cli' }
+    }).id)
+    try {
+      for (const id of ids) await scheduler.triggerEventRun(id, { eventKey: id })
+      expect(order).toEqual(ids.slice(0, 1))
+      pressure = false
+      await scheduler.tick()
+      expect(order).toEqual(ids)
+      expect(scheduler.state().maxConcurrent).toBe(2)
+    } finally {
+      gate.resolve({ status: 'completed' })
+      await scheduler.waitForIdle()
+    }
+  })
+
   it('enforces global maxConcurrent cap by queueing overflow runs FIFO and draining as active runs finish', async () => {
     const db = openInMemoryDatabase(); openDbs.push(db)
     const store = new ScheduleStore(db)

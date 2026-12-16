@@ -206,7 +206,3 @@ export function formatSpawnError(command: string, err: unknown): string {
   }
   return `Could not start "${command}": ${rawMessage}`
 }
-
-export function timeout<T>(ms: number, message: string): Promise<T> {
-  return new Promise((_, reject) => setTimeout(() => reject(new Error(message)), ms))
-}

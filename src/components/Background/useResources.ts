@@ -7,6 +7,8 @@ let state: State = { history: [] }
 const listeners = new Set<() => void>()
 let timer: number | undefined
 let reading = false
+let nativeVisible = true
+let releaseVisibility: (() => void) | undefined
 
 export function memory(bytes: number): string {
   return bytes >= 2 ** 30 ? (bytes / 2 ** 30).toFixed(2) + ' GiB' : Math.round(bytes / 2 ** 20) + ' MiB'
@@ -30,13 +32,15 @@ export function resourceAlert({ sample, history }: State): 'low' | 'high' | unde
 
 // Older or partial IPC implementations can return an empty object.
 export function validResourceSample(sample: ResourceSnapshot | null | undefined): sample is ResourceSnapshot {
+  const optionalBytes = (n?: number): boolean => n === undefined || (Number.isSafeInteger(n) && n >= 0)
   const totals = (row: ResourceTotals): boolean => !!row && [row.cpuPercent, row.processes, row.memoryBytes, row.readBps, row.writeBps].every(Number.isFinite)
+    && optionalBytes(row.privateResidentBytes) && optionalBytes(row.privateCommitBytes)
   return !!sample && totals(sample) && [sample.at, sample.availableMemory, sample.systemMemory].every(Number.isFinite)
     && Array.isArray(sample.groups) && sample.groups.every(group => totals(group) && Array.isArray(group.pids))
 }
 
 export async function refreshResources(): Promise<void> {
-  if (reading || document.hidden || !listeners.size) return
+  if (reading || !nativeVisible || document.hidden || !listeners.size) return
   reading = true
   window.clearTimeout(timer)
   try {
@@ -50,13 +54,18 @@ export async function refreshResources(): Promise<void> {
   } finally {
     reading = false
     listeners.forEach(listener => listener())
-    if (listeners.size && !document.hidden) timer = window.setTimeout(() => void refreshResources(), 5000)
+    if (listeners.size && nativeVisible && !document.hidden) timer = window.setTimeout(() => void refreshResources(), 5000)
   }
 }
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener)
   if (listeners.size === 1) {
+    releaseVisibility = window.oxe?.diagnostics?.onWindowVisible?.(value => {
+      nativeVisible = value
+      if (!value) window.clearTimeout(timer)
+      else void refreshResources()
+    })
     document.addEventListener('visibilitychange', refreshResources)
     void refreshResources()
   }
@@ -64,6 +73,9 @@ function subscribe(listener: () => void): () => void {
     listeners.delete(listener)
     if (!listeners.size) {
       window.clearTimeout(timer)
+      releaseVisibility?.()
+      releaseVisibility = undefined
+      nativeVisible = true
       document.removeEventListener('visibilitychange', refreshResources)
     }
   }

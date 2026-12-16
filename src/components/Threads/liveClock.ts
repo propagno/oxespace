@@ -1,3 +1,4 @@
+import { visibleInterval } from './visibleInterval'
 import { useSyncExternalStore } from 'react'
 import { i18n } from '../../i18n'
 
@@ -8,20 +9,20 @@ import { i18n } from '../../i18n'
  */
 const listeners = new Set<() => void>()
 let now = Date.now()
-let timer: ReturnType<typeof setInterval> | undefined
+let timer: (() => void) | undefined
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener)
   if (timer === undefined) {
     now = Date.now()
-    timer = setInterval(() => {
+    timer = visibleInterval(() => {
       now = Date.now()
       for (const notify of listeners) notify()
     }, 1_000)
   }
   return () => {
     listeners.delete(listener)
-    if (!listeners.size && timer !== undefined) { clearInterval(timer); timer = undefined }
+    if (!listeners.size && timer !== undefined) { timer(); timer = undefined }
   }
 }
 

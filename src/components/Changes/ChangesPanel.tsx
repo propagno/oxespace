@@ -110,11 +110,21 @@ function TreeRow({ node, depth, open, selected, viewed, onToggle, onSelect, plac
  * Branch changes against a base ref: toolbar with scope and `branch → base`
  * pickers, one file at a time in a side-by-side diff, tree of files on the right.
  */
-export function ChangesPanel({ workspaceId, rootPath, threadId, currentProvider, onClose, onSendComments }: {
+interface ChangesPanelProps {
   workspaceId: string; rootPath: string; threadId?: string; currentProvider?: ThreadProvider; onClose?: () => void
   /** Receives the formatted review comments; resolve true when they were delivered so they can be cleared. */
   onSendComments?: (text: string) => boolean | Promise<boolean>
-}): ReactElement {
+}
+
+export function ChangesPanel(props: ChangesPanelProps): ReactElement {
+  // A thread-only bridge can still show collision warnings outside this panel.
+  if (!window.oxe?.git || !window.oxe?.github) {
+    return <EmptyState compact title={i18n.t('thread:workbench.unavailable')} />
+  }
+  return <BranchChanges {...props} />
+}
+
+function BranchChanges({ workspaceId, rootPath, threadId, currentProvider, onClose, onSendComments }: ChangesPanelProps): ReactElement {
   const { t } = useTranslation('code')
   const [scope, setScope] = useState<Scope>('branch')
   const [base, setBase] = useState<string | null>(null)

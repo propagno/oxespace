@@ -91,3 +91,27 @@ it('ignores an in-flight reply after discard even when the thread ID is immediat
   expect(sent).toEqual([[{ id: 'a', at: 0, text: 'new' }]])
   expect(persisted.mock.calls).toEqual([['thread', { type: 'delta', id: 'a', text: 'new' }, 8]])
 })
+
+it('preserves UTF-16 lengths, clipped text and gaps on the contiguous path', () => {
+  const stream = new ThreadDeltaStream(vi.fn(), () => 0)
+  const owner = {}
+  const delta = { type: 'delta', id: 'a', offset: 0, text: '🚀' } as const
+  expect(stream.ordered(owner, { ...delta, originalLength: 1 }, 0)).toEqual({ ...delta, originalLength: 2 })
+  expect(stream.ordered(owner, { ...delta, originalLength: 9 }, 0)?.originalLength).toBe(9)
+  expect(stream.ordered(owner, { ...delta, text: '' }, 0)).toBeUndefined()
+  expect(stream.ordered(owner, { ...delta, offset: 2, text: 'ç' }, 0)).toBeUndefined()
+  expect(stream.ordered(owner, delta, 0)).toEqual({ ...delta, text: '🚀ç', originalLength: 3 })
+  expect(stream.ordered(owner, delta, 3)).toBeUndefined()
+})
+
+it('avoids speculative IPC for alternating message IDs without changing the frame', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const stream = new ThreadDeltaStream(vi.fn(), () => 0, () => 'owner-1')
+  const sent = vi.fn()
+  stream.setLive(sent)
+  const expected = Array.from({ length: 32 }, (_, i) => ({ id: String(i % 2), at: Math.floor(i / 2), text: 'ç' }))
+  for (const { id, text } of expected) stream.push('thread', { type: 'delta', id, text })
+  await vi.advanceTimersByTimeAsync(DELTA_LIVE_MS)
+  expect(batch).not.toHaveBeenCalled()
+  expect(sent).toHaveBeenCalledWith('thread', expected, 'owner-1')
+})

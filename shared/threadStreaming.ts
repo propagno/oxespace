@@ -36,7 +36,7 @@ export function streamMessageIndex(snapshot: ThreadSnapshot, id: string): number
 }
 
 export interface TextRange { start: number; text: string; originalLength?: number }
-export const rangeLength = (part: TextRange): number => Math.max(part.text.length, part.originalLength ?? 0)
+export const rangeLength = (part: Pick<TextRange, 'text' | 'originalLength'>): number => Math.max(part.text.length, part.originalLength ?? 0)
 
 /** Coalesce touching UTF-16 ranges. Keep earlier text where ranges overlap. */
 export function mergeRanges(parts: TextRange[]): TextRange[] {

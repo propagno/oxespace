@@ -21,7 +21,7 @@ function Indicator(): ReactElement | null {
   if (!sample && !open) return null
   const title = t('resources.title')
   const note = alert ? t(alert === 'low' ? 'resources.low' : 'resources.high')
-    : sample?.partial ? t('resources.partial') : title
+    : sample?.partial ? t('resources.partial') : [title, t('resources.ram')].join(' · ')
   return <>
     <Button size="sm" variant="ghost" type="button" className={styles.indicator} data-alert={alert} aria-label={title} title={note}
       aria-haspopup="dialog" onClick={() => setOpen(true)}>

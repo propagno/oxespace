@@ -22,6 +22,31 @@ if (process.env.OXE_CHAT_LIVE) {
     if (sample && sample.dispatch === undefined) sample[stage] ??= performance.now()
   })
 }
+// One isolated batch per application. Record durations only, without message or account data.
+if (process.env.OXE_RESOURCE_LOAD) {
+  const { channel } = require('node:diagnostics_channel')
+  const { monitorEventLoopDelay } = require('node:perf_hooks')
+  const delay = monitorEventLoopDelay({ resolution: 20 })
+  const providers = []
+  const monitorMs = []
+  channel('oxespace.chat.provider').subscribe(({ id, localMs, firstDeltaMs }) => {
+    if (providers.length < 8) providers.push({ id, localMs, firstDeltaMs })
+  })
+  channel('oxespace.chat.native').subscribe(({ operation, route, elapsedMs }) => {
+    if (operation === 'resources' && route === 'monitor' && monitorMs.length < 128) monitorMs.push(elapsedMs)
+  })
+  globalThis.resourceProbe = {
+    start() {
+      providers.length = monitorMs.length = 0
+      delay.reset()
+      delay.enable()
+    },
+    finish() {
+      delay.disable()
+      return { providers, monitorMs, mainMaxDelayMs: delay.count ? delay.max / 1e6 : null }
+    }
+  }
+}
 const { installNativeDialogStubs } = require('./helpers/native-dialogs.cjs')
 const { leaveFirstRunScript, leavesFirstRun } = require('./helpers/leave-first-run.cjs')
 

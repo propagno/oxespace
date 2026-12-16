@@ -3,6 +3,9 @@ export type ResourceKind = 'app' | 'daemon' | 'terminal' | 'agent' | 'mcp' | 'jo
 export interface ResourceTotals {
   processes: number
   memoryBytes: number
+  /** Omitted when any included process lacks the corresponding counter. */
+  privateResidentBytes?: number
+  privateCommitBytes?: number
   cpuPercent: number
   readBps: number
   writeBps: number

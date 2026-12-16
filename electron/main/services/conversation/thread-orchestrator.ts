@@ -183,13 +183,13 @@ export class ThreadOrchestrator {
       db: this.db,
       isStopping: () => this.stopping,
       adapters: () => [...this.adapters],
-      hasAdapter: id => this.adapters.has(id),
+      hasAdapter: (id, expected) => expected ? this.adapters.get(id) === expected : this.adapters.has(id),
       lastActivity: id => this.lastActivity.get(id),
       touch: (id, at) => { this.lastActivity.set(id, at) },
       detach: id => { this.adapters.delete(id); this.lastActivity.delete(id) },
       trackClosing: (id, closing) => { this.suspending.set(id, closing) },
       untrackClosing: (id, closing) => { if (this.suspending.get(id) === closing) this.suspending.delete(id) },
-      isHeld: id => this.busy.has(id) || this.finalizing.has(id) || this.configuring.has(id) || this.observations.has(id) || this.sessionGrants.has(id),
+      isHeld: id => this.busy.has(id) || this.starting.has(id) || this.finalizing.has(id) || this.configuring.has(id) || this.observations.has(id) || this.sessionGrants.has(id),
       openRequests: (id, generation) => this.requests.list(id, generation).length,
       closeSession: (id, at) => this.sessions.close(id, at),
       read: id => this.read(id),
@@ -735,7 +735,7 @@ export class ThreadOrchestrator {
     for (const id of this.adapters.keys()) {
       try { const snapshot = this.read(id); snapshot.thread.connection = this.sessions.close(id); this.save(snapshot, { eventsFrom: snapshot.events.length }) } catch { /* deleted */ }
     }
-    await Promise.allSettled([...this.adapters.values()].map(adapter => adapter.dispose()))
+    await Promise.allSettled([...this.suspending.values(), ...[...this.adapters.values()].map(adapter => adapter.dispose())])
     await observations
     this.adapters.clear()
     for (const row of this.db.prepare('SELECT id FROM conversation_threads').all() as { id: string }[]) this.requests.invalidate(row.id)

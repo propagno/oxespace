@@ -184,7 +184,11 @@
   },
   "resources": {
     "cpu": "CPU",
-    "ram": "RAM",
+    "ram": "Resident sum",
+    "missingRoot": "Original process absent from sample",
+    "privateRam": "Private RAM",
+    "privateCommit": "Private commit",
+    "available": "System available",
     "projects": "Attributed to projects",
     "tab": "Resources",
     "title": "OXESpace resources",

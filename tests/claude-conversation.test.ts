@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ClaudeConversationAdapter } from '../electron/main/services/conversation/claude-conversation'
-import type { ThreadEvent } from '../shared/types/thread'
+import type { ThreadConfiguration, ThreadEvent } from '../shared/types/thread'
 
 function fixture() {
   const turns: { args: string[]; data: (chunk: Uint8Array) => void; close: () => void; input: string; writes: unknown[]; ended: boolean }[] = []
@@ -16,6 +16,66 @@ function fixture() {
 }
 
 describe('Claude print conversation', () => {
+  it('keeps one handshake per conversation when the same settings are reapplied', async () => {
+    const settings = { model: 'sonnet', access: 'workspace-write', mode: 'default', hooksEnabled: false } as const
+    const a = fixture(), b = fixture()
+    for (const [index, f] of [a, b].entries()) {
+      const nativeSessionId = `session-${index}`
+      await f.adapter.start({ ...settings, rootPath: '/project', nativeSessionId }, event => f.events.push(event))
+      await f.adapter.send('First')
+      await expect(f.adapter.configure(settings)).rejects.toThrow('active turn')
+      const result = { type: 'result', subtype: 'success', session_id: nativeSessionId, uuid: 'done' }
+      f.emit(0, result)
+      f.emit(0, result)
+      await f.adapter.configure({ ...settings, customAgentId: undefined })
+      expect(f.events.at(-1)).toMatchObject({ type: 'configuration', confirmed: true })
+      await f.adapter.send(`Follow-up ${index}`)
+      expect(f.turns).toHaveLength(1)
+      expect(f.turns[0].writes).toMatchObject([
+        { request_id: 'initialize' },
+        { type: 'user', session_id: nativeSessionId },
+        { type: 'user', session_id: nativeSessionId }
+      ])
+    }
+    await a.adapter.dispose()
+    expect(b.turns[0].input).toBe('Follow-up 1')
+    b.emit(0, { type: 'result', subtype: 'success', uuid: 'second' })
+    expect(b.events.filter(event => event.type === 'completed')).toHaveLength(2)
+    await b.adapter.dispose()
+  })
+
+  it.each(['failed', 'interrupted'])('restarts on reconfiguration after a %s turn', async status => {
+    const f = fixture()
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: 'saved', model: 'sonnet' }, event => f.events.push(event))
+    await f.adapter.send('First')
+    f.emit(0, { type: 'result', subtype: 'success', uuid: 'first' })
+    await f.adapter.send('Second')
+    const pending = status === 'interrupted' ? f.adapter.interrupt() : undefined
+    f.emit(0, { type: 'result', subtype: 'error_during_execution', is_error: true, uuid: 'second' })
+    await pending
+    expect(f.events.filter(event => event.type === 'completed').at(-1)).toMatchObject({ status })
+    await f.adapter.configure({ model: 'sonnet' })
+    await f.adapter.send('Retry')
+    expect(f.turns).toHaveLength(2)
+    await f.adapter.dispose()
+  })
+
+  it.each([
+    { accountId: 'other' }, { access: 'read-only' }, { mode: 'plan' }, { hooksEnabled: true },
+    { approvalPolicy: 'untrusted' }, { networkAccess: true }, { disabledMcpTools: ['server/*'] },
+    { model: 'opus' }, { reasoningEffort: 'high' }, { customAgentId: 'review' }
+  ] satisfies ThreadConfiguration[])('restarts Claude when changing %o', async change => {
+    const f = fixture()
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: 'saved', access: 'workspace-write', accountId: 'first' }, event => f.events.push(event))
+    await f.adapter.send('First')
+    f.emit(0, { type: 'result', subtype: 'success' })
+    await f.adapter.configure(change)
+    await f.adapter.send('Next')
+    expect(f.turns).toHaveLength(2)
+    expect(f.turns[1].input).toBe('Next')
+    await f.adapter.dispose()
+  })
+
   it('settles a task from patch.status even without a completion notification', async () => {
     const f = fixture()
     await f.adapter.start({ rootPath: '/project', nativeSessionId: 'native' }, event => f.events.push(event))

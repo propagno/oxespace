@@ -44,17 +44,15 @@ function ruleScope(path: string): string[] {
   } catch { return [] }
 }
 
-/** Markdown files under a rules folder, folders included, in a stable order. */
-function ruleFiles(dir: string, depth = 0): string[] {
+// Walk lazily so a brief never visits sibling folders beyond its last label.
+function* ruleFiles(dir: string, depth = 0): Generator<string> {
   let names: import('node:fs').Dirent[]
-  try { names = readdirSync(dir, { withFileTypes: true }) } catch { return [] }
+  try { names = readdirSync(dir, { withFileTypes: true }) } catch { return }
   names.sort((a, b) => a.name.localeCompare(b.name))
-  const out: string[] = []
   for (const entry of names) {
-    if (entry.isFile() && entry.name.endsWith('.md')) out.push(join(dir, entry.name))
-    else if (entry.isDirectory() && depth < RULE_DEPTH) out.push(...ruleFiles(join(dir, entry.name), depth + 1))
+    if (entry.isFile() && entry.name.endsWith('.md')) yield join(dir, entry.name)
+    else if (entry.isDirectory() && depth < RULE_DEPTH) yield* ruleFiles(join(dir, entry.name), depth + 1)
   }
-  return out
 }
 
 function fileSize(path: string): number | null {
@@ -80,41 +78,63 @@ function chainFromRepoRoot(cwd: string): string[] {
 }
 
 export function instructionSources(provider: ThreadProvider, cwd: string, home: string = homedir()): InstructionSource[] {
+  return collectSources(provider, cwd, home, false)
+}
+
+/** The first-turn brief needs only eight names. Never read rule bodies for labels. */
+export function briefInstructionLabels(provider: ThreadProvider, cwd: string, home: string = homedir()): string[] {
+  return collectSources(provider, cwd, home, true).map(source => instructionLabel(source, cwd, home))
+}
+
+function collectSources(provider: ThreadProvider, cwd: string, home: string, brief: boolean): InstructionSource[] {
   const found: InstructionSource[] = []
+  const full = () => brief && found.length >= 8
   const add = (path: string, scope: InstructionSource['scope']): void => {
+    if (full()) return
     const bytes = fileSize(path)
     if (bytes === null || found.some(item => item.path === path)) return
-    const paths = scope === 'rules' ? ruleScope(path) : []
+    const paths = !brief && scope === 'rules' ? ruleScope(path) : []
     found.push({ path, scope, bytes, ...(paths.length ? { paths } : {}) })
+  }
+  const addRules = (dir: string): void => {
+    if (full()) return
+    let scanned = 0
+    for (const file of ruleFiles(dir)) {
+      add(file, 'rules')
+      if (++scanned === MAX_RULES || full()) break
+    }
   }
   const chain = chainFromRepoRoot(cwd)
   const root = chain[0]
   if (provider === 'claude') {
     const claudeHome = process.env.CLAUDE_CONFIG_DIR || join(home, '.claude')
     add(join(claudeHome, 'CLAUDE.md'), 'user')
-    for (const file of ruleFiles(join(claudeHome, 'rules')).slice(0, MAX_RULES)) add(file, 'rules')
+    addRules(join(claudeHome, 'rules'))
     for (const dir of chain) {
+      if (full()) break
       const scope = dir === root ? 'project' : 'directory'
       add(join(dir, 'CLAUDE.md'), scope)
       add(join(dir, '.claude', 'CLAUDE.md'), scope)
     }
     add(join(resolve(cwd), 'CLAUDE.local.md'), 'local')
-    for (const file of ruleFiles(join(root, '.claude', 'rules')).slice(0, MAX_RULES)) add(file, 'rules')
+    addRules(join(root, '.claude', 'rules'))
   } else if (provider === 'antigravity') {
     // Antigravity shares Gemini's files: the user's GEMINI.md, then GEMINI.md and AGENTS.md down the tree, then its rules.
     add(join(home, '.gemini', 'GEMINI.md'), 'user')
     for (const dir of chain) {
+      if (full()) break
       const scope = dir === root ? 'project' : 'directory'
       add(join(dir, 'GEMINI.md'), scope)
       add(join(dir, '.gemini', 'GEMINI.md'), scope)
       add(join(dir, 'AGENTS.md'), scope)
     }
-    for (const file of ruleFiles(join(root, '.agent', 'rules')).slice(0, MAX_RULES)) add(file, 'rules')
+    addRules(join(root, '.agent', 'rules'))
   } else {
     const codexHome = process.env.CODEX_HOME || join(home, '.codex')
     add(join(codexHome, 'AGENTS.override.md'), 'user')
     add(join(codexHome, 'AGENTS.md'), 'user')
     for (const dir of chain) {
+      if (full()) break
       const scope = dir === root ? 'project' : 'directory'
       add(join(dir, 'AGENTS.override.md'), scope)
       add(join(dir, 'AGENTS.md'), scope)

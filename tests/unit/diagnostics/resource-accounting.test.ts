@@ -29,6 +29,21 @@ describe('resource attribution', () => {
     expect(result.groups.find(g => g.kind === 'instance')?.pids).toEqual([10, 11])
     expect(result.groups.find(g => g.kind === 'agent')?.pids).toEqual([4, 13])
   })
+  it('attributes private memory once, keeping missing counters distinct from zero', () => {
+    const measured = (pid: number, parent: number) => ({
+      ...proc(pid, parent), privateResidentBytes: 0, privateCommitBytes: 100
+    })
+    const complete = frame(1, measured(4, 2), measured(6, 4), measured(7, 6), proc(99, 0))
+    const result = accountResources(complete, undefined, roots, new Map([[7, agent]]), 1, 1, false)
+    expect(result).toMatchObject({ processes: 3, privateResidentBytes: 0, privateCommitBytes: 300 })
+    expect(result.groups.find(g => g.kind === 'job')?.privateCommitBytes).toBe(200)
+    const mixed = frame(1, measured(4, 2), { ...proc(5, 4), privateCommitBytes: 40 }, measured(6, 4))
+    const partial = accountResources(mixed, undefined, roots, new Map(), 1, 1, false)
+    expect(partial.privateResidentBytes).toBeUndefined()
+    expect(partial.privateCommitBytes).toBe(240)
+    expect(partial.groups.find(g => g.kind === 'agent')?.privateResidentBytes).toBeUndefined()
+    expect(partial.groups.find(g => g.kind === 'job')?.privateResidentBytes).toBe(0)
+  })
   it('rejects reused parents, cycles and stale I/O counters', () => {
     const old = frame(1000, proc(2, 0, 1), { ...proc(4, 2), readBytes: 100, writtenBytes: 200 })
     const now = frame(3000, proc(2, 0), proc(4, 2), proc(8, 2, 2), proc(10, 11), proc(11, 10))

@@ -10,10 +10,9 @@ import { modeButton } from './helpers/modes'
 const PNG_4X4_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGP4z8DAwMDAxAAABQMB/1p0aOAAAAAASUVORK5CYII='
 
-const SHOTS_DIR = 'C:/Users/dudu-/.gemini/antigravity-cli/brain/56a7653b-e923-43d3-b586-75bb9aa8c898/scratch/e2e-shots'
-
 test('end-to-end real Electron verification: Channels+OxeAgents, oxe-media:// + Lightbox + PathLink, Archived clearAll, Personal Agent Terminal', async () => {
   test.setTimeout(180_000)
+  const SHOTS_DIR = test.info().outputPath('e2e-shots')
   mkdirSync(SHOTS_DIR, { recursive: true })
 
   const root = mkdtempSync(join(tmpdir(), 'oxe-real-e2e-'))
@@ -122,7 +121,7 @@ test('end-to-end real Electron verification: Channels+OxeAgents, oxe-media:// + 
     await panel.getByRole('button', { name: /Adicionar membro|Add member/i }).click()
 
     // The first member unlocks the composer. Open the roster to verify the saved handle.
-    await expect(panel.getByRole('button', { name: '@' + autoHandle })).toBeVisible()
+    await expect(panel.getByRole('button', { name: 'Escrever para @' + autoHandle, exact: true })).toBeVisible()
     const members = panel.getByRole('button', { name: /^1 (membro|member)$/i })
     await expect(members).toHaveAttribute('aria-expanded', 'false')
     await members.click()

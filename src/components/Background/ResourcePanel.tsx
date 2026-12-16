@@ -47,6 +47,11 @@ export function ResourcePanel(): ReactElement {
     <div className={styles.metrics}>
       <span>{t('resources.cpu')} <b>{ready ? cpu(sample) : '…'}</b></span>
       <span>{t('resources.ram')} <b>{memory(sample.memoryBytes)}</b></span>
+      {sample.privateResidentBytes !== undefined &&
+        <span>{t('resources.privateRam')} <b>{memory(sample.privateResidentBytes)}</b></span>}
+      {sample.privateCommitBytes !== undefined &&
+        <span>{t('resources.privateCommit')} <b>{memory(sample.privateCommitBytes)}</b></span>}
+      <span>{t('resources.available')} <b>{memory(sample.availableMemory)}</b></span>
       <span>{t('resources.read')} <b>{sample.ioAvailable ? rate(sample.readBps) : '—'}</b></span>
       <span>{t('resources.write')} <b>{sample.ioAvailable ? rate(sample.writeBps) : '—'}</b></span>
     </div>
@@ -71,6 +76,9 @@ export function ResourcePanel(): ReactElement {
       return <details key={group.rootPid} className={styles.row}>
         <summary><strong>{label}</strong> <span>{group.processes} PID · {ready ? cpu(group) : '…'} · {memory(group.memoryBytes)}</span></summary>
         <p>PID {group.pids.join(', ')}</p>
+        {!sample.partial && !group.pids.includes(group.rootPid) && <p>{t('resources.missingRoot')}</p>}
+        {group.privateResidentBytes !== undefined && <p>{t('resources.privateRam')} · {memory(group.privateResidentBytes)}</p>}
+        {group.privateCommitBytes !== undefined && <p>{t('resources.privateCommit')} · {memory(group.privateCommitBytes)}</p>}
         {sample.ioAvailable && <p>↓ {rate(group.readBps)} · ↑ {rate(group.writeBps)}</p>}
         {local?.status === 'running' && <Button size="sm" variant="ghost" onClick={() => setJob(local.id)}>{t('resources.stop')}</Button>}
       </details>

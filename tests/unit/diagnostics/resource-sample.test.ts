@@ -8,6 +8,8 @@ it('rejects partial IPC payloads before formatting the status bar or expanding g
     partial: true, warming: true, at: 1, ioAvailable: false, groups: []
   }
   expect(validResourceSample(sample)).toBe(true)
+  expect(validResourceSample({ ...sample, privateCommitBytes: -1 })).toBe(false)
+  expect(validResourceSample({ ...sample, privateResidentBytes: NaN })).toBe(false)
   expect(validResourceSample({} as ResourceSnapshot)).toBe(false)
   expect(validResourceSample({ ...sample, cpuPercent: NaN })).toBe(false)
   expect(validResourceSample({ ...sample, groups: [{}] } as ResourceSnapshot)).toBe(false)

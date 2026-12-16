@@ -1,17 +1,24 @@
 //! Reduce the inventory before serializing getResourceUsage for the Electron monitor.
 //! The monitor still assigns the nearest owner, enriches labels and computes interval I/O.
-use crate::protocol::ResourceUsageResult;
+use crate::protocol::{ResourceSample, ResourceUsageResult};
 use std::collections::{HashMap, HashSet};
 
-pub fn retain_owned(usage: &mut ResourceUsageResult, root_pids: &[u32]) {
+// Apply the same identity check before expanding tracked groups and scoping the wire
+// inventory. Otherwise a stale child becomes a trusted job member in the second pass.
+pub(crate) fn children_by_parent(samples: &[ResourceSample]) -> HashMap<u32, Vec<u32>> {
     // Match accountResources: an older child cannot belong to a reused parent PID.
-    let starts: HashMap<_, _> = usage.samples.iter().map(|s| (s.pid, s.started)).collect();
+    let starts: HashMap<_, _> = samples.iter().map(|s| (s.pid, s.started)).collect();
     let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
-    for s in &usage.samples {
+    for s in samples {
         if matches!(starts.get(&s.ppid), Some(&start) if start <= s.started) {
             children.entry(s.ppid).or_default().push(s.pid);
         }
     }
+    children
+}
+
+pub fn retain_owned(usage: &mut ResourceUsageResult, root_pids: &[u32]) {
+    let mut children = children_by_parent(&usage.samples);
     let mut pending = vec![usage.daemon_pid];
     pending.extend_from_slice(root_pids);
     // A job can retain a descendant after its original parent disappears.
@@ -40,6 +47,8 @@ mod tests {
             pid,
             ppid,
             started,
+            private_resident_bytes: None,
+            private_commit_bytes: None,
             memory_bytes: 32,
             cpu_percent: 1.5,
             read_bytes: 512,
@@ -92,6 +101,21 @@ mod tests {
             .retain(|s| [1, 2, 3, 4, 7, 8, 9, 11, 12].contains(&s.pid));
         retain_owned(&mut report, &[2, 3, 2, 11, 99]);
         assert_eq!(report, expected);
+    }
+
+    #[test]
+    fn stale_children_cannot_become_group_seeds() {
+        let rows = vec![
+            sample(2, 0, 10),
+            sample(3, 2, 0),  // disappeared before start time was available
+            sample(4, 2, 9),  // predates the current parent
+            sample(5, 2, 10), // same second is possible
+            sample(6, 2, 11),
+            sample(7, 99, 11),
+        ];
+        let children = children_by_parent(&rows);
+        assert_eq!(children.get(&2).unwrap(), &[5, 6]);
+        assert!(!children.contains_key(&99));
     }
 
     #[test]

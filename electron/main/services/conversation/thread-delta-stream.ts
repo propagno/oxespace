@@ -61,6 +61,11 @@ export class ThreadDeltaStream {
     const gaps = this.gaps.get(owner)
     if (length < 0) { gaps?.delete(event.id); return }
     if (event.offset === undefined) return event
+    // Contiguous indexed deltas need no range sorting or text slicing.
+    if (event.offset === length && !gaps?.has(event.id)) {
+      const originalLength = rangeLength(event)
+      return originalLength > 0 ? { ...event, originalLength } : undefined
+    }
     const part = { start: event.offset, text: event.text, originalLength: event.originalLength }
     const ranges = mergeRanges([...(gaps?.get(event.id) ?? []), part])
     let ready: TextRange | undefined
@@ -168,6 +173,9 @@ export class ThreadDeltaStream {
       // One speculative batch per burst. The frame timer never awaits the daemon.
       if (chunks.length === 32) queueMicrotask(() => {
         if (this.live.get(id) !== chunks || chunks.length > 4096) return
+        // Interleaved IDs without adjacent ranges cannot shrink on the daemon.
+        if (!chunks.some((part, i) => i > 0 && part.id === chunks[i - 1].id
+          && part.at === chunks[i - 1].at + chunks[i - 1].text.length)) return
         const count = chunks.length
         void rustChat<ThreadStreamChunk[]>('events', chunks.slice()).then(merged => {
           if (this.live.get(id) !== chunks || !Array.isArray(merged) || !merged.length || merged.length > count) return

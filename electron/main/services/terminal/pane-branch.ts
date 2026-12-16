@@ -32,7 +32,8 @@ export async function readPaneBranch(cwd: string, home: string = homedir()): Pro
   try {
     const { getActivePtyDaemonClient } = await import('./daemon-pty')
     const daemon = getActivePtyDaemonClient()
-    if (daemon) {
+    // Only the Git CLI receives GIT_CEILING_DIRECTORIES from this caller.
+    if (daemon && !process.env.GIT_CEILING_DIRECTORIES) {
       const fast = await daemon.gitBranch(cwd, home)
       if (fast && typeof fast.branch !== 'undefined') return fast.branch
     }
