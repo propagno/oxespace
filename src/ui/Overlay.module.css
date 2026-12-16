@@ -182,3 +182,21 @@
 
 /* AnchoredMenu: the invisible point a programmatic menu hangs from, centred in its positioned parent. */
 .menuAnchor { position: absolute; top: 50%; left: 50%; width: 0; height: 0; pointer-events: none; }
+
+.dialogFooter[data-layout='grid'] {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+.dialogFooter[data-layout='grid'] > [data-align='start'] { display: contents; }
+.dialogFooter[data-layout='grid'] [data-align='start'] > :only-child { grid-column: 1 / -1; }
+.dialogFooter[data-layout='grid'] [data-ui='button'] {
+  min-width: 0;
+  min-height: var(--control-lg);
+  height: auto;
+  padding-block: var(--space-2);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 480px) {
+  .dialogFooter[data-layout='grid'] { grid-template-columns: minmax(0, 1fr); }
+}
