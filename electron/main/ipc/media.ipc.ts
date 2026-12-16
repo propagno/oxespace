@@ -40,7 +40,7 @@ export async function extractThreadMediaWithNativeFallback(
 }
 
 export interface MediaIpcHost {
-  images: import('../services/media/temporary-images').TemporaryImages
+  images: import('../services/conversation/thread-attachments').TemporaryImages
   hasThread(id: string): Promise<boolean>
   resolveContext(input: MediaResolveInput): Promise<MediaResolveContext> | MediaResolveContext
   threadGallery?(threadId: string): Promise<ThreadMediaGalleryItem[]> | ThreadMediaGalleryItem[]
