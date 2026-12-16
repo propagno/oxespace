@@ -36,7 +36,7 @@ export function latestUserTurn(turns: readonly ThreadTurn[], events: readonly Th
 
 /**
  * Whether the plan of `turnId` can run: the latest turn, ended completed, the conversation idle (with no
- * live background tasks) and still in Plan, the turn holding a plan (a `plan` event or an assistant message),
+ * live background tasks) and both the original prompt and current mode in Plan, the turn holding a plan (a `plan` event or an assistant message),
  * and an access other than Read only (which keeps "Mudar acesso"). The window shows Run plan from this; main refuses with it.
  */
 export function planExecution(snapshot: Pick<ThreadSnapshot, 'thread' | 'events' | 'turns'>, turnId: string): PlanExecution {
@@ -46,10 +46,10 @@ export function planExecution(snapshot: Pick<ThreadSnapshot, 'thread' | 'events'
   const userTurn = latestUserTurn(turns, snapshot.events)
   if (turn.id !== turnId && userTurn?.id !== turnId) return { available: false, reason: 'not-latest' }
   if (turn.status !== 'completed' || snapshot.thread.status !== 'idle' || hasActiveBackgroundWork(snapshot)) return { available: false, reason: 'running' }
-  if (snapshot.thread.mode !== 'plan') return { available: false, reason: 'not-plan' }
+  if (snapshot.thread.mode !== 'plan' || userTurn?.configuration?.mode !== 'plan') return { available: false, reason: 'not-plan' }
   const start = snapshot.events.findIndex(event => event.type === 'message' && event.role === 'user' && event.id === turnId)
   const events = start < 0 ? [] : snapshot.events.slice(start + 1)
-  const hasPlan = events.some(event => (event.type === 'plan' && event.steps.length > 0) || (event.type === 'message' && event.role === 'assistant' && event.text.trim().length > 0))
+  const hasPlan = events.some(event => (event.type === 'plan' && event.steps.length > 0) || (event.type === 'message' && event.role === 'assistant' && event.phase !== 'intermediate' && event.text.trim().length > 0))
   if (!hasPlan) return { available: false, reason: 'no-plan' }
   if ((snapshot.thread.access ?? 'read-only') === 'read-only') return { available: false, reason: 'read-only' }
   return { available: true }

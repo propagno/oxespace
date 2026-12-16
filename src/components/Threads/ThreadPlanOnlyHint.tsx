@@ -14,6 +14,7 @@ export function planOnlyTurn(snapshot: Pick<ThreadSnapshot, 'thread' | 'turns' |
   const last = turns.at(-1)
   if (!last || last.status !== 'completed') return false
   const userTurn = latestUserTurn(turns, snapshot.events ?? [])
+  if (userTurn?.configuration?.mode && userTurn.configuration.mode !== 'plan') return false
   if (last.id !== turnId && userTurn?.id !== turnId) return false
   if (hasActiveBackgroundWork({ thread: snapshot.thread, events: snapshot.events ?? [] })) return false
   return snapshot.thread.mode === 'plan' && (snapshot.thread.access ?? 'read-only') === 'read-only'

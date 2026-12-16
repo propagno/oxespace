@@ -575,10 +575,12 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
       return { sourceLabel: activeCustomAgent.name, handoffs: activeCustomAgent.handoffs }
     }
     if (desiredMode === 'plan' && (desiredAccess ?? 'read-only') !== 'read-only') {
+      // A mode change applies to the next prompt. Do not offer a fallback for a refused turn.
+      if (snapshot.turns?.length || typeof api?.executePlan === 'function') {
+        if (!latestTurnId || !planExecution(snapshot, latestTurnId).available) return null
+      }
       const runPlanShown = Boolean(
-        latestTurnId
-        && typeof api?.executePlan === 'function'
-        && planExecution(snapshot, latestTurnId).available
+        typeof api?.executePlan === 'function'
         && (latestTurnEvents.some(event => event.type === 'plan' && event.steps.length > 0) || !snapshot.events.some(event => event.type === 'plan' && event.steps.length > 0))
       )
       const planOnlyShown = Boolean(latestTurnId && planOnlyTurn(snapshot, latestTurnId))
