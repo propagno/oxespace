@@ -179,7 +179,11 @@ export async function bootstrapInternalMcpAndAudit({ core, workspace, delegation
     workspaceRoots: () => internalMcpWorkspaceServ.list().map(workspace => workspace.rootPath),
     previousDbVersion
   })
+  // Resource monitoring must not wait for conversation startup.
+  let idleDiagnostics: import('../ipc/diagnostics.ipc').DiagnosticsSources['idleDiagnostics']
+  void threadManager.manager.then(manager => { idleDiagnostics = () => manager.idleDiagnostics() }, () => {})
   registerDiagnosticsIpc(db, internalMcp, {
+    idleDiagnostics: () => idleDiagnostics?.() ?? [],
     terminals: terminalManager,
     mcp: mcpManager,
     enableAgentProcesses: true,

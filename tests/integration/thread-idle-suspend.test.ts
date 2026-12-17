@@ -15,7 +15,9 @@ function fixture(db = openInMemoryDatabase()) {
   const adapters: AgentConversationAdapter[] = []
   const starts: (string | null)[] = []
   const factory = vi.fn(async () => {
-    const adapter: AgentConversationAdapter = { capabilities: { resume: true, approvals: true, attachments: false, modelSelection: false },
+    const adapter: AgentConversationAdapter = {
+      evidence: { transport: 'idle-test', verified: 'fixture' },
+      capabilities: { resume: true, approvals: true, attachments: false, modelSelection: false },
       start: vi.fn(async (context, emit) => { starts.push(context.nativeSessionId); callbacks.push(emit); if (!context.nativeSessionId) emit({ type: 'session', nativeSessionId: 'native-1' }) }),
       send: vi.fn(async () => {}), interrupt: vi.fn(async () => {}), approve: vi.fn(async () => {}), dispose: vi.fn(async () => {}) }
     adapters.push(adapter); return adapter
@@ -34,6 +36,63 @@ function fixture(db = openInMemoryDatabase()) {
 }
 
 describe('idle conversation suspension', () => {
+  it('does not keep a CLI alive through native heartbeats, monitor polls or a read', async () => {
+    const f = fixture(), id = f.create()
+    await f.turn(id)
+    const before = f.manager.idleDiagnostics()[0]
+    expect(before).toMatchObject({ threadId: id, reason: 'recent', lastActivitySource: 'provider' })
+    const later = before.lastActivityAt! + 15 * 60_000
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(later - 1)
+    try {
+      f.callbacks[0]({ type: 'native-signal', at: Date.now() })
+      expect(f.manager.read(id).thread.connection?.lastNativeSignalAt).toBe(later - 1)
+      const read = vi.spyOn(f.manager, 'read')
+      expect(f.manager.idleDiagnostics()).toEqual([before])
+      expect(f.manager.idleDiagnostics(later)).toEqual([{ ...before, reason: 'eligible' }])
+      expect(read).not.toHaveBeenCalled()
+      expect(await f.manager.suspendIdle(later)).toEqual([id])
+      expect(f.manager.idleDiagnostics()).toEqual([])
+    } finally { clock.mockRestore(); await f.manager.stop() }
+  })
+
+  it('holds unprojected background work, then closes five idle chats without a second close', async () => {
+    const f = fixture()
+    const ids = Array.from({ length: 5 }, () => f.create())
+    for (const id of ids) await f.turn(id)
+    const now = Date.now() + LATER
+    let pending = true
+    for (const adapter of f.adapters) adapter.hasPendingBackground = () => pending
+    expect(await f.manager.suspendIdle(now)).toEqual([])
+    expect(f.manager.idleDiagnostics(now).map(row => row.reason)).toEqual(ids.map(() => 'background'))
+    pending = false
+    expect(await f.manager.suspendIdle(now)).toEqual(ids)
+    await f.manager.stop()
+    for (const adapter of f.adapters) expect(adapter.dispose).toHaveBeenCalledOnce()
+  })
+
+  it('resumes once per send across thirty suspension cycles and rejects late callbacks', async () => {
+    const f = fixture(), id = f.create()
+    try {
+      for (let cycle = 0; cycle < 30; cycle++) {
+        await f.turn(id)
+        if (cycle) f.callbacks[cycle - 1]({ type: 'subagent', id: 'late', action: 'stale', state: 'running', receiverThreadIds: ['late'], agents: [] })
+        expect(await f.manager.suspendIdle(Date.now() + LATER)).toEqual([id])
+        expect(f.adapters[cycle].dispose).toHaveBeenCalledOnce()
+        expect(f.adapters[cycle].send).toHaveBeenCalledOnce()
+      }
+      expect(f.starts).toEqual([null, ...Array(29).fill('native-1')])
+    } finally { await f.manager.stop() }
+  }, 30_000)
+
+  it('does not mark a failed close as a successful suspension', async () => {
+    const f = fixture(), id = f.create()
+    await f.turn(id)
+    vi.mocked(f.adapters[0].dispose).mockRejectedValueOnce(Error('close failure'))
+    expect(await f.manager.suspendIdle(Date.now() + LATER)).toEqual([])
+    expect(f.manager.read(id).thread.connection?.suspendedAt).toBeUndefined()
+    await f.manager.stop()
+  })
+
   it('drains an already detached idle adapter before shutdown returns', async () => {
     const f = fixture()
     const id = f.create()
@@ -42,6 +101,7 @@ describe('idle conversation suspension', () => {
     vi.mocked(f.adapters[0].dispose).mockReturnValueOnce(new Promise<void>(resolve => { release = resolve }))
     const sweep = f.manager.suspendIdle(Date.now() + LATER)
     expect(f.adapters[0].dispose).toHaveBeenCalledOnce()
+    expect(f.manager.idleDiagnostics()).toEqual([{ threadId: id, reason: 'closing' }])
     let stopped = false
     const stop = f.manager.stop().then(() => { stopped = true })
     try {

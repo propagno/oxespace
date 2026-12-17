@@ -1,3 +1,4 @@
+import type { IdleActivity } from './thread-idle'
 import { extractLinkedPrsFromEvents, mergeLinkedPrs } from '../pull-request/thread-pr-tracker'
 import type { ThreadSnapshotCache } from './thread-snapshot-cache'
 import { randomUUID } from 'node:crypto'
@@ -399,7 +400,7 @@ export function buildAdapterStartOptions(thread: ConversationThread): Parameters
 export async function openAndStartAdapter(params: {
   id: string; thread: ConversationThread; runPreflight: boolean
   suspending: Map<string, Promise<void>>; adapters: Map<string, AgentConversationAdapter>
-  lastActivity: Map<string, number>; sessionGrants: Set<string>; sessions: ThreadSessionSupervisor
+  lastActivity: Map<string, IdleActivity>; sessionGrants: Set<string>; sessions: ThreadSessionSupervisor
   isStopping: () => boolean; assertNativeSessionAvailable: () => void; preflight?: (thread: ConversationThread) => Promise<void>
   hostsProxy?: { grant(origin: { conversationId: string }): { env: Record<string, string>; revoke(): void } }
   factory: (thread: ConversationThread, extraEnv?: Record<string, string>) => Promise<AgentConversationAdapter>
@@ -410,7 +411,7 @@ export async function openAndStartAdapter(params: {
   const existing = adapters.get(id)
   if (existing && !existing.closed && await existing.canReuse?.() !== false) {
     markChat('reused')
-    lastActivity.set(id, Date.now())
+    lastActivity.set(id, { at: Date.now(), source: 'reuse' })
     return existing
   }
   if (existing) {
@@ -428,7 +429,7 @@ export async function openAndStartAdapter(params: {
     adapter = await factory(thread, proxyGrant?.env)
     if (proxyGrant && adapter) { const orig = adapter.dispose.bind(adapter); adapter.dispose = async () => { try { await orig() } finally { proxyGrant.revoke() } } }
     if (isStopping()) { await adapter.dispose(); throw Error('Application is shutting down') }
-    adapters.set(id, adapter); lastActivity.set(id, Date.now()); sessionGrants.delete(id)
+    adapters.set(id, adapter); lastActivity.set(id, { at: Date.now(), source: 'connect' }); sessionGrants.delete(id)
     const latest = read(id)
     latest.thread.capabilities = threadCapabilityManifest(latest.thread.provider, adapter.capabilities, false, adapter.evidence, latest.thread)
     save(latest, { eventsFrom: latest.events.length })

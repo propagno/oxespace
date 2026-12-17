@@ -121,7 +121,7 @@ describe('Claude print conversation', () => {
     f.emit(0, { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'big', content: 'x'.repeat(2 * 1024 * 1024) }] } })
     f.emit(0, { type: 'result', subtype: 'success' })
     expect(f.events.some(event => event.type === 'tool' && event.id === 'big' && event.state === 'completed')).toBe(true)
-    expect(f.events.some(event => event.type === 'turn' && (event as { state?: string }).state === 'failed')).toBe(false)
+    expect(f.events.filter(event => event.type === 'completed')).toMatchObject([{ status: 'completed' }])
     await f.adapter.dispose()
   })
 
@@ -132,7 +132,9 @@ describe('Claude print conversation', () => {
     for (const task_id of ['A', 'B']) f.emit(0, { type: 'system', subtype: 'task_started', task_id, description: `Inspect ${task_id}` })
     f.emit(0, { type: 'result', subtype: 'success' })
     f.emit(0, { type: 'system', subtype: 'task_notification', task_id: 'A', status: 'completed', summary: 'A findings' })
+    expect(f.adapter.hasPendingBackground()).toBe(true)
     f.emit(0, { type: 'system', subtype: 'task_notification', task_id: 'B', status: 'failed', summary: 'B unavailable' })
+    expect(f.adapter.hasPendingBackground()).toBe(false)
     const before = f.events.length
     f.emit(0, { type: 'system', subtype: 'task_progress', task_id: 'A' })
     expect(f.events).toHaveLength(before)
@@ -418,7 +420,7 @@ describe('Claude print conversation', () => {
     expect(outcome).toMatchObject({ type: 'completed', status: 'failed' })
     expect(JSON.stringify(f.events)).not.toContain('private-secret')
     expect(outcome).toMatchObject({ failure: { detail: 'Request failed: api_key=[redacted]' } })
-    await expect(f.adapter.approve()).rejects.toThrow('no longer pending')
+    await expect(f.adapter.approve('no-longer-pending', 'decline')).rejects.toThrow('no longer pending')
     await f.adapter.dispose()
   })
   it('returns a full-access conversation to bypass when its plan is approved, and only then', async () => {
@@ -619,6 +621,7 @@ describe('Claude steering', () => {
       }
     })
 
+    expect(f.adapter.hasPendingBackground()).toBe(true)
     const started = f.events.filter((e): e is Extract<ThreadEvent, { type: 'subagent' }> => e.type === 'subagent')
     expect(started).toHaveLength(2)
     expect(started[0]).toMatchObject({ action: 'Background agent', state: 'running', prompt: 'Audit routes' })
@@ -649,8 +652,10 @@ describe('Claude steering', () => {
       receiverThreadIds: ['bg-bash-1']
     })
 
+    expect(f.adapter.hasPendingBackground()).toBe(true)
     // Later system/task_notification finishes bg-bash-1 on the same id
     f.emit(0, { type: 'system', subtype: 'task_notification', task_id: 'bg-bash-1', status: 'completed', summary: 'Watcher done' })
+    expect(f.adapter.hasPendingBackground()).toBe(false)
     const finalById = new Map(f.events.flatMap(e => e.type === 'subagent' ? [[e.id, e] as const] : []))
     expect(finalById.size).toBe(2)
     expect(finalById.get(started[1].id)).toMatchObject({

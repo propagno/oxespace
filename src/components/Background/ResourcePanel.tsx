@@ -47,6 +47,12 @@ export function ResourcePanel(): ReactElement {
     <div className={styles.metrics}>
       <span>{t('resources.cpu')} <b>{ready ? cpu(sample) : '…'}</b></span>
       <span>{t('resources.ram')} <b>{memory(sample.memoryBytes)}</b></span>
+      {sample.pssProcesses !== undefined && <>
+        <span>{t('resources.pss')} <b>{sample.pssBytes === undefined ? '—' : memory(sample.pssBytes)}</b></span>
+        <span>{t('resources.pssCoverage')} <b>{sample.pssProcesses}/{sample.processes}
+          {sample.pssSampledAt !== undefined && <> · {Math.ceil((sample.at - sample.pssSampledAt) / 1000)} s</>}</b></span>
+        {sample.swapPssBytes !== undefined && <span>Swap PSS <b>{memory(sample.swapPssBytes)}</b></span>}
+      </>}
       {sample.privateResidentBytes !== undefined &&
         <span>{t('resources.privateRam')} <b>{memory(sample.privateResidentBytes)}</b></span>}
       {sample.privateCommitBytes !== undefined &&
@@ -75,8 +81,12 @@ export function ResourcePanel(): ReactElement {
       const label = [group.provider || t(`resources.kinds.${group.kind}`), workspace?.name, thread?.title, local?.label].filter(Boolean).join(' · ')
       return <details key={group.rootPid} className={styles.row}>
         <summary><strong>{label}</strong> <span>{group.processes} PID · {ready ? cpu(group) : '…'} · {memory(group.memoryBytes)}</span></summary>
+        {group.idleReason && <p>{t('resources.idleSession')} · {t(`resources.idleReason.${group.idleReason}`)}</p>}
         <p>PID {group.pids.join(', ')}</p>
         {!sample.partial && !group.pids.includes(group.rootPid) && <p>{t('resources.missingRoot')}</p>}
+        {group.pssProcesses !== undefined && <p>{t('resources.pss')} · {group.pssBytes === undefined ? '—' : memory(group.pssBytes)}
+          {' · '}{group.pssProcesses}/{group.processes} PID
+          {group.swapPssBytes !== undefined && <> · Swap PSS {memory(group.swapPssBytes)}</>}</p>}
         {group.privateResidentBytes !== undefined && <p>{t('resources.privateRam')} · {memory(group.privateResidentBytes)}</p>}
         {group.privateCommitBytes !== undefined && <p>{t('resources.privateCommit')} · {memory(group.privateCommitBytes)}</p>}
         {sample.ioAvailable && <p>↓ {rate(group.readBps)} · ↑ {rate(group.writeBps)}</p>}

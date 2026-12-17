@@ -50,4 +50,28 @@ describe('resource attribution', () => {
     const result = accountResources(now, old, roots, new Map(), 1, 1, true)
     expect(result).toMatchObject({ processes: 2, readBps: 50, writeBps: 100, partial: true, warming: false })
   })
+
+  it('counts proportional memory once per owner and keeps RSS unchanged with mixed coverage', () => {
+    const row = (pid: number, ppid: number, time = 45000): Sample => ({
+      ...proc(pid, ppid), pssRequested: true, pssSampledAt: time, pssBytes: 100, swapPssBytes: 0, privateResidentBytes: 80
+    })
+    const account = (...samples: Sample[]) => accountResources(frame(50000, ...samples), undefined, roots, new Map(), 1, 1, false)
+    const full = account(row(4, 2), row(6, 4, 42000), row(7, 6), row(99, 0))
+    expect(full).toMatchObject({ processes: 3, pssProcesses: 3, memoryBytes: 1536, pssBytes: 300,
+      pssSampledAt: 42000, swapPssBytes: 0, privateResidentBytes: 240 })
+    expect(full.groups.find(g => g.kind === 'job')).toMatchObject({ pssProcesses: 2, pssBytes: 200 })
+    for (const invalid of [proc(4, 2), row(4, 2, 19000), row(4, 2, 50001), { ...row(4, 2), pssBytes: -1 }]) {
+      const partial = account(invalid, row(6, 4))
+      expect(partial.pssProcesses).toBe(1)
+      expect(partial.pssBytes).toBeUndefined()
+      expect(partial.privateResidentBytes).toBeUndefined()
+      expect(partial.swapPssBytes).toBeUndefined()
+      expect(partial.groups.find(g => g.kind === 'job')?.pssBytes).toBe(100)
+    }
+    expect(account({ ...proc(4, 2), pssRequested: true }).pssProcesses).toBe(0)
+    expect(account(proc(4, 2)).pssProcesses).toBeUndefined()
+    const noSwap = account({ ...row(4, 2), swapPssBytes: undefined, pssBytes: 0 })
+    expect(noSwap.pssBytes).toBe(0)
+    expect(noSwap.swapPssBytes).toBeUndefined()
+  })
 })

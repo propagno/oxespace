@@ -1,3 +1,4 @@
+import type { IdleActivity } from './thread-idle'
 import type { AgentConversationAdapter, ThreadConnectionStatus, ThreadProvider, ThreadSnapshot } from '../../../../shared/types/thread'
 import type { ThreadActiveWriter } from '../../../../shared/types/thread-places'
 import type { SessionView } from '../../../../shared/types/thread-session'
@@ -10,7 +11,7 @@ interface OrchestratorAccountInternals {
   readonly busy: Set<string>
   readonly starting: Set<string>
   readonly configuring: Set<string>
-  readonly lastActivity: Map<string, number>
+  readonly lastActivity: Map<string, IdleActivity>
   readonly sessionGrants: Set<string>
   readonly suspending: Map<string, Promise<void>>
   readonly sessions: { close(id: string, at?: number): ThreadConnectionStatus }

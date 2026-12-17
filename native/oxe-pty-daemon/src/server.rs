@@ -1125,6 +1125,12 @@ fn handle_authenticated_request(
                     crate::chat_resources::retain_owned(&mut usage, &roots);
                     #[cfg(windows)]
                     crate::metrics::private_memory::enrich(&mut usage.samples);
+                    #[cfg(target_os = "linux")]
+                    state
+                        .collector
+                        .lock()
+                        .unwrap()
+                        .enrich_linux(&mut usage.samples);
                 }
                 PtyDaemonResponse::ok(id, usage)
             }

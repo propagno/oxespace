@@ -599,7 +599,7 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
   }
   async configure(configuration: ThreadConfiguration): Promise<void> {
     if (!this.context || this.busy || this.disposed) throw Error('Finish the active turn before applying configuration')
-    if ([...this.tasks.values()].some(task => task.state === 'running')) throw Error('Finish or stop background work before changing this session configuration.')
+    if (this.hasPendingBackground()) throw Error('Finish or stop background work before changing this session configuration.')
     // Reapplying settings after a successful turn needs only the confirmation below.
     // Compare every supplied key so new settings also invalidate the process by default.
     const context = this.context
@@ -654,6 +654,14 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
     this.emit({ type: 'request-resolved', id: requestId, ...requestOutcome(pending.toolName === 'AskUserQuestion' ? 'question' : 'approval', response), resolvedAt: Date.now() })
     this.emit({ type: 'approval-resolved', id: requestId })
   }
+  /** The CLI can own work after result, even after its event leaves the loaded timeline. */
+  hasPendingBackground(): boolean {
+    if (this.disposed) return false
+    if (this.toolTasks.size) return true
+    for (const task of this.tasks.values()) if (task.state === 'running') return true
+    return false
+  }
+
   async dispose(): Promise<void> {
     this.disposed = true
     this.initialized?.reject(Error('Agent connection disposed'))

@@ -266,8 +266,8 @@ export function threadMcpArguments(provider: ThreadProvider, args: string[], bri
     return [...config, ...(managed ? codexMcpArguments(managed) : []), ...exclusionArguments(provider, denied, ['oxespace-delegation', ...(managed?.servers.map(server => server.key) ?? [])], deniedTools, tools), ...args]
   }
   const clean = args.filter((arg, i) => !['--mcp-config', '--strict-mcp-config'].includes(arg) && args[i - 1] !== '--mcp-config')
-  // Keep Claude's user and project MCP configuration. The extra config adds
-  // the OXESpace bridge without replacing servers already available in the CLI.
+  // Inherit native servers unless the operator opted this project into a managed profile.
+  if (managed?.claudeManagedOnly) clean.push('--strict-mcp-config')
   return [...clean, '--mcp-config', JSON.stringify({ mcpServers: {
     ...(managed ? claudeMcpEntries(managed) : {}),
     'oxespace-delegation': { command: 'node', args: bridgeArgs }

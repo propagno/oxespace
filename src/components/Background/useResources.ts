@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { ResourceSnapshot, ResourceTotals } from '../../../shared/types/resources'
+import { IDLE_REASONS, type ResourceSnapshot, type ResourceTotals } from '../../../shared/types/resources'
 
 interface Point { at: number; cpu: number; memory: number; partial: boolean }
 interface State { sample?: ResourceSnapshot; history: Point[]; failed?: boolean }
@@ -33,10 +33,16 @@ export function resourceAlert({ sample, history }: State): 'low' | 'high' | unde
 // Older or partial IPC implementations can return an empty object.
 export function validResourceSample(sample: ResourceSnapshot | null | undefined): sample is ResourceSnapshot {
   const optionalBytes = (n?: number): boolean => n === undefined || (Number.isSafeInteger(n) && n >= 0)
+  if (!sample) return false
   const totals = (row: ResourceTotals): boolean => !!row && [row.cpuPercent, row.processes, row.memoryBytes, row.readBps, row.writeBps].every(Number.isFinite)
     && optionalBytes(row.privateResidentBytes) && optionalBytes(row.privateCommitBytes)
-  return !!sample && totals(sample) && [sample.at, sample.availableMemory, sample.systemMemory].every(Number.isFinite)
-    && Array.isArray(sample.groups) && sample.groups.every(group => totals(group) && Array.isArray(group.pids))
+    && optionalBytes(row.pssBytes) && optionalBytes(row.swapPssBytes) && optionalBytes(row.pssSampledAt)
+    && optionalBytes(row.pssProcesses) && (row.pssProcesses ?? 0) <= row.processes
+    && ((row.pssProcesses ?? 0) > 0 ? !!row.pssSampledAt && row.pssSampledAt <= sample.at : row.pssSampledAt === undefined)
+    && (row.pssBytes === undefined ? row.swapPssBytes === undefined : row.pssProcesses === row.processes && row.processes > 0)
+  return totals(sample) && [sample.at, sample.availableMemory, sample.systemMemory].every(Number.isFinite)
+    && Array.isArray(sample.groups) && sample.groups.every(group => totals(group) && Array.isArray(group.pids)
+      && (group.idleReason === undefined || IDLE_REASONS.includes(group.idleReason)))
 }
 
 export async function refreshResources(): Promise<void> {

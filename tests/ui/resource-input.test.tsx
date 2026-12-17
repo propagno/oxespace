@@ -79,3 +79,17 @@ it('shows private resident and committed memory independently of the resident su
   expect(screen.getByText('4 MiB')).toBeTruthy()
   expect(screen.getByText('resources.privateRam · 1 MiB')).toBeTruthy()
 })
+
+it('shows PSS coverage and retention reason without inventing a partial total', async () => {
+  const totals = { processes: 2, memoryBytes: 3 * 2 ** 20, cpuPercent: 0, readBps: 0, writeBps: 0, pssProcesses: 1, pssSampledAt: 5000 }
+  const resourceUsage = vi.fn(async (): Promise<ResourceSnapshot> => ({
+    at: 10000, partial: false, warming: false, ioAvailable: true, systemMemory: 10000, availableMemory: 4000,
+    ...totals, groups: [{ ...totals, kind: 'agent', threadId: 'thread', idleReason: 'grant', rootPid: 1, pids: [1, 2] }]
+  }))
+  vi.stubGlobal('oxe', { diagnostics: { resourceUsage } })
+  render(<ResourcePanel />)
+  await waitFor(() => expect(screen.getByText('resources.idleSession · resources.idleReason.grant')).toBeTruthy())
+  expect(screen.getByText('1/2 · 5 s')).toBeTruthy()
+  expect(screen.getByText('resources.pss').querySelector('b')?.textContent).toBe('—')
+  expect(screen.queryByText(/Swap PSS/)).toBeNull()
+})
