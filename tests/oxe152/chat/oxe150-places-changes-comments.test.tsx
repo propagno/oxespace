@@ -261,3 +261,64 @@ describe('OXE-150 · PlacesChanges diff line comments batch send', () => {
     expect(useDiffCommentsStore.getState().comments.filter((item) => item.workspaceId === scope && item.sentAt != null)).toHaveLength(0)
   })
 })
+
+test('bounds concurrent diffs, coalesces refreshes and stops queued reads on close', async () => {
+  const bridge = mockPlacesBridge(INITIAL_LINES)
+  bridge.thread.places.mockResolvedValue({ places: Array.from({ length: 5 }, (_, i) => ({
+    ...PLACE, id: 'tree-' + i, path: '/repo/' + i
+  })), capped: false })
+  const complete: Array<() => void> = []
+  bridge.thread.placeDiff.mockImplementation(() => new Promise(resolve => {
+    complete.push(() => resolve(makeDiff(INITIAL_LINES)))
+  }))
+  const view = render(<PlacesChanges threadId="thread-1" />)
+  await waitFor(() => expect(complete).toHaveLength(2))
+  bridge.updateLines(INITIAL_LINES)
+  bridge.updateLines(INITIAL_LINES)
+  expect(bridge.thread.places).toHaveBeenCalledTimes(1)
+  for (let i = 0; i < 5; i++) await act(async () => { complete[i]() })
+  expect(bridge.thread.places).toHaveBeenCalledTimes(2)
+  expect(complete).toHaveLength(7)
+  view.unmount()
+  await act(async () => { complete[5](); complete[6]() })
+  expect(complete).toHaveLength(7)
+})
+
+test('large diffs mount only near blocks and retain a focused draft across scrolling', async () => {
+  const observers = new Map<Element, IntersectionObserverCallback>()
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(private callback: IntersectionObserverCallback) {}
+    observe(element: Element): void { observers.set(element, this.callback) }
+    unobserve(element: Element): void { observers.delete(element) }
+    disconnect(): void { observers.clear() }
+  })
+  try {
+    mockPlacesBridge(Array.from({ length: 12722 }, (_, i) => ({
+      type: 'added', content: 'line ' + (i + 1), oldLineNo: null, newLineNo: i + 1
+    })))
+    const view = render(<PlacesChanges threadId="thread-1" />)
+    await waitFor(() => expect(observers.size).toBeGreaterThan(1))
+    const blocks = [...observers.keys()]
+    const show = (target: Element, isIntersecting: boolean): void => {
+      act(() => observers.get(target)!([{ target, isIntersecting, boundingClientRect: target.getBoundingClientRect() } as IntersectionObserverEntry], {} as IntersectionObserver))
+    }
+    show(blocks[0], true)
+    expect(view.container.querySelectorAll('.place-hunk-row').length).toBeLessThan(100)
+    fireEvent.click(screen.getAllByTestId('places-line-comment-btn')[0])
+    const draft = within(screen.getByTestId('places-line-composer')).getByRole('textbox')
+    fireEvent.change(draft, { target: { value: 'review draft' } })
+    act(() => draft.focus())
+    show(blocks[0], false)
+    show(blocks[blocks.length - 1], true)
+    expect(screen.getByText('line 12722')).toBeInTheDocument()
+    expect(draft).toHaveFocus()
+    act(() => draft.blur())
+    expect(screen.queryByText('line 1')).toBeNull()
+    show(blocks[0], true)
+    expect(screen.getByDisplayValue('review draft')).toBeInTheDocument()
+    view.unmount()
+    expect(observers.size).toBe(0)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
