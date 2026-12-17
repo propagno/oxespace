@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import type { AppDatabase } from '../db/index'
 import { terminatePty } from '../utils/process-tree'
-import { drainTerminalProcesses, collectLiveShellProcesses, findReclaimableIdleSession, raceWithTimeout, trackManagedTerminalAgent, unregisterManagedTerminalPid } from './terminal/lifecycle-helpers'
+import { drainTerminalProcesses, stopPaneTree, collectLiveShellProcesses, findReclaimableIdleSession, raceWithTimeout, trackManagedTerminalAgent, unregisterManagedTerminalPid } from './terminal/lifecycle-helpers'
 import { PtyInputQueue } from './pty-input-queue'
 import { PtyOutputBatcher } from './pty-output-batcher'
 import { PtyRingBuffer } from './pty-ring-buffer'
@@ -615,27 +615,10 @@ export class TerminalManager {
     session.inputQueue.dispose()
     session.outputBatcher.dispose()
     // The whole tree, not just the shell: an MCP server or `npm run dev` it started must not outlive the pane (BE-M-08).
-    const hostStop = this.quitting && this.platform === 'win32' && !this.daemon
-      ? this.utilityPty?.stopOnQuit?.(session.pty)
-      : undefined
-    if (hostStop) this.exitDrain.waitForHost(session.pty, hostStop)
-    // One shutdown RPC owns these trees. The drain still checks for live PIDs
-    // at grace and falls back to the OS if the daemon fails or stalls.
-    const bulk = this.quitting && this.platform === 'win32' && this.daemon?.owns?.(session.pty)
-    // The daemon routes commands and exit events by pane ID. Drain both the old
-    // tree kill and its exit before a stop/start can reuse that ID.
-    const exited = !this.quitting && this.daemon?.owns?.(session.pty)
-      ? new Promise<void>(resolve => session.pty.onExit(() => resolve()))
-      : undefined
-    const ended = bulk ? Promise.resolve()
-      : hostStop ?? terminatePty(session.pty, this.quitting ? { graceMs: QUIT_TREE_GRACE_MS, ...(this.platform === 'win32' ? { batchWindowsQuit: true } : { batchPosixQuit: true }) } : {})
-    if (exited) {
-      const pending = ended.then(() => raceWithTimeout(exited, 2000)).finally(() => {
-        this.stoppingDaemonPanes.delete(input.paneId)
-      })
-      this.stoppingDaemonPanes.set(input.paneId, pending)
-      void pending.catch(() => undefined) // end() reports the original error to its caller.
-    }
+    const ended = stopPaneTree({
+      paneId: input.paneId, pty: session.pty, quitting: this.quitting, platform: this.platform,
+      daemon: this.daemon, utilityPty: this.utilityPty, exitDrain: this.exitDrain, stopping: this.stoppingDaemonPanes
+    })
     this.sessions.delete(input.paneId)
     this.typedCommands.delete(input.paneId)
     this.sizes.forget(input.paneId)

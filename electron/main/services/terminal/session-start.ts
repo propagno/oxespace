@@ -1,4 +1,4 @@
-import type { IPty, IPtyForkOptions, IWindowsPtyForkOptions } from 'node-pty'
+import type { IPty } from 'node-pty'
 import { homedir } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
 import { interactiveConversationCommand } from '../conversation/process-transport'
@@ -19,15 +19,9 @@ import { assertProviderAllowed, inheritedEnvironment } from '../policy'
 import { recordIncident } from '../diagnostics/incident-sink'
 import { windowsConptyForkOptions } from '../../workers/conptyProtections'
 import { resolveExecutable } from './executable'
+import { clampDimension, restoreCodePane, type PtyModule } from './session-pty'
 
-export type TerminalForkOptions = (IPtyForkOptions | IWindowsPtyForkOptions) & { daemonPaneId?: string }
-
-export interface PtyModule {
-  restorePane?(
-    paneId: string, cwd: string, signal: AbortSignal, validate: (processName?: string) => void
-  ): Promise<{ pty: IPty; replay: string; startedAt: number } | undefined>
-  spawn(file: string, args: string[], options: TerminalForkOptions): IPty
-}
+export type { PtyModule, TerminalForkOptions } from './session-pty'
 
 /** The integrations a start asks, as the app hands them to TerminalManager. */
 export interface SessionStartOptions {
@@ -210,29 +204,7 @@ export class SessionStarter {
     // Only a persisted Code pane, validated against its workspace above, owns a stable daemon ID.
     const daemonPaneId = !threadShell && !oxeShell && !input.launch && this.host.pty.restorePane ? input.paneId : undefined
     if (signal.aborted) return
-    if (daemonPaneId) {
-      const live = await this.host.pty.restorePane?.(daemonPaneId, cwd, signal, processName => {
-        const actual = agentProgram(processName)
-        const requested = agentProgram(input.agentCommand?.trim().split(/\s+/)[0])
-        for (const provider of new Set([actual, requested])) {
-          if (provider === 'claude' || provider === 'codex') assertProviderAllowed(provider, launch.workspace_root_path)
-        }
-      })
-      if (signal.aborted) return
-      if (live) {
-        const { pty, replay, startedAt } = live
-        const cols = clampDimension(input.cols, pty.cols)
-        const rows = clampDimension(input.rows, pty.rows)
-        if (pty.cols !== cols || pty.rows !== rows) pty.resize(cols, rows)
-        // Never submit initial input or mint new provider credentials on a surviving PTY.
-        this.host.agentResumes.delete(input.paneId)
-        this.host.started({
-          input, ptyProcess: pty, cwd, executable: pty.process, cols, rows,
-          command: input.agentCommand ?? pty.process, replay, startedAt
-        })
-        return
-      }
-    }
+    if (daemonPaneId && await restoreCodePane(this.host, input, cwd, launch.workspace_root_path, signal)) return
 
     // B17 · On the pane's first start in this app run, go back to its agent's native session (herdr's native
     // session restore), with arguments main builds from the recorded id. A shell pane whose agent was typed by hand
@@ -412,12 +384,6 @@ export class SessionStarter {
       })
     }
   }
-}
-
-/** node-pty rejects non-positive or non-integer geometry. */
-function clampDimension(value: number | undefined, fallback: number): number {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 1) return fallback
-  return Math.min(1000, Math.floor(value))
 }
 
 function toMessage(error: unknown): string {

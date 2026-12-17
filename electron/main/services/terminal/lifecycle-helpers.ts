@@ -2,7 +2,7 @@ import { QUIT_TREE_GRACE_MS, type PtyExitDrain, type QuitDrainOptions, type Quit
 import { basename } from 'node:path'
 import { managedAgentProcessRegistry } from '../diagnostics/agent-process-registry'
 import { externalProviderForName } from '../diagnostics/agent-executables'
-import { killProcessTree } from '../../utils/process-tree'
+import { killProcessTree, terminatePty } from '../../utils/process-tree'
 import type { StartedProcess } from './session-start'
 import type { DaemonPtyModule } from './daemon-pty-module'
 
@@ -37,6 +37,39 @@ export async function raceWithTimeout(work: Promise<unknown>, timeoutMs: number,
   } finally {
     if (timer) clearTimeout(timer)
   }
+}
+
+/** Keep a pane ID reserved until its old process tree and daemon exit have both drained. */
+export function stopPaneTree({ paneId, pty, quitting, platform, daemon, utilityPty, exitDrain, stopping }: {
+  paneId: string
+  pty: StartedProcess['ptyProcess']
+  quitting: boolean
+  platform: NodeJS.Platform
+  daemon?: DaemonPtyModule
+  utilityPty?: { stopOnQuit?(pty: object): Promise<void> | undefined }
+  exitDrain: PtyExitDrain<StartedProcess['ptyProcess']>
+  stopping: Map<string, Promise<void>>
+}): Promise<void> {
+  const hostStop = quitting && platform === 'win32' && !daemon ? utilityPty?.stopOnQuit?.(pty) : undefined
+  if (hostStop) {
+    exitDrain.waitForHost(pty, hostStop)
+    return hostStop
+  }
+  const owned = daemon?.owns?.(pty)
+  // One Windows shutdown RPC owns these trees. The drain checks for live PIDs at grace.
+  if (quitting && platform === 'win32' && owned) return Promise.resolve()
+  const exited = !quitting && owned ? new Promise<void>(resolve => pty.onExit(() => resolve())) : undefined
+  const ended = terminatePty(pty, quitting ? {
+    graceMs: QUIT_TREE_GRACE_MS, ...(platform === 'win32' ? { batchWindowsQuit: true } : { batchPosixQuit: true })
+  } : {})
+  if (exited) {
+    const pending = ended.then(() => raceWithTimeout(exited, 2000)).finally(() => {
+      stopping.delete(paneId)
+    })
+    stopping.set(paneId, pending)
+    void pending.catch(() => undefined) // The caller handles the original termination error.
+  }
+  return ended
 }
 
 /** Last-resort termination of a lingering PTY process during quit drain. */

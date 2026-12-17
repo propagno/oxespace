@@ -559,7 +559,10 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
                 />
               </div>
               <span className="thread-composer-actions-divider" aria-hidden="true" />
-              <IconButton size="sm" variant="danger" className="thread-stop oxe-press" loading={stopping} label={t(stopping ? 'live.stopping' : 'composer.stop')} title={t(stopping ? 'live.stopping' : 'composer.stopTitle')} onClick={() => { disarmStop(); onInterrupt() }} icon={<Square size={11} fill="currentColor" aria-hidden="true" />} />
+              {stopping
+                ? <IconButton size="sm" variant="danger" className="thread-stop oxe-press" label={t('live.stopping')} title={t('live.stopping')} loading icon={null} />
+                : <IconButton size="sm" variant="danger" className="thread-stop oxe-press" label={t('composer.stop')} title={t('composer.stopTitle')}
+                    onClick={() => { disarmStop(); onInterrupt() }} icon={<Square size={11} fill="currentColor" aria-hidden="true" />} />}
             </>
           ) : (
             <IconButton type="submit" size="sm" variant="primary" className="thread-send oxe-press" label={primarySubmitLabel} title={primarySubmitTitle} disabled={blocked || tooLong || !hasContent} icon={<ArrowUp size={16} />} />

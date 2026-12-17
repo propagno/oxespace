@@ -46,14 +46,14 @@ function FileActivityRow({ entry, root, roots, threadId, workspaceId, onOpen }: 
     <div className="thread-file-operation">
       <Button variant="ghost" size="sm" className="thread-file-entry" onContextMenu={onContextMenu}
         onClick={artifactId ? toggle : () => onOpen(entry)} title={path}
-        aria-label={artifactId ? t('files.expand', { path: label }) : undefined}
         aria-expanded={artifactId ? expanded : undefined}>
         <FileCode2 size={14} aria-hidden="true" /><span className="thread-file-verb">{verb(entry.file)}</span>
         <TurnPath path={path} roots={[root, ...roots]} /><FileStats file={entry.file} />
-        {artifactId && <ChevronRight size={12} aria-hidden="true" />}
       </Button>
       {menu}
-      {artifactId && target && !target.copyOnly && entry.file.kind !== 'delete' &&
+      {artifactId && <IconButton size="sm" className="thread-file-expand" label={t('files.expand', { path: label })}
+        aria-expanded={expanded} icon={<ChevronRight size={12} aria-hidden="true" />} onClick={toggle} />}
+      {expanded && artifactId && target && !target.copyOnly && entry.file.kind !== 'delete' &&
         <IconButton size="sm" className="thread-file-open" label={t('markdown.openInEditor') + ' · ' + label}
           icon={<SquareArrowOutUpRight size={13} aria-hidden="true" />} onClick={() => onOpen(entry)} />}
     </div>

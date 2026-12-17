@@ -5,8 +5,8 @@
 .thread-file-activity > div { min-width: 0; max-width: 100%; }
 .thread-file-operation { display: flex; align-items: center; min-width: 0; }
 .thread-file-operation > .thread-file-entry { min-width: 0; position: relative; }
-.thread-view .thread-file-open { min-width: 28px; min-height: 28px; flex-shrink: 0; padding: 6px; color: var(--tx-muted); }
-.thread-file-entry[aria-expanded="true"] > svg:last-child { transform: rotate(90deg); }
+.thread-view .thread-file-expand, .thread-view .thread-file-open { min-width: 28px; min-height: 28px; flex-shrink: 0; padding: 6px; color: var(--tx-muted); }
+.thread-file-expand[aria-expanded="true"] svg { transform: rotate(90deg); }
 .thread-inline-evidence { max-height: 360px; min-width: 0; overflow: auto; margin: 6px 0 12px; border: 1px solid color-mix(in srgb, var(--bd-subtle) 55%, transparent); border-radius: var(--radius-sm); background: var(--surface-raised); }
 .thread-inline-evidence p, .thread-inline-evidence > div[role="alert"] { padding: 10px 12px; color: var(--tx-muted); font-size: var(--fs-2xs); }
 .thread-inline-evidence pre { padding: 12px; font: 11px/1.7 var(--font-mono); overflow: auto; }
