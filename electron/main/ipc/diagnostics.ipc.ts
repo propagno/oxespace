@@ -16,6 +16,7 @@ import type { IncidentJournal } from '../services/diagnostics/incident-journal'
 
 /** What the B8.3 measurements read from the rest of the app; each is optional, and missing ones read as zero. */
 export interface DiagnosticsSources {
+  idleDiagnostics?: () => readonly { threadId: string; reason: import('../../../shared/types/resources').IdleReason }[]
   terminals?: {
     counts(): { running: number; agents: number }
     liveShellProcesses?(): readonly import('../services/diagnostics/agent-processes').ManagedShellRoot[]
@@ -164,7 +165,14 @@ export function registerDiagnosticsIpc(
   ipcMain.handle(IPC_CHANNELS.diagnostics.resourceUsage, async (_event, ...args: unknown[]) => {
     noInput(args)
     const { resourceSnapshot } = await import('../services/diagnostics/resource-monitor')
-    return resourceSnapshot(sources.terminals?.liveShellProcesses?.() ?? [])
+    const snapshot = await resourceSnapshot(sources.terminals?.liveShellProcesses?.() ?? [])
+    if (!sources.idleDiagnostics || !snapshot.groups.some(g => g.kind === 'agent' && g.threadId)) return snapshot
+    // Annotate registered roots only. Never expose unrelated conversations or mutate the shared snapshot.
+    const reasons = new Map(sources.idleDiagnostics().map(row => [row.threadId, row.reason]))
+    return { ...snapshot, groups: snapshot.groups.map(g => {
+      const reason = g.kind === 'agent' && g.threadId && reasons.get(g.threadId)
+      return reason ? { ...g, idleReason: reason } : g
+    }) }
   })
   ipcMain.handle(IPC_CHANNELS.diagnostics.killProcessGroup, async (_event, ...args: unknown[]) => {
     const input = strictInput(args, ['groupId'], true)

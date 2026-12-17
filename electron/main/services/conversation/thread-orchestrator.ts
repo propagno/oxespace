@@ -7,7 +7,7 @@ import type { ThreadNativeCli } from './thread-cli'
 import type { ThreadModelService } from './thread-models'
 import { assertThreadSend, originAuthor, type ThreadSendOrigin } from './thread-send-origin'
 import { wrapTeammateText } from './teammate-envelope'
-import { idleSuspendMinutes, setIdleSuspendMinutes, suspendIdle, type IdleHost } from './thread-idle'
+import { idleSuspendMinutes, setIdleSuspendMinutes, suspendIdle, idleDiagnostics, providerActivity, type IdleActivity, type IdleHost } from './thread-idle'
 import { newConversationAccess, setNewConversationAccess } from './thread-defaults'
 import type { ThreadAccess } from '../../../../shared/threadAccess'
 import { failoverMove, returnMove, setBackupModels } from './provider-failover'
@@ -96,7 +96,7 @@ export class ThreadOrchestrator {
   private stopping = false
   private readonly configuring = new Set<string>()
   /** Last provider event, message or connection per live adapter; drives idle suspension. */
-  private readonly lastActivity = new Map<string, number>()
+  private readonly lastActivity = new Map<string, IdleActivity>()
   /** Live sessions holding "allow for the session" grants, which a restarted process would forget. */
   private readonly sessionGrants = new Set<string>()
   private readonly suspending = new Map<string, Promise<void>>()
@@ -178,18 +178,16 @@ export class ThreadOrchestrator {
   setIdleSuspendMinutes(minutes: number): number { return setIdleSuspendMinutes(this.db, minutes) }
   /** Closes the agent process of conversations idle longer than the setting (see thread-idle). */
   suspendIdle(now = Date.now()): Promise<string[]> { return suspendIdle(this.idleHost(), now) }
+  idleDiagnostics(now = Date.now()) { return idleDiagnostics(this.idleHost(), now) }
   private idleHost(): IdleHost {
     return {
       db: this.db,
       isStopping: () => this.stopping,
-      adapters: () => [...this.adapters],
-      hasAdapter: (id, expected) => expected ? this.adapters.get(id) === expected : this.adapters.has(id),
-      lastActivity: id => this.lastActivity.get(id),
-      touch: (id, at) => { this.lastActivity.set(id, at) },
-      detach: id => { this.adapters.delete(id); this.lastActivity.delete(id) },
-      trackClosing: (id, closing) => { this.suspending.set(id, closing) },
-      untrackClosing: (id, closing) => { if (this.suspending.get(id) === closing) this.suspending.delete(id) },
-      isHeld: id => this.busy.has(id) || this.starting.has(id) || this.finalizing.has(id) || this.configuring.has(id) || this.observations.has(id) || this.sessionGrants.has(id),
+      adapters: this.adapters, activity: this.lastActivity, closing: this.suspending,
+      holds: {
+        running: this.busy, starting: this.starting, finalizing: this.finalizing, configuring: this.configuring,
+        observing: this.observations, grant: this.sessionGrants
+      },
       openRequests: (id, generation) => this.requests.list(id, generation).length,
       closeSession: (id, at) => this.sessions.close(id, at),
       read: id => this.read(id),
@@ -573,7 +571,7 @@ export class ThreadOrchestrator {
       await adapter.approve(requestId, accepting ? 'accept' : 'decline')
     }
     confirm?.()
-    this.lastActivity.set(id, Date.now()); grantSession?.()
+    this.lastActivity.set(id, { at: Date.now(), source: 'response' }); grantSession?.()
     if (response.decision === 'acceptForSession') this.sessionGrants.add(id)
     if (!confirm && request && (request.kind === 'approval' || request.kind === 'permissions')) {
       this.audit(id, { action: 'approval', actor: 'user', summary: approvalAuditSummary(request, response, grantSession) })
@@ -759,7 +757,7 @@ export class ThreadOrchestrator {
       if (slot !== undefined) this.save(snapshot, { eventsFrom: slot })
       return
     }
-    this.lastActivity.set(id, Date.now())
+    providerActivity(this.lastActivity, id, event.type)
     if (event.type === 'delta' && event.offset === undefined) {
       if (!this.deltas.has(id) && !this.threadExistsStmt.get(id)) { this.applyEvent(id, event); return }
       this.deltas.push(id, event, generation)

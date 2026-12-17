@@ -49,6 +49,10 @@ mod tests {
             started,
             private_resident_bytes: None,
             private_commit_bytes: None,
+            pss_requested: None,
+            pss_bytes: None,
+            swap_pss_bytes: None,
+            pss_sampled_at: None,
             memory_bytes: 32,
             cpu_percent: 1.5,
             read_bytes: 512,
@@ -67,6 +71,35 @@ mod tests {
             groups: vec![],
             samples,
         }
+    }
+
+    #[test]
+    fn linux_memory_is_additive_and_distinguishes_zero_from_absence() {
+        let mut row = sample(21, 20, 100);
+        let legacy = serde_json::to_value(&row).unwrap();
+        for field in ["pssRequested", "pssBytes", "swapPssBytes", "pssSampledAt"] {
+            assert!(legacy.get(field).is_none());
+        }
+        assert_eq!(
+            serde_json::from_value::<ResourceSample>(legacy).unwrap(),
+            row
+        );
+        row.pss_requested = Some(true);
+        let pending = serde_json::to_value(&row).unwrap();
+        assert_eq!(pending["pssRequested"], true);
+        assert!(pending.get("pssBytes").is_none());
+        row.pss_bytes = Some(0);
+        row.swap_pss_bytes = Some(1024);
+        row.pss_sampled_at = Some(2000);
+        let value = serde_json::to_value(&row).unwrap();
+        assert_eq!(value["memoryBytes"], 32);
+        assert_eq!(value["pssBytes"], 0);
+        assert_eq!(value["swapPssBytes"], 1024);
+        assert_eq!(value["pssSampledAt"], 2000);
+        assert_eq!(
+            serde_json::from_value::<ResourceSample>(value).unwrap(),
+            row
+        );
     }
 
     #[test]

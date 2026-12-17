@@ -6,10 +6,18 @@ export interface ResourceTotals {
   /** Omitted when any included process lacks the corresponding counter. */
   privateResidentBytes?: number
   privateCommitBytes?: number
+  /** Linux diagnostics. Totals require full coverage. Timestamp is the oldest contributing reading. */
+  pssBytes?: number
+  swapPssBytes?: number
+  pssProcesses?: number
+  pssSampledAt?: number
   cpuPercent: number
   readBps: number
   writeBps: number
 }
+
+export const IDLE_REASONS = ['disabled', 'recent', 'starting', 'running', 'approval', 'queue', 'request', 'cli', 'background', 'subagent', 'grant', 'finalizing', 'configuring', 'observing', 'unavailable', 'closing', 'eligible', 'stopping'] as const
+export type IdleReason = typeof IDLE_REASONS[number]
 
 export interface ResourceGroup extends ResourceTotals {
   kind: ResourceKind
@@ -20,6 +28,7 @@ export interface ResourceGroup extends ResourceTotals {
   jobId?: string
   paneId?: string
   pids: number[]
+  idleReason?: IdleReason
 }
 
 export interface ResourceSnapshot extends ResourceTotals {

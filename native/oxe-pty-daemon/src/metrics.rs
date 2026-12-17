@@ -1,7 +1,11 @@
 //! Aggregated CPU & memory accounting across process trees (PTY sessions, agent CLIs, MCP servers).
 
+#[cfg(target_os = "linux")]
+mod linux_memory;
 #[cfg(windows)]
 pub mod private_memory;
+#[cfg(any(target_os = "linux", test))]
+mod rollup;
 
 use crate::job::ProcessTreeGuard;
 use crate::protocol::{
@@ -21,11 +25,26 @@ pub struct TrackedGroup {
 
 pub struct ResourceCollector {
     sys: System,
+    #[cfg(target_os = "linux")]
+    proportional: Option<linux_memory::Collector>,
 }
 
 impl ResourceCollector {
     pub fn new() -> Self {
-        Self { sys: System::new() }
+        Self {
+            sys: System::new(),
+            #[cfg(target_os = "linux")]
+            proportional: (std::env::var_os("OXESPACE_LINUX_PSS").as_deref()
+                == Some(std::ffi::OsStr::new("1")))
+            .then(linux_memory::Collector::default),
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn enrich_linux(&mut self, samples: &mut [ResourceSample]) {
+        if let Some(meter) = &mut self.proportional {
+            meter.enrich(samples);
+        }
     }
 
     pub fn available_ram(&mut self) -> (u64, u64) {
@@ -96,6 +115,10 @@ impl ResourceCollector {
                     started: p.start_time(),
                     private_resident_bytes: None,
                     private_commit_bytes: None,
+                    pss_requested: None,
+                    pss_bytes: None,
+                    swap_pss_bytes: None,
+                    pss_sampled_at: None,
                     cpu_percent: cpu(p),
                     memory_bytes: p.memory(),
                     read_bytes: io.total_read_bytes,

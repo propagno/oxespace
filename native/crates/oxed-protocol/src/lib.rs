@@ -405,6 +405,16 @@ pub struct ResourceSample {
     pub private_resident_bytes: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub private_commit_bytes: Option<u64>,
+    /// Linux diagnostics only. Absent on older daemons and when disabled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pss_requested: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pss_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swap_pss_bytes: Option<u64>,
+    /// Unix milliseconds of this process's rollup, independent of the RSS sample.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pss_sampled_at: Option<u64>,
     pub memory_bytes: u64,
     pub cpu_percent: f32,
     pub read_bytes: u64,

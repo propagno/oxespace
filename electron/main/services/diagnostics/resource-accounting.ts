@@ -8,6 +8,10 @@ export interface Sample {
   /** Omitted when any included process lacks the corresponding counter. */
   privateResidentBytes?: number
   privateCommitBytes?: number
+  pssRequested?: boolean
+  pssBytes?: number
+  swapPssBytes?: number
+  pssSampledAt?: number
   cpuPercent: number
   readBytes: number
   writtenBytes: number
@@ -15,6 +19,26 @@ export interface Sample {
 }
 export type Root = Pick<ResourceGroup, 'kind' | 'rootPid' | 'provider' | 'threadId' | 'workspaceId' | 'jobId' | 'paneId'>
 export const backgroundRoots = new Map<number, Root>()
+
+function addMemory(target: ResourceTotals, s: Sample, at: number): void {
+  const requested = s.pssRequested === true
+  const time = s.pssSampledAt
+  const fresh = requested && time !== undefined && Number.isSafeInteger(time) && time > 0
+    && time <= at && at - time <= 30_000 && Number.isSafeInteger(s.pssBytes) && (s.pssBytes ?? -1) >= 0
+  if (requested) {
+    target.pssProcesses = (target.pssProcesses ?? 0) + (fresh ? 1 : 0)
+    if (fresh) target.pssSampledAt = Math.min(target.pssSampledAt ?? time, time)
+  }
+  for (const key of ['privateResidentBytes', 'privateCommitBytes', 'pssBytes', 'swapPssBytes'] as const) {
+    if (target.processes && target[key] === undefined) continue
+    const bytes = s[key]
+    const needsFresh = key === 'pssBytes' || key === 'swapPssBytes' || (requested && key === 'privateResidentBytes')
+    const sum = (target[key] ?? 0) + (bytes ?? 0)
+    if ((needsFresh && !fresh) || bytes === undefined || !Number.isSafeInteger(bytes) || bytes < 0 || !Number.isSafeInteger(sum)) {
+      delete target[key]
+    } else target[key] = sum
+  }
+}
 
 function empty(): ResourceTotals {
   return { processes: 0, memoryBytes: 0, cpuPercent: 0, readBps: 0, writeBps: 0 }
@@ -71,15 +95,7 @@ export function accountResources(
     group.pids.push(s.pid)
     const last = previous?.samples.get(s.pid)
     for (const target of [group, totals]) {
-      // Never turn missing counters into a zero reading or a partial total.
-      for (const key of ['privateResidentBytes', 'privateCommitBytes'] as const) {
-        const bytes = s[key]
-        if (bytes === undefined || !Number.isSafeInteger(bytes) || bytes < 0) {
-          delete target[key]
-        } else if (!target.processes || target[key] !== undefined) {
-          target[key] = (target[key] ?? 0) + bytes
-        }
-      }
+      addMemory(target, s, at)
       target.processes++
       target.memoryBytes += s.memoryBytes
       target.cpuPercent += s.cpuPercent

@@ -1,3 +1,4 @@
+import type { IdleReason } from '../../../../shared/types/resources'
 import type { AppDatabase } from '../../db'
 import type { AgentConversationAdapter, ConversationThread, ThreadSnapshot } from '../../../../shared/types/thread'
 import { THREAD_IDLE_SUSPEND_CHOICES, THREAD_IDLE_SUSPEND_DEFAULT_MINUTES } from '../../../../shared/threadLimits'
@@ -20,36 +21,68 @@ export function setIdleSuspendMinutes(db: AppDatabase, minutes: number): number 
   return minutes
 }
 
-/** What idle suspension needs from the orchestrator, and nothing more. */
+export interface IdleActivity {
+  at: number
+  source: 'connect' | 'reuse' | 'response' | 'provider' | 'observed'
+  /** Snapshot-only blocker seen by the last sweep, invalidated by new activity. */
+  blocker?: IdleReason
+}
+export interface IdleDiagnostic {
+  threadId: string
+  reason: IdleReason
+  lastActivityAt?: number
+  lastActivitySource?: IdleActivity['source']
+}
+
+/** Record useful provider activity without allocating a new entry for each delta. */
+export function providerActivity(history: Map<string, IdleActivity>, id: string, type: string): void {
+  // Liveness and accounting are still delivered. They cannot keep an idle CLI alive.
+  if (type === 'native-signal' || type === 'context-usage' || type === 'turn-cost') return
+  const item = history.get(id)
+  if (!item) history.set(id, { at: Date.now(), source: 'provider' })
+  else { item.at = Date.now(); item.source = 'provider'; item.blocker = undefined }
+}
+
 export interface IdleHost {
   db: AppDatabase
   isStopping(): boolean
-  adapters(): Array<[string, AgentConversationAdapter]>
-  hasAdapter(id: string, expected?: AgentConversationAdapter): boolean
-  lastActivity(id: string): number | undefined
-  touch(id: string, at: number): void
-  /** Removes the adapter and its activity record, so a new message opens a new process. */
-  detach(id: string): void
-  /** Lets a message sent during the close wait for it; cleared once the close ends. */
-  trackClosing(id: string, closing: Promise<void>): void
-  untrackClosing(id: string, closing: Promise<void>): void
-  /** A turn, its finish, a reconfiguration, a provider observation or a session-only grant holds the process. */
-  isHeld(id: string): boolean
+  adapters: Map<string, AgentConversationAdapter>
+  activity: Map<string, IdleActivity>
+  closing: Map<string, Promise<void>>
+  holds: Partial<Record<IdleReason, { has(id: string): boolean }>>
   openRequests(id: string, generation: number): number
   closeSession(id: string, at: number): NonNullable<ConversationThread['connection']>
   read(id: string): ThreadSnapshot
   save(snapshot: ThreadSnapshot, options?: ThreadHistoryWriteOptions): void
 }
 
-function canSuspend(host: IdleHost, id: string, adapter: AgentConversationAdapter, now: number): boolean {
-  if (host.isHeld(id)) return false
-  if (adapter.hasPendingBackground?.(now)) return false
-  let snapshot: ThreadSnapshot
-  try { snapshot = host.read(id) } catch { return false }
+function liveBlocker(host: IdleHost, id: string, adapter: AgentConversationAdapter, now: number): IdleReason | undefined {
+  if (host.isStopping()) return 'stopping'
+  for (const reason of Object.keys(host.holds) as IdleReason[]) if (host.holds[reason]?.has(id)) return reason
+  if (adapter.hasPendingBackground?.(now)) return 'background'
+}
+
+/** Never rehydrate or touch a conversation on a monitor poll. Only the sweep reads its snapshot. */
+export function idleDiagnostics(host: IdleHost, now: number): IdleDiagnostic[] {
+  const result: IdleDiagnostic[] = []
+  const minutes = idleSuspendMinutes(host.db)
+  for (const [threadId, adapter] of host.adapters) {
+    const item = host.activity.get(threadId)
+    const reason = !minutes ? 'disabled' : liveBlocker(host, threadId, adapter, now)
+      ?? (!item || now - item.at < minutes * 60_000 ? 'recent' : item.blocker ?? 'eligible')
+    result.push({ threadId, reason, lastActivityAt: item?.at, lastActivitySource: item?.source })
+  }
+  for (const threadId of host.closing.keys()) result.push({ threadId, reason: 'closing' })
+  return result
+}
+
+function snapshotBlocker(host: IdleHost, id: string, snapshot: ThreadSnapshot): IdleReason | undefined {
   const thread = snapshot.thread
-  if (thread.status === 'running' || thread.status === 'approval' || thread.cliActive || thread.queue?.length) return false
-  if (host.openRequests(id, thread.generation ?? 1)) return false
-  return !snapshot.events.some(event => event.type === 'subagent' && event.state === 'running')
+  if (thread.status === 'running' || thread.status === 'approval') return thread.status
+  if (thread.cliActive) return 'cli'
+  if (thread.queue?.length) return 'queue'
+  if (host.openRequests(id, thread.generation ?? 1)) return 'request'
+  if (snapshot.events.some(event => event.type === 'subagent' && event.state === 'running')) return 'subagent'
 }
 
 /**
@@ -61,25 +94,35 @@ export async function suspendIdle(host: IdleHost, now = Date.now()): Promise<str
   const minutes = idleSuspendMinutes(host.db)
   if (!minutes || host.isStopping()) return []
   const suspended: string[] = []
-  for (const [id, adapter] of host.adapters()) {
+  for (const [id, adapter] of [...host.adapters]) {
     // Earlier closes yield to other sweeps, shutdown and provider replacement.
     if (host.isStopping()) break
-    if (!host.hasAdapter(id, adapter)) continue
-    const since = host.lastActivity(id)
-    if (since === undefined) { host.touch(id, now); continue }
-    if (now - since < minutes * 60_000 || !canSuspend(host, id, adapter, now)) continue
-    host.detach(id)
-    const closing = adapter.dispose().catch(() => {})
-    host.trackClosing(id, closing)
-    try { await closing } finally { host.untrackClosing(id, closing) }
-    // A message sent while the process was closing already started a new session.
-    if (host.hasAdapter(id)) continue
+    if (host.adapters.get(id) !== adapter) continue
+    const item = host.activity.get(id)
+    if (!item) { host.activity.set(id, { at: now, source: 'observed' }); continue }
+    if (now - item.at < minutes * 60_000 || liveBlocker(host, id, adapter, now)) continue
+    let generation: number
     try {
       const snapshot = host.read(id)
+      generation = snapshot.thread.generation ?? 1
+      item.blocker = snapshotBlocker(host, id, snapshot)
+    } catch { item.blocker = 'unavailable'; continue }
+    if (item.blocker) continue
+    host.adapters.delete(id)
+    host.activity.delete(id)
+    let failed = false
+    const closing = adapter.dispose().catch(() => { failed = true })
+    host.closing.set(id, closing)
+    try { await closing } finally { if (host.closing.get(id) === closing) host.closing.delete(id) }
+    if (failed) { recordRuntime('thread-suspend', { thread: id, state: 'failed' }); continue }
+    if (host.isStopping() || host.adapters.has(id)) continue
+    try {
+      const snapshot = host.read(id)
+      if ((snapshot.thread.generation ?? 1) !== generation) continue
       snapshot.thread.connection = { ...host.closeSession(id, now), suspendedAt: now }
       snapshot.thread.capabilities = threadCapabilityManifest(snapshot.thread.provider, adapter.capabilities, false, adapter.evidence, snapshot.thread)
       host.save(snapshot, { eventsFrom: snapshot.events.length })
-    } catch { /* Deleted while closing. */ }
+    } catch { continue } // Conversation removed while the old process was closing.
     recordRuntime('thread-suspend', { thread: id })
     suspended.push(id)
   }

@@ -25,6 +25,8 @@ export interface ManagedMcpServer {
 }
 
 export interface ManagedMcp {
+  /** Explicit profile for writable OxeChat Claude launches only. */
+  claudeManagedOnly?: true
   servers: ManagedMcpServer[]
   /** Values for the process variables referenced by `servers`. */
   env: Record<string, string>

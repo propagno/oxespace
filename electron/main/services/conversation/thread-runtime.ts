@@ -25,6 +25,7 @@ import { sessionToolPlan, usesToolSearch } from './tool-groups'
 import { effectiveToolModes, toolConfigSubject } from '../policy/tool-config'
 import { ThreadPermissionStore } from './thread-permissions'
 import { readManagedMcp } from './thread-managed-mcp'
+import { claudeMcpProfile } from './claude-mcp-profile'
 import { ThreadAttachmentStore } from './thread-attachments'
 import { notifyAgentsChanged } from '../agents/agents-notifier'
 import { managedAgentProcessRegistry } from '../diagnostics/agent-process-registry'
@@ -92,7 +93,8 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
       assertProviderAllowed(thread.provider, thread.rootPath)
       const managed = readManagedMcp(db, [thread.workspaceId, ...projectWorkspaces], process.platform, name => mcpServerAllowed(name, thread.rootPath))
       // Claude's artifact tools (publish to claude.ai) when the person turned them on in Settings › Agents.
-      const env = { ...managed.env, ...prepared, ...toolSearchEnvironment(thread.provider), ...claudeArtifactsEnvironment(thread.provider, readClaudeArtifacts(db)), ...extraEnv }
+      const appEnv = { ...prepared, ...toolSearchEnvironment(thread.provider), ...claudeArtifactsEnvironment(thread.provider, readClaudeArtifacts(db)), ...extraEnv }
+      const env = { ...managed.env, ...appEnv }
       // Deny rules for MCP tools take effect when the session starts.
       // Policy denials by name too, so a server configured directly in the CLI is excluded as well.
       const permissionStore = new ThreadPermissionStore(db)
@@ -113,7 +115,14 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
       const { tools, enableable } = sessionToolPlan(usesToolSearch(thread.provider, { ...process.env, ...env }), threadToolRoles(db, thread.id), modes, { provider: thread.provider })
       const accountEnv = providerAccounts?.resolveAccountEnv(thread.provider, thread.accountId)
       const deniedTools = policyDeniedToolNames(thread.rootPath)
-      const transport = (args: string[], cwd: string) => new AgentProcessTransport(profile.command, threadMcpArguments(thread.provider, args, mcp.bridge, managed, denied, tools, deniedTools, enableable), cwd, env, { thread: thread.id, generation: thread.generation }, accountEnv)
+      const transport = (args: string[], cwd: string) => {
+        const launch = thread.provider === 'claude'
+          ? claudeMcpProfile(thread.rootPath, managed, denied, args.includes('--strict-mcp-config'), process.env.OXESPACE_CLAUDE_MCP_PROFILE)
+          : managed
+        const argv = threadMcpArguments(thread.provider, args, mcp.bridge, launch, denied, tools, deniedTools, enableable)
+        return new AgentProcessTransport(profile.command, argv, cwd, launch === managed ? env : { ...launch.env, ...appEnv },
+          { thread: thread.id, generation: thread.generation }, accountEnv)
+      }
       const claudeFork = thread.provider === 'claude' && !thread.nativeSessionId && thread.forkFromNativeSessionId
         ? { sessionId: randomUUID(), args: [] as const }
         : undefined
