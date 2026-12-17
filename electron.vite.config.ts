@@ -136,8 +136,8 @@ export default defineConfig({
         // bash grammar from out/main/wasm. Only those two files: no other grammar is used.
         name: 'copy-shell-parse-assets',
         closeBundle() {
-          const bashGrammar = resolve(__dirname, 'node_modules/tree-sitter-wasms/out/tree-sitter-bash.wasm')
-          if (existsSync(bashGrammar)) cpSync(bashGrammar, resolve(__dirname, 'out/main/wasm/tree-sitter-bash.wasm'))
+          const bashGrammar = resolve(__dirname, 'node_modules/@vscode/tree-sitter-wasm/wasm/tree-sitter-bash.wasm')
+          cpSync(bashGrammar, resolve(__dirname, 'out/main/wasm/tree-sitter-bash.wasm'))
           // The runtime's filename differs by major: 0.25.x ships `tree-sitter.wasm`, 0.26.x `web-tree-sitter.wasm`.
           for (const name of ['tree-sitter.wasm', 'web-tree-sitter.wasm']) {
             const coreWasm = resolve(__dirname, 'node_modules/web-tree-sitter', name)

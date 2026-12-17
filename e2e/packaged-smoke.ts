@@ -123,6 +123,8 @@ export function registerPackagedSmoke({ platform, label, bootBudgetMs }: Package
       // and that the verdicts are the safe ones.
       const check = (command: string) => page.evaluate(value => window.oxe.thread!.shellCheck!(value), command)
       expect(await check('git status'), 'the bash grammar loads from the packaged build').toMatchObject({ parser: 'bash-grammar', decision: 'allow', safeList: true })
+      // Exercise the scanner path that used to throw on a missing WASM import, then verify it is still healthy.
+      expect(await check('case word in word) git status ;; esac')).toMatchObject({ parser: 'bash-grammar' })
       expect(await check('cat src/index.ts | wc -l')).toMatchObject({ parser: 'bash-grammar', decision: 'allow', safeList: true })
       expect(await check('rm -rf build')).toMatchObject({ parser: 'bash-grammar', decision: 'ask', level: 'red', safeList: false })
       expect(await check('echo x>out')).toMatchObject({ parser: 'bash-grammar', decision: 'ask' })
