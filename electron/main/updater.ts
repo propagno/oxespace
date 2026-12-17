@@ -260,26 +260,31 @@ export async function downloadAppUpdate(): Promise<AppUpdateState> {
   return getAppUpdateState()
 }
 
+async function publishedVersion(channel: AppUpdateChannel): Promise<string> {
+  // `latest` never returns a pre-release, so the beta channel reads the list.
+  const response = await fetch(channel === 'beta' ? RELEASES_LIST_API : RELEASES_API, {
+    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'OXESpace' },
+    signal: AbortSignal.timeout(10_000)
+  })
+  if (!response.ok) throw new Error(`Release check failed (${response.status})`)
+  const body = await response.json() as unknown
+  const items = Array.isArray(body) ? body : [body]
+  const tags = items
+    .filter((item): item is { tag_name: string; draft?: boolean } => Boolean(item) && typeof (item as { tag_name?: unknown }).tag_name === 'string' && !(item as { draft?: boolean }).draft)
+    .map(item => item.tag_name)
+    .filter(tag => allowedUpdateVersion(tag.replace(/^v/, ''), channel))
+  const version = newestVersion(tags) ?? ''
+  if (!version) throw new Error('Release version unavailable')
+  return version
+}
+
 export async function checkForAppUpdates(manual = false): Promise<AppUpdateState> {
   // With updates off or a version pinned, only the person starts a check.
   if (!manual && !updatePolicy(preferences).periodic) return getAppUpdateState()
   if (manualInstall()) {
     setState({ status: 'checking', installMode: 'manual', error: null })
     try {
-      // `latest` never returns a pre-release, so the beta channel reads the list.
-      const response = await fetch(preferences.channel === 'beta' ? RELEASES_LIST_API : RELEASES_API, {
-        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'OXESpace' },
-        signal: AbortSignal.timeout(10_000)
-      })
-      if (!response.ok) throw new Error(`Release check failed (${response.status})`)
-      const body = await response.json() as unknown
-      const items = Array.isArray(body) ? body : [body]
-      const tags = items
-        .filter((item): item is { tag_name: string; draft?: boolean } => Boolean(item) && typeof (item as { tag_name?: unknown }).tag_name === 'string' && !(item as { draft?: boolean }).draft)
-        .map(item => item.tag_name)
-        .filter(tag => allowedUpdateVersion(tag.replace(/^v/, ''), preferences.channel))
-      const version = newestVersion(tags) ?? ''
-      if (!version) throw new Error('Release version unavailable')
+      const version = await publishedVersion(preferences.channel)
       const available = isNewerRelease(version, APP_VERSION)
       setState({ status: available ? 'available' : 'not-available', installMode: 'manual', availableVersion: available ? version : null, progress: null, error: null, lastCheckedAt: Date.now() })
     } catch (err) {
@@ -301,6 +306,16 @@ export async function checkForAppUpdates(manual = false): Promise<AppUpdateState
   clearOffer()
   setState({ status: 'checking', error: null })
   try {
+    // GitHub Atom includes tags before their release assets exist. The releases API
+    // excludes unpublished tags. Keep manifest and signature checks in the updater.
+    if (preferences.channel === 'beta' && !loopbackUpdateFeed()) {
+      const version = await publishedVersion('beta')
+      if (getAppUpdateState().status !== 'checking') return getAppUpdateState()
+      if (!isNewerRelease(version, APP_VERSION)) {
+        setState({ status: 'not-available', availableVersion: null, lastCheckedAt: Date.now() })
+        return getAppUpdateState()
+      }
+    }
     const result = await autoUpdaterRef.checkForUpdates()
     // Event handlers usually set available/not-available; if check returns null
     // (rate limit / no feed), keep a soft not-available unless manual.
