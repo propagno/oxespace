@@ -33,3 +33,37 @@ it('shares a measurement, excludes unrelated processes, and marks loss of the da
   vi.advanceTimersByTime(5000)
   expect(await resourceSnapshot([])).toMatchObject({ warming: false, partial: true, cpuPercent: 7, ioAvailable: false })
 })
+
+it('identifies only live daemon terminals missing a pane and keeps each process in one group', async () => {
+  vi.useFakeTimers()
+  vi.advanceTimersByTime(60000)
+  const daemonPid = process.pid + 1
+  const ids = Array.from({ length: 20 }, (_, i) => daemonPid + i * 2 + 1)
+  const sample = (pid: number, ppid = 0) => ({
+    pid, ppid, started: 100, cpuPercent: 1, memoryBytes: 500, readBytes: 0, writtenBytes: 0
+  })
+  const groups = ids.map((pid, i) => ({
+    groupId: 'terminal:secret-' + i, rootPid: pid, kind: 'terminal', pids: [pid, pid + 1],
+    label: i === 2 ? '/private/custom' : '/private/claude', processCount: 2
+  }))
+  const extra = daemonPid + 100
+  read.mockResolvedValue({
+    daemonPid,
+    groups: [...groups, { ...groups[0], rootPid: extra, pids: [extra + 1] }],
+    samples: [sample(process.pid), sample(daemonPid), sample(extra + 1), sample(extra + 2),
+      ...ids.flatMap(pid => [sample(pid, daemonPid), sample(pid + 1, pid)])]
+  })
+  const panes = ids.slice(0, 2).map(pid => ({ pid, contextId: 'pane:' + pid }))
+  const result = await resourceSnapshot(panes)
+  const detached = result.groups.filter(group => group.detachedTerminal)
+  expect(detached).toHaveLength(18)
+  expect(detached.every(group => group.processes === 2 && group.memoryBytes === 1000)).toBe(true)
+  expect(detached.find(group => group.rootPid === ids[3])).toMatchObject({ provider: 'claude', detachedTerminal: { startedAt: 100000 } })
+  expect(JSON.stringify(result)).not.toMatch(/private|secret-/)
+  expect(result.groups.filter(group => group.paneId)).toHaveLength(2)
+  expect(result.processes).toBe(43)
+  vi.advanceTimersByTime(5000)
+  const restored = await resourceSnapshot([...panes, { pid: ids[2], contextId: 'pane:restored' }])
+  expect(restored.groups.filter(group => group.detachedTerminal)).toHaveLength(17)
+  expect(restored.processes).toBe(result.processes)
+})

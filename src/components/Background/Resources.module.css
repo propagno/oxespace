@@ -35,5 +35,8 @@
 .row { border-bottom: 1px solid var(--bd-subtle); padding: var(--space-2) 0; }
 .row summary { cursor: pointer; }
 .row summary strong::before { content: '▸ '; }
-.row[open] summary strong::before { content: '▾ '; }
+.detached { padding-inline-start: var(--space-3); border-inline-start: 2px solid var(--bd-default); }
+.detached .row:last-child { border-bottom: 0; }
+.row summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.row[open] > summary strong::before { content: '▾ '; }
 @media (max-width: 820px) { .indicator span { display: none; } }

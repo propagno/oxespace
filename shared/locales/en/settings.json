@@ -273,10 +273,10 @@
       "antivirusHint": "Antivirus scanning (MsMpEng.exe) is using {{percent}}% CPU. Excluding your project build caches in Windows Security may reduce latency.",
       "managedTitle": "Managed by OXESpace",
       "managedEmpty": "No OXESpace-managed agent processes are running right now.",
-      "externalTitle": "External agent processes",
-      "externalReadOnly": "Read only · started outside OXESpace",
-      "externalEmpty": "No external agent processes detected on this machine.",
-      "externalBadge": "External",
+      "externalTitle": "Unlinked agents",
+      "externalReadOnly": "Read only. In Resources, check whether the PID belongs to a terminal without a tab.",
+      "externalEmpty": "No unlinked agents detected.",
+      "externalBadge": "Unlinked",
       "childrenCount_one": "+{{count}} child",
       "childrenCount_other": "+{{count}} children",
       "summary": {
@@ -284,7 +284,7 @@
         "managedRam": "Managed RAM",
         "activeIdle": "Active / Idle",
         "activeIdleValue": "{{active}} active · {{idle}} idle",
-        "externalCount": "External agents"
+        "externalCount": "Unlinked"
       },
       "units": {
         "percent": "{{value}}%",

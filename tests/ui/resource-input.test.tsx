@@ -93,3 +93,26 @@ it('shows PSS coverage and retention reason without inventing a partial total', 
   expect(screen.getByText('resources.pss').querySelector('b')?.textContent).toBe('—')
   expect(screen.queryByText('resources.swapPss')).toBeNull()
 })
+
+it('separates daemon terminals without a tab and exposes their PID and start time read-only', async () => {
+  const totals = { processes: 2, memoryBytes: 2 ** 20, cpuPercent: 1, readBps: 0, writeBps: 0 }
+  const resourceUsage = vi.fn(async (): Promise<ResourceSnapshot> => ({
+    at: Date.now(), partial: false, warming: false, ioAvailable: false, systemMemory: 10000, availableMemory: 5000,
+    ...totals, processes: 4, memoryBytes: 2 ** 21,
+    groups: [
+      { kind: 'terminal', rootPid: 41, provider: 'claude', pids: [41, 42], detachedTerminal: { startedAt: 100000 }, ...totals },
+      { kind: 'terminal', rootPid: 51, pids: [51, 52], ...totals }
+    ]
+  }))
+  vi.stubGlobal('oxe', { diagnostics: { resourceUsage } })
+  render(<ResourcePanel />)
+  const list = await screen.findByTestId('detached-terminals')
+  expect(list.querySelector('summary')?.textContent).toContain('resources.detachedTerminals (1)')
+  fireEvent.click(list.querySelector('summary')!)
+  fireEvent.click(screen.getByText('claude · PID 41'))
+  expect(list.textContent).toContain('resources.terminalStart')
+  expect(list.textContent).toContain('PID 41, 42')
+  expect(list.textContent).not.toContain('PID 51')
+  expect(list.querySelector('button')).toBeNull()
+  expect(screen.getAllByText('PID 41, 42')).toHaveLength(1)
+})

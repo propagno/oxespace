@@ -4,6 +4,7 @@ import type { ResourceSnapshot } from '../../../../shared/types/resources'
 import { getActivePtyDaemonClient } from '../terminal/daemon-pty'
 import { observeNative } from '../conversation/native-timing'
 import { rustChatEnabled } from '../conversation/rust-chat'
+import { externalProviderForName } from './agent-executables'
 import { managedAgentProcessRegistry } from './agent-process-registry'
 import { accountResources, backgroundRoots, trackedKind, type Root, type SampleFrame, type Sample } from './resource-accounting'
 
@@ -61,7 +62,18 @@ async function sample(shells: readonly { pid: number; contextId: string }[]): Pr
       roots.set(agent.rootPid, { kind: 'agent', rootPid: agent.rootPid, provider: agent.provider, threadId })
     }
     for (const g of [...usage.groups].sort((a, b) => a.processCount - b.processCount)) {
-      const root = roots.get(g.rootPid) ?? { kind: trackedKind(g.kind), rootPid: g.rootPid }
+      const owner = roots.get(g.rootPid)
+      const root: Root = owner ?? { kind: trackedKind(g.kind), rootPid: g.rootPid }
+      const sample = samples.get(g.rootPid)
+      // Only the daemon's own live PTY groups qualify. A missing pane does not
+      // grant control of this process or imply that its work has finished.
+      if (!owner && g.kind === 'terminal' && g.groupId?.startsWith('terminal:') && sample && g.pids.includes(g.rootPid)) {
+        const provider = externalProviderForName(g.label ?? '')
+        if (provider) root.provider = provider
+        // sysinfo reports seconds since epoch. Never forward raw command paths or daemon IDs.
+        const startedAt = sample.started * 1000
+        root.detachedTerminal = startedAt > 0 && startedAt <= at ? { startedAt } : {}
+      }
       if (g.pids.includes(g.rootPid)) roots.set(g.rootPid, root)
       for (const pid of g.pids) if (!detached.has(pid)) detached.set(pid, root)
     }

@@ -183,6 +183,10 @@
     "noFilterMatch": "No files match the filter"
   },
   "resources": {
+    "process": "process",
+    "detachedTerminals": "Terminals without a tab",
+    "detachedHint": "The OXESpace terminal service keeps these processes running without a connected tab in this window. They may still be working.",
+    "terminalStart": "Started",
     "cpu": "CPU",
     "ram": "Resident sum",
     "missingRoot": "Original process absent from sample",
