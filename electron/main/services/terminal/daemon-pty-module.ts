@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import type { IPty, IPtyForkOptions, IWindowsPtyForkOptions } from 'node-pty'
-import type { PtyModule } from './session-start'
+import type { IPty } from 'node-pty'
+import type { PtyModule, TerminalForkOptions } from './session-start'
 import { DaemonPtyProxy } from './daemon-pty-transport'
 import type { DaemonAttachedSession, DaemonPtyClient } from './daemon-pty'
 import type {
@@ -39,9 +39,22 @@ export function createDaemonPtyModule(client: DaemonPtyClient): DaemonPtyModule 
   return {
     mode: 'daemon',
     owns: pty => pty instanceof DaemonPtyProxy && pty.belongsTo(client),
-    spawn(file: string, args: string[], options: IPtyForkOptions | IWindowsPtyForkOptions): IPty {
+    async restorePane(sessionId, cwd, signal, validate) {
+      const live = (await client.listSessions()).find(item => item.alive && item.sessionId === sessionId)
+      if (!live || signal.aborted) return
+      if (live.cwd !== cwd) throw new Error('The running terminal belongs to a different directory.')
+      validate(live.process)
+      const { session, pty, prologue, ringTail } = await client.attachSession(sessionId)
+      if (signal.aborted || !session.alive || session.pid !== live.pid || session.startedAt !== live.startedAt || session.cwd !== cwd || session.sessionId !== sessionId) {
+        await client.detachSession(sessionId)
+        if (signal.aborted) return
+        throw new Error('Terminal changed while reconnecting. Retry the connection.')
+      }
+      return { pty, replay: prologue + ringTail, startedAt: session.startedAt }
+    },
+    spawn(file: string, args: string[], options: TerminalForkOptions): IPty {
       const env = (options.env ?? {}) as Record<string, string>
-      const sessionId = env.OXESPACE_PANE_ID || randomUUID()
+      const sessionId = options.daemonPaneId ?? randomUUID()
       const cols = options.cols ?? 80
       const rows = options.rows ?? 24
       const proxy = new DaemonPtyProxy(sessionId, client, { pid: 0, process: file, cols, rows })

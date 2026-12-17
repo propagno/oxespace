@@ -35,7 +35,7 @@ import { ShellCommandOscScanner } from './terminal/shell-command-osc'
 import { PaneBranchTracker, samePaneBranch } from './terminal/pane-branch'
 import { SizeLeases } from './terminal/size-lease'
 import { desktopStartSize, keepDesktopSize } from './terminal/restart-size'
-import { Da1Filter } from './pty-da1'
+import { Da1Filter, stripDa1 } from './pty-da1'
 import { LEVER_I_FLUSH_BYTES, LEVER_I_FLUSH_MS, TERMINAL_LEVERS_ENV, terminalLevers, type TerminalLever } from '../../../shared/terminal-levers'
 import type { TerminalActivityEvent, TerminalSizeLeaseEvent, TerminalAttachInput, TerminalAttachResult, TerminalDataEvent, TerminalDetachInput, TerminalDetachResult, TerminalExitEvent, TerminalQuitBehavior, TerminalResizeInput, TerminalStatusResult, TerminalStopInput, TerminalWriteInput, PaneAgentResume, PaneAgentSession, TerminalBranchChangedEvent, TerminalPaneBranch } from '../../../shared/types/ipc'
 
@@ -90,6 +90,7 @@ const RECLAIM_IDLE_MS = 30_000
 
 export class TerminalManager {
   private readonly starting = new Map<string, Promise<void>>()
+  private readonly stoppingDaemonPanes = new Map<string, Promise<void>>()
   private readonly launchControllers = new Map<string, AbortController>()
   private readonly starter: SessionStarter
   private readonly output: SessionOutput
@@ -210,7 +211,11 @@ export class TerminalManager {
     if (pending) return pending
     const controller = new AbortController()
     this.launchControllers.set(input.paneId, controller)
-    const task = afterPaneDiscovery(Boolean(input.agentCommand || input.resumeAgent) && !this.discovery, () => this.starter.start(input, controller.signal)).finally(() => { // OXE-505
+    const stopping = this.stoppingDaemonPanes.get(input.paneId)
+    const task = afterPaneDiscovery(Boolean(input.agentCommand || input.resumeAgent) && !this.discovery, async () => {
+      if (stopping) await stopping
+      if (!controller.signal.aborted) await this.starter.start(input, controller.signal)
+    }).finally(() => { // OXE-505
       this.starting.delete(input.paneId)
       this.launchControllers.delete(input.paneId)
     })
@@ -219,7 +224,7 @@ export class TerminalManager {
   }
 
   /** The spawned process becomes the pane's session: its state, its output and its exit. */
-  private onStarted({ input, ptyProcess, cwd, executable, cols, rows, resumed, explicitSession, revokeProxy, command, remote }: StartedProcess): void {
+  private onStarted({ input, ptyProcess, replay, startedAt, cwd, executable, cols, rows, resumed, explicitSession, revokeProxy, command, remote }: StartedProcess): void {
     // A launch that resolved after quit began must not leak a live shell/ConPTY behind it.
     if (this.quitting) {
       void terminatePty(ptyProcess, { graceMs: QUIT_TREE_GRACE_MS })
@@ -238,7 +243,7 @@ export class TerminalManager {
     if (directHosted) { directHosted.bindPane(input.paneId); directHosted.handleFlowControl = true; directHosted.setDirectRoute(input.paneId, true, startScreen) }
     this.exits.recordStart(input.paneId, { workspaceId: input.workspaceId, agentCommand: input.agentCommand, cols, rows, resumeAgent: input.resumeAgent })
     this.sessions.set(input.paneId, {
-      sessionId: randomUUID(), launchDirectory: cwd, executable, startedAt: Date.now(),
+      sessionId: randomUUID(), launchDirectory: cwd, executable, startedAt: startedAt ?? Date.now(),
       paneId: input.paneId, workspaceId: input.workspaceId, pty: ptyProcess,
       ...(directHosted ? { directHostId: directHosted.hostSessionId } : {}),
       agentCommand: input.agentCommand, resumeAgent: input.resumeAgent, resumed, revokeProxy,
@@ -262,6 +267,8 @@ export class TerminalManager {
     })
     if (!remote) this.trackBranch(input.paneId, cwd)
     this.observer?.start(input.paneId, input.workspaceId, cols, rows, command, remote ? { remote: true } : undefined)
+    // Historical terminal queries must never cause a new reply to be written to the live shell.
+    if (replay) this.sessions.get(input.paneId)?.outputBatcher.push(stripDa1(replay))
     ptyProcess.onData((data) => {
       const session = this.sessions.get(input.paneId)
       if (session) this.output.receive(session, data, directHosted?.lastDataMeta)
@@ -615,8 +622,20 @@ export class TerminalManager {
     // One shutdown RPC owns these trees. The drain still checks for live PIDs
     // at grace and falls back to the OS if the daemon fails or stalls.
     const bulk = this.quitting && this.platform === 'win32' && this.daemon?.owns?.(session.pty)
+    // The daemon routes commands and exit events by pane ID. Drain both the old
+    // tree kill and its exit before a stop/start can reuse that ID.
+    const exited = !this.quitting && this.daemon?.owns?.(session.pty)
+      ? new Promise<void>(resolve => session.pty.onExit(() => resolve()))
+      : undefined
     const ended = bulk ? Promise.resolve()
       : hostStop ?? terminatePty(session.pty, this.quitting ? { graceMs: QUIT_TREE_GRACE_MS, ...(this.platform === 'win32' ? { batchWindowsQuit: true } : { batchPosixQuit: true }) } : {})
+    if (exited) {
+      const pending = ended.then(() => raceWithTimeout(exited, 2000)).finally(() => {
+        this.stoppingDaemonPanes.delete(input.paneId)
+      })
+      this.stoppingDaemonPanes.set(input.paneId, pending)
+      void pending.catch(() => undefined) // end() reports the original error to its caller.
+    }
     this.sessions.delete(input.paneId)
     this.typedCommands.delete(input.paneId)
     this.sizes.forget(input.paneId)
