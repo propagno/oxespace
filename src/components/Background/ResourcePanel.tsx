@@ -51,7 +51,7 @@ export function ResourcePanel(): ReactElement {
         <span>{t('resources.pss')} <b>{sample.pssBytes === undefined ? '—' : memory(sample.pssBytes)}</b></span>
         <span>{t('resources.pssCoverage')} <b>{sample.pssProcesses}/{sample.processes}
           {sample.pssSampledAt !== undefined && <> · {Math.ceil((sample.at - sample.pssSampledAt) / 1000)} s</>}</b></span>
-        {sample.swapPssBytes !== undefined && <span>Swap PSS <b>{memory(sample.swapPssBytes)}</b></span>}
+        {sample.swapPssBytes !== undefined && <span>{t('resources.swapPss')} <b>{memory(sample.swapPssBytes)}</b></span>}
       </>}
       {sample.privateResidentBytes !== undefined &&
         <span>{t('resources.privateRam')} <b>{memory(sample.privateResidentBytes)}</b></span>}
@@ -86,7 +86,7 @@ export function ResourcePanel(): ReactElement {
         {!sample.partial && !group.pids.includes(group.rootPid) && <p>{t('resources.missingRoot')}</p>}
         {group.pssProcesses !== undefined && <p>{t('resources.pss')} · {group.pssBytes === undefined ? '—' : memory(group.pssBytes)}
           {' · '}{group.pssProcesses}/{group.processes} PID
-          {group.swapPssBytes !== undefined && <> · Swap PSS {memory(group.swapPssBytes)}</>}</p>}
+          {group.swapPssBytes !== undefined && <> · {t('resources.swapPss')} {memory(group.swapPssBytes)}</>}</p>}
         {group.privateResidentBytes !== undefined && <p>{t('resources.privateRam')} · {memory(group.privateResidentBytes)}</p>}
         {group.privateCommitBytes !== undefined && <p>{t('resources.privateCommit')} · {memory(group.privateCommitBytes)}</p>}
         {sample.ioAvailable && <p>↓ {rate(group.readBps)} · ↑ {rate(group.writeBps)}</p>}

@@ -91,5 +91,5 @@ it('shows PSS coverage and retention reason without inventing a partial total', 
   await waitFor(() => expect(screen.getByText('resources.idleSession · resources.idleReason.grant')).toBeTruthy())
   expect(screen.getByText('1/2 · 5 s')).toBeTruthy()
   expect(screen.getByText('resources.pss').querySelector('b')?.textContent).toBe('—')
-  expect(screen.queryByText(/Swap PSS/)).toBeNull()
+  expect(screen.queryByText('resources.swapPss')).toBeNull()
 })

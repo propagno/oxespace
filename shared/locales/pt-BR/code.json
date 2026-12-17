@@ -212,6 +212,7 @@
       "stopping": "Parando"
     },
     "pss": "RAM proporcional (PSS)",
+    "swapPss": "Swap PSS",
     "pssCoverage": "PIDs medidos · amostra mais antiga",
     "privateCommit": "Compromisso privado",
     "available": "Disponível no sistema",
