@@ -89,9 +89,7 @@ export class ThreadPlaceObserver {
 
   /** Where this conversation worked: its root, then each worktree, checkout and outside folder the evidence named. */
   async places(id: string): Promise<ThreadPlaces> {
-    const result = await this.deps.placeStore.list(this.deps.readThread(id))
-    const places = (await this.inDriftQueue(id, () => this.observePlaces(id))).places
-    return { ...result, places }
+    return this.inDriftQueue(id, () => this.observePlaces(id))
   }
 
   /**
@@ -226,8 +224,8 @@ export class ThreadPlaceObserver {
   }
 
   /** The places with their drift read now; a new drift is stored and saved as one place-drift event. */
-  private async observePlaces(id: string): Promise<ThreadPlaces> {
-    const result = await this.deps.placeStore.list(this.deps.readThread(id))
+  private async observePlaces(id: string, onlyPlaceId?: string): Promise<ThreadPlaces> {
+    const result = await this.deps.placeStore.list(this.deps.readThread(id), onlyPlaceId)
     const shellRunning = (this.shellTools.get(id)?.size ?? 0) > 0
     const seen = this.headsSeen(id)
     const places: ThreadPlace[] = []
@@ -290,7 +288,7 @@ export class ThreadPlaceObserver {
 
   /** A14: one place's changes against its own base; an outside folder lists what was written. */
   async placeDiff(id: string, placeId: string): Promise<ThreadPlaceDiff> {
-    const { places } = await this.places(id)
+    const { places } = await this.inDriftQueue(id, () => this.observePlaces(id, placeId))
     const place = places.find(entry => entry.id === placeId)
     if (!place) throw new MainMessageError(mainMessage('thread.place.gone', {}), 'This place is no longer part of the conversation.')
     const rows = this.deps.db.prepare('SELECT path, kind FROM thread_place_writes WHERE thread_id = ? AND place_id = ? ORDER BY at DESC, rowid DESC')

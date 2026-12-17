@@ -89,13 +89,15 @@ export class ThreadPlaceStore {
   /**
    * The places, root first; the root is made here the first time. `current` is read now.
    */
-  async list(thread: PlaceThread): Promise<ThreadPlaces> {
+  async list(thread: PlaceThread, onlyPlaceId?: string): Promise<ThreadPlaces> {
     await this.idle(thread.id)
     this.ensureRoot(thread)
     const rows = this.db.prepare(`SELECT * FROM thread_places WHERE thread_id = ?
       ORDER BY CASE kind WHEN 'root' THEN 0 ELSE 1 END, first_seen_at, rowid`).all(thread.id) as PlaceRow[]
     const filesOf = this.db.prepare('SELECT path, turn_id FROM thread_place_writes WHERE thread_id = ? AND place_id = ? ORDER BY at DESC, rowid DESC')
-    const places = await Promise.all(rows.map(async (row): Promise<ThreadPlace> => {
+    // A single diff must not resolve HEAD or load evidence for sibling worktrees.
+    const selected = onlyPlaceId === undefined ? rows : rows.filter(row => row.id === onlyPlaceId)
+    const places = await Promise.all(selected.map(async (row): Promise<ThreadPlace> => {
       const files = (filesOf.all(thread.id, row.id) as Array<{ path: string; turn_id: string | null }>).map(value => value.path)
       return {
         id: row.id, kind: row.kind, path: row.path, firstSeenAt: row.first_seen_at,

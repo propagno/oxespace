@@ -6,6 +6,7 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import { ThreadPlaceStore } from '../../../electron/main/services/conversation/thread-places'
 import { messageFromError } from '../../../shared/messages'
 import type { ThreadPlace } from '../../../shared/types/thread-places'
 import { complete, git, repository, runCleanup, same, sandbox, threadFixture, turn, write } from './fixtures/thread-fixture'
@@ -30,9 +31,13 @@ describe('A14 · Changes per place, each against its base', () => {
     write(join(repo, 'a.txt'), 'task change\n'); f.wrote([join(repo, 'a.txt')], { kind: 'update' })
     write(join(other, 'b.txt'), 'other change\n'); f.wrote([join(other, 'b.txt')], { kind: 'update' })
     await complete(f)
+    const reads = vi.spyOn(ThreadPlaceStore.prototype, 'list')
     const { places } = await f.manager.places(f.id)
     const root = await f.manager.placeDiff(f.id, at(places, repo).id)
     const second = await f.manager.placeDiff(f.id, at(places, other).id)
+    const batches = await Promise.all(reads.mock.results.map(result => result.value))
+    reads.mockRestore()
+    expect(batches.map(batch => batch.places.length)).toEqual([2, 1, 1])
     expect('groups' in root && 'task' in root.groups).toBe(true)
     if (!('task' in root.groups) || !('task' in second.groups)) throw new Error('git places diff')
     expect(paths(root.groups.task)).toEqual(['a.txt'])
