@@ -12,7 +12,7 @@ import { launchApp, openDemoWorkspace, resizeWindow } from '../helpers/launch'
  * 6. reduced motion: same rules, no cross-fade.
  *
  * A frame recorder runs in the page from the pointerdown on the button until the new view is settled, sampling every
- * animation frame. It reads the data hooks F7.2 adds: `data-view` on each view's host and `data-skeleton` on skeletons. The cold switch is OxeCode → OxeQuery (its chunk is not loaded yet); a second run slows the CPU
+ * animation frame. It reads the data hooks F7.2 adds: `data-view` on each view's host and `data-skeleton` on skeletons. The cold switch is Code → Query (its chunk is not loaded yet); a second run slows the CPU
  * ×6 (as e2e/oxequery-typing does) so the switch crosses 300 ms and the skeleton rule is exercised. e2e doubles (OXESPACE_E2E_MOCK_NATIVE).
  */
 type Frame = { t: number; pressed: boolean; busy: boolean; oldUp: boolean; newUp: boolean; skeleton: boolean; brand: boolean; spinner: boolean; dimmed: boolean; focusInNew: boolean; fading: boolean }
@@ -96,13 +96,13 @@ for (const variant of [
   { name: 'slow CPU ×6, terminal idle', cpu: 6, motion: 'full', keys: false },
   { name: 'reduced motion', cpu: 1, motion: 'reduce', keys: true }
 ] as const) {
-  test(`F7.2: a cold switch to OxeQuery follows the view-switch rules (${variant.name})`, async () => {
+  test(`F7.2: a cold switch to Query follows the view-switch rules (${variant.name})`, async () => {
     test.setTimeout(120_000)
     const { app, page, workspaceRoot } = await launchApp({ locale: 'en-US' })
     try {
       await resizeWindow(app, 1280, 860)
       // The switch must be cold: the idle preload warms the most recent view (src/lib/idlePreload.ts), which an earlier
-      // run in this profile may have left as OxeQuery (#363 CI, Linux: the chunk was loaded and the switch was warm). The
+      // run in this profile may have left as Query (#363 CI, Linux: the chunk was loaded and the switch was warm). The
       // warm path is covered in tests/view-switch.test.tsx.
       await page.evaluate(() => { localStorage.setItem('oxe.preload', 'off'); localStorage.removeItem('oxe.recent-view') })
       await page.reload()
@@ -173,7 +173,7 @@ for (const variant of [
       // 5. Focus and announcement at the commit.
       expect.soft(rec.frames.filter(f => f.focusInNew && f.t < commit).length, 'focus does not move before the commit').toBe(0)
       expect.soft(rec.frames.at(-1)?.focusInNew, 'focus lands in the new view').toBe(true)
-      expect.soft(rec.announced.filter(a => /OxeQuery/.test(a)).length, 'the mode name is announced once').toBe(1)
+      expect.soft(rec.announced.filter(a => /\bQuery\b/.test(a)).length, 'the mode name is announced once').toBe(1)
       const early = rec.keys.filter(k => k.t < commit)
       expect.soft(early.filter(k => k.where !== 'old').map(k => `${k.where}@${Math.round(k.t)}`), 'keys typed before the commit stay in the old view').toEqual([])
       // 6. Reduced motion: no cross-fade at any frame. With data-motion="reduce" every animation runs once for 0.01ms
