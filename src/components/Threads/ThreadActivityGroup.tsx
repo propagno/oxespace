@@ -314,7 +314,7 @@ function ToolStep({ event, root, threadId, onDraft, stepMedia }: { event: Tool; 
             <ChevronRight size={12} aria-hidden="true" className="thread-step-chevron" />
             <span>{editLabel}</span>
           </Button>
-          <Button variant="ghost" size="sm" data-ui="file-pill" title={fullTarget || row.target} onClick={openChanges}>
+          <Button variant="ghost" size="sm" data-ui="file-pill" title={fullTarget || row.target} aria-expanded={threadId && artifactId ? open : undefined} onClick={threadId && artifactId ? toggleOpen : openChanges}>
             <span className="thread-step-label">{row.target}</span>
           </Button>
         </>

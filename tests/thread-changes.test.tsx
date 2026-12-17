@@ -5,6 +5,7 @@ import type { ThreadEvent, ThreadSnapshot } from '../shared/types/thread'
 import { changeSummary, threadChanges, turnChanges } from '../src/components/Threads/threadChanges'
 import { parseThreadPatch, splitThreadPatch } from '../shared/threadPatch'
 import { ThreadChangesPanel } from '../src/components/Threads/ThreadChangesPanel'
+import { ThreadActivityGroup } from '../src/components/Threads/ThreadActivityGroup'
 import { ThreadFileActivity, ThreadInlineEvidence } from '../src/components/Threads/ThreadFileActivity'
 
 afterEach(cleanup)
@@ -12,6 +13,56 @@ const patch = '--- a/file.ts\n+++ b/file.ts\n@@ -8,2 +8,2 @@\n-old\n+new\n conte
 function tool(id: string): ThreadEvent { return { type: 'tool', id, name: 'fileChange', state: 'completed', detail: 'file.ts', files: [{ path: '/repo/file.ts', kind: 'update', state: 'completed', source: 'native-patch', artifactId: id, additions: 1, deletions: 1 }] } }
 const thread: ThreadSnapshot['thread'] = { id: 't', workspaceId: 'ws', projectId: 'p', rootPath: '/repo', provider: 'codex', nativeSessionId: null, title: 'Review', pinned: false, status: 'idle', createdAt: 1, updatedAt: 1 }
 describe('transparent file changes', () => {
+  it('reviews the selected edit inline and opens current content only on the editor action', async () => {
+    const event = tool('first')
+    if (event.type !== 'tool') throw Error('Expected tool')
+    event.files!.push({ ...event.files![0], path: '/repo/other.ts', artifactId: 'second' })
+    const artifact = vi.fn().mockResolvedValue({ content: patch, source: 'native-patch' })
+    const onOpen = vi.fn()
+    const previous = Object.getOwnPropertyDescriptor(window, 'oxe')
+    Object.defineProperty(window, 'oxe', { configurable: true, value: { thread: { artifact } } })
+    try {
+      const user = userEvent.setup()
+      render(<ThreadFileActivity event={event} root="/repo" threadId="t" workspaceId="ws" onOpen={onOpen} />)
+      expect(artifact).not.toHaveBeenCalled()
+      await user.click(screen.getByText('other.ts'))
+      expect(await screen.findByText('− old')).toBeVisible()
+      expect(screen.getByText('+ new')).toBeVisible()
+      expect(artifact).toHaveBeenCalledWith('t', 'second')
+      await user.keyboard('{Enter}')
+      expect(screen.queryByText('+ new')).toBeNull()
+      await user.click(screen.getAllByText('+1')[1])
+      expect(await screen.findByText('+ new')).toBeVisible()
+      expect(onOpen).not.toHaveBeenCalled()
+      await user.click(screen.getByRole('button', { name: /Open in editor.*other\.ts/ }))
+      expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ file: event.files![1] }))
+    } finally {
+      if (previous) Object.defineProperty(window, 'oxe', previous)
+      else Reflect.deleteProperty(window, 'oxe')
+    }
+  })
+
+  it('retains file navigation when there is no recorded diff', () => {
+    const event = tool('plain')
+    if (event.type !== 'tool') throw Error('Expected tool')
+    delete event.files![0].artifactId
+    const onOpen = vi.fn()
+    render(<ThreadFileActivity event={event} root="/repo" threadId="t" onOpen={onOpen} />)
+    fireEvent.click(screen.getByText('file.ts'))
+    expect(onOpen).toHaveBeenCalledOnce()
+  })
+
+  it('opens the recorded diff from a single-file step too', () => {
+    const event = tool('one')
+    if (event.type !== 'tool') throw Error('Expected tool')
+    const { container } = render(<ThreadActivityGroup events={[event]} mode="normal" rootPath="/repo" threadId="t" />)
+    const pill = screen.getByText('file.ts')
+    fireEvent.click(pill)
+    expect(container.querySelector('.thread-inline-evidence')).toBeInTheDocument()
+    fireEvent.click(pill)
+    expect(container.querySelector('.thread-inline-evidence')).toBeNull()
+  })
+
   it('drops the previous artifact immediately on a change of evidence', async () => {
     const previous = Object.getOwnPropertyDescriptor(window, 'oxe')
     const artifact = vi.fn().mockResolvedValueOnce({ content: 'first evidence', source: 'tool-input' })
