@@ -1,4 +1,4 @@
-import { FileCode2, ChevronDown, ChevronRight } from 'lucide-react'
+import { FileCode2, SquareArrowOutUpRight, ChevronDown, ChevronRight } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, ErrorState, IconButton, LoadingState } from '../../ui'
@@ -31,7 +31,7 @@ export function ThreadFileActivity({ event, root, roots = [], threadId, workspac
   </div>
 }
 
-/** One changed file: click opens it in OXESpace; right click or Shift+F10 opens the path menu (F33), for files in the project. */
+/** Review the recorded change in place. Opening the current file is a separate action. */
 function FileActivityRow({ entry, root, roots, threadId, workspaceId, onOpen }: { entry: ThreadChangeEntry; root: string; roots: Array<string | null | undefined>; threadId: string; workspaceId?: string; onOpen(entry: ThreadChangeEntry): void }) {
   const { t } = useTranslation('thread')
   const [expanded, setExpanded] = useState(false)
@@ -39,11 +39,25 @@ function FileActivityRow({ entry, root, roots, threadId, workspaceId, onOpen }: 
     : file.source === 'tool-input' ? 'toolInput' : file.source === 'working-tree-observation' ? 'observed' : file.kind === 'add' || file.kind === 'delete' || file.kind === 'rename' ? file.kind : 'update'}`)
   const target = conversationPathMenu(entry.file.path, workspaceId, root, roots)
   const { menu, onContextMenu } = usePathMenu(target?.request ?? null, { openInOxespace: target?.copyOnly ? undefined : () => onOpen(entry), copyOnly: target?.copyOnly })
-  return <div><div className="thread-file-operation"><Button variant="ghost" size="sm" className="thread-file-entry" onClick={() => onOpen(entry)} onContextMenu={onContextMenu} title={entry.file.path}>
-    <FileCode2 size={14} aria-hidden="true" /><span className="thread-file-verb">{verb(entry.file)}</span>
-    <TurnPath path={entry.file.path} roots={[root, ...roots]} /><FileStats file={entry.file} />
-  </Button>{menu}{entry.file.artifactId && <IconButton size="sm" className="thread-file-expand" label={t('files.expand', { path: relativeTurnPath(entry.file.path, [root, ...roots]).label })} aria-expanded={expanded} icon={<ChevronRight size={12} aria-hidden="true" />} onClick={() => setExpanded(value => !value)} />}</div>
-    {expanded && <ThreadInlineEvidence threadId={threadId} artifactId={entry.file.artifactId!} />}
+  const { artifactId, path } = entry.file
+  const label = relativeTurnPath(path, [root, ...roots]).label
+  const toggle = () => setExpanded(value => !value)
+  return <div>
+    <div className="thread-file-operation">
+      <Button variant="ghost" size="sm" className="thread-file-entry" onContextMenu={onContextMenu}
+        onClick={artifactId ? toggle : () => onOpen(entry)} title={path}
+        aria-expanded={artifactId ? expanded : undefined}>
+        <FileCode2 size={14} aria-hidden="true" /><span className="thread-file-verb">{verb(entry.file)}</span>
+        <TurnPath path={path} roots={[root, ...roots]} /><FileStats file={entry.file} />
+      </Button>
+      {menu}
+      {artifactId && <IconButton size="sm" className="thread-file-expand" label={t('files.expand', { path: label })}
+        aria-expanded={expanded} icon={<ChevronRight size={12} aria-hidden="true" />} onClick={toggle} />}
+      {expanded && artifactId && target && !target.copyOnly && entry.file.kind !== 'delete' &&
+        <IconButton size="sm" className="thread-file-open" label={t('markdown.openInEditor') + ' · ' + label}
+          icon={<SquareArrowOutUpRight size={13} aria-hidden="true" />} onClick={() => onOpen(entry)} />}
+    </div>
+    {expanded && artifactId && <ThreadInlineEvidence threadId={threadId} artifactId={artifactId} />}
   </div>
 }
 

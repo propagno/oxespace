@@ -84,7 +84,7 @@ export interface CompactComposerChipsConfig {
 }
 
 /** The message box: text, attachments, context chips, commands, mentions, configuration and send/steer/stop. */
-export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, pending, running, active, composerState, textarea, fileInput, commandsRef, openControl, compactChips, customAgents = NO_CUSTOM_AGENTS, workingSet, onControlClosed, onError, onSend, onUpload, onRemoveAttachment, onRemovePreviewElement, onInterrupt, onRunAction, onRunCommand, onSideChat, onAskInSideChat, onNewThread, onAccounts }: {
+export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, pending, running, active, composerState, textarea, fileInput, commandsRef, openControl, compactChips, customAgents = NO_CUSTOM_AGENTS, workingSet, onControlClosed, onError, onSend, onUpload, onRemoveAttachment, onRemovePreviewElement, stopping, onInterrupt, onRunAction, onRunCommand, onSideChat, onAskInSideChat, onNewThread, onAccounts }: {
   snapshot: ThreadSnapshot | null
   pending: boolean
   running: boolean
@@ -103,6 +103,7 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
   onUpload: (files: File[]) => void
   onRemoveAttachment: (attachmentId: string) => void
   onRemovePreviewElement?: (elementId: string) => void
+  stopping?: boolean
   onInterrupt: () => void
   onRunAction: (run: () => Promise<unknown>) => Promise<void>
   onRunCommand: (text: string) => void
@@ -215,6 +216,7 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
   useEffect(() => { const timer = stopTimer; return () => { if (timer.current) clearTimeout(timer.current) } }, [])
   const disarmStop = () => { if (stopTimer.current) clearTimeout(stopTimer.current); stopTimer.current = null; setStopArmed(false) }
   const escapeToStop = () => {
+    if (stopping) return
     if (stopArmed) { disarmStop(); onInterrupt(); return }
     setStopArmed(true)
     if (stopTimer.current) clearTimeout(stopTimer.current)
@@ -557,7 +559,10 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
                 />
               </div>
               <span className="thread-composer-actions-divider" aria-hidden="true" />
-              <IconButton size="sm" variant="danger" className="thread-stop oxe-press" label={t('composer.stop')} title={t('composer.stopTitle')} onClick={onInterrupt} icon={<Square size={11} fill="currentColor" aria-hidden="true" />} />
+              {stopping
+                ? <IconButton size="sm" variant="danger" className="thread-stop oxe-press" label={t('live.stopping')} title={t('live.stopping')} loading icon={null} />
+                : <IconButton size="sm" variant="danger" className="thread-stop oxe-press" label={t('composer.stop')} title={t('composer.stopTitle')}
+                    onClick={() => { disarmStop(); onInterrupt() }} icon={<Square size={11} fill="currentColor" aria-hidden="true" />} />}
             </>
           ) : (
             <IconButton type="submit" size="sm" variant="primary" className="thread-send oxe-press" label={primarySubmitLabel} title={primarySubmitTitle} disabled={blocked || tooLong || !hasContent} icon={<ArrowUp size={16} />} />

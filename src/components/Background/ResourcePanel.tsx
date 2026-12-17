@@ -37,6 +37,28 @@ export function ResourcePanel(): ReactElement {
   const peaks = recent.reduce((max, p) => ({ cpu: Math.max(max.cpu, p.cpu), memory: Math.max(max.memory, p.memory) }), { cpu: 0, memory: 0 })
   const alert = resourceAlert(state)
   const ready = !sample.warming
+  const unattached = rows.filter(row => row.group.detachedTerminal)
+  const renderGroup = ({ group, thread, workspace }: typeof rows[number]): ReactElement => {
+    const local = group.workspaceId && group.jobId ? jobs[group.workspaceId]?.find(item => item.id === group.jobId) : null
+    const label = [group.provider || t(`resources.kinds.${group.kind}`), group.detachedTerminal && 'PID ' + group.rootPid, workspace?.name, thread?.title, local?.label].filter(Boolean).join(' · ')
+    return <details key={group.rootPid} className={styles.row}>
+      <summary>
+        <strong>{label}</strong>
+        <span>{group.processes} {group.detachedTerminal ? t(group.processes === 1 ? 'resources.process' : 'resources.processes') : 'PID'} · {ready ? cpu(group) : '…'} · {memory(group.memoryBytes)}</span>
+      </summary>
+      {group.detachedTerminal?.startedAt && <p>{t('resources.terminalStart')} · {new Date(group.detachedTerminal.startedAt).toLocaleString()}</p>}
+      {group.idleReason && <p>{t('resources.idleSession')} · {t(`resources.idleReason.${group.idleReason}`)}</p>}
+      <p>PID {group.pids.join(', ')}</p>
+      {!sample.partial && !group.pids.includes(group.rootPid) && <p>{t('resources.missingRoot')}</p>}
+      {group.pssProcesses !== undefined && <p>{t('resources.pss')} · {group.pssBytes === undefined ? '—' : memory(group.pssBytes)}
+        {' · '}{group.pssProcesses}/{group.processes} PID
+        {group.swapPssBytes !== undefined && <> · {t('resources.swapPss')} {memory(group.swapPssBytes)}</>}</p>}
+      {group.privateResidentBytes !== undefined && <p>{t('resources.privateRam')} · {memory(group.privateResidentBytes)}</p>}
+      {group.privateCommitBytes !== undefined && <p>{t('resources.privateCommit')} · {memory(group.privateCommitBytes)}</p>}
+      {sample.ioAvailable && <p>↓ {rate(group.readBps)} · ↑ {rate(group.writeBps)}</p>}
+      {local?.status === 'running' && <Button size="sm" variant="ghost" onClick={() => setJob(local.id)}>{t('resources.stop')}</Button>}
+    </details>
+  }
   return <section className={styles.panel} aria-label={t('resources.title')}>
     <header className={styles.line}>
       <strong>{sample.processes} {t('resources.processes')}</strong>
@@ -76,23 +98,15 @@ export function ResourcePanel(): ReactElement {
       {[...projects].map(([id, project]) => <p className={styles.line} key={id}><strong>{project.name}</strong>
         <span>{ready ? project.cpu.toFixed(1) + '%' : '…'} · {memory(project.memory)}</span></p>)}
     </details>}
-    {rows.map(({ group, thread, workspace }) => {
-      const local = group.workspaceId && group.jobId ? jobs[group.workspaceId]?.find(item => item.id === group.jobId) : null
-      const label = [group.provider || t(`resources.kinds.${group.kind}`), workspace?.name, thread?.title, local?.label].filter(Boolean).join(' · ')
-      return <details key={group.rootPid} className={styles.row}>
-        <summary><strong>{label}</strong> <span>{group.processes} PID · {ready ? cpu(group) : '…'} · {memory(group.memoryBytes)}</span></summary>
-        {group.idleReason && <p>{t('resources.idleSession')} · {t(`resources.idleReason.${group.idleReason}`)}</p>}
-        <p>PID {group.pids.join(', ')}</p>
-        {!sample.partial && !group.pids.includes(group.rootPid) && <p>{t('resources.missingRoot')}</p>}
-        {group.pssProcesses !== undefined && <p>{t('resources.pss')} · {group.pssBytes === undefined ? '—' : memory(group.pssBytes)}
-          {' · '}{group.pssProcesses}/{group.processes} PID
-          {group.swapPssBytes !== undefined && <> · {t('resources.swapPss')} {memory(group.swapPssBytes)}</>}</p>}
-        {group.privateResidentBytes !== undefined && <p>{t('resources.privateRam')} · {memory(group.privateResidentBytes)}</p>}
-        {group.privateCommitBytes !== undefined && <p>{t('resources.privateCommit')} · {memory(group.privateCommitBytes)}</p>}
-        {sample.ioAvailable && <p>↓ {rate(group.readBps)} · ↑ {rate(group.writeBps)}</p>}
-        {local?.status === 'running' && <Button size="sm" variant="ghost" onClick={() => setJob(local.id)}>{t('resources.stop')}</Button>}
-      </details>
-    })}
+    {unattached.length > 0 && <details className={styles.row} data-testid="detached-terminals">
+      <summary>
+        <strong>{t('resources.detachedTerminals')} ({unattached.length})</strong>
+        <span>{t('resources.ram')} · {memory(unattached.reduce((sum, row) => sum + row.group.memoryBytes, 0))}</span>
+      </summary>
+      <p>{t('resources.detachedHint')}</p>
+      <div className={styles.detached}>{unattached.map(renderGroup)}</div>
+    </details>}
+    {rows.filter(row => !row.group.detachedTerminal).map(renderGroup)}
     <p>{t('resources.note')}</p>
     {stopFailed && <ErrorState compact title={t('resources.stopFailed')} />}
     {job && <ConfirmDialog danger title={t('resources.stop')} description={t('resources.confirm')}

@@ -28,6 +28,8 @@ export interface ResourceGroup extends ResourceTotals {
   jobId?: string
   paneId?: string
   pids: number[]
+  /** Live PTY owned by the daemon without a matching local pane. Display only. */
+  detachedTerminal?: { startedAt?: number }
   idleReason?: IdleReason
 }
 

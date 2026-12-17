@@ -186,6 +186,10 @@
     "noFilterMatch": "Nenhum arquivo corresponde ao filtro"
   },
   "resources": {
+    "process": "processo",
+    "detachedTerminals": "Terminais sem aba",
+    "detachedHint": "O serviço de terminais do OXESpace mantém estes processos ativos sem uma aba conectada nesta janela. Eles podem estar executando tarefas.",
+    "terminalStart": "Início",
     "cpu": "CPU",
     "ram": "Soma residente",
     "missingRoot": "Processo original ausente da amostra",

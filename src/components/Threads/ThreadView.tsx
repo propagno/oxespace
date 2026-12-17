@@ -366,14 +366,36 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
   // Stop is never held back by another action of this view. `action` runs one thing at a time and drops the rest:
   // while a message was still being accepted (a session resumed after the app closed takes its time) every Stop was
   // dropped without a word, or disabled, and the turn went on.
-  const stopInFlight = useRef(false)
+  const stopKey = running && snapshot ? JSON.stringify([snapshot.thread.id, snapshot.thread.generation, snapshot.turns?.at(-1)?.id]) : null
+  const stopInFlight = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [stopping, setStopping] = useState(false)
+  useLayoutEffect(() => () => {
+    if (stopInFlight.current === null) return
+    clearTimeout(stopInFlight.current)
+    stopInFlight.current = null
+    setStopping(false)
+  }, [stopKey])
   const stopTurn = (): void => {
+    if (!snapshot || !running || stopInFlight.current !== null) return
     const interrupt = api?.interrupt
-    if (!snapshot || !interrupt || stopInFlight.current) return
+    if (!interrupt) { setError(t('live.stopUnavailable')); return }
     const id = snapshot.thread.id
-    stopInFlight.current = true
-    setError(''); setErrorDetail('')
-    void interrupt(id).then(() => useThreadStore.getState().refresh(id)).catch(cause => setError(threadError(cause))).finally(() => { stopInFlight.current = false })
+    setError(''); setErrorDetail(''); setStopping(true)
+    // A late response must not clear a newer turn's spinner or surface its error there.
+    const failed = (error: string) => {
+      if (stopInFlight.current !== timer) return
+      clearTimeout(timer)
+      stopInFlight.current = null
+      setStopping(false)
+      setError(error)
+    }
+    const timer = setTimeout(() => failed(t('live.stopTimeout')), 10_000)
+    stopInFlight.current = timer
+    void interrupt(id).then(() => {
+      if (stopInFlight.current !== timer) return
+      // An acknowledgement can precede the terminal event. Keep this turn locked until status changes.
+      void useThreadStore.getState().refresh(id)
+    }, cause => failed(threadError(cause)))
   }
   const runCommand = async (text: string) => {
     if (!snapshot || !api?.command) throw Error(t('view.restartForCommands'))
@@ -822,7 +844,7 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
             <ThreadEmptyState thread={snapshot.thread} branch={branch?.branch} onStarter={prompt => { useThreadStore.getState().setDraft(snapshot.thread.id, prompt); requestAnimationFrame(() => textarea.current?.focus()) }} />
           ))}
         {handoffBar && <ThreadHandoffBar sourceLabel={handoffBar.sourceLabel} handoffs={handoffBar.handoffs} disabled={pending || handoffBusy} onSelect={handoff => void handleHandoff(handoff)} />}
-        {snapshot && <ThreadLiveActivity snapshot={snapshot} onStop={stopTurn} />}
+        {snapshot && <ThreadLiveActivity snapshot={snapshot} />}
       </div>
     </div>
     </RequestNavigation.Provider>
@@ -846,7 +868,7 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
       <ThreadComposerForm snapshot={snapshot} pending={pending} running={running} active={active} composerState={composerState} textarea={textarea} fileInput={fileInput} commandsRef={commandsRef} customAgents={customAgents}
         workingSet={workingSetNode}
         openControl={openControl} onControlClosed={stableControlClosed} onError={setError} onSend={stableSend} onRunAction={stableAction} onRunCommand={stableComposerRunCommand} onSideChat={stableSlashSideChat} onAskInSideChat={stableAskInSideChat} onNewThread={onNewThread} onAccounts={onAccounts}
-        onUpload={stableUpload} onRemoveAttachment={stableRemoveAttachment} onRemovePreviewElement={stableRemovePreviewElement} onInterrupt={stableStopTurn} />
+        onUpload={stableUpload} onRemoveAttachment={stableRemoveAttachment} onRemovePreviewElement={stableRemovePreviewElement} stopping={stopping} onInterrupt={stableStopTurn} />
     </div></div>}
     {runRequest && <Suspense fallback={null}><CodeBlockRunConfirm request={runRequest} onClose={() => setRunRequest(null)} onFailed={() => toast({ title: i18n.t('thread:markdown.runFailed'), intent: 'danger' })} /></Suspense>}
     {panel && <Suspense fallback={null}><ThreadCommandDialog key={`${panel.surface ?? panel.kind}:${panel.title ?? ''}`} panel={panel} snapshot={snapshot} pending={pending} error={error} onError={setError} action={action} runCommand={runCommand} onDelegations={onDelegations}

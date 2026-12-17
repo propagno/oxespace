@@ -1,8 +1,9 @@
 // @vitest-environment node
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { Parser } from 'web-tree-sitter'
 import { evaluateShellCommand } from '../electron/main/services/conversation/shell-command-rules'
-import { parseShell, shellParserReady, warmShellParser } from '../electron/main/services/conversation/shell-parse'
+import { forgetShellParserForTests, parseShell, shellParserReady, warmShellParser } from '../electron/main/services/conversation/shell-parse'
 
 beforeAll(async () => { expect(await warmShellParser()).toBe(true) })
 
@@ -10,6 +11,22 @@ const rules = { allow: [], deny: [], useDefaults: true }
 const decide = (line: string, r = rules) => evaluateShellCommand(line, r).decision
 
 describe('parseShell', () => {
+  it('ships a scanner without the legacy isalpha import missing from the runtime', async () => {
+    const imports = async (file: string) => WebAssembly.Module.imports(await WebAssembly.compile(readFileSync(file))).map(i => i.name)
+    // Keep the broken binary in devDependencies only, as a regression fixture. Never run it.
+    expect(await imports('node_modules/tree-sitter-wasms/out/tree-sitter-bash.wasm')).toContain('isalpha')
+    expect(await imports('node_modules/@vscode/tree-sitter-wasm/wasm/tree-sitter-bash.wasm')).not.toContain('isalpha')
+  })
+
+  it('keeps parsing case arms, writes and normal commands across long agent sessions', () => {
+    for (let i = 0; i < 1024; i++) {
+      const result = parseShell('case "$ext" in ts) git status ;; *) echo ' + i + ' > log ;; esac')
+      expect(result).toEqual({ commands: ['git status', 'echo ' + i], writes: ['log'], unanalysable: false })
+    }
+    expect(decide('case word in word) ls ;; *) rm x ;; esac')).toBe('deny')
+    expect(decide('git status')).toBe('allow')
+  })
+
   it('lists every simple command, also inside groups, loops and substitutions', () => {
     expect(shellParserReady()).toBe(true)
     expect(parseShell('git status && ls | wc -l')?.commands).toEqual(['git status', 'ls', 'wc -l'])
@@ -36,7 +53,13 @@ describe('parseShell', () => {
 })
 
 describe('parseShell frees its WebAssembly tree (1.6.16 hotfix)', () => {
-  afterEach(() => { vi.restoreAllMocks() })
+  afterEach(async () => {
+    vi.restoreAllMocks()
+    if (!shellParserReady()) {
+      forgetShellParserForTests()
+      expect(await warmShellParser()).toBe(true)
+    }
+  })
   const trackTrees = () => {
     const deleted: boolean[] = []
     const parse = Parser.prototype.parse
@@ -60,9 +83,22 @@ describe('parseShell frees its WebAssembly tree (1.6.16 hotfix)', () => {
     expect(deleted).toEqual([true, true, true])
   })
 
-  it('fails closed, without throwing, when the grammar itself throws', () => {
-    vi.spyOn(Parser.prototype, 'parse').mockImplementation(() => { throw new Error('RuntimeError: memory access out of bounds') })
+  it('quarantines a broken scanner at warm-up without a second attempt', async () => {
+    forgetShellParserForTests()
+    const parse = vi.spyOn(Parser.prototype, 'parse').mockImplementation(() => { throw new TypeError('unresolved import') })
+    expect(await warmShellParser()).toBe(false)
+    expect(await warmShellParser()).toBe(false)
+    expect(decide('git status')).toBe('ask')
+    expect(parse).toHaveBeenCalledOnce()
+  })
+
+  it('fails closed, without throwing, when the grammar itself throws', async () => {
+    const parse = vi.spyOn(Parser.prototype, 'parse').mockImplementation(() => { throw new Error('RuntimeError: memory access out of bounds') })
     expect(parseShell('git status')).toEqual({ commands: [], writes: [], unanalysable: true })
+    expect(shellParserReady()).toBe(false)
+    expect(await warmShellParser()).toBe(false)
+    for (let i = 0; i < 512; i++) expect(decide('git status')).toBe('ask')
+    expect(parse).toHaveBeenCalledOnce()
   })
 })
 

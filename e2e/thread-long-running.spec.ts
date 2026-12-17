@@ -3,7 +3,7 @@ import { FIXED_NOW, launchApp, layoutAtWidth, openDemoWorkspace } from './helper
 import { installThreadFixtures, openThreadWithState, registerThreadProject } from './helpers/thread-fixtures'
 
 /**
- * OXE-532: a long command says how long it has run, a silent turn offers Stop and Keep waiting on its card, and a
+ * OXE-532: a long command says how long it has run, only the composer stops a silent turn, and a
  * stopped turn has one status line with a way back. Fixture conversations only (OXESPACE_E2E_MOCK_NATIVE). The window's
  * clock is the fixtures' fixed time (FIXED_NOW); the spec moves it with page.clock to see the row's clock follow.
  */
@@ -26,7 +26,7 @@ async function open(): Promise<Awaited<ReturnType<typeof launchApp>>> {
   return launched
 }
 
-test('a long command shows elapsed time and actions after a silent minute', async () => {
+test('a long command keeps its clock and one responsive stop control after a silent minute', async () => {
   test.setTimeout(150_000)
   const { app, page } = await open()
   try {
@@ -43,17 +43,27 @@ test('a long command shows elapsed time and actions after a silent minute', asyn
     await expect(clock).toHaveText('2m 14s')
     await page.clock.setFixedTime(new Date(FIXED_NOW + 3_000))
     await expect(clock).toHaveText('2m 17s')
-    // The silent card says what it can do: Stop the turn, or Keep waiting.
     const card = page.locator('[data-ui="live-activity"]')
     await expect(card).toHaveClass(/is-stale/)
-    const actions = card.locator('[data-ui="live-activity-actions"]')
-    await expect(actions.getByRole('button', { name: 'Stop', exact: true })).toBeVisible()
-    await expect(actions.getByRole('button', { name: 'Keep waiting', exact: true })).toBeVisible()
-    // Keep waiting quiets the doubt for another silent minute; the clocks go on.
-    await actions.getByRole('button', { name: 'Keep waiting', exact: true }).click()
-    await expect(card.locator('[data-ui="live-activity-actions"]')).toHaveCount(0)
-    await expect(card).not.toHaveClass(/is-stale/)
+    await expect(card.getByRole('button')).toHaveCount(0)
     await expect(clock).toBeVisible()
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('thread:interrupt')
+      ipcMain.handle('thread:interrupt', (_, id) => {
+        if (id !== 'e2e-thread') throw Error('Wrong conversation')
+        return new Promise<void>(resolve => {
+          Object.assign(globalThis, { finishInterrupt: resolve })
+        })
+      })
+    })
+    const stop = page.locator('.thread-stop')
+    await stop.click()
+    await expect(stop).toHaveAttribute('aria-busy', 'true')
+    await expect(stop).toHaveAccessibleName('Stopping…')
+    await expect.poll(() => app.evaluate(() => 'finishInterrupt' in globalThis)).toBe(true)
+    await app.evaluate(() => (globalThis as unknown as { finishInterrupt(): void }).finishInterrupt())
+    await apply(app, { status: 'interrupted', events: [{ type: 'completed', status: 'interrupted' }] })
+    await expect(stop).toHaveCount(0)
   } finally {
     await app.close()
   }

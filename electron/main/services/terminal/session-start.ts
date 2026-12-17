@@ -1,4 +1,4 @@
-import type { IPty, IPtyForkOptions, IWindowsPtyForkOptions } from 'node-pty'
+import type { IPty } from 'node-pty'
 import { homedir } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
 import { interactiveConversationCommand } from '../conversation/process-transport'
@@ -19,10 +19,9 @@ import { assertProviderAllowed, inheritedEnvironment } from '../policy'
 import { recordIncident } from '../diagnostics/incident-sink'
 import { windowsConptyForkOptions } from '../../workers/conptyProtections'
 import { resolveExecutable } from './executable'
+import { clampDimension, restoreCodePane, type PtyModule } from './session-pty'
 
-export interface PtyModule {
-  spawn(file: string, args: string[], options: IPtyForkOptions | IWindowsPtyForkOptions): IPty
-}
+export type { PtyModule, TerminalForkOptions } from './session-pty'
 
 /** The integrations a start asks, as the app hands them to TerminalManager. */
 export interface SessionStartOptions {
@@ -67,6 +66,8 @@ export interface ManagedTerminalStart extends TerminalStartInput {
 export interface StartedProcess {
   input: ManagedTerminalStart
   ptyProcess: IPty
+  replay?: string
+  startedAt?: number
   cwd: string
   executable: string
   cols: number
@@ -199,6 +200,11 @@ export class SessionStarter {
     if (input.requireCwd && (cwd !== input.requireCwd || !this.host.exists(input.requireCwd))) throw new Error('Delegated worktree is missing; refusing workspace-root fallback')
     // OXE-367: a workspace whose folder was moved or deleted starts no PTY in nothing; the window offers Relink instead.
     if (this.host.rootExists && !this.host.rootExists(cwd)) throw new MainMessageError(mainMessage('workspace.root.notFound', { path: cwd }), `The folder ${cwd} does not exist`)
+
+    // Only a persisted Code pane, validated against its workspace above, owns a stable daemon ID.
+    const daemonPaneId = !threadShell && !oxeShell && !input.launch && this.host.pty.restorePane ? input.paneId : undefined
+    if (signal.aborted) return
+    if (daemonPaneId && await restoreCodePane(this.host, input, cwd, launch.workspace_root_path, signal)) return
 
     // B17 · On the pane's first start in this app run, go back to its agent's native session (herdr's native
     // session restore), with arguments main builds from the recorded id. A shell pane whose agent was typed by hand
@@ -334,6 +340,7 @@ export class SessionStarter {
         cols,
         rows,
         env: finalEnv,
+        ...(daemonPaneId ? { daemonPaneId } : {}),
         // Windows: bundled ConPTY (`useConptyDll`) avoids system ConPTY's fork()-based kill, and
         // `conptyInheritCursor` avoids extra blank startup lines (OXE-484).
         ...windowsConptyForkOptions(this.host.platform)
@@ -377,12 +384,6 @@ export class SessionStarter {
       })
     }
   }
-}
-
-/** node-pty rejects non-positive or non-integer geometry. */
-function clampDimension(value: number | undefined, fallback: number): number {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 1) return fallback
-  return Math.min(1000, Math.floor(value))
 }
 
 function toMessage(error: unknown): string {

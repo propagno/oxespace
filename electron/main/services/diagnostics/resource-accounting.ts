@@ -17,7 +17,7 @@ export interface Sample {
   writtenBytes: number
   appInstance: boolean
 }
-export type Root = Pick<ResourceGroup, 'kind' | 'rootPid' | 'provider' | 'threadId' | 'workspaceId' | 'jobId' | 'paneId'>
+export type Root = Pick<ResourceGroup, 'kind' | 'rootPid' | 'provider' | 'threadId' | 'workspaceId' | 'jobId' | 'paneId' | 'detachedTerminal'>
 export const backgroundRoots = new Map<number, Root>()
 
 function addMemory(target: ResourceTotals, s: Sample, at: number): void {
