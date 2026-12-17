@@ -622,6 +622,44 @@ describe('Thread workspace UI', () => {
     await waitFor(() => expect(f.api.interrupt).toHaveBeenCalledWith('thread'))
     expect(screen.getByRole('textbox', { name: 'Message' })).toBeEnabled()
   })
+  it('stops immediately, suppresses duplicate clicks and lets the user retry a failed stop', async () => {
+    const f = fixture()
+    f.snapshot.thread.status = 'running'
+    let reject!: (error: Error) => void
+    vi.mocked(f.api.interrupt).mockImplementationOnce(() => new Promise<void>((_, fail) => { reject = fail }))
+    render(<ThreadView workspace={f.workspace} />)
+    const stop = await screen.findByRole('button', { name: 'Stop turn' })
+    fireEvent.click(stop)
+    expect(f.api.interrupt).toHaveBeenCalledWith('thread')
+    expect(stop).toHaveAttribute('aria-busy', 'true')
+    fireEvent.click(stop)
+    expect(f.api.interrupt).toHaveBeenCalledTimes(1)
+    reject(new Error('Stop failed'))
+    await screen.findByRole('button', { name: 'Stop turn' })
+    fireEvent.click(stop)
+    expect(f.api.interrupt).toHaveBeenCalledTimes(2)
+  })
+  it('allows a retry after a missing confirmation and ignores a late refusal', async () => {
+    const f = fixture()
+    f.snapshot.thread.status = 'running'
+    let reject!: (error: Error) => void
+    vi.mocked(f.api.interrupt)
+      .mockImplementationOnce(() => new Promise<void>((_, fail) => { reject = fail }))
+      .mockImplementationOnce(() => new Promise<void>(() => {}))
+    render(<ThreadView workspace={f.workspace} />)
+    const stop = await screen.findByRole('button', { name: 'Stop turn' })
+    vi.useFakeTimers()
+    try {
+      fireEvent.click(stop)
+      act(() => vi.advanceTimersByTime(10_000))
+      expect(stop).not.toHaveAttribute('aria-busy', 'true')
+      fireEvent.click(stop)
+      expect(f.api.interrupt).toHaveBeenCalledTimes(2)
+      await act(async () => { reject(new Error('Late refusal')) })
+      expect(stop).toHaveAttribute('aria-busy', 'true')
+      expect(screen.queryByText('Late refusal')).toBeNull()
+    } finally { vi.useRealTimers() }
+  })
   it('Stop goes through while a message is still being accepted (CHAT-2)', async () => {
     // A session resumed after the app closed can take long to accept the message. The turn already shows as running;
     // the one-action-at-a-time guard dropped every Stop, and the composer's was disabled.

@@ -278,11 +278,8 @@ export function deriveThreadLiveActivity(snapshot: ThreadSnapshot, now: number, 
   }
 }
 
-/**
- * The running turn's card. Its clock is the conversation's shared tick (liveClock). A turn silent for a minute offers
- * Stop and Keep waiting on the card itself (OXE-532); Keep waiting quiets the doubt for another silent minute.
- */
-export function ThreadLiveActivity({ snapshot, onStop }: { snapshot: ThreadSnapshot; onStop?: () => void }) {
+/** The live line reports activity. The composer owns interruption of the current turn. */
+export function ThreadLiveActivity({ snapshot }: { snapshot: ThreadSnapshot }) {
   const { t } = useTranslation('thread')
   // Read the same external clock used by all rows before deciding whether to subscribe.
   const at = useLiveNow(false)
@@ -291,7 +288,6 @@ export function ThreadLiveActivity({ snapshot, onStop }: { snapshot: ThreadSnaps
     threadActivity(snapshot.thread, at) === 'background' || hasTasks)
   const sessionKey = JSON.stringify([snapshot.thread.id, snapshot.thread.generation, snapshot.turns?.at(-1)?.id])
   const [hiddenKey, setHiddenKey] = useState<string | null>(null)
-  const [waitingSince, setWaitingSince] = useState<{ key: string; at: number } | null>(null)
   const viewMode = useThreadViewModeStore(state => state.mode)
   const gallery = useThreadMediaGallery()
   const liveMedia = useMemo(() => {
@@ -315,10 +311,8 @@ export function ThreadLiveActivity({ snapshot, onStop }: { snapshot: ThreadSnaps
     )
   }, [gallery?.items, snapshot.events, snapshot.turns])
   const projection = liveProjection(snapshot.events)
-  const derived = deriveThreadLiveActivity(snapshot, now, viewMode === 'verbose' || viewMode === 'debug', projection)
-  const trackingKey = JSON.stringify([sessionKey, derived?.taskIds, snapshot.thread.background?.running])
-  const keptWaiting = waitingSince?.key === sessionKey && now - waitingSince.at < 60_000
-  const activity = derived && keptWaiting && derived.stale ? { ...derived, stale: false } : derived
+  const activity = deriveThreadLiveActivity(snapshot, now, viewMode === 'verbose' || viewMode === 'debug', projection)
+  const trackingKey = JSON.stringify([sessionKey, activity?.taskIds, snapshot.thread.background?.running])
   const check = useThreadStateCheck(snapshot, activity?.awaitingInput ?? false)
   const observation = check.observation?.state
   const terminal = activity?.turnRunning && (observation === 'completed' || observation === 'failed' || observation === 'interrupted')
@@ -365,11 +359,9 @@ export function ThreadLiveActivity({ snapshot, onStop }: { snapshot: ThreadSnaps
       {backgroundOnly && !hidden && canStop && activity.taskIds.length > 0 &&
         <ThreadBackgroundStop key={sessionKey} threadId={snapshot.thread.id} ids={activity.taskIds} occurrences={activity.occurrences} />}
     </div>
-    {activity.stale && !terminal && <div className="thread-live-activity-meta" data-ui="live-activity-actions">
+    {activity.stale && !terminal && (isVerbose || observation === 'unknown') && <div className="thread-live-activity-meta">
       {observation === 'unknown' && <span>{t('live.notConfirmed')}</span>}
       {isVerbose && <span>{activity.signalAge}</span>}
-      {onStop && <Button variant="secondary" size="sm" onClick={onStop}>{t('live.stopTurn')}</Button>}
-      <Button variant="ghost" size="sm" onClick={() => setWaitingSince({ key: sessionKey, at: now })}>{t('live.keepWaiting')}</Button>
     </div>}
   </section>
 }
