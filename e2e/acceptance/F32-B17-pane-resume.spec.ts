@@ -26,6 +26,8 @@ function setup() {
   const stub = join(bin, 'stub.cjs')
   writeFileSync(stub, `
     if (process.argv.includes('--version')) { console.log('2.0.0'); process.exit(0) }
+    // Account discovery runs the CLI over pipes. Only an interactive PTY is a pane launch.
+    if (!process.stdin.isTTY && !process.stdout.isTTY) process.exit(0)
     const fs = require('node:fs')
     fs.writeFileSync(require('node:path').join(${JSON.stringify(args)}, process.pid + '.txt'), process.argv.slice(2).join(' '))
     setInterval(() => {}, 1e9)
