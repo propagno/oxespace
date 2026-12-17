@@ -3,19 +3,21 @@ import assert from 'node:assert/strict'
 import { verifyPublisher } from './windows-publisher.mjs'
 
 const env = {
-  GITHUB_REPOSITORY: 'propagno/oxespace', GITHUB_REF: 'refs/tags/v1.6.23', VERSION: '1.6.23',
+  GITHUB_REPOSITORY: 'propagno/oxespace', GITHUB_REF: 'refs/tags/v1.6.24-beta.1', VERSION: '1.6.24-beta.1',
   REQUIRED: 'false', EXPECTED: 'unconfigured', HAS_CERTIFICATE: 'false', HAS_PASSWORD: 'false'
 }
 const unsigned = { status: 'NotSigned', signer: '', timestamp: false }
 const valid = { status: 'Valid', signer: 'A'.repeat(40), timestamp: true }
 
-test('exception is limited to 1.6.23 without any signing configuration', () => {
+test('exception is limited to 1.6.24-beta.1 without any signing configuration', () => {
   const files = [unsigned, unsigned]
   assert.equal(verifyPublisher(env, files), 'unsigned')
   for (const change of [
     { GITHUB_REF: 'refs/tags/v1.6.20', VERSION: '1.6.20' },
     { GITHUB_REF: 'refs/tags/v1.6.21', VERSION: '1.6.21' },
     { GITHUB_REF: 'refs/tags/v1.6.22', VERSION: '1.6.22' },
+    { GITHUB_REF: 'refs/tags/v1.6.23', VERSION: '1.6.23' },
+    { GITHUB_REF: 'refs/tags/v1.6.24-beta.2', VERSION: '1.6.24-beta.2' },
     { GITHUB_REF: 'refs/tags/v1.6.24', VERSION: '1.6.24' },
     { GITHUB_REF: 'refs/tags/v1.6.24' }, { VERSION: '1.6.24' }, { GITHUB_REPOSITORY: 'fork/oxespace' },
     { REQUIRED: 'true' }, { EXPECTED: valid.signer }, { HAS_CERTIFICATE: 'true' },
