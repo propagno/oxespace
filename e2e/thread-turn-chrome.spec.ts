@@ -67,11 +67,27 @@ test('agent label and turn footer appear only when they say something new', asyn
     await page.evaluate(() => document.fonts.ready)
     await expect(text).toBeInViewport()
     await expect(actions).toHaveCSS('opacity', '0')
-    const before = await footer.boundingBox()
+    let previousY: number | undefined
     await expect.poll(async () => {
-      await text.hover()
-      return msg.evaluate(element => element.matches(':hover'))
-    }, { message: 'The pointer reaches the final answer in the native window' }).toBe(true)
+      const y = (await footer.boundingBox())?.y
+      const settled = y !== undefined && y === previousY
+      previousY = y
+      return settled
+    }, { message: 'The footer is stationary before hover' }).toBe(true)
+    const before = await footer.boundingBox()
+    await text.hover()
+    // An initial :hover match can disappear during the opacity transition.
+    // Reposition only if the pointer left. A hidden toolbar under a stationary
+    // pointer must still fail, and the original footer position stays fixed.
+    await expect.poll(async () => {
+      const state = await actions.evaluate(bar => ({
+        hovering: bar.closest('.thread-message-assistant')?.matches(':hover'),
+        opacity: getComputedStyle(bar).opacity
+      }))
+      if (!state.hovering) await text.hover()
+      return state
+    }, { message: 'The actions finish appearing while the answer is hovered' })
+      .toEqual({ hovering: true, opacity: '1' })
     await expect(actions).toHaveCSS('opacity', '1')
     const toolbar = (await actions.boundingBox())!
     const prose = (await text.boundingBox())!
