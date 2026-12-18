@@ -415,6 +415,7 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
     const originals = new Map(before.filter(t => requested.has(t.id)).map(t => [t.id, t]))
     const rows = await window.oxe.thread!.list(ids)
     const byId = new Map(rows.map(thread => [thread.id, thread]))
+    const approvals: string[] = []
     set(state => {
       // A selection made mid-flight owns its own, newer read. Never replace it
       // with a summary or overwrite an optimistic rename/pin.
@@ -430,6 +431,7 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
       const threads = next.threads.map(previous => {
         if (!invalidate.has(previous.id)) return previous
         const metadata = byId.get(previous.id)!
+        if (metadata.status === 'approval') approvals.push(previous.id)
         return metadata.status === 'running' || metadata.status === 'approval' ? { ...metadata, updatedAt: previous.updatedAt } : metadata
       })
       // A hidden snapshot can miss both old edits and a terminal event. Drop
@@ -440,6 +442,12 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
       for (const id of invalidate) delete snapshotCache[id]
       return { ...next, threads, snapshotCache, snapshotCacheOrder: order }
     })
+    // The global notice needs the exact request and its impact. Only fetch those
+    // windows, serially within this scheduler slot, even if they were never opened.
+    for (const id of approvals) {
+      const state = get()
+      if (state.selectedId !== id && state.secondaryId !== id && state.threads.some(t => t.id === id && t.status === 'approval')) await state.refresh(id)
+    }
   },
   refresh: async id => {
     const refreshVersion = Symbol()
@@ -471,7 +479,7 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
         const sidebarSame = previous.title === metadata.title && previous.status === metadata.status && previous.pinned === metadata.pinned && previous.archived === metadata.archived && previous.updatedAt === metadata.updatedAt && previous.lastTurnStatus === metadata.lastTurnStatus && previous.model === metadata.model && previous.mode === metadata.mode && (previous.background === metadata.background || JSON.stringify(previous.background) === JSON.stringify(metadata.background)) && previous.ownedWorktree?.branch === metadata.ownedWorktree?.branch && previous.projectId === metadata.projectId && previous.rootPath === metadata.rootPath && previous.cliActive === metadata.cliActive
         const nextThreads = sidebarSame ? state.threads : state.threads.map(t => t.id === id ? metadata : t)
         if (version !== generation || state.selectedId !== id) {
-          const keepInCache = state.selectedId === id || state.secondaryId === id || Boolean(state.snapshotCache[id])
+          const keepInCache = snapshot.thread.status === 'approval' || state.selectedId === id || state.secondaryId === id || Boolean(state.snapshotCache[id])
           if (!keepInCache) return nextThreads === state.threads ? state : { threads: nextThreads }
           const cache = cacheThreadSnapshot({ snapshots: state.snapshotCache, order: state.snapshotCacheOrder, pinned: [state.selectedId, state.secondaryId] }, snapshot)
           return { threads: nextThreads, snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order }

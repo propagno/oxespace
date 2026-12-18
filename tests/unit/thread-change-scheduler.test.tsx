@@ -7,7 +7,7 @@ const row = (id: string) => ({ id, title: id, status: 'running', updatedAt: 1 } 
 const initial = useThreadStore.getState()
 let notify: (event: { threadId: string; status?: string }) => void
 let stop: () => void
-const list = vi.fn(async (ids: string[]) => ids.map(id => ({ ...row(id), status: 'idle' as const })))
+const list = vi.fn(async (ids: string[]): Promise<ConversationThread[]> => ids.map(id => ({ ...row(id), status: 'idle' as const })))
 const read = vi.fn()
 beforeEach(() => {
   vi.useFakeTimers()
@@ -51,6 +51,22 @@ it('does not wait on another pane for approval, serializes trailing work and sto
   stop()
   await vi.advanceTimersByTimeAsync(100)
   expect(refresh).toHaveBeenCalledTimes(3)
+})
+
+it('loads an approval from a hidden conversation for the global notice and clears it after resolution', async () => {
+  const pending = { ...row('d'), status: 'approval' as const }
+  list.mockResolvedValueOnce([pending])
+  const request = { id: 'approval-1', kind: 'approval', state: 'pending' }
+  read.mockResolvedValueOnce({ thread: pending, events: [{ type: 'request', request }], pendingRequests: [request] })
+  notify({ threadId: 'd', status: 'approval' })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(read).toHaveBeenCalledExactlyOnceWith('d')
+  expect(useThreadStore.getState().snapshotCache.d.pendingRequests).toEqual([request])
+  expect(useThreadStore.getState().selectedId).toBe('a')
+  notify({ threadId: 'd', status: 'idle' })
+  await vi.advanceTimersByTimeAsync(55)
+  expect(useThreadStore.getState().snapshotCache.d).toBeUndefined()
+  expect(read).toHaveBeenCalledTimes(1)
 })
 
 it('ignores an obsolete summary after selection or a rename', async () => {
