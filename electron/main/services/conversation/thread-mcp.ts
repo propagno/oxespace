@@ -306,11 +306,11 @@ export function threadMcpAccess(config: ThreadConfiguration): NonNullable<Thread
 
 export function bindThreadMcp(adapter: AgentConversationAdapter, release: () => void, launch?: ThreadConfiguration): AgentConversationAdapter {
   const dispose = adapter.dispose.bind(adapter)
-  let released = false
+  let closing: Promise<void> | undefined
   if (launch && adapter.configure) {
     const configure = adapter.configure.bind(adapter)
     const canReuse = adapter.canReuse?.bind(adapter)
-    adapter.canReuse = () => !released && (canReuse?.() ?? true)
+    adapter.canReuse = () => !closing && (canReuse?.() ?? true)
     adapter.configure = async update => {
       // Let the provider reject changes during active work. Its launch flags
       // and registry binding cannot be changed by a settings RPC.
@@ -320,8 +320,8 @@ export function bindThreadMcp(adapter: AgentConversationAdapter, release: () => 
           (launch.approvalPolicy === 'untrusted') !== (next.approvalPolicy === 'untrusted')) await adapter.dispose()
     }
   }
-  adapter.dispose = async () => {
-    try { await dispose() } finally { if (!released) { released = true; release() } }
-  }
+  // Configuration changes, process exit, failure and shutdown may all race.
+  // Retain the original close promise so every waiter observes the same cleanup.
+  adapter.dispose = () => closing ??= dispose().finally(release)
   return adapter
 }

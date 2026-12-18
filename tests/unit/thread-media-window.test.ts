@@ -1,3 +1,4 @@
+import { existingMediaRoots } from '../../electron/main/services/media/media-roots'
 import Database from 'better-sqlite3'
 import { mkdtempSync, renameSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -126,4 +127,19 @@ it('retains order and attribution when older text becomes media or a turn is rep
   expect((await gallery()).map(item => item.turnId)).toEqual(['new-turn', 'new-turn'])
   write(1, { type: 'message', role: 'assistant', id: 'early', text: 'Removed' })
   expect((await gallery()).map(item => item.name)).toEqual(['latest.png'])
+})
+
+it('limits concurrent root probes, isolates allow-only paths and preserves priority across failures', async () => {
+  const roots = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
+  let busy = 0
+  let peak = 0
+  const result = await existingMediaRoots({ allowedRoots: [...roots, 'only'], searchRoots: roots }, async path => {
+    peak = Math.max(++busy, peak)
+    await Promise.resolve()
+    busy--
+    if (path === 'c') throw new Error('unavailable')
+  })
+  expect(peak).toBe(4)
+  expect(result.searchRoots).toEqual(['a', 'b', 'd', 'e', 'f', 'g'])
+  expect(result.allowedRoots).toEqual([...result.searchRoots, 'only'])
 })

@@ -1,3 +1,5 @@
+import { CheckpointLimitError, checkpointFailure } from './checkpoint-failure'
+import { recordRuntime } from '../runtime-diagnostics'
 import { lowHeadroom } from '../resource-pressure'
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
@@ -76,19 +78,19 @@ export class ThreadCheckpointService {
       input.statusOutput !== undefined ? Promise.resolve(parseStatusPaths(input.statusOutput)) : statusPaths(root)
     ])
     if (beforePaths.size > MAX_CHECKPOINT_FILES) {
-      throw Error(`Checkpoint skipped: ${beforePaths.size} modified files exceed the ${MAX_CHECKPOINT_FILES}-file safety limit`)
+      throw new CheckpointLimitError('file-count', `Checkpoint skipped: ${beforePaths.size} modified files exceed the ${MAX_CHECKPOINT_FILES}-file safety limit`)
     }
     const deadline = Date.now() + CHECKPOINT_WORK_BUDGET_MS
     let bytes = 0
     const images = new Map<string, FileImage>()
     const pathList = [...beforePaths]
     for (let offset = 0; offset < pathList.length; offset += 8) {
-      if (Date.now() > deadline) throw Error('Checkpoint capture exceeded the time budget')
+      if (Date.now() > deadline) throw new CheckpointLimitError('timeout', 'Checkpoint capture exceeded the time budget')
       const batch = pathList.slice(offset, offset + 8)
       const results = await Promise.all(batch.map(path => readImage(root, path).then(image => ({ path, image }))))
       for (const { path, image } of results) {
         bytes += image.content?.byteLength ?? 0
-        if (bytes > CHECKPOINT_LIMIT) throw Error('Checkpoint exceeds the 32 MiB safety limit')
+        if (bytes > CHECKPOINT_LIMIT) throw new CheckpointLimitError('total-size', 'Checkpoint exceeds the 32 MiB safety limit')
         images.set(path, image)
       }
     }
@@ -118,7 +120,7 @@ export class ThreadCheckpointService {
       for (const path of status) paths.add(path)
       for (const path of diff) paths.add(path)
       if (paths.size > MAX_CHECKPOINT_FILES) {
-        throw Error(`Checkpoint skipped: ${paths.size} changed files exceed the ${MAX_CHECKPOINT_FILES}-file safety limit`)
+        throw new CheckpointLimitError('file-count', `Checkpoint skipped: ${paths.size} changed files exceed the ${MAX_CHECKPOINT_FILES}-file safety limit`)
       }
 
       const deadline = Date.now() + CHECKPOINT_WORK_BUDGET_MS
@@ -128,7 +130,7 @@ export class ThreadCheckpointService {
       const pathList = [...paths]
       const CONCURRENCY = 8
       for (let i = 0; i < pathList.length; i += CONCURRENCY) {
-        if (Date.now() > deadline) throw Error('Checkpoint finalization exceeded the time budget')
+        if (Date.now() > deadline) throw new CheckpointLimitError('timeout', 'Checkpoint finalization exceeded the time budget')
         const batch = pathList.slice(i, i + CONCURRENCY)
         const resolved = await Promise.all(batch.map(async path => {
           const prior = existing.get(path)
@@ -139,7 +141,7 @@ export class ThreadCheckpointService {
         for (const { path, prior, pre, post } of resolved) {
           if (!pre.exists && !post.exists) continue
           bytes += prior ? 0 : pre.content?.byteLength ?? 0
-          if (bytes > CHECKPOINT_LIMIT) throw Error('Checkpoint exceeds the 32 MiB safety limit')
+          if (bytes > CHECKPOINT_LIMIT) throw new CheckpointLimitError('total-size', 'Checkpoint exceeds the 32 MiB safety limit')
           files.push({ path, pre, post })
         }
       }
@@ -155,6 +157,8 @@ export class ThreadCheckpointService {
         this.db.prepare("UPDATE conversation_checkpoints SET state = 'ready', finalized_at = ?, error = NULL WHERE id = ? AND state = 'open'").run(Date.now(), checkpointId)
       })()
     } catch (error) {
+      recordRuntime('checkpoint-failed', { thread: checkpoint.thread_id, turn: checkpoint.turn_id ?? undefined,
+        state: checkpointFailure(error), kind: 'checkpoint-finalize' })
       this.db.prepare("UPDATE conversation_checkpoints SET state = 'failed', finalized_at = ?, error = ? WHERE id = ?")
         .run(Date.now(), errorMessage(error), checkpointId)
     }
@@ -539,19 +543,19 @@ async function evaluateCheckpointFiles(
 
 function safeRelative(path: string): string {
   const value = path.replaceAll('\\', '/').replace(/^\.\//, '')
-  if (!value || isAbsolute(value) || value === '..' || value.startsWith('../') || value.includes('/../') || value.includes('\0')) throw Error('Checkpoint contains an unsafe path')
-  if (value.split('/').some(segment => segment.toLowerCase() === '.git')) throw Error('Checkpoint refuses .git path')
+  if (!value || isAbsolute(value) || value === '..' || value.startsWith('../') || value.includes('/../') || value.includes('\0')) throw new CheckpointLimitError('unsafe-path', 'Checkpoint contains an unsafe path')
+  if (value.split('/').some(segment => segment.toLowerCase() === '.git')) throw new CheckpointLimitError('unsafe-path', 'Checkpoint refuses .git path')
   return value
 }
 
 async function resolveSafe(root: string, path: string): Promise<string> {
   const rel = safeRelative(path), target = resolve(root, rel)
   const fromRoot = relative(root, target)
-  if (!fromRoot || fromRoot === '..' || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot)) throw Error('Checkpoint path escapes the project')
+  if (!fromRoot || fromRoot === '..' || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot)) throw new CheckpointLimitError('unsafe-path', 'Checkpoint path escapes the project')
   let cursor = root
   for (const part of fromRoot.split(sep).slice(0, -1)) {
     cursor = resolve(cursor, part)
-    try { if ((await lstat(cursor)).isSymbolicLink()) throw Error('Checkpoint path crosses a symbolic link') } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+    try { if ((await lstat(cursor)).isSymbolicLink()) throw new CheckpointLimitError('unsafe-path', 'Checkpoint path crosses a symbolic link') } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
   }
   return target
 }
@@ -572,9 +576,9 @@ async function readImage(root: string, path: string): Promise<FileImage> {
   const target = await resolveSafe(root, path)
   try {
     const stat = await lstat(target)
-    if (stat.isSymbolicLink()) throw Error(`Checkpoint refuses symbolic link: ${path}`)
-    if (!stat.isFile()) throw Error(`Checkpoint only supports files: ${path}`)
-    if (stat.size > FILE_LIMIT) throw Error(`Checkpoint file exceeds 2 MiB: ${path}`)
+    if (stat.isSymbolicLink()) throw new CheckpointLimitError('unsafe-path', `Checkpoint refuses symbolic link: ${path}`)
+    if (!stat.isFile()) throw new CheckpointLimitError('file-type', `Checkpoint only supports files: ${path}`)
+    if (stat.size > FILE_LIMIT) throw new CheckpointLimitError('file-size', `Checkpoint file exceeds 2 MiB: ${path}`)
     const content = await readFile(target)
     return { exists: true, content, hash: hash(content) }
   } catch (error) {
@@ -644,7 +648,7 @@ async function gitImage(root: string, commit: string, path: string, post: FileIm
   try {
     const spec = `${commit}:./${safeRelative(path)}`
     const raw = await gitBuffer(root, ['show', spec])
-    if (raw.byteLength > FILE_LIMIT) throw Error(`Checkpoint file exceeds 2 MiB: ${path}`)
+    if (raw.byteLength > FILE_LIMIT) throw new CheckpointLimitError('file-size', `Checkpoint file exceeds 2 MiB: ${path}`)
     const crlf = (content?: Buffer) => Boolean(content?.includes('\r\n'))
     // Only a CRLF result over an LF blob can mean a converted checkout; anything else keeps the blob (one git call).
     const filtered = post.exists && crlf(post.content) && !crlf(raw) ? await gitBuffer(root, ['cat-file', '--filters', spec]).catch(() => raw) : raw

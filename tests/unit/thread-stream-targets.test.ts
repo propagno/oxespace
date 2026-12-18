@@ -15,7 +15,7 @@ it('delivers only to the displayed pair and revokes on switch, navigation and wo
   scope.replace(b, [right], () => 'w')
   publish('left')
   expect(a.send).toHaveBeenCalledOnce()
-  expect(a.send).toHaveBeenCalledWith('thread:stream', { threadId: 'left', chunks: [{ id: 'm', at: 0, text: 'fixture' }], owner: 'owner' })
+  expect(a.send).toHaveBeenCalledWith('thread:stream', { threadId: 'left', chunks: [{ id: 'm', at: 0, text: 'fixture' }], owner: 'owner', sentAt: expect.any(Number) })
   expect(b.send).not.toHaveBeenCalled()
   scope.replace(a, [right], () => 'w')
   publish('left')

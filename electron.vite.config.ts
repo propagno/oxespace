@@ -188,6 +188,7 @@ export default defineConfig({
           'oxequery-worker': resolve(__dirname, 'electron/main/workers/oxequery-worker.ts'),
           // OXE-502 · the SQLite integrity check (quick_check) off the main thread.
           'integrity-worker': resolve(__dirname, 'electron/main/workers/integrity-worker.ts'),
+          'journal-worker': resolve(__dirname, 'electron/main/workers/journal-worker.ts'),
           // OXE-400 · node-pty in a utility process, started only when OXESPACE_PTY_HOST=utility.
           'pty-host': resolve(__dirname, 'electron/main/workers/pty-host.ts')
         }

@@ -43,6 +43,7 @@ use tokio::sync::{Notify, Semaphore};
 mod frame;
 mod idle;
 mod jobs;
+mod parallel;
 mod registry;
 
 const AUTH_TIMEOUT_MS: u64 = 5_000;
@@ -62,6 +63,7 @@ struct DaemonState {
     collector: Mutex<ResourceCollector>,
     diff_slot: Arc<Semaphore>,
     reads: jobs::Jobs,
+    interactive: jobs::Jobs,
     samples: jobs::Jobs,
     next_client_id: AtomicU64,
     active_clients: AtomicUsize,
@@ -72,6 +74,7 @@ struct DaemonState {
 
 impl DaemonState {
     fn new(config: &ServerConfig) -> Self {
+        let (reads, interactive) = jobs::Jobs::read_queues();
         Self {
             closing: std::sync::RwLock::new(false),
             token: config.token.clone(),
@@ -79,7 +82,8 @@ impl DaemonState {
             tracked_groups: Arc::new(Mutex::new(HashMap::new())),
             collector: Mutex::new(ResourceCollector::new()),
             diff_slot: Arc::new(Semaphore::new(1)),
-            reads: jobs::Jobs::new(2, 6),
+            reads,
+            interactive,
             samples: jobs::Jobs::new(1, 3),
             next_client_id: AtomicU64::new(1),
             active_clients: AtomicUsize::new(0),
@@ -702,57 +706,69 @@ fn handle_authenticated_request(
             }
             Err(err) => send_response(tx, PtyDaemonResponse::err(id, err)),
         },
-        PtyDaemonRequest::GitBranch { cwd, home, .. } => {
-            let res = read_git_branch(&cwd, home.as_deref());
-            send_response(tx, PtyDaemonResponse::ok(id, res));
-        }
+        PtyDaemonRequest::GitBranch { cwd, home, .. } => state.interactive.submit_paths(
+            id,
+            tx,
+            cwd.len() + home.as_ref().map_or(0, String::len),
+            move || PtyDaemonResponse::ok(id, read_git_branch(&cwd, home.as_deref())),
+        ),
         PtyDaemonRequest::HashFiles { root, paths, .. } => {
             state
                 .reads
-                .submit(id, tx, move || match hash_files(&root, &paths) {
-                    Ok(entries) => PtyDaemonResponse::ok(id, entries),
-                    Err(err) => PtyDaemonResponse::err(id, err),
+                .submit_parallel(id, tx, "native_read_busy", move || {
+                    match hash_files(&root, &paths) {
+                        Ok(entries) => PtyDaemonResponse::ok(id, entries),
+                        Err(err) => PtyDaemonResponse::err(id, err),
+                    }
                 })
         }
         PtyDaemonRequest::GitShowBlob {
             root, rev, path, ..
-        } => state
-            .reads
-            .submit(id, tx, move || match show_git_blob(&root, &rev, &path) {
-                Ok(res) => PtyDaemonResponse::ok(id, res),
-                Err(err) => PtyDaemonResponse::err(id, err),
-            }),
-        PtyDaemonRequest::GitStatus { root, .. } => {
+        } => {
             state
-                .reads
-                .submit(id, tx, move || match read_git_status(&root) {
+                .interactive
+                .submit_paths(id, tx, root.len() + rev.len() + path.len(), move || {
+                    match show_git_blob(&root, &rev, &path) {
+                        Ok(res) => PtyDaemonResponse::ok(id, res),
+                        Err(err) => PtyDaemonResponse::err(id, err),
+                    }
+                })
+        }
+        PtyDaemonRequest::GitStatus { root, .. } => {
+            state.interactive.submit_paths(id, tx, root.len(), move || {
+                match read_git_status(&root) {
                     Ok(res) => PtyDaemonResponse::ok(id, res),
                     Err(err) => PtyDaemonResponse::err(id, err),
-                })
+                }
+            })
         }
         PtyDaemonRequest::DiscoverNativeSessions {
             claude_root,
             codex_root,
             ..
-        } => state.reads.submit(id, tx, move || {
-            let files = discover_native_sessions(claude_root.as_deref(), codex_root.as_deref());
-            PtyDaemonResponse::ok(id, files)
-        }),
+        } => state
+            .reads
+            .submit_parallel(id, tx, "native_read_busy", move || {
+                let files = discover_native_sessions(claude_root.as_deref(), codex_root.as_deref());
+                PtyDaemonResponse::ok(id, files)
+            }),
         PtyDaemonRequest::SearchTranscripts {
             query,
             claude_root,
             codex_root,
             limit,
             ..
-        } => state.reads.submit(id, tx, move || {
-            let hits = search_transcripts(
-                &query,
-                claude_root.as_deref(),
-                codex_root.as_deref(),
-                limit.unwrap_or(50),
-            );
-            PtyDaemonResponse::ok(id, hits)
-        }),
+        } => state
+            .reads
+            .submit_parallel(id, tx, "native_read_busy", move || {
+                let hits = search_transcripts(
+                    &query,
+                    claude_root.as_deref(),
+                    codex_root.as_deref(),
+                    limit.unwrap_or(50),
+                );
+                PtyDaemonResponse::ok(id, hits)
+            }),
         PtyDaemonRequest::ListFiles {
             root, max_files, ..
         } => state.reads.submit(id, tx, move || {
@@ -827,43 +843,40 @@ fn handle_authenticated_request(
             new_text,
             context_lines,
             ..
-        } => {
-            send_response(
-                tx,
-                PtyDaemonResponse::ok(
-                    id,
-                    diff_text_unified(&old_text, &new_text, context_lines.unwrap_or(3)),
-                ),
-            );
-        }
+        } => state.interactive.submit(id, tx, move || {
+            PtyDaemonResponse::ok(
+                id,
+                diff_text_unified(&old_text, &new_text, context_lines.unwrap_or(3)),
+            )
+        }),
         PtyDaemonRequest::WorktreeDiffSummary { root, .. } => {
             let Ok(permit) = state.diff_slot.clone().try_acquire_owned() else {
                 send_response(tx, PtyDaemonResponse::err(id, "worktree_diff_busy"));
                 return false;
             };
-            let tx = tx.clone();
-            tokio::task::spawn_blocking(move || {
-                if tx.is_closed() {
-                    return;
-                }
-                let response = match worktree_diff_summary(&root) {
-                    Ok(res) => PtyDaemonResponse::ok(id, res),
-                    Err(err) => PtyDaemonResponse::err(id, err),
-                };
-                // A client may submit its next request as soon as it receives this reply.
-                drop(permit);
-                send_response(&tx, response);
-            });
+            state
+                .interactive
+                .submit_parallel(id, tx, "worktree_diff_busy", move || {
+                    let response = match worktree_diff_summary(&root) {
+                        Ok(res) => PtyDaemonResponse::ok(id, res),
+                        Err(err) => PtyDaemonResponse::err(id, err),
+                    };
+                    // A client may submit its next request as soon as it receives this reply.
+                    drop(permit);
+                    response
+                });
         }
         PtyDaemonRequest::AggregateUsage {
             claude_root,
             codex_root,
             since_ms,
             ..
-        } => state.reads.submit(id, tx, move || {
-            let res = aggregate_usage(claude_root.as_deref(), codex_root.as_deref(), since_ms);
-            PtyDaemonResponse::ok(id, res)
-        }),
+        } => state
+            .reads
+            .submit_parallel(id, tx, "native_read_busy", move || {
+                let res = aggregate_usage(claude_root.as_deref(), codex_root.as_deref(), since_ms);
+                PtyDaemonResponse::ok(id, res)
+            }),
         PtyDaemonRequest::EvaluateShellPolicy {
             line,
             allow_rules,
@@ -911,13 +924,9 @@ fn handle_authenticated_request(
             rows,
             format,
             ..
-        } => {
-            let tx_clone = tx.clone();
-            tokio::task::spawn_blocking(move || {
-                let res = export_rows(&columns, &rows, &format);
-                send_response(&tx_clone, PtyDaemonResponse::ok(id, res));
-            });
-        }
+        } => state.reads.submit(id, tx, move || {
+            PtyDaemonResponse::ok(id, export_rows(&columns, &rows, &format))
+        }),
         PtyDaemonRequest::ClassifyAgentScreen {
             lines, agent_hint, ..
         } => {
@@ -961,10 +970,12 @@ fn handle_authenticated_request(
         }),
         PtyDaemonRequest::IndexWorkspaceSymbols {
             root, query, limit, ..
-        } => state.reads.submit(id, tx, move || {
-            let res = index_workspace_symbols(&root, query.as_deref(), limit);
-            PtyDaemonResponse::ok(id, res)
-        }),
+        } => state
+            .reads
+            .submit_parallel(id, tx, "native_read_busy", move || {
+                let res = index_workspace_symbols(&root, query.as_deref(), limit);
+                PtyDaemonResponse::ok(id, res)
+            }),
         PtyDaemonRequest::ComputeLatencyStats { samples, .. } => {
             let res = compute_latency_stats(&samples);
             send_response(tx, PtyDaemonResponse::ok(id, res));
@@ -1019,10 +1030,9 @@ fn handle_authenticated_request(
         }
         PtyDaemonRequest::PreviewUnifiedPatch {
             original, patch, ..
-        } => {
-            let res = apply_unified_patch_text(&original, &patch);
-            send_response(tx, PtyDaemonResponse::ok(id, res));
-        }
+        } => state.interactive.submit(id, tx, move || {
+            PtyDaemonResponse::ok(id, apply_unified_patch_text(&original, &patch))
+        }),
         PtyDaemonRequest::ApplyUnifiedPatch {
             workspace_root,
             relative_path,
@@ -1052,19 +1062,17 @@ fn handle_authenticated_request(
             candidates,
             limit,
             ..
-        } => {
-            let res = fuzzy_rank(&query, &candidates, limit);
-            send_response(tx, PtyDaemonResponse::ok(id, res));
-        }
+        } => state.interactive.submit(id, tx, move || {
+            PtyDaemonResponse::ok(id, fuzzy_rank(&query, &candidates, limit))
+        }),
         PtyDaemonRequest::Bm25Search {
             query,
             documents,
             limit,
             ..
-        } => {
-            let res = bm25_search(&query, &documents, limit);
-            send_response(tx, PtyDaemonResponse::ok(id, res));
-        }
+        } => state.reads.submit(id, tx, move || {
+            PtyDaemonResponse::ok(id, bm25_search(&query, &documents, limit))
+        }),
         PtyDaemonRequest::TrackProcess {
             group_id,
             kind,
@@ -1119,10 +1127,9 @@ fn handle_authenticated_request(
                     let mut collector = state.collector.lock().unwrap();
                     let (available, total) = collector.available_ram();
                     state.reads.update_pressure(available, total);
-                    collector.collect(&groups)
+                    collector.collect(&groups, root_pids.as_deref())
                 };
-                if let Some(roots) = root_pids {
-                    crate::chat_resources::retain_owned(&mut usage, &roots);
+                if root_pids.is_some() {
                     #[cfg(windows)]
                     crate::metrics::private_memory::enrich(&mut usage.samples);
                     #[cfg(target_os = "linux")]
@@ -1191,8 +1198,8 @@ mod tests {
         assert_eq!(state.terminate_all(), 0);
     }
 
-    #[test]
-    fn busy_diff_declines_another_summary_but_answers_branch() {
+    #[tokio::test]
+    async fn busy_diff_declines_another_summary_but_answers_branch() {
         let state = Arc::new(DaemonState::new(&ServerConfig {
             endpoint: String::new(),
             token: String::new(),
@@ -1220,7 +1227,11 @@ mod tests {
             ));
         }
         let busy: serde_json::Value = serde_json::from_slice(&rx.try_recv().unwrap()).unwrap();
-        let branch: serde_json::Value = serde_json::from_slice(&rx.try_recv().unwrap()).unwrap();
+        let frame = tokio::time::timeout(Duration::from_secs(3), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let branch: serde_json::Value = serde_json::from_slice(&frame).unwrap();
         assert_eq!(busy["id"], 41);
         assert_eq!(busy["error"], "worktree_diff_busy");
         assert_eq!(branch["id"], 42);

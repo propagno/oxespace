@@ -135,7 +135,9 @@ export class ThreadHistory {
   }
 
   /** Every conversation with its latest turn status and delegated handoff parent from SQLite (OXE-346). */
-  listThreads(): ConversationThread[] {
+  listThreads(ids?: string[]): ConversationThread[] {
+    // Keep two stable statements, independent of how many sidebar rows changed.
+    const filter = ids ? ' WHERE id IN (SELECT value FROM json_each(?))' : ''
     return (this.prepare(`SELECT data_json,
       (SELECT json_extract(turn.data_json, '$.status') FROM conversation_turns turn
        WHERE turn.thread_id = conversation_threads.id
@@ -143,7 +145,7 @@ export class ThreadHistory {
       (SELECT handoff.origin_thread_id FROM mcp_thread_handoffs handoff
        WHERE handoff.destination_thread_id = conversation_threads.id
        ORDER BY handoff.created_at ASC LIMIT 1) AS handoff_origin_id
-      FROM conversation_threads`).all() as { data_json: string; last_turn_status: ConversationThread['lastTurnStatus'] | null; handoff_origin_id: string | null }[])
+      FROM conversation_threads${filter}`).all(...(ids ? [JSON.stringify(ids)] : [])) as { data_json: string; last_turn_status: ConversationThread['lastTurnStatus'] | null; handoff_origin_id: string | null }[])
       .map(row => {
         const thread = parseThreadRow<ConversationThread>(row.data_json)
         if (!thread.lastTurnStatus && row.last_turn_status) thread.lastTurnStatus = row.last_turn_status
@@ -192,18 +194,33 @@ export class ThreadHistory {
     if (!row.history_version || !row.epoch) return { ok: false, reset: 'unknown' }
     if (row.epoch !== cursor.epoch) return { ok: false, reset: 'epoch' }
     if (cursor.revision > row.revision) return { ok: false, reset: 'unknown' }
-    const rows = this.prepare('SELECT seq, data_json FROM conversation_events WHERE thread_id = ? AND rev > ? ORDER BY seq LIMIT ?').all(id, cursor.revision, DELTA_LIMIT + 1) as { seq: number; data_json: string }[]
+    // Seek by revision first. A page that overflows is discarded in full, so
+    // only a complete delta ever needs to be ordered by its timeline slots.
+    // For resets, probe the covering index before materializing hundreds of
+    // potentially large message bodies. Keep the guard below for concurrent writers.
+    if (this.prepare('SELECT 1 FROM conversation_events WHERE thread_id = ? AND rev > ? LIMIT 1 OFFSET ?')
+      .get(id, cursor.revision, DELTA_LIMIT)) return { ok: false, reset: 'limit' }
+    const rows = this.prepare('SELECT seq, data_json FROM conversation_events WHERE thread_id = ? AND rev > ? ORDER BY rev LIMIT ?').all(id, cursor.revision, DELTA_LIMIT + 1) as { seq: number; data_json: string }[]
     if (rows.length > DELTA_LIMIT) return { ok: false, reset: 'limit' }
+    rows.sort((a, b) => a.seq - b.seq)
     const thread: ConversationThread = JSON.parse(row.data_json)
     if (!thread.parentThreadId) {
       const origin = this.handoffOrigin(id)
       if (origin) thread.parentThreadId = origin
     }
-    const turns = this.turns(id)
+    // Patches include edits at any depth. Delivery reconciliation needs only the
+    // latest operations, even when a much older prompt has just been edited.
+    const changed = cursor.turnPatches ? this.prepare('SELECT data_json FROM conversation_turns WHERE thread_id = ? AND rev > ? LIMIT ?')
+      .all(id, cursor.revision, DELTA_LIMIT + 1) as { data_json: string }[] : undefined
+    if (changed && changed.length > DELTA_LIMIT) return { ok: false, reset: 'limit' }
+    const turns = changed ? changed.map(value => JSON.parse(value.data_json) as ThreadTurn).sort((a, b) => a.sequence - b.sequence) : this.turns(id)
+    const recent = changed ? (this.prepare("SELECT data_json FROM conversation_turns WHERE thread_id = ? ORDER BY json_extract(data_json, '$.sequence') DESC LIMIT ?")
+      .all(id, DELIVERY_LIMIT) as { data_json: string }[]).reverse().map(value => JSON.parse(value.data_json) as ThreadTurn) : turns
+    if (changed && !thread.lastTurnStatus) thread.lastTurnStatus = recent.at(-1)?.status
     const live = (this.prepare('SELECT COUNT(*) AS count FROM conversation_events WHERE thread_id = ?').get(id) as { count: number }).count
-    return { ok: true, epoch: row.epoch, revision: row.revision, live, thread, turns,
+    return { ok: true, epoch: row.epoch, revision: row.revision, live, thread, turns, ...(changed && { turnsFromRevision: cursor.revision }),
       events: rows.map(value => ({ seq: value.seq, event: JSON.parse(value.data_json) as ThreadEvent })),
-      deliveries: this.deliveries(id, thread, turns), pendingRequests: this.pendingRequests(id, thread) }
+      deliveries: this.deliveries(id, thread, recent), pendingRequests: this.pendingRequests(id, thread) }
   }
 
   private cursor(id: string): ThreadSyncCursor | undefined {
@@ -559,14 +576,14 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
           return { event, slot, turnId: owner }
         })
       })
-      const epoch = truncated || !stamp?.epoch ? randomUUID() : stamp.epoch
+      let epoch = truncated || !stamp?.epoch ? randomUUID() : stamp.epoch
       const turns = snapshot.turns ?? []
       const turnsFrom = Math.max(0, Math.min(options.turnsFrom ?? (options.eventsFrom === undefined ? 0 : Math.max(0, turns.length - 1)), turns.length))
-      const upsertTurn = turns.length > turnsFrom ? this.prepare('INSERT INTO conversation_turns (thread_id, id, data_json) VALUES (?, ?, ?) ON CONFLICT(thread_id, id) DO UPDATE SET data_json = excluded.data_json') : null
-      for (const turn of turns.slice(turnsFrom)) upsertTurn!.run(snapshot.thread.id, turn.id, JSON.stringify(turn))
+      const upsertTurn = turns.length > turnsFrom ? this.prepare('INSERT INTO conversation_turns (thread_id, id, data_json, rev) VALUES (?, ?, ?, ?) ON CONFLICT(thread_id, id) DO UPDATE SET data_json = excluded.data_json, rev = excluded.rev WHERE conversation_turns.data_json != excluded.data_json') : null
+      for (const turn of turns.slice(turnsFrom)) upsertTurn!.run(snapshot.thread.id, turn.id, JSON.stringify(turn), revision)
       // Full rewrites (rewind/import/recovery) may remove turns. Tail writes only
       // append/update and must not scan the complete event table.
-      if (eventsFrom === 0 && turnsFrom === 0) this.prepare('DELETE FROM conversation_turns WHERE thread_id = ? AND id NOT IN (SELECT turn_id FROM conversation_events WHERE thread_id = ? AND turn_id IS NOT NULL)').run(snapshot.thread.id, snapshot.thread.id)
+      if (eventsFrom === 0 && turnsFrom === 0 && this.prepare('DELETE FROM conversation_turns WHERE thread_id = ? AND id NOT IN (SELECT turn_id FROM conversation_events WHERE thread_id = ? AND turn_id IS NOT NULL)').run(snapshot.thread.id, snapshot.thread.id).changes) epoch = randomUUID()
       this.prepare("UPDATE conversation_threads SET data_json = ?, events_json = '[]', history_version = 1, epoch = ?, revision = ? WHERE id = ?").run(JSON.stringify(snapshot.thread), epoch, revision, snapshot.thread.id)
     })()
     if (continued) for (const tool of continued) tool.interruptedHandled = 'continued'

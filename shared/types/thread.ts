@@ -464,7 +464,7 @@ export interface ThreadSubagent {
   status: 'pending' | 'running' | 'interrupted' | 'completed' | 'failed' | 'closed' | 'not-found' | 'unknown'
   message?: string
 }
-export interface ThreadTurn { id: string; dispatchedAt?: number; acceptedAt?: number; firstTextAt?: number; inputAcknowledged?: boolean; operationId?: string; nativeId?: string; sequence: number; startedAt?: number; completedAt?: number; status: 'running' | 'completed' | 'failed' | 'interrupted'; configuration: ThreadConfiguration; attachmentIds?: string[]; /** Set when the person edited this turn's prompt: the id of the turn that sent the edited text (OXE-167). */ editedInto?: string }
+export interface ThreadTurn { id: string; undoIncomplete?: true; dispatchedAt?: number; acceptedAt?: number; firstTextAt?: number; inputAcknowledged?: boolean; operationId?: string; nativeId?: string; sequence: number; startedAt?: number; completedAt?: number; status: 'running' | 'completed' | 'failed' | 'interrupted'; configuration: ThreadConfiguration; attachmentIds?: string[]; /** Set when the person edited this turn's prompt: the id of the turn that sent the edited text (OXE-167). */ editedInto?: string }
 
 /** A worktree created for one conversation; the record that lets archiving clean it up. */
 export interface OwnedThreadWorktree {
@@ -713,10 +713,15 @@ export interface ThreadSnapshot {
   sync?: ThreadSyncCursor
 }
 
-export interface ThreadSyncCursor { epoch: string; revision: number }
+export interface ThreadSyncCursor {
+  epoch: string
+  revision: number
+  /** Renderer opts in only when holding a complete vector of turns for this revision. */
+  turnPatches?: true
+}
 
 export type ThreadDelta =
-  | { ok: true; epoch: string; revision: number; live: number; thread: ConversationThread; events: { seq: number; event: ThreadEvent }[]; turns: ThreadTurn[]; deliveries: Record<string, ThreadDelivery>; pendingRequests: ThreadRequest[] }
+  | { ok: true; epoch: string; revision: number; live: number; thread: ConversationThread; events: { seq: number; event: ThreadEvent }[]; turns: ThreadTurn[]; turnsFromRevision?: number; deliveries: Record<string, ThreadDelivery>; pendingRequests: ThreadRequest[] }
   | { ok: false; reset: 'epoch' | 'unknown' | 'limit' }
 
 export interface ThreadHistoryPage { events: ThreadEvent[]; before?: number; hasMore: boolean; total: number }
@@ -814,7 +819,7 @@ export interface ThreadSideEvent { sideId: string; event: ThreadEvent }
 /** OXE-520: streamed text of an assistant message, `at` characters into it as main has it. */
 export interface ThreadStreamChunk { id: string; at: number; text: string }
 /** owner binds this entire frame to the generation and local turn at enqueue time. */
-export interface ThreadStreamEvent { threadId: string; owner?: string; chunks: ThreadStreamChunk[] }
+export interface ThreadStreamEvent { threadId: string; owner?: string; chunks: ThreadStreamChunk[]; sentAt?: number }
 
 /** Opening refused: the provider cannot fork its session, or the conversation has no native session yet. */
 export type ThreadSideOpenResult = { ok: true; side: ThreadSideChat } | { ok: false; message: import('../messages').MainMessage }
@@ -839,7 +844,7 @@ export interface ThreadApi {
   addProject(rootPath: string): Promise<ThreadProjectSummary>
   relinkProject(projectId: string, rootPath: string): Promise<ThreadProjectSummary>
   setProjectHidden(projectId: string, hidden: boolean): Promise<void>
-  list(): Promise<ConversationThread[]>
+  list(ids?: string[]): Promise<ConversationThread[]>
   /** Requests still pending in every conversation that waits for approval. Read-only. */
   pendingRequestsAll?(): Promise<ThreadPendingRequestSummary[]>
   /** Side chat (B1.2, OXE-466): open a read-only copy or ephemeral session, send to it, close it. Nothing reaches the main conversation. */

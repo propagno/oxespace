@@ -30,6 +30,38 @@ describe.skipIf(!rustBin && !requireRustDaemon)('native discovery and resource a
 
   const startRustDaemon = daemonStarter(rustBin!, cleanups)
 
+  it('rebuilds the monitor scope on every request without duplicate PIDs', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'oxe-scope-'))
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+    const { client } = await startRustDaemon(dir, 'scope')
+    try {
+      const expanded = await client.getResourceUsage([process.pid, process.pid])
+      const pids = expanded.samples?.map(sample => sample.pid)
+      expect(pids).toEqual(expect.arrayContaining([process.pid, expanded.daemonPid]))
+      expect(new Set(pids).size).toBe(pids?.length)
+      // The runner is an ancestor of the daemon, outside the explicit empty scope.
+      const scoped = await client.getResourceUsage([])
+      const rows = new Map(scoped.samples?.map(s => [s.pid, s]))
+      expect(rows.has(scoped.daemonPid)).toBe(true)
+      expect(rows.has(process.pid)).toBe(false)
+      // A daemon can have OS children, e.g. a console host on Windows.
+      for (const row of rows.values()) {
+        let pid = row.pid
+        const visited = new Set<number>()
+        while (pid !== scoped.daemonPid && !visited.has(pid)) {
+          visited.add(pid)
+          pid = rows.get(pid)?.ppid ?? 0
+        }
+        expect(pid).toBe(scoped.daemonPid)
+      }
+      expect(scoped.totalProcesses).toBe(expanded.totalProcesses)
+      const full = await client.getResourceUsage()
+      expect(full.samples?.some(s => s.pid === process.pid)).toBe(true)
+    } finally {
+      await client.shutdown()
+    }
+  }, 15_000)
+
   it('honors the Git discovery ceiling in the workspace and terminal with an active daemon', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'oxe-ceiling-'))
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }))

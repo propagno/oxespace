@@ -1261,6 +1261,7 @@
     "kilobytes": "{{size}} KB",
     "copyPrompt": "Copy prompt",
     "editPrompt": "Edit prompt",
+    "undoIncomplete": "The checkpoint is incomplete. Editing the message will keep the file changes.",
     "undoTurnChanges": "Undo this turn's changes",
     "promptEdited": "Edited · resent below",
     "authorYou": "You",

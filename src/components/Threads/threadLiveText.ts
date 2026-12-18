@@ -1,6 +1,8 @@
+import { observeWindowVisibility } from './visibleInterval'
 import type { ThreadEvent, ThreadSnapshot, ThreadStreamEvent } from '../../../shared/types/thread'
 import { liveTurnKey, streamMessageIndex } from '../../../shared/threadStreaming'
 import { useThreadStore } from '../../store/thread.store'
+import { threadTiming } from '../../lib/threadTiming'
 import { applyTails, extendTail, type LiveTails } from '../../store/threadLiveStream'
 
 let holders = 0
@@ -25,9 +27,12 @@ export function startLiveText(frame: (run: () => void) => unknown = run => windo
 function runLiveText(frame: (run: () => void) => unknown, cancelFrame: (handle: unknown) => void): () => void {
   const tails = new Map<string, { owner: string; chunks: LiveTails }>(), ours = new WeakSet<ThreadEvent>()
   let pending: unknown
+  let visible = false
   const produced = new Map<string, ThreadSnapshot>()
   let targetsKey = ''
-  const syncTargets = (state: ReturnType<typeof useThreadStore.getState>): void => {
+  let subscription = 0
+  let unsubscribeStream: (() => void) | undefined
+  const syncTargets = (state: ReturnType<typeof useThreadStore.getState>, reconcile = false): void => {
     const primary = state.snapshot?.thread
     const secondary = state.secondaryId && state.secondaryId !== primary?.id ? state.snapshotCache[state.secondaryId]?.thread : undefined
     const targets = [primary, secondary].flatMap(thread => thread ? [{ id: thread.id, workspaceId: thread.workspaceId }] : [])
@@ -38,7 +43,13 @@ function runLiveText(frame: (run: () => void) => unknown, cancelFrame: (handle: 
       for (const id of map.keys()) if (!targets.some(target => target.id === id)) map.delete(id)
     }
     // Regular history sync remains available if this window cannot subscribe.
-    void window.oxe?.thread?.setStreamTargets?.(targets).catch(() => { if (targetsKey === key) targetsKey = '' })
+    const generation = subscription
+    void window.oxe?.thread?.setStreamTargets?.(targets).catch(() => {
+      if (generation === subscription && targetsKey === key) targetsKey = ''
+    })
+    if (reconcile) {
+      for (const target of targets) void state.refresh(target.id).catch(() => { /* Regular history updates retry. */ })
+    }
   }
   const applyFor = (target: ThreadSnapshot | undefined): ThreadSnapshot | null => {
     if (!target) return null
@@ -54,6 +65,7 @@ function runLiveText(frame: (run: () => void) => unknown, cancelFrame: (handle: 
   }
   const paint = (fromFrame: boolean): void => {
     if (fromFrame) pending = undefined
+    if (!visible) return
     const state = useThreadStore.getState()
     const nextPrimary = applyFor(state.snapshot ?? undefined)
     const secondaryId = state.secondaryId
@@ -67,7 +79,7 @@ function runLiveText(frame: (run: () => void) => unknown, cancelFrame: (handle: 
       ...(nextSecondary ? { snapshotCache: { ...current.snapshotCache, [nextSecondary.thread.id]: nextSecondary } } : {})
     }))
   }
-  const unsubscribeStream = window.oxe?.thread?.onStream?.((event: ThreadStreamEvent) => {
+  const onStream = (event: ThreadStreamEvent) => {
     const state = useThreadStore.getState()
     const primaryId = state.snapshot?.thread.id
     const secondaryId = state.secondaryId
@@ -85,21 +97,59 @@ function runLiveText(frame: (run: () => void) => unknown, cancelFrame: (handle: 
     for (const chunk of event.chunks) {
       const first = !missing && chunk.at === 0 && !live.has(chunk.id)
       extendTail(live, chunk)
+      if (visible && live.has(chunk.id)) threadTiming?.receive(event.threadId, owner, chunk.id, chunk.at,
+        chunk.text.length, chunk === event.chunks[0] ? event.sentAt : undefined)
       // Only main knows the new row's position in the current turn.
       if (first && live.has(chunk.id) && streamMessageIndex(target, chunk.id) < 0) missing = true
     }
     tails.set(event.threadId, { owner, chunks: live })
     if (missing) void state.refresh(event.threadId).catch(() => { /* The regular change batch retries. */ })
-    if (pending === undefined) pending = frame(() => paint(true))
+    if (pending === undefined && tails.size) {
+      const generation = subscription
+      pending = frame(() => { if (generation === subscription) paint(true) })
+    }
+  }
+
+  // Only the low-latency overlay belongs to this subscription. Canonical history,
+  // approvals and terminal events continue via the independent store subscription.
+  const release = () => {
+    visible = false
+    subscription++
+    unsubscribeStream?.()
+    unsubscribeStream = undefined
+    threadTiming?.clear()
+    if (pending !== undefined) { cancelFrame(pending); pending = undefined }
+    tails.clear()
+    produced.clear()
+    targetsKey = ''
+    void window.oxe?.thread?.setStreamTargets?.([]).catch(() => {})
+  }
+  let resume = false
+  const stopVisibility = observeWindowVisibility(shown => {
+    if (!shown) {
+      release()
+      resume = true
+      return
+    }
+    visible = true
+    const generation = ++subscription
+    unsubscribeStream = window.oxe?.thread?.onStream?.(event => {
+      if (subscription === generation) onStream(event)
+    })
+    syncTargets(useThreadStore.getState(), resume)
   })
-  // A read of main that holds less than what was streamed is extended at once, so the text never moves back.
-  syncTargets(useThreadStore.getState())
+  // A read of main that holds less than what was streamed is extended at once.
   const unsubscribeStore = useThreadStore.subscribe(state => {
+    if (!visible) return
     syncTargets(state)
     const primaryNeeds = Boolean(state.snapshot && state.snapshot !== produced.get(state.snapshot.thread.id) && tails.has(state.snapshot.thread.id))
     const secSnap = state.secondaryId ? state.snapshotCache[state.secondaryId] : undefined
     const secondaryNeeds = Boolean(secSnap && secSnap !== produced.get(secSnap.thread.id) && tails.has(secSnap.thread.id))
     if (primaryNeeds || secondaryNeeds) paint(false)
   })
-  return () => { unsubscribeStream?.(); unsubscribeStore(); void window.oxe?.thread?.setStreamTargets?.([]).catch(() => {}); if (pending !== undefined) cancelFrame(pending) }
+  return () => {
+    stopVisibility()
+    unsubscribeStore()
+    if (visible) release()
+  }
 }

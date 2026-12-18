@@ -1,46 +1,66 @@
-//! Reduce the inventory before serializing getResourceUsage for the Electron monitor.
-//! The monitor still assigns the nearest owner, enriches labels and computes interval I/O.
-use crate::protocol::{ResourceSample, ResourceUsageResult};
+//! Share one identity-checked process tree across groups and monitor scoping.
+use crate::protocol::ProcessGroupUsage;
 use std::collections::{HashMap, HashSet};
 
-// Apply the same identity check before expanding tracked groups and scoping the wire
-// inventory. Otherwise a stale child becomes a trusted job member in the second pass.
-pub(crate) fn children_by_parent(samples: &[ResourceSample]) -> HashMap<u32, Vec<u32>> {
-    // Match accountResources: an older child cannot belong to a reused parent PID.
-    let starts: HashMap<_, _> = samples.iter().map(|s| (s.pid, s.started)).collect();
-    let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
-    for s in samples {
-        if matches!(starts.get(&s.ppid), Some(&start) if start <= s.started) {
-            children.entry(s.ppid).or_default().push(s.pid);
-        }
-    }
-    children
+#[derive(Default)]
+pub(crate) struct ProcessTree {
+    children: HashMap<u32, Vec<u32>>,
 }
 
-pub fn retain_owned(usage: &mut ResourceUsageResult, root_pids: &[u32]) {
-    let mut children = children_by_parent(&usage.samples);
-    let mut pending = vec![usage.daemon_pid];
-    pending.extend_from_slice(root_pids);
-    // A job can retain a descendant after its original parent disappears.
-    for group in &usage.groups {
-        pending.extend_from_slice(&group.pids);
-    }
-    let mut seen = HashSet::new();
-    while let Some(pid) = pending.pop() {
-        if seen.insert(pid) {
-            if let Some(descendants) = children.remove(&pid) {
-                pending.extend(descendants);
-            }
+impl ProcessTree {
+    // Match accountResources. An older child cannot belong to a reused parent PID.
+    pub fn link(&mut self, pid: u32, parent: u32, started: u64, parent_started: Option<u64>) {
+        if parent_started.is_some_and(|start| start <= started) {
+            self.children.entry(parent).or_default().push(pid);
         }
     }
-    // Preserve the source order for tied groups and leave aggregate counters unchanged.
-    usage.samples.retain(|s| seen.contains(&s.pid));
+
+    pub fn descendants(&self, mut pending: Vec<u32>) -> HashSet<u32> {
+        let mut seen = HashSet::new();
+        while let Some(pid) = pending.pop() {
+            if seen.insert(pid) {
+                if let Some(children) = self.children.get(&pid) {
+                    pending.extend_from_slice(children);
+                }
+            }
+        }
+        seen
+    }
+
+    pub fn owned(
+        &self,
+        daemon_pid: u32,
+        roots: &[u32],
+        groups: &[ProcessGroupUsage],
+    ) -> HashSet<u32> {
+        let mut seeds = vec![daemon_pid];
+        seeds.extend_from_slice(roots);
+        // A job can retain a descendant after its original parent disappears.
+        for group in groups {
+            seeds.extend_from_slice(&group.pids);
+        }
+        self.descendants(seeds)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::{ProcessGroupUsage, ResourceSample};
+    use crate::protocol::{ResourceSample, ResourceUsageResult};
+
+    fn tree(samples: &[ResourceSample]) -> ProcessTree {
+        let starts: HashMap<_, _> = samples.iter().map(|s| (s.pid, s.started)).collect();
+        let mut tree = ProcessTree::default();
+        for s in samples {
+            tree.link(s.pid, s.ppid, s.started, starts.get(&s.ppid).copied());
+        }
+        tree
+    }
+
+    fn retain_owned(report: &mut ResourceUsageResult, roots: &[u32]) {
+        let ids = tree(&report.samples).owned(report.daemon_pid, roots, &report.groups);
+        report.samples.retain(|s| ids.contains(&s.pid));
+    }
 
     fn sample(pid: u32, ppid: u32, started: u64) -> ResourceSample {
         ResourceSample {
@@ -146,9 +166,33 @@ mod tests {
             sample(6, 2, 11),
             sample(7, 99, 11),
         ];
-        let children = children_by_parent(&rows);
+        let children = tree(&rows).children;
         assert_eq!(children.get(&2).unwrap(), &[5, 6]);
         assert!(!children.contains_key(&99));
+    }
+
+    #[test]
+    fn overlapping_groups_share_the_same_edges_only_within_one_inventory() {
+        let first = tree(&[
+            sample(10, 1, 2),
+            sample(11, 10, 3),
+            sample(12, 11, 4),
+            sample(13, 10, 5),
+            sample(14, 10, 1),
+        ]);
+        assert_eq!(first.descendants(vec![11]), HashSet::from([11, 12]));
+        let all = HashSet::from([10, 11, 12, 13]);
+        assert_eq!(first.descendants(vec![10, 10]), all);
+        assert_eq!(first.owned(10, &[11], &[]), all);
+        // The root PID is reused, and a new child arrived. The previous
+        // descendants must not be inherited, even if they kept their PPID.
+        let next = tree(&[
+            sample(10, 1, 6),
+            sample(11, 10, 3),
+            sample(12, 11, 4),
+            sample(15, 10, 6),
+        ]);
+        assert_eq!(next.descendants(vec![10]), HashSet::from([10, 15]));
     }
 
     #[test]

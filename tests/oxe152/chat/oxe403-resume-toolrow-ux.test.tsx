@@ -86,7 +86,7 @@ describe('OXE-403 · ThreadActivityGroup normal mode clickable ToolRowView (OXE-
 })
 
 describe('OXE-403 · ThreadMessageRow inline prompt editor keyboard shortcuts', () => {
-  function setupMessageRow(editPrompt: ReturnType<typeof vi.fn>) {
+  function setupMessageRow(editPrompt: ReturnType<typeof vi.fn>, incomplete = false) {
     const userMsg: MessageEvent = { type: 'message', id: 'u1', role: 'user', text: 'Original prompt text' }
     const assistantMsg: MessageEvent = { type: 'message', id: 'a1', role: 'assistant', text: 'Answer' }
     const doneEvent: ThreadEvent = { type: 'completed', status: 'completed' }
@@ -94,8 +94,10 @@ describe('OXE-403 · ThreadMessageRow inline prompt editor keyboard shortcuts', 
     const snapshot: ThreadSnapshot = {
       thread,
       events: [userMsg, assistantMsg, doneEvent],
-      turns: [{ id: 'u1', sequence: 1, status: 'completed', configuration: {} }]
+      turns: [{ id: 'u1', sequence: 1, status: 'completed', configuration: {}, undoIncomplete: incomplete || undefined }]
     } as unknown as ThreadSnapshot
+    if (incomplete) snapshot.events.splice(1, 0, { type: 'tool', name: 'Edit', state: 'completed', id: 'tool',
+      detail: '', files: [{ path: 'file', kind: 'update' }] })
     Object.defineProperty(window, 'oxe', {
       configurable: true,
       value: { thread: { editPrompt } }
@@ -104,7 +106,7 @@ describe('OXE-403 · ThreadMessageRow inline prompt editor keyboard shortcuts', 
       <ThreadMessageRow
         event={userMsg}
         turnId="u1"
-        turnEvents={[userMsg, assistantMsg, doneEvent]}
+        turnEvents={snapshot.events}
         snapshot={snapshot}
         running={false}
         pending={false}
@@ -117,6 +119,16 @@ describe('OXE-403 · ThreadMessageRow inline prompt editor keyboard shortcuts', 
       />
     )
   }
+
+  it('keeps edit available without promising an incomplete restore', async () => {
+    const editPrompt = vi.fn(async () => undefined)
+    setupMessageRow(editPrompt, true)
+    await userEvent.click(screen.getByRole('button', { name: tt('message.editPrompt') }))
+    expect(screen.getByText(tt('message.undoIncomplete'))).toBeTruthy()
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    fireEvent.keyDown(screen.getByRole('textbox', { name: tt('message.editPrompt') }), { key: 'Enter', ctrlKey: true })
+    await waitFor(() => expect(editPrompt).toHaveBeenCalledWith('thread-1', 'u1', 'Original prompt text', { restoreFiles: false }))
+  })
 
   it('cancels editing cleanly on Escape without calling editPrompt', async () => {
     const user = userEvent.setup()

@@ -4,6 +4,7 @@ import type { Workspace } from '../../../shared/types/workspace'
 import type { ConversationThread } from '../../../shared/types/thread'
 import { i18n } from '../../i18n'
 import { useOxeAgentsStore, type OxeAgentSkillDetail, type OxePersonalAgentView } from '../../store/oxe-agents.store'
+import { INACTIVE_SNAPSHOT_BYTES, retainThreadSnapshots } from '../../store/threadSnapshotCache'
 import { useThreadStore } from '../../store/thread.store'
 import { ViewSkeleton } from '../Navigation/ModeViews'
 import { Splitter } from '../../ui'
@@ -13,6 +14,16 @@ import { ErrorBoundary } from '../common/ErrorBoundary'
 import { recoverComposer } from './composerRecovery'
 import { SPLIT_RATIO_DEFAULT, SPLIT_RATIO_MAX, SPLIT_RATIO_MIN } from './threadGridLayout'
 import { noteThreadViewShown, warmThreadRenderWorker } from './threadRenderClient'
+
+/** Keep both mounted panes and a small warm history when another workspace is visible. */
+function trimInactiveSnapshots(): void {
+  const { selectedId, secondaryId, snapshotCache, snapshotCacheOrder } = useThreadStore.getState()
+  const cache = retainThreadSnapshots({ snapshots: snapshotCache, order: snapshotCacheOrder, pinned: [selectedId, secondaryId] },
+    new Set(snapshotCacheOrder), INACTIVE_SNAPSHOT_BYTES / 4)
+  if (cache.order.length < snapshotCacheOrder.length) {
+    useThreadStore.setState({ snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order })
+  }
+}
 
 /** One arrow key moves the side-by-side divider by this many percent. */
 const SPLIT_RATIO_STEP = 5
@@ -170,7 +181,7 @@ export function ThreadGrid({ onNewThread, onAccounts, onDelegations }: { onNewTh
   useEffect(() => {
     const host = gridRef.current?.closest('.thread-host')
     if (!host || typeof MutationObserver === 'undefined') return
-    const report = (): void => noteThreadViewShown(!host.classList.contains('thread-host-hidden'))
+    const report = (): void => noteThreadViewShown(!host.classList.contains('thread-host-hidden'), trimInactiveSnapshots)
     report()
     const observer = new MutationObserver(report)
     observer.observe(host, { attributes: true, attributeFilter: ['class'] })

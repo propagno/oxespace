@@ -341,7 +341,12 @@ export function registerThreadIpc(
   ipcMain.handle(IPC_CHANNELS.thread.setProjectHidden, (event, projectId: unknown, hidden: unknown) => {
     if (typeof hidden !== 'boolean') throw Error('Invalid project visibility'); threadProjects.setHidden(string(projectId), hidden)
   })
-  ipcMain.handle(IPC_CHANNELS.thread.list, event => manager.then(service => service.list()))
+  ipcMain.handle(IPC_CHANNELS.thread.list, (_event, ids?: unknown) => {
+    if (ids === undefined) return manager.then(service => service.list())
+    const filter = stringList(ids, 64)
+    if (filter.some(id => id.length > 256)) throw Error('Invalid thread filter')
+    return manager.then(service => service.list(filter))
+  })
   // Read-only summary for the window (activity center, the sidebar's mini card): with the command and the policy verdict.
   ipcMain.handle(IPC_CHANNELS.thread.pendingRequestsAll, event => manager.then(() => import('../services/conversation/thread-history')).then(module => new module.ThreadHistory(db).pendingRequestsForWindow()))
   // Side chats (B1.2, OXE-466) load on the first open. Their events go only to the window that opened them, which takes them along when it closes.
@@ -378,7 +383,8 @@ export function registerThreadIpc(
     const input = cursor && typeof cursor === 'object' ? cursor as Record<string, unknown> : {}
     const epoch = string(input.epoch), revision = optionalInteger(input.revision, 0, Number.MAX_SAFE_INTEGER)
     if (revision === undefined || epoch.length > 64) throw Error('Invalid thread cursor')
-    return manager.then(service => service.readSinceForRenderer(string(id), { epoch, revision }))
+    if (input.turnPatches !== undefined && input.turnPatches !== true) throw Error('Invalid turn patch option')
+    return manager.then(service => service.readSinceForRenderer(string(id), { epoch, revision, ...(input.turnPatches === true ? { turnPatches: true } : {}) }))
   })
   ipcMain.handle(IPC_CHANNELS.thread.history, (event, id: unknown, before: unknown, limit: unknown) => manager.then(service => service.historyPage(string(id), optionalInteger(before, Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER), optionalInteger(limit, 1, 500))))
   ipcMain.handle(IPC_CHANNELS.thread.attach, (event, id: unknown, input: unknown) => {

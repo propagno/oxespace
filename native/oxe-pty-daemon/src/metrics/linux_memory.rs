@@ -141,7 +141,8 @@ mod tests {
     #[tokio::test]
     async fn real_scoped_rollup_has_no_blocking_warmup_or_stale_identity() {
         let pid = std::process::id();
-        let mut report = crate::metrics::ResourceCollector::new().collect(&Default::default());
+        let mut report =
+            crate::metrics::ResourceCollector::new().collect(&Default::default(), None);
         report.samples.retain(|s| s.pid == pid);
         assert_eq!(report.samples.len(), 1);
         let original = report.samples;
@@ -191,7 +192,7 @@ mod tests {
             .collect();
         tokio::time::sleep(Duration::from_millis(150)).await;
         let mut rows = crate::metrics::ResourceCollector::new()
-            .collect(&Default::default())
+            .collect(&Default::default(), None)
             .samples;
         rows.retain(|r| children.iter().any(|c| c.0.id() == r.pid));
         assert_eq!(rows.len(), children.len());

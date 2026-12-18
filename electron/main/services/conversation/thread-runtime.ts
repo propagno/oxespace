@@ -14,6 +14,7 @@ import { AgentService } from '../agent.service'
 import { ThreadCommandService } from './thread-commands'
 import { ThreadNativeCli } from './thread-cli'
 import { NativeHistoryWorkerClient } from './native-history-worker-client'
+import { enableJournalLane } from './journal-compaction'
 import { CodexStateReader } from './codex-state-reader'
 import { ThreadModelService } from './thread-models'
 import { antigravityMcpServers, bindThreadMcp, codexBridgeApprovals, deniedMcpTools, threadMcpAccess, threadMcpArguments, threadToolRoles, toolSearchEnvironment, type ThreadMcpBindings } from './thread-mcp'
@@ -25,7 +26,8 @@ import { sessionToolPlan, usesToolSearch } from './tool-groups'
 import { effectiveToolModes, toolConfigSubject } from '../policy/tool-config'
 import { ThreadPermissionStore } from './thread-permissions'
 import { readManagedMcp } from './thread-managed-mcp'
-import { claudeMcpProfile } from './claude-mcp-profile'
+import { LazyMcpCatalog } from './lazy-mcp-catalog'
+import { projectMcpProfile } from './claude-mcp-profile'
 import { ThreadAttachmentStore } from './thread-attachments'
 import { notifyAgentsChanged } from '../agents/agents-notifier'
 import { managedAgentProcessRegistry } from '../diagnostics/agent-process-registry'
@@ -41,6 +43,7 @@ export function threadAgentProfile(db: AppDatabase, thread: import('../../../../
 }
 
 export function createThreadManager(db: AppDatabase, accounts: NativeAccountService, mcp: ThreadMcpBindings, modelService?: ThreadModelService, providerAccounts?: ProviderAccountsService): ThreadManager {
+  let catalog: LazyMcpCatalog | undefined
   const resolveProfile = (thread: import('../../../../shared/types/thread').ConversationThread) => threadAgentProfile(db, thread)
   const executable = (thread: import('../../../../shared/types/thread').ConversationThread) => {
     const profile = resolveProfile(thread)
@@ -48,6 +51,7 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
     return profile.command
   }
   const broadcast = (channel: string, event: unknown) => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send(channel, event) }
+  const models = modelService ?? new ThreadModelService(executable, undefined, undefined, thread => providerAccounts?.resolveAccountEnv(thread.provider, thread.accountId) ?? {})
   const commands = new ThreadCommandService(executable)
   const cli = new ThreadNativeCli(executable, { historyReader: new NativeHistoryWorkerClient(join(app.getAppPath(), 'out', 'main', 'native-history-worker.js'), executable) })
   const activePowerGuardThreads = new Set<string>()
@@ -60,6 +64,10 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
     }
   }
   app.once?.('will-quit', releasePowerGuard)
+  if (process.env.OXE_JOURNAL_WORKER === '1' && db.name && !db.memory) {
+    const closeLane = enableJournalLane(db, join(app.getAppPath(), 'out', 'main', 'journal-worker.js'))
+    app.once?.('will-quit', closeLane)
+  }
   const syncPowerGuard = (threadId: string, isBusy: boolean): void => {
     if (isBusy) {
       activePowerGuardThreads.add(threadId)
@@ -78,6 +86,7 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
     const profile = resolveProfile(thread)
     if (!profile) throw new Error('Configure the agent in Agent Settings')
     let executionId: string | undefined
+    let releaseCatalog: (() => void) | undefined
     try {
       const config = effectiveAdapterConfiguration(thread, { access: thread.access, mode: thread.mode, approvalPolicy: thread.approvalPolicy })
       const access = threadMcpAccess(config)
@@ -91,10 +100,9 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
         .filter(row => norm(row.root_path) === norm(thread.rootPath)).map(row => row.id)
       // An agent the policy blocks never starts; the conversation shows why.
       assertProviderAllowed(thread.provider, thread.rootPath)
-      const managed = readManagedMcp(db, [thread.workspaceId, ...projectWorkspaces], process.platform, name => mcpServerAllowed(name, thread.rootPath))
+      const available = readManagedMcp(db, [thread.workspaceId, ...projectWorkspaces], process.platform, name => mcpServerAllowed(name, thread.rootPath))
       // Claude's artifact tools (publish to claude.ai) when the person turned them on in Settings › Agents.
       const appEnv = { ...prepared, ...toolSearchEnvironment(thread.provider), ...claudeArtifactsEnvironment(thread.provider, readClaudeArtifacts(db)), ...extraEnv }
-      const env = { ...managed.env, ...appEnv }
       // Deny rules for MCP tools take effect when the session starts.
       // Policy denials by name too, so a server configured directly in the CLI is excluded as well.
       const permissionStore = new ThreadPermissionStore(db)
@@ -108,16 +116,30 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
         ...threadDisabled
       ]
       const denied = denials()
+      const accountEnv = providerAccounts?.resolveAccountEnv(thread.provider, thread.accountId)
+      const defer = (input: ReturnType<typeof readManagedMcp>) => {
+        if (!input.lazyServers?.length || access === 'read-only') return input
+        if (!catalog) {
+          catalog = new LazyMcpCatalog()
+          app.once('will-quit', () => catalog?.dispose())
+        }
+        const resources = app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources')
+        return catalog.prepare(input, [thread.rootPath, thread.workspaceId, thread.provider, profile.command,
+          thread.accountId, accountEnv, access, denied], join(resources, 'mcp-bridge', 'lazy-stdio.cjs'))
+      }
+      const managed = thread.provider === 'claude' ? available : defer(projectMcpProfile(thread.provider,
+        thread.rootPath, available, denied, access === 'read-only',
+        thread.provider === 'codex' ? process.env.OXESPACE_CODEX_MCP_PROFILE : process.env.OXESPACE_ANTIGRAVITY_MCP_PROFILE))
+      const env = { ...managed.env, ...appEnv }
       // So do tool groups: the role's, and each group by the project's mode; on demand ones load as needed (B7.2).
       // The accepted modes (B7.4); a launch is a review point, so a change whose request ended unanswered is asked again.
       const modes = effectiveToolModes(thread.rootPath)
       acceptedConfig()?.reviewPoint([toolConfigSubject(thread.rootPath), ...(policyStore()?.subjects(thread.rootPath) ?? [])].filter(subject => subject !== null))
       const { tools, enableable } = sessionToolPlan(usesToolSearch(thread.provider, { ...process.env, ...env }), threadToolRoles(db, thread.id), modes, { provider: thread.provider })
-      const accountEnv = providerAccounts?.resolveAccountEnv(thread.provider, thread.accountId)
       const deniedTools = policyDeniedToolNames(thread.rootPath)
       const transport = (args: string[], cwd: string) => {
         const launch = thread.provider === 'claude'
-          ? claudeMcpProfile(thread.rootPath, managed, denied, args.includes('--strict-mcp-config'), process.env.OXESPACE_CLAUDE_MCP_PROFILE)
+          ? defer(projectMcpProfile('claude', thread.rootPath, managed, denied, args.includes('--strict-mcp-config'), process.env.OXESPACE_CLAUDE_MCP_PROFILE))
           : managed
         const argv = threadMcpArguments(thread.provider, args, mcp.bridge, launch, denied, tools, deniedTools, enableable)
         return new AgentProcessTransport(profile.command, argv, cwd, launch === managed ? env : { ...launch.env, ...appEnv },
@@ -143,15 +165,19 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
               return codexBridgeApprovals(config, permissionStore.autoApproveReads(), offered, rules, blocked)
             }
             const overrides = approvals(denied, deniedTools)
-            return new CodexConversationAdapter(
+            const codex = new CodexConversationAdapter(
               transport([...overrides, 'app-server', '--listen', 'stdio://'], thread.rootPath),
               undefined,
               () => conversationExecutableIdentity(executable(thread)) === identity &&
                 (access !== 'full-access' || JSON.stringify(overrides) === JSON.stringify(approvals(denials(), policyDeniedToolNames(thread.rootPath))))
             )
+            if (process.env.OXESPACE_CODEX_LIVE_CATALOG === '1') {
+              releaseCatalog = models.bindCodexCatalog(thread, identity, accountEnv, session => codex.idleCatalog(session))
+            }
+            return codex
           })()
-      return bindThreadMcp(adapter, () => mcp.end(thread.id, executionId), config)
-    } catch (error) { if (executionId) mcp.end(thread.id, executionId); throw error }
+      return bindThreadMcp(adapter, () => { releaseCatalog?.(); mcp.end(thread.id, executionId) }, config)
+    } catch (error) { releaseCatalog?.(); if (executionId) mcp.end(thread.id, executionId); throw error }
   }, (threadId, thread) => {
     const parsed = thread ?? (() => {
       const row = db.prepare('SELECT data_json FROM conversation_threads WHERE id = ?').get(threadId) as { data_json: string } | undefined
@@ -167,7 +193,7 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
     }
     for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send(IPC_CHANNELS.thread.changed, { threadId, ...(parsed ? { status: parsed.status } : {}) })
     notifyAgentsChanged()
-  }, thread => accounts.requireSubscription({ provider: thread.provider, workspaceId: thread.workspaceId, threadId: thread.id, ...(thread.accountId !== undefined ? { accountId: thread.accountId } : {}) }), commands, cli, modelService ?? new ThreadModelService(executable, undefined, undefined, thread => providerAccounts?.resolveAccountEnv(thread.provider, thread.accountId) ?? {}), new ThreadAttachmentStore(join(app.getPath('userData'), 'thread-attachments')), new CodexStateReader(executable), (snapshot, event) => {
+  }, thread => accounts.requireSubscription({ provider: thread.provider, workspaceId: thread.workspaceId, threadId: thread.id, ...(thread.accountId !== undefined ? { accountId: thread.accountId } : {}) }), commands, cli, models, new ThreadAttachmentStore(join(app.getPath('userData'), 'thread-attachments')), new CodexStateReader(executable), (snapshot, event) => {
     // OXE-515: the account is checked before a turn only when its cached answer is old, or a turn failed on authentication.
     if (event.type === 'completed' && event.failure?.code === 'authentication') accounts.forget(snapshot.thread.provider, snapshot.thread.accountId)
     mcp.memoryEvent?.(snapshot, event)

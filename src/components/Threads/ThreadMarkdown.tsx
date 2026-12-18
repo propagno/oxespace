@@ -494,10 +494,10 @@ function renderHastTree(tree: ThreadHastRoot, components: Components): ReactNode
  * `provisional`: a tree this answer already drew for the same text (OXE-511), shown until the worker's (or the
  * cache's) arrives, instead of the plain text: a block that settles while it streams keeps its size.
  */
-function SettledMarkdownContent({ text, components, provisional }: { text: string; components: Components; provisional?: ThreadHastRoot }): ReactElement {
+function SettledMarkdownContent({ text, components, provisional, settled }: { text: string; components: Components; provisional?: ThreadHastRoot; settled?: ThreadHastRoot }): ReactElement {
   const useWorker = hasRenderWorker()
   // While the render worker warms (the opening conversation of a session): parsed at this render (OXE-510).
-  const cachedTree = useWorker ? (getCachedThreadTree(text) ?? parseWhileWarming(text)) : undefined
+  const cachedTree = useWorker ? (settled ?? getCachedThreadTree(text) ?? parseWhileWarming(text)) : undefined
   const [workerResult, setWorkerResult] = useState<{ text: string; tree: ThreadHastRoot } | null>(null)
   const syncTree = useMemo(() => (useWorker ? null : parseThreadMarkdownSync(text)), [useWorker, text])
 
@@ -593,21 +593,17 @@ function StreamingMarkdownContent({ text, components }: { text: string; componen
   </>
 }
 
-/**
- * True once the settled tree of `text` is at hand (cache, worker, or no worker at all), asking the worker for it when
- * `ask`. While it is not, an answer that just finished streaming stays drawn by its streamed blocks (OXE-511).
- */
-function useSettledTree(text: string, ask: boolean): boolean {
-  const worker = hasRenderWorker()
-  const cached = worker ? getCachedThreadTree(text) !== undefined : true
-  const [arrived, setArrived] = useState<string | null>(null)
+/** A completed stream can outlive or exceed the shared LRU. Pass the result directly
+ * to the mounted row, avoiding a second worker request and a plain-text frame. */
+function useSettledTree(text: string, ask: boolean): ThreadHastRoot | undefined {
+  const cached = ask && hasRenderWorker() ? getCachedThreadTree(text) : undefined
+  const [arrived, setArrived] = useState<{ text: string; tree: ThreadHastRoot } | null>(null)
+  const result = cached ?? (arrived?.text === text ? arrived.tree : undefined)
   useEffect(() => {
-    if (!ask || cached) return
-    let live = true
-    const cancel = requestThreadTree(text, () => { if (live) setArrived(text) })
-    return () => { live = false; cancel() }
-  }, [ask, cached, text])
-  return cached || arrived === text
+    if (!ask || !hasRenderWorker() || result) return
+    return requestThreadTree(text, tree => setArrived({ text, tree }))
+  }, [ask, result, text])
+  return result
 }
 
 /**
@@ -620,11 +616,13 @@ export const ThreadMarkdown = memo(function ThreadMarkdown({ text, threadId, tur
   const scope = useContext(PathScopeContext)
   const workspaceId = scope?.workspaceId
   const imageRoot = scope?.roots?.[0] ?? scope?.rootPath
-  const streamed = useRef(false)
-  if (streaming) streamed.current = true
-  const settledReady = useSettledTree(text, !streaming && streamed.current)
+  // Remember a stream in React state, so an abandoned concurrent render
+  // cannot change the next committed answer's fallback.
+  const [streamed, setStreamed] = useState(streaming)
+  if (streaming && !streamed) setStreamed(true)
+  const settledReady = useSettledTree(text, !streaming && streamed)
   // Just finished streaming: the streamed blocks stay until the whole answer's tree is ready (no plain-text frame).
-  const asStream = streaming || (streamed.current && !settledReady)
+  const asStream = streaming || (streamed && hasRenderWorker() && !settledReady)
   const hasMathSyntax = text.includes('$$') || text.includes('\\[') || text.includes('\\(') || text.includes('```math') || /\$[^\s$]/.test(text)
   useEffect(() => {
     if (hasMathSyntax) void THREAD_MATH_CHUNK.load().catch(() => undefined)
@@ -729,7 +727,7 @@ export const ThreadMarkdown = memo(function ThreadMarkdown({ text, threadId, tur
       <div className={className ? `thread-markdown ${className}` : 'thread-markdown'}>
         {asStream
           ? <StreamingMarkdownContent text={text} components={components} />
-          : <StableMarkdownBlock text={text} components={components} />}
+          : <StableMarkdownBlock text={text} components={components} settled={settledReady} />}
       </div>
     </MediaMentionsContext.Provider>
   </StreamingContext.Provider>

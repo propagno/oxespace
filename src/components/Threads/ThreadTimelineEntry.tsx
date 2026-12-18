@@ -1,5 +1,5 @@
 import { indexAgents } from './parallelAgentModel'
-import { memo, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import { AlertCircle, Check, ChevronDown } from 'lucide-react'
 import { threadAgentName } from '../../../shared/threadProviders'
 import { planExecution } from '../../../shared/threadPlanExecution'
@@ -35,15 +35,15 @@ import { PathScopeContext, type PathScope } from '../PathMenu/PathLink'
 import { inlinePathExists, inlinePathRoots, resolveInlinePath, turnWorkingDirectory } from './threadInlinePath'
 
 /** Opens an inline code path from the first place that has it (T70), or names the places looked in. */
-async function openInlinePath(snapshot: ThreadSnapshot, turnEvents: readonly ThreadEvent[], line: number | undefined, text: string): Promise<void> {
-  const { workspaceId } = snapshot.thread
-  const result = await resolveInlinePath(text, { cwd: turnWorkingDirectory(turnEvents), thread: snapshot.thread }, place => inlinePathExists(workspaceId, place))
+async function openInlinePath(thread: Pick<ThreadSnapshot['thread'], 'workspaceId' | 'id' | 'rootPath' | 'observedLocation'>, cwd: string | undefined, line: number | undefined, text: string): Promise<void> {
+  const { workspaceId } = thread
+  const result = await resolveInlinePath(text, { cwd, thread }, place => inlinePathExists(workspaceId, place))
   if ('looked' in result) {
     toast({ title: i18n.t('thread:inlinePath.notFound', { path: text.trim() }), description: i18n.t('thread:inlinePath.looked', { places: result.looked.join('; ') }), intent: 'warning' })
     return
   }
   void useEditorStore.getState().openFile({ workspaceId, rootPath: result.found.root, relativePath: result.found.relativePath, line })
-  useThreadWorkbenchStore.getState().setView(snapshot.thread.id, { panel: 'files' })
+  useThreadWorkbenchStore.getState().setView(thread.id, { panel: 'files' })
 }
 
 /**
@@ -144,12 +144,23 @@ export const ThreadTimelineEntry = memo(function ThreadTimelineEntry({ row, snap
   }
   // F33: inline code paths in the agent's text open where the agent worked (T70: the turn's folder, the worktree it
   // moved into, then the project root), and say where they looked when none has the file.
-  const pathScope = useMemo<PathScope | null>(() => (snapshot ? {
-    workspaceId: snapshot.thread.workspaceId,
-    rootPath: snapshot.thread.rootPath,
-    roots: inlinePathRoots(snapshot.thread),
-    openInOxespace: (path, text) => void openInlinePath(snapshot, turnEvents, path.line, text)
-  } : null), [snapshot, turnEvents])
+  // A fresh context would invalidate Markdown consumers in every completed
+  // answer. Pin only the path resolution inputs and keep callbacks up to date.
+  const threadId = snapshot?.thread.id
+  const workspaceId = snapshot?.thread.workspaceId
+  const rootPath = snapshot?.thread.rootPath
+  const checkoutRoot = snapshot?.thread.observedLocation?.checkoutRoot
+  const sameRepository = snapshot?.thread.observedLocation?.sameRepository
+  const location = snapshot?.thread.observedLocation?.cwd
+  const cwd = useMemo(() => event.type === 'message' ? turnWorkingDirectory(turnEvents) : undefined, [event.type, turnEvents])
+  const pathScope = useMemo<PathScope | null>(() => {
+    if (threadId === undefined || workspaceId === undefined || rootPath === undefined) return null
+    const observedLocation = sameRepository === undefined ? undefined : { cwd: location ?? '', sameRepository, checkoutRoot: checkoutRoot ?? null }
+    const thread = { id: threadId, workspaceId, rootPath, observedLocation }
+    return { workspaceId, rootPath, roots: inlinePathRoots(thread),
+      openInOxespace: (path, text) => void openInlinePath(thread, cwd, path.line, text) }
+  }, [threadId, workspaceId, rootPath, checkoutRoot, sameRepository, location, cwd])
+  const fork = useCallback(() => { void action(() => runCommand('/fork')) }, [action, runCommand])
   const compaction = (item: Extract<ThreadEvent, { type: 'tool' }>, id: string) => {
     const state = item.state === 'failed' || item.exitCode ? 'failed'
       : item.state === 'cancelled' ? 'cancelled' : item.interrupted ? 'unknown' : item.state
@@ -186,7 +197,7 @@ export const ThreadTimelineEntry = memo(function ThreadTimelineEntry({ row, snap
       awaitingYou={event.state === 'running' && Boolean(snapshot?.events.some(value => value.type === 'request' && value.request.state === 'pending' && value.request.taskId !== undefined && event.receiverThreadIds.includes(value.request.taskId)))} stopThreadId={snapshot?.thread.capabilities?.features.subagentLifecycle?.enabled && api?.stopTask ? snapshot.thread.id : undefined} />
     if (event.type === 'tool' && event.files?.length) return <ThreadFileActivity key={key} event={event} root={snapshot?.thread.rootPath ?? ''} roots={[snapshot?.thread.observedLocation?.checkoutRoot]} threadId={snapshot!.thread.id} workspaceId={snapshot?.thread.workspaceId} onOpen={openFile} />
     if (event.type === 'message') return <PathScopeContext.Provider key={key} value={pathScope}><ThreadMessageRow event={event} turnEvents={turnEvents} snapshot={snapshot} running={running} pending={pending} copied={copiedMessageId === event.id} action={action} onCopy={onCopy} turnId={turnId}
-      quickReplies={event.id === lastMessageId ? quickReplies : EMPTY_QUICK_REPLIES} onQuickReply={onQuickReply} onQuote={onQuote} onFork={snapshot && !running ? () => void action(() => runCommand('/fork')) : undefined} /></PathScopeContext.Provider>
+      quickReplies={event.id === lastMessageId ? quickReplies : EMPTY_QUICK_REPLIES} onQuickReply={onQuickReply} onQuote={onQuote} onFork={snapshot && !running ? fork : undefined} /></PathScopeContext.Provider>
     if (event.type === 'tool' && event.name === 'contextCompaction') return compaction(event, key)
     if (event.type === 'tool') return <details key={key} className="thread-tool"><summary><ChevronDown size={12} />{event.state === 'running' ? <Spinner size="sm" decorative /> : event.state === 'failed' ? <AlertCircle size={12} /> : <Check size={12} />}{event.name}<small>{t(`activity.state.${event.state === 'running' || event.state === 'failed' || event.state === 'unknown' ? event.state : 'completed'}`)}</small></summary>{event.detail && <pre>{event.detail}</pre>}</details>
     if (event.type === 'request') {

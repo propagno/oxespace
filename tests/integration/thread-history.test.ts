@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { applyThreadDelta } from '../../src/store/threadDelta'
 import * as rust from '../../electron/main/services/conversation/rust-chat'
-import { openInMemoryDatabase, type AppDatabase } from '../../electron/main/db'
+import { openInMemoryDatabase, runMigrations, type AppDatabase } from '../../electron/main/db'
 import { ThreadHistory } from '../../electron/main/services/conversation/thread-history'
 import type { ThreadSnapshot } from '../../shared/types/thread'
 
@@ -16,6 +17,29 @@ function fixture() {
 }
 const patch = '--- a/file.ts\n+++ b/file.ts\n@@ -1,2 +1,2 @@\n-old\n+new\n context\n'
 describe('indexed Thread history', () => {
+  it('seeks by revision and returns only complete deltas in slot order, even with ties', () => {
+    const { history, snapshot, db } = fixture()
+    for (let i = 1; i <= 501; i++) snapshot.events.push({ type: 'message', id: 'm' + i, role: 'assistant', text: 'ação 🚀' })
+    history.write(snapshot)
+    const { epoch } = history.readWindow('thread').sync!
+    // The newest revision edits an early slot. Several earlier edits share a revision.
+    db.prepare("UPDATE conversation_threads SET revision=6 WHERE id='thread'").run()
+    db.prepare(`UPDATE conversation_events SET rev=CASE
+      WHEN seq=1 THEN 6 WHEN seq=2 THEN 3 WHEN seq=3 THEN 2 WHEN seq=0 THEN 1 ELSE 4 END
+      WHERE thread_id='thread'`).run()
+    for (const [revision, count] of [[6, 0], [5, 1], [3, 499], [2, 500], [1, 501]]) {
+      const delta = history.readSince('thread', { epoch, revision })
+      if (count > 500) {
+        expect(delta).toEqual({ ok: false, reset: 'limit' })
+        continue
+      }
+      const expected = db.prepare('SELECT seq FROM conversation_events WHERE thread_id=? AND rev>? ORDER BY seq')
+        .pluck().all('thread', revision)
+      expect(expected).toHaveLength(count)
+      expect(delta.ok && delta.events.map(e => e.seq)).toEqual(expected)
+    }
+  })
+
   it('retains the complete file manifest across writes and reloads beyond 100 paths', () => {
     const f = fixture()
     const files = Array.from({ length: 101 }, (_, i) => ({ path: `src/${i}.ts`, kind: 'update' as const }))
@@ -257,6 +281,79 @@ describe('indexed Thread history', () => {
 
 describe('thread history incremental reads', () => {
   const user = (id: string, text = id): ThreadSnapshot['events'][number] => ({ type: 'message', id, role: 'user', text })
+
+  it('upgrades an existing v122 row, tracks edits after reopening and resets a same-length replacement', () => {
+    const { db, snapshot, history } = fixture()
+    const turn = { id: 'user', sequence: 1, status: 'completed' as const, configuration: {} }
+    history.write({ ...snapshot, turns: [turn] })
+    db.exec('DROP INDEX conversation_turns_revision; ALTER TABLE conversation_turns DROP COLUMN rev; PRAGMA user_version=122')
+    runMigrations(db)
+    runMigrations(db)
+    const reopened = new ThreadHistory(db)
+    const held = reopened.readWindow('thread')
+    expect(held.turns).toEqual([turn])
+    const cursor = { ...held.sync!, turnPatches: true as const }
+    expect(reopened.readSince('thread', cursor)).toMatchObject({ ok: true, turns: [] })
+    const edited = { ...turn, status: 'interrupted' as const }
+    reopened.write({ ...snapshot, turns: [edited] })
+    expect(reopened.readSince('thread', cursor)).toMatchObject({ ok: true, turns: [edited] })
+    reopened.write({ ...snapshot, events: [user('other')], turns: [{ ...turn, id: 'other' }] })
+    expect(reopened.readSince('thread', cursor)).toEqual({ ok: false, reset: 'epoch' })
+    expect(reopened.readWindow('thread').turns?.map(t => t.id)).toEqual(['other'])
+  })
+
+  it('refuses partial turn patches beyond the response limit even when event slots are unchanged', () => {
+    const { snapshot, history } = fixture()
+    const turns = Array.from({ length: 501 }, (_, i) => ({ id: 'u' + i, sequence: i + 1, status: 'completed' as const, configuration: {} }))
+    const events = turns.map(t => user(t.id))
+    history.write({ ...snapshot, events, turns })
+    const cursor = history.readWindow('thread').sync!
+    history.write({ ...snapshot, events, turns: turns.map(t => ({ ...t, completedAt: 1 })) }, { eventsFrom: events.length, turnsFrom: 0 })
+    expect(history.readSince('thread', { ...cursor, turnPatches: true })).toEqual({ ok: false, reset: 'limit' })
+    const legacy = history.readSince('thread', cursor)
+    expect(legacy.ok && legacy.turns).toHaveLength(501)
+  })
+
+  it('filters the catalog by id without reading conversation windows', () => {
+    const { history } = fixture()
+    expect(history.listThreads(['missing', 'thread', 'thread'])).toEqual(history.listThreads())
+    expect(history.listThreads([])).toEqual([])
+    expect(history.listThreads(['missing'])).toEqual([])
+  })
+
+  it('merges old edits and appends across revisions and reopens without replacing unchanged turns', () => {
+    const { history, snapshot, db } = fixture()
+    const turns = Array.from({ length: 300 }, (_, i) => ({
+      id: 'u' + i, sequence: i + 1, status: 'completed' as const, configuration: {}, operationId: 'op' + i
+    }))
+    const events = turns.map(turn => user(turn.id))
+    history.write({ ...snapshot, turns, events })
+    const held = history.readWindow('thread')
+    const cursor = { ...held.sync!, turnPatches: true as const }
+    expect(history.readSince('thread', cursor)).toMatchObject({ ok: true, turns: [] })
+    const edited = turns.map((turn, i) => i === 1 ? { ...turn, editedInto: 'u300' } : turn)
+    history.write({ ...snapshot, turns: edited, events }, { eventsFrom: events.length, turnsFrom: 1 })
+    edited.push({ ...turns[0], sequence: 301, id: 'u300', operationId: 'new' })
+    history.write({ ...snapshot, turns: edited, events: [...events, user('u300')] }, { eventsFrom: events.length })
+    const reopened = new ThreadHistory(db)
+    const delta = reopened.readSince('thread', cursor)
+    if (!delta.ok) throw Error(delta.reset)
+    expect(delta.turns.map(turn => turn.sequence)).toEqual([2, 301])
+    const next = applyThreadDelta(held, delta)!
+    expect(next.turns?.[100]).toBe(held.turns?.[100])
+    const full = reopened.readWindow('thread')
+    expect(next.turns).toEqual(full.turns)
+    expect(next.deliveries).toEqual(full.deliveries)
+    expect(next.events.slice(-full.events.length)).toEqual(full.events)
+    expect(reopened.readSince('thread', held.sync!)).toMatchObject({ ok: true, turns: full.turns })
+    expect(applyThreadDelta(next, delta)).toBeNull()
+    const sparse = { ...held, turns: [held.turns![2]] }
+    expect(applyThreadDelta(sparse, { ...delta, turns: [delta.turns[0]] })).toBeNull()
+    expect(applyThreadDelta(held, { ...delta, turns: [{ ...delta.turns[0], id: 'other' }] })).toBeNull()
+    expect(applyThreadDelta(held, { ...delta, turns: [{ ...delta.turns[0], sequence: 399 }] })).toBeNull()
+    history.write({ ...snapshot, events: [user('only')] })
+    expect(history.readSince('thread', cursor)).toEqual({ ok: false, reset: 'epoch' })
+  })
 
   it('returns only the rows written after the cursor, then resets after a truncation', () => {
     const f = fixture(), thread = f.snapshot.thread

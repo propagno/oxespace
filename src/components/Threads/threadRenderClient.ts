@@ -1,3 +1,4 @@
+import { estimateThreadBytes } from '../../lib/threadCacheBudget'
 import { parseMarkdownHast } from './threadMarkdownParse'
 import type { ThreadHastRoot } from './threadRenderCore'
 
@@ -22,7 +23,10 @@ interface WorkerConstructorWithRegistry {
   all?: unknown[]
 }
 
-const cache = new Map<string, ThreadHastRoot>()
+export const MARKDOWN_CACHE_BYTES = 16 * 1024 * 1024
+const HIDDEN_CACHE_BYTES = MARKDOWN_CACHE_BYTES / 4
+let estimatedBytes = 0, hits = 0, misses = 0, evictions = 0, rejected = 0
+const cache = new Map<string, { tree: ThreadHastRoot; bytes: number }>()
 let worker: Worker | null = null
 let workerCtor: WorkerConstructorWithRegistry | null = null
 let workerDisabledForCtor: WorkerConstructorWithRegistry | null = null
@@ -74,23 +78,40 @@ function scheduleBootFlush(): void {
   }
 }
 
-function cacheSet(text: string, tree: ThreadHastRoot): void {
-  if (cache.has(text)) cache.delete(text)
-  cache.set(text, tree)
-  while (cache.size > LRU_MAX_ENTRIES) {
+export function markdownCacheMetrics() {
+  return { entries: cache.size, estimatedBytes, hits, misses, evictions, rejected }
+}
+
+function trimCache(budget: number): void {
+  while (cache.size > LRU_MAX_ENTRIES || estimatedBytes > budget) {
     const oldest = cache.keys().next().value
     if (oldest === undefined) break
+    estimatedBytes -= cache.get(oldest)!.bytes
     cache.delete(oldest)
+    evictions++
   }
 }
 
-/** Looks up a parsed hast root in the 300-entry LRU cache, refreshing its recency on hit. */
+function cacheSet(text: string, tree: ThreadHastRoot): void {
+  const previous = cache.get(text)
+  if (previous) { cache.delete(text); estimatedBytes -= previous.bytes }
+  const budget = threadViewHidden ? HIDDEN_CACHE_BYTES : MARKDOWN_CACHE_BYTES
+  const key = 64 + 2 * text.length
+  const bytes = key > budget ? key : key + estimateThreadBytes(tree, budget - key)
+  if (bytes > budget) { rejected++; return }
+  cache.set(text, { tree, bytes })
+  estimatedBytes += bytes
+  trimCache(budget)
+}
+
+/** Lookups include render probes. These are cache counters, not message counts. */
 export function getCachedThreadTree(text: string): ThreadHastRoot | undefined {
   const hit = cache.get(text)
-  if (!hit) return undefined
+  if (!hit) { misses++; return undefined }
+  hits++
   cache.delete(text)
   cache.set(text, hit)
-  return hit
+  return hit.tree
 }
 
 /** True when the environment supports Web Workers (browser / Electron renderer; false in jsdom unless stubbed). */
@@ -468,15 +489,20 @@ function trySwapWorker(): void {
 let releaseTimer: ReturnType<typeof setTimeout> | null = null
 
 /** OxeChat became visible (true) or hidden (false). */
-export function noteThreadViewShown(shown: boolean): void {
+export function noteThreadViewShown(shown: boolean, trimSnapshots?: () => void): void {
   if (releaseTimer !== null) { clearTimeout(releaseTimer); releaseTimer = null }
   threadViewHidden = !shown
   if (shown) {
     if (!worker && !warming && !workerHasReplied) warmThreadRenderWorker()
     return
   }
-  if (!worker && !warming) return
-  releaseTimer = setTimeout(() => { releaseTimer = null; releaseThreadRenderWorker() }, RELEASE_HIDDEN_MS)
+  if (!worker && !warming && !trimSnapshots && estimatedBytes <= HIDDEN_CACHE_BYTES) return
+  releaseTimer = setTimeout(() => {
+    releaseTimer = null
+    releaseThreadRenderWorker()
+    trimCache(HIDDEN_CACHE_BYTES)
+    trimSnapshots?.()
+  }, RELEASE_HIDDEN_MS)
 }
 
 /** Ends the render worker (and a warm-up not started yet); the next OxeChat render warms it again. */
@@ -518,4 +544,5 @@ export function resetThreadRenderClientForTest(): void {
   inFlightWorkerCount = 0
   queuedWorkerIds.length = 0
   cache.clear()
+  estimatedBytes = hits = misses = evictions = rejected = 0
 }

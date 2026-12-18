@@ -100,7 +100,7 @@ describe('execution journal integrity', () => {
       ${regress}`)
     runMigrations(db)
     runMigrations(db)
-    expect(db.pragma('user_version', { simple: true })).toBe(122)
+    expect(db.pragma('user_version', { simple: true })).toBe(123)
     expect(history.readWindow('t').events).toEqual(snapshot.events)
     db.exec('DELETE FROM thread_execution_v3 WHERE seq=3')
     expect(() => history.replayExecution('t')).toThrow('head mismatch')

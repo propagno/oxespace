@@ -68,6 +68,8 @@ describe('journal', () => {
     const good = stat(60, 80)
     expect(journal.addBatch({ stats: {
       'frame:code': good,
+      'stream:commit': good,
+      'stream:private': good,
       'block:thread:dialog': stat(20),
       'input:click:settings': stat(40),
       'frame:/home/user/secret': good,
@@ -75,11 +77,11 @@ describe('journal', () => {
       'frame:data': { ...good, n: 3 },
       'frame:thread': { ...good, b: [1, 1] },
       'input:keydown:code': { ...good, max: Number.NaN }
-    } })).toBe(3)
+    } })).toBe(4)
     expect(journal.addBatch(null)).toBe(0)
     expect(journal.addBatch({ stats: Object.fromEntries(Array.from({ length: 65 }, (_, i) => [`frame:code${i}`, good])) })).toBe(0)
     const lines = journal.export()
-    expect(Object.keys(JSON.parse(lines.trim()).stats).sort()).toEqual(['renderer:block:thread:dialog', 'renderer:frame:code', 'renderer:input:click:settings'])
+    expect(Object.keys(JSON.parse(lines.trim()).stats).sort()).toEqual(['renderer:block:thread:dialog', 'renderer:frame:code', 'renderer:input:click:settings', 'renderer:stream:commit'])
   })
 
   it('rotates past the file cap and drops lines older than seven days', () => {

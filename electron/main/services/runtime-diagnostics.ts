@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import * as fs from 'node:fs'
 import { basename } from 'node:path'
 import { noteCliVersion } from './diagnostics/facts'
+import { checkpointFailures } from './conversation/checkpoint-failure'
 import { JsonlRing } from './diagnostics/jsonl-ring'
 
 const FILE_BYTES = 512 * 1024
@@ -14,8 +15,8 @@ export interface RuntimeDetail {
   state?: string; kind?: string; phase?: string
   version?: string
 }
-const states = new Set(['running', 'started', 'completed', 'failed', 'interrupted', 'closed', 'unknown', 'cancelled', 'pending', 'approval', 'crashed', 'killed', 'oom', 'launch-failed', 'clean-exit', 'abnormal-exit', 'integrity-failure'])
-const kinds = new Set(['code', 'thread', 'agent', 'GPU', 'Utility', 'Renderer', 'Browser'])
+const states = new Set([...checkpointFailures, 'quiet', 'running', 'started', 'completed', 'failed', 'interrupted', 'closed', 'unknown', 'cancelled', 'pending', 'approval', 'crashed', 'killed', 'oom', 'launch-failed', 'clean-exit', 'abnormal-exit', 'integrity-failure'])
+const kinds = new Set(['checkpoint-begin', 'checkpoint-finalize', 'code', 'thread', 'agent', 'GPU', 'Utility', 'Renderer', 'Browser'])
 /** Startup phases timed by startup-timing.ts; anything else is dropped rather than written. */
 export const STARTUP_PHASES = ['app-ready', 'ipc-handlers', 'window-create', 'ready-to-show', 'interactive', 'deferred-init'] as const
 const phases = new Set<string>(STARTUP_PHASES)
@@ -43,7 +44,7 @@ function safeDetail(input: RuntimeDetail): Record<string, string | number> {
   return result
 }
 
-export type RuntimeEvent = 'app-start' | 'app-stop' | 'process-start' | 'process-exit' | 'process-error' | 'process-stop' | 'child-gone' | 'renderer-gone' | 'turn-submit' | 'event-rejected' | 'turn-accepted' | 'completed' | 'continuation-started' | 'connection-closed' | 'tool' | 'subagent' | 'approval' | 'request' | 'request-resolved' | 'approval-resolved' | 'turn-interrupt' | 'thread-suspend' | 'checkpoint-failed' | 'startup-phase' | 'first-answer' | 'model-switch'
+export type RuntimeEvent = 'turn-progress' | 'app-start' | 'app-stop' | 'process-start' | 'process-exit' | 'process-error' | 'process-stop' | 'child-gone' | 'renderer-gone' | 'turn-submit' | 'event-rejected' | 'turn-accepted' | 'completed' | 'continuation-started' | 'connection-closed' | 'tool' | 'subagent' | 'approval' | 'request' | 'request-resolved' | 'approval-resolved' | 'turn-interrupt' | 'thread-suspend' | 'checkpoint-failed' | 'startup-phase' | 'first-answer' | 'model-switch'
 
 /** Small local flight recorder: bounded files, rate, deduplication and memory; no console output. */
 export class RuntimeDiagnostics {
