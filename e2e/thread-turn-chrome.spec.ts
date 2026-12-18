@@ -59,8 +59,19 @@ test('agent label and turn footer appear only when they say something new', asyn
     const msg = timeline.locator('.thread-message-assistant').last()
     const actions = msg.locator('.thread-message-actions')
     const text = msg.locator('.thread-markdown')
+    // The worker can replace provisional prose and re-anchor the timeline after
+    // the answer becomes visible. Measure and point at the settled answer.
+    await page.bringToFront()
+    await page.mouse.move(2, 2)
+    await expect(timeline.locator('.thread-markdown-pending')).toHaveCount(0)
+    await page.evaluate(() => document.fonts.ready)
+    await expect(text).toBeInViewport()
+    await expect(actions).toHaveCSS('opacity', '0')
     const before = await footer.boundingBox()
-    await msg.hover()
+    await expect.poll(async () => {
+      await text.hover()
+      return msg.evaluate(element => element.matches(':hover'))
+    }, { message: 'The pointer reaches the final answer in the native window' }).toBe(true)
     await expect(actions).toHaveCSS('opacity', '1')
     const toolbar = (await actions.boundingBox())!
     const prose = (await text.boundingBox())!
@@ -70,6 +81,7 @@ test('agent label and turn footer appear only when they say something new', asyn
     expect(toolbar.y + toolbar.height).toBeLessThanOrEqual(details.y)
     expect(details.y - prose.y - prose.height).toBeLessThanOrEqual(toolbar.height + 8)
     await page.mouse.move(0, 0)
+    await expect(actions).toHaveCSS('opacity', '0')
     await actions.getByRole('button').first().focus()
     await expect(actions).toHaveCSS('opacity', '1')
     await expect(actions.locator('time')).toBeVisible()
