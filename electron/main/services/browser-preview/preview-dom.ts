@@ -116,12 +116,19 @@ export function operationScript(input: PreviewRequest, nonce: string): string {
     }
     if(p.action!=='mediaSeek' || !el.paused) return fail('pause_required')
     if(!state().seekable.some(([a,b])=>p.seconds>=a && p.seconds<=b)) return fail('outside_seekable')
-    let presented=false,handle
+    let presented=false,handle,paint
     const video=el.localName==='video'
     if(video && el.requestVideoFrameCallback) {
       const frame=(_,meta)=>{
-        if(Math.abs(meta.mediaTime-p.seconds)<=0.10) presented=true
-        else handle=el.requestVideoFrameCallback(frame)
+        if(Math.abs(meta.mediaTime-p.seconds)>0.10) {
+          handle=el.requestVideoFrameCallback(frame)
+          return
+        }
+        // The decoder can report a frame while capturePage still sees the
+        // previous composited surface. Let Chromium paint before confirming.
+        paint=requestAnimationFrame(()=>{
+          paint=requestAnimationFrame(()=>{presented=true})
+        })
       }
       handle=el.requestVideoFrameCallback(frame)
     }
@@ -131,7 +138,10 @@ export function operationScript(input: PreviewRequest, nonce: string): string {
       while((el.seeking || el.readyState<2 || (video && !presented)) && performance.now()<until) await sleep(25)
       return {...state(),framePresented:presented,positionVerified:!el.seeking && el.paused && el.readyState>=2 &&
         Math.abs(el.currentTime-p.seconds)<=0.10 && (!video || presented)}
-    }finally{ if(handle!==undefined) el.cancelVideoFrameCallback(handle) }
+    }finally{
+      if(handle!==undefined) el.cancelVideoFrameCallback(handle)
+      if(paint!==undefined) cancelAnimationFrame(paint)
+    }
   })().catch(()=>({reason:'unknown_outcome'}))`
   )
 }
