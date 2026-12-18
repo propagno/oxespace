@@ -60,7 +60,7 @@ fn counters(pid: u32, started: u64) -> Option<PROCESS_MEMORY_COUNTERS_EX2> {
 #[test]
 fn resource_memory_checks_identity_before_enrichment() {
     let pid = std::process::id();
-    let mut report = super::ResourceCollector::new().collect(&Default::default());
+    let mut report = super::ResourceCollector::new().collect(&Default::default(), None);
     let sample = report.samples.iter_mut().find(|s| s.pid == pid).unwrap();
     assert!(counters(pid, sample.started + 1).is_none());
     enrich(std::slice::from_mut(sample));

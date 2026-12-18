@@ -10,6 +10,7 @@ interface OrchestratorAccountInternals {
   readonly adapters: Map<string, AgentConversationAdapter>
   readonly busy: Set<string>
   readonly starting: Set<string>
+  readonly connecting: ReadonlyMap<string, unknown>
   readonly configuring: Set<string>
   readonly lastActivity: Map<string, IdleActivity>
   readonly sessionGrants: Set<string>
@@ -49,6 +50,7 @@ export class ThreadManager extends ThreadOrchestrator {
     if (
       internals.busy.has(threadId) ||
       internals.starting.has(threadId) ||
+      internals.connecting.has(threadId) ||
       internals.configuring.has(threadId) ||
       snapshot.thread.status === 'running' ||
       snapshot.thread.status === 'approval'

@@ -22,6 +22,7 @@ export function setIdleSuspendMinutes(db: AppDatabase, minutes: number): number 
 }
 
 export interface IdleActivity {
+  quietSince?: number
   at: number
   source: 'connect' | 'reuse' | 'response' | 'provider' | 'observed'
   /** Snapshot-only blocker seen by the last sweep, invalidated by new activity. */
@@ -40,10 +41,18 @@ export function providerActivity(history: Map<string, IdleActivity>, id: string,
   if (type === 'native-signal' || type === 'context-usage' || type === 'turn-cost') return
   const item = history.get(id)
   if (!item) history.set(id, { at: Date.now(), source: 'provider' })
-  else { item.at = Date.now(); item.source = 'provider'; item.blocker = undefined }
+  else {
+    if (item.quietSince !== undefined) {
+      recordRuntime('turn-progress', { thread: id, state: type === 'completed' ? 'closed' : 'running',
+        durationMs: Math.max(0, Date.now() - item.quietSince) })
+      delete item.quietSince
+    }
+    item.at = Date.now(); item.source = 'provider'; item.blocker = undefined
+  }
 }
 
 export interface IdleHost {
+  cached?(id: string): ThreadSnapshot | undefined
   db: AppDatabase
   isStopping(): boolean
   adapters: Map<string, AgentConversationAdapter>
@@ -91,6 +100,7 @@ function snapshotBlocker(host: IdleHost, id: string, snapshot: ThreadSnapshot): 
  * pending question, queued input, a background task or session-only grants keeps its process.
  */
 export async function suspendIdle(host: IdleHost, now = Date.now()): Promise<string[]> {
+  if (!host.isStopping()) observeQuietTurns(host, now)
   const minutes = idleSuspendMinutes(host.db)
   if (!minutes || host.isStopping()) return []
   const suspended: string[] = []
@@ -127,4 +137,19 @@ export async function suspendIdle(host: IdleHost, now = Date.now()): Promise<str
     suspended.push(id)
   }
   return suspended
+}
+
+/** A diagnostic only. No database reads, retries, or cancellation in this sweep.
+ * An approval, request for input or paused provider is not a hung command. */
+export function observeQuietTurns(host: IdleHost, now: number): void {
+  for (const [id, item] of host.activity) {
+    if (item.quietSince !== undefined || now - item.at < 300_000 || !host.adapters.has(id) ||
+        !host.holds.running?.has(id) || host.holds.starting?.has(id) || host.holds.finalizing?.has(id)) continue
+    const snapshot = host.cached?.(id)
+    const turn = snapshot?.turns?.at(-1)
+    if (!snapshot || snapshot.thread.status !== 'running' || turn?.status !== 'running' ||
+        now - (turn.startedAt ?? item.at) < 300_000 || host.openRequests(id, snapshot.thread.generation ?? 1)) continue
+    item.quietSince = Math.max(item.at, turn.startedAt ?? 0)
+    recordRuntime('turn-progress', { thread: id, turn: turn.id, state: 'quiet', durationMs: now - item.quietSince })
+  }
 }

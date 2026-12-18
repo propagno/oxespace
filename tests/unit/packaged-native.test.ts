@@ -83,6 +83,11 @@ it.each(['linux', 'win32'])('checks both %s artifacts before distribution', asyn
     mkdirSync(directory, { recursive: true })
     writeFileSync(join(directory, daemon), payload, { mode: 0o755 })
     writeFileSync(join(directory, 'oxe-chat.node'), addon)
+    if (win) {
+      mkdirSync(join(directory, 'conpty'))
+      writeFileSync(join(directory, 'conpty', 'conpty.dll'), addon)
+      writeFileSync(join(directory, 'conpty', 'OpenConsole.exe'), payload)
+    }
   }
   const daemonPath = join(stage, daemon)
   const altered = Buffer.from(payload)
@@ -97,6 +102,13 @@ it.each(['linux', 'win32'])('checks both %s artifacts before distribution', asyn
   }
   await check(platform, target)
   if (win) {
+    for (const [file, original] of [['OpenConsole.exe', payload], ['conpty.dll', addon]] as const) {
+      const modified = Buffer.from(original)
+      modified[400] = 1
+      writeFileSync(join(stage, 'conpty', file), modified)
+      await expect(check(platform, target)).rejects.toThrow('Unexpected binary content')
+      writeFileSync(join(stage, 'conpty', file), original)
+    }
     writeFileSync(daemonPath, addon)
     await expect(check(platform, target)).rejects.toThrow('Expected x64 PE')
     const withCertificate = Buffer.concat([payload, Buffer.alloc(32)])

@@ -32,7 +32,7 @@ import { pruneThreadData } from './thread-retention'
 import { ThreadExportService } from './thread-export.service'
 import { ThreadPortableService } from './thread-portable'
 import { ThreadCheckpointService } from './thread-checkpoints'
-import { ThreadTurnTracker } from './thread-turns'
+import { markUndoIncomplete, ThreadTurnTracker } from './thread-turns'
 import { ThreadPermissionStore } from './thread-permissions'
 import { ThreadPolicy } from './thread-policy'
 import { ThreadUsageLedger } from './thread-usage'
@@ -107,7 +107,7 @@ export class ThreadOrchestrator {
   /** Conversations whose running turn the user stopped to send a queued message: that stop does not pause the queue. */
   private readonly sendNowAfterStop = new Set<string>()
   /** Provider connections being opened, so two callers share one process instead of orphaning one. */
-  private readonly connecting = new Map<string, Promise<AgentConversationAdapter>>()
+  private readonly connecting = new Map<string, { owner: string; promise: Promise<AgentConversationAdapter> }>()
   private readonly idleSweep: ReturnType<typeof setInterval>
   /** Daily retention pass for an app left open for days. */
   private readonly retentionSweep: ReturnType<typeof setInterval>
@@ -127,7 +127,8 @@ export class ThreadOrchestrator {
     this.threadExistsStmt = db.prepare('SELECT 1 FROM conversation_threads WHERE id = ?'); this.history = new ThreadHistory(db)
     this.exports = new ThreadExportService((threadId, artifactId) => this.history.artifact(threadId, artifactId))
     this.checkpoints = new ThreadCheckpointService(db)
-    this.turns = new ThreadTurnTracker(this.checkpoints, id => this.read(id), (id, event) => this.event(id, event))
+    this.turns = new ThreadTurnTracker(this.checkpoints, id => this.read(id), (id, event) => this.event(id, event),
+      (id, turnId) => markUndoIncomplete(this.history, this.snapshots.get(id), turnId, this.notifyChanged))
     this.placeStore = new ThreadPlaceStore(db, this.checkpoints, (threadId, turnId, root) => this.turns.begin(threadId, turnId, root, 'Another checkout'), threadId => this.placeObserver.placesChanged(threadId))
     this.placeObserver = new ThreadPlaceObserver({ db, placeStore: this.placeStore, readThread: id => this.readThread(id), read: id => this.read(id), save: (snapshot, options) => this.save(snapshot, options),
       paneSources: () => this.paneSources(), isBusy: id => this.busy.has(id), isStarting: id => this.starting.has(id), beginCheckpoint: (id, turnId, root, label) => this.turns.begin(id, turnId, root, label) })
@@ -181,11 +182,12 @@ export class ThreadOrchestrator {
   idleDiagnostics(now = Date.now()) { return idleDiagnostics(this.idleHost(), now) }
   private idleHost(): IdleHost {
     return {
+      cached: id => this.snapshots.get(id),
       db: this.db,
       isStopping: () => this.stopping,
       adapters: this.adapters, activity: this.lastActivity, closing: this.suspending,
       holds: {
-        running: this.busy, starting: this.starting, finalizing: this.finalizing, configuring: this.configuring,
+        running: this.busy, starting: { has: id => this.starting.has(id) || this.connecting.has(id) }, finalizing: this.finalizing, configuring: this.configuring,
         observing: this.observations, grant: this.sessionGrants
       },
       openRequests: (id, generation) => this.requests.list(id, generation).length,
@@ -194,7 +196,7 @@ export class ThreadOrchestrator {
       save: (snapshot, options) => this.save(snapshot, options, true)
     }
   }
-  list(): ConversationThread[] { return this.history.listThreads() }
+  list(filter?: string | string[]): ConversationThread[] { return this.history.listThreads(filter) }
   create(context: ThreadCreateContext): ThreadSnapshot {
     const now = Date.now()
     const snapshot = createInitialThreadSnapshot(context, now)
@@ -972,7 +974,7 @@ export class ThreadOrchestrator {
       id, thread, runPreflight, suspending: this.suspending, adapters: this.adapters, lastActivity: this.lastActivity,
       sessionGrants: this.sessionGrants, sessions: this.sessions, isStopping: () => this.stopping,
       assertNativeSessionAvailable: () => this.assertNativeSessionAvailable(id, thread.provider, thread.nativeSessionId),
-      preflight: this.preflight, hostsProxy: this.hostsProxy, factory: this.factory,
+      preflight: this.preflight, hostsProxy: this.hostsProxy, factory: this.factory, current: () => this.readThread(id),
       read: tid => this.read(tid), save: (snapshot, options) => this.save(snapshot, options),
       onEvent: (tid, event, generation) => this.event(tid, event, generation)
     })

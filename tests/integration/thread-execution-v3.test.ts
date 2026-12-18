@@ -1,10 +1,13 @@
 import Database from 'better-sqlite3'
+import { channel } from 'node:diagnostics_channel'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { openInMemoryDatabase, type AppDatabase } from '../../electron/main/db'
 import { ThreadHistory } from '../../electron/main/services/conversation/thread-history'
+import { ExecutionJournal } from '../../electron/main/services/conversation/execution-journal'
+import { enableJournalLane, installProjection } from '../../electron/main/services/conversation/journal-compaction'
 import type { ThreadSnapshot } from '../../shared/types/thread'
 
 const databases: AppDatabase[] = []
@@ -19,6 +22,70 @@ function fixture() {
 }
 
 describe('execution journal v3', () => {
+  it.runIf(process.env.OXE_JOURNAL_SMOKE === '1')('reopens a file compacted by the built read-only worker', async () => {
+    const { db, history, snapshot } = fixture()
+    const root = mkdtempSync(join(tmpdir(), 'oxe-worker-'))
+    const path = join(root, 'fixture.db')
+    const events = snapshot.events
+    for (let i = 1; i < 4096; ++i) events.push({ type: 'message', role: 'assistant', id: String(i), text: 'ação 🚀'.repeat(96) })
+    history.write(snapshot)
+    await db.backup(path)
+    const file = new Database(path)
+    const close = enableJournalLane(file, join(process.cwd(), 'out/main/journal-worker.js'))
+    const diagnostics = channel('oxespace.chat.compaction')
+    let resolve!: (value: unknown) => void
+    const done = new Promise<unknown>(r => { resolve = r })
+    diagnostics.subscribe(resolve)
+    try {
+      const writer = new ThreadHistory(file)
+      const from = events.length
+      for (let i = 0; i < 512; i++) events.push({ type: 'message', role: 'assistant', id: 'tail' + i, text: 'tail' })
+      const start = performance.now()
+      writer.write(snapshot, { eventsFrom: from })
+      const committed = performance.now()
+      expect(file.prepare('SELECT MAX(seq) FROM thread_execution_snapshots').pluck().get()).toBe(4096)
+      expect(await done).toBe('installed')
+      console.info('journal-worker-ms', { write: committed - start, total: performance.now() - start })
+      expect(file.prepare('SELECT MAX(seq) FROM thread_execution_snapshots').pluck().get()).toBe(4608)
+      file.close()
+      const recovered = new Database(path)
+      try { expect(new ThreadHistory(recovered).replayExecution('thread').events).toEqual(events) }
+      finally { recovered.close() }
+    } finally {
+      diagnostics.unsubscribe(resolve)
+      close()
+      if (file.open) file.close()
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, 30000)
+
+  it('installs only verified worker projections and preserves intervening edits on crash or retry', () => {
+    const { db, history, snapshot } = fixture()
+    const append = (n: number) => {
+      const from = snapshot.events.length
+      for (let i = from; i < from + n; i++) snapshot.events.push({ type: 'message', role: 'assistant', id: 'm' + i, text: 'ação' })
+      history.write(snapshot, { eventsFrom: from })
+    }
+    append(511)
+    append(1)
+    const result = new ExecutionJournal(db).packProjection('thread')
+    append(1)
+    expect(installProjection(db, 'thread', 512, { ...result, digest: 'bad' })).toBe(false)
+    expect(installProjection(db, 'thread', 512, { ...result, head: 'bad' })).toBe(false)
+    db.exec("CREATE TRIGGER fail_prune BEFORE DELETE ON thread_execution_v3 BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+    expect(() => installProjection(db, 'thread', 512, result)).toThrow('disk full')
+    expect(new ThreadHistory(db).replayExecution('thread').events).toEqual(snapshot.events)
+    db.exec('DROP TRIGGER fail_prune')
+    expect(installProjection(db, 'thread', 512, result)).toBe(true)
+    expect(installProjection(db, 'thread', 512, result)).toBe(false)
+    expect(history.replayExecution('thread').events).toEqual(snapshot.events)
+    const stale = new ExecutionJournal(db).packProjection('thread')
+    snapshot.events.length = 2
+    history.write(snapshot, { eventsFrom: 2 })
+    expect(installProjection(db, 'thread', 513, stale)).toBe(false)
+    expect(history.replayExecution('thread').events).toEqual(snapshot.events)
+  })
+
   it('repairs a missing slot without duplicating a replay or changing the surviving message', () => {
     const { db, snapshot, history } = fixture()
     history.read('thread')

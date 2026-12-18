@@ -5,6 +5,7 @@ import type { AppDatabase } from '../../db'
 import { compatibleEvent, destinations, executionCapabilities, validThreadEvent } from '../../../../shared/threadExecution'
 import type { ThreadEvent, ThreadSnapshot } from '../../../../shared/types/thread'
 import { evidenceCopy, toolEvidence } from './thread-evidence'
+import { deferProjection, type PackedProjection } from './journal-compaction'
 
 type Thread = ThreadSnapshot['thread']
 export type Change = { slot: number; event: ThreadEvent; turnId?: string; operationId?: string }
@@ -165,6 +166,10 @@ export class ExecutionJournal {
     if (truncated) this.db.prepare('DELETE FROM thread_execution_deleted_envelopes WHERE thread_id=? AND seq>=?').run(thread.id, size)
     // A checkpoint is a sanitized projection, never a bag of commands to dispatch.
     if (checkpoint) {
+      // Never defer a rewind, import or first base. A second interval
+      // without a finished snapshot forces synchronous backpressure.
+      if (!truncated && !complete && prior && size >= 1024 &&
+          deferProjection(this.db, thread.id, prior.seq, sequence)) return
       // Only use persisted evidence (including this transaction's tail). The
       // caller's mutable snapshot can contain speculative edits before eventsFrom.
       const events = complete?.length === size ? complete : this.checkpoint(thread.id, prior?.seq ?? 0, sequence, size)
@@ -241,6 +246,15 @@ export class ExecutionJournal {
       if (repaired.length) this.append(thread, repaired, events.length, false, () => owners)
       if (changed) this.db.prepare('UPDATE conversation_threads SET epoch=?,revision=revision+1 WHERE id=?').run(randomUUID(), id)
     })()
+  }
+
+  /** Only called on an isolated read transaction. Never use a renderer snapshot. */
+  packProjection(id: string): PackedProjection {
+    const { events, sequence } = this.replay(id)
+    const head = this.verifiedHead(id)
+    if (!head || head.seq !== sequence) throw Error('Timeline head mismatch')
+    const data = pack(events)
+    return { seq: sequence, head: head.digest, data, digest: hash(data) }
   }
 
   replay(id: string): { events: ThreadEvent[]; sequence: number } {

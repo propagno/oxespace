@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, crashReporter, dialog, ipcMain, Notifica
 import log from 'electron-log/main.js'
 import { randomUUID } from 'node:crypto'
 import { existsSync, realpathSync } from 'node:fs'
-import { writeFile } from 'node:fs/promises'
+import { access, writeFile } from 'node:fs/promises'
 import { homedir, release, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -163,9 +163,9 @@ async function registerIpcHandlers(): Promise<() => void> {
   const readMediaWindow = createThreadMediaWindow(db)
   const { extractThreadMediaWithNativeFallback, registerMediaIpc } = await import('./ipc/media.ipc')
   const attachmentsRoot = join(app.getPath('userData'), 'thread-attachments')
-  const collectMediaRoots = (opts?: { workspaceId?: string; agentSlug?: string; extraRoot?: string }): { searchRoots: string[]; allowedRoots: string[] } => {
+  const mediaRootCandidates = (opts?: { workspaceId?: string; agentSlug?: string; extraRoot?: string }): { searchRoots: string[]; allowedRoots: string[] } => {
     const search: string[] = []
-    const add = (p: string | undefined | null) => { if (p && existsSync(p) && !search.includes(p)) search.push(p) }
+    const add = (p: string | undefined | null) => { if (p && !search.includes(p)) search.push(p) }
     add(opts?.extraRoot)
     if (opts?.agentSlug) {
       const agent = workspace.oxeAgentsService.list().find(a => a.slug === opts.agentSlug || a.id === opts.agentSlug)
@@ -183,10 +183,16 @@ async function registerIpcHandlers(): Promise<() => void> {
     add(join(app.getPath('userData'), 'web-preview-captures'))
     add(join(homedir(), '.oxespace', 'agents'))
     const allowed = [...search]
-    const addAllowed = (p: string | undefined | null) => { if (p && existsSync(p) && !allowed.includes(p)) allowed.push(p) }
+    const addAllowed = (p: string | undefined | null) => { if (p && !allowed.includes(p)) allowed.push(p) }
     addAllowed(join(homedir(), '.gemini', 'antigravity-cli', 'brain'))
     addAllowed(join(homedir(), '.gemini', 'antigravity', 'brain'))
     return { searchRoots: search, allowedRoots: allowed }
+  }
+  const { existingMediaRoots } = await import('./services/media/media-roots')
+  const collectMediaRoots = (opts?: Parameters<typeof mediaRootCandidates>[0]) => {
+    const { searchRoots, allowedRoots } = mediaRootCandidates(opts)
+    const existing = allowedRoots.filter(path => existsSync(path))
+    return { searchRoots: searchRoots.filter(path => existing.includes(path)), allowedRoots: existing }
   }
   const readThreadSnapshotSafe = async (threadId: string) => {
     try {
@@ -226,7 +232,7 @@ async function registerIpcHandlers(): Promise<() => void> {
         const window = readMediaWindow(threadId)
         if (!window || !window.events.length) return []
         return buildThreadMediaGalleryAsync(threadId, { thread, events: window.events },
-          () => collectMediaRoots({ workspaceId: thread.workspaceId, extraRoot: thread.rootPath }),
+          () => existingMediaRoots(mediaRootCandidates({ workspaceId: thread.workspaceId, extraRoot: thread.rootPath }), access),
           { cacheKey: window.cacheKey, extract: extractThreadMediaWithNativeFallback })
       } catch { return [] }
     },

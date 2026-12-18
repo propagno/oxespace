@@ -191,6 +191,10 @@ win:
     # Standalone Rust PTY / Job Object daemon (works with runAsNode: false and zero external Node).
     - from: out/native/oxe-pty-daemon.exe
       to: bin/oxe-pty-daemon.exe
+    - from: out/native/conpty/conpty.dll
+      to: bin/conpty/conpty.dll
+    - from: out/native/conpty/OpenConsole.exe
+      to: bin/conpty/OpenConsole.exe
     - from: out/native/oxe-chat.node
       to: bin/oxe-chat.node
 nsis:

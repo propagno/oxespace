@@ -1,10 +1,11 @@
+import { useBrowserActivity } from '../../store/browser-activity.store'
 import type { ThreadSnapshot } from '../../../shared/types/thread'
 import { observedCommands } from './commandObservations'
 import { ObservedCommands } from './ObservedCommands'
 import { ResourcePanel } from './ResourcePanel'
 import { refreshResources } from './useResources'
 import { Activity, Check, CircleDot, RotateCw, Square, Trash2, X, Zap } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
+import { useEffect, useMemo, useState, type ReactElement } from 'react'
 import type { BackgroundJob, BackgroundJobStatus } from '../../../shared/types/background'
 import type { DelegationRecoveryAction, DelegationTask } from '../../../shared/types/delegation'
 import { OPEN_THREAD_EVENT } from '../../app/openThread'
@@ -49,7 +50,15 @@ const STATUS_FILTERS: Array<'all' | BackgroundJobStatus> = ['all', 'running', 'e
 // only the list contents live here. The dock wrapper provides the outer chrome.
 export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false, inConversation = false, conversation, onOpenDelegations }: BackgroundJobsPanelProps): ReactElement {
   const { t } = useTranslation('code')
-  const jobsSelector = useCallback(selectJobs(workspaceId), [workspaceId])
+  const browserKey=conversation ? 'thread:'+conversation.thread.id : workspaceId
+  const operation=useBrowserActivity(state=>state.active.get(browserKey))
+  const [clock,setClock]=useState(Date.now)
+  useEffect(()=>{
+    if(!operation) return
+    const timer=setInterval(()=>setClock(Date.now()),1000)
+    return ()=>clearInterval(timer)
+  },[operation])
+  const jobsSelector = useMemo(() => selectJobs(workspaceId), [workspaceId])
   const jobs = useBackgroundStore(jobsSelector)
   const loadJobs = useBackgroundStore((s) => s.loadJobs)
   const loadOutput = useBackgroundStore((s) => s.loadOutput)
@@ -166,7 +175,7 @@ export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false, inCon
   const events = conversation?.events
   const active = conversation?.thread.status === 'running' || conversation?.thread.status === 'approval'
   const observed = useMemo(() => events ? observedCommands(events, active) : [], [events, active])
-  const quiet = !observed.length && quietWhenEmpty && source === 'jobs' && jobs.length === 0
+  const quiet = !operation && !observed.length && quietWhenEmpty && source === 'jobs' && jobs.length === 0
   const showStatusFilters = source === 'jobs' && !quiet && (!inConversation || jobs.length > 0 || filter !== 'all')
   const countText = source === 'resources' ? t('resources.title') : quiet
     ? t('background.localEmpty')
@@ -259,8 +268,18 @@ export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false, inCon
           )
         })}
       </div> : <div className="bg-jobs-dock-list">
+        {filter==='all' && operation && <div className="agent-browser-strip">
+          <span className="agent-browser-strip-text">{t(`agentBrowser.activity.${operation.state}` as const,
+            {action:t(`agentBrowser.operations.${operation.action}` as const),time:operation.elapsedMs})}</span>
+          <span>{Math.max(0,Math.floor((clock-operation.since)/1000))}s</span>
+          <Button size="sm" variant="secondary" onClick={()=>{
+            void window.oxe.browserPreview.setAccess({ownerKey:operation.ownerKey,tabId:operation.tabId,agentAccess:true,allowExternal:false,paused:true})
+              .then(()=>useBrowserActivity.getState().clear(operation.ownerKey,operation.tabId))
+              .catch(()=>toast({title:t('agentBrowser.controlError')}))
+          }}>{t('agentBrowser.pause')}</Button>
+        </div>}
         {filter === 'all' && conversation && observed.length > 0 && <ObservedCommands rows={observed} threadId={conversation.thread.id} />}
-        {quiet || (filter === 'all' && observed.length > 0 && !filtered.length) ? null : filtered.length === 0 ? (
+        {quiet || (filter === 'all' && (operation || observed.length > 0) && !filtered.length) ? null : filtered.length === 0 ? (
           <EmptyState icon={<Activity size={16} />} title={filter === 'all' ? t(inConversation ? 'background.emptyInChat' : 'background.empty') : t('background.emptyStatus', { status: t(`background.status.${filter}`) })}>
             <RichText text={t(inConversation ? 'background.emptyHintInChat' : 'background.emptyHint', { shortcut: shortcutLabel('terminal.slash') ?? 'Ctrl+/' })} />
           </EmptyState>
@@ -309,7 +328,7 @@ interface JobCardProps {
 
 function JobCard({ busy, expanded, job, onRemove, onStop, onToggleExpanded }: JobCardProps): ReactElement {
   const { t } = useTranslation('code')
-  const output = useBackgroundStore(useCallback(selectOutput(job.id), [job.id]))
+  const output = useBackgroundStore(useMemo(() => selectOutput(job.id), [job.id]))
   const isRunning = job.status === 'running' || job.status === 'pending'
   // A running job's clock keeps moving; a finished one shows how long it took.
   const [now, setNow] = useState(() => Date.now())

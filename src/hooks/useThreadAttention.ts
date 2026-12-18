@@ -35,13 +35,20 @@ export function useThreadAttention(applicationView: import('../keyboard/keybindi
     let disposed = false
     let running = false
     let pendingRerun = false
+    const dirty = new Set<string>()
+    let fullScan = true
 
     const evaluate = async (): Promise<void> => {
       if (running) { pendingRerun = true; return }
       running = true
       try {
       let threads: Awaited<ReturnType<NonNullable<typeof api.list>>>
-      try { threads = await api.list!() } catch { return }
+      const ids = [...dirty]
+      dirty.clear()
+      const all = fullScan || !seeded || !ids.length || ids.length > 64
+      fullScan = false
+      try { threads = await (all ? api.list!() : api.list!(ids)) }
+      catch { fullScan = true; return }
       if (disposed) return
       const { selectedId, secondaryId, markUnread, snapshot, snapshotCache } = useThreadStore.getState()
       const focused = typeof document === 'undefined' ? true : document.hasFocus()
@@ -94,6 +101,8 @@ export function useThreadAttention(applicationView: import('../keyboard/keybindi
 
     const schedule = (event?: { threadId?: string; status?: ThreadStatus }): void => {
       if (seeded && event?.threadId && event.status === 'running' && known.get(event.threadId) === 'running') return
+      if (event?.threadId) dirty.add(event.threadId)
+      else fullScan = true
       if (timer) return
       timer = setTimeout(() => { timer = undefined; void evaluate() }, SETTLE_MS)
     }

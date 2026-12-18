@@ -185,3 +185,59 @@ describe('plan revisions', () => {
     expect(s.events.at(-1)).toEqual(plan('numbered', 1))
   })
 })
+
+it('releases hidden subscriptions and reconciles the displayed threads once after both visibility sources return', () => {
+  const prior = useThreadStore.getState()
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  let send!: (event: ThreadStreamEvent) => void
+  let visible!: (value: boolean) => void
+  const frames: (() => void)[] = []
+  const unsubscribe = vi.fn()
+  const cancel = vi.fn()
+  const refresh = vi.fn(async (id: string) => {
+    if (id === 't') useThreadStore.setState({ snapshot: snapshot('B', 'hello!') })
+  })
+  const setStreamTargets = vi.fn(async () => {})
+  vi.stubGlobal('oxe', {
+    diagnostics: { onWindowVisible(cb: typeof visible) { visible = cb } },
+    thread: { setStreamTargets, onStream(cb: typeof send) { send = cb; return unsubscribe } }
+  })
+  const next = snapshot('B', 'hello')
+  const other = snapshot()
+  other.thread.id = 'other'
+  useThreadStore.setState({ snapshot: next, secondaryId: null, refresh })
+  const stop = startLiveText(cb => frames.push(cb), cancel)
+  try {
+    const owner = liveTurnKey(next)
+    const stale = send
+    stale({ threadId: 't', owner, chunks: [{ id: 'm', at: 5, text: 'stale' }] })
+    expect(frames).toHaveLength(1)
+    visible(false)
+    expect(unsubscribe).toHaveBeenCalledOnce()
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(setStreamTargets).toHaveBeenLastCalledWith([])
+    hidden.mockReturnValue(true)
+    document.dispatchEvent(new Event('visibilitychange'))
+    visible(true)
+    useThreadStore.setState({ secondaryId: 'other', snapshotCache: { other } })
+    expect(refresh).not.toHaveBeenCalled()
+    expect(setStreamTargets).toHaveBeenCalledTimes(2)
+    hidden.mockReturnValue(false)
+    document.dispatchEvent(new Event('visibilitychange'))
+    visible(true)
+    expect(refresh.mock.calls).toEqual([['t'], ['other']])
+    expect(setStreamTargets).toHaveBeenLastCalledWith([{ id: 't', workspaceId: 'w' }, { id: 'other', workspaceId: 'w' }])
+    stale({ threadId: 't', owner, chunks: [{ id: 'm', at: 6, text: 'stale' }] })
+    frames.shift()!()
+    expect(useThreadStore.getState().snapshot?.events.at(-1)).toEqual(answer('hello!'))
+    send({ threadId: 't', owner, chunks: [{ id: 'm', at: 6, text: '!' }] })
+    expect(frames).toHaveLength(1)
+    frames.shift()!()
+    expect(useThreadStore.getState().snapshot?.events.at(-1)).toEqual(answer('hello!!'))
+  } finally {
+    stop()
+    hidden.mockRestore()
+    useThreadStore.setState(prior, true)
+    vi.unstubAllGlobals()
+  }
+})

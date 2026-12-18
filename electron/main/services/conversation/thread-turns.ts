@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { threadGitBaseline, threadGitStatus } from './thread-git-status'
+import { checkpointFailure } from './checkpoint-failure'
 import { markChat } from './chat-timing'
 import type { ThreadEvent, ThreadFileChange, ThreadSnapshot } from '../../../../shared/types/thread'
 import { splitThreadPatch } from '../../../../shared/threadPatch'
@@ -7,6 +8,21 @@ import { canonicalPath } from '../git-common-dir'
 import { recordRuntime } from '../runtime-diagnostics'
 import type { ThreadCheckpointService } from './thread-checkpoints'
 import { execGit } from '../../utils/safe-git'
+
+// A running turn is persisted by the next activity. Finalization can fail
+// after completion, when there may be no further provider events.
+export function markUndoIncomplete(history: Pick<import('./thread-history').ThreadHistory, 'write'>,
+  snapshot: ThreadSnapshot | undefined, turnId: string, notify: (id: string, thread: ThreadSnapshot['thread']) => void): void {
+  const turns = snapshot?.turns
+  const turn = turns?.find(item => item.id === turnId)
+  if (!snapshot || !turns || !turn || turn.undoIncomplete) return
+  turn.undoIncomplete = true
+  if (turn.status === 'running') return
+  try {
+    history.write(snapshot, { eventsFrom: snapshot.events.length, turnsFrom: turns.indexOf(turn) })
+    notify(snapshot.thread.id, snapshot.thread)
+  } catch { /* A failed advisory write must not prevent other checkouts from finalizing. */ }
+}
 
 type TurnEnd = 'completed' | 'interrupted' | 'failed'
 interface WorkingState { patch: string; untracked: Set<string> }
@@ -37,7 +53,8 @@ export class ThreadTurnTracker {
   constructor(
     private readonly checkpoints: ThreadCheckpointService,
     private readonly read: (id: string) => ThreadSnapshot,
-    private readonly emit: (id: string, event: ThreadEvent) => void
+    private readonly emit: (id: string, event: ThreadEvent) => void,
+    private readonly undoIncomplete?: (id: string, turnId: string) => void
   ) {}
 
   hasBaseline(id: string): boolean { return this.baselines.has(id) }
@@ -87,7 +104,10 @@ export class ThreadTurnTracker {
     markChat('gitRead')
     const [checkpointId, state] = await Promise.all([
       // No checkpoint means this turn cannot be undone; say so in diagnostics instead of dropping the reason.
-      this.checkpoints.begin({ threadId: id, turnId, rootPath: root, label, baseCommit, ...(statusOutput !== undefined ? { statusOutput } : {}) }).catch((error: unknown) => { recordRuntime('checkpoint-failed', { thread: id, turn: turnId, state: error instanceof Error ? error.message.slice(0, 200) : 'unknown' }); return undefined }),
+      this.checkpoints.begin({ threadId: id, turnId, rootPath: root, label, baseCommit, ...(statusOutput !== undefined ? { statusOutput } : {}) }).catch((error: unknown) => {
+        recordRuntime('checkpoint-failed', { thread: id, turn: turnId, state: checkpointFailure(error), kind: 'checkpoint-begin' })
+        return undefined
+      }),
       baseline ? this.workingState(root, statusOutput, baseCommit) : Promise.resolve(undefined)
     ])
     // The turn may have finished while these reads ran (a move reported right before completion). Its records
@@ -96,6 +116,7 @@ export class ThreadTurnTracker {
       if (checkpointId) await this.checkpoints.finalize(checkpointId).catch(() => undefined)
       return
     }
+    if (!checkpointId) this.undoIncomplete?.(id, turnId)
     if (checkpointId) this.checkpointIds.set(turnId, [...this.checkpointIds.get(turnId) ?? [], checkpointId])
     if (state !== undefined) this.baselines.set(id, [...this.baselines.get(id) ?? [], { root, ...state }])
   }
@@ -114,7 +135,12 @@ export class ThreadTurnTracker {
           : undefined
         await boundedFinalize(Promise.all([
           captureDiff ? this.captureDiff(id, status, turnId, primaryRoot, sharedStatus) : Promise.resolve(),
-          (async () => { for (const checkpointId of checkpointIds) await this.checkpoints.finalize(checkpointId, sharedStatus) })()
+          (async () => {
+            for (const checkpointId of checkpointIds) {
+              const result = await this.checkpoints.finalize(checkpointId, sharedStatus)
+              if (turnId && result?.state === 'failed') this.undoIncomplete?.(id, turnId)
+            }
+          })()
         ]))
       } finally {
         if (turnId) this.checkpointIds.delete(turnId)

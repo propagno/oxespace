@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { listCodexModels } from './codex-model-list'
 import { recordRuntime } from '../runtime-diagnostics'
 import { markChat, markProvider } from './chat-timing'
 import type { AgentConversationAdapter, ConversationProtocolEvidence, ThreadAgentInput, ThreadEvent, ThreadConfiguration, ThreadCommandResult, ThreadFailure, ThreadUsage, ThreadAttachment, ThreadQueuedInput, ThreadRequestResponse } from '../../../../shared/types/thread'
@@ -113,6 +114,13 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
   private ephemeralUnconfirmed = false
 
   get closed(): boolean { return this.disposed }
+
+  /** No raw RPC, approvals, turn input or subscriptions leave this adapter. */
+  idleCatalog(session: string) {
+    if (!this.rpc || !session || this.threadId !== session || this.disposed || this.fork ||
+        this.busy || this.stopping || this.approvals.size || !this.isRuntimeCurrent()) return undefined
+    return listCodexModels(this.rpc)
+  }
 
   async canReuse(): Promise<boolean> {
     if (this.isRuntimeCurrent()) return true

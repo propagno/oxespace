@@ -37,7 +37,7 @@ export class ThreadStreamTargets {
       try {
         workspaceId ??= workspaceOf()
         if (sender.isDestroyed() || binding.threads.get(threadId) !== workspaceId) { this.clear(sender); continue }
-        sender.send(IPC_CHANNELS.thread.onStream, { threadId, chunks, owner })
+        sender.send(IPC_CHANNELS.thread.onStream, { threadId, chunks, owner, sentAt: performance.timeOrigin + performance.now() })
       } catch { this.clear(sender) }
     }
   }

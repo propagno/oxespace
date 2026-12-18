@@ -284,7 +284,7 @@ export function clearThreadMediaGalleryCache(): void {
 export async function buildThreadMediaGalleryAsync(
   threadId: string,
   snapshot: Pick<ThreadSnapshot, 'thread' | 'events'>,
-  context: MediaResolveContext | (() => MediaResolveContext),
+  context: MediaResolveContext | (() => MediaResolveContext | Promise<MediaResolveContext>),
   opts?: {
     cacheKey?: string
     extract?: (events: readonly ThreadEvent[]) => Promise<ExtractedThreadMedia>
@@ -309,7 +309,7 @@ export async function buildThreadMediaGalleryAsync(
     throw error
   }
   const paths = extracted.toolTargets.length || extracted.markdownTargets.length
-  const roots = typeof context === 'function' ? (paths ? context() : { searchRoots: [], allowedRoots: [] }) : context
+  const roots = typeof context === 'function' ? (paths ? await context() : { searchRoots: [], allowedRoots: [] }) : context
   const items = resolveExtractedThreadMedia(threadId, snapshot.thread.workspaceId, extracted, roots)
   if (entry.items && isDeepStrictEqual(entry.items, items)) return entry.items
   entry.items = items

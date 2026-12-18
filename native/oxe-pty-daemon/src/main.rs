@@ -3,6 +3,8 @@ mod chat_batch;
 mod chat_git;
 mod chat_history;
 mod chat_resources;
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+mod conpty_host;
 mod da1;
 pub use oxed_git as git_fast;
 mod job;
@@ -33,6 +35,8 @@ async fn main() {
         .filter(|&v| v > 0)
         .unwrap_or(PTY_DAEMON_DEFAULT_IDLE_SHUTDOWN_MS);
 
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    conpty_host::prepare();
     let config = ServerConfig {
         endpoint,
         token,

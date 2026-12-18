@@ -45,6 +45,7 @@ function readOrBuildThumb(real: string, mtimeMs: number, width: number, fallback
     const usePng = ext === '.png' || ext === '.webp'
     const buf = usePng ? resized.toPNG() : resized.toJPEG(82)
     const entry: ThumbEntry = { data: new Uint8Array(buf), contentType: usePng ? 'image/png' : fallbackMime }
+    if (entry.data.byteLength > MAX_THUMB_BYTES) return entry
     while ((thumbCache.size >= MAX_THUMB_ENTRIES || thumbCacheBytes + entry.data.byteLength > MAX_THUMB_BYTES) && thumbCache.size > 0) {
       const oldestKey = thumbCache.keys().next().value as string
       const oldest = thumbCache.get(oldestKey)

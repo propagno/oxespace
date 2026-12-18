@@ -63,7 +63,7 @@ for (const provider of THREAD_PROVIDERS) test('OxeChat live ' + provider + ' con
       })
       await page.evaluate(threadId => {
         const metric = { start: 0, user: 0, ipc: 0, first: 0, last: 0, chunks: 0, frames: 0, chars: 0, maxGap: 0,
-          dom: 0, firstChunk: 0, beforeFrame: 0, blockingMs: 0, maxRaf: 0 }
+          dom: 0, firstChunk: 0, beforeFrame: 0, blockingMs: 0, maxRaf: 0, fenceOnly: 0, afterFence: 0 }
         let lastTick = 0
         const observer = PerformanceObserver.supportedEntryTypes.includes('longtask')
           ? new PerformanceObserver(list => {
@@ -89,7 +89,13 @@ for (const provider of THREAD_PROVIDERS) test('OxeChat live ' + provider + ' con
           if (!metric.ipc) {
             metric.ipc = performance.now()
             metric.firstChunk = event.chunks[0]?.text.length ?? 0
+            // A Markdown opener may arrive alone. Keep the original end-to-end
+            // timer and independently record the wait for the next text chunk.
+            metric.fenceOnly = Number(/^\s*(?:`{3,}|~{3,})[^\r\n]*\s*$/.test(event.chunks[0]?.text ?? ''))
             lastTick = metric.ipc
+          }
+          if (metric.fenceOnly && !metric.afterFence && event.chunks.slice(metric.chunks ? 0 : 1).some(chunk => chunk.text.trim())) {
+            metric.afterFence = performance.now()
           }
           if (!metric.first) metric.beforeFrame += event.chunks.length
           metric.chunks += event.chunks.length
@@ -156,6 +162,9 @@ for (const provider of THREAD_PROVIDERS) test('OxeChat live ' + provider + ' con
           ipcMs: metric.ipc ? Math.round(metric.ipc - metric.start) : null,
           frameMs: metric.first ? Math.round(metric.first - metric.start) : null,
           firstChunkChars: metric.firstChunk, chunksBeforeFrame: metric.beforeFrame,
+          openingFenceOnly: Boolean(metric.fenceOnly),
+          nextChunkWaitMs: metric.afterFence ? Math.round(metric.afterFence - metric.ipc) : null,
+          nextChunkToFrameMs: metric.afterFence && metric.first >= metric.afterFence ? Math.round(metric.first - metric.afterFence) : null,
           ipcToDomFrameMs: metric.dom ? Math.round(metric.dom - metric.ipc) : null,
           firstFrameLongTasksMs: Math.round(metric.blockingMs), firstFrameMaxRafMs: Math.round(metric.maxRaf),
           chunks: metric.chunks, frames: metric.frames, gap: Math.round(metric.maxGap), chars: text.length,

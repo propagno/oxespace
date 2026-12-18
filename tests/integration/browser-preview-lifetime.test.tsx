@@ -14,7 +14,7 @@ const tab: BrowserPreviewMount = {
 const mount = vi.fn(async (input: BrowserPreviewMount) => ({ lease: input.ownerKey + '-' + input.tabId }))
 const bounds = vi.fn(async (_input: BrowserPreviewBounds) => undefined)
 const close = vi.fn(async () => undefined)
-const hidden = { x: 0, y: 0, width: 0, height: 0, visible: false }
+const hidden = { sequence: expect.any(Number), x: 0, y: 0, width: 0, height: 0, visible: false }
 const background = { ...hidden, backgroundActive: true }
 const last = () => bounds.mock.calls.at(-1)?.[0]
 
@@ -54,9 +54,11 @@ test.each(['workspace-host-hidden', 'thread-host-hidden'])('%s hides the native 
   await act(async () => { await Promise.resolve() })
   await measure()
   expect(last()).toMatchObject({ visible: true, x: 10, y: 20 })
+  const shownSequence = last()!.sequence!
   ui.rerender(view(true))
   await measure()
   expect(last()).toEqual({ ...background, ownerKey: 'ws', tabId: 'a' })
+  expect(last()!.sequence).toBeGreaterThan(shownSequence)
   for (const role of ['dialog', 'alertdialog']) {
     ui.rerender(view(true, role))
     await measure()

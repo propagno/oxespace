@@ -66,7 +66,8 @@ describe('preview problems: what broke in the page since it loaded', () => {
     expect(note).toContain('<oxespace-preview>')
     expect(note).toContain('http://localhost:5173/')
     expect(note).toContain('oxespace_capture_web_preview')
-    expect(note).toContain('oxespace_preview_interact')
+    expect(note).toContain('Prefer oxespace_preview_interact')
+    expect(note).toContain('built-in media controls')
     expect(note.trimEnd().endsWith('</oxespace-preview>')).toBe(true)
   })
 

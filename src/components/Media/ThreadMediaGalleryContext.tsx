@@ -1,4 +1,5 @@
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { observeWindowVisibility } from '../Threads/visibleInterval'
 import type { ThreadMediaGalleryItem } from '../../../shared/types/media'
 import type { ThreadSyncCursor } from '../../../shared/types/thread'
 
@@ -18,6 +19,15 @@ export function useThreadMediaGallery(): ThreadMediaGalleryContextValue | null {
   return useContext(ThreadMediaGalleryContext)
 }
 
+// IPC clones all rows, including unchanged media. Retain identity for gallery consumers.
+function sameGallery(current: ThreadMediaGalleryItem[], next: ThreadMediaGalleryItem[]): boolean {
+  return current.length === next.length && current.every((row, i) => {
+    const other = next[i]
+    const fields = Object.keys(row) as Array<keyof ThreadMediaGalleryItem>
+    return fields.length === Object.keys(other).length && fields.every(key => row[key] === other[key])
+  })
+}
+
 interface ActiveLightboxState {
   items: readonly ThreadMediaGalleryItem[]
   index: number
@@ -26,6 +36,7 @@ interface ActiveLightboxState {
 export function ThreadMediaGalleryProvider({
   threadId,
   eventCount,
+  running = false,
   sync,
   workspaceId,
   rootPath,
@@ -33,6 +44,7 @@ export function ThreadMediaGalleryProvider({
 }: {
   threadId: string
   eventCount: number
+  running?: boolean
   sync?: ThreadSyncCursor
   workspaceId?: string
   rootPath?: string
@@ -40,7 +52,7 @@ export function ThreadMediaGalleryProvider({
 }): ReactElement {
   const [items, setItems] = useState<ThreadMediaGalleryItem[]>([])
   const [lightbox, setLightbox] = useState<ActiveLightboxState | null>(null)
-  const seqRef = useRef(0)
+  const schedule = useRef<((delay: number) => void) | null>(null)
   const scope = JSON.stringify([threadId, workspaceId, rootPath, sync?.epoch])
   const [previousScope, setPreviousScope] = useState(scope)
   if (scope !== previousScope) {
@@ -49,33 +61,71 @@ export function ThreadMediaGalleryProvider({
     setLightbox(null)
   }
 
-  const refresh = useCallback(() => {
+  const refresh = useCallback(() => schedule.current?.(0), [])
+
+  // One reader per workspace/epoch. A burst during a read needs only its latest revision.
+  useLayoutEffect(() => {
     const api = window.oxe?.media?.threadGallery
-    if (!threadId || typeof api !== 'function') {
-      setItems([])
-      return
+    if (!threadId || typeof api !== 'function') return
+    const readGallery = api
+    let disposed = false
+    let pending = false
+    let busy = false
+    let visible = false
+    let timer: number | undefined
+    let lastRead = -Infinity
+    const cancel = () => {
+      if (timer !== undefined) window.clearTimeout(timer)
+      timer = undefined
     }
-    const seq = ++seqRef.current
-    void api(threadId).then(
-      next => {
-        if (seq === seqRef.current && Array.isArray(next)) {
-          setItems(current => !current.length && !next.length ? current : next)
+    async function read() {
+      timer = undefined
+      if (disposed || !visible || busy || !pending) return
+      busy = true
+      pending = false
+      lastRead = performance.now()
+      try {
+        const next = await readGallery(threadId)
+        if (!visible) pending = true
+        else if (!disposed && Array.isArray(next)) {
+          setItems(current => sameGallery(current, next) ? current : next)
         }
-      },
-      () => {
-        if (seq === seqRef.current) setItems([])
+      } catch {
+        if (!visible) pending = true
+        else if (!disposed) setItems(current => current.length ? [] : current)
+      } finally {
+        busy = false
+        if (!disposed && visible && pending && timer === undefined) void read()
       }
-    )
-  }, [threadId])
+    }
+    schedule.current = delay => {
+      pending = true
+      if (!visible || (delay > 120 && timer !== undefined)) return
+      cancel()
+      if (delay === 0) void read()
+      else {
+        // While a provider streams, cap automatic reads at one per second. Finishing
+        // the turn, changing scope and manual imports bypass this rate limit.
+        const wait = Math.max(120, delay - (performance.now() - lastRead))
+        timer = window.setTimeout(read, wait)
+      }
+    }
+    const off = observeWindowVisibility(shown => {
+      visible = shown
+      if (!shown) cancel()
+      else if (pending) void read()
+    })
+    return () => {
+      disposed = true
+      schedule.current = null
+      cancel()
+      off()
+    }
+  }, [scope, threadId])
 
   useEffect(() => {
-    seqRef.current++
-  }, [scope])
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => refresh(), 120)
-    return () => window.clearTimeout(timer)
-  }, [scope, eventCount, sync?.revision, refresh])
+    schedule.current?.(running ? 1000 : 120)
+  }, [scope, eventCount, sync?.revision, running])
 
   const openAt = useCallback((index: number, customItems?: readonly ThreadMediaGalleryItem[]) => {
     const list = customItems && customItems.length > 0 ? customItems : items

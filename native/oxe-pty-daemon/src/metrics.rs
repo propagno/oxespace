@@ -87,7 +87,11 @@ impl ResourceCollector {
         out
     }
 
-    pub fn collect(&mut self, groups: &HashMap<String, TrackedGroup>) -> ResourceUsageResult {
+    pub fn collect(
+        &mut self,
+        groups: &HashMap<String, TrackedGroup>,
+        root_pids: Option<&[u32]>,
+    ) -> ResourceUsageResult {
         self.sys.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,
@@ -100,42 +104,28 @@ impl ResourceCollector {
             .map(|n| n.get())
             .unwrap_or(1) as f32;
         let cpu = |p: &sysinfo::Process| (p.cpu_usage() / cpus).max(0.0);
-        let samples: Vec<ResourceSample> = self
+        // One fresh inventory for every group and the wire scope. The OS table
+        // already indexes process identities, including starts for reused PIDs.
+        let processes = self
             .sys
             .processes()
             .iter()
             // Linux sysinfo also lists each task with the process's entire RSS.
-            .filter(|(pid, p)| pid.as_u32() > 0 && p.thread_kind().is_none())
-            .map(|(pid, p)| {
-                let io = p.disk_usage();
-                let name = p.name().to_string_lossy();
-                ResourceSample {
-                    pid: pid.as_u32(),
-                    ppid: p.parent().map(|id| id.as_u32()).unwrap_or(0),
-                    started: p.start_time(),
-                    private_resident_bytes: None,
-                    private_commit_bytes: None,
-                    pss_requested: None,
-                    pss_bytes: None,
-                    swap_pss_bytes: None,
-                    pss_sampled_at: None,
-                    cpu_percent: cpu(p),
-                    memory_bytes: p.memory(),
-                    read_bytes: io.total_read_bytes,
-                    written_bytes: io.total_written_bytes,
-                    app_instance: name.eq_ignore_ascii_case("oxespace.exe")
-                        || name.eq_ignore_ascii_case("oxespace"),
-                }
-            })
-            .collect();
-
-        // Job membership remains authoritative for detached descendants. Only expand
-        // additional edges supported by process identities from this same snapshot.
-        let children_map = if groups.is_empty() {
-            HashMap::new()
-        } else {
-            crate::chat_resources::children_by_parent(&samples)
-        };
+            .filter(|(pid, p)| pid.as_u32() > 0 && p.thread_kind().is_none());
+        let mut tree = crate::chat_resources::ProcessTree::default();
+        if !groups.is_empty() || root_pids.is_some() {
+            for (pid, p) in processes.clone() {
+                let Some(parent) = p.parent().filter(|id| id.as_u32() > 0) else {
+                    continue;
+                };
+                let parent_start = self
+                    .sys
+                    .process(parent)
+                    .filter(|p| p.thread_kind().is_none())
+                    .map(|p| p.start_time());
+                tree.link(pid.as_u32(), parent.as_u32(), p.start_time(), parent_start);
+            }
+        }
 
         let daemon_pid = std::process::id();
         let daemon_memory_bytes = self
@@ -155,24 +145,18 @@ impl ResourceCollector {
         let mut total_processes: usize = 1; // includes daemon itself
 
         for group in groups.values() {
-            let mut visited: HashSet<u32> = HashSet::new();
-            let mut queue: Vec<u32> = group.guard.job_pids();
-            if !queue.contains(&group.guard.root_pid()) {
-                queue.push(group.guard.root_pid());
-            }
-
-            while let Some(pid) = queue.pop() {
-                if !visited.insert(pid) {
-                    continue;
-                }
-                if let Some(kids) = children_map.get(&pid) {
-                    for &kid in kids {
-                        if !visited.contains(&kid) {
-                            queue.push(kid);
-                        }
-                    }
-                }
-            }
+            // Windows jobs can still own detached children. Unix has no
+            // independent membership list: re-scanning /proc for every group
+            // would also mix identities from different moments in time.
+            #[cfg(windows)]
+            let seeds = {
+                let mut members = group.guard.job_pids();
+                members.push(group.guard.root_pid());
+                members
+            };
+            #[cfg(not(windows))]
+            let seeds = vec![group.guard.root_pid()];
+            let visited = tree.descendants(seeds);
 
             let mut live_pids = Vec::new();
             let mut mem_bytes: u64 = 0;
@@ -212,6 +196,34 @@ impl ResourceCollector {
 
         group_results.sort_by(|a, b| b.memory_bytes.cmp(&a.memory_bytes));
 
+        // Keep aggregate counters independent of the caller's additional roots.
+        // Preserve source order for ties, but materialize only requested samples.
+        let owned = root_pids.map(|roots| tree.owned(daemon_pid, roots, &group_results));
+        let samples: Vec<ResourceSample> = processes
+            .filter(|(pid, _)| owned.as_ref().is_none_or(|ids| ids.contains(&pid.as_u32())))
+            .map(|(pid, p)| {
+                let io = p.disk_usage();
+                let name = p.name().to_string_lossy();
+                ResourceSample {
+                    pid: pid.as_u32(),
+                    ppid: p.parent().map(|id| id.as_u32()).unwrap_or(0),
+                    started: p.start_time(),
+                    private_resident_bytes: None,
+                    private_commit_bytes: None,
+                    pss_requested: None,
+                    pss_bytes: None,
+                    swap_pss_bytes: None,
+                    pss_sampled_at: None,
+                    cpu_percent: cpu(p),
+                    memory_bytes: p.memory(),
+                    read_bytes: io.total_read_bytes,
+                    written_bytes: io.total_written_bytes,
+                    app_instance: name.eq_ignore_ascii_case("oxespace.exe")
+                        || name.eq_ignore_ascii_case("oxespace"),
+                }
+            })
+            .collect();
+
         ResourceUsageResult {
             daemon_pid,
             daemon_memory_bytes,
@@ -238,7 +250,7 @@ fn metrics_exclude_secondary_threads() {
         .unwrap();
     assert_ne!(pid, tid);
     let mut collector = ResourceCollector::new();
-    let usage = collector.collect(&HashMap::new());
+    let usage = collector.collect(&HashMap::new(), None);
     assert!(usage.samples.iter().any(|s| s.pid == pid));
     assert!(!usage.samples.iter().any(|s| s.pid == tid));
     let processes = collector.sample_os_processes();

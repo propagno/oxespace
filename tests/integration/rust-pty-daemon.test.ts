@@ -352,6 +352,8 @@ describe.skipIf(!rustBin && !requireRustDaemon)('oxe-pty-daemon (Rust) — end-t
     expect(group.pids).toContain(grandchildPid)
     expect(group.memoryBytes).toBeGreaterThan(10 * 1024 * 1024)
 
+    const scoped = await client.getResourceUsage([])
+    expect(scoped.samples?.map(s => s.pid)).toEqual(expect.arrayContaining([scoped.daemonPid, parent.pid!, grandchildPid]))
     // killGroup must terminate BOTH parent AND grandchild cleanly (zero orphans!)
     const killRes = await client.killGroup('agent:agy-test')
     expect(killRes.terminated).toBe(true)
@@ -359,6 +361,8 @@ describe.skipIf(!rustBin && !requireRustDaemon)('oxe-pty-daemon (Rust) — end-t
     await waitFor(() => !isPidAlive(parent.pid!) && !isPidAlive(grandchildPid), 2_000, 50)
     expect(isPidAlive(parent.pid!)).toBe(false)
     expect(isPidAlive(grandchildPid)).toBe(false)
+    const after = await client.getResourceUsage([process.pid])
+    expect(after.samples?.some(sample => sample.pid === parent.pid || sample.pid === grandchildPid)).toBe(false)
 
     await client.shutdown()
   }, 15_000)

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { beforeEach, expect, it, vi } from 'vitest'
-import { ThreadTurnTracker } from '../../electron/main/services/conversation/thread-turns'
+import { markUndoIncomplete, ThreadTurnTracker } from '../../electron/main/services/conversation/thread-turns'
+import type { ThreadSnapshot } from '../../shared/types/thread'
 import type { ThreadCheckpointService } from '../../electron/main/services/conversation/thread-checkpoints'
 
 const reads = vi.hoisted(() => ({ status: vi.fn(), git: vi.fn() }))
@@ -9,6 +10,23 @@ vi.mock('../../electron/main/utils/safe-git', () => ({ execGit: reads.git }))
 
 const begin = vi.fn(async (_input: unknown) => 'checkpoint')
 const tracker = () => new ThreadTurnTracker({ begin } as unknown as ThreadCheckpointService, vi.fn(), vi.fn())
+
+it('indicates failed capture and records a late failure once without rewriting events', async () => {
+  const incomplete = vi.fn()
+  const turns = new ThreadTurnTracker({ begin } as unknown as ThreadCheckpointService, vi.fn(), vi.fn(), incomplete)
+  begin.mockRejectedValueOnce(Error('private'))
+  await turns.begin('id', 'turn', process.cwd(), 'test')
+  expect(incomplete).toHaveBeenCalledWith('id', 'turn')
+  expect(turns.hasCheckpoints('turn')).toBe(false)
+  const snapshot = { thread: { id: 'id' }, turns: [{ id: 'turn', status: 'completed' }], events: [] } as unknown as ThreadSnapshot
+  const history = { write: vi.fn() }
+  const notify = vi.fn()
+  markUndoIncomplete(history, snapshot, 'turn', notify)
+  markUndoIncomplete(history, snapshot, 'turn', notify)
+  expect(snapshot.turns?.[0].undoIncomplete).toBe(true)
+  expect(history.write).toHaveBeenCalledWith(snapshot, { eventsFrom: 0, turnsFrom: 0 })
+  expect(notify).toHaveBeenCalledOnce()
+})
 
 beforeEach(() => {
   begin.mockClear()

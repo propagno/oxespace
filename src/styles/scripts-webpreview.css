@@ -376,6 +376,29 @@
   font-size: var(--fs-2xs);
 }
 
+.browser-mode {
+  min-width: 0;
+  max-width: 40%;
+  padding: var(--space-1);
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--tx-primary);
+  font: inherit;
+}
+
+.browser-options summary {
+  cursor: pointer;
+  padding-block: var(--space-1);
+}
+
+.browser-options[open] > div {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-block: var(--space-1);
+}
+
 .web-preview-agent-access > span {
   flex: 1 1 0;
   min-width: 0;

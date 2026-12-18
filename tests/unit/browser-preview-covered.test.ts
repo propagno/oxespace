@@ -19,6 +19,16 @@ function service(tabs: FakeTab[], activeTabId = tabs[0]?.tabId) {
 }
 
 describe('a covered preview with access waits, nothing else does (#243)', () => {
+  it('reports actionable state without looking into another conversation', () => {
+    const { s, tab } = service([{ tabId: 'a', visible: true, agentAccess: false }])
+    const state = () => s.automationAvailability('ws', { kind: 'pane', id: 'p' })
+    expect(s.automationAvailability('ws', { kind: 'thread', id: 'other' })).toBe('closed')
+    expect(state()).toBe('access_required')
+    tab('a').agentAccess = true
+    expect(state()).toBe('ready')
+    tab('a').visible = false
+    expect(state()).toBe('covered')
+  })
   it('a visible tab with access is the active one; covered only while it is hidden', () => {
     const { s, tab } = service([{ tabId: 'a', visible: true, agentAccess: true }])
     expect(s.activeFor('ws')?.tabId).toBe('a')
@@ -65,6 +75,32 @@ describe('a covered preview with access waits, nothing else does (#243)', () => 
 })
 
 describe('WebPreview bounds zoom scaling and benign ERR_CACHE_MISS filtering', () => {
+  it('keeps a stale conversation behind a newer overlapping view and allows split views', () => {
+    const s = new BrowserPreviewService()
+    const focus = vi.fn()
+    const win = {id:1,getContentBounds:()=>({width:1600,height:900}),webContents:{focus}}
+    const data = s as unknown as { tabs:Map<string,unknown>;tabSessions:Map<string,unknown> }
+    const register = (ownerKey:string) => {
+      const setVisible=vi.fn()
+      const box={x:0,y:0,width:400,height:400}
+      data.tabs.set('1:'+ownerKey+':t',{window:win,ownerKey,tabId:'t',visible:false,
+        view:{webContents:{isFocused:()=>true,isDestroyed:()=>false},setBounds:(value:typeof box)=>Object.assign(box,value),getBounds:()=>box,setVisible}})
+      data.tabSessions.set('1:'+ownerKey,{activeTabId:'t'})
+      return setVisible
+    }
+    const a=register('a'), b=register('b')
+    const show=(ownerKey:string,sequence:number,x=0,visible=true)=>s.bounds(win as never,{ownerKey,tabId:'t',x,y:0,width:400,height:400,visible,sequence})
+    show('a',1)
+    show('b',3)
+    expect(a).toHaveBeenLastCalledWith(false)
+    show('a',2)
+    expect(a).toHaveBeenLastCalledWith(false)
+    show('a',4,401)
+    expect(a).toHaveBeenLastCalledWith(true)
+    expect(b).toHaveBeenLastCalledWith(true)
+    show('b',5,0,false)
+    expect(focus).toHaveBeenCalled()
+  })
   it('scales renderer CSS bounds by window zoomFactor (e.g. 1.1x) into DIP coordinates for WebContentsView.setBounds', () => {
     const s = new BrowserPreviewService()
     const setBounds = vi.fn()

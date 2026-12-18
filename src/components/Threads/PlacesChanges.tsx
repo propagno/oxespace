@@ -1,9 +1,14 @@
+import { readPlacesCache, writePlacesCache } from './placesCache'
+import { observePlaces, type ReadPlaceDiff } from './placesReads'
 import { PlaceDiffRows } from './PlaceDiffRows'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FileText, MessageSquarePlus, WrapText, X } from 'lucide-react'
-import { Badge, Button, ConfirmDialog, IconButton, TextArea, toast } from '../../ui'
-import { Skeleton } from '../../ui/Display'
+import { Button, IconButton } from '../../ui/Button'
+import { ConfirmDialog } from '../../ui/ConfirmDialog'
+import { TextArea } from '../../ui/Field'
+import { Badge, Skeleton } from '../../ui/Display'
+import { toast } from '../../ui/Toast'
 import { i18n } from '../../i18n'
 import { commentAnchor, formatDiffComments, type DiffComment, type DiffSide } from '../../../shared/types/diff-comments'
 import { THREAD_PLACE_LIMITS, type ThreadPlace, type ThreadPlaceWrite } from '../../../shared/types/thread-places'
@@ -20,29 +25,6 @@ type DiffFile = GitDiff['files'][number]
 type DiffHunk = NonNullable<DiffFile['hunks']>[number]
 /** A place's diff once read; 'failed' when main could not read it. Absent while it is being read. */
 type Loaded = PlaceGroups | 'failed'
-interface PlacesCacheEntry {
-  places: ThreadPlace[]
-  capped: boolean
-  groups: Record<string, Loaded>
-  collisions: Record<string, string[]>
-}
-/** Per-bridge cache so switching side panels never flashes "0 file · +0 −0" while isolated test mocks never leak. */
-const placesCacheByBridge = new WeakMap<object, Map<string, PlacesCacheEntry>>()
-function readPlacesCache(threadId: string): PlacesCacheEntry | undefined {
-  const api = placesBridge()
-  return api ? placesCacheByBridge.get(api)?.get(threadId) : undefined
-}
-function writePlacesCache(threadId: string, entry: PlacesCacheEntry): void {
-  const api = placesBridge()
-  if (!api) return
-  let map = placesCacheByBridge.get(api)
-  if (!map) { map = new Map(); placesCacheByBridge.set(api, map) }
-  if (map.size >= 40 && !map.has(threadId)) {
-    const oldest = map.keys().next().value
-    if (oldest !== undefined) map.delete(oldest)
-  }
-  map.set(threadId, entry)
-}
 type Undo = (input: { path: string; hunk?: string; seenMtime: number }) => Promise<void>
 /** Return `false` or reject to signal delivery failure (OXE-150). */
 export type PlacesSend = (text: string) => void | boolean | Promise<void | boolean>
@@ -131,7 +113,7 @@ export function PlacesChanges(props: PlacesChangesProps): ReactElement {
   const prevThreadRef = useRef(threadId)
   if (prevThreadRef.current !== threadId) {
     prevThreadRef.current = threadId
-    const nextCache = readPlacesCache(threadId)
+    const nextCache = initialCache
     setPlaces(nextCache?.places ?? null)
     setCapped(nextCache?.capped ?? false)
     setGroups(nextCache?.groups ?? {})
@@ -177,10 +159,10 @@ export function PlacesChanges(props: PlacesChangesProps): ReactElement {
     }
   }
 
-  const readDiff = useCallback(async (placeId: string, signal?: AbortSignal): Promise<Loaded> => {
+  const readDiff = useCallback(async (placeId: string, signal?: AbortSignal, shared?: ReadPlaceDiff): Promise<Loaded> => {
     let next: Loaded
     try {
-      next = placeGroups(await placesBridge()?.placeDiff?.(threadId, placeId)) ?? 'failed'
+      next = placeGroups(await (shared ? shared(placeId) : placesBridge()?.placeDiff?.(threadId, placeId))) ?? 'failed'
     } catch {
       next = 'failed'
     }
@@ -197,17 +179,9 @@ export function PlacesChanges(props: PlacesChangesProps): ReactElement {
   useEffect(() => {
     const api = placesBridge()
     if (!api?.places) { setPlaces([]); return }
-    const listPlaces = api.places
-    const controller = new AbortController()
-    const { signal } = controller
-    let busy = false
-    let pending = false
-    async function refresh(): Promise<void> {
-      if (signal.aborted) return
-      if (busy) { pending = true; return }
-      busy = true
+    return observePlaces(api, threadId, async (list, diff, signal) => {
       try {
-        const result = await listPlaces(threadId)
+        const result = await list
         if (signal.aborted) return
         const ordered = orderPlaces(result.places)
         setPlaces(ordered)
@@ -218,7 +192,7 @@ export function PlacesChanges(props: PlacesChangesProps): ReactElement {
         let cursor = 0
         async function worker(): Promise<void> {
           while (!signal.aborted && cursor < ordered.length) {
-            await readDiff(ordered[cursor++].id, signal)
+            await readDiff(ordered[cursor++].id, signal, diff)
           }
         }
         async function loadCollisions(): Promise<void> {
@@ -234,14 +208,8 @@ export function PlacesChanges(props: PlacesChangesProps): ReactElement {
         await Promise.all([worker(), worker(), loadCollisions()])
       } catch {
         if (!signal.aborted) setPlaces([])
-      } finally {
-        busy = false
-        if (pending && !signal.aborted) { pending = false; void refresh() }
       }
-    }
-    void refresh()
-    const off = api.onPlacesChanged?.(event => { if (event.threadId === threadId) void refresh() })
-    return () => { controller.abort(); off?.() }
+    })
   }, [threadId, readDiff])
 
   if (places === null) return <div className="places-changes" aria-busy="true"><Skeleton lines={4} label={t('places.loading')} /></div>

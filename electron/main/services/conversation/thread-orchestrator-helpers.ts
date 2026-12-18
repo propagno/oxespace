@@ -397,7 +397,17 @@ export function buildAdapterStartOptions(thread: ConversationThread): Parameters
   return { rootPath: thread.rootPath, nativeSessionId: thread.nativeSessionId ?? thread.forkFromNativeSessionId ?? null, ...effectiveAdapterConfiguration(thread, { model: thread.model, reasoningEffort: thread.reasoningEffort, access: thread.access, networkAccess: thread.networkAccess ?? false, approvalPolicy: thread.approvalPolicy ?? 'on-request', mode: thread.mode, hooksEnabled: thread.hooksEnabled ?? false }) }
 }
 
+// Never let a new generation inherit the session or grants of a retired adapter.
+const adapterOwners = new WeakMap<AgentConversationAdapter, string>()
+
+/** Snapshot the principal before yielding, since the thread object can be updated in place. */
+function runtimeOwner(thread: ConversationThread): string {
+  return JSON.stringify([thread.id, thread.generation ?? 1, thread.provider, thread.accountId, thread.agentProfileId,
+    thread.workspaceId, thread.projectId, thread.rootPath])
+}
+
 export async function openAndStartAdapter(params: {
+  current: () => ConversationThread
   id: string; thread: ConversationThread; runPreflight: boolean
   suspending: Map<string, Promise<void>>; adapters: Map<string, AgentConversationAdapter>
   lastActivity: Map<string, IdleActivity>; sessionGrants: Set<string>; sessions: ThreadSessionSupervisor
@@ -407,44 +417,74 @@ export async function openAndStartAdapter(params: {
   read: (id: string) => ThreadSnapshot; save: SaveFn; onEvent: (id: string, event: ThreadEvent, generation: number) => void
 }): Promise<AgentConversationAdapter> {
   const { id, thread, runPreflight, suspending, adapters, lastActivity, sessionGrants, sessions, isStopping, assertNativeSessionAvailable, preflight, hostsProxy, factory, read, save, onEvent } = params
+  const owner = runtimeOwner(thread)
+  const assertOwner = (expected?: AgentConversationAdapter): void => {
+    if (isStopping()) throw Error('Application is shutting down')
+    if (runtimeOwner(params.current()) !== owner || adapters.get(id) !== expected) throw Error('Conversation runtime changed during connection')
+  }
   await suspending.get(id)
   const existing = adapters.get(id)
-  if (existing && !existing.closed && await existing.canReuse?.() !== false) {
+  assertOwner(existing)
+  const reusable = existing && adapterOwners.get(existing) === owner && !existing.closed && await existing.canReuse?.() !== false
+  assertOwner(existing)
+  if (existing && reusable && !existing.closed) {
     markChat('reused')
     lastActivity.set(id, { at: Date.now(), source: 'reuse' })
     return existing
   }
   if (existing) {
     adapters.delete(id)
+    lastActivity.delete(id)
     if (!existing.closed) await existing.dispose()
+    assertOwner()
   }
   assertNativeSessionAvailable()
-  if (runPreflight) await preflight?.(thread)
+  if (runPreflight) {
+    await preflight?.(thread)
+    assertOwner()
+  }
   if (!sessions.get(id) && thread.connection) sessions.restore(id, thread.connection)
   if (!sessions.canAttempt(id)) throw Error(`Provider connection is cooling down until ${new Date(sessions.get(id)!.nextRetryAt!).toLocaleTimeString()}.`)
   const connecting = read(id); connecting.thread.connection = sessions.begin(id); save(connecting, { eventsFrom: connecting.events.length })
-  const proxyGrant = hostsProxy?.grant({ conversationId: id })
   let adapter: AgentConversationAdapter | undefined
+  let revoke: (() => void) | undefined
   try {
-    adapter = await factory(thread, proxyGrant?.env)
-    if (proxyGrant && adapter) { const orig = adapter.dispose.bind(adapter); adapter.dispose = async () => { try { await orig() } finally { proxyGrant.revoke() } } }
-    if (isStopping()) { await adapter.dispose(); throw Error('Application is shutting down') }
+    const grant = hostsProxy?.grant({ conversationId: id })
+    if (grant) revoke = () => grant.revoke()
+    adapter = await factory({ ...thread }, grant?.env)
+    if (revoke) {
+      const release = revoke, dispose = adapter.dispose.bind(adapter)
+      let closing: Promise<void> | undefined
+      adapter.dispose = () => closing ??= dispose().finally(release)
+      revoke = undefined
+    }
+    assertOwner()
+    adapterOwners.set(adapter, owner)
     adapters.set(id, adapter); lastActivity.set(id, { at: Date.now(), source: 'connect' }); sessionGrants.delete(id)
     const latest = read(id)
     latest.thread.capabilities = threadCapabilityManifest(latest.thread.provider, adapter.capabilities, false, adapter.evidence, latest.thread)
     save(latest, { eventsFrom: latest.events.length })
     const owned = adapter, generation = latest.thread.generation ?? 1
     await adapter.start(buildAdapterStartOptions(latest.thread), event => { if (adapters.get(id) === owned) onEvent(id, event, generation) })
+    assertOwner(adapter)
+    if (adapter.closed) throw Error('Provider closed during connection')
     const connected = read(id)
     connected.thread.capabilities = threadCapabilityManifest(connected.thread.provider, adapter.capabilities, true, adapter.evidence, connected.thread)
     connected.thread.connection = sessions.connected(id)
     save(connected, { eventsFrom: connected.events.length })
     return adapter
   } catch (cause) {
-    if (adapter && adapters.get(id) === adapter) adapters.delete(id); proxyGrant?.revoke()
+    const replaced = adapter && adapters.get(id) !== adapter
+    if (adapter && !replaced) { adapters.delete(id); lastActivity.delete(id) }
+    revoke?.()
     await adapter?.dispose().catch(() => {})
     const error = explainMissingFolder(cause, thread.rootPath)
-    try { const degraded = read(id); degraded.thread.connection = sessions.failed(id, error instanceof Error ? error.message : 'Provider connection failed'); save(degraded, { eventsFrom: degraded.events.length }) } catch { /* deleted */ }
+    if (!replaced) try {
+      assertOwner()
+      const degraded = read(id)
+      degraded.thread.connection = sessions.failed(id, error instanceof Error ? error.message : 'Provider connection failed')
+      save(degraded, { eventsFrom: degraded.events.length })
+    } catch { /* deleted, replaced or shutting down */ }
     throw error
   }
 }
@@ -468,14 +508,15 @@ export class ThreadChangeListeners {
 }
 
 /** Concurrent callers must share the same provider process until startup settles. */
-export function connectAdapterOnce(connecting: Map<string, Promise<AgentConversationAdapter>>,
+export function connectAdapterOnce(connecting: Map<string, { owner: string; promise: Promise<AgentConversationAdapter> }>,
   params: Parameters<typeof openAndStartAdapter>[0]): Promise<AgentConversationAdapter> {
   const { id } = params
   const pending = connecting.get(id)
-  if (pending) return pending
+  const owner = runtimeOwner(params.thread)
+  if (pending) return pending.owner === owner ? pending.promise : Promise.reject(Error('Conversation runtime changed during connection'))
   const opening = openAndStartAdapter(params)
-  connecting.set(id, opening)
-  const release = (): void => { if (connecting.get(id) === opening) connecting.delete(id) }
+  connecting.set(id, { owner, promise: opening })
+  const release = (): void => { if (connecting.get(id)?.promise === opening) connecting.delete(id) }
   opening.then(release, release)
   return opening
 }

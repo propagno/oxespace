@@ -1302,6 +1302,7 @@
     "kilobytes": "{{size}} KB",
     "copyPrompt": "Copiar prompt",
     "editPrompt": "Editar prompt",
+    "undoIncomplete": "O ponto de restauração ficou incompleto. Editar a mensagem manterá as alterações nos arquivos.",
     "undoTurnChanges": "Desfazer as alterações deste turno",
     "promptEdited": "Editado · reenviado abaixo",
     "authorYou": "Você",

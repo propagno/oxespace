@@ -54,12 +54,14 @@ function verify(project, appOutDir, platform, arch, product = 'OXESpace') {
     : join(appOutDir, 'resources')
   const windows = platform === 'win32'
   const daemon = windows ? 'oxe-pty-daemon.exe' : 'oxe-pty-daemon'
-  for (const name of [daemon, 'oxe-chat.node']) {
-    const addon = name === 'oxe-chat.node'
+  const files = [daemon, 'oxe-chat.node']
+  if (windows) files.push('conpty/conpty.dll', 'conpty/OpenConsole.exe')
+  for (const name of files) {
+    const addon = name === 'oxe-chat.node' || name === 'conpty/conpty.dll'
     const source = checkBinary(join(project, 'out', 'native', name), platform, arch, addon)
     const path = join(resources, 'bin', name)
     const copy = checkBinary(path, platform, arch, addon)
-    if (!source.equals(copy) && !(windows && !addon && signedDaemonCopy(source, copy))) {
+    if (!source.equals(copy) && !(windows && name === daemon && signedDaemonCopy(source, copy))) {
       throw Error('Unexpected binary content at ' + path)
     }
     if (!windows && name === daemon && !(lstatSync(path).mode & 0o111)) throw Error('Missing executable bit at ' + path)

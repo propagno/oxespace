@@ -69,9 +69,45 @@ impl<R: Read> OutputReader<R> {
     }
 }
 
+#[cfg(any(windows, test))]
+pub(super) fn interactive_read(
+    previous: &mut Option<std::time::Instant>,
+    now: std::time::Instant,
+    short: bool,
+) -> bool {
+    let last = previous.replace(now);
+    short
+        && last.is_none_or(|at| {
+            now.duration_since(at) >= crate::batcher::CoalescerConfig::default().window
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_pipe_reads_only_bypass_batching_after_idle() {
+        use std::time::{Duration, Instant};
+        let mut previous = None;
+        let now = Instant::now();
+        assert!(interactive_read(&mut previous, now, true));
+        for i in 1..100 {
+            assert!(!interactive_read(
+                &mut previous,
+                now + Duration::from_millis(i),
+                true
+            ));
+        }
+        let later = now + Duration::from_secs(1);
+        assert!(!interactive_read(&mut previous, later, false));
+        assert!(!interactive_read(&mut previous, later, true));
+        assert!(interactive_read(
+            &mut previous,
+            later + Duration::from_secs(1),
+            true
+        ));
+    }
 
     #[test]
     fn substitui_erros_sem_adiar_sufixos_invalidos() {

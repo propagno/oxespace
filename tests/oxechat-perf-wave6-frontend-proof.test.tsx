@@ -101,8 +101,9 @@ describe('OxeChat Waves 5-7 Frontend Performance Proofs', () => {
     // Status transitions to idle -> immediately schedules evaluation & refresh
     for (const cb of listeners) cb({ threadId: 't-bg', status: 'idle' })
     await act(async () => { vi.advanceTimersByTime(350) })
-    expect(listMock).toHaveBeenCalledTimes(2)
-    expect(readMock).toHaveBeenCalledTimes(1)
+    expect(listMock).toHaveBeenCalledTimes(3)
+    expect(listMock.mock.calls.slice(1)).toEqual([[['t-bg']], [['t-bg']]])
+    expect(readMock).not.toHaveBeenCalled()
 
     stopSync()
     unmount()
