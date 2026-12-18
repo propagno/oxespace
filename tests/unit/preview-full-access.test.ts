@@ -185,6 +185,34 @@ describe('authenticated browser actions', () => {
     expect(mocks.capture).toHaveBeenCalledWith(expect.objectContaining({clip:{...resized,scale:1}}))
   })
 
+  it.each(['resize', 'scroll', 'unstable'] as const)('discards pixels on a mid-capture %s', async change => {
+    const f = fixture('full-access')
+    const viewport = { x:0, y:0, width:800, height:600 }
+    const execute = f.guest.executeJavaScriptInIsolatedWorld
+    const frame = (height: number, after: typeof viewport) => {
+      const rect = { ...viewport, height }
+      execute.mockResolvedValueOnce({ __oxeOk:true, value:{ ...rect, redactionCount:1 } })
+        .mockResolvedValueOnce(rect).mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(rect).mockResolvedValueOnce(after)
+    }
+    frame(600, change === 'scroll' ? {...viewport,y:20} : {...viewport,height:560})
+    if (change === 'resize') frame(560,{...viewport,height:560})
+    if (change === 'unstable') {
+      frame(560,viewport)
+      frame(600,{...viewport,height:560})
+    }
+    mocks.capture.mockResolvedValueOnce({data:'AQ=='}).mockResolvedValue({data:'Ag=='})
+    const shot = new PreviewAutomation().capture('workspace',{mode:'viewport'},()=>{})
+    if (change === 'resize') {
+      await expect(shot).resolves.toMatchObject({ height:560, redactionCount:1, png:Buffer.from([2]) })
+      expect(mocks.capture).toHaveBeenLastCalledWith(expect.objectContaining({clip:{...viewport,height:560,scale:1}}))
+    } else {
+      await expect(shot).rejects.toThrow('Preview changed during capture')
+    }
+    expect(mocks.capture).toHaveBeenCalledTimes(change === 'scroll' ? 1 : change === 'resize' ? 2 : 3)
+    expect(mocks.release).toHaveBeenCalledOnce()
+  })
+
   it('refuses a blocked capture before reading the page or requesting pixels', async () => {
     const f = fixture('full-access', 'full-access', remote)
     mocks.policy.mockReturnValue('deny')
