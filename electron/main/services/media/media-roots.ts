@@ -1,4 +1,3 @@
-import { access } from 'node:fs/promises'
 import type { MediaResolveContext } from './media-protocol'
 
 // Snapshot candidates for one gallery request only. Preserve search order even
@@ -6,7 +5,7 @@ import type { MediaResolveContext } from './media-protocol'
 // resolver and again in the protocol handler before opening any file.
 export async function existingMediaRoots(
   candidates: Pick<MediaResolveContext, 'searchRoots' | 'allowedRoots'>,
-  probe: (path: string) => Promise<void> = access
+  probe: (path: string) => Promise<void>
 ): Promise<MediaResolveContext> {
   const { allowedRoots, searchRoots } = candidates
   const found = new Set<string>()

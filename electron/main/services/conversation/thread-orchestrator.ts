@@ -196,7 +196,7 @@ export class ThreadOrchestrator {
       save: (snapshot, options) => this.save(snapshot, options, true)
     }
   }
-  list(ids?: string[]): ConversationThread[] { return this.history.listThreads(ids) }
+  list(filter?: string | string[]): ConversationThread[] { return this.history.listThreads(filter) }
   create(context: ThreadCreateContext): ThreadSnapshot {
     const now = Date.now()
     const snapshot = createInitialThreadSnapshot(context, now)

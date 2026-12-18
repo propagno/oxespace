@@ -135,9 +135,12 @@ export class ThreadHistory {
   }
 
   /** Every conversation with its latest turn status and delegated handoff parent from SQLite (OXE-346). */
-  listThreads(ids?: string[]): ConversationThread[] {
-    // Keep two stable statements, independent of how many sidebar rows changed.
-    const filter = ids ? ' WHERE id IN (SELECT value FROM json_each(?))' : ''
+  listThreads(selection?: string | string[]): ConversationThread[] {
+    // Legacy manager calls select a workspace. Sidebar refreshes pass an array of thread IDs.
+    const filter = typeof selection === 'string'
+      ? " WHERE json_extract(data_json, '$.workspaceId') = ?"
+      : selection ? ' WHERE id IN (SELECT value FROM json_each(?))' : ''
+    const params = selection === undefined ? [] : [typeof selection === 'string' ? selection : JSON.stringify(selection)]
     return (this.prepare(`SELECT data_json,
       (SELECT json_extract(turn.data_json, '$.status') FROM conversation_turns turn
        WHERE turn.thread_id = conversation_threads.id
@@ -145,7 +148,7 @@ export class ThreadHistory {
       (SELECT handoff.origin_thread_id FROM mcp_thread_handoffs handoff
        WHERE handoff.destination_thread_id = conversation_threads.id
        ORDER BY handoff.created_at ASC LIMIT 1) AS handoff_origin_id
-      FROM conversation_threads${filter}`).all(...(ids ? [JSON.stringify(ids)] : [])) as { data_json: string; last_turn_status: ConversationThread['lastTurnStatus'] | null; handoff_origin_id: string | null }[])
+      FROM conversation_threads${filter}`).all(...params) as { data_json: string; last_turn_status: ConversationThread['lastTurnStatus'] | null; handoff_origin_id: string | null }[])
       .map(row => {
         const thread = parseThreadRow<ConversationThread>(row.data_json)
         if (!thread.lastTurnStatus && row.last_turn_status) thread.lastTurnStatus = row.last_turn_status

@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, crashReporter, dialog, ipcMain, Notifica
 import log from 'electron-log/main.js'
 import { randomUUID } from 'node:crypto'
 import { existsSync, realpathSync } from 'node:fs'
-import { writeFile } from 'node:fs/promises'
+import { access, writeFile } from 'node:fs/promises'
 import { homedir, release, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -232,7 +232,7 @@ async function registerIpcHandlers(): Promise<() => void> {
         const window = readMediaWindow(threadId)
         if (!window || !window.events.length) return []
         return buildThreadMediaGalleryAsync(threadId, { thread, events: window.events },
-          () => existingMediaRoots(mediaRootCandidates({ workspaceId: thread.workspaceId, extraRoot: thread.rootPath })),
+          () => existingMediaRoots(mediaRootCandidates({ workspaceId: thread.workspaceId, extraRoot: thread.rootPath }), access),
           { cacheKey: window.cacheKey, extract: extractThreadMediaWithNativeFallback })
       } catch { return [] }
     },

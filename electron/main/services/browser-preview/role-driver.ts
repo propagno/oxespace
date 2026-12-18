@@ -1,9 +1,11 @@
 import { app, utilityProcess, type WebContents } from 'electron'
 import { join } from 'node:path'
+import { onceBeforeQuit } from '../../before-quit'
 import { brokerForGuest } from './debugger-broker'
 import type { ExtensionInput } from './preview-contract'
 
 const workers = new Map<WebContents, Driver>()
+let quitHookInstalled = false
 const permitted = new Set([
   'Inspector.enable',
   'Page.enable',
@@ -88,7 +90,6 @@ function start(guest: WebContents, signal: AbortSignal, owner: string, life?: Ab
     clearTimeout(timer)
     signal.removeEventListener('abort', close)
     life?.removeEventListener('abort', close)
-    app.removeListener('before-quit', close)
     guest.removeListener('destroyed', close)
     guest.removeListener('devtools-opened', close)
     workers.delete(guest)
@@ -174,7 +175,13 @@ function start(guest: WebContents, signal: AbortSignal, owner: string, life?: Ab
   child.once('exit', close)
   signal.addEventListener('abort', close, { once: true })
   life?.addEventListener('abort', close, { once: true })
-  app.once('before-quit', close)
+  if (!quitHookInstalled) {
+    onceBeforeQuit(() => {
+      quitHookInstalled = false
+      for (const worker of workers.values()) worker.close()
+    })
+    quitHookInstalled = true
+  }
   guest.once('destroyed', close)
   guest.once('devtools-opened', close)
   const driver: Driver = {

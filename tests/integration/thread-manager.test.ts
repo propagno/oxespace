@@ -387,6 +387,15 @@ describe('thread persistence and ownership', () => {
     expect(f.manager.readForRenderer(imported.threadId!).thread.title).toBe('Review the project architecture')
     await f.manager.stop()
   })
+  it('distinguishes workspace filters from batched sidebar thread IDs', async () => {
+    const f = fixture(), first = f.create('A'), second = f.create('B')
+    try {
+      expect(f.manager.list('A').map(t => t.id)).toEqual([first])
+      expect(f.manager.list([second]).map(t => t.id)).toEqual([second])
+      expect(f.manager.list([])).toEqual([])
+      expect(f.manager.list()).toHaveLength(2)
+    } finally { await f.manager.stop() }
+  })
   it('keeps native resume unlinked when the provider rejects the project identity', async () => {
     const nativeId = '11111111-1111-4111-8111-111111111111'
     const cli = { read: vi.fn(async () => { throw Error('Native session belongs to a different project') }), open: vi.fn() } as unknown as ConstructorParameters<typeof ThreadManager>[5]
