@@ -851,40 +851,46 @@ export class PreviewAutomation {
         const paint = () => this.script(guest, 'new Promise(resolve => { let done = false; const finish = () => { if (!done) { done = true; resolve(true); } }; setTimeout(finish, 150); requestAnimationFrame(() => requestAnimationFrame(finish)); })', remaining(2000))
         // Access and approval controls can resize the native view just before
         // capture. Rebuild masks on the new layout, never widen the allowed clip.
-        let info = await measure()
-        let viewport = await getViewport()
-        const same = (a: typeof viewport, b: typeof viewport) =>
+        type Viewport = Awaited<ReturnType<typeof getViewport>>
+        const same = (a: Viewport, b: Viewport) =>
           a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
-        for (let attempt=0; ; attempt++) {
+        // The access strip can resize the guest during readback. Discard those pixels
+        // and repaint all masks within the same three attempts and original deadline.
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const info = await measure()
+          const viewport = await getViewport()
           await paint()
           checkPage()
           const current = await getViewport()
-          if (same(viewport,current) && (options.mode === 'element' || same(info,current))) break
-          if (attempt >= 2) throw Error('Preview changed during capture; inspect again')
-          info = await measure()
-          viewport = await getViewport()
-        }
-        if (info.x < viewport.x || info.y < viewport.y || info.x + info.width > viewport.x + viewport.width || info.y + info.height > viewport.y + viewport.height) throw new Error('Preview capture must fit the visible viewport; scroll or split the step')
-        if (info.width < 1 || info.height < 1 || info.width > 4096 || info.height > 16000 || info.width * info.height > 24000000) throw new Error('Capture too large; use viewport or element mode')
-        checkPage()
-        let pngBuffer: Buffer
-        try {
-          const timeout = remaining(4500)
-          const { data } = await bounded(broker.capture({ format: 'png', fromSurface: true, captureBeyondViewport: false, clip: { x:info.x,y:info.y,width:info.width,height:info.height,scale:1 } }), timeout)
-          pngBuffer = Buffer.from(data, 'base64')
-        } catch (cdpError) {
-          // Redaction overlays are already painted in the DOM; fall back to Electron capturePage when CDP capture stalls on heavy SPAs.
-          if (typeof guest.capturePage !== 'function') throw cdpError
-          const rect = { x: Math.max(0, Math.round(info.x - viewport.x)), y: Math.max(0, Math.round(info.y - viewport.y)), width: Math.max(1, Math.round(info.width)), height: Math.max(1, Math.round(info.height)) }
+          if (!same(viewport,current) || (options.mode !== 'element' && !same(info,current))) continue
+          if (info.x < viewport.x || info.y < viewport.y || info.x + info.width > viewport.x + viewport.width || info.y + info.height > viewport.y + viewport.height) throw new Error('Preview capture must fit the visible viewport; scroll or split the step')
+          if (info.width < 1 || info.height < 1 || info.width > 4096 || info.height > 16000 || info.width * info.height > 24000000) throw new Error('Capture too large; use viewport or element mode')
           checkPage()
-          const timeout = remaining(3500)
-          const image = await bounded(guest.capturePage(rect), timeout)
-          pngBuffer = image.toPNG()
+          let pngBuffer: Buffer
+          try {
+            const timeout = remaining(4500)
+            const { data } = await bounded(broker.capture({ format: 'png', fromSurface: true, captureBeyondViewport: false, clip: { x:info.x,y:info.y,width:info.width,height:info.height,scale:1 } }), timeout)
+            pngBuffer = Buffer.from(data, 'base64')
+          } catch (cdpError) {
+            // Redaction overlays are already painted in the DOM; fall back to Electron capturePage when CDP capture stalls on heavy SPAs.
+            if (typeof guest.capturePage !== 'function') throw cdpError
+            const rect = { x: Math.max(0, Math.round(info.x - viewport.x)), y: Math.max(0, Math.round(info.y - viewport.y)), width: Math.max(1, Math.round(info.width)), height: Math.max(1, Math.round(info.height)) }
+            checkPage()
+            const timeout = remaining(3500)
+            const image = await bounded(guest.capturePage(rect), timeout)
+            pngBuffer = image.toPNG()
+          }
+          verify()
+          const after = await getViewport()
+          const active = await this.target(workspaceId, owner)
+          checkPage()
+          if (active.guest !== guest || active.tabId !== tabId || guest.isLoading()) break
+          if (same(viewport,after)) {
+            return { png: pngBuffer, pageUrl: safePageUrl(url), width:info.width,height:info.height,redactionCount:info.redactionCount }
+          }
+          if (after.x !== viewport.x || after.y !== viewport.y) break
         }
-        await this.assertAccess(workspaceId, verify, owner)
-        checkPage()
-        if (!same(viewport,await getViewport())) throw Error('Preview changed during capture; inspect again')
-        return { png: pngBuffer, pageUrl: safePageUrl(url), width:info.width,height:info.height,redactionCount:info.redactionCount }
+        throw Error('Preview changed during capture; inspect again')
       } finally {
         lease.release()
         if (!guest.isDestroyed()) {
