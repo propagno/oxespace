@@ -478,11 +478,18 @@ pub fn spawn_pty_session(
         let done = Arc::clone(&reader_done);
         std::thread::spawn(move || {
             let mut reader = output::OutputReader::new(reader);
+            #[cfg(windows)]
+            let mut last_read = None;
             while let Some((chunk, short_read)) = reader.next_chunk() {
                 if chunk.is_empty() {
                     continue;
                 }
                 let now = Instant::now();
+                // ConPTY also returns short reads during sustained output. Only
+                // bypass batching after a quiet interval, so busy pipes share
+                // the same bounded queue without delaying the first key echo.
+                #[cfg(windows)]
+                let short_read = output::interactive_read(&mut last_read, now, short_read);
                 let Some((to_answer, arm_timer)) = state_reader
                     .lock()
                     .unwrap()
