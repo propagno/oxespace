@@ -2910,6 +2910,37 @@
     "error": "Couldn't read the HTTP log"
   },
   "agentBrowser": {
+    "mode": "Agent control",
+    "manual": "Manual",
+    "assisted": "Assisted",
+    "autonomous": "Autonomous",
+    "options": "Permissions",
+    "assistedHint": "Ask before each interaction with the page.",
+    "autonomousHint": "Allow routine actions under the current policy. Sensitive actions still require approval.",
+    "crashed": "The browser process stopped. Agent access was revoked. Reload to continue.",
+    "operations": {
+      "mediaState": "Media info",
+      "mediaPlay": "Play",
+      "mediaPause": "Pause",
+      "mediaSeek": "Seek",
+      "locate": "Find element",
+      "waitFor": "Wait",
+      "selectOption": "Select option",
+      "scrollElement": "Scroll",
+      "drag": "Drag"
+    },
+    "readyFor": "{{agent}} · Browser ready",
+    "paused": "Browser automation paused",
+    "pause": "Pause",
+    "resume": "Resume",
+    "stop": "End access",
+    "controlError": "Unable to change access. Check the active tab.",
+    "activity": {
+      "waiting": "{{action}} · Awaiting approval",
+      "running": "{{action}} · Running",
+      "verified": "{{action}} · Verified in {{time}} ms",
+      "interrupted": "{{action}} · Unverified"
+    },
     "defaultAgent": "Claude",
     "usingPage": "{{agent}} is using this page",
     "scopeSession": "This session",

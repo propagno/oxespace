@@ -13,6 +13,7 @@ export interface BrowserPreviewMount {
 export interface BrowserPreviewMountResult { lease: string }
 
 export interface BrowserPreviewBounds {
+  sequence?: number
   ownerKey: string
   tabId: string
   x: number
@@ -36,6 +37,8 @@ export interface BrowserPreviewTabState {
 
 export interface BrowserPreviewSessionState {
   ownerKey: string
+  mode?: 'assisted' | 'autonomous'
+  paused?: boolean
   sessionId: string
   activeTabId: string
   tabs: BrowserPreviewTabState[]
@@ -102,7 +105,7 @@ export interface BrowserPreviewEvent {
   ownerKey: string
   tabId: string
   /** `page-error`: an error the page wrote to its console (a failed request is one), heard without an agent attached; `row` is a console row. */
-  type: 'ready' | 'navigation' | 'loading' | 'title' | 'failed' | 'grab' | 'cancel' | 'session' | 'access' | 'grant' | 'agent-action' | 'console' | 'network' | 'broker' | 'page-error' | 'download'
+  type: 'ready' | 'navigation' | 'loading' | 'title' | 'failed' | 'grab' | 'cancel' | 'session' | 'access' | 'grant' | 'automation' | 'agent-action' | 'console' | 'network' | 'broker' | 'page-error' | 'download'
   session?: BrowserPreviewSessionState
   url?: string
   title?: string
@@ -115,6 +118,7 @@ export interface BrowserPreviewEvent {
   /** `access`: main turned agent access off (T43); the window shows it and asks the person again to turn it on. */
   agentAccess?: boolean
   grant?: BrowserPreviewGrant | null
+  automation?: {action:'mediaState'|'mediaPlay'|'mediaPause'|'mediaSeek'|'locate'|'waitFor'|'selectOption'|'scrollElement'|'drag';state:'waiting'|'running'|'verified'|'interrupted';elapsedMs:number}
   phase?: 'before' | 'after'
   action?: BrowserPreviewAgentAction
   result?: 'ok' | 'denied' | 'failed'
@@ -149,7 +153,7 @@ export interface BrowserPreviewApi {
   bounds(input: BrowserPreviewBounds): Promise<void>
   /** `grant` only when the person confirms access (T43): without it, main can keep or lower agent access but never raise it. */
   /** `autoVerify`: with access on, the agent is told with each message to check this page after it edits; false turns that off. */
-  setAccess(input: {ownerKey:string;tabId:string;agentAccess:boolean;allowExternal:boolean;grant?:boolean;autoVerify?:boolean}): Promise<{agentAccess:boolean}>
+  setAccess(input: {mode?:'assisted'|'autonomous';paused?:boolean;ownerKey:string;tabId:string;agentAccess:boolean;allowExternal:boolean;grant?:boolean;autoVerify?:boolean}): Promise<{agentAccess:boolean}>
   /** `keep`: the picker stays on after each pick, for several elements in a row. */
   designMode(input: {ownerKey:string;tabId:string;enabled:boolean;keep?:boolean}): Promise<void>
   setZoom(input: {ownerKey:string;tabId:string;zoom:number}): Promise<void>

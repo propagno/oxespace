@@ -2990,6 +2990,37 @@
     "error": "Não foi possível ler o registro HTTP"
   },
   "agentBrowser": {
+    "mode": "Controle do agente",
+    "manual": "Manual",
+    "assisted": "Assistido",
+    "autonomous": "Autônomo",
+    "options": "Permissões",
+    "assistedHint": "Pedir confirmação antes de cada interação com a página.",
+    "autonomousHint": "Permitir ações rotineiras conforme a política atual. Ações sensíveis ainda exigem aprovação.",
+    "crashed": "O processo do navegador parou. O acesso do agente foi revogado. Recarregue para continuar.",
+    "operations": {
+      "mediaState": "Dados da mídia",
+      "mediaPlay": "Reproduzir",
+      "mediaPause": "Pausar",
+      "mediaSeek": "Ir ao trecho",
+      "locate": "Localizar elemento",
+      "waitFor": "Aguardar",
+      "selectOption": "Selecionar opção",
+      "scrollElement": "Rolar",
+      "drag": "Arrastar"
+    },
+    "readyFor": "{{agent}} · Navegador pronto",
+    "paused": "Automação pausada",
+    "pause": "Pausar",
+    "resume": "Retomar",
+    "stop": "Encerrar acesso",
+    "controlError": "Falha ao alterar acesso. Confira a aba ativa.",
+    "activity": {
+      "waiting": "{{action}} · Aguardando aprovação",
+      "running": "{{action}} · Em andamento",
+      "verified": "{{action}} · Verificado em {{time}} ms",
+      "interrupted": "{{action}} · Sem confirmação"
+    },
     "defaultAgent": "Claude",
     "usingPage": "{{agent}} está usando esta página",
     "scopeSession": "Esta sessão",

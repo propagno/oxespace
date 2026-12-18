@@ -1,5 +1,7 @@
 # Web Preview browser control
 
+See the [browser automation proposal](browser-automation/README.md) for the design, delivery plan and test matrix based on v1.6.24-beta.3.
+
 Goal: the page visible in OXESpace is the same page an authorized agent inspects and operates through MCP. Code and Thread use independent project/session scopes.
 
 ## Progress on 2026-10-01

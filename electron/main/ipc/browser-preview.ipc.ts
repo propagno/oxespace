@@ -45,7 +45,9 @@ function accessInput(value: unknown): Input<'setAccess'> {
   const input = expectRecord(tabInput(value), 'browser-preview:set-access input')
   expectBoolean(input.agentAccess, 'agentAccess')
   expectBoolean(input.allowExternal, 'allowExternal')
-  for (const key of ['grant', 'autoVerify']) if (input[key] !== undefined) expectBoolean(input[key], key)
+  for (const key of ['grant', 'autoVerify', 'paused']) if (input[key] !== undefined) expectBoolean(input[key], key)
+  if (input.mode !== undefined && (input.mode !== 'autonomous' && input.mode !== 'assisted' ||
+      !input.agentAccess || input.paused !== undefined)) throw Error('Invalid browser mode')
   return value as Input<'setAccess'>
 }
 

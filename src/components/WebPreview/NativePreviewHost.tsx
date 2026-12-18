@@ -8,6 +8,7 @@ const REMEASURE_FALLBACK_MS = 120
 const BOUNDS_COALESCE_MS = 48
 /** How many refused bounds reports in a row are retried before waiting for the next change. */
 const MAX_REFUSED_RETRIES = 5
+let layoutSequence = 0
 
 type HostProps = { mount: BrowserPreviewMount; active: boolean; zoom: number; device?: { deviceId: string | null; rotated: boolean } }
 
@@ -86,9 +87,10 @@ function LeasedPreview({ mount, active, zoom, device }: HostProps): ReactElement
       lastSentAt = Date.now()
       // A report main refused is not "sent": forget it, so the next measure tries again instead of being deduplicated
       // forever (the preview would stay covered and every agent action on it refused).
-      void api.bounds(payload).then(() => { refusals = 0 }, () => { if (lastBounds === signature && ++refusals <= MAX_REFUSED_RETRIES) { lastBounds = ''; schedule() } })
+      void api.bounds({...payload,sequence:++layoutSequence}).then(() => { refusals = 0 }, () => { if (lastBounds === signature && ++refusals <= MAX_REFUSED_RETRIES) { lastBounds = ''; schedule() } })
     }
     const dialogSelector = '[role="dialog"], [role="alertdialog"], dialog[open]'
+    const overlaySelector = dialogSelector + ', [role="menu"], [role="listbox"], [role="tooltip"], [popover], [data-radix-popper-content-wrapper]'
     const switchSelector = '.workspace-host-hidden, .thread-host-hidden, [hidden][data-preview-background]'
     const measure = (): void => {
       if (disposed) return
@@ -105,7 +107,13 @@ function LeasedPreview({ mount, active, zoom, device }: HostProps): ReactElement
       const switched = Boolean(element.closest(switchSelector))
       const hiddenByAncestor = Boolean(element.closest('[hidden]:not([data-preview-background])'))
       const hasZeroRect = !Number.isFinite(rect.width) || !Number.isFinite(rect.height) || rect.width <= 0 || rect.height <= 0
-      const covered = [...document.querySelectorAll(dialogSelector)].some(dialog => dialog !== panel && !dialog.contains(element) && dialog.getBoundingClientRect().width > 0)
+      const covered = [...document.querySelectorAll(overlaySelector)].some(overlay => {
+        if (overlay === panel || overlay.contains(element)) return false
+        const box = overlay.getBoundingClientRect()
+        if (!box.width || overlay.getAttribute('aria-hidden') === 'true') return false
+        if (overlay.matches(dialogSelector)) return true
+        return box.bottom > rect.top && box.top < rect.bottom && box.right > rect.left && box.left < rect.right
+      })
       const elementVisible = !hiddenByAncestor && !hasZeroRect && (typeof element.checkVisibility === 'function' ? element.checkVisibility() : true)
       const viewportWidth = Math.max(0, Math.floor(window.innerWidth))
       const viewportHeight = Math.max(0, Math.floor(window.innerHeight))
@@ -165,10 +173,10 @@ function LeasedPreview({ mount, active, zoom, device }: HostProps): ReactElement
         if (record.type === 'attributes') {
           const target = record.target as Element
           return (target.contains(host) && target.matches(switchSelector + ', [hidden]')) ||
-            target.matches(dialogSelector)
+            target.matches(overlaySelector)
         }
         return Array.from(record.addedNodes).some(node => node instanceof Element &&
-          (node.matches(dialogSelector) || node.querySelector(dialogSelector)))
+          (node.matches(overlaySelector) || node.querySelector(overlaySelector)))
       })
       if (urgent) measure()
       else schedule()
@@ -177,8 +185,9 @@ function LeasedPreview({ mount, active, zoom, device }: HostProps): ReactElement
     window.addEventListener('resize',schedule)
     window.addEventListener('scroll',schedule,true)
     window.visualViewport?.addEventListener('resize',schedule)
-    schedule()
+    measure()
     return () => {
+      if (lastVisible || lastBackground) flush({ownerKey,tabId,x:0,y:0,width:0,height:0,visible:false})
       disposed = true
       if (frame) cancelAnimationFrame(frame)
       clearTimeout(timer)

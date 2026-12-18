@@ -1,3 +1,4 @@
+import { enabledActions, validatePreview } from '../services/browser-preview/preview-contract'
 import { stopJob } from '../services/job-commands'
 import type {
   CreateWorktreeArgs,
@@ -415,6 +416,8 @@ async function captureWebPreview(args: unknown, ctx: ToolContext): Promise<Inter
   const execution = requirePreviewExecution(ctx)
   const input = asRecord(args)
   const fileName = input.fileName
+  const targetToken = input.targetToken
+  if(targetToken !== undefined && (!enabledActions().length || typeof targetToken !== 'string' || !/^[a-f0-9-]{36}$/.test(targetToken) || input.element!==undefined)) throw Error('Invalid preview target')
   const owner = execution.owner.kind === 'thread' ? execution.owner.id : execution.workspaceId
   // The capture store loads with the first capture, not at start (main's entry budget).
   const { isPreviewCaptureName, readPreviewCapture, savePreviewCapture } = await import('../services/browser-preview/preview-capture-store')
@@ -434,7 +437,7 @@ async function captureWebPreview(args: unknown, ctx: ToolContext): Promise<Inter
   if (!ctx.documentation) return errorResult('Browser preview service unavailable')
   const verify = (): void => { ctx.executions!.authenticate(ctx.executionId, ctx.executionToken, ctx.workspaceId) }
   const service = await ctx.documentation()
-  const shot = await service.preview.capture(execution.workspaceId, { mode: 'viewport' }, verify, execution.owner)
+  const shot = await service.preview.capture(execution.workspaceId, { mode: 'viewport', ...(typeof targetToken==='string'?{targetToken}:{}) }, verify, execution.owner)
   verify()
   const content: InternalMcpToolCallResult['content'] = []
   if (typeof fileName === 'string') {
@@ -446,7 +449,6 @@ async function captureWebPreview(args: unknown, ctx: ToolContext): Promise<Inter
   return { content, isError: false }
 }
 
-const PREVIEW_ACTIONS = ['inspect', 'status', 'console', 'network', 'downloads', 'tabs', 'newTab', 'selectTab', 'closeTab', 'click', 'hover', 'fill', 'navigate', 'wait', 'scroll', 'pressKey', 'uploadFile']
 
 async function deviceScreenshot(args: unknown, ctx: ToolContext): Promise<InternalMcpToolCallResult> {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return errorResult('Arguments must be an object.')
@@ -491,7 +493,6 @@ async function deviceScreenshot(args: unknown, ctx: ToolContext): Promise<Intern
   }
   return { content: [{ type: 'image', data: shot.png, mimeType: 'image/png' }], isError: false }
 }
-const PREVIEW_ARGUMENTS = new Set(['action', 'expectedUrl', 'selector', 'ref', 'x', 'y', 'text', 'url', 'tabId', 'deltaY', 'key', 'shift', 'filePath'])
 const SAFE_PREVIEW_ERROR_PATTERN = /^(Invalid |Live workspace|Open this workspace|User declined|Preview |Inspect the current|Operation in progress|Selector |Element |Only text inputs|Unsupported |Provide a |Text exceeds|Scroll delta|Enable External|External preview|File |Key |No matching |Coordinates )/
 
 /** oxespace_preview_interact: drives the opted-in browser session. R0c moved its automation to services/browser-preview; R9 keeps it. */
@@ -499,8 +500,7 @@ async function previewInteract(args: unknown, ctx: ToolContext): Promise<Interna
   try {
     if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('Arguments must be an object')
     const input = args as Record<string, unknown>
-    if (Object.keys(input).some(key => !PREVIEW_ARGUMENTS.has(key))) throw new Error('Invalid preview arguments')
-    if (typeof input.action !== 'string' || !PREVIEW_ACTIONS.includes(input.action)) throw new Error('Invalid preview action')
+    validatePreview(input)
     const execution = requirePreviewExecution(ctx)
     if (!ctx.documentation) throw new Error('Preview service unavailable')
     const verify = (): void => { ctx.executions!.authenticate(ctx.executionId, ctx.executionToken, ctx.workspaceId) }
@@ -510,6 +510,7 @@ async function previewInteract(args: unknown, ctx: ToolContext): Promise<Interna
       ? { ...(input as unknown as PreviewRequest), workspaceRoot: execution.cwd }
       : (input as unknown as PreviewRequest)
     const result = await service.preview.run(execution.workspaceId, request, verify, execution.owner)
+    verify()
     return { content: [{ type: 'text', text: JSON.stringify({ schemaVersion: 1, status: 'ok', data: result }) }] }
   } catch (error) {
     // Never include fill values, page errors, tokens or stack traces.

@@ -260,6 +260,8 @@ export function getMutationInvalidation(toolName: string, args: unknown): Mutati
     toolName === 'oxespace_mongo_aggregate' ||
     toolName === 'oxespace_db_activity' ||
     toolName === 'oxespace_container_logs' ||
+    toolName === 'oxespace_preview_interact' ||
+    toolName === 'oxespace_open_web_preview' ||
     toolName === 'oxespace_capture_web_preview' ||
     toolName === 'oxespace_device_screenshot' ||
     toolName === 'oxespace_android_logcat_tail' ||

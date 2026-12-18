@@ -269,6 +269,7 @@ test('documentation uses the real guest, confirms actions and masks capture inpu
     }
     await expect(page.getByText("isn't answering")).toHaveCount(0)
     await expect.poll(async () => app.evaluate(({webContents},baseUrl) => webContents.getAllWebContents().filter(contents => contents.getURL() === `${baseUrl}failure`).length,url)).toBe(1)
+    await page.locator('.browser-options summary').click()
     await page.getByLabel('External',{exact:true}).uncheck()
     const externalUrl = url.replace('127.0.0.1','localhost.')
     await page.locator('.web-preview-address-input').fill(externalUrl)

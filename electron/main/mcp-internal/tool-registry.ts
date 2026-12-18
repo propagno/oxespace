@@ -1,3 +1,4 @@
+import { enabledActions, extensionRead, previewSchema } from '../services/browser-preview/preview-contract'
 import { operationReads, operationsTool } from './operation-tools'
 import { capabilityRegistry, resultSchema } from './capability-registry'
 import type { BackgroundManager } from '../services/background.service'
@@ -84,7 +85,7 @@ function previewContext(ctx: ToolContext): ToolContext {
         preview: {
           capture: (id, options, verify, owner) => preview.capture(id, options, bind(verify, true), owner),
           run: (id, request, verify, owner) => {
-            const read = ['inspect', 'status', 'console', 'network', 'downloads', 'tabs', 'wait'].includes(request.action)
+            const read = extensionRead(request.action) || ['inspect', 'status', 'console', 'network', 'downloads', 'tabs', 'wait'].includes(request.action)
             return preview.run(id, request, bind(verify, read), owner)
           }
         }
@@ -458,11 +459,11 @@ export const TOOL_REGISTRY: ToolEntry[] = [
   {
     descriptor: {
       name: 'oxespace_open_web_preview',
-      description: 'Queue HTTP(S) in Web Preview. Check status via oxespace_preview_interact. External hosts require External preview and exact URL approval. Retry that URL after approval.',
+      description: 'Open HTTP(S) in Browser. Check oxespace_preview_interact status. Retry an external URL only after approval.',
       inputSchema: {
         type: 'object',
         properties: {
-          url: { type: 'string', description: 'The URL to preview (e.g., http://localhost:5173). Write the host plainly: another spelling of a local address asks first.' }
+          url: { type: 'string' }
         },
         required: ['url'],
         additionalProperties: false
@@ -474,8 +475,8 @@ export const TOOL_REGISTRY: ToolEntry[] = [
   {
     descriptor: {
       name: 'oxespace_capture_web_preview',
-      description: 'Capture opted-in preview as PNG with private inputs redacted. fileName saves it. element retrieves a saved capture.',
-      inputSchema: { type: 'object', properties: { fileName: { type: 'string', description: 'Optional PNG name such as aba-1.png; letters, digits, underscore and hyphen only.' }, element: { type: 'string', description: 'File name of an element capture named in a Web Preview message, such as element-x-1a2b.png.' } }, additionalProperties: false }
+      description: 'Capture masked PNG. fileName saves, element retrieves.',
+      inputSchema: { type: 'object', properties: { ...(enabledActions().length ? {targetToken:{type:'string'}} : {}), fileName: { type: 'string', description: 'PNG name [A-Za-z0-9_-]+.png' }, element: { type: 'string', description: 'Element capture filename' } }, additionalProperties: false }
     },
     requiresWorkspace: true,
     handler: (args, ctx) => handlers.captureWebPreview(args, previewContext(ctx))
@@ -483,24 +484,12 @@ export const TOOL_REGISTRY: ToolEntry[] = [
   {
     descriptor: {
       name: 'oxespace_preview_interact',
-      description: 'Drive opted-in preview. inspect returns refs and bounds. Click or hover by ref, CSS or viewport point. Fill editable content, press allowed keys or upload workspace files via input or chooser.',
+      description: 'Prefer integrated Browser over external scripts. Check status, follow next, then inspect for refs and url (expectedUrl).' +
+        (enabledActions().length ? ' For video use mediaState, mediaPlay, mediaPause and mediaSeek (seconds). Extended actions need inspect targetToken, expectedUrl and unique operationId. Reinspect uncertain results.' : '') +
+        (enabledActions().includes('waitFor') ? ' Use exact role/name. With waitFor defer=true poll operationResult with same IDs and URL.' : ''),
       inputSchema: {
         type: 'object',
-        properties: {
-          action: { enum: ['inspect', 'status', 'console', 'network', 'downloads', 'tabs', 'newTab', 'selectTab', 'closeTab', 'click', 'hover', 'fill', 'navigate', 'wait', 'scroll', 'pressKey', 'uploadFile'] },
-          expectedUrl: { type: 'string' },
-          selector: { type: 'string', description: 'Unique CSS selector or inspect ref.' },
-          ref: { type: 'string', description: 'Element ref from inspect.' },
-          x: { type: 'number', description: 'Viewport X.' },
-          y: { type: 'number', description: 'Viewport Y.' },
-          text: { type: 'string' },
-          url: { type: 'string' },
-          tabId: { type: 'string' },
-          deltaY: { type: 'number', minimum: -2000, maximum: 2000 },
-          key: { type: 'string', enum: ['Escape', 'Enter', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace', 'Space'] },
-          shift: { type: 'boolean', description: 'Optional Shift modifier for pressKey.' },
-          filePath: { type: 'string', description: 'Workspace-relative or workspace-contained file path for uploadFile.' }
-        },
+        properties: previewSchema(),
         required: ['action'],
         additionalProperties: false
       }

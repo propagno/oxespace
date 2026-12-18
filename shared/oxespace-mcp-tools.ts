@@ -40,7 +40,7 @@ export const OXESPACE_MCP_TOOLS: Record<string, OxespaceToolSpec> = {
   // Web Preview, HTTP & GitHub
   oxespace_open_web_preview: { kind: 'http', label: 'Open web preview', argKeys: ['url', 'path', 'title'] },
   oxespace_capture_web_preview: { kind: 'http', label: 'Capture web preview', argKeys: ['url', 'selector'] },
-  oxespace_preview_interact: { kind: 'http', label: 'Web preview', argKeys: ['action', 'selector', 'url', 'text'] },
+  oxespace_preview_interact: { kind: 'http', label: 'Web preview', argKeys: ['action', 'seconds', 'condition'] },
   oxespace_github: { kind: 'http', label: 'GitHub', argKeys: ['action', 'repo', 'pr', 'number', 'query', 'runId'] },
   oxespace_github_change: { kind: 'http', label: 'GitHub', argKeys: ['action', 'title', 'repo', 'pr', 'number'] },
   oxespace_http: { kind: 'http', label: 'HTTP request', argKeys: ['method', 'url'] },

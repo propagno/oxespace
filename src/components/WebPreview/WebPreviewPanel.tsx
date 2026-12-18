@@ -1,3 +1,4 @@
+import { useBrowserActivity } from '../../store/browser-activity.store'
 import { AlertCircle, ArrowLeft, ArrowRight, Camera, ExternalLink, ImagePlus, MousePointerClick, Minus, MonitorPlay, MoreHorizontal, Plus, RotateCw, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { ToolPanel, Button, IconButton, Menu, EmptyState, ErrorState, Spinner, type MenuEntry, type MenuRadioOption } from '../../ui'
@@ -119,7 +120,11 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
   const [capturingArtifact, setCapturingArtifact] = useState(false)
   const [allowExternal, setAllowExternalState] = useState(() => readKeptSettings(previewKey).allowExternal)
   const externalPageBlocked = Boolean(url && !normalizePreviewUrl(url, allowExternal))
+  const [automationPaused,setAutomationPaused] = useState(false)
+  const [automationNotice,setAutomationNotice] = useState<BrowserPreviewEvent['automation']>()
+  const [pauseError,setPauseError] = useState(false)
   const [agentAutomation, setAgentAutomationState] = useState(() => readKeptSettings(previewKey).agentAutomation)
+  const [controlMode,setControlMode] = useState<'assisted'|'autonomous'>('autonomous')
   const [consentOpen, setConsentOpen] = useState(false)
   // Checking after an edit: with access on, the agent is told to look at this page after it edits (on unless turned off
   // here or by `autoVerify: false` in the project's launch file); and what broke since the page loaded is counted here.
@@ -178,6 +183,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
   const setAgentAutomation = useCallback((next: boolean): void => {
     writeKeptSettings(previewKey, { agentAutomation: next })
     setAgentAutomationState(next)
+    if(!next) { setAutomationPaused(false); setAutomationNotice(undefined) }
   }, [previewKey])
   const setAutoVerifyChoice = useCallback((next: boolean | null): void => {
     writeKeptSettings(previewKey, { autoVerifyChoice: next })
@@ -195,6 +201,13 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
       return {id:tab.id,url:tab.url,draftUrl:previous?.draftUrl ?? tab.url ?? DEFAULT_URL,loading:tab.loading,error:tab.error,canGoBack:tab.canGoBack,canGoForward:tab.canGoForward}
     }))
     setActiveTabId(session.activeTabId ?? '')
+    setPauseError(false)
+    setAutomationNotice(undefined)
+    setControlMode(session.mode ?? 'autonomous')
+    setAutomationPaused(session.paused === true)
+    if (session.activeTabId && (session.paused || !session.agentAccess)) {
+      useBrowserActivity.getState().clear(previewKey, session.activeTabId)
+    }
     const patch: Partial<PreviewOwnerSettings> = {}
     // T43: main is authoritative for agent access whenever it reports agentAccess.
     if (typeof session.agentAccess === 'boolean') {
@@ -317,10 +330,25 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
     setDesignMode(false)
   }
 
+  useEffect(()=>{
+    return ()=>useBrowserActivity.getState().clear(previewKey,activeTabId)
+  },[activeTabId,previewKey,agentAutomation])
+  const togglePause = async ():Promise<void>=>{
+    setPauseError(false)
+    try {
+      await window.oxe.browserPreview.setAccess({ownerKey:previewKey,tabId:activeTabId,agentAccess:true,allowExternal,paused:!automationPaused})
+      setAutomationNotice(undefined)
+    } catch { setPauseError(true) }
+  }
+
   // Native guest events arrive from the owning BrowserWindow; ignore other tabs.
   useEffect(() => {
     return window.oxe.browserPreview.onEvent((event: BrowserPreviewEvent) => {
       if (event.ownerKey !== previewKey) return
+      if(event.tabId===activeTabId && event.type==='automation') {
+        setAutomationNotice(event.automation)
+        useBrowserActivity.getState().update(event)
+      }
       if (event.type === 'session' && event.session) {
         activeUrlRef.current = event.session.tabs.find(tab => tab.id === event.session!.activeTabId)?.url ?? null
         const initial = hydratedRef.current !== previewKey
@@ -343,6 +371,10 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
       if (event.type === 'loading') updateTab(event.tabId, tab => ({...tab,loading:event.loading === true,error:event.loading ? null : tab.error}))
       if (event.type === 'failed') updateTab(event.tabId, tab => ({...tab,loading:false,error:event.message ?? tc('preview.pageFailed')}))
       if (event.tabId !== activeTabId) return
+      if (event.type === 'navigation' || event.type === 'failed' || (event.type === 'loading' && event.loading)) {
+        setAutomationNotice(undefined)
+        useBrowserActivity.getState().clear(previewKey, activeTabId)
+      }
       if (event.type === 'ready') { readyTabs.current.add(event.tabId); setGuestReady(true) }
       if (event.type === 'loading' && event.loading) { readyTabs.current.delete(event.tabId); setGuestReady(false); setProblems(NO_PREVIEW_PROBLEMS) }
       if ((event.type === 'page-error' || event.type === 'console' || event.type === 'network') && event.row) {
@@ -426,9 +458,9 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
       return
     }
     setDesignMode((value) => !value)
-  }, [url, guestReady])
+  }, [url, guestReady, setDesignMode])
 
-  const closeGrabs = useCallback((): void => { setGrabs([]); setDesignMode(false); setDesignKeep(false) }, [setGrabs])
+  const closeGrabs = useCallback((): void => { setGrabs([]); setDesignMode(false); setDesignKeep(false) }, [setGrabs, setDesignMode, setDesignKeep])
   // The shortcut works wherever the Browser is on screen; with no page loaded it says what to wait for.
   useKeybindings({ 'code.designMode': toggleDesignMode, 'thread.designMode': toggleDesignMode })
 
@@ -485,11 +517,20 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
       setPendingWebPreview(previewKey, null)
       return
     }
+    // A blank active tab is an explicit new destination, including a second copy of the same URL.
+    const reuse = tabs.some(tab => tab.id === tabId && tab.url && !tab.error)
+    const matches = reuse ? tabs.filter(tab => tab.url === nextUrl && !tab.error) : []
+    const match = matches.find(tab => tab.id === tabId) ?? (matches.length === 1 ? matches[0] : undefined)
+    if (match?.id === tabId) {
+      setPendingWebPreview(previewKey, null)
+      return
+    }
     loadingPending.current = pending
     setCaptureNotice(null)
-    updateTab(tabId, tab => ({ ...tab, draftUrl: pending }))
-    void window.oxe.browserPreview.session({ownerKey:previewKey,action:'navigate',tabId,url:nextUrl,allowExternal}).then(session => { applySession(session); setPendingWebPreview(previewKey, null) }).catch(error => setCaptureNotice(humanizeError(error, tc('preview.error.open')))).finally(() => { loadingPending.current = null })
-  }, [previewKey, setPendingWebPreview, allowExternal, applySession, t, updateTab])
+    if (!match) updateTab(tabId, tab => ({ ...tab, draftUrl: pending }))
+    void window.oxe.browserPreview.session(match ? {ownerKey:previewKey,action:'select',tabId:match.id} :
+      {ownerKey:previewKey,action:'navigate',tabId,url:nextUrl,allowExternal}).then(session => { applySession(session); setPendingWebPreview(previewKey, null) }).catch(error => setCaptureNotice(humanizeError(error, tc('preview.error.open')))).finally(() => { loadingPending.current = null })
+  }, [previewKey, setPendingWebPreview, allowExternal, applySession, t, updateTab, tabs])
   useEffect(() => {
     if (hydratedKey !== previewKey || !pendingWebPreview || !activeTabId || loadingPending.current === pendingWebPreview) return
     // Taken in a microtask, so the effect itself sets no state (OXE-306); a newer request or an unmount drops it.
@@ -681,6 +722,23 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
             .catch(() => { setAgentAutomation(false) })
         }}
         description={t('preview.access.body')} />}
+      {agentAutomation && activeTab.url && (
+        <div className="agent-browser-strip" data-testid="browser-automation-bar">
+          <span className="agent-browser-strip-text" role="status">
+            {pauseError ? tc('agentBrowser.controlError') : automationPaused ? tc('agentBrowser.paused') :
+              automationNotice ? tc(`agentBrowser.activity.${automationNotice.state}` as const, { action: tc(`agentBrowser.operations.${automationNotice.action}` as const), time: automationNotice.elapsedMs }) :
+              tc('agentBrowser.readyFor', { agent:agentName })}
+          </span>
+          <span className="agent-browser-strip-spacer" />
+          <Button variant="secondary" size="sm" onClick={()=>void togglePause()}>
+            {automationPaused ? tc('agentBrowser.resume') : tc('agentBrowser.pause')}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={()=>{
+            void window.oxe.browserPreview.setAccess({ownerKey:previewKey,tabId:activeTabId,agentAccess:false,allowExternal})
+              .then(()=>{setAgentAutomation(false);setAutomationPaused(false)}).catch(()=>setPauseError(true))
+          }}>{tc('agentBrowser.stop')}</Button>
+        </div>
+      )}
       <div className="web-preview-agent-access">
         <label className="web-preview-external-toggle" title={t('preview.access.toggleTitle')}>
           <input type="checkbox" aria-label={t('preview.access.toggleLabel')} checked={agentAutomation} onChange={event => {
@@ -694,7 +752,25 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
             setConsentOpen(true)
           }} />{t('preview.access.toggle')}
         </label>
+        {agentAutomation ? (
+          <select className="browser-mode" aria-label={tc('agentBrowser.mode')} title={controlMode === 'assisted' ? tc('agentBrowser.assistedHint') : tc('agentBrowser.autonomousHint')}
+            value={controlMode} onChange={event => {
+              const mode = event.currentTarget.value === 'assisted' ? 'assisted' : 'autonomous'
+              void window.oxe.browserPreview.setAccess({ownerKey:previewKey,tabId:activeTabId,agentAccess:true,allowExternal,mode})
+                .then(result => {
+                  if (activeOwnerRef.current !== previewKey) return
+                  if (result.agentAccess) {setControlMode(mode); setPauseError(false)}
+                  else setAgentAutomation(false)
+                }).catch(() => setPauseError(true))
+            }}>
+            <option value="assisted">{tc('agentBrowser.assisted')}</option>
+            <option value="autonomous">{tc('agentBrowser.autonomous')}</option>
+          </select>
+        ) : <strong>{tc('agentBrowser.manual')}</strong>}
         <span>{agentAutomation ? t('preview.access.on') : t('preview.access.off')}</span>
+        <details className="browser-options">
+          <summary>{tc('agentBrowser.options')}</summary>
+          <div>
         {agentAutomation && threadId ? (
           <label className="web-preview-external-toggle" title={t('preview.verify.toggleTitle')}>
             <input type="checkbox" data-testid="preview-auto-verify" checked={autoVerify} onChange={event => {
@@ -716,6 +792,8 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
           }} />
           {t('preview.external')}
         </label>
+          </div>
+        </details>
       </div>
       {previewProblemCount(problems) > 0 ? (
         <div className="web-preview-problems" role="status" data-testid="preview-problems">
@@ -748,8 +826,8 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
         {(!url || externalPageBlocked || pageError) && (
           <div className="web-preview-placeholder">
             {externalPageBlocked ? <EmptyState icon={<MonitorPlay size={20} />} title={t('preview.externalRequired')}>{t('preview.externalRequiredHint')}</EmptyState>
-              : pageError && url && normalizePreviewUrl(url, false) ? <PreviewEmptyState kind="down" url={(() => { try { return new URL(url).host } catch { return url } })()} devScript={firstServer?.command ?? undefined} onRunDev={firstServer ? () => startServer(firstServer) : undefined} />
-              : pageError ? <ErrorState title={t('preview.unavailable')} message={t('preview.unavailableHint')} detail={pageError} onRetry={open} retryLabel={t('preview.retry')} />
+              : pageError && pageError !== 'renderer_gone' && url && normalizePreviewUrl(url, false) ? <PreviewEmptyState kind="down" url={(() => { try { return new URL(url).host } catch { return url } })()} devScript={firstServer?.command ?? undefined} onRunDev={firstServer ? () => startServer(firstServer) : undefined} />
+              : pageError ? <ErrorState title={t('preview.unavailable')} message={pageError === 'renderer_gone' ? tc('agentBrowser.crashed') : t('preview.unavailableHint')} detail={pageError === 'renderer_gone' ? undefined : pageError} onRetry={open} retryLabel={t('preview.retry')} />
               : <PreviewEmptyState kind="none" devScript={firstServer?.command ?? undefined} onRunDev={firstServer ? () => startServer(firstServer) : undefined} />}
           </div>
         )}

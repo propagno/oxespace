@@ -17,7 +17,7 @@ vi.mock('../../electron/main/services/approvals/agent-permissions', () => ({ act
 vi.mock('../../electron/main/services/browser-preview.service', () => ({
   browserPreviewService: {
     activeFor: mocks.activeFor, coveredWithAccess: mocks.covered, sessionId: () => 'preview',
-    emitToTab: mocks.emit, isAutonomousAccess: () => true
+    emitToTab: mocks.emit, isAutonomousAccess: () => true, automationAvailability: () => 'ready'
   }
 }))
 
@@ -147,6 +147,7 @@ describe('authenticated browser actions', () => {
       .mockResolvedValueOnce({ __oxeOk: true, value: { ...viewport, redactionCount: 1 } })
       .mockResolvedValueOnce(viewport)
       .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(viewport)
     let started!: () => void
     const capturing = new Promise<void>(resolve => { started = resolve })
     mocks.capture.mockImplementation(() => {
@@ -164,6 +165,24 @@ describe('authenticated browser actions', () => {
     expect(f.guest.capturePage).toHaveBeenCalledOnce()
     expect(mocks.release).toHaveBeenCalledOnce()
     expect(f.guest.executeJavaScriptInIsolatedWorld.mock.calls.at(-1)?.[1][0].code).toContain('data-oxe-capture')
+  })
+
+  it('rebuilds masks when the permissions strip resizes the guest before capture', async () => {
+    const f = fixture('full-access')
+    const original = {x:0,y:0,width:800,height:600}
+    const resized = {...original,height:560}
+    const mask = (rect:typeof original) => ({__oxeOk:true,value:{...rect,redactionCount:1}})
+    f.guest.executeJavaScriptInIsolatedWorld
+      .mockResolvedValueOnce(mask(original)).mockResolvedValueOnce(original)
+      .mockResolvedValueOnce(true).mockResolvedValueOnce(resized)
+      .mockResolvedValueOnce(mask(resized)).mockResolvedValueOnce(resized)
+      .mockResolvedValueOnce(true).mockResolvedValueOnce(resized)
+      .mockResolvedValueOnce(resized)
+    mocks.capture.mockResolvedValue({data:'AA=='})
+    const shot = await new PreviewAutomation().capture('workspace',{mode:'viewport'},()=>{})
+    expect(shot).toMatchObject({height:560,redactionCount:1})
+    expect(mocks.capture).toHaveBeenCalledTimes(1)
+    expect(mocks.capture).toHaveBeenCalledWith(expect.objectContaining({clip:{...resized,scale:1}}))
   })
 
   it('refuses a blocked capture before reading the page or requesting pixels', async () => {

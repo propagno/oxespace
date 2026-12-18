@@ -329,6 +329,7 @@ describe('Worker 2 · OxeCode WebPreview & DevServerMenu regressions (C3 + B2)',
           vi.advanceTimersByTime(150)
         })
         expect(bounds.mock.calls.at(-1)?.[0]).toEqual({
+          sequence: expect.any(Number),
           ownerKey: 'ws-stack',
           tabId: 'tab-stack',
           x: 0,
@@ -355,6 +356,7 @@ describe('Worker 2 · OxeCode WebPreview & DevServerMenu regressions (C3 + B2)',
           vi.advanceTimersByTime(150)
         })
         expect(bounds.mock.calls.at(-1)?.[0]).toEqual({
+          sequence: expect.any(Number),
           ownerKey: 'ws-stack',
           tabId: 'tab-stack',
           x: 0,

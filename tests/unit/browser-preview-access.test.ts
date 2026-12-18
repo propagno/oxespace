@@ -57,6 +57,22 @@ function rendererResync(service: InstanceType<typeof BrowserPreviewService>, age
 describe('T43 · agent access to the preview: main decides, the window asks or reflects', () => {
   beforeEach(() => { sent.length = 0; rendererSaysOn = true })
 
+  it('changes the mode only with an active grant and keeps manual control after revocation', async()=>{
+    const service=new BrowserPreviewService()
+    const tabId=await openTab(service,'open',false)
+    const input={ownerKey:OWNER,tabId,agentAccess:true,allowExternal:false}
+    expect(()=>service.setAccess(window,{...input,mode:'autonomous'})).toThrow()
+    service.setAccess(window,{...input,grant:true,mode:'assisted'})
+    expect(service.isAssisted(window,OWNER)).toBe(true)
+    expect(service.session(window,{ownerKey:OWNER,action:'open'}).mode).toBe('assisted')
+    expect(()=>service.setAccess(window,{...input,mode:'autonomous',paused:true})).toThrow()
+    service.setAccess(window,{...input,mode:'autonomous'})
+    expect(service.isAssisted(window,OWNER)).toBe(false)
+    service.setAccess(window,{...input,agentAccess:false})
+    expect(()=>service.setAccess(window,{...input,mode:'assisted'})).toThrow()
+    expect(service.hasAgentAccess(window,OWNER)).toBe(false)
+  })
+
   it('lists pages through IPC without creating a session or changing background access and revocation', async () => {
     const { registerBrowserPreviewIpc } = await import('../../electron/main/ipc/browser-preview.ipc')
     const { IPC_CHANNELS } = await import('../../shared/types/ipc')

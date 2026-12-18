@@ -56,6 +56,7 @@ export interface PreviewAuthorizeInput {
   target?: string
   frameUrl?: string
   /** Main-only decisions. Never accepted from the MCP request. */
+  principal?: string
   routineFullAccess?: boolean
   confirmOnce?: boolean
   label?: string
@@ -99,6 +100,7 @@ export class PreviewGrants {
   private readonly now: () => number
   private readonly audit?: PreviewGrantsDeps['audit']
   private readonly grants = new Map<string, Map<string, PreviewGrant>>()
+  private readonly principals = new Map<string,Map<string,Set<string>>>()
   private readonly sessions = new Map<string, { automatic: boolean; local: Set<string> }>()
 
   constructor(deps: PreviewGrantsDeps = {}) {
@@ -112,6 +114,7 @@ export class PreviewGrants {
     if (current.kind === 'refused') return false
     if (input.frameUrl !== undefined && judgePreviewUrl(input.url).kind === 'refused') return false
     const id = input.previewSessionId
+    const validGrant = () => this.grants.get(id)?.has(current.origin) && this.principals.get(id)?.get(current.origin)?.has(input.principal ?? '')
     const session = this.sessions.get(id) ?? { automatic: true, local: new Set<string>() }
     this.sessions.set(id, session)
     const ask = async (origin: string, url: string, scope: PreviewGrantScope) => {
@@ -120,6 +123,7 @@ export class PreviewGrants {
       if (decision === false) {
         session.automatic = false
         this.grants.get(id)?.delete(origin)
+        this.principals.get(id)?.delete(origin)
       }
       return decision
     }
@@ -134,20 +138,20 @@ export class PreviewGrants {
       return (await ask(current.origin, current.href, 'action')) !== false
     }
     if (current.kind === 'loopback') {
-      if (this.grants.get(input.previewSessionId)?.has(current.origin)) return true
+      if (validGrant()) return true
       if (session.automatic && input.routineFullAccess && input.frameUrl === undefined) {
         session.local.add(current.origin)
         return true
       }
       const decision = await ask(current.origin, current.href, 'session')
-      if (decision !== false) this.keep(input.previewSessionId, current.origin)
+      if (decision !== false) this.keep(input.previewSessionId, current.origin,input.principal)
       return decision !== false
     }
-    if (this.grants.get(input.previewSessionId)?.has(current.origin)) return true
+    if (validGrant()) return true
     const decision = await ask(current.origin, current.href, 'action')
     // External origins remember a session grant ONLY when the person explicitly chose the origin-session option
     // ('session'). Plain `true` remains single-action (preserves A49). Navigating away or clicking End revokes it.
-    if (decision === 'session') this.keep(input.previewSessionId, current.origin)
+    if (decision === 'session') this.keep(input.previewSessionId, current.origin,input.principal)
     return decision !== false
   }
 
@@ -189,6 +193,7 @@ export class PreviewGrants {
   revoke(previewSessionId: string): void {
     this.sessions.set(previewSessionId, { automatic: false, local: new Set() })
     this.grants.delete(previewSessionId)
+    this.principals.delete(previewSessionId)
     this.audit?.record({ action: 'preview-end', target: previewSessionId, outcome: 'ok' })
   }
 
@@ -196,9 +201,16 @@ export class PreviewGrants {
   endSession(previewSessionId: string): void {
     this.sessions.delete(previewSessionId)
     this.grants.delete(previewSessionId)
+    this.principals.delete(previewSessionId)
   }
 
-  private keep(previewSessionId: string, origin: string): void {
+  private keep(previewSessionId: string, origin: string, principal=''): void {
+    const map=this.principals.get(previewSessionId) ?? new Map<string,Set<string>>()
+    const identities=map.get(origin) ?? new Set<string>()
+    if(identities.size>=64) identities.clear()
+    identities.add(principal)
+    map.set(origin,identities)
+    this.principals.set(previewSessionId,map)
     const forSession = this.grants.get(previewSessionId) ?? new Map<string, PreviewGrant>()
     forSession.set(origin, { previewSessionId, origin, scope: 'session', grantedAt: this.now() })
     this.grants.set(previewSessionId, forSession)
