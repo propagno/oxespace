@@ -1,7 +1,7 @@
 import { _electron as electron, type ElectronApplication } from '@playwright/test'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
-import { preparePerfProfile } from './perf-profile'
+import { preparePerfProfile, syntheticPerfEnv } from './perf-profile'
 
 const { leaveFirstRunScript, leavesFirstRun } = createRequire(import.meta.url)('./leave-first-run.cjs') as {
   leaveFirstRunScript: string
@@ -41,9 +41,8 @@ async function installFirstRunExit(app: ElectronApplication): Promise<void> {
   }, leaveFirstRunScript)
 }
 
-export async function launchForPerf(processEnv: NodeJS.ProcessEnv): Promise<ElectronApplication> {
-  // Playwright types the environment as defined strings; a spread of process.env may carry undefined values.
-  const env = Object.fromEntries(Object.entries(processEnv).filter((entry): entry is [string, string] => entry[1] !== undefined))
+export async function launchForPerf(processEnv: NodeJS.ProcessEnv, fixtureRoot?: string): Promise<ElectronApplication> {
+  const env = syntheticPerfEnv(processEnv, fixtureRoot)
   const executablePath = packagedExecutable()
   if (!executablePath) {
     return electron.launch({ args: [join(process.cwd(), 'e2e', 'electron-main.cjs')], env })

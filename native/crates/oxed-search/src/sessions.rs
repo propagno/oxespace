@@ -4,12 +4,15 @@
 use oxed_protocol::{NativeSessionFile, TranscriptSearchHit};
 use rayon::prelude::*;
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 const MAX_SNIPPET_CHARS: usize = 220;
 const MAX_SEARCH_FILES: usize = 1_500;
+// Same bound as the desktop FTS reader. A base64 log entry must not turn
+// into an unbounded allocation or hide the next record.
+const MAX_RECORD_BYTES: u64 = 8 * 1024 * 1024;
 
 fn mtime_ms(meta: &fs::Metadata) -> u64 {
     meta.modified()
@@ -23,7 +26,8 @@ fn list_dir_entries(dir: &Path) -> Vec<PathBuf> {
     let Ok(rd) = fs::read_dir(dir) else {
         return Vec::new();
     };
-    rd.filter_map(|e| e.ok().map(|entry| entry.path())).collect()
+    rd.filter_map(|e| e.ok().map(|entry| entry.path()))
+        .collect()
 }
 
 /// Discovers native Claude (`<root>/<project>/*.jsonl`) and Codex (`<root>/YYYY/MM/DD/*.jsonl`)
@@ -97,7 +101,9 @@ fn extract_uuid_from_filename(path: &str) -> String {
         .and_then(|s| s.to_str())
         .unwrap_or("");
     if fname.len() >= 36 {
-        let candidate = &fname[fname.len() - 36..];
+        let Some(candidate) = fname.get(fname.len() - 36..) else {
+            return fname.to_string();
+        };
         let parts: Vec<&str> = candidate.split('-').collect();
         if parts.len() == 5
             && parts[0].len() == 8
@@ -172,7 +178,13 @@ fn make_snippet(text: &str, needle: &str) -> String {
     let compact: String = slice
         .chars()
         .take(MAX_SNIPPET_CHARS)
-        .map(|c| if c == '\n' || c == '\r' || c == '\t' { ' ' } else { c })
+        .map(|c| {
+            if c == '\n' || c == '\r' || c == '\t' {
+                ' '
+            } else {
+                c
+            }
+        })
         .collect();
     compact.trim().to_string()
 }
@@ -184,6 +196,21 @@ pub fn search_transcripts(
     codex_root: Option<&str>,
     limit: usize,
 ) -> Vec<TranscriptSearchHit> {
+    search_transcripts_until(query, claude_root, codex_root, limit, || false)
+}
+
+/// Stop scanning when the requester disconnects. No partial response is
+/// delivered to a different client and the daemon can release its read slot.
+pub fn search_transcripts_until(
+    query: &str,
+    claude_root: Option<&str>,
+    codex_root: Option<&str>,
+    limit: usize,
+    cancelled: impl Fn() -> bool,
+) -> Vec<TranscriptSearchHit> {
+    if cancelled() {
+        return Vec::new();
+    }
     let terms: Vec<String> = query
         .split_whitespace()
         .map(|t| t.trim().to_ascii_lowercase())
@@ -197,30 +224,60 @@ pub fn search_transcripts(
     let mut hits = Vec::new();
 
     for entry in files.into_iter().take(MAX_SEARCH_FILES) {
-        if hits.len() >= max_hits {
+        if cancelled() || hits.len() >= max_hits {
             break;
         }
         let Ok(file) = File::open(&entry.path) else {
             continue;
         };
-        let reader = BufReader::new(file);
+        let mut reader = BufReader::new(file);
         let mut session_cwd: Option<String> = None;
         let mut matched_snippet: Option<String> = None;
         let mut match_count: usize = 0;
 
-        for line_res in reader.lines() {
-            let Ok(line) = line_res else {
+        let mut bytes = Vec::new();
+        let mut lower_raw = String::new();
+        loop {
+            if cancelled() {
+                return Vec::new();
+            }
+            bytes.clear();
+            let read = reader
+                .by_ref()
+                .take(MAX_RECORD_BYTES)
+                .read_until(b'\n', &mut bytes);
+            match read {
+                Ok(0) | Err(_) => break,
+                Ok(n) if n as u64 == MAX_RECORD_BYTES && !bytes.ends_with(b"\n") => {
+                    // Drain this one record in bounded pieces, checking shutdown in between.
+                    loop {
+                        if cancelled() {
+                            return Vec::new();
+                        }
+                        bytes.clear();
+                        match reader.by_ref().take(65536).read_until(b'\n', &mut bytes) {
+                            Ok(0) | Err(_) => break,
+                            Ok(_) if bytes.ends_with(b"\n") => break,
+                            _ => {}
+                        }
+                    }
+                    bytes = Vec::new();
+                    continue;
+                }
+                Ok(_) => {}
+            }
+            let Ok(line) = std::str::from_utf8(&bytes) else {
                 break;
             };
-            if line.is_empty() {
-                continue;
+            if session_cwd.is_some() {
+                lower_raw.clear();
+                lower_raw.push_str(line);
+                lower_raw.make_ascii_lowercase();
+                if !terms.iter().any(|t| lower_raw.contains(t.as_str())) {
+                    continue;
+                }
             }
-            let lower_raw = line.to_ascii_lowercase();
-            let has_any_term = terms.iter().any(|t| lower_raw.contains(t.as_str()));
-            if !has_any_term && session_cwd.is_some() {
-                continue;
-            }
-            if let Some((text, cwd)) = extract_text_from_jsonl_line(&line) {
+            if let Some((text, cwd)) = extract_text_from_jsonl_line(line) {
                 if session_cwd.is_none() {
                     session_cwd = cwd;
                 }
@@ -253,6 +310,37 @@ pub fn search_transcripts(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preserves_non_uuid_filenames_with_a_multibyte_suffix_boundary() {
+        let stem = format!("á{}", "a".repeat(35));
+        assert_eq!(extract_uuid_from_filename(&format!("{stem}.jsonl")), stem);
+    }
+
+    #[test]
+    fn cooperatively_stops_in_a_long_record_and_reaches_the_next_message_when_connected() {
+        use std::cell::Cell;
+        let base = std::env::temp_dir().join(format!("oxe-cancel-{}", std::process::id()));
+        let project = base.join("test");
+        fs::create_dir_all(&project).unwrap();
+        let path = project.join("large.jsonl");
+        let mut data = vec![b'x'; MAX_RECORD_BYTES as usize + 128 * 1024];
+        data.extend_from_slice(b"\n{\"cwd\":\"/test\",\"text\":\"Tail Marker\"}\r\n");
+        fs::write(&path, data).unwrap();
+        let checks = Cell::new(0);
+        let cancelled = search_transcripts_until("marker", base.to_str(), None, 2, || {
+            checks.set(checks.get() + 1);
+            checks.get() == 4
+        });
+        assert!(cancelled.is_empty());
+        assert_eq!(checks.get(), 4);
+        let found = search_transcripts("marker", base.to_str(), None, 2);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].snippet, "Tail Marker");
+        fs::remove_file(path).unwrap();
+        fs::remove_dir(project).unwrap();
+        fs::remove_dir(base).unwrap();
+    }
 
     #[test]
     fn discovers_and_searches_claude_and_codex_transcripts() {

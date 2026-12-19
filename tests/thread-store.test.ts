@@ -164,6 +164,48 @@ describe('Thread navigation store', () => {
     expect(useThreadStore.getState().selectedId).toBe('removed')
     expect(useThreadStore.getState().drafts).toEqual({ removed: 'draft' })
   })
+  it('coalesces simultaneous history requests and preserves the live tail for subsequent deltas', async () => {
+    const current = snapshot('chunks')
+    const message = (id: string) => ({ type: 'message' as const, id, role: 'assistant' as const, text: id })
+    current.page = { before: 13262, total: 13263, live: 13263, hasMore: true }
+    current.sync = { epoch: 'epoch', revision: 1 }
+    current.events = [message('new')]
+    const history = vi.fn(async () => ({
+      events: Array.from({ length: 50 }, (_, i) => message('old-' + i)), before: 13212, total: 13263, hasMore: true
+    }))
+    const readSince = vi.fn(async () => ({
+      ok: true, epoch: 'epoch', revision: 3, live: 13265, thread: current.thread,
+      turns: [], events: [{ seq: 13264, event: message('next') }]
+    }))
+    const read = vi.fn()
+    Object.defineProperty(window, 'oxe', { configurable: true, value: { thread: { history, readSince, read } } })
+    useThreadStore.setState({ selectedId: 'chunks', snapshot: current, threads: [current.thread] })
+    const { loadEarlier, refresh } = useThreadStore.getState()
+    const both = Promise.all([loadEarlier('chunks'), loadEarlier('chunks')])
+    useThreadStore.setState({ snapshot: {
+      ...current, events: [...current.events, message('during')], sync: { epoch: 'epoch', revision: 2 },
+      page: { before: 13262, total: 13264, live: 13264, hasMore: true }
+    } })
+    expect(await both).toEqual([50, 50])
+    expect(history).toHaveBeenCalledExactlyOnceWith('chunks', 13262, 50)
+    await refresh('chunks')
+    expect(readSince).toHaveBeenCalledTimes(1)
+    expect(read).not.toHaveBeenCalled()
+    const latest = useThreadStore.getState().snapshot!
+    expect(latest.page).toEqual({ before: 13212, total: 13265, live: 13265, hasMore: true })
+    expect(latest.events).toHaveLength(53)
+    expect(latest.events.slice(-4)).toEqual(['old-49', 'new', 'during', 'next'].map(message))
+  })
+  it('discards a page from a previous epoch even if its numeric cursor matches', async () => {
+    const current = { ...snapshot('rebase'), page: { before: 10, total: 10, hasMore: true }, sync: { epoch: 'old', revision: 1 } }
+    const history = vi.fn(async () => ({ events: [{ type: 'message', id: 'obsolete' }], total: 10, hasMore: false }))
+    Object.defineProperty(window, 'oxe', { configurable: true, value: { thread: { history } } })
+    useThreadStore.setState({ selectedId: 'rebase', snapshot: current })
+    const pending = useThreadStore.getState().loadEarlier('rebase')
+    useThreadStore.setState({ snapshot: { ...current, sync: { epoch: 'new', revision: 1 } } })
+    expect(await pending).toBe(0)
+    expect(useThreadStore.getState().snapshot?.events).toEqual([])
+  })
   it('prepends an older history page without changing the selected conversation', async () => {
     const current = { ...snapshot('paged'), events: [{ type: 'message' as const, id: 'new', role: 'assistant' as const, text: 'New' }], page: { before: 4, hasMore: true, total: 5 } }
     Object.defineProperty(window, 'oxe', { configurable: true, value: { thread: { history: vi.fn(async () => ({ events: [{ type: 'message' as const, id: 'old', role: 'user' as const, text: 'Old' }], before: 3, hasMore: true, total: 5 })) } } })

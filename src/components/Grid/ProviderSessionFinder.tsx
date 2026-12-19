@@ -1,3 +1,4 @@
+import { progressiveSessionSearch } from '../../hooks/progressiveSessionSearch'
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Check, Copy, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -48,15 +49,9 @@ export function ProviderSessionFinder({ workspaceId, rootPath, onClose }: { work
 
   useEffect(() => {
     if (trimmedQuery.length < 2) return
-    let active = true
-    const timer = window.setTimeout(() => {
-      void Promise.resolve(window.oxe.session.search?.({ query: trimmedQuery, cwd: rootPath, limit: 12 }))
-        .then((result) => {
-          if (active) setContent(result ? { query: trimmedQuery, rootPath, result } : null)
-        })
-        .catch(() => { if (active) setContent(null) })
-    }, 250)
-    return () => { active = false; window.clearTimeout(timer) }
+    return progressiveSessionSearch({ query: trimmedQuery, cwd: rootPath, limit: 12 }, 250, result => {
+      setContent(result ? { query: trimmedQuery, rootPath, result } : null)
+    })
   }, [trimmedQuery, rootPath])
 
   useEffect(() => {

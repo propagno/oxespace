@@ -1,3 +1,4 @@
+import { isPortuguese } from './helpers/panels'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { execFileSync, spawn } from 'node:child_process'
 import { createServer } from 'node:http'
@@ -181,7 +182,7 @@ async function openTerminal(page: Page, workspace: string): Promise<string> {
   await page.getByTestId('wizard-dir-input').fill(workspace)
   await page.getByTestId('wizard-layout-card-1').click()
   await launchWizardToWorkspace(page)
-  await expect(page.getByTestId('terminal-status-label').filter({ hasText: 'running' }).first()).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId('terminal-status-label').filter({ hasText: await isPortuguese(page) ? 'rodando' : 'running' }).first()).toBeVisible({ timeout: 15_000 })
   const paneId = await page.getByTestId('terminal-pane').first().getAttribute('data-pane-id')
   expect(paneId, 'the terminal exposes its pane id').toBeTruthy()
   return paneId!

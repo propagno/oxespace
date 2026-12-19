@@ -35,6 +35,11 @@ on:
         required: false
         default: false
         type: boolean
+      qualify_desktop:
+        description: With packaged smoke, repeat in pt-BR and exercise history, search, recovery and 20 terminal shutdowns
+        required: false
+        default: false
+        type: boolean
   workflow_call:
     inputs:
       branch:
@@ -1113,6 +1118,41 @@ jobs:
           OXESPACE_PACKAGED_EXECUTABLE: ${{ steps.pkg.outputs.executable-path }}
           OXESPACE_PTY_HOST: "rust-daemon"
         run: npx playwright test --config playwright.tools.config.ts packaged-win.spec.ts
+
+      - name: Extended packaged desktop qualification
+        if: github.event_name == 'workflow_dispatch' && inputs.packaged_smoke_only && inputs.qualify_desktop
+        shell: bash
+        env:
+          OXESPACE_PACKAGED_EXECUTABLE: ${{ steps.pkg.outputs.executable-path }}
+          OXESPACE_PTY_HOST: "rust-daemon"
+          OXESPACE_UPDATE_FEED_URL: "http://127.0.0.1:1/"
+          OXE_QUIT_LADDER: "1"
+          OXE_QUIT_ROLES: "1"
+          OXE_SEARCH_LARGE: "1"
+          OXE_SEARCH_OBSERVE: "1"
+        run: |
+          set -euo pipefail
+          echo "Qualifying $(git rev-parse HEAD)"
+          run=(node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 --retries=0)
+          smoke=packaged-win.spec.ts
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            run=(bash scripts/run-with-xvfb.sh "${run[@]}")
+            smoke=packaged-linux.spec.ts
+          fi
+          OXESPACE_LOCALE=pt-BR "${run[@]}" "$smoke"
+          # Forced recovery may only terminate a test binary under this checkout's dist.
+          # Copy the verified inspection build, leaving the shipped files untouched.
+          OXESPACE_PACKAGED_EXECUTABLE=$(node - <<'NODE'
+          const { cpSync, mkdtempSync } = require('node:fs')
+          const { basename, dirname, join, resolve } = require('node:path')
+          const exe = process.env.OXESPACE_PACKAGED_EXECUTABLE
+          const copy = mkdtempSync(resolve('dist', 'qualify-'))
+          cpSync(dirname(exe), copy, { recursive: true, verbatimSymlinks: true })
+          process.stdout.write(join(copy, basename(exe)))
+          NODE
+          )
+          "${run[@]}" perf/thread-earlier.spec.ts packaged-recovery.spec.ts perf/search-history.spec.ts quit-many-shells.spec.ts
+          "${run[@]}" quit-many-shells.spec.ts -g '16 confirmed' --repeat-each=20
 
   e2e-report:
     needs: [changes, e2e]

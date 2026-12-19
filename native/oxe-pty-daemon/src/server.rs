@@ -14,7 +14,7 @@ use crate::protocol::{
 use crate::pty::{spawn_pty_session, ManagedPtySession, SpawnParams, Subscriptions};
 use crate::sessions::{
     aggregate_usage, discover_native_sessions, index_workspace_symbols, list_workspace_files,
-    parse_markdown_outline, search_transcripts, search_workspace_files,
+    parse_markdown_outline, search_transcripts_until, search_workspace_files,
 };
 use oxed_index::{bm25_search, fuzzy_rank};
 use oxed_mcp::{parse_mcp_frames, validate_mcp_tool_call};
@@ -758,17 +758,21 @@ fn handle_authenticated_request(
             codex_root,
             limit,
             ..
-        } => state
-            .reads
-            .submit_parallel(id, tx, "native_read_busy", move || {
-                let hits = search_transcripts(
-                    &query,
-                    claude_root.as_deref(),
-                    codex_root.as_deref(),
-                    limit.unwrap_or(50),
-                );
-                PtyDaemonResponse::ok(id, hits)
-            }),
+        } => {
+            let connection = tx.clone();
+            state
+                .reads
+                .submit_parallel(id, tx, "native_read_busy", move || {
+                    let hits = search_transcripts_until(
+                        &query,
+                        claude_root.as_deref(),
+                        codex_root.as_deref(),
+                        limit.unwrap_or(50),
+                        || connection.is_closed(),
+                    );
+                    PtyDaemonResponse::ok(id, hits)
+                })
+        }
         PtyDaemonRequest::ListFiles {
             root, max_files, ..
         } => state.reads.submit(id, tx, move || {

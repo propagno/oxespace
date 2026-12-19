@@ -278,6 +278,18 @@ export function deriveThreadLiveActivity(snapshot: ThreadSnapshot, now: number, 
   }
 }
 
+// Scrolling back keeps the live row mounted. Suspend its decorative motion
+// without stopping state checks, the clock or assistive announcements.
+function watchLiveMotion(row: HTMLElement | null) {
+  if (!row || typeof IntersectionObserver === 'undefined') return
+  const observer = new IntersectionObserver(entries => {
+    const last = entries.at(-1)
+    if (last) row.toggleAttribute('data-motion-paused', !last.isIntersecting)
+  })
+  observer.observe(row)
+  return () => observer.disconnect()
+}
+
 /** The live line reports activity. The composer owns interruption of the current turn. */
 export function ThreadLiveActivity({ snapshot }: { snapshot: ThreadSnapshot }) {
   const { t } = useTranslation('thread')
@@ -338,7 +350,7 @@ export function ThreadLiveActivity({ snapshot }: { snapshot: ThreadSnapshot }) {
   const total = t('live.turnElapsed', { time: activity.elapsed })
   const canStop = snapshot.thread.capabilities?.features.subagentLifecycle?.enabled && window.oxe.thread?.stopTask
   return <section className={`thread-live-activity${uncertain ? ' is-stale' : ''}${needsAttention ? ' is-awaiting-input' : ''}${activity.reconnecting ? ' is-reconnecting' : ''}`}
-    data-ui="live-activity" data-mode={viewMode} data-phase={activity.phase} aria-label={t('live.label')}>
+    ref={watchLiveMotion} data-ui="live-activity" data-mode={viewMode} data-phase={activity.phase} aria-label={t('live.label')}>
     <div className="thread-live-activity-main">
       {!hidden && (uncertain || needsAttention || terminal ? <AlertCircle size={14} aria-hidden="true" />
         : <OxeMotionMark size={16} phase={activity.phase === 'waiting' ? 'thinking' : activity.phase} />)}

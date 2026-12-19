@@ -7,7 +7,7 @@
  */
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, symlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
@@ -167,7 +167,7 @@ export function report(op: string, xs: number[]): void {
 
 export async function launchApp(options: LaunchAppOptions = {}): Promise<PerfAppHandle> {
   ensureOutJunction()
-  const root = join(tmpdir(), `oxe-perf-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  const root = mkdtempSync(join(tmpdir(), 'oxe-perf-'))
   const mockNative = options.mockNative ?? true
   const app = await launchForPerf({
     ...process.env,

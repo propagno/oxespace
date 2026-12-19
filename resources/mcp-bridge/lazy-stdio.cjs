@@ -103,6 +103,7 @@ function fromServer(msg, raw) {
     clearTimeout(timer)
     for (const line of pending.values()) child.stdin.write(line)
     pending.clear()
+    queuedBytes = 0
     state = 'live'
     return
   }
@@ -145,7 +146,12 @@ function fromClient(msg, raw) {
     return reply(msg.id, cached.tools)
   }
   if (msg.method === 'notifications/cancelled') {
-    pending.delete(msg.params?.requestId)
+    const id = msg.params?.requestId
+    const line = pending.get(id)
+    if (line) {
+      pending.delete(id)
+      queuedBytes -= line.length
+    }
     return
   }
   if (msg.method?.startsWith('notifications/') && msg.id === undefined) {

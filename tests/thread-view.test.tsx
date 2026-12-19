@@ -65,6 +65,35 @@ describe('Thread workspace UI', () => {
     expect(f.writeText).toHaveBeenCalledWith(expect.stringContaining('Which branch?'))
     expect(f.writeText).toHaveBeenCalledWith(expect.stringContaining('answer not confirmed'))
   })
+  it('loads one batch on demand without chaining reads on timeline layout corrections', async () => {
+    const f = fixture()
+    f.snapshot.page = { before: 13262, total: 13262, live: 13262, hasMore: true }
+    const history = vi.fn(async (_id: string, before = 0, limit = 0) => ({
+      events: Array.from({ length: limit }, (_, i) => ({
+        type: 'message' as const, role: 'assistant' as const, id: String(before - limit + i), text: 'Earlier reply'
+      })),
+      before: before - limit, total: 13262, hasMore: true
+    }))
+    f.api.history = history
+    const { container } = render(<ThreadView workspace={f.workspace} />)
+    const timeline = container.querySelector<HTMLElement>('.thread-timeline')!
+    Object.defineProperties(timeline, { clientHeight: { value: 400 }, scrollHeight: { value: 4000 } })
+    const control = screen.getByTestId('thread-load-earlier-pill')
+    expect(control).toHaveTextContent('Load earlier messages (up to 50 events)')
+    await userEvent.click(control)
+    expect(history).toHaveBeenCalledExactlyOnceWith('thread', 13262, 50)
+    expect(useThreadStore.getState().snapshot?.events).toHaveLength(50)
+    fireEvent.scroll(timeline, { target: { scrollTop: 900 } })
+    fireEvent.scroll(timeline, { target: { scrollTop: 0 } })
+    expect(history).toHaveBeenCalledTimes(1)
+    fireEvent.scroll(timeline, { target: { scrollTop: 400 } })
+    fireEvent.wheel(timeline, { deltaY: -400 })
+    fireEvent.scroll(timeline, { target: { scrollTop: 20 } })
+    fireEvent.scroll(timeline, { target: { scrollTop: 0 } })
+    await waitFor(() => expect(useThreadStore.getState().snapshot?.events).toHaveLength(100))
+    expect(history).toHaveBeenCalledTimes(2)
+    expect(history).toHaveBeenLastCalledWith('thread', 13212, 50)
+  })
   it('shows an earlier-page failure beside the history control and retries without blocking the composer', async () => {
     const f = fixture()
     f.snapshot.page = { before: 0, hasMore: true, total: 0 }

@@ -9,7 +9,7 @@ for (const provider of ['codex', 'claude', 'antigravity'] as const) {
     test.skip(process.env.OXE_TIMELINE_LIVE !== provider, 'Requires explicitly authorized inference')
     test.setTimeout(300_000)
     const env = { OXESPACE_E2E_MOCK_NATIVE: '0', OXESPACE_DISABLE_AUTO_UPDATE: '1' }
-    const original = await launchApp({ realClock: true, env })
+    const original = await launchApp({ liveAccount: true, realClock: true, env })
     const { root, workspaceRoot, page, app } = original
     let id = ''
     try {
@@ -38,7 +38,7 @@ for (const provider of ['codex', 'claude', 'antigravity'] as const) {
       expect(child.exitCode).toBe(0)
       expect(duration).toBeLessThan(15_000)
     }
-    const reopened = await launchApp({ realClock: true, env, reopen: original })
+    const reopened = await launchApp({ liveAccount: true, realClock: true, env, reopen: original })
     try {
       const state = await reopened.page.evaluate(async id => {
         const snapshot = await window.oxe.thread!.read(id)

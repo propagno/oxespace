@@ -163,6 +163,7 @@ function loadPreferences(): AppUpdatePreferences {
 type AutoUpdater = typeof import('electron-updater').autoUpdater
 
 let autoUpdaterRef: AutoUpdater | null = null
+let initializing: Promise<void> | undefined
 let offer: Parameters<typeof verifyOffer>[0] | null = null
 let authorized: VerifiedUpdate | null = null
 let ready: { file: string; update: VerifiedUpdate } | null = null
@@ -292,6 +293,13 @@ export async function checkForAppUpdates(manual = false): Promise<AppUpdateState
     }
     return getAppUpdateState()
   }
+  // The first manual IPC can beat deferred startup or the electron-updater import.
+  // Join the same initialization, even when periodic checks are disabled.
+  if (manual && !autoUpdaterRef) {
+    initAutoUpdater()
+    await initializing
+    if (!autoUpdaterRef) return getAppUpdateState()
+  }
   if (!autoUpdaterRef) {
     setState({
       status: 'disabled',
@@ -360,6 +368,7 @@ export function quitAndInstallUpdate(): boolean {
 }
 
 export function initAutoUpdater(): void {
+  if (initializing) return
   preferences = loadPreferences()
   if (manualInstall()) {
     setState({ status: 'idle', installMode: 'manual', error: null })
@@ -370,7 +379,7 @@ export function initAutoUpdater(): void {
     }
     return
   }
-  void (async () => {
+  initializing = (async () => {
     try {
       const mod = (await import('electron-updater')) as unknown as {
         autoUpdater?: AutoUpdater
@@ -459,7 +468,7 @@ export function initAutoUpdater(): void {
         })
       })
 
-      await checkForAppUpdates(false)
+      void checkForAppUpdates(false)
       const timer = setInterval(() => {
         void checkForAppUpdates(false)
       }, CHECK_INTERVAL_MS)

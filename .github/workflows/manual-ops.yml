@@ -64,7 +64,7 @@ on:
         default: ""
         type: string
       from_tag:
-        description: Base release tag for install-over (latest-stable resolves newest published stable)
+        description: Base stable or published beta tag for install-over (default latest stable)
         required: false
         default: latest-stable
         type: string
@@ -421,7 +421,14 @@ jobs:
           if [ "$from_tag" = "latest-stable" ] || [ -z "$from_tag" ]; then
             from_tag=$(gh release list --repo "$GH_REPO" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName')
           fi
-          [[ "$from_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::invalid from_tag: $from_tag"; exit 1; }
+          # Explicit manual rehearsals may start from a published desktop beta.
+          # The automatic release path must still install over a stable version.
+          if [[ "$EVENT" == workflow_dispatch && "$from_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*$ ]]; then
+            gh release view "$from_tag" --repo "$GH_REPO" --json isDraft,isPrerelease \
+              --jq '.isDraft == false and .isPrerelease == true' | grep -qx true
+          else
+            [[ "$from_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::invalid from_tag: $from_tag"; exit 1; }
+          fi
           run_win=true; run_linux=true
           case "$OS" in
             windows-2022) run_linux=false ;;

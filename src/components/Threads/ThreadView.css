@@ -254,6 +254,8 @@
 .thread-turn-status { display: inline-flex; align-items: center; gap: var(--space-1-5); font-size: var(--fs-2xs); color: var(--tx-muted); margin: var(--space-1) 0 var(--space-3); padding: var(--space-0-5) var(--space-2); border: 1px solid var(--bd-subtle); border-radius: var(--radius-full); background: color-mix(in srgb, var(--surface-chrome) 72%, transparent); }
 .thread-live-activity { max-width: min(100%, var(--thread-prose-max)); min-height: var(--row-1); margin: var(--space-1-5) 0 var(--space-2); padding: var(--space-0-5) 0; border: 0; border-radius: 0; background: transparent; color: var(--tx-muted); font-size: var(--fs-xs); transition: opacity var(--duration-base) var(--ease-out), color var(--duration-base) var(--ease-standard); }
 @starting-style { .thread-live-activity { opacity: 0; } }
+.thread-live-activity[data-motion-paused] .oxe-text-shimmer,
+.thread-live-activity[data-motion-paused] [data-ui="oxespace-motion"] path { animation-play-state: paused; }
 .thread-live-activity[data-phase='preparing'] .thread-live-activity-main { color: var(--tx-muted); }
 .thread-live-activity[data-phase='thinking'] .thread-live-activity-main { color: var(--tx-secondary); }
 .thread-live-activity[data-phase='working'] .thread-live-activity-main { color: var(--tx-primary); }

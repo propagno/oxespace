@@ -1,19 +1,20 @@
-// OXE-513 · Cold-spawn scheduler: at most N new shells come up together, the active workspace's own never wait for
-// each other, a free slot goes by rank (focused, visible, active workspace hidden, hidden workspace), and a started
+// OXE-513 · Cold-spawn scheduler: workspace bursts may have a separate bound. A free slot goes by rank (focused, visible, active workspace hidden, hidden workspace), and a started
 // shell holds its slot until it printed and went quiet (or a ceiling passed).
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { createColdSpawnScheduler, type ColdSpawnRank } from '../../src/components/Panes/coldSpawnScheduler'
+import { createColdSpawnScheduler, WINDOWS_COLD_SPAWN, type ColdSpawnRank } from '../../src/components/Panes/coldSpawnScheduler'
 
 interface Pane { id: string; ws: string; rank: ColdSpawnRank; output?: (data?: string) => void }
 
-function harness(options: { concurrency?: number; active?: string } = {}) {
+function harness(options: { concurrency?: number; activeConcurrency?: number; active?: string; backgroundConcurrency?: number; quietMs?: number } = {}) {
   let active = options.active ?? 'ws-a'
   const panes = new Map<string, Pane>()
   const started: string[] = []
   const scheduler = createColdSpawnScheduler({
     concurrency: options.concurrency ?? 2,
+    activeConcurrency: options.activeConcurrency,
     minHoldMs: 800,
-    quietMs: 1_000,
+    quietMs: options.quietMs ?? 1_000,
+    backgroundConcurrency: options.backgroundConcurrency,
     maxHoldMs: 5_000,
     subscribeOutput: (paneId, onOutput) => {
       const pane = panes.get(paneId)!
@@ -70,6 +71,38 @@ describe('OXE-513 · cold-spawn scheduler', () => {
     expect(h.started).not.toContain('d1')
     await vi.advanceTimersByTimeAsync(1)
     expect(h.started).toContain('d1')
+  })
+
+  test('limits background starts to pairs on Windows and advances a newly focused workspace first', async () => {
+    const h = harness(WINDOWS_COLD_SPAWN)
+    h.request('one', 'old', 3)
+    h.request('two', 'old', 3)
+    h.request('three', 'old', 3)
+    h.request('focused', 'ws-a', 0)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.started).toEqual(['one', 'two'])
+    h.panes.get('one')!.output!('ready')
+    await vi.advanceTimersByTimeAsync(799)
+    expect(h.started).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(h.started).toEqual(['one', 'two', 'focused'])
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(h.started.at(-1)).toBe('three')
+  })
+
+  test('bounds a Windows workspace burst and gives the next slot to the focused pane', async () => {
+    const h = harness(WINDOWS_COLD_SPAWN)
+    for (let i = 0; i < 11; i++) h.request('p' + i, 'ws-a', 1)
+    h.request('focused', 'ws-a', 0)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.started).toEqual(['p0', 'p1', 'p2', 'p3'])
+    h.panes.get('p0')!.output!('ready')
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(h.started.at(-1)).toBe('focused')
+    expect(h.scheduler.settlingCount()).toBe(4)
+    await vi.advanceTimersByTimeAsync(16_000)
+    expect(new Set(h.started).size).toBe(12)
+    expect(h.scheduler.settlingCount()).toBe(0)
   })
 
   test("the active workspace's own shells never wait for each other", async () => {

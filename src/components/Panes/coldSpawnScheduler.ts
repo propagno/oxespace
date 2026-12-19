@@ -3,13 +3,13 @@
  *
  * A workspace starts its shells the first time it is shown, so walking through several new workspaces used to start a
  * dozen PowerShells at once; on a 4-vCPU Windows machine the active pane then waited for CPU and its echo reached
- * ~1 s. Here at most `concurrency` new shells come up together, and a shell of a hidden workspace only when nothing
- * else is coming up (`backgroundConcurrency`), so a pane the person goes to finds a free slot. The others wait until
+ * ~1 s. Requests spanning workspaces use the normal and background limits. Visible panes get the next
+ * available slot before hidden panes. The others wait until
  * one has settled: it printed text (its prompt; ConPTY's opening escape sequences do not count), then went quiet, or
  * `maxHoldMs` passed.
  *
- * - The active workspace's own shells never wait for each other: a request from the active workspace starts at once
- *   whenever every shell still settling belongs to that same workspace (the boot, or a new workspace being created).
+ * - The active workspace can burst past the normal queue when only its own shells are settling.
+ *   On Windows keep that burst bounded even during a single large workspace launch.
  * - A free slot goes to the best rank (0 focused pane, 1 visible, 2 active workspace but hidden, 3 hidden workspace),
  *   then to the oldest request. Ranks are read when a slot frees or `pump()` runs, so a pane that becomes visible
  *   jumps the queue.
@@ -25,6 +25,8 @@ export const COLD_SPAWN_MIN_HOLD_MS = 800
 export const COLD_SPAWN_QUIET_MS = 1_000
 /** Ceiling: a shell that never prints (or prints forever) frees its slot after this. */
 export const COLD_SPAWN_MAX_HOLD_MS = 5_000
+
+export const WINDOWS_COLD_SPAWN = { activeConcurrency: 4, backgroundConcurrency: 2, quietMs: 350 } as const
 
 export type ColdSpawnRank = 0 | 1 | 2 | 3
 
@@ -49,6 +51,7 @@ export interface ColdSpawnTicket<T> {
 export interface ColdSpawnSchedulerOptions {
   concurrency?: number
   backgroundConcurrency?: number
+  activeConcurrency?: number
   minHoldMs?: number
   quietMs?: number
   maxHoldMs?: number
@@ -86,6 +89,7 @@ interface Settling {
 export function createColdSpawnScheduler(options: ColdSpawnSchedulerOptions = {}): ColdSpawnScheduler {
   const concurrency = Math.max(1, options.concurrency ?? COLD_SPAWN_CONCURRENCY)
   const backgroundConcurrency = Math.max(1, Math.min(concurrency, options.backgroundConcurrency ?? COLD_SPAWN_BACKGROUND_CONCURRENCY))
+  const activeConcurrency = Math.max(concurrency, options.activeConcurrency ?? Infinity)
   const minHoldMs = options.minHoldMs ?? COLD_SPAWN_MIN_HOLD_MS
   const quietMs = options.quietMs ?? COLD_SPAWN_QUIET_MS
   const maxHoldMs = options.maxHoldMs ?? COLD_SPAWN_MAX_HOLD_MS
@@ -102,7 +106,7 @@ export function createColdSpawnScheduler(options: ColdSpawnSchedulerOptions = {}
 
   const mayStart = (entry: Entry, rank: number): boolean => {
     if (settling.size < (rank >= 3 ? backgroundConcurrency : concurrency)) return true
-    if (!entry.request.inActiveWorkspace()) return false
+    if (settling.size >= activeConcurrency || !entry.request.inActiveWorkspace()) return false
     for (const s of settling) if (s.workspaceId !== entry.request.workspaceId) return false
     return true
   }
@@ -208,7 +212,12 @@ let shared: ColdSpawnScheduler | null = null
 /** The app's scheduler: shell output and activity mark a shell settling; a workspace switch re-reads the queue. */
 export function sharedColdSpawnScheduler(): ColdSpawnScheduler {
   if (shared) return shared
+  // Swapping workspaces during a 12-pane launch moves most of the queue
+  // to the background. Let those panes progress in pairs, with the focused
+  // pane still first in line. Keep the existing minimum and maximum holds.
+  const windows = window.oxe?.app?.platform === 'win32'
   const scheduler = createColdSpawnScheduler({
+    ...(windows ? WINDOWS_COLD_SPAWN : {}),
     subscribeOutput: (paneId, onOutput) => {
       const terminal = window.oxe?.terminal
       const offData = terminal?.onData?.(paneId, event => onOutput(event.data))

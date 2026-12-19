@@ -2066,8 +2066,6 @@
     "files_one": "{{count}} file",
     "files_other": "{{count}} files",
     "in": " · in {{folder}}",
-    "allTitle": "Show every change on the branch, not only this turn's",
-    "all": "All changes",
     "loading": "Loading this turn’s changes…",
     "notRecorded": "This turn’s changes were not recorded for review, so they cannot be shown as a diff here. It reported these files:",
     "none": "No file changes were recorded for this turn.",
@@ -2077,7 +2075,7 @@
     "deleted": "Deleted",
     "added": "Added",
     "backToBefore": "This file is back to how it was before the turn.",
-    "editedAfter": "This file was edited after the turn, so the turn’s own change can no longer be shown on its own. Use All changes to see the file as it is."
+    "editedAfter": "This file was edited after the turn, so the turn’s own change can no longer be shown on its own. Use Compare branches to review the current file."
   },
   "planOnly": {
     "hint": "In Read only, {{agent}} plans but does not carry the plan out. To run it, change access to Can edit and ask it to go ahead.",
@@ -2141,7 +2139,7 @@
     "exported": "Conversation exported",
     "importFailed": "Could not import conversation.",
     "loadEarlier": "Load earlier messages",
-    "loadEarlierTurns": "Load earlier turns ({{count}} hidden)",
+    "loadEarlierBatch": "Load earlier messages (up to {{count}} events)",
     "opening": "Opening conversation…",
     "openingBody": "Loading the selected conversation.",
     "welcomeTitle": "Start your first conversation",
@@ -2228,8 +2226,6 @@
     "close": "Close workbench panel",
     "loadingChanges": "Loading changes…",
     "compare": {
-      "label": "Changes comparison",
-      "task": "Where the task started",
       "branches": "Compare branches"
     },
     "loadingGit": "Loading Git…",

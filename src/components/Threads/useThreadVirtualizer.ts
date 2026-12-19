@@ -72,6 +72,7 @@ export function useThreadVirtualizer(
   // SCROLL-PERF-FIX: coalesce bursty wheel/trackpad scroll events into one viewport check per animation frame.
   const scrollFrame = useRef<number | null>(null)
   const pendingCompensationRef = useRef(0)
+  const prependAnchor = useRef<{ index: number; scrollTop: number; offset: number } | null>(null)
   const firstVisibleRef = useRef(0)
   const [measurementVersion, setMeasurementVersion] = useState(0)
   const [viewport, setViewport] = useState({ start: 0, size: 720 })
@@ -213,6 +214,17 @@ export function useThreadVirtualizer(
     const scroll = scrollRef.current
     const top = spaceRef.current?.offsetTop ?? 0
     committed.current = { keys, offsets: geometry.offsets, sizes: geometry.sizes, estimate: estimatorIdentity, top }
+    const anchor = prependAnchor.current
+    if (anchor && previous?.offsets !== geometry.offsets) {
+      prependAnchor.current = null
+      // Both the transient prefix and the overscan above the relocated reader
+      // were measured against estimates. Correct once with the committed sizes.
+      // Leave a reader who moved during that frame in control of scrolling.
+      if (scroll && !followingRef.current && previous?.keys === keys && scroll.scrollTop === anchor.scrollTop) {
+        scroll.scrollTop = Math.max(0, anchor.scrollTop + geometry.offsets[anchor.index] - anchor.offset)
+        updateViewport()
+      }
+    }
     if (!previous || previous.keys === keys) return
     // Remove heights of folded or discarded rows. Appending a delta needs no pruning.
     if (previous.keys.length && !geometry.appended) {
@@ -231,6 +243,9 @@ export function useThreadVirtualizer(
         const offset = scroll.scrollTop - previous.top - previous.offsets[old]
         pendingCompensationRef.current = 0
         scroll.scrollTop = Math.max(0, top + geometry.offsets[next] + offset)
+        if (measurementFrame.current !== null) {
+          prependAnchor.current = { index: next, scrollTop: scroll.scrollTop, offset: geometry.offsets[next] }
+        }
       }
     }
     updateViewport()
@@ -284,7 +299,8 @@ export function useThreadVirtualizer(
     // SCROLL-PERF-FIX (anti-tremedeira): when an unmeasured row mounts above the visible viewport during upward
     // scroll, its real DOM height pushes visible rows down immediately before paint. Compensating scrollTop
     // synchronously inside mount useLayoutEffect (sync=true) prevents the 1-frame downward snap/rebound shake.
-    if (!followingRef.current && index < firstVisibleRef.current) {
+    if (prependAnchor.current && scroll.scrollTop !== prependAnchor.current.scrollTop) prependAnchor.current = null
+    if (!prependAnchor.current && !followingRef.current && index < firstVisibleRef.current) {
       if (sync) {
         scroll.scrollTop = Math.max(0, scroll.scrollTop + delta)
       } else {

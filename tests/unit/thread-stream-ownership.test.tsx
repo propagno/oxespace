@@ -76,6 +76,68 @@ describe('stream ownership', () => {
     }
   })
 
+  it('does not wake the renderer for invalid or repeated chunks and still accepts overlap and history', () => {
+    const prior = useThreadStore.getState()
+    const frames: (() => void)[] = []
+    const base = snapshot()
+    let send!: (event: ThreadStreamEvent) => void
+    vi.stubGlobal('oxe', { thread: { onStream: (cb: typeof send) => { send = cb; return () => {} } } })
+    useThreadStore.setState({ snapshot: base, secondaryId: null })
+    const stop = startLiveText(cb => frames.push(cb), () => {})
+    const write = (at: number, text: string) => send({ threadId: 't', owner: liveTurnKey(base), chunks: [{ id: 'm', at, text }] })
+    try {
+      write(-1, 'ignored')
+      write(0, '')
+      const invalidFrames = frames.length
+      frames.shift()?.()
+      write(0, 'Olá 🚀')
+      frames.shift()!()
+      const displayed = useThreadStore.getState().snapshot
+      let replayFrames = 0
+      for (let i = 0; i < 100; i++) {
+        write(0, 'Olá 🚀')
+        replayFrames += frames.length
+        frames.shift()?.()
+      }
+      expect({ invalidFrames, replayFrames }).toEqual({ invalidFrames: 0, replayFrames: 0 })
+      expect(useThreadStore.getState().snapshot).toBe(displayed)
+      write(4, '🚀!')
+      frames.shift()!()
+      expect(useThreadStore.getState().snapshot?.events.at(-1)).toEqual(answer('Olá 🚀!'))
+      useThreadStore.setState({ snapshot: snapshot('B', 'Olá ') })
+      expect(useThreadStore.getState().snapshot?.events.at(-1)).toEqual(answer('Olá 🚀!'))
+    } finally {
+      stop()
+      useThreadStore.setState(prior, true)
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('does not re-evaluate streaming targets on unrelated draft updates', () => {
+    const prior = useThreadStore.getState()
+    const primary = snapshot()
+    const read = vi.fn(() => 'w')
+    Object.defineProperty(primary.thread, 'workspaceId', { get: read })
+    const setStreamTargets = vi.fn(async () => {})
+    vi.stubGlobal('oxe', { thread: { setStreamTargets } })
+    useThreadStore.setState({ snapshot: primary, secondaryId: null })
+    const stop = startLiveText()
+    try {
+      read.mockClear()
+      for (let i = 0; i < 100; i++) useThreadStore.getState().setDraft('t', String(i))
+      expect(read).not.toHaveBeenCalled()
+      expect(setStreamTargets).toHaveBeenCalledOnce()
+      const other = snapshot()
+      other.thread.id = 'split'
+      useThreadStore.setState({ secondaryId: 'split', snapshotCache: { split: other } })
+      expect(setStreamTargets).toHaveBeenLastCalledWith([{ id: 't', workspaceId: 'w' }, { id: 'split', workspaceId: 'w' }])
+    } finally {
+      stop()
+      useThreadStore.setState(prior, true)
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('drops stale buffered writes and frames on turnover, before merging the same ID', () => {
     let owner = 'A'
     const save = vi.fn(), publish = vi.fn()
@@ -154,7 +216,9 @@ describe('overlapping UTF-16 fragments', () => {
   it('keeps disjoint tails while a history read fills the missing middle', () => {
     const tails: LiveTails = new Map()
     extendTail(tails, { id: 'm', at: 0, text: 'ab' })
-    extendTail(tails, { id: 'm', at: 4, text: 'ef' })
+    expect(extendTail(tails, { id: 'm', at: 4, text: 'ef' })).toBe(true)
+    expect(extendTail(tails, { id: 'm', at: 5, text: 'f' })).toBe(false)
+    expect(extendTail(tails, { id: 'm', at: 0, text: 'ab' })).toBe(false)
     expect(applyTails(snapshot(), tails).snapshot?.events.at(-1)).toEqual(answer('ab'))
     expect(applyTails(snapshot('B', 'abcd'), tails).snapshot?.events.at(-1)).toEqual(answer('abcdef'))
   })

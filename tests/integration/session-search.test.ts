@@ -1,7 +1,8 @@
+import Database from 'better-sqlite3'
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { SessionSearchIndex, SessionSearchService, discoverTranscripts } from '../../electron/main/services/session-search'
 import { buildMatchLadder, parseSessionQuery } from '../../electron/main/services/session-search/query'
 import { parseTranscriptLine } from '../../electron/main/services/session-search/transcript'
@@ -141,6 +142,171 @@ describe('SessionSearchIndex', () => {
     index.refresh()
     expect(index.search({ query: 'pelican' }).hits).toHaveLength(1)
     expect(index.search({ query: 'worktree cleanup' }).hits).toHaveLength(0)
+  })
+
+  test('reports pending blocks until the last complete record is searchable exactly once', () => {
+    writeFileSync(claudeFile, claudeLine('assistant', 'abc '.repeat(270)).repeat(900) + claudeLine('user', 'aftermarker'))
+    let done = index.refresh()
+    for (let pass = 0; !done && pass < 100; pass++) done = index.refresh()
+    expect(done).toBe(true)
+    expect(index.search({ query: 'aftermarker' }).hits[0]?.messageCount).toBe(901)
+    index.refresh()
+    expect(index.search({ query: 'aftermarker' }).hits[0]?.messageCount).toBe(901)
+  })
+
+  test('advances past a 600 KiB record with a UTF-8 boundary and CRLF', () => {
+    const large = claudeLine('user', 'caju ' + '🌊'.repeat(153600)).replace('\n', '\r\n')
+    writeFileSync(claudeFile, large + claudeLine('assistant', 'aftermarker'))
+    for (let pass = 0; pass < 20 && !index.refresh(); pass++) { /* next slice */ }
+    expect(index.search({ query: 'aftermarker' }).hits[0]?.messageCount).toBe(2)
+    expect(index.search({ query: 'caju' }).hits).toHaveLength(1)
+  })
+
+  test('waits on an incomplete long line and resumes when the writer appends the newline', () => {
+    const text = claudeLine('user', 'maracaju ' + 'x'.repeat(620000))
+    writeFileSync(claudeFile, text.slice(0, -1))
+    expect(index.refresh()).toBe(true)
+    expect(index.search({ query: 'maracaju' }).hits).toHaveLength(0)
+    appendFileSync(claudeFile, '\n')
+    expect(index.refresh()).toBe(true)
+    expect(index.search({ query: 'maracaju' }).hits[0]?.messageCount).toBe(1)
+  })
+
+  test('shares small slices fairly and finishes indexing without new keystrokes', async () => {
+    writeFileSync(claudeFile, claudeLine('user', 'aracaju '.repeat(200)).repeat(200) + claudeLine('assistant', 'finalmarker'))
+    const service = new SessionSearchService(index, { sliceMs: 0 })
+    expect(service.search({ query: 'finalmarker' }).indexing).toBe(true)
+    await vi.waitFor(() => {
+      const result = service.search({ query: 'finalmarker' })
+      expect(result.indexing).toBe(false)
+      expect(result.hits[0]?.messageCount).toBe(201)
+      expect(result.indexedSessions).toBe(2)
+    })
+  })
+
+  test('excludes the previous provider root before the first query, without dropping the other provider', () => {
+    const file = join(home, 'cache.sqlite')
+    vi.stubEnv('CLAUDE_CONFIG_DIR', join(home, 'claude'))
+    vi.stubEnv('CODEX_HOME', join(home, 'codex'))
+    try {
+      const original = new SessionSearchIndex(file)
+      try { original.refresh() } finally { original.close() }
+      vi.stubEnv('CLAUDE_CONFIG_DIR', join(home, 'other'))
+      const switched = new SessionSearchIndex(file)
+      try {
+        expect(switched.search({ query: 'scanner' }).hits).toEqual([])
+        expect(switched.search({ query: 'reconnect' }).hits).toHaveLength(1)
+        expect(switched.indexedSessions).toBe(1)
+      } finally { switched.close() }
+    } finally { vi.unstubAllEnvs() }
+  })
+
+  test('retains the previous index when discovery omits a file that still exists', () => {
+    index.refresh()
+    index.refresh(250, [])
+    expect(index.indexedSessions).toBe(2)
+  })
+
+  test('shares progressive interest, pauses on expiry and resumes on the next search', () => {
+    vi.useFakeTimers()
+    const refresh = vi.spyOn(index, 'refresh').mockReturnValue(false)
+    const pause = vi.spyOn(index, 'pause')
+    const service = new SessionSearchService(index)
+    try {
+      service.search({ query: 'worktree', progressive: true })
+      vi.advanceTimersByTime(3000)
+      service.search({ query: 'scanner', progressive: true })
+      vi.advanceTimersByTime(2000)
+      expect(pause).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(2100)
+      expect(pause).toHaveBeenCalledTimes(1)
+      const calls = refresh.mock.calls.length
+      vi.advanceTimersByTime(15000)
+      expect(refresh).toHaveBeenCalledTimes(calls)
+      refresh.mockRestore()
+      service.search({ query: 'worktree', progressive: true })
+      vi.runAllTimers()
+      expect(index.search({ query: 'worktree' }).hits).toHaveLength(1)
+    } finally { service.close(); vi.useRealTimers() }
+  })
+
+  test('can close a service with an outstanding slice', () => {
+    const onRefresh = vi.spyOn(index, 'refresh')
+    vi.useFakeTimers()
+    try {
+      const service = new SessionSearchService(index)
+      service.kick()
+      service.close()
+      vi.runAllTimers()
+      expect(onRefresh).not.toHaveBeenCalled()
+    } finally { vi.useRealTimers() }
+  })
+
+  test('searches oversized Claude text and Codex attachments, including text after an image', () => {
+    const large = 'x'.repeat(9 * 1024 * 1024)
+    writeFileSync(claudeFile, claudeLine('user', 'maracaju ' + large + ' clippedmarker') + claudeLine('user', 'othermarker'))
+    const codex = join(codexRoot, '2026', '10', '02', 'rollout-' + CODEX_ID + '.jsonl')
+    writeFileSync(codex, codexMeta() + JSON.stringify({
+      type: 'response_item', payload: { type: 'message', role: 'user', content: [
+        { type: 'input_image', image_url: 'data:image/png;base64,' + large + ' \\"hiddenmarker' },
+        { type: 'input_text', text: 'pitangamarker ação' }
+      ] }
+    }) + '\r\n')
+    expect(index.refresh()).toBe(true)
+    expect(index.search({ query: 'maracaju' }).hits[0]?.messageCount).toBe(2)
+    expect(index.search({ query: 'othermarker' }).hits[0]?.messageCount).toBe(2)
+    expect(index.search({ query: 'pitangamarker' }).hits[0]?.agent).toBe('codex')
+    for (const query of ['clippedmarker', 'hiddenmarker']) expect(index.search({ query }).hits).toEqual([])
+  })
+
+  test('waits for the newline, rejects malformed escapes beyond the retained prefix and never treats a suffix as a new line', () => {
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      writeFileSync(claudeFile, claudeLine('user', 'brokenmarker ' + '🌊'.repeat(2_100_000)).replace('"}]', '\\q"}]').trimEnd())
+      expect(index.refresh()).toBe(true)
+      expect(warning).not.toHaveBeenCalled()
+      appendFileSync(claudeFile, '\n' + claudeLine('user', 'othermarker'))
+      expect(index.refresh()).toBe(true)
+      expect(index.search({ query: 'brokenmarker' }).hits).toEqual([])
+      expect(index.search({ query: 'othermarker' }).hits[0]?.messageCount).toBe(1)
+      expect(warning).toHaveBeenCalledTimes(1)
+    } finally { warning.mockRestore() }
+  })
+
+  test('revisits a skipped large record when upgrading a v1 disk cache', () => {
+    const file = join(home, 'upgrade.sqlite3')
+    const open = () => new SessionSearchIndex(file, () => discoverTranscripts(claudeRoot, codexRoot))
+    writeFileSync(claudeFile, claudeLine('user', 'upgrademarker ' + 'z'.repeat(8 * 1024 * 1024)))
+    const prior = open()
+    try { expect(prior.refresh()).toBe(true) } finally { prior.close() }
+    const db = new Database(file)
+    try {
+      db.prepare('DELETE FROM fts WHERE path = ?').run(claudeFile)
+      db.prepare('UPDATE files SET messages = 0 WHERE path = ?').run(claudeFile)
+      db.pragma('user_version = 1')
+    } finally { db.close() }
+    const upgraded = open()
+    try {
+      expect(upgraded.search({ query: 'websocket' }).hits).toHaveLength(1)
+      expect(upgraded.refresh()).toBe(true)
+      expect(upgraded.search({ query: 'upgrademarker' }).hits[0]?.messageCount).toBe(1)
+    } finally { upgraded.close() }
+  })
+
+  test('rolls back a failed disk slice and retries from the last committed offsets', () => {
+    const file = join(home, 'index.sqlite3')
+    const disk = new SessionSearchIndex(file, () => discoverTranscripts(claudeRoot, codexRoot))
+    const control = new Database(file)
+    try {
+      control.exec(`CREATE TRIGGER stop_second BEFORE INSERT ON files WHEN (SELECT COUNT(*) FROM files) = 1
+        BEGIN SELECT RAISE(ABORT, 'test failure'); END`)
+      expect(() => disk.refresh()).toThrow('test failure')
+      expect(disk.indexedSessions).toBe(0)
+      control.exec('DROP TRIGGER stop_second')
+      expect(disk.refresh()).toBe(true)
+      expect(disk.indexedSessions).toBe(2)
+      expect(disk.search({ query: 'worktree' }).hits[0].messageCount).toBe(2)
+    } finally { control.close(); disk.close() }
   })
 
   test('drops sessions whose transcript disappeared', () => {

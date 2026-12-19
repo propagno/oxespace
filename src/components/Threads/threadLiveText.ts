@@ -93,15 +93,17 @@ function runLiveText(frame: (run: () => void) => unknown, cancelFrame: (handle: 
     if (event.owner === undefined ? target.thread.generation !== undefined || target.turns?.length : event.owner !== owner) return
     const previous = tails.get(event.threadId)
     const live: LiveTails = previous?.owner === owner ? previous.chunks : new Map()
-    let missing = false
+    let missing = false, changed = false
     for (const chunk of event.chunks) {
       const first = !missing && chunk.at === 0 && !live.has(chunk.id)
-      extendTail(live, chunk)
-      if (visible && live.has(chunk.id)) threadTiming?.receive(event.threadId, owner, chunk.id, chunk.at,
+      if (!extendTail(live, chunk)) continue
+      changed = true
+      threadTiming?.receive(event.threadId, owner, chunk.id, chunk.at,
         chunk.text.length, chunk === event.chunks[0] ? event.sentAt : undefined)
       // Only main knows the new row's position in the current turn.
-      if (first && live.has(chunk.id) && streamMessageIndex(target, chunk.id) < 0) missing = true
+      if (first && streamMessageIndex(target, chunk.id) < 0) missing = true
     }
+    if (!changed) return
     tails.set(event.threadId, { owner, chunks: live })
     if (missing) void state.refresh(event.threadId).catch(() => { /* The regular change batch retries. */ })
     if (pending === undefined && tails.size) {
@@ -139,8 +141,13 @@ function runLiveText(frame: (run: () => void) => unknown, cancelFrame: (handle: 
     syncTargets(useThreadStore.getState(), resume)
   })
   // A read of main that holds less than what was streamed is extended at once.
-  const unsubscribeStore = useThreadStore.subscribe(state => {
+  const unsubscribeStore = useThreadStore.subscribe((state, previous) => {
     if (!visible) return
+    // Drafts and sidebar metadata also update this store. Only the displayed
+    // snapshots can change ownership or require a tail to be reapplied.
+    const id = state.secondaryId
+    if (targetsKey && state.snapshot === previous.snapshot && id === previous.secondaryId &&
+      (!id || state.snapshotCache[id] === previous.snapshotCache[id])) return
     syncTargets(state)
     const primaryNeeds = Boolean(state.snapshot && state.snapshot !== produced.get(state.snapshot.thread.id) && tails.has(state.snapshot.thread.id))
     const secSnap = state.secondaryId ? state.snapshotCache[state.secondaryId] : undefined

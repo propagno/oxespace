@@ -92,6 +92,40 @@ describe('ThreadLiveActivity OXESpace motion indicator', () => {
     expect(document.querySelector('.thread-live-activity-tool')).toHaveTextContent(/5s/)
   })
 
+  it('pauses offscreen motion without hiding status and releases the observer on completion', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(10_000)
+    const observe = vi.fn(), disconnect = vi.fn()
+    let intersect!: (shown: boolean) => void
+    vi.stubGlobal('IntersectionObserver', class {
+      observe = observe
+      disconnect = disconnect
+      constructor(cb: IntersectionObserverCallback) {
+        intersect = shown => cb([{ isIntersecting: shown } as IntersectionObserverEntry], this as unknown as IntersectionObserver)
+      }
+    })
+    try {
+      const snapshot = runningSnapshot()
+      const view = render(<ThreadLiveActivity snapshot={snapshot} />)
+      const indicator = view.container.querySelector('[data-ui="live-activity"]')!
+      expect(observe).toHaveBeenCalledWith(indicator)
+      intersect(false)
+      expect(indicator).toHaveAttribute('data-motion-paused')
+      act(() => { vi.advanceTimersByTime(1000) })
+      expect(indicator).toHaveAttribute('data-motion-paused')
+      expect(screen.getByRole('status')).toHaveTextContent('Analyzing request')
+      expect(indicator.querySelector('.thread-live-activity-tool')).toHaveTextContent('6s')
+      intersect(true)
+      expect(indicator).not.toHaveAttribute('data-motion-paused')
+      expect(indicator.querySelector('[data-ui="oxespace-motion"]')).not.toBeNull()
+      view.rerender(<ThreadLiveActivity snapshot={{ ...snapshot, thread: { ...snapshot.thread, status: 'idle' } }} />)
+      expect(disconnect).toHaveBeenCalledOnce()
+      expect(view.container.querySelector('[data-ui="live-activity"]')).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('surfaces the active running tool target in normal mode during streaming', () => {
     vi.useFakeTimers()
     vi.setSystemTime(10_000)

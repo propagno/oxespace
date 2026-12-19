@@ -6,11 +6,12 @@
 // back and the app quits again. Each quit must end the process within 2 s, leave neither the PTY host nor a known
 // shell alive, and release the app's stdio within 1 s of the exit (no child holding it).
 import type { ChildProcess } from 'node:child_process'
-import { mkdirSync, mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { freemem, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { withoutLiveApp } from './helpers/live-app-env'
+import { launchForPerf, packagedExecutable } from './helpers/perf-launch'
+import { syntheticPerfEnv } from './helpers/perf-profile'
 import { ptyHost } from './helpers/pty-host'
 
 const QUIT_MS = 2_000
@@ -19,22 +20,34 @@ const LAYOUTS = [12, 4]
 const TOTAL = LAYOUTS.reduce((sum, panes) => sum + panes, 0)
 
 const root = mkdtempSync(join(tmpdir(), 'oxe-quit-many-'))
-const repos = LAYOUTS.map((_, index) => join(root, `repo-${index}`))
-for (const repo of repos) mkdirSync(repo, { recursive: true })
 
 interface Launched { app: ElectronApplication; page: Page; child: ChildProcess }
-async function launch(): Promise<Launched> {
-  const app = await electron.launch({ args: [join(process.cwd(), 'e2e', 'electron-main.cjs')], env: {
-    ...withoutLiveApp(process.env), TZ: 'UTC', OXESPACE_DISABLE_SINGLE_INSTANCE: '1', OXESPACE_E2E_MOCK_NATIVE: '0', OXESPACE_QUIT_TRACE: '1', OXESPACE_LOCALE: 'en-US',
-    OXESPACE_DB_PATH: join(root, 'oxespace.sqlite3'), CLAUDE_CONFIG_DIR: join(root, 'claude-config'), CODEX_HOME: join(root, 'codex-home'),
-    GIT_CEILING_DIRECTORIES: root, ANTHROPIC_API_KEY: '', OPENAI_API_KEY: ''
-  } })
+async function launch(profile = root): Promise<Launched> {
+  // Run the same probe against another locally built worktree without touching its test files.
+  const control = process.env.OXE_QUIT_BUILD_ROOT
+  const entry = join(control || process.cwd(), 'e2e', 'electron-main.cjs')
+  if (control && packagedExecutable()) throw new Error('Choose a control build or a packaged executable, never both')
+  const env = {
+    ...process.env,
+    ...(control ? { OXESPACE_RUST_PTY_DAEMON: realpathSync.native(join(control, 'out', 'native',
+      process.platform === 'win32' ? 'oxe-pty-daemon.exe' : 'oxe-pty-daemon')) } : {}),
+    TZ: 'UTC', OXESPACE_DISABLE_SINGLE_INSTANCE: '1', OXESPACE_E2E_MOCK_NATIVE: '0', OXESPACE_QUIT_TRACE: '1', OXESPACE_LOCALE: 'en-US',
+    OXESPACE_DB_PATH: join(profile, 'oxespace.sqlite3'), GIT_CEILING_DIRECTORIES: profile
+  }
+  const app = control
+    ? await electron.launch({ args: [entry], env: syntheticPerfEnv(env) })
+    : await launchForPerf(env)
   // Kept at launch: Playwright stops answering app.process() once the app has gone.
   const child = app.process()
-  const page = await app.firstWindow()
-  await page.waitForLoadState('load')
-  await page.setViewportSize({ width: 1600, height: 1000 })
-  return { app, page, child }
+  try {
+    const page = await app.firstWindow()
+    await page.waitForLoadState('load')
+    await page.setViewportSize({ width: 1600, height: 1000 })
+    return { app, page, child }
+  } catch (error) {
+    await app.close()
+    throw error
+  }
 }
 
 const visibleHost = (page: Page) => page.locator('.workspace-host:not(.workspace-host-hidden)')
@@ -67,6 +80,19 @@ async function shells(page: Page): Promise<{ ids: string[]; running: number; pid
 
 const wait = <T>(ms: number, value: T): Promise<T> => new Promise(resolve => setTimeout(() => resolve(value), ms))
 const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM' } }
+
+// The standalone Rust daemon does not appear in Electron's utility metrics.
+// Read only the PID from this test's private profile. Never log the descriptor.
+async function terminalOwner(app: ElectronApplication): Promise<number | null> {
+  const host = await ptyHost(app)
+  if (host.pid) return host.pid
+  const profile = await app.evaluate(({ app }) => app.getPath('userData'))
+  const file = join(profile, 'pty-daemon.json')
+  if (!existsSync(file)) return null
+  const { pid } = JSON.parse(readFileSync(file, 'utf8')) as { pid?: number }
+  if (!pid || !Number.isSafeInteger(pid) || pid < 2 || !alive(pid)) throw Error('Invalid test PTY daemon PID')
+  return pid
+}
 
 interface QuitResult { closeState: 'resolved' | 'rejected' | 'timeout' | 'no-exit'; observed: number; exitMs: number | null; code: number | null; signal: string | null; pipesMs: number | null; closeMs: number | null; left: number[] }
 
@@ -160,28 +186,50 @@ function expectQuick(result: QuitResult, what: string): void {
 
 test.describe.configure({ mode: 'serial' })
 
-test('sair com 16 shells criados nesta sessão leva até 2 s e não deixa processo', async () => {
-  test.setTimeout(180_000)
-  const launched = await launch()
+async function verifyCreated(profile: string, layouts: number[], full: boolean): Promise<void> {
+  const count = layouts.reduce((sum, panes) => sum + panes, 0)
+  const repos = layouts.map((_, index) => join(profile, `repo-${index}`))
+  for (const repo of repos) mkdirSync(repo, { recursive: true })
+  const launched = await launch(profile)
   try {
-    for (const [index, panes] of LAYOUTS.entries()) await createWorkspace(launched.page, repos[index], panes)
-    // Keep the immediate-close regression by default. The extra qualification
-    // waits for 16 distinct live shells before starting the same stopwatch.
-    const full = process.env.OXE_BENCH_QUIT_16 === '1'
+    const started = performance.now()
+    for (const [index, panes] of layouts.entries()) await createWorkspace(launched.page, repos[index], panes)
     if (full) await expect.poll(async () => {
       const { running, pids } = await shells(launched.page)
-      return running === TOTAL ? new Set(pids.filter(alive)).size : 0
-    }, { timeout: 30_000 }).toBe(TOTAL)
-    const host = await ptyHost(launched.app)
+      return running === count ? new Set(pids.filter(alive)).size : 0
+    }, { timeout: 30_000 }).toBe(count)
+    const owner = await terminalOwner(launched.app)
     const { ids, pids } = await shells(launched.page)
-    expect(ids).toHaveLength(TOTAL)
-    if (full) expect(new Set(pids.filter(alive)).size).toBe(TOTAL)
-    const result = await quitTimed(launched, [...(host.pid ? [host.pid] : []), ...pids])
-    expectQuick(result, `${TOTAL} shells created in this session (${pids.length} with a pid, PTY host ${host.pid ?? 'absent'})`)
+    expect(ids).toHaveLength(count)
+    if (full) {
+      expect(new Set(pids.filter(alive)).size).toBe(count)
+      console.log('[quit-ready]', { count, ms: Math.round(performance.now() - started) })
+    }
+    const result = await quitTimed(launched, [...(owner ? [owner] : []), ...pids])
+    expectQuick(result, `${count} shells created in this session (${pids.length} with a pid, PTY owner ${owner ?? 'absent'})`)
   } finally {
-    // Quick when the app has already gone; otherwise ends it (e2e/helpers/electron-close.ts).
     await launched.app.close().catch(() => undefined)
   }
+}
+
+// Manual qualification only. Serial mode stops escalation on the first failure.
+// The existing immediate-close and restored-profile checks remain mandatory.
+if (process.env.OXE_QUIT_LADDER === '1') {
+  for (const layouts of [[1], [4], [4, 4], LAYOUTS]) {
+    const count = layouts.reduce((sum, panes) => sum + panes, 0)
+    test(`quit ladder with ${count} confirmed live shells`, async () => {
+      test.setTimeout(180_000)
+      if (freemem() < 2 * 2 ** 30) throw Error('Insufficient free memory for the next shell count')
+      const profile = realpathSync.native(mkdtempSync(join(tmpdir(), 'oxe-quit-ladder-')))
+      await verifyCreated(profile, layouts, true)
+      if (realpathSync.native(profile) === profile) rmSync(profile, { recursive: true, force: true, maxRetries: 3 })
+    })
+  }
+}
+
+test('sair com 16 shells criados nesta sessão leva até 2 s e não deixa processo', async () => {
+  test.setTimeout(180_000)
+  await verifyCreated(root, LAYOUTS, process.env.OXE_BENCH_QUIT_16 === '1')
 })
 
 test('os 16 shells voltam na reabertura e sair de novo leva até 2 s', async () => {
@@ -199,10 +247,10 @@ test('os 16 shells voltam na reabertura e sair de novo leva até 2 s', async () 
     expect(visible).toBeGreaterThan(0)
     await expect.poll(async () => (await shells(launched.page)).running, { timeout: 90_000 }).toBeGreaterThanOrEqual(visible)
     await launched.page.waitForTimeout(2_000)
-    const host = await ptyHost(launched.app)
+    const owner = await terminalOwner(launched.app)
     const { pids, running } = await shells(launched.page)
-    const result = await quitTimed(launched, [...(host.pid ? [host.pid] : []), ...pids])
-    expectQuick(result, `${TOTAL} shells restored (${running} running, PTY host ${host.pid ?? 'absent'})`)
+    const result = await quitTimed(launched, [...(owner ? [owner] : []), ...pids])
+    expectQuick(result, `${TOTAL} shells restored (${running} running, PTY owner ${owner ?? 'absent'})`)
   } finally {
     // Quick when the app has already gone; otherwise ends it (e2e/helpers/electron-close.ts).
     await launched.app.close().catch(() => undefined)

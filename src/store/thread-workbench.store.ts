@@ -7,9 +7,9 @@ export const REVIEW_DEFAULT_WIDTH = 420
 export const CONVERSATION_MIN_WIDTH = 360
 
 export type ThreadPanel = 'session' | 'changes' | 'plan' | 'git' | 'files' | 'search' | 'background' | 'preview' | 'terminal' | 'requests' | 'network' | 'android' | 'queries' | 'containers'
-/** OXE-579: what Changes compares: where the task began (the places view) or two branches (OxeCode's picker). */
+/** @deprecated Accepted from older workbench snapshots. Desktop comparison now belongs to the checkout. */
 export type ThreadChangesCompare = 'task' | 'branches'
-/** `turnId`: Changes shows only what that turn changed, instead of the whole branch. `width`: this conversation's panel width (OXC-4). `compare`: the comparison Changes shows, kept per conversation (OXE-579). */
+/** `turnId`: Changes shows only what that turn changed, instead of the whole branch. `width`: this conversation's panel width (OXC-4). */
 export interface ThreadWorkbenchView { panel: ThreadPanel | null; selection?: string; turnId?: string; width?: number; compare?: ThreadChangesCompare }
 interface WorkbenchState {
   views: Record<string, ThreadWorkbenchView>
@@ -46,8 +46,8 @@ export const useThreadWorkbenchStore = create<WorkbenchState>()(persist(set => (
   name: 'oxespace-thread-workbench',
   partialize: state => ({
     width: state.width,
-    views: Object.fromEntries(Object.entries(state.views).flatMap(([id, view]): Array<[string, ThreadWorkbenchView]> => view.width === undefined && view.compare === undefined ? [] : [[id, {
-      panel: null, ...(view.width !== undefined ? { width: view.width } : {}), ...(view.compare !== undefined ? { compare: view.compare } : {})
+    views: Object.fromEntries(Object.entries(state.views).flatMap(([id, view]): Array<[string, ThreadWorkbenchView]> => view.width === undefined ? [] : [[id, {
+      panel: null, width: view.width
     }]]))
   })
 }))

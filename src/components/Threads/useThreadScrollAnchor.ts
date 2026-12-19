@@ -63,7 +63,8 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
     const el = timeline.current
     if (!el || !snapshot?.page?.hasMore || loadingEarlier) return
     // The virtualizer anchors the visible key on prepend, excluding concurrent growth below it.
-    following.current = false
+    cancelScrollRestore('up')
+    userScrollIntent.current = false
     const loadingId = snapshot.thread.id
     setLoadingEarlier(true)
     setHistoryFeedback(null)
@@ -175,6 +176,9 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
       const el = event.currentTarget; if (!el.clientHeight || !snapshot) return
       updateTimelineViewport.current?.()
       if (restoreTop.current !== null) return
+      // Only a reader crossing the top threshold can request a page.
+      // Layout corrections after prepending rows must not chain more reads.
+      const reachedTop = lastTop.current > 32 && el.scrollTop <= 32
       const movedUp = el.scrollTop < lastTop.current - 1
       lastTop.current = el.scrollTop
       // Dragging the scrollbar reports no direction; read it from the movement.
@@ -183,7 +187,7 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
       // up: the conversation stopped following and offered "Latest messages" while already showing them.
       const loweredToEnd = el.scrollHeight - el.scrollTop - el.clientHeight <= 1
       if (userScrollIntent.current && movedUp && !loweredToEnd) { following.current = false; lastScrollDirection.current = 'up' }
-      if (el.scrollTop <= 32 && snapshot.page?.hasMore && !loadingEarlier) void loadEarlier()
+      if (reachedTop && userScrollIntent.current && snapshot.page?.hasMore && !loadingEarlier) void loadEarlier()
       const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight <= 64
       const farFromEnd = el.scrollHeight - el.scrollTop - el.clientHeight > 140
       if (following.current && !atEnd && !userScrollIntent.current && !pointerHeld.current) {

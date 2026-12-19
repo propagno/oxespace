@@ -255,6 +255,7 @@ export class ThreadOrchestrator {
     this.snapshots.delete(id)
     this.lastActivity.delete(id)
     this.sessionGrants.delete(id)
+    this.sessions.forget(id)
     this.turns.forget(id)
     this.placeObserver.forget(id)
     this.placeActions.dropThread(id)
@@ -282,7 +283,6 @@ export class ThreadOrchestrator {
     this.readThread(id)
     return this.history.artifact(id, artifactId)
   }
-
 
   async historyPage(id: string, before?: number, limit?: number): Promise<import('../../../../shared/types/thread').ThreadHistoryPage> {
     this.deltas.flush(id)

@@ -207,7 +207,7 @@ test('AG-10 §2.3 in the app: a real change shows in the working-set bar on top 
     await toggle.click()
     await expect(bar).toContainText('refund-notes.md')
     await bar.getByRole('button', { name: 'View changes' }).click()
-    await expect(page.getByRole('tabpanel', { name: cat('thread', 'workbench.tabs.changes') }).getByText('refund-notes.md'), 'the Changes panel lists it').toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('tabpanel', { name: cat('thread', 'workbench.tabs.changes') }).getByRole('treeitem', { name: 'refund-notes.md' }), 'the Changes panel lists it').toBeVisible({ timeout: 30_000 })
   } finally {
     await app.close()
   }
