@@ -27,7 +27,6 @@
  * Run: npx playwright test --config playwright.tools.config.ts perceived-perf.spec.ts --workers=1 --reporter=line
  */
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { acceptedBeta4Risk } from './helpers/beta4-release'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -501,10 +500,6 @@ test('perceived performance: first feedback, first content and blank time per su
     const failed = over(check) && (!second || !again || over(again))
     if (second && over(check)) console.log(`[CONFIRM] ${check.label}: round 1 ${check.value.toFixed(0)}, round 2 ${again ? again.value.toFixed(0) : 'n/a'} (limit ${check.limit.toFixed(0)}) → ${failed ? 'regression' : 'runner noise'}`)
     const shown = again ? `${check.label} (round 1 ${check.value.toFixed(0)}, round 2 ${again.value.toFixed(0)})` : check.label
-    if (failed && acceptedBeta4Risk(process.env, process.env.npm_package_version ?? '', process.platform, check, again)) {
-      console.log(`::warning::1.6.24-beta.4 accepted regression, ${shown}, limit ${check.limit} ms, measured ${check.value} and ${again?.value} ms`)
-      continue
-    }
     expect.soft(failed ? Math.max(check.value, again?.value ?? -Infinity) : Math.min(check.value, check.limit), shown).toBeLessThanOrEqual(check.limit)
   }
 })
