@@ -9,10 +9,15 @@ const env = {
 const unsigned = { status: 'NotSigned', signer: '', timestamp: false }
 const valid = { status: 'Valid', signer: 'A'.repeat(40), timestamp: true }
 
-test('unsigned artifacts fail even when no signing configuration is present', () => {
+test('unsigned artifacts fail outside the authorized beta.5 release context', () => {
   const files = [unsigned, unsigned]
   assert.throws(() => verifyPublisher(env, files))
+  const release = { ...env, GITHUB_ACTOR: 'propagno', GITHUB_REF_PROTECTED: 'true',
+    GITHUB_WORKFLOW_REF: 'propagno/oxespace/.github/workflows/release.yml@refs/tags/v1.6.24-beta.5' }
+  assert.equal(verifyPublisher(release, files), 'unsigned')
   for (const change of [
+    { GITHUB_ACTOR: 'other' }, { GITHUB_REF_PROTECTED: 'false' }, { GITHUB_WORKFLOW_REF: 'ci.yml' },
+    { GITHUB_REF: 'refs/tags/v1.6.24-beta.6', VERSION: '1.6.24-beta.6' },
     { GITHUB_REF: 'refs/tags/v1.6.20', VERSION: '1.6.20' },
     { GITHUB_REF: 'refs/tags/v1.6.21', VERSION: '1.6.21' },
     { GITHUB_REF: 'refs/tags/v1.6.22', VERSION: '1.6.22' },
@@ -25,12 +30,13 @@ test('unsigned artifacts fail even when no signing configuration is present', ()
     { GITHUB_REF: 'refs/tags/v1.6.24' }, { VERSION: '1.6.24' }, { GITHUB_REPOSITORY: 'fork/oxespace' },
     { REQUIRED: 'true' }, { EXPECTED: valid.signer }, { HAS_CERTIFICATE: 'true' },
     { HAS_PASSWORD: 'true' }, { HAS_PASSWORD: undefined }
-  ]) assert.throws(() => verifyPublisher({ ...env, ...change }, files))
+  ]) assert.throws(() => verifyPublisher({ ...release, ...change }, files))
   for (const other of [valid, { ...unsigned, status: 'HashMismatch' }, { ...unsigned, status: 'UnknownError' },
     { ...unsigned, timestamp: true }, { ...unsigned, signer: valid.signer }]) {
-    assert.throws(() => verifyPublisher(env, [unsigned, other]))
+    assert.throws(() => verifyPublisher(release, [unsigned, other]))
+    assert.throws(() => verifyPublisher(release, [other, unsigned]))
   }
-  assert.throws(() => verifyPublisher(env, [unsigned]))
+  assert.throws(() => verifyPublisher(release, [unsigned]))
 })
 
 test('both binaries require the pinned publisher and a timestamp after approval', () => {
