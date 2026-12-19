@@ -115,7 +115,7 @@ test('resume and context indicator: big Claude transcripts', async () => {
   mkdirSync(claudeHome, { recursive: true })
   mkdirSync(join(root, 'data'), { recursive: true })
   const app = await launchForPerf({ ...process.env, OXESPACE_DISABLE_SINGLE_INSTANCE: '1', OXESPACE_E2E_MOCK_NATIVE: '0', OXESPACE_DB_PATH: join(root, 'data', 'oxespace.sqlite3'),
-    CLAUDE_CONFIG_DIR: claudeHome, HOME: home, USERPROFILE: home, CODEX_HOME: join(home, '.codex') })
+    CLAUDE_CONFIG_DIR: claudeHome, HOME: home, USERPROFILE: home, CODEX_HOME: join(home, '.codex') }, root)
   try {
     const page = await app.firstWindow()
     await page.getByTestId('btn-new-workspace').click()

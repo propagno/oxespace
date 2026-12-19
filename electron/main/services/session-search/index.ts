@@ -11,7 +11,7 @@ import Database from 'better-sqlite3'
 import type { Database as DatabaseHandle } from 'better-sqlite3'
 import { closeSync, fstatSync, openSync, readSync, readdirSync, statSync, unlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type {
   SessionSearchAgent,
   SessionSearchHit,
@@ -19,11 +19,13 @@ import type {
   SessionSearchResult
 } from '../../../../shared/types/session-search'
 import { buildMatchLadder, parseSessionQuery } from './query'
+import { LargeRecord } from './large-record'
 import { parseTranscriptLine } from './transcript'
-import { getActivePtyDaemonClient } from '../terminal/daemon-pty'
 
-const SCHEMA_VERSION = 1
-const CHUNK_BYTES = 512 * 1024
+const SCHEMA_VERSION = 2
+const CHUNK_BYTES = 64 * 1024
+// Bound memory even for an unbroken JSONL record (e.g. an embedded binary).
+const MAX_RECORD_BYTES = 8 * 1024 * 1024
 const DEFAULT_BUDGET_MS = 4_000
 const SESSION_ID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i
 
@@ -66,76 +68,36 @@ export function discoverTranscripts(
   return found
 }
 
-/**
- * Off-loop transcript discovery using the Rust PTY daemon when active,
- * falling back to synchronous `discoverTranscripts`.
- */
-export async function discoverTranscriptsAsync(
-  claudeProjectsRoot: string = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects'),
-  codexSessionsRoot: string = join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'sessions')
-): Promise<TranscriptSource[]> {
-  const daemon = getActivePtyDaemonClient()
-  if (daemon) {
-    try {
-      const files = await daemon.discoverNativeSessions({
-        claudeRoot: claudeProjectsRoot,
-        codexRoot: codexSessionsRoot
-      })
-      return files
-        .filter((file): file is typeof file & { agent: SessionSearchAgent } => file.agent === 'claude' || file.agent === 'codex')
-        .map(file => ({ agent: file.agent, path: file.path, mtimeMs: file.mtimeMs, size: file.size }))
-    } catch {
-      // Fall back to Node.js traversal when the daemon is unavailable.
+// Only advance the durable offset at a newline. If the first record spans
+// several blocks, join its bytes before decoding (UTF-8 can split anywhere).
+function readBlock(fd: number, offset: number, end: number, large?: LargeRecord): { text: string; usable: number; large?: LargeRecord } {
+  let position = large?.position ?? offset
+  const chunks: Buffer[] = []
+  while (position < end) {
+    const chunk = Buffer.allocUnsafe(Math.min(CHUNK_BYTES, end - position))
+    const read = readSync(fd, chunk, 0, chunk.length, position)
+    if (!read) break
+    const data = chunk.subarray(0, read)
+    const newline = !large && position === offset ? data.lastIndexOf(10) : data.indexOf(10)
+    if (newline >= 0) {
+      const usable = position + newline + 1 - offset
+      if (large) {
+        large.consume(data.subarray(0, newline))
+        return { text: large.finish(), usable }
+      }
+      chunks.push(data.subarray(0, newline))
+      return { text: (chunks.length === 1 ? chunks[0] : Buffer.concat(chunks)).toString('utf8'), usable }
     }
-  }
-  return discoverTranscripts(claudeProjectsRoot, codexSessionsRoot)
-}
-
-/**
- * Streaming Rust transcript search used on cold start while the local FTS5 cache
- * has not finished its first indexing pass yet.
- */
-export async function searchTranscriptsRustFallback(
-  input: SessionSearchInput,
-  claudeProjectsRoot: string = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects'),
-  codexSessionsRoot: string = join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'sessions')
-): Promise<SessionSearchHit[]> {
-  const query = input.query.trim()
-  if (!query) return []
-  const daemon = getActivePtyDaemonClient()
-  if (!daemon) return []
-  try {
-    const limit = Math.min(Math.max(input.limit ?? 20, 1), 100)
-    const cwdPrefix = input.cwd ? input.cwd.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() : null
-    const raw = await daemon.searchTranscripts({
-      query,
-      claudeRoot: claudeProjectsRoot,
-      codexRoot: codexSessionsRoot,
-      limit: Math.min(limit * 3, 100)
-    })
-    const hits: SessionSearchHit[] = []
-    for (const row of raw) {
-      if (row.agent !== 'claude' && row.agent !== 'codex') continue
-      if (input.agent && row.agent !== input.agent) continue
-      const cwdNorm = row.cwd ? row.cwd.replace(/\\/g, '/').toLowerCase() : ''
-      if (cwdPrefix && !(cwdNorm === cwdPrefix || cwdNorm.startsWith(cwdPrefix + '/'))) continue
-      hits.push({
-        agent: row.agent,
-        sessionId: row.sessionId,
-        title: null,
-        cwd: row.cwd,
-        updatedAt: row.updatedAt,
-        messageCount: row.matches,
-        snippet: row.snippet,
-        role: 'user',
-        resumeCommand: row.agent === 'claude' ? `claude --resume ${row.sessionId}` : `codex resume ${row.sessionId}`
-      })
-      if (hits.length >= limit) break
+    position += read
+    if (large || position - offset >= MAX_RECORD_BYTES) {
+      // Replay only this exceptional record in bounded slices. The first
+      // pass's buffers can be released before any projection work begins.
+      large?.consume(data)
+      return { text: '', usable: 0, large: position < end ? large ?? new LargeRecord(offset) : undefined }
     }
-    return hits
-  } catch {
-    return []
+    chunks.push(data)
   }
+  return { text: '', usable: 0 }
 }
 
 interface FileRow {
@@ -162,13 +124,43 @@ export class SessionSearchIndex {
     this.usesDefaultSources = sources === undefined
     this.sources = sources ?? (() => discoverTranscripts())
     this.db = this.open()
+    // Discovery is asynchronous. Do not serve cached hits from a different
+    // provider home on the first query, even if its files still exist.
+    if (this.usesDefaultSources) {
+      try { this.pruneOtherRoots() }
+      catch (error) { this.db.close(); throw error }
+    }
+  }
+
+  private pruneOtherRoots(): void {
+    const claude = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects')
+    const codex = join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'sessions')
+    const rows = this.db.prepare('SELECT path, agent FROM files').all() as TranscriptSource[]
+    const obsolete = rows.filter(({ path, agent }) => {
+      const parent = dirname(dirname(path))
+      return agent === 'claude' ? parent !== claude : dirname(dirname(parent)) !== codex
+    })
+    if (!obsolete.length) return
+    const paths = JSON.stringify(obsolete.map(row => row.path))
+    this.db.transaction(() => {
+      this.db.prepare('DELETE FROM fts WHERE path IN (SELECT value FROM json_each(?))').run(paths)
+      this.db.prepare('DELETE FROM files WHERE path IN (SELECT value FROM json_each(?))').run(paths)
+    })()
   }
 
   private open(): DatabaseHandle {
     const attempt = (): DatabaseHandle => {
       const db = new Database(this.filePath)
       const version = db.pragma('user_version', { simple: true }) as number
-      if (version !== SCHEMA_VERSION) {
+      if (version === 1) {
+        // Prior builds advanced past oversized records. Revisit only files
+        // that could contain one, without touching the source transcripts.
+        db.transaction(() => {
+          db.prepare('DELETE FROM fts WHERE path IN (SELECT path FROM files WHERE size >= ?)').run(MAX_RECORD_BYTES)
+          db.prepare('DELETE FROM files WHERE size >= ?').run(MAX_RECORD_BYTES)
+          db.pragma('user_version = ' + SCHEMA_VERSION)
+        })()
+      } else if (version !== SCHEMA_VERSION) {
         if (version !== 0) {
           // Older/other schema: it is only a cache, so start clean.
           db.close()
@@ -202,6 +194,7 @@ export class SessionSearchIndex {
   }
 
   close(): void {
+    this.pause()
     this.db.close()
   }
 
@@ -209,82 +202,102 @@ export class SessionSearchIndex {
     return (this.db.prepare('SELECT COUNT(*) AS n FROM files').get() as { n: number }).n
   }
 
-  /**
-   * Brings the index up to date, stopping when the time budget is spent (the
-   * remainder is picked up by the next call). Returns true when fully current.
-   */
+  private pass?: Generator<void>
+
+  pause(): void {
+    // Committed byte offsets survive. Resume from a fresh inventory after idle.
+    this.pass = undefined
+  }
+
+  /** Resume the same inventory between slices. A partial last line waits for a later scan. */
   refresh(budgetMs: number = DEFAULT_BUDGET_MS, prediscoveredSources?: TranscriptSource[]): boolean {
     if (this.indexing) return false
     this.indexing = true
-    const deadline = Date.now() + budgetMs
+    const deadline = performance.now() + budgetMs
     try {
-      const present = new Set<string>()
-      const known = new Map<string, FileRow>()
-      for (const row of this.db.prepare('SELECT path, size, mtime_ms, byte_offset FROM files').all() as FileRow[]) known.set(row.path, row)
-
-      const sources = prediscoveredSources ?? this.sources()
-      // Newest first so recent sessions become searchable before old ones.
-      const stamped = sources
-        .map((source) => {
-          if (source.mtimeMs !== undefined && source.size !== undefined) {
-            return { source, size: source.size, mtimeMs: source.mtimeMs }
+      const pass = this.pass ??= this.scan(prediscoveredSources ?? this.sources())
+      // One durable commit per slice instead of a disk sync for each tiny file.
+      // On rollback discard the generator too, so a retry reloads committed offsets.
+      return this.db.transaction(() => {
+        do {
+          if (pass.next().done) {
+            this.pass = undefined
+            return true
           }
-          try {
-            const s = statSync(source.path)
-            return { source, size: s.size, mtimeMs: s.mtimeMs }
-          } catch {
-            return null
-          }
-        })
-        .filter((s): s is NonNullable<typeof s> => s !== null)
-        .sort((a, b) => b.mtimeMs - a.mtimeMs)
-
-      let complete = true
-      for (const { source, size, mtimeMs } of stamped) {
-        present.add(source.path)
-        const row = known.get(source.path)
-        if (row && row.size === size && Math.floor(row.mtime_ms) === Math.floor(mtimeMs) && row.byte_offset >= size) continue
-        if (Date.now() >= deadline) {
-          complete = false
-          continue
-        }
-        this.indexFile(source, size, mtimeMs, row)
-      }
-
-      // Transcripts that disappeared: drop their rows.
-      for (const path of known.keys()) {
-        if (present.has(path)) continue
-        this.db.transaction(() => {
-          this.db.prepare('DELETE FROM fts WHERE path = ?').run(path)
-          this.db.prepare('DELETE FROM files WHERE path = ?').run(path)
-        })()
-      }
-      return complete
+        } while (performance.now() < deadline)
+        return false
+      })()
+    } catch (error) {
+      this.pass = undefined
+      throw error
     } finally {
       this.indexing = false
     }
   }
 
-  private indexFile(source: TranscriptSource, size: number, mtimeMs: number, row: FileRow | undefined): void {
-    // A file that shrank was rewritten (compaction, fork copy): start over.
-    const restart = !row || size < row.byte_offset
-    let offset = restart ? 0 : row.byte_offset
+  private *scan(sources: TranscriptSource[]): Generator<void> {
+    const known = new Map<string, FileRow>()
+    for (const row of this.db.prepare('SELECT path, size, mtime_ms, byte_offset FROM files').all() as FileRow[]) known.set(row.path, row)
+    const pending: Array<{ source: TranscriptSource; size: number; mtimeMs: number; row?: FileRow }> = []
+    for (const source of sources) {
+      const row = known.get(source.path)
+      known.delete(source.path)
+      try {
+        const { size, mtimeMs } = source.size !== undefined && source.mtimeMs !== undefined
+          ? { size: source.size, mtimeMs: source.mtimeMs } : statSync(source.path)
+        if (!row || row.size !== size || Math.floor(row.mtime_ms) !== Math.floor(mtimeMs) || row.byte_offset < size) {
+          pending.push({ source, size, mtimeMs, row })
+        }
+      } catch { /* A temporarily unavailable source retains its last good index. */ }
+    }
+    // Discovery may have returned only a partial listing. Confirm absence before pruning.
+    for (const path of known.keys()) {
+      try { statSync(path); continue }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') continue }
+      this.db.transaction(() => {
+        this.db.prepare('DELETE FROM fts WHERE path = ?').run(path)
+        this.db.prepare('DELETE FROM files WHERE path = ?').run(path)
+      })()
+      yield
+    }
+    let round = pending.sort((a, b) => b.mtimeMs - a.mtimeMs)
+    while (round.length) {
+      const next: typeof round = []
+      for (const job of round) {
+        const { source, size, mtimeMs, row } = job
+        let result = this.indexFile(source, size, mtimeMs, row)
+        // Only one projection buffer can be alive across time slices, even
+        // if thousands of transcripts contain large attachments.
+        while (result?.large) {
+          yield
+          result = this.indexFile(source, size, mtimeMs, row, result.large)
+        }
+        if (result) {
+          if (result.offset !== undefined) job.row = { path: source.path, size, mtime_ms: mtimeMs, byte_offset: result.offset }
+          next.push(job)
+        }
+        yield
+      }
+      round = next
+    }
+  }
+
+  private indexFile(source: TranscriptSource, size: number, mtimeMs: number, row?: FileRow, large?: LargeRecord):
+    { offset?: number; large?: LargeRecord } | undefined {
+    const restart = !row || size < row.size || (size === row.size && Math.floor(row.mtime_ms) !== Math.floor(mtimeMs))
+    let offset = !row || restart ? 0 : row.byte_offset
 
     let fd: number
+    try { fd = openSync(source.path, 'r') } catch { return }
     try {
-      fd = openSync(source.path, 'r')
-    } catch {
-      return
-    }
-    try {
-      const length = Math.min(fstatSync(fd).size - offset, CHUNK_BYTES)
-      if (length <= 0 && !restart) return
-      const buffer = Buffer.alloc(Math.max(0, length))
-      const read = length > 0 ? readSync(fd, buffer, 0, length, offset) : 0
-      // Only complete lines: a trailing partial write is picked up next time.
-      const end = buffer.subarray(0, read).lastIndexOf(0x0a)
-      const usable = end === -1 ? 0 : end + 1
-      const text = buffer.subarray(0, usable).toString('utf8')
+      // A moving file is reconciled against fresh metadata on the next discovery.
+      const end = Math.min(size, fstatSync(fd).size)
+      if (end < size) return
+      const block = readBlock(fd, offset, end, large)
+      if (block.large) return { large: block.large }
+      const { text, usable } = block
+      if (!usable && !restart) return
+      if (restart) row = undefined
 
       const insert = this.db.prepare('INSERT INTO fts (user_text, assistant_text, path, ts) VALUES (?, ?, ?, ?)')
       let sessionId = row ? (this.db.prepare('SELECT session_id FROM files WHERE path = ?').get(source.path) as { session_id: string }).session_id : null
@@ -340,6 +353,7 @@ export class SessionSearchIndex {
             added
           })
       })()
+      if (usable > 0 && offset < end) return { offset }
     } finally {
       closeSync(fd)
     }
@@ -408,43 +422,57 @@ class SchemaMismatch extends Error {}
 export class SessionSearchService {
   private running = false
   private lastCompleteAt = 0
+  private timer?: NodeJS.Timeout
+  private closed = false
+  private activeUntil = 0
 
   constructor(
     private readonly index: SessionSearchIndex,
-    private readonly options: { sliceMs?: number; minIntervalMs?: number } = {}
+    private readonly options: { sliceMs?: number; minIntervalMs?: number; discover?: () => Promise<TranscriptSource[] | undefined> } = {}
   ) {}
 
   search(input: SessionSearchInput): SessionSearchResult {
-    this.kick()
+    this.kick(input.progressive)
     const result = this.index.search(input)
     return { ...result, indexing: this.running }
   }
 
-  /** Runs one slice now and schedules the rest; safe to call at any rate. */
-  kick(): void {
+  /** Schedule at most one shared pass, even while discovery is outstanding. */
+  kick(progressive = false): void {
+    // Only progressive clients renew interest. Legacy one-shot searches still complete.
+    const now = Date.now()
+    const deadline = progressive ? now + 4_000 : Infinity
+    this.activeUntil = this.running ? Math.max(this.activeUntil, deadline) : deadline
     const minInterval = this.options.minIntervalMs ?? 15_000
-    if (this.running || Date.now() - this.lastCompleteAt < minInterval) return
+    if (this.closed || this.running || Date.now() - this.lastCompleteAt < minInterval) return
     this.running = true
     const runSlices = (prediscovered?: TranscriptSource[]): void => {
+      if (this.closed) return
       const cached = prediscovered
       const step = (): void => {
+        if (Date.now() > this.activeUntil) {
+          this.index.pause()
+          this.running = false
+          return
+        }
         let done: boolean
         try {
-          done = this.index.refresh(this.options.sliceMs ?? 250, cached)
+          done = this.index.refresh(this.options.sliceMs ?? 12, cached)
         } catch {
-          done = true
+          this.running = false
+          return
         }
         if (done) {
           this.running = false
           this.lastCompleteAt = Date.now()
         } else {
-          setTimeout(step, 10).unref?.()
+          this.timer = setTimeout(step, 10).unref()
         }
       }
-      setTimeout(step, 0).unref?.()
+      this.timer = setTimeout(step, 0).unref()
     }
-    if (this.index.usesDefaultSources) {
-      void discoverTranscriptsAsync()
+    if (this.index.usesDefaultSources && this.options.discover) {
+      void this.options.discover()
         .then(sources => runSlices(sources))
         .catch(() => runSlices(undefined))
     } else {
@@ -453,6 +481,8 @@ export class SessionSearchService {
   }
 
   close(): void {
+    this.closed = true
+    clearTimeout(this.timer)
     this.index.close()
   }
 }

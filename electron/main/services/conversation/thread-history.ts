@@ -16,6 +16,7 @@ const DELIVERY_LIMIT = 250
 /** A client further behind than this rereads the window instead of paging deltas. */
 const DELTA_LIMIT = 500
 const PATCH_LIMIT = 512 * 1024
+const EARLIER_PAGE_BYTES = 512 * 1024
 const ARTIFACT_LIMIT = 64 * 1024 * 1024
 /** Events the debug inspector reads per request, and the size of each payload it returns. */
 const DEBUG_SCAN_LIMIT = 20000
@@ -395,11 +396,22 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
     const total = liveCount + native.count
     const upper = before === undefined ? liveCount : before
     if (!Number.isInteger(upper) || upper < (native.first ?? 0) || upper > liveCount) throw Error('Invalid history cursor')
-    const rows = this.prepare('SELECT seq, data_json FROM (SELECT seq, data_json FROM conversation_events WHERE thread_id = ? UNION ALL SELECT seq, data_json FROM conversation_native_history WHERE thread_id = ?) WHERE seq < ? ORDER BY seq DESC LIMIT ?').all(threadId, threadId, upper, limit) as { seq: number; data_json: string }[]
-    rows.reverse()
-    const next = rows[0]?.seq ?? upper
+    const statement = this.prepare('SELECT seq, data_json FROM (SELECT seq, data_json FROM conversation_events WHERE thread_id = ? UNION ALL SELECT seq, data_json FROM conversation_native_history WHERE thread_id = ?) WHERE seq < ? ORDER BY seq DESC LIMIT ?')
+    // Walk newest first so a byte-limited page stays contiguous. Stop before
+    // decoding the rest. A single large event must still advance the cursor.
+    const events: ThreadEvent[] = []
+    let bytes = 0, next = upper
+    for (const row of statement.iterate(threadId, threadId, upper, limit) as Iterable<{ seq: number; data_json: string }>) {
+      if (before !== undefined) {
+        bytes += Buffer.byteLength(row.data_json)
+        if (events.length && bytes > EARLIER_PAGE_BYTES) break
+      }
+      events.push(JSON.parse(row.data_json))
+      next = row.seq
+    }
+    events.reverse()
     const hasMore = next > (native.first ?? 0) || Boolean((JSON.parse(exists.data_json) as ConversationThread).nativeHistoryCursor)
-    return { events: rows.map(row => JSON.parse(row.data_json)), ...(hasMore ? { before: next } : {}), hasMore, total }
+    return { events, ...(hasMore ? { before: next } : {}), hasMore, total }
   }
 
   hasImportedBefore(threadId: string, before: number): boolean {

@@ -46,6 +46,10 @@ export class ThreadSessionSupervisor {
     return this.set(threadId, { state: 'closed', attempt: 0, changedAt: now })
   }
 
+  forget(threadId: string): void {
+    this.states.delete(threadId)
+  }
+
   canAttempt(threadId: string, now = Date.now()): boolean {
     const state = this.states.get(threadId)
     if (!state || state.state !== 'degraded') return true

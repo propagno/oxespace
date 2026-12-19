@@ -21,12 +21,14 @@ import { threadWorkingRoot } from './threadChanges'
 import { ThreadTurnReview } from './ThreadTurnReview'
 import { ThreadSessionPanel } from './ThreadSessionPanel'
 import { CollisionChips } from './CollisionChips'
-import { ThreadChangesCompare } from './ThreadChangesCompare'
 import { placesBridge } from './placesModel'
 import { THREAD_TOOL_PANELS } from './threadToolPanels'
-import { lazyFrom } from '../../lib/chunk'
+import { chunk, lazyFrom } from '../../lib/chunk'
 import { SHARED_PANEL_CHUNKS } from '../../lib/panelChunks'
 
+// Standalone callers of the old places API keep their component contract.
+// The desktop host always supplies branches and never loads this chunk.
+const PlacesChanges = lazyFrom(chunk(() => import('./PlacesChanges')), module => module.PlacesChanges)
 const GitControlPanel = lazyFrom(SHARED_PANEL_CHUNKS.git, module => module.GitControlPanel)
 const ChangesPanel = lazyFrom(SHARED_PANEL_CHUNKS.changes, module => module.ChangesPanel)
 const EditorPane = lazyFrom(SHARED_PANEL_CHUNKS.files, module => module.EditorPane)
@@ -73,7 +75,7 @@ function collectRequests(snapshot: ThreadSnapshot): ThreadRequest[] {
   return [...byId.values()].sort((a, b) => Number(b.state === 'pending') - Number(a.state === 'pending') || b.createdAt - a.createdAt)
 }
 
-export function ThreadChangesPanel({ snapshot, workspace, panel, onClose, onSendToConversation, onCompact, maximized = false, onToggleMaximized }: { snapshot: ThreadSnapshot; workspace?: Workspace; panel: ThreadPanel; onClose(): void; onSendToConversation?(prompt: string, extra?: { images?: PreviewAttachment[]; elements?: PreviewElementRef[] }): void | boolean | Promise<void | boolean>; /** Runs /compact in the conversation; without it the session panel offers no Compact. */ onCompact?(): void; maximized?: boolean; onToggleMaximized?(): void }) {
+export function ThreadChangesPanel({ snapshot, workspace, comparison, panel, onClose, onSendToConversation, onCompact, maximized = false, onToggleMaximized }: { snapshot: ThreadSnapshot; workspace?: Workspace; comparison?: 'branches'; panel: ThreadPanel; onClose(): void; onSendToConversation?(prompt: string, extra?: { images?: PreviewAttachment[]; elements?: PreviewElementRef[] }): void | boolean | Promise<void | boolean>; /** Runs /compact in the conversation; without it the session panel offers no Compact. */ onCompact?(): void; maximized?: boolean; onToggleMaximized?(): void }) {
   const { t } = useTranslation('thread')
   const tabBase = useId()
   const subagents = useMemo(() => snapshot.events.filter((event): event is Extract<ThreadEvent, { type: 'subagent' }> => event.type === 'subagent'), [snapshot.events])
@@ -91,12 +93,8 @@ export function ThreadChangesPanel({ snapshot, workspace, panel, onClose, onSend
   const root = threadWorkingRoot(snapshot.thread)
   const setPanel = (value: ThreadPanel) => { useThreadWorkbenchStore.getState().setView(id, { panel: value }) }
   const turnId = useThreadWorkbenchStore(state => state.views[id]?.turnId)
-  // U4.1: with main's places bridge, Changes groups the conversation's changes by place; without it, the project diff.
-  const bridge = placesBridge()
-  const hasPlaces = Boolean(bridge?.places && bridge.placeDiff)
-  const comparingBranches = useThreadWorkbenchStore(state => state.views[id]?.compare === 'branches')
-  const turnIds = snapshot.events.flatMap(event => event.type === 'turn-diff' ? [event.turnId] : [])
-  const lastTurnId = turnIds.length ? turnIds[turnIds.length - 1] : undefined
+  const bridge = comparison ? undefined : placesBridge()
+  const standalonePlaces = Boolean(bridge?.places && bridge.placeDiff)
   const scopedWorkspace = workspace ? { ...workspace, id: snapshot.thread.workspaceId, rootPath: root } : undefined
   // Only retain a Browser that was actually opened in this conversation.
   const previewOwner = JSON.stringify([id, snapshot.thread.workspaceId])
@@ -182,12 +180,12 @@ export function ThreadChangesPanel({ snapshot, workspace, panel, onClose, onSend
         <IconButton size="sm" label={t('workbench.close')} title={t('common.close')} icon={<X size={14} aria-hidden="true" />} onClick={onClose} />
       </div>
     </header>
-    {panel === 'changes' && (!hasPlaces || turnId || comparingBranches) && <CollisionChips key={id} threadId={id} compact />}
+    {panel === 'changes' && (!standalonePlaces || turnId) && <CollisionChips key={id} threadId={id} compact />}
     {panel === 'session' ? <div className="thread-review-body thread-tool-surface"><ThreadSessionPanel snapshot={snapshot} workspace={workspace} running={snapshot.thread.status === 'running' || snapshot.thread.status === 'approval'} onOpenPanel={setPanel} onCompact={onCompact} /></div>
       : panel === 'plan' ? <div className="thread-review-body thread-aux-body" role="tabpanel" aria-labelledby={tabId('plan')}>{latestPlan ? <ThreadPlan event={latestPlan} /> : <EmptyState compact title={t('workbench.tabs.noPlan')} />}</div>
       : panel === 'requests' ? <div className="thread-review-body thread-aux-body thread-aux-requests" role="tabpanel" aria-labelledby={tabId('requests')}>{requests.length ? requests.map(req => <ThreadRequestCard key={JSON.stringify([id, req.generation, req.id])} request={req} agent={snapshot.thread.provider} conversationId={id} disabled={req.state !== 'pending'} onRespond={async response => { await respondToThreadRequest(id, req, response) }} />) : <EmptyState compact title={t('workbench.tabs.noRequests')} />}</div>
       : panel === 'changes' && turnId ? <div className="thread-review-body thread-tool-surface" role="tabpanel" aria-labelledby={tabId('changes')}><ThreadTurnReview key={turnId} snapshot={snapshot} turnId={turnId} onShowAll={() => useThreadWorkbenchStore.getState().setView(id, { panel: 'changes', turnId: undefined })} onComment={text => onSendToConversation?.(text)} /></div>
-      : panel === 'changes' && hasPlaces ? <div className="thread-review-body thread-tool-surface" role="tabpanel" aria-labelledby={tabId('changes')}><ThreadChangesCompare threadId={id} workspaceId={snapshot.thread.workspaceId} rootPath={root} currentProvider={snapshot.thread.provider} onSend={onSendToConversation} onByTurn={lastTurnId ? () => useThreadWorkbenchStore.getState().setView(id, { panel: 'changes', turnId: lastTurnId }) : undefined} /></div>
+      : panel === 'changes' && standalonePlaces ? <div className="thread-review-body thread-tool-surface" role="tabpanel" aria-labelledby={tabId('changes')}><Suspense fallback={<LoadingState label={t('workbench.loadingChanges')} />}><PlacesChanges threadId={id} workspaceId={snapshot.thread.workspaceId} onSend={onSendToConversation} /></Suspense></div>
       : panel === 'changes' ? <div className="thread-review-body thread-tool-surface" role="tabpanel" aria-labelledby={tabId('changes')}><Suspense fallback={<LoadingState label={t('workbench.loadingChanges')} />}><ChangesPanel workspaceId={snapshot.thread.workspaceId} rootPath={root} threadId={snapshot.thread.id} currentProvider={snapshot.thread.provider} onSendComments={onSendToConversation ? async text => (await onSendToConversation(text)) !== false : undefined} /></Suspense></div>
       : panel === 'git' ? <div className="thread-review-body thread-tool-surface"><Suspense fallback={<LoadingState label={t('workbench.loadingGit')} />}><GitControlPanel workspaceId={snapshot.thread.workspaceId} rootPath={root} onOpenFile={openSearchFile} draft={() => threadCommitDraft(snapshot)} /></Suspense></div>
       : panel === 'files' ? <div className="thread-review-body thread-tool-surface">{scopedWorkspace ? <Suspense fallback={<LoadingState label={t('workbench.loadingFiles')} />}><EditorPane workspaceId={snapshot.thread.workspaceId} rootPath={root} /></Suspense> : unavailable}</div>

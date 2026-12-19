@@ -25,7 +25,7 @@ pub use diagnostics_parser::{
 pub use files::{list_workspace_files, search_workspace_files};
 pub use glob_matcher::{GlobPattern, IgnoreMatcher, IgnoreRule, MatchOutcome};
 pub use markdown::parse_markdown_outline;
-pub use sessions::{discover_native_sessions, search_transcripts};
+pub use sessions::{discover_native_sessions, search_transcripts, search_transcripts_until};
 pub use symbols::index_workspace_symbols;
 pub use thread_extract::{
     extract_github_pr_refs, extract_linked_prs_from_events, extract_thread_media_from_events,

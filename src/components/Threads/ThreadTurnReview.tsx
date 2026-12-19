@@ -8,7 +8,7 @@ import { Button, EmptyState, ErrorState, LoadingState } from '../../ui'
 import { ThreadHunkReview } from './ThreadHunkReview'
 import { TurnPath } from './ThreadFileActivity'
 import { threadChanges } from './threadChanges'
-import { placeGroups, placesBridge, placesStats } from './placesModel'
+import { placesBridge } from './placesModel'
 import { WithPathMenu } from '../PathMenu/usePathMenu'
 import { parseProjectPath } from '../../lib/projectPath'
 
@@ -43,12 +43,6 @@ export function ThreadTurnReview({ snapshot, turnId, onShowAll, onComment }: {
           if (!active) return
           const hasDirectFiles = Boolean(result?.places.some(place => (place.files?.length ?? 0) > 0 || place.writes > 0))
           if (hasDirectFiles) { onShowAll(); return }
-          if (result?.places.length && bridge.placeDiff) {
-            const diffs = await Promise.all(result.places.map(place => bridge.placeDiff!(id, place.id).catch(() => null)))
-            if (!active) return
-            const stats = placesStats(diffs.map(diff => (diff ? placeGroups(diff) : null)))
-            if (stats.files > 0) { onShowAll(); return }
-          }
         }
       }
       setFiles(value)
@@ -69,7 +63,7 @@ export function ThreadTurnReview({ snapshot, turnId, onShowAll, onComment }: {
         <strong>{turn ? t('turnReview.turn', { number: turn.sequence }) : t('turnReview.thisTurn')}</strong>
         <small title={checkout ?? snapshot.thread.rootPath}>{files ? t('turnReview.files', { count: files.length }) : t('common.loading')}{checkout && t('turnReview.in', { folder: folderName(checkout) })}</small>
       </div>
-      <Button variant="secondary" size="sm" className="thread-change-view" onClick={onShowAll} title={t('turnReview.allTitle')} icon={<GitCompare size={13} aria-hidden="true" />}>{t('turnReview.all')}</Button>
+      <Button variant="secondary" size="sm" className="thread-change-view" onClick={onShowAll} title={t('workbench.compare.branches')} icon={<GitCompare size={13} aria-hidden="true" />}>{t('workbench.compare.branches')}</Button>
     </header>
     {error && <ErrorState compact title={error} />}
     {files === null ? <LoadingState label={t('turnReview.loading')} />

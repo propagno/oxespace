@@ -139,6 +139,21 @@ describe('opt-in lazy managed MCP discovery', () => {
     expect(existsSync(file)).toBe(false)
   }, 15000)
 
+  it('reclaims the activation byte budget when queued requests are cancelled', async () => {
+    const { launch, log } = project()
+    await (await connect(launch)).end()
+    const warm = await connect(launch)
+    const params = { name: warm.name, arguments: { text: 'x'.repeat(96 * 1024) } }
+    for (const id of [3, 4]) {
+      warm.send({ id, method: 'tools/call', params })
+      warm.send({ method: 'notifications/cancelled', params: { requestId: id } })
+    }
+    warm.send({ id: 5, method: 'tools/call', params })
+    expect(await warm.read()).toMatchObject({ id: 5, result: { content: [{ text: '5' }] } })
+    await warm.end()
+    expect(log()).toBe('boot\nboot\ntools/call:5\n')
+  }, 15000)
+
   it('rejects calls on stale schemas and cold-starts on the next launch', async () => {
     const { launch, log, schema } = project()
     await (await connect(launch)).end()

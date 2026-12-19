@@ -150,6 +150,10 @@ function staleSnapshot(state: ThreadState, incoming: ThreadSnapshot): boolean {
     held.sync.revision > incoming.sync.revision)
 }
 
+// A cursor counts events, not conversation turns. Keep one backward read
+// per thread even when a click and the scroll handler fire in the same frame.
+export const EARLIER_EVENT_LIMIT = 50
+const earlierReads = new Map<string, Promise<number>>()
 const refreshVersions = new Map<string, symbol>()
 /** One conversation's metadata changed in the list and, when it is open, in its header. */
 function patchThread(state: ThreadState, id: string, change: Partial<ConversationThread>): Partial<ThreadState> {
@@ -334,21 +338,34 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
     await state.openSecondary(id)
   },
   loadEarlier: async id => {
+    const pending = earlierReads.get(id)
+    if (pending) return pending
     const state = get()
     const current = state.selectedId === id ? state.snapshot : state.snapshotCache[id]
-    if (!current || !current.page?.hasMore || current.page.before === undefined || !window.oxe.thread?.history) return 0
+    if (current?.thread.id !== id || !current.page?.hasMore || current.page.before === undefined || !window.oxe.thread?.history) return 0
     const before = current.page.before
-    const page = await window.oxe.thread.history(id, before, 250)
-    const latest = get().selectedId === id ? get().snapshot : get().snapshotCache[id]
-    if (latest?.page?.before !== before) return 0
-    set(state => {
-      const previous = state.selectedId === id ? state.snapshot : state.snapshotCache[id]
-      if (!previous) return state
-      const snapshot = { ...previous, thread: { ...previous.thread, ...(!page.hasMore ? { cliNotice: undefined, nativeHistoryCursor: undefined } : {}) }, events: [...page.events, ...previous.events], page: { ...(page.before !== undefined ? { before: page.before } : {}), hasMore: page.hasMore, total: page.total } }
-      const cache = cacheThreadSnapshot({ snapshots: state.snapshotCache, order: state.snapshotCacheOrder, pinned: [state.selectedId, state.secondaryId] }, snapshot)
-      return { ...(state.selectedId === id ? { snapshot } : {}), snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order }
-    })
-    return page.events.length
+    const request = window.oxe.thread.history(id, before, EARLIER_EVENT_LIMIT).then(page => {
+      const latest = get()
+      const previous = latest.selectedId === id ? latest.snapshot : latest.snapshotCache[id]
+      if (previous?.thread.id !== id || previous.page?.before !== before || previous.sync?.epoch !== current.sync?.epoch) return 0
+      const snapshot: ThreadSnapshot = {
+        ...previous,
+        thread: page.hasMore ? previous.thread : { ...previous.thread, cliNotice: undefined, nativeHistoryCursor: undefined },
+        events: page.events.length ? [...page.events, ...previous.events] : previous.events,
+        // A live turn may have arrived during the read. Retain its sync cursor
+        // and tail length so the next delta does not require a full refresh.
+        page: {
+          ...(page.before !== undefined ? { before: page.before } : {}),
+          ...(previous.page.live !== undefined ? { live: previous.page.live } : {}),
+          hasMore: page.hasMore, total: Math.max(previous.page.total, page.total)
+        }
+      }
+      const cache = cacheThreadSnapshot({ snapshots: latest.snapshotCache, order: latest.snapshotCacheOrder, pinned: [latest.selectedId, latest.secondaryId] }, snapshot)
+      set({ ...(latest.selectedId === id ? { snapshot } : {}), snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order })
+      return page.events.length
+    }).finally(() => earlierReads.delete(id))
+    earlierReads.set(id, request)
+    return request
   },
   loadProjects: async () => {
     const version = ++projectGeneration
@@ -459,10 +476,11 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
       if (held?.thread.id === id && held.sync && held.page?.live !== undefined && window.oxe.thread?.readSince && deltaEnabled()) {
         try {
           const delta = await window.oxe.thread.readSince(id, { ...held.sync, ...(held.turns && { turnPatches: true }) })
+          const deltaModule = delta.ok ? await import('./threadDelta') : null
           const current = get().selectedId === id ? get().snapshot : get().snapshotCache[id]
           // Apply only onto the exact window the cursor described.
-          if (delta.ok && current?.sync?.epoch === held.sync.epoch && current.sync.revision === held.sync.revision) {
-            snapshot = (await import('./threadDelta')).applyThreadDelta(current, delta)
+          if (delta.ok && deltaModule && current?.sync?.epoch === held.sync.epoch && current.sync.revision === held.sync.revision) {
+            snapshot = deltaModule.applyThreadDelta(current, delta)
             incremental = snapshot !== null
           }
         } catch (cause) { if (isThreadNotFoundError(cause)) throw cause /* Fall back to a full read. */ }
@@ -494,7 +512,7 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
         const newStart = Math.max(0, newTotal - snapshot.events.length)
         const oldStart = Math.max(0, oldTotal - previousSnapshot.events.length)
         const prefixCount = newTotal >= oldTotal ? Math.max(0, Math.min(previousSnapshot.events.length, newStart - oldStart)) : 0
-        const merged: ThreadSnapshot = prefixCount > 0 ? { ...snapshot, events: [...previousSnapshot.events.slice(0, prefixCount), ...snapshot.events], page: { ...(previousSnapshot.page?.before !== undefined ? { before: previousSnapshot.page.before } : oldStart > 0 ? { before: oldStart } : {}), hasMore: previousSnapshot.page?.hasMore ?? oldStart > 0, total: newTotal } } : snapshot
+        const merged: ThreadSnapshot = prefixCount > 0 ? { ...snapshot, events: [...previousSnapshot.events.slice(0, prefixCount), ...snapshot.events], page: { ...(previousSnapshot.page?.before !== undefined ? { before: previousSnapshot.page.before } : oldStart > 0 ? { before: oldStart } : {}), hasMore: previousSnapshot.page?.hasMore ?? oldStart > 0, total: newTotal, live: snapshot.page?.live } } : snapshot
         const cache = cacheThreadSnapshot({ snapshots: state.snapshotCache, order: state.snapshotCacheOrder, pinned: [state.selectedId, state.secondaryId] }, merged)
         return { threads: nextThreads, snapshot: merged, snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order }
       })

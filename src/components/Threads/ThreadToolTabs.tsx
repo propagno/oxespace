@@ -1,7 +1,6 @@
 import { Suspense, useId, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { PlacesChanges, type PlacesSend } from './PlacesChanges'
-import { placesBridge } from './placesModel'
+import type { PlacesSend } from './PlacesChanges'
 import { lazyFrom } from '../../lib/chunk'
 import { SHARED_PANEL_CHUNKS } from '../../lib/panelChunks'
 import { useThreadToolTabs, type ThreadTabId } from './useThreadToolTabs'
@@ -61,13 +60,8 @@ export function ThreadToolTabs(props: {
     document.getElementById(tabId(next))?.focus()
   }
 
-  const pBridge = placesBridge()
-  const hasPlaces = Boolean(pBridge?.places && pBridge.placeDiff)
-
   const content = current === 'changes' && workspaceId && rootPath
-        ? (hasPlaces
-            ? <PlacesChanges threadId={threadId} workspaceId={workspaceId} onSend={onSendToConversation} />
-            : <Suspense fallback={null}><ChangesPanel workspaceId={workspaceId} rootPath={rootPath} onSendComments={onSendToConversation ? async text => (await onSendToConversation(text)) !== false : undefined} /></Suspense>)
+        ? <Suspense fallback={null}><ChangesPanel threadId={threadId} workspaceId={workspaceId} rootPath={rootPath} onSendComments={onSendToConversation ? async text => (await onSendToConversation(text)) !== false : undefined} /></Suspense>
         : current === 'queries' && workspaceId
           ? <Suspense fallback={null}><ActivityPanel active scope="database" /></Suspense>
           : current === 'containers' && workspaceId

@@ -2135,8 +2135,6 @@
     "files_many": "{{count}} arquivos",
     "files_other": "{{count}} arquivos",
     "in": " · em {{folder}}",
-    "allTitle": "Mostrar todas as alterações da branch, não só as deste turno",
-    "all": "Todas as alterações",
     "loading": "Carregando as alterações deste turno…",
     "notRecorded": "As alterações deste turno não foram registradas para revisão, então não podem aparecer como diff aqui. Ele informou estes arquivos:",
     "none": "Nenhuma alteração de arquivo foi registrada neste turno.",
@@ -2146,7 +2144,7 @@
     "deleted": "Excluído",
     "added": "Adicionado",
     "backToBefore": "Este arquivo voltou a ser como era antes do turno.",
-    "editedAfter": "Este arquivo foi editado depois do turno, então a alteração do turno não pode mais ser mostrada sozinha. Use Todas as alterações para ver o arquivo como ele está."
+    "editedAfter": "Este arquivo foi editado depois do turno, então a alteração do turno não pode mais ser mostrada sozinha. Use Comparar branches para revisar o arquivo atual."
   },
   "planOnly": {
     "hint": "Em Somente leitura, {{agent}} planeja mas não executa o plano. Para executar, mude o acesso para Pode editar e peça para seguir.",
@@ -2211,7 +2209,7 @@
     "exported": "Conversa exportada",
     "importFailed": "Não foi possível importar a conversa.",
     "loadEarlier": "Carregar mensagens anteriores",
-    "loadEarlierTurns": "Carregar turnos anteriores ({{count}} ocultos)",
+    "loadEarlierBatch": "Carregar anteriores (até {{count}} eventos)",
     "opening": "Abrindo a conversa…",
     "openingBody": "Carregando a conversa selecionada.",
     "welcomeTitle": "Comece sua primeira conversa",
@@ -2301,8 +2299,6 @@
     "close": "Fechar o painel da bancada",
     "loadingChanges": "Carregando alterações…",
     "compare": {
-      "label": "Comparação das alterações",
-      "task": "Onde a tarefa começou",
       "branches": "Comparar branches"
     },
     "loadingGit": "Carregando o Git…",

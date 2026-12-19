@@ -21,7 +21,7 @@ for (const provider of THREAD_PROVIDERS) {
     const count = Number(process.env.OXE_RESOURCE_COUNT)
     if (![1, 2, 4, 8].includes(count)) throw Error('Choose a supported batch size')
     const { app, page, root, workspaceRoot } = await launchApp({
-      realClock: true, env: { OXE_RESOURCE_LOAD: provider, OXESPACE_E2E_MOCK_NATIVE: '0', OXESPACE_DISABLE_AUTO_UPDATE: '1' }
+      liveAccount: true, realClock: true, env: { OXE_RESOURCE_LOAD: provider, OXESPACE_E2E_MOCK_NATIVE: '0', OXESPACE_DISABLE_AUTO_UPDATE: '1' }
     })
     try {
       expect(await app.evaluate(({ app }) => [app.getPath('userData'), process.env.OXESPACE_DB_PATH]))

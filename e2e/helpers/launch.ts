@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { withoutLiveApp } from './live-app-env'
+import { syntheticPerfEnv } from './perf-profile'
 
 export interface LaunchedApp {
   app: ElectronApplication
@@ -60,7 +61,7 @@ const testProfiles = new WeakMap<LaunchedApp, { root: string; child: ReturnType<
 /** `realClock` skips freezeClock, for a spec that needs time to move. */
 /** `firstRun` (OXE-331): 'leave' (default) leaves the first run through its footer OxeCode after a wizard launch, in
  * e2e/electron-main.cjs; 'stay' keeps it on screen, for specs about the first run. */
-export async function launchApp(options: { reopen?: LaunchedApp; appearance?: Appearance; locale?: string; density?: Density; env?: Record<string, string>; realClock?: boolean; firstRun?: 'leave' | 'stay' } = {}): Promise<LaunchedApp> {
+export async function launchApp(options: { reopen?: LaunchedApp; liveAccount?: true; appearance?: Appearance; locale?: string; density?: Density; env?: Record<string, string>; realClock?: boolean; firstRun?: 'leave' | 'stay' } = {}): Promise<LaunchedApp> {
   const prior = options.reopen && testProfiles.get(options.reopen)
   if (options.reopen && prior?.child.exitCode !== 0) throw Error('Expected a cleanly closed test profile')
   if (options.reopen) testProfiles.delete(options.reopen)
@@ -68,11 +69,15 @@ export async function launchApp(options: { reopen?: LaunchedApp; appearance?: Ap
   const workspaceRoot = join(root, 'demo-repo')
   mkdirSync(workspaceRoot, { recursive: true })
 
+  // Only explicitly opted-in live specs inherit the local account. Stand-in providers can
+  // still install their own temporary homes through options.env below.
+  const dbPath = join(root, 'oxespace.sqlite3')
+  const inherited = { ...withoutLiveApp(process.env), OXESPACE_DB_PATH: dbPath }
   const app = await electron.launch({
     args: [join(process.cwd(), 'e2e', 'electron-main.cjs')],
     env: {
       // Never the running app's MCP, execution or hook variables: the app under test is the only one a spec reaches.
-      ...withoutLiveApp(process.env),
+      ...(options.liveAccount ? inherited : syntheticPerfEnv(inherited)),
       // Clock formatting ('checked 09:00 local time') must not depend on the machine's zone.
       TZ: 'UTC',
       // A developer's home can itself be a repository. The demo fixture is independent.
@@ -80,7 +85,7 @@ export async function launchApp(options: { reopen?: LaunchedApp; appearance?: Ap
       OXESPACE_DISABLE_SINGLE_INSTANCE: '1',
       OXESPACE_QUIT_TRACE: '1',
       OXESPACE_E2E_MOCK_NATIVE: '1',
-      OXESPACE_DB_PATH: join(root, 'oxespace.sqlite3'),
+      OXESPACE_DB_PATH: dbPath,
       // The system language the app sees; e2e/electron-main.cjs pins English when unset.
       ...(options.locale ? { OXESPACE_LOCALE: options.locale } : {}),
       ...(options.firstRun === 'stay' ? { OXESPACE_E2E_FIRST_RUN: 'stay' } : {}),

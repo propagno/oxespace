@@ -19,7 +19,7 @@ for (const provider of THREAD_PROVIDERS) test('OxeChat live ' + provider + ' con
   test.skip(process.env.OXE_CHAT_LIVE !== provider, 'Requires explicit selection of one signed-in provider')
   test.setTimeout(900_000)
   const { app, page, root, workspaceRoot } = await launchApp({
-    realClock: true, env: { OXE_CHAT_LIVE: provider, OXESPACE_E2E_MOCK_NATIVE: '0', OXESPACE_DISABLE_AUTO_UPDATE: '1' }
+    liveAccount: true, realClock: true, env: { OXE_CHAT_LIVE: provider, OXESPACE_E2E_MOCK_NATIVE: '0', OXESPACE_DISABLE_AUTO_UPDATE: '1' }
   })
   try {
     const paths = await app.evaluate(({ app }) => [app.getPath('userData'), process.env.OXESPACE_DB_PATH])
@@ -224,7 +224,7 @@ test('OxeChat account readiness without inference', async () => {
   test.skip(process.env.OXE_CHAT_PROBE !== '1', 'Opt in to local provider account checks')
   test.setTimeout(180_000)
   const { app, page, root, workspaceRoot } = await launchApp({
-    realClock: true, env: { OXESPACE_E2E_MOCK_NATIVE: '0', OXESPACE_DISABLE_AUTO_UPDATE: '1' }
+    liveAccount: true, realClock: true, env: { OXESPACE_E2E_MOCK_NATIVE: '0', OXESPACE_DISABLE_AUTO_UPDATE: '1' }
   })
   try {
     expect(await app.evaluate(({ app }) => [app.getPath('userData'), process.env.OXESPACE_DB_PATH]))

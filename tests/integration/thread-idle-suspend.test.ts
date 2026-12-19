@@ -55,6 +55,21 @@ describe('idle conversation suspension', () => {
     } finally { clock.mockRestore(); await f.manager.stop() }
   })
 
+  it('forgets retained connection diagnostics only for a deleted conversation', async () => {
+    const f = fixture()
+    const { sessions } = f.manager as unknown as { sessions: { get(id: string): unknown } }
+    const id = f.create(), retained = f.create()
+    try {
+      await f.turn(id)
+      await f.turn(retained)
+      expect(sessions.get(id)).toBeDefined()
+      expect(sessions.get(retained)).toBeDefined()
+      await f.manager.command(id, '/delete confirm')
+      expect(sessions.get(id)).toBeUndefined()
+      expect(sessions.get(retained)).toBeDefined()
+    } finally { await f.manager.stop() }
+  })
+
   it('holds unprojected background work, then closes five idle chats without a second close', async () => {
     const f = fixture()
     const ids = Array.from({ length: 5 }, () => f.create())

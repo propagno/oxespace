@@ -187,3 +187,161 @@ Em quatro aberturas alternadas (base, candidata, candidata, base), cada uma com 
 | Digitação durante resposta | 10,0 | 10,4 | 13,7 | 18,6 |
 
 A meta de 30 ms no streaming foi atendida nesta amostra. A de 20 ms para apresentação da mensagem enviada não se sustentou. Em uma execução separada da candidata com 25 envios os p95 foram 18,7 ms para o envio visível, 108,5 ms até a resposta e 29,6 ms para os 500 trechos. A variação entre aberturas e as poucas observações na cauda impedem atribuir uma causa. Antes de promover, ampliar a amostra em máquina dedicada, coletar a trilha do compositor até o primeiro layout e medir o custo de abertura de MCPs reais no Linux. Não inferir economia do processo inteiro pela queda de bytes nos deltas.
+
+## Depois da beta 4 · busca e ciclo de vida
+
+Base `9e5d95e09` (1.6.24-beta.4), implementação local até `41371dba0`. Avaliação em Windows 11 x64, Core i7-11370H, oito processadores lógicos, 16 GiB, Node 22.22.2 e Rust 1.88.0. Testes no código candidato em worktree. O executável da beta instalada não foi modificado.
+
+### O que muda
+
+- A busca de conteúdo dos dois consumidores desktop usa `session.search` com `progressive: true`. A busca local por título continua imediata. O índice FTS e seu único escritor passam a um worker iniciado sob demanda. A descoberta usa o daemon Rust quando disponível. Sem daemon, a enumeração ocorre no worker. Clientes antigos ainda podem solicitar a busca direta em Rust com índice vazio. A pesquisa incremental evita essa segunda leitura dos históricos. Os ensaios usam perfis distintos.
+- O consumidor descarta respostas de consultas antigas e cancela a renovação ao desmontar. Há no máximo uma leitura pendente por assinatura, até 480 leituras, espaçadas progressivamente até 1,5 s. A ingestão compartilhada para ao fim de uma fatia após quatro segundos sem interesse dos clientes progressivos. Uma requisição legada pode concluir a passagem. O worker pode ser retirado após 60 s sem consulta. Operações SQLite em andamento não são interrompidas no meio de uma transação.
+- Cada passagem reaproveita o inventário em vez de reordená-lo por bloco. O próximo bloco do mesmo arquivo volta ao fim da rodada. O orçamento nominal de 12 ms não é garantia de duração máxima de uma transação. As gravações da fatia são atômicas. Em erro, o próximo inventário parte das posições confirmadas. A fonte JSONL é somente leitura. Não há alteração do banco principal, schema 123 ou protocolo do PTY.
+- O leitor JS usa blocos de 64 KiB e reúne bytes até completar uma linha. Uma linha fragmentada aguarda novo append. O limite de um registro é 8 MiB incluindo a quebra. Registros acima do limite são omitidos do índice e da busca direta, preservando as mensagens seguintes. O worker registra o descarte sem conteúdo. É uma limitação funcional a revisar antes da promoção. A busca direta do daemon verifica a conexão entre arquivos, linhas e blocos descartados. Desconexão do transporte e troca de consulta no renderer são eventos distintos.
+- A timeline ignora reentregas já cobertas sem agendar outro quadro e mantém os alvos ao editar o rascunho. O indicador de atividade pausa a animação fora da área visível. Os testes de reentregas e edições medem chamadas agendadas, sem inferir redução de CPU na instalação.
+- O supervisor libera a entrada da conversa excluída. O relay de MCP devolve o orçamento de bytes quando uma chamada é cancelada antes da ativação. O [ensaio de 1, 3 e 5 clientes](../validation/claude-mcp-profile.md) justifica manter o piloto opcional. Não houve mudança de autorização ou compartilhamento de processos entre provedores.
+
+### Evidência de correção e reprodução
+
+No teste de caracterização inicial, três cenários falharam na base. O índice marcava conclusão antes da última mensagem de um arquivo de vários blocos, não avançava em uma linha de 600 KiB e não retomava uma linha grande após receber a quebra final. Os testes cobrem ainda CRLF, Unicode, encerramento do agendador, reinício do worker, rollback injetado por trigger SQLite e preservação da entrada quando um arquivo existente não aparece no inventário.
+
+O diagnóstico inicial de cinco pares com 60 arquivos e 36 mil mensagens em memória mediu o maior tempo síncrono de cada rodada, com execução alternada no Node e todas as mensagens contabilizadas. Na base, 252–273 ms. Na primeira correção, 16–28 ms. Essa medição antecede o worker e o agrupamento de transações. Não estima latência de rede, redução total de CPU ou velocidade do aplicativo inteiro.
+
+Os antigos benchmarks de busca que herdavam as raízes dos providers misturavam dados sintéticos com fontes locais. Não usar esses tempos para comparar versões. O novo teste confere as raízes e o número de arquivos. Manter índices, credenciais, caminhos privados e transcrições fora dos relatórios.
+
+Para reproduzir na worktree com dependências e toolchain instaladas, usar o binário da compilação em `OXESPACE_RUST_PTY_DAEMON` e deixar `OXESPACE_PACKAGED_EXECUTABLE` ausente ao testar o build local. Executar sequencialmente.
+
+```text
+cargo test --locked --manifest-path native/Cargo.toml -p oxed-search
+npm run build:rust-daemon
+cargo test --locked --manifest-path native/Cargo.toml -p oxe-pty-daemon -- --test-threads=1
+npm run build
+node node_modules/vitest/vitest.mjs run --maxWorkers=1 tests/integration/session-search.test.ts tests/integration/session-search-worker.test.ts tests/thread-content-search.test.tsx tests/unit/synthetic-perf-env.test.ts
+node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 perf/search-history.spec.ts oxechat-sync.spec.ts
+```
+
+Para a escada de encerramento executar `quit-many-shells.spec.ts` com a mesma configuração e `OXE_QUIT_LADDER=1`. O teste de restauração normal aguarda os painéis visíveis. A escada confirma os PIDs distintos de todos os shells antes de fechar. O ensaio de streaming usa `oxechat-stream-perf.spec.ts` e `OXE_CHAT_BENCH=1`. O piloto de 2,7 GiB requer `OXE_SEARCH_SUSTAINED=1` na busca e condições de memória e disco adequadas. Os ensaios sintéticos não requerem login.
+
+
+### Validação do candidato no Windows
+
+Aplicativo Electron compilado na worktree e perfis descartáveis. Uma rodada por tamanho, cinco aquecimentos e 40 consultas por caminho quente, alternando acerto e ausência. A contagem de arquivos e os marcadores dos dois providers são asserções do teste. O tempo até concluir inclui descoberta e consultas a cada 150 ms. A primeira resposta pode ser parcial. Usar `OXE_SEARCH_OBSERVE=1` para habilitar o histograma do main, descontando a resolução de 20 ms conforme `shared/perfLoop.ts`. CPU acumulada e variação de RSS incluem o worker e outras atividades do processo principal. O delta de RSS não é pico, memória exclusiva nem retenção após ociosidade.
+
+| Fontes | Primeira resposta | Índice pronto | p95 de consulta positiva / negativa | Atraso do main p95 / máximo | CPU main | Δ RSS main |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 63,7 ms | 252 ms | sem acerto / 3,4 ms | 11,3 / 11,3 ms | 187 ms | +11,2 MiB |
+| 50 | 81,6 ms | 287 ms | 2,7 / 1,5 ms | 12,2 / 12,2 ms | 297 ms | +23,6 MiB |
+| 500 | 78,8 ms | 2.503 ms | 2,1 / 1,6 ms | 14,3 / 31,3 ms | 1.610 ms | +35,3 MiB |
+
+Com zero arquivos a consulta pelo marcador também falha em encontrá-lo, como esperado. Seu p95 foi de 11,8 ms. O máximo da consulta negativa foi de 91,6 ms. Com 50 fontes o máximo positivo foi de 66,4 ms. Investigar cauda em aberturas frias. Em 500 fontes (7.049.839 bytes), antes e depois de agrupar as transações, ainda com binário de depuração e sem observador, a passagem caiu de 7.954 para 2.524 ms e o p95 quente de 2,4 para 2,2 ms. São duas iterações locais da candidata, insuficientes para atribuir o mesmo ganho à atualização da beta. A rodada com daemon release e observador consta da tabela.
+
+No cenário sintético de streaming com 12 envios, o p95 do Enter à mensagem do usuário ficou em 28,6 ms, até o primeiro quadro da resposta em 67,3 ms e da digitação em 15,2 ms. Entre 240 trechos, IPC até o quadro teve p95 de 24,5 ms. A meta anterior de 20 ms para a mensagem do usuário segue aberta. O agente real e a rede ficam fora desses números. O teste de atividade em português e inglês, nos temas claro e escuro, passou nas quatro combinações. O cenário de sincronização via preload também passou.
+
+O piloto pesado passou com 500 arquivos, 2.906.586.904 bytes (2,71 GiB) e os marcadores finais de Claude e Codex. Na primeira passagem a resposta parcial chegou em 226,8 ms e o índice terminou em 337,18 s. CPU do processo principal com worker de 105,03 s e RSS final 90,4 MiB acima do inicial. O atraso do loop principal ficou em 11,05 ms na mediana, 12,08 ms no p95 e 145,54 ms no máximo. Em 40 consultas quentes por caminho, o acerto levou 1,3/2,7/2,8 ms (p50/p95/máximo) e a ausência 1,0/1,7/2,0 ms. O custo inicial e o pico de atraso ainda precisam de perfil. O histórico usa texto sintético repetido. O teste não mede desempenho com transcrições reais, nem interação simultânea com outras ferramentas.
+
+Em leituras agregadas da cache de teste durante essa passagem, as 500 sessões já estavam registradas antes de 31 s. Após cerca de três minutos, a soma de posições confirmadas ainda era de aproximadamente 1,58 GB. A primeira estratégia do renderer, limitada a 120 consultas, podia parar antes de encontrar os últimos resultados. A versão revisada admite 480 consultas (cerca de 12 min com a cadência atual e respostas rápidas). Trocar ou limpar a consulta, desmontar ou receber conclusão encerra a renovação. Uma passagem ainda mais lenta pode exigir nova busca. O teste de massa consulta diretamente o preload a cada 150 ms. Os testes do hook usam relógio simulado e cobrem chegada na 131ª consulta e renovação limitada. Falta repetir a sessão longa de ponta a ponta pela interface.
+
+### Encerramento e recuperação
+
+O controle é outra worktree da base com saídas locais pré-compiladas. Para comparar a mesma sonda, configurar `OXE_QUIT_BUILD_ROOT` com a raiz de um build local confiável, `OXE_QUIT_ROLES=1` e `OXE_QUIT_LADDER=1`. Remover a variável da raiz para testar a candidata. A sonda de papéis consulta os processos a cada 25 ms e pode sofrer atraso sob carga. Preservar o limite de 2.000 ms do lançador. A marca interna `process exit` precede a liberação pelo sistema operacional.
+
+| Rodada | Tempos do lançador em ms | Resultado |
+| --- | --- | --- |
+| Candidata inicial com daemon de depuração, 1 / 4 / 8 / 16 PIDs confirmados | 538 / 617 / 1.289 / 1.954 | Passou. Saída imediata em 1.366 ms com 12 PIDs observados. Na reabertura havia 16 painéis, 4 rodando, saída em 592 ms. |
+| Candidata release, 1 / 4 / 8 / 16 PIDs confirmados | 545 / 608 / 1.837 / 2.680 | Falhou com 16. As duas verificações seguintes da série foram puladas. |
+| Candidata release, repetição diagnóstica com 16 | 2.402 | Falhou. Em 656 ms, 16 saídas confirmadas e nenhuma pendência. A sonda registrou a saída de Utility em 1.841 ms, GPU em 1.904 ms e Browser em 2.337 ms. |
+| Três pares com 16, base/candidata, candidata/base, base/candidata | Base 1.509 / 1.586 / 1.707. Candidata 1.273 / 1.659 / 1.176 | Os seis passaram. Amostra curta demais para estimar a cauda. |
+
+Os processos observados não ficaram vivos. Isso não prova ausência de processos fora da lista observada. As duas falhas da candidata permanecem contabilizadas. O atraso observado após o evento de saída do Node requer investigação no encerramento do Electron e na contenção no host. Não há evidência suficiente para atribuir a causa a uma regressão específica ou para alterar a política de encerramento.
+
+No build final, uma rodada separada passou com fechamento imediato em 1.226 ms (12 PIDs já iniciados) e reabertura dos 16 painéis com quatro shells ativos, saindo em 399 ms. Nenhum PID observado sobreviveu. Restauração após encerramento normal não comprova recuperação após falha forçada.
+
+### Cobertura e limitações dos controles
+
+- A suíte dirigida no runtime do Electron passou em 22 arquivos com 156 testes aprovados e quatro medições opcionais ignoradas (largura do PTY, contrato de chat opt-in, eco paralelo e eco sob carga Git). Após estender a renovação da consulta, a suíte do hook passou com nove testes, sete já incluídos na primeira contagem. Houve também dois testes do benchmark MCP em Python.
+- `cargo test` passou com 40 testes em `oxed-search` e 145 no daemon, com um ignorado no daemon. A rodada do daemon antecede a última proteção de nome de arquivo, coberta na crate de busca. A integração com o daemon compilado em release foi exercitada em `rust-pty-daemon.test.ts`.
+- `npm run build:rust-daemon`, `npm run build` e `npm run verify:bundle` passaram. O executável Rust final mediu 7.789 kB ante o limite de 12.288 kB. Um ensaio intermediário estava com o daemon de depuração e foi reprovado por tamanho. A troca pelo artefato de release resolveu a falha, sem alterar a regra.
+- `npm run typecheck` completo passou. `npm run lint` terminou com 330 avisos e zero erros. O lint dos dois arquivos editados na última mudança também passou. `rustfmt` passou nos arquivos Rust editados. O comando de Clippy do nightly passou nos dois manifestos, com avisos no workspace. A checagem adicional `-D warnings` falhou em três diagnósticos já presentes em `oxed-protocol` (`codec.rs:120`, `rle_lz.rs:201` e `rle_lz.rs:580`). Os arquivos envolvidos não mudaram. A execução local não comprova que o workflow remoto passou.
+
+### Ativação e retorno
+
+- Na branch de trabalho, as telas desktop usam a busca progressiva. A ponte de compatibilidade permanece para clientes sem a opção. Mudanças na cache de busca não migram mensagens ou conversas. Ao abrir o índice, remover entradas de outras raízes dos providers antes de responder. Um nome de arquivo Unicode sem UUID deve preservar seu identificador completo, mesmo quando o início do sufixo de 36 bytes divide um caractere.
+- A liberação depende da revisão do limite de 8 MiB, da validação do worker dentro do pacote, de ensaios com históricos representativos e de estabilidade no encerramento. Manter o MCP sob adesão explícita e os demais padrões de autorização, retenção e desligamento. Não habilitar redução global de caches ou compartilhamento de servidores com base neste ensaio.
+- Se houver resultados indevidos ou regressão de confiabilidade, interromper o piloto. Restaurar o conjunto compatível de Electron e binários nativos da referência, sem mexer no banco de conversas ou nos JSONL. A reversão reintroduz os defeitos de busca da beta. O índice de busca é derivado e usa a mesma versão de schema. Verificar novamente os marcadores depois de qualquer reindexação. Preservar os testes isolados.
+- Pendências de qualificação incluem 20 ciclos de 16 shells por plataforma, falhas forçadas e recuperação no pacote, carga prolongada de 10 min, 1 h e 8 h, trocas repetidas entre conversas com Changes e amostragem de retenção, medição de custo do observador em pares, testes com providers reais e Ubuntu com MCPs reais. Uma otimização do streaming compartilhado não qualifica automaticamente cada adapter. Ainda faltam as suítes integrais e a matriz de distribuição. Sem publicação ou alteração da instalação.
+
+## Qualificação local do pacote após a beta 4
+
+Base `4b45fc819` da worktree `perf/b4-search`, Windows x64, Core i7-11370H, 16 GiB, Node 22.22.2, Electron 44.12.2. O pacote local mantém a versão 1.6.24-beta.4. As medições são da candidata, sem atualizar a instalação. Rodar as cargas em série. Dados de teste e bancos temporários separados dos perfis do usuário.
+
+### Encerramento e custo de abertura
+
+O teste usa um workspace com 12 painéis e outro com 4. Mede de antes do pedido de saída até o evento de saída do processo lançado. Exige 16 PIDs distintos vivos antes do pedido, saída com código zero em até 2.000 ms, liberação dos pipes e conclusão do fechamento em até 1.000 ms após a saída, sem sobreviventes observados. A sonda agora identifica também o daemon independente pelo descritor do perfil de teste. Somente o PID é utilizado. O modo de fechamento imediato, com inicializações pendentes, e a reabertura com os painéis visíveis continuam como verificações separadas.
+
+Na série inicial houve uma saída em 4.137 ms. Os 16 terminais encerraram em 689 ms na contagem interna, o evento de saída do Node ocorreu aos 840 ms na contagem do observador, o processo de GPU sumiu aos 3.823 ms e o principal aos 4.022 ms. A amostragem das funções do Chromium ocorre a cada 25 ms. Isso localiza a cauda após a drenagem, sem demonstrar que o driver gráfico causou o atraso. Uma das vinte execuções atingiu o orçamento de 1.200 ms com terminais e MCP pendentes.
+
+A fila permitia iniciar todos os painéis de um mesmo workspace ativo simultaneamente. Limitar o lote a quatro no Windows, mantendo a fila oculta unitária, custou cerca de 20 s até dispor dos 16 PIDs. A segunda alternativa conserva o limite de quatro, avança em pares quando há outros workspaces e libera o slot após 350 ms de silêncio, respeitando os limites de 800 ms e 5 s já existentes. O foco recebe prioridade na fila. Reinícios manuais, outros sistemas e a política de preservar sessões permanecem como antes. O limite se aplica a inicializações em estabilização, não à quantidade de shells abertos.
+
+| Medição em ms | Referência, 20 ciclos | Primeiro limite, 3 ciclos | Ajuste final, 20 ciclos |
+| --- | ---: | ---: | ---: |
+| Saídas em até 2.000 ms | 10 | 3 | 20 |
+| Saída p50 | 1.998 | 1.059 | 1.106 |
+| Saída p95 | 2.899 | 1.422 | 1.366 |
+| Saída máxima | 4.137 | 1.422 | 1.558 |
+| Máximo até liberar pipes após saída | 63 | 53 | 57 |
+| Tempo até 16 PIDs p50 | sem marca | 20.092 | 10.655 |
+| Duração total p50 do cenário, em s | 12,8 | 23,6 | 13,2 |
+
+Percentis por posto mais próximo. Na última série, 17 PIDs acompanhados em cada ciclo, nenhum sobrevivente e nenhuma etapa pendente, com p95 de 508 ms na drenagem dos terminais. Nos testes separados da mesma cópia, saída em 522, 564, 959 e 1.074 ms na sequência de 1, 4, 8 e 16 shells. Encerramento imediato em 954 ms com 6 PIDs de shell conhecidos e reabertura dos 16 painéis em que 4 shells estavam rodando ao fechar em 429 ms. A comparação foi sequencial na mesma máquina, sem controle de carga externa. O p95 de saída observado caiu 52,9%. O tempo total do cenário subiu 0,4 s no p50 e não se mediu o tempo até 16 PIDs na referência. Repetir antes de generalizar.
+
+### Históricos e recuperação
+
+O worker FTS do desktop continua aceitando linhas comuns diretamente. Ao atingir 8 MiB sem quebra, relê somente o registro excepcional em blocos de 64 KiB. Preserva a estrutura e o início das strings, com corte próximo a 128 KiB por string, respeitando escapes e caracteres UTF-8. Reserva uma única projeção de até 1 MiB por vez. Aplica o mesmo parser de conversa e o teto existente de 20 mil unidades UTF-16 por mensagem. O offset gravado corresponde aos bytes originais até a quebra de linha. Na passagem da versão 1 do índice para a 2, apenas arquivos de pelo menos 8 MiB precisam ser reindexados.
+
+Limites conhecidos incluem linhas inválidas, estruturas que ainda excedem 1 MiB depois da projeção e conteúdo além dos prefixos. Um aviso sem o conteúdo acompanha o descarte por excesso da projeção. O arquivo original permanece intacto. Uma linha incompleta aguarda nova varredura. A busca Rust emergencial de clientes antigos ainda omite linhas grandes durante o início a frio. A tela progressiva usa o índice do worker. Não há promessa de busca integral em anexos ou resultados de ferramentas.
+
+O pacote com 500 arquivos sintéticos e 25.924.624 bytes, incluindo duas mensagens maiores que 9 MiB, retornou os marcadores de Claude e Codex nas mensagens grandes e seguintes. Primeira consulta em 93,2 ms, índice completo observado em 3,98 s, p95 de 2,3 ms para 40 consultas com resultado e 2,0 ms para 40 sem resultado. Variação do RSS do processo principal incluindo worker de +33,5 MiB. Não comparar a indexação com o conjunto menor da beta.
+
+O teste de recuperação gravou uma fila em envio, uma operação enviada e uma ferramenta em execução. O processo principal verificado da cópia de teste encerrou à força. Duas aberturas preservaram o estado desconhecido sem repetir a operação. O teste também carregou o módulo de checkpoints do pacote. É uma simulação de estado local interrompido, sem garantia de retomada de uma execução externa.
+
+### Integração com provider
+
+Codex real, projeto descartável em modo de leitura, quatro turnos sintéticos sem ferramentas no build local intermediário. Feedback do envio em 17–28 ms. Do primeiro trecho no IPC ao quadro do renderer em 14–22 ms. Primeiro quadro de conteúdo desde o envio em 9.255, 2.878, 4.273 e 2.580 ms, incluindo preparação, transporte e provider. Essa amostra não permite calcular uma distribuição de produção nem extrapolar para Claude ou outros adapters.
+
+### Busca contínua no pacote
+
+A primeira rodada de 10 minutos perdeu o alvo do Playwright após 8,2 minutos. O último marco registrava 937 consultas. A causa permanece indeterminada. Sem evidência para atribuir a interrupção ao sistema, ao renderer ou ao usuário. O teste passou a registrar eventos de ciclo de vida, código de saída e a janela final de latência, sem copiar o conteúdo pesquisado.
+
+A repetição no mesmo pacote Windows completou 1.168 consultas em 10 minutos após indexar 500 arquivos. O teste alternou consultas com e sem resultado e validou providers e contagem do índice em cada resposta, com pausa de 500 ms. O p95 por intervalo de aproximadamente um minuto variou de 1,9 a 2,4 ms. O RSS do processo principal incluindo worker caiu de 191,5 MiB no início para 165,0 MiB no primeiro minuto e chegou a 170,8 MiB no fim. A variação de +5,8 MiB depois do primeiro minuto merece acompanhamento em execuções mais longas. No período das consultas o processo acumulou 6,61 s de CPU. As amostras não medem memória do sistema inteiro, subprocessos nem pico entre coletas. O pedido de saída ocorreu na limpeza após o teste, aos 603.775 ms, e o evento de saída do Node foi registrado aos 603.980 ms com código zero. A repetição aprovada não determina a causa da interrupção anterior.
+
+### Memória do MCP
+
+Medianas em MiB de memória privativa (USS) da árvore de processos, cinco clientes sintéticos. Medir depois da descoberta e após cada cliente usar sua ferramenta. A tabela de 16 MiB por servidor usa cinco rodadas com ordem alternada e a de controle usa três. Os clientes permanecem conectados até o fim de cada rodada.
+
+| Clientes já ativados | Direto 16 MiB | Adiado com cache 16 MiB | Direto 0 MiB | Adiado com cache 0 MiB |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 135,10 | 57,88 | 55,16 | 57,99 |
+| 1 | 135,11 | 84,48 | 55,17 | 68,52 |
+| 2 | 135,12 | 111,03 | 55,18 | 79,05 |
+| 3 | 135,13 | 137,63 | 55,19 | 89,60 |
+| 4 | 135,13 | 164,16 | 55,20 | 100,18 |
+| 5 | 135,14 | 190,71 | 55,20 | 110,73 |
+
+O terceiro cliente ativado ultrapassou o custo direto com 16 MiB por servidor. Sem cache, a descoberta já consumiu 190,33 MiB. O p95 da primeira chamada foi 68,02 ms com cache e 0,52 ms no caminho direto. O custo fixo do processo intermediário permanece após a ativação. Manter o lançamento direto como padrão. A relação observada depende do servidor, da plataforma e do uso por sessão. Não aplicar uma regra automática de três clientes aos serviços reais.
+
+### Como reproduzir e reverter
+
+- Compilar com binários de release e usar o procedimento de `.github/actions/package-electron` para criar e verificar uma cópia descartável com inspeção. No ensaio local, a junction de dependências produziu avisos de resolução. A medição válida usou uma cópia física das dependências no diretório de montagem. A tentativa inicial com inspeção bloqueada expirou antes da injeção. O pacote final passou nos cinco fuses, na verificação do ASAR e dos binários nativos. A cópia de teste difere em um byte do executável. Não distribuir essa cópia.
+- Executar com `OXESPACE_PACKAGED_EXECUTABLE` apontando para a cópia dentro de `dist`, sem override do daemon, e `OXE_QUIT_LADDER=1`, `OXE_QUIT_ROLES=1`, `OXE_SEARCH_LARGE=1`, `OXE_SEARCH_OBSERVE=1`. Usar `node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 packaged-recovery.spec.ts perf/search-history.spec.ts quit-many-shells.spec.ts`. Para os ciclos, repetir com apenas `quit-many-shells.spec.ts -g "16 confirmed" --repeat-each=20`. Comparar os mesmos binários, com energia e carga controladas. Repetir também em hardware independente.
+- O modo `OXE_SEARCH_SOAK_MINUTES` aceita 10, 60 ou 480 no cenário com 500 arquivos. Cada minuto registra latência, RSS e CPU cumulativa do processo principal incluindo worker. Parar se a memória disponível cair abaixo de 1,5 GiB, houver falha de integridade ou crescimento sustentado que comprometa o host. Os registros sintéticos são exclusivos do teste. O ensaio não representa oito horas de uso interativo com agentes.
+- Para MCP, executar `python scripts/test-benchmark-lazy-mcp.py` e `python scripts/benchmark-lazy-mcp.py --clients 5 --fixture-mib 16 --rounds 5`. Controle leve com `--fixture-mib 0 --rounds 3`. Usar a configuração direta como padrão. Remover o opt-in do perfil para novos transportes ao interromper o piloto.
+- Reverter a política de agendamento separadamente se a latência de abertura ou o encerramento regredir. Para a busca, reverter o worker junto com a lógica de cache. A versão anterior reconstrói o índice derivado ao ver uma versão desconhecida. Nenhuma ação sobre os JSONL ou o histórico de conversas é necessária.
+
+### Cobertura e decisão de promoção
+
+- O ajuste de terminais está em `62b119521`, a busca em `e7a617193`, o benchmark MCP em `f2d203c2d` e o diagnóstico de saída do teste em `1c3e0c047`. O último altera só o observador de teste. Sem mudança na versão ou na instalação do usuário.
+- Build de produção, verificação do bundle, typecheck completo, 65 testes focados no Electron e três testes do benchmark em Python passaram. O lint completo terminou com zero erros e 330 avisos. O lint dos arquivos alterados registrou um aviso existente no agendador. O novo diagnóstico também passou no typecheck de E2E e no lint do arquivo.
+- O conjunto do pacote com recuperação, três volumes de busca e seis cenários de fechamento passou em 10 de 10. A suíte oficial `packaged-win.spec.ts` no sistema pt-BR falhou em seis seletores que exigem rótulos em inglês. Ao definir `OXESPACE_LOCALE=en-US` com o mesmo pacote, os 13 cenários comuns passaram. O teste opcional do Codex real foi executado separadamente e passou com dois turnos, segundo pedido enfileirado entregue uma única vez e fila final vazia. Para o smoke local, usar `OXESPACE_UPDATE_FEED_URL=http://127.0.0.1:1/` para restringir o atualizador a leitura local. O próprio teste do feed substitui esse URL por seu servidor de loopback.
+- O resultado abrange a árvore de distribuição Windows x64 sem assinatura. Não qualifica o instalador, atualização nem rollback reais. O smoke em inglês não certifica a tradução pt-BR. Para validar outra máquina, repetir com o mesmo SHA e confirmar o locale antes de interpretar as falhas do Playwright.
+- A CI `ci.yml` aceita `branch` e `packaged_smoke_only=true` no despacho sobre a main. Verificar o SHA efetivo, o pacote Windows e o Linux. Essa execução não inclui automaticamente as 20 repetições nem o ensaio prolongado. O job Rust de nightly rejeita um SHA arbitrário da branch de trabalho. Não apontar o teste para outra revisão para obter um resultado verde.
+- Permanecem pendentes Linux, servidores MCP reais no Ubuntu, outros providers, matriz remota, suítes integrais de Electron e E2E, testes de 1 h e 8 h e ensaio de distribuição na versão de lançamento. Manter a promoção bloqueada até a qualificação aplicável e a revisão do fechamento inesperado. Não ativar MCP adiado por padrão.

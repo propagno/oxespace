@@ -215,6 +215,22 @@ describe('indexed Thread history', () => {
     expect(previous.events[0]).toMatchObject({ id: 'm600' })
     expect(previous.before).toBe(600)
   })
+  it('budgets earlier pages in UTF-8 bytes without skipping a single oversized message', () => {
+    const f = fixture()
+    const texts = ['first', 'x'.repeat(600 * 1024), '🌊'.repeat(70000), 'ç'.repeat(140000), 'last']
+    f.snapshot.events = texts.map((text, i) => ({ type: 'message', id: 'msg-' + i, role: 'user', text }))
+    f.history.write(f.snapshot)
+    const latest = f.history.page('thread', 5, 50)
+    expect(latest.events).toEqual(f.snapshot.events.slice(3))
+    expect(latest.before).toBe(3)
+    const middle = f.history.page('thread', latest.before, 50)
+    expect(middle.events).toEqual(f.snapshot.events.slice(2, 3))
+    const large = f.history.page('thread', middle.before, 50)
+    expect(large.events).toEqual(f.snapshot.events.slice(1, 2))
+    const first = f.history.page('thread', large.before, 50)
+    expect(first.hasMore).toBe(false)
+    expect([...first.events, ...large.events, ...middle.events, ...latest.events]).toEqual(f.snapshot.events)
+  })
   it('refuses to persist a paginated renderer projection over complete history', () => {
     const f = fixture()
     f.snapshot.events = Array.from({ length: 12 }, (_, index) => ({ type: 'message' as const, id: `m${index}`, role: 'user' as const, text: `Message ${index}` }))

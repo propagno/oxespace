@@ -838,8 +838,10 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await expect(page.locator('.thread-turn-review-diff')).toContainText('return <ThreadWorkbench>')
     await expect(page.getByText('src/ExistingWork.ts')).toHaveCount(0)
     await page.screenshot({ path: 'test-results/thread-turn-changes.png' })
-    await page.getByRole('button', { name: 'All changes' }).click()
+    await page.getByRole('button', { name: 'Compare branches' }).click()
     await expect(turnFiles).toHaveCount(0)
+    await expect(page.getByTestId('changes-panel')).toBeVisible()
+    await page.screenshot({ path: 'test-results/thread-branch-comparison.png' })
     await page.getByRole('button', { name: /^Select workbench panel: / }).click()
     await page.getByRole('menuitemradio', { name: 'Files', exact: true }).click()
     // CI status bar for the branch's pull request: summary, checks list and a ready-made fix prompt.

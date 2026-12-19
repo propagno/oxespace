@@ -22,7 +22,7 @@ import { StandaloneAgentEmptyState, ThreadEmptyState, threadStarters, type Stand
 import { SergipeModeStage } from '../Branding/SergipeModeStage'
 import { useWorkspaceStore } from '../../store/workspace.store'
 import { useOxeAgentsStore } from '../../store/oxe-agents.store'
-import { useThreadStore } from '../../store/thread.store'
+import { EARLIER_EVENT_LIMIT, useThreadStore } from '../../store/thread.store'
 import { validAttachment } from './composerRecovery'
 import { useAgentStore } from '../../store/agent.store'
 import { useThreadPrefs } from '../../store/thread-prefs.store'
@@ -550,9 +550,9 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
     // The pull request opens on its provider's site, as the PR bar's own Open does (the Pull request tab left in 1.5.2).
     if (act === 'open-pr' && hasPullRequest && prOfThread?.url) void openExternalLink(prOfThread.url, { source: 'github' })
   }
-  // OXC-4: the Changes badge counts what its panel opens to. With the conversation's own worktree, that worktree's diff
-  // against its base; in a shared folder, only the files the conversation's turns changed (tool evidence).
-  const ownWorktreePath = snapshot?.thread.ownedWorktree?.path
+  // The desktop badge uses the conversation's existing file evidence. Opening a chat
+  // must not materialize a worktree diff. Places-only clients lack the Git summary API.
+  const ownWorktreePath = typeof window.oxe?.git?.getDiffSummary === 'function' ? undefined : snapshot?.thread.ownedWorktree?.path
   const worktreeFiles = useOwnWorktreeFileCount(snapshot?.thread.id, ownWorktreePath)
   const threadRootPath = snapshot?.thread.rootPath
   const threadWorkingRootPath = snapshot ? threadWorkingRoot(snapshot.thread) : undefined
@@ -794,25 +794,22 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
       <div ref={timelineContent} className="thread-reading-column" data-ui="chat-column">
         {/* Zero-height sticky anchor: the strip overlays the top edge without shifting the rows below. */}
         {snapshot && <div className="thread-sticky-prompt-anchor"><ThreadPromptNavigator rows={timelineRows} scrollRef={timeline} scrollTo={scrollTo} onActiveTurnChange={setActiveTurnId} /></div>}
-        {snapshot?.page?.hasMore && (() => {
-          const hiddenCount = Math.max(1, snapshot.page.before ?? (snapshot.page.total - snapshot.events.length))
-          return (
-            <div className="thread-load-earlier-wrap">
-              <Button
-                size="sm"
-                variant="secondary"
-                className="thread-load-earlier thread-load-earlier-pill"
-                data-ui="load-earlier-pill"
-                data-testid="thread-load-earlier-pill"
-                disabled={loadingEarlier}
-                onClick={() => void loadEarlier()}
-                icon={loadingEarlier ? <Spinner size="sm" decorative /> : <ArrowUp size={13} aria-hidden="true" />}
-              >
-                {t('view.loadEarlierTurns', { count: hiddenCount })}
-              </Button>
-            </div>
-          )
-        })()}
+        {snapshot?.page?.hasMore && (
+          <div className="thread-load-earlier-wrap">
+            <Button
+              size="sm"
+              variant="secondary"
+              className="thread-load-earlier thread-load-earlier-pill"
+              data-ui="load-earlier-pill"
+              data-testid="thread-load-earlier-pill"
+              disabled={loadingEarlier}
+              onClick={() => void loadEarlier()}
+              icon={loadingEarlier ? <Spinner size="sm" decorative /> : <ArrowUp size={13} aria-hidden="true" />}
+            >
+              {t('view.loadEarlierBatch', { count: EARLIER_EVENT_LIMIT })}
+            </Button>
+          </div>
+        )}
         {historyFeedback?.id === shownId && <p className="thread-history-feedback" role={historyFeedback.error ? 'alert' : 'status'}>{historyFeedback.text}</p>}
         {!snapshot && selectedId && <div className={cx('thread-opening', skeletonStyles.viewSkeleton)} role="status" aria-label={t('view.opening')} data-view-skeleton=""><Skeleton decorative lines={2} /><Skeleton decorative variant="block" /><Skeleton decorative lines={3} /></div>}
         {!snapshot && !selectedId && <div className="thread-welcome">

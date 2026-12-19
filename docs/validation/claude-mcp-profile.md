@@ -41,3 +41,41 @@ Use only with trusted tools-only stdio servers with static schemas, a single dis
 3. To roll back, let active turns finish. Unset the variable in the launcher and restart the isolated app. Existing transports are never reconfigured in place by this variable.
 
 Tests in `tests/unit/claude-mcp-profile.test.ts` cover argument generation and environment selection. These do not measure real Claude processes or RAM.
+
+## Reproducible relay measurements
+
+Run `python -B scripts/test-benchmark-lazy-mcp.py` with Python 3, psutil and Node. The smoke test checks that a cached handshake defers the synthetic backend until first use. It also checks the session count and report shape without relying on noisy timing thresholds.
+
+Run the following from an isolated checkout, one command at a time.
+
+```sh
+python -B scripts/benchmark-lazy-mcp.py --clients 1 --rounds 3 --fixture-mib 16
+python -B scripts/benchmark-lazy-mcp.py --clients 3 --rounds 3 --fixture-mib 16
+python -B scripts/benchmark-lazy-mcp.py --clients 5 --rounds 3 --fixture-mib 16
+python -B scripts/benchmark-lazy-mcp.py --clients 5 --rounds 2 --fixture-mib 0
+```
+
+Each client is independent and uses a different catalog file. Each round starts with a fresh directory, launches clients serially, holds all clients open, samples the tree 150 ms after the last discovery and calls one synthetic tool twice per client. The second sample follows the calls. The direct group alternates before/after the two relay groups. Cold discovery always precedes warm discovery. The backend allocates a specified amount of resident data on top of the Node runtime. The relay is the shipped script, launched without provider configuration, inherited account data or external servers. A missing backend, unexpected boot, invalid reply, timeout or forced shutdown fails the measurement.
+
+The JSON contains raw samples, the nearest-rank p95 for discovery and calls, and median process counts and bytes per group. RSS sums can double-count shared pages. USS measures unique resident memory. Linux also reports PSS when available. Console helpers are included in total process counts. Only Node processes count towards the expected activation topology. These are short point-in-time measurements. They do not estimate memory after prolonged use, cold OS caches or the behavior of a particular provider or MCP server.
+
+### Local screening on Windows x64
+
+Measured with Node 22.22.2 on an i7-11370H with 16 GiB RAM, using the relay from 00d7ee274. No discarded warmup. Windows console hosts affected the PID count. First-call p95 covers clients across rounds and remains descriptive for these small samples.
+
+| Clients | Added MiB each | Rounds | Mode | Idle USS MiB | Active USS MiB | PIDs idle / active | First call p95 ms |
+| --- | --- | --- | --- | ---: | ---: | --- | ---: |
+| 1 | 16 | 3 | Direct | 27.02 | 27.02 | 2 / 2 | 1.02 |
+| 1 | 16 | 3 | Cold | 38.03 | 38.12 | 3 / 3 | 2.20 |
+| 1 | 16 | 3 | Warm | 11.58 | 38.11 | 2 / 3 | 87.19 |
+| 3 | 16 | 3 | Direct | 81.03 | 81.05 | 6 / 6 | 6.72 |
+| 3 | 16 | 3 | Cold | 114.16 | 114.44 | 9 / 9 | 1.92 |
+| 3 | 16 | 3 | Warm | 34.73 | 114.43 | 6 / 9 | 73.71 |
+| 5 | 16 | 3 | Direct | 135.15 | 135.19 | 10 / 10 | 2.69 |
+| 5 | 16 | 3 | Cold | 190.36 | 190.83 | 15 / 15 | 1.98 |
+| 5 | 16 | 3 | Warm | 57.92 | 190.63 | 10 / 15 | 86.53 |
+| 5 | 0 | 2 | Direct | 55.07 | 55.11 | 10 / 10 | 0.47 |
+| 5 | 0 | 2 | Cold | 109.97 | 110.42 | 15 / 15 | 5.07 |
+| 5 | 0 | 2 | Warm | 57.99 | 110.49 | 10 / 15 | 221.21 |
+
+Keep the pilot opt-in. The five-client fixture saved 57% of idle USS with warm discovery and an extra 16 MiB per backend. When every client activated its backend, USS rose 41% relative to direct launch. The lightweight control consumed more USS even before activation. Qualify each real provider and server separately, including Ubuntu PSS, startup with an empty cache, delayed use and concurrent calls, before changing any defaults.

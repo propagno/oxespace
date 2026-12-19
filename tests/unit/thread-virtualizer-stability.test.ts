@@ -13,6 +13,29 @@ afterEach(() => {
 })
 
 describe('OxeChat virtualizer & scroll anchor stability regressions', () => {
+  it.each([false, true])('compensates a measured prefix once unless the reader moved (moved=%s)', moved => {
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb))
+    vi.stubGlobal('cancelAnimationFrame', () => undefined)
+    const scroll = document.createElement('div')
+    Object.defineProperty(scroll, 'clientHeight', { value: 300 })
+    const follow = { current: false }, ref = { current: scroll }
+    const existing = Array.from({ length: 100 }, (_, i) => 'row-' + i)
+    function List({ keys }: { keys: string[] }) {
+      const virtual = useThreadVirtualizer(keys, ref, follow, 100)
+      return createElement('div', { ref: virtual.spaceRef },
+        keys[0] === 'inserted' && createElement('div', { ref: (el: HTMLDivElement | null) => {
+          if (el) virtual.measure('inserted', 0, 40, true)
+        } }))
+    }
+    const { rerender } = render(createElement(List, { keys: existing }))
+    rerender(createElement(List, { keys: ['inserted', 'unmeasured', ...existing] }))
+    expect(scroll.scrollTop).toBe(200)
+    if (moved) scroll.scrollTop = 75
+    act(() => { for (const cb of frames.splice(0)) cb(0) })
+    expect(scroll.scrollTop).toBe(moved ? 75 : 140)
+  })
+
   it('following at bottom: measuring an overscan row shorter than estimateSize does NOT yank scrollTop up', () => {
     const frames: FrameRequestCallback[] = []
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames.push(cb); return frames.length })
