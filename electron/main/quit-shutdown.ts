@@ -51,7 +51,14 @@ export class QuitShutdown {
   step(name: string, work: Promise<unknown> | unknown, detail?: (value: unknown) => string | undefined): Promise<void> {
     const entry: QuitStepTrace = { name, ms: null }
     this.entries.push(entry)
-    if (this.expired) return Promise.resolve()
+    if (this.expired) {
+      // The final service is invoked before step() and may already be stopping.
+      // Observe a late rejection without extending the deadline or crediting
+      // this service with the time spent waiting on the parallel drain.
+      entry.detail = 'budget already expired'
+      void Promise.resolve(work).catch(() => undefined)
+      return Promise.resolve()
+    }
     const settled = Promise.resolve(work).then(
       value => { entry.ms = this.now() - this.started; try { const text = detail?.(value); if (text) entry.detail = text } catch { /* trace only */ } },
       error => { entry.ms = this.now() - this.started; entry.detail = `failed: ${error instanceof Error ? error.message.slice(0, 120) : String(error).slice(0, 120)}` }

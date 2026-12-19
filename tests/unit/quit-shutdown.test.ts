@@ -61,7 +61,31 @@ describe('OXE-500 · the quit budget', () => {
     expect(trace.steps.find(step => step.name === 'terminals')).toMatchObject({ ms: 0, detail: '16 exited, 0 pending' })
     expect(trace.steps.find(step => step.name === 'android')).toMatchObject({ ms: 0, detail: 'failed: adb gone' })
     expect(slowQuit(trace)).toBe(true)
-    expect(formatQuitTrace(trace)).toBe(`[quit] ${QUIT_BUDGET_MS} ms | terminals 0 (16 exited, 0 pending) | threads pending | android 0 (failed: adb gone) | mcp pending | pending: threads, mcp`)
+    expect(formatQuitTrace(trace)).toBe(`[quit] ${QUIT_BUDGET_MS} ms | terminals 0 (16 exited, 0 pending) | threads pending | android 0 (failed: adb gone) | mcp pending (budget already expired) | pending: threads, mcp`)
+  })
+
+  test('a rejected final stop after timeout is handled without waiting or losing the pending steps', async () => {
+    vi.useFakeTimers()
+    const calls: string[] = []
+    const log = vi.fn()
+    runQuitSequence({
+      terminalsDrained: new Promise(() => undefined),
+      steps: [],
+      last: ['mcp', () => {
+        calls.push('mcp')
+        return Promise.reject(new Error('late stop failure'))
+      }],
+      disposePtyHost: () => calls.push('dispose'),
+      quitApp: () => calls.push('quit'),
+      exitApp: () => calls.push('exit'),
+      log, warn: () => undefined,
+      onComplete: () => calls.push('complete')
+    })
+    await vi.advanceTimersByTimeAsync(QUIT_BUDGET_MS)
+    expect(calls).toEqual(['mcp', 'complete', 'dispose', 'quit'])
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('terminals pending | mcp pending (budget already expired) | pending: terminals, mcp'))
+    await vi.advanceTimersByTimeAsync(QUIT_EXIT_FALLBACK_MS)
+    expect(calls).toEqual(['mcp', 'complete', 'dispose', 'quit', 'exit'])
   })
 
   test('the quit sequence runs its steps at once, the MCP after them, then quits once and backs app.quit up with exit', async () => {

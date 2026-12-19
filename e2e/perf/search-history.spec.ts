@@ -25,6 +25,7 @@ for (const files of [0, 50, 500] as const) {
     const db = join(root, 'oxespace.sqlite3')
     const profile = packagedExecutable() ? root : join(root, 'user-data')
     const lifecycle = join(root, 'soak-lifecycle.jsonl')
+    const recordLifecycle = soak > 0 || process.env.OXE_SEARCH_OBSERVE === '1'
     let app: ElectronApplication | undefined
     try {
       const bytes = seedSearchHistory(root, files, sustained, oversized)
@@ -33,7 +34,7 @@ for (const files of [0, 50, 500] as const) {
       })
       const page = await app.firstWindow()
       await page.getByTestId('btn-new-workspace').first().waitFor({ timeout: 30_000 })
-      if (soak) {
+      if (recordLifecycle) {
         app.process().once('exit', (code, signal) => console.log('[search] process exit', { code, signal }))
         page.once('crash', () => console.log('[search] page crashed'))
         page.once('close', () => console.log('[search] page closed'))
@@ -48,7 +49,27 @@ for (const files of [0, 50, 500] as const) {
           app.once('will-quit', () => mark('will-quit'))
           app.once('render-process-gone', (_, _contents, details) => mark('renderer-gone', details.reason, details.exitCode))
           app.once('child-process-gone', (_, details) => mark(details.type, details.reason, details.exitCode))
-          for (const win of BrowserWindow.getAllWindows()) win.once('close', () => mark('window-close'))
+          // Record only lifecycle signals, never titles, typed text or paths.
+          // A close request is not proof of a crash or of who initiated it.
+          for (const win of BrowserWindow.getAllWindows()) {
+            const state = () => (win.isVisible() ? 'visible' : 'hidden') + (win.isFocused() ? ' focused' : ' blurred')
+            win.on('close', () => mark('window-close', state()))
+            win.once('closed', () => mark('window-closed'))
+            win.on('unresponsive', () => mark('unresponsive'))
+            win.on('responsive', () => mark('responsive'))
+            if (process.platform === 'win32') {
+              win.once('query-session-end', () => mark('query-session-end'))
+              win.once('session-end', () => mark('session-end'))
+              // Do not replace an application hook. These observers expire with this test window.
+              if (!win.isWindowMessageHooked(0x0010)) win.hookWindowMessage(0x0010, () => mark('WM_CLOSE'))
+              if (!win.isWindowMessageHooked(0x0112)) win.hookWindowMessage(0x0112, param => {
+                if (param.length >= 4 && (param.readUInt32LE(0) & 0xfff0) === 0xf060) mark('SC_CLOSE')
+              })
+            }
+            mark('window-ready', state())
+          }
+          app.once('window-all-closed', () => mark('window-all-closed'))
+          process.once('uncaughtExceptionMonitor', () => mark('uncaught-exception'))
           process.once('exit', code => mark('process-exit', undefined, code))
           mark('ready')
         }, lifecycle)
@@ -132,9 +153,12 @@ for (const files of [0, 50, 500] as const) {
         soak, requests, ...await sample(), query: latencies.length ? stats(latencies) : undefined
       })
     } finally {
-      if (soak) console.log('[search] test cleanup')
-      await app?.close()
-      if (soak && existsSync(lifecycle)) console.log('[search] lifecycle', readFileSync(lifecycle, 'utf8'))
+      if (recordLifecycle) console.log('[search] test cleanup')
+      try {
+        await app?.close()
+      } finally {
+        if (recordLifecycle && existsSync(lifecycle)) console.log('[search] lifecycle', readFileSync(lifecycle, 'utf8'))
+      }
       // The exact mkdtemp directory only. Never remove a supplied profile.
       if (realpathSync.native(root) === root) rmSync(root, { recursive: true, force: true, maxRetries: 3 })
     }
