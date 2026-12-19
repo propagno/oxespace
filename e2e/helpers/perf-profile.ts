@@ -59,8 +59,10 @@ export function syntheticPerfEnv(env: NodeJS.ProcessEnv, fixtureRoot?: string): 
 
   const home = (key: 'CODEX_HOME' | 'CLAUDE_CONFIG_DIR', name: string, child: string): string => {
     const supplied = env[key]
-    const path = supplied && supplied !== process.env[key] ? supplied : join(root, name)
+    // TEMP can use an 8.3 alias. Compare paths in the same spelling, then walk
+    // only the verified relative segments from the canonical directory below.
     const base = fixtureRoot ?? dirname(dbPath)
+    const path = supplied && supplied !== process.env[key] ? supplied : join(base, name)
     // Reject junctions in a fixture path before mkdir can write through one.
     let dir = root
     for (const segment of within(base, path).split(sep)) {

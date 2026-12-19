@@ -36,6 +36,17 @@ describe('synthetic performance profiles', () => {
     expect(syntheticPerfEnv(env)).toEqual(env)
   })
 
+  it('anchors default provider directories to the real temporary profile when TEMP has an alias', () => {
+    const profile = join(root, 'expanded')
+    const alias = join(root, 'short')
+    mkdirSync(profile)
+    symlinkSync(profile, alias, 'junction')
+    const env = syntheticPerfEnv({ OXESPACE_DB_PATH: join(alias, 'db.sqlite3') })
+    expect(env.CODEX_HOME).toBe(join(profile, 'codex-home'))
+    expect(env.CLAUDE_CONFIG_DIR).toBe(join(profile, 'claude-config'))
+    expect(() => syntheticPerfEnv({ ...env, CODEX_HOME: join(root, 'unrelated') })).toThrow(/outside/)
+  })
+
   it('supports pre-seeded accounts in the same disposable tree as a nested database', () => {
     const dir = join(root, 'data')
     mkdirSync(dir)
