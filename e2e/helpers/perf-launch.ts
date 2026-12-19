@@ -45,11 +45,25 @@ export async function launchForPerf(processEnv: NodeJS.ProcessEnv, fixtureRoot?:
   const env = syntheticPerfEnv(processEnv, fixtureRoot)
   const executablePath = packagedExecutable()
   if (!executablePath) {
-    return electron.launch({ args: [join(process.cwd(), 'e2e', 'electron-main.cjs')], env })
+    const app = await electron.launch({ args: [join(process.cwd(), 'e2e', 'electron-main.cjs')], env })
+    return withRevealDiagnostics(app)
   }
   const args = [`--user-data-dir=${preparePerfProfile(env.OXESPACE_DB_PATH)}`]
   // e2e/electron-main.cjs pins the locale for the unpackaged run; the specs read English text.
   const app = await electron.launch({ executablePath, args, env: { ...env, OXESPACE_LOCALE: env.OXESPACE_LOCALE || 'en-US' } })
   if (leavesFirstRun(env)) await installFirstRunExit(app)
+  return withRevealDiagnostics(app)
+}
+
+async function withRevealDiagnostics(app: ElectronApplication): Promise<ElectronApplication> {
+  if (process.env.OXE_REVEAL_TRACE === '1') {
+    try {
+      const { observeWorkspaceReveal } = await import('./workspace-reveal')
+      await observeWorkspaceReveal(await app.firstWindow())
+    } catch (cause) {
+      await app.close().catch(() => undefined)
+      throw cause
+    }
+  }
   return app
 }
