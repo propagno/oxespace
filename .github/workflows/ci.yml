@@ -1140,6 +1140,17 @@ jobs:
             smoke=packaged-linux.spec.ts
           fi
           OXESPACE_LOCALE=pt-BR "${run[@]}" "$smoke"
+          # Forced recovery may only terminate a test binary under this checkout's dist.
+          # Copy the verified inspection build, leaving the shipped files untouched.
+          OXESPACE_PACKAGED_EXECUTABLE=$(node - <<'NODE'
+          const { cpSync, mkdtempSync } = require('node:fs')
+          const { basename, dirname, join, resolve } = require('node:path')
+          const exe = process.env.OXESPACE_PACKAGED_EXECUTABLE
+          const copy = mkdtempSync(resolve('dist', 'qualify-'))
+          cpSync(dirname(exe), copy, { recursive: true, verbatimSymlinks: true })
+          process.stdout.write(join(copy, basename(exe)))
+          NODE
+          )
           "${run[@]}" perf/thread-earlier.spec.ts packaged-recovery.spec.ts perf/search-history.spec.ts quit-many-shells.spec.ts
           "${run[@]}" quit-many-shells.spec.ts -g '16 confirmed' --repeat-each=20
 
