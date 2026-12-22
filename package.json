@@ -115,6 +115,7 @@
     "node-pty": "^1.1.0"
   },
   "overrides": {
+    "plist": "5.0.1",
     "semver@7": "7.8.6",
     "cross-spawn": "^7.1.2",
     "dompurify": "3.5.1",

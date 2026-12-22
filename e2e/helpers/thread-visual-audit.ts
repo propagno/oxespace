@@ -66,3 +66,42 @@ export async function recordThreadVisualAudit(page: Page, checkpoint: string): P
   mkdirSync(dirname(output), { recursive: true })
   appendFileSync(output, JSON.stringify({ checkpoint, ...metrics }) + '\n')
 }
+
+export async function checkComposerLayout(page: Page, message: Locator): Promise<void> {
+  const wideGeometry = await page.evaluate(() => {
+    const view = document.querySelector('.thread-view')!.getBoundingClientRect()
+    const column = document.querySelector('.thread-reading-column')!
+    const reading = column.getBoundingClientRect()
+    const padding = getComputedStyle(column)
+    const composer = document.querySelector('.thread-composer-column')!.getBoundingClientRect()
+    return {
+      // The column's content box: what messages, cards and code are laid out in.
+      leftOffset: reading.left + parseFloat(padding.paddingLeft) - composer.left,
+      rightOffset: reading.right - parseFloat(padding.paddingRight) - composer.right,
+      readingWidth: reading.width - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight),
+      composerWidth: composer.width,
+      viewWidth: view.width,
+      readingCenterDelta: Math.abs((reading.left + reading.width / 2) - (view.left + view.width / 2)),
+      composerCenterDelta: Math.abs((composer.left + composer.width / 2) - (view.left + view.width / 2))
+    }
+  })
+  expect(Math.abs(wideGeometry.leftOffset)).toBeLessThanOrEqual(1)
+  expect(Math.abs(wideGeometry.rightOffset)).toBeLessThanOrEqual(1)
+  expect(Math.abs(wideGeometry.readingWidth - wideGeometry.composerWidth)).toBeLessThanOrEqual(1)
+  expect(Math.abs(wideGeometry.composerWidth - 760)).toBeLessThanOrEqual(1)
+  expect(wideGeometry.viewWidth).toBeGreaterThan(wideGeometry.readingWidth)
+  // The timeline reserves an 8px scrollbar gutter, so its visual center may
+  // differ by half that gutter while remaining aligned with the composer.
+  expect(wideGeometry.readingCenterDelta).toBeLessThanOrEqual(5)
+  expect(wideGeometry.composerCenterDelta).toBeLessThanOrEqual(5)
+  await page.screenshot({ path: 'test-results/thread-wide-layout-1440.png' })
+  const inputHeight = (await message.boundingBox())!.height
+  await page.getByRole('button', { name: 'Expand message field' }).press('Enter')
+  await expect(message).toBeFocused()
+  await expect(message).toHaveValue('Unsent draft')
+  await expect.poll(async () => (await message.boundingBox())!.height).toBeGreaterThan(inputHeight)
+  await page.getByRole('button', { name: 'Collapse message field' }).press('Space')
+  await expect(message).toBeFocused()
+  await expect(message).toHaveValue('Unsent draft')
+  await expect.poll(async () => (await message.boundingBox())!.height).toBe(inputHeight)
+}
