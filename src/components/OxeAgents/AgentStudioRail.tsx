@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Bot, ChevronDown, Hash, Plus, Search } from 'lucide-react'
+import { Bot, ChevronDown, Hash, Plus, RefreshCw, Search } from 'lucide-react'
 import { resolveAgentWorkspaceScope, type MascotState } from '../../../shared/types/oxe-agents'
 import type { CustomAgentSource } from '../../../shared/types/custom-agents'
 import type { ConversationThread } from '../../../shared/types/thread'
@@ -9,7 +9,7 @@ import { useOxeAgentsStore, type OxePersonalAgentView } from '../../store/oxe-ag
 import { useThreadStore } from '../../store/thread.store'
 import { useUIStore } from '../../store/ui.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
-import { Badge, Button, SidebarFilter, SidebarGroup, SidebarSection } from '../../ui'
+import { Badge, Button, IconButton, SidebarFilter, SidebarGroup, SidebarSection } from '../../ui'
 import { useCustomAgents } from '../Threads/useCustomAgents'
 import { dispatchOpenChannels } from '../Channels/ChannelsHost'
 import { SergipeMascot } from './mascots'
@@ -59,6 +59,7 @@ export function AgentStudioRail({ activeRootPath }: AgentStudioRailProps): React
   const agents = useOxeAgentsStore(state => state.agents)
   const loaded = useOxeAgentsStore(state => state.loaded)
   const loading = useOxeAgentsStore(state => state.loading)
+  const listFailed = useOxeAgentsStore(state => state.listFailed)
   const load = useOxeAgentsStore(state => state.load)
   const selectPersonal = useOxeAgentsStore(state => state.select)
   const selectedPersonalId = useOxeAgentsStore(state => state.selectedId)
@@ -83,8 +84,11 @@ export function AgentStudioRail({ activeRootPath }: AgentStudioRailProps): React
   }, [])
 
   useEffect(() => {
-    if (!loaded && !loading) void load()
-  }, [loaded, loading, load])
+    // Files may have been restored since Conversations cached an empty list.
+    // Check once on entry, never in response to another empty result.
+    const current = useOxeAgentsStore.getState()
+    if (!current.loading && (!current.loaded || current.agents.length === 0)) void load()
+  }, [load])
 
   const allCustomAgents = useCustomAgents(activeRootPath)
   const workspaceAgents = useMemo(
@@ -93,6 +97,15 @@ export function AgentStudioRail({ activeRootPath }: AgentStudioRailProps): React
   )
 
   const trimmed = query.trim().toLowerCase()
+  const refreshLabel = t('oxeAgents.sidebar.refreshPersonal')
+  function emptyLabel(): string {
+    if (trimmed && agents.length > 0) return t('oxeAgents.sidebar.emptyFiltered')
+    if (!loaded || loading) return t('common.loading')
+    if (listFailed) return t('oxeAgents.sidebar.loadFailed')
+    return threads.some(thread => thread.projectId.startsWith('oxeagent:'))
+      ? t('oxeAgents.sidebar.missingPersonal')
+      : t('oxeAgents.sidebar.emptyPersonal')
+  }
 
   const filteredPersonal = useMemo(() => {
     if (!trimmed) return agents
@@ -144,10 +157,15 @@ export function AgentStudioRail({ activeRootPath }: AgentStudioRailProps): React
 
       <nav className={styles.list} aria-label={t('oxeAgents.sidebar.agentsTab')}>
         <section className={styles.section} aria-label={t('oxeAgents.sidebar.myAgents')}>
-          <SidebarSection label={t('oxeAgents.sidebar.myAgents')} />
+          <SidebarSection
+            label={t('oxeAgents.sidebar.myAgents')}
+            alwaysShowAction={agents.length === 0}
+            action={<IconButton size="sm" label={refreshLabel} title={refreshLabel}
+              icon={<RefreshCw size={14} aria-hidden="true" />} disabled={loading} onClick={() => void load()} />}
+          />
           {filteredPersonal.length === 0 ? (
-            <p className={styles.emptyNote}>
-              {trimmed ? t('oxeAgents.sidebar.emptyFiltered') : t('oxeAgents.sidebar.emptyPersonal')}
+            <p className={styles.emptyNote} role="status">
+              {emptyLabel()}
             </p>
           ) : (
             <div className={styles.rows}>

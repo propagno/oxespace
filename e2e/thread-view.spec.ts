@@ -774,6 +774,8 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
       const composer = document.querySelector('.thread-composer-column')!.getBoundingClientRect()
       return {
         // The column's content box: what messages, cards and code are laid out in.
+        leftOffset: reading.left + parseFloat(padding.paddingLeft) - composer.left,
+        rightOffset: reading.right - parseFloat(padding.paddingRight) - composer.right,
         readingWidth: reading.width - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight),
         composerWidth: composer.width,
         viewWidth: view.width,
@@ -781,8 +783,9 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
         composerCenterDelta: Math.abs((composer.left + composer.width / 2) - (view.left + view.width / 2))
       }
     })
-    // 1.6.4: reading column caps at 860px (--thread-reading-max) and composer pill caps at 760px (--thread-canvas-max).
-    expect(Math.abs(wideGeometry.readingWidth - 860)).toBeLessThanOrEqual(1)
+    expect(Math.abs(wideGeometry.leftOffset)).toBeLessThanOrEqual(1)
+    expect(Math.abs(wideGeometry.rightOffset)).toBeLessThanOrEqual(1)
+    expect(Math.abs(wideGeometry.readingWidth - wideGeometry.composerWidth)).toBeLessThanOrEqual(1)
     expect(Math.abs(wideGeometry.composerWidth - 760)).toBeLessThanOrEqual(1)
     expect(wideGeometry.viewWidth).toBeGreaterThan(wideGeometry.readingWidth)
     // The timeline reserves an 8px scrollbar gutter, so its visual center may
@@ -790,6 +793,15 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     expect(wideGeometry.readingCenterDelta).toBeLessThanOrEqual(5)
     expect(wideGeometry.composerCenterDelta).toBeLessThanOrEqual(5)
     await page.screenshot({ path: 'test-results/thread-wide-layout-1440.png' })
+    const inputHeight = (await message.boundingBox())!.height
+    await page.getByRole('button', { name: 'Expand message field' }).press('Enter')
+    await expect(message).toBeFocused()
+    await expect(message).toHaveValue('Unsent draft')
+    await expect.poll(async () => (await message.boundingBox())!.height).toBeGreaterThan(inputHeight)
+    await page.getByRole('button', { name: 'Collapse message field' }).press('Space')
+    await expect(message).toBeFocused()
+    await expect(message).toHaveValue('Unsent draft')
+    await expect.poll(async () => (await message.boundingBox())!.height).toBe(inputHeight)
     await message.fill('Workbench fixture'); await message.press('Enter')
     await expect(page.locator('.thread-file-activity')).toHaveCount(3)
     await expect(page.getByRole('complementary', { name: 'Chat workbench' })).toHaveCount(0)

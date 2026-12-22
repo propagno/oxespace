@@ -756,13 +756,9 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
     }
     return undefined
   }, [personalAgentMeta?.face?.color, snapshot?.thread.customAgentId, personalAgents])
-  const handleViewChanges = useCallback((path?: string) => {
-    const s = handlersRef.current.snapshot
-    if (s) useThreadWorkbenchStore.getState().setView(s.thread.id, { panel: 'changes', ...(path ? { selection: path } : {}) })
-  }, [])
   const workingSetNode = useMemo(
-    () => (snapshot ? <ThreadDockChanges snapshot={snapshot} running={running} onViewChanges={handleViewChanges} /> : undefined),
-    [snapshot, running, handleViewChanges]
+    () => (snapshot ? <ThreadDockChanges snapshot={snapshot} running={running} /> : undefined),
+    [snapshot, running]
   )
   // Esc first gives a maximized panel its place back, then closes it; Ctrl+F / Cmd+F opens transcript search.
   return <div ref={workbench} className={`thread-workbench${drawer ? ' is-drawer' : ''}${active ? ' is-active-cell' : ''}${reviewMaximized ? ' is-review-maximized' : ''}`} onPointerDown={onActivate} onKeyDown={event => {

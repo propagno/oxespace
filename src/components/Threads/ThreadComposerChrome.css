@@ -1,6 +1,4 @@
-/* Compact single-row pill composer + quiet external micro-footer:
-   Inside pill: [+]  Ask, or type / for commands...  [■] [↑]
-   Outside underneath: [Agent | Plan] ············ model · access · ring */
+/* The message field and its toolbar share a single surface. */
 .thread-composer-column { container-type: inline-size; container-name: thread-composer; }
 .thread-composer[data-ui='composer'] {
   padding: 0;
@@ -10,7 +8,7 @@
   box-shadow: none;
 }
 .thread-composer-shell {
-  border: 1px solid color-mix(in srgb, var(--bd-subtle) 65%, transparent);
+  border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-xl);
   background: var(--surface-raised);
   box-shadow: var(--elevation-2), inset 0 1px 0 color-mix(in srgb, var(--tx-primary) 5%, transparent);
@@ -144,47 +142,44 @@
   font-size: var(--fs-xs);
   font-weight: var(--weight-medium);
 }
-/* Single compact input row (~44-46px at rest), switching to full-width textarea above a clean bottom toolbar on multiline input. */
+/* Keep the field at full width when a draft wraps or the send actions change. */
 .thread-composer-input-row {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--space-1-5);
-  padding: var(--space-1-5) var(--space-2);
-}
-.thread-composer-input-row.is-multiline {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-rows: auto auto;
+  grid-template-rows: minmax(calc(var(--control-lg) + var(--space-5)), auto) auto;
   align-items: center;
-  row-gap: var(--space-1-5);
-  column-gap: var(--space-1-5);
-  padding: var(--space-2-5) var(--space-2) var(--space-1-5);
-}
-.thread-composer-input-row.is-multiline > textarea {
-  grid-column: 1 / -1;
-  grid-row: 1;
-  width: 100%;
-  padding: var(--space-0-5) var(--space-1-5);
-}
-.thread-composer-input-row.is-multiline > :not(textarea):not(.thread-composer-actions) {
-  grid-column: 1;
-  grid-row: 2;
-  justify-self: start;
-}
-.thread-composer-input-row.is-multiline > .thread-composer-actions {
-  grid-column: 3;
-  grid-row: 2;
-  justify-self: end;
+  gap: var(--space-2) var(--space-1);
+  padding: var(--space-3) var(--space-2-5) var(--space-2);
 }
 .thread-composer[data-ui='composer'] textarea {
-  flex: 1 1 0%;
+  grid-area: 1 / 1 / 2 / -1;
   min-width: 0;
+  align-self: stretch;
   min-height: var(--control-md);
   max-height: min(40vh, calc(var(--control-lg) * 8));
-  padding: var(--space-0-5) var(--space-1);
+  padding: var(--space-1) calc(var(--control-md) + var(--space-2)) var(--space-1) var(--space-1-5);
   font-size: var(--fs-sm);
   line-height: var(--leading-normal);
 }
+.thread-composer-input-row.is-multiline > textarea {
+  min-height: calc(var(--control-md) * 2);
+}
+.thread-composer[data-ui='composer'] .thread-composer-input-row[data-expanded='true'] textarea {
+  height: 45cqh;
+  max-height: 45cqh;
+}
+.thread-composer .thread-composer-expand {
+  grid-area: 1 / 3;
+  align-self: start;
+  justify-self: end;
+  color: var(--tx-muted);
+}
+.thread-composer .thread-composer-expand:hover { color: var(--tx-primary); }
+.thread-composer-meter { display: inline-flex; color: var(--accent); margin-inline: var(--space-1); }
+.thread-composer-meter[data-high='true'] { color: var(--intent-warning-fg); }
+.thread-composer-input-row > .thread-context-trigger { grid-area: 2 / 1; }
+.thread-composer-input-row > footer { grid-area: 2 / 2; min-width: 0; }
+.thread-composer-input-row > .thread-composer-actions { grid-area: 2 / 3; justify-self: end; }
 .thread-composer-actions {
   display: inline-flex;
   align-items: center;
@@ -203,8 +198,8 @@
 }
 .thread-composer .thread-context-trigger:hover:not(:disabled) { background: var(--fill-hover); color: var(--tx-primary); }
 .thread-composer[data-ui='composer'] footer[data-ui='composer-toolbar'] {
-  margin-top: var(--space-1-5);
-  padding: 0 var(--space-1);
+  margin-top: 0;
+  padding: 0;
 }
 .thread-mention-menu .thread-mention-hint { direction: ltr; margin-left: auto; }
 .thread-mention-item-wrap { display: contents; }
@@ -217,6 +212,8 @@
   text-transform: uppercase;
 }
 .thread-draft-saved {
+  order: 1;
+  margin-left: auto;
   flex: none;
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
@@ -237,10 +234,10 @@
 .thread-composer footer .thread-config-trigger.is-permissions { margin-left: 0; }
 /* OXE-338: the quiet line between the two Escapes that stop a running turn. */
 .thread-composer .thread-stop-hint { margin: var(--space-1) var(--space-1) 0; color: var(--tx-muted); font-size: var(--fs-xs); }
-.thread-composer-right { display: flex; align-items: center; gap: var(--space-1-5); margin-left: auto; min-width: 0; flex: 0 1 auto; }
+.thread-composer-right { display: flex; align-items: center; gap: var(--space-1-5); min-width: 0; flex: 1 1 auto; }
 .thread-composer .thread-configuration { min-width: 0; flex: 0 1 auto; }
 
-/* Agent | Plan: ultra-quiet Minimal segmented control in the external micro-footer. */
+/* Mode, model, effort and permissions sit beside the attachment menu. */
 .thread-mode-toggle { display: inline-flex; align-items: center; flex: none; gap: var(--space-0-5); padding: 0; border: 0; border-radius: var(--radius-full); background: transparent; }
 .thread-composer .thread-mode-toggle button { height: var(--control-sm); min-height: var(--control-sm); padding: 0 var(--space-2); border-radius: var(--radius-full); color: var(--tx-muted); font-size: var(--fs-xs); font-weight: var(--weight-medium); }
 .thread-composer .thread-mode-toggle button[aria-pressed='true'] { background: var(--fill-selected); color: var(--tx-primary); }
@@ -259,7 +256,7 @@
   line-height: var(--leading-snug);
 }
 
-/* Model, effort and permissions as ultra-quiet Minimal pills in the external micro-footer. */
+/* Model, effort and permissions in the composer toolbar. */
 .thread-composer .thread-config-trigger.thread-chip,
 .thread-composer .thread-chip { flex: none; min-width: var(--control-sm); min-height: var(--control-sm); height: var(--control-sm); gap: var(--space-1); padding: 0 var(--space-2); border: 1px solid transparent; border-radius: var(--radius-full); background: transparent; color: var(--tx-secondary); font-size: var(--fs-xs); font-weight: var(--weight-medium); transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard); }
 .thread-composer .thread-config-trigger.thread-chip:hover:not(:disabled),
@@ -297,6 +294,15 @@
   outline-offset: 1px;
 }
 
+@container thread-composer (max-width: 735px) {
+  .thread-composer .thread-draft-saved { display: none; }
+}
+@container thread-composer (max-width: 460px) {
+  .thread-composer-input-row { row-gap: var(--space-1); }
+  .thread-composer-input-row > footer { grid-area: 2 / 1 / 3 / -1; }
+  .thread-composer-input-row > .thread-context-trigger { grid-area: 3 / 1; }
+  .thread-composer-input-row > .thread-composer-actions { grid-area: 3 / 2 / 4 / -1; }
+}
 /* Medium container (<= 560 px): compact permissions to its semantic icon + chevron so Acesso total is never clipped. */
 @container thread-composer (max-width: 560px) {
   .thread-composer footer[data-ui='composer-toolbar'] { gap: var(--space-1); }
@@ -407,7 +413,7 @@
 .thread-composer-actions .thread-send-menu-trigger:hover:not(:disabled) { background: var(--fill-hover); color: var(--tx-primary); }
 .thread-composer-actions .thread-stop { flex: 0 0 var(--control-md); width: var(--control-md); height: var(--control-md); min-height: var(--control-md); padding: 0; justify-content: center; border: 1px solid var(--intent-danger-border); border-radius: 50%; background: var(--intent-danger-bg); color: var(--intent-danger-fg); }
 .thread-composer-actions .thread-stop:hover:not(:disabled) { background: color-mix(in srgb, var(--intent-danger-fg) 14%, var(--intent-danger-bg)); color: var(--intent-danger-fg); }
-.thread-composer-actions .thread-send:disabled { background: var(--fill-pressed); color: var(--tx-muted); opacity: 1; }
+.thread-composer-actions .thread-send:disabled { border: 1px solid var(--bd-default); background: transparent; color: var(--tx-muted); opacity: 1; }
 
 /* Working-set bar fused into the top of the compact pill shell, zero double borders, --bar-sm at rest. */
 .thread-composer [data-ui='working-set'] { margin: 0; border: 0; border-radius: calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px) 0 0; background: var(--surface-chrome); height: var(--bar-sm); min-height: var(--bar-sm); overflow: hidden; }

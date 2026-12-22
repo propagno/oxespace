@@ -227,6 +227,7 @@ function syncAgentSkills(
 }
 
 export interface OxeAgentsStoreState {
+  listFailed: boolean
   agents: OxePersonalAgentView[]
   loading: boolean
   loaded: boolean
@@ -257,6 +258,7 @@ export interface OxeAgentsStoreState {
 const INITIAL_STATE = {
   agents: [] as OxePersonalAgentView[],
   loading: false,
+  listFailed: false,
   loaded: false,
   error: null as string | null,
   selectedId: null as string | null,
@@ -287,10 +289,10 @@ export const useOxeAgentsStore = create<OxeAgentsStoreState>((set, get) => ({
   load: async () => {
     const bridge = getOxeAgentsBridge()
     if (!bridge?.list) {
-      set({ loading: false, loaded: true, error: null })
+      set({ loading: false, loaded: true, listFailed: true, error: null })
       return
     }
-    set({ loading: true, error: null })
+    set({ loading: true, listFailed: false, error: null })
     try {
       const rawList = await bridge.list()
       const agents = Array.isArray(rawList)
@@ -319,6 +321,7 @@ export const useOxeAgentsStore = create<OxeAgentsStoreState>((set, get) => ({
       set({
         loading: false,
         loaded: true,
+        listFailed: true,
         error: err instanceof Error ? err.message : 'Falha ao carregar agentes'
       })
     }

@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ConversationThread, ThreadSnapshot } from '../../shared/types/thread'
 import { AgentStudioCanvas } from '../../src/components/OxeAgents/AgentStudioCanvas'
+import { AgentStudioRail } from '../../src/components/OxeAgents/AgentStudioRail'
 import { ThreadGrid } from '../../src/components/Threads/ThreadGrid'
 import { ThreadSidebar } from '../../src/components/Threads/ThreadSidebar'
 import { changeLanguage } from '../../src/i18n'
@@ -66,6 +67,34 @@ describe('Fluxo 2 · Conversas de agentes em Espaço Pessoal vivem na aba Conver
     vi.restoreAllMocks()
     await changeLanguage('en')
     delete (window as unknown as { oxe?: unknown }).oxe
+  })
+
+  test('revalida a lista vazia ao entrar e permite reler agentes recuperados sem recriar a conversa', async () => {
+    const thread = makeThread({ projectId: 'oxeagent:caju', customAgentId: 'personal:caju' })
+    useThreadStore.setState({ threads: [thread] })
+    useOxeAgentsStore.setState({ loaded: true, agents: [] })
+    const list = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: 'id-caju', slug: 'caju', name: 'Caju' }])
+    ;(window as unknown as { oxe: unknown }).oxe = { oxeAgents: { list } }
+    render(<AgentStudioRail />)
+    expect(await screen.findByText(/conversas de agentes/i)).toBeTruthy()
+    expect(list).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Atualizar agentes pessoais' }))
+    expect(await screen.findByText('Caju')).toBeTruthy()
+    expect(screen.queryByText(/conversas de agentes/i)).toBeNull()
+    expect(useThreadStore.getState().threads).toEqual([thread])
+    expect(list).toHaveBeenCalledTimes(2)
+  })
+
+  test('keeps a new profile distinct from a failed refresh', async () => {
+    await changeLanguage('en')
+    const list = vi.fn().mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('offline'))
+    ;(window as unknown as { oxe: unknown }).oxe = { oxeAgents: { list } }
+    render(<AgentStudioRail />)
+    expect(await screen.findByText('No personal agents created yet')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh personal agents' }))
+    expect(await screen.findByText('Could not load personal agents.')).toBeTruthy()
+    expect(screen.queryByText('No personal agents created yet')).toBeNull()
+    expect(list).toHaveBeenCalledTimes(2)
   })
 
   test('cria conversa em Espaço Pessoal pelo AgentStudioCanvas, troca para Conversas, abre no ThreadGrid sem Git/PR e lista na seção Espaço Pessoal', async () => {

@@ -93,6 +93,7 @@ export function ThreadChangesPanel({ snapshot, workspace, comparison, panel, onC
   const root = threadWorkingRoot(snapshot.thread)
   const setPanel = (value: ThreadPanel) => { useThreadWorkbenchStore.getState().setView(id, { panel: value }) }
   const turnId = useThreadWorkbenchStore(state => state.views[id]?.turnId)
+  const conversationReview = useThreadWorkbenchStore(state => state.views[id]?.conversationReview)
   const bridge = comparison ? undefined : placesBridge()
   const standalonePlaces = Boolean(bridge?.places && bridge.placeDiff)
   const scopedWorkspace = workspace ? { ...workspace, id: snapshot.thread.workspaceId, rootPath: root } : undefined
@@ -184,7 +185,10 @@ export function ThreadChangesPanel({ snapshot, workspace, comparison, panel, onC
     {panel === 'session' ? <div className="thread-review-body thread-tool-surface"><ThreadSessionPanel snapshot={snapshot} workspace={workspace} running={snapshot.thread.status === 'running' || snapshot.thread.status === 'approval'} onOpenPanel={setPanel} onCompact={onCompact} /></div>
       : panel === 'plan' ? <div className="thread-review-body thread-aux-body" role="tabpanel" aria-labelledby={tabId('plan')}>{latestPlan ? <ThreadPlan event={latestPlan} /> : <EmptyState compact title={t('workbench.tabs.noPlan')} />}</div>
       : panel === 'requests' ? <div className="thread-review-body thread-aux-body thread-aux-requests" role="tabpanel" aria-labelledby={tabId('requests')}>{requests.length ? requests.map(req => <ThreadRequestCard key={JSON.stringify([id, req.generation, req.id])} request={req} agent={snapshot.thread.provider} conversationId={id} disabled={req.state !== 'pending'} onRespond={async response => { await respondToThreadRequest(id, req, response) }} />) : <EmptyState compact title={t('workbench.tabs.noRequests')} />}</div>
-      : panel === 'changes' && turnId ? <div className="thread-review-body thread-tool-surface" role="tabpanel" aria-labelledby={tabId('changes')}><ThreadTurnReview key={turnId} snapshot={snapshot} turnId={turnId} onShowAll={() => useThreadWorkbenchStore.getState().setView(id, { panel: 'changes', turnId: undefined })} onComment={text => onSendToConversation?.(text)} /></div>
+      : panel === 'changes' && (turnId || conversationReview) ? <div className="thread-review-body thread-tool-surface" role="tabpanel" aria-labelledby={tabId('changes')}>
+        <ThreadTurnReview key={turnId} snapshot={snapshot} turnId={turnId} conversationReview={conversationReview}
+          onShowAll={() => setPanel('changes')} onComment={text => onSendToConversation?.(text)} />
+      </div>
       : panel === 'changes' && standalonePlaces ? <div className="thread-review-body thread-tool-surface" role="tabpanel" aria-labelledby={tabId('changes')}><Suspense fallback={<LoadingState label={t('workbench.loadingChanges')} />}><PlacesChanges threadId={id} workspaceId={snapshot.thread.workspaceId} onSend={onSendToConversation} /></Suspense></div>
       : panel === 'changes' ? <div className="thread-review-body thread-tool-surface" role="tabpanel" aria-labelledby={tabId('changes')}><Suspense fallback={<LoadingState label={t('workbench.loadingChanges')} />}><ChangesPanel workspaceId={snapshot.thread.workspaceId} rootPath={root} threadId={snapshot.thread.id} currentProvider={snapshot.thread.provider} onSendComments={onSendToConversation ? async text => (await onSendToConversation(text)) !== false : undefined} /></Suspense></div>
       : panel === 'git' ? <div className="thread-review-body thread-tool-surface"><Suspense fallback={<LoadingState label={t('workbench.loadingGit')} />}><GitControlPanel workspaceId={snapshot.thread.workspaceId} rootPath={root} onOpenFile={openSearchFile} draft={() => threadCommitDraft(snapshot)} /></Suspense></div>
