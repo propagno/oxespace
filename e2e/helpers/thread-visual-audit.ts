@@ -88,7 +88,7 @@ export async function checkComposerLayout(page: Page, message: Locator): Promise
   expect(Math.abs(wideGeometry.leftOffset)).toBeLessThanOrEqual(1)
   expect(Math.abs(wideGeometry.rightOffset)).toBeLessThanOrEqual(1)
   expect(Math.abs(wideGeometry.readingWidth - wideGeometry.composerWidth)).toBeLessThanOrEqual(1)
-  expect(Math.abs(wideGeometry.composerWidth - 760)).toBeLessThanOrEqual(1)
+  expect(Math.abs(wideGeometry.composerWidth - 860)).toBeLessThanOrEqual(1)
   expect(wideGeometry.viewWidth).toBeGreaterThan(wideGeometry.readingWidth)
   // The timeline reserves an 8px scrollbar gutter, so its visual center may
   // differ by half that gutter while remaining aligned with the composer.
