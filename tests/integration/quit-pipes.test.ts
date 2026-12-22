@@ -20,9 +20,10 @@ const holder = `
   }, 20)
 `
 const launcher = `
+  const nodeExecutable = ${JSON.stringify(NODE_EXECUTABLE)}
   const fd = Number(process.argv[1])
   if (fd) {
-    const child = require('node:child_process').spawn(process.execPath, ['-e', process.argv[2], process.argv[3], String(fd)], {
+    const child = require('node:child_process').spawn(nodeExecutable, ['-e', process.argv[2], process.argv[3], String(fd)], {
       detached: process.platform === 'win32',
       stdio: ['ignore', fd === 1 ? 1 : 'ignore', fd === 2 ? 2 : 'ignore'], windowsHide: true
     })

@@ -50,22 +50,23 @@ test('Thread composer: write, break lines, reach its controls and send without a
     await expect(message).toHaveValue('First line\nsecond line')
     expect(await sends()).toBe(0)
 
-    // Tab leaves the field for Send, then the composer bar (Agent | Plan | More modes); Shift+Tab comes back
-    // through Message to the leading Context menu trigger.
-    await page.keyboard.press('Tab')
-    await expect(page.getByRole('button', { name: 'Send', exact: true }), await focusedName(page)).toBeFocused()
-    await page.keyboard.press('Tab')
-    await expect(page.getByRole('button', { name: 'Agent', exact: true }), await focusedName(page)).toBeFocused()
-    await page.keyboard.press('Tab')
-    await expect(page.getByRole('button', { name: 'Plan', exact: true }), await focusedName(page)).toBeFocused()
-    await page.keyboard.press('Tab')
-    await expect(page.getByRole('button', { name: 'More modes', exact: true }), await focusedName(page)).toBeFocused()
-
-    for (let step = 0; step < 4; step += 1) await page.keyboard.press('Shift+Tab')
-    await expect(message, await focusedName(page)).toBeFocused()
-    await page.keyboard.press('Shift+Tab')
+    // Follow the two-row composer in visual order, then walk back to Context.
     const addToPrompt = page.getByRole('button', { name: 'Context', exact: true })
-    await expect(addToPrompt, await focusedName(page)).toBeFocused()
+    const expand = page.getByRole('button', { name: 'Expand message field', exact: true })
+    const controls = [
+      expand, addToPrompt,
+      ...['Agent', 'Plan', 'More modes'].map(name => page.getByRole('button', { name, exact: true })),
+      ...await page.locator('[data-ui="composer-toolbar"] button.thread-config-trigger:enabled').all(),
+      page.getByRole('button', { name: 'Send', exact: true })
+    ]
+    for (const control of controls) {
+      await page.keyboard.press('Tab')
+      await expect(control, await focusedName(page)).toBeFocused()
+    }
+    for (const control of controls.slice(1, -1).reverse()) {
+      await page.keyboard.press('Shift+Tab')
+      await expect(control, await focusedName(page)).toBeFocused()
+    }
 
     // The Context menu (with Show conversation commands) opens with Enter, walks with the arrows and gives focus back on Escape.
     await page.keyboard.press('Enter')
@@ -82,7 +83,9 @@ test('Thread composer: write, break lines, reach its controls and send without a
     await expect(menu).toHaveCount(0)
     await expect(addToPrompt).toBeFocused()
 
-    await page.keyboard.press('Tab')
+    await page.keyboard.press('Shift+Tab')
+    await expect(expand).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
     await expect(message, await focusedName(page)).toBeFocused()
     await expect(message).toHaveValue('First line\nsecond line')
 

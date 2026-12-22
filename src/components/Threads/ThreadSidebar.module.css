@@ -62,11 +62,6 @@
 .children { display: grid; margin-top: var(--space-0-5); margin-inline-start: var(--space-3); padding-inline-start: var(--space-1-5); border-inline-start: 1px solid color-mix(in srgb, var(--bd-subtle) 85%, transparent); }
 .children .item { padding-inline-start: var(--space-2); }
 .rows { display: grid; gap: var(--space-0-5); }
-/* Retain keyboard targets, selection and drag anchors in long lists. Chromium skips offscreen layout and paint. */
-.rows:has(> :nth-child(25)) .row:not(:focus-within):not(:hover) {
-  content-visibility: auto;
-  contain-intrinsic-block-size: auto var(--control-lg);
-}
 
 /* ── Conversation row: whisper-quiet Obsidian Minimal row on --surface-chrome, calm --fill-selected + accent cue ── */
 .row { position: relative; min-width: 0; }

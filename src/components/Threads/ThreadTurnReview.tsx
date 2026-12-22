@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { GitCompare } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ThreadSnapshot, ThreadTurnFileStatus } from '../../../shared/types/thread'
 import { useThreadStore } from '../../store/thread.store'
 import { useThreadWorkbenchStore, type ConversationReview } from '../../store/thread-workbench.store'
+import { useTreeKeyboard } from '../../hooks/useTreeKeyboard'
 import { humanizeError } from '../../utils/humanizeError'
 import { Button, EmptyState, ErrorState, LoadingState } from '../../ui'
 import { ThreadHunkReview } from './ThreadHunkReview'
@@ -32,6 +33,11 @@ export function ThreadTurnReview({ snapshot, turnId, conversationReview, onShowA
   const [turnFiles, setFiles] = useState<ThreadTurnFileStatus[] | null>(null)
   const files = conversationReview?.files ?? turnFiles
   const list = useRef<HTMLUListElement>(null)
+  const { ref: treeRef, onKeyDown } = useTreeKeyboard<HTMLUListElement>()
+  const setTree = useCallback((node: HTMLUListElement | null) => {
+    list.current = node
+    treeRef(node)
+  }, [treeRef])
   const [selected, setSelected] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
@@ -88,12 +94,15 @@ export function ThreadTurnReview({ snapshot, turnId, conversationReview, onShowA
         {reported.length > 0 && <span className="thread-turn-review-reported">{reported.map(path => <span key={path} title={path}><TurnPath path={path} roots={[...roots, snapshot.thread.observedLocation?.checkoutRoot]} /></span>)}</span>}
       </EmptyState>
       : <>
-        <ul ref={list} className="thread-turn-review-files" aria-label={conversationReview ? t('dockChanges.label') : t('turnReview.files')}>{files.map((file, index) => {
+        <ul ref={conversationReview ? setTree : list} role={conversationReview ? 'tree' : undefined}
+          onKeyDown={conversationReview ? onKeyDown : undefined} className="thread-turn-review-files" aria-label={conversationReview ? t('dockChanges.label') : t('turnReview.files')}>{files.map((file, index) => {
           // F33: the path menu, rooted at the checkout the file is in: the project or a worktree it registered.
           const other = file.root && file.root !== snapshot.thread.rootPath ? file.root : null
           const inProject = parseProjectPath(file.path, other ?? snapshot.thread.rootPath)
-          return <li key={JSON.stringify([file.root, file.path])}><WithPathMenu request={inProject ? { workspaceId: snapshot.thread.workspaceId, rootPath: other ?? snapshot.thread.rootPath, relativePath: inProject.relativePath } : null}
-            render={onContextMenu => <Button variant="ghost" size="sm" aria-current={file === current || undefined} title={file.root ? `${file.root.replace(/[\\/]+$/, '')}/${file.path}` : file.path} onClick={() => select(file, index)} onContextMenu={onContextMenu}>
+          return <li role={conversationReview ? 'none' : undefined} key={JSON.stringify([file.root, file.path])}><WithPathMenu request={inProject ? { workspaceId: snapshot.thread.workspaceId, rootPath: other ?? snapshot.thread.rootPath, relativePath: inProject.relativePath } : null}
+            render={onContextMenu => <Button variant="ghost" size="sm"
+              role={conversationReview ? 'treeitem' : undefined} aria-selected={conversationReview ? file === current : undefined}
+              aria-current={file === current || undefined} title={file.root ? `${file.root.replace(/[\\/]+$/, '')}/${file.path}` : file.path} onClick={() => select(file, index)} onContextMenu={onContextMenu}>
             {conversationReview && other && <span className="thread-file-checkout">{folderName(other)}</span>}
             <span className="thread-change-file-name"><TurnPath path={file.path} roots={roots} /></span>
             {file.state !== 'pending' && <span className="thread-change-file-state">{t(`turnReview.${file.state}`)}</span>}
