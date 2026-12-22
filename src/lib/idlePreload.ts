@@ -8,6 +8,8 @@
  * so none of it is in the boot bundle. The chunks it loads are the ones the views render from (src/lib/chunk.ts), so
  * a preloaded view opens without suspending.
  */
+import { memoryPressure } from './memoryPressure'
+import { windowWork } from './windowWork'
 import type { Chunk } from './chunk'
 import { scheduleIdle } from './preloadSchedule'
 import { readThreadListCache } from '../store/threadListCache'
@@ -43,13 +45,25 @@ export const VIEW_PRELOAD_MIN_MEMORY_GB = 8
 /** Share of the renderer's heap limit above which the preload would only add pressure. */
 export const HIGH_HEAP_USE = 0.7
 
-const LOADERS: Record<PreloadTarget, () => Promise<unknown>> = {
+const LOADERS: Record<PreloadTarget, (cancelled: () => boolean) => Promise<unknown>> = {
   thread: () => import('../components/Navigation/ModeViews').then(m => m.VIEW_CHUNKS.thread.load()),
   data: () => import('../components/Navigation/ModeViews').then(m => m.VIEW_CHUNKS.data.load()),
   // With Settings, the usage chip OxeChat's status bar shows: loaded at its first switch it cost the cold first
   // content ~40 ms (F7.3); loaded here it renders at once (lazyFrom). And the overlays a key opens (OXE-498).
-  settings: () => Promise.all([import('../components/Settings/SettingsHost').then(m => m.preloadSettings()), import('../components/Workspace/usageChunk').then(m => m.USAGE_CHUNK.load()),
-    import('../app/overlayChunks').then(m => preloadOverlays(Object.values(m.OVERLAY_CHUNKS)))])
+  settings: async cancelled => {
+    // Preserve the first-use path. Only the speculative work is staggered.
+    const stages = [
+      () => import('../components/Settings/SettingsHost').then(m => m.preloadSettings()),
+      () => import('../components/Workspace/usageChunk').then(m => m.USAGE_CHUNK.load())
+    ]
+    for (const load of stages) {
+      if (cancelled() || memoryPressure() !== 'normal') return
+      await windowWork.schedule('idle', async () => cancelled() ? undefined : load()).catch(() => undefined)
+    }
+    if (cancelled() || memoryPressure() !== 'normal') return
+    const { OVERLAY_CHUNKS } = await import('../app/overlayChunks')
+    await preloadOverlays(Object.values(OVERLAY_CHUNKS), undefined, cancelled)
+  }
 }
 
 /**
@@ -57,9 +71,10 @@ const LOADERS: Record<PreloadTarget, () => Promise<unknown>> = {
  * opening renders at once and a heavy window never loads them all in one task. A chunk that fails is left to load on
  * first use (chunk() lets it try again).
  */
-export async function preloadOverlays(sources: ReadonlyArray<Chunk<unknown>>, idle: (task: () => void) => void = task => { scheduleIdle(task, 1_000) }): Promise<void> {
+export async function preloadOverlays(sources: ReadonlyArray<Chunk<unknown>>, idle: (task: () => void) => void = task => { scheduleIdle(task, 1_000) }, cancelled: () => boolean = () => false): Promise<void> {
   for (const source of sources) {
     await new Promise<void>(resolve => idle(resolve))
+    if (cancelled() || memoryPressure() !== 'normal') return
     await source.load().catch(() => undefined)
   }
 }
@@ -135,7 +150,8 @@ export async function runIdlePreload(cancelled: () => boolean, options: {
   const loaded: PreloadTarget[] = []
   for (const target of targets) {
     if (cancelled()) break
-    await (options.loaders?.[target] ?? LOADERS[target])().catch(() => undefined)
+    if (memoryPressure() !== 'normal') { mark('oxe:preload:memory-pressure'); break }
+    await (options.loaders?.[target] ?? LOADERS[target])(cancelled).catch(() => undefined)
     loaded.push(target)
   }
   mark(`oxe:preload:${loaded.join(',') || 'none'}`)

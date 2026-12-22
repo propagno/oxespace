@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { launchForPerf, packagedExecutable } from './helpers/perf-launch'
 import { syntheticPerfEnv } from './helpers/perf-profile'
+import { observeQuitPipes, type QuitPipe } from './helpers/quit-pipes'
 import { ptyHost } from './helpers/pty-host'
 
 const QUIT_MS = 2_000
@@ -94,7 +95,7 @@ async function terminalOwner(app: ElectronApplication): Promise<number | null> {
   return pid
 }
 
-interface QuitResult { closeState: 'resolved' | 'rejected' | 'timeout' | 'no-exit'; observed: number; exitMs: number | null; code: number | null; signal: string | null; pipesMs: number | null; closeMs: number | null; left: number[] }
+interface QuitResult { pipes?: QuitPipe[]; closeState: 'resolved' | 'rejected' | 'timeout' | 'no-exit'; observed: number; exitMs: number | null; code: number | null; signal: string | null; pipesMs: number | null; closeMs: number | null; left: number[] }
 
 /** app.quit() as a person's Quit does it; times the exit and the release of every stdio pipe, then looks for survivors. */
 async function quitTimed({ app, page, child }: Launched, pids: number[], owner: number | null): Promise<QuitResult> {
@@ -103,6 +104,7 @@ async function quitTimed({ app, page, child }: Launched, pids: number[], owner: 
   const roles = process.env.OXE_QUIT_ROLES === '1'
     ? await app.evaluate(({ app }) => app.getAppMetrics().map(({ pid, type }) => ({ pid, type })))
     : []
+  const pipes = observeQuitPipes(child)
   const started = Date.now()
   const remaining = new Map<number, string>(roles.map(({ pid, type }) => [pid, type]))
   // Include the standalone PTY and confirmed shells in the diagnostic timeline.
@@ -170,8 +172,18 @@ async function quitTimed({ app, page, child }: Launched, pids: number[], owner: 
     }))
   }
   const known = [...observed]
-  if (!exit) return { closeState: 'no-exit', observed: known.length, exitMs: null, code: null, signal: null, pipesMs: null, closeMs: null, left: known.filter(alive) }
+  const atExit = pipes.snapshot()
+  if (!exit) {
+    pipes.dispose()
+    return { closeState: 'no-exit', observed: known.length, exitMs: null, code: null, signal: null, pipesMs: null, closeMs: null, left: known.filter(alive) }
+  }
   const closedAt = await Promise.race([closed, wait(PIPES_AFTER_EXIT_MS + 500, 0)])
+  // Capture before the harness's two-second cleanup can destroy the local streams.
+  const atCheck = pipes.snapshot()
+  pipes.dispose()
+  if (roles.length || !closedAt || closedAt - exit.at > PIPES_AFTER_EXIT_MS) {
+    console.log('[quit-pipes]', JSON.stringify({ atExit, atCheck, launcherExitMs: exit.at - started }))
+  }
   // Playwright's close, what the heavy-user probe times: it also waits for the app's CDP and inspector sockets.
   const close = await Promise.race([
     app.close().then(() => ({ state: 'resolved' as const, at: Date.now() }), () => ({ state: 'rejected' as const, at: 0 })),
@@ -181,7 +193,7 @@ async function quitTimed({ app, page, child }: Launched, pids: number[], owner: 
   // A process gone with its parent can take a moment to be reaped: up to a second.
   let left = known.filter(alive)
   for (let tries = 0; left.length && tries < 10; tries++) { await wait(100, undefined); left = left.filter(alive) }
-  return { closeState: close.state, observed: known.length, exitMs: exit.at - started, code: exit.code, signal: exit.signal, pipesMs: closedAt ? closedAt - exit.at : null, closeMs: closeDone ? closeDone - exit.at : null, left }
+  return { pipes: atCheck, closeState: close.state, observed: known.length, exitMs: exit.at - started, code: exit.code, signal: exit.signal, pipesMs: closedAt ? closedAt - exit.at : null, closeMs: closeDone ? closeDone - exit.at : null, left }
 }
 
 function expectQuick(result: QuitResult, what: string): void {
@@ -194,6 +206,10 @@ function expectQuick(result: QuitResult, what: string): void {
   expect(result.left, `${said} (PTY host and shells still alive)`).toEqual([])
   expect(result.pipesMs, `${said} (a child kept the app's stdio after it exited)`).not.toBeNull()
   expect(result.pipesMs!, said).toBeLessThanOrEqual(PIPES_AFTER_EXIT_MS)
+  for (const pipe of result.pipes ?? []) {
+    if (pipe.fd !== 1 && pipe.fd !== 2) continue
+    expect(pipe.eofMs, `${said} (no EOF on fd ${pipe.fd})`).not.toBeNull()
+  }
   expect(result.closeState, said).toBe('resolved')
   expect(result.closeMs, `${said} (Playwright's close() still waiting after the exit)`).not.toBeNull()
   expect(result.closeMs!, said).toBeLessThanOrEqual(PIPES_AFTER_EXIT_MS)
@@ -261,11 +277,31 @@ test('os 16 shells voltam na reabertura e sair de novo leva até 2 s', async () 
     const visible = await visiblePanes.count()
     expect(visible).toBeGreaterThan(0)
     await expect.poll(async () => (await shells(launched.page)).running, { timeout: 90_000 }).toBeGreaterThanOrEqual(visible)
+    if (process.env.OXE_BENCH_QUIT_16 === '1') {
+      // Restoring a layout can leave hidden workspaces dormant. Activate each
+      // through the sidebar, then require distinct live processes across both.
+      const items = launched.page.getByTestId('sidebar-workspace-item')
+      await expect(items).toHaveCount(LAYOUTS.length)
+      for (const item of await items.all()) {
+        await item.getByTestId('sidebar-workspace-select').click()
+        await expect(item).toHaveAttribute('data-active', '')
+        await expect(visibleHost(launched.page).getByTestId('terminal-pane').first()).toBeVisible()
+      }
+      await expect.poll(async () => {
+        const { running, pids } = await shells(launched.page)
+        return running === TOTAL ? new Set(pids.filter(alive)).size : 0
+      }, { timeout: 60_000 }).toBe(TOTAL)
+    }
     await launched.page.waitForTimeout(2_000)
     const owner = await terminalOwner(launched.app)
     const { pids, running } = await shells(launched.page)
+    const live = new Set(pids.filter(alive)).size
+    if (process.env.OXE_BENCH_QUIT_16 === '1') {
+      expect(running).toBe(TOTAL)
+      expect(live).toBe(TOTAL)
+    }
     const result = await quitTimed(launched, [...(owner ? [owner] : []), ...pids], owner)
-    expectQuick(result, `${TOTAL} shells restored (${running} running, PTY owner ${owner ?? 'absent'})`)
+    expectQuick(result, `${TOTAL} panes restored (${running} running, ${live} live PIDs, PTY owner ${owner ?? 'absent'})`)
   } finally {
     // Quick when the app has already gone; otherwise ends it (e2e/helpers/electron-close.ts).
     await launched.app.close().catch(() => undefined)

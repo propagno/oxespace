@@ -87,7 +87,7 @@ export function AgentStudioCanvas({
   const [startingChat, setStartingChat] = useState(false)
 
   useEffect(() => {
-    if (!loaded && !loading) void load()
+    if (!loaded && !loading && !useOxeAgentsStore.getState().loading) void load()
   }, [loaded, loading, load])
 
   const activePersonalAgent = useMemo<OxePersonalAgentView | null>(() => {

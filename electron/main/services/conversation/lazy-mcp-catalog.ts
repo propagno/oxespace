@@ -19,11 +19,12 @@ export class LazyMcpCatalog {
       // The pilot never interposes on shell wrappers or silently changes the
       // interpretation of a server's environment, including Node preload flags.
       if (/^(cmd|powershell|pwsh)(\.exe)?$/i.test(server.command) || Object.keys(server.env).length) return server
-      const key = createHmac('sha256', this.salt).update(JSON.stringify([scope, server])).digest('hex')
+      const stateless = managed.statelessServers?.includes(server.key) === true
+      const key = createHmac('sha256', this.salt).update(JSON.stringify([scope, server, stateless])).digest('hex')
       const slot = createHmac('sha256', this.salt).update(key).digest('hex')
       const path = this.files.reserve(slot)
       if (!path) return server
-      const ref = 'OXESPACE_LAZY_MCP_' + slot.slice(0, 24)
+      const ref = (stateless ? 'OXESPACE_LAZY_MCP_STATELESS_' : 'OXESPACE_LAZY_MCP_') + slot.slice(0, 24)
       env[ref] = key
       return { ...server, command: 'node', args: [script, path, ref, server.command, ...server.args ?? []], env: { [ref]: ref } }
     })

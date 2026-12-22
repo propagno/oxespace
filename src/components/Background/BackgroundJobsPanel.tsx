@@ -348,9 +348,10 @@ function JobCard({ busy, expanded, job, onRemove, onStop, onToggleExpanded }: Jo
         onClick={onToggleExpanded}
       >
         <StatusIcon status={job.status} />
-        <span className="sr-only">{t(`background.status.${job.status === 'pending' ? 'running' : job.status}`)}</span>
+        {job.status !== 'pending' && <span className="sr-only">{t(`background.status.${job.status}`)}</span>}
         <div className="bg-jobs-dock-card-body">
           <div className="bg-jobs-dock-card-row">
+            {job.status === 'pending' && <Badge intent="neutral">{t('background.status.pending')}</Badge>}
             <strong title={job.label}>{job.label}</strong>
             <span className="bg-jobs-dock-card-elapsed">{elapsed}</span>
             {job.exitCode !== null ? <span className="bg-jobs-dock-card-exit">{t('background.exit', { code: job.exitCode })}</span> : null}

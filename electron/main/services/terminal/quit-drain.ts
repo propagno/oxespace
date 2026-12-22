@@ -24,6 +24,8 @@ export interface QuitDrainResult {
   exited: number
   /** Terminals still running at the deadline. */
   pending: number
+  /** The RPC deadline expired independently of whether all shells exited. */
+  daemonTimeout?: boolean
   ms: number
 }
 

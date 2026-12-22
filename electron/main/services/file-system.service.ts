@@ -1,3 +1,5 @@
+import { MAX_PROJECT_IMAGE_BYTES } from '../../../shared/types/filesystem'
+import { buildMediaUrl } from './media/media-url'
 import { createHash, randomUUID } from 'node:crypto'
 import { realpath as realpathCallback, watch, type FSWatcher } from 'node:fs'
 import { chmod, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
@@ -112,6 +114,18 @@ export class FileSystemService {
     const fileStat = await stat(filePath)
     if (!fileStat.isFile()) {
       throw new Error('Path is not a file')
+    }
+    if (input.chatImage) {
+      if (fileStat.size > MAX_PROJECT_IMAGE_BYTES || !/^image\/(png|jpeg|gif|webp)$/.test(mimeType)) {
+        throw new Error('Invalid project image')
+      }
+      if (input.chatImage === 'preview') {
+        return {
+          relativePath: normalizeRelativePath(input.relativePath), base64: '', mimeType,
+          size: fileStat.size, mtimeMs: fileStat.mtimeMs,
+          previewUrl: buildMediaUrl(filePath, 720) + '&chatImage=1&v=' + fileStat.mtimeMs
+        }
+      }
     }
     if (fileStat.size > MAX_BINARY_FILE_BYTES) {
       throw new Error('File is larger than 12 MB')

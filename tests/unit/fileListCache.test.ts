@@ -164,3 +164,32 @@ test('caps concurrent roots without blocking consumers sharing an existing scan'
     Object.defineProperty(window, 'oxe', { configurable: true, value: previous })
   }
 })
+
+test('trims retained lists by estimated bytes while preserving active results under memory pressure', async () => {
+  const { observeAvailableMemory } = await import('../../src/lib/memoryPressure')
+  sharedClear()
+  const previous = window.oxe
+  // An estimate over 4 MiB, without materializing thousands of distinct long strings.
+  const large = Array<string>(5000).fill('a'.repeat(500))
+  const listFiles = vi.fn(async () => ({ files: large, truncated: false }))
+  try {
+    Object.defineProperty(window, 'oxe', { configurable: true, value: { search: { listFiles } } })
+    for (const name of ['a', 'b', 'c', 'd']) expect(setCachedFileList(name, large)).toBe(true)
+    expect(getCachedFileList('a')).toBeNull()
+    expect(getCachedFileList('b')).not.toBeNull()
+    observeAvailableMemory(8, 100, 1)
+    expect(getCachedFileList('b')).toBeNull()
+    expect(setCachedFileList('tiny', ['ok'])).toBe(true)
+    expect(setCachedFileList('oversize', large)).toBe(false)
+    expect(getCachedFileList('tiny')).not.toBeNull()
+    observeAvailableMemory(2, 100, 2)
+    expect(getCachedFileList('tiny')).toBeNull()
+    expect(await shared.listFilesCached({ workspaceId: 'w', rootPath: '/repo' })).toBe(large)
+    expect(getCachedFileList('/repo')).toBeNull()
+  } finally {
+    observeAvailableMemory(80, 100, 3)
+    observeAvailableMemory(80, 100, 4)
+    sharedClear()
+    Object.defineProperty(window, 'oxe', { configurable: true, value: previous })
+  }
+})

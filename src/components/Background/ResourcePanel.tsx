@@ -1,10 +1,11 @@
-import { useState, type ReactElement } from 'react'
+import { useMemo, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useThreadStore } from '../../store/thread.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
 import { useBackgroundStore } from '../../store/background.store'
 import { Button, ConfirmDialog, ErrorState } from '../../ui'
 import { cpu, memory, rate, refreshResources, resourceAlert, useResources } from './useResources'
+import { providerTotals } from './providerTotals'
 import styles from './Resources.module.css'
 
 export function ResourcePanel(): ReactElement {
@@ -17,9 +18,11 @@ export function ResourcePanel(): ReactElement {
   const threads = useThreadStore(s => s.threads)
   const workspaces = useWorkspaceStore(s => s.workspaces)
   const jobs = useBackgroundStore(s => s.jobsByWorkspace)
+  const threadById = useMemo(() => new Map(threads.map(thread => [thread.id, thread])), [threads])
+  const providers = useMemo(() => providerTotals(sample?.groups ?? []), [sample])
   if (!sample) return <p role="status">{t(failed ? 'resources.failed' : 'resources.loading')}</p>
   const rows = sample.groups.map(group => {
-    const thread = group.threadId ? threads.find(item => item.id === group.threadId) : undefined
+    const thread = group.threadId ? threadById.get(group.threadId) : undefined
     const workspace = workspaces.find(item => item.id === (group.workspaceId ?? thread?.workspaceId)
       || (group.paneId && item.panes.some(pane => pane.id === group.paneId)))
     return { group, thread, workspace }
@@ -93,6 +96,14 @@ export function ResourcePanel(): ReactElement {
       {recent.map(p => <path key={p.at} stroke="currentColor" strokeWidth={Math.max(0.5, 1500 / (minutes * 60))}
         d={'M' + (359 - (sample.at - p.at) * 358 / span) + ' 54 v-' + Math.min(53, p.cpu * 0.52 + 1)} />)}
     </svg>
+    {providers.length > 0 && <details className={styles.row}>
+      <summary><strong>{t('resources.providers')}</strong></summary>
+      {providers.map(provider => <div key={provider.name}>
+        <p className={styles.line}><strong>{provider.name}</strong>
+          <span>{provider.processes} PID · {ready ? provider.cpu.toFixed(1) + '%' : '…'} · {memory(provider.memory)}</span></p>
+        {provider.privateRam !== undefined && <p>{t('resources.privateRam')} · {memory(provider.privateRam)}</p>}
+      </div>)}
+    </details>}
     {projects.size > 0 && <details className={styles.row}>
       <summary><strong>{t('resources.projects')}</strong></summary>
       {[...projects].map(([id, project]) => <p className={styles.line} key={id}><strong>{project.name}</strong>

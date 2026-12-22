@@ -3,8 +3,8 @@ import type { BackgroundManager } from './background.service'
 /** Common launch boundary. Only the caller's trusted approval adapter supplies confirmation. */
 export function startJob(manager: Pick<BackgroundManager, 'start'>, input: unknown, reviewed?: { root: string; cwd: string }) {
   if (!input || typeof input !== 'object') throw new Error('Invalid input')
-  const { workspaceId, workspaceRootPath, command, label, paneRootPath, confirmed } = input as {
-    workspaceId?: unknown; workspaceRootPath?: unknown; command?: unknown; label?: unknown; paneRootPath?: unknown; confirmed?: unknown
+  const { workspaceId, workspaceRootPath, command, label, paneRootPath, confirmed, allowQueue } = input as {
+    workspaceId?: unknown; workspaceRootPath?: unknown; command?: unknown; label?: unknown; paneRootPath?: unknown; confirmed?: unknown; allowQueue?: unknown
   }
   if (typeof workspaceId !== 'string' || !workspaceId) throw new Error('workspaceId is required')
   if (!workspaceId.startsWith('thread:') && (typeof workspaceRootPath !== 'string' || !workspaceRootPath)) {
@@ -17,7 +17,8 @@ export function startJob(manager: Pick<BackgroundManager, 'start'>, input: unkno
     command: command.trim(),
     label: typeof label === 'string' && label.trim() ? label.trim() : undefined,
     paneRootPath: typeof paneRootPath === 'string' && paneRootPath ? paneRootPath : null,
-    confirmed: confirmed === true
+    confirmed: confirmed === true,
+    ...(!reviewed && allowQueue === true ? { allowQueue: true } : {})
   }
   return reviewed ? manager.start(job, reviewed) : manager.start(job)
 }

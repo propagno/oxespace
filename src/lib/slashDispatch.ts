@@ -73,7 +73,8 @@ export async function runSlashCommand(target: { workspace: Workspace | null; pan
         workspaceRootPath: workspace.rootPath,
         command,
         paneRootPath: pane.rootPath ?? null,
-        confirmed: true
+        confirmed: true,
+        allowQueue: true
       })
       return
     }

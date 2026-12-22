@@ -30,9 +30,21 @@ For an isolated measurement, add an optional subset of the exact server keys to 
 Use only with trusted tools-only stdio servers with static schemas, a single discovery page and no need to subscribe to notifications before use. Servers with explicit environment mappings, Windows command shims and read-only launches stay on the normal path. HTTP, SSE, manual terminals and the OXESpace bridge are outside this experiment. The wrapper requires Node on PATH.
 
 - A cold client spawns a Node relay and the selected backend. After successful discovery it retains only the initialization result and tools list in an encrypted temporary file. The process-scoped key is separated by provider, account, project, access, launch configuration and effective discovery environment. Cache entries are limited to 256 KiB each, 32 scopes per manager and five minutes of reuse. Normal shutdown removes the files. An abrupt exit can leave encrypted files without a reusable key.
-- A matching warm client still needs one relay process per server. The first tool invocation starts a fresh backend and verifies both live responses before releasing the call. A mismatch or activation timeout rejects queued calls and requires reconnection. No calls are retried. Cancelled calls are removed while activation is pending. A live backend stays with its client until teardown.
+- A matching warm client still needs one relay process per server. The first tool invocation starts a fresh backend and verifies both live responses before releasing the call. A mismatch or activation timeout rejects queued calls and requires reconnection. No calls are retried. Cancelled calls are removed while activation is pending. By default, a live backend stays with its client until teardown.
 - Dynamic catalogs and changed environments may miss every time. In these cases, and when every client calls the tool, the relay can increase process count, memory and latency. Compare idle proportional memory, peak and first invocation latency under identical CLI versions before considering a rollout. The local fixture checks protocol behavior only.
 - Remove `lazyServers` and restart the managed transport to return to ordinary provisioning. Remove the full profile to restore inherited configuration.
+
+## Explicit stateless idle pilot
+
+For a trusted static stdio tool server that has **no session state** and can be restarted safely, an operator can opt into idle shutdown. The keys in `statelessServers` must also appear in `lazyServers`. This works through the same three provider profiles and applies only to the selected writable project. Keep browser controllers, authenticated sessions with in-memory state, servers with subscriptions and unverified servers out of this list.
+
+```json
+{"rootPath":"/home/test/project","servers":["fixture"],"lazyServers":["fixture"],"statelessServers":["fixture"]}
+```
+
+The relay waits five minutes after static discovery or the last completed simple tool call. It checks outstanding requests and transport buffers before closing its own backend. It keeps its client pipe open, waits for the old child to close, and verifies the new handshake and catalog against the original before forwarding another call. A changed schema requires reconnection. Calls are never retried. Cancellation, unrecognized traffic, tasks, metadata on calls and other evidence of state disable retirement for the active session. A disconnection during a tracked invocation reports an unknown outcome. Inspect effects before any manual retry.
+
+Remove `statelessServers` and restart the managed transport to disable retirement. Removing the lazy pilot also avoids the extra relay. The pilot increases active memory and remains disabled by default. See [the Windows qualification](../perf/history-mcp-beta5-windows.md) for scope and limits.
 
 ## Validation and rollback
 

@@ -20,6 +20,7 @@ import { resolveSessionLocation } from '../services/git-common-dir'
 import { TerminalManager } from '../services/terminal.service'
 import { claudeTranscriptsOnDisk } from '../services/agent-state/native-session-files'
 import { IPC_CHANNELS } from '../../../shared/types/ipc'
+import { measureStartup } from '../startup-timing'
 import { onceBeforeQuit } from '../before-quit'
 import { SessionDiscoveryClient } from '../services/agent-state/session-discovery-client'
 
@@ -161,12 +162,13 @@ export async function bootstrapCoreServices({ db, rootExists, delegationRef }: C
   const remoteSshPanes: { resolve?: import('../services/terminal/session-start').SessionStartOptions['remoteSshPane'] } = {}
   registerFeatureUsageIpc(db)
   const hostsProxy = registerHostsProxyIpc(db, log)
-  const ptyOption = await (await import('../services/terminal/pty-option')).appPtyOption(
+  const { appPtyOption } = await import('../services/terminal/pty-option')
+  const ptyOption = await measureStartup('pty-host', () => appPtyOption(
     process.env,
     join(app.getAppPath(), 'out', 'main', 'pty-host.js'),
     message => log.warn(message),
     { userDataPath: app.getPath('userData') }
-  )
+  ))
   const ptyDaemon = ptyOption.daemon ?? null
   const utilityPty = ptyOption.utilityPty ?? null
   // OXE-447 · Reconcile persisted execution credentials ONLY against live daemon sessions (purging dead entries).

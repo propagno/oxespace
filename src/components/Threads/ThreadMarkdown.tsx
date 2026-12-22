@@ -1,3 +1,5 @@
+import { ProjectMarkdownImage } from './ProjectMarkdownImage'
+import { threadTiming } from '../../lib/threadTiming'
 import { Children, Suspense, cloneElement, createContext, isValidElement, memo, useContext, useEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef, type ReactElement, type ReactNode } from 'react'
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
 import { toJsxRuntime, type Jsx } from 'hast-util-to-jsx-runtime'
@@ -11,10 +13,11 @@ import { MarkdownCell, MarkdownTable } from './ThreadMarkdownTable'
 import './ThreadMarkdown.css'
 import { InCodeBlockContext, InlineCode, PathScopeContext } from '../PathMenu/PathLink'
 import { PathLink } from './PathLink'
-import { inlineImageSource, MAX_PROJECT_IMAGE_BYTES, projectImagePath, windowsVisualPath } from './markdownImage'
+import { inlineImageSource, projectImagePath, windowsVisualPath } from './markdownImage'
 import { mathOf } from './mathSource'
 import { useThreadStore } from '../../store/thread.store'
 import type { CodeToken } from './codeHighlight'
+import { ThreadCodePages } from './ThreadCodePages'
 import type { MediaResolveResult } from '../../../shared/types/media'
 import { MEDIA_MENTION_RE, sanitizeThreadHast, type ThreadHastElement, type ThreadHastRoot, type ThreadNodeData } from './threadMarkdownParse'
 import { getCachedThreadTree, hasRenderWorker, parseThreadMarkdownSync, parseWhileWarming, requestThreadTree } from './threadRenderClient'
@@ -24,7 +27,6 @@ import { detectMediaKind, extractLocalFilePath } from '../Media/mediaTypes'
 const MediaCard = lazyFrom(chunk(() => import('../Media/MediaCard')), m => m.MediaCard)
 const MediaMentionLink = lazyFrom(chunk(() => import('../Media/MediaMentionLink')), m => m.MediaMentionLink)
 import {
-  classifyDiffLine,
   extractLanguageId,
   extractLocalPreviewUrl,
   isDiffLanguage,
@@ -190,24 +192,8 @@ function FencedCode({ className, text, tokens: precomputed }: { className?: stri
   const diff = isDiffLanguage(extractLanguageId(className))
   const lib = useHighlighter(Boolean(className) && !precomputed && !diff)
   const tokens = useMemo(() => (diff ? null : (precomputed ?? (lib ? lib.highlightCode(text, lib.languageId(className)) : null))), [diff, precomputed, lib, text, className])
-  const diffLines = useMemo(() => {
-    if (!diff) return null
-    const trailingNewline = text.endsWith('\n')
-    const lines = (trailingNewline ? text.slice(0, -1) : text).split('\n')
-    return { lines, trailingNewline }
-  }, [diff, text])
-
-  if (diffLines) {
-    const codeClassName = className ? `${className} thread-diff-code` : 'thread-diff-code'
-    return <code className={codeClassName}>{diffLines.lines.map((line, index) => {
-      const kind = classifyDiffLine(line)
-      const needsNewline = index < diffLines.lines.length - 1 || diffLines.trailingNewline
-      const tokenClass = kind === 'added' || kind === 'removed' ? ` tk-${kind}` : ''
-      return <Fragment key={index}><span className={`thread-diff-code-line is-${kind}${tokenClass}`} data-diff-line={kind}>{line}</span>{needsNewline ? '\n' : null}</Fragment>
-    })}</code>
-  }
-
-  return <code className={className}>{tokens ? tokens.map((token, index) => token.kind ? <span key={index} className={`tk-${token.kind}`}>{token.text}</span> : token.text) : text}</code>
+  const codeClassName = diff ? [className, 'thread-diff-code'].filter(Boolean).join(' ') : className
+  return <code className={codeClassName}><ThreadCodePages text={text} tokens={tokens} diff={diff} /></code>
 }
 
 function CodeBlock({ children, language, languageName: precomputedName, filename, rawText, threadId, ...props }: ComponentPropsWithoutRef<'pre'> & { language?: string; languageName?: string | null; filename?: string | null; rawText?: string | null; threadId?: string }) {
@@ -407,15 +393,6 @@ function MarkdownImage({ src, alt, threadId }: { src?: string; alt?: string; thr
   const localFile = !inline && src ? windowsFile ?? extractLocalFilePath(src) ?? (video ? rootPath + '/' + video : null) : null
   const localMediaKind = localFile ? detectMediaKind(localFile) : null
   const file = inline || localFile || !rootPath ? null : projectImagePath(src, rootPath)
-  const [loaded, setLoaded] = useState<{ file: string; source: string } | null>(null)
-  useEffect(() => {
-    if (!file || !workspaceId || !rootPath) return
-    let live = true
-    void window.oxe.fs.readBinary({ workspaceId, rootPath, relativePath: file }).then(result => {
-      if (live && /^image\/(png|jpeg|gif|webp)$/.test(result.mimeType) && result.size <= MAX_PROJECT_IMAGE_BYTES) setLoaded({ file, source: `data:${result.mimeType};base64,${result.base64}` })
-    }, () => undefined)
-    return () => { live = false }
-  }, [file, workspaceId, rootPath])
   if (localFile && localMediaKind) {
     return (
       <Suspense fallback={<span className="thread-markdown-reference" title={localFile}>{alt ? t('markdown.imageAlt', { alt }) : t('markdown.image')}</span>}>
@@ -423,8 +400,9 @@ function MarkdownImage({ src, alt, threadId }: { src?: string; alt?: string; thr
       </Suspense>
     )
   }
-  const source = inline ?? (loaded && loaded.file === file ? loaded.source : null)
-  if (source) return <img className="thread-markdown-image" src={source} alt={alt ?? ''} title={file ?? undefined} loading="lazy" />
+  if (inline) return <img className="thread-markdown-image" src={inline} alt={alt ?? ''} loading="lazy" />
+  if (file && workspaceId && rootPath) return <ProjectMarkdownImage key={JSON.stringify([workspaceId, rootPath, file])}
+    workspaceId={workspaceId} rootPath={rootPath} file={file} alt={alt} />
   return <span className="thread-markdown-reference" title={file ?? undefined}>{alt ? t('markdown.imageAlt', { alt }) : t('markdown.image')}</span>
 }
 
@@ -568,24 +546,31 @@ function StreamingMarkdownContent({ text, components }: { text: string; componen
   const lastTail = useRef<{ text: string; tree: ThreadHastRoot } | null>(null)
   const rendered = useRef(false)
   const worker = hasRenderWorker()
-  const provisional = stableBlocks.map(block => {
-    if (!worker || getCachedThreadTree(block)) return undefined
-    let tree = drawn.current.get(block)
-    if (!tree && lastTail.current && lastTail.current.text.trimEnd() === block.trimEnd()) tree = lastTail.current.tree
-    if (!tree && (rendered.current || CLOSED_MATH_BLOCK_RE.test(block))) tree = parseThreadMarkdownSync(block)
-    if (tree) drawn.current.set(block, tree)
-    return tree
-  })
-  if (drawn.current.size > stableBlocks.length) for (const key of drawn.current.keys()) if (!stableBlocks.includes(key)) drawn.current.delete(key)
+  // The splitter preserves this array while only the open tail changes.
+  // Reuse the React children too, avoiding a cache lookup per closed block per token.
+  const closed = useMemo(() => {
+    threadTiming?.count('stablePasses')
+    const retained = new Map<string, ThreadHastRoot>()
+    const children = stableBlocks.map((block, index) => {
+      let tree: ThreadHastRoot | undefined
+      if (worker && !getCachedThreadTree(block)) {
+        tree = retained.get(block) ?? drawn.current.get(block)
+        if (!tree && lastTail.current && lastTail.current.text.trimEnd() === block.trimEnd()) tree = lastTail.current.tree
+        if (!tree && (rendered.current || CLOSED_MATH_BLOCK_RE.test(block))) tree = parseThreadMarkdownSync(block)
+        if (tree) retained.set(block, tree)
+      }
+      return <StableMarkdownBlock key={index} text={block} components={components} provisional={tree} />
+    })
+    return { children, retained }
+  }, [stableBlocks, components, worker])
   useEffect(() => {
+    drawn.current = closed.retained
     rendered.current = true
     lastTail.current = tailTree ? { text: activeTail, tree: tailTree } : null
-  }, [activeTail, tailTree])
+  }, [activeTail, tailTree, closed])
 
   return <>
-    {stableBlocks.map((block, index) => (
-      <StableMarkdownBlock key={index} text={block} components={components} provisional={provisional[index]} />
-    ))}
+    {closed.children}
     {/* Keyed by the tail's block index (OXE-511): when the tail closes, its DOM goes with it and the next tail is new.
         Unkeyed, React gave the next tail the old tail's paragraph, which moved down by the block it had held (a
         layout shift of 0.007–0.013 per turn although nothing on screen jumped). */}

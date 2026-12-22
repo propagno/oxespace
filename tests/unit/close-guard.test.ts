@@ -228,7 +228,7 @@ type FakeWindow = EventEmitter & {
 }
 
 function fakeWindow(): FakeWindow {
-  const webContents = Object.assign(new EventEmitter(), { send: vi.fn(), isDestroyed: () => false, mainFrame: {} })
+  const webContents = Object.assign(new EventEmitter(), { send: vi.fn(), isLoadingMainFrame: vi.fn(() => false), isDestroyed: () => false, mainFrame: {} })
   const window = Object.assign(new EventEmitter(), { webContents, close: vi.fn(), isDestroyed: () => false }) as FakeWindow
   electron.windows.add(window)
   return window

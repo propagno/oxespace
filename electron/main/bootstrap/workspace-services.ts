@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, safeStorage } from 'electron'
 import log from 'electron-log/main.js'
 import { join } from 'node:path'
 import { registerAppInfoIpc } from '../ipc/app-info.ipc'
+import { backgroundBroadcast } from '../services/background-broadcast'
 import { registerBackgroundIpc } from '../ipc/background.ipc'
 import { registerClipboardTextIpc } from '../ipc/clipboard.ipc'
 import { registerCopilotIpc } from '../ipc/copilot.ipc'
@@ -70,20 +71,17 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
   registerIntegrationIpc(db)
 
   const backgroundListeners = new Set<() => void>()
-  const backgroundManager = new BackgroundManager(db, {
-    emitOutput: (event) => {
-      for (const window of BrowserWindow.getAllWindows()) {
-        window.webContents.send(IPC_CHANNELS.background.onOutput, event)
-      }
-      for (const listener of backgroundListeners) listener()
-    },
-    emitUpdate: (event) => {
-      for (const window of BrowserWindow.getAllWindows()) {
-        window.webContents.send(IPC_CHANNELS.background.onUpdate, event)
-      }
-      for (const listener of backgroundListeners) listener()
+  const broadcastJob = (channel: string, payload: unknown): void => {
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (window.isDestroyed() || window.webContents.isDestroyed()) continue
+      window.webContents.send(channel, payload)
     }
-  })
+    for (const listener of backgroundListeners) listener()
+  }
+  const backgroundManager = new BackgroundManager(db, backgroundBroadcast(
+    payload => broadcastJob(IPC_CHANNELS.background.onOutput, payload),
+    event => broadcastJob(IPC_CHANNELS.background.onUpdate, event)
+  ))
   registerBackgroundIpc(backgroundManager)
   registerSessionIpc(db)
 

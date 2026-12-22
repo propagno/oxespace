@@ -50,7 +50,7 @@
 /* One column: its content box is the message box's box (the dock pads by the same gutter), at every width. Beside
    a second pane the canvas is a little narrower. */
 .thread-grid.is-split .thread-reading-column, .thread-grid.is-split .thread-composer-column { --thread-canvas-max: 760px; --thread-reading-max: 760px; }
-/* Reading column uses a comfortable measure slightly wider than the compact 760px composer pill; the gutter is the timeline's.
+/* Messages and the composer share a measure. The timeline owns the scrollbar gutter.
    Generous bottom breathing space clears the floating .thread-scroll-end pill even at narrow 1100x760 viewports. */
 .thread-timeline { padding-inline: var(--thread-gutter); }
 .thread-reading-column { width: 100%; min-width: 0; max-width: var(--thread-reading-max, var(--measure-chat)); padding: var(--space-5) 0 calc(var(--space-12) + var(--space-2)); margin: 0 auto; }
@@ -348,7 +348,7 @@
 .thread-composer-dock:has(.thread-pending-requests:not([hidden])) { padding-bottom: 8px; }
 .thread-composer-dock:has(.thread-pending-requests:not([hidden])) .thread-composer-input-row { padding: var(--space-1) var(--space-2); }
 .thread-composer-dock:has(.thread-pending-requests:not([hidden])) .thread-composer textarea { min-height: var(--control-sm); }
-.thread-composer-column { width: min(100%, var(--thread-canvas-max)); max-width: none; margin: 0 auto; position: relative; }
+.thread-composer-column { width: min(100%, var(--thread-reading-max, var(--thread-canvas-max))); max-width: none; margin: 0 auto; position: relative; }
 .thread-composer { position: relative; }
 .thread-prompt-queue { margin-bottom: 8px; overflow: hidden; border: 1px solid var(--bd-default); border-radius: var(--radius-md); background: var(--surface-raised); }
 .thread-prompt-queue > header { display: flex; align-items: center; gap: 7px; padding: 7px 10px; color: var(--tx-secondary); font-size: var(--fs-xs); }

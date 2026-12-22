@@ -23,11 +23,18 @@ function formatBytes(bytes: number, lang: string): string {
 /** A failed command shows this many lines until the person asks for the rest. */
 export const STEP_OUTPUT_TAIL = 12
 
-/** The tail of a command's output, and how many earlier lines are still hidden. */
-export function stepOutputTail(output: string, all: boolean): { shown: string; hidden: number } {
-  const lines = output.split('\n')
-  if (all || lines.length <= STEP_OUTPUT_TAIL) return { shown: output, hidden: 0 }
-  return { shown: lines.slice(-STEP_OUTPUT_TAIL).join('\n'), hidden: lines.length - STEP_OUTPUT_TAIL }
+export const STEP_OUTPUT_PAGE = 200
+
+/** Keep offsets only. Counting hidden lines must not allocate one string per line. */
+export function stepOutputTail(output: string, all: boolean, visible = STEP_OUTPUT_TAIL): { shown: string; hidden: number } {
+  if (all) return { shown: output, hidden: 0 }
+  let end = output.length, start = 0, lines = 0
+  while (end > 0) {
+    end = output.lastIndexOf('\n', end - 1)
+    if (end < 0) break
+    if (++lines === visible) start = end + 1
+  }
+  return { shown: output.slice(start), hidden: Math.max(0, lines + 1 - visible) }
 }
 
 export function cutNote(keptBytes: number, totalBytes?: number): string {

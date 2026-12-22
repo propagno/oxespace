@@ -182,7 +182,7 @@
   .thread-workbench.is-drawer > .thread-review-scrim { opacity: 0; }
 }
 .thread-workbench .thread-reading-column { width: min(100%, calc(var(--thread-canvas-max) + 2 * var(--thread-gutter))); max-width: none; padding-inline: var(--thread-gutter); }
-.thread-workbench .thread-composer-column { width: min(100%, var(--thread-canvas-max)); max-width: none; }
+.thread-workbench .thread-composer-column { width: min(100%, var(--thread-reading-max, var(--thread-canvas-max))); max-width: none; }
 /* Keep the jump-to-latest button centered cleanly above the composer fade so it never clips table Status columns. */
 .thread-workbench .thread-composer-column .thread-scroll-end { bottom: calc(100% + var(--space-4)); left: 50%; right: auto; transform: translateX(-50%); box-shadow: var(--elevation-1); }
 .thread-change-summary .thread-change-confirm { display: inline-flex; gap: 6px; }

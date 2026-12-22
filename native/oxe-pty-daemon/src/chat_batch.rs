@@ -69,27 +69,43 @@ impl Chunk {
     }
 }
 
-fn clip(input: Value) -> Result<Value, String> {
-    let text = input["text"].as_str().ok_or("expected text")?;
+fn clip(mut input: Value) -> Result<Value, String> {
+    let Some(Value::String(text)) = input.get_mut("text").map(Value::take) else {
+        return Err("expected text".into());
+    };
     let limit = input["maxBytes"].as_u64().ok_or("invalid limit")? as usize;
     let tail = input["tail"].as_bool().ok_or("expected direction")?;
     let truncated = text.len() > limit;
     let part = if !truncated {
         text
-    } else if tail {
-        let mut start = text.len() - limit;
-        while !text.is_char_boundary(start) {
-            start += 1;
-        }
-        text[start..].trim_start_matches('\u{fffd}')
     } else {
-        let mut end = limit;
-        while !text.is_char_boundary(end) {
-            end -= 1;
+        let (start, end) = if tail {
+            let mut start = text.len() - limit;
+            while !text.is_char_boundary(start) {
+                start += 1;
+            }
+            let kept = text[start..].trim_start_matches('\u{fffd}').len();
+            (text.len() - kept, text.len())
+        } else {
+            let mut end = limit;
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            (0, text[..end].trim_end_matches('\u{fffd}').len())
+        };
+        // Bound capacity in the response queue. Small excerpts release the original buffer.
+        if text.capacity() > (end - start).saturating_mul(2) {
+            text[start..end].to_owned()
+        } else {
+            let mut owned = text;
+            owned.truncate(end);
+            owned.replace_range(..start, "");
+            owned
         }
-        text[..end].trim_end_matches('\u{fffd}')
     };
-    Ok(json!({"text":part,"bytes":part.len(),"truncated":truncated}))
+    let mut result = json!({"bytes":part.len(),"truncated":truncated});
+    result["text"] = Value::String(part);
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -120,6 +136,32 @@ mod tests {
         assert_eq!(merge(Value::Array(rows)).unwrap_err(), "chunk limit");
         for invalid in [json!({"id":"a","at":u32::MAX,"text":"x"}), Value::Null] {
             assert!(merge(json!([{"id":"a","at":0,"text":"ok"}, invalid])).is_err());
+        }
+    }
+
+    #[test]
+    fn fitting_text_keeps_its_allocation() {
+        let input = json!({"text":"a".repeat(131072),"maxBytes":131072,"tail":true});
+        let ptr = input["text"].as_str().unwrap().as_ptr();
+        let result = clip(input).unwrap();
+        assert_eq!(result["text"].as_str().unwrap().as_ptr(), ptr);
+        assert_eq!(result["bytes"], 131072);
+        assert_eq!(result["truncated"], false);
+    }
+
+    #[test]
+    fn clip_reuses_near_limit_buffers_but_releases_large_backing_storage() {
+        for tail in [true, false] {
+            let input = json!({"text":"文".repeat(3000),"maxBytes":8192,"tail":tail});
+            let ptr = input["text"].as_str().unwrap().as_ptr();
+            let result = clip(input).unwrap();
+            assert_eq!(result["text"].as_str().unwrap().as_ptr(), ptr);
+            assert_eq!(result["bytes"], 8190);
+            let small = clip(json!({"text":"x".repeat(131072),"maxBytes":16,"tail":tail})).unwrap();
+            let Value::String(text) = &small["text"] else {
+                panic!("expected text");
+            };
+            assert!(text.capacity() <= 32);
         }
     }
 

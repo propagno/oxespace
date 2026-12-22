@@ -25,7 +25,8 @@ import type { ManagedShellRoot, OsProcessSampler } from './agent-processes'
 import { buildBundle, type Bundle } from './bundle'
 import { knownAccounts, knownCliVersion } from './facts'
 import type { IncidentJournal } from './incident-journal'
-import { cliFinder, collectMetrics, measureStorage, type McpCounts, type MetricsSources } from './metrics'
+import { createMetricsSampler } from './metrics-sampler'
+import { cliFinder, measureStorage, type McpCounts, type MetricsSources } from './metrics'
 import { buildAnalysisSummary } from './summary'
 import { MetricsWatcher } from './watcher'
 
@@ -61,7 +62,7 @@ export class DiagnosticsRuntime {
   private readonly registry: ManagedAgentProcessRegistry
   private readonly sampler: OsProcessSampler
   private readonly detachAutoEco: () => void
-  private readonly sources: MetricsSources
+  private readonly sampleMetrics: ReturnType<typeof createMetricsSampler>
   private policyLoaded = false
   private cachedAgentSnapshot: { at: number; snapshot: AgentProcessesSnapshot } | null = null
 
@@ -88,7 +89,7 @@ export class DiagnosticsRuntime {
     })
     this.detachAutoEco = this.processController.attachAutoEco()
     if (deps.enableIdleReaperTimer) this.idleReaper.start()
-    this.sources = {
+    this.sampleMetrics = createMetricsSampler({
       appMetrics: () => app.getAppMetrics(),
       knownPids: deps.knownPids,
       terminals: deps.terminals,
@@ -98,8 +99,8 @@ export class DiagnosticsRuntime {
       clis: () => clis(),
       accounts: knownAccounts,
       agentProcesses: () => this.sampleAgentProcessesOnDemand()
-    }
-    this.watcher = new MetricsWatcher(() => this.metrics(), IPC_CHANNELS.diagnostics.onMetrics)
+    })
+    this.watcher = new MetricsWatcher(() => this.sampleMetrics('watch'), IPC_CHANNELS.diagnostics.onMetrics)
   }
 
   private async ensurePolicyLoaded(): Promise<void> {
@@ -172,7 +173,7 @@ export class DiagnosticsRuntime {
     this.detachAutoEco()
   }
 
-  metrics(): Promise<DiagnosticsMetrics> { return collectMetrics(this.sources) }
+  metrics(): Promise<DiagnosticsMetrics> { return this.sampleMetrics('explicit') }
 
   async incidents(input: { since?: number; limit?: number } = {}) {
     return (await this.deps.journal())?.list(input) ?? []

@@ -19,6 +19,8 @@ export interface StartBackgroundJobInput {
   label?: string
   paneRootPath?: string | null
   confirmed?: boolean
+  /** Only clients that handle pending jobs may opt into local build scheduling. */
+  allowQueue?: boolean
 }
 
 export interface BackgroundJobOutputChunk {

@@ -1,3 +1,4 @@
+import { observeAvailableMemory } from '../../lib/memoryPressure'
 import { useSyncExternalStore } from 'react'
 import { IDLE_REASONS, type ResourceSnapshot, type ResourceTotals } from '../../../shared/types/resources'
 
@@ -52,6 +53,7 @@ export async function refreshResources(): Promise<void> {
   try {
     const sample = await window.oxe.diagnostics.resourceUsage?.()
     if (!validResourceSample(sample)) throw new Error('Unavailable')
+    if (!sample.warming) observeAvailableMemory(sample.availableMemory, sample.systemMemory, sample.at)
     const history = state.history.filter(p => p.at > sample.at - 3600000 && p.at < sample.at)
     if (!sample.warming) history.push({ at: sample.at, cpu: sample.cpuPercent, memory: sample.memoryBytes, partial: sample.partial })
     state = { sample, history }

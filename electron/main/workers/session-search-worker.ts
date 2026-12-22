@@ -7,6 +7,7 @@ if (!port || typeof workerData !== 'string') throw Error('Session index worker r
 const send = (message: SearchResponse) => port.postMessage(message)
 let inventory: ((files?: TranscriptSource[]) => void) | undefined
 const service = new SessionSearchService(new SessionSearchIndex(workerData), {
+  dedicatedWorker: true,
   discover: () => new Promise(resolve => {
     inventory = resolve
     send({ type: 'discover' })

@@ -1,3 +1,4 @@
+import { memoryPressure, onMemoryPressure } from '../../lib/memoryPressure'
 import type { Terminal } from '@xterm/xterm'
 import type { WebglAddon } from '@xterm/addon-webgl'
 import { safeClearTextureAtlas } from './terminalSmoothScroll'
@@ -114,7 +115,7 @@ export function createWarmWebglPool(options: WarmWebglPoolOptions = {}): WarmWeb
   }
 
   const markHidden = (paneId: string, onEvict: () => void): boolean => {
-    if (maxWarm <= 0) {
+    if (maxWarm <= 0 || memoryPressure() === 'critical') {
       remove(paneId)
       return false
     }
@@ -270,6 +271,9 @@ export function scheduleReleaseOutsideCode(pool: WarmWebglPool, isCodeShown: () 
 
 /** Shared application-wide warm WebGL2 LRU pool used by production TerminalPane hosts. */
 export const sharedWarmWebglPool = createWarmWebglPool()
+onMemoryPressure(level => {
+  if (level === 'high' || level === 'critical') sharedWarmWebglPool.evictAllHidden()
+})
 
 export interface TerminalWebglControllerOptions {
   terminal: Terminal

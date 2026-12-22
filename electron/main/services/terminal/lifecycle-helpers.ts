@@ -1,4 +1,4 @@
-import { QUIT_TREE_GRACE_MS, type PtyExitDrain, type QuitDrainOptions, type QuitDrainResult } from './quit-drain'
+import { QUIT_DRAIN_DEADLINE_MS, QUIT_DRAIN_GRACE_MS, QUIT_TREE_GRACE_MS, type PtyExitDrain, type QuitDrainOptions, type QuitDrainResult } from './quit-drain'
 import { basename } from 'node:path'
 import { managedAgentProcessRegistry } from '../diagnostics/agent-process-registry'
 import { externalProviderForName } from '../diagnostics/agent-executables'
@@ -13,11 +13,6 @@ export function daemonPtyExited({ pid }: { pid: number }): boolean {
     return (error as NodeJS.ErrnoException).code === 'ESRCH'
   }
   return false
-}
-
-/** Start shutdown while main still owns the socket, before waiting for shell exits. */
-export function shutdownDaemon(daemon?: DaemonPtyModule, deadlineMs = 1_500): Promise<void> | undefined {
-  if (daemon) return raceWithTimeout(daemon.shutdown(), deadlineMs, () => daemon.dispose())
 }
 
 /** Bounds an async teardown step with an unreffed timeout so quit cannot hang on a stalled daemon/socket. */
@@ -201,7 +196,15 @@ export async function drainTerminalProcesses(
 ): Promise<QuitDrainResult> {
   // The RPC can close the daemon pipe before its last exit events arrive.
   // Local node-pty must still drain its native callbacks even after OS exit.
-  const shutdown = shutdownDaemon(daemon, options.deadlineMs)?.then(() => {
+  // The daemon's normal 1.5 s RPC timeout exceeds the entire 1.2 s quit
+  // budget. Bound the reply wait to the same deadline as the shell drain
+  // so a lost reply cannot starve the final MCP stop.
+  let daemonTimeout = false
+  const deadline = Math.max(options.graceMs ?? QUIT_DRAIN_GRACE_MS, options.deadlineMs ?? QUIT_DRAIN_DEADLINE_MS)
+  const shutdown = daemon && raceWithTimeout(daemon.shutdown(), deadline, () => {
+    daemonTimeout = true
+    daemon.dispose()
+  }).then(() => {
     if (platform === 'win32') exitDrain.settleWhere(daemonPtyExited)
   })
   const forceKill = options.forceKill ?? (pty => forceKillPty(pty, platform, QUIT_TREE_GRACE_MS))
@@ -212,5 +215,5 @@ export async function drainTerminalProcesses(
     } }),
     shutdown
   ])
-  return drained
+  return daemonTimeout ? { ...drained, daemonTimeout } : drained
 }

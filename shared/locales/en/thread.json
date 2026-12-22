@@ -486,6 +486,8 @@
     "pastedMeta": "{{lines}} lines · {{chars}} chars",
     "insertIntoMessage": "Insert into message",
     "outsideWorkspace": "outside",
+    "expandInput": "Expand message field",
+    "collapseInput": "Collapse message field",
     "draftSaved": "Draft saved",
     "contextSources": {
       "groupCrossMode": "Cross-mode context",
@@ -3105,6 +3107,9 @@
       "myAgents": "My Agents",
       "workspaceAgents": "Workspace",
       "emptyPersonal": "No personal agents created yet",
+      "refreshPersonal": "Refresh personal agents",
+      "loadFailed": "Could not load personal agents.",
+      "missingPersonal": "Agent conversations are saved, but no personal agents were found. Restore the agent files and refresh this list.",
       "emptyFiltered": "No matching agents",
       "scopePersonalShort": "Personal",
       "scopeActiveShort": "Active project",

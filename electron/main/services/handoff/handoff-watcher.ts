@@ -48,7 +48,7 @@ interface WatchRecord {
   targetName: string
   origin: HandoffNoticeOrigin
   debounceMs: number
-  watcher: FSWatcher
+  canonicalParent: string
   timer: ReturnType<typeof setTimeout> | null
   lastHash: string | null
   lastMtimeMs: number | null
@@ -110,6 +110,8 @@ async function readFingerprint(filePath: string, canonicalRoot: string): Promise
  * content SHA-256 + mtime/size so duplicate notifications are suppressed.
  */
 export class HandoffNoticeWatcher {
+  // Only the OS handle is shared. Path checks, debounce and notices remain per consumer.
+  private readonly directories = new Map<string, { watcher: FSWatcher; ids: Set<string> }>()
   private readonly watches = new Map<string, WatchRecord>()
   private readonly links = new Map<string, PartnerLink>()
   private readonly noticesByPane = new Map<string, HandoffInboundNotice[]>()
@@ -147,17 +149,25 @@ export class HandoffNoticeWatcher {
     const targetName = basename(filePath)
     const debounceMs = Math.max(10, input.debounceMs ?? DEFAULT_DEBOUNCE_MS)
 
-    const watcher = watch(canonicalParent, (_eventType, filename) => {
-      // filename may be null on some platforms; when present, filter to the watched file.
-      if (filename && !sameFileName(String(filename), targetName)) return
-      const entry = this.watches.get(watchId)
-      if (!entry) return
-      if (entry.timer) clearTimeout(entry.timer)
-      entry.timer = setTimeout(() => {
-        entry.timer = null
-        void this.checkWatchedFile(watchId)
-      }, entry.debounceMs)
-    })
+    let directory = this.directories.get(canonicalParent)
+    if (!directory) {
+      const ids = new Set<string>()
+      const watcher = watch(canonicalParent, (_eventType, filename) => {
+        for (const id of ids) {
+          const entry = this.watches.get(id)
+          // Some platforms omit the filename. Recheck every subscriber in that directory.
+          if (!entry || (filename && !sameFileName(String(filename), entry.targetName))) continue
+          if (entry.timer) clearTimeout(entry.timer)
+          entry.timer = setTimeout(() => {
+            entry.timer = null
+            void this.checkWatchedFile(id)
+          }, entry.debounceMs)
+        }
+      })
+      directory = { watcher, ids }
+      this.directories.set(canonicalParent, directory)
+    }
+    directory.ids.add(watchId)
 
     const record: WatchRecord = {
       watchId,
@@ -168,7 +178,7 @@ export class HandoffNoticeWatcher {
       targetName,
       origin: input.origin,
       debounceMs,
-      watcher,
+      canonicalParent,
       timer: null,
       lastHash: initial?.hash ?? null,
       lastMtimeMs: initial?.mtimeMs ?? null,
@@ -183,8 +193,12 @@ export class HandoffNoticeWatcher {
     const entry = this.watches.get(watchId)
     if (!entry) return
     if (entry.timer) clearTimeout(entry.timer)
-    entry.watcher.close()
     this.watches.delete(watchId)
+    const directory = this.directories.get(entry.canonicalParent)
+    if (directory && directory.ids.delete(watchId) && !directory.ids.size) {
+      this.directories.delete(entry.canonicalParent)
+      directory.watcher.close()
+    }
   }
 
   linkPartnerPane(input: PartnerPaneLinkInput): () => void {
@@ -279,7 +293,7 @@ export class HandoffNoticeWatcher {
     const entry = this.watches.get(watchId)
     if (!entry) return
     const current = await readFingerprint(entry.filePath, entry.canonicalRoot)
-    if (!current) return
+    if (!current || this.watches.get(watchId) !== entry) return
     // Dedup atomic-save bursts and identical rewrites by content hash and mtime+size.
     if (current.hash === entry.lastHash) {
       entry.lastMtimeMs = current.mtimeMs

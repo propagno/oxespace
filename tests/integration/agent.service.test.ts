@@ -101,6 +101,24 @@ describe('AgentService', () => {
     db.close()
   })
 
+  test('first run checks only visible providers and never seeds a partial health check', async () => {
+    const db = openInMemoryDatabase()
+    try {
+      const service = new AgentService(db, { exec: mockExec })
+      mockExec.mockImplementation((file: string, args: string[]) => file === 'where.exe' ? args[0] : 'v1')
+      const visible = await service.discoverFirstRun()
+      expect(visible.map(entry => entry.provider)).toEqual(['claude', 'codex'])
+      expect(mockExec.mock.calls.filter(([file]) => file !== 'where.exe')).toHaveLength(2)
+      expect(service.getCachedReadiness()).toEqual([])
+      const full = await service.discover()
+      expect(full).toHaveLength(6)
+      mockExec.mockClear()
+      expect(await service.discoverFirstRun()).toEqual(visible)
+      expect(mockExec).not.toHaveBeenCalled()
+      expect(service.getCachedReadiness()).toEqual(full)
+    } finally { db.close() }
+  })
+
   test('discover returns ready and version when command succeeds', async () => {
     mockExec.mockImplementation((cmd: string, args: string[]) => {
       if (cmd === 'where.exe') throw new Error(`${args[0]} not found`)

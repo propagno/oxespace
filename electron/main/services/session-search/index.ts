@@ -239,7 +239,12 @@ export class SessionSearchIndex {
     const known = new Map<string, FileRow>()
     for (const row of this.db.prepare('SELECT path, size, mtime_ms, byte_offset FROM files').all() as FileRow[]) known.set(row.path, row)
     const pending: Array<{ source: TranscriptSource; size: number; mtimeMs: number; row?: FileRow }> = []
+    // An inventory may repeat a path. Only schedule its first occurrence,
+    // even when the file had no durable cursor before this pass.
+    const scheduled = new Set<string>()
     for (const source of sources) {
+      if (scheduled.has(source.path)) continue
+      scheduled.add(source.path)
       const row = known.get(source.path)
       known.delete(source.path)
       try {
@@ -297,6 +302,9 @@ export class SessionSearchIndex {
       if (block.large) return { large: block.large }
       const { text, usable } = block
       if (!usable && !restart) return
+      // FTS rows and their file cursor commit atomically. A new path has
+      // nothing to clear, and filtering the UNINDEXED path scans all FTS rows.
+      const replace = restart && !!row
       if (restart) row = undefined
 
       const insert = this.db.prepare('INSERT INTO fts (user_text, assistant_text, path, ts) VALUES (?, ?, ?, ?)')
@@ -315,7 +323,7 @@ export class SessionSearchIndex {
       }
 
       this.db.transaction(() => {
-        if (restart) this.db.prepare('DELETE FROM fts WHERE path = ?').run(source.path)
+        if (replace) this.db.prepare('DELETE FROM fts WHERE path = ?').run(source.path)
         for (const line of text.split('\n')) {
           const parsed = parseTranscriptLine(source.agent, line)
           if (!parsed) continue
@@ -423,12 +431,13 @@ export class SessionSearchService {
   private running = false
   private lastCompleteAt = 0
   private timer?: NodeJS.Timeout
+  private continuation?: NodeJS.Immediate
   private closed = false
   private activeUntil = 0
 
   constructor(
     private readonly index: SessionSearchIndex,
-    private readonly options: { sliceMs?: number; minIntervalMs?: number; discover?: () => Promise<TranscriptSource[] | undefined> } = {}
+    private readonly options: { dedicatedWorker?: boolean; sliceMs?: number; minIntervalMs?: number; discover?: () => Promise<TranscriptSource[] | undefined> } = {}
   ) {}
 
   search(input: SessionSearchInput): SessionSearchResult {
@@ -465,6 +474,10 @@ export class SessionSearchService {
         if (done) {
           this.running = false
           this.lastCompleteAt = Date.now()
+        } else if (this.options.dedicatedWorker) {
+          // Give queued queries and shutdown a turn between bounded slices.
+          // A fixed timer here leaves the dedicated worker idle on every slice.
+          this.continuation = setImmediate(step)
         } else {
           this.timer = setTimeout(step, 10).unref()
         }
@@ -483,6 +496,7 @@ export class SessionSearchService {
   close(): void {
     this.closed = true
     clearTimeout(this.timer)
+    clearImmediate(this.continuation)
     this.index.close()
   }
 }

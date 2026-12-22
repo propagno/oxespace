@@ -1,3 +1,4 @@
+import { onMemoryPressure, memoryPressure } from '../../lib/memoryPressure'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Workspace } from '../../../shared/types/workspace'
@@ -176,6 +177,13 @@ export function ThreadGrid({ onNewThread, onAccounts, onDelegations }: { onNewTh
     observer.observe(node)
     return () => observer.disconnect()
   }, [split, measure])
+
+  useEffect(() => {
+    if (memoryPressure() === 'high' || memoryPressure() === 'critical') trimInactiveSnapshots()
+    return onMemoryPressure(level => {
+      if (level === 'high' || level === 'critical') trimInactiveSnapshots()
+    })
+  }, [])
 
   // OXE-549: OxeChat hidden (its host keeps the grid mounted) gives the render worker back after a while; shown, warms it.
   useEffect(() => {

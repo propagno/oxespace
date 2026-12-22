@@ -1,3 +1,4 @@
+import { cacheBudget, onMemoryPressure } from '../../lib/memoryPressure'
 import { estimateThreadBytes } from '../../lib/threadCacheBudget'
 import type { ThreadPlace } from '../../../shared/types/thread-places'
 import { placesBridge, type PlaceGroups } from './placesModel'
@@ -33,6 +34,21 @@ interface Cache {
   bytes: number
 }
 const caches = new WeakMap<object, Cache>()
+function trim(cache: Cache, bytes: number, limit: number): void {
+  while (cache.entries.size > limit || cache.bytes > bytes) {
+    const oldest = cache.entries.keys().next().value
+    if (oldest === undefined) break
+    cache.bytes -= cache.entries.get(oldest)!.bytes
+    cache.entries.delete(oldest)
+  }
+}
+
+onMemoryPressure(level => {
+  const api = placesBridge()
+  const cache = api && caches.get(api)
+  if (cache) trim(cache, cacheBudget(MAX_BYTES, level), MAX_THREADS)
+})
+
 export function readPlacesCache(threadId: string): PlacesCacheEntry | undefined {
   const api = placesBridge()
   // The panel's effect promotes the active entry after committing the view.
@@ -47,15 +63,12 @@ export function writePlacesCache(threadId: string, entry: PlacesCacheEntry): voi
   const { entries } = cache
   const previous = entries.get(threadId)
   if (previous) { entries.delete(threadId); cache.bytes -= previous.bytes }
+  const budget = cacheBudget(MAX_BYTES)
+  if (!budget) return
   const bytes = sizeOf(entry)
   // The open view holds its own state. Oversize diffs remain usable there.
-  if (bytes > MAX_BYTES) return
-  while (entries.size >= MAX_THREADS || cache.bytes + bytes > MAX_BYTES) {
-    const oldest = entries.keys().next().value
-    if (oldest === undefined) break
-    cache.bytes -= entries.get(oldest)!.bytes
-    entries.delete(oldest)
-  }
+  if (bytes > budget) return
+  trim(cache, budget - bytes, MAX_THREADS - 1)
   entries.set(threadId, { entry, bytes })
   cache.bytes += bytes
 }

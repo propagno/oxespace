@@ -28,6 +28,7 @@ import { redactSecrets } from '../../../shared/secrets'
 import type { SecretCipher } from './oxequery/connection-store'
 import type { McpFetch, McpHttpClient } from './mcp-http-transport'
 import type { McpOAuthManager } from './mcp-oauth'
+import { countMcpHealth } from './mcp-health'
 import { mcpServerKeys } from './mcp-keys'
 import { McpConfigSync } from './mcp-sync.service'
 import {
@@ -69,6 +70,7 @@ interface RuntimeServer {
   httpClient: McpHttpClient | null
   buffer: string
   pending: Map<number, { resolve: (value: unknown) => void; reject: (err: Error) => void }>
+  activeRequests: number
   requestSeq: number
   initialized: boolean
   reloading?: boolean
@@ -196,11 +198,8 @@ export class McpManager {
 
   /** For the diagnostics panel (B8.3): counts only, no names or commands. */
   healthCounts(): { total: number; healthy: number; quarantined: number; failing: number } {
-    // Counts only: no key is needed, and none leaves here.
-    const servers = (this.db.prepare('SELECT * FROM mcp_servers').all() as McpServerRow[]).map(row => this.hydrateServer(mapRow(row, undefined)))
-    const quarantined = servers.filter(server => server.guard?.quarantine).length
-    return { total: servers.length, healthy: servers.filter(server => server.health === 'healthy').length, quarantined,
-      failing: servers.filter(server => server.health === 'unhealthy' && !server.guard?.quarantine).length }
+    const rows = this.db.prepare('SELECT id, guard_json FROM mcp_servers').all() as Pick<McpServerRow, 'id' | 'guard_json'>[]
+    return countMcpHealth(rows, this.runtimes, this.tested)
   }
 
   get(id: string): McpServer | null {
@@ -419,9 +418,11 @@ export class McpManager {
 
   private touchRuntime(runtime: RuntimeServer): void {
     if (runtime.sleepTimer) clearTimeout(runtime.sleepTimer)
+    runtime.sleepTimer = undefined
+    if (runtime.activeRequests) return
     runtime.sleepTimer = setTimeout(() => {
       if (this.runtimes.get(runtime.server.id) !== runtime) return
-      if (runtime.pending.size || runtime.reloading) return this.touchRuntime(runtime)
+      if (!runtime.initialized || runtime.pending.size || runtime.activeRequests || runtime.reloading) return this.touchRuntime(runtime)
       // eslint-disable-next-line no-console
       console.log(`[mcp] hibernating server ${runtime.server.name} (${runtime.server.id}) due to inactivity`)
       this.stopRuntime(runtime.server.id)
@@ -459,7 +460,6 @@ export class McpManager {
     }
     if (!runtime || !runtime.initialized) throw new Error('MCP server not initialized')
     if (!runtime.server.trusted) throw new Error('MCP server is not trusted')
-    this.touchRuntime(runtime)
     return runtime
   }
 
@@ -596,6 +596,7 @@ export class McpManager {
       httpClient: client,
       buffer: '',
       pending: new Map(),
+      activeRequests: 0,
       requestSeq: 0,
       initialized: false,
       stderr: []
@@ -662,6 +663,7 @@ export class McpManager {
       httpClient: null,
       buffer: '',
       pending: new Map(),
+      activeRequests: 0,
       requestSeq: 0,
       initialized: false,
       stderr: []
@@ -872,10 +874,20 @@ export class McpManager {
     })
   }
 
-  private request<T>(runtime: RuntimeServer, method: string, params: unknown, timeoutMs = REQUEST_TIMEOUT_MS, timeoutMessage?: string): Promise<T> {
-    if (runtime.httpClient) {
-      return runtime.httpClient.request<T>(method, params, timeoutMs)
+  private async request<T>(runtime: RuntimeServer, method: string, params: unknown, timeoutMs = REQUEST_TIMEOUT_MS, timeoutMessage?: string): Promise<T> {
+    if (this.runtimes.get(runtime.server.id) !== runtime) throw new Error('MCP server stopped')
+    // A burst owns one idle deadline. The last completion (including failure) restarts it.
+    if (++runtime.activeRequests === 1) this.touchRuntime(runtime)
+    try {
+      return await (runtime.httpClient
+        ? runtime.httpClient.request<T>(method, params, timeoutMs)
+        : this.requestStdio<T>(runtime, method, params, timeoutMs, timeoutMessage))
+    } finally {
+      if (--runtime.activeRequests === 0 && this.runtimes.get(runtime.server.id) === runtime) this.touchRuntime(runtime)
     }
+  }
+
+  private requestStdio<T>(runtime: RuntimeServer, method: string, params: unknown, timeoutMs: number, timeoutMessage?: string): Promise<T> {
     return new Promise((resolve, reject) => {
       runtime.requestSeq += 1
       const id = runtime.requestSeq
@@ -888,9 +900,8 @@ export class McpManager {
         resolve: value => { clearTimeout(timer); resolve(value as T) },
         reject: error => { clearTimeout(timer); reject(error) }
       })
-      const message = JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'
       try {
-        runtime.process?.stdin.write(message)
+        runtime.process?.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n')
       } catch (err) {
         runtime.pending.delete(id)
         clearTimeout(timer)

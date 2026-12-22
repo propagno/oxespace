@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { checkRunningCommand, checkUsageFailureCard, recordThreadVisualAudit } from './helpers/thread-visual-audit'
+import { checkComposerLayout, checkRunningCommand, checkUsageFailureCard, recordThreadVisualAudit } from './helpers/thread-visual-audit'
 import { pressUntilValueChanges } from './helpers/pressUntilValueChanges'
 
 test('Thread UI preserves Code terminals and renders a structured conversation', async () => {
@@ -766,30 +766,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await app.evaluate(() => ((globalThis as Record<string, unknown>).finishThreadFixture as () => void)())
     await expect(page.getByRole('button', { name: 'Stop turn' })).toHaveCount(0)
     await page.setViewportSize({ width: 1640, height: 900 })
-    const wideGeometry = await page.evaluate(() => {
-      const view = document.querySelector('.thread-view')!.getBoundingClientRect()
-      const column = document.querySelector('.thread-reading-column')!
-      const reading = column.getBoundingClientRect()
-      const padding = getComputedStyle(column)
-      const composer = document.querySelector('.thread-composer-column')!.getBoundingClientRect()
-      return {
-        // The column's content box: what messages, cards and code are laid out in.
-        readingWidth: reading.width - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight),
-        composerWidth: composer.width,
-        viewWidth: view.width,
-        readingCenterDelta: Math.abs((reading.left + reading.width / 2) - (view.left + view.width / 2)),
-        composerCenterDelta: Math.abs((composer.left + composer.width / 2) - (view.left + view.width / 2))
-      }
-    })
-    // 1.6.4: reading column caps at 860px (--thread-reading-max) and composer pill caps at 760px (--thread-canvas-max).
-    expect(Math.abs(wideGeometry.readingWidth - 860)).toBeLessThanOrEqual(1)
-    expect(Math.abs(wideGeometry.composerWidth - 760)).toBeLessThanOrEqual(1)
-    expect(wideGeometry.viewWidth).toBeGreaterThan(wideGeometry.readingWidth)
-    // The timeline reserves an 8px scrollbar gutter, so its visual center may
-    // differ by half that gutter while remaining aligned with the composer.
-    expect(wideGeometry.readingCenterDelta).toBeLessThanOrEqual(5)
-    expect(wideGeometry.composerCenterDelta).toBeLessThanOrEqual(5)
-    await page.screenshot({ path: 'test-results/thread-wide-layout-1440.png' })
+    await checkComposerLayout(page, message)
     await message.fill('Workbench fixture'); await message.press('Enter')
     await expect(page.locator('.thread-file-activity')).toHaveCount(3)
     await expect(page.getByRole('complementary', { name: 'Chat workbench' })).toHaveCount(0)

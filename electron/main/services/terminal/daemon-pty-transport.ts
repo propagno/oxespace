@@ -298,6 +298,9 @@ export async function launchOrConnectPtyDaemon<TClient extends { connect(): Prom
   await writePrivateJson(descriptorPath, { endpoint, token, pid: child.pid ?? 0 })
 
   const deadline = Date.now() + 5_000
+  // The Rust listener often appears just after the first connection attempt.
+  // Retry missing endpoints early, keeping the original cadence for handshake failures.
+  let retryMs = rustBin ? 10 : 100
   let lastError: unknown
   while (Date.now() < deadline) {
     if (spawnError) throw spawnError
@@ -307,10 +310,13 @@ export async function launchOrConnectPtyDaemon<TClient extends { connect(): Prom
       return client
     } catch (error) {
       lastError = error
+      const code = (error as NodeJS.ErrnoException | null)?.code
+      if (code !== 'ENOENT' && code !== 'ECONNREFUSED') retryMs = 100
       await new Promise<void>(resolve => {
-        const timer = setTimeout(resolve, 100)
+        const timer = setTimeout(resolve, retryMs)
         timer.unref?.()
       })
+      retryMs = Math.min(100, retryMs * 2)
     }
   }
   throw lastError instanceof Error ? lastError : new Error('Failed to start detached PTY daemon')

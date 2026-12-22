@@ -142,7 +142,7 @@ export function runQuitSequence(sequence: QuitSequence, clock: Clock = {}): void
 
 /** A step's detail for the trace: the terminal drain's counts (quit-drain.ts); nothing for the other steps. */
 export function quitStepDetail(value: unknown): string | undefined {
-  const drained = value as { exited?: unknown; pending?: unknown } | null | undefined
+  const drained = value as { exited?: unknown; pending?: unknown; daemonTimeout?: boolean } | null | undefined
   if (!drained || typeof drained.exited !== 'number' || typeof drained.pending !== 'number') return undefined
-  return `${drained.exited} exited, ${drained.pending} pending`
+  return `${drained.exited} exited, ${drained.pending} pending${drained.daemonTimeout ? ', daemon timeout' : ''}`
 }

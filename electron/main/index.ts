@@ -132,7 +132,7 @@ async function registerIpcHandlers(): Promise<() => void> {
   let db: AppDatabase
   let previousDbVersion: number
   try {
-    ;({ db, previousVersion: previousDbVersion } = openDatabaseWithMetadata())
+    ;({ db, previousVersion: previousDbVersion } = measureStartup('database', openDatabaseWithMetadata))
   } catch (error) {
     log.error('Native startup failed', error)
     // T87: one blocking screen with the reason, and no other handler behind it (startup-failure.ts).
@@ -146,7 +146,7 @@ async function registerIpcHandlers(): Promise<() => void> {
 
   configureExperimentalFeatures(app.getPath('userData'))
   const delegationRef: DelegationHandleRef = {}
-  const core = await bootstrapCoreServices({ db, rootExists: existsSync, delegationRef })
+  const core = await measureStartup('core-services', () => bootstrapCoreServices({ db, rootExists: existsSync, delegationRef }))
   if (core.utilityPty) {
     const utilityPty = core.utilityPty
     onMainWindowCreated = (window: BrowserWindow) => {
@@ -156,7 +156,7 @@ async function registerIpcHandlers(): Promise<() => void> {
     }
   }
   const { bootstrapWorkspaceServices } = await import('./bootstrap/workspace-services')
-  const workspace = await bootstrapWorkspaceServices(core)
+  const workspace = await measureStartup('workspace-services', () => bootstrapWorkspaceServices(core))
   const { registerMediaProtocol } = await import('./services/media/media-protocol')
   const { buildThreadMediaGalleryAsync, extractThreadMediaFromEvents } = await import('./services/media/thread-media-index')
   const { createThreadMediaWindow } = await import('./services/media/thread-media-window')
@@ -324,7 +324,7 @@ async function registerIpcHandlers(): Promise<() => void> {
   core.registerDelegationIpc(delegationService)
 
   const { bootstrapInternalMcpAndAudit } = await import('./bootstrap/internal-mcp-and-audit')
-  const { internalMcp, runDataExport } = await bootstrapInternalMcpAndAudit({ core, workspace, delegationService, previousDbVersion })
+  const { internalMcp, runDataExport } = await measureStartup('mcp-audit', () => bootstrapInternalMcpAndAudit({ core, workspace, delegationService, previousDbVersion }))
   let memoryShutdownComplete = false
   // OXE-500: one budget for the whole quit, and a trace that names a slow step. The sequence lives in quit-shutdown.ts,
   // loaded on demand, so the main entry keeps its size budget; if that chunk cannot load, a bare bounded quit runs.

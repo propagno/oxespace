@@ -3,11 +3,12 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, ConfirmDialog, ErrorState, IconButton, Spinner } from '../../ui'
 import type { ThreadSnapshot, ThreadTurnFileStatus } from '../../../shared/types/thread'
+import { useThreadWorkbenchStore } from '../../store/thread-workbench.store'
 import { humanizeError } from '../../utils/humanizeError'
 import { changePathKey, threadEventFileDeltas, threadWorkingRoot } from './threadChanges'
 
 /** One file a turn changed that is still as the turn left it: not undone, not edited since, not kept. */
-export interface PendingChange { turnId: string; path: string; additions?: number; deletions?: number }
+export interface PendingChange { turnId: string; path: string; root?: string; additions?: number; deletions?: number }
 
 export interface PendingChangesReconcileOptions {
   /** Real git diff totals per normalized path (reconciles multi-turn edits against HEAD). */
@@ -40,17 +41,21 @@ function writeKept(threadId: string, kept: Set<string>): void {
  * turns' additions are never lost and re-edited files never vanish while a later turn's checkpoint settles.
  */
 export function pendingChanges(
-  results: Array<{ turnId: string; files: Array<{ path: string; state: string; additions?: number; deletions?: number }> }>,
+  results: Array<{ turnId: string; files: Array<{ path: string; root?: string; state: string; additions?: number; deletions?: number }> }>,
   kept: ReadonlySet<string>,
   options: PendingChangesReconcileOptions = {}
 ): PendingChange[] {
   const { gitDiff, eventDeltas, roots } = options
+  // Checkpoint paths are relative to their own checkout. Older checkpoints omit the root.
+  const checkout = (root?: string) => changePathKey((root ?? roots?.[0] ?? '').replace(/[\\/]+$/, ''))
+  const fileKey = (file: { root?: string; path: string }) =>
+    JSON.stringify([checkout(file.root), changePathKey(file.path, file.root || roots)])
   // Count how many turns in `results` touched each file and sum any reported per-turn deltas.
   const turnStats = new Map<string, { turns: number; additions: number; deletions: number; hasStats: boolean }>()
   for (const { files } of results) {
     const seenInTurn = new Set<string>()
     for (const file of files) {
-      const key = changePathKey(file.path, roots)
+      const key = fileKey(file)
       if (seenInTurn.has(key)) continue
       seenInTurn.add(key)
       const current = turnStats.get(key) ?? { turns: 0, additions: 0, deletions: 0, hasStats: false }
@@ -69,9 +74,10 @@ export function pendingChanges(
   const reversed = [...results].reverse()
   for (const { turnId, files } of reversed) {
     for (const file of files) {
-      const key = changePathKey(file.path, roots)
+      const key = fileKey(file)
       if (seen.has(key)) continue
-      const eventInfo = eventDeltas?.get(key)
+      const pathKey = changePathKey(file.path, file.root || roots)
+      const eventInfo = eventDeltas?.get(pathKey)
       const stats = turnStats.get(key)
       // A file marked `modified` in an older turn because a later turn of this conversation also edited it
       // stays visible even if the later turn's checkpoint is absent or still settling.
@@ -81,7 +87,7 @@ export function pendingChanges(
       if (kept.has(`${turnId}|${file.path}`)) continue
 
       const multiTurn = (stats?.turns ?? 0) > 1 || (eventInfo?.turns ?? 0) > 1
-      const gitEntry = gitDiff?.get(key)
+      const gitEntry = checkout(file.root) === checkout() ? gitDiff?.get(pathKey) : undefined
       let additions = file.additions
       let deletions = file.deletions
       if (gitEntry && (multiTurn || (additions === undefined && deletions === undefined))) {
@@ -99,6 +105,7 @@ export function pendingChanges(
       out.push({
         turnId,
         path: file.path,
+        ...(file.root ? { root: file.root } : {}),
         ...(additions !== undefined ? { additions } : {}),
         ...(deletions !== undefined ? { deletions } : {})
       })
@@ -118,7 +125,7 @@ interface LoadedTurnStates {
  * changed-files list above VS Code's chat input. Keep marks a file reviewed; Undo restores it from that
  * turn's checkpoint, which refuses when the file changed afterwards.
  */
-export function ThreadDockChanges({ snapshot, running, onViewChanges }: { snapshot: ThreadSnapshot; running: boolean; onViewChanges(path?: string): void }) {
+export function ThreadDockChanges({ snapshot, running, onViewChanges }: { snapshot: ThreadSnapshot; running: boolean; onViewChanges?(path?: string): void }) {
   const { t } = useTranslation('thread')
   const api = window.oxe?.thread
   const threadId = snapshot.thread.id
@@ -208,7 +215,18 @@ export function ThreadDockChanges({ snapshot, running, onViewChanges }: { snapsh
       await load()
     }
   }
-  const files = new Set(changes.map(change => changePathKey(change.path, roots))).size
+  const viewChanges = (change?: PendingChange) => {
+    if (onViewChanges) return change ? onViewChanges(change.path) : onViewChanges()
+    // Reuse the exact pending set, including its order and Keep exclusions. Only hunks need a read.
+    const checkpoints = new Map(turnStates?.results.flatMap(({ turnId, files }) =>
+      files.map(file => [changeKey({ turnId, path: file.path }), { ...file, turnId }] as const)))
+    const files = changes.map(item => checkpoints.get(changeKey(item))!)
+    useThreadWorkbenchStore.getState().setView(threadId, {
+      panel: 'changes', conversationReview: { files, selected: change ? changes.indexOf(change) : 0 }
+    })
+  }
+  const files = changes.length
+  const multipleCheckouts = changes.some(change => change.root !== changes[0].root)
   const totalAdditions = changes.reduce((sum, change) => sum + (change.additions ?? 0), 0)
   const totalDeletions = changes.reduce((sum, change) => sum + (change.deletions ?? 0), 0)
 
@@ -226,12 +244,15 @@ export function ThreadDockChanges({ snapshot, running, onViewChanges }: { snapsh
       <span className="thread-dock-changes-actions">
         <Button variant="ghost" size="sm" aria-label={t('dockChanges.keepAll')} title={t('dockChanges.keepAll')} disabled={busy !== null} icon={<Check size={13} aria-hidden="true" />} onClick={() => keep(changes)}><span className="thread-dock-changes-action-label">{t('dockChanges.keepAll')}</span></Button>
         <Button variant="ghost" size="sm" aria-label={t('dockChanges.undoAll')} title={t('dockChanges.undoAll')} disabled={busy !== null || !api?.undoTurnFile} icon={busy === 'all' ? <Spinner size="sm" decorative /> : <Undo2 size={13} aria-hidden="true" />} onClick={() => setConfirmUndoAll(true)}><span className="thread-dock-changes-action-label">{t('dockChanges.undoAll')}</span></Button>
-        <Button variant="secondary" size="sm" onClick={() => onViewChanges()}>{t('files.view')}</Button>
+        <Button variant="secondary" size="sm" onClick={() => viewChanges()}>{t('files.view')}</Button>
       </span>
     </div>
     {error && <ErrorState compact title={error} />}
     <ul id={listId} hidden={!open}>{changes.map(change => <li key={changeKey(change)} data-ui="working-set-file">
-      <Button type="button" variant="ghost" size="sm" className="thread-dock-changes-path" title={change.path} onClick={() => onViewChanges(change.path)}>{change.path}</Button>
+      <Button type="button" variant="ghost" size="sm" className="thread-dock-changes-path" title={change.root ? `${change.root.replace(/[\\/]+$/, '')}/${change.path}` : change.path} onClick={() => viewChanges(change)}>
+        {multipleCheckouts && change.root && <span className="thread-file-checkout">{change.root.split(/[\\/]/).filter(Boolean).at(-1)}</span>}
+        {change.path}
+      </Button>
       {((change.additions ?? 0) > 0 || (change.deletions ?? 0) > 0) && <span className="thread-working-set-stats">
         {(change.additions ?? 0) > 0 && <span className="thread-working-set-add">+{change.additions}</span>}
         {(change.additions ?? 0) > 0 && (change.deletions ?? 0) > 0 && ' '}

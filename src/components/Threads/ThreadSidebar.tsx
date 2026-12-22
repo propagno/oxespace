@@ -19,6 +19,7 @@ import { SidebarFooterBar, SidebarHeaderActions, type RailAction } from '../Navi
 import { SidebarCollapseButton } from '../Sidebar/SidebarCollapseButton'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
 import { ThreadRail } from './ThreadRail'
+import { useThreadProjectIndexes } from './useThreadProjectIndexes'
 import { ThreadSidebarRow } from './ThreadSidebarRow'
 import { useNavigationSearch } from '../Navigation/useNavigationSearch'
 import { SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_RESIZE_STEP, SIDEBAR_WIDTH, useNavigationPrefs, type SidebarStateFilter } from '../../store/navigation-prefs.store'
@@ -51,8 +52,9 @@ import { startOxeAgentChat } from '../../app/oxeAgentsLaunch'
 import { useOxeAgentsStore } from '../../store/oxe-agents.store'
 import sectionStyles from './sections/ThreadSections.module.css'
 
-/** Threads shown per project before "Show more" (a search or the selected thread always shows). */
+/** Initial rows per project. Filtered results and subsequent pages use the larger limit. */
 const THREAD_ROWS_PER_PROJECT = 8
+const PROJECT_PAGE_SIZE = 96
 
 /** OXE-133: the state selector under the filter (same three choices as OxeCode). */
 const NAV_STATE_FILTERS: readonly SidebarStateFilter[] = ['all', 'needs-you', 'working']
@@ -120,7 +122,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
   const [showRemoved, setShowRemoved] = useState<boolean | null>(null)
   const workspaces = useWorkspaceStore(state => state.workspaces)
   const activeWorkspaceId = useWorkspaceStore(state => state.activeWorkspaceId)
-  const [expandedProjects, setExpandedProjects] = useState<string[]>([])
+  const [projectLimits, setProjectLimits] = useState(() => new Map<string, number>())
   const [restoringId, setRestoringId] = useState<string | null>(null)
   // The conversation whose "…" menu a right click, Shift+F10 or the menu key opened.
   const [rowMenuId, setRowMenuId] = useState<string | null>(null)
@@ -348,6 +350,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
       .filter(g => !hiddenProjects.includes(g.id) && (!hasStateFilter || g.threads.length > 0) && (!query || g.threads.length || (!hasStateFilter && g.name.toLowerCase().includes(query.toLowerCase()))))
       .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
   }, [arrange, projects, threads, query, hiddenProjects, textMatches, matchesSelectedStates, hasStateFilter, isStandaloneAgentThread])
+  const { groupIndex, colorByPath } = useThreadProjectIndexes(groups, workspaces)
   const personalThreads = useMemo(
     () => threads
       .filter(thread => isStandaloneAgentThread(thread) && !thread.archived && !thread.pinned && textMatches(thread, personalAgentNameFor(thread)) && matchesSelectedStates(thread))
@@ -533,7 +536,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
   const rowsOf = (list: readonly ConversationThread[], agentGrouped = false) => {
     const shown = new Set(list.map(thread => thread.id))
     const project = list[0]?.projectId
-    const all = !fromCache && !list[0]?.pinned && groups.find(group => group.id === project)?.all
+    const all = !fromCache && !list[0]?.pinned && groupIndex.byId.get(project)?.all
     const siblings = all ? list.filter(item => !item.parentThreadId && !isStandaloneAgentThread(item)).map(item => item.id) : []
     const positions = new Map(siblings.map((id, index) => [id, index]))
     const move = all && siblings.length > 1 ? place(project, all, siblings, (thread, position) => {
@@ -721,10 +724,10 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
           {onAddProject && <IconButton size="sm" label={t('sidebar.addProject')} title={t('sidebar.addProject')} icon={<FolderPlus size={14} aria-hidden="true" />} onClick={onAddProject} />}
         </>} />}
         {groups.map(group => {
-          const matchedColor = workspaces.find(w => w.rootPath === group.rootPath)?.color ?? null
+          const matchedColor = group.rootPath ? colorByPath.get(group.rootPath) ?? null : null
           const open = query || hasStateFilter || draft?.projectId === group.id ? true : expanded[group.id] ?? true
           const unavailable = unavailableProjects.includes(group.id)
-          const duplicate = groups.filter(g => g.name === group.name).length > 1
+          const duplicate = (groupIndex.counts.get(group.name) ?? 0) > 1
           // OXE-187: a collapsed project says its most urgent conversation; an open one shows its rows instead.
           const signal = open ? null : dominantGroupSignal(group.threads, unreadIds)
           const signalLabel = signal ? t(`status.${GROUP_SIGNAL_WORD[signal]}`) : ''
@@ -752,7 +755,8 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
               </>} />
             {open && <div className={cx('thread-project-children', styles.children)}>{(() => {
               const split = groupBySection(group.threads, sections.sectionsOf(group.id), sections.sectionOf)
-              const limit = query || hasStateFilter || expandedProjects.includes(group.id) ? Infinity : THREAD_ROWS_PER_PROJECT
+              const minimum = query || hasStateFilter ? PROJECT_PAGE_SIZE : THREAD_ROWS_PER_PROJECT
+              const limit = Math.max(minimum, projectLimits.get(group.id) ?? 0)
               const base = split.loose.filter((thread, index) => index < limit || thread.id === selectedId)
               const baseIds = new Set(base.map(thread => thread.id))
               const visible = split.loose.filter(thread => baseIds.has(thread.id) || (!!thread.parentThreadId && baseIds.has(thread.parentThreadId)))
@@ -762,7 +766,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
                 </div>}
                 {split.sections.map((item, index) => <ThreadSectionGroup key={item.section.id} group={item} index={index} total={split.sections.length} searching={!!query || hasStateFilter} controller={sections} zoneProps={drag.zoneProps} renderRows={rowsOf} rowsClassName={styles.rows} />)}
                 {split.sections.length > 0 && <SidebarSection label={t('sections.none')} />}
-                <div className={cx('thread-project-rows', styles.rows, sectionStyles.loose, drag.dragging && sectionStyles.dragging)} {...drag.zoneProps({ projectId: group.id, sectionId: null })}>{rowsOf(visible)}{split.loose.length > visible.length && <Button variant="ghost" size="sm" data-list-item className={cx('thread-show-more', styles.showMore)} onClick={() => setExpandedProjects(value => [...value, group.id])}>{t('sidebar.showMore', { count: split.loose.length - visible.length })}</Button>}</div>
+                <div className={cx('thread-project-rows', styles.rows, sectionStyles.loose, drag.dragging && sectionStyles.dragging)} {...drag.zoneProps({ projectId: group.id, sectionId: null })}>{rowsOf(visible)}{split.loose.length > visible.length && <Button variant="ghost" size="sm" data-list-item className={cx('thread-show-more', styles.showMore)} onClick={() => setProjectLimits(value => new Map(value).set(group.id, limit + PROJECT_PAGE_SIZE))}>{t('sidebar.showMore', { count: Math.min(PROJECT_PAGE_SIZE, split.loose.length - visible.length) })}</Button>}</div>
               </>
             })()}</div>}
           </section>

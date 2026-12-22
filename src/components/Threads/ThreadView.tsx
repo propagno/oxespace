@@ -154,7 +154,7 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
   // What the person can't act on (a code from main), shown under Details; cleared with the error.
   const [errorDetail, setErrorDetail] = useState('')
   // OXE-520: streamed text is painted on the next frame from main's thread:stream (threadLiveText.ts).
-  useEffect(() => startLiveText(), [])
+  useEffect(() => startLiveText(undefined, undefined, workbench.current?.closest('.thread-host')), [])
   const [outgoing, setOutgoing] = useState<{ threadId: string; text: string; attachments: ThreadAttachment[]; knownEvents: Set<string> } | null>(null)
   const [panel, setPanel] = useState<ThreadPanelState | null>(null)
   const panelOpener = useRef<HTMLElement | null>(null)
@@ -756,13 +756,9 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
     }
     return undefined
   }, [personalAgentMeta?.face?.color, snapshot?.thread.customAgentId, personalAgents])
-  const handleViewChanges = useCallback((path?: string) => {
-    const s = handlersRef.current.snapshot
-    if (s) useThreadWorkbenchStore.getState().setView(s.thread.id, { panel: 'changes', ...(path ? { selection: path } : {}) })
-  }, [])
   const workingSetNode = useMemo(
-    () => (snapshot ? <ThreadDockChanges snapshot={snapshot} running={running} onViewChanges={handleViewChanges} /> : undefined),
-    [snapshot, running, handleViewChanges]
+    () => (snapshot ? <ThreadDockChanges snapshot={snapshot} running={running} /> : undefined),
+    [snapshot, running]
   )
   // Esc first gives a maximized panel its place back, then closes it; Ctrl+F / Cmd+F opens transcript search.
   return <div ref={workbench} className={`thread-workbench${drawer ? ' is-drawer' : ''}${active ? ' is-active-cell' : ''}${reviewMaximized ? ' is-review-maximized' : ''}`} onPointerDown={onActivate} onKeyDown={event => {

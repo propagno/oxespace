@@ -1,4 +1,7 @@
 import {
+  Children,
+  cloneElement,
+  isValidElement,
   createContext,
   useCallback,
   useContext,
@@ -42,6 +45,7 @@ export interface TableAnalysis {
 const PLACEHOLDER_CELL = /^(?:[-–—]|n\/a)?$/i
 const NUMERIC_CELL = /^[$€£¥R~≈±+-]*\s*\d[\d.,\s]*%?(\s*(?:ms|s|m|h|d|k|M|G|T|B|KB|MB|GB|TB|KiB|MiB|GiB|px|em|rem|%|x|×))?$/i
 const TOKEN_MAX = 48
+const TABLE_PAGE = 100
 
 function nodeText(node: TableNode): string {
   if (node.type === 'text') return node.value ?? ''
@@ -79,7 +83,8 @@ export function analyzeTable(table: TableNode | undefined): TableAnalysis {
   }
   walk(table, false)
 
-  const colCount = Math.max(0, ...rows.map(row => row.cells.length))
+  const colCount = rows.reduce((max, row) => Math.max(max, row.cells.length), 0)
+  const plain = (cell: TableNode) => nodeText(cell).replace(/\s+/g, ' ').trim()
   const bodyRows = rows.filter(row => !row.head)
   const rowCount = bodyRows.length
 
@@ -89,10 +94,8 @@ export function analyzeTable(table: TableNode | undefined): TableAnalysis {
       .map(entry => entry.cell.properties?.align)
       .find((value): value is CellAlign => value === 'left' || value === 'right' || value === 'center')
 
-    const bodyTexts = colEntries
-      .filter(entry => !entry.head)
-      .map(entry => nodeText(entry.cell).replace(/\s+/g, ' ').trim())
-      .filter(text => !PLACEHOLDER_CELL.test(text))
+    const texts = colEntries.map(({ cell }) => plain(cell))
+    const bodyTexts = texts.filter((text, index) => !colEntries[index].head && !PLACEHOLDER_CELL.test(text))
 
     const numericColumn = bodyTexts.length > 0 && bodyTexts.every(text => NUMERIC_CELL.test(text))
     const align = declared ?? (numericColumn ? 'right' : undefined)
@@ -109,18 +112,17 @@ export function analyzeTable(table: TableNode | undefined): TableAnalysis {
       colKind = 'prose'
     }
 
-    for (const { cell } of colEntries) {
-      const cellText = nodeText(cell).replace(/\s+/g, ' ').trim()
+    for (const [index, { cell }] of colEntries.entries()) {
+      const cellText = texts[index]
       const numeric = (numericColumn || align === 'right') && NUMERIC_CELL.test(cellText)
       cellsMap.set(cell, { ...(align ? { align } : {}), numeric, colKind })
     }
   }
 
-  const tsv = rows
-    .map(row => row.cells.map(cell => nodeText(cell).replace(/\s+/g, ' ').trim()).join('\t'))
-    .join('\n')
-
-  return { cells: cellsMap, colCount, rowCount, tsv }
+  return {
+    cells: cellsMap, colCount, rowCount,
+    get tsv() { return rows.map(row => row.cells.map(plain).join('\t')).join('\n') }
+  }
 }
 
 const TableColumnsContext = createContext<WeakMap<object, TableColumnMeta> | null>(null)
@@ -146,6 +148,26 @@ export function MarkdownTable({
   })
   const [copied, setCopied] = useState(false)
   const [expanded, setExpanded] = useState(false)
+  const [limit, setLimit] = useState(TABLE_PAGE)
+  // Only mount the requested rows. Column alignment and Copy refer to the complete table.
+  const body = useMemo(() => {
+    if (analysis.rowCount <= limit) return children
+    let remaining = limit
+    return Children.map(children, child => {
+      if (!isValidElement<{ children?: ReactNode }>(child) || child.type !== 'tbody') return child
+      const visible: ReactNode[] = []
+      Children.forEach(child.props.children, row => {
+        if (remaining <= 0) return
+        if (isValidElement(row) && row.type === 'tr') remaining--
+        visible.push(row)
+      })
+      return cloneElement(child, {}, visible)
+    })
+  }, [children, analysis.rowCount, limit])
+  const more = analysis.rowCount > limit && <Button variant="ghost" size="sm" type="button"
+    onClick={() => setLimit(value => value + TABLE_PAGE)}>
+    {t('steps.showMoreLines', { count: Math.min(TABLE_PAGE, analysis.rowCount - limit) })}
+  </Button>
 
   const syncScrollState = useCallback(() => {
     const el = scrollRef.current
@@ -193,7 +215,7 @@ export function MarkdownTable({
     const text = analysis.tsv || scrollRef.current?.innerText || ''
     if (!text) return
     void navigator.clipboard?.writeText(text).then(() => setCopied(true)).catch(() => {})
-  }, [analysis.tsv])
+  }, [analysis])
 
   const isWide = analysis.colCount >= 4 || scrollState.overflows
   const showToolbar = analysis.colCount >= 3 || analysis.rowCount >= 4 || scrollState.overflows
@@ -272,7 +294,8 @@ export function MarkdownTable({
             tabIndex={0}
             onScroll={syncScrollState}
           >
-            <table data-wide={isWide ? 'true' : 'false'}>{children}</table>
+            <table data-wide={isWide ? 'true' : 'false'}>{body}</table>
+            {more}
           </div>
         </div>
       </div>
@@ -321,8 +344,9 @@ export function MarkdownTable({
               </div>
               <div className={`thread-markdown ${styles.modalBody}`}>
                 <table data-wide="true" data-modal="true">
-                  {children}
+                  {body}
                 </table>
+                {more}
               </div>
             </div>
           </div>,

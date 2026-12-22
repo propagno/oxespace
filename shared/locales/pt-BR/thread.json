@@ -495,6 +495,8 @@
     "pastedMeta": "{{lines}} linhas · {{chars}} caracteres",
     "insertIntoMessage": "Inserir na mensagem",
     "outsideWorkspace": "externo",
+    "expandInput": "Expandir campo de mensagem",
+    "collapseInput": "Recolher campo de mensagem",
     "draftSaved": "Rascunho salvo",
     "contextSources": {
       "groupCrossMode": "Contexto cross-mode",
@@ -3204,6 +3206,9 @@
       "myAgents": "Meus Agentes",
       "workspaceAgents": "Workspace",
       "emptyPersonal": "Nenhum agente pessoal criado",
+      "refreshPersonal": "Atualizar agentes pessoais",
+      "loadFailed": "Não foi possível carregar os agentes pessoais.",
+      "missingPersonal": "As conversas de agentes estão salvas, mas nenhum agente pessoal foi encontrado. Restaure os arquivos dos agentes e atualize a lista.",
       "emptyFiltered": "Nenhum agente encontrado",
       "scopePersonalShort": "Pessoal",
       "scopeActiveShort": "Projeto ativo",

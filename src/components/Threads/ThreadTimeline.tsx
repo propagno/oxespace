@@ -1,19 +1,22 @@
+import { threadTiming } from '../../lib/threadTiming'
 import { sameRowKeys } from '../../store/threadStreamIdentity'
 import { memo, useState, useLayoutEffect, useMemo, useRef, type MutableRefObject, type ReactNode, type RefObject } from 'react'
 import { observeElementResize } from './sharedResizeObserver'
-import { useThreadVirtualizer, type ThreadVirtualItem } from './useThreadVirtualizer'
+import { useThreadVirtualizer } from './useThreadVirtualizer'
 
 // SCROLL-PERF-FIX: memoize mounted virtual rows so shifting the scroll window by 1 row never re-reconciles
 // the other 15+ already-mounted Markdown/code/table rows. Receiving renderRow directly (not via ref) guarantees
 // that ThreadView state updates (e.g. account reconnect / onResend, copied state) re-render mounted rows immediately,
 // while pure scroll updates inside ThreadTimelineWindow keep the same renderRow reference and skip reconciliation.
 const MeasuredTimelineRow = memo(function MeasuredTimelineRow<T>({
-  item,
+  rowKey,
+  index,
   row,
   onMeasure,
   renderRow
 }: {
-  item: ThreadVirtualItem
+  rowKey: string
+  index: number
   row: T
   onMeasure: (key: string, index: number, size: number, sync?: boolean) => void
   renderRow: (row: T, index: number) => ReactNode
@@ -22,17 +25,20 @@ const MeasuredTimelineRow = memo(function MeasuredTimelineRow<T>({
   useLayoutEffect(() => {
     const node = ref.current
     if (!node) return
-    onMeasure(item.key, item.index, node.getBoundingClientRect().height, true)
+    threadTiming?.count('rowMeasures')
+    onMeasure(rowKey, index, node.getBoundingClientRect().height, true)
     const onResize = (entry: ResizeObserverEntry) => {
       const box = Array.isArray(entry.borderBoxSize) ? entry.borderBoxSize[0] : entry.borderBoxSize
       const height = box?.blockSize ?? entry.contentRect?.height ?? node.getBoundingClientRect().height
-      onMeasure(item.key, item.index, height, false)
+      threadTiming?.count('rowMeasures')
+      onMeasure(rowKey, index, height, false)
     }
     return observeElementResize(node, onResize)
-  }, [item.index, item.key, onMeasure])
-  return <div ref={ref} className="thread-virtual-row" data-thread-row={item.key} data-row-index={item.index}>{renderRow(row, item.index)}</div>
+  }, [index, rowKey, onMeasure])
+  return <div ref={ref} className="thread-virtual-row" data-thread-row={rowKey} data-row-index={index}>{renderRow(row, index)}</div>
 }) as <T>(props: {
-  item: ThreadVirtualItem
+  rowKey: string
+  index: number
   row: T
   onMeasure: (key: string, index: number, size: number, sync?: boolean) => void
   renderRow: (row: T, index: number) => ReactNode
@@ -78,6 +84,6 @@ export function ThreadTimelineWindow<T extends { key: string }>({ rows, scrollRe
     return () => { scrollToRef.current = null }
   }, [scrollToRef, virtual.scrollToIndex])
   return <div ref={virtual.spaceRef} className="thread-virtual-space" style={{ paddingTop: virtual.paddingTop, paddingBottom: virtual.paddingBottom }} data-mounted-rows={virtual.mountedCount} data-total-rows={rows.length}>
-    {virtual.items.map(item => <MeasuredTimelineRow key={item.key} item={item} row={rows[item.index]} onMeasure={virtual.measure} renderRow={children} />)}
+    {virtual.items.map(item => <MeasuredTimelineRow key={item.key} rowKey={item.key} index={item.index} row={rows[item.index]} onMeasure={virtual.measure} renderRow={children} />)}
   </div>
 }

@@ -13,6 +13,10 @@ for (const k of Object.keys(process.env)) if (/^OXESPACE_LAZY_MCP_/i.test(k)) de
 const budget = 256 * 1024
 let child, timer, key, cached, init, initialized, listing, hello
 let state = 'opening', stopping = false
+const stateless = ref?.startsWith('OXESPACE_LAZY_MCP_STATELESS_')
+const active = new Set()
+const partial = new Set()
+let idleTimer
 const pending = new Map()
 let queuedBytes = 0
 
@@ -48,20 +52,26 @@ function remember(tools) {
     try { fs.unlinkSync(file) } catch (error) { if (error.code !== 'ENOENT') return }
     fs.writeFileSync(file, Buffer.concat([iv, cipher.getAuthTag(), data]), { mode: 0o600, flag: 'wx' })
   } catch { /* a cache failure never blocks a cold launch */ }
+  return { hello, tools }
 }
 
 function close(code = 0) {
   if (stopping) return
   stopping = true
   clearTimeout(timer)
+  clearTimeout(idleTimer)
   process.exitCode = code
   process.stdin.destroy()
+  if (state !== 'retiring') endBackend()
+}
+function endBackend() {
   if (child && child.exitCode === null && !child.signalCode) {
     // Give tools such as browser controllers an opportunity to release
     // their descendants on EOF. Escalate only against this exact child.
     child.stdin.end()
-    const terminate = setTimeout(() => child.kill(), 500)
-    const force = setTimeout(() => child.kill('SIGKILL'), 1500)
+    const backend = child
+    const terminate = setTimeout(() => backend.kill(), 500)
+    const force = setTimeout(() => backend.kill('SIGKILL'), 1500)
     child.once('exit', () => { clearTimeout(terminate); clearTimeout(force) })
     terminate.unref()
     force.unref()
@@ -81,18 +91,71 @@ function rejectPending() {
   }
   close(1)
 }
+// Only explicit stateless, static tools-only servers qualify. Any unexpected
+// traffic (subscriptions, progress, cancellation, tasks, dynamic capabilities)
+// permanently restores transparent forwarding for the rest of this session.
+function passthrough() {
+  clearTimeout(idleTimer)
+  partial.clear()
+  active.clear()
+  state = 'live'
+}
+function armIdle() {
+  clearTimeout(idleTimer)
+  if (state !== 'observing' || active.size || stopping) return
+  idleTimer = setTimeout(() => {
+    if (state !== 'observing' || stopping || active.size || pending.size) return
+    if (partial.size || child.stdin.writableLength || child.stdout.readableLength || process.stdin.readableLength ||
+        process.stdout.writableLength || child.stdout.isPaused()) return armIdle()
+    // Pause instead of admitting another request until the old process and
+    // its pipes have closed. Resume through the same verified warm handshake.
+    process.stdin.pause()
+    state = 'retiring'
+    endBackend()
+  }, 300_000)
+  idleTimer.unref()
+}
+function observeCall(msg) {
+  if (state !== 'observing') return
+  clearTimeout(idleTimer)
+  if (msg?.method !== 'tools/call' || !['number', 'string'].includes(typeof msg.id) ||
+      active.has(msg.id) || active.size >= 32 || msg.params?.task || msg.params?._meta) return passthrough()
+  active.add(msg.id)
+}
+function interrupted() {
+  if (stopping) return
+  if (state === 'checking') return rejectPending()
+  for (const id of active) {
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32000,
+      message: 'MCP connection lost. Operation outcome unknown. Check before retrying.' } }) + '\n')
+  }
+  close(1)
+}
 function start() {
   child = spawn(command, args, { shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'] })
-  child.once('error', () => state === 'checking' ? rejectPending() : close(1))
+  child.once('error', interrupted)
   child.once('close', code => {
-    if (!stopping && state === 'checking') rejectPending()
+    if (stopping) return
+    if (state === 'retiring') {
+      partial.delete(child.stdout)
+      child = undefined
+      hello = undefined
+      state = 'waiting'
+      process.stdin.resume()
+    } else if (state === 'checking' || active.size) interrupted()
     else close(code ?? 1)
   })
-  child.stdin.on('error', () => close(1))
+  child.stdin.on('error', interrupted)
   consume(child.stdout, fromServer, () => process.stdout)
 }
 
 function fromServer(msg, raw) {
+  if (state === 'retiring') return close(1)
+  if (state === 'observing') {
+    if (msg?.method || !active.delete(msg?.id) || msg.result?.task || msg.result?._meta) passthrough()
+    else armIdle()
+    return forward(raw)
+  }
   if (state === 'checking') {
     if (!hello && msg.id === init.id && isDeepStrictEqual(msg.result, cached.hello)) {
       hello = msg.result
@@ -101,22 +164,35 @@ function fromServer(msg, raw) {
     }
     if (!hello || msg.id !== listing.id || !isDeepStrictEqual(msg.result, cached.tools)) return rejectPending()
     clearTimeout(timer)
-    for (const line of pending.values()) child.stdin.write(line)
+    state = stateless ? 'observing' : 'live'
+    for (const line of pending.values()) {
+      if (state === 'observing') observeCall(JSON.parse(line))
+      child.stdin.write(line)
+    }
     pending.clear()
     queuedBytes = 0
-    state = 'live'
+    armIdle()
     return
   }
   if (!hello && msg.id === init.id) {
     hello = msg.result
     if (!hello || hello.capabilities?.tools?.listChanged || !isDeepStrictEqual(Object.keys(hello.capabilities || {}), ['tools'])) state = 'live'
   } else if (listing && msg.id === listing.id) {
-    remember(msg.result)
-    state = 'live'
-  }
+    const discovery = remember(msg.result)
+    if (stateless && discovery && initialized) {
+      cached = discovery
+      state = 'observing'
+      armIdle()
+    } else state = 'live'
+  } else if (stateless) passthrough()
+  forward(raw)
+}
+
+function forward(raw) {
   if (!process.stdout.write(raw)) {
     child.stdout.pause()
-    process.stdout.once('drain', () => child.stdout.resume())
+    const output = child.stdout
+    process.stdout.once('drain', () => output.resume())
   }
 }
 
@@ -133,9 +209,19 @@ function fromClient(msg, raw) {
     state = 'waiting'
     return reply(msg.id, cached.hello)
   }
+  if (state === 'observing') {
+    observeCall(msg)
+    if (!child.stdin.write(raw)) {
+      process.stdin.pause()
+      child.stdin.once('drain', () => { if (!stopping && state !== 'retiring') process.stdin.resume() })
+    }
+    return
+  }
   if (state === 'cold') {
-    if (msg.method === 'tools/list' && msg.id != null && !Object.keys(msg.params || {}).some(k => k !== '_meta')) listing = msg
-    else if (msg.method !== 'notifications/initialized') state = 'live'
+    if (stateless && listing) passthrough()
+    else if (msg.method === 'tools/list' && msg.id != null && !Object.keys(msg.params || {}).some(k => k !== '_meta')) listing = msg
+    else if (msg.method === 'notifications/initialized') initialized = msg
+    else state = 'live'
     child.stdin.write(raw)
     return
   }
@@ -173,11 +259,12 @@ function fromClient(msg, raw) {
   }
 }
 
-// Parse only until discovery completes. Forward the rest byte for byte,
+// Outside the stateless pilot, parse only discovery. Forward the rest byte for byte,
 // including any bytes already buffered after the final response.
 function consume(input, onMessage, target) {
   let rest = Buffer.alloc(0)
   function receive(chunk) {
+    partial.delete(input)
     let data = rest.length ? Buffer.concat([rest, chunk]) : chunk
     while (!stopping) {
       if (state === 'live') {
@@ -187,25 +274,31 @@ function consume(input, onMessage, target) {
         return
       }
       const end = data.indexOf(10)
-      if (end === -1 && data.length <= budget) { rest = Buffer.from(data); return }
+      if (end === -1 && data.length <= budget) {
+        rest = Buffer.from(data)
+        if (stateless && rest.length) partial.add(input)
+        return
+      }
       if (end === -1 || end > budget) {
-        if (state === 'cold') { state = 'live'; continue }
+        if (state === 'cold' || state === 'observing') { passthrough(); continue }
         return rejectPending()
       }
       const raw = data.subarray(0, end + 1)
       data = data.subarray(end + 1)
-      try { onMessage(JSON.parse(raw), raw) } catch {
-        if (state === 'cold') {
-          state = 'live'
+      let message
+      try { message = JSON.parse(raw) } catch {
+        if (state === 'cold' || state === 'observing') {
+          passthrough()
           data = Buffer.concat([raw, data])
           continue
         }
         return close(1)
       }
+      try { onMessage(message, raw) } catch { return interrupted() }
     }
   }
   input.on('data', receive)
-  input.on('error', () => close(1))
+  input.on('error', interrupted)
 }
 process.stdin.once('end', () => close())
 process.stdout.on('error', () => close(1))
