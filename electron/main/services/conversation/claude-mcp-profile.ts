@@ -22,14 +22,17 @@ export function projectMcpProfile(provider: ThreadProvider, root: string, manage
   if (raw.length > 16_384) invalid()
   let parsed: unknown
   try { parsed = JSON.parse(raw) } catch { return invalid() }
-  if (!parsed || typeof parsed !== 'object' || Object.keys(parsed).some(k => !['rootPath', 'servers', 'lazyServers'].includes(k))) invalid()
-  const { rootPath, servers: keys, lazyServers } = parsed as Record<string, unknown>
+  if (!parsed || typeof parsed !== 'object' || Object.keys(parsed).some(k => !['rootPath', 'servers', 'lazyServers', 'statelessServers'].includes(k))) invalid()
+  const { rootPath, servers: keys, lazyServers, statelessServers } = parsed as Record<string, unknown>
   if (typeof rootPath !== 'string' || !isAbsolute(rootPath) || rootPath.includes('\0') ||
       !Array.isArray(keys) || keys.length > 128 ||
       keys.some(key => typeof key !== 'string' || !/^[a-z0-9_-]+$/.test(key) || key === '__proto__' || key === 'oxespace-delegation') ||
       new Set(keys).size !== keys.length) invalid()
   if (lazyServers !== undefined && (!Array.isArray(lazyServers) || lazyServers.length > keys.length ||
     lazyServers.some(k => !keys.includes(k)) || new Set(lazyServers).size !== lazyServers.length)) invalid()
+  if (statelessServers !== undefined && (!Array.isArray(lazyServers) || !Array.isArray(statelessServers) ||
+    statelessServers.length > lazyServers.length || statelessServers.some(k => !lazyServers.includes(k)) ||
+    new Set(statelessServers).size !== statelessServers.length)) invalid()
   if (!isAbsolute(root) || resolve(rootPath) !== resolve(root)) return managed
   // Claude and ACP read-only launches already have a strict bridge. Codex has
   // provider-native configuration, so omitted managed keys must be disabled explicitly.
@@ -44,7 +47,9 @@ export function projectMcpProfile(provider: ThreadProvider, root: string, manage
   const references = new Set(enabled.flatMap(server => [...Object.values(server.env), ...Object.values(server.headers)]))
   for (const ref of references) if (!Object.hasOwn(managed.env, ref)) invalid()
   const env = Object.fromEntries(Object.entries(managed.env).filter(([ref]) => references.has(ref)))
-  const optIn = !readOnly && Array.isArray(lazyServers) && lazyServers.length ? { lazyServers } : {}
+  const optIn = !readOnly && Array.isArray(lazyServers) && lazyServers.length ? {
+    lazyServers, ...(Array.isArray(statelessServers) && statelessServers.length ? { statelessServers } : {})
+  } : {}
   if (provider === 'codex') {
     const disabledCodex = managed.servers.filter(server => !enabled.includes(server))
       .map(({ key, transport }) => ({ key, transport }))

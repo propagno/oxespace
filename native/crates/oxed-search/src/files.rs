@@ -42,7 +42,10 @@ pub fn list_workspace_files(root: &str, max_files: Option<usize>) -> SearchFiles
     let mut files = Vec::new();
     let mut truncated = false;
 
-    let walker = WalkBuilder::new(root_path).hidden(true).git_ignore(true).build();
+    let walker = WalkBuilder::new(root_path)
+        .hidden(true)
+        .git_ignore(true)
+        .build();
     for entry in walker.flatten() {
         if entry.file_type().map(|ft| ft.is_file()).unwrap_or(false) {
             if let Some(rel) = normalize_rel(root_path, entry.path()) {
@@ -163,13 +166,9 @@ pub fn search_workspace_files(
     let mut truncated = false;
 
     for entry in walk_builder.build().flatten() {
-        if !entry.file_type().map(|ft| ft.is_file()).unwrap_or(false) {
+        if entry.depth() == 0 || !entry.file_type().map(|ft| ft.is_file()).unwrap_or(false) {
             continue;
         }
-        let Some(rel) = normalize_rel(root_path, entry.path()) else {
-            continue;
-        };
-
         let mut file_matches: Vec<SearchMatchEntry> = Vec::new();
         let mut hit_cap = false;
         let _ = searcher.search_path(
@@ -215,6 +214,10 @@ pub fn search_workspace_files(
         );
 
         if !file_matches.is_empty() {
+            // Only hits need an owned, slash-normalized path in the response.
+            let Some(rel) = normalize_rel(root_path, entry.path()) else {
+                continue;
+            };
             total_matches += file_matches.len();
             files.push(SearchFileResultEntry {
                 path: rel,
@@ -269,6 +272,19 @@ mod tests {
         assert_eq!(res.files[0].path, "src/alpha.ts");
         assert_eq!(res.files[0].matches[0].line_number, 1);
         assert_eq!(res.files[0].matches[0].submatches[0].text, "magicNeedle");
+
+        let misses = search_workspace_files(
+            base.to_str().unwrap(),
+            "not-present",
+            true,
+            false,
+            false,
+            &[],
+        );
+        assert_eq!(misses.total_files, 0);
+        assert!(misses.files.is_empty());
+        assert!(!misses.truncated);
+        assert!(misses.error.is_none());
 
         let _ = fs::remove_dir_all(&base);
     }

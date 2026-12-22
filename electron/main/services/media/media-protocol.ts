@@ -5,7 +5,9 @@ import { fileURLToPath } from 'node:url'
 import { nativeImage, protocol } from 'electron'
 import type { MediaKind, MediaResolveInput, MediaResolveResult } from '../../../../shared/types/media'
 
-export const MEDIA_SCHEME = 'oxe-media'
+import { MAX_PROJECT_IMAGE_BYTES } from '../../../../shared/types/filesystem'
+import { buildMediaUrl, MEDIA_SCHEME } from './media-url'
+export { buildMediaUrl, MEDIA_SCHEME } from './media-url'
 
 const THUMB_MIN_WIDTH = 32
 const THUMB_MAX_WIDTH = 1600
@@ -105,11 +107,6 @@ export function classifyMediaKind(filePath: string, isDirectory = false): MediaK
   if (ext in VIDEO_MIMES) return 'video'
   if (ext in AUDIO_MIMES) return 'audio'
   return 'file'
-}
-
-export function buildMediaUrl(fullPath: string, width?: number): string {
-  const base = `${MEDIA_SCHEME}://local/?path=${encodeURIComponent(fullPath)}`
-  return width && Number.isFinite(width) ? `${base}&w=${Math.round(width)}` : base
 }
 
 export function buildAttachmentMediaUrl(threadId: string, attachmentId: string, width?: number): string {
@@ -295,6 +292,10 @@ export function registerMediaProtocol(getAllowedRoots: () => string[], attachmen
       if (!stat.isFile()) return new Response('Not a file', { status: 400 })
       const contentType = overrideContentType ?? mimeTypeForPath(real) ?? 'application/octet-stream'
 
+      if (url.searchParams.get('chatImage') === '1' &&
+          (stat.size > MAX_PROJECT_IMAGE_BYTES || !/^image\/(png|jpeg|gif|webp)$/.test(contentType))) {
+        return new Response('Invalid project image', { status: 413 })
+      }
       const widthParam = url.searchParams.get('w')
       if (widthParam && !request.headers.get('range')) {
         const parsedWidth = Number.parseInt(widthParam, 10)

@@ -1,3 +1,4 @@
+import { cacheBudget, onMemoryPressure } from '../../lib/memoryPressure'
 import { estimateThreadBytes } from '../../lib/threadCacheBudget'
 import { parseMarkdownHast } from './threadMarkdownParse'
 import type { ThreadHastRoot } from './threadRenderCore'
@@ -92,10 +93,16 @@ function trimCache(budget: number): void {
   }
 }
 
+function currentBudget(): number {
+  return Math.min(cacheBudget(MARKDOWN_CACHE_BYTES), threadViewHidden ? HIDDEN_CACHE_BYTES : MARKDOWN_CACHE_BYTES)
+}
+
+onMemoryPressure(() => trimCache(currentBudget()))
+
 function cacheSet(text: string, tree: ThreadHastRoot): void {
   const previous = cache.get(text)
   if (previous) { cache.delete(text); estimatedBytes -= previous.bytes }
-  const budget = threadViewHidden ? HIDDEN_CACHE_BYTES : MARKDOWN_CACHE_BYTES
+  const budget = currentBudget()
   const key = 64 + 2 * text.length
   const bytes = key > budget ? key : key + estimateThreadBytes(tree, budget - key)
   if (bytes > budget) { rejected++; return }

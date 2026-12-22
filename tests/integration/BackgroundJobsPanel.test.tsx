@@ -22,6 +22,23 @@ describe('Background activity', () => {
     } as never
   })
 
+  test('shows a queued build separately from running jobs and allows keyboard cancellation', async () => {
+    const user = userEvent.setup()
+    window.oxe.background.stop = vi.fn().mockResolvedValue(undefined)
+    vi.mocked(window.oxe.background.list).mockResolvedValueOnce([{
+      id: 'queued', workspaceId: 'workspace-1', label: 'Build', command: 'npm run build',
+      cwd: '/repo', status: 'pending', startedAtMs: Date.now(), finishedAtMs: null, exitCode: null
+    }])
+    const view = render(<BackgroundJobsPanel workspaceId="workspace-1" />)
+    expect(await screen.findByText('Queued')).toBeVisible()
+    const stop = screen.getByRole('button', { name: /Stop.*Build/i })
+    stop.focus()
+    await user.keyboard('{Enter}')
+    expect(window.oxe.background.stop).toHaveBeenCalledWith('queued')
+    expect(screen.queryByText('Queued')).toBeNull()
+    view.unmount()
+  })
+
   const started = '2026-12-15T22:47:15-03:00'
   const launch: ThreadEvent = { type: 'tool', id: 'a', name: 'commandExecution', state: 'completed',
     startedAt: Date.parse(started) - 1000, completedAt: Date.parse(started) + 1000, exitCode: 0,

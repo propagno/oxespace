@@ -50,5 +50,6 @@ export function trackWindowStartup(window: BrowserWindow): BrowserWindow {
   if (windowTracked) return window
   windowTracked = true
   window.once('ready-to-show', () => publish('ready-to-show', 0))
+  window.once('show', () => publish('window-visible', 0))
   return window
 }

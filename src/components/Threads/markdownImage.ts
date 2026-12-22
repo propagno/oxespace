@@ -9,7 +9,7 @@ const INLINE = /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*$/
 /** A capture or a small chart; past this an inline image is a dump, shown as a reference. */
 export const MAX_INLINE_IMAGE_CHARS = 4_000_000
 /** A project image larger than this is not read into the window. */
-export const MAX_PROJECT_IMAGE_BYTES = 6 * 1024 * 1024
+export { MAX_PROJECT_IMAGE_BYTES } from '../../../shared/types/filesystem'
 const VISUAL_FILE = /\.(?:png|jpe?g|gif|webp|mp4|webm|mov|mkv|m4v)$/i
 const IMAGE_FILE = /\.(?:png|jpe?g|gif|webp)$/i
 

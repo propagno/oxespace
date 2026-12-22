@@ -6,6 +6,9 @@ type Track = { owner: string; messages: Map<string, Sample>; first?: string }
 // never reach the journal. No message bodies, snapshots or DOM nodes are held.
 export class ThreadTiming {
   private tracks = new Map<string, Track>()
+  private readonly work = { subscriptions: 0, suspensions: 0, resumedTargets: 0, liveBatches: 0, paints: 0, rowMeasures: 0, stablePasses: 0 }
+  count(kind: keyof ThreadTiming['work'], by = 1): void { this.work[kind] += by }
+  workCounts(): Readonly<typeof this.work> { return { ...this.work } }
   private readonly commits = { user: 0, assistant: 0 }
 
   /** Local profiling counters only. No identifiers or message data. */

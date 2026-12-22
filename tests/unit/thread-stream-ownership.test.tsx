@@ -4,7 +4,8 @@ import { streamPosition, ThreadDeltaStream } from '../../electron/main/services/
 import type { ThreadEvent, ThreadSnapshot, ThreadStreamEvent } from '../../shared/types/thread'
 import { applyTails, extendTail, type LiveTails } from '../../src/store/threadLiveStream'
 import { liveTurnKey } from '../../shared/threadStreaming'
-import { startLiveText } from '../../src/components/Threads/threadLiveText'
+import { observeThreadTiming, threadTiming } from '../../src/lib/threadTiming'
+import { startLiveText, liveTextConsumers } from '../../src/components/Threads/threadLiveText'
 import { useThreadStore } from '../../src/store/thread.store'
 
 const ctx: ReduceContext = {
@@ -126,11 +127,15 @@ describe('stream ownership', () => {
       read.mockClear()
       for (let i = 0; i < 100; i++) useThreadStore.getState().setDraft('t', String(i))
       expect(read).not.toHaveBeenCalled()
+      for (let i = 0; i < 30; i++) useThreadStore.setState({ snapshot: snapshot() })
       expect(setStreamTargets).toHaveBeenCalledOnce()
       const other = snapshot()
       other.thread.id = 'split'
       useThreadStore.setState({ secondaryId: 'split', snapshotCache: { split: other } })
       expect(setStreamTargets).toHaveBeenLastCalledWith([{ id: 't', workspaceId: 'w' }, { id: 'split', workspaceId: 'w' }])
+      const moved = { ...other, thread: { ...other.thread, workspaceId: 'w2' } }
+      useThreadStore.setState({ snapshotCache: { split: moved } })
+      expect(setStreamTargets).toHaveBeenLastCalledWith([{ id: 't', workspaceId: 'w' }, { id: 'split', workspaceId: 'w2' }])
     } finally {
       stop()
       useThreadStore.setState(prior, true)
@@ -304,4 +309,41 @@ it('releases hidden subscriptions and reconciles the displayed threads once afte
     useThreadStore.setState(prior, true)
     vi.unstubAllGlobals()
   }
+})
+
+it('shares presentation across panes, suspends a hidden host and reconciles on return', async () => {
+  const prior = useThreadStore.getState()
+  const host = document.createElement('div')
+  const targets = vi.fn(async () => {})
+  const refresh = vi.fn(async () => {})
+  const unsubscribe = vi.fn()
+  const stopTiming = observeThreadTiming(() => {})
+  vi.stubGlobal('oxe', { thread: { setStreamTargets: targets, onStream: () => unsubscribe } })
+  useThreadStore.setState({ snapshot: snapshot(), secondaryId: null, refresh })
+  const first = startLiveText(undefined, undefined, host)
+  const second = startLiveText(undefined, undefined, host)
+  try {
+    expect(liveTextConsumers()).toEqual({ mounted: 2, shown: 2 })
+    expect(targets).toHaveBeenCalledOnce()
+    host.classList.add('thread-host-hidden')
+    await Promise.resolve()
+    expect(targets).toHaveBeenLastCalledWith([])
+    expect(unsubscribe).toHaveBeenCalledOnce()
+    first()
+    first()
+    expect(liveTextConsumers()).toEqual({ mounted: 1, shown: 0 })
+    host.classList.remove('thread-host-hidden')
+    await Promise.resolve()
+    expect(refresh).toHaveBeenCalledExactlyOnceWith('t')
+    expect(targets).toHaveBeenCalledTimes(3)
+    expect(threadTiming?.workCounts()).toMatchObject({ subscriptions: 2, suspensions: 1, resumedTargets: 1 })
+  } finally {
+    first()
+    second()
+    stopTiming()
+    useThreadStore.setState(prior, true)
+    vi.unstubAllGlobals()
+  }
+  expect(liveTextConsumers().mounted).toBe(0)
+  expect(unsubscribe).toHaveBeenCalledTimes(2)
 })

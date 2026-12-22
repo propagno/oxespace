@@ -94,7 +94,19 @@ function createGuard(): CloseGuard {
   const created = new CloseGuard({
     send: request => {
       if (!target || target.isDestroyed() || target.webContents.isDestroyed()) return false
-      target.webContents.send(IPC_CHANNELS.app.closeRequested, request)
+      const window = target
+      const contents = window.webContents
+      // A quit during navigation can reach the initial blank document before
+      // main.tsx subscribes. Keep the original deadline and ask exactly once.
+      if (contents.isLoadingMainFrame()) {
+        contents.once('did-finish-load', () => {
+          const pending = created.current()
+          if (target !== window || contents.isDestroyed() || pending?.requestId !== request.requestId || created.isHeld()) return
+          try { contents.send(IPC_CHANNELS.app.closeRequested, pending) } catch { /* original deadline still applies */ }
+        })
+      } else {
+        contents.send(IPC_CHANNELS.app.closeRequested, request)
+      }
       return true
     },
     close: forced => {

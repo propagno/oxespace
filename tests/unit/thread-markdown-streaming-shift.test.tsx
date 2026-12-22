@@ -5,6 +5,7 @@
 import { cleanup, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import '../../src/i18n'
+import { observeThreadTiming, threadTiming } from '../../src/lib/threadTiming'
 import { ThreadMarkdown } from '../../src/components/Threads/ThreadMarkdown'
 import { resetThreadRenderClientForTest } from '../../src/components/Threads/threadRenderClient'
 import { parseThreadMarkdown } from '../../src/components/Threads/threadRenderCore'
@@ -111,4 +112,19 @@ describe('OXE-511 · nothing moves when a tail closes or a turn starts', () => {
     expect(answerStreaming({ ...answer, id: 'a2' }, runningTurn, true)).toBe(true)
     expect(answerStreaming({ ...answer, id: 'a2' }, runningTurn, false)).toBe(false)
   })
+})
+
+it('keeps a closed prefix through tail appends and invalidates it on replacement', () => {
+  const stop = observeThreadTiming(() => {})
+  try {
+    const { container, rerender } = render(<ThreadMarkdown streaming text={'**fixed**\n\nopen'} />)
+    const start = threadTiming!.workCounts().stablePasses
+    for (let i = 1; i <= 30; i++) rerender(<ThreadMarkdown streaming text={'**fixed**\n\nopen' + '🚀'.repeat(i)} />)
+    expect(threadTiming!.workCounts().stablePasses).toBe(start)
+    expect(container.querySelector('strong')?.textContent).toBe('fixed')
+    expect(container.textContent).toContain('🚀'.repeat(30))
+    rerender(<ThreadMarkdown streaming text={'**other**\n\nnew'} />)
+    expect(container.querySelector('strong')?.textContent).toBe('other')
+    expect(threadTiming!.workCounts().stablePasses).toBeGreaterThan(start)
+  } finally { stop() }
 })

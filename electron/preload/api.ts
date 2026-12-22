@@ -1,4 +1,5 @@
 import type { IpcRendererEvent } from 'electron'
+import type { BackgroundJobOutputEvent } from '../../shared/types/background'
 import packageJson from '../../package.json'
 import {
   IPC_CHANNELS,
@@ -153,7 +154,14 @@ export function createOxeApi(
     pullRequest: bind(C.pullRequest),
     worktreesPanel: bind(C.worktreesPanel),
     integration: bind(C.integration, { listGroups: invDef(C.integration.listGroups, {}) }),
-    background: bind(C.background),
+    background: bind(C.background, {
+      onOutput: (listener: (event: BackgroundJobOutputEvent) => void) =>
+        subscribe<BackgroundJobOutputEvent | BackgroundJobOutputEvent[]>(ipc, C.background.onOutput, payload => {
+          if (Array.isArray(payload)) {
+            for (const line of payload) listener(line)
+          } else listener(payload)
+        })
+    }),
     session: bind(C.session),
     skill: bind(C.skill, {
       list: invDef(C.skill.list, {}),

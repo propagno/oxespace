@@ -220,6 +220,7 @@
     "pssCoverage": "PIDs medidos · amostra mais antiga",
     "privateCommit": "Compromisso privado",
     "available": "Disponível no sistema",
+    "providers": "Atribuído aos provedores",
     "projects": "Atribuído aos projetos",
     "tab": "Recursos",
     "title": "Recursos do OXESpace",
@@ -268,7 +269,7 @@
       "exited": "Concluídas",
       "failed": "Com falha",
       "killed": "Paradas",
-      "pending": "Iniciando"
+      "pending": "Na fila"
     },
     "delegationState": {
       "preparing": "Preparando",

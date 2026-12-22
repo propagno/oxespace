@@ -154,7 +154,7 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
   // What the person can't act on (a code from main), shown under Details; cleared with the error.
   const [errorDetail, setErrorDetail] = useState('')
   // OXE-520: streamed text is painted on the next frame from main's thread:stream (threadLiveText.ts).
-  useEffect(() => startLiveText(), [])
+  useEffect(() => startLiveText(undefined, undefined, workbench.current?.closest('.thread-host')), [])
   const [outgoing, setOutgoing] = useState<{ threadId: string; text: string; attachments: ThreadAttachment[]; knownEvents: Set<string> } | null>(null)
   const [panel, setPanel] = useState<ThreadPanelState | null>(null)
   const panelOpener = useRef<HTMLElement | null>(null)

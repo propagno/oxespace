@@ -212,7 +212,9 @@ describe('the agent\'s view', () => {
     expect(existsSync(join(root, '.mcp.json'))).toBe(true)
     const start = APP_MANAGE_TOOLS.find(entry => entry.descriptor.name === 'oxespace_mcp_servers_change')!
     const ctx = { workspaceId: 'ws', app: { mcpServers: manager }, executionId: 'e', executionToken: 't', executions: { authenticate: () => ({ id: 'e', owner: { kind: 'pane', id: 'p' }, workspaceId: 'ws', canonicalRoot: root, cwd: root }) }, workspaceServ: { get: () => ({ id: 'ws', rootPath: root, name: 'ws', isActive: true, panes: [] }), list: () => [] } }
-    const reply = JSON.parse((await start.handler({ action: 'start', serverId: server.id }, ctx as never)).content[0].text) as { ok: boolean; code?: string; error?: string }
+    const block = (await start.handler({ action: 'start', serverId: server.id }, ctx as never)).content[0]
+    if (block.type !== 'text') throw new Error('Expected a structured refusal in the text result')
+    const reply = JSON.parse(block.text) as { ok: boolean; code?: string; error?: string }
     expect(reply.ok).toBe(false)
     expect(JSON.stringify(reply)).toMatch(/quarantined|untrusted|approval/i)
   }, 30_000)
@@ -313,6 +315,22 @@ describe('on-demand MCP sessions', () => {
       await expect(manager.listResources(id)).resolves.toEqual([])
       expect(events.filter(event => event.status === 'starting')).toHaveLength(1)
     } finally { manager.stopAll(); db.close() }
+  }, 30_000)
+
+  test('stdio serialization failure clears the pending request and allows idle release', async () => {
+    const { db, manager, add, events } = setup()
+    try {
+      const { id } = add()
+      await manager.start(id)
+      vi.useFakeTimers()
+      const circular: Record<string, unknown> = {}
+      circular.loop = circular
+      await expect(manager.callTool({ serverId: id, toolName: 'read', arguments: circular })).rejects.toThrow()
+      expect(vi.getTimerCount()).toBe(1)
+      vi.advanceTimersByTime(15 * 60_000)
+      expect(events.at(-1)?.status).toBe('unknown')
+      expect(vi.getTimerCount()).toBe(0)
+    } finally { vi.useRealTimers(); manager.stopAll(); db.close() }
   }, 30_000)
 
   test('a completed idle period releases the connection and the next request reconnects', async () => {

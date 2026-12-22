@@ -18,7 +18,7 @@ export interface RuntimeDetail {
 const states = new Set([...checkpointFailures, 'quiet', 'running', 'started', 'completed', 'failed', 'interrupted', 'closed', 'unknown', 'cancelled', 'pending', 'approval', 'crashed', 'killed', 'oom', 'launch-failed', 'clean-exit', 'abnormal-exit', 'integrity-failure'])
 const kinds = new Set(['checkpoint-begin', 'checkpoint-finalize', 'code', 'thread', 'agent', 'GPU', 'Utility', 'Renderer', 'Browser'])
 /** Startup phases timed by startup-timing.ts; anything else is dropped rather than written. */
-export const STARTUP_PHASES = ['app-ready', 'ipc-handlers', 'window-create', 'ready-to-show', 'interactive', 'deferred-init'] as const
+export const STARTUP_PHASES = ['app-ready', 'ipc-handlers', 'database', 'core-services', 'pty-host', 'workspace-services', 'mcp-audit', 'window-visible', 'window-create', 'ready-to-show', 'interactive', 'deferred-init'] as const
 const phases = new Set<string>(STARTUP_PHASES)
 export function diagnosticId(value: string): string { return createHash('sha256').update(value).digest('hex').slice(0, 16) }
 function safeDetail(input: RuntimeDetail): Record<string, string | number> {

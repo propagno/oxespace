@@ -6,6 +6,7 @@ import type { AppDatabase } from '../db/index'
 import { windowsCmdLine } from '../utils/windows-command-line'
 import {
   BUILTIN_PROVIDERS,
+  FIRST_RUN_PROVIDERS,
   type AgentProfile,
   type AgentProvider,
   type AgentReadiness,
@@ -187,6 +188,15 @@ export class AgentService {
     return rows
       .sort((a, b) => providerRank(a.provider as AgentProvider) - providerRank(b.provider as AgentProvider))
       .map((row) => mapReadiness(row, commandByProvider.get(row.provider as AgentProvider) ?? row.provider))
+  }
+
+  /** The onboarding cards must not start unrelated CLI trees or publish a partial health check. */
+  async discoverFirstRun(): Promise<AgentReadiness[]> {
+    const cached = this.getCachedReadiness()
+    const visible = new Set<AgentProvider>(FIRST_RUN_PROVIDERS)
+    if (cached.length) return cached.filter(row => visible.has(row.provider))
+    const profiles = this.probedProfiles().filter(profile => visible.has(profile.provider))
+    return Promise.all(profiles.map(profile => this.checkProvider(profile.provider, profile.command)))
   }
 
   async discover(forceRefresh = false): Promise<AgentReadiness[]> {

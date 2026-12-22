@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
-import type { AgentProvider } from '../../../shared/types/agent'
+import { FIRST_RUN_PROVIDERS, type AgentProvider, type AgentReadiness } from '../../../shared/types/agent'
 import type { AgentAccountContext } from '../../../shared/types/agentAuth'
 import { rememberAppView } from '../../app/startView'
 import { completeFolderStep } from '../../app/useFirstRunLaunch'
@@ -10,8 +10,6 @@ import { useThreadStore } from '../../store/thread.store'
 import { accountContext } from '../Threads/accountMessages'
 import { FirstRun, type FirstRunAgent, type FirstRunAgentStatus } from './FirstRun'
 
-const PROVIDERS: Array<'claude' | 'codex'> = ['claude', 'codex']
-
 export interface FirstRunHostProps {
   onOpenMode: (mode: 'code' | 'data') => void
   onStartConversation: (folder: string | null) => void
@@ -21,10 +19,11 @@ export interface FirstRunHostProps {
 }
 
 export function FirstRunHost({ onOpenMode, onStartConversation, onNewWorkspace, workspaceFolder }: FirstRunHostProps): ReactElement {
-  const readiness = useAgentStore(state => state.readiness)
+  const cached = useAgentStore(state => state.readiness)
+  const [initial, setInitial] = useState<AgentReadiness[]>([])
+  const readiness = cached.length ? cached : initial
   const profiles = useAgentStore(state => state.allProfiles)
   const loadReadiness = useAgentStore(state => state.loadReadiness)
-  const discover = useAgentStore(state => state.discover)
   const projects = useThreadStore(state => state.projects)
   const [pickedFolder, setPickedFolder] = useState<string | null>(null)
   const [signingIn, setSigningIn] = useState<Partial<Record<AgentProvider, boolean>>>({})
@@ -40,16 +39,21 @@ export function FirstRunHost({ onOpenMode, onStartConversation, onNewWorkspace, 
     if (started.current) return
     started.current = true
     void loadReadiness().then(() => {
-      if (useAgentStore.getState().lastHealthCheckAt === null) void discover(false)
+      const state = useAgentStore.getState()
+      if (!state.readiness.length && state.lastHealthCheckAt === null) {
+        void window.oxe.agent.discover('first-run').then(setInitial).catch(() => {
+          // Account status still works if CLI discovery is unavailable.
+        })
+      }
     })
     if (window.oxe?.thread?.projects) void useThreadStore.getState().loadProjects()
     if (window.oxe?.agentAccount) {
       void useAccountStore.getState().read(claudeContext)
       void useAccountStore.getState().read(codexContext)
     }
-  }, [claudeContext, codexContext, discover, loadReadiness])
+  }, [claudeContext, codexContext, loadReadiness])
 
-  const agents: FirstRunAgent[] = useMemo(() => PROVIDERS.map((provider): FirstRunAgent => {
+  const agents: FirstRunAgent[] = useMemo(() => FIRST_RUN_PROVIDERS.map((provider): FirstRunAgent => {
     const entry = readiness.find(item => item.provider === provider)
     const profile = profiles.find(item => item.provider === provider)
     const account = provider === 'claude' ? claudeAccount : codexAccount

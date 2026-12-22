@@ -1,5 +1,8 @@
 export type AgentProvider = 'claude' | 'copilot' | 'gh-copilot' | 'codex' | 'antigravity' | 'cursor' | 'grok' | 'custom'
 
+// Only these providers have account cards on the first-run screen.
+export const FIRST_RUN_PROVIDERS = ['claude', 'codex'] as const
+
 export const BUILTIN_PROVIDERS = ['claude', 'copilot', 'codex', 'antigravity', 'cursor', 'grok'] as const
 
 export type BuiltinProvider = (typeof BUILTIN_PROVIDERS)[number]

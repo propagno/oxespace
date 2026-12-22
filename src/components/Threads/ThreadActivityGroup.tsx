@@ -1,7 +1,7 @@
 import { ToolRowView } from './ToolRowView'
 import { needsAttention, operations, toolKey } from './threadPresentation'
 export { toolActionKind, groupThreadEvents } from './threadPresentation'
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useMemo, useState } from 'react'
 import { isOxespaceMcpTool, oxespaceToolLabel } from '../../../shared/oxespace-mcp-tools'
 import { classifyToolRowKind, toolRow } from '../../../shared/thread-tool-rows'
 import { threadToolSummary as toolSummary } from '../../../shared/threadToolSummary'
@@ -21,7 +21,7 @@ import { Button, Spinner, StatusSignal } from '../../ui'
 import { chunk, lazyFrom } from '../../lib/chunk'
 import { useThreadMediaGallery } from '../Media/ThreadMediaGalleryContext'
 import { resolveToolOutputCut, useToolOutputCuts } from '../../store/tool-output-cut.store'
-import { ToolOutputCutBanner, stepOutputTail } from './toolOutputCut'
+import { STEP_OUTPUT_PAGE, STEP_OUTPUT_TAIL, ToolOutputCutBanner, stepOutputTail } from './toolOutputCut'
 import { ThreadInlineEvidence } from './ThreadFileActivity'
 import { PathLink } from './PathLink'
 import { extractRawToolTarget, summarizeShellCommand } from './toolStepFormat'
@@ -121,10 +121,12 @@ function ThreadToolDiagnostic({ event }: { event: Tool }) {
   const technical = cut
     ? displayOutput
     : [detail && `${t('activity.input')}\n${detail}`, output && `${t('activity.output')}\n${output}`, event.exitCode !== undefined && t('activity.exitCode', { code: event.exitCode })].filter(Boolean).join('\n\n')
+  const newline = output.indexOf('\n')
+  const firstLine = newline < 0 ? output : output.slice(0, newline)
   const primary = event.state === 'failed'
-    ? output.split('\n').find(line => line.trim()) || (event.exitCode !== undefined ? t('activity.failedExit', { code: event.exitCode }) : t('activity.failedPlain'))
+    ? firstLine || (event.exitCode !== undefined ? t('activity.failedExit', { code: event.exitCode }) : t('activity.failedPlain'))
     : event.state === 'unknown' ? t('activity.notConfirmed')
-      : toolSummary(event) || output.split('\n').find(Boolean) || kind.label
+      : toolSummary(event) || firstLine || kind.label
   const shownStepOutput = failedCommand(event) && displayOutput ? stepOutputTail(displayOutput, false).shown : ''
   const showPrimary = !(shownStepOutput && shownStepOutput.trim() === primary.slice(0, 320).trim())
   return <div className="thread-tool-diagnostic">
@@ -253,28 +255,22 @@ function RunningFor({ startedAt }: { startedAt: number }) {
 }
 
 /** One tool that is not part of an exploration: its state signal, and the detail it keeps closed. */
-function ToolStep({ event, root, threadId, onDraft, stepMedia }: { event: Tool; stepMedia: ThreadMediaGalleryItem[]; root: string; threadId?: string; onDraft?: (text: string) => void }) {
+function ToolStep({ event, root, threadId, onDraft, stepMedia, retried }: { retried: boolean; event: Tool; stepMedia: ThreadMediaGalleryItem[]; root: string; threadId?: string; onDraft?: (text: string) => void }) {
   const { t } = useTranslation('thread')
   const autoExpandFailures = useThreadPrefs(store => store.autoExpandFailures)
   const row = toolRow(event, root)
   const state = stepState(event)
-  const userToggledRef = useRef(false)
-  const [open, setOpen] = useState(() => autoExpandFailures && state === 'failed' && row.kind === 'run')
-  useEffect(() => {
-    if (!userToggledRef.current && autoExpandFailures && state === 'failed' && row.kind === 'run') {
-      setOpen(true)
-    }
-  }, [autoExpandFailures, state, row.kind])
-  const toggleOpen = (): void => {
-    userToggledRef.current = true
-    setOpen(value => !value)
-  }
-  const [allLines, setAllLines] = useState(false)
+  const [manualOpen, setManualOpen] = useState<boolean>()
+  const open = manualOpen ?? (!retried && autoExpandFailures && state === 'failed' && row.kind === 'run')
+  const toggleOpen = (): void => setManualOpen(!open)
+  const [visibleLines, setVisibleLines] = useState(STEP_OUTPUT_TAIL)
   const recordedCut = useToolOutputCuts(store => store.cuts[event.id])
   const rawOutput = stripToolUseErrorTags(event.output ?? '')
   const cut = resolveToolOutputCut(recordedCut, rawOutput, event.outputTruncated)
   const output = cut ? rawOutput.slice(0, cut.keptBytes) : rawOutput
-  const { shown, hidden } = open && row.kind === 'run' ? stepOutputTail(output, allLines) : { shown: '', hidden: 0 }
+  const { shown, hidden } = useMemo(() => open && row.kind === 'run'
+    ? stepOutputTail(output, false, visibleLines) : { shown: '', hidden: 0 }, [open, row.kind, output, visibleLines])
+  const nextLines = Math.min(STEP_OUTPUT_PAGE, hidden)
   const input = toolInput(event.detail)
   const status = row.kind === 'http' ? httpStatus(event.output) : ''
   const table = useMemo(() => open && row.kind === 'query' && !cut ? queryTable(output) : undefined, [open, row.kind, output, cut])
@@ -341,7 +337,7 @@ function ToolStep({ event, root, threadId, onDraft, stepMedia }: { event: Tool; 
     {open && row.kind === 'run' && output && <>
       {cut && <ToolOutputCutBanner cut={cut} fullOutput={rawOutput} toolLabel={headline} />}
       <pre data-ui="step-output">{shown}</pre>
-      {hidden > 0 && <Button variant="ghost" size="sm" className="thread-step-more" onClick={() => setAllLines(true)}>{t('steps.showMoreLines', { count: hidden })}</Button>}
+      {hidden > 0 && <Button variant="ghost" size="sm" className="thread-step-more" onClick={() => setVisibleLines(value => value + nextLines)}>{t('steps.showMoreLines', { count: nextLines })}</Button>}
     </>}
     {table && <>
       {table.limited && <p>{t('queryOutput.preview', { rows: table.rows.length, columns: table.columns.length })}</p>}
@@ -398,17 +394,33 @@ export function ThreadActivityGroup({ events, turnId, turnEvents, mode = 'verbos
   </>
 }
 
+// Only a confirmed success of the same command within this group supersedes its automatic expansion.
+function successfulRetries(events: readonly Tool[]): Set<Tool> {
+  const retried = new Set<Tool>()
+  if (!events.some(failedCommand)) return retried
+  const succeeded = new Set<string>()
+  for (let index = events.length - 1; index >= 0; index--) {
+    const event = events[index]
+    if (!COMMANDS.has(event.name) || !event.detail.trim() || event.interrupted || event.state === 'unknown') continue
+    const key = JSON.stringify([event.turnId, event.agentId, event.name, event.detail])
+    if (event.state === 'completed' && event.exitCode === 0) succeeded.add(key)
+    else if (failedCommand(event) && succeeded.has(key)) retried.add(event)
+  }
+  return retried
+}
+
 function ActivityRows({ events, turnId, turnEvents, mode, rootPath, threadId, onDraft }: { events: Tool[]; turnId?: string; turnEvents?: readonly ThreadEvent[]; mode: ThreadViewMode; rootPath: string; threadId?: string; onDraft?: (text: string) => void }) {
   const { t } = useTranslation('thread')
   const autoExpandFailures = useThreadPrefs(store => store.autoExpandFailures)
   const gallery = useThreadMediaGallery()
   const groupMedia = useMemo(() => filterMediaForEvents(gallery?.items, events, turnId, turnEvents), [gallery?.items, events, turnId, turnEvents])
   const running = events.some(event => event.state === 'running'), failures = events.filter(event => event.state === 'failed').length, unconfirmed = events.filter(event => event.state === 'unknown').length
+  const retried = useMemo(() => mode === 'normal' ? successfulRetries(events) : undefined, [mode, events])
   if (mode === 'debug') return <>{events.map(event => <DebugTool key={toolKey(event)} event={event} root={rootPath} />)}</>
   if (mode === 'normal') {
     return <>{segmentTools(events).map(part => part.kind === 'explore'
       ? <ExploreGroup groupMedia={filterMediaForEvents(groupMedia, part.events, turnId)} key={toolKey(part.events[0])} events={part.events} root={rootPath} threadId={threadId} />
-      : part.events.map(event => <ToolStep stepMedia={filterMediaForEvents(groupMedia, [event], turnId)} key={toolKey(event)} event={event} root={rootPath} threadId={threadId} onDraft={onDraft} />))}</>
+      : part.events.map(event => <ToolStep retried={retried?.has(event) ?? false} stepMedia={filterMediaForEvents(groupMedia, [event], turnId)} key={toolKey(event)} event={event} root={rootPath} threadId={threadId} onDraft={onDraft} />))}</>
   }
   const commands = events.every(event => COMMANDS.has(event.name))
   const reading = events.every(event => READS.has(event.name) || SEARCHES.has(event.name))

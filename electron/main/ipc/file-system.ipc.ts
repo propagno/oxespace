@@ -38,8 +38,13 @@ export function registerFileSystemIpc(db: AppDatabase, fileSystemService = new F
   // OXE-541: the link existence check; a missing path is an answer, so nothing here throws for one.
   ipcMain.handle(IPC_CHANNELS.fs.probePaths, (_event, input: unknown) => fileSystemService.probePaths(parseFileSystemProbePathsInput(input)))
   ipcMain.handle(IPC_CHANNELS.fs.readFile, (_event, input: unknown) => fileSystemService.readFile(parseFileSystemReadFileInput(input)))
-  // Rich previews (#10): same validated shape as readFile, base64 payload out.
-  ipcMain.handle(IPC_CHANNELS.fs.readBinary, (_event, input: unknown) => fileSystemService.readBinary(parseFileSystemReadFileInput(input)))
+  ipcMain.handle(IPC_CHANNELS.fs.readBinary, (_event, input: unknown) => {
+    const file = parseFileSystemReadFileInput(input)
+    const { chatImage } = expectRecord(input, 'fs:read-binary input')
+    if (chatImage === undefined) return fileSystemService.readBinary(file)
+    if (chatImage !== 'preview' && chatImage !== 'inline') throw new Error('Invalid chat image mode')
+    return fileSystemService.readBinary({ ...file, chatImage })
+  })
   ipcMain.handle(IPC_CHANNELS.fs.watchFile, (event, input: unknown) =>
     fileSystemService.watchFile(parseFileSystemWatchFileInput(input), (payload) => {
       event.sender.send(IPC_CHANNELS.fs.onFileChanged, payload)

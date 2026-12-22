@@ -1,3 +1,4 @@
+import { cacheBudget } from '../lib/memoryPressure'
 import { estimateThreadBytes } from '../lib/threadCacheBudget'
 import type { ThreadSnapshot } from '../../shared/types/thread'
 
@@ -17,6 +18,7 @@ const metrics = { estimatedIdleBytes: 0, evictions: 0, idleEntries: 0 }
 export function snapshotCacheMetrics() { return { ...metrics } }
 
 function bounded(cache: ThreadSnapshotCache, limit: number, budget: number): ThreadSnapshotCache {
+  budget = Math.min(budget, cacheBudget(INACTIVE_SNAPSHOT_BYTES))
   const active = new Set(cache.pinned)
   const order: string[] = []
   let bytes = 0

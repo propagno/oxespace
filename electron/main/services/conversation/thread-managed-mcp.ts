@@ -27,6 +27,8 @@ export interface ManagedMcpServer {
 export interface ManagedMcp {
   /** Opted-in static tools-only servers at this exact writable project. */
   lazyServers?: string[]
+  /** Subset explicitly declared stateless and safe to reconnect after idle. */
+  statelessServers?: string[]
   /** Explicit profile for writable OxeChat Claude launches only. */
   claudeManagedOnly?: true
   /** Codex requires a valid transport even when the server is disabled. */

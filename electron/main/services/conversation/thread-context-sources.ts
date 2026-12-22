@@ -47,9 +47,14 @@ function sanitizeOutput(raw: string): string {
 }
 
 function clipUtf8(text: string, maxBytes: number): { text: string; bytes: number; truncated: boolean } {
-  const fullBytes = Buffer.byteLength(text, 'utf8')
-  if (fullBytes <= maxBytes) return { text, bytes: fullBytes, truncated: false }
-  const buf = Buffer.from(text, 'utf8').subarray(0, Math.max(0, maxBytes))
+  // Each UTF-16 unit takes at least one UTF-8 byte, including in a surrogate pair.
+  // Bound encoding even when a multi-megabyte diff only contributes a small prefix.
+  if (text.length <= maxBytes) {
+    const bytes = Buffer.byteLength(text, 'utf8')
+    if (bytes <= maxBytes) return { text, bytes, truncated: false }
+  }
+  const budget = Math.max(0, maxBytes)
+  const buf = Buffer.from(text.slice(0, budget), 'utf8').subarray(0, budget)
   // Drop any incomplete trailing multi-byte UTF-8 sequence cleanly.
   const sliced = buf.toString('utf8').replace(/\uFFFD+$/, '')
   return { text: sliced, bytes: Buffer.byteLength(sliced, 'utf8'), truncated: true }

@@ -56,6 +56,11 @@ it('renders scoped resources with the project, conversation and partial warning'
   vi.stubGlobal('oxe', { diagnostics: { resourceUsage } })
   render(<ResourcePanel />)
   await waitFor(() => expect(screen.getByText('Codex · Workspace · Review')).toBeTruthy())
+  const section = screen.getByText('resources.providers').closest('details')!
+  expect(section.open).toBe(false)
+  fireEvent.click(section.querySelector('summary')!)
+  expect(section.open).toBe(true)
+  expect(section.textContent).toContain('2 PID · 12.5%')
   expect(screen.getByText('resources.partial')).toBeTruthy()
   expect(screen.getByText('12.5%')).toBeTruthy()
   expect(screen.queryByText('resources.privateRam')).toBeNull()

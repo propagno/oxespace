@@ -75,7 +75,7 @@ vi.mock('../../electron/main/services/diagnostics/incident-sink', () => ({ recor
 async function fakeWindow() {
   const { EventEmitter } = await import('node:events')
   let destroyed = false
-  const webContents = Object.assign(new EventEmitter(), { send: vi.fn(), isDestroyed: () => destroyed, mainFrame: {} })
+  const webContents = Object.assign(new EventEmitter(), { send: vi.fn(), isLoadingMainFrame: vi.fn(() => false), isDestroyed: () => destroyed, mainFrame: {} })
   const window = Object.assign(new EventEmitter(), {
     webContents,
     busy: true,
@@ -133,6 +133,40 @@ function quitListeners() {
 }
 
 describe('the before-quit gate', () => {
+  it('waits for the document to subscribe, delivers the upgraded quit once and respects cancel', async () => {
+    const window = await fakeWindow()
+    window.webContents.isLoadingMainFrame.mockReturnValue(true)
+    binding.installCloseGuard(window as never)
+    const { all } = quitListeners()
+    expect(window.userClose()).toBe(false)
+    fakes.app.quit()
+    expect(window.webContents.send).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(500)
+    window.webContents.emit('did-finish-load')
+    window.webContents.emit('did-finish-load')
+    expect(window.webContents.send).toHaveBeenCalledOnce()
+    const request = window.webContents.send.mock.calls[0][1] as CloseRequest
+    expect(request.reason).toBe('quit')
+    const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
+    const answer = fakes.handlers.get('app:close-answer')!
+    answer(event, { requestId: request.requestId, answer: 'hold' })
+    vi.advanceTimersByTime(4000)
+    answer(event, { requestId: request.requestId, answer: 'cancel' })
+    expect(window.destroy).not.toHaveBeenCalled()
+    for (const listener of all) expect(listener).not.toHaveBeenCalled()
+  })
+
+  it('does not reset the original timeout or deliver an expired request after a slow load', async () => {
+    const window = await fakeWindow()
+    window.webContents.isLoadingMainFrame.mockReturnValue(true)
+    binding.installCloseGuard(window as never)
+    expect(window.userClose()).toBe(false)
+    vi.advanceTimersByTime(3000)
+    window.webContents.emit('did-finish-load')
+    expect(window.webContents.send).not.toHaveBeenCalled()
+    expect(window.destroy).toHaveBeenCalledOnce()
+  })
+
   it('starts normal window unload only after quit has been accepted', async () => {
     const window = await fakeWindow()
     window.busy = false

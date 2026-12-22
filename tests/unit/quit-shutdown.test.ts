@@ -150,6 +150,38 @@ describe('OXE-500 · the quit budget', () => {
 })
 
 describe('OXE-500 · the PTY host ends with the quit', () => {
+  test('a missing daemon reply leaves time for MCP under the default quit budget', async () => {
+    const term = fakePty()
+    const daemon = {
+      shutdown: vi.fn(() => {
+        term.emitExit()
+        return new Promise<never>(() => {})
+      }),
+      owns: () => true, dispose: vi.fn()
+    }
+    const { db, manager } = await managerWith(1, {
+      platform: 'win32', pty: { spawn: () => term }, daemon: daemon as unknown as DaemonPtyModule
+    })
+    vi.useFakeTimers()
+    const calls: string[] = []
+    const log = vi.fn()
+    try {
+      runQuitSequence({
+        terminalsDrained: manager.stopAllAndDrain(), steps: [],
+        last: ['mcp', async () => { calls.push('mcp') }],
+        quitApp: () => calls.push('quit'), exitApp: vi.fn(),
+        log, warn: vi.fn(), onComplete: vi.fn()
+      })
+      await vi.advanceTimersByTimeAsync(QUIT_DRAIN_DEADLINE_MS - 1)
+      expect(calls).toEqual([])
+      await vi.advanceTimersByTimeAsync(1)
+      expect(calls).toEqual(['mcp', 'quit'])
+      expect(daemon.dispose).toHaveBeenCalledOnce()
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('daemon timeout'))
+      expect(log).not.toHaveBeenCalledWith(expect.stringContaining('mcp pending'))
+    } finally { db.close() }
+  })
+
   test.each(['ok', 'unavailable', 'stalled'] as const)('daemon shutdown %s uses a single drain and falls back only for survivors', async mode => {
     const term = fakePty()
     const shutdown = vi.fn(async () => {

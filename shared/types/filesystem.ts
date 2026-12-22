@@ -26,9 +26,18 @@ export interface FileSystemFileChangedEvent { watchId: string; workspaceId: stri
 /** Binary read for rich previews (#10): images/PDF are returned base64-encoded
  *  so the renderer can build a `data:` URI — the CSP allows data: for img/font
  *  but not file:, and the text readFile would corrupt binary content. */
-export interface FileSystemReadBinaryInput { workspaceId: string; rootPath: string; relativePath: string }
+export const MAX_PROJECT_IMAGE_BYTES = 6 * 1024 * 1024
+export interface FileSystemReadBinaryInput {
+  workspaceId: string
+  rootPath: string
+  relativePath: string
+  /** Request a scoped preview, or a size-limited legacy fallback for older clients. */
+  chatImage?: 'preview' | 'inline'
+}
 export interface FileSystemReadBinaryResult {
   relativePath: string
+  /** When present, base64 is empty and the local media handler rechecks access on use. */
+  previewUrl?: string
   /** Base64 payload (no data: prefix). */
   base64: string
   /** Sniffed from the extension, e.g. `image/png`, `application/pdf`. */

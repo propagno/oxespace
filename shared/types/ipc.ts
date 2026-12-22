@@ -579,7 +579,7 @@ export interface AgentApi {
   create(input: CreateAgentProfileInput): Promise<AgentProfile>
   update(id: string, input: UpdateAgentProfileInput): Promise<AgentProfile>
   delete(id: string): Promise<void>
-  discover(forceRefresh?: boolean): Promise<AgentReadiness[]>
+  discover(forceRefresh?: boolean | 'first-run'): Promise<AgentReadiness[]>
   getReadiness(): Promise<AgentReadiness[]>
   /** The last nightly provider contract result; null when it cannot be read. */
   compatibility?(): Promise<import('../providerCompatibility').ProviderCompatibility | null>

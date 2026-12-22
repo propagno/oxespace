@@ -25,7 +25,7 @@ export function registerAgentIpc(db: AppDatabase, agentService = new AgentServic
   )
 
   ipcMain.handle(IPC_CHANNELS.agent.discover, (_event, forceRefresh: unknown) =>
-    agentService.discover(forceRefresh === true)
+    forceRefresh === 'first-run' ? agentService.discoverFirstRun() : agentService.discover(forceRefresh === true)
   )
 
   ipcMain.handle(IPC_CHANNELS.agent.getReadiness, () =>

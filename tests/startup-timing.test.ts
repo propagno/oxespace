@@ -37,9 +37,12 @@ it('measures ready-to-show and interactive from process start, the first report 
   // The channel is already taken, as a catch-all mock would find it.
   expect(() => ipc.handle(IPC_CHANNELS.diagnostics.reportInteractive, () => null)).toThrow()
   ;(window as unknown as EventEmitter).emit('ready-to-show')
+  ;(window as unknown as EventEmitter).emit('show')
+  ;(window as unknown as EventEmitter).emit('show')
   await ipc.invoke(IPC_CHANNELS.diagnostics.reportInteractive)
   await ipc.invoke(IPC_CHANNELS.diagnostics.reportInteractive)
-  expect(recorded.map(item => item.detail.phase)).toEqual(['app-ready', 'ready-to-show', 'interactive'])
+  expect(recorded.map(item => item.detail.phase)).toEqual(['app-ready', 'ready-to-show', 'window-visible', 'interactive'])
+  expect(performance.getEntriesByName('oxe:window-visible', 'measure')).toHaveLength(1)
   const interactive = performance.getEntriesByName('oxe:interactive', 'measure')[0]
   expect(interactive.startTime).toBe(0)
   // A second window (macOS reactivation) registers nothing twice.

@@ -116,6 +116,25 @@ describe('SessionSearchIndex', () => {
     expect(index.search({ query: 'repo:alpha reconnect' }).hits).toHaveLength(0)
   })
 
+  test('schedules each path once and replaces old FTS rows on a same-size rewrite', () => {
+    const sources = discoverTranscripts(claudeRoot, codexRoot)
+    const disk = join(home, 'duplicate.sqlite')
+    const cache = new SessionSearchIndex(disk, () => [...sources, ...sources])
+    const inspect = new Database(disk)
+    const count = () => inspect.prepare('SELECT COUNT(*) AS n FROM fts WHERE path = ?').get(claudeFile)
+    try {
+      expect(cache.refresh()).toBe(true)
+      expect(count()).toEqual({ n: 2 })
+      inspect.prepare('UPDATE files SET mtime_ms = 0 WHERE path = ?').run(claudeFile)
+      writeFileSync(claudeFile, claudeLine('user', 'please refactor the worktree updated scanner') +
+        claudeLine('assistant', 'Refactored scanner into smaller modules'))
+      expect(cache.refresh()).toBe(true)
+      expect(count()).toEqual({ n: 2 })
+      expect(cache.search({ query: 'cleanup' }).hits).toHaveLength(0)
+      expect(cache.search({ query: 'updated' }).hits[0].messageCount).toBe(2)
+    } finally { inspect.close(); cache.close() }
+  })
+
   test('is incremental: appended lines are found, existing ones are not duplicated', () => {
     index.refresh()
     appendFileSync(claudeFile, claudeLine('user', 'now add telemetry for the quasar module'))
@@ -228,6 +247,20 @@ describe('SessionSearchIndex', () => {
       vi.runAllTimers()
       expect(index.search({ query: 'worktree' }).hits).toHaveLength(1)
     } finally { service.close(); vi.useRealTimers() }
+  })
+
+  test('closing a worker cancels the continuation between two slices', () => {
+    vi.useFakeTimers()
+    const service = new SessionSearchService(index, { dedicatedWorker: true })
+    const refresh = vi.spyOn(index, 'refresh').mockReturnValue(false)
+    try {
+      service.search({ query: 'worktree' })
+      vi.advanceTimersByTime(0)
+      expect(refresh).toHaveBeenCalledOnce()
+      service.close()
+      vi.advanceTimersByTime(100)
+      expect(refresh).toHaveBeenCalledOnce()
+    } finally { vi.useRealTimers() }
   })
 
   test('can close a service with an outstanding slice', () => {

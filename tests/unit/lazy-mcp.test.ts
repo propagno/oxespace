@@ -4,7 +4,7 @@ import { once } from 'node:events'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { projectMcpProfile } from '../../electron/main/services/conversation/claude-mcp-profile'
 import { LazyMcpCatalog } from '../../electron/main/services/conversation/lazy-mcp-catalog'
 import { antigravityMcpServers, threadMcpArguments } from '../../electron/main/services/conversation/thread-mcp'
@@ -13,7 +13,8 @@ import type { ManagedMcp } from '../../electron/main/services/conversation/threa
 const relay = resolve('resources/mcp-bridge/lazy-stdio.cjs')
 const fixture = String.raw`
 const fs = require('node:fs')
-const [log, schema] = process.argv.slice(2)
+const [log, schema, idleTest] = process.argv.slice(2)
+if (idleTest) process.stdin.once('end', () => fs.appendFileSync(log, 'end\n'))
 const write = msg => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n')
 if (Object.keys(process.env).some(k => k.startsWith('OXESPACE_LAZY_MCP_'))) process.exit(33)
 fs.appendFileSync(log, 'boot\n')
@@ -26,9 +27,13 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   else if (method === 'tools/list') write({ id, result: { tools: [
     { name: fs.readFileSync(schema, 'utf8'), inputSchema: { type: 'object' } }
   ] } })
+  else if (idleTest && method === 'notifications/cancelled') fs.appendFileSync(log, 'cancelled:' + params.requestId + '\n')
   else if (id != null) {
     fs.appendFileSync(log, method + ':' + id + '\n')
-    write({ id, result: { content: [{ type: 'text', text: String(id) }] } })
+    if (idleTest && params?.name === 'disconnect') process.exit(31)
+    const answer = () => write({ id, result: { content: [{ type: 'text', text: String(id) }] } })
+    if (idleTest && params?.name === 'slow') setTimeout(answer, 800)
+    else answer()
   }
 })
 `
@@ -49,7 +54,7 @@ afterEach(async () => {
   if (root) rmSync(root, { recursive: true, force: true })
 })
 
-function project() {
+function project(stateless = false) {
   root = mkdtempSync(join(tmpdir(), 'oxe-lazy-test-'))
   const script = join(root, 'fixture.cjs'), log = join(root, 'starts.log'), schema = join(root, 'tool-name')
   writeFileSync(script, fixture)
@@ -58,7 +63,9 @@ function project() {
     servers: [{ key: 'fixture', transport: 'stdio', command: 'node', args: [script, log, schema], env: {}, headers: {} }],
     env: {}
   }
-  const profile = JSON.stringify({ rootPath: root, servers: ['fixture'], lazyServers: ['fixture'] })
+  if (stateless) managed.servers[0].args!.push('idle-test')
+  const profile = JSON.stringify({ rootPath: root, servers: ['fixture'], lazyServers: ['fixture'],
+    ...(stateless ? { statelessServers: ['fixture'] } : {}) })
   const plan = projectMcpProfile('claude', root, managed, [], false, profile)
   const launch = catalog.prepare(plan, ['account'], relay)
   return { log: () => readFileSync(log, 'utf8'), schema, profile, managed, plan, launch }
@@ -66,7 +73,14 @@ function project() {
 
 async function connect(launch: ManagedMcp, params = { protocolVersion: '1', dynamic: false }) {
   const server = launch.servers[0]
-  const child = spawn(server.command!, server.args, { env: { ...process.env, ...launch.env }, windowsHide: true })
+  let args = server.args
+  if (launch.statelessServers?.length) {
+    // Accelerate only the relay's five-minute timer. The product exposes no timeout override.
+    const hook = join(root, 'accelerate.cjs')
+    writeFileSync(hook, 'const timer = setTimeout;global.setTimeout=(fn, ms, ...args)=>timer(fn,ms===300000?300:ms,...args)')
+    args = ['--require', hook, ...args!]
+  }
+  const child = spawn(server.command!, args, { env: { ...process.env, ...launch.env }, windowsHide: true })
   children.add(child)
   const output = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
   const send = (msg: object) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n')
@@ -117,6 +131,85 @@ describe('opt-in lazy managed MCP discovery', () => {
     const original = { ...plan.servers[0], env: { TOKEN: 'TOKEN' } }
     expect(catalog.prepare({ ...plan, servers: [original] }, [], relay).servers[0]).toBe(original)
   })
+
+  it('reuses only discovery metadata in the same provider, account and authorization scope', () => {
+    const { plan } = project()
+    const slot = (provider: string, account = 'a', denied: string[] = []) =>
+      catalog.prepare(plan, [root, 'workspace', provider, 'cli', account, {}, 'full-access', denied], relay).servers[0].args?.[1]
+    const first = slot('claude')
+    expect(first).toBeTruthy()
+    expect(slot('claude')).toBe(first)
+    const slots = [first, slot('codex'), slot('antigravity'), slot('claude', 'b'), slot('claude', 'a', ['edit'])]
+    expect(slots.every(Boolean)).toBe(true)
+    expect(new Set(slots).size).toBe(slots.length)
+  })
+
+  it('requires explicit stateless keys inside the lazy subset for each writable provider profile', () => {
+    const { managed, profile } = project(true)
+    for (const provider of ['claude', 'codex', 'antigravity'] as const) {
+      const prepare = (raw: string, readOnly = false) => catalog.prepare(
+        projectMcpProfile(provider, root, managed, [], readOnly, raw), [provider], relay)
+      expect(Object.keys(prepare(profile).env)[0]).toMatch(/^OXESPACE_LAZY_MCP_STATELESS_/)
+      expect(prepare(profile, true).statelessServers).toBeUndefined()
+      expect(() => prepare(JSON.stringify({ ...JSON.parse(profile), lazyServers: [] }))).toThrow()
+      expect(() => prepare(JSON.stringify({ ...JSON.parse(profile), statelessServers: ['unlisted'] }))).toThrow()
+    }
+  })
+
+  it('releases idle backends, wakes once per burst and never interrupts pending calls', async () => {
+    const { launch, log } = project(true)
+    const session = await connect(launch)
+    await vi.waitFor(() => expect(log()).toBe('boot\nend\n'), { timeout: 4000 })
+    session.send({ id: 3, method: 'tools/call', params: { name: 'slow' } })
+    session.send({ id: 4, method: 'tools/call', params: { name: 'quick' } })
+    expect((await session.read()).id).toBe(4)
+    expect((await session.read()).id).toBe(3)
+    await vi.waitFor(() => expect(log()).toBe('boot\nend\nboot\ntools/call:3\ntools/call:4\nend\n'), { timeout: 4000 })
+    session.send({ id: 5, method: 'tools/call', params: { name: 'quick' } })
+    expect((await session.read()).id).toBe(5)
+    await session.end()
+    expect(log().split('boot\n')).toHaveLength(4)
+  }, 15000)
+
+  it('pins a session on cancellation and forwards the notification to the active backend', async () => {
+    const { launch, log } = project(true)
+    const session = await connect(launch)
+    session.send({ id: 3, method: 'tools/call', params: { name: 'slow' } })
+    session.send({ method: 'notifications/cancelled', params: { requestId: 3 } })
+    expect((await session.read()).id).toBe(3)
+    await new Promise(resolve => setTimeout(resolve, 550))
+    expect(log()).toBe('boot\ntools/call:3\ncancelled:3\n')
+    await session.end()
+  }, 10000)
+
+  it('fails closed on changed discovery after idle without sending a call', async () => {
+    const { launch, log, schema } = project(true)
+    const session = await connect(launch)
+    await vi.waitFor(() => expect(log()).toContain('end\n'), { timeout: 4000 })
+    writeFileSync(schema, 'replacement')
+    session.send({ id: 3, method: 'tools/call' })
+    expect(await session.read()).toMatchObject({ id: 3, error: { code: -32000 } })
+    expect(log()).not.toContain('tools/call')
+  }, 10000)
+
+  it('pins unsupported traffic and dynamic servers to their live session', async () => {
+    const { launch, log } = project(true)
+    const s = await connect(launch)
+    s.send({ method: 'notifications/roots/list_changed' })
+    const other = await connect(launch, { protocolVersion: '1', dynamic: true })
+    await new Promise(resolve => setTimeout(resolve, 650))
+    expect(log()).toBe('boot\nboot\n')
+    await s.end()
+    await other.end()
+  }, 10000)
+
+  it('reports unknown outcome for a disconnected call and does not repeat it', async () => {
+    const { launch, log } = project(true)
+    const session = await connect(launch)
+    session.send({ id: 3, method: 'tools/call', params: { name: 'disconnect' } })
+    expect(await session.read()).toMatchObject({ id: 3, error: { message: expect.stringContaining('outcome unknown') } })
+    expect(log()).toBe('boot\ntools/call:3\n')
+  }, 10000)
 
   it('does not boot on warm discovery, rechecks before forwarding once, and honors cancellation during launch', async () => {
     const { launch, log } = project()
