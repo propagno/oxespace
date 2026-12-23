@@ -265,7 +265,7 @@ for (const surface of ['Code', 'Chat'])
           panel.addEventListener('click', event => { event.preventDefault(); panel.dataset.called = 'yes' })
           panel.insertAdjacentHTML('beforeend', '<button>Salvar</button><button>Salvar</button>' +
             '<label>Search<input type=search value="private-fixture-value"></label>' +
-            '<input type=password aria-label="Access key" value="private-fixture-key">')
+            '<input hidden type=password aria-label="Access key" value="private-fixture-key">')
           document.body.prepend(panel)
           window.scrollTo(0, document.body.scrollHeight)
           true
@@ -288,13 +288,27 @@ for (const surface of ['Code', 'Chat'])
         const hidden = await invoke('click', { selector: '#invisible', operationId: 'hidden-control' })
         expect(hidden.state).not.toBe('verified')
         for (const id of ['queryBtn', 'actionBtn']) {
+          await expect.poll(async () => (await drive({ action: 'status' })).availability).toBe('ready')
           const attempt = invoke('click', { selector: '#' + id, operationId: 'guard-' + id })
           await dialog.locator('[data-intent="deny"]').first().click({ timeout: 8000 })
-          expect((await attempt).state).not.toBe('verified')
+          expect(await attempt).toMatchObject({ code: 'PREVIEW_ACTION_FAILED', message: 'User declined browser action' })
           await expect(dialog).toHaveCount(0)
         }
+        // A login challenge cancels an already visible request without recording a user denial.
+        await expect.poll(async () => (await drive({ action: 'status' })).availability).toBe('ready')
+        const interrupted = invoke('click', { selector: '#queryBtn', operationId: 'login-interrupt' })
+        await expect(dialog).toBeVisible()
+        await fixtureScript("document.querySelector('#guard-fixtures input[type=password]').hidden = false; true")
+        await expect(dialog).toHaveCount(0)
+        expect(await interrupted).toMatchObject({ code: 'PREVIEW_ACTION_FAILED', message: expect.stringContaining('Preview approval cancelled') })
+        expect(await drive({ action: 'status' })).toMatchObject({ availability: 'access_required', tabId: null })
         expect(await fixtureScript("document.getElementById('guard-fixtures').dataset.called || 'untouched'")).toBe('untouched')
         await fixtureScript("document.getElementById('guard-fixtures').remove(); true")
+        const restoreAccess = panel.getByLabel(pt ? 'Acesso de documentação dos agentes' : 'Agent documentation access')
+        await expect(restoreAccess).not.toBeChecked()
+        await restoreAccess.click()
+        await page.getByRole('button', { name: pt ? 'Permitir acesso' : 'Allow access', exact: true }).click()
+        await expect(restoreAccess).toBeChecked()
         writeFileSync(info.outputPath('review.json'), JSON.stringify({ events, report }, null, 2))
         await app.evaluate(({webContents},target)=>webContents.getAllWebContents().find(item=>item.getURL()===target)!.executeJavaScript(
           `document.body.insertAdjacentHTML('beforeend','<section role="grid">'+Array.from({length:10000},(_,i)=>'<div role="row">Row '+i+'</div>').join('')+'</section>');true`),url)

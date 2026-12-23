@@ -102,7 +102,7 @@ function ColorSchemeOptions(): ReactElement {
                     {colorScheme === id && <Check size={14} className="oxe-confirm" aria-hidden="true" />}
                   </span>
                   {identity && <span className={styles.schemeSubtitle}>{isEnglish ? identity.subtitleEn : identity.subtitle}</span>}
-                  {identity && <span className={styles.schemeOrigin}>{identity.origin}</span>}
+                  {identity && <span className={styles.schemeOrigin}>{isEnglish ? identity.originEn : identity.origin}</span>}
                 </Card>
               )
             })}

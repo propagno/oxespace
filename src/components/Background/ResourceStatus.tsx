@@ -20,14 +20,15 @@ function Indicator(): ReactElement | null {
   const { t } = useTranslation('code')
   if (!sample && !open) return null
   const title = t('resources.title')
+  const metrics = sample ? `${sample.partial ? '≈ ' : ''}${sample.warming ? '…' : cpu(sample)} · ${memory(sample.memoryBytes)} · ${sample.processes} PID` : ''
   const note = alert ? t(alert === 'low' ? 'resources.low' : 'resources.high')
     : sample?.partial ? t('resources.partial') : [title, t('resources.ram')].join(' · ')
   return <>
-    <Button size="sm" variant="ghost" type="button" className={styles.indicator} data-alert={alert} aria-label={title} title={note}
+    <Button size="sm" variant="ghost" type="button" className={styles.indicator} data-alert={alert} aria-label={[title, metrics, alert && note].filter(Boolean).join(' · ')} title={note}
       aria-haspopup="dialog" onClick={() => setOpen(true)}>
       {alert && <strong role="status" aria-label={note}>!</strong>}
       <Activity size={12} aria-hidden="true" />
-      {sample && <span>{sample.partial ? '≈ ' : ''}{sample.warming ? '…' : cpu(sample)} · {memory(sample.memoryBytes)} · {sample.processes} PID</span>}
+      {sample && <span>{metrics}</span>}
     </Button>
     {open && <Dialog title={title} size="lg" onClose={() => setOpen(false)} testId="resource-monitor">
       <Suspense fallback={null}><Panel /></Suspense>

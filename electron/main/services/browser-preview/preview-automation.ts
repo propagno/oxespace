@@ -19,7 +19,7 @@ import { mainMessage } from '../../../../shared/messages'
 import { MainMessageError } from '../../ipc/main-message-error'
 import { brokerForGuest, type DebuggerLease } from './debugger-broker'
 import { consoleRow, NetworkLog, previewStep } from './preview-observe'
-import { judgePreviewUrl, previewGrants } from './preview-grants'
+import { judgePreviewUrl, previewApprovalFailure, previewGrants } from './preview-grants'
 import type { ApprovalRequester } from '../../../../shared/types/approvals'
 import { readConsoleMessage } from '../../utils/console-message'
 
@@ -243,7 +243,7 @@ export class PreviewAutomation {
     if (input.action === 'closeTab') {
       // B10: the app's approval modal; the tab title comes from the page, so it is the untrusted text.
       const confirmation = await approvalCenter.ask(previewDraft({ requester: previewRequester(owner, workspaceId), action: 'closeTab', page: verifiedTabs.find(tab => tab.id === input.tabId)?.label ?? '', text: verifiedTabs.find(tab => tab.id === input.tabId)?.label ?? '' }), executionSignal(owner))
-      if (confirmation.intent !== 'allow') throw new Error('User declined browser action')
+      if (confirmation.intent !== 'allow') throw new Error(previewApprovalFailure(confirmation.by))
     }
     if (input.action === 'closeTab') {
       if (selected.url) await this.uncovered(workspaceId,owner)
@@ -620,6 +620,7 @@ export class PreviewAutomation {
       const label = click?.label ? `${click.label} (${approvalText})` : approvalText
       const previewSessionId = this.sessionId(workspaceId, owner)
       let prompted = false
+      let refusal = previewApprovalFailure()
       const allowed = await previewGrants.authorize({
         previewSessionId, url: initialUrl, action: input.action,
         principal: owner ? ops.principal(owner)+'/'+window.id+'/control' : undefined,
@@ -641,7 +642,10 @@ export class PreviewAutomation {
             ...(allowOriginSession ? { allowOriginSession } : {})
           }), AbortSignal.any([generation, ...(executionSignal(owner) ? [executionSignal(owner)!] : [])]))
           if(timing) timing.approvalMs=Math.round(performance.now()-requestedAt)
-          if (confirmation.intent !== 'allow') return false
+          if (confirmation.intent !== 'allow') {
+            refusal = previewApprovalFailure(confirmation.by)
+            return false
+          }
           verify(true)
           if (generation.aborted || guest.isDestroyed() || guest.getURL() !== initialUrl || hostPolicy() !== policy) return false
           if (confirmation.optionId === 'allow-origin-session' && allowOriginSession) return 'session'
@@ -650,7 +654,7 @@ export class PreviewAutomation {
       })
       if (!allowed) {
         browserPreviewService.emitToTab(window, ownerKey, tabId, { type: 'agent-action', phase: 'after', action: { id: randomUUID(), kind: input.action as 'click' | 'hover' | 'fill' | 'navigate' | 'scroll' | 'pressKey' | 'uploadFile', label: approvalText.slice(0, 120), at: Date.now() }, result: 'denied' })
-        throw new Error('User declined browser action')
+        throw new Error(refusal)
       }
       browserPreviewService.emitToTab(window, ownerKey, tabId, { type: 'grant', grant: previewGrants.list(previewSessionId).find(grant => grant.origin === new URL(initialUrl).origin) ?? null })
       verify()

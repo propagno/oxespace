@@ -169,7 +169,7 @@ function ProjectPicker({ choices, selected, branchLabel, disabled, locked = fals
   const found = choices.filter(choice => `${choice.projectName} ${choice.rootPath}`.toLowerCase().includes(query.trim().toLowerCase()))
   return <Popover label={t('dialogs.chooseProject')} open={open} onOpenChange={change}
     trigger={<Button data-ui="context-picker" data-picker-kind="select" className={cx(styles.picker, styles.selectPicker)} title={selected?.rootPath} disabled={disabled} icon={<FolderGit2 size={14} aria-hidden="true" />}>
-      <span>{selected?.projectName ?? t('dialogs.noProject')}{branchLabel ? ` · ${branchLabel}` : ''}</span>
+      <span><bdi>{selected?.projectName ?? t('dialogs.noProject')}</bdi>{branchLabel && <> · <bdi>{branchLabel}</bdi></>}</span>
       {!locked && <ChevronDown size={12} className={styles.chevron} aria-hidden="true" />}
     </Button>}>
     <div className={styles.projects}>

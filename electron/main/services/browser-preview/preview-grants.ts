@@ -1,5 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { classifyPreviewUrl } from '../../utils/preview-url'
+import type { ApprovalResolvedBy } from '../../../../shared/types/approvals'
+
+/** A login, timeout or revoked grant is not a decision made by the user. */
+export function previewApprovalFailure(by?: ApprovalResolvedBy): string {
+  if (by === 'user') return 'User declined browser action'
+  if (by === 'cancelled') return 'Preview approval cancelled. Check access and inspect again.'
+  if (by === 'timeout') return 'Preview approval expired.'
+  return 'Preview action was not authorized.'
+}
 
 /**
  * Who may act on the agent browser's page (1.5.0 A49, SECURITY S1, S2, S6, HML-711-1/2).
