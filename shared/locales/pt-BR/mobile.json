@@ -176,6 +176,11 @@
       "cancelled": "Cancelada",
       "unknown": "Não confirmado"
     },
+    "jobsEnded": "Encerradas · {{ended}} de {{total}}",
+    "agentOpenChat": "Abrir conversa",
+    "agentOpenTerminal": "Abrir terminal",
+    "agentReview": "Revisar pedido",
+    "agentMarkSeen": "Marcar como visto",
     "agentsChip": {
       "all": "Todos",
       "needsYou": "Precisa de você",
