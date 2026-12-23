@@ -167,14 +167,16 @@ fun SettingsRow(
     trailing: @Composable () -> Unit = {},
 ) {
     val colors = Oxe.colors
+    // The switch already reserves a full 48 dp target inside a short notification row.
+    val inset = if (checked != null && text == null) OxeSpace.space0_5 else OxeSpace.space2
     val toggle = if (checked != null && onCheckedChange != null) Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange) else Modifier
     Row(
-        modifier.fillMaxWidth().heightIn(min = 48.dp).then(toggle).padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space2),
+        modifier.fillMaxWidth().heightIn(min = 48.dp).then(toggle).padding(horizontal = OxeSpace.space4, vertical = inset),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OxeSpace.space3),
     ) {
         leading?.invoke()
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OxeSpace.space0_5)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = colors.textPrimary)
             text?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary) }
         }
@@ -193,13 +195,13 @@ fun SettingsCard(modifier: Modifier = Modifier, title: String? = null, icon: Ima
     Column(modifier.fillMaxWidth().clip(shape).background(colors.surfaceRaised).border(1.dp, colors.borderDefault, shape)) {
         if (title != null) {
             Row(
-                Modifier.fillMaxWidth().padding(start = OxeSpace.space4, end = OxeSpace.space4, top = OxeSpace.space3, bottom = OxeSpace.space1),
+                Modifier.fillMaxWidth().padding(start = OxeSpace.space4, end = OxeSpace.space4, top = OxeSpace.space2, bottom = OxeSpace.space1),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
             ) {
                 icon?.let {
                     Box(
-                        Modifier.size(32.dp).background(colors.fillSelected, RoundedCornerShape(OxeRadius.md)),
+                        Modifier.size(26.dp).background(colors.fillSelected, RoundedCornerShape(OxeRadius.md)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(it, contentDescription = null, tint = colors.textAccent, modifier = Modifier.size(18.dp))

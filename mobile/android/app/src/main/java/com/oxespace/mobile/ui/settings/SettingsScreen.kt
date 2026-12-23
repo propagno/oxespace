@@ -203,7 +203,7 @@ internal fun SettingsScreen(
                 .padding(padding)
                 .verticalScroll(if (destination == SettingsDestination.TOP) overviewScroll else pageScroll)
                 .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
-            verticalArrangement = Arrangement.spacedBy(OxeSpace.space3),
+            verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
         ) {
             when (destination) {
                 SettingsDestination.TOP -> {
@@ -279,23 +279,6 @@ internal fun SettingsScreen(
                                 }
                             },
                         )
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            SettingsDivider()
-                            val locale = LocalConfiguration.current.locales[0]
-                            SettingsRow(
-                                title = stringResource(R.string.settings_language),
-                                text = locale?.getDisplayName(locale),
-                                modifier = Modifier.clickable(role = Role.Button) {
-                                    val uri = Uri.fromParts("package", context.packageName, null)
-                                    try {
-                                        context.startActivity(Intent(Settings.ACTION_APP_LOCALE_SETTINGS, uri))
-                                    } catch (_: ActivityNotFoundException) {
-                                        LocalNetworkAccess.openAppSettings(context)
-                                    }
-                                },
-                                trailing = { Chevron() },
-                            )
-                        }
                     }
                     SettingsCard {
                         SettingsRow(
@@ -320,6 +303,23 @@ internal fun SettingsScreen(
                             text = version?.let { stringResource(R.string.settings_about_version, it) },
                             leading = { OxeMark(size = 32.dp) },
                         )
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            SettingsDivider()
+                            val locale = LocalConfiguration.current.locales[0]
+                            SettingsRow(
+                                title = stringResource(R.string.settings_language),
+                                text = locale?.getDisplayName(locale),
+                                modifier = Modifier.clickable(role = Role.Button) {
+                                    val uri = Uri.fromParts("package", context.packageName, null)
+                                    try {
+                                        context.startActivity(Intent(Settings.ACTION_APP_LOCALE_SETTINGS, uri))
+                                    } catch (_: ActivityNotFoundException) {
+                                        LocalNetworkAccess.openAppSettings(context)
+                                    }
+                                },
+                                trailing = { Chevron() },
+                            )
+                        }
                     }
                 }
                 SettingsDestination.PALETTE -> {
@@ -416,7 +416,7 @@ private fun ThemeSegments(theme: ThemeChoice, onTheme: (ThemeChoice) -> Unit) {
         options = choices.map { stringResource(themeLabel(it)) },
         selected = choices.indexOf(theme),
         onSelect = { onTheme(choices[it]) },
-        modifier = Modifier.padding(OxeSpace.space3),
+        modifier = Modifier.padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space2),
         adaptive = true,
     )
 }
