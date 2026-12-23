@@ -1,17 +1,18 @@
 package com.oxespace.mobile.ui.live
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -157,13 +158,18 @@ private fun ChannelBar(name: String?, onBack: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         OxeIconButton(icon = OxeIcons.ArrowLeft, contentDescription = stringResource(R.string.live_back), onClick = onBack)
-        Icon(OxeIcons.Channel, null, Modifier.size(20.dp), tint = Oxe.colors.textAccent)
-        Text(
-            name?.let { displaySafe(it, 80) } ?: stringResource(R.string.live_channels),
-            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()).semantics { heading() },
-            style = MaterialTheme.typography.titleMedium,
-            color = Oxe.colors.textPrimary,
-        )
+        if (name.isNullOrBlank()) {
+            // With no active channel, the state card already supplies the heading.
+            Spacer(Modifier.weight(1f))
+        } else {
+            Icon(OxeIcons.Channel, null, Modifier.size(20.dp), tint = Oxe.colors.textAccent)
+            Text(
+                displaySafe(name, 80),
+                modifier = Modifier.weight(1f).heightIn(max = 120.dp).verticalScroll(rememberScrollState()).semantics { heading() },
+                style = MaterialTheme.typography.titleMedium,
+                color = Oxe.colors.textPrimary,
+            )
+        }
         OxeStatusPill(stringResource(R.string.live_read_only), OxeIcons.Lock)
     }
 }

@@ -56,6 +56,7 @@ class ActivityNavigationOnDeviceTest {
         compose.onNode(hasSetTextAction()).assertDoesNotExist()
         compose.runOnIdle { store.onRefused(RemoteErrorCode.NOT_FOUND) }
         compose.onNodeWithText(resources.getString(R.string.live_channel_gone, "Studio")).assertIsDisplayed()
+        compose.onNodeWithText(resources.getString(R.string.live_channels), useUnmergedTree = true).assertIsDisplayed()
         for (text in listOf("Build stopped", "Ship", "release")) {
             compose.onNodeWithText(text, useUnmergedTree = true).assertDoesNotExist()
         }
