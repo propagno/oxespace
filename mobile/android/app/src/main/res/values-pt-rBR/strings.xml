@@ -10,11 +10,17 @@
     <string name="approval_prompt_answer">Enviar estas respostas</string>
     <string name="approval_prompt_cancel">Cancelar este pedido</string>
     <string name="approval_prompt_decline">Negar este pedido</string>
+    <string name="composer_compact">Compactar contexto</string>
+    <string name="composer_dismiss_actions">Fechar ações rápidas</string>
+    <string name="composer_paste">Colar da área de transferência</string>
     <string name="composer_placeholder">Mensagem para o agente</string>
+    <string name="composer_plan">Planejar antes de editar</string>
     <string name="composer_queued_line">na fila</string>
     <string name="composer_queued_placeholder">Na fila até o passo atual terminar</string>
+    <string name="composer_quick_actions">Ações rápidas</string>
     <string name="composer_read_after_step">lida depois do passo atual</string>
     <string name="composer_send">Enviar</string>
+    <string name="composer_status">Ver estado da sessão</string>
     <string name="composer_steer">Enviar</string>
     <string name="composer_steer_finished_before">O agente terminou antes de a sua instrução chegar. Nada foi enviado.</string>
     <string name="composer_steer_placeholder">Orientar: lida depois do passo atual</string>

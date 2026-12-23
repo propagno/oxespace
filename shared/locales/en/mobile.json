@@ -417,6 +417,12 @@
     "refused": "Your computer didn't accept it."
   },
   "composer": {
+    "quickActions": "Quick actions",
+    "paste": "Paste from clipboard",
+    "plan": "Plan before editing",
+    "status": "Show session status",
+    "compact": "Compact context",
+    "dismissActions": "Close quick actions",
     "placeholder": "Message the agent",
     "send": "Send",
     "steer": "Send",
